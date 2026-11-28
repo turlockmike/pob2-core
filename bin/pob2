@@ -7,7 +7,7 @@ USAGE
   pob2 whatif    BUILD --add ID[,ID] [--remove ID[,ID]] [--stat S ...] [--fast]
   pob2 nodepower BUILD [--stat S] [--limit N] [--workers N] [--max-depth D] [--allocated] [--fast]
   pob2 search    BUILD QUERY [--limit N]
-  pob2 serve     [--socket PATH]          persistent engine: JSON-lines RPC on stdio, or a Unix socket
+  pob2 serve     [--socket PATH] [--workers N]   persistent engine(s): JSON-lines RPC on stdio or a Unix socket
   pob2 call      METHOD [JSON-PARAMS] --socket PATH    one RPC against a running socket daemon
   pob2 --selftest
 
@@ -27,6 +27,7 @@ import socketserver
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "python"))
@@ -101,8 +102,8 @@ def cmd_oneshot(a):
     workers = getattr(a, "workers", 1) or 1
     if a.cmd == "nodepower" and workers > 1 and not (a.socket or os.environ.get("POB2_SOCKET")):
         with Pool(workers, quiet=not a.verbose) as pool:
-            for e in pool.engines:
-                prepare(a, e)
+            with ThreadPoolExecutor(workers) as ex:
+                list(ex.map(lambda e: prepare(a, e), pool.engines))
             res = pool.nodepower(limit=a.limit, **np_opts(a))
     else:
         eng = engine_for(a)
@@ -137,56 +138,90 @@ def np_opts(a):
     return o
 
 
+BROADCAST = {"load", "set_main", "set_fulldps", "set_config", "allocate", "deallocate"}
+
+
+class Dispatcher:
+    """Routes RPCs over a warm Pool: state changes go to every worker, nodepower is sharded
+    across all of them, everything else is answered by worker 0. Calls are serialized."""
+
+    def __init__(self, workers, quiet):
+        self.pool = Pool(workers, quiet=quiet)
+        self.lock = threading.Lock()
+
+    def handle(self, line):
+        try:
+            req = json.loads(line)
+        except ValueError as e:
+            return {"id": None, "error": {"code": "parse", "message": str(e)}}
+        rid, method, params = req.get("id"), req.get("method"), req.get("params") or {}
+        t0 = time.perf_counter()
+        try:
+            with self.lock:
+                if method in BROADCAST:
+                    res = self.pool.each(method, **params)[0]
+                elif method == "nodepower" and len(self.pool.engines) > 1 and "shard" not in params:
+                    lim = params.pop("limit", None)
+                    res = self.pool.nodepower(limit=lim, **params)
+                elif method == "ping":
+                    res = dict(self.pool.engines[0].call("ping"), workers=len(self.pool.engines))
+                else:
+                    res = self.pool.engines[0].call(method, **params)
+        except EngineError as e:
+            return {"id": rid, "error": e.detail}
+        if isinstance(res, dict):
+            res.pop("_ms", None)
+        return {"id": rid, "result": res, "ms": round((time.perf_counter() - t0) * 1000, 3)}
+
+    def close(self):
+        self.pool.close()
+
+
 def cmd_serve(a):
+    t0 = time.perf_counter()
+    d = Dispatcher(a.workers, quiet=not a.verbose)
+    boot = round(time.perf_counter() - t0, 3)
     if not a.socket:
-        # stdio mode: become the Lua server directly (zero proxy overhead).
-        eng = Engine(quiet=not a.verbose)
-        out({"id": 0, "result": {"ready": True, "boot_s": round(eng.boot_s, 3)}})
+        out({"id": 0, "result": {"ready": True, "workers": a.workers, "boot_s": boot}})
+        sys.stdout.flush()
         for line in sys.stdin:
             if not line.strip():
                 continue
-            resp = eng.raw(line)
-            sys.stdout.write(resp)
+            if '"shutdown"' in line and json.loads(line).get("method") == "shutdown":
+                out({"id": json.loads(line).get("id"), "result": {"bye": True}})
+                break
+            out(d.handle(line))
             sys.stdout.flush()
-            try:
-                if json.loads(line).get("method") == "shutdown":
-                    break
-            except ValueError:
-                pass
-        eng.close()
+        d.close()
         return
-    eng = Engine(quiet=not a.verbose)
     if os.path.exists(a.socket):
         os.unlink(a.socket)
-    stop = threading.Event()
 
     class H(socketserver.StreamRequestHandler):
         def handle(self):
-            for line in self.rfile:
-                line = line.decode()
+            for raw in self.rfile:
+                line = raw.decode()
                 if not line.strip():
                     continue
                 try:
-                    is_shutdown = json.loads(line).get("method") == "shutdown"
+                    req = json.loads(line)
                 except ValueError:
-                    is_shutdown = False
-                if is_shutdown:
-                    rid = json.loads(line).get("id")
-                    self.wfile.write((json.dumps({"id": rid, "result": {"bye": True}}) + "\n").encode())
-                    stop.set()
+                    req = {}
+                if req.get("method") == "shutdown":
+                    self.wfile.write((json.dumps({"id": req.get("id"), "result": {"bye": True}}) + "\n").encode())
                     threading.Thread(target=srv.shutdown, daemon=True).start()
                     return
-                self.wfile.write(eng.raw(line).encode())
+                self.wfile.write((json.dumps(d.handle(line), separators=(",", ":"), default=str) + "\n").encode())
                 self.wfile.flush()
 
     socketserver.ThreadingUnixStreamServer.daemon_threads = True
     srv = socketserver.ThreadingUnixStreamServer(a.socket, H)
     os.chmod(a.socket, 0o600)
-    print(json.dumps({"ready": True, "socket": a.socket, "boot_s": round(eng.boot_s, 3)}), file=sys.stderr, flush=True)
+    print(json.dumps({"ready": True, "socket": a.socket, "workers": a.workers, "boot_s": boot}), file=sys.stderr, flush=True)
     try:
         srv.serve_forever()
     finally:
-        eng.close()
+        d.close()
         if os.path.exists(a.socket):
             os.unlink(a.socket)
 
@@ -246,6 +281,7 @@ def main():
     p.add_argument("--limit", type=int, default=20)
     p = sp.add_parser("serve", help="persistent engine (stdio JSON-lines or --socket)")
     p.add_argument("--socket", default=argparse.SUPPRESS, help="listen on this Unix socket")
+    p.add_argument("--workers", type=int, default=1, help="warm engines; nodepower shards across them")
     p = sp.add_parser("call", help="one RPC against a socket daemon")
     p.add_argument("method")
     p.add_argument("params", nargs="?")

@@ -79,3 +79,19 @@ PoB adds IL's ignite only in the Full DPS pass, as its own actor, so it never sh
 ## Upstream sync
 
 `scripts/sync-upstream` fetches the fork's `il-full`, runs the parity tests and commits the submodule bump. Keep the fork itself in step with PoB2 upstream `dev`; this repo never patches PoB source.
+
+## Timings
+
+Measured on Mike's lvl 97 moonlaif (128 allocated nodes; 3,270 sweep candidates, 1,439 unique mod sets), on a 4-core Intel N150 under WSL2:
+
+| Operation | Time |
+|---|---|
+| Engine boot (once per process) | 3.8–5.7 s |
+| Load build (GGG JSON) | 1.6–2.1 s |
+| `summary` on the warm daemon | 0.6 ms in the engine, ~2 ms CLI round trip |
+| `whatif`, one node, light main skill | 9–13 ms |
+| `whatif`, IL spectre as main skill with Full DPS | 20–30 ms |
+| Node Power sweep, 1 worker, IL + Full DPS | 35–40 s |
+| Node Power sweep, 4 warm workers | 8.5 s (light main skill) to 17–20 s (IL + Full DPS) |
+
+To reproduce: `scripts/bench [BUILD]`.
