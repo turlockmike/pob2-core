@@ -7,11 +7,13 @@ use common::*;
 use pob2_sdk::*;
 use serde_json::Value;
 
+// @spec CAP-12#6.3.1
 fn oracle(id: &str) -> Value {
     let snap = read_json("fixtures/snapshots/moonlaif.phase0.oracle.json");
     snap["queries"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap()["outputs"].clone()
 }
 
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-11#6.4, CAP-11#6.3, CAP-11#15.2
 #[test]
 fn info_equals_oracle_info() {
     let info = build::info(moonlaif(), Identity::build("b1", "s1"), 3.5, Some(pack().pack_hash()));
@@ -32,6 +34,7 @@ fn info_equals_oracle_info() {
     }
 }
 
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-11#15.2
 #[test]
 fn groups_equal_oracle_groups_byte_for_byte() {
     let g = build::groups(moonlaif(), Identity::default(), None);
@@ -41,6 +44,7 @@ fn groups_equal_oracle_groups_byte_for_byte() {
     assert_eq!(serde_json::to_string(&v["groups"]).unwrap(), serde_json::to_string(&oracle("groups")).unwrap());
 }
 
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-12#6.4
 #[test]
 fn inspect_reports_every_reference_resolved() {
     let ins = build::inspect(moonlaif(), Identity::build("b1", "s1"), Some(pack().pack_hash()));
@@ -66,6 +70,7 @@ fn inspect_reports_every_reference_resolved() {
     assert_eq!(wasp.minion.as_deref(), Some("Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer"));
 }
 
+// @spec CAP-11#6.2, CAP-11#7.2, README#5.3
 #[test]
 fn unresolved_references_surface_in_inspect() {
     let xml = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/>

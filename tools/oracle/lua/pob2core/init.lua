@@ -13,6 +13,7 @@ local M = { version = "0.1.0" }
 
 local clock = os.clock
 local hasSocket, socket = pcall(require, "socket")
+-- @spec CAP-12#4
 local function now_ms()
 	if hasSocket and socket.gettime then return socket.gettime() * 1000 end
 	return clock() * 1000
@@ -23,6 +24,7 @@ local booted = false
 local loaded = nil -- { source = "xml"|"code"|"json", name = ... }
 
 -- ---------------------------------------------------------------- boot
+-- @spec CAP-12#4
 function M.boot()
 	if booted then return end
 	-- PoB logs boot chatter with print(); keep stdout clean for JSON.
@@ -41,16 +43,19 @@ function M.boot()
 	M.boot_ms = now_ms() - t0
 end
 
+-- @spec CAP-12#4
 local function need_build()
 	if not loaded then error({ code = "no_build", message = "no build loaded; call load first" }) end
 end
 
+-- @spec CAP-12#4
 local function recalc()
 	build.buildFlag = true
 	runCallback("OnFrame")
 end
 
 -- ---------------------------------------------------------------- load
+-- @spec CAP-12#4
 local function decode_code(code)
 	code = code:gsub("%s", "")
 	local raw = common.base64.decode(code:gsub("-", "+"):gsub("_", "/"))
@@ -62,6 +67,7 @@ local function decode_code(code)
 end
 
 -- opts: { xml = text } | { code = text } | { json = text (GGG character API) } ; name optional
+-- @spec CAP-12#4
 function M.load(opts)
 	M.boot()
 	local t0 = now_ms()
@@ -89,6 +95,7 @@ function M.load(opts)
 	return M.info()
 end
 
+-- @spec CAP-12#4, CAP-12#6.3
 function M.info()
 	need_build()
 	local spec = build.spec
@@ -107,6 +114,7 @@ function M.info()
 end
 
 -- ---------------------------------------------------------------- skills / config
+-- @spec CAP-12#4, CAP-12#6.3
 function M.groups()
 	need_build()
 	local out = {}
@@ -123,6 +131,7 @@ function M.groups()
 end
 
 -- Pick the main socket group by 1-based index or by gem/label substring.
+-- @spec CAP-12#4, CAP-12#6.3
 function M.set_main(sel)
 	need_build()
 	local idx = tonumber(sel)
@@ -145,6 +154,7 @@ function M.set_main(sel)
 end
 
 -- Full DPS membership: list of group indexes, or "all", or "none".
+-- @spec CAP-12#4, CAP-12#6.3
 function M.set_fulldps(sel)
 	need_build()
 	local want = {}
@@ -156,6 +166,7 @@ function M.set_fulldps(sel)
 end
 
 -- PoB ConfigTab inputs, e.g. { enemyIsBoss = "Pinnacle", conditionEnemyIgnited = true }
+-- @spec CAP-12#4
 function M.set_config(kv)
 	need_build()
 	local ct = build.configTab
@@ -183,6 +194,7 @@ M.MINION_STATS = {
 	"LifeRegenRecovery",
 }
 
+-- @spec CAP-12#4
 local function pick(src, fields)
 	local o = {}
 	if not src then return o end
@@ -196,6 +208,7 @@ local function pick(src, fields)
 	return o
 end
 
+-- @spec CAP-12#4
 local function full_skills(out)
 	local rows, il = {}, nil
 	for _, s in ipairs(type(out.SkillDPS) == "table" and out.SkillDPS or {}) do
@@ -207,6 +220,7 @@ local function full_skills(out)
 end
 
 -- Shape a calc output table into the summary JSON agents consume.
+-- @spec CAP-12#4
 local function shape(out)
 	local r = { player = pick(out, M.PLAYER_STATS) }
 	if out.Minion then
@@ -221,6 +235,7 @@ local function shape(out)
 	return r
 end
 
+-- @spec CAP-12#4, CAP-12#6.3
 function M.summary()
 	need_build()
 	local out = build.calcsTab.mainOutput
@@ -232,6 +247,7 @@ function M.summary()
 end
 
 -- Value of a named stat from a calc output: "Life", "CombinedDPS", "Minion.CombinedDPS", "IL", "TotalDPS+Minion".
+-- @spec CAP-12#4
 local function stat_value(out, stat)
 	if stat == "IL" or stat == "InfernalLegion" then
 		local _, il = full_skills(out); return il or 0
@@ -246,6 +262,7 @@ end
 M.stat_value = stat_value
 
 -- ---------------------------------------------------------------- what-if
+-- @spec CAP-12#4
 local function node_by_id(id)
 	local n = build.spec.nodes[tonumber(id)]
 	if not n then error({ code = "not_found", message = "no passive node " .. tostring(id) }) end
@@ -256,6 +273,7 @@ local DEFAULT_STATS = { "CombinedDPS", "Minion.CombinedDPS", "FullDPS", "IL", "T
 
 -- opts: { add = {ids}, remove = {ids}, stats = {...}, fulldps = bool, fast = bool }
 -- Uses calcsTab's misc calculator override (no tree mutation), exactly like PoB's tooltips.
+-- @spec CAP-12#4, CAP-12#6.3
 function M.whatif(opts)
 	need_build()
 	local calcFunc, base = build.calcsTab:GetMiscCalculator()
@@ -284,6 +302,7 @@ end
 -- ---------------------------------------------------------------- node power sweep
 -- opts: { stat = "CombinedDPS"|... (default: PoB offence/defence pair), maxDepth, allocated = bool,
 --         shard = {i, n}, limit, fast = bool, fulldps = bool, ids = {...} }
+-- @spec CAP-12#4, CAP-12#6.3
 function M.nodepower(opts)
 	need_build()
 	opts = opts or {}
@@ -376,6 +395,7 @@ end
 -- ---------------------------------------------------------------- real tree mutation
 -- Allocates/deallocates for real (path recompute + full recalc). Use for committing a plan;
 -- use whatif for exploration.
+-- @spec CAP-12#4
 function M.allocate(ids)
 	need_build()
 	for _, id in ipairs(ids or {}) do
@@ -388,6 +408,7 @@ function M.allocate(ids)
 	return M.info()
 end
 
+-- @spec CAP-12#4
 function M.deallocate(ids)
 	need_build()
 	for _, id in ipairs(ids or {}) do
@@ -399,11 +420,13 @@ function M.deallocate(ids)
 	return M.info()
 end
 
+-- @spec CAP-12#4
 function M.export_xml()
 	need_build()
 	return build:SaveDB("code")
 end
 
+-- @spec CAP-12#4
 function M.search_nodes(q, limit)
 	need_build()
 	q = tostring(q):lower()

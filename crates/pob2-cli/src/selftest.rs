@@ -19,6 +19,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Locate `fixtures/moonlaif.char.json`: `$POB2_FIXTURES`, `./fixtures`, next to the executable's
 /// repository (`target/<profile>/pob2` ⇒ `<repo>/fixtures`), then the source tree.
+// @spec CAP-11#11
 pub fn find_moonlaif() -> Option<PathBuf> {
     let name = "moonlaif.char.json";
     let mut c: Vec<PathBuf> = Vec::new();
@@ -35,6 +36,7 @@ pub fn find_moonlaif() -> Option<PathBuf> {
     c.into_iter().find(|p| p.is_file())
 }
 
+// @spec CAP-11#11
 fn check(name: &str, r: Result<Value, Value>) -> SelftestCheck {
     match r {
         Ok(d) => SelftestCheck::new(name, true, Some(d)),
@@ -43,6 +45,7 @@ fn check(name: &str, r: Result<Value, Value>) -> SelftestCheck {
 }
 
 /// Checks that need no child process: pack hash, sniffing, moonlaif.
+// @spec CAP-11#11
 pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) -> Vec<SelftestCheck> {
     let mut out = Vec::new();
     out.push(check(
@@ -108,6 +111,7 @@ struct Proc {
 }
 
 impl Proc {
+    // @spec CAP-11#11
     fn spawn(args: &[String]) -> Result<Proc, Value> {
         let exe = std::env::current_exe().map_err(|e| json!({ "error": format!("current_exe: {e}") }))?;
         let mut child = Command::new(exe)
@@ -135,6 +139,7 @@ impl Proc {
         Ok(Proc { child, stdin, out, err })
     }
 
+    // @spec CAP-11#11
     fn json_line(rx: &Receiver<String>, what: &str) -> Result<Value, Value> {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -146,11 +151,13 @@ impl Proc {
         }
     }
 
+    // @spec CAP-11#11
     fn send(&mut self, v: &Value) -> Result<(), Value> {
         let w = self.stdin.as_mut().ok_or_else(|| json!({ "error": "stdin closed" }))?;
         writeln!(w, "{v}").and_then(|_| w.flush()).map_err(|e| json!({ "error": format!("write: {e}") }))
     }
 
+    // @spec CAP-11#11
     fn wait(&mut self, timeout: Duration) -> Result<ExitStatus, Value> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -166,6 +173,7 @@ impl Proc {
 }
 
 impl Drop for Proc {
+    // @spec CAP-11#11
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
             let _ = self.child.kill();
@@ -174,6 +182,7 @@ impl Drop for Proc {
     }
 }
 
+// @spec CAP-11#11
 fn expect(cond: bool, what: &str, got: &Value) -> Result<(), Value> {
     if cond {
         Ok(())
@@ -182,10 +191,12 @@ fn expect(cond: bool, what: &str, got: &Value) -> Result<(), Value> {
     }
 }
 
+// @spec CAP-11#11
 fn pack_args(pack_path: &Path) -> Vec<String> {
     vec!["--pack".into(), pack_path.display().to_string()]
 }
 
+// @spec CAP-11#11
 fn stdio_round_trip(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--stdio".into()];
     args.extend(pack_args(pack_path));
@@ -219,6 +230,7 @@ fn stdio_round_trip(pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "ready": ready["result"], "xml": "ok", "code": "ok", "exit": status.code() }))
 }
 
+// @spec CAP-11#11
 #[cfg(unix)]
 fn socket_round_trip(pack_path: &Path) -> Result<Value, Value> {
     use std::os::unix::fs::PermissionsExt;
@@ -256,11 +268,13 @@ fn socket_round_trip(pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "endpoint": path.display().to_string(), "mode": "0600", "removed": true }))
 }
 
+// @spec CAP-11#11
 #[cfg(not(unix))]
 fn socket_round_trip(_pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "skipped": "named pipes are not implemented in this build (platform.feature_unavailable)" }))
 }
 
+// @spec CAP-11#11
 fn http_round_trip(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--http".into(), "127.0.0.1:0".into()];
     args.extend(pack_args(pack_path));
@@ -301,6 +315,7 @@ fn http_round_trip(pack_path: &Path) -> Result<Value, Value> {
         "http": "ok", "ws": "ok" }))
 }
 
+// @spec CAP-11#11
 fn non_loopback_refused(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--http".into(), "0.0.0.0:0".into()];
     args.extend(pack_args(pack_path));
@@ -311,6 +326,7 @@ fn non_loopback_refused(pack_path: &Path) -> Result<Value, Value> {
 }
 
 /// Every check: in-process plus the transport round trips (CLI `--selftest`).
+// @spec CAP-11#11
 pub fn full_checks(pack: &Pack, pack_path: &Path, step: &str) -> Vec<SelftestCheck> {
     let mut out = in_process_checks(pack, Some(&pack_path.display().to_string()), Some(step));
     out.push(check("stdio round trip (ready record, xml + code loads, ping, shutdown)", stdio_round_trip(pack_path)));

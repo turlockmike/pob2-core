@@ -15,10 +15,12 @@ writes the pob2-parity/1 report to --out (stdout when omitted) and prints a one-
 stderr. Exit 0 = green and schema-valid; 1 = red; 2 = usage or setup error.
 ";
 
+// @spec CAP-12#11
 fn main() {
     std::process::exit(real_main(std::env::args().skip(1).collect()));
 }
 
+// @spec CAP-12#11
 fn real_main(argv: Vec<String>) -> i32 {
     let mut phase = None;
     let (mut corpus, mut snapshots, mut pack, mut out) = (None, None, None, None);

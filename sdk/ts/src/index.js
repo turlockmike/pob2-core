@@ -50,6 +50,7 @@ const SUPERSEDED_LIMIT = 256;
 
 /** Error raised for every failed call. `code` is a CAP-11 §9 code, or `transport` / `stale`. */
 export class Pob2Error extends Error {
+  // @spec CAP-11#9
   constructor(code, message, extra = {}) {
     super(message);
     this.name = 'Pob2Error';
@@ -61,10 +62,12 @@ export class Pob2Error extends Error {
     if (extra.id !== undefined) this.id = extra.id;
   }
   /** True when the SDK dropped a response for a superseded snapshot/revision (`sdk.stale_response`). */
+  // @spec CAP-11#5.5
   get stale() { return this.code === 'stale'; }
 }
 
 /** Build a CAP-wide diagnostic record (docs/specs/README.md §5.3). */
+// @spec README#5.3
 export function makeDiagnostic(code, severity, subject, message, data) {
   const d = { code, severity, cap: 'CAP-11', subject, message };
   if (data !== undefined) d.data = data;
@@ -72,12 +75,14 @@ export function makeDiagnostic(code, severity, subject, message, data) {
 }
 
 /** Parse `"name/MAJOR"` (e.g. `pob2/1`) → `{name, major}` or null. */
+// @spec CAP-11#5.2
 export function parseVersionTag(tag) {
   if (typeof tag !== 'string') return null;
   const m = /^([A-Za-z0-9_.-]+)\/(\d+)(?:\.\d+)*$/.exec(tag);
   return m ? { name: m[1], major: Number(m[2]) } : null;
 }
 
+// @spec CAP-11#5.2
 function sameMajor(tag, want) {
   const a = parseVersionTag(tag);
   const b = parseVersionTag(want);
@@ -88,6 +93,7 @@ function sameMajor(tag, want) {
  * Check a `capabilities` result against this SDK's schema/protocol majors.
  * Returns null when compatible, else a Pob2Error(code `version`) carrying `sdk.schema_mismatch`.
  */
+// @spec CAP-11#5.2, README#5.3
 export function checkCompatibility(caps) {
   const schemas = Array.isArray(caps?.schemas) ? caps.schemas
     : typeof caps?.schema === 'string' ? [caps.schema] : [];
@@ -106,14 +112,17 @@ export function checkCompatibility(caps) {
   });
 }
 
+// @spec CAP-11#7.1
 function trimSlash(s) { return s.endsWith('/') ? s.slice(0, -1) : s; }
 
+// @spec CAP-11#7.1
 function defaultBaseUrl() {
   const loc = globalThis.location;
   if (loc && typeof loc.origin === 'string' && /^https?:/.test(loc.origin)) return loc.origin;
   return 'http://127.0.0.1';
 }
 
+// @spec CAP-11#5.5, README#5.3
 function transportError(message, extra = {}) {
   return new Pob2Error('transport', message, {
     ...extra,
@@ -126,6 +135,7 @@ function transportError(message, extra = {}) {
  * Construct, then `await client.connect()` (performs the capabilities handshake).
  */
 export class Pob2Client {
+  // @spec CAP-11#5.1, CAP-11#7.1
   constructor(opts = {}) {
     this.baseUrl = trimSlash(opts.url ?? defaultBaseUrl());
     this.token = opts.token ?? null;
@@ -155,12 +165,14 @@ export class Pob2Client {
   // ---- events -------------------------------------------------------------
 
   /** Subscribe to `notification`, `progress`, `snapshot_changed`, `diagnostic` or `close`. Returns an unsubscribe fn. */
+  // @spec CAP-11#5.3, CAP-11#5.5
   on(event, fn) {
     if (!this._listeners.has(event)) this._listeners.set(event, new Set());
     this._listeners.get(event).add(fn);
     return () => this._listeners.get(event)?.delete(fn);
   }
 
+  // @spec CAP-11#5.3, CAP-11#5.5
   _emit(event, payload) {
     for (const fn of this._listeners.get(event) ?? []) {
       try { fn(payload); } catch { /* listener errors never break the client */ }
@@ -170,6 +182,7 @@ export class Pob2Client {
   // ---- connection ---------------------------------------------------------
 
   /** Open the transport and run the capabilities handshake. Idempotent. */
+  // @spec CAP-11#5.2
   connect() {
     if (this.caps && (this.transport === 'http' || this._ws)) return Promise.resolve(this.caps);
     if (!this._connecting) {
@@ -182,6 +195,7 @@ export class Pob2Client {
   }
 
   /** Close the WebSocket (if any) and reject in-flight requests. */
+  // @spec CAP-11#5.5
   close() {
     const ws = this._ws;
     this._ws = null;
@@ -189,20 +203,24 @@ export class Pob2Client {
     this._failAll(transportError('client closed the connection'));
   }
 
+  // @spec CAP-11#5.2
   get connected() { return !!this.caps && (this.transport === 'http' || !!this._ws); }
 
   /** True when `capabilities.features` lists `feature`. */
+  // @spec CAP-11#5.2
   hasFeature(feature) {
     return !!this.caps && Array.isArray(this.caps.features) && this.caps.features.includes(feature);
   }
 
   /** True when the handshake advertised `method` (and its feature, if gated). */
+  // @spec CAP-11#5.2
   supports(method) {
     if (UNGATED.has(method)) return true;
     if (!this.caps) return false;
     return this._unavailable(method) === null;
   }
 
+  // @spec CAP-11#5.2, CAP-11#9
   _unavailable(method) {
     const feature = METHOD_FEATURES[method];
     if (feature && !this.hasFeature(feature)) {
@@ -215,6 +233,7 @@ export class Pob2Client {
     return null;
   }
 
+  // @spec CAP-11#7.1
   _wsUrl() {
     const u = new URL(this.baseUrl + '/ws');
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -222,6 +241,7 @@ export class Pob2Client {
     return u.toString();
   }
 
+  // @spec CAP-11#7.1, CAP-11#5.5
   _openWs() {
     if (this._ws) return Promise.resolve();
     if (this._wsOpening) return this._wsOpening;
@@ -246,6 +266,7 @@ export class Pob2Client {
     return this._wsOpening;
   }
 
+  // @spec CAP-11#5.5
   _failAll(err) {
     const pending = [...this._pending.values()];
     this._pending.clear();
@@ -253,6 +274,7 @@ export class Pob2Client {
     if (pending.length) this._emit('diagnostic', err.diagnostic);
   }
 
+  // @spec CAP-11#7.1
   _onWsMessage(text) {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
@@ -264,6 +286,7 @@ export class Pob2Client {
     }
   }
 
+  // @spec CAP-11#5.3, CAP-11#5.5
   _onNotification(m) {
     const method = m.method ?? Object.keys(m)[0];
     const params = m.params ?? m[method] ?? {};
@@ -288,6 +311,7 @@ export class Pob2Client {
    * Returns false when the observation is stale. Mutation responses are authoritative; a read is stale
    * when it returns a value already superseded, or a different value than a mutation issued after it.
    */
+  // @spec CAP-11#5.5
   _observe(key, value, seq, authoritative) {
     const st = this._identity.get(key);
     if (!st) { this._identity.set(key, { current: value, seq, superseded: new Set() }); return true; }
@@ -302,6 +326,7 @@ export class Pob2Client {
     return true;
   }
 
+  // @spec CAP-11#5.5, CAP-11#5.2
   _isFresh(method, params, result, seq) {
     if (result === null || typeof result !== 'object') return true;
     const auth = MUTATIONS.has(method);
@@ -316,9 +341,11 @@ export class Pob2Client {
   }
 
   /** Latest `snapshot_id` seen for a build, or undefined. */
+  // @spec CAP-11#5.5
   latestSnapshot(buildId) { return this._identity.get('b:' + buildId)?.current; }
 
   /** Latest revision seen for an edit session, or undefined. */
+  // @spec CAP-11#5.5
   latestRevision(session) { return this._identity.get('s:' + session)?.current; }
 
   // ---- core call path -----------------------------------------------------
@@ -327,6 +354,7 @@ export class Pob2Client {
    * Send one request. Options: `signal` (AbortSignal), `timeoutMs`, `onProgress`, `envelope`
    * (resolve with `{id, result, ms}` instead of the bare result).
    */
+  // @spec CAP-11#5.2
   async call(method, params, opts = {}) {
     if (!UNGATED.has(method)) {
       if (!this.caps) {
@@ -339,12 +367,14 @@ export class Pob2Client {
     return this._send(method, params, opts);
   }
 
+  // @spec CAP-11#5.2
   _envelope(id, method, params) {
     const msg = { id, method, params: params ?? {} };
     if (this.jsonrpc) msg.jsonrpc = '2.0';
     return msg;
   }
 
+  // @spec CAP-11#5.2, CAP-11#7.2, CAP-11#9
   _send(method, params, opts) {
     const id = this._nextId++;
     const seq = ++this._seq;
@@ -398,6 +428,7 @@ export class Pob2Client {
     });
   }
 
+  // @spec CAP-11#7.1
   _headers(json) {
     const h = {};
     if (json) h['Content-Type'] = 'application/json';
@@ -405,6 +436,7 @@ export class Pob2Client {
     return h;
   }
 
+  // @spec CAP-11#7.1, CAP-11#9
   async _postRpc(body, signal) {
     if (!this._fetch) throw transportError('no fetch implementation available');
     let res;
@@ -426,6 +458,7 @@ export class Pob2Client {
     }
   }
 
+  // @spec CAP-11#5.2, CAP-11#5.5, CAP-11#9
   _accept(method, params, resp, seq, opts) {
     if (!resp || typeof resp !== 'object') throw new Pob2Error('parse', `malformed response to ${method}`);
     if (resp.error) {
@@ -454,6 +487,7 @@ export class Pob2Client {
    * Send several requests as one JSON array (CAP-11 §5.2 batches). Resolves with one
    * `{method, result}` or `{method, error}` per call, in input order.
    */
+  // @spec CAP-11#5.2
   async batch(calls, opts = {}) {
     if (!this.caps && this.autoConnect) await this.connect();
     const out = calls.map((c) => ({ method: c.method }));
@@ -508,6 +542,7 @@ export class Pob2Client {
    * GET a same-origin JSON asset (e.g. `/report.json`, `/fixtures`) with the session token.
    * Resolves null on 404; this is not an RPC method and carries no game data.
    */
+  // @spec CAP-11#7.1
   async getJson(path, opts = {}) {
     const text = await this.getText(path, opts);
     if (text === null) return null;
@@ -517,6 +552,7 @@ export class Pob2Client {
   }
 
   /** GET a same-origin text asset with the session token; null on 404. */
+  // @spec CAP-11#7.1
   async getText(path, opts = {}) {
     if (!this._fetch) throw transportError('no fetch implementation available');
     let res;
@@ -538,6 +574,7 @@ export class Pob2Client {
   // ---- Phase 0 methods ----------------------------------------------------
 
   /** Capabilities handshake (alias `hello`). Rejects a major mismatch with `sdk.schema_mismatch`. */
+  // @spec CAP-11#5.2
   async capabilities(opts = {}) {
     const caps = await this._send('capabilities', {}, opts);
     const err = checkCompatibility(caps);
@@ -551,10 +588,13 @@ export class Pob2Client {
     return caps;
   }
 
+  // @spec CAP-11#5.2
   hello(opts) { return this.capabilities(opts); }
+  // @spec CAP-11#7.2
   ping(opts) { return this.call('ping', {}, opts); }
 
   /** Import a build: exactly one of `xml`, `code` or `json` (string), plus optional `name`. */
+  // @spec CAP-11#7.2
   load(input, opts) {
     const keys = ['xml', 'code', 'json'].filter((k) => input?.[k] !== undefined && input[k] !== null);
     if (keys.length !== 1) {
@@ -565,44 +605,72 @@ export class Pob2Client {
     return this.call('load', params, opts);
   }
 
+  // @spec CAP-11#7.2
   info(build, opts) { return this.call('info', buildParams(build), opts); }
+  // @spec CAP-11#7.2
   inspect(build, opts) { return this.call('inspect', buildParams(build), opts); }
+  // @spec CAP-11#7.2
   groups(build, opts) { return this.call('groups', buildParams(build), opts); }
+  // @spec CAP-11#7.2
   builds(opts) { return this.call('builds', {}, opts); }
 
+  // @spec CAP-11#7.2
   async drop(build, opts) {
     const r = await this.call('drop', { build }, opts);
     this._identity.delete('b:' + build);
     return r;
   }
 
+  // @spec CAP-11#7.2
   selftest(opts) { return this.call('selftest', {}, opts); }
 
   // ---- later-phase methods (gated on capabilities.methods / features) -----
 
+  // @spec CAP-11#7.2
   summary(params = {}, opts) { return this.call('summary', params, opts); }
+  // @spec CAP-11#7.2
   evaluate(params = {}, opts) { return this.call('evaluate', params, opts); }
+  // @spec CAP-11#7.2
   setMain(params, opts) { return this.call('set_main', params, opts); }
+  // @spec CAP-11#7.2
   setFulldps(params, opts) { return this.call('set_fulldps', params, opts); }
+  // @spec CAP-11#7.2
   setConfig(params, opts) { return this.call('set_config', params, opts); }
+  // @spec CAP-11#7.2
   whatif(params, opts) { return this.call('whatif', params, opts); }
+  // @spec CAP-11#7.2
   nodepower(params = {}, opts) { return this.call('nodepower', params, opts); }
+  // @spec CAP-11#7.2
   allocate(params, opts) { return this.call('allocate', params, opts); }
+  // @spec CAP-11#7.2
   deallocate(params, opts) { return this.call('deallocate', params, opts); }
+  // @spec CAP-11#7.2
   search(params, opts) { return this.call('search', params, opts); }
+  // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
+  // @spec CAP-11#7.2
   breakdown(params, opts) { return this.call('breakdown', params, opts); }
+  // @spec CAP-11#5.3
   breakdownTree(params, opts) { return this.call('breakdown_tree', params, opts); }
+  // @spec CAP-11#7.2
   configSchema(params = {}, opts) { return this.call('config_schema', params, opts); }
+  // @spec CAP-11#7.2
   configGet(params = {}, opts) { return this.call('config_get', params, opts); }
+  // @spec CAP-11#7.2
   upgrade(params, opts) { return this.call('upgrade', params, opts); }
+  // @spec CAP-11#7.2
   cancel(id, opts) { return this.call('cancel', { id }, opts); }
+  // @spec CAP-11#7.2
   schema(type, opts) { return this.call('schema', type === undefined ? {} : { type }, opts); }
+  // @spec CAP-11#5.3
   treeLayout(treeVersion, opts) { return this.call('tree_layout', { tree_version: treeVersion }, opts); }
+  // @spec CAP-11#5.3
   treeState(params, opts) { return this.call('tree_state', params, opts); }
+  // @spec CAP-11#5.3
   nodeDetail(params, opts) { return this.call('node_detail', params, opts); }
 
   /** `hover_delta`; with `params.coalesce`, a newer call with the same key aborts the older one locally too. */
+  // @spec CAP-11#5.3
   hoverDelta(params, opts = {}) {
     const key = params?.coalesce;
     if (key === undefined) return this.call('hover_delta', params, opts);
@@ -614,15 +682,23 @@ export class Pob2Client {
       .finally(() => { if (this._coalesce.get(key) === ctl) this._coalesce.delete(key); });
   }
 
+  // @spec CAP-11#5.3
   heatmap(params, opts) { return this.call('heatmap', params, opts); }
+  // @spec CAP-11#5.3
   sessionOpen(build, opts) { return this.call('session_open', { build }, opts); }
+  // @spec CAP-11#5.3
   sessionApply(params, opts) { return this.call('session_apply', params, opts); }
+  // @spec CAP-11#5.3
   sessionUndo(session, opts) { return this.call('session_undo', { session }, opts); }
+  // @spec CAP-11#5.3
   sessionRedo(session, opts) { return this.call('session_redo', { session }, opts); }
+  // @spec CAP-11#5.3
   sessionDiff(params, opts) { return this.call('session_diff', params, opts); }
+  // @spec CAP-11#5.3
   sessionCommit(session, opts) { return this.call('session_commit', { session }, opts); }
 
   /** WebSocket only: `snapshot_changed` notifications arrive via `on('snapshot_changed', fn)`. */
+  // @spec CAP-11#5.3, CAP-11#9
   subscribe(params, opts) {
     if (this.transport !== 'ws') {
       return Promise.reject(new Pob2Error('unsupported', 'subscribe needs the WebSocket transport', { method: 'subscribe' }));
@@ -630,19 +706,24 @@ export class Pob2Client {
     return this.call('subscribe', params, opts);
   }
 
+  // @spec CAP-11#7.2
   shutdown(opts) { return this.call('shutdown', {}, opts); }
 }
 
+// @spec CAP-11#7.2
 function buildParams(build) { return build === undefined || build === null ? {} : { build }; }
 
 // ---- CAP-12 §12 ParityReport validation ------------------------------------
 
 const TOLERANCE_CLASSES = new Set(['exact', 'float', 'iterative']);
 
+// @spec CAP-12#12
 function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+// @spec CAP-12#12
 function isNumOrNull(v) { return v === null || (typeof v === 'number' && Number.isFinite(v)); }
 
 /** Overall verdict (`green` | `red`) of a report's `verdict` section, which may be a string or an object. */
+// @spec CAP-12#12
 export function reportVerdict(v) {
   if (typeof v === 'string') return v;
   if (isObj(v)) return v.status ?? v.verdict ?? v.result ?? null;
@@ -654,6 +735,7 @@ export function reportVerdict(v) {
  * `{ok: false, errors: [{path, message}]}` (JSON paths like `$.entries[2].metrics[0].verdict`).
  * Unknown fields are tolerated (changes within pob2-parity/1 are additive).
  */
+// @spec CAP-12#12
 export function validateParityReport(r) {
   const errors = [];
   const err = (path, message) => { if (errors.length < 50) errors.push({ path, message }); };

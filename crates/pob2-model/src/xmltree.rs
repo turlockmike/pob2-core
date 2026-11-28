@@ -10,10 +10,12 @@ use quick_xml::Reader;
 /// Deeper nesting is rejected (no PoB save comes close; protects recursion in Drop/write).
 pub const MAX_DEPTH: usize = 256;
 
+// @spec CAP-02#6.2
 fn malformed(msg: impl Into<String>, pos: u64) -> ImportError {
     ImportError::new("import.xml_malformed", "xml", msg).at(format!("byte {pos}"))
 }
 
+// @spec CAP-02#6.2
 fn element_from(start: &BytesStart<'_>, pos: u64) -> Result<XmlElement, ImportError> {
     let name = std::str::from_utf8(start.name().as_ref()).map_err(|_| malformed("element name is not UTF-8", pos))?.to_owned();
     let mut el = XmlElement::new(name);
@@ -27,6 +29,7 @@ fn element_from(start: &BytesStart<'_>, pos: u64) -> Result<XmlElement, ImportEr
 }
 
 /// Parse a complete document and return its single root element.
+// @spec CAP-02#6.2
 pub fn parse(text: &str) -> Result<XmlElement, ImportError> {
     let mut reader = Reader::from_str(text);
     reader.config_mut().trim_text(false);
@@ -79,6 +82,7 @@ pub fn parse(text: &str) -> Result<XmlElement, ImportError> {
     root.ok_or_else(|| malformed("no root element", 0))
 }
 
+// @spec CAP-02#6.2
 fn push_text(stack: &mut [XmlElement], s: &str, after_root: bool, pos: u64) -> Result<(), ImportError> {
     if s.trim().is_empty() {
         return Ok(());
@@ -98,6 +102,7 @@ fn push_text(stack: &mut [XmlElement], s: &str, after_root: bool, pos: u64) -> R
 }
 
 /// Name of the first element in `text` (skipping declaration, comments, doctype), if the prefix parses.
+// @spec CAP-02#6.2
 pub fn root_name(text: &str) -> Result<Option<String>, ImportError> {
     let mut reader = Reader::from_str(text);
     loop {
@@ -119,6 +124,7 @@ pub fn root_name(text: &str) -> Result<Option<String>, ImportError> {
 // Writer
 // ---------------------------------------------------------------------------
 
+// @spec CAP-02#7
 pub fn escape_attr(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
@@ -134,6 +140,7 @@ pub fn escape_attr(s: &str, out: &mut String) {
     }
 }
 
+// @spec CAP-02#7
 pub fn escape_text(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
@@ -146,6 +153,7 @@ pub fn escape_text(s: &str, out: &mut String) {
     }
 }
 
+// @spec CAP-02#7
 fn indent(out: &mut String, depth: usize) {
     for _ in 0..depth {
         out.push('\t');
@@ -154,6 +162,7 @@ fn indent(out: &mut String, depth: usize) {
 
 /// Write `el` at `depth` (tab indentation). Elements holding text are written inline so the
 /// text survives a re-parse unchanged.
+// @spec CAP-02#7
 pub fn write_element(el: &XmlElement, depth: usize, out: &mut String) {
     indent(out, depth);
     out.push('<');
@@ -201,6 +210,7 @@ mod tests {
     use super::*;
 
     #[test]
+    // @spec CAP-02#6.2, CAP-02#7, CAP-02#11.2
     fn parse_and_write_round_trip() {
         let src = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c --><Root a=\"1 &amp; 2\" b=\"x&#10;y\">\n\t<Child/>\n\t<Text>line1\nline2 &lt;tag&gt;</Text>\n</Root>\n";
         let root = parse(src).unwrap();
@@ -214,6 +224,7 @@ mod tests {
     }
 
     #[test]
+    // @spec CAP-02#6.2, CAP-02#9, CAP-02#11.6
     fn malformed_inputs_are_errors() {
         for bad in [
             "",

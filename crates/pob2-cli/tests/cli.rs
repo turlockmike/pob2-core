@@ -11,14 +11,17 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
+// @spec CAP-11#6
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
+// @spec CAP-11#6
 fn pack_path() -> String {
     repo().join("packs/poe2-0_5.pack").display().to_string()
 }
 
+// @spec CAP-11#6
 fn pob2(args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_pob2"));
     c.current_dir(repo()).args(args).env_remove("POB2_PACK");
@@ -26,6 +29,7 @@ fn pob2(args: &[&str]) -> Command {
 }
 
 /// Run to completion with the repo pack: `(exit code, stdout, stderr)`.
+// @spec CAP-11#6
 fn run(args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
     let mut full: Vec<&str> = args.to_vec();
     let pp = pack_path();
@@ -33,6 +37,7 @@ fn run(args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
     run_raw(&full, stdin)
 }
 
+// @spec CAP-11#6
 fn run_raw(args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
     let mut c = pob2(args);
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -47,17 +52,20 @@ fn run_raw(args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
     (out.status.code().unwrap_or(-1), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
 }
 
+// @spec CAP-11#6.3
 fn json_out(s: &str) -> Value {
     assert!(s.ends_with('\n') && !s.ends_with("\r\n"), "stdout must end with LF: {s:?}");
     assert_eq!(s.trim_end().lines().count(), 1, "one compact JSON line: {s}");
     serde_json::from_str(s).unwrap_or_else(|e| panic!("{e}: {s}"))
 }
 
+// @spec CAP-12#6.3.1
 fn oracle(id: &str) -> Value {
     let snap: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("fixtures/snapshots/moonlaif.phase0.oracle.json")).unwrap()).unwrap();
     snap["queries"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap()["outputs"].clone()
 }
 
+// @spec CAP-12#6.4
 fn moonlaif() -> String {
     std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap()
 }
@@ -72,6 +80,7 @@ const UNRESOLVED_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Wi
 // One-shot commands
 // ---------------------------------------------------------------------------
 
+// @spec CAP-11#6, CAP-11#6.2, CAP-11#6.3
 #[test]
 fn version_and_help() {
     let (code, out, _) = run(&["--version"], None);
@@ -86,6 +95,7 @@ fn version_and_help() {
     assert!(out.contains("pob2 serve"));
 }
 
+// @spec CAP-11#6.2, CAP-11#6.3, CAP-11#15.2
 #[test]
 fn info_groups_inspect_match_the_oracle() {
     let path = "fixtures/moonlaif.char.json";
@@ -113,6 +123,7 @@ fn info_groups_inspect_match_the_oracle() {
     assert_eq!(i["gems"].as_array().unwrap().len(), 57);
 }
 
+// @spec CAP-11#6.1, CAP-11#6.3, CAP-11#9
 #[test]
 fn stdin_input_and_structured_import_errors() {
     let (code, out, _) = run(&["info", "-"], Some(&moonlaif()));
@@ -131,6 +142,7 @@ fn stdin_input_and_structured_import_errors() {
     assert_eq!(json_out(&out)["error"]["data"]["code"], "import.unknown_format");
 }
 
+// @spec CAP-11#6.3, README#5.3
 #[test]
 fn diagnostics_levels_filter_output() {
     let count = |lvl: &str| {
@@ -144,6 +156,7 @@ fn diagnostics_levels_filter_output() {
     assert!(warn <= full);
 }
 
+// @spec CAP-11#6.1, CAP-11#6.3, CAP-11#13
 #[test]
 fn usage_errors_exit_2_on_stderr() {
     for args in [&[][..], &["frobnicate"][..], &["info"][..], &["info", "a", "b"][..], &["--bogus"][..], &["pack"][..], &["schema", "a", "b"][..]] {
@@ -160,6 +173,7 @@ fn usage_errors_exit_2_on_stderr() {
     assert!(err.contains("running server"));
 }
 
+// @spec CAP-11#6.2, CAP-11#10.3, CAP-11#10.3.1, CAP-11#9
 #[test]
 fn pack_which_list_and_not_found() {
     let (code, out, _) = run(&["pack", "which"], None);
@@ -193,6 +207,7 @@ fn pack_which_list_and_not_found() {
     assert_eq!(json_out(&out)["error"]["code"], "pack");
 }
 
+// @spec CAP-11#6.2, CAP-11#5.1, CAP-11#15.4
 #[test]
 fn schema_command() {
     let (code, out, _) = run(&["schema"], None);
@@ -223,6 +238,7 @@ struct Server {
     err: Receiver<String>,
 }
 
+// @spec CAP-11#7.1
 fn lines(r: impl std::io::Read + Send + 'static) -> Receiver<String> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -237,6 +253,7 @@ fn lines(r: impl std::io::Read + Send + 'static) -> Receiver<String> {
 }
 
 impl Server {
+    // @spec CAP-11#7.1
     fn start(args: &[&str]) -> Server {
         let pp = pack_path();
         let mut full = args.to_vec();
@@ -249,19 +266,23 @@ impl Server {
         let stdin = child.stdin.take();
         Server { child, stdin, out, err }
     }
+    // @spec CAP-11#7.1
     fn line(rx: &Receiver<String>) -> Value {
         let l = rx.recv_timeout(Duration::from_secs(30)).expect("server line");
         serde_json::from_str(&l).unwrap_or_else(|e| panic!("{e}: {l}"))
     }
+    // @spec CAP-11#7.1
     fn send_raw(&mut self, s: &str) {
         let w = self.stdin.as_mut().unwrap();
         w.write_all(s.as_bytes()).unwrap();
         w.flush().unwrap();
     }
+    // @spec CAP-11#7.1
     fn call(&mut self, v: Value) -> Value {
         self.send_raw(&format!("{v}\n"));
         Server::line(&self.out)
     }
+    // @spec CAP-11#7.1
     fn wait(&mut self) -> i32 {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -273,6 +294,7 @@ impl Server {
         }
     }
     /// HTTP ready record → (addr, token, record).
+    // @spec CAP-11#7.1
     fn http_ready(&self) -> (SocketAddr, String, Value) {
         let r = Server::line(&self.err);
         assert_eq!(r["ready"], true, "{r}");
@@ -282,17 +304,20 @@ impl Server {
 }
 
 impl Drop for Server {
+    // @spec CAP-11#7.1
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
+// @spec CAP-11#7.1
 fn result(r: &Value) -> &Value {
     assert!(r.get("error").is_none(), "unexpected error: {r}");
     &r["result"]
 }
 
+// @spec CAP-11#9
 fn err_code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_else(|| panic!("expected error: {r}"))
 }
@@ -301,6 +326,7 @@ fn err_code(r: &Value) -> &str {
 // stdio
 // ---------------------------------------------------------------------------
 
+// @spec CAP-11#7.1, CAP-11#7.2, CAP-11#5.2, CAP-11#9, CAP-11#11, CAP-11#15.3
 #[test]
 fn stdio_server_phase0_session() {
     let mut s = Server::start(&["serve"]);
@@ -405,6 +431,7 @@ fn stdio_server_phase0_session() {
     assert_eq!(s.wait(), 0);
 }
 
+// @spec CAP-11#7.1
 #[test]
 fn stdio_eof_ends_the_server() {
     let mut s = Server::start(&["serve", "--stdio"]);
@@ -417,12 +444,14 @@ fn stdio_eof_ends_the_server() {
 // Loopback HTTP + WebSocket
 // ---------------------------------------------------------------------------
 
+// @spec CAP-11#7.1
 fn scratch(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("pob2-cli-test-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d.join(name)
 }
 
+// @spec CAP-11#7.1, CAP-11#9, CAP-11#5.2, CAP-13#5, CAP-11#15.8
 #[test]
 fn http_auth_guards_rpc_ws_fixtures_and_report() {
     let report = scratch("report.json");
@@ -517,6 +546,7 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     assert_eq!(s.wait(), 0);
 }
 
+// @spec CAP-11#12, CAP-11#13
 #[test]
 fn http_bind_errors() {
     for addr in ["0.0.0.0:0", "192.168.1.10:8080", "example.com:80"] {
@@ -536,6 +566,7 @@ fn http_bind_errors() {
 // Unix domain socket
 // ---------------------------------------------------------------------------
 
+// @spec CAP-11#7.1, CAP-11#12
 #[cfg(unix)]
 #[test]
 fn unix_socket_mode_stale_in_use_and_cleanup() {
@@ -589,6 +620,7 @@ fn unix_socket_mode_stale_in_use_and_cleanup() {
 // UI launcher
 // ---------------------------------------------------------------------------
 
+// @spec CAP-13#5, CAP-13#6.6, CAP-11#10.1
 #[cfg(feature = "ui")]
 #[test]
 fn ui_serves_embedded_bundle_preloaded_builds_corpus_and_report() {
@@ -625,6 +657,7 @@ fn ui_serves_embedded_bundle_preloaded_builds_corpus_and_report() {
     assert_eq!(s.wait(), 0);
 }
 
+// @spec CAP-13#5, CAP-13#6.6, CAP-11#6.1, CAP-11#12
 #[cfg(feature = "ui")]
 #[test]
 fn ui_rejects_bad_inputs() {
@@ -641,6 +674,7 @@ fn ui_rejects_bad_inputs() {
     assert!(err.contains("cli.non_loopback_bind"));
 }
 
+// @spec CAP-13#5, CAP-11#10.1, CAP-11#9
 #[cfg(not(feature = "ui"))]
 #[test]
 fn ui_is_unsupported_without_the_feature() {
@@ -655,6 +689,7 @@ fn ui_is_unsupported_without_the_feature() {
 // Self-test
 // ---------------------------------------------------------------------------
 
+// @spec CAP-11#11, CAP-11#15.8
 #[test]
 fn selftest_passes_every_check() {
     let (code, out, _) = run(&["--selftest"], None);

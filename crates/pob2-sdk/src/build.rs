@@ -5,6 +5,7 @@ use crate::results::*;
 use pob2_model::{BuildDoc, ConfigValue, SourceFormat};
 
 /// v0 `info.source` for a document's input format.
+// @spec CAP-11#6.2, CAP-11#7.2
 pub fn source_label(source: SourceFormat) -> &'static str {
     match source {
         SourceFormat::Xml => "xml",
@@ -14,6 +15,7 @@ pub fn source_label(source: SourceFormat) -> &'static str {
 }
 
 /// `info` for `doc`. `load_ms` is the import time; `pack_hash` the pack it resolved against.
+// @spec CAP-11#6.2, CAP-11#7.2
 pub fn info(doc: &BuildDoc, identity: Identity, load_ms: f64, pack_hash: Option<&str>) -> InfoResult {
     let main = doc.selection.main_socket_group;
     InfoResult {
@@ -35,6 +37,7 @@ pub fn info(doc: &BuildDoc, identity: Identity, load_ms: f64, pack_hash: Option<
 }
 
 /// `groups` for `doc` (oracle shape: `label`/`slot` are `""` when absent).
+// @spec CAP-11#6.2, CAP-11#7.2
 pub fn groups(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> GroupsResult {
     let main = doc.selection.main_socket_group as usize;
     GroupsResult {
@@ -59,6 +62,7 @@ pub fn groups(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> Gr
     }
 }
 
+// @spec CAP-11#6.2, CAP-11#7.2
 fn config_json(v: &ConfigValue) -> serde_json::Value {
     match v {
         ConfigValue::Bool(b) => serde_json::Value::Bool(*b),
@@ -68,6 +72,7 @@ fn config_json(v: &ConfigValue) -> serde_json::Value {
 }
 
 /// `inspect` for `doc`: every pack reference with its resolution status, plus all diagnostics.
+// @spec CAP-11#6.2, CAP-11#7.2
 pub fn inspect(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> InspectResult {
     let mut items = Vec::new();
     let mut runes = Vec::new();

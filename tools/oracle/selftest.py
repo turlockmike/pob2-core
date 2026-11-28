@@ -48,12 +48,14 @@ PINNED_14 = [
 results = []
 
 
+# @spec CAP-12#16.3
 def check(name, cond, detail=""):
     results.append(bool(cond))
     print(f"{'PASS' if cond else 'FAIL'} {name}" + (f"  ({detail})" if detail and not cond else ""))
     return bool(cond)
 
 
+# @spec README#5.5
 def close(a, b, rel=1e-9):
     """README §5.5 `float` class; integer-valued baseline numbers must match exactly."""
     if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
@@ -63,11 +65,13 @@ def close(a, b, rel=1e-9):
     return abs(a - b) <= rel * max(1.0, abs(b))
 
 
+# @spec CAP-12#4
 def lua14(x):
     """LuaJIT tostring() spelling of a number (%.14g)."""
     return "%.14g" % x
 
 
+# @spec CAP-12#6.4
 def get(d, path):
     for k in path:
         d = d[k]
@@ -75,6 +79,7 @@ def get(d, path):
 
 
 # ---------------------------------------------------------------- layout + corpus
+# @spec CAP-12#4
 def test_layout(corpus):
     check("ORACLE_DIR is <repo>/tools/oracle", pob2core.ORACLE_DIR == os.path.join(ROOT, "tools", "oracle"))
     check("LUA_DIR has server.lua and pob2core/init.lua",
@@ -88,6 +93,7 @@ def test_layout(corpus):
     check("corpus pins the same fork commit", corpus["fork"]["commit"] == PINNED_COMMIT)
 
 
+# @spec CAP-12#5, CAP-12#6.1
 def test_corpus(corpus):
     e = S.corpus_entry(corpus, "moonlaif")
     char = json.load(open(CHAR))["character"]
@@ -108,6 +114,7 @@ def test_corpus(corpus):
 
 
 # ---------------------------------------------------------------- live oracle, v0 mode
+# @spec CAP-12#4, CAP-12#6.3, CAP-12#6.4, CAP-12#16.3
 def test_oracle(entry, base):
     os.chdir("/")  # path resolution must not depend on the caller's cwd
     try:
@@ -175,6 +182,7 @@ def test_oracle(entry, base):
 
 
 # ---------------------------------------------------------------- snapshot file
+# @spec CAP-12#4, CAP-12#5, CAP-12#11, CAP-12#6.4
 def test_snapshot(entry, recapture):
     if not check("snapshot file exists", os.path.isfile(SNAP_PATH), SNAP_PATH):
         return
@@ -217,6 +225,7 @@ def test_snapshot(entry, recapture):
         check("live capture content_sha256 matches stored", live["content_sha256"] == snap["content_sha256"])
 
 
+# @spec CAP-12#16.3
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split("\n", 2)[2])

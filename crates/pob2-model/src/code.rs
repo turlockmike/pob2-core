@@ -22,11 +22,13 @@ const URL_SAFE_LENIENT: GeneralPurpose = GeneralPurpose::new(
 const URL_SAFE_PADDED: GeneralPurpose = GeneralPurpose::new(&alphabet::URL_SAFE, GeneralPurposeConfig::new().with_encode_padding(true));
 
 /// True if `c` may appear in a share code (base64url alphabet, standard `+`/`/`, padding).
+// @spec CAP-02#5
 pub fn is_code_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=')
 }
 
 /// Decode a share code to the bytes of the XML it carries.
+// @spec CAP-02#5
 pub fn decode_bytes(code: &str) -> Result<Vec<u8>, ImportError> {
     let cleaned: String = code
         .chars()
@@ -59,12 +61,14 @@ pub fn decode_bytes(code: &str) -> Result<Vec<u8>, ImportError> {
 }
 
 /// Decode a share code to XML text.
+// @spec CAP-02#5
 pub fn decode(code: &str) -> Result<String, ImportError> {
     let bytes = decode_bytes(code)?;
     String::from_utf8(bytes).map_err(|_| ImportError::new("import.code_inflate_failed", "code", "inflated build code is not UTF-8"))
 }
 
 /// Encode XML text as a share code (deflate → base64url, no line breaks).
+// @spec CAP-02#5, CAP-02#7
 pub fn encode(xml: &str) -> String {
     let mut enc = ZlibEncoder::new(Vec::with_capacity(xml.len() / 4), Compression::default());
     // Writing into a Vec cannot fail.
@@ -78,6 +82,7 @@ mod tests {
     use super::*;
 
     #[test]
+    // @spec CAP-02#5, CAP-02#7, CAP-02#11.4
     fn round_trip_is_byte_exact() {
         let xml = "<?xml version=\"1.0\"?>\n<PathOfBuilding2><Build level=\"97\"/>ünïcödé</PathOfBuilding2>";
         let code = encode(xml);
@@ -91,6 +96,7 @@ mod tests {
     }
 
     #[test]
+    // @spec CAP-02#5, CAP-02#9, CAP-02#11.6
     fn malformed_codes_are_errors() {
         assert_eq!(decode("").unwrap_err().code, "import.unknown_format");
         assert_eq!(decode("!!!").unwrap_err().code, "import.code_inflate_failed");

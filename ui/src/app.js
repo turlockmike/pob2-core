@@ -12,6 +12,7 @@ import {
 // ---------------------------------------------------------------------------
 
 /** Split a URL fragment into the launch token and the remaining params. */
+// @spec CAP-13#6.6
 export function parseFragment(hash) {
   const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
   const token = params.get('token');
@@ -20,6 +21,7 @@ export function parseFragment(hash) {
 }
 
 /** Round a plain decimal string half-even to `prec` fractional digits (presentation only). */
+// @spec CAP-13#6.2
 export function roundHalfEven(str, prec) {
   let s = String(str);
   const neg = s.startsWith('-');
@@ -54,6 +56,7 @@ export function roundHalfEven(str, prec) {
  * CAP-13 §6.2 display rule: integers as given; floats rounded half-even to `prec`;
  * null / non-finite → "—". Never changes the underlying value.
  */
+// @spec CAP-13#6.2
 export function fmtNum(v, prec = 2) {
   if (v === null || v === undefined) return '—';
   if (typeof v !== 'number') return String(v);
@@ -65,17 +68,20 @@ export function fmtNum(v, prec = 2) {
 }
 
 /** Full-precision rendering for tooltips/copy (17 significant digits). */
+// @spec CAP-13#6.2
 export function fullNum(v) {
   return typeof v === 'number' && Number.isFinite(v) && !Number.isInteger(v) ? v.toPrecision(17) : String(v);
 }
 
 /** Exact shortest round-trip rendering (parity viewer: precision is the point). */
+// @spec CAP-13#6.2
 export function exactNum(v) {
   if (v === null || v === undefined) return '—';
   return typeof v === 'number' ? String(v) : JSON.stringify(v);
 }
 
 /** CAP-02 sniffing, mirrored for the paste box: `<` ⇒ xml, JSON object/array ⇒ json, else share code. */
+// @spec CAP-13#5
 export function sniffFormat(text) {
   const t = String(text ?? '').replace(/^﻿/, '').trimStart();
   if (t.startsWith('<')) return 'xml';
@@ -86,6 +92,7 @@ export function sniffFormat(text) {
 export const SEVERITIES = ['error', 'warning', 'info'];
 
 /** Filter diagnostics by `{severities: Set, code, cap, text}`; never aggregates. */
+// @spec CAP-13#6.5
 export function filterDiagnostics(list, f = {}) {
   const code = (f.code ?? '').toLowerCase();
   const text = (f.text ?? '').toLowerCase();
@@ -96,11 +103,13 @@ export function filterDiagnostics(list, f = {}) {
 }
 
 /** Subjects that carry at least one error-severity diagnostic (CAP-13 §6.5 "untrustworthy"). */
+// @spec CAP-13#6.5
 export function untrustworthySubjects(list) {
   return new Set(list.filter((d) => d.severity === 'error').map((d) => String(d.subject)));
 }
 
 /** True when a table row refers to one of `subjects` (`item:Weapon 1` matches slot `Weapon 1`). */
+// @spec CAP-13#6.5
 export function rowIsUntrustworthy(row, subjects) {
   if (!subjects.size || !row || typeof row !== 'object') return false;
   const bare = new Set([...subjects].map((s) => (s.includes(':') ? s.slice(s.indexOf(':') + 1) : s)));
@@ -113,12 +122,14 @@ export function rowIsUntrustworthy(row, subjects) {
 }
 
 /** Group diagnostics by code → [[code, [diag…]]] in first-seen order. */
+// @spec CAP-13#6.5
 export function groupByCode(list) {
   const m = new Map();
   for (const d of list) { if (!m.has(d.code)) m.set(d.code, []); m.get(d.code).push(d); }
   return [...m.entries()];
 }
 
+// @spec CAP-13#5, CAP-12#12
 function entryRef(e, i) {
   const input = e.input ?? e;
   const query = input.query ?? e.query;
@@ -130,6 +141,7 @@ function entryRef(e, i) {
 }
 
 /** One row per (entry, variant, query, metric) of a validated ParityReport. */
+// @spec CAP-13#5, CAP-12#12
 export function flattenParity(report) {
   const rows = [];
   (report.entries ?? []).forEach((e, i) => {
@@ -145,6 +157,7 @@ export function flattenParity(report) {
 }
 
 /** Filter parity rows by `{verdict, class, entry, path}` (exact match except path substring). */
+// @spec CAP-13#5
 export function filterParityRows(rows, f = {}) {
   const path = (f.path ?? '').toLowerCase();
   return rows.filter((r) => (!f.verdict || r.verdict === f.verdict)
@@ -154,6 +167,7 @@ export function filterParityRows(rows, f = {}) {
 }
 
 /** Count-like coverage value: a number as given, an array's length, or an object's `count`. */
+// @spec CAP-13#5, CAP-12#12
 export function coverageCount(v) {
   if (typeof v === 'number') return v;
   if (Array.isArray(v)) return v.length;
@@ -179,6 +193,7 @@ export const PANELS = [
 ];
 
 /** Panel state from capabilities: `ready` or `unavailable(feature)`. */
+// @spec CAP-13#6.7, CAP-13#7
 export function panelState(panel, caps) {
   if (!panel.feature) return { state: 'ready' };
   const ok = !!caps && Array.isArray(caps.features) && caps.features.includes(panel.feature);
@@ -189,6 +204,7 @@ export function panelState(panel, caps) {
 // DOM helpers
 // ---------------------------------------------------------------------------
 
+// @spec CAP-13#6.1
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
@@ -203,6 +219,7 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
+// @spec CAP-13#6.1
 function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
@@ -211,9 +228,12 @@ function append(el, children) {
   return el;
 }
 
+// @spec CAP-13#6.1
 const badge = (text, kind) => h('span', { class: `badge ${kind ?? ''}` }, text);
+// @spec CAP-13#6.1, CAP-13#6.2
 const num = (v, prec = 2) => h('span', { class: 'num', title: typeof v === 'number' ? fullNum(v) : null }, fmtNum(v, prec));
 
+// @spec CAP-13#6.1, CAP-13#6.2
 function cell(v, key) {
   if (key && /^(status|resolution)$/.test(key) && typeof v === 'string') {
     return badge(v, /^(resolved|ok|parsed)$/.test(v) ? 'ok' : /unresolved|unknown|missing|unparsed|error/.test(v) ? 'bad' : 'warn');
@@ -227,11 +247,13 @@ function cell(v, key) {
   return String(v);
 }
 
+// @spec CAP-13#6.1
 function kvTable(obj, keys) {
   const ks = keys ?? Object.keys(obj);
   return h('table', { class: 'kv' }, h('tbody', null, ks.filter((k) => obj[k] !== undefined).map((k) => h('tr', null, h('th', null, k), h('td', null, cell(obj[k], k))))));
 }
 
+// @spec CAP-13#6.1, CAP-13#6.5
 function rowsTable(rows, opts = {}) {
   const cols = opts.columns ?? [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : ['value'])))];
   return h('table', { class: 'grid' },
@@ -244,6 +266,7 @@ function rowsTable(rows, opts = {}) {
     })));
 }
 
+// @spec CAP-13#6.1
 function section(title, ...body) {
   return h('section', { class: 'card' }, h('h2', null, title), ...body);
 }
@@ -271,6 +294,7 @@ const S = {
   busy: '',
 };
 
+// @spec CAP-13#6.5
 function uiDiag(code, severity, subject, message, data) {
   const d = { code, severity, cap: 'CAP-13', subject, message, origin: 'ui' };
   if (data !== undefined) d.data = data;
@@ -279,21 +303,25 @@ function uiDiag(code, severity, subject, message, data) {
   (severity === 'error' ? console.error : console.info)(`[${code}] ${subject}: ${message}`);
 }
 
+// @spec CAP-13#5
 function tabLabel(t) {
   const i = t.info ?? {};
   const who = [i.class, i.ascendancy].filter(Boolean).join('/');
   return `${t.label}${who ? ` · ${who}` : ''}${i.level !== undefined ? ` ${i.level}` : ''}`;
 }
 
+// @spec CAP-13#6.5
 function tabDiags(t) {
   return Object.entries(t.diagsBy).flatMap(([method, list]) => list.map((d) => ({ ...d, origin: `${t.label} · ${method}` })));
 }
 
+// @spec CAP-13#6.5
 function allDiags() {
   const tabs = S.diagF.scope === 'active' && S.tabs[S.active] ? [S.tabs[S.active]] : S.tabs;
   return [...S.uiDiags, ...tabs.flatMap(tabDiags)];
 }
 
+// @spec CAP-13#6.5
 function record(tab, method, result) {
   tab.diagsBy[method] = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
 }
@@ -302,6 +330,7 @@ function record(tab, method, result) {
 // SDK interactions
 // ---------------------------------------------------------------------------
 
+// @spec CAP-13#6.5, CAP-11#5.5
 async function guarded(label, fn) {
   S.busy = label; render();
   try { return await fn(); } catch (e) {
@@ -312,6 +341,7 @@ async function guarded(label, fn) {
   } finally { S.busy = ''; render(); }
 }
 
+// @spec CAP-13#5
 async function refreshTab(tab) {
   const c = S.client;
   const [info, inspect, groups] = await Promise.allSettled([c.info(tab.build_id), c.inspect(tab.build_id), c.groups(tab.build_id)]);
@@ -321,6 +351,7 @@ async function refreshTab(tab) {
   }
 }
 
+// @spec CAP-13#5
 function openTab(buildId, label, loadResult) {
   let tab = S.tabs.find((t) => t.build_id === buildId);
   if (!tab) {
@@ -332,6 +363,7 @@ function openTab(buildId, label, loadResult) {
   return tab;
 }
 
+// @spec CAP-13#5
 async function loadBuild(text, format, name) {
   const fmt = format === 'auto' || !format ? sniffFormat(text) : format;
   await guarded(`load ${name || fmt}`, async () => {
@@ -345,11 +377,13 @@ async function loadBuild(text, format, name) {
   });
 }
 
+// @spec CAP-13#5
 async function refreshServerBuilds() {
   if (!S.client?.supports('builds')) return;
   try { S.serverBuilds = (await S.client.builds()).builds ?? []; } catch (e) { if (!e?.stale) S.serverBuilds = []; }
 }
 
+// @spec CAP-13#5
 async function closeTab(i) {
   const tab = S.tabs[i];
   if (!tab) return;
@@ -360,10 +394,12 @@ async function closeTab(i) {
   render();
 }
 
+// @spec CAP-13#5
 async function runSelftest() {
   await guarded('selftest', async () => { S.selftest = await S.client.selftest(); });
 }
 
+// @spec CAP-13#7
 function onLost(detail) {
   if (S.conn === 'lost') return;
   S.conn = 'lost';
@@ -373,6 +409,7 @@ function onLost(detail) {
   render();
 }
 
+// @spec CAP-13#7, CAP-13#6.7, CAP-11#5.2
 async function connect() {
   S.conn = 'connecting'; render();
   const c = S.client;
@@ -413,6 +450,7 @@ async function connect() {
   render();
 }
 
+// @spec CAP-13#5
 async function loadFixtures() {
   try {
     const f = await S.client.getJson('/fixtures');
@@ -421,6 +459,7 @@ async function loadFixtures() {
   } catch { S.fixtures = null; }
 }
 
+// @spec CAP-13#5, CAP-13#7
 async function loadServerReport() {
   try {
     const r = await S.client.getJson('/report.json');
@@ -430,6 +469,7 @@ async function loadServerReport() {
   }
 }
 
+// @spec CAP-13#5
 async function loadFixture(entry) {
   const id = entry.id ?? entry.path ?? entry.file;
   await guarded(`fixture ${id}`, async () => {
@@ -440,6 +480,7 @@ async function loadFixture(entry) {
   });
 }
 
+// @spec CAP-13#5, CAP-13#7, CAP-12#12
 function setParityReport(report, source) {
   const v = validateParityReport(report);
   S.parity.source = source;
@@ -456,12 +497,14 @@ function setParityReport(report, source) {
   render();
 }
 
+// @spec CAP-13#7
 function packMismatch(report) {
   const rh = report?.header?.pack_hash;
   if (!S.caps || !rh || rh === S.caps.pack_hash) return null;
   return `report pack ${rh} ≠ loaded pack ${S.caps.pack_hash}; Explain links disabled`;
 }
 
+// @spec CAP-13#5
 function readFile(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -475,6 +518,7 @@ function readFile(file) {
 // Views
 // ---------------------------------------------------------------------------
 
+// @spec CAP-13#5
 function viewImport() {
   const ready = S.conn === 'ready';
   const fileInput = h('input', { type: 'file', multiple: true, accept: '.xml,.json,.txt,.pob', disabled: !ready,
@@ -521,6 +565,7 @@ function viewImport() {
   ];
 }
 
+// @spec CAP-13#6.5
 function trustBadge(tab) {
   const errs = tabDiags(tab).filter((d) => d.severity === 'error');
   return errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok');
@@ -529,6 +574,7 @@ function trustBadge(tab) {
 const INFO_KEYS = ['class', 'ascendancy', 'level', 'treeVersion', 'allocatedNodes', 'mainSocketGroup', 'mainSkill', 'source', 'load_ms', 'name', 'build_id', 'snapshot_id', 'pack_hash', 'schema'];
 const META_KEYS = new Set(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision']);
 
+// @spec CAP-13#5, CAP-13#6.5
 function viewInfo() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Info & inspect', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -559,6 +605,7 @@ function viewInfo() {
   return out;
 }
 
+// @spec CAP-13#6.5
 function diagTable(list, withOrigin = true) {
   const subjects = untrustworthySubjects(list);
   return h('table', { class: 'grid diags' },
@@ -573,6 +620,7 @@ function diagTable(list, withOrigin = true) {
       withOrigin ? h('td', { class: 'muted' }, d.origin ?? '') : null))));
 }
 
+// @spec CAP-13#6.5
 function viewDiagnostics() {
   const f = S.diagF;
   const all = allDiags();
@@ -592,6 +640,7 @@ function viewDiagnostics() {
     controls, shown.length ? diagTable(shown) : h('p', { class: 'muted' }, 'No diagnostics match.'))];
 }
 
+// @spec CAP-13#5, CAP-13#7
 function viewParity() {
   const P = S.parity;
   const fileInput = h('input', { type: 'file', accept: '.json,application/json',
@@ -699,6 +748,7 @@ function viewParity() {
   return out;
 }
 
+// @spec CAP-13#5
 async function explain(row) {
   await guarded(`explain ${row.path}`, async () => {
     const r = await S.client.breakdownTree(row.explain);
@@ -707,6 +757,7 @@ async function explain(row) {
   });
 }
 
+// @spec CAP-13#5
 function viewAbout() {
   const caps = S.caps ?? S.rejectedCaps;
   const sdk = { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL, transport: S.client?.transport ?? '' };
@@ -729,6 +780,7 @@ function viewAbout() {
   return out;
 }
 
+// @spec CAP-13#6.7
 function viewFuture(p) {
   const st = panelState(p, S.caps);
   if (st.state === 'unavailable') {
@@ -749,6 +801,7 @@ const CONN_TEXT = {
   unauthorized: ['unauthorized', 'bad'], lost: ['ui.connection_lost', 'bad'], offline: ['server unreachable', 'bad'],
 };
 
+// @spec CAP-13#6.7, CAP-13#7
 function render() {
   if (typeof document === 'undefined') return;
   const [text, kind] = CONN_TEXT[S.conn];
@@ -802,6 +855,7 @@ function render() {
 // Boot
 // ---------------------------------------------------------------------------
 
+// @spec CAP-13#6.6
 function main() {
   const { token, params, rest } = parseFragment(location.hash);
   // Remove the token from the address bar and history (CAP-13 §6.6); keep other fragment params.

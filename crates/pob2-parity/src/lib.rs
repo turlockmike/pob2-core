@@ -53,15 +53,18 @@ pub struct RunOutput {
 }
 
 impl RunOutput {
+    // @spec CAP-12#12
     pub fn green(&self) -> bool {
         self.validation.is_ok() && self.report.verdict.status() == VerdictStatus::Green
     }
 }
 
+// @spec CAP-12#7.2
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+// @spec CAP-12#5
 fn read_json(p: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", p.display()))
@@ -69,6 +72,7 @@ fn read_json(p: &Path) -> Result<Value, String> {
 
 /// Resolve a corpus-relative path: as given, else relative to the corpus's repository root
 /// (`<root>/fixtures/corpus.json` ⇒ `<root>`), else relative to the corpus directory.
+// @spec CAP-12#6.1
 fn resolve(corpus: &Path, rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     let dir = corpus.parent().unwrap_or(Path::new("."));
@@ -83,6 +87,7 @@ fn resolve(corpus: &Path, rel: &str) -> Option<PathBuf> {
 #[derive(Default)]
 struct Codes(BTreeSet<String>);
 
+// @spec CAP-12#12
 fn kind_of(v: &Value) -> &'static str {
     match v {
         Value::Number(_) => "number",
@@ -95,6 +100,7 @@ fn kind_of(v: &Value) -> &'static str {
 }
 
 /// `exact` comparison (CAP-12 §7.1): numbers equal as f64, everything else by JSON equality.
+// @spec CAP-12#7.1, README#5.5
 pub fn compare_exact(path: &str, rust: Option<&Value>, oracle: Option<&Value>, explain_build: &str) -> (ParityMetric, Option<&'static str>) {
     let mut m = ParityMetric {
         path: path.to_owned(),
@@ -130,6 +136,7 @@ pub fn compare_exact(path: &str, rust: Option<&Value>, oracle: Option<&Value>, e
     (m, code)
 }
 
+// @spec CAP-12#12
 fn push(metrics: &mut Vec<ParityMetric>, codes: &mut Codes, (m, code): (ParityMetric, Option<&'static str>)) {
     if let Some(c) = code {
         codes.0.insert(c.to_owned());
@@ -138,6 +145,7 @@ fn push(metrics: &mut Vec<ParityMetric>, codes: &mut Codes, (m, code): (ParityMe
 }
 
 /// Compare an `info` result with the oracle's `info` outputs, key by key.
+// @spec CAP-12#7.1, CAP-12#6.3.1
 pub fn compare_info(rust: &Value, oracle: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -156,6 +164,7 @@ pub fn compare_info(rust: &Value, oracle: &Value, build: &str) -> (Vec<ParityMet
 }
 
 /// Compare `groups` rows keyed by `index` (never by position, CAP-12 §7.1).
+// @spec CAP-12#7.1, CAP-12#6.3.1
 pub fn compare_groups(rust: &Value, oracle: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -190,6 +199,7 @@ pub fn compare_groups(rust: &Value, oracle: &Value, build: &str) -> (Vec<ParityM
 // ---------------------------------------------------------------------------
 
 /// Remove timing keys from a result object (canonical output, CAP-12 §7.2).
+// @spec CAP-12#7.2
 pub fn strip_timing(v: &Value) -> Value {
     match v {
         Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| !TIMING_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()),
@@ -199,6 +209,7 @@ pub fn strip_timing(v: &Value) -> Value {
 
 /// Canonical outputs of one fresh-engine run over an entry: `(query id, canonical JSON)`.
 /// serde_json maps are ordered, so `to_string` is the canonical byte form.
+// @spec CAP-12#7.1, CAP-12#7.2
 pub fn canonical_run(pack: &Arc<Pack>, member: &str, text: &str, name: &str) -> Result<Vec<(String, String)>, ErrorObject> {
     let engine = Engine::new(pack.clone(), EngineOptions::default());
     let mut out = Vec::new();
@@ -211,6 +222,7 @@ pub fn canonical_run(pack: &Arc<Pack>, member: &str, text: &str, name: &str) -> 
     Ok(out)
 }
 
+// @spec CAP-12#7.2
 fn run_hash(run: &[(String, String)]) -> String {
     let mut h = Sha256::new();
     for (q, s) in run {
@@ -222,6 +234,7 @@ fn run_hash(run: &[(String, String)]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+// @spec CAP-12#6.1
 fn load_member(format: &str) -> &'static str {
     match format {
         "xml" | "pob_xml" => "xml",
@@ -230,16 +243,19 @@ fn load_member(format: &str) -> &'static str {
     }
 }
 
+// @spec CAP-12#12
 fn git_sha(dir: &Path) -> Option<String> {
     let out = std::process::Command::new("git").arg("-C").arg(dir).args(["rev-parse", "HEAD"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned()).filter(|s| !s.is_empty())
 }
 
+// @spec CAP-12#12
 fn query_value(q: &Value) -> Value {
     json!({ "id": q.get("id").cloned().unwrap_or(Value::Null), "command": q.get("command").cloned().unwrap_or(Value::Null) })
 }
 
 /// Run the gate. `Err` is a harness setup failure (missing files, malformed corpus): exit 2.
+// @spec CAP-12#11, CAP-12#4, CAP-12#7.1, CAP-12#9, CAP-12#12
 pub fn run(o: &Options) -> Result<RunOutput, String> {
     let t0 = Instant::now();
     let corpus = read_json(&o.corpus)?;
@@ -513,6 +529,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 mod tests {
     use super::*;
 
+    // @spec CAP-12#7.1, README#5.5, CAP-12#16.2
     #[test]
     fn exact_numbers_strings_and_missing_keys() {
         let (m, c) = compare_exact("info.level", Some(&json!(97)), Some(&json!(97)), "b/saved");
@@ -528,6 +545,7 @@ mod tests {
         assert_eq!((m.verdict, c), (MetricVerdict::Fail, Some("parity.missing_key")));
     }
 
+    // @spec CAP-12#7.1, CAP-12#6.3.1
     #[test]
     fn info_allows_rust_additions_but_not_unknown_keys() {
         let oracle = json!({ "class": "Witch", "level": 97 });
@@ -540,6 +558,7 @@ mod tests {
         assert!(c.contains("parity.missing_key"));
     }
 
+    // @spec CAP-12#7.1, CAP-12#6.3.1
     #[test]
     fn groups_match_by_index_not_position() {
         let g = |i: u64, label: &str| json!({ "index": i, "label": label, "gems": ["A"] });
@@ -550,6 +569,7 @@ mod tests {
         assert!(c.contains("parity.value_mismatch"), "count differs");
     }
 
+    // @spec CAP-12#7.2
     #[test]
     fn strip_timing_removes_only_timing_keys() {
         let v = strip_timing(&json!({ "load_ms": 1, "ms": 2, "wall_ms": 3, "class": "Witch" }));

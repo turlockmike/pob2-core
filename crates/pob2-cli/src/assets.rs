@@ -16,11 +16,13 @@ pub const ASSETS: &[Asset] = &[
 pub const ASSETS: &[Asset] = &[];
 
 /// True when this binary embeds the UI.
+// @spec CAP-11#10.1, CAP-13#5
 pub const fn ui_enabled() -> bool {
     cfg!(feature = "ui")
 }
 
 /// Asset for a request path (`/` ⇒ `/index.html`).
+// @spec CAP-11#10.1, CAP-13#5
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     let p = if path == "/" { "/index.html" } else { path };
     ASSETS.iter().find(|(name, _, _)| *name == p).map(|(_, ct, b)| (*ct, *b))
@@ -30,6 +32,7 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
 mod tests {
     use super::*;
 
+    // @spec CAP-11#10.1, CAP-13#5
     #[cfg(feature = "ui")]
     #[test]
     fn bundle_is_embedded() {
@@ -42,6 +45,7 @@ mod tests {
         assert!(asset("/../Cargo.toml").is_none());
     }
 
+    // @spec CAP-11#10.1, CAP-13#5
     #[cfg(not(feature = "ui"))]
     #[test]
     fn no_assets_without_feature() {

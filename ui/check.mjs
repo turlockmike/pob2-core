@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const LOOPBACK = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:(\*|\d+))?(\/|$)/;
+// @spec CAP-13#6.1, CAP-13#10.1
 export function runChecks(dist) {
   const fail = [];
   const files = fs.readdirSync(dist).sort();

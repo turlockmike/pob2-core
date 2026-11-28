@@ -25,6 +25,7 @@ pub enum SourceFormat {
 }
 
 impl SourceFormat {
+    // @spec CAP-02#4
     pub fn as_str(self) -> &'static str {
         match self {
             SourceFormat::Xml => "xml",
@@ -48,6 +49,7 @@ pub enum Res {
 }
 
 impl Res {
+    // @spec CAP-02#4
     pub fn from_bool(found: bool) -> Res {
         if found {
             Res::Resolved
@@ -55,6 +57,7 @@ impl Res {
             Res::Unresolved
         }
     }
+    // @spec CAP-02#4
     pub fn is_resolved(self) -> bool {
         self == Res::Resolved
     }
@@ -129,6 +132,7 @@ pub enum Attribute {
 
 impl Attribute {
     /// GGG `skill_overrides[].name` / tree attribute option name.
+    // @spec CAP-02#4
     pub fn from_name(name: &str) -> Option<Attribute> {
         match name {
             "Strength" => Some(Attribute::Str),
@@ -137,6 +141,7 @@ impl Attribute {
             _ => None,
         }
     }
+    // @spec CAP-02#4
     pub fn name(self) -> &'static str {
         match self {
             Attribute::Str => "Strength",
@@ -180,6 +185,7 @@ pub struct Passives {
 }
 
 impl Passives {
+    // @spec CAP-02#4
     pub fn allocated_count(&self) -> usize {
         self.nodes.len()
     }
@@ -200,6 +206,7 @@ pub enum Rarity {
 }
 
 impl Rarity {
+    // @spec CAP-02#4
     pub fn as_str(self) -> &'static str {
         match self {
             Rarity::Normal => "NORMAL",
@@ -209,6 +216,7 @@ impl Rarity {
             Rarity::Relic => "RELIC",
         }
     }
+    // @spec CAP-02#4, CAP-02#6.2
     pub fn parse(s: &str) -> Option<Rarity> {
         match s.trim().to_ascii_uppercase().as_str() {
             "NORMAL" => Some(Rarity::Normal),
@@ -220,6 +228,7 @@ impl Rarity {
         }
     }
     /// PoB `ImportTab.lua` `rarityMap[frameType]`.
+    // @spec CAP-02#4, CAP-02#6.1
     pub fn from_frame_type(ft: i64) -> Option<Rarity> {
         match ft {
             0 | 11 => Some(Rarity::Normal),
@@ -231,9 +240,11 @@ impl Rarity {
         }
     }
     /// Rare/unique/relic items carry a title line above the base line.
+    // @spec CAP-02#4
     pub fn has_title(self) -> bool {
         matches!(self, Rarity::Rare | Rarity::Unique | Rarity::Relic)
     }
+    // @spec CAP-02#4
     pub fn is_unique(self) -> bool {
         matches!(self, Rarity::Unique | Rarity::Relic)
     }
@@ -256,6 +267,7 @@ pub enum ModSection {
 }
 
 impl ModSection {
+    // @spec CAP-02#4
     pub fn as_str(self) -> &'static str {
         match self {
             ModSection::Implicit => "implicit",
@@ -284,6 +296,7 @@ pub struct ModLine {
 }
 
 impl ModLine {
+    // @spec CAP-02#4
     pub fn new(section: ModSection, text: impl Into<String>) -> ModLine {
         let text = text.into();
         ModLine { section, bonded: text.starts_with("Bonded:"), mutated: false, prefixes: Vec::new(), text }
@@ -362,6 +375,7 @@ pub struct Item {
 
 impl Item {
     /// PoB display name: `title, base` for titled items, else `prefix base suffix`.
+    // @spec CAP-02#4
     pub fn display_name(&self) -> String {
         match &self.title {
             Some(t) => format!("{t}, {}", self.base_name),
@@ -373,6 +387,7 @@ impl Item {
             ),
         }
     }
+    // @spec CAP-02#4
     pub fn lines(&self, section: ModSection) -> impl Iterator<Item = &ModLine> {
         self.mods.iter().filter(move |m| m.section == section)
     }
@@ -405,6 +420,7 @@ pub struct ItemSet {
 }
 
 impl ItemSet {
+    // @spec CAP-02#4
     pub fn slot(&self, name: &str) -> Option<u32> {
         self.slots.iter().find(|s| s.name == name).map(|s| s.item_id)
     }
@@ -534,6 +550,7 @@ pub struct Selection {
 }
 
 impl Default for Selection {
+    // @spec CAP-02#4
     fn default() -> Self {
         Selection {
             main_socket_group: 1,
@@ -563,12 +580,15 @@ pub enum XmlNode {
 }
 
 impl XmlElement {
+    // @spec CAP-02#4
     pub fn new(name: impl Into<String>) -> XmlElement {
         XmlElement { name: name.into(), attrs: Vec::new(), children: Vec::new() }
     }
+    // @spec CAP-02#4
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
+    // @spec CAP-02#4
     pub fn elements(&self) -> impl Iterator<Item = &XmlElement> {
         self.children.iter().filter_map(|c| match c {
             XmlNode::Element(e) => Some(e),
@@ -576,6 +596,7 @@ impl XmlElement {
         })
     }
     /// Concatenated text children.
+    // @spec CAP-02#4
     pub fn text(&self) -> String {
         let mut s = String::new();
         for c in &self.children {
@@ -601,6 +622,7 @@ pub struct Passthrough {
 }
 
 impl Passthrough {
+    // @spec CAP-02#4, CAP-02#7
     pub fn children_of<'a>(&'a self, parent: &'a str) -> impl Iterator<Item = &'a XmlElement> + 'a {
         self.elements.iter().filter(move |(p, _)| p == parent).map(|(_, e)| e)
     }
@@ -608,6 +630,7 @@ impl Passthrough {
 
 impl BuildDoc {
     /// Empty document for `source` and `tree_version`.
+    // @spec CAP-02#4
     pub fn empty(source: SourceFormat, tree_version: impl Into<String>) -> BuildDoc {
         BuildDoc {
             schema: BUILD_DOC_SCHEMA,
@@ -628,19 +651,24 @@ impl BuildDoc {
         }
     }
 
+    // @spec CAP-02#4
     pub fn active_item_set(&self) -> Option<&ItemSet> {
         self.item_sets.iter().find(|s| s.id == self.selection.active_item_set).or_else(|| self.item_sets.first())
     }
+    // @spec CAP-02#4
     pub fn active_skill_set(&self) -> Option<&SkillSet> {
         self.skill_sets.iter().find(|s| s.id == self.selection.active_skill_set).or_else(|| self.skill_sets.first())
     }
     /// Socket groups of the active skill set.
+    // @spec CAP-02#4
     pub fn groups(&self) -> &[SocketGroup] {
         self.active_skill_set().map(|s| s.groups.as_slice()).unwrap_or(&[])
     }
+    // @spec CAP-02#4
     pub fn active_config_set(&self) -> Option<&ConfigSet> {
         self.config.sets.iter().find(|s| s.id == self.selection.active_config_set).or_else(|| self.config.sets.first())
     }
+    // @spec CAP-02#4
     pub fn error_count(&self) -> usize {
         self.diagnostics.iter().filter(|d| d.is_error()).count()
     }

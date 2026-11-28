@@ -21,9 +21,11 @@ pub enum Value {
 }
 
 impl Value {
+    // @spec CAP-01#6
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null)
     }
+    // @spec CAP-01#6
     pub fn as_f64(&self) -> Option<f64> {
         match *self {
             Value::Int(i) => Some(i as f64),
@@ -31,24 +33,28 @@ impl Value {
             _ => None,
         }
     }
+    // @spec CAP-01#6
     pub fn as_sym(&self) -> Option<Sym> {
         match *self {
             Value::Str(s) => Some(s),
             _ => None,
         }
     }
+    // @spec CAP-01#6
     pub fn as_bool(&self) -> Option<bool> {
         match *self {
             Value::Bool(b) => Some(b),
             _ => None,
         }
     }
+    // @spec CAP-01#6
     pub fn as_arr(&self) -> &[Value] {
         match self {
             Value::Arr(a) => a,
             _ => &[],
         }
     }
+    // @spec CAP-01#6
     pub fn as_obj(&self) -> &[(Sym, Value)] {
         match self {
             Value::Obj(o) => o,
@@ -56,11 +62,13 @@ impl Value {
         }
     }
     /// Field lookup by key text (objects are small; linear scan).
+    // @spec CAP-01#6
     pub fn get<'a>(&'a self, syms: &SymbolTable, key: &str) -> Option<&'a Value> {
         self.as_obj().iter().find(|(k, _)| syms.get(*k) == key).map(|(_, v)| v)
     }
 
     /// Convert from serde_json (Raw IR). `{"$hook":id}` → Hook, `{"$num":"nan"|"inf"|"-inf"}` → Num.
+    // @spec CAP-01#5.1
     pub fn from_json(v: &serde_json::Value, interner: &mut Interner) -> Value {
         match v {
             serde_json::Value::Null => Value::Null,
@@ -96,6 +104,7 @@ impl Value {
     }
 
     /// Convert back to JSON for inspection. Non-finite numbers use the Raw IR `$num` form.
+    // @spec CAP-01#5.1
     pub fn to_json(&self, syms: &SymbolTable) -> serde_json::Value {
         use serde_json::Value as J;
         match self {
@@ -124,6 +133,7 @@ impl Value {
     }
 
     /// Number of nodes in the tree (coverage statistics).
+    // @spec CAP-01#6
     pub fn node_count(&self) -> usize {
         match self {
             Value::Arr(a) => 1 + a.iter().map(Value::node_count).sum::<usize>(),
@@ -138,6 +148,7 @@ mod tests {
     use super::*;
 
     #[test]
+    // @spec CAP-01#5.1, CAP-01#6
     fn json_roundtrip_with_hooks_and_nonfinite() {
         let src: serde_json::Value = serde_json::from_str(
             r#"{"a":[1,2.5,"x"],"f":{"$hook":"skills:X.preDamageFunc"},"n":{"$num":"inf"},"z":null}"#,

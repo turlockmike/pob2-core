@@ -152,3 +152,16 @@ Each spec has: Mapping to DESIGN, Goals, Non-goals, Domain model, Contracts, Beh
 | macOS 12+ | x86_64 (Intel), ARM64 (Apple silicon) | signed, notarized executable (also universal) | Unix-socket IPC |
 
 Every release ships all six; every phase gate runs the CAP-12 determinism lanes on all six plus `wasm32`. Performance budgets gate only on the reference host (4-core Intel N150, Linux under WSL2); other targets report.
+
+### 5.8 Traceability
+Every function and test in the repository cites the spec requirement it implements or verifies, so the chain Code → Test → Spec → DESIGN is machine-checked. `pob2-trace` (`cargo run -p pob2-trace -- --root .`) enforces it and exits non-zero on any violation; `--report PATH` writes the JSON traceability matrix (DESIGN capability → spec → anchor → code functions and tests).
+- **Tag:** a comment immediately above the function (Rust `//` or `///`, JavaScript `//` or `/** */`, Python `#`, Lua `--`) containing `@spec <anchor>[, <anchor>…]`.
+- **Anchors:** `CAP-NN#N` and `CAP-NN#N.M` name spec section headings; `CAP-NN#N.K` and `CAP-NN#N.M.K` name item K of a numbered list inside that section; `README#N.M` names these conventions. A bare `CAP-NN` is not an anchor.
+- **Kinds:** a *test* is a Rust `#[test]` fn, a JavaScript `test(…)` case, a Python `test_*`/`check_*` function in `selftest.py`, or a Lua `test_*` function; a *test helper* is any other function in test-only scope (`#[cfg(test)]`, Rust `tests/`, JavaScript `test/`, `selftest.py`); everything else is *code*.
+- **Scope:** Rust in `crates/`, JavaScript in `sdk/` and `ui/`, Python and Lua in `tools/`; `vendor/`, `target/`, `packs/`, `artifacts/`, `node_modules/` and the `ui/dist/` build copy are skipped.
+
+1. **Design ↔ Spec:** every capability in DESIGN §3 has exactly one `docs/specs/CAP-NN-*.md`, and every spec names its ID in its title and links `../DESIGN.md`.
+2. **Valid anchors:** every `@spec` anchor resolves to a heading or numbered item in `docs/specs/`.
+3. **Code → Spec:** every code function and test helper carries at least one valid tag.
+4. **Test → Spec:** every test carries at least one valid tag.
+5. **Coverage:** every anchor cited by code is also cited by at least one test.

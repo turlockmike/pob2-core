@@ -21,6 +21,7 @@ pub struct Built {
 }
 
 /// Compile a Raw IR directory into pack bytes.
+// @spec CAP-01#5, CAP-01#6
 pub fn build_from_ir_dir(dir: &Path) -> Result<Built, String> {
     let ir = ir::load(dir)?;
     let out = compile::compile(&ir);
@@ -35,6 +36,7 @@ pub fn build_from_ir_dir(dir: &Path) -> Result<Built, String> {
 }
 
 /// Run the LuaJIT exporter (offline only; never part of the `pob2` runtime, C1).
+// @spec CAP-01#5.1
 pub fn run_exporter(luajit: &str, exporter: &Path, fork: &Path, out: &Path) -> Result<(), String> {
     let status = Command::new(luajit)
         .arg(exporter)

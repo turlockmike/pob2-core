@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+// @spec CAP-12#12
 fn parity_tag() -> String {
     PARITY_SCHEMA.to_owned()
 }
@@ -60,6 +61,7 @@ pub struct ParityHeader {
 }
 
 impl Default for ParityHeader {
+    // @spec CAP-12#12
     fn default() -> ParityHeader {
         ParityHeader {
             schema: parity_tag(),
@@ -117,6 +119,7 @@ pub enum ParityVerdict {
 }
 
 impl ParityVerdict {
+    // @spec CAP-12#12
     pub fn status(&self) -> VerdictStatus {
         match self {
             ParityVerdict::Status(s) => *s,
@@ -135,6 +138,7 @@ pub enum ToleranceClass {
 }
 
 impl ToleranceClass {
+    // @spec CAP-12#12, README#5.5
     pub fn as_str(self) -> &'static str {
         match self {
             ToleranceClass::Exact => "exact",
@@ -227,6 +231,7 @@ pub struct ParityEntry {
 
 impl ParityEntry {
     /// Entry with its input reference in both the top-level and `input` forms.
+    // @spec CAP-12#12
     pub fn new(input: ParityInput, metrics: Vec<ParityMetric>) -> ParityEntry {
         ParityEntry {
             corpus_id: input.corpus_id.clone(),
@@ -239,6 +244,7 @@ impl ParityEntry {
             oracle_diagnostics: Vec::new(),
         }
     }
+    // @spec CAP-12#12
     fn key(&self) -> (String, String, String) {
         let inp = self.input.as_ref();
         let corpus = self.corpus_id.clone().or_else(|| inp.and_then(|i| i.corpus_id.clone())).unwrap_or_default();
@@ -349,6 +355,7 @@ pub struct ParityReport {
 
 impl ParityReport {
     /// Report over `entries`, normalized, with the verdict and `worst` computed from them.
+    // @spec CAP-12#12
     pub fn new(header: ParityHeader, entries: Vec<ParityEntry>) -> ParityReport {
         let mut r = ParityReport {
             header,
@@ -368,6 +375,7 @@ impl ParityReport {
     }
 
     /// Deterministic ordering: entries by (corpus id, variant, query), metrics by path.
+    // @spec CAP-12#12
     pub fn normalize(&mut self) {
         for e in &mut self.entries {
             e.metrics.sort_by(|a, b| a.path.cmp(&b.path));
@@ -377,6 +385,7 @@ impl ParityReport {
 
     /// Counts and status from the metrics: red on any `fail` or `oracle_error`, or any
     /// platform lane whose verdict is not `green`/`pass`.
+    // @spec CAP-12#12
     pub fn compute_verdict(&self) -> VerdictDetail {
         let mut counts = VerdictCounts::default();
         let mut codes = std::collections::BTreeSet::new();
@@ -413,6 +422,7 @@ impl ParityReport {
     }
 
     /// Worst relative error per tolerance class.
+    // @spec CAP-12#12, README#5.5
     pub fn compute_worst(&self) -> BTreeMap<String, WorstMetric> {
         let mut out: BTreeMap<String, WorstMetric> = BTreeMap::new();
         for e in &self.entries {
@@ -431,6 +441,7 @@ impl ParityReport {
         out
     }
 
+    // @spec CAP-12#12
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
     }
@@ -444,6 +455,7 @@ pub struct ValidationError {
 }
 
 /// Overall verdict string of a `verdict` section (string or object), as the TS `reportVerdict`.
+// @spec CAP-12#12
 pub fn report_verdict(v: &Value) -> Option<&str> {
     match v {
         Value::String(s) => Some(s),
@@ -453,12 +465,14 @@ pub fn report_verdict(v: &Value) -> Option<&str> {
     }
 }
 
+// @spec CAP-12#12
 fn json_str(v: Option<&Value>) -> String {
     serde_json::to_string(v.unwrap_or(&Value::Null)).unwrap_or_default()
 }
 
 /// Validate a `pob2-parity/1` report: exactly the checks of the TS SDK's
 /// `validateParityReport` (unknown fields tolerated; at most 50 errors).
+// @spec CAP-12#12
 pub fn validate_parity_report(r: &Value) -> Result<(), Vec<ValidationError>> {
     let mut errors = Vec::new();
     let mut err = |path: String, message: String| {

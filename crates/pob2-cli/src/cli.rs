@@ -42,6 +42,7 @@ pub enum DiagLevel {
 }
 
 impl DiagLevel {
+    // @spec CAP-11#6.3
     fn keeps(self, s: Severity) -> bool {
         match self {
             DiagLevel::None => false,
@@ -73,6 +74,7 @@ pub struct Args {
 }
 
 /// Parse arguments (without argv\[0\]).
+// @spec CAP-11#6.2, CAP-11#6.3
 pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
         pos: Vec::new(),
@@ -144,6 +146,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
 }
 
 /// Process outcome: exit code (stdout/stderr already written).
+// @spec CAP-11#6.2, CAP-11#6.3
 pub fn run(argv: &[String], started: Instant) -> i32 {
     let args = match parse_args(argv) {
         Ok(a) => a,
@@ -176,28 +179,33 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     }
 }
 
+// @spec CAP-11#6.3
 fn usage(msg: &str) -> i32 {
     eprintln!("pob2: {msg}\n\n{USAGE}");
     exit::USAGE
 }
 
 /// Usage error about an argument's value (no usage dump).
+// @spec CAP-11#6.3
 fn bad_input(msg: &str) -> i32 {
     eprintln!("pob2: {msg}");
     exit::USAGE
 }
 
+// @spec CAP-11#6.3
 fn wall_ms(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
 }
 
 /// Apply `--diagnostics` to the top-level `diagnostics` list of a result object.
+// @spec CAP-11#6.3
 pub fn filter_diagnostics(v: &mut Value, level: DiagLevel) {
     if let Some(Value::Array(list)) = v.get_mut("diagnostics") {
         list.retain(|d| serde_json::from_value::<Diagnostic>(d.clone()).map(|d| level.keeps(d.severity)).unwrap_or(true));
     }
 }
 
+// @spec CAP-11#6.3
 fn emit(v: &Value, args: &Args, code: i32) -> i32 {
     let mut v = v.clone();
     filter_diagnostics(&mut v, args.diagnostics);
@@ -209,16 +217,19 @@ fn emit(v: &Value, args: &Args, code: i32) -> i32 {
     code
 }
 
+// @spec CAP-11#6.3
 fn emit_result<T: serde::Serialize>(r: Result<T, ErrorObject>, args: &Args, started: Instant) -> i32 {
     let code = cli_exit_code(&r);
     emit(&cli_envelope(&r, wall_ms(started)), args, code)
 }
 
+// @spec CAP-11#10.3
 fn discover(args: &Args) -> Result<Chosen, ErrorObject> {
     let mut d = discovery::discover(args.pack.as_deref());
     d.chosen.take().ok_or_else(|| d.not_found_error())
 }
 
+// @spec CAP-11#6.1
 fn read_build(path: &str) -> Result<String, String> {
     if path == "." {
         return Err("BUILD '.' needs a running server (--socket forwarding is not implemented in this build)".into());
@@ -232,6 +243,7 @@ fn read_build(path: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("BUILD file {path} is not UTF-8"))
 }
 
+// @spec CAP-11#6.2
 fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
     let text = match read_build(build) {
@@ -255,6 +267,7 @@ fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
+// @spec CAP-11#6.2, CAP-11#10.3
 fn pack_cmd(args: &Args, started: Instant) -> i32 {
     match args.pos.get(1).map(String::as_str) {
         Some("which") if args.pos.len() == 2 => {
@@ -295,6 +308,7 @@ fn pack_cmd(args: &Args, started: Instant) -> i32 {
     }
 }
 
+// @spec CAP-11#6.2, CAP-11#5.1
 fn schema_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 2 {
         return usage("schema takes at most one TYPE");
@@ -310,6 +324,7 @@ fn schema_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
+// @spec CAP-11#11
 fn selftest(args: &Args, started: Instant) -> i32 {
     let mut d = discovery::discover(args.pack.as_deref());
     let result = match d.chosen.take() {
@@ -324,6 +339,7 @@ fn selftest(args: &Args, started: Instant) -> i32 {
     emit(&v, args, code)
 }
 
+// @spec CAP-11#7.1, CAP-11#10.3
 fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject> {
     let c = discover(args)?;
     let workers = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
@@ -331,6 +347,7 @@ fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject>
     Ok(Arc::new(Engine::new(Arc::new(c.pack), opts)))
 }
 
+// @spec CAP-11#12, CAP-11#13
 fn startup_error(e: serve::StartupError) -> i32 {
     let v = json!({ "error": { "code": if e.exit == exit::USAGE { "bad_args" } else { "internal" }, "message": e.message,
         "data": { "diagnostic": Diagnostic::error(e.code, "CAP-11", "serve", e.message.clone()) } } });
@@ -338,6 +355,7 @@ fn startup_error(e: serve::StartupError) -> i32 {
     e.exit
 }
 
+// @spec CAP-11#12, CAP-11#13
 fn non_loopback(msg: &str) -> i32 {
     let v = json!({ "error": { "code": "bad_args", "message": msg,
         "data": { "diagnostic": Diagnostic::error("cli.non_loopback_bind", "CAP-11", "serve", msg) } } });
@@ -345,10 +363,12 @@ fn non_loopback(msg: &str) -> i32 {
     exit::USAGE
 }
 
+// @spec CAP-13#5
 fn load_corpus(p: &std::path::Path) -> Result<Vec<crate::corpus::Fixture>, String> {
     crate::corpus::load(p)
 }
 
+// @spec CAP-11#7.1
 fn serve_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 1 {
         return usage("serve takes no positional arguments");
@@ -388,6 +408,7 @@ fn serve_cmd(args: &Args, started: Instant) -> i32 {
     }
 }
 
+// @spec CAP-13#5, CAP-13#6.6
 fn ui_cmd(args: &Args, started: Instant) -> i32 {
     if !crate::assets::ui_enabled() {
         let e = ErrorObject::new(ErrorCode::Unsupported, "this pob2 binary was built without the UI (cargo feature `ui`)")
@@ -451,10 +472,12 @@ fn ui_cmd(args: &Args, started: Instant) -> i32 {
 mod tests {
     use super::*;
 
+    // @spec CAP-11#6.2
     fn p(a: &[&str]) -> Result<Args, String> {
         parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
 
+    // @spec CAP-11#6.2, CAP-11#6.3
     #[test]
     fn parses_flags_anywhere_and_inline_values() {
         let a = p(&["info", "--pretty", "x.json", "--pack=foo.pack", "--diagnostics", "full"]).unwrap();
@@ -468,6 +491,7 @@ mod tests {
         assert_eq!(a.allow_origin, vec!["http://localhost:5173"]);
     }
 
+    // @spec CAP-11#6.2, CAP-11#6.3
     #[test]
     fn rejects_bad_flags() {
         assert!(p(&["--bogus"]).is_err());
@@ -477,6 +501,7 @@ mod tests {
         assert!(p(&["--allow-origin", "*"]).is_err());
     }
 
+    // @spec CAP-11#6.3
     #[test]
     fn diagnostics_filter_levels() {
         let mk = |sev: &str| json!({ "code": "x", "severity": sev, "cap": "CAP-02", "subject": "s", "message": "m" });

@@ -54,6 +54,7 @@ const HEADER_KEYS: &[&str] = &[
     "Item Class",
 ];
 
+// @spec CAP-02#6.2
 fn header(line: &str) -> Option<(&str, &str)> {
     if let Some(rest) = line.strip_prefix("Requires Class ") {
         return Some(("Requires Class", rest.trim()));
@@ -62,17 +63,20 @@ fn header(line: &str) -> Option<(&str, &str)> {
     HEADER_KEYS.contains(&k).then(|| (k, v.trim()))
 }
 
+// @spec CAP-02#6.2
 fn leading_u32(s: &str) -> Option<u32> {
     let digits: String = s.trim_start_matches('+').chars().take_while(|c| c.is_ascii_digit()).collect();
     digits.parse().ok()
 }
 
 /// Normalise item text: trim each line, drop blank lines, `\r\n` → `\n`.
+// @spec CAP-02#6.2
 pub fn normalise(raw: &str) -> String {
     raw.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// Split PoB `{tag}` prefixes off a mod line: returns (flags/prefixes, text).
+// @spec CAP-02#6.2
 fn split_prefixes(mut line: &str) -> (Vec<String>, &str) {
     let mut tags = Vec::new();
     while line.starts_with('{') {
@@ -84,6 +88,7 @@ fn split_prefixes(mut line: &str) -> (Vec<String>, &str) {
 }
 
 /// Build a mod line from a PoB text line in the implicit zone (`implicit`) or explicit zone.
+// @spec CAP-02#6.2
 pub fn parse_mod_line(line: &str, implicit_zone: bool) -> ModLine {
     let (tags, text) = split_prefixes(line);
     let mut section = if implicit_zone { ModSection::Implicit } else { ModSection::Explicit };
@@ -107,6 +112,7 @@ pub fn parse_mod_line(line: &str, implicit_zone: bool) -> ModLine {
 
 /// Parse PoB item text. `id` is the XML item id. Base resolution (longest base-name match for
 /// magic/normal items) is done later against the pack.
+// @spec CAP-02#6.2
 pub fn parse(id: u32, raw: &str) -> Item {
     let norm = normalise(raw);
     let lines: Vec<&str> = norm.lines().collect();
@@ -237,6 +243,7 @@ pub fn parse(id: u32, raw: &str) -> Item {
     item
 }
 
+// @spec CAP-02#7
 fn write_mod(m: &ModLine, out: &mut Vec<String>) {
     let mut tags = String::new();
     match m.section {
@@ -265,6 +272,7 @@ fn write_mod(m: &ModLine, out: &mut Vec<String>) {
 }
 
 /// PoB item text for `item` (`Item:BuildRaw` order). Items imported from XML return their raw text.
+// @spec CAP-02#7
 pub fn build(item: &Item) -> String {
     if let Some(raw) = &item.raw {
         return raw.clone();
@@ -365,6 +373,7 @@ mod tests {
     ";
 
     #[test]
+    // @spec CAP-02#6.2
     fn parses_pob_item_text() {
         let it = parse(7, RAW);
         assert_eq!(it.rarity, Rarity::Unique);
@@ -394,6 +403,7 @@ mod tests {
     }
 
     #[test]
+    // @spec CAP-02#6.2, CAP-02#7, CAP-02#11.2
     fn build_then_parse_is_stable() {
         let mut it = parse(1, RAW);
         it.raw = None;
@@ -406,6 +416,7 @@ mod tests {
     }
 
     #[test]
+    // @spec CAP-02#6.2, CAP-02#11.6
     fn garbage_text_does_not_panic() {
         for raw in ["", "Rarity:", "Rarity: RARE", "Implicits: 99\nx", "{{{{", "{a}{b", "Rarity: UNIQUE\nA\nSockets: S S S\nRune: X"] {
             let _ = build(&parse(1, raw));

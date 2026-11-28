@@ -86,15 +86,18 @@ pub struct PackError {
 }
 
 impl PackError {
+    // @spec CAP-01#6
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         PackError { code, message: message.into() }
     }
+    // @spec CAP-01#10, README#5.3
     pub fn to_diagnostic(&self, subject: &str) -> Diagnostic {
         Diagnostic::error(self.code, "CAP-01", subject, self.message.clone())
     }
 }
 
 impl std::fmt::Display for PackError {
+    // @spec CAP-01#6
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.code, self.message)
     }
@@ -102,6 +105,7 @@ impl std::fmt::Display for PackError {
 
 impl std::error::Error for PackError {}
 
+// @spec CAP-01#6
 pub fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -112,10 +116,12 @@ pub fn hex(bytes: &[u8]) -> String {
     s
 }
 
+// @spec CAP-01#6
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+// @spec CAP-01#6
 fn content_hash(h: &PackHeader) -> [u8; 32] {
     let mut d = Sha256::new();
     d.update(b"pob2-pack-content/1\0");
@@ -139,16 +145,19 @@ fn content_hash(h: &PackHeader) -> [u8; 32] {
     d.finalize().into()
 }
 
+// @spec CAP-01#6
 pub fn encode_section<T: Serialize>(name: &str, value: &T) -> Result<Vec<u8>, PackError> {
     postcard::to_stdvec(value).map_err(|e| PackError::new("pack.encode_failed", format!("section {name}: {e}")))
 }
 
+// @spec CAP-01#6
 pub fn decode_section<T: DeserializeOwned>(name: &str, bytes: &[u8]) -> Result<T, PackError> {
     postcard::from_bytes(bytes).map_err(|e| PackError::new("pack.corrupt", format!("section {name} does not decode: {e}")))
 }
 
 /// Assemble a pack from already-encoded sections (in [`SECTION_NAMES`] order).
 /// Returns the pack bytes and the content hash.
+// @spec CAP-01#6, CAP-01#12.1
 pub fn encode(meta: &HeaderMeta, sections: &[(&str, Vec<u8>)]) -> Result<(Vec<u8>, [u8; 32]), PackError> {
     let names: Vec<&str> = sections.iter().map(|(n, _)| *n).collect();
     if names != SECTION_NAMES {
@@ -188,6 +197,7 @@ pub fn encode(meta: &HeaderMeta, sections: &[(&str, Vec<u8>)]) -> Result<(Vec<u8
 /// Parse and check the container: magic, schema version, header, section bounds,
 /// section table completeness and the content hash of the section table.
 /// Returns the header and the body start offset.
+// @spec CAP-01#6, CAP-01#10
 pub fn read_header(bytes: &[u8]) -> Result<(PackHeader, usize), PackError> {
     if bytes.len() < 16 || &bytes[..8] != MAGIC {
         return Err(PackError::new("pack.corrupt", "not a pob2 data pack (bad magic)"));
@@ -219,6 +229,7 @@ pub fn read_header(bytes: &[u8]) -> Result<(PackHeader, usize), PackError> {
 }
 
 /// Re-hash every section body and compare with the section table (full verification).
+// @spec CAP-01#6
 pub fn verify_bodies(bytes: &[u8], header: &PackHeader, body_start: usize) -> Result<(), PackError> {
     for s in &header.sections {
         let start = body_start + s.offset as usize;
@@ -230,6 +241,7 @@ pub fn verify_bodies(bytes: &[u8], header: &PackHeader, body_start: usize) -> Re
     Ok(())
 }
 
+// @spec CAP-01#6
 pub fn section_bytes<'a>(bytes: &'a [u8], header: &PackHeader, body_start: usize, name: &str) -> Result<&'a [u8], PackError> {
     let s = header
         .sections
@@ -240,6 +252,7 @@ pub fn section_bytes<'a>(bytes: &'a [u8], header: &PackHeader, body_start: usize
     Ok(&bytes[start..start + s.len as usize])
 }
 
+// @spec CAP-01#6
 pub fn decode_symbols(bytes: &[u8]) -> Result<SymbolTable, PackError> {
     let t: SymbolTable = decode_section("symbols", bytes)?;
     t.validate().map_err(|e| PackError::new("pack.corrupt", e))?;
@@ -250,6 +263,7 @@ pub fn decode_symbols(bytes: &[u8]) -> Result<SymbolTable, PackError> {
 mod tests {
     use super::*;
 
+    // @spec CAP-01#6
     fn meta() -> HeaderMeta {
         HeaderMeta {
             game_version: "0.5".into(),
@@ -261,11 +275,13 @@ mod tests {
         }
     }
 
+    // @spec CAP-01#6
     fn sections() -> Vec<(&'static str, Vec<u8>)> {
         SECTION_NAMES.iter().enumerate().map(|(i, n)| (*n, vec![i as u8; i + 1])).collect()
     }
 
     #[test]
+    // @spec CAP-01#6, CAP-01#10, CAP-01#12.1
     fn roundtrip_and_tamper_detection() {
         let (bytes, hash) = encode(&meta(), &sections()).unwrap();
         let (h, start) = read_header(&bytes).unwrap();

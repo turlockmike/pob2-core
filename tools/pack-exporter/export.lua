@@ -22,6 +22,7 @@ local rshift, lshift, ror, tobit = bit.rshift, bit.lshift, bit.ror, bit.tobit
 local s_format, s_byte, s_char = string.format, string.byte, string.char
 local t_concat, t_insert, t_sort = table.concat, table.insert, table.sort
 
+-- @spec CAP-01#5.1
 local function log(...)
 	io.stderr:write("[export] ", t_concat({ ... }, " "), "\n")
 end
@@ -41,6 +42,7 @@ local K256 = {
 }
 for i = 1, 64 do K256[i] = tobit(K256[i]) end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function sha256(msg)
 	local len = #msg
 	local extra = 64 - ((len + 9) % 64)
@@ -89,6 +91,7 @@ end
 local escapes = {
 	['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t',
 }
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function is_valid_utf8(s)
 	local i, n = 1, #s
 	while i <= n do
@@ -110,6 +113,7 @@ end
 
 local stats = { invalid_utf8 = 0, nonfinite = 0, cycles = 0 }
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function latin1_to_utf8(s)
 	return (s:gsub("[\128-\255]", function(ch)
 		local c = s_byte(ch)
@@ -117,6 +121,7 @@ local function latin1_to_utf8(s)
 	end))
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function json_string(s)
 	if not is_valid_utf8(s) then
 		stats.invalid_utf8 = stats.invalid_utf8 + 1
@@ -127,6 +132,7 @@ local function json_string(s)
 	end) .. '"'
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function json_number(v)
 	if v ~= v or v == math.huge or v == -math.huge then
 		stats.nonfinite = stats.nonfinite + 1
@@ -145,6 +151,7 @@ local function json_number(v)
 	return s_format("%.17g", v)
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function key_string(k)
 	local tk = type(k)
 	if tk == "string" then return k end
@@ -160,11 +167,13 @@ end
 local Encoder = {}
 Encoder.__index = Encoder
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function new_encoder(domain, src_root, owner_depth)
 	return setmetatable({ domain = domain, src_root = src_root, owner_depth = owner_depth or 1,
 		hooks = {}, path = {}, seen = {} }, Encoder)
 end
 
+-- @spec CAP-01#5.1, CAP-01#7
 function Encoder:hook(fn)
 	local info = debug.getinfo(fn, "S")
 	local src = info.source or "?"
@@ -186,6 +195,7 @@ function Encoder:hook(fn)
 	return id
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 function Encoder:encode(v, out)
 	local tv = type(v)
 	if tv == "nil" then out[#out + 1] = "null"
@@ -249,6 +259,7 @@ function Encoder:encode(v, out)
 	end
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function encode_value(enc, v)
 	local out = {}
 	enc:encode(v, out)
@@ -260,6 +271,7 @@ end
 ---------------------------------------------------------------------------
 local Sandbox = {}
 
+-- @spec CAP-01#5.1
 local function make_env(src_root, files_read)
 	local env = {}
 	local base = {
@@ -318,6 +330,7 @@ local function make_env(src_root, files_read)
 end
 
 -- Recording constructor stubs (PoB's makeSkillMod/makeFlagMod/makeSkillDataMod shapes).
+-- @spec CAP-01#5.1
 local function pack_tags(...)
 	local tags = {}
 	for i = 1, select("#", ...) do
@@ -326,20 +339,24 @@ local function pack_tags(...)
 	end
 	return tags
 end
+-- @spec CAP-01#5.1
 local function stub_mod(name, modType, value, flags, keywordFlags, ...)
 	return { ["$ctor"] = "mod", name = name, type = modType, value = value,
 		flags = flags or 0, keywordFlags = keywordFlags or 0, tags = pack_tags(...) }
 end
+-- @spec CAP-01#5.1
 local function stub_flag(name, ...)
 	return { ["$ctor"] = "flag", name = name, type = "FLAG", value = true, flags = 0, keywordFlags = 0,
 		tags = pack_tags(...) }
 end
+-- @spec CAP-01#5.1
 local function stub_skill(key, value, ...)
 	return { ["$ctor"] = "skill", name = "SkillData", type = "LIST", key = key, value = value,
 		flags = 0, keywordFlags = 0, tags = pack_tags(...) }
 end
 
 -- Extract `data.<name> = { ... }` (balanced braces) from Modules/Data.lua source text.
+-- @spec CAP-01#4, CAP-01#5.1
 local function extract_block(text, name)
 	local s, e = text:find("\ndata%." .. name .. " = ", 1)
 	if not s then return nil end
@@ -374,6 +391,7 @@ end
 ---------------------------------------------------------------------------
 -- Export driver
 ---------------------------------------------------------------------------
+-- @spec CAP-01#5.1
 local function read_file(path)
 	local fh = io.open(path, "rb")
 	if not fh then return nil end
@@ -382,12 +400,14 @@ local function read_file(path)
 	return t
 end
 
+-- @spec CAP-01#5.1
 local function write_file(path, text)
 	local fh = assert(io.open(path, "wb"))
 	fh:write(text)
 	fh:close()
 end
 
+-- @spec CAP-01#5.1
 local function git_commit(fork_dir)
 	local p = io.popen('git -C "' .. fork_dir .. '" rev-parse HEAD 2>/dev/null')
 	if p then
@@ -398,6 +418,7 @@ local function git_commit(fork_dir)
 	return "unknown"
 end
 
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function sorted_keys(t)
 	local keys = {}
 	for k in pairs(t) do keys[#keys + 1] = k end
@@ -405,11 +426,13 @@ local function sorted_keys(t)
 	return keys
 end
 
+-- @spec CAP-01#4, CAP-01#5.1
 local function export(fork_dir, out_dir)
 	local src = fork_dir .. "/src"
 	local files_read = {}
 	local warnings = {}
 	local domains = {}
+	-- @spec CAP-01#5.1
 	local function warn(msg) warnings[#warnings + 1] = msg; log("WARN", msg) end
 
 	local env = make_env(src, files_read)
@@ -422,6 +445,7 @@ local function export(fork_dir, out_dir)
 	local latest = env.latestTreeVersion
 	local treeVersionList = env.treeVersionList
 
+	-- @spec CAP-01#5.1
 	local function write_domain(name, payload, opts)
 		opts = opts or {}
 		local enc = new_encoder(name, src, opts.owner_depth or 1)
@@ -514,6 +538,7 @@ local function export(fork_dir, out_dir)
 		"amulet", "ring", "belt", "jewel", "flask", "incursionlimb" }
 	local loadedType = {}
 	for _, t in ipairs(itemTypes) do loadedType[t] = true end
+	-- @spec CAP-01#5.1
 	local function list_dir(rel)
 		local names = {}
 		local p = io.popen('ls -1 "' .. src .. '/' .. rel .. '" 2>/dev/null')
@@ -652,6 +677,7 @@ local function export(fork_dir, out_dir)
 	-- Source-level key scans: Lua table constructors silently keep the last of two equal
 	-- keys, so duplicate definitions are only visible in the source text (data.duplicate_key).
 	local key_scans = {}
+	-- @spec CAP-01#5.1
 	local function scan_keys(rel, pattern, domain)
 		local text = read_file(src .. "/" .. rel)
 		local seen, order, dups = {}, 0, {}
@@ -697,30 +723,52 @@ end
 ---------------------------------------------------------------------------
 -- Self-test
 ---------------------------------------------------------------------------
+-- @spec CAP-01#5.1, CAP-01#12.1
 local function selftest()
 	local failures = 0
+	-- @spec CAP-01#5.1, CAP-01#12.1
 	local function check(name, cond)
 		if cond then io.stdout:write("ok   ", name, "\n")
 		else failures = failures + 1; io.stdout:write("FAIL ", name, "\n") end
 	end
-	check("sha256 empty", sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-	check("sha256 abc", sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-	check("sha256 56-byte block boundary",
-		sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
-		"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
-	local enc = new_encoder("t", "", 1)
-	check("json sorted keys", encode_value(enc, { b = 1, a = { 1, 2, 3 }, c = "x\n" }) == '{"a":[1,2,3],"b":1,"c":"x\\n"}')
-	check("json float shortest roundtrip", encode_value(enc, 9.1599998474121) == "9.1599998474121")
-	check("json float 17 digits", tonumber(encode_value(enc, 0.1 + 0.2)) == 0.1 + 0.2)
-	check("json integer key", encode_value(enc, { [4080418644] = { "s" } }) == '{"4080418644":["s"]}')
-	check("json mixed table", encode_value(enc, { type = "Suffix", "line" }) == '{"1":"line","type":"Suffix"}')
-	local e2 = new_encoder("dom", "", 1)
-	local out = encode_value(e2, { Owner = { preDamageFunc = function() end } })
-	check("function becomes hook", out == '{"Owner":{"preDamageFunc":{"$hook":"dom:Owner.preDamageFunc"}}}')
-	check("hook recorded", #e2.hooks == 1 and e2.hooks[1].owner == "Owner" and e2.hooks[1].kind == "preDamageFunc")
-	local m = stub_mod("Life", "BASE", 10, nil, nil, { type = "Condition", var = "X" })
-	check("mod stub record", m["$ctor"] == "mod" and m.flags == 0 and #m.tags == 1)
-	check("extract block", extract_block("x\ndata.foo = { a = { 1 }, b = \"}\" } -- }\n", "foo") == '{ a = { 1 }, b = "}" }')
+	-- manifest file hashes are content hashes: byte-identical inputs give identical hashes
+	-- @spec CAP-01#5.1, CAP-01#12.1
+	local function test_sha256()
+		check("sha256 empty", sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+		check("sha256 abc", sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+		check("sha256 56-byte block boundary",
+			sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+			"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+	end
+	-- canonical Raw IR JSON: sorted keys, round-trip floats, stable key spelling
+	-- @spec CAP-01#5.1, CAP-01#12.1
+	local function test_json_encoding()
+		local enc = new_encoder("t", "", 1)
+		check("json sorted keys", encode_value(enc, { b = 1, a = { 1, 2, 3 }, c = "x\n" }) == '{"a":[1,2,3],"b":1,"c":"x\\n"}')
+		check("json float shortest roundtrip", encode_value(enc, 9.1599998474121) == "9.1599998474121")
+		check("json float 17 digits", tonumber(encode_value(enc, 0.1 + 0.2)) == 0.1 + 0.2)
+		check("json integer key", encode_value(enc, { [4080418644] = { "s" } }) == '{"4080418644":["s"]}')
+		check("json mixed table", encode_value(enc, { type = "Suffix", "line" }) == '{"1":"line","type":"Suffix"}')
+	end
+	-- embedded functions become behavior hooks; constructors become recording stubs
+	-- @spec CAP-01#5.1, CAP-01#7
+	local function test_hooks_and_stubs()
+		local e2 = new_encoder("dom", "", 1)
+		local out = encode_value(e2, { Owner = { preDamageFunc = function() end } })
+		check("function becomes hook", out == '{"Owner":{"preDamageFunc":{"$hook":"dom:Owner.preDamageFunc"}}}')
+		check("hook recorded", #e2.hooks == 1 and e2.hooks[1].owner == "Owner" and e2.hooks[1].kind == "preDamageFunc")
+		local m = stub_mod("Life", "BASE", 10, nil, nil, { type = "Condition", var = "X" })
+		check("mod stub record", m["$ctor"] == "mod" and m.flags == 0 and #m.tags == 1)
+	end
+	-- data.<name> tables are read out of Modules/Data.lua source text
+	-- @spec CAP-01#4, CAP-01#5.1
+	local function test_extract_block()
+		check("extract block", extract_block("x\ndata.foo = { a = { 1 }, b = \"}\" } -- }\n", "foo") == '{ a = { 1 }, b = "}" }')
+	end
+	test_sha256()
+	test_json_encoding()
+	test_hooks_and_stubs()
+	test_extract_block()
 	io.stdout:write(failures == 0 and "selftest: all passed\n" or ("selftest: " .. failures .. " failed\n"))
 	return failures == 0
 end
@@ -728,6 +776,7 @@ end
 ---------------------------------------------------------------------------
 -- CLI
 ---------------------------------------------------------------------------
+-- @spec CAP-01#5.1
 local function usage()
 	io.stdout:write([[
 pob2 pack exporter: PoB2 Lua data -> Raw IR JSON + manifest.json

@@ -12,6 +12,7 @@ local json = nil
 local DEFAULT_DIGITS = tonumber(os.getenv("POB2_FLOAT_DIGITS") or "") == 17 and 17 or 14
 local huge, floor, fmt = math.huge, math.floor, string.format
 
+-- @spec CAP-12#4
 local function num17(n)
 	-- integers keep their exact integer spelling; everything else is %.17g (locale-proofed)
 	if n == floor(n) and n > -2^53 and n < 2^53 and not (n == 0 and 1 / n < 0) then return fmt("%d", n) end
@@ -21,6 +22,7 @@ local Num17 = { __tojson = function(self) return num17(self[1]) end }
 
 -- Copy a result tree, wrapping finite numbers so dkjson emits them at 17 digits.
 -- Non-finite numbers stay raw so dkjson keeps its v0 behaviour ("null").
+-- @spec CAP-12#4
 local function wrap17(v, seen)
 	local tv = type(v)
 	if tv == "number" then
@@ -40,6 +42,7 @@ local function wrap17(v, seen)
 end
 
 local stdout = io.stdout
+-- @spec CAP-12#4
 local function send(t, digits)
 	if (digits or DEFAULT_DIGITS) == 17 then t = wrap17(t) end
 	stdout:write(json.encode(t), "\n")

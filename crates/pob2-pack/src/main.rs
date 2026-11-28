@@ -17,6 +17,7 @@ usage:
 build runs tools/pack-exporter/export.lua (LuaJIT, offline) when --fork is given, then
 validates, normalises and compiles. Output: one JSON summary line on stdout.";
 
+// @spec CAP-01#2.1
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match run(&args) {
@@ -31,10 +32,12 @@ fn main() {
 
 type Res = Result<(), (i32, String)>;
 
+// @spec CAP-01#2.1
 fn usage_err(msg: &str) -> (i32, String) {
     (2, format!("{msg}\n\n{USAGE}"))
 }
 
+// @spec CAP-01#2.1
 fn run(args: &[String]) -> Res {
     match args.first().map(String::as_str) {
         None | Some("--help") | Some("-h") => {
@@ -53,11 +56,13 @@ fn run(args: &[String]) -> Res {
     }
 }
 
+// @spec CAP-01#2.1
 fn workspace_root() -> PathBuf {
     // crates/pob2-pack → workspace root (for default exporter path).
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+// @spec CAP-01#2.1
 fn build(args: &[String]) -> Res {
     let mut fork = None;
     let mut ir = None;
@@ -123,6 +128,7 @@ fn build(args: &[String]) -> Res {
     Ok(())
 }
 
+// @spec CAP-01#6
 fn open_cmd(args: &[String], full: bool) -> Res {
     let [path] = args else { return Err(usage_err("expected exactly one pack path")) };
     let t0 = Instant::now();
@@ -152,6 +158,7 @@ fn open_cmd(args: &[String], full: bool) -> Res {
     Ok(())
 }
 
+// @spec CAP-01#12.1
 fn selftest() -> Res {
     let mut failed = 0;
     let mut check = |name: &str, ok: bool| {
@@ -175,6 +182,7 @@ fn selftest() -> Res {
     }
 }
 
+// @spec CAP-01#12.1
 fn pob2_pack_selftest_ir(dir: &Path) -> bool {
     if pob2_pack::testkit::write_synthetic_ir(dir).is_err() {
         return false;

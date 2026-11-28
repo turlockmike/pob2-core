@@ -51,6 +51,7 @@ struct State {
 }
 
 impl State {
+    // @spec CAP-11#7.2
     fn key_of(&self, id: &str) -> Option<u64> {
         self.builds.iter().find(|(_, b)| b.id == id).map(|(k, _)| *k)
     }
@@ -70,6 +71,7 @@ pub struct EngineOptions {
 }
 
 impl Default for EngineOptions {
+    // @spec CAP-11#7.1
     fn default() -> EngineOptions {
         EngineOptions { pack_path: None, pack_step: None, started: Instant::now(), workers: 1 }
     }
@@ -93,29 +95,35 @@ pub struct Engine {
     shutdown: (Mutex<bool>, Condvar),
 }
 
+// @spec CAP-11#7.1
 fn ms_since(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
 }
 
+// @spec CAP-11#7.2
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
     serde_json::to_value(v).map_err(|e| ErrorObject::new(ErrorCode::Internal, format!("serialization failed: {e}")))
 }
 
 impl Engine {
+    // @spec CAP-11#7.1
     pub fn new(pack: Arc<Pack>, opts: EngineOptions) -> Engine {
         let boot_ms = ms_since(opts.started);
         Engine { pack, opts, boot_ms, state: RwLock::new(State::default()), shutdown: (Mutex::new(false), Condvar::new()) }
     }
 
+    // @spec CAP-11#7.1
     pub fn pack(&self) -> &Pack {
         &self.pack
     }
 
+    // @spec CAP-11#7.1
     pub fn options(&self) -> &EngineOptions {
         &self.opts
     }
 
     /// Ready record for a listener (CAP-11 §7.1).
+    // @spec CAP-11#7.1
     pub fn ready_record(&self, transport: &str, endpoint: Option<String>, token: Option<String>, url: Option<String>) -> ReadyRecord {
         ReadyRecord {
             ready: true,
@@ -132,17 +140,20 @@ impl Engine {
 
     // -- shutdown -------------------------------------------------------------
 
+    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn request_shutdown(&self) {
         let (m, cv) = &self.shutdown;
         *m.lock().unwrap_or_else(|e| e.into_inner()) = true;
         cv.notify_all();
     }
 
+    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn is_shutdown(&self) -> bool {
         *self.shutdown.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Block until [`Engine::request_shutdown`] is called.
+    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn wait_shutdown(&self) {
         let (m, cv) = &self.shutdown;
         let mut down = m.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,6 +165,7 @@ impl Engine {
     // -- framing --------------------------------------------------------------
 
     /// Handle one JSON-lines request (or batch). Blank lines yield `None`.
+    // @spec CAP-11#7.1, CAP-11#9
     pub fn handle_text(&self, text: &str, transport: &str) -> Option<Outcome> {
         let t = text.trim();
         if t.is_empty() {
@@ -173,6 +185,7 @@ impl Engine {
     }
 
     /// Handle one parsed request object or a batch array.
+    // @spec CAP-11#5.2, CAP-11#7.1
     pub fn handle_value(&self, v: Value, transport: &str) -> Outcome {
         match v {
             Value::Array(items) => {
@@ -202,6 +215,7 @@ impl Engine {
         }
     }
 
+    // @spec CAP-11#7.1, CAP-11#9
     fn handle_one(&self, v: Value, transport: &str) -> (Value, bool) {
         let raw_id = v.get("id").cloned().and_then(|id| serde_json::from_value::<RpcId>(id).ok());
         let req: RpcRequest = match serde_json::from_value(v) {
@@ -212,6 +226,7 @@ impl Engine {
     }
 
     /// Handle one typed request: `(response, shutdown_requested)`.
+    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn handle_request(&self, req: &RpcRequest, transport: &str) -> (Value, bool) {
         let t0 = Instant::now();
         let result = self.dispatch(req, transport);
@@ -223,6 +238,7 @@ impl Engine {
     }
 
     /// Call `method` with `params` in-process (the transport-free API used by `pob2-parity`).
+    // @spec CAP-11#4, CAP-11#7.2
     pub fn call(&self, method: &str, params: Value) -> Result<Value, ErrorObject> {
         let req = RpcRequest { jsonrpc: None, id: None, method: method.to_owned(), params };
         self.dispatch(&req, "in-process")
@@ -230,6 +246,7 @@ impl Engine {
 
     // -- methods --------------------------------------------------------------
 
+    // @spec CAP-11#7.2, CAP-11#9, CAP-11#5.2
     fn dispatch(&self, req: &RpcRequest, transport: &str) -> Result<Value, ErrorObject> {
         match req.method.as_str() {
             "capabilities" | "hello" => to_value(&self.capabilities(transport)),
@@ -315,16 +332,19 @@ impl Engine {
     }
 
     /// `capabilities` for `transport`: Phase 0 methods plus `shutdown`.
+    // @spec CAP-11#5.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::for_pack(&self.pack, transport);
         caps.methods.extend(EXTRA_METHODS.iter().map(|m| (*m).to_owned()));
         caps
     }
 
+    // @spec CAP-11#5.2
     fn identity(&self, b: &Build) -> Identity {
         Identity::build(b.id.clone(), b.snapshot_id.clone())
     }
 
+    // @spec CAP-11#7.2
     fn with_build<T>(&self, build: Option<&str>, f: impl FnOnce(&Build) -> Result<T, ErrorObject>) -> Result<T, ErrorObject> {
         let st = self.state.read().unwrap_or_else(|e| e.into_inner());
         let b = match build {
@@ -335,6 +355,7 @@ impl Engine {
     }
 
     /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
+    // @spec CAP-11#7.2
     pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
         let t0 = Instant::now();
         let doc = pob2_model::import(text, Some(&self.pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
@@ -356,6 +377,54 @@ impl Engine {
 }
 
 /// `{id, error}` response value.
+// @spec CAP-11#7.1, CAP-11#9
 pub fn error_value(jsonrpc: Option<String>, id: Option<RpcId>, error: ErrorObject) -> Value {
     serde_json::to_value(RpcError { jsonrpc, id, error }).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-12#6.4
+    fn engine() -> Engine {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack");
+        let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
+        Engine::new(Arc::new(pack), EngineOptions::default())
+    }
+
+    // @spec CAP-11#4, CAP-11#7.2, CAP-11#9, CAP-11#5.2
+    #[test]
+    fn in_process_call_uses_the_transport_dispatch() {
+        let e = engine();
+        let caps = e.call("capabilities", json!({})).unwrap();
+        assert_eq!(caps["transport"], "in-process");
+        assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "shutdown"));
+        assert_eq!(e.call("ping", Value::Null).unwrap()["pong"], true);
+        assert_eq!(e.call("info", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+        let gated = e.call("tree_layout", json!({})).unwrap_err();
+        assert_eq!((gated.code, gated.data.unwrap()["feature"].clone()), (ErrorCode::Unsupported, json!("tree_layout")));
+        assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert_eq!(e.call("frobnicate", json!({})).unwrap_err().code, ErrorCode::NoMethod);
+        let info = e.call("load", json!({ "xml": crate::selftest::MICRO_XML, "name": "micro" })).unwrap();
+        assert_eq!((info["build_id"].as_str(), info["snapshot_id"].as_str(), info["name"].as_str()), (Some("b1"), Some("s1"), Some("micro")));
+        assert_eq!(e.call("info", json!({})).unwrap()["build_id"], "b1");
+        assert_eq!(e.call("info", json!({ "build": "b9" })).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    // @spec CAP-11#7.1, CAP-11#5.2, CAP-11#9
+    #[test]
+    fn framing_ignores_blank_lines_and_rejects_bad_input() {
+        let e = engine();
+        assert!(e.handle_text("  \n", "stdio").is_none());
+        let p = e.handle_text("not json", "stdio").unwrap();
+        assert_eq!((p.response["id"].clone(), p.response["error"]["code"].clone()), (Value::Null, json!("parse")));
+        assert_eq!(e.handle_value(json!([]), "stdio").response["error"]["code"], "bad_args");
+        let b = e.handle_value(json!([{ "id": 1, "method": "ping" }, { "jsonrpc": "2.0", "id": "x", "method": "nope" }]), "stdio");
+        assert_eq!(b.response[0]["id"], 1);
+        assert_eq!((b.response[1]["jsonrpc"].as_str(), b.response[1]["error"]["code"].as_str()), (Some("2.0"), Some("no_method")));
+        let bye = e.handle_text(r#"{"id":2,"method":"shutdown"}"#, "stdio").unwrap();
+        assert!(bye.shutdown);
+        assert_eq!(bye.response["result"]["bye"], true);
+    }
 }

@@ -5,19 +5,22 @@
 mod common;
 
 use common::*;
-use pob2_data::Severity;
+use pob2_data::{Pack, Severity};
 use pob2_model::*;
 use std::collections::BTreeSet;
 
+// @spec CAP-02#11.1
 fn moonlaif() -> BuildDoc {
     import(&moonlaif_json(), Some(pack()), &ImportOptions::default()).expect("moonlaif imports")
 }
 
+// @spec CAP-02#11.1
 fn raw_character() -> serde_json::Value {
     json("moonlaif.char.json")["character"].clone()
 }
 
 /// The oracle snapshot's outputs for query `id`.
+// @spec CAP-02#11.1
 fn oracle_outputs(id: &str) -> serde_json::Value {
     let snap = json("snapshots/moonlaif.phase0.oracle.json");
     snap["queries"].as_array().unwrap().iter().find(|q| q["id"] == id).unwrap_or_else(|| panic!("no oracle query {id}"))["outputs"]
@@ -25,6 +28,7 @@ fn oracle_outputs(id: &str) -> serde_json::Value {
 }
 
 #[test]
+// @spec CAP-02#4, CAP-02#6.1, CAP-02#11.1
 fn identity_matches_oracle_info() {
     let doc = moonlaif();
     let info = oracle_outputs("info");
@@ -49,6 +53,7 @@ fn identity_matches_oracle_info() {
 }
 
 #[test]
+// @spec CAP-02#6.1, CAP-02#11.1
 fn fifteen_equipment_entries_mapped() {
     let doc = moonlaif();
     let set = doc.active_item_set().unwrap();
@@ -70,6 +75,7 @@ fn fifteen_equipment_entries_mapped() {
 }
 
 #[test]
+// @spec CAP-02#6.1, CAP-02#11.1
 fn five_jewels_on_sockets() {
     let doc = moonlaif();
     let tree = pack().tree("0_5").unwrap();
@@ -89,6 +95,7 @@ fn five_jewels_on_sockets() {
 }
 
 #[test]
+// @spec CAP-02#6.1, CAP-02#11.1
 fn ten_socket_groups_match_baseline_and_oracle() {
     let doc = moonlaif();
     let groups = group_gem_names(&doc);
@@ -127,6 +134,7 @@ fn ten_socket_groups_match_baseline_and_oracle() {
 }
 
 #[test]
+// @spec CAP-02#6.1, CAP-02#11.1
 fn amulet_anoint_allocates_warlord_leader() {
     let doc = moonlaif();
     let amulet = &doc.items[&doc.active_item_set().unwrap().slot("Amulet").unwrap()];
@@ -140,6 +148,7 @@ fn amulet_anoint_allocates_warlord_leader() {
 }
 
 #[test]
+// @spec CAP-02#6.1, CAP-02#11.1
 fn quest_stats_imported_without_markup() {
     let doc = moonlaif();
     let q = &doc.config.quest_stats;
@@ -150,6 +159,7 @@ fn quest_stats_imported_without_markup() {
 }
 
 #[test]
+// @spec CAP-02#9, CAP-02#11.1
 fn zero_error_diagnostics() {
     let doc = moonlaif();
     let errors: Vec<_> = doc.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
@@ -161,6 +171,7 @@ fn zero_error_diagnostics() {
 }
 
 #[test]
+// @spec CAP-02#4, CAP-01#12.5, CAP-02#11.1
 fn every_reference_resolves_in_the_pack() {
     let doc = moonlaif();
     let pack = pack();
@@ -236,6 +247,7 @@ fn every_reference_resolves_in_the_pack() {
 }
 
 #[test]
+// @spec README#5.4, CAP-02#11.1
 fn import_is_deterministic() {
     let a = serde_json::to_string(&moonlaif()).unwrap();
     let b = serde_json::to_string(&moonlaif()).unwrap();
@@ -243,6 +255,7 @@ fn import_is_deterministic() {
 }
 
 #[test]
+// @spec CAP-02#5, CAP-02#9, CAP-02#11.1
 fn ggg_json_needs_a_pack_and_the_poe2_realm() {
     let text = moonlaif_json();
     assert_eq!(import(&text, None, &ImportOptions::default()).unwrap_err().code, "import.pack_required");
@@ -255,8 +268,39 @@ fn ggg_json_needs_a_pack_and_the_poe2_realm() {
 }
 
 #[test]
+// @spec CAP-02#8, CAP-02#11.1
 fn ignore_weapon_swap_flag_is_harmless_without_swap_items() {
     let opts = ImportOptions { ignore_weapon_swap: true, ..ImportOptions::default() };
     let doc = import(&moonlaif_json(), Some(pack()), &opts).unwrap();
     assert_eq!(doc, moonlaif());
+}
+
+/// Fastest of `n` runs of `f`, in milliseconds (filters scheduler noise from parallel tests).
+// @spec CAP-01#12.6, CAP-02#11.7
+fn best_ms<T>(n: usize, mut f: impl FnMut() -> T) -> f64 {
+    (0..n)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            std::hint::black_box(f());
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+// @spec CAP-01#12.6, CAP-02#11.7
+fn pack_open_and_moonlaif_import_meet_latency_budgets() {
+    // Budgets: pack open < 100 ms, moonlaif import < 50 ms (gated on the N150 in release by the
+    // `latency` example). Unoptimised test builds get a 20x allowance so the check still catches
+    // order-of-magnitude regressions without flaking.
+    let slack = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
+    let path = repo_root().join("packs/poe2-0_5.pack");
+    let open_ms = best_ms(3, || Pack::open(&path).expect("pack opens"));
+    let text = moonlaif_json();
+    let opts = ImportOptions::default();
+    assert_eq!(import(&text, Some(pack()), &opts).unwrap().passives.nodes.len(), 128);
+    let import_ms = best_ms(5, || import(&text, Some(pack()), &opts).unwrap());
+    eprintln!("pack_open_ms {open_ms:.2} moonlaif_import_ms {import_ms:.2} (slack {slack}x)");
+    assert!(open_ms < 100.0 * slack, "pack open {open_ms:.2} ms exceeds {} ms", 100.0 * slack);
+    assert!(import_ms < 50.0 * slack, "moonlaif import {import_ms:.2} ms exceeds {} ms", 50.0 * slack);
 }

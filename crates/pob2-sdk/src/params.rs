@@ -31,6 +31,7 @@ pub enum LoadSource {
 
 impl LoadSource {
     /// v0 `info.source` value.
+    // @spec CAP-11#7.2
     pub fn as_str(self) -> &'static str {
         match self {
             LoadSource::Xml => "xml",
@@ -42,6 +43,7 @@ impl LoadSource {
 
 impl LoadParams {
     /// The single input and its kind; `bad_args` (v0 message) unless exactly one is given.
+    // @spec CAP-11#7.2
     pub fn input(&self) -> Result<(LoadSource, &str), ErrorObject> {
         let given: Vec<(LoadSource, &str)> = [(LoadSource::Xml, &self.xml), (LoadSource::Code, &self.code), (LoadSource::Json, &self.json)]
             .into_iter()

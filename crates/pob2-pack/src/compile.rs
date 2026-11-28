@@ -17,16 +17,20 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    // @spec CAP-01#5.3
     fn new() -> Self {
         Ctx { i: Interner::new(), diags: Vec::new(), markup_stripped: 0, unresolved: Vec::new(), excluded: Vec::new() }
     }
+    // @spec CAP-01#5.3
     fn sym(&mut self, s: &str) -> Sym {
         self.i.intern(s)
     }
+    // @spec CAP-01#5.3
     fn osym(&mut self, s: Option<&str>) -> Option<Sym> {
         s.map(|s| self.i.intern(s))
     }
     /// Display text: GGG markup stripped (CAP-01 §5.3), counted for the coverage report.
+    // @spec CAP-01#5.3
     fn text(&mut self, s: &str) -> Sym {
         let t = strip_markup(s);
         if t != s {
@@ -34,19 +38,24 @@ impl Ctx {
         }
         self.i.intern(&t)
     }
+    // @spec CAP-01#5.3
     fn texts(&mut self, v: &[&str]) -> Vec<Sym> {
         v.iter().map(|s| self.text(s)).collect()
     }
+    // @spec CAP-01#5.3
     fn syms(&mut self, v: &[&str]) -> Vec<Sym> {
         v.iter().map(|s| self.sym(s)).collect()
     }
+    // @spec CAP-01#5.3
     fn val(&mut self, v: &J) -> Value {
         Value::from_json(v, &mut self.i)
     }
+    // @spec CAP-01#5.3
     fn oval(&mut self, v: Option<&J>) -> Value {
         v.map(|v| self.val(v)).unwrap_or(Value::Null)
     }
     /// Remaining (untyped) fields of an object, so nothing is dropped.
+    // @spec CAP-01#5.3
     fn extra(&mut self, v: &J, typed: &[&str]) -> Value {
         let Some(m) = v.as_object() else { return Value::Null };
         let rest: Vec<(&String, &J)> = m.iter().filter(|(k, _)| !typed.contains(&k.as_str())).collect();
@@ -55,9 +64,11 @@ impl Ctx {
         }
         Value::Obj(rest.into_iter().map(|(k, x)| (self.i.intern(k), Value::from_json(x, &mut self.i))).collect())
     }
+    // @spec CAP-01#5.2, CAP-01#6
     fn unresolved(&mut self, domain: &str, from: &str, field: &str, target: &str) {
         self.unresolved.push(json!({"domain": domain, "from": from, "field": field, "ref": target}));
     }
+    // @spec CAP-01#5.2, CAP-01#10
     fn schema_violation(&mut self, subject: String, msg: String) {
         self.diags.push(Diagnostic::error("data.schema_violation", CAP, subject, msg));
     }
@@ -72,6 +83,7 @@ pub struct Output {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+// @spec CAP-01#5, CAP-01#7, CAP-01#10
 pub fn compile(ir: &RawIr) -> Output {
     let mut cx = Ctx::new();
     let mut counts = Map::new();
@@ -669,6 +681,7 @@ pub fn compile(ir: &RawIr) -> Output {
 // Trees
 // ---------------------------------------------------------------------------------------------
 
+// @spec CAP-01#5.3, CAP-01#7
 fn compile_tree(cx: &mut Ctx, version: &str, t: &J, jewel_radii: Option<&J>, emotion_words: &BTreeSet<String>) -> (Tree, J) {
     let subject = |x: &str| format!("tree:{version}:{x}");
     // constants
@@ -997,6 +1010,7 @@ fn compile_tree(cx: &mut Ctx, version: &str, t: &J, jewel_radii: Option<&J>, emo
     (tree, counts)
 }
 
+// @spec CAP-01#5.3
 fn node_option(cx: &mut Ctx, class: Option<&str>, o: &J) -> NodeOption {
     let stats = strs(o, "stats");
     NodeOption {
@@ -1010,6 +1024,7 @@ fn node_option(cx: &mut Ctx, class: Option<&str>, o: &J) -> NodeOption {
 }
 
 /// Arc geometry exactly as PassiveTree.lua `BuildConnector` computes it.
+// @spec CAP-01#5.3
 fn arc_for(n1: &Node, n2: &Node, r: f64, orbit: i32) -> Option<Arc> {
     let (dx, dy) = (n2.x - n1.x, n2.y - n1.y);
     let dist = libm::sqrt(dx * dx + dy * dy);
@@ -1045,6 +1060,7 @@ const UNIQUE_META_KEYS: [&str; 34] = [
 const UNIQUE_FLAG_LINES: [&str; 5] = ["Corrupted", "Twice Corrupted", "Sanctified", "Mirrored", "Unreleased"];
 
 /// Strip leading `{variant:..}` / `{tags:..}` style prefixes from a PoB item line.
+// @spec CAP-01#5.3
 fn strip_brace_prefixes(line: &str) -> &str {
     let mut l = line;
     while l.starts_with('{') {
@@ -1056,6 +1072,7 @@ fn strip_brace_prefixes(line: &str) -> &str {
     l
 }
 
+// @spec CAP-01#5.3
 fn parse_unique(cx: &mut Ctx, file: &str, ordinal: u32, text: &str, base_names: &BTreeSet<String>) -> Option<Unique> {
     let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).filter(|l| !l.trim().is_empty()).collect();
     if lines.len() < 2 {
@@ -1139,12 +1156,14 @@ fn parse_unique(cx: &mut Ctx, file: &str, ordinal: u32, text: &str, base_names: 
 // Indexes
 // ---------------------------------------------------------------------------------------------
 
+// @spec CAP-01#5.4
 fn sorted_index(cx: &Ctx, mut v: Vec<(Sym, u32)>) -> NameIndex {
     v.sort_by(|a, b| (cx.i.get(a.0), a.1).cmp(&(cx.i.get(b.0), b.1)));
     v.dedup();
     v
 }
 
+// @spec CAP-01#5.4
 fn build_indexes(cx: &mut Ctx, trees: &[Tree], gems: &[Gem], uniques: &[Unique], spectres: &[Monster], minions: &[Monster], options: &[ConfigOption]) -> IndexesSection {
     let mut ix = IndexesSection::default();
     for t in trees {

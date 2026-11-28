@@ -7,7 +7,9 @@ import {
 } from '../src/index.js';
 import { startMockServer } from './mock-server.js';
 
+// @spec CAP-11#5.5
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+// @spec CAP-11#5.5
 const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 
 for (const transport of ['http', 'ws']) {
@@ -19,6 +21,7 @@ for (const transport of ['http', 'ws']) {
     });
     after(async () => { client.close(); await srv.close(); });
 
+    // @spec CAP-11#5.1, CAP-11#5.2, CAP-11#15.6
     test('capabilities handshake stores caps', async () => {
       const caps = await client.connect();
       assert.equal(caps.protocol, 'pob2-rpc/1');
@@ -29,12 +32,14 @@ for (const transport of ['http', 'ws']) {
       assert.equal(await client.connect(), caps, 'connect is idempotent');
     });
 
+    // @spec CAP-11#7.2, CAP-11#15.1
     test('ping', async () => {
       const r = await client.ping();
       assert.equal(r.pong, true);
       assert.equal(r.schema, 'pob2/1');
     });
 
+    // @spec CAP-11#7.2, CAP-11#9, README#5.3, CAP-11#15.1
     test('load → info → inspect → groups → builds → drop', async () => {
       const loaded = await client.load({ xml: '<PathOfBuilding2/>', name: 'moonlaif' });
       assert.match(loaded.build_id, /^b\d+$/);
@@ -56,6 +61,7 @@ for (const transport of ['http', 'ws']) {
       assert.deepEqual(sent.params, { xml: '<PathOfBuilding2/>', name: 'moonlaif' });
     });
 
+    // @spec CAP-11#7.2, CAP-11#9
     test('load accepts code and json, rejects ambiguous input without sending', async () => {
       assert.equal((await client.load({ code: 'eNrtXQ' })).source, 'code');
       assert.equal((await client.load({ json: '{"character":{}}' })).source, 'json');
@@ -65,16 +71,19 @@ for (const transport of ['http', 'ws']) {
       assert.equal(srv.state.calls.length, before);
     });
 
+    // @spec CAP-11#7.2
     test('selftest', async () => {
       const r = await client.selftest();
       assert.equal(r.failed, 0);
       assert.equal(r.checks.length, 2);
     });
 
+    // @spec CAP-11#9, CAP-11#15.3
     test('server errors surface as Pob2Error with the server code', async () => {
       await assert.rejects(client.drop('nope'), (e) => e.code === 'not_found' && /nope/.test(e.message));
     });
 
+    // @spec CAP-11#5.2, CAP-11#9
     test('batch', async () => {
       const out = await client.batch([{ method: 'ping' }, { method: 'drop', params: { build: 'zzz' } }, { method: 'tree_layout' }]);
       assert.equal(out[0].result.pong, true);
@@ -89,6 +98,7 @@ describe('token auth', () => {
   before(async () => { srv = await startMockServer(); });
   after(() => srv.close());
 
+  // @spec CAP-11#7.1, CAP-11#9, CAP-11#15.8
   test('HTTP without or with a wrong token → unauthorized (401)', async () => {
     for (const token of [null, 'wrong']) {
       const c = new Pob2Client({ url: srv.url, token });
@@ -97,11 +107,13 @@ describe('token auth', () => {
     }
   });
 
+  // @spec CAP-11#7.1, README#5.3, CAP-11#15.8
   test('WebSocket with a wrong token fails to open', async () => {
     const c = new Pob2Client({ url: srv.url, token: 'wrong', transport: 'ws' });
     await assert.rejects(c.connect(), (e) => e.code === 'transport' && e.diagnostic.code === 'cli.daemon_unreachable');
   });
 
+  // @spec CAP-11#7.1, CAP-11#15.8
   test('every HTTP request carries Authorization: Bearer <token>', async () => {
     const seen = [];
     const spyFetch = (url, init) => { seen.push(init.headers.Authorization); return fetch(url, init); };
@@ -111,6 +123,7 @@ describe('token auth', () => {
     assert.deepEqual(seen, [`Bearer ${srv.token}`, `Bearer ${srv.token}`]);
   });
 
+  // @spec CAP-11#7.1, CAP-11#15.8
   test('getJson sends the token, returns null on 404', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token });
     assert.equal(await c.getJson('/report.json'), null);
@@ -120,6 +133,7 @@ describe('token auth', () => {
 });
 
 describe('schema / protocol handshake', () => {
+  // @spec CAP-11#5.2
   test('parseVersionTag', () => {
     assert.deepEqual(parseVersionTag('pob2/1'), { name: 'pob2', major: 1 });
     assert.deepEqual(parseVersionTag('pob2-rpc/12'), { name: 'pob2-rpc', major: 12 });
@@ -127,6 +141,7 @@ describe('schema / protocol handshake', () => {
     assert.equal(parseVersionTag(7), null);
   });
 
+  // @spec CAP-11#5.2
   test('checkCompatibility accepts pob2/1 alongside other schemas', () => {
     assert.equal(checkCompatibility({ protocol: SDK_PROTOCOL, schemas: ['pob2/2', SDK_SCHEMA] }), null);
   });
@@ -136,6 +151,7 @@ describe('schema / protocol handshake', () => {
     ['no schemas', { schemas: [] }],
     ['newer protocol major', { protocol: 'pob2-rpc/2' }],
   ]) {
+    // @spec CAP-11#5.2, CAP-11#9, README#5.3, CAP-11#15.4
     test(`rejects ${label} with sdk.schema_mismatch`, async () => {
       const srv = await startMockServer({ capabilities: patch });
       try {
@@ -163,6 +179,7 @@ describe('schema / protocol handshake', () => {
     });
   }
 
+  // @spec CAP-11#5.2, CAP-11#15.4
   test('a result carrying a different schema major is rejected', async () => {
     const srv = await startMockServer({ handlers: { ping: () => ({ schema: 'pob2/2', pong: true }) } });
     try {
@@ -173,6 +190,7 @@ describe('schema / protocol handshake', () => {
 });
 
 describe('feature gating for later-phase methods', () => {
+  // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#9
   test('absent feature/method → unsupported without a request', async () => {
     const srv = await startMockServer();
     try {
@@ -191,6 +209,7 @@ describe('feature gating for later-phase methods', () => {
     } finally { await srv.close(); }
   });
 
+  // @spec CAP-11#5.2, CAP-11#5.3
   test('advertised feature + method → sent', async () => {
     const srv = await startMockServer({
       features: ['tree_layout'], extraMethods: ['tree_layout'],
@@ -206,6 +225,7 @@ describe('feature gating for later-phase methods', () => {
     } finally { await srv.close(); }
   });
 
+  // @spec CAP-11#5.2
   test('every gated method maps to a known feature', () => {
     for (const f of Object.values(METHOD_FEATURES)) assert.match(f, /^[a-z_]+$/);
   });
@@ -232,6 +252,7 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
   });
   after(() => srv.close());
 
+  // @spec CAP-11#5.5, CAP-11#5.2
   test('a read issued before a mutation but answered after it is dropped (HTTP, out of order)', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token });
     const diags = [];
@@ -252,6 +273,7 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
     assert.equal((await c.info('b1')).snapshot_id, 's2', 'fresh reads still pass');
   });
 
+  // @spec CAP-11#5.5
   test('a later read that returns a superseded snapshot is dropped', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token });
     await c.connect();
@@ -262,6 +284,7 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
     assert.equal((await c.summary({ build: 'b1' })).snapshot_id, 's3');
   });
 
+  // @spec CAP-11#5.5, CAP-11#5.3, CAP-11#7.1
   test('snapshot_changed notification supersedes in-flight reads (WebSocket)', async () => {
     let conn;
     const s2 = await startMockServer({
@@ -286,6 +309,7 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
     } finally { await s2.close(); }
   });
 
+  // @spec CAP-11#5.5, CAP-11#5.3
   test('session revisions: undo (a mutation) may move backwards; superseded reads are dropped; pinned reads pass', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token });
     await c.connect();
@@ -300,6 +324,7 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
     assert.equal((await c.treeState({ revision: 2 })).revision, 2, 'explicitly pinned revision is never dropped');
   });
 
+  // @spec CAP-11#5.5
   test('dropStale: false delivers everything', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token, dropStale: false });
     await c.connect();
@@ -327,6 +352,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
   });
   after(() => srv.close());
 
+  // @spec CAP-11#9, CAP-11#7.2
   test('timeout rejects with cancelled/timeout and sends cancel over WebSocket', async () => {
     hang = deferred();
     const c = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
@@ -339,6 +365,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     c.close();
   });
 
+  // @spec CAP-11#9, CAP-11#7.1
   test('timeout over HTTP', async () => {
     hang = deferred();
     const c = new Pob2Client({ url: srv.url, token: srv.token, timeoutMs: 50 });
@@ -347,6 +374,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     hang.resolve({ pong: true });
   });
 
+  // @spec CAP-11#9
   test('AbortSignal cancels', async () => {
     hang = deferred();
     const c = new Pob2Client({ url: srv.url, token: srv.token });
@@ -358,6 +386,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     hang.resolve({ pong: true });
   });
 
+  // @spec CAP-11#5.3, CAP-11#9
   test('hoverDelta coalesce: a newer hover aborts the older one', async () => {
     const s3 = await startMockServer({
       features: ['hover_delta'], extraMethods: ['hover_delta'],
@@ -373,6 +402,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     } finally { await s3.close(); }
   });
 
+  // @spec CAP-11#5.3
   test('progress notifications route to onProgress', async () => {
     const c = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
     await c.connect();
@@ -383,6 +413,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     c.close();
   });
 
+  // @spec CAP-11#5.5, README#5.3
   test('server exit rejects in-flight requests with cli.daemon_unreachable and never replays', async () => {
     hang = deferred();
     const c = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
@@ -400,6 +431,7 @@ describe('timeouts, cancellation, progress, connection loss', () => {
     hang.resolve({ pong: true });
   });
 
+  // @spec CAP-11#5.2
   test('jsonrpc 2.0 member is sent and echoed', async () => {
     const s4 = await startMockServer();
     try {
@@ -428,6 +460,7 @@ describe('ParityReport validation (CAP-12 §12)', () => {
     coverage: { unparsed_lines: 3 },
   });
 
+  // @spec CAP-12#12, CAP-12#16.5
   test('accepts a well-formed report and tolerates unknown fields', () => {
     const r = good(); r.future_section = { x: 1 };
     assert.deepEqual(validateParityReport(r), { ok: true });
@@ -435,6 +468,7 @@ describe('ParityReport validation (CAP-12 §12)', () => {
     assert.equal(reportVerdict('green'), 'green');
   });
 
+  // @spec CAP-12#12
   test('rejects a newer major with the schema error path', () => {
     const r = good(); r.header.schema = 'pob2-parity/2';
     const v = validateParityReport(r);
@@ -442,6 +476,7 @@ describe('ParityReport validation (CAP-12 §12)', () => {
     assert.equal(v.errors[0].path, '$.header.schema');
   });
 
+  // @spec CAP-12#12
   test('rejects malformed metrics with precise paths', () => {
     const r = good();
     r.entries[0].metrics[1].class = 'fuzzy';
@@ -450,6 +485,7 @@ describe('ParityReport validation (CAP-12 §12)', () => {
     assert.deepEqual(v.errors.map((e) => e.path).sort(), ['$.entries[0].metrics[0].verdict', '$.entries[0].metrics[1].class']);
   });
 
+  // @spec CAP-12#12
   test('rejects non-objects and missing sections', () => {
     assert.equal(validateParityReport(null).ok, false);
     assert.deepEqual(validateParityReport({}).errors.map((e) => e.path), ['$.header', '$.verdict', '$.entries']);

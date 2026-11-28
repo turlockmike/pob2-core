@@ -7,6 +7,7 @@ use std::path::Path;
 
 // 1.5707963267949 is PoB's 14-digit orbit angle literal (fixture data), not an approximation of pi/2.
 #[allow(clippy::approx_constant)]
+// @spec CAP-01#5.1
 fn domains() -> Vec<(&'static str, J, J)> {
     vec![
         ("globals", json!({"SkillType": {"Spell": 1}, "ModFlag": {}, "KeywordFlag": {}, "treeVersionList": ["0_5"], "latestTreeVersion": "0_5"}), json!([])),
@@ -76,6 +77,7 @@ fn domains() -> Vec<(&'static str, J, J)> {
 }
 
 /// Write the synthetic Raw IR (15 domains + manifest) into `dir`.
+// @spec CAP-01#5.1
 pub fn write_synthetic_ir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut listed = Vec::new();
@@ -100,6 +102,7 @@ mod tests {
     use pob2_data::{Domain, Pack};
 
     #[test]
+    // @spec CAP-01#2.1, CAP-01#5, CAP-01#5.1, CAP-01#5.2, CAP-01#5.3, CAP-01#5.4, CAP-01#6, CAP-01#7, CAP-01#10, CAP-01#12.1
     fn synthetic_ir_end_to_end() {
         let dir = std::env::temp_dir().join(format!("pob2-pack-test-{}", std::process::id()));
         write_synthetic_ir(&dir).unwrap();

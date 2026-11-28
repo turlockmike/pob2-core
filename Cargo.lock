@@ -233,6 +233,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-trace"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "serde_json",
+ "syn",
+]
+
+[[package]]
 name = "postcard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

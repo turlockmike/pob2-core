@@ -30,16 +30,19 @@ _MISSING_NODE = re.compile(r"^missing node (\d+)$")
 
 
 # ---------------------------------------------------------------- canonical JSON
+# @spec CAP-12#4
 def fmt_float(x):
     if not math.isfinite(x):
         raise ValueError(f"non-finite float {x!r} cannot be serialized (oracle omits non-finite values)")
     return "%.17g" % x
 
 
+# @spec CAP-12#4, CAP-12#5
 def dumps(obj, indent=2):
     """Canonical JSON text: sorted keys, ASCII, ints verbatim, floats %.17g, trailing newline."""
     out = []
 
+    # @spec CAP-12#4
     def enc(o, lvl):
         pad = " " * (indent * (lvl + 1))
         end = " " * (indent * lvl)
@@ -85,19 +88,23 @@ def dumps(obj, indent=2):
     return "".join(out)
 
 
+# @spec CAP-12#4
 def _parse_int(s):
     return -0.0 if s == "-0" else int(s)
 
 
+# @spec CAP-12#4
 def loads(text):
     """Parse JSON keeping every float exact (and -0 as -0.0)."""
     return json.loads(text, parse_int=_parse_int)
 
 
+# @spec CAP-12#4
 def float_literals(text):
     """All float literals in a JSON text, as written."""
     lits = []
 
+    # @spec CAP-12#4
     def pf(s):
         lits.append(s)
         return float(s)
@@ -106,21 +113,25 @@ def float_literals(text):
     return lits
 
 
+# @spec CAP-12#4
 def bad_float_literals(text):
     """Float literals that are not in canonical %.17g form (e.g. 14-digit LuaJIT tostring output)."""
     return [s for s in float_literals(text) if fmt_float(float(s)) != s]
 
 
+# @spec CAP-12#4
 def sig_digits(lit):
     mant = lit.lstrip("-").split("e")[0].split("E")[0].replace(".", "").lstrip("0")
     return len(mant)
 
 
+# @spec CAP-12#5
 def content_hash(snap):
     core = {k: v for k, v in snap.items() if k not in VOLATILE_KEYS}
     return hashlib.sha256(dumps(core).encode()).hexdigest()
 
 
+# @spec CAP-12#5
 def strip_timing(o):
     if isinstance(o, dict):
         return {k: strip_timing(v) for k, v in o.items() if k not in TIMING_KEYS}
@@ -129,6 +140,7 @@ def strip_timing(o):
     return o
 
 
+# @spec CAP-12#5, CAP-12#6.1
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -138,6 +150,7 @@ def sha256_file(path):
 
 
 # ---------------------------------------------------------------- corpus
+# @spec CAP-12#5, CAP-12#6.1
 def load_corpus(path=DEFAULT_CORPUS):
     corpus = json.load(open(path))
     if corpus.get("schema") != CORPUS_SCHEMA:
@@ -145,6 +158,7 @@ def load_corpus(path=DEFAULT_CORPUS):
     return corpus
 
 
+# @spec CAP-12#5, CAP-12#6.1
 def corpus_entry(corpus, cid):
     for e in corpus["entries"]:
         if e["id"] == cid:
@@ -152,11 +166,13 @@ def corpus_entry(corpus, cid):
     raise KeyError(f"corpus has no entry {cid!r}")
 
 
+# @spec CAP-12#4
 def fork_commit(pob_dir=DEFAULT_POB):
     return subprocess.run(["git", "-C", pob_dir, "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True).stdout.strip()
 
 
+# @spec CAP-12#5, CAP-12#6.3
 def query_rpc(q):
     """Translate a corpus Query into the RPC calls run after a fresh `load` (v0 daemon semantics)."""
     cmd = q["command"]
@@ -180,6 +196,7 @@ def query_rpc(q):
 class Oracle:
     """A 17-digit oracle engine whose stderr log is captured to a temp file for diagnostics."""
 
+    # @spec CAP-12#4
     def __init__(self, pob_dir=DEFAULT_POB, precision=PRECISION):
         self.log = tempfile.TemporaryFile("w+", encoding="utf-8")
         self.engine = Engine(pob_dir=pob_dir, precision=precision, stderr=self.log)
@@ -187,6 +204,7 @@ class Oracle:
         self._id = 0
         self.ready = None
 
+    # @spec CAP-12#4
     def log_since(self, pos):
         self.log.flush()
         self.log.seek(pos)
@@ -194,10 +212,12 @@ class Oracle:
         self.log.seek(0, os.SEEK_END)
         return [_MS_LINE.sub(r"\1<ms>\2", ln) for ln in text.splitlines() if ln.strip()]
 
+    # @spec CAP-12#4
     def log_pos(self):
         self.log.flush()
         return self.log.seek(0, os.SEEK_END)
 
+    # @spec CAP-12#4
     def call(self, method, params=None):
         """One RPC; returns (result, engine_ms, wall_ms). Raises EngineError on an oracle error."""
         self._id += 1
@@ -212,17 +232,21 @@ class Oracle:
             raise EngineError(resp["error"])
         return resp["result"], resp.get("ms"), wall
 
+    # @spec CAP-12#4
     def close(self):
         self.engine.close()
         self.log.close()
 
+    # @spec CAP-12#4
     def __enter__(self):
         return self
 
+    # @spec CAP-12#4
     def __exit__(self, *a):
         self.close()
 
 
+# @spec CAP-12#4
 def _luajit_version():
     try:
         r = subprocess.run([find_luajit(), "-v"], capture_output=True, text=True, timeout=10)
@@ -231,6 +255,7 @@ def _luajit_version():
         return f"unknown ({ex})"
 
 
+# @spec CAP-12#5, CAP-12#11
 def capture(entry, phase=0, pob_dir=DEFAULT_POB, corpus_path=DEFAULT_CORPUS):
     """Capture one corpus entry's Phase-`phase` queries into an OracleSnapshot dict."""
     queries = entry["queries"][str(phase)]
@@ -306,6 +331,7 @@ REQUIRED = ("schema", "corpus_id", "input", "oracle_commit", "fork_commit", "pac
             "queries", "oracle_diagnostics", "capture_time", "timing", "content_sha256")
 
 
+# @spec CAP-12#5, CAP-12#4
 def validate(text, entry=None, phase=0):
     """Structural + precision checks on a snapshot file's text. Returns a list of problems ([] = clean)."""
     probs = []
@@ -354,6 +380,7 @@ def validate(text, entry=None, phase=0):
     return probs
 
 
+# @spec CAP-12#11
 def diff(a, b, path=""):
     """Exact structural diff of two JSON values; returns [(path, a, b)] (floats compared bitwise)."""
     out = []

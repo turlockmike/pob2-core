@@ -22,10 +22,12 @@ pub struct Message {
 }
 
 impl Message {
+    // @spec CAP-11#7.1
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
     /// Comma-separated header tokens contain `token` (case-insensitive).
+    // @spec CAP-11#7.1
     pub fn header_has_token(&self, name: &str, token: &str) -> bool {
         self.headers.iter().filter(|(k, _)| k == name).any(|(_, v)| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(token)))
     }
@@ -42,11 +44,13 @@ pub enum ReadError {
 }
 
 impl From<io::Error> for ReadError {
+    // @spec CAP-11#7.1
     fn from(e: io::Error) -> ReadError {
         ReadError::Io(e)
     }
 }
 
+// @spec CAP-11#7.1
 fn read_line_limited<R: BufRead>(r: &mut R, budget: &mut usize) -> Result<Option<String>, ReadError> {
     let mut buf = Vec::new();
     let n = r.by_ref().take(*budget as u64 + 1).read_until(b'\n', &mut buf)?;
@@ -65,6 +69,7 @@ fn read_line_limited<R: BufRead>(r: &mut R, budget: &mut usize) -> Result<Option
 
 /// Read one message head + body. `Ok(None)` on clean EOF before any byte. With `read_to_eof`
 /// (responses without length), the body runs to EOF.
+// @spec CAP-11#7.1
 pub fn read_message<R: BufRead>(r: &mut R, max_body: u64, read_to_eof: bool) -> Result<Option<Message>, ReadError> {
     let mut budget = MAX_HEADER_BYTES;
     // Tolerate leading blank lines between keep-alive requests (RFC 9112 §2.2).
@@ -113,6 +118,7 @@ pub fn read_message<R: BufRead>(r: &mut R, max_body: u64, read_to_eof: bool) -> 
     Ok(Some(m))
 }
 
+// @spec CAP-11#7.1
 fn read_chunked<R: BufRead>(r: &mut R, max_body: u64) -> Result<Vec<u8>, ReadError> {
     let mut body = Vec::new();
     loop {
@@ -143,6 +149,7 @@ fn read_chunked<R: BufRead>(r: &mut R, max_body: u64) -> Result<Vec<u8>, ReadErr
 }
 
 /// Reason phrase for the statuses the server uses.
+// @spec CAP-11#7.1
 pub fn reason(status: u16) -> &'static str {
     match status {
         101 => "Switching Protocols",
@@ -161,6 +168,7 @@ pub fn reason(status: u16) -> &'static str {
 }
 
 /// Write a complete response with `Content-Length`.
+// @spec CAP-11#7.1
 pub fn write_response<W: Write>(w: &mut W, status: u16, headers: &[(&str, String)], body: &[u8]) -> io::Result<()> {
     let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
     for (k, v) in headers {
@@ -176,6 +184,7 @@ pub fn write_response<W: Write>(w: &mut W, status: u16, headers: &[(&str, String
 }
 
 /// `Sec-WebSocket-Accept` for a client key (RFC 6455 §4.2.2).
+// @spec CAP-11#7.1
 pub fn ws_accept_key(key: &str) -> String {
     let mut h = Sha1::new();
     h.update(key.trim().as_bytes());
@@ -199,6 +208,7 @@ pub struct Frame {
 }
 
 /// Encode a frame; `mask` is required for client → server frames.
+// @spec CAP-11#7.1
 pub fn encode_frame(op: u8, payload: &[u8], mask: Option<[u8; 4]>) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + 14);
     out.push(0x80 | (op & 0x0f));
@@ -224,6 +234,7 @@ pub fn encode_frame(op: u8, payload: &[u8], mask: Option<[u8; 4]>) -> Vec<u8> {
 }
 
 /// Read one frame (unmasking client frames). `Ok(None)` on EOF at a frame boundary.
+// @spec CAP-11#7.1
 pub fn read_frame<R: Read>(r: &mut R, max_payload: u64) -> Result<Option<Frame>, ReadError> {
     let mut h = [0u8; 2];
     match r.read(&mut h[..1])? {
@@ -261,6 +272,7 @@ pub fn read_frame<R: Read>(r: &mut R, max_payload: u64) -> Result<Option<Frame>,
 }
 
 /// Percent-decode a URL component (`+` is kept literally; invalid escapes are kept as-is).
+// @spec CAP-11#7.1
 pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -281,6 +293,7 @@ pub fn percent_decode(s: &str) -> String {
 }
 
 /// Split a request target into `(path, query pairs)`.
+// @spec CAP-11#7.1
 pub fn split_target(target: &str) -> (String, Vec<(String, String)>) {
     let target = target.split('#').next().unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
@@ -296,6 +309,7 @@ pub fn split_target(target: &str) -> (String, Vec<(String, String)>) {
 }
 
 /// Constant-time byte equality (token checks).
+// @spec CAP-11#7.1
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -308,11 +322,13 @@ mod tests {
     use super::*;
     use std::io::BufReader;
 
+    // @spec CAP-11#7.1
     #[test]
     fn rfc6455_accept_key_example() {
         assert_eq!(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
     }
 
+    // @spec CAP-11#7.1
     #[test]
     fn frames_round_trip_all_length_forms() {
         for n in [0usize, 5, 125, 126, 65535, 65536, 70000] {
@@ -327,6 +343,7 @@ mod tests {
         assert!(read_frame(&mut &[][..], 10).unwrap().is_none());
     }
 
+    // @spec CAP-11#7.1
     #[test]
     fn parses_requests_with_length_and_chunked_bodies() {
         let raw = b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:1\r\nContent-Length: 4\r\n\r\nabcdGET /x?token=a%2Fb&q=1 HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
@@ -345,6 +362,7 @@ mod tests {
         assert!(matches!(read_message(&mut BufReader::new(&big[..]), 10, false), Err(ReadError::TooLarge(1000))));
     }
 
+    // @spec CAP-11#7.1
     #[test]
     fn percent_decoding_and_ct_eq() {
         assert_eq!(percent_decode("moonlaif.char.json"), "moonlaif.char.json");

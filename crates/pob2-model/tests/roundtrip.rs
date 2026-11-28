@@ -7,11 +7,13 @@ use common::*;
 use pob2_model::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+// @spec CAP-02#11.2
 fn opts() -> ImportOptions {
     ImportOptions::default()
 }
 
 /// moonlaif GGG JSON → BuildDoc → PoB2 XML.
+// @spec CAP-02#11.2
 fn moonlaif_xml() -> String {
     export_xml(&import(&moonlaif_json(), Some(pack()), &opts()).unwrap())
 }
@@ -92,6 +94,7 @@ Line two &amp; three</Notes>
 "#;
 
 #[test]
+// @spec CAP-02#6.2, CAP-02#7, CAP-02#11.2
 fn xml_round_trip_moonlaif() {
     let x1 = moonlaif_xml();
     let d1 = import(&x1, Some(pack()), &opts()).unwrap();
@@ -125,6 +128,7 @@ fn xml_round_trip_moonlaif() {
 }
 
 #[test]
+// @spec CAP-02#4, CAP-02#6.2, CAP-02#7, CAP-02#11.2
 fn xml_round_trip_preserves_passthrough() {
     let d1 = import(RICH_XML, Some(pack()), &opts()).unwrap();
     let x = export_xml(&d1);
@@ -177,6 +181,7 @@ fn xml_round_trip_preserves_passthrough() {
 }
 
 #[test]
+// @spec CAP-02#5, CAP-02#7, CAP-02#11.4
 fn share_code_round_trip() {
     for xml in [moonlaif_xml(), RICH_XML.to_owned()] {
         let c = code::encode(&xml);
@@ -199,6 +204,7 @@ fn share_code_round_trip() {
 }
 
 #[test]
+// @spec CAP-02#5, CAP-02#11.5
 fn sniffing_three_real_inputs() {
     let xml = moonlaif_xml();
     let json = moonlaif_json();
@@ -216,6 +222,7 @@ fn sniffing_three_real_inputs() {
 }
 
 #[test]
+// @spec CAP-02#5, CAP-02#9
 fn poe1_builds_are_rejected() {
     let poe1 = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<PathOfBuilding>\n\t<Build level=\"90\" className=\"Witch\"/>\n</PathOfBuilding>";
     assert_eq!(sniff(poe1).unwrap_err().code, "import.poe1_build");
@@ -230,12 +237,14 @@ fn poe1_builds_are_rejected() {
 /// Deterministic xorshift PRNG so fuzz cases are reproducible.
 struct Rng(u64);
 impl Rng {
+    // @spec CAP-02#11.6
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
     }
+    // @spec CAP-02#11.6
     fn below(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
     }
@@ -244,6 +253,7 @@ impl Rng {
 const NOISE: &[&str] = &["<", ">", "\"", "&", "{", "}", "[", "]", ",", ":", "=", "\0", "é", "\u{feff}", "<!--", "]]>", "\\u12", "-", "_", " ", "\n", "9999999999999999999999"];
 
 /// Mutate `s` at char boundaries: truncate, delete a span, duplicate a span or insert noise.
+// @spec CAP-02#11.6
 fn mutate(s: &str, rng: &mut Rng) -> String {
     let bounds: Vec<usize> = s.char_indices().map(|(i, _)| i).chain(std::iter::once(s.len())).collect();
     let pick = |rng: &mut Rng| bounds[rng.below(bounds.len())];
@@ -260,6 +270,7 @@ fn mutate(s: &str, rng: &mut Rng) -> String {
 }
 
 /// Import `input`; it must not panic, and any error must be an `import.*` error with diagnostics.
+// @spec CAP-02#11.6
 fn must_not_panic(input: &str, label: &str) {
     let r = catch_unwind(AssertUnwindSafe(|| import(input, Some(pack()), &opts())));
     match r {
@@ -278,6 +289,7 @@ fn must_not_panic(input: &str, label: &str) {
 }
 
 #[test]
+// @spec CAP-02#11.6
 fn malformed_inputs_never_panic() {
     let xml = moonlaif_xml();
     let json = moonlaif_json();
@@ -306,6 +318,7 @@ fn malformed_inputs_never_panic() {
 }
 
 #[test]
+// @spec CAP-02#9, CAP-02#11.6
 fn malformed_inputs_report_specific_codes() {
     let cases: &[(&str, &str)] = &[
         ("", "import.unknown_format"),

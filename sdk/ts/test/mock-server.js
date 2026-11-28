@@ -17,6 +17,7 @@ export const MOCK_DIAGNOSTICS = [
   { code: 'parse.unparsed_line', severity: 'info', cap: 'CAP-03', subject: 'item:Helmet', message: 'line not parsed: "+1 to nothing"' },
 ];
 
+// @spec CAP-11#7.1
 function frame(text) {
   const payload = Buffer.from(text, 'utf8');
   const n = payload.length;
@@ -28,6 +29,7 @@ function frame(text) {
 }
 
 /** Parse complete client frames from `buf`; returns {frames:[{op, data}], rest}. */
+// @spec CAP-11#7.1
 function parseFrames(buf) {
   const frames = [];
   let off = 0;
@@ -49,10 +51,12 @@ function parseFrames(buf) {
   return { frames, rest: buf.subarray(off) };
 }
 
+// @spec CAP-11#7.2
 function defaultState() {
   return { builds: new Map(), nextBuild: 1, nextSnap: 1, calls: [] };
 }
 
+// @spec CAP-11#7.2
 function buildInfo(b) {
   return {
     build_id: b.id, snapshot_id: b.snapshot_id, name: b.name, class: 'Witch', ascendancy: 'Lich', level: 97,
@@ -111,6 +115,7 @@ export const DEFAULT_HANDLERS = {
   cancel: () => ({ ok: true }),
 };
 
+// @spec CAP-11#7.2, CAP-11#9
 function withBuild(p, ctx, fn) {
   const id = p.build ?? ctx.state.last;
   const b = ctx.state.builds.get(id);
@@ -125,12 +130,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
+// @spec CAP-11#7.1, CAP-11#7.2
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
   const handlers = { ...DEFAULT_HANDLERS, ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
+  // @spec CAP-11#5.2, CAP-11#9
   async function dispatch(msg, transport, notify) {
     state.calls.push({ transport, method: msg?.method, params: msg?.params });
     if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {

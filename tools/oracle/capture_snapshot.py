@@ -22,6 +22,7 @@ from pob2core import REPO_ROOT, EngineError  # noqa: E402
 from pob2core import snapshot as S  # noqa: E402
 
 
+# @spec CAP-12#5, CAP-12#6.1
 def stored_path(entry, phase, out):
     if out:
         return out if os.path.isabs(out) else os.path.join(REPO_ROOT, out)
@@ -31,13 +32,16 @@ def stored_path(entry, phase, out):
     return os.path.join(REPO_ROOT, rel)
 
 
+# @spec CAP-12#11
 def core(snap):
     return {k: v for k, v in snap.items() if k not in S.VOLATILE_KEYS}
 
 
+# @spec CAP-12#4, CAP-12#5
 def selftest():
     fails = 0
 
+    # @spec CAP-12#4
     def check(name, cond):
         nonlocal fails
         fails += not cond
@@ -67,6 +71,7 @@ def selftest():
     return 1 if fails else 0
 
 
+# @spec CAP-12#11, CAP-12#4
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split("\n", 2)[2])

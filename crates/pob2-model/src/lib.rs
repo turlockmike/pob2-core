@@ -27,6 +27,7 @@ pub struct ImportOptions {
 }
 
 /// Import any supported input. GGG JSON needs a pack; XML/code resolve against it when given.
+// @spec CAP-02#5, CAP-02#6.1, CAP-02#6.2
 pub fn import(input: &str, pack: Option<&Pack>, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
     let text = sniff::clean_input(input);
     let format = match opts.format {
@@ -48,11 +49,13 @@ pub fn import(input: &str, pack: Option<&Pack>, opts: &ImportOptions) -> Result<
 }
 
 /// Export as PoB2 XML.
+// @spec CAP-02#7
 pub fn export_xml(doc: &BuildDoc) -> String {
     pob_xml::export(doc)
 }
 
 /// Export as a PoB2 share code.
+// @spec CAP-02#5, CAP-02#7
 pub fn export_code(doc: &BuildDoc) -> String {
     code::encode(&pob_xml::export(doc))
 }
