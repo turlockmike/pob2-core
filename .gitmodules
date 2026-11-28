@@ -1,0 +1,5 @@
+[submodule "vendor/PathOfBuilding-PoE2"]
+	path = vendor/PathOfBuilding-PoE2
+	url = https://github.com/turlockmike/PathOfBuilding-PoE2.git
+	branch = il-full
+	shallow = true
