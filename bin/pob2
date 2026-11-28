@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""pob2 — agent-first CLI over Path of Building 2's calc engine (JSON in, JSON out).
+
+USAGE
+  pob2 summary   BUILD [--main G] [--fulldps G,G|all] [--config k=v ...]
+  pob2 groups    BUILD
+  pob2 whatif    BUILD --add ID[,ID] [--remove ID[,ID]] [--stat S ...] [--fast]
+  pob2 nodepower BUILD [--stat S] [--limit N] [--workers N] [--max-depth D] [--allocated] [--fast]
+  pob2 search    BUILD QUERY [--limit N]
+  pob2 serve     [--socket PATH]          persistent engine: JSON-lines RPC on stdio, or a Unix socket
+  pob2 call      METHOD [JSON-PARAMS] --socket PATH    one RPC against a running socket daemon
+  pob2 --selftest
+
+BUILD is a PoB2 export XML, a GGG character-API JSON ({"character":{...}} or bare), a PoB build
+code, or "-" for stdin. With --socket (or $POB2_SOCKET) the one-shot commands reuse a warm daemon,
+and BUILD may be "." to mean "the build the daemon already has loaded".
+Stats: any PoB output key (CombinedDPS, FullDPS, TotalEHP, Life ...), "Minion.<key>",
+"IL" (Infernal Legion ignite from the Full DPS pass) or "AllDPS" (player+minion CombinedDPS).
+RPC methods: ping load info summary groups set_main set_fulldps set_config whatif nodepower
+allocate deallocate search export shutdown.
+"""
+import argparse
+import json
+import os
+import socket
+import socketserver
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "python"))
+from pob2core import Engine, EngineError, Pool, load_input  # noqa: E402
+
+
+def out(obj):
+    sys.stdout.write(json.dumps(obj, separators=(",", ":"), default=str) + "\n")
+
+
+def ids(s):
+    return [int(x) for x in (s or "").replace(" ", "").split(",") if x]
+
+
+def parse_config(kvs):
+    cfg = {}
+    for kv in kvs or []:
+        k, _, v = kv.partition("=")
+        cfg[k] = True if v == "true" else False if v == "false" else (float(v) if v.replace(".", "", 1).lstrip("-").isdigit() else v)
+    return cfg
+
+
+class SocketClient:
+    """Same .call() surface as Engine, against a running `pob2 serve --socket`."""
+
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(path)
+        self.f = self.s.makefile("rw")
+        self.n = 0
+
+    def call(self, method, **params):
+        self.n += 1
+        self.f.write(json.dumps({"id": self.n, "method": method, "params": params}) + "\n")
+        self.f.flush()
+        resp = json.loads(self.f.readline())
+        if "error" in resp:
+            raise EngineError(resp["error"])
+        res = resp["result"]
+        if isinstance(res, dict) and "ms" in resp:
+            res.setdefault("_ms", resp["ms"])
+        return res
+
+    def close(self):
+        self.s.close()
+
+
+def prepare(a, eng):
+    """Load BUILD (unless '.'), then apply main group / Full DPS / config."""
+    if a.build != ".":
+        xml, code, js = load_input(a.build)
+        eng.call("load", **{k: v for k, v in (("xml", xml), ("code", code), ("json", js)) if v})
+    if getattr(a, "main", None):
+        eng.call("set_main", group=a.main)
+    if getattr(a, "fulldps", None):
+        eng.call("set_fulldps", groups="all" if a.fulldps == "all" else ids(a.fulldps))
+    if getattr(a, "config", None):
+        eng.call("set_config", config=parse_config(a.config))
+
+
+def engine_for(a):
+    sock = a.socket or os.environ.get("POB2_SOCKET")
+    if sock and os.path.exists(sock):
+        return SocketClient(sock)
+    if a.build == ".":
+        sys.exit("pob2: BUILD '.' needs a running daemon (--socket)")
+    return Engine(quiet=not a.verbose)
+
+
+def cmd_oneshot(a):
+    t0 = time.perf_counter()
+    workers = getattr(a, "workers", 1) or 1
+    if a.cmd == "nodepower" and workers > 1 and not (a.socket or os.environ.get("POB2_SOCKET")):
+        with Pool(workers, quiet=not a.verbose) as pool:
+            for e in pool.engines:
+                prepare(a, e)
+            res = pool.nodepower(limit=a.limit, **np_opts(a))
+    else:
+        eng = engine_for(a)
+        try:
+            prepare(a, eng)
+            if a.cmd == "summary":
+                res = eng.call("summary")
+            elif a.cmd == "groups":
+                res = eng.call("groups")
+            elif a.cmd == "whatif":
+                p = {"add": ids(a.add), "remove": ids(a.remove), "fast": a.fast, "fulldps": not a.no_fulldps}
+                if a.stat:
+                    p["stats"] = a.stat
+                res = eng.call("whatif", **p)
+            elif a.cmd == "nodepower":
+                res = eng.call("nodepower", limit=a.limit, **np_opts(a))
+            elif a.cmd == "search":
+                res = eng.call("search", query=a.query, limit=a.limit)
+        finally:
+            eng.close()
+    if isinstance(res, dict):
+        res["wall_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    out(res)
+
+
+def np_opts(a):
+    o = {"fast": a.fast, "allocated": a.allocated, "fulldps": not a.no_fulldps}
+    if a.stat:
+        o["stat"] = a.stat
+    if a.max_depth:
+        o["maxDepth"] = a.max_depth
+    return o
+
+
+def cmd_serve(a):
+    if not a.socket:
+        # stdio mode: become the Lua server directly (zero proxy overhead).
+        eng = Engine(quiet=not a.verbose)
+        out({"id": 0, "result": {"ready": True, "boot_s": round(eng.boot_s, 3)}})
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            resp = eng.raw(line)
+            sys.stdout.write(resp)
+            sys.stdout.flush()
+            try:
+                if json.loads(line).get("method") == "shutdown":
+                    break
+            except ValueError:
+                pass
+        eng.close()
+        return
+    eng = Engine(quiet=not a.verbose)
+    if os.path.exists(a.socket):
+        os.unlink(a.socket)
+    stop = threading.Event()
+
+    class H(socketserver.StreamRequestHandler):
+        def handle(self):
+            for line in self.rfile:
+                line = line.decode()
+                if not line.strip():
+                    continue
+                try:
+                    is_shutdown = json.loads(line).get("method") == "shutdown"
+                except ValueError:
+                    is_shutdown = False
+                if is_shutdown:
+                    rid = json.loads(line).get("id")
+                    self.wfile.write((json.dumps({"id": rid, "result": {"bye": True}}) + "\n").encode())
+                    stop.set()
+                    threading.Thread(target=srv.shutdown, daemon=True).start()
+                    return
+                self.wfile.write(eng.raw(line).encode())
+                self.wfile.flush()
+
+    socketserver.ThreadingUnixStreamServer.daemon_threads = True
+    srv = socketserver.ThreadingUnixStreamServer(a.socket, H)
+    os.chmod(a.socket, 0o600)
+    print(json.dumps({"ready": True, "socket": a.socket, "boot_s": round(eng.boot_s, 3)}), file=sys.stderr, flush=True)
+    try:
+        srv.serve_forever()
+    finally:
+        eng.close()
+        if os.path.exists(a.socket):
+            os.unlink(a.socket)
+
+
+def cmd_call(a):
+    sock = a.socket or os.environ.get("POB2_SOCKET")
+    if not sock:
+        sys.exit("pob2 call: needs --socket or $POB2_SOCKET")
+    c = SocketClient(sock)
+    params = json.loads(a.params) if a.params else {}
+    out(c.call(a.method, **params))
+    c.close()
+
+
+def selftest():
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tests"))
+    import test_pob2core  # noqa
+    return test_pob2core.main()
+
+
+def main():
+    if "--selftest" in sys.argv:
+        sys.exit(selftest())
+    ap = argparse.ArgumentParser(prog="pob2", description=__doc__.split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--socket", help="Unix socket of a running `pob2 serve --socket` (or $POB2_SOCKET)")
+    ap.add_argument("-v", "--verbose", action="store_true", help="show PoB's own stderr logging")
+    sp = ap.add_subparsers(dest="cmd", required=True)
+
+    def build_cmd(name, **kw):
+        p = sp.add_parser(name, **kw)
+        p.add_argument("build")
+        p.add_argument("--socket", default=argparse.SUPPRESS, help="use a running daemon")
+        p.add_argument("--main", help="main socket group: index or gem/label substring")
+        p.add_argument("--fulldps", help="groups in Full DPS: 4,8 or all")
+        p.add_argument("--config", action="append", help="PoB config input k=v (repeatable)")
+        return p
+
+    build_cmd("summary", help="player/minion/Full DPS/EHP summary")
+    build_cmd("groups", help="socket groups and gems")
+    p = build_cmd("whatif", help="delta from adding/removing passive nodes (no tree mutation)")
+    p.add_argument("--add", default="")
+    p.add_argument("--remove", default="")
+    p.add_argument("--stat", action="append")
+    p.add_argument("--fast", action="store_true", help="skip EHP, reuse item/skill state")
+    p.add_argument("--no-fulldps", action="store_true", help="skip the Full DPS pass (~2x faster; no IL)")
+    p = build_cmd("nodepower", help="value of every reachable node (Node Power sweep)")
+    p.add_argument("--stat", help="rank by one stat instead of PoB's offence/defence pair")
+    p.add_argument("--limit", type=int)
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--max-depth", type=int)
+    p.add_argument("--allocated", action="store_true", help="also value allocated nodes (removal loss)")
+    p.add_argument("--fast", action="store_true")
+    p.add_argument("--no-fulldps", action="store_true", help="skip the Full DPS pass (~2x faster; no IL)")
+    p = build_cmd("search", help="find passive nodes by name/stat text")
+    p.add_argument("query")
+    p.add_argument("--limit", type=int, default=20)
+    p = sp.add_parser("serve", help="persistent engine (stdio JSON-lines or --socket)")
+    p.add_argument("--socket", default=argparse.SUPPRESS, help="listen on this Unix socket")
+    p = sp.add_parser("call", help="one RPC against a socket daemon")
+    p.add_argument("method")
+    p.add_argument("params", nargs="?")
+    p.add_argument("--socket", default=argparse.SUPPRESS)
+    a = ap.parse_args()
+    try:
+        {"serve": cmd_serve, "call": cmd_call}.get(a.cmd, cmd_oneshot)(a)
+    except EngineError as e:
+        out({"error": e.detail})
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

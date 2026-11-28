@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""bench — measure boot, load, summary, what-if and node-power timings on a build (JSON out)."""
+import json, os, statistics as st, sys, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "python"))
+from pob2core import Engine, Pool, load_input
+
+build = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "moonlaif.char.json")
+workers = int(os.environ.get("BENCH_WORKERS", "4"))
+xml, code, js = load_input(build)
+r = {}
+t = time.perf_counter(); e = Engine(); r["boot_s"] = round(time.perf_counter() - t, 2)
+t = time.perf_counter(); e.call("load", json=js) if js else e.call("load", xml=xml, code=code); r["load_ms"] = round((time.perf_counter() - t) * 1000)
+e.call("set_main", group=4); e.call("set_fulldps", groups=[4])
+lat = []
+for _ in range(20):
+    t = time.perf_counter(); e.call("summary"); lat.append((time.perf_counter() - t) * 1000)
+r["summary_ms_median"] = round(st.median(lat), 2)
+# pick 40 reachable unallocated nodes
+np1 = e.call("nodepower", maxDepth=3, stat="CombinedDPS")
+ids = [n["id"] for n in np1["nodes"]][:40]
+for fast in (False, True):
+    lat, eng = [], []
+    for i in ids:
+        t = time.perf_counter(); w = e.call("whatif", add=[i], fast=fast); lat.append((time.perf_counter() - t) * 1000); eng.append(w["ms"])
+    r[f"whatif{'_fast' if fast else ''}_ms_median"] = round(st.median(lat), 2)
+    r[f"whatif{'_fast' if fast else ''}_engine_ms_median"] = round(st.median(eng), 2)
+lat = []
+for i in ids:
+    t = time.perf_counter(); e.call("whatif", add=[i], fulldps=False); lat.append((time.perf_counter() - t) * 1000)
+r["whatif_no_fulldps_ms_median"] = round(st.median(lat), 2)
+for fast in (False, True):
+    t = time.perf_counter(); np = e.call("nodepower", fast=fast)
+    r[f"nodepower{'_fast' if fast else ''}"] = {"s": round(time.perf_counter() - t, 2), "candidates": np["candidates"], "evals": np["evals"]}
+e.close()
+t = time.perf_counter()
+with Pool(workers) as p:
+    r["pool_boot_s"] = round(time.perf_counter() - t, 2)
+    p.each("load", json=js) if js else p.each("load", xml=xml, code=code)
+    p.each("set_main", group=4); p.each("set_fulldps", groups=[4])
+    for fast in (False, True):
+        t = time.perf_counter(); np = p.nodepower(fast=fast)
+        r[f"nodepower{'_fast' if fast else ''}_{workers}w"] = {"s": round(time.perf_counter() - t, 2), "evals": np["evals"]}
+print(json.dumps(r, indent=1))

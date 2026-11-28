@@ -309,9 +309,21 @@ function M.nodepower(opts)
 	end
 	table.sort(ids)
 	if opts.shard then
+		-- Shard by unique mod set (not by node) so workers never repeat an eval:
+		-- travel nodes share modKeys, and PoB caches by modKey too.
 		local si, sn = opts.shard[1], opts.shard[2]
+		local keyOf, keys, seen = {}, {}, {}
+		for _, id in ipairs(ids) do
+			local n = build.spec.nodes[id]
+			local k = n and ((n.alloc and "-" or "+") .. n.modKey) or tostring(id)
+			keyOf[id] = k
+			if not seen[k] then seen[k] = true; keys[#keys + 1] = k end
+		end
+		table.sort(keys)
+		local mine = {}
+		for i, k in ipairs(keys) do if (i - 1) % sn == si - 1 then mine[k] = true end end
 		local keep = {}
-		for k, id in ipairs(ids) do if (k - 1) % sn == si - 1 then keep[#keep + 1] = id end end
+		for _, id in ipairs(ids) do if mine[keyOf[id]] then keep[#keep + 1] = id end end
 		ids = keep
 	end
 

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# sync-upstream — move vendor/PathOfBuilding-PoE2 to the fork's latest il-full (upstream dev + Infernal Legion), run tests, commit the bump.
+# Usage: scripts/sync-upstream [--no-test] [--branch NAME]   (--help)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BRANCH=il-full TEST=1
+while [ $# -gt 0 ]; do case "$1" in
+  --no-test) TEST=0; shift;; --branch) BRANCH="$2"; shift 2;;
+  -h|--help) sed -n '2,3p' "$0"; exit 0;; *) echo "unknown flag $1" >&2; exit 2;; esac; done
+old=$(git -C vendor/PathOfBuilding-PoE2 rev-parse --short HEAD)
+git -C vendor/PathOfBuilding-PoE2 fetch --depth 1 origin "$BRANCH"
+git -C vendor/PathOfBuilding-PoE2 checkout -q FETCH_HEAD
+new=$(git -C vendor/PathOfBuilding-PoE2 rev-parse --short HEAD)
+[ "$old" = "$new" ] && { echo "already at $new"; exit 0; }
+echo "PoB2 $old -> $new"
+[ "$TEST" = 1 ] && python3 tests/test_pob2core.py
+git add vendor/PathOfBuilding-PoE2
+git commit -qm "vendor: PoB2 $BRANCH $old -> $new"
+echo "committed bump to $new"
