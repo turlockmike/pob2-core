@@ -1,7 +1,8 @@
 //! The calculation side of the CLI and server (CAP-11 §6.4, §5.3; CAP-08): the mod parser rules
 //! (`parser-rules.json`) and config rules (`config-rules.json`) shipped beside the Data Pack, the
-//! decoded game data and one parsed tree context per tree version, plus the builders of the
-//! `summary` result and the Phase 1 `inspect` item facts.
+//! decoded game data, the skill catalog and one parsed tree context per tree version, plus the
+//! builders of the Phase 2 `summary` (pools, defences and the main skill's offence / ailments),
+//! the `config_schema` / `config_get` results and the Phase 1 `inspect` item facts.
 //!
 //! Loading the rules and parsing a tree takes seconds, so nothing here runs at engine boot:
 //! [`CalcData::shared`] loads on first use and caches process-wide by `(rules dir, pack hash)`,
@@ -12,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use pob2_calc::config::ConfigOverrides;
+use pob2_calc::config::{import_quest_rewards, ConfigContext, ConfigOption, ConfigOverrides, OptionType};
 use pob2_calc::inspect::{item_details, unparsed_line_count, ItemDetail};
-use pob2_calc::{evaluate_build_phase1, BuildEvaluation, BuildOptions, GameData, TreeData};
+use pob2_calc::{evaluate_build_phase1, evaluate_build_phase2, BuildEvaluation, BuildOptions, GameData, Phase2Evaluation, Phase2Options, SkillCatalog, TreeData};
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{BuildDoc, ConfigValue};
 use pob2_mods::ModParser;
@@ -57,6 +58,8 @@ pub struct CalcData {
     /// Time to load the parser rules, game data and config rules.
     pub load_ms: f64,
     trees: Mutex<BTreeMap<String, Arc<TreeData>>>,
+    /// The CAP-06 skill catalog, decoded on the first Phase 2 evaluation.
+    catalog: OnceLock<Result<Arc<SkillCatalog>, String>>,
 }
 
 /// `pack` error for missing / unreadable rule files (`pack.rules_missing`).
@@ -80,7 +83,14 @@ impl CalcData {
         let game = GameData::from_pack(pack)
             .and_then(|g| g.with_config_rules(&read(CONFIG_RULES).map_err(|e| e.message)?))
             .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), Some(dir)))?;
-        Ok(CalcData { parser, game, rules_dir: dir.to_path_buf(), load_ms: t0.elapsed().as_secs_f64() * 1000.0, trees: Mutex::new(BTreeMap::new()) })
+        Ok(CalcData {
+            parser,
+            game,
+            rules_dir: dir.to_path_buf(),
+            load_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            trees: Mutex::new(BTreeMap::new()),
+            catalog: OnceLock::new(),
+        })
     }
 
     /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use.
@@ -117,6 +127,25 @@ impl CalcData {
     pub fn evaluate(&self, pack: &Pack, doc: &BuildDoc, opts: &BuildOptions) -> Result<BuildEvaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         Ok(evaluate_build_phase1(pack, &self.game, &self.parser, &tree, doc, opts))
+    }
+
+    /// The pack's skill catalog (decoded once; `pack` error with `pack.skills_invalid` when the
+    /// pack's skill section does not decode).
+    // @spec CAP-06#4.1, CAP-11#9
+    pub fn catalog(&self, pack: &Pack) -> Result<Arc<SkillCatalog>, ErrorObject> {
+        self.catalog.get_or_init(|| SkillCatalog::from_pack(pack).map(Arc::new)).clone().map_err(|e| {
+            let msg = format!("skill catalog: {e}");
+            ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({ "diagnostic": Diagnostic::error("pack.skills_invalid", "CAP-11", "skills", msg) }))
+        })
+    }
+
+    /// End-to-end Phase 2 evaluation of `doc`: pools, defences and the main skill's offence and
+    /// ailments ([`evaluate_build_phase2`]).
+    // @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-11#6.4
+    pub fn evaluate_phase2(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options) -> Result<Phase2Evaluation, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(evaluate_build_phase2(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
     }
 }
 
@@ -159,26 +188,47 @@ pub fn summary_overrides(p: &SummaryParams) -> Result<ConfigOverrides, ErrorObje
     Ok(ov)
 }
 
+/// The main socket group a summary evaluates: `main` (index or gem / label substring) resolved
+/// against `doc`, else the BuildDoc's own.
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-11#7.2
+pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObject> {
+    match &p.main {
+        Some(v) => GroupRef::from_value(v)?.resolve(doc),
+        None => Ok(doc.selection.main_socket_group),
+    }
+}
+
+/// The `summary.player` keys of a query: exactly `fields` when given, else the v0 keys
+/// ([`SUMMARY_PLAYER_KEYS`]) followed by the remaining offence / ailment keys
+/// ([`SUMMARY_OFFENCE_KEYS`]).
+// @spec CAP-11#6.4, CAP-11#6.5
+pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
+    match &p.fields {
+        Some(f) => f.clone(),
+        None => SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter().filter(|k| !SUMMARY_PLAYER_KEYS.contains(k))).map(|k| (*k).to_owned()).collect(),
+    }
+}
+
 /// Active-node stat lines of the effective tree that are not fully parsed.
 // @spec CAP-11#6.4, CAP-04#6.3
 fn unparsed_tree_lines(e: &BuildEvaluation) -> usize {
     e.tree.active.keys().map(|&i| e.tree.stats(i).parse.iter().filter(|p| p.status != pob2_mods::ParseStatus::Parsed).count()).sum()
 }
 
-/// The CAP-11 §6.4 `summary` of an evaluation. `player` holds the §6.4 keys the engine computes
-/// (or exactly `fields` when given); keys it does not compute yet are listed in one
-/// `calc.phase1_scope` info diagnostic; a non-finite value is `null` with `output.non_finite`.
-// @spec CAP-11#6.4, CAP-11#6.3, CAP-08#5
-pub fn summary(e: &BuildEvaluation, items: &[ItemDetail], build: BuildSummaryRef, identity: Identity, pack_hash: &str, p: &SummaryParams) -> SummaryResult {
-    let mut diagnostics = e.diagnostics();
-    let keys: Vec<String> = match &p.fields {
-        Some(f) => f.clone(),
-        None => SUMMARY_PLAYER_KEYS.iter().map(|k| (*k).to_owned()).collect(),
-    };
+/// The CAP-11 §6.4 `summary` of a query. `player` holds the Phase 2 outputs ([`summary_keys`]):
+/// pools, defences and attributes plus the main skill's offence and ailments (`e2`); `e1` (the
+/// Phase 1 evaluation of the same query) supplies the item and tree lines behind
+/// `unparsed_count`. A requested `fields` key the engine does not produce is reported as
+/// `output.field_unknown`; absent v0 keys (Full DPS, …) as one `calc.output_unavailable` info.
+/// A non-finite value is `null` with `output.non_finite`.
+// @spec CAP-11#6.4, CAP-11#6.3, CAP-11#6.5, CAP-08#5, CAP-08#8
+#[allow(clippy::too_many_arguments)]
+pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail], build: BuildSummaryRef, identity: Identity, pack_hash: &str, p: &SummaryParams) -> SummaryResult {
+    let mut diagnostics = e2.diagnostics.clone();
     let mut player = BTreeMap::new();
     let mut missing = Vec::new();
-    for k in keys {
-        match e.output(&k) {
+    for k in summary_keys(p) {
+        match e2.output(&k) {
             Some(v) if v.is_finite() => {
                 player.insert(k, Some(v));
             }
@@ -186,16 +236,23 @@ pub fn summary(e: &BuildEvaluation, items: &[ItemDetail], build: BuildSummaryRef
                 diagnostics.push(Diagnostic::warning("output.non_finite", "CAP-11", format!("player.{k}"), "non-finite value emitted as null"));
                 player.insert(k, None);
             }
-            None => missing.push(k),
+            None if p.fields.is_some() => {
+                diagnostics.push(Diagnostic::warning("output.field_unknown", "CAP-11", format!("player.{k}"), format!("{k} is not produced for this build / main skill")));
+            }
+            None if SUMMARY_PLAYER_KEYS.contains(&k.as_str()) => missing.push(k),
+            None => {}
         }
     }
     if !missing.is_empty() {
         diagnostics.push(
-            Diagnostic::info("calc.phase1_scope", "CAP-08", "summary", format!("{} player keys are not computed by the Phase 1 engine", missing.len())).with_data(json!({ "keys": missing })),
+            Diagnostic::info("calc.output_unavailable", "CAP-08", "summary", format!("{} v0 player keys are not produced by this engine", missing.len())).with_data(json!({ "keys": missing })),
         );
     }
+    if p.fulldps.is_some() {
+        diagnostics.push(Diagnostic::info("calc.output_unavailable", "CAP-08", "fullDPS", "Full DPS rows are not computed by this engine; fulldps is ignored"));
+    }
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
-    let unsupported_hooks = diagnostics.iter().filter(|d| d.code == "calc.unsupported_hook").cloned().collect();
+    let unsupported_hooks = e2.unsupported_hooks();
     SummaryResult {
         schema: SCHEMA.to_owned(),
         pack_hash: Some(pack_hash.to_owned()),
@@ -205,11 +262,153 @@ pub fn summary(e: &BuildEvaluation, items: &[ItemDetail], build: BuildSummaryRef
         minion: None,
         full_dps: None,
         infernal_legion_ignite_dps: None,
-        unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e)) as u32,
+        unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
-        config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e.config.context_hash), overrides },
+        config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },
         diagnostics,
     }
+}
+
+// ---------------------------------------------------------------------------
+// config_schema / config_get (CAP-11 §6.2, §7.2; CAP-10 §5)
+// ---------------------------------------------------------------------------
+
+/// JSON form of a config value.
+// @spec CAP-11#7.2, CAP-10#5
+pub fn config_value_json(v: &ConfigValue) -> Value {
+    match v {
+        ConfigValue::Bool(b) => json!(b),
+        ConfigValue::Number(n) => json!(n),
+        ConfigValue::String(s) => json!(s),
+    }
+}
+
+/// PoB type string of an option.
+// @spec CAP-10#4, CAP-10#5
+fn option_type(t: &OptionType) -> String {
+    match t {
+        OptionType::Check => "check".into(),
+        OptionType::Count => "count".into(),
+        OptionType::CountAllowZero => "countAllowZero".into(),
+        OptionType::Integer => "integer".into(),
+        OptionType::Float => "float".into(),
+        OptionType::List => "list".into(),
+        OptionType::Text => "text".into(),
+        OptionType::Other(o) => o.clone(),
+    }
+}
+
+/// Gate status of an option for `doc` (CAP-10 §6.1): `active` when it has no visibility gate,
+/// `active` / `inactive` when its only gates are `ifSkill` (a gem name in the build's socket
+/// groups), `None` when a gate depends on facts not decided here (conditions, flags, …).
+// @spec CAP-10#6.1, CAP-10#7
+pub fn gate_status(o: &ConfigOption, doc: &BuildDoc) -> Option<&'static str> {
+    let gates: Vec<&(String, Value)> = o.gates.iter().filter(|(k, _)| k.starts_with("if")).collect();
+    if gates.is_empty() {
+        return Some("active");
+    }
+    if !gates.iter().all(|(k, _)| k == "ifSkill") {
+        return None;
+    }
+    let names: Vec<String> = doc.groups().iter().flat_map(|g| &g.gems).map(|x| x.name_spec.to_lowercase()).collect();
+    let wanted = |v: &Value| -> Vec<String> {
+        match v {
+            Value::String(s) => vec![s.to_lowercase()],
+            Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let hit = gates.iter().any(|(_, v)| wanted(v).iter().any(|w| names.iter().any(|n| n == w)));
+    Some(if hit { "active" } else { "inactive" })
+}
+
+/// `config_schema`: every ConfigSchema option passing the filters (schema order); with `doc`,
+/// options whose gate is `inactive` for that build are left out (relevant-to-build).
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5
+pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc>, pack_hash: &str) -> ConfigSchemaResult {
+    let options = c
+        .game
+        .config
+        .options
+        .iter()
+        .filter(|o| p.matches(&o.var, o.label.as_deref(), o.section.as_deref()))
+        .filter(|o| doc.is_none_or(|d| gate_status(o, d) != Some("inactive")))
+        .map(|o| ConfigOptionInfo {
+            var: o.var.clone(),
+            section: o.section.clone(),
+            option_type: option_type(&o.kind),
+            label: o.label.clone(),
+            default: o.default.as_ref().map(config_value_json).unwrap_or(Value::Null),
+            placeholder: o.default_placeholder.as_ref().map(config_value_json),
+            list: (o.kind == OptionType::List).then(|| o.list.iter().map(|v| ConfigListItem { val: config_value_json(v), label: None }).collect()),
+            gates: o.gates.iter().map(|(k, v)| ConfigGate { kind: k.clone(), operand: v.clone() }).collect(),
+            generated: o.generated,
+        })
+        .collect();
+    ConfigSchemaResult { schema: SCHEMA.to_owned(), pack_hash: Some(pack_hash.to_owned()), options, presets: CONTEXT_PRESETS.iter().map(|s| (*s).to_owned()).collect(), diagnostics: Vec::new() }
+}
+
+/// `config_get`: the effective value of every schema option for `doc` under the query's preset /
+/// config overrides (input, else placeholder, else default) with its status and gate, then
+/// every set var the schema does not know (`unknown`). The `ConfigContext` diagnostics
+/// (`config.unknown_option`, `config.invalid_value`, …) are carried; nothing is written back.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5, CAP-10#6.1, CAP-10#6.6, CAP-10#6.7
+pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: Identity, pack_hash: &str) -> Result<ConfigGetResult, ErrorObject> {
+    let sp = p.summary_params();
+    let ov = summary_overrides(&sp)?;
+    let schema = &c.game.config;
+    let set = doc.active_config_set();
+    let cx = ConfigContext::resolve(schema, &c.parser, set, &doc.config.quest_stats, &ov, doc.character.level);
+    let mut user: std::collections::BTreeSet<String> = set.map(|s| s.inputs.keys().cloned().collect()).unwrap_or_default();
+    if !doc.config.quest_stats.is_empty() {
+        user.extend(import_quest_rewards(schema, &doc.config.quest_stats).input.into_keys());
+    }
+    for (k, v) in &ov.values {
+        match v {
+            Some(_) => user.insert(k.clone()),
+            None => user.remove(k),
+        };
+    }
+    let mut values: Vec<ConfigValueInfo> = schema
+        .options
+        .iter()
+        .map(|o| {
+            let (status, value) = if user.contains(&o.var) {
+                ("input", cx.input.get(&o.var))
+            } else if let Some(ph) = cx.placeholder.get(&o.var) {
+                ("placeholder", Some(ph))
+            } else {
+                ("default", cx.input.get(&o.var))
+            };
+            ConfigValueInfo {
+                var: o.var.clone(),
+                value: value.map(config_value_json).unwrap_or(Value::Null),
+                default: o.default.as_ref().map(config_value_json).unwrap_or(Value::Null),
+                status: status.to_owned(),
+                gate: gate_status(o, doc).map(str::to_owned),
+                section: o.section.clone(),
+            }
+        })
+        .collect();
+    for var in user.iter().filter(|v| schema.option(v).is_none() && v.as_str() != "customMods") {
+        values.push(ConfigValueInfo {
+            var: var.clone(),
+            value: cx.input.get(var).map(config_value_json).unwrap_or(Value::Null),
+            default: Value::Null,
+            status: "unknown".to_owned(),
+            gate: None,
+            section: None,
+        });
+    }
+    Ok(ConfigGetResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        values,
+        preset: p.preset.clone(),
+        context_hash: format!("{:016x}", cx.context_hash),
+        diagnostics: cx.diagnostics.clone(),
+    })
 }
 
 /// Item facts of an evaluation's BuildDoc.
@@ -257,6 +456,22 @@ mod tests {
         assert_eq!(ov.values.get("resistancePenalty"), Some(&Some(ConfigValue::Number(0.0))));
         let bad = SummaryParams { preset: Some("nope".into()), ..Default::default() };
         assert_eq!(summary_overrides(&bad).unwrap_err().code, ErrorCode::BadArgs);
+    }
+
+    // @spec CAP-11#6.4, CAP-11#6.5, CAP-08#8, CAP-10#6.1, CAP-10#7
+    #[test]
+    fn summary_keys_and_gate_status() {
+        let k = summary_keys(&SummaryParams::default());
+        assert_eq!(&k[..SUMMARY_PLAYER_KEYS.len()], SUMMARY_PLAYER_KEYS.map(str::to_owned).as_slice());
+        assert!(k.contains(&"IgniteDPS".to_owned()) && k.iter().filter(|x| *x == "TotalDPS").count() == 1);
+        assert_eq!(summary_keys(&SummaryParams { fields: Some(vec!["Life".into()]), ..Default::default() }), vec!["Life".to_owned()]);
+        let mut doc = BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5");
+        let opt = |gates: Vec<(String, Value)>| ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::Check, label: None, list: vec![], default: None, default_placeholder: None, apply_hook: None, generated: false, gates };
+        assert_eq!(gate_status(&opt(vec![]), &doc), Some("active"));
+        assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!("Demon Form"))]), &doc), Some("inactive"));
+        assert_eq!(gate_status(&opt(vec![("ifCond".into(), json!("X"))]), &doc), None);
+        doc = pob2_model::import(crate::selftest::MICRO_XML, None, &Default::default()).unwrap();
+        assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!(["Raise Zombie", "Other"]))]), &doc), Some("active"));
     }
 
     // @spec CAP-11#10.3

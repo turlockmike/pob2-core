@@ -993,3 +993,26 @@ fn identical_insertion_sequences_give_identical_results() {
         assert_eq!(ta, tb);
     }
 }
+
+// @spec CAP-03#5
+#[test]
+fn replace_mod_overwrites_first_same_identity_mod_else_adds() {
+    let src = |m: Mod, s: &str| Mod { source_label: Some(s.to_string()), ..m };
+    let mut db = db_of(vec![src(n("CrossbowBoltCount", ModKind::Base, 3.0), "Ammo"), src(n("CrossbowBoltCount", ModKind::Base, 2.0), "Ammo").with_flags(ModFlags::ATTACK)]);
+    // Same name / kind / flags / keywords / source: replaced in place, count unchanged.
+    db.replace_mod(src(n("CrossbowBoltCount", ModKind::Base, 7.0), "Ammo"));
+    assert_eq!(db.mods("CrossbowBoltCount").len(), 2);
+    assert_eq!(db.sum(ModKind::Base, &cfg(), &["CrossbowBoltCount"]), 7.0);
+    assert_eq!(db.sum(ModKind::Base, &cfg().with_flags(ModFlags::ATTACK), &["CrossbowBoltCount"]), 9.0);
+    // A different source, kind or flag set is not the same mod: appended.
+    db.replace_mod(src(n("CrossbowBoltCount", ModKind::Base, 1.0), "Other"));
+    db.replace_mod(src(n("CrossbowBoltCount", ModKind::Inc, 10.0), "Ammo"));
+    assert_eq!(db.mods("CrossbowBoltCount").len(), 4);
+    assert_eq!(db.sum(ModKind::Base, &cfg(), &["CrossbowBoltCount"]), 8.0);
+    // A mod matching only in the parent is added to the child; the parent is untouched.
+    let mut child = ModDB::with_parent(&db);
+    child.replace_mod(src(n("CrossbowBoltCount", ModKind::Base, 5.0), "Ammo"));
+    assert_eq!(child.mods("CrossbowBoltCount").len(), 1);
+    assert_eq!(db.mods("CrossbowBoltCount").len(), 4);
+    assert_eq!(child.sum(ModKind::Base, &cfg(), &["CrossbowBoltCount"]), 13.0);
+}

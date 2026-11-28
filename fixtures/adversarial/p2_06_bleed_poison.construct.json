@@ -1,0 +1,161 @@
+{
+  "id": "p2_06_bleed_poison",
+  "log": [
+    {
+      "op": "base",
+      "steps": 11
+    },
+    {
+      "id": 35644,
+      "mode": 0,
+      "name": "Poison Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 33815,
+      "mode": 0,
+      "name": "Poison Duration",
+      "op": "alloc"
+    },
+    {
+      "id": 4083,
+      "mode": 0,
+      "name": "Poison Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 57517,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 28268,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 61104,
+      "mode": 0,
+      "name": "Staggering Wounds",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Engraved Bracers",
+      "id": 2,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Hunting Coat",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 4,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 5,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Poisonburst Arrow",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Deadly Poison II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Bleed IV",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Corrosion",
+          "quality": 0
+        }
+      ],
+      "label": "Poisonburst Arrow",
+      "op": "group"
+    },
+    {
+      "gem": 1,
+      "group": "Poison Burst",
+      "op": "gem_setting",
+      "skillId": "PoisonBurstArrowPlayer",
+      "statSet": 2
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Poisonburst Arrow",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison II",
+          "quality": 0
+        }
+      ],
+      "label": "Poison Burst",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Gas Arrow",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Bleed II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison I",
+          "quality": 0
+        }
+      ],
+      "label": "Gas Arrow",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Poisonburst Arrow",
+        "Poison Burst",
+        "Gas Arrow"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "a76c31d1ea8fe7cbb1dd201fc6646636adba6ce2c36ddc8e0e10d8ed2804fd3e"
+}

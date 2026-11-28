@@ -1,0 +1,306 @@
+//! The end-to-end Phase 2 pipeline (CAP-08 §5, §6.3, §6.4): BuildDoc → CAP-10 config (preset /
+//! overrides) → CAP-04 effective tree → CAP-05 equipment → CAP-06 skills → player pools,
+//! defences and skill exposure → offence and ailments of the chosen main socket group, in pure
+//! Rust with no oracle data.
+//!
+//! PoB builds the active skill list before `calcs.perform` and reads main-skill facts (attack /
+//! spell / hit / …) and exposure sources while setting combat conditions. Skill ModDBs here are
+//! layered over a borrowed player ModDB, so the pipeline runs in two passes: a first env yields
+//! the skill set whose facts feed the second env's `perform`; the skills are then resolved again
+//! over the final player ModDB and the main skill runs through [`crate::offence::offence`].
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use pob2_data::{Diagnostic, Pack};
+use pob2_model::BuildDoc;
+use pob2_mods::{ActorCtx, Mod, ModDB, ModKind, ModParser, QueryConfig, Tag, TagKind};
+use pob2_tree::{EffectiveTree, TreeItems, TreeOptions};
+
+use crate::config::ConfigContext;
+use crate::constants::GameData;
+use crate::equipment::{equipment_state, EquipmentOptions};
+use crate::gem::SkillCatalog;
+use crate::offence::{gem_level_quality, offence, OffenceResult};
+use crate::buffs::{collect_effects, exposure_facts, split_global_effects, SkillBuff};
+use crate::perform::{evaluate_env, init_env, perform, Env, MainSkillFacts, Output, PerformOptions};
+use crate::phase1::{doc_weapon_set, tree_input, BuildOptions, TreeData};
+use crate::skills::{resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
+
+/// Per-evaluation inputs of the Phase 2 pipeline.
+#[derive(Debug, Clone, Default)]
+pub struct Phase2Options {
+    /// Weapon set, config overrides (incl. the `enemyIsBoss` preset) and buff mode.
+    pub build: BuildOptions,
+    /// 1-based main socket group; `None` = the BuildDoc's.
+    pub main_socket_group: Option<u32>,
+    /// 1-based active skill of the main group; `None` = the BuildDoc's.
+    pub main_active_skill: Option<u32>,
+}
+
+/// Resolved facts of the main skill (CAP-06 §4.3) for callers and parity checks.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MainSkillSummary {
+    pub group: usize,
+    pub effect_id: String,
+    pub level: u32,
+    pub quality: f64,
+    /// Applied supports (effect ids) in application order.
+    pub supports: Vec<String>,
+    pub skill_flags: BTreeSet<String>,
+}
+
+/// Every output of one Phase 2 evaluation.
+#[derive(Debug, Clone)]
+pub struct Phase2Evaluation {
+    pub config: ConfigContext,
+    /// Player outputs after `perform` (pools, defences, resistances).
+    pub player: Output,
+    /// Offence + ailment outputs of the main skill (`env.player.output` offence keys).
+    pub offence: OffenceResult,
+    pub main_skill: Option<MainSkillSummary>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Phase2Evaluation {
+    /// `env.player.output[key]`: the offence value, else the player (perform) value — PoB
+    /// writes both stages into one output table.
+    // @spec CAP-08#5
+    pub fn output(&self, key: &str) -> Option<f64> {
+        self.offence.output.get(key).or_else(|| self.player.get(key))
+    }
+
+    /// The unsupported-hook diagnostics that bear on this evaluation: every
+    /// `calc.unsupported_hook` (build-wide and main-skill offence) plus the
+    /// `skill.unsupported_hook`s of the main skill itself. Hooks of other socket groups' skills
+    /// stay in [`Self::diagnostics`] under their own `group N <effect>` subject but are not
+    /// attributed to the main skill.
+    // @spec CAP-06#8, CAP-08#8
+    pub fn unsupported_hooks(&self) -> Vec<Diagnostic> {
+        self.diagnostics.iter().filter(|d| is_hook_of(d, self.main_skill.as_ref())).cloned().collect()
+    }
+}
+
+/// `true` when `d` is an unsupported-hook diagnostic attributable to `main` (see
+/// [`Phase2Evaluation::unsupported_hooks`]).
+// @spec CAP-06#8, CAP-08#8
+pub fn is_hook_of(d: &Diagnostic, main: Option<&MainSkillSummary>) -> bool {
+    match d.code.as_str() {
+        "calc.unsupported_hook" => true,
+        "skill.unsupported_hook" => main.is_some_and(|m| {
+            let data = d.data.as_ref();
+            let group = data.and_then(|v| v.get("group")).and_then(serde_json::Value::as_u64);
+            let skill = data.and_then(|v| v.get("skill")).and_then(serde_json::Value::as_str);
+            group == Some(m.group as u64) && skill == Some(m.effect_id.as_str())
+        }),
+        _ => false,
+    }
+}
+
+/// `actor.mainSkill.skillFlags` / `skillTypes` facts PoB reads in `calcs.perform` (§6.1).
+// @spec CAP-08#6.1, CAP-06#4.3
+pub fn main_skill_facts(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> MainSkillFacts {
+    let t = |n: &str| s.has_type(cat, n);
+    let f = |n: &str| s.flag(n);
+    MainSkillFacts {
+        attack: f("attack"),
+        spell: f("spell"),
+        hit: f("hit"),
+        minion: f("minion"),
+        duration: f("duration"),
+        totem: f("totem"),
+        trap: f("trap"),
+        mine: f("mine"),
+        triggered: f("triggered"),
+        movement: t("Movement"),
+        channel: t("Channel"),
+        vaal: t("Vaal"),
+        bear: t("Bear"),
+        wolf: t("Wolf"),
+        wyvern: t("Wyvern"),
+    }
+}
+
+/// `hasActiveSkillExposureSource` over the skill list, per element (Fire, Cold, Lightning).
+// @spec CAP-08#6.1, CAP-06#4.3
+pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
+    let mut out = [false; 3];
+    for (i, e) in ["Fire", "Cold", "Lightning"].iter().enumerate() {
+        let name = format!("{e}ExposureChance");
+        out[i] = set.skills.iter().any(|s| {
+            s.cfg.with(|q| {
+                let mut q = *q;
+                q.actors = crate::offence::Off::actors(env);
+                s.skill_mod_db.has_mod(ModKind::Base, &q, &[&name]) || s.skill_mod_db.has_mod(ModKind::Flag, &q, &["InflictExposure"])
+            })
+        });
+    }
+    out
+}
+
+/// The non-damaging ailment step of `calcs.perform` (before offence): `Maximum<Ailment>` from the
+/// ailment data plus the skills' `<Ailment>Max`, `Current<Ailment>` from configured / player
+/// sources floored to the ailment precision, and the enemy mods of the current Chill / Shock
+/// (`ActionSpeed` / `DamageTaken` while Chilled / Shocked) and their effect multipliers.
+// @spec CAP-08#6.4, CAP-08#6.1
+pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut ModDB<'static>, output: &mut Output, set: &SkillSet<'_>) {
+    // `modDB` queries see the enemy actor (`ActorCondition enemy …` tags, e.g. the base
+    // `ShockBase` / `ChillBase` that apply while the enemy is Shocked / Chilled).
+    // @spec CAP-08#6.4
+    fn pq<'q>(player: &'q ModDB<'q>, enemy: &'q ModDB<'q>) -> QueryConfig<'q> {
+        QueryConfig { actors: ActorCtx { enemy: Some(enemy), player: Some(player), ..Default::default() }, ..QueryConfig::new() }
+    }
+    let main = set.main();
+    for (ailment, cond) in [("Chill", "Chilled"), ("Shock", "Shocked")] {
+        let data = game.combat.non_damaging.get(ailment).cloned().unwrap_or_default();
+        let eq = QueryConfig::new();
+        if enemy.flag(&eq, &[&format!("Condition:Already{cond}")]) {
+            continue;
+        }
+        let (bn, on, mn) = (format!("{ailment}Base"), format!("{ailment}Override"), format!("{ailment}Minimum"));
+        let rows: Vec<(String, f64, Option<String>)> = player.tabulate(Some(ModKind::Base), &pq(player, enemy), &[&bn, &on, &mn]).into_iter().map(|r| (r.modifier.name.clone(), r.value.as_f64().unwrap_or(0.0), r.modifier.source_label.clone())).collect();
+        let (mut over, mut minimum) = (0.0f64, 0.0);
+        for (name, value, source) in rows {
+            let mut effect = value;
+            if name == on {
+                let mut m = Mod::flag(&format!("Condition:{cond}"));
+                m.source_label = source;
+                enemy.add_mod(m);
+            }
+            if name == bn || name == mn {
+                if let Some(ms) = main {
+                    let (em, sm) = (format!("Enemy{ailment}Magnitude"), format!("Self{ailment}Magnitude"));
+                    let skill_mod = ms.cfg.with(|q| {
+                        let n = [em.as_str(), "AilmentMagnitude"];
+                        (1.0 + ms.skill_mod_db.sum(ModKind::Inc, q, &n) / 100.0) * ms.skill_mod_db.more(q, &n)
+                    });
+                    let n = [sm.as_str(), "AilmentMagnitude"];
+                    effect *= skill_mod * (1.0 + enemy.sum(ModKind::Inc, &eq, &n) / 100.0) * enemy.more(&eq, &n);
+                }
+                if name == mn {
+                    minimum += effect;
+                }
+            }
+            over = f64::max(f64::max(over, effect), minimum);
+        }
+        let mx = format!("{ailment}Max");
+        let max = match player.override_val(&pq(player, enemy), &[&mx]).and_then(|v| v.as_f64()) {
+            Some(m) => m,
+            None => set.skills.iter().map(|s| data.max + s.skill_mod_db.sum(ModKind::Base, &QueryConfig::new(), &[&mx]) - player.sum(ModKind::Base, &QueryConfig::new(), &[&mx])).fold(0.0, f64::max),
+        };
+        output.set(&format!("Maximum{ailment}"), max);
+        let p10 = libm::pow(10.0, data.precision);
+        let val = enemy.sum(ModKind::Base, &eq, &[&format!("{ailment}Val")]);
+        let current = libm::floor(f64::min(f64::max(over, val), max) * p10) / p10;
+        output.set(&format!("Current{ailment}"), current);
+        let tag = Tag::condition(cond);
+        let can_stack = player.flag(&pq(player, enemy), &[&format!("{ailment}CanStack")]);
+        if ailment == "Chill" {
+            if !can_stack {
+                let mut m = Mod::num("ActionSpeed", ModKind::Inc, -current).tag(tag.clone());
+                m.source_label = Some("Chill".into());
+                enemy.add_mod(m);
+            }
+            if player.flag(&pq(player, enemy), &["ChillEffectIncDamageTaken"]) {
+                let mut m = Mod::num("DamageTaken", ModKind::Inc, current).tag(tag.clone());
+                m.source_label = Some("Asphyxia's Wrath".into());
+                enemy.add_mod(m);
+            }
+        } else {
+            let mut m = Mod::num("DamageTaken", ModKind::Inc, current).tag(tag.clone());
+            if can_stack {
+                let limit = player.override_val(&pq(player, enemy), &["ShockStacksMax"]).and_then(|v| v.as_f64()).unwrap_or_else(|| player.sum(ModKind::Base, &pq(player, enemy), &["ShockStacksMax"]));
+                m = m.tag(Tag::new(TagKind::Multiplier).with("var", "ShockStacks").with("limit", limit));
+                let stacks = f64::min(enemy.sum(ModKind::Base, &eq, &["Multiplier:ShockStacks"]), limit);
+                output.set("ShockStackCount", stacks);
+                output.set("CurrentShock", current * stacks);
+            }
+            m.source_label = Some("Shock".into());
+            enemy.add_mod(m);
+        }
+        let mut already = Mod::flag(&format!("Condition:Already{cond}")).tag(tag);
+        already.source_label = Some(String::new());
+        enemy.add_mod(already);
+    }
+    let eq = QueryConfig::new();
+    for (k, cur) in [("Multiplier:ChillEffect", "CurrentChill"), ("Multiplier:ShockEffect", "CurrentShock")] {
+        let have = enemy.sum(ModKind::Base, &eq, &[k]);
+        if have < output.num(cur) {
+            enemy.add_mod(Mod::num(k, ModKind::Base, output.num(cur) - have));
+        }
+    }
+}
+
+/// Skill options of an evaluation.
+// @spec CAP-06#5
+fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &ConfigContext) -> SkillOptions {
+    let enemy_distance = config.input.get("enemyDistance").or_else(|| config.placeholder.get("enemyDistance")).and_then(crate::config::as_num);
+    SkillOptions { weapon_set: Some(weapon_set), main_socket_group: opts.main_socket_group, main_active_skill: opts.main_active_skill, enemy_distance, ..Default::default() }
+}
+
+/// One-call end-to-end Phase 2 evaluation of a BuildDoc: config, effective tree, equipment,
+/// skills, player pipeline and the main skill's offence / ailments.
+// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-10#6.4
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
+    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let weapon_set = opts.build.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
+    let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
+    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
+    let effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
+    let tinput = tree_input(&effective, Arc::clone(&tree.catalog));
+    let equipment = equipment_state(game, parser, doc, &tinput, &config, &EquipmentOptions { weapon_set, ..Default::default() });
+    let cx = SkillContext { catalog: cat, game };
+    let sopts = skill_options(opts, weapon_set, &config);
+    let class_id = game.class_base(&tinput.tree_version, &doc.character.class).map(|c| c.id);
+
+    // Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform.
+    let mut popts: PerformOptions = opts.build.perform;
+    let effects = {
+        let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &popts);
+        let mut set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
+        let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
+        popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
+        popts.skill_exposure = skill_exposure_sources(&env0, &set0);
+        let mut fx = collect_effects(&env0, cat, &set0, &buffs);
+        (fx.exposure, fx.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
+        fx
+    };
+
+    // Pass 2: final env, skills over its player ModDB, offence of the main skill.
+    let mut env = init_env(game, doc, &tinput, &config, &equipment, &popts);
+    env.skill_effects = Some(effects);
+    perform(&mut env);
+    let mut set = resolve_skills(&cx, doc, &equipment, &env.player, &sopts);
+    for s in set.skills.iter_mut() {
+        split_global_effects(s);
+    }
+    non_damaging_ailments(game, &env.player, &mut env.enemy, &mut env.output, &set);
+    let mut diagnostics = config.diagnostics.clone();
+    diagnostics.extend(effective.diagnostics.iter().cloned());
+    diagnostics.extend(env.diagnostics.iter().cloned());
+    diagnostics.extend(set.diagnostics.iter().cloned());
+    let (off, main_skill) = match set.main_skill {
+        Some(i) => {
+            let s = &mut set.skills[i];
+            let summary = MainSkillSummary {
+                group: s.group,
+                effect_id: s.effect.id.clone(),
+                level: s.level,
+                quality: s.quality,
+                supports: s.support_ids().iter().map(|x| x.to_string()).collect(),
+                skill_flags: s.skill_flags.clone(),
+            };
+            let mut off = offence(&env, &config, cat, s, class_id);
+            if s.group > 0 {
+                let (level, quality) = gem_level_quality(&env, s);
+                off.output.set("GemLevel", level);
+                off.output.set("GemQuality", quality);
+            }
+            (off, Some(summary))
+        }
+        None => (OffenceResult::default(), None),
+    };
+    diagnostics.extend(off.diagnostics.iter().cloned());
+    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, diagnostics }
+}

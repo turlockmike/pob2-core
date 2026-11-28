@@ -5,7 +5,9 @@ import {
   Pob2Client, Pob2Error, checkCompatibility, parseVersionTag, validateParityReport, reportVerdict,
   SDK_SCHEMA, SDK_PROTOCOL, METHOD_FEATURES,
 } from '../src/index.js';
-import { startMockServer, M1_LAYOUT, M1_SUMMARY } from './mock-server.js';
+import {
+  startMockServer, M1_LAYOUT, M1_SUMMARY, M2_METHODS, M2_OFFENCE, M2_GROUPS, M2_CONFIG_SCHEMA, PHASE0_METHODS, M1_METHODS,
+} from './mock-server.js';
 
 // @spec CAP-11#5.5
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
@@ -673,6 +675,183 @@ describe('M1 stale-response dropping', () => {
       assert.equal(diags.filter((d) => d.code === 'sdk.stale_response').length, 3);
       assert.equal((await c.summary('b1')).snapshot_id, 's2', 'fresh reads pass');
       assert.equal((await c.treeState('b1', { revision: 0 })).snapshot_id, 's2');
+    } finally { await srv.close(); }
+  });
+});
+
+// ---- Phase 2 / CAP-13 M2: set_main, evaluate, config_schema, config_get --------------------------
+
+/** Offence keys every M2 summary carries (CAP-11 §6.4). */
+const OFFENCE_KEYS = ['AverageHit', 'Speed', 'CritChance', 'CritMultiplier', 'HitChance', 'TotalDPS', 'TotalDotDPS', 'CombinedDPS'];
+
+for (const transport of ['http', 'ws']) {
+  describe(`M2 offence, main group & config over ${transport}`, () => {
+    let srv; let client; let build;
+    before(async () => {
+      srv = await startMockServer({ m2: true });
+      client = new Pob2Client({ url: srv.url, token: srv.token, transport });
+      build = (await client.load({ xml: '<PathOfBuilding2/>', name: 'moonlaif' })).build_id;
+    });
+    after(async () => { client.close(); await srv.close(); });
+
+    // @spec CAP-11#5.2, CAP-11#7.2
+    test('M2 capabilities list set_main, evaluate, config_schema, config_get on top of Phase 0 + M1', () => {
+      for (const m of [...PHASE0_METHODS, ...M1_METHODS, ...M2_METHODS]) assert.equal(client.supports(m), true, m);
+      assert.deepEqual(client.caps.features, ['tree_layout'], 'M2 adds no CAP-11 §5.2 feature');
+    });
+
+    // @spec CAP-11#6.4, CAP-11#7.2
+    test('summary carries the main skill offence fields verbatim (Contagion DoT by default)', async () => {
+      const s = await client.summary(build);
+      assert.equal(s.build.mainSocketGroup, 8);
+      assert.equal(s.build.mainSkill, 'Contagion');
+      for (const k of OFFENCE_KEYS) assert.equal(s.player[k], M2_OFFENCE[8][k], k);
+      assert.equal(s.player.IgniteDPS, M2_OFFENCE[8].IgniteDPS);
+      assert.equal(s.player.PoisonDPS, M2_OFFENCE[8].PoisonDPS);
+      assert.equal('BleedDPS' in s.player, false, 'ailments only when present');
+      assert.equal(s.config.preset, null);
+      assert.equal(s.unsupported_hooks[0].code, 'skill.unsupported_hook');
+    });
+
+    // @spec CAP-11#7.2, CAP-11#5.5
+    test('setMain(group, build) sends {group, build}, publishes a new snapshot and switches the main skill', async () => {
+      const s0 = client.latestSnapshot(build);
+      const r = await client.setMain(4, build);
+      assert.deepEqual(callsOf(srv, 'set_main').at(-1).params, { group: 4, build });
+      assert.equal(r.mainSocketGroup, 4);
+      assert.equal(r.build_id, build);
+      assert.notEqual(r.snapshot_id, s0);
+      assert.equal(client.latestSnapshot(build), r.snapshot_id);
+      const g = await client.groups(build);
+      assert.deepEqual(g.groups.filter((x) => x.main).map((x) => x.index), [4]);
+      assert.equal(g.groups.length, M2_GROUPS.length);
+      const s = await client.summary(build);
+      assert.equal(s.snapshot_id, r.snapshot_id);
+      assert.equal(s.build.mainSkill, 'Frost Bomb');
+      for (const k of OFFENCE_KEYS) assert.equal(s.player[k], M2_OFFENCE[4][k], k);
+    });
+
+    // @spec CAP-11#7.2, CAP-11#9
+    test('setMain: label substring, params-object form, default build; bad input rejected locally or not_found', async () => {
+      assert.equal((await client.setMain('slam')).mainSocketGroup, 6);
+      assert.deepEqual(callsOf(srv, 'set_main').at(-1).params, { group: 'slam' }, 'build omitted = server default');
+      assert.equal((await client.setMain({ group: 8, build })).mainSocketGroup, 8);
+      assert.deepEqual(callsOf(srv, 'set_main').at(-1).params, { group: 8, build });
+      const before = srv.state.calls.length;
+      await assert.rejects(client.setMain(), { code: 'bad_args' });
+      await assert.rejects(client.setMain(''), { code: 'bad_args' });
+      assert.equal(srv.state.calls.length, before, 'nothing sent');
+      await assert.rejects(client.setMain('no such gem', build), { code: 'not_found' });
+    });
+
+    // @spec CAP-11#7.2, CAP-11#6.4, CAP-10#6.7
+    test('evaluate with preset overrides answers per query and never mutates the build', async () => {
+      const saved = await client.summary(build);
+      const out = {};
+      for (const preset of ['mapping', 'boss', 'pinnacle', 'uber']) {
+        const e = await client.evaluate({ preset }, build);
+        assert.deepEqual(callsOf(srv, 'evaluate').at(-1).params, { preset, build });
+        assert.equal(e.config.preset, preset);
+        assert.equal(e.snapshot_id, saved.snapshot_id, 'same Snapshot: nothing committed');
+        for (const k of OFFENCE_KEYS) assert.equal(typeof e.player[k], 'number', k);
+        out[preset] = e.player.CombinedDPS;
+      }
+      assert.ok(out.mapping > out.pinnacle && out.pinnacle > out.uber, 'presets give distinct engine numbers');
+      const again = await client.summary(build);
+      assert.equal(again.snapshot_id, saved.snapshot_id);
+      assert.equal(again.config.preset, null, 'saved config untouched');
+      assert.equal(again.player.CombinedDPS, saved.player.CombinedDPS);
+      const ov = await client.evaluate({ preset: 'boss', overrides: { enemyLevel: 84 } }, { timeoutMs: 5000 });
+      assert.deepEqual(callsOf(srv, 'evaluate').at(-1).params, { preset: 'boss', overrides: { enemyLevel: 84 } }, '(params, opts) form');
+      assert.deepEqual(ov.config.overrides, { enemyLevel: 84 });
+      await client.evaluate();
+      assert.deepEqual(callsOf(srv, 'evaluate').at(-1).params, {});
+      await assert.rejects(client.evaluate({ preset: 'nightmare' }, build), (e) => e.code === 'bad_args' && e.data.diagnostic === 'config.preset_unknown');
+    });
+
+    // @spec CAP-11#7.2
+    test('configSchema lists ConfigOptions; configGet(build) returns current values with status and gate', async () => {
+      const sc = await client.configSchema();
+      assert.deepEqual(callsOf(srv, 'config_schema').at(-1).params, {});
+      assert.equal(sc.options.length, M2_CONFIG_SCHEMA.options.length);
+      const boss = sc.options.find((o) => o.var === 'enemyIsBoss');
+      assert.deepEqual([boss.type, boss.default, boss.list.length], ['list', 'Pinnacle', 4]);
+      assert.deepEqual(sc.presets, ['mapping', 'boss', 'pinnacle', 'uber']);
+      const g = await client.configGet(build);
+      assert.deepEqual(callsOf(srv, 'config_get').at(-1).params, { build });
+      assert.equal(g.build_id, build);
+      const by = Object.fromEntries(g.values.map((v) => [v.var, v]));
+      assert.deepEqual([by.enemyIsBoss.value, by.enemyIsBoss.status], ['Pinnacle', 'input']);
+      assert.deepEqual([by.multiplierNearbyEnemies.value, by.multiplierNearbyEnemies.status], [0, 'default']);
+      assert.equal(by.demonFormStacks.gate, 'inactive');
+      assert.equal(by.legacyMysteryToggle.status, 'unknown');
+      assert.deepEqual(g.diagnostics.map((d) => d.code), ['config.inactive_option', 'config.unknown_option']);
+      await client.configGet();
+      assert.deepEqual(callsOf(srv, 'config_get').at(-1).params, {});
+      await client.configGet({ build });
+      assert.deepEqual(callsOf(srv, 'config_get').at(-1).params, { build }, 'params-object form');
+    });
+
+    // @spec CAP-11#5.5, CAP-11#7.2
+    test('inspect gems carry level, quality and support for the skills panel', async () => {
+      const ins = await client.inspect(build);
+      const fb = ins.gems.filter((x) => x.group === 4);
+      assert.deepEqual(fb.map((x) => [x.name, x.level, x.quality, x.support]),
+        [['Frost Bomb', 21, 20, false], ['Concentrated Effect', 1, 0, true], ['Controlled Destruction', 1, 0, true]]);
+    });
+  });
+}
+
+describe('M2 gating and stale responses', () => {
+  // @spec CAP-11#5.2, CAP-11#7.2, CAP-11#9
+  test('Phase 0 / M1 servers: setMain, evaluate, configSchema, configGet are unsupported without a request', async () => {
+    for (const opts of [{}, { m1: true }]) {
+      const srv = await startMockServer(opts);
+      try {
+        const c = new Pob2Client({ url: srv.url, token: srv.token });
+        await c.connect();
+        const before = srv.state.calls.length;
+        await assert.rejects(c.setMain(4, 'b1'), (e) => e.code === 'unsupported' && e.data.method === 'set_main');
+        await assert.rejects(c.evaluate({ preset: 'uber' }, 'b1'), (e) => e.code === 'unsupported' && e.data.method === 'evaluate');
+        await assert.rejects(c.configSchema(), (e) => e.code === 'unsupported' && e.data.method === 'config_schema');
+        await assert.rejects(c.configGet('b1'), (e) => e.code === 'unsupported' && e.data.method === 'config_get');
+        assert.equal(srv.state.calls.length, before);
+        for (const m of M2_METHODS) assert.equal(c.supports(m), false, m);
+      } finally { await srv.close(); }
+    }
+  });
+
+  // @spec CAP-11#5.5, CAP-11#7.2, CAP-10#6.7
+  test('an evaluate answered after set_main published a newer snapshot is dropped as stale', async () => {
+    let gate = null;
+    const srv = await startMockServer({
+      m2: true,
+      handlers: {
+        evaluate: async (p, ctx) => {
+          const b = ctx.state.builds.get(p.build);
+          const at = b.snapshot_id;
+          if (gate) await gate.promise;
+          return { build_id: b.id, snapshot_id: at, player: { CombinedDPS: 1 }, config: { preset: p.preset, context_hash: 'x', overrides: {} } };
+        },
+      },
+    });
+    try {
+      const c = new Pob2Client({ url: srv.url, token: srv.token });
+      const diags = [];
+      c.on('diagnostic', (d) => diags.push(d));
+      const b = (await c.load({ xml: '<x/>' })).build_id;
+      assert.equal((await c.evaluate({ preset: 'uber' }, b)).config.preset, 'uber');
+      gate = deferred();
+      const seen = srv.state.calls.length;
+      const pending = c.evaluate({ preset: 'mapping' }, b).then((v) => ({ ok: v }), (e) => ({ err: e }));
+      for (let i = 0; i < 200 && srv.state.calls.length < seen + 1; i++) await tick(5);
+      const moved = await c.setMain(4, b);
+      gate.resolve(); gate = null;
+      const r = await pending;
+      assert.ok(r.err?.stale && r.err.code === 'stale', JSON.stringify(r.ok ?? r.err?.code));
+      assert.equal(diags.filter((d) => d.code === 'sdk.stale_response' && d.subject === 'evaluate').length, 1);
+      const fresh = await c.evaluate({ preset: 'mapping' }, b);
+      assert.equal(fresh.snapshot_id, moved.snapshot_id, 'a fresh evaluate after the mutation passes');
     } finally { await srv.close(); }
   });
 });

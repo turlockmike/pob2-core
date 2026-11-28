@@ -47,3 +47,9 @@ ul.lines{list-style:none;padding:0;margin:4px 0}.line{padding:2px 4px;border-rad
 .stats td.num{font-size:15px}.unit{color:var(--muted);margin-left:2px}.card.untrusted{border-color:var(--bad)}
 .item-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:12px}.item-grid .card{margin:0}.item h2{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 @media (max-width:1280px){.tree-body{grid-template-columns:1fr}.tree-side{max-height:none}}
+.preset-bar .preset.active{border-color:var(--accent);outline:1px solid var(--accent);font-weight:600}
+table.compare td.num{white-space:nowrap}table.compare th:first-child{width:220px;color:var(--muted);font-weight:500}
+.group-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}.group-grid .card{margin:0}
+.card.group h2{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.card.group.main{border-color:var(--ok)}.card.group.disabled{opacity:.75}
+.gems{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.gem{padding:2px 8px;border:1px solid var(--line);border-radius:6px}
+.gem.active{border-color:var(--accent)}.gem.support{border-style:dashed}

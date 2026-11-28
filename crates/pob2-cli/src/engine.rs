@@ -2,12 +2,13 @@
 //! by in-process callers such as `pob2-parity` (CAP-11 §7). One [`Engine`] holds the Data Pack
 //! and the loaded builds; listeners in the same process share it.
 //!
-//! Phase 1 methods (`summary`, `tree_layout`, `tree_state`, `node_detail`, enriched `inspect`) use
-//! the calculation data of [`crate::calc`], loaded on first use (never at boot) from the rule
+//! Phase 1 methods (`summary`, `tree_layout`, `tree_state`, `node_detail`, enriched `inspect`) and
+//! the Phase 2 methods (`summary` offence, `set_main`, `evaluate`, `config_schema`, `config_get`)
+//! use the calculation data of [`crate::calc`], loaded on first use (never at boot) from the rule
 //! files beside the pack; [`Engine::warm_up`] starts that load on a background thread.
 
 use crate::calc::{self, CalcData};
-use pob2_calc::BuildOptions;
+use pob2_calc::{BuildOptions, Phase2Options};
 use pob2_data::Pack;
 use pob2_model::BuildDoc;
 use pob2_sdk::*;
@@ -23,8 +24,7 @@ pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
 
 /// Known later-phase methods without a gating feature: calling them is `unsupported`, not
 /// `no_method` (CAP-11 §7.2).
-pub const LATER_METHODS: [&str; 15] = [
-    "set_main",
+pub const LATER_METHODS: [&str; 11] = [
     "set_fulldps",
     "set_config",
     "whatif",
@@ -35,9 +35,6 @@ pub const LATER_METHODS: [&str; 15] = [
     "export",
     "breakdown",
     "breakdown_tree",
-    "config_schema",
-    "config_get",
-    "evaluate",
     "upgrade",
 ];
 
@@ -328,6 +325,26 @@ impl Engine {
                 let b = self.build_ref(p.build.as_deref())?;
                 to_value(&self.summary(&b, &p)?)
             }
+            "evaluate" => {
+                let p: EvaluateParams = req.params_as()?;
+                let b = self.build_ref(p.summary.build.as_deref())?;
+                to_value(&self.summary(&b, &p.summary_params())?)
+            }
+            "set_main" => {
+                let p: SetMainParams = req.params_as()?;
+                to_value(&self.set_main(p.build.as_deref(), &p.group)?)
+            }
+            "config_schema" => {
+                let p: ConfigSchemaParams = req.params_as()?;
+                let c = self.calc()?;
+                to_value(&calc::config_schema(&c, &p, None, self.pack.pack_hash()))
+            }
+            "config_get" => {
+                let p: ConfigGetParams = req.params_as()?;
+                let b = self.build_ref(p.build.as_deref())?;
+                let c = self.calc()?;
+                to_value(&calc::config_get(&c, &b.doc, &p, b.identity(), self.pack.pack_hash())?)
+            }
             "tree_layout" => {
                 let p: TreeLayoutParams = req.params_as()?;
                 let v = p.tree_version.clone().unwrap_or_else(|| self.pack.header().latest_tree_version.clone());
@@ -411,11 +428,11 @@ impl Engine {
         }
     }
 
-    /// `capabilities` for `transport`: Phase 0 and Phase 1 methods, the `tree_layout` feature,
-    /// plus `shutdown`.
-    // @spec CAP-11#5.2, CAP-11#5.3
+    /// `capabilities` for `transport`: Phase 0, 1 and 2 methods, the `tree_layout` feature, plus
+    /// `shutdown`.
+    // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
-        let mut caps = CapabilitiesResult::phase1(&self.pack, transport);
+        let mut caps = CapabilitiesResult::phase2(&self.pack, transport);
         caps.methods.extend(EXTRA_METHODS.iter().map(|m| (*m).to_owned()));
         caps
     }
@@ -476,17 +493,59 @@ impl Engine {
         self.summary(&b, p)
     }
 
-    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7
+    /// The Phase 2 summary of one query: `main` picks the socket group (index or gem / label
+    /// substring), `preset` / `config` override the config, `weapon_set` the active set; the
+    /// build itself is never changed (CAP-10 §6.7).
+    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7, CAP-08#5
     fn summary(&self, b: &BuildRef, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
         if let Some(ws) = p.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
         }
         let overrides = calc::summary_overrides(p)?;
+        let main = calc::summary_main(&b.doc, p)?;
         let c = self.calc()?;
-        let e = c.evaluate(&self.pack, &b.doc, &BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() })?;
-        let items = calc::items_of(&c, &b.doc, &e);
+        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() };
+        let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
+        let e2 = c.evaluate_phase2(&self.pack, &b.doc, &Phase2Options { build: bopts, main_socket_group: Some(main), main_active_skill: None })?;
+        let items = calc::items_of(&c, &b.doc, &e1);
         let info = build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack);
-        Ok(calc::summary(&e, &items, BuildSummaryRef::from(&info), b.identity(), self.pack.pack_hash(), p))
+        let mut bref = BuildSummaryRef::from(&info);
+        if main != bref.main_socket_group {
+            bref.main_socket_group = main;
+            bref.main_skill = b.doc.groups().get(main as usize - 1).and_then(|g| g.gems.first()).map(|g| g.name_spec.clone());
+        }
+        Ok(calc::summary(&e1, &e2, &items, bref, b.identity(), self.pack.pack_hash(), p))
+    }
+
+    /// `set_main`: make `group` the main socket group of the build, publishing a new Snapshot
+    /// (CAP-11 §7.3: serialized under the state write lock; in-flight reads keep their Snapshot).
+    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#5.5
+    pub fn set_main(&self, build: Option<&str>, group: &GroupRef) -> Result<SetMainResult, ErrorObject> {
+        let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let key = match build {
+            Some(id) => st.key_of(id).ok_or_else(|| ErrorObject::not_found(format!("no build {id}")))?,
+            None => st.last.ok_or_else(ErrorObject::no_build)?,
+        };
+        let doc = st.builds.get(&key).map(|b| Arc::clone(&b.doc)).ok_or_else(ErrorObject::no_build)?;
+        let main = group.resolve(&doc)?;
+        let mut next = (*doc).clone();
+        next.selection.main_socket_group = main;
+        next.selection.main_group_guessed = false;
+        st.next_snap += 1;
+        let snap = format!("s{}", st.next_snap);
+        let b = st.builds.get_mut(&key).ok_or_else(ErrorObject::no_build)?;
+        b.doc = Arc::new(next);
+        b.snapshot_id = snap;
+        // The EffectiveTree does not depend on the main group: the new Snapshot shares it.
+        let info = build::info(&b.doc, Identity::build(b.id.clone(), b.snapshot_id.clone()), b.load_ms, None);
+        Ok(SetMainResult {
+            schema: SCHEMA.to_owned(),
+            pack_hash: Some(self.pack.pack_hash().to_owned()),
+            identity: info.identity.clone(),
+            main_socket_group: main,
+            main_skill: info.main_skill.clone(),
+            diagnostics: Vec::new(),
+        })
     }
 
     // @spec CAP-11#5.2
@@ -591,6 +650,60 @@ mod tests {
         assert_eq!((info["build_id"].as_str(), info["snapshot_id"].as_str(), info["name"].as_str()), (Some("b1"), Some("s1"), Some("micro")));
         assert_eq!(e.call("info", json!({})).unwrap()["build_id"], "b1");
         assert_eq!(e.call("info", json!({ "build": "b9" })).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    /// An engine with the repo's rule files (Phase 1-2 methods).
+    // @spec CAP-12#6.4
+    fn calc_engine() -> Engine {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let p = root.join("packs/poe2-0_5.pack");
+        let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
+        let opts = EngineOptions { pack_path: Some(p.display().to_string()), rules_dir: Some(root.join("packs")), ..EngineOptions::default() };
+        Engine::new(Arc::new(pack), opts)
+    }
+
+    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#6.4, CAP-10#6.7, CAP-11#5.5
+    #[test]
+    fn phase2_set_main_evaluate_and_config_methods() {
+        let e = calc_engine();
+        let caps = e.call("capabilities", json!({})).unwrap();
+        for m in PHASE2_METHODS {
+            assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "{m} advertised");
+        }
+        assert_eq!(e.call("set_main", json!({ "group": 5 })).unwrap_err().code, ErrorCode::NoBuild);
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moonlaif.char.json")).unwrap();
+        e.load(&text, None).unwrap();
+        // evaluate: per-query main / preset, the build keeps its saved main group (4) and snapshot.
+        let ev = e.call("evaluate", json!({ "main": 5, "preset": "uber" })).unwrap();
+        assert_eq!(ev["player"]["CombinedDPS"].as_f64(), Some(172.68095000000002));
+        assert_eq!((ev["build"]["mainSocketGroup"].as_u64(), ev["snapshot_id"].as_str()), (Some(5), Some("s1")));
+        assert_eq!(e.call("info", json!({})).unwrap()["mainSocketGroup"], 4);
+        let ov = e.call("evaluate", json!({ "main": "Frost Bomb", "overrides": { "enemyIsBoss": "None" } })).unwrap();
+        assert_eq!(ov["player"]["CombinedDPS"].as_f64(), Some(986.6171250000001));
+        assert_eq!(ov["config"]["overrides"]["enemyIsBoss"], "None");
+        assert_eq!(e.call("evaluate", json!({ "preset": "nope" })).unwrap_err().code, ErrorCode::BadArgs);
+        // set_main: a mutation publishing a new snapshot.
+        let sm = e.call("set_main", json!({ "group": "frost bomb" })).unwrap();
+        assert_eq!((sm["mainSocketGroup"].as_u64(), sm["snapshot_id"].as_str(), sm["mainSkill"].as_str()), (Some(5), Some("s2"), Some("Frost Bomb")));
+        assert_eq!(e.call("info", json!({})).unwrap()["mainSocketGroup"], 5);
+        let s = e.call("summary", json!({})).unwrap();
+        assert_eq!((s["player"]["TotalDPS"].as_f64(), s["player"]["CombinedDPS"].as_f64()), (Some(575.6031666666668), Some(575.6031666666668)));
+        assert_eq!(s["snapshot_id"], "s2");
+        assert_eq!(e.call("set_main", json!({ "group": 11 })).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(e.call("set_main", json!({ "group": 5, "build": "b9" })).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(e.call("set_main", json!({})).unwrap_err().code, ErrorCode::BadArgs);
+        // config_schema / config_get.
+        let cs = e.call("config_schema", json!({ "keyword": "boss" })).unwrap();
+        let boss = cs["options"].as_array().unwrap().iter().find(|o| o["var"] == "enemyIsBoss").expect("enemyIsBoss");
+        assert_eq!((boss["type"].as_str(), boss["default"].as_str()), (Some("list"), Some("Pinnacle")));
+        assert_eq!(cs["presets"], json!(["mapping", "boss", "pinnacle", "uber"]));
+        let cg = e.call("config_get", json!({})).unwrap();
+        assert_eq!(cg["snapshot_id"], "s2");
+        assert_eq!(cg["context_hash"], s["config"]["context_hash"], "config_get and summary share the ConfigContext");
+        let uber = e.call("config_get", json!({ "preset": "uber" })).unwrap();
+        let v = uber["values"].as_array().unwrap().iter().find(|v| v["var"] == "enemyIsBoss").unwrap();
+        assert_eq!((v["value"].as_str(), v["status"].as_str()), (Some("Uber"), Some("input")));
+        assert_ne!(uber["context_hash"], cg["context_hash"]);
     }
 
     // @spec CAP-11#7.1, CAP-11#5.2, CAP-11#9

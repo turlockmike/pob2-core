@@ -47,6 +47,10 @@ pub const PHASE0_METHODS: [&str; 12] =
 /// Methods a Phase 1 server adds (CAP-11 §5.3 UI primitives, §6.4 summary).
 pub const PHASE1_METHODS: [&str; 4] = ["summary", "tree_layout", "tree_state", "node_detail"];
 
+/// Methods a Phase 2 server adds (CAP-11 §7.2: main group, per-query evaluation, config). They
+/// need no optional feature.
+pub const PHASE2_METHODS: [&str; 4] = ["set_main", "evaluate", "config_schema", "config_get"];
+
 /// Optional features a Phase 1 server advertises.
 pub const PHASE1_FEATURES: [&str; 1] = ["tree_layout"];
 

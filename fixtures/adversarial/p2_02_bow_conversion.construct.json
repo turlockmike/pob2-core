@@ -1,0 +1,92 @@
+{
+  "id": "p2_02_bow_conversion",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 56651,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 35234,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 45712,
+      "mode": 0,
+      "name": "Elemental Damage and Flammability Magnitude",
+      "op": "alloc"
+    },
+    {
+      "id": 33729,
+      "mode": 0,
+      "name": "Elemental Damage and Flammability Magnitude",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Broadhead Quiver",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Bow Shot",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Pierce I",
+          "quality": 0
+        }
+      ],
+      "label": "Bow Shot",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Lightning Arrow",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Elemental Armament I",
+          "quality": 0
+        }
+      ],
+      "label": "Lightning Arrow",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Bow Shot",
+        "Lightning Arrow"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "09e158c8827c12840e2f69017d9a7e013459eb55f948754bd04ab46b8dfe5d3f"
+}

@@ -73,6 +73,9 @@ pub struct MainSkillFacts {
 pub struct PerformOptions {
     pub buff_mode: BuffMode,
     pub main_skill: Option<MainSkillFacts>,
+    /// `hasActiveSkillExposureSource` per element (Fire, Cold, Lightning): an active skill can
+    /// apply that exposure (CAP-06 skill set; all false without skills).
+    pub skill_exposure: [bool; 3],
 }
 
 /// Player output keys (`env.player.output`, oracle names).
@@ -98,6 +101,12 @@ impl Output {
     // @spec CAP-08#5
     pub fn set(&mut self, key: &str, v: f64) {
         self.values.insert(key.to_string(), v);
+    }
+
+    /// Delete one output key (`output[key] = nil`).
+    // @spec CAP-08#5
+    pub fn remove(&mut self, key: &str) {
+        self.values.remove(key);
     }
 
     /// All keys in name order.
@@ -130,6 +139,10 @@ pub struct Env<'a> {
     pub granted: Vec<NodeInput>,
     pub keystones_added: BTreeSet<String>,
     pub main_skill: Option<MainSkillFacts>,
+    pub skill_exposure: [bool; 3],
+    /// CAP-06 skill buffs / debuffs / curses / exposure facts applied by [`perform`]
+    /// (`None` = no skill set, Phase 1).
+    pub skill_effects: Option<crate::buffs::SkillEffects>,
     /// `configInput.conditionLowEnergyShield`.
     pub config_low_es: bool,
     /// `configInput.EHPUnluckyWorstOf` (1 when unset).
@@ -219,6 +232,21 @@ impl<'a> Env<'a> {
     pub fn new_mod(&mut self, m: Mod, source: &str) {
         self.player.add_mod(sourced(m, source));
     }
+}
+
+/// Lua arithmetic coercion of a numeric-string mod value: ModCache keeps some values as strings
+/// (`value = "100"`), which `ModStore:Sum` / `More` add as numbers. Numeric (non-FLAG,
+/// non-LIST) mods whose string parses as a number carry that number.
+// @spec CAP-03#5
+pub(crate) fn lua_coerce(mut m: Mod) -> Mod {
+    if !matches!(m.kind, ModKind::Flag | ModKind::List) {
+        if let ModValue::Str(v) = &m.value {
+            if let Ok(n) = v.trim().parse::<f64>() {
+                m.value = ModValue::Number(n);
+            }
+        }
+    }
+    m
 }
 
 /// Mod with a text source (`modLib.createMod(…, source)`).
@@ -456,6 +484,8 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         granted: Vec::new(),
         keystones_added: BTreeSet::new(),
         main_skill: opts.main_skill,
+        skill_exposure: opts.skill_exposure,
+        skill_effects: None,
         config_low_es: config.flag("conditionLowEnergyShield"),
         unlucky_worst_of: config.number("EHPUnluckyWorstOf").unwrap_or(1.0),
         diagnostics: Vec::new(),
@@ -493,8 +523,8 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
     env.player.add_mod(sourced(Mod::flag(&ws), "Weapon Set"));
 
     // Item merge: `initEnv` NewMods (CharmLimit, Spirit), then `mergeDB(env.modDB, env.itemModDB)`.
-    env.player.add_list(equipment.player_mods.iter().cloned());
-    env.player.add_list(equipment.item_mods.iter().cloned());
+    env.player.add_list(equipment.player_mods.iter().cloned().map(lua_coerce));
+    env.player.add_list(equipment.item_mods.iter().cloned().map(lua_coerce));
     for (k, v) in &equipment.conditions {
         env.player.set_condition(k, *v);
     }
@@ -519,9 +549,9 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
     }
 
     // Allocated passives (keystones contribute `Keystone` markers, merged by `mergeKeystones`).
-    env.player.add_list(tree.mod_list(false));
+    env.player.add_list(tree.mod_list(false).into_iter().map(lua_coerce));
     for n in &env.granted {
-        env.player.add_list(TreeInput::node_mods(n, false));
+        env.player.add_list(TreeInput::node_mods(n, false).into_iter().map(lua_coerce));
     }
 
     // Quiver / amulet bonus effect (`EffectOfBonusesFromQuiver|Amulet`), scaled re-adds.
@@ -574,20 +604,20 @@ pub fn merge_keystones(env: &mut Env<'_>) {
                 Some(s) => sourced(m, s),
                 None => m,
             };
-            env.player.add_mod(m);
+            env.player.add_mod(lua_coerce(m));
         }
     }
 }
 
 /// Same mod parameters (`modLib.compareModParams`): name, type, flags, keyword flags, tags.
 // @spec CAP-08#6.1
-fn same_params(a: &Mod, b: &Mod) -> bool {
+pub(crate) fn same_params(a: &Mod, b: &Mod) -> bool {
     a.name == b.name && a.kind == b.kind && a.flags == b.flags && a.keyword_flags == b.keyword_flags && a.tags == b.tags
 }
 
 /// `mergeBuff(src, destTable, destKey)`: non-LIST mods with equal params keep the larger value.
 // @spec CAP-05#6.5, CAP-05#6.6
-fn merge_buff(dest: &mut Vec<Mod>, src: Vec<Mod>) {
+pub(crate) fn merge_buff(dest: &mut Vec<Mod>, src: Vec<Mod>) {
     for m in src {
         if m.kind != ModKind::List {
             if let Some(d) = dest.iter_mut().find(|d| same_params(&m, d)) {
@@ -959,9 +989,9 @@ pub fn attribs_conditions(env: &mut Env<'_>) {
         }
     }
     if env.mode_effective {
-        for elem in ["Fire", "Cold", "Lightning"] {
+        for (i, elem) in ["Fire", "Cold", "Lightning"].into_iter().enumerate() {
             let chance = format!("{elem}ExposureChance");
-            if env.sum(ModKind::Base, &[&chance]) > 0.0 || env.player.has_mod(ModKind::Flag, &env.q(), &["InflictExposure"]) {
+            if env.sum(ModKind::Base, &[&chance]) > 0.0 || env.player.has_mod(ModKind::Flag, &env.q(), &["InflictExposure"]) || env.skill_exposure[i] {
                 let c = format!("CanApply{elem}Exposure");
                 env.player.set_condition(&c, true);
                 env.new_mod(Mod::flag(&format!("Condition:{c}")), "Exposure");
@@ -1090,8 +1120,9 @@ pub fn charges(env: &mut Env<'_>) {
 }
 
 /// The `doActorMisc` buffs that change Phase 1 outputs (movement / action speed, evasion,
-/// physical damage reduction): Onslaught, Adrenaline, Her Embrace, Elusive, Blind, Chill and
-/// Freeze on self, Maddening Presence.
+/// physical damage reduction): Onslaught, Adrenaline, Her Embrace, Elusive, Withered (on the
+/// enemy from `WitherEffectStack`, on self from `CanBeWithered`), Blind, Chill and Freeze on
+/// self, Maddening Presence.
 // @spec CAP-08#6.1
 pub fn misc_buffs(env: &mut Env<'_>) {
     if !env.mode_combat {
@@ -1105,6 +1136,15 @@ pub fn misc_buffs(env: &mut Env<'_>) {
         env.new_mod(Mod::num("Speed", ModKind::Inc, 2.0 * effect).with_flags(ModFlags::CAST), "Onslaught");
         env.new_mod(Mod::num("WarcrySpeed", ModKind::Inc, 2.0 * effect), "Onslaught");
         env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, effect), "Onslaught");
+    }
+    if env.flag(&["UnholyMight"]) {
+        let effect = 1.0 + buff_inc / 100.0;
+        env.new_mod(Mod::num("Multiplier:UnholyMightMagnitude", ModKind::Base, 100.0), "Unholy Might");
+        env.new_mod(Mod::num("DamageGainAsChaos", ModKind::Base, 0.3 * effect).tag(mult("UnholyMightMagnitude", &[])), "Unholy Might");
+    }
+    if env.flag(&["ChaoticMight"]) {
+        let effect = libm::floor(30.0 * (1.0 + buff_inc / 100.0));
+        env.new_mod(Mod::num("PhysicalDamageGainAsChaos", ModKind::Base, effect), "Chaotic Might");
     }
     if env.flag(&["Adrenaline"]) {
         let e = 1.0 + buff_inc / 100.0;
@@ -1126,6 +1166,20 @@ pub fn misc_buffs(env: &mut Env<'_>) {
         env.player.set_condition("Elusive", true);
         env.new_mod(Mod::num("AvoidAllDamageFromHitsChance", ModKind::Base, libm::floor(15.0 * effect)), "Elusive");
         env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(30.0 * effect)), "Elusive");
+    }
+    if let Some(effect) = env.max(&["WitherEffectStack"]) {
+        env.new_mod(Mod::flag("Condition:CanWither"), "Config");
+        let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
+        let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
+        env.enemy.add_mod(m.clone());
+        if env.flag(&["WitherIncreasesFireDamageTaken"]) {
+            m.name = "FireDamageTaken".into();
+            env.enemy.add_mod(m);
+        }
+    }
+    if env.flag(&["Condition:CanBeWithered"]) {
+        let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
+        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
@@ -1149,10 +1203,88 @@ pub fn misc_buffs(env: &mut Env<'_>) {
         let effect = f64::max(libm::floor(70.0 * env.calc_mod(&["SelfChillEffect"])), 0.0);
         env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -effect), "Freeze");
     }
+    rage(env);
     if env.flag(&["HasMaddeningPresence"]) {
         env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -10.0), "Maddening Presence");
         env.new_mod(Mod::num("Damage", ModKind::Inc, -10.0), "Maddening Presence");
     }
+}
+
+/// "Check for extra auras" of `calcs.perform`: every player `ExtraAura` payload that is not
+/// `onlyAllies` is added scaled by `BuffEffectOnSelf` / `AuraEffectOnSelf` (counting towards
+/// `BuffOnSelf` unless `notBuff`); with a totem main skill a `Totem`-renamed copy is added too
+/// (except Speed / CritMultiplier / CritChance), unless self auras cannot affect allies.
+// @spec CAP-08#6.1
+fn extra_auras(env: &mut Env<'_>) {
+    let rows: Vec<(Mod, bool, bool)> = env
+        .player
+        .tabulate(None, &env.q(), &["ExtraAura"])
+        .into_iter()
+        .filter_map(|r| match &r.value {
+            ModValue::List(ListPayload::Wrapped { inner, fields }) => {
+                let truthy = |k: &str| matches!(fields.get(k), Some(l) if !matches!(l, Lit::Nil | Lit::Bool(false)));
+                let mut m = (**inner).clone();
+                if m.source_label.is_none() {
+                    m.source_label = r.modifier.source_label.clone();
+                }
+                Some((m, truthy("onlyAllies"), truthy("notBuff")))
+            }
+            _ => None,
+        })
+        .collect();
+    let self_cannot_affect_allies = env.flag(&["SelfAurasCannotAffectAllies"]);
+    let totem = env.main_skill.is_some_and(|m| m.totem);
+    for (m, only_allies, not_buff) in rows {
+        if !only_allies {
+            let names = ["BuffEffectOnSelf", "AuraEffectOnSelf"];
+            let scale = (1.0 + env.sum(ModKind::Inc, &names) / 100.0) * env.more(&names);
+            env.player.scaled_insert(std::slice::from_ref(&m), scale, None);
+            if !not_buff {
+                let cur = env.player.multipliers.get("BuffOnSelf").copied().unwrap_or(0.0);
+                env.player.set_multiplier("BuffOnSelf", cur + 1.0);
+            }
+        }
+        if !self_cannot_affect_allies && totem && !matches!(m.name.as_str(), "Speed" | "CritMultiplier" | "CritChance") {
+            let mut t = m.clone();
+            t.name = match m.name.strip_prefix("Condition:") {
+                Some(rest) => format!("Condition:Totem{rest}"),
+                None => format!("Totem{}", m.name),
+            };
+            env.player.add_mod(t);
+        }
+    }
+}
+
+/// The Rage part of `doActorMisc`: `MinimumRage` raises the raw Rage multiplier; with
+/// `Condition:CanGainRage` or `RageRegen` the configured Rage stacks (clamped to
+/// `[MinimumRage, MaximumRage]`) give `RageEffect` (floored) as MORE attack (or spell) Damage.
+// @spec CAP-08#6.1
+fn rage(env: &mut Env<'_>) {
+    let min_rage = env.sum(ModKind::Base, &["MinimumRage"]);
+    if min_rage > env.player.multipliers.get("Rage").copied().unwrap_or(0.0) {
+        env.player.set_multiplier("Rage", min_rage);
+    }
+    if !(env.flag(&["Condition:CanGainRage"]) || env.sum(ModKind::Base, &["RageRegen"]) > 0.0) {
+        return;
+    }
+    let max_stacks = env.sum(ModKind::Base, &["MaximumRage"]) * env.calc_mod(&["MaximumRage"]);
+    let min_stacks = f64::min(min_rage, max_stacks);
+    let config = env.sum(ModKind::Base, &["Multiplier:RageStack"]);
+    let stacks = f64::max(f64::min(config, max_stacks), if min_stacks > 0.0 { min_stacks } else { 0.0 });
+    let effect = env.override_num(&["RageEffect"]).unwrap_or_else(|| libm::floor(stacks * env.calc_mod(&["RageEffect"])));
+    env.out("RageEffect", effect);
+    env.new_mod(Mod::num("Multiplier:RageEffect", ModKind::Base, effect), "Base");
+    env.out("Rage", stacks);
+    env.out("MaximumRage", max_stacks);
+    env.new_mod(Mod::num("Multiplier:Rage", ModKind::Base, stacks), "Base");
+    let flags = if env.flag(&["Condition:RageSpellDamage"]) { ModFlags::SPELL } else { ModFlags::ATTACK };
+    env.new_mod(Mod::num("Damage", ModKind::More, effect).with_flags(flags), "Rage");
+    if stacks == max_stacks {
+        env.new_mod(Mod::flag("Condition:HaveMaximumRage"), "");
+    }
+    env.out("InherentRageLossDelay", 2.0 + env.sum(ModKind::Base, &["InherentRageLossDelay"]));
+    let loss = if env.flag(&["InherentRageLossIsPrevented"]) { 0.0 } else { 10.0 * (1.0 + env.sum(ModKind::Inc, &["InherentRageLoss"]) / 100.0) };
+    env.out("InherentRageLoss", loss);
 }
 
 /// `applyEnemyModifiers(env.player)`: player `EnemyModifier` payloads go to the enemy DB.
@@ -1287,9 +1419,29 @@ pub fn perform(env: &mut Env<'_>) {
     }
     merge_keystones(env);
     charges(env);
+    let effects = env.skill_effects.take();
+    if let Some(fx) = &effects {
+        crate::buffs::apply_effects(env, fx);
+    }
+    extra_auras(env);
+    merge_keystones(env);
+    charges(env);
     misc_buffs(env);
     crate::defence::life_mana_spirit(env);
     crate::defence::defence(env);
+    if let Some(fx) = &effects {
+        crate::buffs::apply_exposure(env, &fx.exposure, fx.frost_bomb_exposure_cap);
+    }
+    env.skill_effects = effects;
+}
+
+/// `init_env` + `perform`, keeping the env: its player ModDB is the parent layer of every
+/// CAP-06 skill ModDB ([`crate::skills::resolve_skills`]).
+// @spec CAP-08#5, CAP-06#4.3
+pub fn evaluate_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, config: &ConfigContext, equipment: &'a EquipmentState, opts: &PerformOptions) -> Env<'a> {
+    let mut env = init_env(game, doc, tree, config, equipment, opts);
+    perform(&mut env);
+    env
 }
 
 /// One-call Phase 1 evaluation: `init_env` + `perform` for an equipment state.

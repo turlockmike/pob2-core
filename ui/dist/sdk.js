@@ -639,10 +639,29 @@ export class Pob2Client {
     const a = buildArgs(build, params, opts);
     return this.call('summary', a.params, a.opts);
   }
+  /**
+   * `evaluate`: a summary with per-query overrides (`preset`, `config`, `main`, `fulldps`, `overrides`)
+   * that never mutates the build (CAP-10 §6.7). `build` (string) may be given as the second argument;
+   * an object there is taken as the call options.
+   */
+  // @spec CAP-11#7.2, CAP-11#6.4, CAP-10#6.7
+  evaluate(params = {}, build, opts) {
+    const a = withBuildArg(params, build, opts);
+    return this.call('evaluate', a.params, a.opts);
+  }
+  /**
+   * `set_main`: choose the main socket group (1-based index or gem/label substring) of `build`
+   * (default: the last build). A params object (`{group, build?}`) as the first argument is accepted.
+   */
   // @spec CAP-11#7.2
-  evaluate(params = {}, opts) { return this.call('evaluate', params, opts); }
-  // @spec CAP-11#7.2
-  setMain(params, opts) { return this.call('set_main', params, opts); }
+  setMain(group, build, opts) {
+    if (group !== null && typeof group === 'object' && !Array.isArray(group)) return this.call('set_main', group, build);
+    if (group === undefined || group === null || group === '') {
+      return Promise.reject(new Pob2Error('bad_args', 'setMain needs a group index or label', { method: 'set_main' }));
+    }
+    const a = withBuildArg({ group }, build, opts);
+    return this.call('set_main', a.params, a.opts);
+  }
   // @spec CAP-11#7.2
   setFulldps(params, opts) { return this.call('set_fulldps', params, opts); }
   // @spec CAP-11#7.2
@@ -663,10 +682,14 @@ export class Pob2Client {
   breakdown(params, opts) { return this.call('breakdown', params, opts); }
   // @spec CAP-11#5.3
   breakdownTree(params, opts) { return this.call('breakdown_tree', params, opts); }
+  /** `config_schema`: the ConfigSchema options (CAP-10 §5); `params` may filter (section, keyword, build). */
   // @spec CAP-11#7.2
   configSchema(params = {}, opts) { return this.call('config_schema', params, opts); }
+  /** `config_get`: current config values of `build` (string, default: the last build) or a params object. */
   // @spec CAP-11#7.2
-  configGet(params = {}, opts) { return this.call('config_get', params, opts); }
+  configGet(build, opts) {
+    return this.call('config_get', buildArgs(build).params, opts);
+  }
   // @spec CAP-11#7.2
   upgrade(params, opts) { return this.call('upgrade', params, opts); }
   // @spec CAP-11#7.2
@@ -810,6 +833,18 @@ export class Pob2Client {
 
 // @spec CAP-11#7.2
 function buildParams(build) { return build === undefined || build === null ? {} : { build }; }
+
+/**
+ * `(params, build, opts)` → wire params: a string `build` is added as `params.build`; an object in the
+ * `build` position is taken as the call options (the older `(params, opts)` form).
+ */
+// @spec CAP-11#7.2
+function withBuildArg(params, build, opts) {
+  const p = { ...(params ?? {}) };
+  if (build !== null && typeof build === 'object') return { params: p, opts: build };
+  if (build !== undefined && build !== null) p.build = build;
+  return { params: p, opts };
+}
 
 /**
  * `(build, params, opts)` → wire params. `build` is a build id (or absent); a plain object in its place

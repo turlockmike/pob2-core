@@ -141,6 +141,13 @@ impl CapabilitiesResult {
         caps.features.extend(crate::PHASE1_FEATURES.iter().map(|f| (*f).to_owned()));
         caps
     }
+    /// Phase 2 capabilities: Phase 1 plus [`crate::PHASE2_METHODS`] (no new feature).
+    // @spec CAP-11#5.2, CAP-11#7.2
+    pub fn phase2(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
+        let mut caps = CapabilitiesResult::phase1(pack, transport);
+        caps.methods.extend(crate::PHASE2_METHODS.iter().map(|m| (*m).to_owned()));
+        caps
+    }
     // @spec CAP-11#5.2
     pub fn has_feature(&self, feature: &str) -> bool {
         self.features.iter().any(|f| f == feature)

@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{ConfigSet, ConfigValue};
 use pob2_mods::lit::Lit;
+use pob2_mods::round::round;
 use pob2_mods::{Mod, ModKind, ModParser, ModValue, Tag};
 use serde_json::Value as J;
 
@@ -121,6 +122,26 @@ struct RuleMod {
     kind: ModKind,
     value: RuleValue,
     tags: Vec<Tag>,
+    /// `if val <op> num then … end` guard around the `NewMod` (numeric options only).
+    when: Option<(String, f64)>,
+}
+
+impl RuleMod {
+    /// Whether the rule's `if val <op> num` guard (if any) admits the applied value.
+    // @spec CAP-10#6.2
+    fn admits(&self, val: &ConfigValueIn) -> bool {
+        let Some((op, k)) = &self.when else { return true };
+        let Some(v) = as_num(val) else { return false };
+        match op.as_str() {
+            "<" => v < *k,
+            "<=" => v <= *k,
+            ">" => v > *k,
+            ">=" => v >= *k,
+            "==" => v == *k,
+            "~=" => v != *k,
+            _ => false,
+        }
+    }
 }
 
 /// The decoded config schema.
@@ -130,6 +151,20 @@ pub struct ConfigSchema {
     by_var: BTreeMap<String, usize>,
     pub quests: Vec<QuestReward>,
     rules: BTreeMap<String, Vec<RuleMod>>,
+    /// Monster armour / evasion tables and boss means the `enemyIsBoss` closure uses for the
+    /// enemy armour / evasion placeholders (filled by `GameData::from_pack`).
+    pub enemy_defaults: EnemyDefaults,
+}
+
+/// Inputs of the `enemyIsBoss` placeholder closure (`data.monsterArmourTable`,
+/// `data.monsterEvasionTable`, `data.bossStats`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EnemyDefaults {
+    pub monster_armour: Vec<f64>,
+    pub monster_evasion: Vec<f64>,
+    /// `[Pinnacle, Uber]` means (percent).
+    pub armour_mean: [f64; 2],
+    pub evasion_mean: [f64; 2],
 }
 
 /// JSON scalar → config value.
@@ -183,6 +218,7 @@ fn load_rules(bytes: &[u8]) -> Result<BTreeMap<String, Vec<RuleMod>>, String> {
                 kind: ModKind::parse(m.get("type").and_then(J::as_str).unwrap_or("")),
                 value,
                 tags,
+                when: m.get("when").and_then(|w| Some((w.get("op")?.as_str()?.to_string(), w.get("num")?.as_f64()?))),
             });
         }
         out.insert(var.clone(), mods);
@@ -246,7 +282,7 @@ impl ConfigSchema {
     // @spec CAP-10#5
     pub fn new(options: Vec<ConfigOption>, quests: Vec<QuestReward>) -> ConfigSchema {
         let by_var = options.iter().enumerate().map(|(i, o)| (o.var.clone(), i)).collect();
-        ConfigSchema { options, by_var, quests, rules: BTreeMap::new() }
+        ConfigSchema { options, by_var, quests, rules: BTreeMap::new(), enemy_defaults: EnemyDefaults::default() }
     }
 
     /// Attach the template rules from in-memory `config-rules.json` bytes.
@@ -344,7 +380,7 @@ pub struct ConfigContext {
 
 /// Numeric view of a config value.
 // @spec CAP-10#6.1
-fn as_num(v: &ConfigValueIn) -> Option<f64> {
+pub(crate) fn as_num(v: &ConfigValueIn) -> Option<f64> {
     match v {
         ConfigValue::Number(n) => Some(*n),
         _ => None,
@@ -561,6 +597,21 @@ fn value_text(v: &ConfigValueIn) -> String {
     }
 }
 
+/// The legacy single `customMods` text to apply after the custom blocks: a per-query override
+/// of the `customMods` var always applies (appended to the saved blocks, never dropped); the
+/// saved input applies only when no block has text (PoB converts it into a block on load).
+// @spec CAP-10#6.5, CAP-10#6.7
+pub fn legacy_custom_mods(ov: &ConfigOverrides, input: &BTreeMap<String, ConfigValueIn>, blocks_have_text: bool) -> Option<String> {
+    match ov.values.get("customMods") {
+        Some(Some(ConfigValue::String(t))) => Some(t.clone()),
+        _ if blocks_have_text => None,
+        _ => match input.get("customMods") {
+            Some(ConfigValue::String(t)) => Some(t.clone()),
+            _ => None,
+        },
+    }
+}
+
 /// Mod with a text source label.
 // @spec CAP-10#5
 fn sourced(mut m: Mod, source: &str) -> Mod {
@@ -689,7 +740,7 @@ impl ConfigContext {
                 continue;
             }
             if let Some(rules) = schema.rules.get(&o.var) {
-                for r in rules {
+                for r in rules.iter().filter(|r| r.admits(&val)) {
                     let value = match (&r.value, &val) {
                         (RuleValue::True, _) => ModValue::Bool(true),
                         (RuleValue::Num(n), _) => ModValue::Number(*n),
@@ -712,7 +763,26 @@ impl ConfigContext {
                 continue;
             }
             match o.var.as_str() {
-                "enemyIsBoss" => boss_mods(&self.boss, &mut player, &mut enemy),
+                "enemyIsBoss" => {
+                    boss_mods(&self.boss, &mut player, &mut enemy);
+                    let p = boss_placeholders(&self.boss, self.enemy_level, &schema.enemy_defaults);
+                    for (var, v) in p {
+                        match v {
+                            Some(n) => self.placeholder.insert(var.to_string(), ConfigValue::Number(n)),
+                            None => self.placeholder.remove(var),
+                        };
+                    }
+                }
+                "enemyLightningResist" | "enemyColdResist" | "enemyFireResist" | "enemyChaosResist" | "enemyPhysicalReduction" => {
+                    if let ConfigValue::Number(n) = val {
+                        let stat = match o.var.as_str() {
+                            "enemyPhysicalReduction" => "PhysicalDamageReduction",
+                            v => &v["enemy".len()..],
+                        };
+                        enemy.push(sourced(Mod::num(stat, ModKind::Base, n), "EnemyConfig"));
+                    }
+                }
+                "enemyMaxResist" => enemy.push(sourced(Mod::flag("DoNotChangeMaxResFromConfig"), "EnemyConfig")),
                 "resistancePenalty" | "enemyLevel" => {}
                 _ if o.apply_hook.is_some() => {
                     let set_by_user = user_set.contains_key(&o.var);
@@ -738,10 +808,8 @@ impl ConfigContext {
                 parse_lines(parser, text, &format!("Custom:{title}"), "config.custom", false, &mut player, &mut diags);
             }
         }
-        if !has_text {
-            if let Some(ConfigValue::String(t)) = self.input.get("customMods").cloned() {
-                parse_lines(parser, &t, "Custom", "config.custom", false, &mut player, &mut diags);
-            }
+        if let Some(t) = legacy_custom_mods(ov, &self.input, has_text) {
+            parse_lines(parser, &t, "Custom", "config.custom", false, &mut player, &mut diags);
         }
         for l in &ov.extra_custom_lines {
             parse_lines(parser, l, "Custom:Override", "config.custom", false, &mut player, &mut diags);
@@ -800,6 +868,35 @@ fn enemy_level(cx: &ConfigContext, character_level: u32) -> f64 {
     }
 }
 
+/// Placeholders the `enemyIsBoss` closure sets (`SetPlaceholder`; `None` clears): enemy
+/// elemental / chaos resistances and the enemy armour / evasion at the preset's level.
+// @spec CAP-10#6.4
+pub fn boss_placeholders(boss: &str, enemy_level: f64, d: &EnemyDefaults) -> Vec<(&'static str, Option<f64>)> {
+    let (ele, chaos) = match boss {
+        "None" => (None, None),
+        "Boss" => (Some(30.0), Some(0.0)),
+        _ => (Some(50.0), Some(0.0)),
+    };
+    let level = match boss {
+        "Pinnacle" | "Uber" => f64::max(enemy_level, 82.0),
+        _ => enemy_level,
+    };
+    let at = |t: &[f64]| t.get((level as usize).saturating_sub(1)).copied().unwrap_or(0.0);
+    let (armour, evasion) = match boss {
+        "Pinnacle" => (round(at(&d.monster_armour) * (d.armour_mean[0] / 100.0), 0), round(at(&d.monster_evasion) * (d.evasion_mean[0] / 100.0), 0)),
+        "Uber" => (round(at(&d.monster_armour) * (d.armour_mean[1] / 100.0), 0), round(at(&d.monster_evasion) * (d.evasion_mean[1] / 100.0), 0)),
+        _ => (at(&d.monster_armour), at(&d.monster_evasion)),
+    };
+    vec![
+        ("enemyLightningResist", ele),
+        ("enemyColdResist", ele),
+        ("enemyFireResist", ele),
+        ("enemyChaosResist", chaos),
+        ("enemyArmour", Some(armour)),
+        ("enemyEvasion", Some(evasion)),
+    ]
+}
+
 /// Enemy / player mods of the `enemyIsBoss` preset (CAP-10 §6.4 table).
 // @spec CAP-10#6.4
 fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
@@ -825,7 +922,7 @@ fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
         _ => enemy.push(more("PoiseThreshold", 838.0, "Xesht")),
     }
     if boss == "Uber" {
-        enemy.push(more("DamageTaken", -70.0, "Uber"));
+        enemy.push(sourced(Mod::num("DamageTaken", ModKind::More, -70.0), "Boss"));
     }
     player.push(sourced(Mod::num("WarcryPower", ModKind::Base, 20.0), "Boss"));
     player.push(sourced(Mod::num("Multiplier:EnemyPower", ModKind::Base, 20.0), "Boss"));

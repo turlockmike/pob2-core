@@ -20,6 +20,8 @@ LINE_RE = re.compile(
     r'(true|val|-?\d+(?:\.\d+)?|val ?[*/] ?-?\d+(?:\.\d+)?|-val), "Config"((?:, \{[^{}]*\})*)\)$'
 )
 TABLE_RE = re.compile(r'\{([^{}]*)\}')
+# One level of numeric guard around NewMod lines: `if val < 4 then` ... `end`.
+IF_RE = re.compile(r'^if val (<|<=|>|>=|==|~=) (-?\d+(?:\.\d+)?) then$')
 
 
 # @spec CAP-10#6
@@ -75,7 +77,15 @@ def extract(src):
         lines = [l.strip() for l in body.strip().split('\n') if l.strip()]
         mods = []
         ok = True
+        when = None
         for l in lines:
+            im = IF_RE.match(l)
+            if im and when is None:
+                when = {"op": im.group(1), "num": float(im.group(2))}
+                continue
+            if l == 'end' and when is not None:
+                when = None
+                continue
             lm = LINE_RE.match(l)
             if not lm:
                 ok = False
@@ -86,8 +96,13 @@ def extract(src):
             except ValueError:
                 ok = False
                 break
-            mods.append({"target": "enemy" if target == "enemyModList" else "player", "name": name,
-                         "type": kind, "value": parse_value(value), "tags": tag_list})
+            mod = {"target": "enemy" if target == "enemyModList" else "player", "name": name,
+                   "type": kind, "value": parse_value(value), "tags": tag_list}
+            if when is not None:
+                mod["when"] = dict(when)
+            mods.append(mod)
+        if when is not None:
+            ok = False
         if ok and mods:
             rules[var] = {"type": typ, "mods": mods}
     return total, rules
@@ -122,10 +137,18 @@ def test_extract_template_rules():
 	{ var = "complex", type = "check", label = "C", apply = function(val, modList, enemyModList)
 		if val then modList:NewMod("A", "FLAG", true, "Config") end
 	end },
+	{ var = "guarded", type = "count", label = "G", defaultState = 10, apply = function(val, modList, enemyModList)
+		modList:NewMod("Multiplier:G", "BASE", val, "Config", { type = "Condition", var = "Combat" })
+		if val < 4 then
+			modList:NewMod("Condition:CritRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+		end
+	end },
 '''
     total, rules = extract(src)
-    assert total == 3, total
-    assert sorted(rules) == ["conditionLowLife", "multiplierX"], sorted(rules)
+    assert total == 4, total
+    assert sorted(rules) == ["conditionLowLife", "guarded", "multiplierX"], sorted(rules)
+    g = rules["guarded"]["mods"]
+    assert "when" not in g[0] and g[1]["when"] == {"op": "<", "num": 4.0}, g
     low = rules["conditionLowLife"]["mods"][0]
     assert low == {"target": "player", "name": "Condition:LowLife", "type": "FLAG", "value": {"kind": "true"}, "tags": []}, low
     x = rules["multiplierX"]["mods"][0]

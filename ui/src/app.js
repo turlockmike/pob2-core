@@ -1,7 +1,9 @@
 // pob2 Reference & Testing UI — CAP-13 M0 shell + M1 views. Built only on @pob2/sdk (./sdk.js); zero game
 // math: every number shown is an SDK response field, formatted for display only (CAP-13 §6.2).
 // Views (CAP-13 §5/§6.7): M0 import & fixtures, info & inspect, diagnostics, parity diff, about & self-test;
-// M1 passive tree canvas, pools/defences summary, items & runes inspector; unavailable(…) cards for M2+.
+// M1 passive tree canvas, pools/defences summary, items & runes inspector; M2 part 1 offence & ailment cards,
+// per-query combat preset bar (evaluate), skills & socket groups with main-group selector (set_main), config
+// inspector (config_schema / config_get); unavailable(…) cards for everything the server does not advertise.
 
 import {
   Pob2Client, validateParityReport, reportVerdict, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION,
@@ -184,10 +186,14 @@ export const PANELS = [
   { id: 'info', title: 'Info & inspect', feature: null, needsServer: true },
   { id: 'tree', title: 'Passive tree canvas', feature: 'tree_layout', methods: ['tree_layout', 'tree_state', 'node_detail'], milestone: 'M1', needsServer: true,
     blurb: 'Nodes and edges at layout coordinates, allocation, Weapon Set I/II highlighting, node tooltips with parse status.' },
-  { id: 'summary', title: 'Pools & defences', feature: null, methods: ['summary'], milestone: 'M1', needsServer: true,
-    blurb: 'Attributes, Life/Mana/Energy Shield/Spirit, Armour/Evasion/block, resistances, as the engine reports them.' },
+  { id: 'summary', title: 'DPS & defence summary', feature: null, methods: ['summary'], milestone: 'M1', needsServer: true,
+    blurb: 'Offence (Combined/Total/DoT DPS, hit, speed, crit, ailments), attributes, pools, defences and resistances as the engine reports them; per-query presets via evaluate.' },
   { id: 'items', title: 'Items & runes', feature: null, methods: ['inspect'], milestone: 'M1', needsServer: true,
     blurb: 'Equipped items with local vs global lines, computed local values, runes, flasks and charms, per-line parse status.' },
+  { id: 'skills', title: 'Skills & socket groups', feature: null, methods: ['groups'], milestone: 'M2', needsServer: true,
+    blurb: 'Socket groups with enabled/main/Full DPS badges, weapon set, gems with level/quality/support, unsupported hooks; main-group selector via set_main.' },
+  { id: 'config', title: 'Config inspector', feature: null, methods: ['config_schema', 'config_get'], milestone: 'M2', needsServer: true,
+    blurb: 'Current config values with input/default status and gate status, next to the ConfigSchema option definitions.' },
   { id: 'diagnostics', title: 'Diagnostics', feature: null },
   { id: 'parity', title: 'Parity diff', feature: null },
   { id: 'about', title: 'About & self-test', feature: null },
@@ -486,6 +492,11 @@ export function makeLayoutStore(storage, prefix = 'pob2.ui.layout.') {
 
 /** Summary cards: `[key, label, unit, precision]` rows over `summary[actor]` (CAP-11 §6.4 keys). */
 export const SUMMARY_CARDS = [
+  { title: 'Offence', actor: 'player', rows: [['CombinedDPS', 'Combined DPS', '', 1], ['TotalDPS', 'Total DPS (hit)', '', 1],
+    ['TotalDotDPS', 'Total DoT DPS', '', 1], ['FullDPS', 'Full DPS', '', 1], ['FullDotDPS', 'Full DoT DPS', '', 1],
+    ['AverageHit', 'Average hit', '', 1], ['Speed', 'Uses per second', '/s', 2], ['HitChance', 'Hit chance', '%', 2],
+    ['CritChance', 'Crit chance', '%', 2], ['CritMultiplier', 'Crit multiplier', '×', 2]] },
+  { title: 'Ailments', actor: 'player', rows: [['IgniteDPS', 'Ignite DPS', '', 1], ['BleedDPS', 'Bleed DPS', '', 1], ['PoisonDPS', 'Poison DPS', '', 1]] },
   { title: 'Attributes', actor: 'player', rows: [['Str', 'Strength', '', 2], ['Dex', 'Dexterity', '', 2], ['Int', 'Intelligence', '', 2]] },
   { title: 'Pools', actor: 'player', rows: [['Life', 'Life', '', 2], ['LifeUnreserved', 'Life unreserved', '', 2], ['Mana', 'Mana', '', 2],
     ['ManaUnreserved', 'Mana unreserved', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Spirit', 'Spirit', '', 2]] },
@@ -494,11 +505,15 @@ export const SUMMARY_CARDS = [
     ['SpellBlockChance', 'Spell block chance', '%', 2], ['EffectiveMovementSpeedMod', 'Movement speed modifier', '×', 2]] },
   { title: 'Resistances', actor: 'player', rows: [['FireResist', 'Fire', '%', 2], ['ColdResist', 'Cold', '%', 2],
     ['LightningResist', 'Lightning', '%', 2], ['ChaosResist', 'Chaos', '%', 2]] },
-  { title: 'Offence & EHP (engine values)', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['TotalDPS', 'Total DPS', '', 1],
-    ['CombinedDPS', 'Combined DPS', '', 1], ['FullDPS', 'Full DPS', '', 1]] },
+  { title: 'Effective HP', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['PhysicalMaximumHitTaken', 'Physical max hit', '', 2],
+    ['FireMaximumHitTaken', 'Fire max hit', '', 2], ['ColdMaximumHitTaken', 'Cold max hit', '', 2],
+    ['LightningMaximumHitTaken', 'Lightning max hit', '', 2], ['ChaosMaximumHitTaken', 'Chaos max hit', '', 2]] },
   { title: 'Minion', actor: 'minion', rows: [['Life', 'Life', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Armour', 'Armour', '', 2],
     ['Evasion', 'Evasion', '', 2], ['FireResist', 'Fire resistance', '%', 2], ['ColdResist', 'Cold resistance', '%', 2],
-    ['LightningResist', 'Lightning resistance', '%', 2], ['ChaosResist', 'Chaos resistance', '%', 2], ['CombinedDPS', 'Combined DPS', '', 1]] },
+    ['LightningResist', 'Lightning resistance', '%', 2], ['ChaosResist', 'Chaos resistance', '%', 2], ['CombinedDPS', 'Combined DPS', '', 1],
+    ['TotalDPS', 'Total DPS (hit)', '', 1], ['TotalDotDPS', 'Total DoT DPS', '', 1], ['AverageHit', 'Average hit', '', 1],
+    ['Speed', 'Uses per second', '/s', 2], ['HitChance', 'Hit chance', '%', 2], ['CritChance', 'Crit chance', '%', 2],
+    ['CritMultiplier', 'Crit multiplier', '×', 2]] },
 ];
 
 /** Value at a dotted path (`player.Life`). */
@@ -530,6 +545,135 @@ export function summaryBindings(summary) {
 // @spec CAP-13#6.5
 export function errorDiagnostics(result) {
   return (Array.isArray(result?.diagnostics) ? result.diagnostics : []).filter((d) => d?.severity === 'error');
+}
+
+// ---------------------------------------------------------------------------
+// M2 · offence presets, skills & socket groups, config (values verbatim; zero game math)
+// ---------------------------------------------------------------------------
+
+/** Per-query combat preset bar: `saved` = the build's own config (`summary`); the rest are CAP-10 §6.7 presets (`evaluate`). */
+export const PRESET_BAR = [['saved', 'Saved'], ['mapping', 'Mapping'], ['boss', 'Boss'], ['pinnacle', 'Pinnacle'], ['uber', 'Uber']];
+
+/** Rows of the side-by-side preset comparison: `[field, label, unit, precision]` (CAP-11 §6.4 keys). */
+export const COMPARE_FIELDS = [
+  ['player.CombinedDPS', 'Combined DPS', '', 1], ['player.TotalDPS', 'Total DPS (hit)', '', 1], ['player.TotalDotDPS', 'Total DoT DPS', '', 1],
+  ['player.FullDPS', 'Full DPS', '', 1], ['player.AverageHit', 'Average hit', '', 1], ['player.HitChance', 'Hit chance', '%', 2],
+  ['player.CritChance', 'Crit chance', '%', 2], ['player.CritMultiplier', 'Crit multiplier', '×', 2],
+  ['player.IgniteDPS', 'Ignite DPS', '', 1], ['player.BleedDPS', 'Bleed DPS', '', 1], ['player.PoisonDPS', 'Poison DPS', '', 1],
+  ['player.TotalEHP', 'Total EHP', '', 2], ['minion.CombinedDPS', 'Minion Combined DPS', '', 1], ['infernalLegionIgniteDPS', 'Infernal Legion ignite DPS', '', 1],
+];
+
+/** `ready` or `unavailable(method)` for one SDK method from capabilities.methods (gates M2 controls). */
+// @spec CAP-13#6.7, CAP-13#7, CAP-11#7.2
+export function methodState(caps, method) {
+  return panelState({ id: method, feature: null, methods: [method] }, caps);
+}
+
+/** True when `result` belongs to `snapshot` (CAP-13 §4: a response older than the current Snapshot is never shown). */
+// @spec CAP-13#4, CAP-13#6.3, CAP-11#5.5
+export function isCurrentResult(result, snapshot) {
+  if (!result || typeof result !== 'object') return false;
+  if (snapshot === undefined || snapshot === null || result.snapshot_id === undefined || result.snapshot_id === null) return true;
+  return result.snapshot_id === snapshot;
+}
+
+/** The summary shown for `preset`: the saved `summary`, or the `evaluate` result cached for the current Snapshot. */
+// @spec CAP-13#4, CAP-13#5, CAP-10#6.7
+export function presetSummary(saved, evals, preset, snapshot) {
+  const r = preset === 'saved' ? saved : evals?.[preset];
+  return isCurrentResult(r, snapshot) ? r : undefined;
+}
+
+/**
+ * Side-by-side preset table: one row per COMPARE_FIELDS entry present in any result, one cell per preset in
+ * PRESET_BAR order that has a result. Each cell is `{preset, raw, text, title}` with `raw` the SDK field
+ * verbatim; the UI computes no deltas (CAP-13 §6.2).
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-10#6.7
+export function presetCompare(results, fields = COMPARE_FIELDS) {
+  const presets = PRESET_BAR.map(([id]) => id).filter((id) => results?.[id] && typeof results[id] === 'object');
+  const rows = [];
+  for (const [field, label, unit, prec] of fields) {
+    if (!presets.some((id) => getPath(results[id], field) !== undefined)) continue;
+    rows.push({
+      field, label, unit, prec,
+      cells: presets.map((id) => {
+        const raw = getPath(results[id], field);
+        return { preset: id, raw, text: raw === undefined ? '' : fmtNum(raw, prec), title: typeof raw === 'number' ? fullNum(raw) : '' };
+      }),
+    });
+  }
+  return { presets, rows };
+}
+
+/** A socket-group gem from `groups` (string or object) → `{name, level, quality, support, status}`. */
+// @spec CAP-13#5
+export function normalizeGem(g) {
+  if (typeof g === 'string') return { name: g, level: undefined, quality: undefined, support: undefined, status: undefined };
+  return { name: String(g?.name ?? g?.nameSpec ?? g?.id ?? ''), level: g?.level, quality: g?.quality, support: g?.support, status: g?.status };
+}
+
+/** Diagnostics naming socket group `index` (`group:<index>` subjects or `data.group`). */
+// @spec CAP-13#6.5
+export function groupDiagnostics(list, index) {
+  return (Array.isArray(list) ? list : []).filter((d) => d && (String(d.subject) === `group:${index}` || d.data?.group === index));
+}
+
+/**
+ * Skills panel rows: `groups` joined with `inspect.gems` (level/quality/support by group + name), weapon set
+ * from the group or its item slot, and unsupported-hook warnings (`summary.unsupported_hooks` plus any
+ * `*.unsupported_hook` diagnostic) for the group (CAP-13 §6.5).
+ */
+// @spec CAP-13#5, CAP-13#6.5, CAP-11#6.2
+export function skillGroupRows(groups, inspect, diags = []) {
+  const gems = Array.isArray(inspect?.gems) ? inspect.gems : [];
+  const items = Array.isArray(inspect?.items) ? inspect.items : [];
+  const hooks = (Array.isArray(diags) ? diags : []).filter((d) => /(^|\.)unsupported_hook$/.test(String(d?.code ?? '')));
+  return (Array.isArray(groups) ? groups : []).map((g) => {
+    const own = gems.filter((x) => x && x.group === g.index);
+    const list = (Array.isArray(g.gems) ? g.gems : []).map((x) => {
+      const n = normalizeGem(x);
+      const d = own.find((y) => y.name === n.name);
+      return d ? { name: n.name, level: n.level ?? d.level, quality: n.quality ?? d.quality, support: n.support ?? d.support, status: n.status ?? d.status } : n;
+    });
+    const item = items.find((it) => it && it.slot === g.slot && g.slot);
+    const seen = new Set();
+    const hk = groupDiagnostics(hooks, g.index).filter((d) => { const k = `${d.code}|${d.message}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    return {
+      index: g.index, label: String(g.label ?? ''), slot: String(g.slot ?? ''), enabled: g.enabled !== false, main: !!g.main,
+      fullDPS: !!g.includeInFullDPS, weaponSet: g.weapon_set ?? item?.weapon_set ?? 0, gems: list, hooks: hk,
+    };
+  });
+}
+
+/** `config_get.values` as a list of `{var, value, …}` (accepts a list or a var → value map). */
+// @spec CAP-13#5
+export function configValues(cur) {
+  const v = cur?.values ?? cur?.config;
+  if (Array.isArray(v)) return v.filter((x) => x && typeof x === 'object');
+  if (v && typeof v === 'object') return Object.entries(v).map(([k, value]) => ({ var: k, value }));
+  return [];
+}
+
+/**
+ * Config inspector rows: every ConfigSchema option joined with its current value (schema order), then any
+ * current value whose var the schema does not know. Values, defaults, status and gate are verbatim.
+ */
+// @spec CAP-13#5, CAP-13#6.5
+export function configRows(schema, cur) {
+  const opts = Array.isArray(schema?.options) ? schema.options : [];
+  const vals = new Map(configValues(cur).map((v) => [v.var, v]));
+  const rows = opts.map((o) => {
+    const v = vals.get(o.var);
+    return { var: o.var, label: o.label ?? '', section: o.section ?? '', type: o.type ?? '', value: v ? v.value : undefined,
+      default: v && 'default' in v ? v.default : o.default, status: v?.status ?? (v ? 'input' : 'default'), gate: v?.gate ?? '',
+      choices: Array.isArray(o.list) ? o.list.map((c) => (c && typeof c === 'object' ? c.label ?? String(c.val) : String(c))) : [], known: true };
+  });
+  for (const [k, v] of vals) {
+    if (opts.some((o) => o.var === k)) continue;
+    rows.push({ var: k, label: '', section: v.section ?? '', type: '', value: v.value, default: v.default, status: v.status ?? 'unknown', gate: v.gate ?? '', choices: [], known: false });
+  }
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
@@ -663,6 +807,7 @@ const S = {
   fixtures: null,
   serverBuilds: [],
   selftest: null,
+  configSchema: undefined,
   parity: { report: null, errors: null, source: '', f: { verdict: '', class: '', entry: '', path: '', lane: '', code: '' } },
   diagF: { severities: new Set(SEVERITIES), code: '', cap: '', text: '', scope: 'all' },
   busy: '',
@@ -719,7 +864,10 @@ async function guarded(label, fn) {
 async function refreshTab(tab) {
   const c = S.client;
   tab.summary = undefined;
+  tab.evals = null;
+  tab.configCur = undefined;
   delete tab.errors.summary;
+  delete tab.errors.config;
   if (tab.tree) { tab.tree.data = null; tab.tree.error = null; tab.tree.details = new Map(); }
   const [info, inspect, groups] = await Promise.allSettled([c.info(tab.build_id), c.inspect(tab.build_id), c.groups(tab.build_id)]);
   for (const [name, r] of [['info', info], ['inspect', inspect], ['groups', groups]]) {
@@ -732,7 +880,7 @@ async function refreshTab(tab) {
 function openTab(buildId, label, loadResult) {
   let tab = S.tabs.find((t) => t.build_id === buildId);
   if (!tab) {
-    tab = { build_id: buildId, label: label ?? buildId, info: null, inspect: null, groups: null, diagsBy: {}, errors: {} };
+    tab = { build_id: buildId, label: label ?? buildId, info: null, inspect: null, groups: null, diagsBy: {}, errors: {}, preset: 'saved', evals: null };
     S.tabs.push(tab);
   }
   if (loadResult) record(tab, 'load', loadResult);
@@ -1799,23 +1947,33 @@ function unparsedBadge(n) {
 // @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5, CAP-13#10.2
 function viewSummary() {
   const tab = S.tabs[S.active];
-  if (!tab) return [section('Pools & defences', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  if (!tab) return [section('DPS & defence summary', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
   if (tab.summary === undefined && !tab.summaryLoading && !tab.errors.summary && S.conn === 'ready') {
     tab.summaryLoading = true;
     queueMicrotask(() => loadSummary(tab));
   }
-  const s = tab.summary;
-  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.summaryLoading, onclick: () => { tab.summaryLoading = true; loadSummary(tab); render(); } }, 'Refresh');
+  const preset = tab.preset ?? 'saved';
+  const shown = presetSummary(tab.summary, tab.evals?.by, preset, currentSnapshot(tab));
+  const s = shown ?? (preset === 'saved' ? undefined : tab.summary);
+  const showingPreset = !!shown && preset !== 'saved';
+  const evalKey = `${currentSnapshot(tab)}|${preset}`;
+  if (preset !== 'saved' && !shown && tab.summary && tab.evalTried !== evalKey && S.conn === 'ready' && S.client?.supports('evaluate')) {
+    tab.evalTried = evalKey; // once per (snapshot, preset): a failing evaluate never loops
+    queueMicrotask(async () => { await loadEvaluation(tab, preset); render(); });
+  }
+  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.summaryLoading, onclick: () => { tab.summaryLoading = true; tab.evals = null; loadSummary(tab); render(); } }, 'Refresh');
   if (!s) {
-    return [section(`Pools & defences — ${tab.label}`, tab.errors.summary
+    return [section(`DPS & defence summary — ${tab.label}`, tab.errors.summary
       ? h('p', null, badge(`rpc.${tab.errors.summary.code ?? 'error'}`, 'bad'), ' ', tab.errors.summary.message, ' ', refresh)
       : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading summary…' : `Not loaded (${S.conn}).`))];
   }
   const errs = errorDiagnostics(s);
   const nonFinite = new Set((s.diagnostics ?? []).filter((d) => d.code === 'output.non_finite').map((d) => String(d.subject)));
-  const head = section(`Pools & defences — ${tab.label}`,
+  const head = section(`DPS & defence summary — ${tab.label}`,
     h('div', { class: 'row' }, errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok'),
-      unparsedBadge(s.unparsed_count), s.config?.preset ? badge(`preset ${s.config.preset}`, 'info') : null,
+      unparsedBadge(s.unparsed_count), s.config?.preset ? badge(`preset ${s.config.preset}`, 'info') : badge('saved config', 'info'),
+      showingPreset ? badge('evaluate (per query, not committed)', 'info') : preset !== 'saved' ? badge(`showing saved: ${preset} not evaluated`, 'warn') : null,
+      s.config?.context_hash ? h('code', null, `context_hash ${s.config.context_hash}`) : null,
       Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length ? badge(`${s.unsupported_hooks.length} unsupported hooks`, 'warn') : null, refresh),
     s.build ? kvTable(s.build, ['class', 'ascendancy', 'level', 'treeVersion', 'mainSkill', 'mainSocketGroup', 'allocatedNodes']) : null,
     h('p', { class: 'muted' }, 'Engine values verbatim; floats rounded half-even for display, hover a value for all 17 significant digits.'));
@@ -1831,7 +1989,14 @@ function viewSummary() {
           b.raw === null ? [' ', badge('output.non_finite', 'warn')] : null,
           nonFinite.has(b.field) || nonFinite.has(b.field.split('.')[1]) ? [' ', badge('non-finite', 'warn')] : null))))));
   });
-  const out = [head, h('div', { class: 'stat-grid' }, cards.filter(Boolean))];
+  const out = [head, presetBar(tab), h('div', { class: 'stat-grid' }, cards.filter(Boolean))];
+  if (typeof s.infernalLegionIgniteDPS === 'number' || s.infernalLegionIgniteDPS === null) {
+    out.push(section('Infernal Legion', h('table', { class: 'kv stats' }, h('tbody', null, h('tr', { 'data-field': 'infernalLegionIgniteDPS' },
+      h('th', null, 'Ignite DPS (sum of Infernal Legion Full DPS rows)'), h('td', null, num(s.infernalLegionIgniteDPS, 1)))))));
+  }
+  if (Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length) {
+    out.push(section(`Unsupported hooks (${s.unsupported_hooks.length})`, diagTable(s.unsupported_hooks, false)));
+  }
   if (Array.isArray(s.fullDPS) && s.fullDPS.length) {
     out.push(section('Full DPS rows', h('table', { class: 'grid' },
       h('thead', null, h('tr', null, ['name', 'part', 'dps', 'count', 'source'].map((c) => h('th', null, c)))),
@@ -1888,11 +2053,214 @@ function viewItems() {
 }
 
 // ---------------------------------------------------------------------------
+// M2 · preset evaluation, main group, config (SDK calls; every number is an SDK field)
+// ---------------------------------------------------------------------------
+
+/** The tab's current Snapshot: the SDK's latest observation for the build, else the last info. */
+// @spec CAP-13#4, CAP-11#5.5
+function currentSnapshot(tab) {
+  return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
+}
+
+/** Evaluate `preset` for the tab without mutating the build (CAP-10 §6.7); stale answers are dropped. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-10#6.7, CAP-11#7.2
+async function loadEvaluation(tab, preset) {
+  if (preset === 'saved' || !S.client?.supports('evaluate')) return;
+  const snap = currentSnapshot(tab);
+  try {
+    const r = await S.client.evaluate({ preset }, tab.build_id);
+    if (!isCurrentResult(r, currentSnapshot(tab))) {
+      uiDiag('ui.stale_view', 'info', `${tab.label}:evaluate`, `dropped ${preset} evaluation for superseded snapshot ${r.snapshot_id}`);
+      return;
+    }
+    if (!tab.evals || tab.evals.snapshot !== (r.snapshot_id ?? snap)) tab.evals = { snapshot: r.snapshot_id ?? snap, by: {} };
+    tab.evals.by[preset] = r;
+    record(tab, `evaluate:${preset}`, r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:evaluate ${preset}`, e?.message ?? String(e), e?.data);
+    }
+  }
+}
+
+/** Select a preset in the bar; evaluates it once per Snapshot. */
+// @spec CAP-13#5, CAP-10#6.7
+async function selectPreset(tab, preset) {
+  tab.preset = preset;
+  const have = presetSummary(tab.summary, tab.evals?.by, preset, currentSnapshot(tab));
+  if (!have && preset !== 'saved') {
+    S.busy = `evaluate ${preset}`; render();
+    await loadEvaluation(tab, preset);
+    S.busy = '';
+  }
+  render();
+}
+
+/** Evaluate every preset for the side-by-side comparison. */
+// @spec CAP-13#5, CAP-10#6.7
+async function compareAllPresets(tab) {
+  S.busy = 'evaluate presets'; render();
+  for (const [id] of PRESET_BAR) {
+    if (id !== 'saved' && !presetSummary(tab.summary, tab.evals?.by, id, currentSnapshot(tab))) await loadEvaluation(tab, id);
+  }
+  S.busy = ''; render();
+}
+
+/** Make `index` the main socket group via `set_main`; then re-read everything for the new Snapshot. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
+async function chooseMainGroup(tab, index) {
+  await guarded(`set_main ${index}`, async () => {
+    const r = await S.client.setMain(index, tab.build_id);
+    record(tab, 'set_main', r);
+    await refreshTab(tab);
+    tab.summaryLoading = false;
+  });
+}
+
+/** Load the ConfigSchema (once per connection) and the tab's current config values. */
+// @spec CAP-13#5, CAP-11#7.2
+async function loadConfig(tab) {
+  try {
+    const [schema, cur] = await Promise.all([S.configSchema ? Promise.resolve(S.configSchema) : S.client.configSchema(), S.client.configGet(tab.build_id)]);
+    S.configSchema = schema;
+    tab.configCur = cur;
+    delete tab.errors.config;
+    record(tab, 'config_get', cur);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      tab.errors.config = e;
+      uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:config`, e?.message ?? String(e));
+    }
+  } finally {
+    tab.configLoading = false;
+    render();
+  }
+}
+
+// @spec CAP-13#6.7
+function unavailableChip(st) {
+  return st.state === 'unavailable' ? badge(unavailableLabel(st), 'warn') : null;
+}
+
+/** Preset bar + side-by-side comparison for the summary panel. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-10#6.7
+function presetBar(tab) {
+  const ev = methodState(S.caps, 'evaluate');
+  const ready = S.conn === 'ready' && ev.state === 'ready';
+  const snap = currentSnapshot(tab);
+  const buttons = PRESET_BAR.map(([id, label]) => h('button', {
+    class: `preset ${tab.preset === id ? 'active' : ''}`, 'data-preset': id,
+    disabled: id !== 'saved' && !ready, 'aria-pressed': tab.preset === id ? 'true' : 'false',
+    title: id === 'saved' ? 'the build’s own config (summary)' : `evaluate with preset "${id}" (per query, nothing committed)`,
+    onclick: () => selectPreset(tab, id),
+  }, label));
+  const results = Object.fromEntries(PRESET_BAR.map(([id]) => [id, presetSummary(tab.summary, tab.evals?.by, id, snap)]).filter(([, r]) => r));
+  const cmp = presetCompare(results);
+  const table = cmp.presets.length > 1 ? h('table', { class: 'grid compare' },
+    h('thead', null, h('tr', null, h('th', null, 'field'), cmp.presets.map((id) => h('th', null, PRESET_BAR.find(([p]) => p === id)[1])))),
+    h('tbody', null, cmp.rows.map((r) => h('tr', { 'data-field': r.field }, h('th', null, r.label),
+      r.cells.map((c) => h('td', { class: 'num', title: c.title || null, 'data-preset': c.preset }, c.text,
+        r.unit && typeof c.raw === 'number' ? h('span', { class: 'unit' }, r.unit) : null)))))) : null;
+  return section('Combat preset (per query)',
+    h('div', { class: 'row preset-bar' }, buttons, unavailableChip(ev),
+      h('button', { disabled: !ready, onclick: () => compareAllPresets(tab) }, 'Compare all presets')),
+    h('p', { class: 'muted' }, ready
+      ? 'Mapping / Boss / Pinnacle / Uber call evaluate with that preset: the engine answers for this query only and the build is not changed. Values are engine values; no differences are computed here.'
+      : 'Per-query presets need the "evaluate" method; only the saved config is shown.'),
+    table);
+}
+
+// @spec CAP-13#5, CAP-13#6.5
+function gemChip(g) {
+  return h('span', { class: `gem ${g.support ? 'support' : 'active'}` }, g.name,
+    g.level !== undefined ? h('span', { class: 'muted' }, ` L${fmtNum(g.level)}`) : null,
+    g.quality !== undefined ? h('span', { class: 'muted' }, ` Q${fmtNum(g.quality)}`) : null,
+    g.support ? [' ', badge('support', 'info')] : null,
+    g.status && g.status !== 'resolved' ? [' ', cell(g.status, 'status')] : null);
+}
+
+// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7, CAP-11#7.2
+function viewSkills() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Skills & socket groups', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const groups = tab.groups?.groups;
+  if (!Array.isArray(groups)) {
+    return [section('Skills & socket groups', h('p', { class: 'muted' }, tab.errors.groups ? `groups failed: ${tab.errors.groups.message}` : 'Not loaded.'))];
+  }
+  const sm = methodState(S.caps, 'set_main');
+  const canSet = sm.state === 'ready' && S.conn === 'ready';
+  const diags = [...tabDiags(tab), ...(Array.isArray(tab.summary?.unsupported_hooks) ? tab.summary.unsupported_hooks : [])];
+  const rows = skillGroupRows(groups, tab.inspect, diags);
+  const subjects = untrustworthySubjects(tabDiags(tab));
+  const head = section(`Skills & socket groups — ${tab.label}`,
+    h('div', { class: 'row' }, trustBadge(tab), badge(`${rows.length} groups`, 'info'), unavailableChip(sm),
+      h('button', { disabled: S.conn !== 'ready', onclick: () => guarded(`refresh ${tab.label}`, () => refreshTab(tab)) }, 'Refresh')),
+    h('p', { class: 'muted' }, canSet
+      ? 'Set main calls set_main, which publishes a new Snapshot of the server build; every panel then re-reads it.'
+      : 'Main-group selection needs the "set_main" method in capabilities.methods; groups are shown read-only.'));
+  const cards = rows.map((r) => h('section', { class: `card group${r.main ? ' main' : ''}${r.enabled ? '' : ' disabled'}${rowIsUntrustworthy(r, subjects) ? ' untrusted' : ''}`, 'data-group': String(r.index) },
+    h('h2', null, `#${r.index} ${r.label}`, ' ',
+      badge(r.enabled ? 'enabled' : 'disabled', r.enabled ? 'ok' : 'info'),
+      r.main ? [' ', badge('main', 'ok')] : null,
+      r.fullDPS ? [' ', badge('Full DPS', 'info')] : null,
+      r.weaponSet ? [' ', wsBadge(r.weaponSet)] : null,
+      r.hooks.length ? [' ', badge(`${r.hooks.length} unsupported hook${r.hooks.length > 1 ? 's' : ''}`, 'warn')] : null),
+    h('p', { class: 'muted' }, r.slot ? `slot ${r.slot}` : 'no slot'),
+    h('div', { class: 'gems' }, r.gems.length ? r.gems.map(gemChip) : h('span', { class: 'muted' }, 'no gems')),
+    r.hooks.length ? h('ul', { class: 'lines' }, r.hooks.map((d) => h('li', { class: 'line ps-partial' }, badge(d.code, 'warn'), ' ', d.message))) : null,
+    h('div', { class: 'row' }, h('button', {
+      disabled: !canSet || r.main, title: canSet ? `set_main ${r.index}` : unavailableLabel(sm),
+      onclick: () => chooseMainGroup(tab, r.index),
+    }, r.main ? 'Main group' : 'Set main'))));
+  return [head, h('div', { class: 'group-grid' }, cards)];
+}
+
+// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7
+function viewConfig() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Config inspector', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  if (tab.configCur === undefined && !tab.configLoading && !tab.errors.config && S.conn === 'ready') {
+    tab.configLoading = true;
+    queueMicrotask(() => loadConfig(tab));
+  }
+  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.configLoading, onclick: () => { tab.configLoading = true; loadConfig(tab); render(); } }, 'Refresh');
+  const cur = tab.configCur;
+  if (!cur || !isCurrentResult(cur, currentSnapshot(tab))) {
+    return [section(`Config inspector — ${tab.label}`, tab.errors.config
+      ? h('p', null, badge(`rpc.${tab.errors.config.code ?? 'error'}`, 'bad'), ' ', tab.errors.config.message, ' ', refresh)
+      : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading config…' : `Not loaded (${S.conn}).`))];
+  }
+  const rows = configRows(S.configSchema, cur);
+  const sections = [...new Set(rows.map((r) => r.section || '(no section)'))];
+  const diags = Array.isArray(cur.diagnostics) ? cur.diagnostics : [];
+  const out = [section(`Config inspector — ${tab.label}`,
+    h('div', { class: 'row' }, errorDiagnostics(cur).length ? badge('untrustworthy', 'bad') : badge('no error diagnostics', 'ok'),
+      cur.preset ? badge(`preset ${cur.preset}`, 'info') : badge('saved config', 'info'),
+      cur.context_hash ? h('code', null, `context_hash ${cur.context_hash}`) : null, refresh),
+    h('p', { class: 'muted' }, `${rows.length} options (${rows.filter((r) => r.status === 'input').length} set). Values, defaults, status and gate verbatim from config_get / config_schema.`),
+    diags.length ? diagTable(diags, false) : null)];
+  for (const sec of sections) {
+    const list = rows.filter((r) => (r.section || '(no section)') === sec);
+    out.push(section(`${sec} (${list.length})`, h('table', { class: 'grid config' },
+      h('thead', null, h('tr', null, ['var', 'label', 'type', 'value', 'default', 'status', 'gate', 'choices'].map((c) => h('th', null, c)))),
+      h('tbody', null, list.map((r) => h('tr', { 'data-var': r.var, class: r.known ? null : 'untrusted' },
+        h('td', null, h('code', null, r.var)), h('td', null, r.label), h('td', null, r.type),
+        h('td', null, cell(r.value)), h('td', null, cell(r.default)),
+        h('td', null, badge(r.status, r.status === 'input' ? 'ok' : r.status === 'unknown' ? 'warn' : 'info')),
+        h('td', null, r.gate ? badge(r.gate, r.gate === 'inactive' ? 'warn' : 'ok') : ''),
+        h('td', { class: 'muted' }, r.choices.join(' · '))))))));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
 
 /** Panels that show the active tab (kept when switching tabs). */
-const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items'];
+const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config'];
 
 const CONN_TEXT = {
   connecting: ['connecting…', 'info'], ready: ['connected', 'ok'], incompatible: ['ui.sdk_incompatible', 'bad'],
@@ -1947,7 +2315,8 @@ function render() {
   } else {
     body = panel.id === 'import' ? viewImport() : panel.id === 'info' ? viewInfo() : panel.id === 'diagnostics' ? viewDiagnostics()
       : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
-        : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : viewFuture(panel);
+        : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : panel.id === 'skills' ? viewSkills()
+          : panel.id === 'config' ? viewConfig() : viewFuture(panel);
   }
   if (panel.id !== 'tree') hideTip();
   main.replaceChildren(...body.flat().filter(Boolean));

@@ -371,6 +371,20 @@ impl<'p> ModDB<'p> {
         self.count += 1;
     }
 
+    /// `ReplaceMod`: overwrite this layer's first mod with the same name, type, flags, keyword
+    /// flags and source (`ModDB:ReplaceModInternal`), else add it. Parent layers are borrowed
+    /// and never written, so a mod matching only in a parent is added to this layer.
+    // @spec CAP-03#5
+    pub fn replace_mod(&mut self, m: Mod) {
+        if let Some(bucket) = self.mods.get_mut(m.name.as_str()) {
+            if let Some(cur) = bucket.iter_mut().find(|c| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label) {
+                *cur = m;
+                return;
+            }
+        }
+        self.add_mod(m);
+    }
+
     /// `AddList`.
     // @spec CAP-03#5
     pub fn add_list(&mut self, mods: impl IntoIterator<Item = Mod>) {

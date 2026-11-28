@@ -17,18 +17,30 @@
 //! - [`phase1`]: the end-to-end pipeline [`evaluate_build_phase1`] (config → effective tree →
 //!   equipment → pools / defences) and the CAP-04 adapter [`tree_input`].
 //!
+//! - [`gem`] / [`skills`] (CAP-06): gems and granted effects decoded from the pack, gem levels
+//!   and requirements, support eligibility and precedence, stat sets and SkillStatMap
+//!   translation, weapon-set binding and item-granted skills, and [`skills::ActiveSkill`]s with
+//!   a skill ModDB layered over the player ModDB ([`resolve_skills`]).
+//!
 //! Tree input arrives through the self-contained [`tree::TreeInput`]; [`phase1::tree_input`]
 //! fills it from a `pob2_tree::EffectiveTree`.
 
+pub mod ailments;
+pub mod buffs;
 pub mod config;
 pub mod constants;
 pub mod defence;
 pub mod equipment;
+pub mod gem;
+pub mod hooks;
 pub mod inspect;
 pub mod item;
 pub mod modjson;
+pub mod offence;
 pub mod perform;
 pub mod phase1;
+pub mod phase2;
+pub mod skills;
 pub mod tree;
 
 pub use pob2_data as data;
@@ -40,13 +52,19 @@ pub use config::{ConfigContext, ConfigOverrides, ConfigValueIn};
 pub use constants::{ClassBase, GameData};
 pub use equipment::{equipment_state, equipment_state_parsed, parse_build_items, EquipContext, EquipmentOptions, EquipmentState, ParsedItemTable};
 pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requirements};
-pub use perform::{evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result};
+pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result};
+pub use phase2::{evaluate_build_phase2, MainSkillSummary, Phase2Evaluation, Phase2Options};
+pub use offence::OffenceResult;
 pub use phase1::{evaluate_build_phase1, passive_catalog, tree_input, BuildEvaluation, BuildOptions, TreeData};
+pub use gem::{GemData, GrantedEffect, SkillCatalog};
+pub use skills::{resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
 pub use tree::{NodeInput, TreeInput};
 
 /// Capability id used in diagnostics raised by the item code.
 pub(crate) const CAP05: &str = "CAP-05";
 /// Capability id used in diagnostics raised by the config code.
 pub(crate) const CAP10: &str = "CAP-10";
+/// Capability id used in diagnostics raised by the skill code.
+pub(crate) const CAP06: &str = "CAP-06";
 /// Capability id used in diagnostics raised by the calculation pipeline.
 pub(crate) const CAP08: &str = "CAP-08";

@@ -17,7 +17,7 @@ fn repo() -> PathBuf {
 
 // @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial: Option<PathBuf>) -> Options {
-    Options { phase: 1, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial }
+    Options { phase: 1, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial, adversarial2: None }
 }
 
 // @spec CAP-12#16.2
@@ -251,6 +251,6 @@ fn phase1_binary_exit_codes() {
     std::fs::copy(repo().join("fixtures/snapshots/moonlaif.phase0.oracle.json"), partial.join("moonlaif.phase0.oracle.json")).unwrap();
     assert_eq!(base(&partial).status().unwrap().code(), Some(2));
     let mut c = Command::new(exe);
-    c.current_dir(repo()).args(["--phase", "2", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-0_5.pack"]);
-    assert_eq!(c.status().unwrap().code(), Some(2));
+    c.current_dir(repo()).args(["--phase", "3", "--corpus", "fixtures/corpus.json", "--snapshots", "fixtures/snapshots", "--pack", "packs/poe2-0_5.pack"]);
+    assert_eq!(c.status().unwrap().code(), Some(2), "the Phase 3 gate is not implemented");
 }

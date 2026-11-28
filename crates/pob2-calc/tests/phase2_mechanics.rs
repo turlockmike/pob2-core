@@ -1,0 +1,229 @@
+//! CAP-08 / CAP-06 / CAP-10 mechanics on small hand-built PoB XML builds (real 0.5 Data Pack):
+//! the natively registered Bonestorm `preDamageFunc`, unsupported-hook attribution to the main
+//! skill only, crossbow ammo / reload, the Withered debuff and per-query `customMods` merging.
+//! Expectations are PoB2 formulas (CalcOffence / CalcPerform / ConfigTab), not oracle captures.
+
+mod common;
+
+use std::sync::OnceLock;
+
+use common::*;
+use pob2_calc::config::ConfigValueIn;
+use pob2_calc::{evaluate_build_phase2, BuildOptions, ConfigOverrides, Phase2Evaluation, Phase2Options, SkillCatalog};
+use pob2_model::{import, BuildDoc, ConfigValue, ImportOptions};
+
+// @spec CAP-06#4.1
+fn catalog() -> &'static SkillCatalog {
+    static C: OnceLock<SkillCatalog> = OnceLock::new();
+    C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
+}
+
+/// One `<Gem>` element.
+// @spec CAP-02#5, CAP-06#5
+fn gem(game_id: &str, skill_id: &str, name: &str, level: u32) -> String {
+    format!(r#"<Gem enabled="true" enableGlobal1="true" enableGlobal2="true" count="1" gemId="{game_id}" skillId="{skill_id}" nameSpec="{name}" level="{level}" quality="0" corrupted="false" corruptLevel="0"/>"#)
+}
+
+/// One `<Skill>` socket group.
+// @spec CAP-02#5, CAP-06#5
+fn group(label: &str, gems: &[String]) -> String {
+    format!(r#"<Skill enabled="true" label="{label}" mainActiveSkill="1" includeInFullDPS="false" set1="true" set2="true">{}</Skill>"#, gems.concat())
+}
+
+/// A minimal PoB2 XML build: class, level, socket groups, items (text, slot) and custom block.
+// @spec CAP-02#5, CAP-12#4
+fn build_xml(class: &str, class_id: u32, groups: &[String], items: &[(&str, &str)], custom: &str) -> String {
+    let mut item_xml = String::new();
+    let mut slots = String::new();
+    for (i, (text, slot)) in items.iter().enumerate() {
+        item_xml.push_str(&format!("<Item id=\"{}\">\n{text}\n</Item>", i + 1));
+        slots.push_str(&format!(r#"<Slot name="{slot}" itemId="{}"/>"#, i + 1));
+    }
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="80" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
+<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="{class_id}" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
+<Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
+</PathOfBuilding2>"#,
+        groups.concat()
+    )
+}
+
+/// Import a hand-built XML.
+// @spec CAP-02#5
+fn doc(xml: &str) -> BuildDoc {
+    import(xml, Some(pack()), &ImportOptions::default()).expect("hand-built XML imports")
+}
+
+/// Evaluate `group` of `doc` under `overrides`.
+// @spec CAP-08#5, CAP-10#6.7
+fn eval(doc: &BuildDoc, group: u32, overrides: ConfigOverrides) -> Phase2Evaluation {
+    let opts = Phase2Options { build: BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(group), main_active_skill: None };
+    evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &opts)
+}
+
+/// Offence output `k` (panics with the key when absent).
+// @spec CAP-08#5
+fn out(e: &Phase2Evaluation, k: &str) -> f64 {
+    e.output(k).unwrap_or_else(|| panic!("output {k} missing"))
+}
+
+// @spec CAP-12#4
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * f64::max(1.0, b.abs())
+}
+
+const BONESTORM_HOOK: &str = "skills:skills.BonestormPlayer.preDamageFunc";
+const FLAMEBLAST_HOOK: &str = "skills:skills.FlameblastPlayer.preDamageFunc";
+
+/// Witch with Essence Drain (group 1), Bonestorm (group 2) and Flameblast (group 3, unported hook).
+// @spec CAP-02#5, CAP-12#4
+fn witch() -> BuildDoc {
+    doc(&build_xml(
+        "Witch",
+        1,
+        &[
+            group("Essence Drain", &[gem("Metadata/Items/Gems/SkillGemEssenceDrain", "EssenceDrainPlayer", "Essence Drain", 20)]),
+            group("Bonestorm", &[gem("Metadata/Items/Gem/SkillGemBonestorm", "BonestormPlayer", "Bonestorm", 20)]),
+            group("Flameblast", &[gem("Metadata/Items/Gems/SkillGemFlameblast", "FlameblastPlayer", "Flameblast", 20)]),
+            group("Wither", &[gem("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither", 20)]),
+        ],
+        &[],
+        "",
+    ))
+}
+
+// @spec CAP-06#4.1, CAP-06#8
+#[test]
+fn bonestorm_hook_is_registered_natively() {
+    assert!(pob2_calc::hooks::is_native(BONESTORM_HOOK));
+    assert!(catalog().hook_implemented(BONESTORM_HOOK));
+    assert!(!pob2_calc::hooks::is_native(FLAMEBLAST_HOOK) && !catalog().hook_implemented(FLAMEBLAST_HOOK));
+    assert_eq!(pob2_calc::hooks::kind(BONESTORM_HOOK), "preDamageFunc");
+    assert!(pob2_calc::hooks::native("skills:skills.BonestormPlayer.initialFunc").is_none());
+}
+
+// @spec CAP-08#6.3, CAP-06#4.1, CAP-08#8
+#[test]
+fn bonestorm_pre_damage_sets_stage_hit_and_channel_times() {
+    let e = eval(&witch(), 2, ConfigOverrides::default());
+    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("BonestormPlayer"));
+    // Stage 1 (CalcActiveSkill multiStage), one projectile: hitTimeMultiplier =
+    // channelTimeMultiplier = ceil(1 / 1) = 1, dpsMultiplier = 1.
+    assert_eq!(out(&e, "ProjectileCount"), 1.0);
+    assert_eq!(out(&e, "DpsMultiplier"), 1.0);
+    // Cast time 0.125 s ⇒ Time·1 < 0.3, so the channelRelease minimum channel time binds.
+    assert!(out(&e, "Time") < 0.3);
+    assert!(close(out(&e, "HitTime"), 0.3));
+    assert!(close(out(&e, "HitSpeed"), 1.0 / 0.3));
+    assert!(close(out(&e, "ChannelTime"), 0.3));
+    assert!(close(out(&e, "ChannelSpeed"), out(&e, "Speed")));
+    // DPS runs at the hit rate, not the cast rate.
+    assert!(close(out(&e, "TotalDPS"), out(&e, "AverageDamage") * out(&e, "HitSpeed")));
+    // A native hook reports nothing.
+    assert!(e.diagnostics.iter().all(|d| !d.subject.contains(BONESTORM_HOOK) && !d.message.contains(BONESTORM_HOOK)));
+}
+
+// @spec CAP-06#8, CAP-08#8
+#[test]
+fn unsupported_hooks_attach_only_to_their_own_main_skill() {
+    let doc = witch();
+    let has = |e: &Phase2Evaluation, h: &str| e.unsupported_hooks().iter().any(|d| d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(h) || d.subject.contains(h));
+    // Essence Drain main: Flameblast's unported hook (group 3) stays a group-3 diagnostic.
+    let ed = eval(&doc, 1, ConfigOverrides::default());
+    assert!(!has(&ed, FLAMEBLAST_HOOK));
+    let fb_diag = ed.diagnostics.iter().find(|d| d.code == "skill.unsupported_hook" && d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(FLAMEBLAST_HOOK)).expect("group-3 hook diagnostic kept");
+    assert_eq!(fb_diag.subject, "group 3 FlameblastPlayer");
+    assert_eq!(fb_diag.data.as_ref().map(|v| (v["group"].as_u64(), v["skill"].as_str().map(str::to_string))), Some((Some(3), Some("FlameblastPlayer".into()))));
+    // Flameblast main: its hook is attributed (skill + offence).
+    let fb = eval(&doc, 3, ConfigOverrides::default());
+    assert!(has(&fb, FLAMEBLAST_HOOK));
+    assert!(fb.unsupported_hooks().iter().any(|d| d.code == "calc.unsupported_hook"));
+    // Bonestorm main: native, so nothing is attributed for it.
+    assert!(!has(&eval(&doc, 2, ConfigOverrides::default()), BONESTORM_HOOK));
+}
+
+// @spec CAP-08#6.1, CAP-08#6.4
+#[test]
+fn withered_stacks_raise_enemy_chaos_damage_taken() {
+    let doc = witch();
+    let base = eval(&doc, 1, ConfigOverrides::default());
+    let withered = eval(&doc, 1, ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(10.0)));
+    // Wither can wither ⇒ WitherEffectStack 5 (MAX) ⇒ enemy `ChaosDamageTaken` INC 5 per stack
+    // (limit 10): Essence Drain's chaos hit gains exactly +50 % increased damage taken.
+    assert_eq!(out(&base, "ChaosEffMult"), 1.0);
+    assert!(close(out(&withered, "ChaosEffMult"), 1.5));
+    assert!(close(out(&withered, "TotalDPS"), 1.5 * out(&base, "TotalDPS")));
+    // Stacks above the limit add nothing.
+    let capped = eval(&doc, 1, ConfigOverrides::default().set("multiplierWitheredStackCount", ConfigValue::Number(25.0)));
+    assert!(close(out(&capped, "ChaosEffMult"), 1.5));
+}
+
+/// Mercenary with a plain Sturdy Crossbow and Galvanic Shards.
+// @spec CAP-02#5, CAP-12#4
+fn mercenary() -> BuildDoc {
+    let bow = "Rarity: NORMAL\nSturdy Crossbow\nQuality: 0\nImplicits: 0";
+    doc(&build_xml(
+        "Mercenary",
+        9,
+        &[group("Galvanic Shards", &[gem("Metadata/Items/Gem/SkillGemGalvanicShards", "GalvanicShardsAmmoPlayer", "Galvanic Shards", 20)])],
+        &[(bow, "Weapon 1")],
+        "",
+    ))
+}
+
+// @spec CAP-08#6.3, CAP-06#4.3, CAP-03#5
+#[test]
+fn crossbow_bolt_skill_reloads_from_its_ammo_skill() {
+    let e = eval(&mercenary(), 1, ConfigOverrides::default());
+    // Data.lua display order makes the bolt skill the gem's primary effect.
+    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("GalvanicShardsPlayer"));
+    let (bolts, eff_bolts, rate) = (out(&e, "BoltCount"), out(&e, "EffectiveBoltCount"), out(&e, "FiringRate"));
+    let (reload, eff_reload, firing) = (out(&e, "ReloadTime"), out(&e, "EffectiveReloadTime"), out(&e, "TotalFiringTime"));
+    assert!(bolts >= 1.0 && eff_bolts == bolts);
+    // Base reload 0.75 s scaled by ReloadSpeed / Speed modifiers.
+    assert!(reload > 0.0 && reload <= 0.75 + 1e-12, "reload {reload}");
+    assert!(close(out(&e, "ReloadRate"), 1.0 / reload));
+    assert!(close(eff_reload, reload));
+    assert!(close(firing, eff_bolts / rate));
+    // Speed is the reload-averaged firing rate.
+    assert!(close(out(&e, "Speed"), eff_bolts / (firing + eff_reload)));
+    assert!(out(&e, "Speed") < rate);
+}
+
+// @spec CAP-10#6.5, CAP-10#6.7
+#[test]
+fn per_query_custom_mods_override_merges_with_saved_blocks() {
+    let mut saved: std::collections::BTreeMap<String, ConfigValueIn> = Default::default();
+    saved.insert("customMods".into(), ConfigValue::String("saved legacy".into()));
+    let set = |t: &str| ConfigOverrides::default().set("customMods", ConfigValue::String(t.into()));
+    // An override of the legacy var is appended even when blocks have text.
+    assert_eq!(pob2_calc::config::legacy_custom_mods(&set("10% increased Damage"), &saved, true).as_deref(), Some("10% increased Damage"));
+    assert_eq!(pob2_calc::config::legacy_custom_mods(&set("x"), &saved, false).as_deref(), Some("x"));
+    // The saved legacy text applies only when no block has text.
+    assert_eq!(pob2_calc::config::legacy_custom_mods(&ConfigOverrides::default(), &saved, true), None);
+    assert_eq!(pob2_calc::config::legacy_custom_mods(&ConfigOverrides::default(), &saved, false).as_deref(), Some("saved legacy"));
+
+    // End to end: saved block + per-query `customMods` override both apply.
+    let doc = doc(&build_xml(
+        "Witch",
+        1,
+        &[group("Essence Drain", &[gem("Metadata/Items/Gems/SkillGemEssenceDrain", "EssenceDrainPlayer", "Essence Drain", 20)])],
+        &[],
+        "+40 to maximum Life",
+    ));
+    let base = eval(&doc, 1, ConfigOverrides::default());
+    let both = eval(&doc, 1, set("+60 to maximum Life"));
+    let custom_life = |e: &Phase2Evaluation| e.config.player_mods.iter().filter(|m| m.name == "Life" && m.source_label.as_deref().is_some_and(|l| l.starts_with("Custom"))).filter_map(|m| m.number()).sum::<f64>();
+    assert_eq!(custom_life(&base), 40.0);
+    assert_eq!(custom_life(&both), 100.0);
+    assert!(both.config.player_mods.iter().any(|m| m.name == "Life" && m.source_label.as_deref() == Some("Custom")));
+    assert!(both.config.player_mods.iter().any(|m| m.name == "Life" && m.source_label.as_deref() == Some("Custom:Default")));
+    assert!(out(&both, "Life") > out(&base, "Life"));
+    // The `custom_mods` field still replaces every block (oracle `set_custom_mods`).
+    let replaced = eval(&doc, 1, ConfigOverrides { custom_mods: Some("+60 to maximum Life".into()), ..Default::default() });
+    assert_eq!(custom_life(&replaced), 60.0);
+}

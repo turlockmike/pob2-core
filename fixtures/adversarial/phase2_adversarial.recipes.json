@@ -1,0 +1,790 @@
+{
+  "schema": "pob2-phase2-recipes/1",
+  "about": "Red-team unseen Phase 2 offence builds (CAP-12 \u00a76.1 synthetic micro-builds). Same construction as the corpus recipes; XML saved as fixtures/adversarial/<id>.xml. Variants re-load the XML and change one thing (boss preset, config input, custom modifiers) before evaluating every listed socket group as the main skill.",
+  "builds": [
+    {
+      "id": "p2_01_2h_melee_phys",
+      "intent": "2H melee physical attack: Giant Maul local phys/flat/crit/accuracy, Boneshatter (stat set 1) + Brutality II/Heavy Swing/Close Combat II/Rage II, Mace Strike with Brutality I; an evasive-enemy variant drives hit chance well below 100.",
+      "traps": [
+        "2H weapon AttackRate x skill attackSpeedMultiplier",
+        "accuracy vs enemy evasion hit chance round + clamp 5..100",
+        "Brutality: no elemental damage",
+        "crit base from weapon",
+        "pinnacle armour vs physical hits"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Warrior",
+          "ascendancy": "Titan",
+          "level": 80,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "melee damage",
+              "count": 3,
+              "attribute": 1
+            },
+            {
+              "op": "alloc",
+              "match": "two handed",
+              "count": 2,
+              "attribute": 1
+            },
+            {
+              "op": "alloc",
+              "match": "accuracy",
+              "count": 1,
+              "attribute": 1
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSkull Breaker\nGiant Maul\nQuality: 20\nImplicits: 0\n80% increased Physical Damage\nAdds 20 to 35 Physical Damage\n+1.5% to Critical Hit Chance\n+150 to Accuracy Rating\n8% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nIron Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n+40 to Strength\n+60 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Gloves",
+              "raw": "Rarity: RARE\nBrute Grip\nAncient Gauntlets\nQuality: 0\nImplicits: 0\nAdds 3 to 7 Physical Damage to Attacks\n+80 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nBear Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n+25% to Critical Damage Bonus\n+40 to Strength"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Boneshatter",
+            "includeInFullDPS": true,
+            "text": "Boneshatter 20/20  1\nBrutality II 1/0  1\nHeavy Swing 1/0  1\nClose Combat II 1/0  1\nRage II 1/0  1"
+          },
+          {
+            "label": "Mace Strike",
+            "includeInFullDPS": false,
+            "text": "skillId:Melee2HMacePlayer Mace Strike 20/0  1\nBrutality I 1/0  1\nRapid Attacks I 1/0  1"
+          }
+        ],
+        "main": "Boneshatter"
+      },
+      "evaluate": [
+        "Boneshatter",
+        "Mace Strike"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "evasive_enemy",
+          "config": {
+            "enemyEvasion": 12000
+          }
+        },
+        {
+          "id": "low_accuracy",
+          "custom_mods": "-400 to Accuracy Rating"
+        }
+      ]
+    },
+    {
+      "id": "p2_02_bow_conversion",
+      "intent": "Bow elemental conversion chain: Physical -> Lightning 40% + Physical -> Cold 70% (110% total, scaled by 100/110), Lightning -> Cold 50%, Cold -> Fire 50%, Fire -> Chaos 25%, plus Physical-as-extra-Fire and Damage-as-extra-Chaos on a pure physical Bow Shot and on Lightning Arrow (skill conversion stacked on global).",
+      "traps": [
+        "conversion order Physical->Lightning->Cold->Fire->Chaos",
+        ">100% conversion proportional scaling",
+        "gain-as-extra does not remove source",
+        "converted damage scales with every type in its chain",
+        "skill conversion processed separately from global"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Ranger",
+          "ascendancy": "Deadeye",
+          "level": 80,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "projectile damage",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "elemental damage",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nPrism Arc\nHeavy Bow\nQuality: 20\nImplicits: 0\n70% increased Physical Damage\nAdds 15 to 30 Physical Damage\n+150 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nPrism Hoard\nBroadhead Quiver\nQuality: 0\nImplicits: 1\nAdds 1 to 3 Physical Damage to Attacks\nAdds 3 to 7 Physical Damage to Attacks"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nPrism Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n+30 to Dexterity"
+            },
+            {
+              "op": "custom_mods",
+              "text": "40% of Physical Damage Converted to Lightning Damage\n70% of Physical Damage Converted to Cold Damage\n50% of Lightning Damage Converted to Cold Damage\n50% of Cold Damage Converted to Fire Damage\n25% of Fire Damage Converted to Chaos Damage\nGain 20% of Physical Damage as Extra Fire Damage\nGain 15% of Damage as Extra Chaos Damage\n30% increased Fire Damage\n20% increased Cold Damage"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Bow Shot",
+            "includeInFullDPS": true,
+            "text": "Bow Shot 20/0  1\nPierce I 1/0  1"
+          },
+          {
+            "label": "Lightning Arrow",
+            "includeInFullDPS": false,
+            "text": "Lightning Arrow 20/0  1\nElemental Armament I 1/0  1"
+          }
+        ],
+        "main": "Bow Shot"
+      },
+      "evaluate": [
+        "Bow Shot",
+        "Lightning Arrow"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "no_conversion",
+          "custom_mods": "30% increased Fire Damage\n20% increased Cold Damage"
+        },
+        {
+          "id": "under_100",
+          "custom_mods": "40% of Physical Damage Converted to Lightning Damage\n30% of Physical Damage Converted to Cold Damage"
+        }
+      ]
+    },
+    {
+      "id": "p2_03_dual_wield",
+      "intent": "Dual wielding: two different one-hand maces (Flanged Mace main hand, Torment Club off hand) with different local damage/crit/speed; dual-wield Mace Strike alternates hands (combined speed/average), Armour Breaker main-hand path.",
+      "traps": [
+        "MainHand/OffHand pass outputs combined",
+        "dual wield attack speed alternation",
+        "per-hand crit chance",
+        "off-hand local mods do not apply to main hand"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Warrior",
+          "ascendancy": "Warbringer",
+          "level": 75,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "one handed",
+              "count": 2,
+              "attribute": 1
+            },
+            {
+              "op": "alloc",
+              "match": "dual wield",
+              "count": 2,
+              "attribute": 1
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nLeft Hook\nFlanged Mace\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 8 to 16 Fire Damage\n+1% to Critical Hit Chance\n+120 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nRight Hook\nTorment Club\nQuality: 10\nImplicits: 0\n30% increased Physical Damage\nAdds 5 to 20 Cold Damage\n15% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nTwin Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n+40 to Strength"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Dual Mace Strike",
+            "includeInFullDPS": true,
+            "text": "skillId:MeleeMaceMacePlayer Mace Strike 20/0  1\nRapid Attacks I 1/0  1\nHeavy Swing 1/0  1"
+          },
+          {
+            "label": "Armour Breaker",
+            "includeInFullDPS": false,
+            "text": "Armour Breaker 18/10  1\nArmour Break II 1/0  1"
+          }
+        ],
+        "main": "Dual Mace Strike"
+      },
+      "evaluate": [
+        "Dual Mace Strike",
+        "Armour Breaker"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        }
+      ]
+    },
+    {
+      "id": "p2_04_spell_crit_pen_exposure",
+      "intent": "Spell crit + cast speed + elemental penetration + exposure: Arc with Lightning Penetration/Lightning Exposure/Pinpoint Critical/Rapid Casting III; Frostbolt with Cold Penetration/Cold Exposure; enemy exposure config; boss presets change enemy resists, penetration placeholders and uber DamageTaken MORE -70.",
+      "traps": [
+        "spell crit base from gem level row",
+        "cast speed INC/MORE",
+        "penetration vs resist floor -200",
+        "exposure lowers resist (boss ExposureEffectOnSelf MORE -50)",
+        "uber DamageTaken MORE -70",
+        "gem level +N from focus"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Sorceress",
+          "ascendancy": "Stormweaver",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "critical",
+              "count": 3,
+              "attribute": 3
+            },
+            {
+              "op": "alloc",
+              "match": "cast speed",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "alloc",
+              "match": "lightning damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nStorm Eye\nArrayed Focus\nQuality: 0\nImplicits: 0\n40% increased Critical Hit Chance for Spells\n+2 to Level of all Lightning Spell Skills\n60% increased Spell Damage"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nVolt Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n+50% to Critical Damage Bonus\n30% increased Cast Speed\nDamage Penetrates 10% Lightning Resistance"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nVolt Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\nAdds 10 to 70 Lightning Damage to Spells\n30% increased Exposure Effect"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Arc",
+            "includeInFullDPS": true,
+            "text": "Arc 20/20  1\nLightning Penetration 1/0  1\nLightning Exposure 1/0  1\nPinpoint Critical 1/0  1\nRapid Casting III 1/0  1\nControlled Destruction 1/0  1"
+          },
+          {
+            "label": "Frostbolt",
+            "includeInFullDPS": false,
+            "text": "Frostbolt 20/0  1\nCold Penetration 1/0  1\nCold Exposure 1/0  1"
+          }
+        ],
+        "main": "Arc"
+      },
+      "evaluate": [
+        "Arc",
+        "Frostbolt"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "uber_exposed",
+          "preset": "uber",
+          "config": {
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyColdExposure": true
+          }
+        },
+        {
+          "id": "mapping_exposed",
+          "preset": "mapping",
+          "config": {
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyColdExposure": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2_05_ignite",
+      "intent": "Ignite: Fireball (stat sets 1 and 2 in two groups) with Ignite III/Searing Flame II/Immolate/Fire Penetration II; Flameblast with a configured stage count; ignite magnitude/duration/faster/chance mods; ignited-enemy variant.",
+      "traps": [
+        "IgniteHitDamagePercentPerMinute 1200 (20%/s)",
+        "BaseIgniteDuration 4",
+        "one strongest ignite",
+        "flammability: ignite chance from hit vs ailment threshold",
+        "stat set 2 (Explosion) base damage",
+        "stage count multiplier"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 85,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "fire damage",
+              "count": 3,
+              "attribute": 3
+            },
+            {
+              "op": "alloc",
+              "match": "ignite",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nCinder Eye\nArrayed Focus\nQuality: 0\nImplicits: 0\n+2 to Level of all Fire Spell Skills\n60% increased Spell Damage"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nPyre Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n80% increased Magnitude of Ignite\n50% increased Ignite Duration on Enemies\nIgnites you inflict deal Damage 20% faster"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nPyre Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n100% increased chance to Ignite\nDamage Penetrates 15% Fire Resistance"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Fireball",
+            "includeInFullDPS": true,
+            "text": "Fireball 20/20  1\nIgnite III 1/0  1\nSearing Flame II 1/0  1\nImmolate 1/0  1\nFire Penetration II 1/0  1"
+          },
+          {
+            "label": "Fireball Explosion",
+            "includeInFullDPS": false,
+            "text": "Fireball 20/20  1\nIgnite II 1/0  1\nSearing Flame I 1/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "statSet": 2
+              }
+            ]
+          },
+          {
+            "label": "Flameblast",
+            "includeInFullDPS": false,
+            "text": "Flameblast 20/0  1\nIgnite I 1/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "stageCount": 10
+              }
+            ]
+          }
+        ],
+        "main": "Fireball"
+      },
+      "evaluate": [
+        "Fireball",
+        "Fireball Explosion",
+        "Flameblast"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "ignited_enemy",
+          "config": {
+            "conditionEnemyIgnited": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2_06_bleed_poison",
+      "intent": "Bleed + poison stacking on bow attacks: Poisonburst Arrow (stat set 2 Poison Burst in a second group) with Poison III/Deadly Poison II/Bleed IV; Gas Arrow poison cloud; bleed magnitude/faster, poison magnitude/duration/faster; moving-enemy (aggravated bleed) variant.",
+      "traps": [
+        "poison DotCanStack -> PoisonStacksMax / StackPotential",
+        "bleed 15%/s 5s single strongest",
+        "aggravated bleed vs moving enemy +100% MORE",
+        "chaos DoT vs enemy chaos resist",
+        "physical DoT ignores armour"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Ranger",
+          "ascendancy": "Pathfinder",
+          "level": 82,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "poison",
+              "count": 3,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "bleed",
+              "count": 3,
+              "attribute": 2
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nRot Fang\nHeavy Bow\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 14 to 26 Physical Damage\n30% chance to Poison on Hit\n25% chance to inflict Bleeding on Hit"
+            },
+            {
+              "op": "item",
+              "slot": "Gloves",
+              "raw": "Rarity: RARE\nGash Grip\nEngraved Bracers\nQuality: 0\nImplicits: 0\n50% increased Magnitude of Bleeding you inflict\nBleeding you inflict deals Damage 20% faster"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nGash Coat\nHunting Coat\nQuality: 0\nImplicits: 0\n+60 to Dexterity"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nBile Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n40% increased Magnitude of Poison you inflict\nPoisons you inflict deal Damage 20% faster\n25% increased Poison Duration"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nBile Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n+30 to Dexterity"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Poisonburst Arrow",
+            "includeInFullDPS": true,
+            "text": "Poisonburst Arrow 20/20  1\nPoison III 1/0  1\nDeadly Poison II 1/0  1\nBleed IV 1/0  1\nCorrosion 1/0  1"
+          },
+          {
+            "label": "Poison Burst",
+            "includeInFullDPS": false,
+            "text": "Poisonburst Arrow 20/20  1\nPoison II 1/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "statSet": 2
+              }
+            ]
+          },
+          {
+            "label": "Gas Arrow",
+            "includeInFullDPS": false,
+            "text": "Gas Arrow 18/0  1\nBleed II 1/0  1\nPoison I 1/0  1"
+          }
+        ],
+        "main": "Poisonburst Arrow"
+      },
+      "evaluate": [
+        "Poisonburst Arrow",
+        "Poison Burst",
+        "Gas Arrow"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "moving_enemy",
+          "config": {
+            "conditionEnemyMoving": true
+          }
+        },
+        {
+          "id": "pinnacle_moving",
+          "preset": "pinnacle",
+          "config": {
+            "conditionEnemyMoving": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2_07_ailment_buildup",
+      "intent": "Non-damaging ailment buildup: Frostbolt + Freeze/Glacier (freeze buildup vs poise threshold), Spark + Shock/Electrocute/Overcharge (shock magnitude, electrocute buildup), Ice Nova + Frost Nexus (chill); boss presets change the ailment threshold and PoiseThreshold MORE (Boss 213 / Pinnacle 838).",
+      "traps": [
+        "chill/shock magnitude vs monsterAilmentThresholdTable",
+        "freeze/electrocute poise threshold floor",
+        "pinnacle PoiseThreshold MORE 838",
+        "shock base magnitude 20"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Sorceress",
+          "ascendancy": "Chronomancer",
+          "level": 85,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "cold damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "alloc",
+              "match": "lightning damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nFrost Eye\nArrayed Focus\nQuality: 0\nImplicits: 0\n50% increased Freeze Buildup\n40% increased Electrocute Buildup\n60% increased Spell Damage"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nRime Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n40% increased Magnitude of Shock you inflict\n30% increased chance to Shock\n30% increased Chill Duration on Enemies"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Frostbolt",
+            "includeInFullDPS": true,
+            "text": "Frostbolt 20/20  1\nFreeze 1/0  1\nGlacier 1/0  1\nCold Penetration 1/0  1"
+          },
+          {
+            "label": "Spark",
+            "includeInFullDPS": false,
+            "text": "Spark 20/20  1\nShock 1/0  1\nElectrocute 1/0  1\nOvercharge 1/0  1"
+          },
+          {
+            "label": "Ice Nova",
+            "includeInFullDPS": false,
+            "text": "Ice Nova 20/0  1\nFrost Nexus 1/0  1"
+          }
+        ],
+        "main": "Frostbolt"
+      },
+      "evaluate": [
+        "Frostbolt",
+        "Spark",
+        "Ice Nova"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "boss",
+          "preset": "boss"
+        }
+      ]
+    },
+    {
+      "id": "p2_08_support_traps",
+      "intent": "Support eligibility and precedence traps: same-family supports (Armour Break I then Breachlord's Rift, Ignite I then Ignite II -> later replaces earlier), the same support twice (Fire Penetration I q0 vs q20 -> higher quality wins), attack-only supports on a spell (rejected), a disabled support, the same lineage support in two groups (MaxLineageCount 1 warning), corrupted +1 level, quality 23, an over-max authored level (PoB clamps), stat sets 2/3.",
+      "traps": [
+        "gemFamily supersede (later wins)",
+        "same grantedEffect: higher level then quality wins",
+        "requireSkillTypes reject (Rapid Attacks on spell)",
+        "lineage limit warning",
+        "corrupted level max(level+corrupt,1)",
+        "level above table clamped by validateGemLevel",
+        "disabled gem excluded",
+        "stat set index 2/3"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 70,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "fire damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nTrap Eye\nArrayed Focus\nQuality: 0\nImplicits: 0\n+1 to Level of all Fire Spell Skills"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Family Traps",
+            "includeInFullDPS": true,
+            "text": "Fireball 15/23  1 C+1\nArmour Break I 1/0  1\nBreachlord's Rift 1/0  1\nIgnite I 1/0  1\nIgnite II 1/0  1\nFire Penetration I 1/0  1\nFire Penetration I 1/20  1\nRapid Attacks I 1/0  1\nBrutality I 1/0  1\nFire Penetration II 1/0 DISABLED 1"
+          },
+          {
+            "label": "Lineage Twice",
+            "includeInFullDPS": false,
+            "text": "Frostbolt 20/0  1\nBreachlord's Rift 1/0  1\nCold Penetration 1/0  1"
+          },
+          {
+            "label": "Fireball Explosion",
+            "includeInFullDPS": false,
+            "text": "Fireball 20/0  1\nFire Penetration I 1/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "statSet": 2
+              }
+            ]
+          },
+          {
+            "label": "Fireball Firebolts",
+            "includeInFullDPS": false,
+            "text": "Fireball 20/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "statSet": 3
+              }
+            ]
+          },
+          {
+            "label": "Over Level",
+            "includeInFullDPS": false,
+            "text": "Spark 45/0  1\nOverabundance I 1/0  1\nOverabundance II 1/0  1"
+          }
+        ],
+        "main": "Family Traps"
+      },
+      "evaluate": [
+        "Family Traps",
+        "Lineage Twice",
+        "Fireball Explosion",
+        "Fireball Firebolts",
+        "Over Level"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        }
+      ]
+    }
+  ]
+}

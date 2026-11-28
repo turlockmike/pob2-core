@@ -1,6 +1,6 @@
 // Tiny zero-dependency mock of the pob2 loopback HTTP + WebSocket server (CAP-11 §7.1) for SDK/UI tests.
 // Usage: const srv = await startMockServer({ features: [], handlers: {...} }); ... await srv.close();
-// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1]
+// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2]
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -60,7 +60,7 @@ function defaultState() {
 function buildInfo(b) {
   return {
     build_id: b.id, snapshot_id: b.snapshot_id, name: b.name, class: 'Witch', ascendancy: 'Lich', level: 97,
-    treeVersion: '0_5', allocatedNodes: 128, mainSocketGroup: 8, source: b.source, load_ms: 12.5,
+    treeVersion: '0_5', allocatedNodes: 128, mainSocketGroup: b.main ?? 8, source: b.source, load_ms: 12.5,
   };
 }
 
@@ -273,11 +273,153 @@ export const M1_HANDLERS = {
   })),
 };
 
+// ---- Phase 2 / CAP-13 M2 fixtures (opt in with startMockServer({ m2: true }); implies m1) ---------
+
+/** Methods a Phase 2 server adds for offence, main group and config (CAP-11 §7.2). No new feature. */
+export const M2_METHODS = ['set_main', 'evaluate', 'config_schema', 'config_get'];
+
+/** CAP-10 §6.7 named context presets the mock accepts in `summary` / `evaluate`. */
+export const M2_PRESETS = ['mapping', 'boss', 'pinnacle', 'uber'];
+
+/** Socket groups of the M2 mock build (CAP-11 §6.2 shape; gem details come from `inspect.gems`). */
+export const M2_GROUPS = [
+  { index: 1, label: 'Raise Spectre', slot: 'Body Armour', enabled: true, includeInFullDPS: true, gems: ['Raise Spectre', 'Infernal Legion'] },
+  { index: 4, label: 'Frost Bomb', slot: 'Weapon 1', enabled: true, includeInFullDPS: true, gems: ['Frost Bomb', 'Concentrated Effect', 'Controlled Destruction'] },
+  { index: 6, label: 'Rolling Slam', slot: 'Weapon 2', enabled: true, includeInFullDPS: false, gems: ['Rolling Slam', 'Bleed I', 'Heavy Swing'] },
+  { index: 8, label: 'Contagion', slot: 'Gloves', enabled: true, includeInFullDPS: true, gems: ['Contagion', 'Withering Touch'] },
+  { index: 9, label: 'Arcane Surge', slot: 'Boots', enabled: false, includeInFullDPS: false, gems: ['Arcane Surge'] },
+];
+
+/** `inspect.gems` for the M2 build: level / quality / support per gem, joined to groups by `group`. */
+export const M2_GEMS = [
+  { group: 1, id: 'Metadata/Items/Gems/SkillGemRaiseSpectre', name: 'Raise Spectre', level: 20, quality: 20, support: false, status: 'resolved' },
+  { group: 1, id: 'Metadata/Items/Gems/SkillGemInfernalLegionSupportThree', name: 'Infernal Legion', level: 3, quality: 0, support: true, status: 'resolved' },
+  { group: 4, id: 'Metadata/Items/Gems/SkillGemFrostBomb', name: 'Frost Bomb', level: 21, quality: 20, support: false, status: 'resolved' },
+  { group: 4, id: 'Metadata/Items/Gems/SupportGemConcentratedEffect', name: 'Concentrated Effect', level: 1, quality: 0, support: true, status: 'resolved' },
+  { group: 4, id: 'Metadata/Items/Gems/SupportGemControlledDestruction', name: 'Controlled Destruction', level: 1, quality: 0, support: true, status: 'resolved' },
+  { group: 6, id: 'Metadata/Items/Gems/SkillGemRollingSlam', name: 'Rolling Slam', level: 19, quality: 13, support: false, status: 'resolved' },
+  { group: 6, id: 'Metadata/Items/Gems/SupportGemBleedOne', name: 'Bleed I', level: 1, quality: 0, support: true, status: 'resolved' },
+  { group: 6, id: 'Metadata/Items/Gems/SupportGemHeavySwing', name: 'Heavy Swing', level: 1, quality: 0, support: true, status: 'unresolved' },
+  { group: 8, id: 'Metadata/Items/Gems/SkillGemContagion', name: 'Contagion', level: 20, quality: 20, support: false, status: 'resolved' },
+  { group: 8, id: 'Metadata/Items/Gems/SupportGemWitheringTouch', name: 'Withering Touch', level: 1, quality: 0, support: true, status: 'resolved' },
+  { group: 9, id: 'Metadata/Items/Gems/SkillGemArcaneSurge', name: 'Arcane Surge', level: 12, quality: 0, support: false, status: 'resolved' },
+];
+
+/**
+ * Player offence per main group under the saved config (CAP-11 §6.4 keys plus ailment DPS). Not
+ * game-accurate: realistic shapes for a cold spell hit (Frost Bomb), an attack with bleed (Rolling
+ * Slam) and a chaos DoT with poison/ignite (Contagion).
+ */
+export const M2_OFFENCE = {
+  1: { AverageHit: 0, Speed: 0, CritChance: 0, CritMultiplier: 0, HitChance: 0, TotalDPS: 0, TotalDotDPS: 0, CombinedDPS: 0 },
+  4: { AverageHit: 1834.7712345678901, Speed: 1.3157894736842106, CritChance: 14.25, CritMultiplier: 2.95, HitChance: 100,
+    TotalDPS: 2414.1726770630133, TotalDotDPS: 0, CombinedDPS: 2414.1726770630133 },
+  6: { AverageHit: 912.33333333333337, Speed: 1.6625, CritChance: 8.5, CritMultiplier: 2.5, HitChance: 92.47,
+    TotalDPS: 1402.5841234, TotalDotDPS: 0, CombinedDPS: 1715.0841234, BleedDPS: 312.5 },
+  8: { AverageHit: 0, Speed: 1.25, CritChance: 0, CritMultiplier: 0, HitChance: 100,
+    TotalDPS: 0, TotalDotDPS: 1543.2109876543, CombinedDPS: 2475.6609876543, IgniteDPS: 812.05, PoisonDPS: 120.4 },
+  9: { AverageHit: 0, Speed: 0, CritChance: 0, CritMultiplier: 0, HitChance: 0, TotalDPS: 0, TotalDotDPS: 0, CombinedDPS: 0 },
+};
+
+/** Mock-side preset scaling of DPS/EHP fields (fixture variety only; the UI never scales anything). */
+const M2_PRESET_SCALE = { saved: 1, mapping: 1.3125, boss: 1.125, pinnacle: 1, uber: 0.71875 };
+const M2_SCALED = ['AverageHit', 'TotalDPS', 'TotalDotDPS', 'CombinedDPS', 'IgniteDPS', 'BleedDPS', 'PoisonDPS', 'FullDPS'];
+
+/** ConfigSchema options (CAP-10 §5 `ConfigOption` subset). */
+export const M2_CONFIG_SCHEMA = {
+  options: [
+    { var: 'enemyIsBoss', section: 'Enemy Stats', type: 'list', label: 'Is the enemy a Boss?', default: 'Pinnacle',
+      list: [{ val: 'None', label: 'No' }, { val: 'Boss', label: 'Standard Boss' }, { val: 'Pinnacle', label: 'Pinnacle Boss' }, { val: 'Uber', label: 'Uber Pinnacle Boss' }] },
+    { var: 'resistancePenalty', section: 'General', type: 'list', label: 'Resistance penalty', default: -60,
+      list: [{ val: 0, label: 'None' }, { val: -30, label: 'Act 5 (-30%)' }, { val: -60, label: 'Endgame (-60%)' }] },
+    { var: 'enemyLevel', section: 'Enemy Stats', type: 'count', label: 'Enemy level', default: null },
+    { var: 'usePowerCharges', section: 'When In Combat', type: 'check', label: 'Do you use Power Charges?', default: false },
+    { var: 'conditionEnemyIgnited', section: 'When In Combat', type: 'check', label: 'Is the enemy Ignited?', default: false, gates: [{ kind: 'ifEnemyCond', operand: 'Ignited' }] },
+    { var: 'multiplierNearbyEnemies', section: 'When In Combat', type: 'count', label: '# of nearby enemies', default: 0 },
+    { var: 'demonFormStacks', section: 'Skill Options', type: 'count', label: 'Demon Form stacks', default: 0, gates: [{ kind: 'ifSkill', operand: 'Demon Form' }] },
+  ],
+  presets: M2_PRESETS,
+};
+
+/** Saved config input of every M2 mock build. */
+const M2_CONFIG_INPUT = { enemyIsBoss: 'Pinnacle', usePowerCharges: true, conditionEnemyIgnited: true, demonFormStacks: 3, legacyMysteryToggle: true };
+
+// @spec CAP-11#6.4, CAP-10#6.7
+function m2Summary(b, preset, overrides) {
+  const main = b.main ?? 8;
+  const scale = M2_PRESET_SCALE[preset ?? 'saved'];
+  const base = structuredClone(M1_SUMMARY);
+  const offence = { ...M2_OFFENCE[main] };
+  for (const k of M2_SCALED) if (typeof offence[k] === 'number' && offence[k] !== 0) offence[k] *= scale;
+  const player = { ...base.player, ...offence, FullDPS: base.player.FullDPS * scale, TotalEHP: base.player.TotalEHP / scale };
+  const group = M2_GROUPS.find((g) => g.index === main);
+  return {
+    ...base,
+    build: { ...buildInfo(b), mainSkill: group?.label ?? '' },
+    build_id: b.id, snapshot_id: b.snapshot_id,
+    player,
+    unsupported_hooks: [{ code: 'skill.unsupported_hook', severity: 'warning', cap: 'CAP-06', subject: 'group:6', message: 'hook "RollingSlamAftershock" has no native implementation' }],
+    config: { preset: preset ?? null, context_hash: `ctx-${preset ?? 'saved'}-${main}`, overrides: overrides ?? {} },
+    diagnostics: [{ code: 'parse.unparsed_line', severity: 'warning', cap: 'CAP-03', subject: 'node:14', message: 'line not parsed: "Your Arcane Whispers echo twice"' }],
+  };
+}
+
+// @spec CAP-10#6.7, CAP-11#9
+function presetError(preset) {
+  if (preset === undefined || preset === null || M2_PRESETS.includes(preset)) return null;
+  return { error: { code: 'bad_args', message: `unknown preset ${JSON.stringify(preset)}`, data: { diagnostic: 'config.preset_unknown', presets: M2_PRESETS } } };
+}
+
+/** Phase 2 method implementations; `startMockServer({ m2: true })` layers them over Phase 0 + M1. */
+export const M2_HANDLERS = {
+  groups: (p, ctx) => withBuild(p, ctx, (b) => ({
+    build_id: b.id, snapshot_id: b.snapshot_id,
+    groups: M2_GROUPS.map((g) => ({ ...g, gems: [...g.gems], main: g.index === (b.main ?? 8) })),
+  })),
+  summary: (p, ctx) => withBuild(p, ctx, (b) => presetError(p.preset) ?? m2Summary(b, p.preset, {})),
+  evaluate: (p, ctx) => withBuild(p, ctx, (b) => presetError(p.preset) ?? m2Summary(b, p.preset, p.overrides ?? p.config ?? {})),
+  set_main: (p, ctx) => withBuild(p, ctx, (b) => {
+    const want = p.group;
+    const q = String(want ?? '').toLowerCase();
+    const g = typeof want === 'number' || /^\d+$/.test(q)
+      ? M2_GROUPS.find((x) => x.index === Number(want))
+      : M2_GROUPS.find((x) => q && (x.label.toLowerCase().includes(q) || x.gems.some((n) => n.toLowerCase().includes(q))));
+    if (!g) return { error: { code: 'not_found', message: `no socket group ${JSON.stringify(want)}` } };
+    b.main = g.index;
+    b.snapshot_id = `s${ctx.state.nextSnap++}`;
+    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_main' });
+    return { build_id: b.id, snapshot_id: b.snapshot_id, mainSocketGroup: g.index };
+  }),
+  config_schema: () => structuredClone(M2_CONFIG_SCHEMA),
+  config_get: (p, ctx) => withBuild(p, ctx, (b) => {
+    const known = new Map(M2_CONFIG_SCHEMA.options.map((o) => [o.var, o]));
+    const vars = [...new Set([...M2_CONFIG_SCHEMA.options.map((o) => o.var), ...Object.keys(M2_CONFIG_INPUT)])];
+    const values = vars.map((v) => {
+      const o = known.get(v);
+      const set = v in M2_CONFIG_INPUT;
+      return { var: v, value: set ? M2_CONFIG_INPUT[v] : o.default, default: o ? o.default : null,
+        status: !o ? 'unknown' : set ? 'input' : 'default', gate: v === 'demonFormStacks' ? 'inactive' : 'active', section: o?.section ?? '' };
+    });
+    return {
+      build_id: b.id, snapshot_id: b.snapshot_id, values, preset: null, context_hash: `ctx-saved-${b.main ?? 8}`,
+      diagnostics: [
+        { code: 'config.inactive_option', severity: 'info', cap: 'CAP-10', subject: 'config:demonFormStacks', message: 'demonFormStacks is set but its gate ifSkill "Demon Form" is false for this build' },
+        { code: 'config.unknown_option', severity: 'warning', cap: 'CAP-10', subject: 'config:legacyMysteryToggle', message: 'legacyMysteryToggle is not a known config option; kept for export' },
+      ],
+    };
+  }),
+  inspect: (p, ctx) => {
+    const r = M1_HANDLERS.inspect(p, ctx);
+    return r.error ? r : { ...r, gems: structuredClone(M2_GEMS) };
+  },
+};
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
 
 /**
  * Start the mock. Options: token, features[], capabilities{} (patched into the capabilities result),
- * m1 (add the Phase 1 tree/summary methods, `tree_layout` feature and richer inspect),
+ * m1 (add the Phase 1 tree/summary methods, `tree_layout` feature and richer inspect), m2 (m1 plus
+ * `set_main` / `evaluate` / `config_schema` / `config_get`, offence fields, presets and gem details),
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
@@ -285,10 +427,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
-  if (opts.m1) {
-    opts = { ...opts, extraMethods: [...M1_METHODS, ...(opts.extraMethods ?? [])], features: opts.features ?? M1_FEATURES };
+  if (opts.m1 || opts.m2) {
+    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.extraMethods ?? [])];
+    opts = { ...opts, extraMethods: extra, features: opts.features ?? M1_FEATURES };
   }
-  const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 ? M1_HANDLERS : {}), ...(opts.handlers ?? {}) };
+  const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -417,6 +560,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     staticDir: arg('--static'), port: Number(arg('--port') ?? 0), token: arg('--token'),
     features: arg('--features') ? arg('--features').split(',').filter(Boolean) : undefined,
     m1: process.argv.includes('--m1'),
+    m2: process.argv.includes('--m2'),
     report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : undefined,
     fixtures,
   });

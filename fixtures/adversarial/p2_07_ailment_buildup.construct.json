@@ -1,0 +1,123 @@
+{
+  "id": "p2_07_ailment_buildup",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 35387,
+      "mode": 0,
+      "name": "Cold Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 6554,
+      "mode": 0,
+      "name": "Cold Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 21560,
+      "mode": 0,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 23907,
+      "mode": 0,
+      "name": "Ice Storm",
+      "op": "alloc"
+    },
+    {
+      "base": "Arrayed Focus",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Frostbolt",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Freeze",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Glacier",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Cold Penetration",
+          "quality": 0
+        }
+      ],
+      "label": "Frostbolt",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Shock",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Electrocute",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Overcharge",
+          "quality": 0
+        }
+      ],
+      "label": "Spark",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Ice Nova",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Frost Nexus",
+          "quality": 0
+        }
+      ],
+      "label": "Ice Nova",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Frostbolt",
+        "Spark",
+        "Ice Nova"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "37635c5d0ea1450b620e979041b7f8bd52ae0bd42ba2a2f26b7ae7b101b3ccef"
+}

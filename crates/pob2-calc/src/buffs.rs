@@ -1,0 +1,607 @@
+//! Skill buffs, debuffs, curses and exposure (docs/specs/CAP-08 §6.1 stages 7–12, CAP-06 §4.3):
+//! the `GlobalEffect` split of `buildActiveSkillModList` and the buff section of PoE2
+//! `calcs.perform` — Buff / Aura effects on the player, Debuff / AuraDebuff and Curse effects
+//! on the enemy (curse limit and priority slots), and the exposure step that turns the strongest
+//! `<Element>Exposure` into an enemy resistance.
+//!
+//! [`split_global_effects`] moves every `GlobalEffect`-tagged mod out of a skill ModDB into the
+//! skill's buff list exactly like PoB (the skill itself never sees them). [`collect_effects`]
+//! evaluates the buff lists of a skill set into [`SkillEffects`], which `perform` applies after
+//! charges. Minion, party, guard, warcry and link buffs are outside the player / enemy surface
+//! and are reported as `calc.unsupported_hook` when present.
+
+use std::collections::BTreeMap;
+
+use pob2_data::Diagnostic;
+use pob2_mods::{Mod, ModDB, ModKind, ModValue, QueryConfig, TagKind};
+
+use crate::gem::SkillCatalog;
+use crate::offence::Off;
+use crate::perform::{merge_buff, same_params, Env};
+use crate::skills::{ActiveSkill, SkillSet};
+use crate::CAP08;
+
+/// One buff of a skill (`activeSkill.buffList` entry).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SkillBuff {
+    /// `effectType` (`Buff`, `Aura`, `Debuff`, `AuraDebuff`, `Curse`, …).
+    pub kind: String,
+    /// `effectName` or the active effect's name.
+    pub name: String,
+    pub mods: Vec<Mod>,
+    /// The buff's mods come from the active effect itself (`activeSkillBuff`).
+    pub active_skill_buff: bool,
+    pub apply_not_player: bool,
+    pub allow_totem: bool,
+    pub cond: Option<String>,
+    pub enemy_cond: Option<String>,
+    pub stack_var: Option<String>,
+    pub stack_limit: Option<f64>,
+    pub stack_limit_var: Option<String>,
+}
+
+/// Player / enemy effects of a skill set, applied by `perform` after charges.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SkillEffects {
+    pub player_mods: Vec<Mod>,
+    pub enemy_mods: Vec<Mod>,
+    pub player_conditions: Vec<String>,
+    pub enemy_conditions: Vec<String>,
+    /// `(name, value)` multipliers added to the player (`BuffOnSelf`, `CurseOnEnemy`).
+    pub player_multipliers: Vec<(String, f64)>,
+    /// Exposure facts of every skill for the exposure step after defence.
+    pub exposure: Vec<ExposureSkill>,
+    /// `max(skillModList:GetMultiplier("FrostBombExposureCap"))` over the skill list.
+    pub frost_bomb_exposure_cap: f64,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Exposure facts of one active skill (`getSkillExposureEffect` inputs), per element (Fire,
+/// Cold, Lightning).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExposureSkill {
+    /// `grantedEffect.modSource` of every effect of the skill (active + supports).
+    pub sources: Vec<String>,
+    /// The skill can apply this exposure (`<Element>ExposureChance` BASE or `InflictExposure`).
+    pub can_apply: [bool; 3],
+    /// `skillModList:Sum("INC", { source = "Skill" }, "<Element>ExposureEffect")`.
+    pub effect: [f64; 3],
+}
+
+/// The elements exposure applies to, in PoB order.
+pub const EXPOSURE_ELEMENTS: [&str; 3] = ["Fire", "Cold", "Lightning"];
+
+/// Exposure facts of a skill set (after the GlobalEffect split).
+// @spec CAP-08#6.1, CAP-06#4.3
+pub fn exposure_facts(env: &Env<'_>, set: &SkillSet<'_>) -> (Vec<ExposureSkill>, f64) {
+    let mut out = Vec::new();
+    let mut cap: f64 = 0.0;
+    let skill_src = QueryConfig::new().with_source("Skill");
+    for s in &set.skills {
+        cap = f64::max(cap, s.skill_mod_db.get_multiplier("FrostBombExposureCap", &QueryConfig::new()));
+        let mut e = ExposureSkill { sources: vec![format!("Skill:{}", s.effect.id)], ..Default::default() };
+        e.sources.extend(s.supports.iter().map(|sp| format!("Skill:{}", sp.effect_id)));
+        for (i, el) in EXPOSURE_ELEMENTS.iter().enumerate() {
+            e.can_apply[i] = s.cfg.with(|q| {
+                let mut q = *q;
+                q.actors = Off::actors(env);
+                s.skill_mod_db.has_mod(ModKind::Base, &q, &[&format!("{el}ExposureChance")]) || s.skill_mod_db.has_mod(ModKind::Flag, &q, &["InflictExposure"])
+            });
+            e.effect[i] = s.skill_mod_db.sum(ModKind::Inc, &skill_src, &[&format!("{el}ExposureEffect")]);
+        }
+        out.push(e);
+    }
+    (out, cap)
+}
+
+/// The GlobalEffect tag of a mod, if any.
+// @spec CAP-06#4.3
+fn global_tag(m: &Mod) -> Option<&pob2_mods::Tag> {
+    m.tags.iter().find(|t| t.kind == Some(TagKind::GlobalEffect))
+}
+
+/// Separate global effect modifiers from a skill ModDB (end of `buildActiveSkillModList`):
+/// every `GlobalEffect` mod leaves the skill DB; mods whose `modCond` fails are dropped, the
+/// rest are grouped by `(effectType, effectName)` with equal-param BASE / INC values summed.
+// @spec CAP-06#4.3, CAP-06#6.5, CAP-08#6.1
+pub fn split_global_effects<'a>(skill: &mut ActiveSkill<'a>) -> Vec<SkillBuff> {
+    let Some(parent) = skill.skill_mod_db.parent() else { return Vec::new() };
+    let mut db = ModDB::with_parent(parent);
+    db.conditions = skill.skill_mod_db.conditions.clone();
+    db.multipliers = skill.skill_mod_db.multipliers.clone();
+    db.stats = skill.skill_mod_db.stats.clone();
+    db.high_precision_mods = skill.skill_mod_db.high_precision_mods.clone();
+    let names: Vec<String> = skill.skill_mod_db.names().map(str::to_string).collect();
+    let mod_source = format!("Skill:{}", skill.effect.id);
+    let mut buffs: Vec<SkillBuff> = Vec::new();
+    for name in names {
+        for m in skill.skill_mod_db.mods(&name) {
+            let Some(tag) = global_tag(m) else {
+                db.add_mod(m.clone());
+                continue;
+            };
+            if let Some(mc) = tag.str("modCond") {
+                let ok = skill.cfg.with(|q| skill.skill_mod_db.get_condition(mc, q));
+                if !ok {
+                    continue;
+                }
+            }
+            let Some(kind) = tag.str("effectType").map(str::to_string) else {
+                db.add_mod(m.clone());
+                continue;
+            };
+            let bname = tag.str("effectName").map(str::to_string).unwrap_or_else(|| skill.effect.name.clone());
+            let idx = match buffs.iter().position(|b| b.kind == kind && b.name == bname) {
+                Some(i) => i,
+                None => {
+                    let mut b = SkillBuff {
+                        kind,
+                        name: bname,
+                        allow_totem: tag.flag("allowTotemBuff"),
+                        cond: tag.str("effectCond").map(str::to_string),
+                        enemy_cond: tag.str("effectEnemyCond").map(str::to_string),
+                        stack_var: tag.str("effectStackVar").map(str::to_string),
+                        stack_limit: tag.num("effectStackLimit"),
+                        stack_limit_var: tag.str("effectStackLimitVar").map(str::to_string),
+                        apply_not_player: tag.flag("applyNotPlayer"),
+                        ..Default::default()
+                    };
+                    if m.source_label.as_deref() == Some(mod_source.as_str()) {
+                        b.active_skill_buff = true;
+                        b.apply_not_player = b.apply_not_player || skill.skill_data.get("buffNotPlayer").is_some_and(|v| *v != 0.0);
+                        b.allow_totem = skill.skill_data.get("allowTotemBuff").is_some_and(|v| *v != 0.0);
+                    }
+                    buffs.push(b);
+                    buffs.len() - 1
+                }
+            };
+            let list = &mut buffs[idx].mods;
+            match list.iter_mut().find(|d| same_params(m, d) && matches!(d.kind, ModKind::Base | ModKind::Inc)) {
+                Some(d) => {
+                    if let (Some(a), Some(b)) = (d.number(), m.number()) {
+                        d.value = ModValue::Number(a + b);
+                    }
+                }
+                None => list.push(m.clone()),
+            }
+        }
+    }
+    skill.skill_mod_db = db;
+    buffs
+}
+
+/// `ScaleAddList(mods, scale, roundToNearest)` into a fresh list.
+// @spec CAP-03#5
+fn scaled(mods: &[Mod], scale: f64, round_to_nearest: bool) -> Vec<Mod> {
+    let mut db = ModDB::new();
+    db.scaled_insert_with(mods, scale, round_to_nearest, None);
+    let names: Vec<String> = db.names().map(str::to_string).collect();
+    let mut out = Vec::new();
+    for n in names {
+        out.extend(db.mods(&n).iter().cloned());
+    }
+    out
+}
+
+/// One curse candidate (`curses` entry).
+#[derive(Debug, Clone)]
+struct Curse {
+    name: String,
+    priority: f64,
+    is_mark: bool,
+    ignore_limit: bool,
+    mods: Vec<Mod>,
+}
+
+/// `determineCursePriority(curseName, activeSkill)`.
+// @spec CAP-08#6.1
+fn curse_priority(env: &Env<'_>, cat: &SkillCatalog, name: &str, s: &ActiveSkill<'_>) -> f64 {
+    let p = |k: &str| env.game.combat.curse_priority.get(k).copied().unwrap_or(0.0);
+    let socket = if s.gem.is_some_and(|g| g.name == name) { s.gem_index.clamp(1, 8) as f64 } else { 1.0 };
+    let slot = s.slot.as_deref().map(|x| x.replace(" (Swap)", "")).unwrap_or_default();
+    let mut slot_p = p(&slot);
+    let source = s.from_item;
+    let source_p = if s.has_type(cat, "Aura") {
+        p("CurseFromAura")
+    } else if source {
+        p("CurseFromEquipment")
+    } else {
+        0.0
+    };
+    if source && (slot_p == p("Ring 2") || slot_p == p("Ring 3")) {
+        slot_p = p("Ring 1");
+    }
+    p(name) + socket * p("SocketPriorityBase") + slot_p + source_p
+}
+
+/// Owned skill-side query helpers over the env's actors.
+struct SkillQ<'s, 'e> {
+    s: &'s ActiveSkill<'s>,
+    env: &'e Env<'e>,
+}
+
+impl SkillQ<'_, '_> {
+    /// `skillModList:Sum(kind, skillCfg, names…)`.
+    // @spec CAP-03#5
+    fn sum(&self, kind: ModKind, names: &[&str]) -> f64 {
+        self.s.cfg.with(|q| {
+            let mut q = *q;
+            q.actors = Off::actors(self.env);
+            self.s.skill_mod_db.sum(kind, &q, names)
+        })
+    }
+
+    /// `skillModList:More(skillCfg, names…)`.
+    // @spec CAP-03#5
+    fn more(&self, names: &[&str]) -> f64 {
+        self.s.cfg.with(|q| {
+            let mut q = *q;
+            q.actors = Off::actors(self.env);
+            self.s.skill_mod_db.more(&q, names)
+        })
+    }
+
+    /// `calcLib.mod(skillModList, skillCfg, names…)`.
+    // @spec CAP-03#5
+    fn calc_mod(&self, names: &[&str]) -> f64 {
+        (1.0 + self.sum(ModKind::Inc, names) / 100.0) * self.more(names)
+    }
+
+    /// `skillModList:GetCondition(var, skillCfg)`.
+    // @spec CAP-03#5
+    fn cond(&self, var: &str) -> bool {
+        self.s.cfg.with(|q| {
+            let mut q = *q;
+            q.actors = Off::actors(self.env);
+            self.s.skill_mod_db.get_condition(var, &q)
+        })
+    }
+
+    /// `skillModList:Flag(nil, name)`.
+    // @spec CAP-03#5
+    fn flag_nil(&self, name: &str) -> bool {
+        self.s.skill_mod_db.flag(&QueryConfig { actors: Off::actors(self.env), ..QueryConfig::new() }, &[name])
+    }
+
+    /// `skillData[key]` truth.
+    // @spec CAP-06#6.5
+    fn data(&self, key: &str) -> bool {
+        self.s.skill_data.get(key).is_some_and(|v| *v != 0.0)
+    }
+}
+
+/// `ExtraAuraEffect` / `ExtraAuraDebuffEffect` list payloads of the player, merged by params.
+// @spec CAP-08#6.1
+fn extra_aura_mods(env: &Env<'_>, s: &ActiveSkill<'_>, name: &str) -> Vec<Mod> {
+    let mut out: Vec<Mod> = Vec::new();
+    let vals = s.cfg.with(|q| {
+        let mut q = *q;
+        q.actors = Off::actors(env);
+        env.player.list(&q, &[name])
+    });
+    for v in vals {
+        if let ModValue::List(pob2_mods::ListPayload::Wrapped { inner, .. }) = v {
+            let m = (*inner).clone();
+            match out.iter_mut().find(|d| same_params(d, &m)) {
+                Some(d) => {
+                    if let (Some(a), Some(b)) = (d.number(), m.number()) {
+                        d.value = ModValue::Number(a + b);
+                    }
+                }
+                None => out.push(m),
+            }
+        }
+    }
+    out
+}
+
+/// `mergeBuff(src, buffs, name)` into an insertion-ordered player buff table; `notBuff` sticks.
+// @spec CAP-08#6.1
+fn merge_player_buff(table: &mut BTreeMap<String, (usize, Vec<Mod>, bool)>, order: &mut usize, name: &str, src: Vec<Mod>, not_buff: bool) {
+    *order += 1;
+    let e = table.entry(name.to_string()).or_insert((*order, Vec::new(), false));
+    merge_buff(&mut e.1, src);
+    e.2 |= not_buff;
+}
+
+/// Buff section of `calcs.perform` over a skill set: Buff / Aura on the player, Debuff /
+/// AuraDebuff and Curse (limit + priority slots) on the enemy. `buffs[i]` belongs to
+/// `set.skills[i]`.
+// @spec CAP-08#6.1, CAP-06#4.3
+pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, buffs: &[Vec<SkillBuff>]) -> SkillEffects {
+    let mut fx = SkillEffects::default();
+    let mut player_buffs: BTreeMap<String, (usize, Vec<Mod>, bool)> = BTreeMap::new();
+    let mut debuffs: BTreeMap<String, (usize, Vec<Mod>)> = BTreeMap::new();
+    let mut curses: Vec<Curse> = Vec::new();
+    let pq = env.q();
+    let enemy_q = env.qe();
+    let mut order = 0usize;
+    for (i, s) in set.skills.iter().enumerate() {
+        if !s.in_env_set {
+            continue;
+        }
+        let sq = SkillQ { s, env };
+        // Every active skill (the buff loop has no disable check): a skill that can wither
+        // records the player's Withered effect (`WitherEffectStack` MAX; minion skills 5).
+        if sq.flag_nil("Condition:CanWither") {
+            let effect = if s.minion.is_some() { 5.0 } else { libm::floor(5.0 * (1.0 + env.sum(ModKind::Inc, &["WitherEffect"]) / 100.0)) };
+            fx.player_mods.push(Mod::num("WitherEffectStack", ModKind::Max, effect));
+        }
+        if s.disabled.is_some() || s.flag("disable") {
+            continue;
+        }
+        let totem = s.flag("totem");
+        for b in buffs.get(i).into_iter().flatten() {
+            if b.cond.as_deref().is_some_and(|c| !sq.cond(c)) {
+                continue;
+            }
+            if b.enemy_cond.as_deref().is_some_and(|c| !env.enemy.get_condition(c, &enemy_q)) {
+                continue;
+            }
+            let affected = format!("AffectedBy{}", b.name.replace(' ', ""));
+            match b.kind.as_str() {
+                "Buff" => {
+                    if !env.mode_buffs || (totem && !b.allow_totem) || b.apply_not_player {
+                        continue;
+                    }
+                    fx.player_conditions.push(affected);
+                    let (inc, more) = if b.active_skill_buff {
+                        (sq.sum(ModKind::Inc, &["BuffEffect", "BuffEffectOnSelf", "BuffEffectOnPlayer"]), sq.more(&["BuffEffect", "BuffEffectOnSelf"]) * sq.calc_mod(&["Magnitude"]))
+                    } else {
+                        (env.sum(ModKind::Inc, &["BuffEffect", "BuffEffectOnSelf", "BuffEffectOnPlayer"]), env.more(&["BuffEffect", "BuffEffectOnSelf"]) * env.calc_mod(&["Magnitude"]))
+                    };
+                    let inc = inc + sq.sum(ModKind::Inc, &[&format!("{}Effect", b.name.replace(' ', ""))]);
+                    let src = scaled(&b.mods, (1.0 + inc / 100.0) * more, false);
+                    merge_player_buff(&mut player_buffs, &mut order, &b.name, src, sq.data("thisIsNotABuff"));
+                }
+                "Aura" => {
+                    if !env.mode_buffs || sq.data("auraCannotAffectSelf") {
+                        continue;
+                    }
+                    let names = ["AuraEffect", "BuffEffect", "BuffEffectOnSelf", "AuraEffectOnSelf", "AuraBuffEffect", "SkillAuraEffectOnSelf"];
+                    let mult = (1.0 + sq.sum(ModKind::Inc, &names) / 100.0) * sq.more(&names) * sq.calc_mod(&["Magnitude"]);
+                    fx.player_conditions.push("AffectedByAura".into());
+                    if let Some(rest) = b.name.strip_prefix("Vaal ") {
+                        fx.player_conditions.push(format!("AffectedBy{}", rest.replace(' ', "")));
+                    }
+                    fx.player_conditions.push(affected);
+                    let mut src = scaled(&b.mods, mult, false);
+                    src.extend(scaled(&extra_aura_mods(env, s, "ExtraAuraEffect"), mult, false));
+                    merge_player_buff(&mut player_buffs, &mut order, &b.name, src, false);
+                }
+                "Debuff" | "AuraDebuff" => {
+                    let stacks = match &b.stack_var {
+                        Some(v) => {
+                            let mut c = sq.sum(ModKind::Base, &[&format!("Multiplier:{v}")]);
+                            if let Some(l) = b.stack_limit {
+                                c = f64::min(c, l);
+                            } else if let Some(lv) = &b.stack_limit_var {
+                                c = f64::min(c, sq.sum(ModKind::Base, &[&format!("Multiplier:{lv}")]));
+                            }
+                            c
+                        }
+                        None => s.skill_data.get("stackCount").copied().unwrap_or(1.0),
+                    };
+                    if !env.mode_effective || stacks <= 0.0 {
+                        continue;
+                    }
+                    fx.enemy_conditions.push(affected.clone());
+                    fx.player_conditions.push(affected);
+                    let (mult, extra) = if b.kind == "AuraDebuff" {
+                        let extra = extra_aura_mods(env, s, "ExtraAuraDebuffEffect");
+                        let n = ["AuraEffect", "BuffEffect", "DebuffEffect"];
+                        let mult = if env.flag(&["SelfAurasOnlyAffectYou"]) { 0.0 } else { (1.0 + sq.sum(ModKind::Inc, &n) / 100.0) * sq.more(&n) * sq.calc_mod(&["Magnitude"]) };
+                        (mult, extra)
+                    } else {
+                        let specific = sq.calc_mod(&[&format!("{}Magnitude", b.name.replace(' ', ""))]);
+                        ((1.0 + sq.sum(ModKind::Inc, &["DebuffEffect"]) / 100.0) * sq.more(&["DebuffEffect"]) * sq.calc_mod(&["Magnitude"]) * specific, Vec::new())
+                    };
+                    let mut src = scaled(&b.mods, mult * stacks, false);
+                    src.extend(scaled(&extra, mult * stacks, false));
+                    if s.skill_data.contains_key("stackCount") || b.stack_var.is_some() {
+                        let mut m = Mod::num(&format!("Multiplier:{}Stack", b.name), ModKind::Base, stacks);
+                        m.source_label = Some(b.name.clone());
+                        src.push(m);
+                    }
+                    order += 1;
+                    let e = debuffs.entry(b.name.clone()).or_insert((order, Vec::new()));
+                    merge_buff(&mut e.1, src);
+                }
+                "Curse" => {
+                    let mark = s.has_type(cat, "Mark");
+                    if !(s.has_type(cat, "Triggered") || s.has_type(cat, "Aura")) {
+                        fx.player_conditions.push(format!("SelfCast{}", b.name.replace(' ', "")));
+                    }
+                    let hexproof_ok = !env.enemy.flag(&enemy_q, &["Hexproof"]) || env.flag(&["CursesIgnoreHexproof"]) || sq.data("ignoreCurseLimit") || sq.data("ignoreHexproof");
+                    if !((env.mode_effective && hexproof_ok) || mark) {
+                        continue;
+                    }
+                    let is_aura = s.has_type(cat, "Aura");
+                    let mut inc = sq.sum(ModKind::Inc, &["CurseEffect"]) + env.enemy.sum(ModKind::Inc, &enemy_q, &["CurseEffectOnSelf"]);
+                    if is_aura {
+                        inc += sq.sum(ModKind::Inc, &["AuraEffect"]);
+                    }
+                    let mut more = sq.more(&["CurseEffect"]) * sq.calc_mod(&["Magnitude"]);
+                    if !mark {
+                        more *= env.enemy.more(&enemy_q, &["CurseEffectOnSelf"]);
+                    }
+                    let mult = if env.flag(&["SelfAurasOnlyAffectYou"]) && is_aura { 0.0 } else { (1.0 + inc / 100.0) * more };
+                    let ignore = (s.cfg.with(|q| env.player.flag(q, &["CursesIgnoreCurseLimit"])) || sq.data("ignoreCurseLimit") || sq.flag_nil("CursesIgnoreCurseLimit")) && !mark;
+                    curses.push(Curse { name: b.name.clone(), priority: curse_priority(env, cat, &b.name, s), is_mark: mark, ignore_limit: ignore, mods: scaled(&b.mods, mult, true) });
+                }
+                other => {
+                    let subject = format!("{} {other}", s.effect.id);
+                    if !fx.diagnostics.iter().any(|d| d.subject == subject) {
+                        fx.diagnostics.push(Diagnostic::warning("calc.unsupported_hook", CAP08, subject, "this skill buff type is not applied (minion / party / guard / warcry / link buffs)"));
+                    }
+                }
+            }
+        }
+    }
+
+    // Curse slots.
+    let curse_limit = env.player.sum(ModKind::Base, &pq, &["EnemyCurseLimit"]);
+    let mark_limit = env.player.sum(ModKind::Base, &pq, &["EnemyMarkLimit"]);
+    let mut curse_slots: Vec<Option<Curse>> = vec![None; curse_limit.max(0.0) as usize];
+    let mut mark_slots: Vec<Option<Curse>> = vec![None; mark_limit.max(0.0) as usize];
+    for c in curses.iter().filter(|c| !c.ignore_limit) {
+        let slots = if c.is_mark { &mut mark_slots } else { &mut curse_slots };
+        let mut slot = None;
+        for (i, cur) in slots.iter().enumerate() {
+            match cur {
+                None => {
+                    slot = Some(i);
+                    break;
+                }
+                Some(x) if x.name == c.name => {
+                    slot = if x.priority < c.priority { Some(i) } else { None };
+                    break;
+                }
+                Some(x) => {
+                    if x.priority < c.priority {
+                        slot = Some(i);
+                    }
+                }
+            }
+        }
+        if let Some(i) = slot {
+            slots[i] = Some(c.clone());
+        }
+    }
+    let mut final_slots: Vec<Curse> = curse_slots.into_iter().chain(mark_slots).flatten().collect();
+    for c in curses.iter().filter(|c| c.ignore_limit) {
+        match final_slots.iter_mut().find(|x| x.name == c.name) {
+            Some(x) => {
+                if x.priority < c.priority {
+                    *x = c.clone();
+                }
+            }
+            None => final_slots.push(c.clone()),
+        }
+    }
+
+    // Apply buff / debuff modifiers.
+    let mut pb: Vec<(usize, String, Vec<Mod>, bool)> = player_buffs.into_iter().map(|(k, (o, m, nb))| (o, k, m, nb)).collect();
+    pb.sort_by_key(|x| x.0);
+    let mut buff_count = 0.0;
+    for (_, _, mods, not_buff) in pb {
+        fx.player_mods.extend(mods);
+        if !not_buff {
+            buff_count += 1.0;
+        }
+    }
+    if buff_count > 0.0 {
+        fx.player_multipliers.push(("BuffOnSelf".into(), buff_count));
+    }
+    let mut db: Vec<(usize, Vec<Mod>)> = debuffs.into_values().collect();
+    db.sort_by_key(|x| x.0);
+    for (_, mods) in db {
+        fx.enemy_mods.extend(mods);
+    }
+    fx.player_multipliers.push(("CurseOnEnemy".into(), final_slots.iter().filter(|c| !c.is_mark).count() as f64));
+    for c in final_slots {
+        fx.enemy_conditions.push("Cursed".into());
+        if c.is_mark {
+            fx.enemy_conditions.push("Marked".into());
+        }
+        fx.enemy_mods.extend(c.mods);
+    }
+    fx
+}
+
+/// Frost Bomb's compounding exposure and the exposure step of `calcs.perform` (after defence):
+/// per element the strongest `<Element>Exposure` (each source scaled by global plus that
+/// source skill's exposure effect, floored, times the enemy's `ExposureEffectOnSelf`) becomes a
+/// negative enemy resistance.
+// @spec CAP-08#6.1, CAP-08#6.3
+pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_cap: f64) {
+    if frost_bomb_cap > 0.0 {
+        env.new_mod(Mod::num("Multiplier:FrostBombExposureCap", ModKind::Base, frost_bomb_cap), "Frost Bomb");
+        let pulses = env.player.get_multiplier("FrostBombExposurePulse", &env.q());
+        let v = f64::min(20.0 + 2.0 * pulses, frost_bomb_cap);
+        for e in EXPOSURE_ELEMENTS {
+            let mut m = Mod::num(&format!("{e}Exposure"), ModKind::Base, v);
+            m.source_label = Some("Frost Bomb".into());
+            env.enemy.add_mod(m);
+        }
+    }
+    let skill_effect = |source: Option<&str>, i: usize| -> f64 {
+        let mut effect: f64 = 0.0;
+        for s in skills {
+            let applies = if source == Some("Config") { s.can_apply[i] } else { source.is_some_and(|src| s.sources.iter().any(|x| x == src)) };
+            if applies {
+                effect = f64::max(effect, s.effect[i]);
+            }
+        }
+        effect
+    };
+    for (i, e) in EXPOSURE_ELEMENTS.into_iter().enumerate() {
+        let hit_flag = format!("Condition:HitBy{e}Damage");
+        if env.flag(&["ElementalEquilibrium"]) && env.enemy.flag(&env.qe(), &[&hit_flag]) {
+            continue;
+        }
+        let extra = env.sum(ModKind::Base, &["ExtraExposure", &format!("Extra{e}Exposure")]);
+        let global = env.sum(ModKind::Inc, &[&format!("{e}ExposureEffect")]);
+        let eq = env.qe();
+        let on_self = env.enemy.more(&eq, &["ExposureEffectOnSelf"]);
+        let rows: Vec<(f64, Option<String>)> = env.enemy.tabulate(Some(ModKind::Base), &eq, &[&format!("{e}Exposure")]).into_iter().map(|r| (r.value.as_f64().unwrap_or(0.0), r.modifier.source_label.clone())).collect();
+        let mut magnitude = 0.0;
+        let mut source: Option<String> = None;
+        for (value, src) in rows {
+            let se = skill_effect(src.as_deref(), i);
+            let v = libm::floor((value + extra) * ((global + se) / 100.0 + 1.0) * on_self);
+            if v > magnitude {
+                magnitude = v;
+                source = src;
+            }
+        }
+        if magnitude > 0.0 {
+            if let Some(min) = env.override_num(&["ExposureMin"]) {
+                magnitude = f64::max(magnitude, min);
+            }
+            for c in [format!("Condition:Has{e}Exposure"), "Condition:HasExposure".to_string()] {
+                let mut m = Mod::flag(&c);
+                m.source_label = Some(String::new());
+                env.enemy.add_mod(m);
+            }
+            let mut m = Mod::num(&format!("{e}Resist"), ModKind::Base, -magnitude);
+            m.source_label = source;
+            env.enemy.add_mod(m);
+            env.new_mod(Mod::flag("Condition:AppliedExposureRecently"), "");
+        }
+    }
+}
+
+/// Apply skill effects to the env (`Apply buff/debuff modifiers` of `calcs.perform`): player
+/// and enemy mods, conditions and the `BuffOnSelf` / `CurseOnEnemy` multipliers.
+// @spec CAP-08#6.1
+pub fn apply_effects(env: &mut Env<'_>, fx: &SkillEffects) {
+    for c in &fx.player_conditions {
+        env.player.set_condition(c, true);
+    }
+    for c in &fx.enemy_conditions {
+        env.enemy.set_condition(c, true);
+    }
+    env.player.add_list(fx.player_mods.clone());
+    env.enemy.add_list(fx.enemy_mods.clone());
+    for (name, v) in &fx.player_multipliers {
+        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` is assigned.
+        let cur = if name == "CurseOnEnemy" { 0.0 } else { env.player.multipliers.get(name).copied().unwrap_or(0.0) };
+        env.player.set_multiplier(name, cur + v);
+    }
+    env.diagnostics.extend(fx.diagnostics.iter().cloned());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-03#5, CAP-08#6.1
+    #[test]
+    fn scaled_lists_scale_numbers_and_round_on_request() {
+        let m = Mod::num("Damage", ModKind::Inc, 15.0);
+        assert_eq!(scaled(std::slice::from_ref(&m), 2.0, false)[0].number(), Some(30.0));
+        assert_eq!(scaled(&[m], 0.5, true)[0].number(), Some(8.0));
+        assert!(global_tag(&Mod::num("X", ModKind::Base, 1.0)).is_none());
+    }
+}

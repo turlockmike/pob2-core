@@ -129,11 +129,137 @@ pub struct GameData {
     /// `(tree version, class name)` → class base attributes (`classStats.base_str|dex|int`).
     pub classes: BTreeMap<(String, String), ClassBase>,
     pub config: ConfigSchema,
+    /// Monster tables, boss means and ailment data the offence stages read (CAP-08 §6.3–6.4).
+    pub combat: CombatData,
+}
+
+/// `data.nonDamagingAilment[name]`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NonDamagingAilment {
+    pub associated_type: String,
+    pub default: Option<f64>,
+    pub duration: f64,
+    pub max: f64,
+    pub min: f64,
+    pub precision: f64,
+}
+
+/// `data.unarmedWeaponData[classId]`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UnarmedWeapon {
+    pub attack_rate: f64,
+    pub crit_chance: f64,
+    pub physical_min: f64,
+    pub physical_max: f64,
+}
+
+/// Offence-side static data: monster level tables (1-based by level), the boss armour /
+/// evasion means of `data.bossStats`, and the ailment type tables of `Data.lua`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CombatData {
+    pub monster_armour: Vec<f64>,
+    pub monster_evasion: Vec<f64>,
+    pub monster_ailment_threshold: Vec<f64>,
+    pub monster_poise_threshold: Vec<f64>,
+    pub monster_life: Vec<f64>,
+    /// `data.bossStats`: `[Pinnacle, Uber]` armour / evasion means (percent of monster value).
+    pub boss_armour_mean: [f64; 2],
+    pub boss_evasion_mean: [f64; 2],
+    pub non_damaging: BTreeMap<String, NonDamagingAilment>,
+    /// `data.defaultAilmentDamageTypes[ailment].DamageType`.
+    pub ailment_damage_type: BTreeMap<String, String>,
+    /// `data.defaultAilmentDamageTypes[ailment].ScalesFrom` (set keys).
+    pub ailment_scales_from: BTreeMap<String, Vec<String>>,
+    /// `data.buildupTypes[ailment].ScalesFrom` (set keys).
+    pub buildup_scales_from: BTreeMap<String, Vec<String>>,
+    pub unarmed: BTreeMap<String, UnarmedWeapon>,
+    /// `data.cursePriority` (curse names, slots, `SocketPriorityBase`, `CurseFromAura`, …).
+    pub curse_priority: BTreeMap<String, f64>,
+}
+
+impl CombatData {
+    /// `table[level]` of a 1-based monster table (0 outside the table).
+    // @spec CAP-08#6.3, CAP-08#6.4
+    pub fn at(table: &[f64], level: f64) -> f64 {
+        let i = level as usize;
+        if i == 0 {
+            return 0.0;
+        }
+        table.get(i - 1).copied().unwrap_or(0.0)
+    }
+
+    /// Decode from the pack's `misc_data`, `data_lua` and `world.bosses` JSON.
+    // @spec CAP-08#6.3, CAP-08#6.4, CAP-10#6.4
+    pub fn decode(misc_data: &J, data_lua: &J, bosses: &J) -> CombatData {
+        let set_keys = |v: Option<&J>| -> Vec<String> { v.and_then(J::as_object).map(|o| o.iter().filter(|(_, x)| x.as_bool() == Some(true)).map(|(k, _)| k.clone()).collect()).unwrap_or_default() };
+        let mut out = CombatData {
+            monster_armour: jnums(misc_data.get("monsterArmourTable")),
+            monster_evasion: jnums(misc_data.get("monsterEvasionTable")),
+            monster_ailment_threshold: jnums(misc_data.get("monsterAilmentThresholdTable")),
+            monster_poise_threshold: jnums(misc_data.get("monsterPoiseThresholdTable")),
+            monster_life: jnums(misc_data.get("monsterLifeTable")),
+            ..Default::default()
+        };
+        for (name, a) in data_lua.get("nonDamagingAilment").and_then(J::as_object).into_iter().flatten() {
+            out.non_damaging.insert(
+                name.clone(),
+                NonDamagingAilment {
+                    associated_type: jstr(a.get("associatedType")).unwrap_or_default(),
+                    default: jnum(a.get("default")),
+                    duration: jnum(a.get("duration")).unwrap_or(0.0),
+                    max: jnum(a.get("max")).unwrap_or(0.0),
+                    min: jnum(a.get("min")).unwrap_or(0.0),
+                    precision: jnum(a.get("precision")).unwrap_or(0.0),
+                },
+            );
+        }
+        for (name, a) in data_lua.get("defaultAilmentDamageTypes").and_then(J::as_object).into_iter().flatten() {
+            if let Some(t) = jstr(a.get("DamageType")) {
+                out.ailment_damage_type.insert(name.clone(), t);
+            }
+            out.ailment_scales_from.insert(name.clone(), set_keys(a.get("ScalesFrom")));
+        }
+        for (name, a) in data_lua.get("buildupTypes").and_then(J::as_object).into_iter().flatten() {
+            out.buildup_scales_from.insert(name.clone(), set_keys(a.get("ScalesFrom")));
+        }
+        out.curse_priority = jmap(data_lua.get("cursePriority"));
+        for (id, w) in data_lua.get("unarmedWeaponData").and_then(J::as_object).into_iter().flatten() {
+            out.unarmed.insert(
+                id.clone(),
+                UnarmedWeapon {
+                    attack_rate: jnum(w.get("AttackRate")).unwrap_or(0.0),
+                    crit_chance: jnum(w.get("CritChance")).unwrap_or(0.0),
+                    physical_min: jnum(w.get("PhysicalMin")).unwrap_or(0.0),
+                    physical_max: jnum(w.get("PhysicalMax")).unwrap_or(0.0),
+                },
+            );
+        }
+        // `data.bossStats` (Data.lua "Load bosses"): 100 + mean multiplier over all / uber bosses.
+        let (mut n, mut nu, mut a, mut e, mut au, mut eu) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for b in bosses.as_object().into_iter().flat_map(|o| o.values()) {
+            let am = jnum(b.get("armourMult")).unwrap_or(0.0);
+            let em = jnum(b.get("evasionMult")).unwrap_or(0.0);
+            if b.get("isUber").and_then(J::as_bool) == Some(true) {
+                nu += 1.0;
+                au += am;
+                eu += em;
+            }
+            n += 1.0;
+            a += am;
+            e += em;
+        }
+        let mean = |t: f64, c: f64| if c > 0.0 { 100.0 + t / c } else { 100.0 };
+        out.boss_armour_mean = [mean(a, n), mean(au, nu)];
+        out.boss_evasion_mean = [mean(e, n), mean(eu, nu)];
+        out
+    }
 }
 
 /// Base attributes of a character class (`tree.classes[classId].base_str` …).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClassBase {
+    /// `env.classId`: 0-based position in the tree's `classes`.
+    pub id: u32,
     pub str: f64,
     pub dex: f64,
     pub int: f64,
@@ -236,11 +362,21 @@ impl GameData {
         let mut classes = BTreeMap::new();
         for t in pack.trees() {
             for c in &t.classes {
-                let base = ClassBase { str: c.base_str, dex: c.base_dex, int: c.base_int };
+                let base = ClassBase { id: c.index, str: c.base_str, dex: c.base_dex, int: c.base_int };
                 classes.insert((pack.str(t.version).to_string(), pack.str(c.name).to_string()), base);
             }
         }
+        let bosses = pack.world().map(|w| w.bosses.to_json(syms)).unwrap_or(J::Null);
+        let combat = CombatData::decode(&misc_data, &data_lua, &bosses);
+        let mut config = ConfigSchema::from_pack(pack);
+        config.enemy_defaults = crate::config::EnemyDefaults {
+            monster_armour: combat.monster_armour.clone(),
+            monster_evasion: combat.monster_evasion.clone(),
+            armour_mean: combat.boss_armour_mean,
+            evasion_mean: combat.boss_evasion_mean,
+        };
         Ok(GameData {
+            combat,
             pack_hash: pack.pack_hash().to_string(),
             character: jmap(misc_data.get("characterConstants")),
             game: jmap(misc_data.get("gameConstants")),
@@ -250,7 +386,7 @@ impl GameData {
             bases,
             runes,
             classes,
-            config: ConfigSchema::from_pack(pack),
+            config,
         })
     }
 
@@ -415,6 +551,7 @@ pub(crate) mod tests_support {
             runes: BTreeMap::new(),
             classes: BTreeMap::new(),
             config: ConfigSchema::default(),
+            combat: CombatData::default(),
         }
     }
 }
@@ -436,5 +573,26 @@ mod tests {
         assert_eq!(jmap(Some(&m)).len(), 1);
         let b = BaseInfo { tags: vec!["sceptre".into()], ..Default::default() };
         assert!(b.has_tag("sceptre") && !b.has_tag("wand"));
+    }
+
+    // @spec CAP-08#6.3, CAP-08#6.4, CAP-10#6.4
+    #[test]
+    fn combat_data_decodes_tables_ailments_and_boss_means() {
+        let misc = serde_json::json!({"monsterArmourTable": [10, 20, 30], "monsterPoiseThresholdTable": [5]});
+        let lua = serde_json::json!({
+            "nonDamagingAilment": {"Shock": {"associatedType": "Lightning", "default": 20, "duration": 8, "max": 100, "min": 20, "precision": 0}},
+            "defaultAilmentDamageTypes": {"Poison": {"DamageType": "Chaos", "ScalesFrom": {"Chaos": true, "Physical": true}}},
+            "buildupTypes": {"Pin": {"ScalesFrom": []}},
+            "unarmedWeaponData": {"0": {"AttackRate": 1.65, "CritChance": 5, "PhysicalMin": 2, "PhysicalMax": 6}}
+        });
+        let bosses = serde_json::json!({"A": {"armourMult": 50, "evasionMult": 0, "isUber": true}, "B": {"armourMult": 0, "evasionMult": 100, "isUber": false}});
+        let c = CombatData::decode(&misc, &lua, &bosses);
+        assert_eq!((CombatData::at(&c.monster_armour, 2.0), CombatData::at(&c.monster_armour, 0.0), CombatData::at(&c.monster_armour, 9.0)), (20.0, 0.0, 0.0));
+        assert_eq!(c.non_damaging["Shock"].default, Some(20.0));
+        assert_eq!(c.ailment_damage_type["Poison"], "Chaos");
+        assert_eq!(c.ailment_scales_from["Poison"], vec!["Chaos".to_string(), "Physical".to_string()]);
+        assert!(c.buildup_scales_from["Pin"].is_empty());
+        assert_eq!(c.unarmed["0"].physical_max, 6.0);
+        assert_eq!((c.boss_armour_mean, c.boss_evasion_mean), ([125.0, 150.0], [150.0, 100.0]));
     }
 }

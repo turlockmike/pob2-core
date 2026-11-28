@@ -1,0 +1,226 @@
+{
+  "schema": "pob2-phase2-recipes/1",
+  "about": "Phase 2 gating corpus builds (CAP-12 \u00a76.1 attack and DoT archetypes). Each recipe is interpreted by tools/oracle/lua/pob2core/phase2_probe.lua:construct through PoB2's own APIs (phase1_probe.construct for class/tree/items/config, SkillsTab:PasteSocketGroup for socket groups) and saved with build:SaveDB to the `xml` path. The XML is the fixture; the recipe documents intent and regenerates it (capture_phase2_oracle.py --regen).",
+  "builds": [
+    {
+      "id": "phase2_attack",
+      "intent": "Attack archetype (CAP-12 \u00a76.1 row 2): Deadeye bow build - weapon local physical/lightning/crit/attack speed, accuracy vs a configured evasive enemy (enemyEvasion 4000 -> hit chance < 100), skill + global conversion (Lightning Arrow, Ice Shot) and gain-as-extra, attack supports. Evaluated per socket group under saved/mapping/pinnacle/uber.",
+      "traps": [
+        "weapon local vs global physical",
+        "crit chance base 5 + local flat",
+        "accuracy -> hit chance round",
+        "skill conversion + gain as extra",
+        "pinnacle penetration placeholders",
+        "uber DamageTaken MORE -70"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Ranger",
+          "ascendancy": "Deadeye",
+          "level": 85,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "projectile damage",
+              "count": 3,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "critical",
+              "count": 3,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "attack speed",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nGale Thirst\nHeavy Bow\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 12 to 24 Physical Damage\nAdds 4 to 52 Lightning Damage\n+2.1% to Critical Hit Chance\n12% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nArrow Hoard\nPrimed Quiver\nQuality: 0\nImplicits: 1\n8% increased Attack Speed\nAdds 3 to 7 Physical Damage to Attacks\n+40 to Dexterity\n20% increased Critical Hit Chance"
+            },
+            {
+              "op": "item",
+              "slot": "Gloves",
+              "raw": "Rarity: RARE\nSteady Grip\nEngraved Bracers\nQuality: 0\nImplicits: 0\nAdds 3 to 7 Physical Damage to Attacks\nGain 10% of Damage as Extra Cold Damage\n+60 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nStorm Loop\nAmethyst Ring\nQuality: 0\nImplicits: 1\n+10% to Chaos Resistance\nAdds 2 to 30 Lightning damage to Attacks\n+30 to Dexterity"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nWind Coat\nHunting Coat\nQuality: 0\nImplicits: 0\n+60 to Dexterity\n+80 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nHunter Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n+25% to Critical Damage Bonus\n+30 to Dexterity\n+1 to Level of all Projectile Skills"
+            },
+            {
+              "op": "config",
+              "input": {
+                "enemyEvasion": 4000
+              }
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Lightning Arrow",
+            "includeInFullDPS": true,
+            "text": "Lightning Arrow 20/20  1\nLightning Penetration 1/0  1\nElemental Armament II 1/0  1\nRapid Attacks II 1/0  1\nPinpoint Critical 1/0  1\nLightning Mastery 1/0  1"
+          },
+          {
+            "label": "Ice Shot",
+            "includeInFullDPS": false,
+            "text": "Ice Shot 19/16  1\nCold Penetration 1/0  1\nPierce II 1/0  1\nBrutality I 1/0  1"
+          }
+        ],
+        "main": "Lightning Arrow"
+      },
+      "evaluate": [
+        "Lightning Arrow",
+        "Ice Shot"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        }
+      ],
+      "xml": "fixtures/phase2_attack.xml"
+    },
+    {
+      "id": "phase2_dot",
+      "intent": "DoT / ailment archetype (CAP-12 \u00a76.1 row 3): Ranger mixing a fire spell ignite (Fireball + Ignite/Searing Flame/Fire Penetration), bow poison + bleed stacking (Poisonburst Arrow + Poison/Deadly Poison/Bleed) and a chaos DoT spell (Contagion); ailment magnitude/duration/faster mods from items; evaluated per group under the presets.",
+      "traps": [
+        "IgniteHitDamagePercentPerMinute 1200 / BaseIgniteDuration 4",
+        "poison DotCanStack stacks",
+        "bleed 900/min 5s",
+        "ailment chance from hit vs EnemyAilmentThreshold",
+        "DotDpsCap",
+        "chaos DoT skill TotalDot"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Ranger",
+          "ascendancy": "Pathfinder",
+          "level": 85,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "poison",
+              "count": 3,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "bleed",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "chaos damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nVenom Reach\nHeavy Bow\nQuality: 10\nImplicits: 0\n50% increased Physical Damage\nAdds 10 to 22 Physical Damage\nAdds 6 to 14 Chaos Damage\n30% chance to Poison on Hit\n25% chance to inflict Bleeding on Hit\n10% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: RARE\nSting Hoard\nBroadhead Quiver\nQuality: 0\nImplicits: 1\nAdds 1 to 3 Physical Damage to Attacks\nAdds 3 to 7 Physical Damage to Attacks\n40% increased Magnitude of Poison you inflict"
+            },
+            {
+              "op": "item",
+              "slot": "Gloves",
+              "raw": "Rarity: RARE\nRot Grip\nEngraved Bracers\nQuality: 0\nImplicits: 0\nPoisons you inflict deal Damage 20% faster\nBleeding you inflict deals Damage 20% faster\n+60 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nFester Coat\nHunting Coat\nQuality: 0\nImplicits: 0\n+60 to Dexterity\n+50 to Intelligence"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nEmber Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n80% increased Magnitude of Ignite\n100% increased chance to Ignite\n+2 to Level of all Fire Spell Skills"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nFester Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n+30% to Damage over Time Multiplier\n50% increased Ignite Duration on Enemies\n25% increased Poison Duration"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Fireball",
+            "includeInFullDPS": true,
+            "text": "Fireball 20/20  1\nIgnite III 1/0  1\nSearing Flame II 1/0  1\nFire Penetration II 1/0  1\nSwift Affliction II 1/0  1"
+          },
+          {
+            "label": "Poisonburst Arrow",
+            "includeInFullDPS": true,
+            "text": "Poisonburst Arrow 20/20  1\nPoison III 1/0  1\nDeadly Poison II 1/0  1\nBleed III 1/0  1\nChaos Attunement 1/0  1"
+          },
+          {
+            "label": "Contagion",
+            "includeInFullDPS": true,
+            "text": "Contagion 20/0  1\nSwift Affliction I 1/0  1\nChaos Mastery 1/0  1"
+          }
+        ],
+        "main": "Fireball"
+      },
+      "evaluate": [
+        "Fireball",
+        "Poisonburst Arrow",
+        "Contagion"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        }
+      ],
+      "xml": "fixtures/phase2_dot.xml"
+    }
+  ]
+}

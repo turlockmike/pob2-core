@@ -290,7 +290,10 @@ export interface PlayerSummary {
   FireResist?: number | null; ColdResist?: number | null; LightningResist?: number | null; ChaosResist?: number | null;
   BlockChance?: number | null; SpellBlockChance?: number | null; EffectiveMovementSpeedMod?: number | null;
   Str?: number | null; Dex?: number | null; Int?: number | null;
-  TotalDPS?: number | null; CombinedDPS?: number | null; FullDPS?: number | null;
+  AverageHit?: number | null; Speed?: number | null; CritChance?: number | null; CritMultiplier?: number | null; HitChance?: number | null;
+  TotalDPS?: number | null; TotalDotDPS?: number | null; CombinedDPS?: number | null; FullDPS?: number | null; FullDotDPS?: number | null;
+  /** Ailment DPS of the main skill, present only when the engine reports them. */
+  IgniteDPS?: number | null; BleedDPS?: number | null; PoisonDPS?: number | null;
   [key: string]: number | null | undefined;
 }
 
@@ -311,6 +314,50 @@ export interface Summary extends ResultBase, BuildIdentity {
 }
 
 type P = Record<string, unknown>;
+
+/** CAP-10 §6.7 named context presets (thin override bundles over `enemyIsBoss`). */
+export type ContextPreset = 'mapping' | 'boss' | 'pinnacle' | 'uber';
+
+/** `evaluate` params: summary flags plus per-query overrides; never mutates the build. */
+export interface EvaluateParams extends SummaryParams {
+  build?: string;
+  preset?: ContextPreset | (string & {});
+  /** Per-query config overrides (var → value; `null` resets to the schema default). */
+  overrides?: Record<string, unknown>;
+}
+
+/** `set_main` result (v0 `{mainSocketGroup}` plus the new Snapshot identity). */
+export interface SetMainResult extends ResultBase, BuildIdentity { mainSocketGroup: number }
+
+/** One CAP-10 `ConfigOption` as listed by `config_schema`. */
+export interface ConfigOption {
+  var: string;
+  section?: string;
+  type?: 'check' | 'count' | 'countAllowZero' | 'integer' | 'float' | 'list' | (string & {});
+  label?: string;
+  default?: unknown;
+  list?: Array<{ val: unknown; label?: string }>;
+  gates?: unknown[];
+  [key: string]: unknown;
+}
+export interface ConfigSchemaResult extends ResultBase { options: ConfigOption[]; presets?: string[] }
+
+/** One current config value from `config_get`. */
+export interface ConfigValue {
+  var: string;
+  value: unknown;
+  default?: unknown;
+  /** `input` | `placeholder` | `default` | `unknown` (CAP-10 §5). */
+  status?: string;
+  /** Gate status for the current build (`active` | `inactive`, CAP-10 §6.1). */
+  gate?: string;
+  [key: string]: unknown;
+}
+export interface ConfigGetResult extends ResultBase, BuildIdentity {
+  values: ConfigValue[];
+  preset?: string | null;
+  context_hash?: string;
+}
 
 export declare class Pob2Client {
   constructor(opts?: ClientOptions);
@@ -350,8 +397,12 @@ export declare class Pob2Client {
   // Later phases: reject with `unsupported` unless advertised in capabilities.methods / features.
   summary(build?: string | null, params?: SummaryParams, opts?: CallOptions): Promise<Summary>;
   summary(params: SummaryParams & { build?: string }, opts?: CallOptions): Promise<Summary>;
-  evaluate(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  setMain(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /** Summary with per-query overrides (`preset`, `config`, `overrides`, …); never mutates the build. */
+  evaluate(params?: EvaluateParams, build?: string | null, opts?: CallOptions): Promise<Summary>;
+  evaluate(params: EvaluateParams, opts?: CallOptions): Promise<Summary>;
+  /** Main socket group by 1-based index or gem/label substring; publishes a new Snapshot. */
+  setMain(group: number | string, build?: string | null, opts?: CallOptions): Promise<SetMainResult>;
+  setMain(params: { group: number | string; build?: string }, opts?: CallOptions): Promise<SetMainResult>;
   setFulldps(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   setConfig(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   whatif(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
@@ -362,8 +413,8 @@ export declare class Pob2Client {
   export(params?: P, opts?: CallOptions): Promise<ResultBase & { xml?: string; code?: string }>;
   breakdown(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   breakdownTree(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  configSchema(params?: P, opts?: CallOptions): Promise<ResultBase>;
-  configGet(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  configSchema(params?: P, opts?: CallOptions): Promise<ConfigSchemaResult>;
+  configGet(build?: string | null | (P & { build?: string }), opts?: CallOptions): Promise<ConfigGetResult>;
   upgrade(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
   schema(type?: string, opts?: CallOptions): Promise<ResultBase>;

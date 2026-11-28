@@ -1,0 +1,97 @@
+{
+  "id": "p2_03_dual_wield",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 13474,
+      "mode": 0,
+      "name": "One Handed Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 16084,
+      "mode": 0,
+      "name": "One Handed Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 57774,
+      "mode": 0,
+      "name": "Dual Wielding Speed",
+      "op": "alloc"
+    },
+    {
+      "id": 47893,
+      "mode": 0,
+      "name": "Dual Wielding Speed",
+      "op": "alloc"
+    },
+    {
+      "base": "Flanged Mace",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Torment Club",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 17,
+          "nameSpec": "Mace Strike",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Rapid Attacks I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heavy Swing",
+          "quality": 0
+        }
+      ],
+      "label": "Dual Mace Strike",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Armour Breaker",
+          "quality": 10
+        },
+        {
+          "level": 1,
+          "nameSpec": "Armour Break II",
+          "quality": 0
+        }
+      ],
+      "label": "Armour Breaker",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Dual Mace Strike",
+        "Armour Breaker"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "192053f93af563a5434c60817ee855bcf2f848d3b2f4ff58e2dcbf9eef37a89b"
+}

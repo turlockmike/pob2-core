@@ -1,4 +1,4 @@
-//! JSON Schema of every Phase 0-1 request, result, notification and envelope type plus the
+//! JSON Schema of every Phase 0-2 request, result, notification and envelope type plus the
 //! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
 //!
 //! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
@@ -7,6 +7,7 @@
 use crate::params::*;
 use crate::parity::*;
 use crate::phase1::*;
+use crate::phase2::*;
 use crate::protocol::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -50,11 +51,15 @@ macro_rules! types {
 /// `report`, `shared`). Order is the document order.
 const TYPES: &[TypeEntry] = types! {
     "envelope" => [RpcRequest, RpcResponse, RpcError, RpcReply, RpcNotification, RpcId, ErrorObject, ErrorCode, CliError],
-    "params" => [EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams, SummaryParams, TreeLayoutParams, TreeStateParams, NodeDetailParams],
+    "params" => [
+        EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams, SummaryParams, TreeLayoutParams, TreeStateParams, NodeDetailParams,
+        SetMainParams, EvaluateParams, ConfigSchemaParams, ConfigGetParams,
+    ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
         CancelResult, SchemaResult, SelftestResult, VersionInfo, ReadyRecord, BuildSummaryRef,
-        SummaryResult, TreeLayoutResult, TreeStateResult, NodeDetailResult,
+        SummaryResult, TreeLayoutResult, TreeStateResult, NodeDetailResult, SetMainResult, ConfigSchemaResult,
+        ConfigGetResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -63,6 +68,7 @@ const TYPES: &[TypeEntry] = types! {
         InspectConfig, GroupInfo, BuildListEntry, SelftestCheck, pob2_data::Diagnostic, pob2_data::Severity,
         ItemLineInfo, InspectItemRune, NodeRef, SummaryConfig, TreeBounds, TreePoint, TreeLayoutNode, TreeArc, TreeEdge,
         TreeGroup, TreeAscendancy, TreeClass, TreeStateNode, TreePoints, TreeJewel, NodeStatLine,
+        SummaryPlayer, GroupRef, ConfigOptionInfo, ConfigListItem, ConfigGate, ConfigValueInfo,
     ],
 };
 
@@ -84,6 +90,10 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("tree_layout", "TreeLayoutParams", "TreeLayoutResult"),
     ("tree_state", "TreeStateParams", "TreeStateResult"),
     ("node_detail", "NodeDetailParams", "NodeDetailResult"),
+    ("set_main", "SetMainParams", "SetMainResult"),
+    ("evaluate", "EvaluateParams", "SummaryResult"),
+    ("config_schema", "ConfigSchemaParams", "ConfigSchemaResult"),
+    ("config_get", "ConfigGetParams", "ConfigGetResult"),
 ];
 
 /// Notification method → params type.

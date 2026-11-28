@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import * as app from '../dist/app.js';
 import { Pob2Client } from '../dist/sdk.js';
 import { runChecks } from '../check.mjs';
-import { startMockServer, M1_LAYOUT, PHASE0_METHODS } from '../../sdk/ts/test/mock-server.js';
+import fs from 'node:fs';
+import {
+  startMockServer, M1_LAYOUT, PHASE0_METHODS, M1_METHODS, M2_METHODS, M2_OFFENCE, M2_GROUPS, M2_CONFIG_SCHEMA,
+} from '../../sdk/ts/test/mock-server.js';
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 // @spec CAP-13#6.1, CAP-13#10.1
 test('static checks pass on dist', () => assert.equal(runChecks(dist), true));
@@ -337,4 +340,202 @@ test('item line normalisation accepts strings, local flags and split local/globa
   const sec = app.inspectSections({ items: [{ slot: 'Flask 2' }, { slot: 'Charm 1' }, { slot: 'Ring 1' }] });
   assert.deepEqual([sec.equipment.length, sec.flasks.length, sec.charms.length], [1, 1, 1]);
   assert.deepEqual(app.inspectSections(null), { equipment: [], flasks: [], charms: [] });
+});
+
+// ---- M2 part 1: offence cards, preset bar, skills & socket groups, config inspector -------------
+
+/** Player offence keys the Offence card binds (CAP-11 §6.4) and the ailment keys shown when present. */
+const OFFENCE = ['CombinedDPS', 'TotalDPS', 'TotalDotDPS', 'AverageHit', 'Speed', 'CritChance', 'CritMultiplier', 'HitChance'];
+const AILMENTS = ['IgniteDPS', 'BleedDPS', 'PoisonDPS'];
+
+// @spec CAP-13#6.7, CAP-13#7, CAP-11#7.2
+test('M2 panels and controls gate on capabilities.methods (Phase 0, M1, M2 mock servers)', async () => {
+  const [skills, config] = ['skills', 'config'].map((id) => app.PANELS.find((p) => p.id === id));
+  const probe = async (opts) => {
+    const srv = await startMockServer(opts);
+    try {
+      const caps = await new Pob2Client({ url: srv.url, token: srv.token }).connect();
+      return {
+        skills: app.unavailableLabel(app.panelState(skills, caps)), config: app.unavailableLabel(app.panelState(config, caps)),
+        set_main: app.unavailableLabel(app.methodState(caps, 'set_main')), evaluate: app.unavailableLabel(app.methodState(caps, 'evaluate')),
+      };
+    } finally { await srv.close(); }
+  };
+  assert.deepEqual(await probe({}), { skills: 'ready', config: 'unavailable(config_schema)', set_main: 'unavailable(set_main)', evaluate: 'unavailable(evaluate)' });
+  assert.deepEqual(await probe({ m1: true }), { skills: 'ready', config: 'unavailable(config_schema)', set_main: 'unavailable(set_main)', evaluate: 'unavailable(evaluate)' });
+  assert.deepEqual(await probe({ m2: true }), { skills: 'ready', config: 'ready', set_main: 'ready', evaluate: 'ready' });
+  assert.deepEqual(app.panelState(config, { features: [], methods: [...PHASE0_METHODS, 'config_schema'] }), { state: 'unavailable', method: 'config_get' });
+  assert.deepEqual(app.methodState(null, 'set_main'), { state: 'unavailable', method: 'set_main' });
+  assert.deepEqual(app.methodState({ features: [], methods: [...PHASE0_METHODS, ...M1_METHODS, ...M2_METHODS] }, 'evaluate'), { state: 'ready' });
+  assert.deepEqual(app.PRESET_BAR.map(([id]) => id), ['saved', 'mapping', 'boss', 'pinnacle', 'uber']);
+});
+
+// @spec CAP-13#6.2, CAP-13#10.2, CAP-13#10.3, CAP-11#6.4, CAP-10#6.7
+test('offence & ailments: every displayed number is bound to one SDK field across main groups and presets (zero game math)', async () => {
+  const srv = await startMockServer({ m2: true });
+  try {
+    const client = new Pob2Client({ url: srv.url, token: srv.token });
+    const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
+    const check = (summary, label) => {
+      const binds = app.summaryBindings(summary);
+      for (const x of binds) {
+        assert.ok(Object.is(app.getPath(summary, x.field), x.raw), `${label} ${x.field} bound verbatim`);
+        assert.equal(x.text, app.fmtNum(x.raw, x.prec), `${label} ${x.field} formatted by the §6.2 rule only`);
+        if (typeof x.raw === 'number') assert.equal(x.title, app.fullNum(x.raw), `${label} ${x.field} 17-digit tooltip`);
+      }
+      const by = Object.fromEntries(binds.filter((x) => x.card === 'Offence' || x.card === 'Ailments').map((x) => [x.field, x]));
+      for (const k of OFFENCE) assert.ok(by[`player.${k}`], `${label} Offence card binds ${k}`);
+      for (const k of AILMENTS) assert.equal(!!by[`player.${k}`], k in summary.player, `${label} ailment ${k} shown iff present`);
+      for (const k of ['CombinedDPS', 'TotalDPS', 'TotalDotDPS', 'AverageHit', ...AILMENTS]) if (by[`player.${k}`]) assert.equal(by[`player.${k}`].prec, 1, `${k}: DPS 1 decimal`);
+      for (const k of ['CritChance', 'HitChance', 'CritMultiplier', 'Speed']) assert.equal(by[`player.${k}`].prec, 2, `${k}: 2 decimals`);
+      return by;
+    };
+    const dot = check(await client.summary(b), 'Contagion');
+    assert.equal(dot['player.CombinedDPS'].text, '2475.7');
+    assert.equal(dot['player.TotalDotDPS'].title, M2_OFFENCE[8].TotalDotDPS.toPrecision(17));
+    assert.equal(dot['player.IgniteDPS'].text, '812.0', 'half-even: 812.05 → 812.0');
+    assert.equal(dot['player.PoisonDPS'].text, '120.4');
+    assert.equal(dot['player.HitChance'].text, '100');
+    await client.setMain(4, b);
+    const spell = check(await client.summary(b), 'Frost Bomb');
+    assert.equal(spell['player.CritMultiplier'].text, '2.95');
+    assert.equal(spell['player.CritMultiplier'].unit, '×');
+    assert.equal(spell['player.CritChance'].text, '14.25');
+    assert.equal(spell['player.Speed'].text, '1.32');
+    assert.equal(spell['player.AverageHit'].text, '1834.8');
+    assert.equal(spell['player.CombinedDPS'].title, M2_OFFENCE[4].CombinedDPS.toPrecision(17));
+    await client.setMain('slam', b);
+    const attack = check(await client.summary(b), 'Rolling Slam');
+    assert.equal(attack['player.HitChance'].text, '92.47');
+    assert.equal(attack['player.BleedDPS'].text, '312.5');
+    for (const preset of ['mapping', 'boss', 'pinnacle', 'uber']) {
+      const e = await client.evaluate({ preset }, b);
+      assert.equal(e.config.preset, preset);
+      check(e, preset);
+    }
+  } finally { await srv.close(); }
+});
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-10#6.7
+test('preset comparison: cells are SDK fields verbatim in Saved/Mapping/Boss/Pinnacle/Uber order; no deltas', async () => {
+  const srv = await startMockServer({ m2: true });
+  try {
+    const client = new Pob2Client({ url: srv.url, token: srv.token });
+    const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
+    const results = { saved: await client.summary(b) };
+    for (const p of ['uber', 'mapping', 'pinnacle']) results[p] = await client.evaluate({ preset: p }, b);
+    const cmp = app.presetCompare(results);
+    assert.deepEqual(cmp.presets, ['saved', 'mapping', 'pinnacle', 'uber'], 'PRESET_BAR order; boss not evaluated');
+    for (const r of cmp.rows) {
+      assert.equal(r.cells.length, cmp.presets.length, 'one cell per preset, no delta column');
+      for (const c of r.cells) {
+        const raw = app.getPath(results[c.preset], r.field);
+        assert.ok(Object.is(c.raw, raw), `${c.preset} ${r.field} verbatim`);
+        assert.equal(c.text, raw === undefined ? '' : app.fmtNum(raw, r.prec));
+        if (typeof raw === 'number') assert.equal(c.title, app.fullNum(raw));
+      }
+    }
+    const fields = cmp.rows.map((r) => r.field);
+    for (const k of ['player.CombinedDPS', 'player.TotalDotDPS', 'player.IgniteDPS', 'player.PoisonDPS', 'player.TotalEHP', 'infernalLegionIgniteDPS']) assert.ok(fields.includes(k), k);
+    assert.equal(fields.includes('player.BleedDPS'), false, 'fields absent from every result are skipped');
+    const combined = cmp.rows.find((r) => r.field === 'player.CombinedDPS').cells.map((c) => c.raw);
+    assert.equal(new Set(combined.slice(1)).size, 3, 'presets give distinct engine numbers');
+    assert.deepEqual(app.presetCompare({}), { presets: [], rows: [] });
+    assert.deepEqual(app.presetCompare({ saved: { player: { CombinedDPS: null } } }).rows[0].cells[0].text, '—');
+  } finally { await srv.close(); }
+});
+
+// @spec CAP-13#4, CAP-13#6.3, CAP-11#5.5, CAP-10#6.7
+test('preset results are keyed by snapshot: an evaluation from before set_main is never shown', async () => {
+  const srv = await startMockServer({ m2: true });
+  try {
+    const client = new Pob2Client({ url: srv.url, token: srv.token });
+    const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
+    const saved = await client.summary(b);
+    const uber = await client.evaluate({ preset: 'uber' }, b);
+    const evals = { uber };
+    assert.equal(app.presetSummary(saved, evals, 'uber', client.latestSnapshot(b)), uber);
+    assert.equal(app.presetSummary(saved, evals, 'saved', client.latestSnapshot(b)), saved);
+    assert.equal(app.presetSummary(saved, evals, 'boss', client.latestSnapshot(b)), undefined, 'not evaluated yet');
+    await client.setMain(4, b);
+    const now = client.latestSnapshot(b);
+    assert.notEqual(now, uber.snapshot_id);
+    assert.equal(app.presetSummary(saved, evals, 'uber', now), undefined, 'old evaluation dropped');
+    assert.equal(app.presetSummary(saved, evals, 'saved', now), undefined, 'old saved summary dropped');
+    assert.equal(app.isCurrentResult(await client.evaluate({ preset: 'uber' }, b), now), true);
+    assert.equal(app.isCurrentResult(null, now), false);
+    assert.equal(app.isCurrentResult({ player: {} }, now), true, 'results without identity are not snapshot-scoped');
+    assert.equal(app.isCurrentResult({ snapshot_id: 's9' }, undefined), true);
+  } finally { await srv.close(); }
+});
+
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.5, CAP-11#6.2, CAP-11#7.2
+test('skills panel rows: badges, weapon set, gem level/quality/support, unsupported hooks; set_main moves the main badge', async () => {
+  const srv = await startMockServer({ m2: true });
+  try {
+    const client = new Pob2Client({ url: srv.url, token: srv.token });
+    const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
+    const [groups, ins, sum] = await Promise.all([client.groups(b), client.inspect(b), client.summary(b)]);
+    const rows = app.skillGroupRows(groups.groups, ins, [...sum.unsupported_hooks, ...sum.unsupported_hooks]);
+    assert.deepEqual(rows.map((r) => r.index), M2_GROUPS.map((g) => g.index));
+    const by = Object.fromEntries(rows.map((r) => [r.index, r]));
+    assert.deepEqual(rows.filter((r) => r.main).map((r) => r.index), [8]);
+    assert.deepEqual([by[4].weaponSet, by[6].weaponSet, by[8].weaponSet], [1, 2, 0], 'weapon set from the group item slot');
+    assert.deepEqual(by[4].gems.map((g) => [g.name, g.level, g.quality, g.support]),
+      [['Frost Bomb', 21, 20, false], ['Concentrated Effect', 1, 0, true], ['Controlled Destruction', 1, 0, true]]);
+    assert.equal(by[6].gems.find((g) => g.name === 'Heavy Swing').status, 'unresolved');
+    assert.deepEqual(by[6].hooks.map((d) => d.code), ['skill.unsupported_hook'], 'hook flagged on its group once');
+    assert.equal(by[4].hooks.length, 0);
+    assert.deepEqual([by[9].enabled, by[9].fullDPS, by[1].fullDPS, by[6].fullDPS], [false, false, true, false]);
+    await client.setMain(4, b);
+    const after = app.skillGroupRows((await client.groups(b)).groups, ins);
+    assert.deepEqual(after.filter((r) => r.main).map((r) => r.index), [4]);
+    const plain = app.skillGroupRows([{ index: 2, label: 'X', gems: ['A', { name: 'B', level: 5, support: true }], weapon_set: 2 }], null,
+      [{ code: 'calc.unsupported_hook', subject: 'other', message: 'n', data: { group: 2 } }]);
+    assert.deepEqual(plain[0].gems.map((g) => [g.name, g.level, g.support]), [['A', undefined, undefined], ['B', 5, true]]);
+    assert.deepEqual([plain[0].weaponSet, plain[0].enabled, plain[0].hooks.length], [2, true, 1]);
+    assert.deepEqual(app.skillGroupRows(undefined, undefined), []);
+    assert.deepEqual(app.groupDiagnostics([{ subject: 'group:3' }, { subject: 'group:30' }], 3).length, 1);
+    assert.deepEqual(app.normalizeGem({ id: 'Metadata/X' }).name, 'Metadata/X');
+  } finally { await srv.close(); }
+});
+
+// @spec CAP-13#5, CAP-13#6.5, CAP-11#7.2
+test('config inspector rows join config_schema with config_get verbatim; unknown vars appended', async () => {
+  const srv = await startMockServer({ m2: true });
+  try {
+    const client = new Pob2Client({ url: srv.url, token: srv.token });
+    const b = (await client.load({ xml: '<PathOfBuilding2/>' })).build_id;
+    const [schema, cur] = await Promise.all([client.configSchema(), client.configGet(b)]);
+    const rows = app.configRows(schema, cur);
+    assert.deepEqual(rows.map((r) => r.var), [...M2_CONFIG_SCHEMA.options.map((o) => o.var), 'legacyMysteryToggle']);
+    const by = Object.fromEntries(rows.map((r) => [r.var, r]));
+    assert.deepEqual([by.enemyIsBoss.value, by.enemyIsBoss.default, by.enemyIsBoss.status, by.enemyIsBoss.type], ['Pinnacle', 'Pinnacle', 'input', 'list']);
+    assert.deepEqual(by.enemyIsBoss.choices, ['No', 'Standard Boss', 'Pinnacle Boss', 'Uber Pinnacle Boss']);
+    assert.deepEqual([by.multiplierNearbyEnemies.value, by.multiplierNearbyEnemies.status], [0, 'default']);
+    assert.equal(by.demonFormStacks.gate, 'inactive');
+    assert.deepEqual([by.legacyMysteryToggle.known, by.legacyMysteryToggle.status], [false, 'unknown']);
+    for (const r of rows) {
+      const v = cur.values.find((x) => x.var === r.var);
+      assert.ok(Object.is(r.value, v.value), `${r.var} value verbatim`);
+    }
+    assert.deepEqual(app.configValues({ values: { a: 1 } }), [{ var: 'a', value: 1 }]);
+    assert.deepEqual(app.configValues(null), []);
+    const bare = app.configRows({ options: [{ var: 'x', default: 3 }] }, null);
+    assert.deepEqual([bare[0].value, bare[0].default, bare[0].status], [undefined, 3, 'default']);
+  } finally { await srv.close(); }
+});
+
+// @spec CAP-13#6.2, CAP-13#10.2
+test('zero game math: app.js applies no arithmetic to offence, ailment or summary fields', () => {
+  const src = fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
+  const keys = [...OFFENCE, ...AILMENTS, 'FullDPS', 'FullDotDPS', 'TotalEHP', 'infernalLegionIgniteDPS', 'dps', 'raw'].join('|');
+  const bad = [
+    new RegExp(`\\.(${keys})\\b\\s*(?:[-+*/%]|\\*\\*)(?!=)`, 'g'),
+    new RegExp(`(?:[-*/%]|[^+]\\+)\\s*[\\w$.?]*\\.(${keys})\\b`, 'g'),
+    new RegExp(`\\[['"](${keys})['"]\\]\\s*[-+*/%]`, 'g'),
+    /Math\.(round|floor|ceil|trunc|max|min)\([^)]*\b(raw|player|minion|summary|dps)\b/g,
+  ];
+  const hits = bad.flatMap((re) => [...src.matchAll(re)].map((m) => m[0]));
+  assert.deepEqual(hits, [], `arithmetic on engine values: ${hits.join(' | ')}`);
 });

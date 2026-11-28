@@ -93,6 +93,103 @@
           }
         ]
       }
+    },
+    {
+      "id": "phase2_attack",
+      "input": {
+        "path": "fixtures/phase2_attack.xml",
+        "format": "pob_xml",
+        "sha256": "d7c12e78eb4012394204832083d5fa525c55c963f943623f4267e5752b4b5a20"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5",
+      "tree_version": "0_5",
+      "gating_phase": 2,
+      "provenance": {
+        "source": "synthetic: constructed through PoB2's own build APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup) and saved with build:SaveDB; no hand edits",
+        "recipes": "fixtures/phase2_corpus.recipes.json",
+        "recipe_sha256": "657b43d69907f665aa857281684ba5a92f8f55cbbcbb3f466b2ca517564ddfab",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "attack",
+        "bow",
+        "projectile",
+        "crit",
+        "accuracy",
+        "conversion",
+        "gain_as_extra",
+        "supports"
+      ],
+      "coverage_reason": "Phase 2 attack archetype (CAP-12 §6.1): weapon local hit damage, crit, accuracy vs evasion (hit chance < 100), skill + global conversion and gain-as-extra, attack supports; exercises offence paths moonlaif (spell/minion) does not.",
+      "config_variants": [
+        "saved",
+        "mapping",
+        "pinnacle",
+        "uber"
+      ],
+      "expected": {
+        "class": "Ranger",
+        "ascendancy": "Deadeye",
+        "level": 85,
+        "allocated_nodes": 18,
+        "socket_groups": 3,
+        "tree_version": "0_5",
+        "main_group": "Lightning Arrow"
+      },
+      "snapshots": {
+        "2": "fixtures/snapshots/phase2_attack.phase2.oracle.json"
+      }
+    },
+    {
+      "id": "phase2_dot",
+      "input": {
+        "path": "fixtures/phase2_dot.xml",
+        "format": "pob_xml",
+        "sha256": "b08539326d225fea34f1770bafbd24df6af417744bd5475b37e4c6981f4f6ce6"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5",
+      "tree_version": "0_5",
+      "gating_phase": 2,
+      "provenance": {
+        "source": "synthetic: constructed through PoB2's own build APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup) and saved with build:SaveDB; no hand edits",
+        "recipes": "fixtures/phase2_corpus.recipes.json",
+        "recipe_sha256": "1e9b9663a0cda2a45c3840538ea8140bb5206da97b8c0c1f9385a1583dca4126",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "dot",
+        "ignite",
+        "poison",
+        "bleed",
+        "chaos_dot",
+        "ailments",
+        "spell",
+        "attack",
+        "supports"
+      ],
+      "coverage_reason": "Phase 2 DoT / ailment archetype (CAP-12 §6.1): ignite from a fire spell, stacking poison and bleed from bow hits, a chaos DoT skill, ailment magnitude/duration/faster mods and ailment chance vs enemy threshold; exercises CAP-08 §6.4 ailment math.",
+      "config_variants": [
+        "saved",
+        "mapping",
+        "pinnacle",
+        "uber"
+      ],
+      "expected": {
+        "class": "Ranger",
+        "ascendancy": "Pathfinder",
+        "level": 85,
+        "allocated_nodes": 26,
+        "socket_groups": 4,
+        "tree_version": "0_5",
+        "main_group": "Fireball"
+      },
+      "snapshots": {
+        "2": "fixtures/snapshots/phase2_dot.phase2.oracle.json"
+      }
     }
   ]
 }

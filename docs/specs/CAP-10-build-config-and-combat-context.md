@@ -70,7 +70,7 @@ Config mods tagged `Condition: Combat` or `Condition: Effective` apply only when
 All enemy-damage placeholders feed CAP-08 EHP/max-hit; enemy resist/armour/evasion feed hit chance, armour DR and effective DPS.
 
 ### 6.5 Custom modifiers
-Lines from every enabled custom block are stripped of escapes, trimmed and parsed by CAP-03 (kind `config-custom`); fully parsed lines add their mods with source `Custom:<title>` (legacy single `customMods` text uses source `Custom` and applies only when no block has text). Lines that fail to parse or leave a remainder are **not** applied (PoB: `mods and not extra`) and are reported as `parse.unparsed_line` / `parse.partial_line` with `subject = config.custom`.
+Lines from every enabled custom block are stripped of escapes, trimmed and parsed by CAP-03 (kind `config-custom`); fully parsed lines add their mods with source `Custom:<title>` (legacy single `customMods` text uses source `Custom`; the saved value applies only when no block has text, a per-query override of `customMods` is appended to the blocks). Lines that fail to parse or leave a remainder are **not** applied (PoB: `mods and not extra`) and are reported as `parse.unparsed_line` / `parse.partial_line` with `subject = config.custom`.
 
 ### 6.6 Quest rewards (port of `ImportQuestRewardConfig`)
 1. Each GGG `quest_stats` line is reduced to a numberless key + value (`"+30 to [Spirit|Spirit]"` ⇒ `"+# to spirit"`, 30); `"# broken boss faces"` sets `placeholder.configBossFaceBroken` instead (moonlaif: 59).

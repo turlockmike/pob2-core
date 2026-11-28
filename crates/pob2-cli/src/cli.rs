@@ -14,12 +14,18 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub const USAGE: &str = "\
-pob2 — Path of Building 2 engine CLI (Phase 1)
+pob2 — Path of Building 2 engine CLI (Phase 2)
 
 usage:
   pob2 info BUILD | inspect BUILD | groups BUILD     one-shot queries (BUILD: file path or - for stdin)
-  pob2 summary BUILD [--config k=v]... [--preset mapping|boss|pinnacle|uber] [--weapon-set 1|2] [--fields a,b]
-                                                     pools, attributes, defences and resistances (CAP-11 §6.4)
+  pob2 summary BUILD [--main G] [--config k=v]... [--preset mapping|boss|pinnacle|uber] [--weapon-set 1|2]
+                     [--fulldps 4,8|all|none] [--fields a,b]
+                                                     main skill offence / ailments, pools, attributes, defences
+                                                     and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 config list [BUILD] [--section S] [--keyword K]
+                                                     ConfigSchema options (with BUILD: relevant to that build)
+  pob2 config get BUILD [--preset P] [--config k=v]...
+                                                     current config values with input/default status and gate
   pob2 tree-layout [VERSION]                         passive tree geometry (default: the pack's latest tree)
   pob2 pack list | pack which                        discovered Data Packs / the pack that would be used
   pob2 schema [TYPE|METHOD]                          JSON Schema of the wire types
@@ -76,6 +82,13 @@ pub struct Args {
     pub preset: Option<String>,
     pub weapon_set: Option<u8>,
     pub fields: Option<Vec<String>>,
+    /// `--main G`: 1-based socket group index or gem / label substring.
+    pub main: Option<String>,
+    /// `--fulldps 4,8|all|none` (accepted; Full DPS rows are not computed yet).
+    pub fulldps: Option<String>,
+    /// `config list` filters.
+    pub section: Option<String>,
+    pub keyword: Option<String>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -101,6 +114,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         preset: None,
         weapon_set: None,
         fields: None,
+        main: None,
+        fulldps: None,
+        section: None,
+        keyword: None,
         help: false,
         version: false,
         selftest: false,
@@ -163,6 +180,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                     other => return Err(format!("--weapon-set {other}: expected 1 or 2")),
                 }
             }
+            "--main" => a.main = Some(value("--main")?),
+            "--fulldps" => a.fulldps = Some(value("--fulldps")?),
+            "--section" => a.section = Some(value("--section")?),
+            "--keyword" => a.keyword = Some(value("--keyword")?),
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
@@ -196,6 +217,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
         "summary" => summary_cmd(&args, started),
+        "config" => config_cmd(&args, started),
         "tree-layout" => tree_layout_cmd(&args, started),
         "pack" => pack_cmd(&args, started),
         "schema" => schema_cmd(&args, started),
@@ -322,13 +344,58 @@ pub fn summary_params(args: &Args) -> SummaryParams {
             (k.clone(), jv)
         })
         .collect();
+    let main = args.main.as_ref().map(|m| m.trim().parse::<u64>().map(|n| json!(n)).unwrap_or_else(|_| json!(m)));
+    let fulldps = args.fulldps.as_ref().map(|f| match f.as_str() {
+        "all" | "none" => json!(f),
+        list => json!(list.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| x.parse::<u64>().map(|n| json!(n)).unwrap_or_else(|_| json!(x))).collect::<Vec<_>>()),
+    });
     SummaryParams {
         config: (!config.is_empty()).then_some(config),
         preset: args.preset.clone(),
         weapon_set: args.weapon_set,
         fields: args.fields.clone(),
+        main,
+        fulldps,
         ..Default::default()
     }
+}
+
+/// `pob2 config list [BUILD]` / `pob2 config get BUILD` (CAP-11 §6.2): the ConfigSchema options
+/// (filters `--section`, `--keyword`; with BUILD only options relevant to it) or the build's
+/// current values under `--preset` / `--config`.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5
+fn config_cmd(args: &Args, started: Instant) -> i32 {
+    let (sub, build) = match args.pos.as_slice() {
+        [_, sub] if sub == "list" => ("list", None),
+        [_, sub, b] if sub == "list" || sub == "get" => (sub.as_str(), Some(b.clone())),
+        _ => return usage("config needs list [BUILD] or get BUILD"),
+    };
+    let text = match build.as_deref().map(read_build) {
+        Some(Err(e)) => return bad_input(&e),
+        Some(Ok(t)) => Some(t),
+        None => None,
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        if let Some(t) = &text {
+            engine.load(t, None)?;
+        }
+        let mut v = if sub == "list" {
+            let p = ConfigSchemaParams { section: args.section.clone(), keyword: args.keyword.clone() };
+            let c = engine.calc()?;
+            let doc = text.as_ref().map(|t| pob2_model::import(t, Some(engine.pack()), &Default::default())).transpose().map_err(|e| ErrorObject::from_import(&e))?;
+            serde_json::to_value(crate::calc::config_schema(&c, &p, doc.as_ref(), engine.pack().pack_hash())).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?
+        } else {
+            let sp = summary_params(args);
+            engine.call("config_get", json!({ "preset": sp.preset, "config": sp.config }))?
+        };
+        if let Value::Object(m) = &mut v {
+            m.remove("build_id");
+            m.remove("snapshot_id");
+        }
+        Ok(v)
+    })();
+    emit_result(r, args, started)
 }
 
 /// `pob2 summary BUILD`: load into a one-shot engine and print the CAP-11 §6.4 summary.
@@ -602,6 +669,13 @@ mod tests {
         assert_eq!(s.fields, Some(vec!["Life".to_owned(), "Mana".to_owned()]));
         assert!(p(&["--config", "novalue"]).is_err());
         assert!(p(&["--weapon-set", "3"]).is_err());
+        assert_eq!((s.main.clone(), s.fulldps.clone()), (None, None));
+        let m = summary_params(&p(&["summary", "b.xml", "--main", "5", "--fulldps", "4, 8"]).unwrap());
+        assert_eq!((m.main, m.fulldps), (Some(json!(5)), Some(json!([4, 8]))));
+        let m = summary_params(&p(&["summary", "b.xml", "--main=Frost Bomb", "--fulldps", "all"]).unwrap());
+        assert_eq!((m.main, m.fulldps), (Some(json!("Frost Bomb")), Some(json!("all"))));
+        let c = p(&["config", "list", "--section", "Enemy Stats", "--keyword=boss"]).unwrap();
+        assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
     }
 
     // @spec CAP-11#6.2, CAP-11#6.3

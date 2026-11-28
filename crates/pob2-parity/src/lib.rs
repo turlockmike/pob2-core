@@ -1,4 +1,4 @@
-//! CAP-12 parity gate runner (Phases 0 and 1).
+//! CAP-12 parity gate runner (Phases 0, 1 and 2).
 //!
 //! Drives the Rust engine in-process through the same RPC dispatcher every `pob2` transport uses
 //! ([`pob2_cli::Engine`]) and compares it with frozen oracle snapshots (`pob2-oracle-snapshot/1`):
@@ -16,10 +16,18 @@
 //!   every `pathDist`, every `depends` set) and per-slot equipment — plus a determinism check of
 //!   the canonical facts of all builds (2 serial + N concurrent runs).
 //!
+//! - **Phase 2** (README §3; [`phase2`]): the Phase 1 gate plus the main-skill offence and
+//!   ailment outputs of every Phase 2 oracle build (moonlaif groups 5/2/6/9, `phase2_attack`,
+//!   `phase2_dot` and the eight `p2_*` adversarial builds) for every variant, at `float` rel 1e-9
+//!   (equal ⇒ exact), with the resolved main skill `exact`, and a determinism check of their
+//!   canonical facts. Corpus entries gating at Phase 2 have no Phase 0 snapshot: their
+//!   structural / coverage / determinism checks read the Phase 2 snapshot's header instead.
+//!
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
 pub mod phase1;
+pub mod phase2;
 
 use pob2_cli::calc::{find_rules_dir, CalcData};
 use pob2_cli::{Engine, EngineOptions};
@@ -36,7 +44,7 @@ pub const HARNESS_VERSION: &str = concat!("pob2-parity/", env!("CARGO_PKG_VERSIO
 pub const SNAPSHOT_SCHEMA: &str = "pob2-oracle-snapshot/1";
 pub const CORPUS_SCHEMA: &str = "pob2-corpus/1";
 /// Highest phase whose gate this runner implements.
-pub const MAX_PHASE: u32 = 1;
+pub const MAX_PHASE: u32 = 2;
 /// Adversarial oracle file looked up beside the corpus (`<corpus dir>/adversarial/…`).
 pub const ADVERSARIAL_FILE: &str = "adversarial/phase1_adversarial.oracle.json";
 
@@ -63,6 +71,9 @@ pub struct Options {
     /// Phase 1 adversarial oracle (`pob2-oracle-phase1/1`); `None` = `<corpus dir>/`
     /// [`ADVERSARIAL_FILE`] when present.
     pub adversarial: Option<PathBuf>,
+    /// Phase 2 adversarial oracle (`pob2-oracle-phase2/1`); `None` = `<corpus dir>/`
+    /// [`phase2::ADVERSARIAL2_FILE`] when present.
+    pub adversarial2: Option<PathBuf>,
 }
 
 /// A finished run.
@@ -322,6 +333,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     };
     let det_queries: Vec<&str> = DETERMINISM_QUERIES.iter().chain(DETERMINISM_QUERIES_PHASE1.iter().filter(|_| o.phase >= 1)).copied().collect();
     let mut phase1_cases: Vec<phase1::Case> = Vec::new();
+    let mut phase2_cases: Vec<phase2::Case> = Vec::new();
     let variant = "saved";
     let target = Platform::current().target.unwrap_or_else(|| format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS));
 
@@ -354,11 +366,15 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         let member = load_member(format);
 
         // The structural queries compare with the Phase 0 snapshot (`pob2-oracle-snapshot/1`) at
-        // every phase; Phase 1 probes are read below.
-        let snap_path = snapshot_path(e, &o.snapshots, &id, 0);
+        // every phase; Phase 1 probes are read below. An entry gating at Phase 2 has only its
+        // Phase 2 snapshot (`pob2-oracle-phase2/1`, no structural queries): its header drives the
+        // coverage and determinism checks.
+        let base_phase = if gating >= 2 { 2 } else { 0 };
+        let base_schema = if base_phase == 2 { phase2::PHASE2_SCHEMA } else { SNAPSHOT_SCHEMA };
+        let snap_path = snapshot_path(e, &o.snapshots, &id, base_phase);
         let snap = read_json(&snap_path)?;
-        if snap.get("schema").and_then(Value::as_str) != Some(SNAPSHOT_SCHEMA) {
-            return Err(format!("{} is not {SNAPSHOT_SCHEMA}", snap_path.display()));
+        if snap.get("schema").and_then(Value::as_str) != Some(base_schema) {
+            return Err(format!("{} is not {base_schema}", snap_path.display()));
         }
         if snap.get("corpus_id").and_then(Value::as_str) != Some(id.as_str()) {
             return Err(format!("{} is for corpus id {}, not {id}", snap_path.display(), snap["corpus_id"]));
@@ -416,7 +432,8 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                 skipped.push(json!({ "entry": id, "query": qid, "command": cmd,
                     "reason": match o.phase {
                         0 => "`summary` DPS needs the CAP-08 calculation engine (gating from Phase 2); the Phase 0 gate covers the structural queries (CAP-12 §6.3 item 1)".to_owned(),
-                        p => format!("`{cmd}` with a main skill / Full DPS needs CAP-06 offence (gating from Phase 2); the Phase {p} gate covers the structural queries and the player pools / defence (phase1.* entries)"),
+                        1 => format!("`{cmd}` with a main skill / Full DPS needs CAP-06 offence (gating from Phase 2); the Phase 1 gate covers the structural queries and the player pools / defence (phase1.* entries)"),
+                        p => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase {p} gate compares every main-skill offence / ailment output per group (phase2.* entries)"),
                     } }));
                 continue;
             }
@@ -523,8 +540,32 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         extra_codes.extend(det_codes.0);
         entries.push(ParityEntry::new(input_ref(json!({ "id": "determinism", "command": "determinism", "threads": o.threads.max(2) })), det));
 
-        // -- Phase 1 probe of this entry -------------------------------------------
-        if o.phase >= 1 {
+        // -- Phase 2 oracle of this entry ------------------------------------------
+        if o.phase >= 2 {
+            let p2_path = snapshot_path(e, &o.snapshots, &id, 2);
+            if e.pointer("/snapshots/2").is_some() || p2_path.is_file() {
+                let p2 = if base_phase == 2 { snap.clone() } else { read_json(&p2_path)? };
+                if p2.get("schema").and_then(Value::as_str) != Some(phase2::PHASE2_SCHEMA) {
+                    return Err(format!("{} is not {}", p2_path.display(), phase2::PHASE2_SCHEMA));
+                }
+                if p2.get("corpus_id").and_then(Value::as_str) != Some(id.as_str()) {
+                    return Err(format!("{} is for corpus id {}, not {id}", p2_path.display(), p2["corpus_id"]));
+                }
+                let p2_precision = p2.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+                precision = Some(precision.map_or(p2_precision, |p: u32| p.min(p2_precision)));
+                if base_phase != 2 {
+                    if let Some(t) = p2.get("capture_time").and_then(Value::as_str) {
+                        capture_times.push(json!({ "entry": id, "phase": 2, "capture_time": t }));
+                    }
+                }
+                let fork = p2.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
+                let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
+                phase2_cases.extend(phase2::build_cases(&id, &p2, &text, &file_hash, want, fork, &pack)?);
+            }
+        }
+
+        // -- Phase 1 probe of this entry (entries gating at Phase 0 / 1) ------------
+        if o.phase >= 1 && gating <= 1 {
             let p1_path = snapshot_path(e, &o.snapshots, &id, 1);
             let p1 = read_json(&p1_path)?;
             if p1.get("schema").and_then(Value::as_str) != Some(phase1::PHASE1_SCHEMA) {
@@ -643,6 +684,83 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         });
     }
 
+    // -- Phase 2: adversarial builds, every (variant, group) end to end, determinism -------
+    let mut phase2_summary = Value::Null;
+    if let (Some(calc), true) = (&calc, o.phase >= 2) {
+        let adv_path = o.adversarial2.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase2::ADVERSARIAL2_FILE)).filter(|p| p.is_file()));
+        if let Some(path) = &adv_path {
+            let adv = read_json(path)?;
+            let adv_precision = adv.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+            precision = Some(precision.map_or(adv_precision, |p: u32| p.min(adv_precision)));
+            if let Some(t) = adv.get("capture_time").and_then(Value::as_str) {
+                capture_times.push(json!({ "entry": "adversarial", "phase": 2, "capture_time": t }));
+            }
+            phase2_cases.extend(phase2::adversarial_cases(&adv, &pack, |rel: &str| resolve(&o.corpus, rel))?);
+        }
+        if phase2_cases.is_empty() {
+            return Err("no Phase 2 oracle found (corpus snapshots.2 entries or the Phase 2 adversarial file)".to_owned());
+        }
+        let mut reference = Vec::new();
+        for c in &phase2_cases {
+            let out = phase2::run_case(calc, &pack, &pack_fork, c);
+            extra_codes.extend(out.codes);
+            entries.extend(out.entries);
+            if let Ok(f) = &out.facts {
+                lane_hashes.push(OutputHash {
+                    entry: Some(c.corpus_id.clone()),
+                    variant: Some(c.variant.clone()),
+                    query: Some(json!("phase2.facts")),
+                    hash: sha256_hex(serde_json::to_string(f).unwrap_or_default().as_bytes()),
+                });
+            }
+            reference.push(out.facts);
+        }
+        // Determinism: 2 serial + N concurrent runs over every (build, variant, group).
+        let threads = o.threads.max(2);
+        let ha = phase2::facts_hash(&reference);
+        let hb = phase2::facts_hash(&phase2::all_facts(calc, &pack, &phase2_cases));
+        let hn: BTreeSet<String> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..threads).map(|_| s.spawn(|| phase2::facts_hash(&phase2::all_facts(calc, &pack, &phase2_cases)))).collect();
+            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "error: thread panicked".to_owned())).collect()
+        });
+        let mut det = Vec::new();
+        let mut det_codes = Codes::default();
+        let rn = if hn.len() == 1 { json!(hn.iter().next().cloned().unwrap_or_default()) } else { json!(hn.into_iter().collect::<Vec<_>>()) };
+        for (path, rust) in [("determinism.phase2.serial_run2_sha256".to_owned(), json!(hb)), (format!("determinism.phase2.threads_{threads}_sha256"), rn)] {
+            let (mut m, c) = compare_exact(&path, Some(&rust), Some(&json!(ha)), "phase2/all");
+            m.kind = Some("hash".into());
+            if c.is_some() {
+                det_codes.0.insert("parity.nondeterministic".into());
+            }
+            det.push(m);
+        }
+        if !det_codes.0.is_empty() {
+            lane_ok = false;
+        }
+        extra_codes.extend(det_codes.0);
+        let evaluations: usize = phase2_cases.iter().map(|c| c.groups.len()).sum();
+        let builds: BTreeSet<&str> = phase2_cases.iter().map(|c| c.corpus_id.as_str()).collect();
+        let keys: usize = phase2_cases.iter().flat_map(|c| c.evaluations.values()).map(|e| e["offence"].as_object().map_or(0, Map::len)).sum();
+        entries.push(ParityEntry::new(
+            ParityInput {
+                corpus_id: Some("phase2".into()),
+                file_hash: None,
+                variant: Some("all".into()),
+                query: Some(json!({ "id": "phase2.determinism", "command": "determinism", "cases": phase2_cases.len(), "evaluations": evaluations, "threads": threads })),
+            },
+            det,
+        ));
+        phase2_summary = json!({
+            "cases": phase2_cases.len(),
+            "evaluations": evaluations,
+            "builds": builds.len(),
+            "offence_values": keys,
+            "adversarial": adv_path.map(|p| p.display().to_string()),
+            "tolerance": "float rel 1e-9 (equal = exact); main skill exact",
+            "facts_sha256": ha,
+        });
+    }
+
     let header = ParityHeader {
         schema: PARITY_SCHEMA.to_owned(),
         harness_version: Some(HARNESS_VERSION.to_owned()),
@@ -673,6 +791,9 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     coverage.insert("skipped_queries".to_owned(), json!(skipped));
     if o.phase >= 1 {
         coverage.insert("phase1".to_owned(), phase1_summary);
+    }
+    if o.phase >= 2 {
+        coverage.insert("phase2".to_owned(), phase2_summary);
     }
     coverage.insert("pack".to_owned(), json!({ "pack_hash": pack.pack_hash(), "fork_commit": pack_fork, "game_version": pack.header().game_version,
         "tree_versions": pack.header().tree_versions }));

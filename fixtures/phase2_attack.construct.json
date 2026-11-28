@@ -1,0 +1,165 @@
+{
+  "id": "phase2_attack",
+  "log": [
+    {
+      "op": "base",
+      "steps": 14
+    },
+    {
+      "id": 56651,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 35234,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 6789,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 15030,
+      "mode": 0,
+      "name": "Consistent Intake",
+      "op": "alloc"
+    },
+    {
+      "id": 39569,
+      "mode": 0,
+      "name": "Critical Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 3458,
+      "mode": 0,
+      "name": "Critical Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 9275,
+      "mode": 0,
+      "name": "Accuracy and Attack Speed",
+      "op": "alloc"
+    },
+    {
+      "id": 5704,
+      "mode": 0,
+      "name": "Accuracy and Attack Speed",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Primed Quiver",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Engraved Bracers",
+      "id": 3,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Amethyst Ring",
+      "id": 4,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Hunting Coat",
+      "id": 5,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 6,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Lightning Arrow",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Lightning Penetration",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Elemental Armament II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Rapid Attacks II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Pinpoint Critical",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Lightning Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Lightning Arrow",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 19,
+          "nameSpec": "Ice Shot",
+          "quality": 16
+        },
+        {
+          "level": 1,
+          "nameSpec": "Cold Penetration",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Pierce II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality I",
+          "quality": 0
+        }
+      ],
+      "label": "Ice Shot",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Lightning Arrow",
+        "Ice Shot"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "657b43d69907f665aa857281684ba5a92f8f55cbbcbb3f466b2ca517564ddfab"
+}

@@ -1,0 +1,130 @@
+{
+  "id": "p2_01_2h_melee_phys",
+  "log": [
+    {
+      "op": "base",
+      "steps": 10
+    },
+    {
+      "id": 3936,
+      "mode": 0,
+      "name": "Melee Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 46325,
+      "mode": 0,
+      "name": "Melee Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 33556,
+      "mode": 0,
+      "name": "Melee Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 34210,
+      "mode": 0,
+      "name": "Two Handed Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 64939,
+      "mode": 0,
+      "name": "Two Handed Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 5800,
+      "mode": 0,
+      "name": "Attack Damage and Accuracy",
+      "op": "alloc"
+    },
+    {
+      "base": "Giant Maul",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 2,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Ancient Gauntlets",
+      "id": 3,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 4,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Boneshatter",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heavy Swing",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Close Combat II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Rage II",
+          "quality": 0
+        }
+      ],
+      "label": "Boneshatter",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Mace Strike",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Rapid Attacks I",
+          "quality": 0
+        }
+      ],
+      "label": "Mace Strike",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Boneshatter",
+        "Mace Strike"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "57afdfcb2cf2065fdaeec63958b0732ad8bf7acbe6e51b27c8b53a29f2436a30"
+}

@@ -100,7 +100,43 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     };
     out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 128 allocated nodes", moon()));
     out.push(check("phase 1: rules load, moonlaif end-to-end Life 1747 / ES 10404 / Spirit 451", phase1(pack, path)));
+    out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 575.6031666666668 saved / 172.68095000000002 uber", phase2(pack, path)));
     out
+}
+
+/// Frost Bomb CombinedDPS of moonlaif group 5 recorded by the PoB2 oracle (saved config, `uber`
+/// preset): the bit-exact determinism probe of the Phase 2 offence pipeline.
+pub const FROST_BOMB_DPS: [(&str, f64); 2] = [("saved", 575.6031666666668), ("uber", 172.68095000000002)];
+
+/// Phase 2 end-to-end: the skill catalog decodes and moonlaif's Frost Bomb (group 5) evaluates
+/// through skills, offence and ailments to the oracle's CombinedDPS, bit for bit, under the saved
+/// config and the `uber` preset.
+// @spec CAP-11#11, CAP-08#10.2, CAP-10#6.7
+fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let mut d = serde_json::Map::new();
+    let mut ok = true;
+    for (preset, want) in FROST_BOMB_DPS {
+        let overrides = if preset == "saved" { Default::default() } else { pob2_calc::ConfigOverrides::preset(preset).map_err(|e| json!({ "error": e }))? };
+        let opts = pob2_calc::Phase2Options { build: pob2_calc::BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(5), main_active_skill: None };
+        let t0 = Instant::now();
+        let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
+        let got = e.output("CombinedDPS").unwrap_or(f64::NAN);
+        let skill = e.main_skill.as_ref().map(|m| m.effect_id.clone());
+        ok &= got == want && skill.as_deref() == Some("FrostBombPlayer");
+        d.insert(preset.to_owned(), json!({ "CombinedDPS": got, "expected": want, "main_skill": skill, "eval_ms": t0.elapsed().as_secs_f64() * 1000.0 }));
+    }
+    if ok {
+        Ok(Value::Object(d))
+    } else {
+        Err(Value::Object(d))
+    }
 }
 
 /// Phase 1 end-to-end: the rule files beside the pack load, and moonlaif evaluates through the

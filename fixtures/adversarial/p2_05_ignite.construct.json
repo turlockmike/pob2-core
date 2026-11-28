@@ -1,0 +1,149 @@
+{
+  "id": "p2_05_ignite",
+  "log": [
+    {
+      "op": "base",
+      "steps": 8
+    },
+    {
+      "id": 42680,
+      "mode": 0,
+      "name": "Blackflame Covenant",
+      "op": "alloc"
+    },
+    {
+      "id": 6752,
+      "mode": 0,
+      "name": "Fire Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 968,
+      "mode": 0,
+      "name": "Fire Damage and Area",
+      "op": "alloc"
+    },
+    {
+      "id": 39752,
+      "mode": 0,
+      "name": "Elemental Ailment Duration",
+      "op": "alloc"
+    },
+    {
+      "id": 65248,
+      "mode": 0,
+      "name": "Elemental Ailment Duration",
+      "op": "alloc"
+    },
+    {
+      "base": "Arrayed Focus",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Immolate",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Fire Penetration II",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball",
+      "op": "group"
+    },
+    {
+      "gem": 1,
+      "group": "Fireball Explosion",
+      "op": "gem_setting",
+      "skillId": "FireballPlayer",
+      "statSet": 2
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame I",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball Explosion",
+      "op": "group"
+    },
+    {
+      "gem": 1,
+      "group": "Flameblast",
+      "op": "gem_setting",
+      "skillId": "FlameblastPlayer",
+      "stageCount": 10
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Flameblast",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite I",
+          "quality": 0
+        }
+      ],
+      "label": "Flameblast",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Fireball",
+        "Fireball Explosion",
+        "Flameblast"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "40bd13237be91eb7a36dd899b19631a7093e82b0f405769940885ffa8991b7f2"
+}

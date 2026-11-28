@@ -102,14 +102,17 @@ mod tests {
 
     // @spec CAP-13#5, CAP-12#6.1
     #[test]
-    fn repo_corpus_lists_moonlaif() {
+    fn repo_corpus_lists_moonlaif_and_the_phase2_builds() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
         let f = load(&dir).unwrap();
-        assert_eq!(f.len(), 1);
-        assert_eq!(f[0].id, "moonlaif");
-        assert_eq!(f[0].format, "json");
-        assert_eq!(f[0].label, "moonlaif (Witch/Lich 97)");
+        let rows: Vec<(&str, &str, &str)> = f.iter().map(|x| (x.id.as_str(), x.format.as_str(), x.label.as_str())).collect();
+        assert_eq!(rows, vec![
+            ("moonlaif", "json", "moonlaif (Witch/Lich 97)"),
+            ("phase2_attack", "xml", "phase2_attack (Ranger/Deadeye 85)"),
+            ("phase2_dot", "xml", "phase2_dot (Ranger/Pathfinder 85)"),
+        ]);
         assert!(f[0].path.ends_with("fixtures/moonlaif.char.json"));
+        assert!(f[1].path.ends_with("fixtures/phase2_attack.xml") && f[2].path.ends_with("fixtures/phase2_dot.xml"));
         // Pointing at the manifest file gives the same list.
         assert_eq!(load(&dir.join("corpus.json")).unwrap(), f);
         assert!(load(Path::new("/no/such/corpus")).is_err());

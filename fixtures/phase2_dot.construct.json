@@ -1,0 +1,181 @@
+{
+  "id": "phase2_dot",
+  "log": [
+    {
+      "op": "base",
+      "steps": 13
+    },
+    {
+      "id": 35644,
+      "mode": 0,
+      "name": "Poison Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 33815,
+      "mode": 0,
+      "name": "Poison Duration",
+      "op": "alloc"
+    },
+    {
+      "id": 4083,
+      "mode": 0,
+      "name": "Poison Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 57517,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 28268,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 63192,
+      "mode": 0,
+      "name": "Attack Damage and Companion Damage as Chaos",
+      "op": "alloc"
+    },
+    {
+      "id": 62096,
+      "mode": 0,
+      "name": "Attack Damage and Companion Damage as Chaos",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Broadhead Quiver",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Engraved Bracers",
+      "id": 3,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Hunting Coat",
+      "id": 4,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 5,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 6,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Fire Penetration II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Swift Affliction II",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Poisonburst Arrow",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Deadly Poison II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Bleed III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Chaos Attunement",
+          "quality": 0
+        }
+      ],
+      "label": "Poisonburst Arrow",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Contagion",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Swift Affliction I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Chaos Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Contagion",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Fireball",
+        "Poisonburst Arrow",
+        "Contagion"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "1e9b9663a0cda2a45c3840538ea8140bb5206da97b8c0c1f9385a1583dca4126"
+}
