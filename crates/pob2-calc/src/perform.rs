@@ -76,6 +76,19 @@ pub struct PerformOptions {
     /// `hasActiveSkillExposureSource` per element (Fire, Cold, Lightning): an active skill can
     /// apply that exposure (CAP-06 skill set; all false without skills).
     pub skill_exposure: [bool; 3],
+    /// Distinct skill-type counts of the skill list (`None` = no skill set, Phase 1).
+    pub skill_type_counts: Option<SkillTypeCounts>,
+}
+
+/// Distinct granted-effect counts over `env.player.activeSkillList` that `calcs.perform` stores
+/// as player multipliers in its skill loop (CAP-08 §6.1): `PersistentMinionTypes` (skills with
+/// `SkillType.Minion` and `SkillType.Persistent`, e.g. read by Muster), `AmmoTypes`
+/// (`CrossbowAmmoSkill`) and `GrenadeTypes` (`Grenade`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SkillTypeCounts {
+    pub persistent_minion_types: f64,
+    pub ammo_types: f64,
+    pub grenade_types: f64,
 }
 
 /// Player output keys (`env.player.output`, oracle names).
@@ -140,6 +153,8 @@ pub struct Env<'a> {
     pub keystones_added: BTreeSet<String>,
     pub main_skill: Option<MainSkillFacts>,
     pub skill_exposure: [bool; 3],
+    /// Skill-list type counts of the skill loop (`PersistentMinionTypes`, …).
+    pub skill_type_counts: Option<SkillTypeCounts>,
     /// CAP-06 skill buffs / debuffs / curses / exposure facts applied by [`perform`]
     /// (`None` = no skill set, Phase 1).
     pub skill_effects: Option<crate::buffs::SkillEffects>,
@@ -156,6 +171,30 @@ pub struct Env<'a> {
     /// `configInput.EHPUnluckyWorstOf` (1 when unset).
     pub unlucky_worst_of: f64,
     pub diagnostics: Vec<Diagnostic>,
+    /// `actor.parent`: the parent ModDB of a minion env (`None` for the player env).
+    pub parent: Option<&'a ModDB<'static>>,
+    /// `actor.weaponData1/2.type` of an actor without items (minions); `None` = read the
+    /// weapon slots of `item_list` (player).
+    pub actor_weapons: Option<ActorWeapons>,
+    /// CAP-07 summoning-skill facts of every minion group of the skill set (pass 1).
+    pub minion_setups: Vec<crate::minions::MinionSetup>,
+    /// Index into [`Self::minion_setups`] of the main skill's minion (`env.minion`).
+    pub main_minion: Option<usize>,
+    /// The main skill's minion actor while `perform` runs it (`env.minion`).
+    pub minion: Option<Box<crate::minions::MinionState>>,
+}
+
+/// Weapon types of an actor whose weapons are not items (`minion.weaponData1.type`,
+/// `minion.weaponData2.type`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ActorWeapons {
+    /// `weaponData1.type` (`"None"` when unarmed).
+    pub weapon1: String,
+    /// `weaponData2.type` (`None` = the empty table PoB gives minions).
+    pub weapon2: Option<String>,
+    /// `weaponData1` as an offence `source` table (`AttackRate`, `CritChance`,
+    /// `<Type>Min|Max`, `Range`).
+    pub data1: Option<std::collections::BTreeMap<String, f64>>,
 }
 
 /// The CAP-08 Phase 1 result for the player.
@@ -170,7 +209,12 @@ impl<'a> Env<'a> {
     /// `actor.enemy` / `actor.player` are always set).
     // @spec CAP-08#4
     pub fn q(&self) -> QueryConfig<'_> {
-        QueryConfig { actors: ActorCtx { enemy: Some(&self.enemy), player: Some(&self.player), ..Default::default() }, ..QueryConfig::new() }
+        // `getActor("player")` of a minion resolves through its parent (ModStore `getActor`).
+        let player: &ModDB<'_> = match self.parent {
+            Some(p) => p,
+            None => &self.player,
+        };
+        QueryConfig { actors: ActorCtx { enemy: Some(&self.enemy), player: Some(player), parent: self.parent.map(|p| p as &ModDB<'_>), ..Default::default() }, ..QueryConfig::new() }
     }
 
     /// Enemy query config.
@@ -506,6 +550,7 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         keystones_added: BTreeSet::new(),
         main_skill: opts.main_skill,
         skill_exposure: opts.skill_exposure,
+        skill_type_counts: opts.skill_type_counts,
         skill_effects: None,
         skill_reservations: Vec::new(),
         skill_requirements: Vec::new(),
@@ -513,6 +558,11 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         config_low_life: config.flag("conditionLowLife"),
         unlucky_worst_of: config.number("EHPUnluckyWorstOf").unwrap_or(1.0),
         diagnostics: Vec::new(),
+        parent: None,
+        actor_weapons: None,
+        minion_setups: Vec::new(),
+        main_minion: None,
+        minion: None,
     };
     let class = game.class_base(&doc.tree_version, &doc.character.class).unwrap_or_else(|| {
         env.diagnostics.push(Diagnostic::error("calc.unknown_class", CAP08, &doc.character.class, "class not in the pack tree; base attributes are 0"));
@@ -596,7 +646,7 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
 
 /// Lua `tostring(number)` for integral and simple decimal values (source labels only).
 // @spec CAP-08#6.7
-fn lua_num(v: f64) -> String {
+pub(crate) fn lua_num(v: f64) -> String {
     if v == libm::trunc(v) && v.abs() < 1e15 {
         format!("{}", v as i64)
     } else {
@@ -863,7 +913,66 @@ fn calc_buff_radius(env: &mut Env<'_>, key: &str) {
 /// `doActorAttribsConditions(env, env.player)`.
 // @spec CAP-08#6.1, CAP-08#6.2
 pub fn attribs_conditions(env: &mut Env<'_>) {
-    let mut set: Vec<(&str, bool)> = Vec::new();
+    let (set, owned) = match env.actor_weapons.clone() {
+        Some(aw) => actor_weapon_conditions(env.game, &aw),
+        None => item_weapon_conditions(env),
+    };
+    for (k, v) in set {
+        env.player.set_condition(k, v);
+    }
+    for k in owned {
+        env.player.set_condition(&k, true);
+    }
+    attribs_conditions_rest(env);
+}
+
+/// Weapon conditions of an actor without items (`doActorAttribsConditions` for a minion: no
+/// item slots, so `OffHandIsEmpty`, no martial-weapon / armour-slot conditions, and
+/// `weaponData2` only when it has a type).
+// @spec CAP-07#6.7, CAP-08#6.1
+pub fn actor_weapon_conditions(game: &GameData, aw: &ActorWeapons) -> (Vec<(&'static str, bool)>, Vec<String>) {
+    let mut set: Vec<(&'static str, bool)> = vec![("OffHandIsEmpty", true)];
+    let mut owned: Vec<String> = Vec::new();
+    let hand = |t: &str, set: &mut Vec<(&'static str, bool)>, owned: &mut Vec<String>| {
+        if let Some(info) = game.weapon_types.get(t) {
+            owned.push(format!("Using{}", info.flag));
+            if info.melee {
+                set.push(("UsingMeleeWeapon", true));
+            }
+            set.push((if info.one_hand { "UsingOneHandedWeapon" } else { "UsingTwoHandedWeapon" }, true));
+        }
+    };
+    if aw.weapon1 == "None" {
+        set.push(("Unarmed", true));
+        set.push(("Unencumbered", true));
+    } else {
+        hand(&aw.weapon1, &mut set, &mut owned);
+    }
+    if let Some(w2) = aw.weapon2.as_deref() {
+        if w2 != "None" {
+            hand(w2, &mut set, &mut owned);
+        }
+        set.push(("DualWielding", true));
+        let a = aw.weapon1.as_str();
+        if a == "Claw" && w2 == "Claw" {
+            set.push(("DualWieldingClaws", true));
+        }
+        if a == "Dagger" && w2 == "Dagger" {
+            set.push(("DualWieldingDaggers", true));
+        }
+        let (ia, ib) = (game.weapon_types.get(a), game.weapon_types.get(w2));
+        let label = |t: &str, i: Option<&crate::constants::WeaponTypeInfo>| i.and_then(|i| i.label.clone()).unwrap_or_else(|| t.to_string());
+        if label(a, ia) != label(w2, ib) && ia.is_some_and(|i| i.one_hand) && ib.is_some_and(|i| i.one_hand) {
+            set.push(("WieldingDifferentWeaponTypes", true));
+        }
+    }
+    (set, owned)
+}
+
+/// Weapon / armour-slot conditions of the player from its item slots.
+// @spec CAP-08#6.1, CAP-08#6.2
+fn item_weapon_conditions(env: &Env<'_>) -> (Vec<(&'static str, bool)>, Vec<String>) {
+    let mut set: Vec<(&'static str, bool)> = Vec::new();
     let w1 = env.item("Weapon 1");
     let w2 = env.item("Weapon 2");
     match w2.map(|s| s.item.item_type.as_str()) {
@@ -921,13 +1030,13 @@ pub fn attribs_conditions(env: &mut Env<'_>) {
             set.push(("WieldingDifferentWeaponTypes", true));
         }
     }
-    for (k, v) in set {
-        env.player.set_condition(k, v);
-    }
-    for k in owned {
-        env.player.set_condition(&k, true);
-    }
+    (set, owned)
+}
 
+/// `doActorAttribsConditions` after the weapon conditions: combat conditions of the main skill,
+/// shrines, exposure, attributes and their bonuses, Presence / Surrounded radii.
+// @spec CAP-08#6.1, CAP-08#6.2
+fn attribs_conditions_rest(env: &mut Env<'_>) {
     if env.mode_combat {
         if let Some(ms) = env.main_skill {
             let c = &mut env.player;
@@ -1221,7 +1330,8 @@ pub fn charges(env: &mut Env<'_>) {
     let siphoning = flagged(env, "UseSiphoningCharges", "SiphoningCharges", alt("Siphoning"));
     let challenger = flagged(env, "UseChallengerCharges", "ChallengerCharges", alt("Challenger"));
     let blitz = flagged(env, "UseBlitzCharges", "BlitzCharges", alt("Blitz"));
-    let inspiration = env.override_num(&["InspirationCharges"]).unwrap_or(alt("Inspiration"));
+    // `if actor == env.player`: a minion env (whose parent is the player) keeps 0.
+    let inspiration = if env.parent.is_none() { env.override_num(&["InspirationCharges"]).unwrap_or(alt("Inspiration")) } else { 0.0 };
     let ghost = flagged(env, "UseGhostShrouds", "GhostShrouds", 3.0);
     let blood = f64::min(env.override_num(&["BloodCharges"]).unwrap_or(alt("Blood")), alt("Blood"));
     let spirit = f64::min(env.override_num(&["SpiritCharges"]).unwrap_or(0.0), alt("Spirit"));
@@ -1487,7 +1597,14 @@ fn rage(env: &mut Env<'_>) {
 /// `applyEnemyModifiers(env.player)`: player `EnemyModifier` payloads go to the enemy DB.
 // @spec CAP-08#6.1
 fn apply_enemy_modifiers(env: &mut Env<'_>) {
-    let mods: Vec<Mod> = env
+    let mods = enemy_modifier_mods(env);
+    env.enemy.add_list(mods);
+}
+
+/// The `EnemyModifier` payloads of an env's actor, each with its own source or the outer one.
+// @spec CAP-08#6.1, CAP-07#6.7
+pub(crate) fn enemy_modifier_mods(env: &Env<'_>) -> Vec<Mod> {
+    env
         .player
         .tabulate(None, &env.q(), &["EnemyModifier"])
         .into_iter()
@@ -1501,8 +1618,7 @@ fn apply_enemy_modifiers(env: &mut Env<'_>) {
             }
             _ => None,
         })
-        .collect();
-    env.enemy.add_list(mods);
+        .collect()
 }
 
 /// Item slot bonus effect (`EffectOfBonusesFrom<Slot>`, Amulet excluded): numeric BASE / INC
@@ -1554,6 +1670,7 @@ fn slot_bonus_effects(env: &mut Env<'_>) {
 // @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.8
 pub fn perform(env: &mut Env<'_>) {
     merge_keystones(env);
+    crate::minions::perform_init(env);
     if !env.equipment.talisman_mods.is_empty() {
         env.item_list.retain(|s| s.slot != "Amulet");
     }
@@ -1577,6 +1694,14 @@ pub fn perform(env: &mut Env<'_>) {
     env.out("WarcryPower", warcry);
     env.player.set_multiplier("WarcryPower", warcry);
     apply_enemy_modifiers(env);
+    crate::minions::perform_enemy_modifiers(env);
+    // Skill loop: `env.modDB.multipliers[PersistentMinionTypes | AmmoTypes | GrenadeTypes]`.
+    if let Some(c) = env.skill_type_counts {
+        env.player.set_multiplier("PersistentMinionTypes", c.persistent_minion_types);
+        env.player.set_multiplier("AmmoTypes", c.ammo_types);
+        env.player.set_multiplier("GrenadeTypes", c.grenade_types);
+    }
+    crate::minions::perform_minion_limits(env);
 
     if env.flag(&["ConvertArmourESToLife"]) {
         for slot in ["Helmet", "Gloves", "Boots", "Body Armour", "Weapon 2", "Weapon 3"] {
@@ -1609,6 +1734,7 @@ pub fn perform(env: &mut Env<'_>) {
         merge_keystones(env);
     }
     attribs_conditions(env);
+    crate::minions::perform_after_attribs(env);
     requirements(env);
     if env.flag(&["Condition:OnConsecratedGround"]) {
         let e = 1.0 + env.sum(ModKind::Inc, &["ConsecratedGroundEffect"]) / 100.0;
@@ -1626,15 +1752,19 @@ pub fn perform(env: &mut Env<'_>) {
         crate::buffs::apply_effects(env, fx);
     }
     extra_auras(env);
+    crate::minions::perform_after_buffs(env, effects.as_ref());
     merge_keystones(env);
     charges(env);
     misc_buffs(env);
+    crate::minions::perform_after_misc(env);
+    crate::minions::perform_pools(env);
     crate::defence::life_mana_spirit(env);
     crate::defence::defence(env);
     if let Some(fx) = &effects {
         crate::buffs::apply_exposure(env, &fx.exposure, fx.frost_bomb_exposure_cap);
     }
     env.skill_effects = effects;
+    crate::minions::perform_defence(env);
 }
 
 /// `init_env` + `perform`, keeping the env: its player ModDB is the parent layer of every

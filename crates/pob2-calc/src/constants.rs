@@ -131,6 +131,88 @@ pub struct GameData {
     pub config: ConfigSchema,
     /// Monster tables, boss means and ailment data the offence stages read (CAP-08 §6.3–6.4).
     pub combat: CombatData,
+    /// Minion level / life / damage tables and monster constants (CAP-07 §6.1–6.2).
+    pub minion: MinionTables,
+    /// `calcs.initModDB` result per `(buffs, combat, effective)` mode, built once and leaked
+    /// (at most 8 small tables per `GameData`) so minion ModDBs can layer over it as a
+    /// `'static` parent instead of re-adding ~90 base mods per actor (CAP-07 §10.6).
+    pub(crate) init_db_cache: [std::sync::OnceLock<&'static pob2_mods::ModDB<'static>>; 8],
+}
+
+impl GameData {
+    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple (built on first use).
+    // @spec CAP-08#6.1, CAP-07#6.2, CAP-07#10.6
+    pub fn init_db(&self, modes: (bool, bool, bool)) -> &'static pob2_mods::ModDB<'static> {
+        let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2;
+        self.init_db_cache[i].get_or_init(|| {
+            let mut db = pob2_mods::ModDB::new();
+            crate::perform::init_mod_db(&mut db, self, modes);
+            Box::leak(Box::new(db))
+        })
+    }
+}
+
+/// Static minion data of `Data/Misc.lua` (`minionLevelTable`, ally / monster life and damage
+/// tables, `mapLevelLifeMult`, `monsterConstants`, `playerMinionIntrinsicStats`). Level tables
+/// are 1-based like [`CombatData::at`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MinionTables {
+    /// `data.minionLevelTable[gem level]` (40 entries, gem levels 1–40 → minion levels 2–80).
+    pub level_table: Vec<f64>,
+    pub ally_life: Vec<f64>,
+    pub ally_damage: Vec<f64>,
+    pub monster_life: Vec<f64>,
+    pub monster_damage: Vec<f64>,
+    /// `data.mapLevelLifeMult[enemy level]` (integral levels as keys).
+    pub map_level_life_mult: BTreeMap<u32, f64>,
+    pub monster_constants: BTreeMap<String, f64>,
+    pub player_minion_intrinsic: BTreeMap<String, f64>,
+    /// `data.totemLifeMult[skillTotemId]`.
+    pub totem_life_mult: BTreeMap<u32, f64>,
+}
+
+impl MinionTables {
+    /// Decode from the pack's `misc_data` JSON.
+    // @spec CAP-07#6.1, CAP-07#6.2, CAP-01#6
+    pub fn decode(misc_data: &J) -> MinionTables {
+        let map_level_life_mult = misc_data
+            .get("mapLevelLifeMult")
+            .and_then(J::as_object)
+            .map(|o| o.iter().filter_map(|(k, v)| Some((k.parse::<u32>().ok()?, v.as_f64()?))).collect())
+            .unwrap_or_default();
+        MinionTables {
+            level_table: jnums(misc_data.get("minionLevelTable")),
+            ally_life: jnums(misc_data.get("monsterAllyLifeTable")),
+            ally_damage: jnums(misc_data.get("monsterAllyDamageTable")),
+            monster_life: jnums(misc_data.get("monsterLifeTable")),
+            monster_damage: jnums(misc_data.get("monsterDamageTable")),
+            map_level_life_mult,
+            monster_constants: jmap(misc_data.get("monsterConstants")),
+            player_minion_intrinsic: jmap(misc_data.get("playerMinionIntrinsicStats")),
+            totem_life_mult: jmap(misc_data.get("totemLifeMult")).into_iter().filter_map(|(k, v)| Some((k.parse::<u32>().ok()?, v))).collect(),
+        }
+    }
+
+    /// `data.minionLevelTable[gem_level]`, `None` past the table (Lua `nil`).
+    // @spec CAP-07#6.1
+    pub fn level_for_gem(&self, gem_level: u32) -> Option<f64> {
+        if gem_level == 0 {
+            return None;
+        }
+        self.level_table.get(gem_level as usize - 1).copied()
+    }
+
+    /// `data.monsterConstants[key]` (0 when absent).
+    // @spec CAP-07#6.2
+    pub fn monster_const(&self, key: &str) -> f64 {
+        self.monster_constants.get(key).copied().unwrap_or(0.0)
+    }
+
+    /// `data.playerMinionIntrinsicStats[key]` (0 when absent).
+    // @spec CAP-07#6.2
+    pub fn intrinsic(&self, key: &str) -> f64 {
+        self.player_minion_intrinsic.get(key).copied().unwrap_or(0.0)
+    }
 }
 
 /// `data.nonDamagingAilment[name]`.
@@ -381,12 +463,14 @@ impl GameData {
             character: jmap(misc_data.get("characterConstants")),
             game: jmap(misc_data.get("gameConstants")),
             misc: jmap(data_lua.get("misc")),
+            init_db_cache: Default::default(),
             weapon_types,
             monster_accuracy: jnums(misc_data.get("monsterAccuracyTable")),
             bases,
             runes,
             classes,
             config,
+            minion: MinionTables::decode(&misc_data),
         })
     }
 
@@ -554,6 +638,8 @@ pub(crate) mod tests_support {
             classes: BTreeMap::new(),
             config: ConfigSchema::default(),
             combat: CombatData::default(),
+            minion: MinionTables::default(),
+            init_db_cache: Default::default(),
         }
     }
 }

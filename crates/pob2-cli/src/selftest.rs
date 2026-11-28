@@ -102,7 +102,57 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     out.push(check("phase 1: rules load, moonlaif end-to-end Life 1747 / ES 10404 / Spirit 451", phase1(pack, path)));
     out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 575.6031666666668 saved / 172.68095000000002 uber", phase2(pack, path)));
     out.push(check("phase 3: moonlaif Spirit 451 / reserved 219 / unreserved 232, per-group reservation, not over-reserved", phase3(pack, path)));
+    out.push(check("phase 4: moonlaif PlagueBringer (group 4) / BogCorpse (group 8) minion Life, CombinedDPS and Infernal Legion IgniteDPS", phase4(pack, path)));
     out
+}
+
+/// moonlaif's main-skill minions recorded by the PoB2 oracle (saved config): `(group, minion
+/// type, Life, CombinedDPS, Infernal Legion IgniteDPS)`; Life exact, DPS at rel 1e-9.
+pub const MOONLAIF_MINIONS: [(u32, &str, f64, f64, f64); 2] = [
+    (4, "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer", 81173.0, 58965.52393253295, 207688.32),
+    (8, "Metadata/Monsters/BogBodies/BogCorpseOneHandAxe", 38144.0, 22826.430764461387, 152753.664),
+];
+
+/// rel 1e-9 (abs 1e-9 near zero), the CAP-12 float tolerance.
+// @spec CAP-12#7.1, README#5.5
+fn close(got: f64, want: f64) -> bool {
+    got == want || (got - want).abs() <= 1e-9 * want.abs().max(1.0)
+}
+
+/// Phase 4 end-to-end: moonlaif's spectre groups 4 (PlagueBringer) and 8 (BogCorpse) evaluate
+/// through the minion actor, its skills, offence and the Infernal Legion derived actor to the
+/// oracle's minion Life (exact), CombinedDPS and IL IgniteDPS ([`MOONLAIF_MINIONS`]), with the
+/// IL ignite never part of the minion's CombinedDPS.
+// @spec CAP-11#11, CAP-07#10, CAP-07#6.5, CAP-07#6.6
+fn phase4(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let mut d = serde_json::Map::new();
+    let mut ok = true;
+    for (group, ty, life, dps, il) in MOONLAIF_MINIONS {
+        let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(group), main_active_skill: None };
+        let t0 = Instant::now();
+        let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
+        let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let m = e.minion.as_ref();
+        let get = |k: &str| m.and_then(|m| m.get(k)).unwrap_or(f64::NAN);
+        let got_ty = m.map(|m| m.actor.template.id.clone());
+        let got_il = m.and_then(|m| m.derived.iter().find(|a| a.skill_id == "InfernalLegion")).and_then(|a| a.outputs.get("IgniteDPS")).unwrap_or(f64::NAN);
+        let (got_life, got_dps) = (get("Life"), get("CombinedDPS"));
+        ok &= got_ty.as_deref() == Some(ty) && got_life == life && close(got_dps, dps) && close(got_il, il);
+        d.insert(group.to_string(), json!({ "MinionType": got_ty, "Life": got_life, "CombinedDPS": got_dps, "IL_IgniteDPS": got_il,
+            "expected": { "MinionType": ty, "Life": life, "CombinedDPS": dps, "IL_IgniteDPS": il }, "eval_ms": eval_ms }));
+    }
+    if ok {
+        Ok(Value::Object(d))
+    } else {
+        Err(Value::Object(d))
+    }
 }
 
 /// moonlaif's Spirit reservation recorded by the PoB2 oracle (saved config): `(group, reserved

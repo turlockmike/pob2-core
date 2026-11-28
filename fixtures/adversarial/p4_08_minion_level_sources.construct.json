@@ -1,0 +1,58 @@
+{
+  "id": "p4_08_minion_level_sources",
+  "log": [
+    {
+      "op": "base",
+      "steps": 1
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 38,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        }
+      ],
+      "label": "Warrior L38",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 39,
+          "nameSpec": "Spectre: Bogfelled Commoner",
+          "quality": 0
+        }
+      ],
+      "label": "Bogfelled L39",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 40,
+          "nameSpec": "Raise Zombie",
+          "quality": 0
+        }
+      ],
+      "label": "Zombie L40",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Warrior L38",
+        "Bogfelled L39",
+        "Zombie L40"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "f0062aa80e2576a5e1304b851edd0c471ef578ff6868a00801c4a81c54aef991"
+}

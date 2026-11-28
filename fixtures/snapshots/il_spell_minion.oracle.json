@@ -1,0 +1,936 @@
+{
+ "input": {
+  "path": "fixtures/adversarial/p4_09_il_spell_minion_crit.xml",
+  "sha256": "fee7df3136ff71bd53b1e9f8382ee614185325f73494f4a8769b1bc572d9db60"
+ },
+ "kind": "il_spell_minion_crit.oracle",
+ "source": {
+  "capture_time": "2026-11-28T17:17:02Z",
+  "fork_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c",
+  "oracle": "/tmp/p4_red2/unseen.oracle.json (P4-Red-2 unseen audit) build u4_il_edge_cases",
+  "oracle_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c"
+ },
+ "variant_order": [
+  "saved",
+  "mapping",
+  "pinnacle",
+  "uber",
+  "fire_life"
+ ],
+ "variants": {
+  "fire_life": {
+   "evaluations": {
+    "3": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 111.80000000000001,
+       "id": "Spectre: Frost Wraith (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 111.80000000000001,
+        "CritChance": 0,
+        "CritEffect": 1.0699999999999998,
+        "CritMultiplier": 2,
+        "FireCritAverage": 1118,
+        "FireHitAverage": 559,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 111.80000000000001,
+        "IgniteDamage": 447.20000000000005,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 3190,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 111.80000000000001,
+        "WithIgniteDPS": 111.80000000000001
+       }
+      }
+     ],
+     "main_skill_id": "SpookyWraithProjectileExplosionCold"
+    },
+    "4": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 65.3,
+       "id": "Skeletal Brute Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 65.3,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.5,
+        "FireCritAverage": 489.75,
+        "FireHitAverage": 326.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 65.3,
+        "IgniteDamage": 261.2,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 5535,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 65.3,
+        "WithIgniteDPS": 65.3
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeStep"
+    },
+    "5": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 19.200000000000003,
+       "id": "Skeletal Frost Mage Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 19.200000000000003,
+        "CritChance": 0,
+        "CritEffect": 1.11,
+        "CritMultiplier": 2,
+        "FireCritAverage": 192,
+        "FireHitAverage": 96,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 19.200000000000003,
+        "IgniteDamage": 76.80000000000001,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1626,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 19.200000000000003,
+        "WithIgniteDPS": 19.200000000000003
+       }
+      }
+     ],
+     "main_skill_id": "FrostBoltSkeletonMageMinion"
+    },
+    "8": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 24.200000000000003,
+       "id": "Skeletal Sniper Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 24.200000000000003,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.5,
+        "FireCritAverage": 181.5,
+        "FireHitAverage": 121,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 24.200000000000003,
+        "IgniteDamage": 96.80000000000001,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1821,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 24.200000000000003,
+        "WithIgniteDPS": 24.200000000000003
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeBow"
+    },
+    "9": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 218.8,
+       "id": "Spectre: Filthy Crone (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 218.8,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.5,
+        "FireCritAverage": 1641,
+        "FireHitAverage": 1094,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 218.8,
+        "IgniteDamage": 875.2,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 5813,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 218.8,
+        "WithIgniteDPS": 218.8
+       }
+      }
+     ],
+     "main_skill_id": "MeleeAtAnimationSpeed"
+    }
+   },
+   "variant": {
+    "custom_mods": "Minions have +27% to Fire Resistance\nMinions have 31% increased maximum Life\nMinions deal 18% increased Fire Damage",
+    "id": "fire_life"
+   }
+  },
+  "mapping": {
+   "evaluations": {
+    "3": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 149,
+       "id": "Spectre: Frost Wraith (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 149,
+        "CritChance": 0,
+        "CritEffect": 1.099015,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 1601.75,
+        "FireHitAverage": 745,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 149,
+        "IgniteDamage": 596,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 1,
+        "IgniteStacksMax": 1,
+        "Life": 2508,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 149,
+        "WithIgniteDPS": 149
+       }
+      }
+     ],
+     "main_skill_id": "SpookyWraithProjectileExplosionCold"
+    },
+    "4": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 87,
+       "id": "Skeletal Brute Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 87,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 717.75,
+        "FireHitAverage": 435,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 87,
+        "IgniteDamage": 348,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 1,
+        "IgniteStacksMax": 1,
+        "Life": 4351,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 87,
+        "WithIgniteDPS": 87
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeStep"
+    },
+    "5": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 25.6,
+       "id": "Skeletal Frost Mage Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 25.6,
+        "CritChance": 0,
+        "CritEffect": 1.155595,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 275.2,
+        "FireHitAverage": 128,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 25.6,
+        "IgniteDamage": 102.4,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 1,
+        "IgniteStacksMax": 1,
+        "Life": 1278,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 25.6,
+        "WithIgniteDPS": 25.6
+       }
+      }
+     ],
+     "main_skill_id": "FrostBoltSkeletonMageMinion"
+    },
+    "8": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 33,
+       "id": "Skeletal Sniper Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 33,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 272.25,
+        "FireHitAverage": 165,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 33,
+        "IgniteDamage": 132,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 1,
+        "IgniteStacksMax": 1,
+        "Life": 1432,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 33,
+        "WithIgniteDPS": 33
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeBow"
+    },
+    "9": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 297.40000000000003,
+       "id": "Spectre: Filthy Crone (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 297.40000000000003,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 2453.5499999999997,
+        "FireHitAverage": 1487,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 297.40000000000003,
+        "IgniteDamage": 1189.6000000000001,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 1,
+        "IgniteStacksMax": 1,
+        "Life": 4570,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 297.40000000000003,
+        "WithIgniteDPS": 297.40000000000003
+       }
+      }
+     ],
+     "main_skill_id": "MeleeAtAnimationSpeed"
+    }
+   },
+   "variant": {
+    "id": "mapping",
+    "preset": "mapping"
+   }
+  },
+  "pinnacle": {
+   "evaluations": {
+    "3": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 74.5,
+       "id": "Spectre: Frost Wraith (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 74.5,
+        "CritChance": 0,
+        "CritEffect": 1.099015,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 800.875,
+        "FireHitAverage": 372.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 74.5,
+        "IgniteDamage": 298,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 2508,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 74.5,
+        "WithIgniteDPS": 74.5
+       }
+      }
+     ],
+     "main_skill_id": "SpookyWraithProjectileExplosionCold"
+    },
+    "4": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 43.5,
+       "id": "Skeletal Brute Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 43.5,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 358.875,
+        "FireHitAverage": 217.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 43.5,
+        "IgniteDamage": 174,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 4351,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 43.5,
+        "WithIgniteDPS": 43.5
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeStep"
+    },
+    "5": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 12.8,
+       "id": "Skeletal Frost Mage Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 12.8,
+        "CritChance": 0,
+        "CritEffect": 1.155595,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 137.6,
+        "FireHitAverage": 64,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 12.8,
+        "IgniteDamage": 51.2,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1278,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 12.8,
+        "WithIgniteDPS": 12.8
+       }
+      }
+     ],
+     "main_skill_id": "FrostBoltSkeletonMageMinion"
+    },
+    "8": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 16.5,
+       "id": "Skeletal Sniper Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 16.5,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 136.125,
+        "FireHitAverage": 82.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 16.5,
+        "IgniteDamage": 66,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1432,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 16.5,
+        "WithIgniteDPS": 16.5
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeBow"
+    },
+    "9": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 148.70000000000002,
+       "id": "Spectre: Filthy Crone (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 148.70000000000002,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 1226.7749999999999,
+        "FireHitAverage": 743.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 148.70000000000002,
+        "IgniteDamage": 594.8000000000001,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 4570,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 148.70000000000002,
+        "WithIgniteDPS": 148.70000000000002
+       }
+      }
+     ],
+     "main_skill_id": "MeleeAtAnimationSpeed"
+    }
+   },
+   "variant": {
+    "id": "pinnacle",
+    "preset": "pinnacle"
+   }
+  },
+  "saved": {
+   "evaluations": {
+    "3": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 74.5,
+       "id": "Spectre: Frost Wraith (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 74.5,
+        "CritChance": 0,
+        "CritEffect": 1.099015,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 800.875,
+        "FireHitAverage": 372.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 74.5,
+        "IgniteDamage": 298,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 2508,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 74.5,
+        "WithIgniteDPS": 74.5
+       }
+      }
+     ],
+     "main_skill_id": "SpookyWraithProjectileExplosionCold"
+    },
+    "4": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 43.5,
+       "id": "Skeletal Brute Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 43.5,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 358.875,
+        "FireHitAverage": 217.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 43.5,
+        "IgniteDamage": 174,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 4351,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 43.5,
+        "WithIgniteDPS": 43.5
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeStep"
+    },
+    "5": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 12.8,
+       "id": "Skeletal Frost Mage Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 12.8,
+        "CritChance": 0,
+        "CritEffect": 1.155595,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 137.6,
+        "FireHitAverage": 64,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 12.8,
+        "IgniteDamage": 51.2,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1278,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 12.8,
+        "WithIgniteDPS": 12.8
+       }
+      }
+     ],
+     "main_skill_id": "FrostBoltSkeletonMageMinion"
+    },
+    "8": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 16.5,
+       "id": "Skeletal Sniper Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 16.5,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 136.125,
+        "FireHitAverage": 82.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 16.5,
+        "IgniteDamage": 66,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 1432,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 16.5,
+        "WithIgniteDPS": 16.5
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeBow"
+    },
+    "9": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 148.70000000000002,
+       "id": "Spectre: Filthy Crone (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 148.70000000000002,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 1226.7749999999999,
+        "FireHitAverage": 743.5,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 148.70000000000002,
+        "IgniteDamage": 594.8000000000001,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.5,
+        "IgniteStacksMax": 1,
+        "Life": 4570,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 148.70000000000002,
+        "WithIgniteDPS": 148.70000000000002
+       }
+      }
+     ],
+     "main_skill_id": "MeleeAtAnimationSpeed"
+    }
+   },
+   "variant": {
+    "id": "saved"
+   }
+  },
+  "uber": {
+   "evaluations": {
+    "3": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 22.349999999999998,
+       "id": "Spectre: Frost Wraith (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 22.349999999999998,
+        "CritChance": 0,
+        "CritEffect": 1.099015,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 240.2625,
+        "FireHitAverage": 111.75,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 22.349999999999998,
+        "IgniteDamage": 89.39999999999999,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.15,
+        "IgniteStacksMax": 1,
+        "Life": 2508,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 22.349999999999998,
+        "WithIgniteDPS": 22.349999999999998
+       }
+      }
+     ],
+     "main_skill_id": "SpookyWraithProjectileExplosionCold"
+    },
+    "4": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 13.049999999999999,
+       "id": "Skeletal Brute Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 13.049999999999999,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 107.6625,
+        "FireHitAverage": 65.25,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 13.049999999999999,
+        "IgniteDamage": 52.199999999999996,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.15,
+        "IgniteStacksMax": 1,
+        "Life": 4351,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 13.049999999999999,
+        "WithIgniteDPS": 13.049999999999999
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeStep"
+    },
+    "5": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 3.84,
+       "id": "Skeletal Frost Mage Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 3.84,
+        "CritChance": 0,
+        "CritEffect": 1.155595,
+        "CritMultiplier": 2.15,
+        "FireCritAverage": 41.279999999999994,
+        "FireHitAverage": 19.2,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 3.84,
+        "IgniteDamage": 15.36,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.15,
+        "IgniteStacksMax": 1,
+        "Life": 1278,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 3.84,
+        "WithIgniteDPS": 3.84
+       }
+      }
+     ],
+     "main_skill_id": "FrostBoltSkeletonMageMinion"
+    },
+    "8": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 4.95,
+       "id": "Skeletal Sniper Minion (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 4.95,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 40.8375,
+        "FireHitAverage": 24.75,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 4.95,
+        "IgniteDamage": 19.8,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.15,
+        "IgniteStacksMax": 1,
+        "Life": 1432,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 4.95,
+        "WithIgniteDPS": 4.95
+       }
+      }
+     ],
+     "main_skill_id": "MinionMeleeBow"
+    },
+    "9": {
+     "actors": [
+      {
+       "IL_IgniteDPS": 44.61000000000001,
+       "id": "Spectre: Filthy Crone (Infernal Legion)",
+       "named": {
+        "AverageDamage": 0,
+        "AverageHit": 0,
+        "CombinedDPS": 44.61000000000001,
+        "CritChance": 0,
+        "CritEffect": 1,
+        "CritMultiplier": 1.65,
+        "FireCritAverage": 368.03249999999997,
+        "FireHitAverage": 223.04999999999998,
+        "HitChance": 100,
+        "IgniteChance": 100,
+        "IgniteChanceOnCrit": 100,
+        "IgniteChanceOnHit": 100,
+        "IgniteDPS": 44.61000000000001,
+        "IgniteDamage": 178.44000000000003,
+        "IgniteDuration": 4,
+        "IgniteEffMult": 0.15,
+        "IgniteStacksMax": 1,
+        "Life": 4570,
+        "Speed": 0.8,
+        "Time": 1.25,
+        "TotalDPS": 0,
+        "TotalDot": 0,
+        "TotalDotDPS": 44.61000000000001,
+        "WithIgniteDPS": 44.61000000000001
+       }
+      }
+     ],
+     "main_skill_id": "MeleeAtAnimationSpeed"
+    }
+   },
+   "variant": {
+    "id": "uber",
+    "preset": "uber"
+   }
+  }
+ }
+}

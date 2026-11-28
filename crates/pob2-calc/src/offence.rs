@@ -238,6 +238,7 @@ macro_rules! bind_q {
         let __gem = __c.gem_name.as_deref().map(|n| GemInfo { name: n, tags: &__tags, corrupted: __c.gem_corrupted, base_flags: Some(&__bf) });
         let mut $q = QueryConfig::new().with_flags(__c.flags).with_keywords(__c.keyword_flags);
         $q.skill_name = Some(&__c.skill_name);
+        $q.summon_skill_name = __c.summon_skill_name.as_deref();
         $q.skill_id = Some(&__c.skill_id);
         $q.skill_types = &__c.skill_types;
         $q.skill_gem = __gem.as_ref();
@@ -246,6 +247,7 @@ macro_rules! bind_q {
         $q.slot_name = __c.slot_name.as_deref();
         $q.skill_cond = Some(&__c.skill_cond);
         $q.skill_dist = __c.skill_dist;
+        $q.gem_game_ids = __c.gem_game_ids.as_deref();
         $q.actors = $actors;
         #[allow(unused_mut)]
         let mut $q = $q;
@@ -296,16 +298,20 @@ pub struct Off<'r, 'a> {
 }
 
 impl<'r, 'a> Off<'r, 'a> {
-    /// Actors of a player-side query (skill or player DB).
-    // @spec CAP-08#4
+    /// Actors of an actor-side query (skill or actor DB). In a minion env `getActor("player")`
+    /// resolves through `actor.parent` (the player ModDB), as in [`Env::q`].
+    // @spec CAP-08#4, CAP-07#6.7
     pub fn actors(env: &'r Env<'a>) -> ActorCtx<'r> {
-        ActorCtx { enemy: Some(&env.enemy), player: Some(&env.player), ..Default::default() }
+        let player: &'r pob2_mods::ModDB<'static> = env.parent.unwrap_or(&env.player);
+        ActorCtx { enemy: Some(&env.enemy), player: Some(player), parent: env.parent.map(|p| p as &pob2_mods::ModDB<'_>), ..Default::default() }
     }
 
-    /// Actors of an enemy-DB query.
-    // @spec CAP-08#4
+    /// Actors of an enemy-DB query: the enemy's `enemy` and `player` are the player
+    /// (`env.enemy.enemy = env.player`), also while a minion's offence runs.
+    // @spec CAP-08#4, CAP-07#6.7
     pub fn enemy_actors(env: &'r Env<'a>) -> ActorCtx<'r> {
-        ActorCtx { enemy: Some(&env.player), player: Some(&env.player), ..Default::default() }
+        let player: &'r pob2_mods::ModDB<'static> = env.parent.unwrap_or(&env.player);
+        ActorCtx { enemy: Some(player), player: Some(player), ..Default::default() }
     }
 
     /// `skillTypes[SkillType.<name>]`.
@@ -623,9 +629,13 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 }
 
-/// Weapon data table of a slot (`actor.weaponData1|2`) as a `source` map.
-// @spec CAP-08#6.3, CAP-05#6.2
+/// Weapon data table of a slot (`actor.weaponData1|2`) as a `source` map. An actor without
+/// items (a minion) reads its own weapon tables ([`crate::perform::ActorWeapons`]).
+// @spec CAP-08#6.3, CAP-05#6.2, CAP-07#4.3
 fn weapon_source(env: &Env<'_>, slot: &str, class_id: Option<u32>) -> Option<BTreeMap<String, f64>> {
+    if let Some(aw) = &env.actor_weapons {
+        return if slot == "Weapon 1" { aw.data1.clone() } else { None };
+    }
     let item = env.item(slot);
     match item.and_then(|s| s.item.weapon_data.as_ref()) {
         Some(w) => {
@@ -686,6 +696,14 @@ fn reserved_and_curse_mods(off: &mut Off<'_, '_>, scfg: &OCfg) {
 /// Port of `calcs.offence(env, env.player, mainSkill)` for one active skill.
 // @spec CAP-08#6.3, CAP-08#6.1, CAP-08#6.9, CAP-08#5, CAP-08#8
 pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>) -> OffenceResult {
+    offence_on(env, config, cat, skill, class_id, Output::default())
+}
+
+/// `calcs.offence` run on an actor `output` table that already holds `prior` (not cleared
+/// first), as `calcFullDPS` does for a minion's Infernal Legion derived actor: the top-level
+/// fields PoB2 only computes when absent (`if not output.CritEffect`) keep their prior values.
+// @spec CAP-08#6.3, CAP-07#4.4
+pub fn offence_on<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>, prior: Output) -> OffenceResult {
     let flags = skill.skill_flags.clone();
     let data = skill.skill_data.clone();
     let mut off = Off {
@@ -695,7 +713,7 @@ pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, sk
         skill,
         flags,
         data,
-        o: [Output::default(), Output::default(), Output::default()],
+        o: [prior, Output::default(), Output::default()],
         passes: Vec::new(),
         conv: ConversionTable::default(),
         gain: [[0.0; 5]; 5],
@@ -768,10 +786,12 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
                     Some(pob2_mods::lit::Lit::Bool(b)) => Some(if *b { 1.0 } else { 0.0 }),
                     _ => None,
                 };
-                if let (Some(k), Some(n)) = (key, val) {
+                if let (Some(k), Some(n)) = (key.clone(), val) {
                     let merge_max = t.get("merge").and_then(|m| m.as_str()) == Some("MAX");
                     let cur = off.data.get(&k).copied();
                     off.data.insert(k, if merge_max { f64::max(n, cur.unwrap_or(0.0)) } else { n });
+                } else if let (Some(k), Some(text)) = (key, crate::skills::payload_str(&v, "value")) {
+                    off.skill.skill_data_str.insert(k, text);
                 }
             }
         }
@@ -802,6 +822,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
         let m = off.ecalc_mod(Some(&scfg), &["BuffExpireFaster"]);
         off.debuff_duration_mult = 1.0 / f64::max(off.misc("BuffExpirationSlowCap"), m);
     }
+    minion_and_totem_stats(off, &scfg);
     durations(off, &scfg);
     cooldown(off, &scfg);
     costs(off, &scfg);
@@ -844,7 +865,10 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
                 let u = env.game.combat.unarmed.get(&class_id.unwrap_or(0).to_string()).copied().unwrap_or_default();
                 source = BTreeMap::from([("AttackRate".into(), u.attack_rate), ("CritChance".into(), u.crit_chance), ("PhysicalMin".into(), u.physical_min), ("PhysicalMax".into(), u.physical_max)]);
             }
-            let has_type = env.item(slot).and_then(|s| s.item.weapon_data.as_ref()).is_some();
+            let has_type = match &env.actor_weapons {
+                Some(aw) => slot == "Weapon 1" && aw.data1.is_some(),
+                None => env.item(slot).and_then(|s| s.item.weapon_data.as_ref()).is_some(),
+            };
             if let (Some(c), true) = (crit_override, has_type) {
                 source.insert("CritChance".into(), c);
             }
@@ -1469,6 +1493,90 @@ fn random_gains(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
 }
 
+/// `getTotemBaseStats(activeSkill).skillLevel`: the summoning skill's level for `SummonsTotem`
+/// / innate `UsedByTotem` skills, else the level of the first (non-superseded) support that adds
+/// `UsedByTotem`.
+// @spec CAP-07#4.1, CAP-06#6.5
+fn totem_base(off: &Off<'_, '_>) -> (Option<u32>, Option<f64>) {
+    let eff = off.skill.effect;
+    let types = &off.cat.skill_types;
+    if off.has_type("SummonsTotem") || (off.has_type("UsedByTotem") && types.has(&eff.skill_types, "UsedByTotem")) {
+        return (Some(off.skill.level), eff.skill_totem_id);
+    }
+    let Some(used_by_totem) = types.id("UsedByTotem") else { return (None, None) };
+    for s in off.skill.supports.iter().filter(|s| !s.superseded) {
+        if let Some(se) = off.cat.effect(&s.effect_id).filter(|se| se.add_skill_types.contains(&used_by_totem)) {
+            return (Some(s.level), se.skill_totem_id);
+        }
+    }
+    (None, None)
+}
+
+/// Skill type stats of minion and totem skills (CalcOffence "Calculate skill type stats"):
+/// `ActiveMinionLimit` / `SummonedMinionsPerCast` of a minion skill, and the totem placement,
+/// limit, `TotemsSummoned`, `TotemLife` / ES / block / armour outputs of a totem skill
+/// (`skillData.totemLevel = minionLevelTable[totem base level] or 1`, `skillTotemId` from the
+/// effect, its totem base or the gem colour).
+// @spec CAP-07#4.1, CAP-07#6.4, CAP-08#6.3
+fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
+    if off.flag("minion") {
+        let limit = off.skill.minion.as_deref().and_then(|id| off.cat.template(id)).and_then(|t| t.limit.clone());
+        if let Some(limit) = limit {
+            let val = |off: &Off<'_, '_>, name: &str| {
+                let base = off.sum(ModKind::Base, scfg, &[name]);
+                if base != 0.0 {
+                    base * off.calc_mod(scfg, &[name])
+                } else {
+                    0.0
+                }
+            };
+            let ov = off.env.override_num(&[&limit]);
+            let v = ov.unwrap_or_else(|| val(off, &limit) + val(off, "ActiveMinionLimit"));
+            off.o[0].set("ActiveMinionLimit", libm::floor(v));
+        }
+        let per_cast = {
+            let base = off.sum(ModKind::Base, scfg, &["MinionPerCastCount"]);
+            if base != 0.0 {
+                libm::floor(base * off.calc_mod(scfg, &["MinionPerCastCount"]))
+            } else {
+                0.0
+            }
+        };
+        off.o[0].set("SummonedMinionsPerCast", if per_cast == 0.0 { 1.0 } else { per_cast });
+    }
+    if !off.flag("totem") {
+        return;
+    }
+    let (base_level, base_totem_id) = totem_base(off);
+    let tables = &off.env.game.minion;
+    let totem_level = base_level.and_then(|l| tables.level_for_gem(l)).unwrap_or(1.0);
+    off.data.insert("totemLevel".into(), totem_level);
+    let totem_id = off.skill.effect.skill_totem_id.or(base_totem_id).unwrap_or(match off.skill.effect.color {
+        Some(2.0) => 2.0,
+        Some(3.0) => 3.0,
+        _ => 1.0,
+    });
+    let place = if off.flag("ballista") { "BallistaPlacementTime" } else { "TotemPlacementTime" };
+    let base_speed = 1.0 / off.sum(ModKind::Base, scfg, &[place]);
+    let tps = base_speed * off.calc_mod(scfg, &["TotemPlacementSpeed"]) * off.env.output.num("ActionSpeedMod");
+    off.o[0].set("TotemPlacementSpeed", tps);
+    off.o[0].set("TotemPlacementTime", 1.0 / tps);
+    let limit = off.override_q(scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]).unwrap_or_else(|| off.sum(ModKind::Base, scfg, &["ActiveTotemLimit", "ActiveBallistaLimit"]));
+    off.o[0].set("ActiveTotemLimit", limit);
+    off.o[0].set("TotemsSummoned", off.env.override_num(&["TotemsSummoned"]).unwrap_or(limit));
+    let life_mod = off.calc_mod(scfg, &["TotemLife"]);
+    off.o[0].set("TotemLifeMod", life_mod);
+    let mult = tables.totem_life_mult.get(&(totem_id as u32)).copied().unwrap_or(f64::NAN);
+    let life = round0(libm::floor(crate::constants::CombatData::at(&tables.ally_life, totem_level) * mult) * life_mod);
+    off.o[0].set("TotemLife", life);
+    off.o[0].set("TotemLevel", totem_level);
+    off.o[0].set("SkillTotemId", totem_id);
+    for k in ["TotemEnergyShield", "TotemBlockChance", "TotemArmour"] {
+        let v = off.sum(ModKind::Base, scfg, &[k]);
+        off.o[0].set(k, v);
+    }
+}
+
 /// Skill duration outputs (`Duration`, `DurationSecondary`), tick-rounded.
 // @spec CAP-08#6.3, CAP-08#6.9
 fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
@@ -1500,6 +1608,10 @@ fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
         }
         off.o[0].set("DurationSecondary", libm::ceil(d * tick) / tick);
     }
+    let tdm = f64::max(off.calc_mod(scfg, &["TotemDuration"]), 0.0);
+    off.o[0].set("TotemDurationMod", tdm);
+    let tbase = off.sum(ModKind::Base, scfg, &["TotemDuration"]);
+    off.o[0].set("TotemDuration", libm::ceil(tbase * tdm * tick) / tick);
 }
 
 /// Cooldown (`calcSkillCooldown`) for skills with a cooldown or added `CooldownRecovery`.
@@ -1584,9 +1696,11 @@ fn hit_and_speed(off: &mut Off<'_, '_>) {
         off.skill.skill_mod_db.set_condition(&cond, accuracy > life);
 
         // Attack / cast rate.
+        // `grantedEffect.castTime == 0`: an effect without a cast time (Lua `nil`, e.g. Infernal
+        // Legion) is not 0 and falls through to `timeOverride`.
         let cast_time = off.skill.effect.cast_time.unwrap_or(0.0);
         let reps = off.o[0].get("Repeats").unwrap_or(1.0);
-        if cast_time == 0.0 && off.sd("castTimeOverride").is_none() && !off.sd_true("triggered") {
+        if off.skill.effect.cast_time == Some(0.0) && off.sd("castTimeOverride").is_none() && !off.sd_true("triggered") {
             off.o[p].set("Time", 0.0);
             off.o[p].set("Speed", 0.0);
         } else if let Some(t) = off.sd("timeOverride") {
@@ -1628,7 +1742,7 @@ fn hit_and_speed(off: &mut Off<'_, '_>) {
                     }
                 }
             } else {
-                off.sd("castTimeOverride").unwrap_or(if cast_time != 0.0 { cast_time } else { 1.0 }) + off.sum(ModKind::Base, cfg, &["Speed"])
+                off.sd("castTimeOverride").or(off.skill.effect.cast_time).unwrap_or(1.0) + off.sum(ModKind::Base, cfg, &["Speed"])
             };
             let more = off.more(cfg, &["Speed"]);
             off.o[p].set("Repeats", reps);
@@ -2354,6 +2468,12 @@ fn dot_and_combined(off: &mut Off<'_, '_>) {
         off.o[0].set("TotalDot", instance);
     }
     cost_per_second(off, &scfg);
+    // `pseudoHitAilment`: the notional hit only seeds its ailment (already derived above).
+    if off.skill.skill_data_str.contains_key("pseudoHitAilment") {
+        for k in ["AverageDamage", "AverageHit", "TotalDPS"] {
+            off.o[0].set(k, 0.0);
+        }
+    }
     // Combined DPS.
     let show_avg = off.sd_true("showAverage");
     let base_dps = if show_avg { off.o[0].num("AverageDamage") } else { off.o[0].num("TotalDPS") };

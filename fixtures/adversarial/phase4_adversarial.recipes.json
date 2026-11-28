@@ -1,0 +1,803 @@
+{
+  "schema": "pob2-phase4-recipes/1",
+  "about": "Red-team unseen Phase 4 builds (CAP-12 §6.1 synthetic micro-builds) for minions, spectres, companions, totems, Infernal Legion and minion inheritance (CAP-07). Built through PoB2's own APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup; 'Spectre: <name>' / 'Companion: <name>' resolve the template by its unique display name; gem setting minionSkillId sets the minion main skill via phase4_probe.construct) and saved with build:SaveDB as fixtures/adversarial/<id>.xml. Variants re-load the XML and change one thing (boss preset, config input, custom modifiers, Full DPS membership) before evaluating every listed socket group as the main skill.",
+  "builds": [
+    {
+      "id": "p4_01_skeletons_supports_levels",
+      "intent": "Skeletal Warrior / Sniper / Frost Mage / Storm Mage / Reaver, Raise Zombie and Raging Spirits with real PoE2 0.5 minion supports (Feeding Frenzy I, Minion Mastery, Brutality I, Muster, Elemental Army, Concentrated Area, Hulking Minions, Meat Shield I, Minion Pact I) at gem levels 1, 20, 30, 40 and 45. minionLevelTable has 40 rows (gem 1..40 -> minion 2..80). PoB2 caps every gem at its 40 level rows (CalcTools: level = min(#grantedEffect.levels, level)): the pasted level-45 Reaver evaluates as gem 40 -> minion 80, and the gem_level_plus1 variant's '+1 to Level of all Minion Skills' raises the gems below 40 by one (1 -> 2, 20 -> 21/22, 30 -> 31; minion level 2 x gem level) while the level-40 Storm Mage and Reaver stay at gem 40 -> minion 80. No real build reaches the level-1 fallback (minion.level_table_exhausted); phase4_templates.oracle.json reaches it through the template sweep's minionLevelTable patch (level 'exhausted').",
+      "traps": [
+        "minion level = minionLevelTable[gem level], 40 rows (2..80)",
+        "gem level is capped at the gem's 40 level rows: pasted 45 -> 40 -> minion 80",
+        "+N to Level of all Minion Skills raises gems below 40 only; gem 40 stays 40 (minion 80, table never exhausted)",
+        "level-1 fallback (level_table_exhausted) only via the template sweep's minionLevelTable patch",
+        "Life BASE = floor(monsterAllyLifeTable[level] x template life)",
+        "minion skill level = highest levels row with levelRequirement <= minion level",
+        "support rejections recorded per minion skill (Minion Pact on a non-matching skill)",
+        "Raging Spirits / Raise Zombie templates differ from skeleton templates"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "minion",
+              "count": 4,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Skeletal Warrior",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 20/0  1\nFeeding Frenzy I 1/0  1\nMinion Mastery 1/0  1\nBrutality I 1/0  1"
+          },
+          {
+            "label": "Skeletal Sniper L1",
+            "includeInFullDPS": false,
+            "text": "Skeletal Sniper 1/0  1\nMuster 1/0  1"
+          },
+          {
+            "label": "Skeletal Frost Mage L30",
+            "includeInFullDPS": false,
+            "text": "Skeletal Frost Mage 30/0  1\nElemental Army 1/0  1\nConcentrated Area 1/0  1"
+          },
+          {
+            "label": "Skeletal Storm Mage L40",
+            "includeInFullDPS": false,
+            "text": "Skeletal Storm Mage 40/0  1"
+          },
+          {
+            "label": "Skeletal Reaver L45",
+            "includeInFullDPS": false,
+            "text": "Skeletal Reaver 45/0  1\nHulking Minions 1/0  1"
+          },
+          {
+            "label": "Raise Zombie",
+            "includeInFullDPS": false,
+            "text": "Raise Zombie 20/0  1\nMeat Shield I 1/0  1\nHulking Minions 1/0  1"
+          },
+          {
+            "label": "Raging Spirits",
+            "includeInFullDPS": false,
+            "text": "Raging Spirits 20/0  1\nMinion Pact I 1/0  1"
+          }
+        ],
+        "main": "Skeletal Warrior"
+      },
+      "evaluate": [
+        "Skeletal Warrior",
+        "Skeletal Sniper L1",
+        "Skeletal Frost Mage L30",
+        "Skeletal Storm Mage L40",
+        "Skeletal Reaver L45",
+        "Raise Zombie",
+        "Raging Spirits"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "minion_life_damage",
+          "custom_mods": "Minions have 30% increased maximum Life\nMinions deal 40% increased Damage"
+        },
+        {
+          "id": "gem_level_plus1",
+          "custom_mods": "+1 to Level of all Minion Skills",
+          "about": "+1 to Level of all Minion Skills: gems 1/20/30 -> 2/21-22/31 (minion level +2); gems already at the 40-row cap (Storm Mage 40, Reaver 45 -> 40) stay at gem 40 -> minion 80"
+        }
+      ]
+    },
+    {
+      "id": "p4_02_spectres_templates_skills",
+      "intent": "Unique-name non-moonlaif spectres: The Punished and Blackblooded Proboscite (the only two Spectres.lua templates without baseDamageIgnoresAttackSpeed, so base damage is multiplied by attackTime), Lightless Moray (energyShield 0.1 + armour 0.25, companionFireResist 50), Pyromushroom Cultivator (ES 0.2 + armour), Courtesan (ES 0.2 + evasion 0.2); gem levels 20/30/40 -> minion 40/60/80. Checks hiddenDamageFixup, monsterDamageTable base damage, flat spectreReservation and the monster skill list / resolved main skill.",
+      "traps": [
+        "base damage x attackTime unless baseDamageIgnoresAttackSpeed",
+        "hiddenDamageFixup = round(allyTable/monsterTable x 1.25, 2) - 1 (Damage MORE 'Hidden Level Scaling')",
+        "LifeConvertToEnergyShield BASE = energyShield x 100",
+        "Armour/Evasion = round(table[level] x multiplier)",
+        "spectreReservation flat Spirit per spectre",
+        "spectre skills re-sourced 'Spectre: <skill> - <monster>'",
+        "paste resolves the spectre by display name (unique names only)"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "The Punished",
+            "includeInFullDPS": true,
+            "text": "Spectre: The Punished 20/0  1"
+          },
+          {
+            "label": "Blackblooded Proboscite",
+            "includeInFullDPS": false,
+            "text": "Spectre: Blackblooded Proboscite 20/0  1"
+          },
+          {
+            "label": "Lightless Moray",
+            "includeInFullDPS": false,
+            "text": "Spectre: Lightless Moray 30/0  1\nMinion Mastery 1/0  1"
+          },
+          {
+            "label": "Pyromushroom Cultivator",
+            "includeInFullDPS": false,
+            "text": "Spectre: Pyromushroom Cultivator 20/0  1"
+          },
+          {
+            "label": "Courtesan",
+            "includeInFullDPS": false,
+            "text": "Spectre: Courtesan 40/0  1"
+          }
+        ],
+        "main": "The Punished"
+      },
+      "evaluate": [
+        "The Punished",
+        "Blackblooded Proboscite",
+        "Lightless Moray",
+        "Pyromushroom Cultivator",
+        "Courtesan"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "minion_damage_speed",
+          "custom_mods": "Minions deal 50% increased Damage\nMinions have 20% increased Attack and Cast Speed"
+        },
+        {
+          "id": "minion_defences",
+          "custom_mods": "Minions have 40% increased maximum Energy Shield\nMinions have +500 to Armour\nMinions have 30% increased Evasion Rating"
+        }
+      ]
+    },
+    {
+      "id": "p4_03_infernal_legion_tiers",
+      "intent": "Infernal Legion I / II / III on Skeletal Warrior / Brute / Reaver and a Lightless Moray spectre, IL III with InfernalLegion as the minion main skill (no derived actor), IL on a Brutus' Brain group (MinionsAreUndamagable added -> IL excluded), and a Brine Maiden companion carrying Infernal Legion I then Catha's Brilliance (shared gemFamily InfernalLegion: only one applies). II/III add +20% minion fire resistance; the self-burn FireDegen is an ordinary minion degen and the ignite base reads undamaged Life.",
+      "traps": [
+        "IL I/II/III radius 15/20/20; II/III +20% minion fire resist",
+        "FireDegen = 600%/min of max Life (PerStat Life div 6000, GlobalEffect Buff) vs minion Life regen",
+        "IL derived actor id '<skill> (Infernal Legion)', count 1, hits zeroed, IgniteDPS only",
+        "IL as minion main skill: no separate derived actor",
+        "Brutus' Brain adds MinionsAreUndamagable -> IL excludeSkillTypes rejects it",
+        "Catha's Brilliance and IL share gemFamily InfernalLegion",
+        "IL crit INC halved (-0.5 x Sum) in the native hook"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "IL I Warriors",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 20/0  1\nInfernal Legion I 1/0  1"
+          },
+          {
+            "label": "IL II Brutes",
+            "includeInFullDPS": false,
+            "text": "Skeletal Brute 20/0  1\nInfernal Legion II 1/0  1"
+          },
+          {
+            "label": "IL III Reavers",
+            "includeInFullDPS": false,
+            "text": "Skeletal Reaver 20/0  1\nInfernal Legion III 1/0  1"
+          },
+          {
+            "label": "IL II Moray",
+            "includeInFullDPS": false,
+            "text": "Spectre: Lightless Moray 20/0  1\nInfernal Legion II 1/0  1"
+          },
+          {
+            "label": "IL Main Skill",
+            "includeInFullDPS": false,
+            "text": "Skeletal Warrior 20/0  1\nInfernal Legion III 1/0  1",
+            "gems": [
+              {
+                "gem": 1,
+                "minionSkillId": "InfernalLegion"
+              }
+            ]
+          },
+          {
+            "label": "IL Brutus",
+            "includeInFullDPS": false,
+            "text": "Skeletal Sniper 20/0  1\nBrutus' Brain 1/0  1\nInfernal Legion I 1/0  1"
+          },
+          {
+            "label": "Catha Companion",
+            "includeInFullDPS": false,
+            "text": "Companion: Brine Maiden 20/0  1\nInfernal Legion I 1/0  1\nCatha's Brilliance 1/0  1"
+          }
+        ],
+        "main": "IL I Warriors"
+      },
+      "evaluate": [
+        "IL I Warriors",
+        "IL II Brutes",
+        "IL III Reavers",
+        "IL II Moray",
+        "IL Main Skill",
+        "IL Brutus",
+        "Catha Companion"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "minion_fire_res_life",
+          "custom_mods": "Minions have +30% to Fire Resistance\nMinions have 25% increased maximum Life"
+        },
+        {
+          "id": "minion_regen",
+          "custom_mods": "Minions Regenerate 3% of maximum Life per second"
+        }
+      ]
+    },
+    {
+      "id": "p4_04_minion_inheritance",
+      "intent": "Inheritance sources (CAP-07 §6.3) on one tree: Necromantic Talisman (node 39935) moves the amulet's Strength / Dexterity / maximum Life / resist / attack speed mods to the minions; 'Your Strength/Dexterity is added to your Minions' (round(val)), 'Half of your Strength', 'Companions gain your Strength/Dexterity'; global MinionModifier ('Minions have ...'), type-filtered MinionModifier ('Raised Zombies have', 'Companions have', and 'Skeletons have' whose SkillName 'Summon Skeletons' matches no PoB2 0.5 skill); 'Allies in your Presence' lines (ExtraAura onlyAllies). Each variant replaces the custom-modifier block, toggling one source.",
+      "traps": [
+        "Talisman: amulet mods go to minions, not the player",
+        "StrengthAddedToMinions = round(val(Str)); HalfStrengthAddedToMinions = round(val(Str) x 0.5)",
+        "DexterityAddedToCompanions only on CreatesCompanion skills",
+        "MinionModifier type filter: SkillName Raise Zombie / SkillType CreatesCompanion",
+        "'Skeletons have' targets SkillName 'Summon Skeletons' (absent in PoB2 0.5) -> no effect",
+        "Allies in your Presence -> ExtraAura onlyAllies reaches every friendly minion (no distance model)",
+        "MinionAccuracyEqualsAccuracy has no mod text in this fork: minions keep CannotBeEvaded"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "id": 39935
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nTalisman Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+30 to Strength\n+25 to Dexterity\n20% increased maximum Life\n+15% to all Elemental Resistances\n10% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nBrawn Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+40 to Strength\n+40 to Dexterity\n+60 to Spirit"
+            },
+            {
+              "op": "custom_mods",
+              "text": "Your Strength is added to your Minions\nYour Dexterity is added to your Minions\nCompanions gain your Strength\nMinions have 25% increased maximum Life\nRaised Zombies have +30% to Chaos Resistance\nCompanions have 40% increased maximum Life\nSkeletons have 50% increased Damage\nAllies in your Presence deal 30% increased Damage\nAllies in your Presence have +20% to all Elemental Resistances"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Skeletal Warrior",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 20/0  1"
+          },
+          {
+            "label": "Raise Zombie",
+            "includeInFullDPS": false,
+            "text": "Raise Zombie 20/0  1"
+          },
+          {
+            "label": "Bramble Ape",
+            "includeInFullDPS": false,
+            "text": "Companion: Bramble Ape 20/0  1"
+          },
+          {
+            "label": "Lightless Moray",
+            "includeInFullDPS": false,
+            "text": "Spectre: Lightless Moray 20/0  1"
+          }
+        ],
+        "main": "Skeletal Warrior"
+      },
+      "evaluate": [
+        "Skeletal Warrior",
+        "Raise Zombie",
+        "Bramble Ape",
+        "Lightless Moray"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "talisman_only",
+          "custom_mods": ""
+        },
+        {
+          "id": "half_strength",
+          "custom_mods": "Half of your Strength is added to your Minions"
+        },
+        {
+          "id": "companion_attributes",
+          "custom_mods": "Companions gain your Strength\nCompanions gain your Dexterity"
+        },
+        {
+          "id": "presence_only",
+          "custom_mods": "Allies in your Presence deal 30% increased Damage\nAllies in your Presence have +20% to all Elemental Resistances"
+        },
+        {
+          "id": "type_filtered_only",
+          "custom_mods": "Raised Zombies have +30% to Chaos Resistance\nCompanions have 40% increased maximum Life\nSkeletons have 50% increased Damage"
+        }
+      ]
+    },
+    {
+      "id": "p4_05_companion_and_totem",
+      "intent": "Companions and totems on a crossbow Mercenary: Brine Maiden (companionColdResist 50, ES 0.1, percent companionReservation 33.3) and Cerberic Bat companions (companion*Resist fields, monster-damage table, hiddenDamageFixup), 'Companions gain your Dexterity', 'Companions have +X% to all Elemental Resistances', the companion Life pool for 'taken from your Damageable Companion's Life before you' (TotalCompanionLife), and Artillery Ballista (crossbow ballista) + Shockwave Totem as totem main skills (totemLevel = minionLevelTable[gem level]).",
+      "traps": [
+        "companions (summonBeast) use companion*Resist, not the spectre resists",
+        "companionReservation is percent of Spirit",
+        "TotalCompanionLife sums damageable companions only",
+        "DexterityAddedToCompanions",
+        "totemLevel = minionLevelTable[totem gem level]",
+        "ballista vs ground totem limits"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Mercenary",
+          "level": 85,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nBolt Thrower\nSturdy Crossbow\nQuality: 0\nImplicits: 0\nAdds 10 to 20 Physical Damage\n15% increased Attack Speed"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nBeast Coat\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Dexterity\n+80 to Spirit"
+            },
+            {
+              "op": "custom_mods",
+              "text": "Companions gain your Dexterity\nCompanions have +20% to all Elemental Resistances\n15% of Damage from Hits is taken from your Damageable Companion's Life before you"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Artillery Ballista",
+            "includeInFullDPS": true,
+            "text": "Artillery Ballista 20/0  1"
+          },
+          {
+            "label": "Shockwave Totem",
+            "includeInFullDPS": false,
+            "text": "Shockwave Totem 20/0  1"
+          },
+          {
+            "label": "Brine Maiden",
+            "includeInFullDPS": false,
+            "text": "Companion: Brine Maiden 20/0  1\nMinion Mastery 1/0  1"
+          },
+          {
+            "label": "Cerberic Bat",
+            "includeInFullDPS": false,
+            "text": "Companion: Cerberic Bat 16/0  1"
+          }
+        ],
+        "main": "Artillery Ballista"
+      },
+      "evaluate": [
+        "Artillery Ballista",
+        "Shockwave Totem",
+        "Brine Maiden",
+        "Cerberic Bat"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "reservation_efficiency",
+          "custom_mods": "Companions gain your Dexterity\n20% increased Spirit Reservation Efficiency\n15% of Damage from Hits is taken from your Damageable Companion's Life before you"
+        },
+        {
+          "id": "totem_defences",
+          "custom_mods": "Totems gain +20% to all Elemental Resistances\n30% increased Totem Life\n15% of Damage from Hits is taken from your Damageable Companion's Life before you"
+        }
+      ]
+    },
+    {
+      "id": "p4_06_multi_minion_weapon_sets",
+      "intent": "Several minion groups at once: two Skeletal Warrior groups with different supports (separate actors and counts), a Skeletal Warrior group and a Courtesan spectre bound to Weapon Set II (evaluating them flips the env), a Lightless Moray spectre and a Bramble Ape companion, with 'taken from your Spectres' Life before you' / 'Damageable Companion's Life' so TotalSpectreLife / TotalCompanionLife sum every eligible group. Variants put every group in Full DPS ('all') to check the index-ordered roll-up.",
+      "traps": [
+        "two groups, same minion type: separate actors, separate counts",
+        "Set II-only minion group: env flips to weapon set 2 when evaluated",
+        "TotalSpectreLife = sum of spectre Life (damageable only), TotalCompanionLife likewise",
+        "Full DPS 'all': every minion group adds TotalDPS x count in socket-group order",
+        "sceptre-granted Skeletal Warrior group from the Set I sceptre"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1 Swap",
+              "raw": "Rarity: RARE\nSwap Rattle\nRattling Sceptre\nQuality: 0\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n+30 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            },
+            {
+              "op": "custom_mods",
+              "text": "20% of Damage from Hits is taken from your Spectres' Life before you\n15% of Damage from Hits is taken from your Damageable Companion's Life before you"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Warriors A",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 20/0  1\nBrutality I 1/0  1"
+          },
+          {
+            "label": "Warriors B",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 20/0  2\nFeeding Frenzy I 1/0  1\nMinion Mastery 1/0  1"
+          },
+          {
+            "label": "Warriors Set II",
+            "includeInFullDPS": true,
+            "text": "Weapon Set: Set 2\nSkeletal Warrior 18/0  1\nMuster 1/0  1"
+          },
+          {
+            "label": "Lightless Moray",
+            "includeInFullDPS": true,
+            "text": "Spectre: Lightless Moray 20/0  1"
+          },
+          {
+            "label": "Courtesan Set II",
+            "includeInFullDPS": false,
+            "text": "Weapon Set: Set 2\nSpectre: Courtesan 20/0  1"
+          },
+          {
+            "label": "Bramble Ape",
+            "includeInFullDPS": false,
+            "text": "Companion: Bramble Ape 20/0  1"
+          }
+        ],
+        "main": "Warriors A"
+      },
+      "evaluate": [
+        "Warriors A",
+        "Warriors B",
+        "Warriors Set II",
+        "Lightless Moray",
+        "Courtesan Set II",
+        "Bramble Ape"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "fulldps_all",
+          "fulldps": "all"
+        },
+        {
+          "id": "fulldps_saved_uber",
+          "preset": "uber",
+          "fulldps": "saved"
+        },
+        {
+          "id": "no_pools",
+          "custom_mods": ""
+        }
+      ]
+    },
+    {
+      "id": "p4_07_minion_debuffs_offerings",
+      "intent": "Minion offence against a debuffed enemy: Skeletal Reaver (Minion Mastery) and Lightless Moray spectre with minion crit / poison / bleed lines, Pain Offering buffing minions, Vulnerability and Elemental Weakness curses, enemy Shock (configured effect), Withered stacks and exposure config; boss presets scale curse / exposure effect.",
+      "traps": [
+        "Pain Offering buff reaches minions (CAP-06 coupling)",
+        "enemy curses / exposure / shock / withered apply to minion hits",
+        "minion ailment chance from MinionModifier (poison) and crit lines",
+        "boss CurseEffectOnSelf / ExposureEffectOnSelf",
+        "minion crit chance x CritMultiplier BASE 100 (30 + 70)"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Lich",
+          "level": 90,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            },
+            {
+              "op": "custom_mods",
+              "text": "Minions have 30% increased Critical Hit Chance\nMinions have +20% to Critical Damage Bonus\nMinions have 40% chance to Poison Enemies on Hit\nMinions have 25% chance to inflict Bleeding on Hit"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Skeletal Reaver",
+            "includeInFullDPS": true,
+            "text": "Skeletal Reaver 20/0  1\nMinion Mastery 1/0  1"
+          },
+          {
+            "label": "Lightless Moray",
+            "includeInFullDPS": false,
+            "text": "Spectre: Lightless Moray 20/0  1"
+          },
+          {
+            "label": "Pain Offering",
+            "includeInFullDPS": false,
+            "text": "Pain Offering 20/0  1"
+          },
+          {
+            "label": "Vulnerability",
+            "includeInFullDPS": false,
+            "text": "Vulnerability 20/0  1"
+          },
+          {
+            "label": "Elemental Weakness",
+            "includeInFullDPS": false,
+            "text": "Elemental Weakness 20/0  1"
+          }
+        ],
+        "main": "Skeletal Reaver"
+      },
+      "evaluate": [
+        "Skeletal Reaver",
+        "Lightless Moray"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "debuffed_enemy",
+          "config": {
+            "conditionEnemyShocked": true,
+            "conditionShockEffect": 30,
+            "multiplierWitheredStackCount": 10,
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyFireExposure": true
+          }
+        },
+        {
+          "id": "debuffed_enemy_pinnacle",
+          "preset": "pinnacle",
+          "config": {
+            "conditionEnemyShocked": true,
+            "conditionShockEffect": 30,
+            "multiplierWitheredStackCount": 10
+          }
+        },
+        {
+          "id": "no_minion_mods",
+          "custom_mods": ""
+        }
+      ]
+    },
+    {
+      "id": "p4_08_minion_level_sources",
+      "intent": "Minion level sources and clamps: Skeletal Warrior 38, Bogfelled Commoner spectre 39 and Raise Zombie 40 with '+2 to Level of all Minion Skills'. PoB2 caps the boosted gem level at the gem's 40 level rows, so saved gives gem 40 -> minion 80 for all three (38 + 2 = 40; 39 + 2 and 40 + 2 clamp to 40); no_level_mod removes the mod (gems 38/39/40 -> minions 76/78/80) and level_plus5 raises it to +5 (all clamp to gem 40 -> minion 80). The level table is never exhausted by level mods; the level-1 fallback (minion.level_table_exhausted) is reached only by the template sweep's minionLevelTable patch in phase4_templates.oracle.json.",
+      "traps": [
+        "GemProperty level mods raise gem level before minionLevelTable lookup",
+        "boosted gem level clamps to the gem's 40 level rows (CalcTools) -> minion level 80, never level 1",
+        "spectre hiddenDamageFixup recomputed at the new level",
+        "minion skill level row re-selected at the new minion level"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+            },
+            {
+              "op": "custom_mods",
+              "text": "+2 to Level of all Minion Skills"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Warrior L38",
+            "includeInFullDPS": true,
+            "text": "Skeletal Warrior 38/0  1"
+          },
+          {
+            "label": "Bogfelled L39",
+            "includeInFullDPS": false,
+            "text": "Spectre: Bogfelled Commoner 39/0  1"
+          },
+          {
+            "label": "Zombie L40",
+            "includeInFullDPS": false,
+            "text": "Raise Zombie 40/0  1"
+          }
+        ],
+        "main": "Warrior L38"
+      },
+      "evaluate": [
+        "Warrior L38",
+        "Bogfelled L39",
+        "Zombie L40"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "no_level_mod",
+          "custom_mods": "",
+          "about": "no level mod: gems 38/39/40 -> minions 76/78/80"
+        },
+        {
+          "id": "level_plus5",
+          "custom_mods": "+5 to Level of all Minion Skills",
+          "about": "+5 to Level of all Minion Skills: 43/44/45 clamp to gem 40 -> minion 80"
+        }
+      ]
+    }
+  ]
+}

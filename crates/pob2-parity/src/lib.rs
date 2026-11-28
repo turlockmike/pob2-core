@@ -1,4 +1,4 @@
-//! CAP-12 parity gate runner (Phases 0 to 3).
+//! CAP-12 parity gate runner (Phases 0 to 4).
 //!
 //! Drives the Rust engine in-process through the same RPC dispatcher every `pob2` transport uses
 //! ([`pob2_cli::Engine`]) and compares it with frozen oracle snapshots (`pob2-oracle-snapshot/1`):
@@ -29,12 +29,20 @@
 //!   every Phase 3 player / named / enemy / pool output and every per-group reservation at
 //!   `float` rel 1e-9 (equal ⇒ exact) — with a determinism check of their canonical facts.
 //!
+//! - **Phase 4** (README §3; [`phase4`]): the Phase 3 gate plus the minion / spectre / companion /
+//!   totem actors and the Infernal Legion derived actors of every Phase 4 oracle build (moonlaif
+//!   groups 1/3/4/7/8/10 and the eight `p4_*` adversarial builds) for every variant, and the
+//!   CAP-07 §10.4 template sweep (every minion / spectre / companion template at every swept
+//!   level) — `float` rel 1e-9 (equal ⇒ exact), ids / skill lists / base-row keys `exact` — with a
+//!   determinism check of the canonical facts of every case and every swept template.
+//!
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
 pub mod phase1;
 pub mod phase2;
 pub mod phase3;
+pub mod phase4;
 
 use pob2_cli::calc::{find_rules_dir, CalcData};
 use pob2_cli::{Engine, EngineOptions};
@@ -51,7 +59,7 @@ pub const HARNESS_VERSION: &str = concat!("pob2-parity/", env!("CARGO_PKG_VERSIO
 pub const SNAPSHOT_SCHEMA: &str = "pob2-oracle-snapshot/1";
 pub const CORPUS_SCHEMA: &str = "pob2-corpus/1";
 /// Highest phase whose gate this runner implements.
-pub const MAX_PHASE: u32 = 3;
+pub const MAX_PHASE: u32 = 4;
 /// Adversarial oracle file looked up beside the corpus (`<corpus dir>/adversarial/…`).
 pub const ADVERSARIAL_FILE: &str = "adversarial/phase1_adversarial.oracle.json";
 
@@ -84,6 +92,12 @@ pub struct Options {
     /// Phase 3 adversarial oracle (`pob2-oracle-phase3/1`); `None` = `<corpus dir>/`
     /// [`phase3::ADVERSARIAL3_FILE`] when present.
     pub adversarial3: Option<PathBuf>,
+    /// Phase 4 adversarial oracle (`pob2-oracle-phase4/1`); `None` = `<corpus dir>/`
+    /// [`phase4::ADVERSARIAL4_FILE`] when present.
+    pub adversarial4: Option<PathBuf>,
+    /// Phase 4 template-sweep oracle (`pob2-oracle-phase4/1`); `None` = `<corpus dir>/`
+    /// [`phase4::TEMPLATES4_FILE`] when present.
+    pub templates4: Option<PathBuf>,
 }
 
 /// A finished run.
@@ -323,9 +337,17 @@ fn query_value(q: &Value) -> Value {
 /// whether any run differed.
 // @spec CAP-12#7.1, CAP-12#7.2, CAP-11#7.3
 pub fn determinism_entry(label: &str, reference: &str, threads: usize, cases: usize, evaluations: usize, rerun: impl Fn() -> String + Sync) -> (ParityEntry, bool) {
-    let hb = rerun();
+    determinism_entry_with(label, reference, threads, cases, evaluations, |_| rerun())
+}
+
+/// [`determinism_entry`] whose `rerun(workers)` may spread one run over `workers` threads: the
+/// serial second run gets all `threads`, each of the `threads` concurrent runs gets 1 (never
+/// more than `threads` busy threads; every run still evaluates everything from scratch).
+// @spec CAP-12#7.1, CAP-12#7.2, CAP-11#7.3
+pub fn determinism_entry_with(label: &str, reference: &str, threads: usize, cases: usize, evaluations: usize, rerun: impl Fn(usize) -> String + Sync) -> (ParityEntry, bool) {
+    let hb = rerun(threads);
     let hn: BTreeSet<String> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..threads).map(|_| s.spawn(&rerun)).collect();
+        let hs: Vec<_> = (0..threads).map(|_| s.spawn(|| rerun(1))).collect();
         hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "error: thread panicked".to_owned())).collect()
     });
     let rn = if hn.len() == 1 { json!(hn.iter().next().cloned().unwrap_or_default()) } else { json!(hn.into_iter().collect::<Vec<_>>()) };
@@ -374,6 +396,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     let mut phase1_cases: Vec<phase1::Case> = Vec::new();
     let mut phase2_cases: Vec<phase2::Case> = Vec::new();
     let mut phase3_cases: Vec<phase2::Case> = Vec::new();
+    let mut phase4_cases: Vec<phase2::Case> = Vec::new();
     let variant = "saved";
     let target = Platform::current().target.unwrap_or_else(|| format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS));
 
@@ -406,15 +429,18 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         let member = load_member(format);
 
         // The structural queries compare with the Phase 0 snapshot (`pob2-oracle-snapshot/1`) at
-        // every phase; Phase 1 probes are read below. An entry gating at Phase 2 (3) has only its
-        // Phase 2 (3) snapshot (`pob2-oracle-phase2/1`, `pob2-oracle-phase3/1`, no structural
-        // queries): its header drives the coverage and determinism checks.
+        // every phase; Phase 1 probes are read below. An entry gating at Phase 2 (3, 4) has only
+        // its Phase 2 (3, 4) snapshot (`pob2-oracle-phase2/1`, `pob2-oracle-phase3/1`,
+        // `pob2-oracle-phase4/1`, no structural queries): its header drives the coverage and
+        // determinism checks.
         let base_phase: u32 = match gating {
             0 | 1 => 0,
             2 => 2,
-            _ => 3,
+            3 => 3,
+            _ => 4,
         };
         let base_schema = match base_phase {
+            4 => phase4::PHASE4_SCHEMA,
             3 => phase3::PHASE3_SCHEMA,
             2 => phase2::PHASE2_SCHEMA,
             _ => SNAPSHOT_SCHEMA,
@@ -482,7 +508,8 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                         0 => "`summary` DPS needs the CAP-08 calculation engine (gating from Phase 2); the Phase 0 gate covers the structural queries (CAP-12 §6.3 item 1)".to_owned(),
                         1 => format!("`{cmd}` with a main skill / Full DPS needs CAP-06 offence (gating from Phase 2); the Phase 1 gate covers the structural queries and the player pools / defence (phase1.* entries)"),
                         2 => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase 2 gate compares every main-skill offence / ailment output per group (phase2.* entries)"),
-                        p => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase {p} gate compares every main-skill offence / ailment output (phase2.* entries) and every buff / curse / charge / flask / regeneration / reservation output (phase3.* entries) per group"),
+                        3 => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase 3 gate compares every main-skill offence / ailment output (phase2.* entries) and every buff / curse / charge / flask / regeneration / reservation output (phase3.* entries) per group"),
+                        p => format!("`{cmd}` with Full DPS (`fulldps`) needs the Phase 5 Full DPS aggregation; the Phase {p} gate compares every main-skill offence / ailment output (phase2.* entries), every buff / curse / charge / flask / regeneration / reservation output (phase3.* entries) and every minion / derived actor / totem output (phase4.* entries) per group"),
                     } }));
                 continue;
             }
@@ -634,6 +661,30 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                 let fork = p3.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
                 let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
                 phase3_cases.extend(phase2::build_cases(&id, &p3, &text, &file_hash, want, fork, &pack)?);
+            }
+        }
+
+        // -- Phase 4 oracle of this entry ------------------------------------------
+        if o.phase >= 4 {
+            let p4_path = snapshot_path(e, &o.snapshots, &id, 4);
+            if e.pointer("/snapshots/4").is_some() || p4_path.is_file() {
+                let p4 = if base_phase == 4 { snap.clone() } else { read_json(&p4_path)? };
+                if p4.get("schema").and_then(Value::as_str) != Some(phase4::PHASE4_SCHEMA) {
+                    return Err(format!("{} is not {}", p4_path.display(), phase4::PHASE4_SCHEMA));
+                }
+                if p4.get("corpus_id").and_then(Value::as_str) != Some(id.as_str()) {
+                    return Err(format!("{} is for corpus id {}, not {id}", p4_path.display(), p4["corpus_id"]));
+                }
+                let p4_precision = p4.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+                precision = Some(precision.map_or(p4_precision, |p: u32| p.min(p4_precision)));
+                if base_phase != 4 {
+                    if let Some(t) = p4.get("capture_time").and_then(Value::as_str) {
+                        capture_times.push(json!({ "entry": id, "phase": 4, "capture_time": t }));
+                    }
+                }
+                let fork = p4.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
+                let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
+                phase4_cases.extend(phase2::build_cases(&id, &p4, &text, &file_hash, want, fork, &pack)?);
             }
         }
 
@@ -887,6 +938,104 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         });
     }
 
+    // -- Phase 4: adversarial builds and the template sweep end to end, determinism ----------
+    let mut phase4_summary = Value::Null;
+    if let (Some(calc), true) = (&calc, o.phase >= 4) {
+        let beside = |rel: &str| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(rel)).filter(|p| p.is_file());
+        let mut read_phase4 = |path: &Path, entry: &str| -> Result<Value, String> {
+            let v = read_json(path)?;
+            let p = v.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+            precision = Some(precision.map_or(p, |q: u32| q.min(p)));
+            if let Some(t) = v.get("capture_time").and_then(Value::as_str) {
+                capture_times.push(json!({ "entry": entry, "phase": 4, "capture_time": t }));
+            }
+            Ok(v)
+        };
+        let adv_path = o.adversarial4.clone().or_else(|| beside(phase4::ADVERSARIAL4_FILE));
+        if let Some(path) = &adv_path {
+            let adv = read_phase4(path, "adversarial")?;
+            phase4_cases.extend(phase4::adversarial_cases(&adv, &pack, |rel: &str| resolve(&o.corpus, rel))?);
+        }
+        let tpl_path = o.templates4.clone().or_else(|| beside(phase4::TEMPLATES4_FILE));
+        let sweep = match &tpl_path {
+            Some(path) => Some(phase4::sweep_from(&read_phase4(path, "templates")?, &pack, |rel: &str| resolve(&o.corpus, rel))?),
+            None => None,
+        };
+        if phase4_cases.is_empty() && sweep.is_none() {
+            return Err("no Phase 4 oracle found (corpus <id>.phase4.oracle.json snapshots, the Phase 4 adversarial file or the template-sweep file)".to_owned());
+        }
+        let first_entry = entries.len();
+        let mut reference = Vec::new();
+        for c in &phase4_cases {
+            let out = phase4::run_case(calc, &pack, &pack_fork, c);
+            extra_codes.extend(out.codes);
+            entries.extend(out.entries);
+            if let Ok(f) = &out.facts {
+                lane_hashes.push(OutputHash {
+                    entry: Some(c.corpus_id.clone()),
+                    variant: Some(c.variant.clone()),
+                    query: Some(json!("phase4.facts")),
+                    hash: sha256_hex(serde_json::to_string(f).unwrap_or_default().as_bytes()),
+                });
+            }
+            reference.push(out.facts);
+        }
+        let mut sweep_facts = Vec::new();
+        if let Some(s) = &sweep {
+            let out = phase4::run_sweep(calc, &pack, &pack_fork, s, o.threads.max(2));
+            extra_codes.extend(out.codes);
+            entries.extend(out.entries);
+            for (t, f) in s.sections.iter().flat_map(|sec| &sec.templates).zip(&out.facts) {
+                if let Ok(f) = f {
+                    lane_hashes.push(OutputHash {
+                        entry: Some(s.host_id.clone()),
+                        variant: Some("templates".into()),
+                        query: Some(json!({ "id": "phase4.templates.facts", "section": t.section, "template": t.id })),
+                        hash: sha256_hex(serde_json::to_string(f).unwrap_or_default().as_bytes()),
+                    });
+                }
+            }
+            sweep_facts = out.facts;
+        }
+        let comparisons = phase4::comparisons(&entries[first_entry..]);
+        // Determinism: 2 serial + N concurrent runs over every (build, variant, group) and every
+        // swept (template, level).
+        let threads = o.threads.max(2);
+        let ha = phase4::facts_hash(&reference, &sweep_facts);
+        let case_evaluations: usize = phase4_cases.iter().map(|c| c.groups.len()).sum();
+        let evaluations = case_evaluations + sweep.as_ref().map_or(0, phase4::Sweep::evaluations);
+        let det_cases = phase4_cases.len() + sweep.as_ref().map_or(0, phase4::Sweep::templates);
+        let (det, nondeterministic) =
+            determinism_entry_with("phase4", &ha, threads, det_cases, evaluations, |workers| phase4::all_facts_hash(calc, &pack, &phase4_cases, sweep.as_ref(), workers));
+        if nondeterministic {
+            lane_ok = false;
+            extra_codes.insert("parity.nondeterministic".into());
+        }
+        entries.push(det);
+        let builds: BTreeSet<&str> = phase4_cases.iter().map(|c| c.corpus_id.as_str()).collect();
+        let sections: Map<String, Value> =
+            sweep.as_ref().map(phase4::sweep_counts).unwrap_or_default().into_iter().map(|(k, (t, e))| (k, json!({ "templates": t, "evaluations": e }))).collect();
+        phase4_summary = json!({
+            "cases": phase4_cases.len(),
+            "evaluations": case_evaluations,
+            "builds": builds.len(),
+            "build_ids": builds,
+            "oracle_values": phase4::oracle_values(&phase4_cases),
+            "adversarial": adv_path.map(|p| p.display().to_string()),
+            "templates": sweep.as_ref().map(|s| json!({
+                "file": tpl_path.as_ref().map(|p| p.display().to_string()),
+                "host": s.host_id,
+                "templates": s.templates(),
+                "evaluations": s.evaluations(),
+                "sections": sections,
+            })),
+            "comparisons": comparisons,
+            "determinism_evaluations": evaluations,
+            "tolerance": "float rel 1e-9 (equal = exact); actor ids / kinds / skill lists, base-row keys, absent keys and error diagnostics exact",
+            "facts_sha256": ha,
+        });
+    }
+
     let header = ParityHeader {
         schema: PARITY_SCHEMA.to_owned(),
         harness_version: Some(HARNESS_VERSION.to_owned()),
@@ -923,6 +1072,9 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     }
     if o.phase >= 3 {
         coverage.insert("phase3".to_owned(), phase3_summary);
+    }
+    if o.phase >= 4 {
+        coverage.insert("phase4".to_owned(), phase4_summary);
     }
     coverage.insert("pack".to_owned(), json!({ "pack_hash": pack.pack_hash(), "fork_commit": pack_fork, "game_version": pack.header().game_version,
         "tree_versions": pack.header().tree_versions }));

@@ -99,6 +99,10 @@ fn can_do(off: &Off<'_, '_>, cfg: &OCfg, ailment: &str, ti: usize, defaults: &[S
     if !off.can_deal[ti] {
         return false;
     }
+    // A pseudo-hit (Infernal Legion) inflicts only the ailment it represents.
+    if off.skill.skill_data_str.get("pseudoHitAilment").is_some_and(|a| a != ailment) {
+        return false;
+    }
     let assoc = off.env.game.combat.non_damaging.get(ailment).is_some_and(|a| a.associated_type == t);
     if defaults.iter().any(|d| d == t) || assoc {
         return !(off.flag_q(cfg, &[&format!("{t}Cannot{ailment}")]) || off.flag_q(cfg, &[&format!("Cannot{ailment}")]));
@@ -208,6 +212,7 @@ fn ailment_dot_cfg(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str) 
         flags,
         keyword_flags: keywords,
         skill_name: scfg.skill_name.clone(),
+        summon_skill_name: scfg.summon_skill_name.clone(),
         skill_id: String::new(),
         skill_types: scfg.skill_types.clone(),
         gem_name: None,
@@ -218,6 +223,7 @@ fn ailment_dot_cfg(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str) 
         slot_name: scfg.slot_name.clone(),
         skill_cond: cond,
         skill_dist: scfg.skill_dist,
+        gem_game_ids: scfg.gem_game_ids.clone(),
     }
 }
 

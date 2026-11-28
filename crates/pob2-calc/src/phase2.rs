@@ -21,9 +21,10 @@ use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::equipment::{equipment_state, EquipmentOptions, EquipmentState};
 use crate::gem::SkillCatalog;
+use crate::minions::{build_minion_setup, create_minion_skills, create_minion_skills_for, minion_offence, MinionEvaluation, MinionSetup};
 use crate::offence::{gem_level_quality, offence, OffenceResult};
-use crate::buffs::{collect_effects, exposure_facts, split_global_effects, SkillBuff};
-use crate::perform::{evaluate_env, init_env, perform, Env, MainSkillFacts, Output, PerformOptions};
+use crate::buffs::{collect_effects, exposure_facts, split_global_effects, MinionSkillBuffs, SkillBuff};
+use crate::perform::{evaluate_env, init_env, perform, Env, MainSkillFacts, Output, PerformOptions, SkillTypeCounts};
 use crate::phase1::{tree_input, BuildOptions, TreeData};
 use crate::reservation::{over_reserved_diagnostics, reservation_entries, ReservationEntry};
 use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
@@ -63,6 +64,9 @@ pub struct Phase2Evaluation {
     pub main_skill: Option<MainSkillSummary>,
     /// Reserving skills of the env (per-group Spirit / Mana / Life reservation breakdown).
     pub reservations: Vec<ReservationEntry>,
+    /// The main skill's minion (`env.minion`, `output.Minion`) when the main skill summons one
+    /// (CAP-07).
+    pub minion: Option<MinionEvaluation>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -140,6 +144,19 @@ pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
         });
     }
     out
+}
+
+/// The skill loop's distinct granted-effect counts over the skill list (`activeSkillList`,
+/// incl. other-set skills of a paired env): `Minion` + `Persistent` skills, `CrossbowAmmoSkill`
+/// and `Grenade` skills, each counted once per granted effect id.
+// @spec CAP-08#6.1, CAP-06#4.3
+pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCounts {
+    let distinct = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| set.skills.iter().filter(|s| pred(s)).map(|s| s.effect.id.as_str()).collect::<BTreeSet<_>>().len() as f64;
+    SkillTypeCounts {
+        persistent_minion_types: distinct(&|s| s.has_type(cat, "Minion") && s.has_type(cat, "Persistent")),
+        ammo_types: distinct(&|s| s.has_type(cat, "CrossbowAmmoSkill")),
+        grenade_types: distinct(&|s| s.has_type(cat, "Grenade")),
+    }
 }
 
 /// The non-damaging ailment step of `calcs.perform` (before offence): `Maximum<Ailment>` from the
@@ -274,7 +291,8 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
 
     // Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform.
     let mut popts: PerformOptions = opts.build.perform;
-    let (effects, reservations0, gem_requirements) = {
+    let mut minion_diagnostics: Vec<Diagnostic> = Vec::new();
+    let (effects, reservations0, gem_requirements, minion_setups, main_minion) = {
         let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &popts);
         let set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
         // Paired other-set env (`env.weaponSetEnvs`): `initEnv` state, never performed.
@@ -292,9 +310,12 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
         let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
         popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
         popts.skill_exposure = skill_exposure_sources(&env0, &set0);
-        let mut fx = collect_effects(&env0, cat, &set0, &buffs);
+        popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
+        let (setups, main_minion) = minion_setups(pack, game, cat, &env0, &set0, &mut minion_diagnostics);
+        let minion_buffs = minion_skill_buffs(&cx, doc, &sopts, &env0, &set0, &setups);
+        let mut fx = collect_effects(&env0, cat, &set0, &buffs, &minion_buffs);
         (fx.exposure, fx.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
-        (fx, reservation_entries(cat, &set0), set0.requirements.clone())
+        (fx, reservation_entries(cat, &set0), set0.requirements.clone(), setups, main_minion)
     };
 
     // Pass 2: final env, skills over its player ModDB, offence of the main skill.
@@ -302,6 +323,8 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
     env.skill_effects = Some(effects);
     env.skill_reservations = reservations0;
     env.skill_requirements = gem_requirements;
+    env.minion_setups = minion_setups;
+    env.main_minion = main_minion;
     perform(&mut env);
     let mut set = resolve_skills(&cx, doc, &equipment, &env.player, &sopts);
 
@@ -312,6 +335,7 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
     let mut diagnostics = config.diagnostics.clone();
     diagnostics.extend(effective.diagnostics.iter().cloned());
     diagnostics.extend(env.diagnostics.iter().cloned());
+    diagnostics.extend(minion_diagnostics);
     diagnostics.extend(set.diagnostics.iter().cloned());
     diagnostics.extend(over_reserved_diagnostics(&env.output, &env.skill_reservations));
     let (off, main_skill) = match set.main_skill {
@@ -336,5 +360,61 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
         None => (OffenceResult::default(), None),
     };
     diagnostics.extend(off.diagnostics.iter().cloned());
-    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, reservations: env.skill_reservations.clone(), diagnostics }
+    // Minion offence (end of `calcs.perform`, after the player's): `createMinionSkills` from the
+    // summoning main skill, then the minion's main skill and its Infernal Legion derived actor.
+    let minion_skills = match set.main_skill {
+        Some(i) if env.minion.is_some() => create_minion_skills(&cx, doc, &sopts, &env, &set.skills[i], &mut diagnostics),
+        _ => Vec::new(),
+    };
+    drop(set);
+    let minion_off = minion_offence(&mut env, &config, cat, &minion_skills);
+    if let Some(o) = &minion_off {
+        diagnostics.extend(o.main.diagnostics.iter().cloned());
+        diagnostics.extend(o.infernal_legion.iter().flat_map(|il| il.diagnostics.iter().cloned()));
+    }
+    let minion = crate::minions::evaluation(&env, minion_off);
+    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, reservations: env.skill_reservations.clone(), minion, diagnostics }
+}
+
+/// The minion skills and buff lists of every summoning skill of the pass-1 skill set, in skill
+/// order (`Build minion skills` at the start of `calcs.perform`, then the GlobalEffect split of
+/// `buildActiveSkillModList`), for the `minionCurses` of the buff section. Skill-build
+/// diagnostics are left to the main minion's pass-2 build.
+// @spec CAP-07#6.5, CAP-08#6.1
+fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, set: &SkillSet<'_>, setups: &[MinionSetup]) -> Vec<MinionSkillBuffs<'a>> {
+    let mut out = Vec::new();
+    let mut next = setups.iter();
+    let mut pending = next.next();
+    for s in &set.skills {
+        let Some(setup) = pending.filter(|st| st.group == s.group && st.skill_id == s.effect.id && s.minion.is_some()) else { continue };
+        pending = next.next();
+        let mut skills = create_minion_skills_for(cx, doc, opts, env, s, setup, &mut Vec::new());
+        let buffs = skills.iter_mut().map(split_global_effects).collect();
+        out.push(MinionSkillBuffs { skills, buffs });
+    }
+    out
+}
+
+/// [`MinionSetup`]s of every minion-summoning skill of the pass-1 skill set (skill order) and the
+/// index of the main skill's (`env.minion = mainSkill.minion`). Unknown templates
+/// (`minion.unknown_minion` / `minion.unknown_spectre`) and every actor diagnostic
+/// (`minion.level_table_exhausted`, `minion.inheritance_unmodelled`) go to `diagnostics`.
+// @spec CAP-07#5, CAP-07#6.4, CAP-07#6.7, CAP-07#8
+pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
+    let mut setups = Vec::new();
+    let mut main = None;
+    for (i, s) in set.skills.iter().enumerate() {
+        match build_minion_setup(pack, game, cat, env, s) {
+            Some(Ok(setup)) => {
+                diagnostics.extend(setup.actor.diagnostics.iter().cloned());
+                if set.main_skill == Some(i) {
+                    main = Some(setups.len());
+                }
+                setups.push(setup);
+            }
+            Some(Err(d)) => diagnostics.push(d),
+            None => {}
+        }
+    }
+    (setups, main)
 }

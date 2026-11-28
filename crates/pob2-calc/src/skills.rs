@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::Diagnostic;
 use pob2_model::{BuildDoc, GroupOrigin};
-use pob2_mods::lit::Lit;
+use pob2_mods::lit::{Lit, LitTable};
 use pob2_mods::round::{floor_to, round, round0};
-use pob2_mods::{GemInfo, KeywordFlags, ListPayload, Mod, ModDB, ModFlags, ModKind, ModValue, QueryConfig, Tag};
+use pob2_mods::{GemInfo, KeywordFlags, ListPayload, Mod, ModDB, ModFlags, ModKind, ModValue, QueryConfig, Tag, TagKind};
 
 use crate::constants::GameData;
 use crate::equipment::EquipmentState;
@@ -429,6 +429,8 @@ struct GemPlan<'c> {
     skill_part: Option<u32>,
     stage_count: Option<u32>,
     minion: Option<String>,
+    /// `skillMinionSkill` (1-based minion skill index).
+    minion_skill: Option<u32>,
 }
 
 impl<'c> GemPlan<'c> {
@@ -568,6 +570,7 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
                 skill_part: xml_num(gm, &["skillPart"]).map(|v| v as u32),
                 stage_count: xml_num(gm, &["skillStageCount"]).map(|v| v as u32),
                 minion: gm.skill_minion.clone(),
+                minion_skill: xml_num(gm, &["skillMinionSkill"]).map(|v| v as u32),
             });
         }
         let item_slot = match &g.origin {
@@ -620,6 +623,7 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
                         skill_part: None,
                         stage_count: None,
                         minion: None,
+                        minion_skill: None,
                     }],
                 });
                 out.len() - 1
@@ -657,6 +661,8 @@ pub struct SkillCfg {
     pub keyword_flags: KeywordFlags,
     /// `grantedEffect.name` without `Vaal `.
     pub skill_name: String,
+    /// `summonSkillName`: the summoning skill's name for a minion's skill.
+    pub summon_skill_name: Option<String>,
     pub skill_id: String,
     pub skill_types: Vec<u32>,
     pub gem_name: Option<String>,
@@ -668,6 +674,9 @@ pub struct SkillCfg {
     pub skill_cond: BTreeMap<String, bool>,
     /// `skillDist` (`env.mode_effective and effectiveRange`).
     pub skill_dist: Option<f64>,
+    /// `calcLib.getGameIdFromGemName` lookups for `includeTransfigured` `SkillName` tags
+    /// ([`SkillCatalog::gem_game_ids`]).
+    pub gem_game_ids: Option<std::sync::Arc<BTreeMap<String, String>>>,
 }
 
 impl SkillCfg {
@@ -679,6 +688,7 @@ impl SkillCfg {
         let gem = self.gem_name.as_deref().map(|n| GemInfo { name: n, tags: &tags, corrupted: self.gem_corrupted, base_flags: Some(&bf) });
         let mut q = QueryConfig::new().with_flags(self.flags).with_keywords(self.keyword_flags);
         q.skill_name = Some(&self.skill_name);
+        q.summon_skill_name = self.summon_skill_name.as_deref();
         q.skill_id = Some(&self.skill_id);
         q.skill_types = &self.skill_types;
         q.skill_gem = gem.as_ref();
@@ -687,6 +697,7 @@ impl SkillCfg {
         q.slot_name = self.slot_name.as_deref();
         q.skill_cond = Some(&self.skill_cond);
         q.skill_dist = self.skill_dist;
+        q.gem_game_ids = self.gem_game_ids.as_deref();
         f(&q)
     }
 }
@@ -781,6 +792,8 @@ pub struct ActiveSkill<'a> {
     /// `calcs.getActiveSkillCount` (group count, else the source gem's count).
     pub active_count: f64,
     pub minion: Option<String>,
+    /// `skillMinionSkill`: 1-based index of the minion's main skill (`None` = 1).
+    pub minion_skill_index: Option<u32>,
     pub minion_list: Vec<String>,
     pub skill_types: BTreeSet<u32>,
     pub minion_skill_types: Option<BTreeSet<u32>>,
@@ -788,6 +801,9 @@ pub struct ActiveSkill<'a> {
     pub weapon1_flags: ModFlags,
     pub weapon2_flags: ModFlags,
     pub cfg: SkillCfg,
+    /// `activeSkill.supportList`: the group's non-superseded supports handed to the skill
+    /// (minion skills re-run eligibility over it, CAP-07 §6.5).
+    pub support_list: Vec<SupportInstance>,
     /// Applied (eligible, non-superseded) supports in application order.
     pub supports: Vec<SupportInstance>,
     /// Group supports that lost precedence (§6.4).
@@ -796,10 +812,15 @@ pub struct ActiveSkill<'a> {
     pub rejected: Vec<(SupportInstance, IneligibleReason)>,
     pub disabled: Option<String>,
     pub skill_mod_db: ModDB<'a>,
+    /// `activeSkill.extraSkillModList`: the `ExtraSkillMod` payloads added to the skill ModDB
+    /// (CAP-07 §6.3 step 1 copies them onto the skill's minion).
+    pub extra_skill_mod_list: Vec<Mod>,
     /// Instance stats of the selected stat set.
     pub instance_stats: StatTable,
     /// `activeSkill.skillData` (numeric entries).
     pub skill_data: BTreeMap<String, f64>,
+    /// `activeSkill.skillData` string entries (`pseudoHitAilment = "Ignite"`).
+    pub skill_data_str: BTreeMap<String, String>,
     /// `activeEffect.grantedEffectLevel` (level row merged with the stat set level fields).
     pub level_row: Option<LevelRow>,
     pub cast_time: Option<f64>,
@@ -980,6 +1001,8 @@ struct Draft<'a> {
     skill_part: Option<u32>,
     stage_count: Option<u32>,
     minion: Option<String>,
+    /// `skillMinionSkill` of the source gem.
+    minion_skill: Option<u32>,
     /// `calcs.getActiveSkillCount`: group count, else the source gem's count.
     active_count: f64,
     gem_properties: Vec<GemProperty>,
@@ -1078,6 +1101,13 @@ fn payload_num(v: &ModValue, field: &str) -> Option<f64> {
     }
 }
 
+/// String value of a `SkillData` payload field (`skill("pseudoHitAilment", "Ignite")`).
+// @spec CAP-06#6.5
+pub(crate) fn payload_str(v: &ModValue, field: &str) -> Option<String> {
+    let ModValue::List(ListPayload::Custom(t)) = v else { return None };
+    t.get(field).and_then(Lit::as_str).map(str::to_string)
+}
+
 /// String key of a `SkillData` / `ExtraSkillStat` payload.
 // @spec CAP-06#6.5
 fn payload_key(v: &ModValue) -> Option<String> {
@@ -1085,9 +1115,45 @@ fn payload_key(v: &ModValue) -> Option<String> {
     t.get("key").and_then(Lit::as_str).map(str::to_string)
 }
 
+/// The summoning side of a minion's skill (`calcs.createActiveSkill(activeEffect,
+/// summonSkill.supportList, env, minion, nil, summonSkill)`, CAP-07 §6.5).
+#[derive(Clone, Copy)]
+pub struct MinionSkillCtx<'s> {
+    /// `summonSkill.skillTypes` (after its supports' `addSkillTypes`) and `minionSkillTypes`:
+    /// support eligibility reads these instead of the minion skill's own types.
+    pub summon_types: &'s BTreeSet<u32>,
+    pub summon_minion_types: Option<&'s BTreeSet<u32>>,
+    /// `skillCfg.summonSkillName`.
+    pub summon_skill_name: &'s str,
+    /// `activeEffect.actorLevel` (the minion's level).
+    pub actor_level: f64,
+    /// `minionData.damage` / `minionData.name` (the `AddedDamage` multiplier of non-spectres).
+    pub template_damage: f64,
+    pub template_name: &'s str,
+    /// `minion.weaponData1.type` / its attack rate (`weaponData2` is empty for minions).
+    pub weapon1: Option<&'s str>,
+    pub weapon1_attack_rate: Option<f64>,
+    /// The player's ModDB (`env.modDB:List(skillCfg, "SkillData")`).
+    pub player: &'s ModDB<'s>,
+    /// `summonSkill.skillData.minionDamageEffectiveness`.
+    pub minion_damage_effectiveness: f64,
+}
+
+/// The skill ModDB layer: over `parent`, or a parentless list (a minion skill is built over the
+/// minion's still-empty ModDB, CAP-07 §6.5).
+// @spec CAP-06#4.3, CAP-07#6.5
+fn skill_layer<'a>(parent: Option<&'a ModDB<'a>>) -> ModDB<'a> {
+    match parent {
+        Some(p) => ModDB::with_parent(p),
+        None => ModDB::new(),
+    }
+}
+
 /// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
-// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.6, CAP-06#6.7, CAP-06#6.8, CAP-06#8
-fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, env: &EnvFacts<'_>, inherited_level: Option<u32>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
+/// `minion` builds a minion's skill (summoning-skill types for support eligibility, no trigger
+/// supports, weapon types ignored, no support `addFlags`).
+// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.6, CAP-06#6.7, CAP-06#6.8, CAP-06#8, CAP-07#6.5
+fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     let cat = cx.catalog;
     let eff = d.effect;
     let subject = format!("group {} {}", d.group, eff.id);
@@ -1116,8 +1182,8 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         source_from_item: d.from_item,
         skill_types: &eff.skill_types,
         minion_skill_types: eff.minion_skill_types.as_ref(),
-        summon: None,
-        actor_is_player: true,
+        summon: msk.map(|m| (m.summon_types, m.summon_minion_types)),
+        actor_is_player: msk.is_none(),
     };
     let el = support_passes(cat, &sup_effects, &target);
     let skill_types = el.skill_types.clone();
@@ -1129,7 +1195,8 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
                 .with_data(serde_json::json!({"support": s.effect_id, "reason": r.code(), "step": r.step()})),
         );
     }
-    for &i in &el.applied {
+    // `addFlags and not summonSkill`.
+    for &i in el.applied.iter().filter(|_| msk.is_none()) {
         for f in &sup_effects[i].0.add_flags {
             flags.insert(f.clone());
         }
@@ -1142,7 +1209,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         }
     }
     let mut disabled: Option<String> = None;
-    if (has(&skill_types, "RequiresShield") || flags.contains("shieldAttack")) && !env.weapon2_is_shield {
+    if (has(&skill_types, "RequiresShield") || flags.contains("shieldAttack")) && msk.is_none() && !env.weapon2_is_shield {
         disabled = Some("This skill requires a Shield".into());
     }
 
@@ -1158,14 +1225,20 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     }
     let (mut w1f, mut w2f) = (ModFlags::NONE, ModFlags::NONE);
     let attack = flags.contains("attack") || flags.contains("dotFromAttack");
-    let (f1, info1) = weapon_flags(cat, cx.game, env.weapon1.as_deref(), &tables);
+    let (mut f1, info1) = weapon_flags(cat, cx.game, env.weapon1.as_deref(), &tables);
+    // "Minion skills seem to ignore weapon types": the `None` weapon's flags and info.
+    let mut w1_type = env.weapon1.as_deref();
+    if f1.is_none() && msk.is_some() {
+        f1 = cx.game.weapon_types.get("None").map(|i| ModFlags(cat.mod_flag_bits.get(&i.flag).copied().unwrap_or(0)));
+        w1_type = Some("None");
+    }
     let main_hand_only = has(&skill_types, "MainHandOnly") || flags.contains("forceMainHand");
     match f1 {
         Some(f) => {
             if attack {
                 w1f = if flags.contains("unarmed") { ModFlags::UNARMED } else { f };
                 flags.insert("weapon1Attack".into());
-                let melee_weapon = env.weapon1.as_deref().and_then(|t| cx.game.weapon_types.get(t)).is_some_and(|i| i.melee);
+                let melee_weapon = w1_type.and_then(|t| cx.game.weapon_types.get(t)).is_some_and(|i| i.melee);
                 if melee_weapon && flags.contains("melee") {
                     flags.remove("projectile");
                 } else if !melee_weapon && flags.contains("projectile") {
@@ -1174,7 +1247,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
             }
         }
         None => {
-            if has(&skill_types, "DualWieldOnly") || main_hand_only || info1 {
+            if (has(&skill_types, "DualWieldOnly") || main_hand_only || info1) && msk.is_none() {
                 disabled.get_or_insert_with(|| "Main Hand weapon is not usable with this skill".into());
             }
         }
@@ -1191,7 +1264,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
                 }
             }
             None => {
-                if has(&skill_types, "DualWieldOnly") || info2 {
+                if (has(&skill_types, "DualWieldOnly") || info2) && msk.is_none() {
                     disabled.get_or_insert_with(|| "Off Hand weapon is not usable with this skill".into());
                 }
             }
@@ -1286,6 +1359,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         flags: mf | w1f,
         keyword_flags: kf,
         skill_name: eff.name.strip_prefix("Vaal ").unwrap_or(&eff.name).to_string(),
+        summon_skill_name: msk.map(|m| m.summon_skill_name.to_string()),
         skill_id: eff.id.clone(),
         skill_types: skill_types.iter().copied().collect(),
         gem_name: d.gem.map(|g| g.name.clone()),
@@ -1296,13 +1370,22 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         slot_name: d.slot.as_deref().map(|s| s.trim_end_matches(" Swap").to_string()),
         skill_cond: BTreeMap::new(),
         skill_dist: if env.mode[2] { env.opts.enemy_distance } else { None },
+        gem_game_ids: Some(cx.catalog.gem_game_ids.clone()),
     };
 
-    let mut db = ModDB::with_parent(player);
+    let mut db = skill_layer(player);
+    // A minion's template damage multiplier scales added damage of non-spectre minion skills.
+    if let Some(m) = msk.filter(|m| m.template_damage != 1.0) {
+        let names = LitTable { seq: vec![Lit::from("Spectre"), Lit::from("Companion")], map: BTreeMap::new() };
+        let tag = Tag::new(TagKind::SkillName).with("skillNameList", names).with("partialMatch", true).with("summonSkill", true).with("neg", true);
+        db.add_mod(smod("AddedDamage", ModKind::More, (m.template_damage - 1.0) * 100.0, &format!("{} Damage Multiplier", m.template_name)).with_flags(ModFlags::ATTACK).tag(tag));
+    }
     if cfg.with(|q| db.flag(q, &["DisableSkill"]) && !db.flag(q, &["EnableSkill"])) {
         disabled.get_or_insert_with(|| "Skills of this type are disabled".into());
     }
     let mut skill_data: BTreeMap<String, f64> = BTreeMap::new();
+    let mut skill_data_str: BTreeMap<String, String> = BTreeMap::new();
+    let mut extra_skill_mod_list: Vec<Mod> = Vec::new();
     let mut unmapped = Vec::new();
     let mut hooks: Vec<String> = eff.hooks.clone();
     let mut level = d.level;
@@ -1366,7 +1449,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
 
         // `SupportedGemProperty` from the supports applied to this gem (and the actor).
         if let Some(gem) = d.gem.filter(|g| !g.has_tag("support")) {
-            let mut tmp = ModDB::with_parent(player);
+            let mut tmp = skill_layer(player);
             let mut sc = 0.0;
             for s in &applied {
                 if let Some(se) = cat.effect(&s.effect_id) {
@@ -1382,6 +1465,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
             let gi = GemInfo { name: &gem.name, tags: &tags, corrupted: d.corrupted, base_flags: None };
             let mut q = QueryConfig::new();
             q.skill_name = Some(&gem.name);
+            q.gem_game_ids = Some(&cat.gem_game_ids);
             q.skill_gem = Some(&gi);
             q.slot_name = cfg.slot_name.as_deref();
             let props: Vec<GemProperty> = tmp.tabulate(Some(ModKind::List), &q, &["SupportedGemProperty"]).iter().filter_map(|r| gem_property(&r.value, r.modifier)).collect();
@@ -1407,17 +1491,25 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         }
     }
 
-    // Effective level against the levels table (§6.2): no substitution.
-    let level_u = level.max(0) as u32;
+    // Effective level against the levels table (§6.2): `calcs.mergeSkillInstanceMods` runs
+    // `calcLib.validateGemLevel(activeEffect)` before any level row, minion level or totem level
+    // is read, so a level past the table evaluates at the clamped level (as for supports).
+    let raw_level = level.max(0) as u32;
+    let level_u = validate_gem_level(eff, raw_level, d.gem.map(|g| g.natural_max_level));
     if eff.level(level_u).is_none() {
         trusted = false;
         diags.push(
             Diagnostic::error("skill.level_out_of_table", CAP06, &subject, format!("{} has no level {level_u} row ({} rows defined); skill is untrustworthy", eff.id, eff.levels.len()))
                 .with_data(serde_json::json!({"level": level_u, "levels": eff.levels.len()})),
         );
+    } else if level_u != raw_level {
+        diags.push(
+            Diagnostic::info("skill.level_out_of_table", CAP06, &subject, format!("level {raw_level} has no row; the oracle evaluates level {level_u} (validateGemLevel)"))
+                .with_data(serde_json::json!({"level": raw_level, "evaluated_level": level_u, "levels": eff.levels.len()})),
+        );
     }
 
-    let inp = InstanceInput { level: level_u, quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
+    let inp = InstanceInput { level: level_u, quality, actor_level: msk.map(|m| m.actor_level), include_alt_quality: env.opts.include_alt_quality };
     let mut instance_stats = StatTable::default();
     let mut level_row: Option<LevelRow> = None;
     if disabled.is_none() {
@@ -1460,6 +1552,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     if disabled.is_none() {
         // ExtraSkillMod.
         let extra_mods: Vec<Mod> = cfg.with(|q| db.list(q, &["ExtraSkillMod"])).into_iter().filter_map(|v| if let ModValue::List(ListPayload::Wrapped { inner, .. }) = v { Some(*inner) } else { None }).collect();
+        extra_skill_mod_list.clone_from(&extra_mods);
         db.add_list(extra_mods);
         // Stages (`Multiplier:<Name>MaxStages`).
         let key: String = eff.name.split_whitespace().collect();
@@ -1473,10 +1566,17 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
                 db.add_mod(smod(&format!("Multiplier:{key}StageAfterFirst"), ModKind::Base, (limit - 1.0).min(count - 1.0), "Base"));
             }
         }
-        // SkillData.
-        for v in cfg.with(|q| db.list(q, &["SkillData"])) {
+        // SkillData (a minion skill's parent is empty: the player's `env.modDB` list first).
+        let mut values = Vec::new();
+        if let Some(m) = msk {
+            values = cfg.with(|q| m.player.list(q, &["SkillData"]));
+        }
+        values.extend(cfg.with(|q| db.list(q, &["SkillData"])));
+        for v in values {
             if let (Some(k), Some(n)) = (payload_key(&v), payload_num(&v, "value")) {
                 skill_data.insert(k, n);
+            } else if let (Some(k), Some(t)) = (payload_key(&v), payload_str(&v, "value")) {
+                skill_data_str.insert(k, t);
             }
         }
     } else {
@@ -1516,7 +1616,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     if !unmapped.is_empty() {
         diags.push(Diagnostic::info("skill.unmapped_stat", CAP06, &subject, format!("{} stat id(s) have no stat map entry (ignored, as in PoB2)", unmapped.len())).with_data(serde_json::json!({"stats": unmapped})));
     }
-    if !env.opts.player_triggers && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
+    if msk.is_none() && !env.opts.player_triggers && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
         diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, &subject, "player trigger rates are not modelled (oracle parity: player triggers off)"));
     }
 
@@ -1544,6 +1644,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         stage_count: d.stage_count,
         active_count: d.active_count,
         minion,
+        minion_skill_index: d.minion_skill,
         minion_list,
         skill_types,
         minion_skill_types: eff.minion_skill_types.clone(),
@@ -1551,13 +1652,16 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         weapon1_flags: w1f,
         weapon2_flags: w2f,
         cfg,
+        support_list: d.supports.clone(),
         supports: applied,
         superseded: d.superseded,
         rejected,
         disabled,
         skill_mod_db: db,
+        extra_skill_mod_list,
         instance_stats,
         skill_data,
+        skill_data_str,
         level_row,
         cast_time: eff.cast_time,
         attack_time: None,
@@ -1573,6 +1677,13 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         trusted,
         crossbow_ammo: None,
     };
+    if let Some(m) = msk {
+        // `createMinionSkills`: minion flags and the summoning skill's damage effectiveness.
+        for f in ["minion", "minionSkill", "haveMinion"] {
+            skill.skill_flags.insert(f.into());
+        }
+        skill.skill_data.insert("damageEffectiveness".into(), 1.0 + m.minion_damage_effectiveness / 100.0);
+    }
     let sd = |k: &str| skill.skill_data.get(k).copied();
     skill.attack_time = sd("attackTime").map(|t| t / 1000.0).or_else(|| if skill.flag("attack") { env.weapon1_attack_rate.map(|r| 1.0 / r) } else { None });
     skill.crit_chance = sd("CritChance");
@@ -1589,6 +1700,55 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     // skill ModDB PoB leaves it with (no support or own-stat mods).
     skill.reservation = reservation(cat, &skill);
     skill
+}
+
+/// One minion skill of `createMinionSkills` (CAP-07 §6.5): level 1 or the highest level row
+/// whose `levelRequirement` the minion meets, quality 0, the summoning skill's support list
+/// (eligibility against the summoning skill's types, minus trigger and gem-only supports),
+/// built over an empty parent — PoB builds it before the minion's ModDB is filled; offence
+/// re-layers its mods over the final minion ModDB.
+// @spec CAP-07#6.5, CAP-07#6.1, CAP-06#6.3, CAP-06#6.5
+pub fn build_minion_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, summoner: &ActiveSkill<'_>, effect: &'a GrantedEffect, ctx: &MinionSkillCtx<'_>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
+    let level = crate::minions::minion_skill_level(effect, ctx.actor_level);
+    let d = Draft {
+        group: summoner.group,
+        gem_index: summoner.gem_index,
+        effect_index: summoner.effect_index,
+        effect,
+        gem: None,
+        name_spec: effect.name.clone(),
+        authored_level: level,
+        level: level as i64,
+        quality: 0.0,
+        corrupted: false,
+        corrupt_level: None,
+        from_item: false,
+        slot: None,
+        binding: summoner.binding,
+        using_set: summoner.using_set,
+        include_full_dps: false,
+        stat_set_index: Some(1),
+        skill_part: None,
+        stage_count: None,
+        minion: None,
+        minion_skill: None,
+        active_count: 1.0,
+        gem_properties: Vec::new(),
+        supports: summoner.support_list.clone(),
+        superseded: Vec::new(),
+    };
+    let cond = |c: &str| ctx.player.conditions.get(c).copied().unwrap_or(false);
+    let env = EnvFacts {
+        env_set: summoner.using_set,
+        weapon1: ctx.weapon1.map(str::to_string),
+        weapon2: None,
+        weapon1_attack_rate: ctx.weapon1_attack_rate,
+        weapon2_is_shield: false,
+        mode: [cond("Buffed"), cond("Combat"), cond("Effective")],
+        doc,
+        opts,
+    };
+    build_skill(cx, d, None, &env, None, Some(ctx), diags)
 }
 
 /// Upper-case the first letter (`key:gsub("^%l", string.upper)`).
@@ -1990,6 +2150,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                     skill_part: gp.skill_part,
                     stage_count: gp.stage_count,
                     minion: gp.minion.clone(),
+                    minion_skill: gp.minion_skill,
                     active_count: g.group_count.unwrap_or(gp.count) as f64,
                     gem_properties,
                     supports: list.clone(),
@@ -2079,7 +2240,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
         } else {
             None
         };
-        built[i] = Some(build_skill(cx, d, player, &env, inherited, &mut diags));
+        built[i] = Some(build_skill(cx, d, Some(player), &env, inherited, None, &mut diags));
     }
     let mut skills: Vec<ActiveSkill<'a>> = built.into_iter().flatten().collect();
     let mut main_skill = main_draft;
@@ -2106,12 +2267,13 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                 skill_part: None,
                 stage_count: None,
                 minion: None,
+                minion_skill: None,
                 active_count: 1.0,
                 gem_properties: Vec::new(),
                 supports: Vec::new(),
                 superseded: Vec::new(),
             };
-            skills.push(build_skill(cx, d, player, &env, None, &mut diags));
+            skills.push(build_skill(cx, d, Some(player), &env, None, None, &mut diags));
             main_skill = Some(skills.len() - 1);
         }
     }

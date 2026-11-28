@@ -32,6 +32,10 @@ pub struct SkillBuff {
     /// The buff's mods come from the active effect itself (`activeSkillBuff`).
     pub active_skill_buff: bool,
     pub apply_not_player: bool,
+    /// `buff.applyMinions` (`applyMinions` tag or `skillData.buffMinions`).
+    pub apply_minions: bool,
+    /// `buff.applyAllies` (`skillData.buffAllies` of the active effect).
+    pub apply_allies: bool,
     pub allow_totem: bool,
     pub cond: Option<String>,
     pub enemy_cond: Option<String>,
@@ -53,7 +57,40 @@ pub struct SkillEffects {
     pub exposure: Vec<ExposureSkill>,
     /// `max(skillModList:GetMultiplier("FrostBombExposureCap"))` over the skill list.
     pub frost_bomb_exposure_cap: f64,
+    /// Buffs / auras whose recipients include the main skill's minion (`minionBuffs`), with
+    /// their skill-side scaling; the minion's own effect-on-self scaling is applied on the
+    /// minion (CAP-07 §6.3 step 6).
+    pub minion_buffs: Vec<MinionBuff>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// One player buff / aura that also applies to `env.minion` (CAP-07 §6.3 step 6).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MinionBuff {
+    /// `Buff` or `Aura`.
+    pub kind: String,
+    pub name: String,
+    /// Unscaled buff mods (plus `ExtraAuraEffect` payloads for auras).
+    pub mods: Vec<Mod>,
+    /// Skill-side INC (`BuffEffect`, plus `AuraEffect` for auras).
+    pub skill_inc: f64,
+    /// Skill-side MORE × `Magnitude`.
+    pub skill_more: f64,
+    /// A `BuffAppliesToAllies` grant: skipped for `HiddenMonster` minions.
+    pub allies_only_grant: bool,
+}
+
+impl MinionBuff {
+    /// The minion-side effect-on-self stat names (`BuffEffectOnSelf`, plus `AuraEffectOnSelf`
+    /// for auras).
+    // @spec CAP-07#6.3
+    pub fn on_self_names(&self) -> &'static [&'static str] {
+        if self.kind == "Aura" {
+            &["BuffEffectOnSelf", "AuraEffectOnSelf"]
+        } else {
+            &["BuffEffectOnSelf"]
+        }
+    }
 }
 
 /// Exposure facts of one active skill (`getSkillExposureEffect` inputs), per element (Fire,
@@ -105,8 +142,11 @@ fn global_tag(m: &Mod) -> Option<&pob2_mods::Tag> {
 /// rest are grouped by `(effectType, effectName)` with equal-param BASE / INC values summed.
 // @spec CAP-06#4.3, CAP-06#6.5, CAP-08#6.1
 pub fn split_global_effects<'a>(skill: &mut ActiveSkill<'a>) -> Vec<SkillBuff> {
-    let Some(parent) = skill.skill_mod_db.parent() else { return Vec::new() };
-    let mut db = ModDB::with_parent(parent);
+    // A minion skill's layer is parentless (built over the minion's still-empty ModDB).
+    let mut db = match skill.skill_mod_db.parent() {
+        Some(parent) => ModDB::with_parent(parent),
+        None => ModDB::new(),
+    };
     db.conditions = skill.skill_mod_db.conditions.clone();
     db.multipliers = skill.skill_mod_db.multipliers.clone();
     db.stats = skill.skill_mod_db.stats.clone();
@@ -144,11 +184,14 @@ pub fn split_global_effects<'a>(skill: &mut ActiveSkill<'a>) -> Vec<SkillBuff> {
                         stack_limit: tag.num("effectStackLimit"),
                         stack_limit_var: tag.str("effectStackLimitVar").map(str::to_string),
                         apply_not_player: tag.flag("applyNotPlayer"),
+                        apply_minions: tag.flag("applyMinions"),
                         ..Default::default()
                     };
                     if m.source_label.as_deref() == Some(mod_source.as_str()) {
                         b.active_skill_buff = true;
                         b.apply_not_player = b.apply_not_player || skill.skill_data.get("buffNotPlayer").is_some_and(|v| *v != 0.0);
+                        b.apply_minions = b.apply_minions || skill.skill_data.get("buffMinions").is_some_and(|v| *v != 0.0);
+                        b.apply_allies = skill.skill_data.get("buffAllies").is_some_and(|v| *v != 0.0);
                         b.allow_totem = skill.skill_data.get("allowTotemBuff").is_some_and(|v| *v != 0.0);
                     }
                     buffs.push(b);
@@ -319,11 +362,44 @@ fn merge_player_buff(table: &mut BTreeMap<String, (usize, Vec<Mod>, bool)>, orde
     e.2 |= not_buff;
 }
 
+/// One summoning skill's minion skills (`activeSkill.minion.activeSkillList`, in skill-list
+/// order) with their buff lists (`buffs[i]` belongs to `skills[i]`).
+#[derive(Debug, Clone, Default)]
+pub struct MinionSkillBuffs<'a> {
+    pub skills: Vec<ActiveSkill<'a>>,
+    pub buffs: Vec<Vec<SkillBuff>>,
+}
+
+/// The `Curse` buffs of a summoning skill's minion skills (`minionCurses` of `calcs.perform`):
+/// a minion skill with `skillData.enable` (the `raiseSpectreEnableCurses` /
+/// `summonCompanionEnableCurses` config grants) curses the enemy in effective mode unless the
+/// enemy is Hexproof (marks ignore Hexproof). The effect scales by the minion skill's
+/// `CurseEffect`, the enemy's `CurseEffectOnSelf` and the skill's `Magnitude`; the curse holds
+/// no mark flag and never ignores the curse limit.
+// @spec CAP-08#6.1, CAP-07#6.5
+fn minion_curses(env: &Env<'_>, cat: &SkillCatalog, minion: &MinionSkillBuffs<'_>, enemy_q: &QueryConfig<'_>) -> Vec<Curse> {
+    let mut out = Vec::new();
+    for (s, buffs) in minion.skills.iter().zip(&minion.buffs) {
+        let sq = SkillQ { s, env };
+        for b in buffs.iter().filter(|b| b.kind == "Curse") {
+            let hexproof_ok = !env.enemy.flag(enemy_q, &["Hexproof"]) || s.has_type(cat, "Mark");
+            if !(env.mode_effective && sq.data("enable") && hexproof_ok) {
+                continue;
+            }
+            let inc = sq.sum(ModKind::Inc, &["CurseEffect"]) + env.enemy.sum(ModKind::Inc, enemy_q, &["CurseEffectOnSelf"]);
+            let more = sq.more(&["CurseEffect"]) * env.enemy.more(enemy_q, &["CurseEffectOnSelf"]) * sq.calc_mod(&["Magnitude"]);
+            out.push(Curse { name: b.name.clone(), priority: curse_priority(env, cat, &b.name, s), is_mark: false, ignore_limit: false, mods: scaled(&b.mods, (1.0 + inc / 100.0) * more, false) });
+        }
+    }
+    out
+}
+
 /// Buff section of `calcs.perform` over a skill set: Buff / Aura on the player, Debuff /
 /// AuraDebuff and Curse (limit + priority slots) on the enemy. `buffs[i]` belongs to
-/// `set.skills[i]`.
-// @spec CAP-08#6.1, CAP-06#4.3
-pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, buffs: &[Vec<SkillBuff>]) -> SkillEffects {
+/// `set.skills[i]`; `minions` are the minion skills of every summoning skill in skill order,
+/// whose curses fill the slots after the player's (`{curses, minionCurses}`).
+// @spec CAP-08#6.1, CAP-06#4.3, CAP-07#6.5
+pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, buffs: &[Vec<SkillBuff>], minions: &[MinionSkillBuffs<'_>]) -> SkillEffects {
     let mut fx = SkillEffects::default();
     let mut player_buffs: BTreeMap<String, (usize, Vec<Mod>, bool)> = BTreeMap::new();
     let mut debuffs: BTreeMap<String, (usize, Vec<Mod>)> = BTreeMap::new();
@@ -354,7 +430,19 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
             let affected = format!("AffectedBy{}", b.name.replace(' ', ""));
             match b.kind.as_str() {
                 "Buff" => {
-                    if !env.mode_buffs || (totem && !b.allow_totem) || b.apply_not_player {
+                    if !env.mode_buffs || (totem && !b.allow_totem) {
+                        continue;
+                    }
+                    let allies_grant = sq.flag_nil("BuffAppliesToAllies");
+                    if b.apply_minions || b.apply_allies || allies_grant {
+                        let (inc, more) = if b.active_skill_buff {
+                            (sq.sum(ModKind::Inc, &["BuffEffect"]), sq.more(&["BuffEffect"]) * sq.calc_mod(&["Magnitude"]))
+                        } else {
+                            (env.sum(ModKind::Inc, &["BuffEffect"]), env.more(&["BuffEffect"]) * env.calc_mod(&["Magnitude"]))
+                        };
+                        fx.minion_buffs.push(MinionBuff { kind: "Buff".into(), name: b.name.clone(), mods: b.mods.clone(), skill_inc: inc, skill_more: more, allies_only_grant: !(b.apply_minions || b.apply_allies) });
+                    }
+                    if b.apply_not_player {
                         continue;
                     }
                     fx.player_conditions.push(affected);
@@ -368,7 +456,16 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
                     merge_player_buff(&mut player_buffs, &mut order, &b.name, src, sq.data("thisIsNotABuff"));
                 }
                 "Aura" => {
-                    if !env.mode_buffs || sq.data("auraCannotAffectSelf") {
+                    if !env.mode_buffs {
+                        continue;
+                    }
+                    if !(env.flag(&["SelfAurasCannotAffectAllies"]) || env.flag(&["SelfAurasOnlyAffectYou"]) || env.flag(&["SelfAuraSkillsCannotAffectAllies"])) {
+                        let n = ["AuraEffect", "BuffEffect"];
+                        let mut mods = b.mods.clone();
+                        mods.extend(extra_aura_mods(env, s, "ExtraAuraEffect"));
+                        fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: b.name.clone(), mods, skill_inc: sq.sum(ModKind::Inc, &n), skill_more: sq.more(&n) * sq.calc_mod(&["Magnitude"]), allies_only_grant: false });
+                    }
+                    if sq.data("auraCannotAffectSelf") {
                         continue;
                     }
                     let names = ["AuraEffect", "BuffEffect", "BuffEffectOnSelf", "AuraEffectOnSelf", "AuraBuffEffect", "SkillAuraEffectOnSelf"];
@@ -450,6 +547,10 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
                 }
             }
         }
+    }
+
+    for m in minions {
+        curses.extend(minion_curses(env, cat, m, &enemy_q));
     }
 
     // Curse slots.

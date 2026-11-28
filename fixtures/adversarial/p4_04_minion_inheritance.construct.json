@@ -1,0 +1,82 @@
+{
+  "id": "p4_04_minion_inheritance",
+  "log": [
+    {
+      "op": "base",
+      "steps": 3
+    },
+    {
+      "id": 39935,
+      "mode": 0,
+      "name": "Necromantic Talisman",
+      "op": "alloc"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 1,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Warrior",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Raise Zombie",
+          "quality": 0
+        }
+      ],
+      "label": "Raise Zombie",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Bramble Ape",
+          "quality": 0
+        }
+      ],
+      "label": "Bramble Ape",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Lightless Moray",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Skeletal Warrior",
+        "Raise Zombie",
+        "Bramble Ape",
+        "Lightless Moray"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "b60b9c9c006d93355dcea8454b230fd43d86f9ce7a145bac16de988da99a0ae6"
+}

@@ -10,7 +10,9 @@ usage: pob2-parity --phase N --corpus fixtures/corpus.json --snapshots fixtures/
                    --pack packs/poe2-0_5.pack [--out packs/phaseN.parity.json] [--threads N]
                    [--adversarial fixtures/adversarial/phase1_adversarial.oracle.json]
                    [--adversarial2 fixtures/adversarial/phase2_adversarial.oracle.json]
-                   [--adversarial3 fixtures/adversarial/phase3_adversarial.oracle.json] [--compact]
+                   [--adversarial3 fixtures/adversarial/phase3_adversarial.oracle.json]
+                   [--adversarial4 fixtures/adversarial/phase4_adversarial.oracle.json]
+                   [--templates4 fixtures/adversarial/phase4_templates.oracle.json] [--compact]
 
 Runs the Rust engine against the frozen oracle snapshots for every corpus entry gating at phase N
 (CAP-12 §6.3, §7, §9), checks determinism (2 serial runs, N concurrent runs) and the coverage gate,
@@ -27,7 +29,14 @@ at float rel 1e-9 (equal = exact), with a determinism check of their canonical f
 plus the buff / curse / mark / charge / flask / regeneration / Spirit-Mana-Life reservation outputs
 and per-group reservation of every Phase 3 oracle build (corpus <id>.phase3.oracle.json snapshots and
 the --adversarial3 file, default adversarial/ beside the corpus) for every variant and evaluated group,
-at float rel 1e-9 (equal = exact), with a determinism check of their canonical facts.
+at float rel 1e-9 (equal = exact), with a determinism check of their canonical facts. 4 = Phase 3
+plus the minion / spectre / companion / totem actors and Infernal Legion derived actors of every
+Phase 4 oracle build (corpus <id>.phase4.oracle.json snapshots and the --adversarial4 file, default
+adversarial/phase4_adversarial.oracle.json beside the corpus) for every variant and evaluated group,
+and the CAP-07 §10.4 template sweep (the --templates4 file, default
+adversarial/phase4_templates.oracle.json beside the corpus: every minion / spectre / companion
+template at every swept minion level), at float rel 1e-9 (equal = exact), with a determinism check
+of the canonical facts of every case and swept template.
 ";
 
 // @spec CAP-12#11
@@ -44,6 +53,8 @@ fn real_main(argv: Vec<String>) -> i32 {
     let mut adversarial = None;
     let mut adversarial2 = None;
     let mut adversarial3 = None;
+    let mut adversarial4 = None;
+    let mut templates4 = None;
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -57,6 +68,8 @@ fn real_main(argv: Vec<String>) -> i32 {
                 "--adversarial" => adversarial = Some(PathBuf::from(val("--adversarial")?)),
                 "--adversarial2" => adversarial2 = Some(PathBuf::from(val("--adversarial2")?)),
                 "--adversarial3" => adversarial3 = Some(PathBuf::from(val("--adversarial3")?)),
+                "--adversarial4" => adversarial4 = Some(PathBuf::from(val("--adversarial4")?)),
+                "--templates4" => templates4 = Some(PathBuf::from(val("--templates4")?)),
                 "--threads" => threads = val("--threads")?.parse::<usize>().map_err(|_| "--threads needs a number")?,
                 "--compact" => compact = true,
                 "--help" | "-h" => return Err(String::new()),
@@ -84,7 +97,7 @@ fn real_main(argv: Vec<String>) -> i32 {
         eprintln!("pob2-parity: only the Phase 0..={} gates are implemented (got --phase {phase})", pob2_parity::MAX_PHASE);
         return 2;
     }
-    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2, adversarial3 };
+    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2, adversarial3, adversarial4, templates4 };
     let res = match run(&o) {
         Ok(r) => r,
         Err(e) => {

@@ -1,0 +1,171 @@
+{
+  "id": "p4_03_infernal_legion_tiers",
+  "log": [
+    {
+      "op": "base",
+      "steps": 2
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion I",
+          "quality": 0
+        }
+      ],
+      "label": "IL I Warriors",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Brute",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion II",
+          "quality": 0
+        }
+      ],
+      "label": "IL II Brutes",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Reaver",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion III",
+          "quality": 0
+        }
+      ],
+      "label": "IL III Reavers",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion II",
+          "quality": 0
+        }
+      ],
+      "label": "IL II Moray",
+      "op": "group"
+    },
+    {
+      "gem": 1,
+      "group": "IL Main Skill",
+      "op": "gem_setting",
+      "skillId": "SummonSkeletalWarriorsPlayer"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion III",
+          "quality": 0
+        }
+      ],
+      "label": "IL Main Skill",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Sniper",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutus' Brain",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion I",
+          "quality": 0
+        }
+      ],
+      "label": "IL Brutus",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Brine Maiden",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Catha's Brilliance",
+          "quality": 0
+        }
+      ],
+      "label": "Catha Companion",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "IL I Warriors",
+        "IL II Brutes",
+        "IL III Reavers",
+        "IL II Moray",
+        "IL Main Skill",
+        "IL Brutus",
+        "Catha Companion"
+      ],
+      "op": "main"
+    },
+    {
+      "gem": 1,
+      "group": "IL Main Skill",
+      "index": 2,
+      "op": "minion_skill",
+      "skillId": "InfernalLegion"
+    }
+  ],
+  "recipe_sha256": "ad413847266a42035a0008cbd8577823e1e97a0aa94a9ac671e74db207b6da6a"
+}

@@ -268,6 +268,44 @@ fn summary_main_group_offence_presets_and_errors() {
     assert_eq!((code, json_out(&out)["error"]["code"].as_str()), (1, Some("bad_args")));
 }
 
+/// rel 1e-9 (abs 1e-9 near zero).
+// @spec CAP-12#7.1, README#5.5
+fn close(got: Option<f64>, want: f64) -> bool {
+    got.is_some_and(|g| g == want || (g - want).abs() <= 1e-9 * want.abs().max(1.0))
+}
+
+// @spec CAP-11#6.4, CAP-11#6.2, CAP-07#10, CAP-07#6.6
+#[test]
+fn summary_main_minion_group_emits_minion_and_infernal_legion() {
+    let path = "fixtures/moonlaif.char.json";
+    // Group 4: Summon Spectre (PlagueBringer) with Infernal Legion.
+    let (code, out, _) = run(&["summary", path, "--main", "4"], None);
+    assert_eq!(code, 0, "{out}");
+    let s = json_out(&out);
+    let m = &s["minion"];
+    assert_eq!(m["MinionType"], "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer", "{m}");
+    assert!(m["MinionName"].is_string() && m["MinionLevel"].is_number(), "{m}");
+    assert_eq!((m["Life"].as_f64(), m["LifeInc"].as_f64(), m["LifeMore"].as_f64()), (Some(81173.0), Some(279.0), Some(1.2)), "{m}");
+    assert_eq!((m["FireResist"].as_f64(), m["ColdResist"].as_f64(), m["LightningResist"].as_f64(), m["ChaosResist"].as_f64()), (Some(86.0), Some(83.0), Some(83.0), Some(27.0)));
+    assert!(close(m["CombinedDPS"].as_f64(), 58965.52393253295), "{m}");
+    assert!(close(m["TotalDPS"].as_f64(), 58965.52393253295), "{m}");
+    assert_eq!(m["CritMultiplier"].as_f64(), Some(2.17));
+    let il = s["infernalLegionIgniteDPS"].as_f64();
+    assert!(close(il, 207688.32), "{s}");
+    // The IL ignite is reported beside, never inside, the minion's CombinedDPS.
+    assert!(m["CombinedDPS"].as_f64().unwrap() < il.unwrap());
+    // Group 8: BogCorpse.
+    let (_, out, _) = run(&["summary", path, "--main", "8"], None);
+    let s8 = json_out(&out);
+    assert_eq!(s8["minion"]["Life"].as_f64(), Some(38144.0));
+    assert!(close(s8["minion"]["CombinedDPS"].as_f64(), 22826.430764461387), "{s8}");
+    assert!(close(s8["infernalLegionIgniteDPS"].as_f64(), 152753.664), "{s8}");
+    // A non-minion main skill has no minion section and no IL member.
+    let (_, out, _) = run(&["summary", path, "--main", "5"], None);
+    let s5 = json_out(&out);
+    assert!(s5.get("minion").is_none() && s5.get("infernalLegionIgniteDPS").is_none(), "{s5}");
+}
+
 // @spec CAP-11#6.2, CAP-10#5, CAP-10#6.1, CAP-10#6.7
 #[test]
 fn config_list_and_get_commands() {
@@ -812,7 +850,7 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 10);
+    assert_eq!(v["passed"], 11);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
     assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
     let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");
@@ -820,6 +858,9 @@ fn selftest_passes_every_check() {
     assert_eq!((p3["ok"].as_bool(), d3["Spirit"].as_f64(), d3["SpiritReserved"].as_f64(), d3["SpiritUnreserved"].as_f64()), (Some(true), Some(451.0), Some(219.0), Some(232.0)), "{p3}");
     assert_eq!(d3["groups"], json!({ "3": 12.0, "4": 54.0, "7": 26.0, "8": 35.0, "9": 74.0, "10": 18.0 }));
     assert_eq!(d3["over_reserved_diagnostics"], 0);
+    let p4 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 4:")).expect("phase 4 check");
+    let d4 = &p4["detail"];
+    assert_eq!((p4["ok"].as_bool(), d4["4"]["Life"].as_f64(), d4["8"]["Life"].as_f64()), (Some(true), Some(81173.0), Some(38144.0)), "{p4}");
     assert_eq!(v["platform"]["os"], std::env::consts::OS);
     let (code, out, _) = run_raw(&["--selftest", "--pack", "/no/such.pack"], None);
     assert_eq!(code, 1);

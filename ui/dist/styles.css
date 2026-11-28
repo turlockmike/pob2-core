@@ -53,3 +53,4 @@ table.compare td.num{white-space:nowrap}table.compare th:first-child{width:220px
 .card.group h2{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.card.group.main{border-color:var(--ok)}.card.group.disabled{opacity:.75}
 .gems{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.gem{padding:2px 8px;border:1px solid var(--line);border-radius:6px}
 .gem.active{border-color:var(--accent)}.gem.support{border-style:dashed}
+.num.big{font-size:18px;font-weight:600}.minion-head{margin-bottom:8px;gap:6px}

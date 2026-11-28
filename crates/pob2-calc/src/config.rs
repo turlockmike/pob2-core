@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{ConfigSet, ConfigValue};
-use pob2_mods::lit::Lit;
+use pob2_mods::lit::{Lit, LitTable};
 use pob2_mods::round::round;
-use pob2_mods::{Mod, ModKind, ModParser, ModValue, Tag};
+use pob2_mods::{ListPayload, Mod, ModKind, ModParser, ModValue, Tag};
 use serde_json::Value as J;
 
 use crate::constants::{jseq, jstr, value_json};
@@ -112,6 +112,35 @@ enum RuleValue {
     True,
     Val { mul: f64, div: f64 },
     Num(f64),
+    /// Flat LIST payload (`{ key = "enable", value = true }`); `val_fields` take the applied
+    /// value (`{ key = "dpsMultiplier", value = val }`).
+    List { table: LitTable, val_fields: Vec<String> },
+}
+
+impl RuleValue {
+    /// The mod value for an applied config value.
+    // @spec CAP-10#6.2
+    fn apply(&self, val: &ConfigValueIn) -> ModValue {
+        match (self, val) {
+            (RuleValue::True, _) => ModValue::Bool(true),
+            (RuleValue::Num(n), _) => ModValue::Number(*n),
+            (RuleValue::Val { mul, div }, ConfigValue::Number(n)) => ModValue::Number(n * mul / div),
+            (RuleValue::Val { .. }, ConfigValue::Bool(b)) => ModValue::Bool(*b),
+            (RuleValue::Val { .. }, ConfigValue::String(s)) => ModValue::Str(s.clone()),
+            (RuleValue::List { table, val_fields }, v) => {
+                let mut t = table.clone();
+                let lit = match v {
+                    ConfigValue::Number(n) => Lit::Num(*n),
+                    ConfigValue::Bool(b) => Lit::Bool(*b),
+                    ConfigValue::String(s) => Lit::Str(s.clone()),
+                };
+                for f in val_fields {
+                    t.map.insert(f.clone(), lit.clone());
+                }
+                ModValue::List(ListPayload::Custom(t))
+            }
+        }
+    }
 }
 
 /// One `NewMod` of a template rule.
@@ -202,6 +231,13 @@ fn load_rules(bytes: &[u8]) -> Result<BTreeMap<String, Vec<RuleMod>>, String> {
                 Some("val") => RuleValue::Val {
                     mul: v.get("mul").and_then(J::as_f64).unwrap_or(1.0),
                     div: v.get("div").and_then(J::as_f64).unwrap_or(1.0),
+                },
+                Some("list") => RuleValue::List {
+                    table: match v.get("table").map(json_lit) {
+                        Some(Lit::Table(t)) => t,
+                        _ => LitTable::new(),
+                    },
+                    val_fields: jseq(v.get("valFields")).iter().filter_map(|f| f.as_str().map(str::to_string)).collect(),
                 },
                 _ => RuleValue::Num(v.get("num").and_then(J::as_f64).unwrap_or(0.0)),
             };
@@ -742,14 +778,7 @@ impl ConfigContext {
             }
             if let Some(rules) = schema.rules.get(&o.var) {
                 for r in rules.iter().filter(|r| r.admits(&val)) {
-                    let value = match (&r.value, &val) {
-                        (RuleValue::True, _) => ModValue::Bool(true),
-                        (RuleValue::Num(n), _) => ModValue::Number(*n),
-                        (RuleValue::Val { mul, div }, ConfigValue::Number(n)) => ModValue::Number(n * mul / div),
-                        (RuleValue::Val { .. }, ConfigValue::Bool(b)) => ModValue::Bool(*b),
-                        (RuleValue::Val { .. }, ConfigValue::String(s)) => ModValue::Str(s.clone()),
-                    };
-                    let mut m = Mod::new(&r.name, r.kind.clone(), value);
+                    let mut m = Mod::new(&r.name, r.kind.clone(), r.value.apply(&val));
                     m.tags = r.tags.clone();
                     let m = sourced(m, "Config");
                     if r.enemy {

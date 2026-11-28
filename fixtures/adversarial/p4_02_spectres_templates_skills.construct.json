@@ -1,0 +1,94 @@
+{
+  "id": "p4_02_spectres_templates_skills",
+  "log": [
+    {
+      "op": "base",
+      "steps": 2
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: The Punished",
+          "quality": 0
+        }
+      ],
+      "label": "The Punished",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Blackblooded Proboscite",
+          "quality": 0
+        }
+      ],
+      "label": "Blackblooded Proboscite",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 30,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Lightless Moray",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Pyromushroom Cultivator",
+          "quality": 0
+        }
+      ],
+      "label": "Pyromushroom Cultivator",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 40,
+          "nameSpec": "Spectre: Courtesan",
+          "quality": 0
+        }
+      ],
+      "label": "Courtesan",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "The Punished",
+        "Blackblooded Proboscite",
+        "Lightless Moray",
+        "Pyromushroom Cultivator",
+        "Courtesan"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "d61c1b90f6db9aad271fa435517fadce3ff439968e4954d98691cebcd39606d2"
+}

@@ -224,6 +224,50 @@ fn unparsed_tree_lines(e: &BuildEvaluation) -> usize {
     e.tree.active.keys().map(|&i| e.tree.stats(i).parse.iter().filter(|p| p.status != pob2_mods::ParseStatus::Parsed).count()).sum()
 }
 
+/// The Phase 4 members of a summary (CAP-11 §6.4; CAP-07 §6.5, §6.6, §10): `minion` — the main
+/// skill's minion actor ([`SUMMARY_MINION_ID_KEYS`] then every [`SUMMARY_MINION_KEYS`] output the
+/// engine produces) — and `infernalLegionIgniteDPS`, the `IgniteDPS` (× count) of the minion's
+/// Infernal Legion derived actors, reported beside and never added to `minion.CombinedDPS`.
+/// `None` / `None` when the main skill summons no minion. A non-finite value is `null` (the IL
+/// member omitted) with `output.non_finite`.
+// @spec CAP-11#6.4, CAP-11#6.3, CAP-07#6.5, CAP-07#6.6, CAP-07#10
+pub fn minion_summary(e2: &Phase2Evaluation, diagnostics: &mut Vec<Diagnostic>) -> (Option<BTreeMap<String, Value>>, Option<f64>) {
+    let Some(m) = &e2.minion else { return (None, None) };
+    let mut non_finite = |path: String| diagnostics.push(Diagnostic::warning("output.non_finite", "CAP-11", path, "non-finite value emitted as null"));
+    let mut out = BTreeMap::new();
+    out.insert("MinionType".to_owned(), json!(m.actor.template.id));
+    out.insert("MinionName".to_owned(), json!(m.actor.template.name));
+    let level = m.actor.level;
+    if !level.is_finite() {
+        non_finite("minion.MinionLevel".to_owned());
+    }
+    out.insert("MinionLevel".to_owned(), if level.is_finite() { json!(level) } else { Value::Null });
+    for k in SUMMARY_MINION_KEYS {
+        match m.get(k) {
+            Some(v) if v.is_finite() => {
+                out.insert(k.to_owned(), json!(v));
+            }
+            Some(_) => {
+                non_finite(format!("minion.{k}"));
+                out.insert(k.to_owned(), Value::Null);
+            }
+            None => {}
+        }
+    }
+    let il: Vec<f64> = m.derived.iter().filter(|a| a.skill_id == "InfernalLegion").map(|a| a.outputs.get("IgniteDPS").unwrap_or(0.0) * a.count).collect();
+    let il_dps = match il.is_empty() {
+        true => None,
+        false => {
+            let v: f64 = il.iter().sum();
+            if !v.is_finite() {
+                non_finite("infernalLegionIgniteDPS".to_owned());
+            }
+            Some(v).filter(|v| v.is_finite())
+        }
+    };
+    (Some(out), il_dps)
+}
+
 /// The CAP-11 §6.4 `summary` of a query. `player` holds the Phase 2 outputs ([`summary_keys`]):
 /// pools, defences and attributes plus the main skill's offence and ailments (`e2`); `e1` (the
 /// Phase 1 evaluation of the same query) supplies the item and tree lines behind
@@ -260,6 +304,7 @@ pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]
     if p.fulldps.is_some() {
         diagnostics.push(Diagnostic::info("calc.output_unavailable", "CAP-08", "fullDPS", "Full DPS rows are not computed by this engine; fulldps is ignored"));
     }
+    let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
     let unsupported_hooks = e2.unsupported_hooks();
     SummaryResult {
@@ -268,9 +313,9 @@ pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]
         identity,
         build,
         player,
-        minion: None,
+        minion,
         full_dps: None,
-        infernal_legion_ignite_dps: None,
+        infernal_legion_ignite_dps,
         unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
         config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },

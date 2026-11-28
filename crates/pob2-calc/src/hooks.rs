@@ -12,7 +12,7 @@ use crate::offence::Off;
 pub type HookFn = for<'r, 'a> fn(&mut Off<'r, 'a>);
 
 /// Pack hook id → native implementation.
-const NATIVE_HOOKS: &[(&str, HookFn)] = &[("skills:skills.BonestormPlayer.preDamageFunc", bonestorm_pre_damage)];
+const NATIVE_HOOKS: &[(&str, HookFn)] = &[("skills:skills.BonestormPlayer.preDamageFunc", bonestorm_pre_damage), (crate::infernal_legion::PRE_DAMAGE_HOOK, crate::infernal_legion::pre_damage)];
 
 /// The native implementation registered for a pack hook id.
 // @spec CAP-06#4.1, CAP-06#8

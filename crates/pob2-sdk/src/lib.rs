@@ -1,4 +1,4 @@
-//! pob2-sdk — the typed wire contract of pob2 (CAP-11 Phases 0-3; CAP-12 §12 ParityReport).
+//! pob2-sdk — the typed wire contract of pob2 (CAP-11 Phases 0-4; CAP-12 §12 ParityReport).
 //!
 //! Pure Rust, no network or GUI dependencies. Every type serializes deterministically
 //! (struct field order, `Vec` in document order, `BTreeMap` keyed maps), and every type the
@@ -12,6 +12,7 @@
 //! - [`phase1`]: `summary`, `tree_layout`, `tree_state`, `node_detail` and the `inspect` item facts.
 //! - [`phase2`]: offence summary keys, `set_main`, `evaluate`, `config_schema`, `config_get`.
 //! - [`phase3`]: reservation / regeneration / charge / curse-limit summary keys.
+//! - [`phase4`]: `summary.minion` keys (minion / spectre actor) beside `infernalLegionIgniteDPS`.
 //! - [`parity`]: typed `pob2-parity/1` reports and the validator the TS SDK mirrors.
 //! - [`schema`]: JSON Schema generation.
 
@@ -21,6 +22,7 @@ pub mod parity;
 pub mod phase1;
 pub mod phase2;
 pub mod phase3;
+pub mod phase4;
 pub mod protocol;
 pub mod results;
 pub mod schema;
@@ -30,6 +32,7 @@ pub use parity::*;
 pub use phase1::*;
 pub use phase2::*;
 pub use phase3::*;
+pub use phase4::*;
 pub use protocol::*;
 pub use results::*;
 pub use schema::{generate_schema, schema_names};

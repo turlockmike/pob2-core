@@ -246,6 +246,8 @@ pub struct GrantedEffect {
     pub from_item: bool,
     pub from_tree: bool,
     pub color: Option<f64>,
+    /// `grantedEffect.skillTotemId` (index into `data.totemLifeMult`).
+    pub skill_totem_id: Option<f64>,
     pub cast_time: Option<f64>,
     pub skill_types: BTreeSet<u32>,
     pub minion_skill_types: Option<BTreeSet<u32>>,
@@ -264,6 +266,10 @@ pub struct GrantedEffect {
     pub minion_list: Vec<String>,
     /// `minionList` is present (Lua: an empty table is still truthy — Spectre / Companion).
     pub minion_list_present: bool,
+    /// `minionUses` item slots (the minion uses the player's item in each slot), sorted.
+    pub minion_uses: Vec<String>,
+    /// `minionHasItemSet` (the minion uses an item set; item sets are not modelled).
+    pub minion_has_item_set: bool,
     pub levels: BTreeMap<u32, LevelRow>,
     pub quality_stats: Vec<(String, f64)>,
     pub alt_quality_stats: Vec<(String, f64)>,
@@ -325,12 +331,18 @@ pub struct SkillCatalog {
     pub mod_flag_bits: BTreeMap<String, u64>,
     /// Minion / spectre id → display name and Spirit reservations.
     pub monsters: BTreeMap<String, MonsterInfo>,
+    /// `env.data.minions[id]` decoded once (CAP-07 §4.2, §10.6): minion keys, then spectre
+    /// metadata ids not shadowed by a minion key.
+    pub templates: BTreeMap<String, std::sync::Arc<crate::minions::MinionTemplate>>,
     pub(crate) gem_by_effect: BTreeMap<String, String>,
     pub(crate) gem_by_variant: BTreeMap<String, String>,
     pub(crate) gem_by_game_id: BTreeMap<String, String>,
     pub(crate) gem_by_name: BTreeMap<String, Vec<String>>,
     /// `data.gemForBaseName` (lower-case; supports carry ` support`).
     pub(crate) gem_by_base_name: BTreeMap<String, String>,
+    /// `calcLib.getGameIdFromGemName(name, true)` for every `data.gemForBaseName` key (the
+    /// `cfg.gem_game_ids` table of `includeTransfigured` `SkillName` tags; PoE2 has no Vaal gems).
+    pub gem_game_ids: std::sync::Arc<BTreeMap<String, String>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -592,6 +604,7 @@ pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
         from_item: flag(v, "fromItem"),
         from_tree: flag(v, "fromTree"),
         color: num(v.get("color")),
+        skill_totem_id: num(v.get("skillTotemId")),
         cast_time: num(v.get("castTime")),
         skill_types: type_set(v.get("skillTypes")),
         minion_skill_types: minion,
@@ -609,6 +622,8 @@ pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
         add_flags: str_list(v.get("addFlags")),
         minion_list: str_list(v.get("minionList")),
         minion_list_present: v.get("minionList").is_some_and(|m| !m.is_null()),
+        minion_uses: v.get("minionUses").and_then(J::as_object).map(|o| o.iter().filter(|(_, x)| x.as_bool() == Some(true)).map(|(k, _)| k.clone()).collect()).unwrap_or_default(),
+        minion_has_item_set: v.get("minionHasItemSet").and_then(J::as_bool).unwrap_or(false),
         levels,
         quality_stats: stat_pairs(v.get("qualityStats")),
         alt_quality_stats: stat_pairs(v.get("altQualityStats")),
@@ -634,6 +649,7 @@ impl SkillCatalog {
         let monsters = pack.monsters();
         for m in monsters.minions.iter().chain(monsters.spectres.iter()) {
             cat.monsters.insert(s(m.id), MonsterInfo { name: s(m.name), spectre_reservation: m.spectre_reservation, companion_reservation: m.companion_reservation });
+            cat.templates.entry(s(m.id)).or_insert_with(|| std::sync::Arc::new(crate::minions::MinionTemplate::from_monster(pack, m)));
         }
         for (i, sk) in pack.skills().skills.iter().enumerate() {
             let id = s(sk.id);
@@ -648,7 +664,7 @@ impl SkillCatalog {
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         for g in &pack.skills().gems {
-            let gem = GemData {
+            let mut gem = GemData {
                 id: s(g.id),
                 name: s(g.name),
                 base_type_name: g.base_type_name.map(s),
@@ -670,13 +686,21 @@ impl SkillCatalog {
             cat.gem_by_variant.entry(gem.variant_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_game_id.entry(gem.game_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_name.entry(gem.name.to_lowercase()).or_default().push(gem.id.clone());
-            let support_effect = cat.effects.get(&gem.granted_effect_id).is_some_and(|e| e.support);
+            let support_effect = cat.effects.get(&gem.granted_effect_id).is_some_and(|e| e.support) && gem.granted_effect_id != "SupportBarrage";
             let base = if support_effect { format!("{} support", gem.name.to_lowercase()) } else { gem.name.to_lowercase() };
             cat.gem_by_base_name.insert(base.clone(), gem.id.clone());
             if let Some(bt) = &gem.base_type_name {
                 if bt.to_lowercase() != base {
                     cat.gem_by_base_name.insert(bt.to_lowercase(), gem.id.clone());
                 }
+            }
+            // `Data/Uniques/Special/Generated.lua` (Prism of Belief, loaded after `Data.lua`)
+            // renames listed gems in place: `gemData.name` of the Spectre / Companion gems
+            // becomes `Summon Spectre` / `Tamed Companion` for `gemIsType` (`+2 to Level of all
+            // Summon Spectre Skills`) while the name lookups above keep the pack names.
+            let effect = cat.effects.get(&gem.granted_effect_id);
+            if !gem.has_tag("support") && effect.is_some_and(|e| !e.hidden && !e.from_item && !e.from_tree) {
+                gem.name = generated_gem_name(&gem.name);
             }
             cat.gems.insert(gem.id.clone(), gem);
         }
@@ -696,7 +720,14 @@ impl SkillCatalog {
             })
             .collect();
         cat.base_effectiveness = constants.pointer("/misc_data/gameConstants/SkillDamageBaseEffectiveness").and_then(J::as_f64).unwrap_or(1.0);
+        cat.gem_game_ids = std::sync::Arc::new(cat.gem_by_base_name.iter().filter_map(|(k, id)| cat.gems.get(id).map(|g| (k.clone(), g.game_id.clone()))).collect());
         Ok(cat)
+    }
+
+    /// Pre-decoded minion / spectre template by id (`env.data.minions[id]`).
+    // @spec CAP-07#4.2, CAP-07#10.6
+    pub fn template(&self, id: &str) -> Option<&std::sync::Arc<crate::minions::MinionTemplate>> {
+        self.templates.get(id)
     }
 
     /// Granted effect by id.
@@ -758,6 +789,13 @@ impl SkillCatalog {
 // ---------------------------------------------------------------------------
 // Gem levels and requirements
 // ---------------------------------------------------------------------------
+
+/// The runtime gem name after `Data/Uniques/Special/Generated.lua`
+/// (`gsub("Spectre: {0}", "Summon Spectre"):gsub("Companion: {0}", "Tamed Companion")`).
+// @spec CAP-06#6.2, CAP-07#6.4
+pub fn generated_gem_name(name: &str) -> String {
+    name.replace("Spectre: {0}", "Summon Spectre").replace("Companion: {0}", "Tamed Companion")
+}
 
 /// `calcLib.gemIsType(gem, type, includeTransfigured)`.
 // @spec CAP-06#6.2

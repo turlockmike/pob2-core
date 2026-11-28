@@ -1,0 +1,128 @@
+{
+  "id": "p4_06_multi_minion_weapon_sets",
+  "log": [
+    {
+      "op": "base",
+      "steps": 3
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality I",
+          "quality": 0
+        }
+      ],
+      "label": "Warriors A",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Feeding Frenzy I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Warriors B",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Muster",
+          "quality": 0
+        }
+      ],
+      "label": "Warriors Set II",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Lightless Moray",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Courtesan",
+          "quality": 0
+        }
+      ],
+      "label": "Courtesan Set II",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Bramble Ape",
+          "quality": 0
+        }
+      ],
+      "label": "Bramble Ape",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "Warriors A",
+        "Warriors B",
+        "Warriors Set II",
+        "Lightless Moray",
+        "Courtesan Set II",
+        "Bramble Ape"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "6b3b84ec95fae3872dd6515cfe75c34ae4a4c8809f2c8a7570707d0ddc7ab66e"
+}

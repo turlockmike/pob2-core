@@ -1,0 +1,180 @@
+{
+  "id": "p4_01_skeletons_supports_levels",
+  "log": [
+    {
+      "op": "base",
+      "steps": 5
+    },
+    {
+      "id": 4739,
+      "mode": 0,
+      "name": "Spell and Minion Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 18845,
+      "mode": 0,
+      "name": "Spell and Minion Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 1755,
+      "mode": 0,
+      "name": "Spell and Minion Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 41965,
+      "mode": 0,
+      "name": "Spell and Minion Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Feeding Frenzy I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Mastery",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Brutality I",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Warrior",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 1,
+          "nameSpec": "Skeletal Sniper",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Muster",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Sniper L1",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 30,
+          "nameSpec": "Skeletal Frost Mage",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Elemental Army",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Concentrated Area",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Frost Mage L30",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 40,
+          "nameSpec": "Skeletal Storm Mage",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Storm Mage L40",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 40,
+          "nameSpec": "Skeletal Reaver",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Hulking Minions",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Reaver L45",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Raise Zombie",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Meat Shield I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Hulking Minions",
+          "quality": 0
+        }
+      ],
+      "label": "Raise Zombie",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Raging Spirits",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Pact I",
+          "quality": 0
+        }
+      ],
+      "label": "Raging Spirits",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Skeletal Warrior",
+        "Skeletal Sniper L1",
+        "Skeletal Frost Mage L30",
+        "Skeletal Storm Mage L40",
+        "Skeletal Reaver L45",
+        "Raise Zombie",
+        "Raging Spirits"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "54094a401743d632bc86ba737d65971deeecd7ec9b8b6893c6a224d6099c7876"
+}

@@ -302,7 +302,22 @@ export interface PlayerSummary {
   [key: string]: number | null | undefined;
 }
 
-export interface MinionSummary { type?: string; [key: string]: number | string | null | undefined }
+/**
+ * Phase 4 minion / spectre actor summary (`summary.minion`, CAP-11 §6.4). Engine values verbatim; a key is
+ * absent when the engine does not report it. `MinionType` is the minion id or spectre monster path.
+ */
+export interface MinionSummary {
+  MinionType?: string | null; MinionName?: string | null; MinionLevel?: number | null;
+  /** Legacy alias of `MinionType` (pre-Phase 4 responses). */
+  type?: string | null;
+  Life?: number | null; EnergyShield?: number | null; Armour?: number | null; Evasion?: number | null;
+  FireResist?: number | null; ColdResist?: number | null; LightningResist?: number | null; ChaosResist?: number | null; PhysicalResist?: number | null;
+  LifeInc?: number | null; LifeMore?: number | null; LifeRegenRecovery?: number | null;
+  Speed?: number | null; AverageHit?: number | null; TotalDPS?: number | null; TotalDotDPS?: number | null; CombinedDPS?: number | null;
+  CritChance?: number | null; CritMultiplier?: number | null; HitChance?: number | null;
+  IgniteDPS?: number | null; BleedDPS?: number | null; PoisonDPS?: number | null;
+  [key: string]: number | string | null | undefined;
+}
 export interface FullDpsRow { name: string; part?: string; dps: number | null; count?: number; source?: string }
 
 export interface SummaryParams { main?: number | string; fulldps?: string; config?: Record<string, unknown>; preset?: string; fields?: string[]; [key: string]: unknown }
@@ -310,8 +325,10 @@ export interface SummaryParams { main?: number | string; fulldps?: string; confi
 export interface Summary extends ResultBase, BuildIdentity {
   build?: { source?: string; load_ms?: number; class?: string; ascendancy?: string; level?: number; treeVersion?: string; allocatedNodes?: number; mainSocketGroup?: number; mainSkill?: string };
   player: PlayerSummary;
-  minion?: MinionSummary;
+  /** Present only for builds whose main skill summons a minion or spectre; `null`/absent ⇒ no minion section. */
+  minion?: MinionSummary | null;
   fullDPS?: FullDpsRow[];
+  /** Infernal Legion ignite DPS as the engine reports it; separate from (never part of) `minion.CombinedDPS`. */
   infernalLegionIgniteDPS?: number | null;
   unparsed_count?: number;
   unsupported_hooks?: unknown[];

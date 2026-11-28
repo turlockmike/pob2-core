@@ -698,6 +698,46 @@ pub fn defence(env: &mut Env<'_>) {
     reservation(env);
     crate::recovery::recovery(env);
     movement_speed(env);
+    allies_taken_before_you(env);
+}
+
+/// Ally pools taken before the actor (CalcDefence "from spectres" … "from companions"): the
+/// `*AllyDamageMitigation` percentages and, when non-zero, the `Total*Life` pools (the spectre
+/// / companion totals of `calcMinionLifePool`, or their config overrides).
+// @spec CAP-07#6.4, CAP-08#6.5
+pub fn allies_taken_before_you(env: &mut Env<'_>) {
+    let spectre = env.sum(ModKind::Base, &["TakenFromSpectresBeforeYou"]);
+    env.out("SpectreAllyDamageMitigation", spectre);
+    if spectre != 0.0 {
+        let v = env.override_num(&["TotalSpectreLife"]).unwrap_or_else(|| env.sum(ModKind::Base, &["TotalSpectreLife"]));
+        env.out("TotalSpectreLife", v);
+    }
+    let totem = env.sum(ModKind::Base, &["TakenFromTotemsBeforeYou"]);
+    env.out("TotemAllyDamageMitigation", totem);
+    if totem != 0.0 {
+        let v = env.sum(ModKind::Base, &["TotalTotemLife"]);
+        env.out("TotalTotemLife", v);
+    }
+    let vaal = env.sum(ModKind::Base, &["takenFromVaalRejuvenationTotemsBeforeYou"]) + totem;
+    env.out("VaalRejuvenationTotemAllyDamageMitigation", vaal);
+    if vaal != totem {
+        let v = env.sum(ModKind::Base, &["TotalVaalRejuvenationTotemLife"]);
+        env.out("TotalVaalRejuvenationTotemLife", v);
+    }
+    let radiance = env.sum(ModKind::Base, &["takenFromRadianceSentinelBeforeYou"]);
+    env.out("RadianceSentinelAllyDamageMitigation", radiance);
+    if radiance != 0.0 {
+        let v = env.sum(ModKind::Base, &["TotalRadianceSentinelLife"]);
+        env.out("TotalRadianceSentinelLife", v);
+    }
+    let companion = env.sum(ModKind::Base, &["TakenFromCompanionBeforeYou"]);
+    let deflected = env.sum(ModKind::Base, &["TakenFromCompanionBeforeYouFromDeflected"]);
+    let mitigation = companion + deflected * env.output.num("DeflectChance") / 100.0;
+    env.out("CompanionAllyDamageMitigation", mitigation);
+    if mitigation != 0.0 {
+        let v = env.override_num(&["TotalCompanionLife"]).unwrap_or_else(|| env.sum(ModKind::Base, &["TotalCompanionLife"]));
+        env.out("TotalCompanionLife", v);
+    }
 }
 
 #[cfg(test)]

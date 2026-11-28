@@ -1,0 +1,94 @@
+{
+  "id": "p4_07_minion_debuffs_offerings",
+  "log": [
+    {
+      "op": "base",
+      "steps": 2
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Reaver",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Skeletal Reaver",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Lightless Moray",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Pain Offering",
+          "quality": 0
+        }
+      ],
+      "label": "Pain Offering",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Vulnerability",
+          "quality": 0
+        }
+      ],
+      "label": "Vulnerability",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Elemental Weakness",
+          "quality": 0
+        }
+      ],
+      "label": "Elemental Weakness",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Skeletal Reaver",
+        "Lightless Moray",
+        "Pain Offering",
+        "Vulnerability",
+        "Elemental Weakness"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "b628273f2368add0d01f366c7838691483ab29c75a191cb7334b789e40dbbd90"
+}

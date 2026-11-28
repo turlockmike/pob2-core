@@ -1,0 +1,82 @@
+{
+  "id": "p4_05_companion_and_totem",
+  "log": [
+    {
+      "op": "base",
+      "steps": 2
+    },
+    {
+      "base": "Sturdy Crossbow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Artillery Ballista",
+          "quality": 0
+        }
+      ],
+      "label": "Artillery Ballista",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Shockwave Totem",
+          "quality": 0
+        }
+      ],
+      "label": "Shockwave Totem",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Brine Maiden",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Minion Mastery",
+          "quality": 0
+        }
+      ],
+      "label": "Brine Maiden",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 16,
+          "nameSpec": "Companion: Cerberic Bat",
+          "quality": 0
+        }
+      ],
+      "label": "Cerberic Bat",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Artillery Ballista",
+        "Shockwave Totem",
+        "Brine Maiden",
+        "Cerberic Bat"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "1a3398f8f8638451e4dd0a6597e5e05ed3ab9192f63eba367369f1a34965a235"
+}

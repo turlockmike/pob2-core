@@ -163,8 +163,9 @@ pub struct SummaryConfig {
 }
 
 /// `summary` (CAP-11 §6.4, v0 shape plus Rust additions). Phase 1 fills `player` with the keys
-/// the engine computes (pools, attributes, defences, resistances, movement); `minion`, `fullDPS`
-/// and `infernalLegionIgniteDPS` arrive with the Phase 2 offence engine.
+/// the engine computes (pools, attributes, defences, resistances, movement); Phase 4 fills
+/// `minion` ([`crate::SUMMARY_MINION_KEYS`]) and `infernalLegionIgniteDPS` (never part of
+/// `minion.CombinedDPS`); `fullDPS` arrives with the Phase 5 Full DPS roll-up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SummaryResult {
     #[serde(default = "schema_tag")]

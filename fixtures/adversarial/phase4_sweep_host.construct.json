@@ -1,0 +1,58 @@
+{
+  "id": "phase4_sweep_host",
+  "log": [
+    {
+      "op": "base",
+      "steps": 1
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        }
+      ],
+      "label": "Minion Host",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Spectre Host",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Bramble Ape",
+          "quality": 0
+        }
+      ],
+      "label": "Companion Host",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Minion Host",
+        "Spectre Host",
+        "Companion Host"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "4c7fd74809869b13c67ee12bb81ab66d5501860318879011906a4f803295ce4c"
+}

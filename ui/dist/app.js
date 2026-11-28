@@ -499,7 +499,10 @@ export const SUMMARY_CARDS = [
   { title: 'Ailments', actor: 'player', rows: [['IgniteDPS', 'Ignite DPS', '', 1], ['BleedDPS', 'Bleed DPS', '', 1], ['PoisonDPS', 'Poison DPS', '', 1]] },
   { title: 'Attributes', actor: 'player', rows: [['Str', 'Strength', '', 2], ['Dex', 'Dexterity', '', 2], ['Int', 'Intelligence', '', 2]] },
   { title: 'Pools', actor: 'player', rows: [['Life', 'Life', '', 2], ['LifeUnreserved', 'Life unreserved', '', 2], ['Mana', 'Mana', '', 2],
-    ['ManaUnreserved', 'Mana unreserved', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Spirit', 'Spirit', '', 2]] },
+    ['ManaUnreserved', 'Mana unreserved', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Spirit', 'Spirit', '', 2],
+    ['SpiritReserved', 'Spirit reserved', '', 2], ['SpiritUnreserved', 'Spirit unreserved', '', 2],
+    ['LifeRegenRecovery', 'Life regen recovery', '/s', 1], ['ManaRegenRecovery', 'Mana regen recovery', '/s', 1],
+    ['EnergyShieldRegenRecovery', 'Energy Shield regen recovery', '/s', 1]] },
   { title: 'Defences', actor: 'player', rows: [['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2],
     ['PhysicalDamageReduction', 'Physical damage reduction', '%', 2], ['BlockChance', 'Block chance', '%', 2],
     ['SpellBlockChance', 'Spell block chance', '%', 2], ['EffectiveMovementSpeedMod', 'Movement speed modifier', '×', 2]] },
@@ -508,12 +511,14 @@ export const SUMMARY_CARDS = [
   { title: 'Effective HP', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['PhysicalMaximumHitTaken', 'Physical max hit', '', 2],
     ['FireMaximumHitTaken', 'Fire max hit', '', 2], ['ColdMaximumHitTaken', 'Cold max hit', '', 2],
     ['LightningMaximumHitTaken', 'Lightning max hit', '', 2], ['ChaosMaximumHitTaken', 'Chaos max hit', '', 2]] },
-  { title: 'Minion', actor: 'minion', rows: [['Life', 'Life', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Armour', 'Armour', '', 2],
-    ['Evasion', 'Evasion', '', 2], ['FireResist', 'Fire resistance', '%', 2], ['ColdResist', 'Cold resistance', '%', 2],
-    ['LightningResist', 'Lightning resistance', '%', 2], ['ChaosResist', 'Chaos resistance', '%', 2], ['CombinedDPS', 'Combined DPS', '', 1],
-    ['TotalDPS', 'Total DPS (hit)', '', 1], ['TotalDotDPS', 'Total DoT DPS', '', 1], ['AverageHit', 'Average hit', '', 1],
-    ['Speed', 'Uses per second', '/s', 2], ['HitChance', 'Hit chance', '%', 2], ['CritChance', 'Crit chance', '%', 2],
-    ['CritMultiplier', 'Crit multiplier', '×', 2]] },
+  { title: 'Minion pools & defences', actor: 'minion', rows: [['Life', 'Life', '', 2], ['EnergyShield', 'Energy Shield', '', 2],
+    ['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2], ['LifeRegenRecovery', 'Life regen recovery', '/s', 1],
+    ['FireResist', 'Fire resistance', '%', 2], ['ColdResist', 'Cold resistance', '%', 2],
+    ['LightningResist', 'Lightning resistance', '%', 2], ['ChaosResist', 'Chaos resistance', '%', 2]] },
+  { title: 'Minion offence', actor: 'minion', rows: [['CombinedDPS', 'Combined DPS', '', 1], ['TotalDPS', 'Total DPS (hit)', '', 1],
+    ['TotalDotDPS', 'Total DoT DPS', '', 1], ['AverageHit', 'Average hit', '', 1], ['Speed', 'Uses per second', '/s', 2],
+    ['CritChance', 'Crit chance', '%', 2], ['CritMultiplier', 'Crit multiplier', '×', 2], ['HitChance', 'Hit chance', '%', 2],
+    ['IgniteDPS', 'Ignite DPS', '', 1], ['BleedDPS', 'Bleed DPS', '', 1], ['PoisonDPS', 'Poison DPS', '', 1]] },
 ];
 
 /** Value at a dotted path (`player.Life`). */
@@ -541,6 +546,48 @@ export function summaryBindings(summary) {
   return out;
 }
 
+/** True when the response carries a minion / spectre actor (`summary.minion` is a non-null object). */
+// @spec CAP-13#5, CAP-13#6.7
+export function hasMinion(summary) {
+  return !!summary && typeof summary.minion === 'object' && summary.minion !== null && !Array.isArray(summary.minion);
+}
+
+/**
+ * Minion section header, verbatim: `name` = `MinionName`, `type` = `MinionType` (legacy `type`), `level` =
+ * `{raw, text, title}` over `MinionLevel`. Null when there is no minion.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
+export function minionHeader(summary) {
+  if (!hasMinion(summary)) return null;
+  const m = summary.minion;
+  const str = (v) => (typeof v === 'string' && v !== '' ? v : null);
+  const type = str(m.MinionType) ?? str(m.type);
+  const raw = m.MinionLevel;
+  const level = raw === undefined ? null : { field: 'minion.MinionLevel', raw, text: fmtNum(raw), title: typeof raw === 'number' ? fullNum(raw) : '' };
+  return { name: str(m.MinionName), type, typeField: str(m.MinionType) ? 'minion.MinionType' : type ? 'minion.type' : null, level };
+}
+
+/** Title line of the minion section built only from the verbatim header strings (no numbers derived). */
+// @spec CAP-13#5, CAP-13#6.7
+export function minionTitle(hd) {
+  if (!hd) return '';
+  const who = hd.name && hd.type && hd.name !== hd.type ? `${hd.name} (${hd.type})` : hd.name ?? hd.type ?? 'minion';
+  return hd.level ? `${who} · level ${hd.level.text}` : who;
+}
+
+/**
+ * The Infernal Legion ignite binding: `{field, label, raw, text, title}` over `summary.infernalLegionIgniteDPS`
+ * verbatim, or null when the field is absent or null. It is a separate engine number, never combined with
+ * `minion.CombinedDPS` (CAP-13 §6.2).
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
+export function infernalLegionBinding(summary) {
+  if (!summary || typeof summary !== 'object' || !('infernalLegionIgniteDPS' in summary)) return null;
+  const raw = summary.infernalLegionIgniteDPS;
+  if (raw === undefined || raw === null) return null;
+  return { field: 'infernalLegionIgniteDPS', label: 'Infernal Legion Ignite DPS', raw, text: fmtNum(raw, 1), title: typeof raw === 'number' ? fullNum(raw) : '' };
+}
+
 /** Error-severity diagnostics of a response (CAP-13 §6.5: any marks the panel untrustworthy). */
 // @spec CAP-13#6.5
 export function errorDiagnostics(result) {
@@ -560,7 +607,7 @@ export const COMPARE_FIELDS = [
   ['player.FullDPS', 'Full DPS', '', 1], ['player.AverageHit', 'Average hit', '', 1], ['player.HitChance', 'Hit chance', '%', 2],
   ['player.CritChance', 'Crit chance', '%', 2], ['player.CritMultiplier', 'Crit multiplier', '×', 2],
   ['player.IgniteDPS', 'Ignite DPS', '', 1], ['player.BleedDPS', 'Bleed DPS', '', 1], ['player.PoisonDPS', 'Poison DPS', '', 1],
-  ['player.TotalEHP', 'Total EHP', '', 2], ['minion.CombinedDPS', 'Minion Combined DPS', '', 1], ['infernalLegionIgniteDPS', 'Infernal Legion ignite DPS', '', 1],
+  ['player.TotalEHP', 'Total EHP', '', 2], ['minion.CombinedDPS', 'Minion Combined DPS', '', 1], ['infernalLegionIgniteDPS', 'Infernal Legion Ignite DPS', '', 1],
 ];
 
 /** `ready` or `unavailable(method)` for one SDK method from capabilities.methods (gates M2 controls). */
@@ -1944,6 +1991,31 @@ function unparsedBadge(n) {
   return n > 0 ? badge(`${n} unparsed line${n > 1 ? 's' : ''}`, 'warn') : badge('0 unparsed lines', 'ok');
 }
 
+/** One stat card: a `<th>label</th><td>fmtNum(field)</td>` row per binding (values verbatim). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5
+function statCard(title, rows, untrusted, nonFinite) {
+  if (!rows.length) return null;
+  return h('section', { class: `card stat-card${untrusted ? ' untrusted' : ''}` }, h('h2', null, title),
+    h('table', { class: 'kv stats' }, h('tbody', null, rows.map((b) => h('tr', { 'data-field': b.field },
+      h('th', null, b.label),
+      h('td', { class: 'num', title: b.title || null }, b.text, b.unit && typeof b.raw === 'number' ? h('span', { class: 'unit' }, b.unit) : null,
+        b.raw === null ? [' ', badge('output.non_finite', 'warn')] : null,
+        nonFinite.has(b.field) || nonFinite.has(b.field.split('.')[1]) ? [' ', badge('non-finite', 'warn')] : null))))));
+}
+
+/** Minion / Spectre section: verbatim header (name, type, level) over the minion stat cards; null without a minion. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
+function minionSection(s, minionCards) {
+  const hd = minionHeader(s);
+  if (!hd) return null;
+  return section(`Minion / Spectre — ${minionTitle(hd)}`,
+    h('div', { class: 'row minion-head' },
+      hd.name ? h('strong', { 'data-field': 'minion.MinionName' }, hd.name) : null,
+      hd.type ? [' ', h('code', { 'data-field': hd.typeField }, hd.type)] : null,
+      hd.level ? [' ', badge('level', 'info'), ' ', h('span', { class: 'num', 'data-field': hd.level.field, title: hd.level.title || null }, hd.level.text)] : null),
+    minionCards.length ? h('div', { class: 'stat-grid' }, minionCards) : h('p', { class: 'muted' }, 'The engine reported no minion stats.'));
+}
+
 // @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5, CAP-13#10.2
 function viewSummary() {
   const tab = S.tabs[S.active];
@@ -1978,21 +2050,16 @@ function viewSummary() {
     s.build ? kvTable(s.build, ['class', 'ascendancy', 'level', 'treeVersion', 'mainSkill', 'mainSocketGroup', 'allocatedNodes']) : null,
     h('p', { class: 'muted' }, 'Engine values verbatim; floats rounded half-even for display, hover a value for all 17 significant digits.'));
   const bindings = summaryBindings(s);
-  const cards = SUMMARY_CARDS.map((card) => {
-    const rows = bindings.filter((b) => b.card === card.title);
-    if (!rows.length) return null;
-    const title = card.actor === 'minion' && s.minion?.type ? `${card.title} · ${s.minion.type}` : card.title;
-    return h('section', { class: `card stat-card${errs.length ? ' untrusted' : ''}` }, h('h2', null, title),
-      h('table', { class: 'kv stats' }, h('tbody', null, rows.map((b) => h('tr', { 'data-field': b.field },
-        h('th', null, b.label),
-        h('td', { class: 'num', title: b.title || null }, b.text, b.unit && typeof b.raw === 'number' ? h('span', { class: 'unit' }, b.unit) : null,
-          b.raw === null ? [' ', badge('output.non_finite', 'warn')] : null,
-          nonFinite.has(b.field) || nonFinite.has(b.field.split('.')[1]) ? [' ', badge('non-finite', 'warn')] : null))))));
-  });
-  const out = [head, presetBar(tab), h('div', { class: 'stat-grid' }, cards.filter(Boolean))];
-  if (typeof s.infernalLegionIgniteDPS === 'number' || s.infernalLegionIgniteDPS === null) {
-    out.push(section('Infernal Legion', h('table', { class: 'kv stats' }, h('tbody', null, h('tr', { 'data-field': 'infernalLegionIgniteDPS' },
-      h('th', null, 'Ignite DPS (sum of Infernal Legion Full DPS rows)'), h('td', null, num(s.infernalLegionIgniteDPS, 1)))))));
+  const cards = (actor) => SUMMARY_CARDS.filter((card) => card.actor === actor)
+    .map((card) => statCard(card.title, bindings.filter((b) => b.card === card.title), errs.length > 0, nonFinite)).filter(Boolean);
+  const out = [head, presetBar(tab), h('div', { class: 'stat-grid' }, cards('player'))];
+  const minion = minionSection(s, cards('minion'));
+  if (minion) out.push(minion);
+  const il = infernalLegionBinding(s);
+  if (il) {
+    out.push(section('Infernal Legion', h('div', { class: 'row', 'data-field': il.field },
+      badge(il.label, 'info'), ' ', h('span', { class: 'num big', title: il.title || null }, il.text),
+      ' ', h('span', { class: 'muted' }, 'engine value; reported separately from minion Combined DPS'))));
   }
   if (Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length) {
     out.push(section(`Unsupported hooks (${s.unsupported_hooks.length})`, diagTable(s.unsupported_hooks, false)));
