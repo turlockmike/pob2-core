@@ -1,7 +1,7 @@
 # CAP-10 — Build Configuration & Combat Context
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-10**: PoE2 combat context — enemy level, boss/pinnacle presets, enemy resistances/armour/evasion/ailment thresholds, player and minion charges, active flasks and charms, enemy debuffs/curses/exposure/ailments, active minion/spectre counts, situational states (moving, low life, recently hit/killed, …), party buffs, custom modifiers — plus temporary per-query overrides that never mutate the loaded build. Serves Goal 3 (PoE2-native modelling) and Goal 4 (self-describing outputs: an agent can list, explain and set every option). Bound by constraints 2 (determinism: same config ⇒ same output), 3 (overrides are layered, not in-place) and 5 (unknown options are diagnosed, never ignored).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-10**: PoE2 combat context — enemy level, boss/pinnacle presets, enemy resistances/armour/evasion/ailment thresholds, player and minion charges, active flasks and charms, enemy debuffs/curses/exposure/ailments, active minion/spectre counts, situational states (moving, low life, recently hit/killed, …), party buffs, custom modifiers — plus temporary per-query overrides that never mutate the loaded build. Serves Goal 3 (PoE2-native modelling) and Goal 4 (self-describing outputs: an agent can list, explain and set every option). Bound by C2 (determinism: same config ⇒ same output; overrides are layered, not in-place) and C3 (unknown options are diagnosed, never ignored).
 
 ## 2. Goals
 1. Reproduce the fork's `Modules/ConfigOptions.lua` option set exactly: the same `var` names, types, defaults, list values and the same mods produced by each option's `apply`, so CAP-12 diffs config-sensitive outputs 1-to-1.
@@ -10,7 +10,7 @@ Implements DESIGN §3 **CAP-10**: PoE2 combat context — enemy level, boss/pinn
 4. Quest-reward import from GGG `quest_stats` identical to the fork's `ImportQuestRewardConfig`, incl. its Spirit disambiguation.
 
 ## 3. Non-goals
-- GUI behaviour (control layout, columns, tooltips colouring, collapse state). Labels and tooltips are kept as plain text for agent display only.
+- GUI behaviour (control layout, columns, tooltips colouring, collapse state). Labels and tooltips are kept as plain text for agents and for UIs built on the CAP-11 SDK (CAP-13 renders them unchanged).
 - Inventing options PoB2 does not have. New Rust-only knobs (e.g. sweep flags) live in CAP-09/11 query parameters, not in the ConfigSchema.
 - Simulating fight timelines (charge decay, flask uptime over time). Options are steady-state assumptions, exactly as in PoB2.
 

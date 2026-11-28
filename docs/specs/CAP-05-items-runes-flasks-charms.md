@@ -1,7 +1,7 @@
 # CAP-05 — Items, Equipment, Runes, Flasks & Charms
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-05**: resolve every PoE2 equipment slot including dual Weapon Sets, armour, jewellery, flasks and charms; separate local item modifiers (base weapon damage, crit chance, attack speed, armour, evasion, energy shield, block, quality) from global ones; socketed Runes / Soul Cores / Idols with slot-category-dependent effects; corruption, enchants and quality; attribute and level requirements; non-destructive hypothetical item swaps, crafting edits and rune replacements. Serves Goals 2 (parity), 3 (PoE2-native systems) and the "single-item what-if < 0.5 ms" row of DESIGN §4 via CAP-09 overlays. Bound by constraint 3 (no in-place mutation during hypotheticals).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-05**: resolve every PoE2 equipment slot including dual Weapon Sets, armour, jewellery, flasks and charms; separate local item modifiers (base weapon damage, crit chance, attack speed, armour, evasion, energy shield, block, quality) from global ones; socketed Runes / Soul Cores / Idols with slot-category-dependent effects; corruption, enchants and quality; attribute and level requirements; non-destructive hypothetical item swaps, crafting edits and rune replacements. Serves Goals 2 (parity), 3 (PoE2-native systems) and the "single-item what-if < 0.5 ms" row of DESIGN §4 via CAP-09 overlays. Bound by C2 (immutable state: no in-place mutation during hypotheticals).
 
 ## 2. Goals
 1. Given a BuildDoc item set, the tree flags it depends on and the active weapon set, produce the **EquipmentState**: per slot the resolved item, its local-math results and its global mod list with sources, matching the oracle's `env.player.itemList` and `env.itemModDB` after `calcs.initEnv`.
@@ -11,7 +11,7 @@ Implements DESIGN §3 **CAP-05**: resolve every PoE2 equipment slot including du
 
 ## 3. Non-goals
 - Crafting probabilities, affix weights, currency simulation or item generation; edits are deterministic (set/remove a line, set quality, set a rune, toggle corrupted).
-- Trade/price data (DESIGN §5 non-goal) and tooltip rendering.
+- Trade/price data (DESIGN §5 Explicit Non-Goals) and tooltip rendering.
 - PoE1 item mechanics (flask slots 3–5, tinctures, cluster jewel bases, influence crafting).
 - Tree-altering jewel behaviour; CAP-04 owns radius/timeless effects. CAP-05 only places jewel items and returns their mod lists.
 

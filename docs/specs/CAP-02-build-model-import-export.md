@@ -1,7 +1,7 @@
 # CAP-02 — Build Model, Import & Export
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-02**: a canonical immutable-friendly build document covering class, ascendancy, level, passive allocations incl. Weapon Set splits, items and item sets, flasks/charms, socket groups/gems/spectres and configuration; import from PoB2 XML, PoB2 share codes and GGG Character API JSON; export to PoB2 XML and share codes; explicit structured diagnostics instead of silent drops. Performance target: load build < 50 ms (DESIGN §4). Constraint 4: import from local input only.
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-02**: a canonical immutable-friendly build document covering class, ascendancy, level, passive allocations incl. Weapon Set splits, items and item sets, flasks/charms, socket groups/gems/spectres and configuration; import from PoB2 XML, PoB2 share codes and GGG Character API JSON; export to PoB2 XML and share codes; explicit structured diagnostics instead of silent drops. Performance target: load build < 50 ms (DESIGN §4). Bound by C1 (offline core: import from local input only) and C3 (structured diagnostics, never silent drops).
 
 ## 2. Goals
 1. One canonical **BuildDoc** that all other capabilities read; no capability reads raw XML/JSON.

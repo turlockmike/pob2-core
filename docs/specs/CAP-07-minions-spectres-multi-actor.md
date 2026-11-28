@@ -1,7 +1,7 @@
 # CAP-07 — Minions, Spectres & Multi-Actor Simulation
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-07**: minions, spectres, companions, totems and mirages as first-class actors; monster/spectre base templates, level scaling, player-to-minion inheritance, minion-specific supports and minion offence/defence; multi-actor interactions and derived actors, specifically Infernal Legion's minion self-burn and enemy ignite actor; several minion/spectre groups at once inside Full DPS. Serves Goals 2 and 3 and the minion/IL rows of CAP-09 sweeps (`Minion.<key>`, `IL` targets). CAP-07 defines actors; CAP-08 runs them through its per-actor pipeline (README §2).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-07**: minions, spectres, companions, totems and mirages as first-class actors; monster/spectre base templates, level scaling, player-to-minion inheritance, minion-specific supports and minion offence/defence; multi-actor interactions and derived actors, specifically Infernal Legion's minion self-burn and enemy ignite actor; several minion/spectre groups at once inside Full DPS. Serves Goals 2 and 3 and the minion/IL rows of CAP-09 sweeps (`Minion.<key>`, `IL` targets). CAP-07 defines actors; CAP-08 runs them through its per-actor pipeline (README §2).
 
 ## 2. Goals
 1. Every minion-creating active skill yields a **MinionActor** whose base stats, ModDB and skill list equal the oracle's `activeSkill.minion` after `createMinionSkills` + `initMinionModDB`.

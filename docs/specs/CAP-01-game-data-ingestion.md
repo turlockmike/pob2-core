@@ -1,7 +1,7 @@
 # CAP-01 — Game Data Ingestion & Compiled Data Pack
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-01**: ingest PoE2 static data from upstream PoB2 sources, validate/normalize/compile into a compact versioned pack, support multiple passive tree versions, and provide a repeatable update workflow that surfaces schema changes, new mod phrasings and unparsed entries. Serves Goal 5 (patch sustainability) and the performance row "cold startup + pack load < 100 ms" (DESIGN §4). Bound by constraints 1 (pure Rust runtime), 4 (offline core) and 7 (data/engine separation).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-01**: ingest PoE2 static data from upstream PoB2 sources, validate/normalize/compile into a compact versioned pack, support multiple passive tree versions, and provide a repeatable update workflow that surfaces schema changes, new mod phrasings and unparsed entries. Serves Goal 6 (patch sustainability) and the performance row "cold startup + pack load < 100 ms" (DESIGN §4). Bound by C1 (pure Rust with zero external runtime, offline core, extracted game data kept separate from engine source).
 
 ## 2. Goals
 1. One offline command rebuilds the Data Pack from a pinned PoB2 fork commit, deterministically (same inputs ⇒ byte-identical pack).
@@ -13,7 +13,7 @@ Implements DESIGN §3 **CAP-01**: ingest PoE2 static data from upstream PoB2 sou
 - Shipping PoB2 source, Lua, or GGG art assets (tree `.dds.zst`/`.png` sprites are excluded).
 - Network fetching at runtime. Syncing the fork is an explicit opt-in tool (`pob2-data sync`), never part of `pob2` itself.
 - Reading the GGPK directly in v1. PoB2's own `src/Export` scripts already turn GGPK tables into `src/Data`; we consume their output. A GGPK path may be added later behind the same Raw IR contract.
-- PoE1 data of any kind (DESIGN §5 non-goal), including PoE1-shaped leftovers in the fork that PoE2 does not use (see §7).
+- PoE1 data of any kind (DESIGN §5 Explicit Non-Goals), including PoE1-shaped leftovers in the fork that PoE2 does not use (see §7).
 
 ## 4. Source inventory (verified in the fork)
 

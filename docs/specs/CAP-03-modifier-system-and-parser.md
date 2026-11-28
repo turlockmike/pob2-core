@@ -1,7 +1,7 @@
 # CAP-03 — Modifier System & Mod Text Parser
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-03**: strongly typed, interned/indexed modifiers with PoE2 stacking semantics (flat/base, increased/reduced, more/less, overrides, flags, conversions, gained-as-extra, conditional predicates, per-stat multipliers, damage/skill/actor tag filtering); a deterministic natural-language parser pre-compiled at pack build and cached for dynamic item lines; source attribution on every mod at near-zero cost when breakdowns are off; explicit tracking of unparsed lines. Serves Goals 2, 4 and constraints 5 (truthful diagnostics) and 6 (explainability by design).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-03**: strongly typed, interned/indexed modifiers with PoE2 stacking semantics (flat/base, increased/reduced, more/less, overrides, flags, conversions, gained-as-extra, conditional predicates, per-stat multipliers, damage/skill/actor tag filtering); a deterministic natural-language parser pre-compiled at pack build and cached for dynamic item lines; source attribution on every mod at near-zero cost when breakdowns are off; explicit tracking of unparsed lines. Serves Goals 2 and 4. Bound by C3 (truthful diagnostics and explainability by design) and C2 (deterministic parse and query order).
 
 ## 2. Goals
 1. A ModDB query returns exactly what the oracle's `ModStore`/`ModDB`/`ModList` return for the same mods and config — including PoB2's rounding at `More` and at scaled insertion.

@@ -1,7 +1,7 @@
 # CAP-08 — Core Calculation Engine & Provenance Breakdowns
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-08**: a staged, deterministic pipeline for attributes, Spirit, Life, Mana, Energy Shield and reservations; offence (per-type hit damage, conversion and gained-as-extra chains, crits, accuracy/hit chance, attack/cast speed, penetration, exposure, culling, ailments, DoT skills); defence and survivability (armour, evasion, deflection, energy shield, block, resistances and caps, physical damage reduction, maximum hit taken, recovery, EHP under configurable hit profiles); Full DPS roll-ups across skills and actors; and an optional provenance mode. Carries the DESIGN §4 rows "warm full build summary < 5 ms" and, through CAP-09, the sweep budgets. Bound by constraints 2 (determinism), 3 (no in-place mutation) and 6 (explainability by design).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-08**: a staged, deterministic pipeline for attributes, Spirit, Life, Mana, Energy Shield and reservations; offence (per-type hit damage, conversion and gained-as-extra chains, crits, accuracy/hit chance, attack/cast speed, penetration, exposure, culling, ailments, DoT skills); defence and survivability (armour, evasion, deflection, energy shield, block, resistances and caps, physical damage reduction, maximum hit taken, recovery, EHP under configurable hit profiles); Full DPS roll-ups across skills and actors; and an optional provenance mode. Carries the DESIGN §4 rows "warm full build summary < 5 ms" and, through CAP-09, the sweep budgets. Bound by C2 (determinism across OS, architecture and thread count; no in-place mutation) and C3 (explainability by design).
 
 ## 2. Goals
 1. For one Env, produce every output key the oracle's `calcs.perform` + `calcs.defence` + `calcs.buildDefenceEstimations` + `calcs.offence` produce for the player, the main minion and derived actors, with the oracle's names (README §4 "Output key").

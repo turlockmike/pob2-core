@@ -1,7 +1,7 @@
 # CAP-04 — Passive Tree Graph, Pathfinding & Jewels
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-04**: full PoE2 tree topology (class starts, ascendancy sub-trees, normal/notable/keystone/jewel-socket nodes, attribute travel choices, Weapon Set I/II split allocations); fast deterministic reachability, shortest paths, path costs and dependency (orphan) trees; Instilled/anointed notables and passive-granting items/ascendancies; jewel sockets and tree-altering jewels (radius modifiers/transformations, sub-tree extensions, Timeless replacements). Feeds CAP-09 sweeps (path cost = Node Power denominator).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-04**: full PoE2 tree topology (class starts, ascendancy sub-trees, normal/notable/keystone/jewel-socket nodes, attribute travel choices, Weapon Set I/II split allocations); fast deterministic reachability, shortest paths, path costs and dependency (orphan) trees; Instilled/anointed notables and passive-granting items/ascendancies; jewel sockets and tree-altering jewels (radius modifiers/transformations, sub-tree extensions, Timeless replacements). Feeds CAP-09 sweeps (path cost = Node Power denominator) and the CAP-11 SDK tree layout primitive. Bound by C2 (allocations are immutable values; path/orphan indexes are shared read-only).
 
 ## 2. Goals
 1. Given a BuildDoc's passive section and the Data Pack tree version, produce the **effective allocation**: every active node with its effective stats, weapon-set binding and source (allocated, granted by item, granted by ascendancy, instilled, jewel-added).
@@ -9,7 +9,7 @@ Implements DESIGN §3 **CAP-04**: full PoE2 tree topology (class starts, ascenda
 3. Exact parity with the oracle's `PassiveSpec` for allocation validity, path distances (`pathDist`), dependency sets and node mods (`buildModListForNode`).
 
 ## 3. Non-goals
-- Rendering, sprites, tree view geometry beyond coordinates needed for radius tests.
+- Rendering and sprites. Node coordinates, edges and groups come from the pack (CAP-01) and are served read-only to UIs by the CAP-11 SDK `tree_layout` primitive; this spec uses them only for radius tests.
 - PoE1 mastery-effect selection UI, PoE1 cluster jewel sub-graphs (PoE1 data is excluded by CAP-01 §7; the sub-tree extension mechanism stays generic so PoE2 content can use it).
 - Timeless-jewel **notable** replacement while the oracle does not model it (see §6.6).
 

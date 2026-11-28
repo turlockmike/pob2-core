@@ -1,7 +1,7 @@
 # CAP-06 — Skills, Supports, Triggers & Resources
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-06**: resolve socket groups, active skills, support gems, item-granted skills and weapon-set skill assignments with gem level and quality progression; enforce support eligibility and skill-part/stage selection; compute Spirit reservation, Mana/Life costs, cooldowns, cast/attack times and reservation budgets; model skill-provided buffs, auras, heralds, curses, marks, debuffs, banners and triggered/meta skills with explicit coupling rules. Serves Goals 2 and 3; the coupling rules are what CAP-09 uses to decide which cached skill passes stay valid.
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-06**: resolve socket groups, active skills, support gems, item-granted skills and weapon-set skill assignments with gem level and quality progression; enforce support eligibility and skill-part/stage selection; compute Spirit reservation, Mana/Life costs, cooldowns, cast/attack times and reservation budgets; model skill-provided buffs, auras, heralds, curses, marks, debuffs, banners and triggered/meta skills with explicit coupling rules. Serves Goals 2 and 3; the coupling rules are what CAP-09 uses to decide which cached skill passes stay valid.
 
 ## 2. Goals
 1. Given BuildDoc socket groups, EquipmentState (CAP-05), effective tree (CAP-04) and config (CAP-10), produce the **SkillSet** for one env: the ordered active skill list, each with applied supports, level, quality, skill types, stat set, skill flags and a skill ModDB, equal to the oracle's `env.player.activeSkillList` after `calcs.initEnv` + `buildActiveSkillModList`.

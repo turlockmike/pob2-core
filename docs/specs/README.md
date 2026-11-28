@@ -1,8 +1,8 @@
 # pob2-core (Rust) — Feature Specifications
 
-Status: **Draft for the human review gate** (DESIGN.md §6, step 2). No implementation begins until these specs and DESIGN.md are reviewed.
+Status: **Draft for the human review gate** ([docs/DESIGN.md](../DESIGN.md) §6, step 2). No implementation begins until these specs and `docs/DESIGN.md` are reviewed.
 
-Each spec maps 1-to-1 to a capability in `DESIGN.md` §3. Domain facts in these specs were checked against the vendored oracle fork (`pob2-core/vendor/PathOfBuilding-PoE2/src`, branch `il-full` = upstream `dev` + Infernal Legion, head `0a0f8e4`) and the `moonlaif` fixtures (`pob2-core/tests/fixtures/`). Where a spec quotes a file, it means that fork checkout.
+Each spec maps 1-to-1 to a capability in [docs/DESIGN.md](../DESIGN.md) §3 and cites the consolidated architectural constraints by name: **C1** (Pure Cross-Platform Rust, Zero External Runtime), **C2** (Deterministic, Lock-Free Immutable State), **C3** (Transparent, Verifiable Semantics), DESIGN §5. Domain facts in these specs were checked against the vendored oracle fork (`pob2-core/vendor/PathOfBuilding-PoE2/src`, branch `il-full` = upstream `dev` + Infernal Legion, head `0a0f8e4`) and the `moonlaif` fixtures (`pob2-core/tests/fixtures/`). Where a spec quotes a file, it means that fork checkout.
 
 ## 1. Index
 
@@ -18,12 +18,13 @@ Each spec maps 1-to-1 to a capability in `DESIGN.md` §3. Domain facts in these 
 | CAP-08 | [CAP-08-core-calculation-engine.md](CAP-08-core-calculation-engine.md) | Staged deterministic pipeline: pools, offence, ailments, defence, EHP, Full DPS; provenance breakdowns. |
 | CAP-09 | [CAP-09-incremental-whatif-and-sweeps.md](CAP-09-incremental-whatif-and-sweeps.md) | Immutable snapshots + overlays; sub-ms deltas; candidate dedupe; parallel Node Power and upgrade sweeps. |
 | CAP-10 | [CAP-10-build-config-and-combat-context.md](CAP-10-build-config-and-combat-context.md) | Config schema (enemy, boss presets, conditions, charges, counts), quest rewards, per-query overrides. |
-| CAP-11 | [CAP-11-agent-interfaces-lib-cli-server.md](CAP-11-agent-interfaces-lib-cli-server.md) | Library API, `pob2` JSON CLI, warm daemon (stdio / Unix socket), error taxonomy, schema versioning. |
-| CAP-12 | [CAP-12-oracle-parity-and-benchmarks.md](CAP-12-oracle-parity-and-benchmarks.md) | Differential harness against Lua `il-full`, build corpus, tolerance classes, divergence registry, perf budgets. |
+| CAP-11 | [CAP-11-agent-interfaces-lib-cli-server.md](CAP-11-agent-interfaces-lib-cli-server.md) | Library API, typed UI & Client SDK (Rust / WASM / TypeScript) with tree layout, hover deltas, edit sessions, breakdown trees; `pob2` JSON CLI; warm server (stdio / Unix socket or named pipe / loopback HTTP+WebSocket); Windows/Linux/macOS packaging and pack discovery. |
+| CAP-12 | [CAP-12-oracle-parity-and-benchmarks.md](CAP-12-oracle-parity-and-benchmarks.md) | Differential harness against Lua `il-full`, build corpus, tolerance classes, divergence registry, cross-platform determinism lanes, `ParityReport`, perf budgets. |
+| CAP-13 | [CAP-13-reference-testing-ui.md](CAP-13-reference-testing-ui.md) | Browser-based testing UI built only on the CAP-11 SDK: build picker, tree canvas with hover deltas and Node Power heatmap, summary, inspectors, breakdowns, parity diff viewer. |
 
 ## 2. Capability dependency graph
 
-Arrows read "depends on". The graph is acyclic; CAP-07 and CAP-08 are co-designed (CAP-07 defines actors, CAP-08 runs them) but CAP-07 only consumes CAP-08's per-actor pipeline interface.
+Arrows read "depends on" (dotted = soft, data-only). The graph is acyclic; CAP-07 and CAP-08 are co-designed (CAP-07 defines actors, CAP-08 runs them) but CAP-07 only consumes CAP-08's per-actor pipeline interface. CAP-13 is a leaf: it depends on CAP-11 alone and nothing depends on it.
 
 ```
 CAP-01 Data Pack ─────────────────────────────────────────────┐
@@ -40,9 +41,12 @@ CAP-03 Mods   CAP-02 Build   CAP-10 Config  │                 │
                  ▲                          │                 │
              CAP-09 Incremental/Sweeps      │                 │
                  ▲                          │                 │
-             CAP-11 Interfaces ◄── (02, 08, 09, 10, 01 search)│
-                 ▲                                            │
-             CAP-12 Oracle/Bench ◄── (02 corpus, 11 CLI, Lua oracle offline)
+             CAP-11 Interfaces & SDK ◄── (02, 04, 08, 09, 10; 01 search + layout)
+                 ▲                 ▲
+                 │                 └───────────────┐
+             CAP-12 Oracle/Bench                CAP-13 Testing UI (SDK only)
+               ◄── (02 corpus, 11 CLI,            ◄┄┄ CAP-12 parity report
+                    Lua oracle offline)                (soft, data only)
 ```
 
 | Spec | Hard dependencies | Soft (test-time) dependencies |
@@ -57,24 +61,25 @@ CAP-03 Mods   CAP-02 Build   CAP-10 Config  │                 │
 | CAP-08 | CAP-03, CAP-04, CAP-05, CAP-06, CAP-07, CAP-10 | CAP-12 |
 | CAP-09 | CAP-08 | CAP-12 |
 | CAP-10 | CAP-01, CAP-02, CAP-03 | — |
-| CAP-11 | CAP-02, CAP-08, CAP-09, CAP-10 | CAP-12 |
-| CAP-12 | CAP-02, CAP-11 | — |
+| CAP-11 | CAP-01, CAP-02, CAP-04, CAP-08, CAP-09, CAP-10 | CAP-12 (cross-platform lanes), CAP-13 (SDK dogfooding) |
+| CAP-12 | CAP-02, CAP-11 | CAP-13 (renders `ParityReport`) |
+| CAP-13 | CAP-11 (SDK, loopback transport, `pob2 ui`, embedded bundle) | CAP-12 (`ParityReport` schema, corpus manifest) |
 
 ## 3. Implementation phases (vertical slices)
 
-Each phase ends with a **parity gate**: a CAP-12 run on the named builds and metrics with zero unregistered divergences. Phase N+1 starts only when the gate for phase N is green. Every phase ships through the CAP-11 CLI so an agent can use it the day it lands.
+Each phase ends with a **parity gate**: a CAP-12 run on the named builds and metrics with zero unregistered divergences, green on the reference lane **and** on every cross-platform determinism lane (CAP-12 §7.2, README §5.7). Phase N+1 starts only when the gate for phase N is green. Every phase ships through the CAP-11 CLI and SDK so an agent can use it the day it lands, and becomes visible in the CAP-13 Testing UI at the milestone named in the table (CAP-13 §6.7).
 
 | Phase | Slice | Capabilities touched | Parity gate (oracle = Lua `il-full`) |
 |---|---|---|---|
-| **0 — Skeleton & oracle** | Pack builder for tree `0_5`, bases, uniques, gems, mods (raw IR + compiled pack); BuildDoc + GGG JSON import; `pob2 info/inspect`; oracle snapshot capture for moonlaif. | 01, 02, 11 (minimal), 12 | `info` fields match oracle (`Witch`/`Lich`/97, 128 allocated nodes, 10 socket groups); pack coverage report published; zero silent import drops on moonlaif. |
-| **1 — Player pools & defence** | Mod algebra + parser (pack-time cache), tree mods incl. attribute choices and weapon-set conditions, items local/global, runes, quest rewards, base defences. | 03, 04, 05, 10, 08 (pools/defence stages) | moonlaif player: Str/Dex/Int, Life, Mana, ES, Spirit, Armour, Evasion, all resists (exact). |
-| **2 — Player offence (single skill)** | Gem levels/quality, support eligibility, stat sets, hit/crit/speed/conversion/pen, ailments (ignite/bleed/poison, chill/shock/freeze buildup). | 06, 08 (offence) | moonlaif group 5 (Frost Bomb) `TotalDPS`/`CombinedDPS` = 575.60316666667 (rel 1e-9); one attack and one DoT archetype added to corpus. |
+| **0 — Skeleton & oracle** | Pack builder for tree `0_5`, bases, uniques, gems, mods (raw IR + compiled pack); BuildDoc + GGG JSON import; `pob2 info/inspect`; oracle snapshot capture for moonlaif; CAP-11 minimal SDK (`capabilities`, loopback WebSocket, schema) and release binaries for all tier-1 targets; **CAP-13 M0 shell** (`pob2 ui`, fixture picker, info/diagnostics, parity report viewer). | 01, 02, 11 (minimal), 12, 13 (M0) | `info` fields match oracle (`Witch`/`Lich`/97, 128 allocated nodes, 10 socket groups); pack coverage report published; zero silent import drops on moonlaif; `info` output byte-identical on all tier-1 lanes; CAP-13 M0 shows moonlaif `info` and the Phase 0 `ParityReport` via the SDK only. |
+| **1 — Player pools & defence** | Mod algebra + parser (pack-time cache), tree mods incl. attribute choices and weapon-set conditions, items local/global, runes, quest rewards, base defences; SDK `tree_layout`/`tree_state`/`node_detail`; **CAP-13 M1** (tree canvas, Weapon Set I/II highlight, pools/defence summary, items inspector). | 03, 04, 05, 10, 08 (pools/defence stages), 11, 13 (M1) | moonlaif player: Str/Dex/Int, Life, Mana, ES, Spirit, Armour, Evasion, all resists (exact). |
+| **2 — Player offence (single skill)** | Gem levels/quality, support eligibility, stat sets, hit/crit/speed/conversion/pen, ailments (ignite/bleed/poison, chill/shock/freeze buildup); CAP-13 M2 begins (skills/config inspector, main group selector). | 06, 08 (offence), 13 (M2) | moonlaif group 5 (Frost Bomb) `TotalDPS`/`CombinedDPS` = 575.60316666667 (rel 1e-9); one attack and one DoT archetype added to corpus. |
 | **3 — Buffs, curses, reservation** | Spirit reservation, costs, auras/heralds/curses/marks/Blasphemy, charges, flasks/charms, exposure. | 05, 06, 10, 08 | moonlaif reservation and curse effects; reserved Spirit/Mana exact. |
 | **4 — Minions, spectres, Infernal Legion** | Minion actors, level tables, inheritance, Presence/ally mods, spectre templates, IL self-burn and ignite actor. | 07, 08 | All six moonlaif minion baselines (Life, resists, Armour, Evasion, ES, CombinedDPS, Speed, CritChance) and both `IL_IgniteDPS` values. |
-| **5 — Full DPS & EHP** | Multi-group Full DPS roll-up (best-of ailments, counts, cross weapon-set envs), EHP/max-hit, provenance breakdowns. | 08, 06, 07 | moonlaif `FullDPS` across groups {4, 8}; `TotalEHP` and per-type max hit within `iterative` tolerance class. |
-| **6 — Incremental & sweeps** | Snapshots/overlays, delta evaluation, candidate dedupe, parallel Node Power, bounded sweeps, mutations, daemon. | 09, 11 | Node Power values equal full recalcs per node; perf budgets of DESIGN §4 met on the N150. |
-| **7 — Breadth parity & export** | Archetype corpus (attack, spell, ailment, ES/evasion/armour, dual weapon set, minion), radius/timeless jewels, XML/share-code export round-trip. | all | Corpus green; export → PoB2 import → identical oracle outputs. |
-| **Final — Parity sign-off** | Patch-refresh drill: rebuild pack from a newer fork commit, review coverage diff, re-run corpus. | 01, 12 | Full corpus green on the new pack with only registered divergences. |
+| **5 — Full DPS & EHP** | Multi-group Full DPS roll-up (best-of ailments, counts, cross weapon-set envs), EHP/max-hit, provenance breakdowns; SDK `breakdown_tree` and edit sessions; CAP-13 M2 complete (Full DPS summary, breakdown drill-down, history & export). | 08, 06, 07, 11, 13 (M2) | moonlaif `FullDPS` across groups {4, 8}; `TotalEHP` and per-type max hit within `iterative` tolerance class. |
+| **6 — Incremental & sweeps** | Snapshots/overlays, delta evaluation, candidate dedupe, parallel Node Power, bounded sweeps, mutations, server transports (IPC, loopback HTTP/WebSocket), SDK `hover_delta`/`heatmap`, `pob2-wasm`; **CAP-13 M3** (live hover delta, Node Power heatmap, swap tester, WASM mode). | 09, 11, 13 (M3) | Node Power values equal full recalcs per node; perf budgets of DESIGN §4 met on the N150; CAP-11 SDK conformance (all transports and WASM byte-identical); CAP-13 hover-to-delta p95 < 50 ms. |
+| **7 — Breadth parity & export** | Archetype corpus (attack, spell, ailment, ES/evasion/armour, dual weapon set, minion), radius/timeless jewels, XML/share-code export round-trip; CAP-13 M4 (corpus browsing, export round-trip view); install channels (CAP-11 §10.2). | all | Corpus green on every lane; export → PoB2 import → identical oracle outputs; CAP-11 clean-image install checks pass on every tier-1 target. |
+| **Final — Parity sign-off** | Patch-refresh drill: rebuild pack from a newer fork commit, review coverage diff, re-run corpus. | 01, 12 | Full corpus green on the new pack, on every lane, with only registered divergences. |
 
 ## 4. Shared glossary
 
@@ -96,6 +101,12 @@ Each phase ends with a **parity gate**: a CAP-12 run on the named builds and met
 | **Spirit** | PoE2 resource reserved by persistent skills (minions, auras, heralds). Flat reservation; sources include equipment base Spirit and quest rewards. |
 | **Oracle** | The legacy Lua engine (`pob2-core` v0 driving the `il-full` fork). Used only offline for verification and data export. |
 | **Diagnostic** | Structured record of anything not fully understood or not modelled (see §5.3). |
+| **SDK** | The CAP-11 UI & Client SDK: `pob2-sdk` (Rust), `pob2-wasm`, `@pob2/sdk` (TypeScript), all generated from `pob2 schema`. The only interface CAP-13 and third-party UIs use. |
+| **Tree layout** | Read-only passive tree geometry (node coordinates, line/arc edges, groups, ascendancy offsets) served by the SDK from the pack; content-addressed by `layout_hash`. |
+| **Edit session** | A linear, undoable history of CAP-09 Edits over a build; each revision is an immutable Snapshot; nothing commits to the build until `session_commit`. |
+| **Tier-1 target** | A platform every release supports and every determinism gate runs on (§5.7). |
+| **Lane** | One CAP-12 cross-platform determinism run on one tier-1 target (or `wasm32`). |
+| **ParityReport** | The schema-versioned JSON artifact of a CAP-12 run (`pob2-parity/1`), rendered by CAP-13. |
 
 ## 5. Conventions (binding for all specs)
 
@@ -114,10 +125,10 @@ Each phase ends with a **parity gate**: a CAP-12 run on the named builds and met
 Every capability reports problems through one shape: `{ code, severity: error|warning|info, cap, subject, message, location?, data? }`.
 - `code` is dotted and stable (`import.unknown_base`, `parse.unparsed_line`, `tree.unknown_node`, `skill.unsupported_hook`).
 - `error` means the result for the affected subject is not trustworthy; `warning` means modelled with a known gap; `info` is advisory.
-- Diagnostics are collected per BuildDoc/evaluation and returned with every result. Nothing is dropped silently (DESIGN §5.5).
+- Diagnostics are collected per BuildDoc/evaluation and returned with every result, and UIs display them verbatim. Nothing is dropped silently (C3).
 
 ### 5.4 Determinism
-Same Data Pack hash + BuildDoc + query ⇒ bit-identical outputs, independent of thread count, shard order and session history (DESIGN §5.2). Any parallel reduction uses a fixed, index-ordered merge.
+Same Data Pack hash + BuildDoc + query ⇒ bit-identical outputs, independent of operating system, CPU architecture, native vs WASM build, transport, thread count, shard order and session history (C2). Any parallel reduction uses a fixed, index-ordered merge. Transcendental math (`pow`, `exp`, `log`, …) uses one portable implementation on every target rather than the platform `libm`, no fused multiply-add is introduced implicitly, and float-to-text output uses one shortest-round-trip algorithm everywhere. CAP-12 §7.2 verifies this on every tier-1 lane.
 
 ### 5.5 Parity tolerance classes (used by every spec's acceptance criteria)
 
@@ -130,4 +141,14 @@ Same Data Pack hash + BuildDoc + query ⇒ bit-identical outputs, independent of
 Loosening any metric requires a divergence-registry entry (CAP-12), never a silent tolerance change.
 
 ### 5.6 Spec format
-Each spec has: Mapping to DESIGN, Goals, Non-goals, Domain model, Contracts, Behavioural rules, Edge cases, Diagnostics, Dependencies, Verification and parity acceptance. Specs describe behaviour and data contracts in prose and tables; none contains implementation code.
+Each spec has: Mapping to DESIGN, Goals, Non-goals, Domain model, Contracts, Behavioural rules, Edge cases, Diagnostics, Dependencies, Verification and parity acceptance. Specs describe behaviour and data contracts in prose and tables; none contains implementation code. Constraints are cited as C1/C2/C3 (DESIGN §5).
+
+### 5.7 Platforms (tier-1 targets)
+
+| OS | Architectures | Binary form | Notes |
+|---|---|---|---|
+| Windows 10/11 | x86_64, ARM64 | static-CRT `.exe` | named-pipe IPC; no redistributable |
+| Linux | x86_64, ARM64 | statically linked executable | Unix-socket IPC; no glibc version floor; WSL2 is the reference host |
+| macOS 12+ | x86_64 (Intel), ARM64 (Apple silicon) | signed, notarized executable (also universal) | Unix-socket IPC |
+
+Every release ships all six; every phase gate runs the CAP-12 determinism lanes on all six plus `wasm32`. Performance budgets gate only on the reference host (4-core Intel N150, Linux under WSL2); other targets report.

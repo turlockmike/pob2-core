@@ -1,7 +1,7 @@
 # CAP-09 — Incremental What-If & Parallel Optimization Sweeps
 
-## 1. Mapping to DESIGN.md
-Implements DESIGN §3 **CAP-09**: immutable base snapshots plus lightweight overlay deltas so a single passive, item, rune, gem or config change reuses all unchanged work; candidate deduplication before evaluation; full-tree Node Power sweeps (single-node, full-path, per-point, offence/defence pair, any target stat incl. minion and Infernal Legion metrics) across all cores; bounded/filtered sweeps and a foundation for multi-point tree, anoint, support-gem and gear-upgrade searches. Serves the performance rows "single-node / single-item what-if < 0.5 ms", "full Node Power sweep (4 cores, Full DPS) < 500 ms (stretch < 200 ms)" and "bounded sweep (depth ≤ 5) < 50 ms" (DESIGN §4). Bound by constraints 2 (determinism independent of thread count and shard order) and 3 (no in-place mutation during hypotheticals, lock-free shared base state).
+## 1. Mapping to docs/DESIGN.md
+Implements [DESIGN](../DESIGN.md) §3 **CAP-09**: immutable base snapshots plus lightweight overlay deltas so a single passive, item, rune, gem or config change reuses all unchanged work; candidate deduplication before evaluation; full-tree Node Power sweeps (single-node, full-path, per-point, offence/defence pair, any target stat incl. minion and Infernal Legion metrics) across all cores; bounded/filtered sweeps and a foundation for multi-point tree, anoint, support-gem and gear-upgrade searches. Serves the performance rows "single-node / single-item what-if < 0.5 ms", "full Node Power sweep (4 cores, Full DPS) < 500 ms (stretch < 200 ms)" and "bounded sweep (depth ≤ 5) < 50 ms" (DESIGN §4). Bound by C2 (determinism independent of OS, thread count and shard order; no in-place mutation during hypotheticals; lock-free shared base state).
 
 ## 2. Goals
 1. A what-if is *defined* as "full recalculation of the edited BuildDoc"; incremental evaluation is an optimisation that must return bit-identical outputs (README §5.4). There is no "approximate fast path" whose numbers differ.
@@ -12,7 +12,7 @@ Implements DESIGN §3 **CAP-09**: immutable base snapshots plus lightweight over
 
 ## 3. Non-goals
 - Global optimisation (ILP, beam search, genetic search over whole trees). CAP-09 provides the primitives (cheap deltas, sweeps, path costs); search strategies are caller-side or a later capability.
-- Trade/price-aware upgrade ranking (DESIGN §5 non-goal); upgrade sweeps rank candidate items the caller supplies.
+- Trade/price-aware upgrade ranking (DESIGN §5 Explicit Non-Goals); upgrade sweeps rank candidate items the caller supplies.
 - Persisting snapshots across processes. Snapshots live in memory; the CAP-11 daemon keeps them warm.
 - PoB2's GUI-only power report extras (cluster-notable power table, `powerMax` colour scaling).
 
