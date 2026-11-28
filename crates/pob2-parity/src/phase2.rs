@@ -144,7 +144,24 @@ pub struct CaseOutput {
 /// `phase2.coverage` entry (CAP-12 §6.3, §9).
 // @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-08#10.2
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
+    run_case_with(c, pack_fork, "phase2", "phase2.offence", facts(calc, pack, c), offence_metrics)
+}
+
+/// One case of a per-group gate (Phase 2 / Phase 3): one `<entry_id>` entry per evaluated group
+/// comparing the group's Rust facts (`facts[group]`) with its oracle evaluation through
+/// `metrics`, then the `<phase>.coverage` entry — import errors, calculation errors (the facts'
+/// `errors`), input hash and fork commit (CAP-12 §6.3, §9).
+// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9
+pub fn run_case_with(
+    c: &Case,
+    pack_fork: &str,
+    phase: &str,
+    entry_id: &str,
+    facts: Result<Value, ErrorObject>,
+    metrics: impl Fn(&Value, &Value, &str) -> (Vec<ParityMetric>, BTreeSet<String>),
+) -> CaseOutput {
     let build = c.build();
+    let prefix = format!("{phase}.");
     let mut codes = BTreeSet::new();
     let mut entries = Vec::new();
     let variant_query = {
@@ -155,12 +172,11 @@ pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> Case
     let input = |id: &str, extra: Map<String, Value>| {
         let mut q = Map::new();
         q.insert("id".into(), json!(id));
-        q.insert("command".into(), json!(id.trim_start_matches("phase2.")));
+        q.insert("command".into(), json!(id.trim_start_matches(prefix.as_str())));
         q.extend(variant_query.clone());
         q.extend(extra);
         ParityInput { corpus_id: Some(c.corpus_id.clone()), file_hash: Some(c.file_hash.clone()), variant: Some(c.variant.clone()), query: Some(Value::Object(q)) }
     };
-    let facts = facts(calc, pack, c);
     let mut errors: Vec<Diagnostic> = Vec::new();
     for &g in &c.groups {
         let want = c.evaluations.get(&g).cloned().unwrap_or(Value::Null);
@@ -170,15 +186,15 @@ pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> Case
             Ok(f) => {
                 let rust = &f[g.to_string()];
                 errors.extend(rust["errors"].as_array().into_iter().flatten().filter_map(|d| serde_json::from_value::<Diagnostic>(d.clone()).ok()));
-                offence_metrics(rust, &want, &build)
+                metrics(rust, &want, &build)
             }
             Err(err) => {
-                let (m, cd) = compare_exact("phase2.evaluate", Some(&json!({ "error": err })), Some(&json!("ok")), &build);
+                let (m, cd) = compare_exact(&format!("{phase}.evaluate"), Some(&json!({ "error": err })), Some(&json!("ok")), &build);
                 (vec![m], cd.into_iter().map(str::to_owned).collect())
             }
         };
         codes.extend(cs);
-        entries.push(ParityEntry::new(input("phase2.offence", extra), metrics));
+        entries.push(ParityEntry::new(input(entry_id, extra), metrics));
     }
 
     // Coverage (CAP-12 §9, CAP-01): import, input hash, calculation errors, fork commit.
@@ -200,7 +216,7 @@ pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> Case
         cc.0.insert("parity.coverage_regression".into());
     }
     codes.extend(cc.0);
-    let mut e = ParityEntry::new(input("phase2.coverage", Map::new()), cov);
+    let mut e = ParityEntry::new(input(&format!("{phase}.coverage"), Map::new()), cov);
     e.rust_diagnostics = errors;
     entries.push(e);
     CaseOutput { entries, codes, facts }
@@ -228,7 +244,7 @@ pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
     for v in b.get("variant_order").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         let vd = &b["variants"][v];
         if !vd.is_object() {
-            return Err(format!("phase 2 oracle {id}: variant {v} listed but missing"));
+            return Err(format!("oracle {id}: variant {v} listed but missing"));
         }
         let groups: Vec<u32> = vd["evaluated_groups"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|g| g as u32).collect();
         let evaluations = groups.iter().map(|g| (*g, vd["evaluations"][g.to_string()].clone())).collect();
@@ -251,15 +267,23 @@ pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
 /// paths resolve through `resolve`; a missing input is a harness setup error.
 // @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
-    if file.get("schema").and_then(Value::as_str) != Some(PHASE2_SCHEMA) {
-        return Err(format!("phase 2 adversarial oracle is not {PHASE2_SCHEMA}"));
+    adversarial_cases_of(file, PHASE2_SCHEMA, 2, pack, resolve)
+}
+
+/// Cases of a per-group adversarial oracle of `schema` (`pob2-oracle-phase2/1` or
+/// `pob2-oracle-phase3/1`: the same `build_order` / `builds.<id>.{input, variant_order,
+/// variants}` layout), in `build_order` × `variant_order`.
+// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
+pub fn adversarial_cases_of(file: &Value, schema: &str, phase: u32, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
+    if file.get("schema").and_then(Value::as_str) != Some(schema) {
+        return Err(format!("phase {phase} adversarial oracle is not {schema}"));
     }
     let fork = file.get("fork_commit").and_then(Value::as_str).unwrap_or_default().to_owned();
     let mut out = Vec::new();
     for b in file.get("build_order").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         let bd = &file["builds"][b];
-        let rel = bd.pointer("/input/path").and_then(Value::as_str).ok_or_else(|| format!("phase 2 adversarial {b}: no input.path"))?;
-        let p = resolve(rel).ok_or_else(|| format!("phase 2 adversarial {b}: input {rel} not found"))?;
+        let rel = bd.pointer("/input/path").and_then(Value::as_str).ok_or_else(|| format!("phase {phase} adversarial {b}: no input.path"))?;
+        let p = resolve(rel).ok_or_else(|| format!("phase {phase} adversarial {b}: input {rel} not found"))?;
         let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let hash = sha256_hex(&bytes);
         let text = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8", p.display()))?;

@@ -1,0 +1,111 @@
+{
+  "id": "p3_07_life_reservation_rounding",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 55807,
+      "mode": 0,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 6686,
+      "mode": 0,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 4748,
+      "mode": 0,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ash",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Atziri's Communion",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ash",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Archmage",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Atziri's Communion",
+          "quality": 0
+        }
+      ],
+      "label": "Archmage",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ice",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ice",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Fireball",
+        "Herald of Ash",
+        "Archmage",
+        "Herald of Ice"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "8e21d14159e6cb79daf838a937bdad6b1128221644d1d515fc58c6e76e48c298"
+}

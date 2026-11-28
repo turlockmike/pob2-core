@@ -223,7 +223,80 @@ fn per_query_custom_mods_override_merges_with_saved_blocks() {
     assert!(both.config.player_mods.iter().any(|m| m.name == "Life" && m.source_label.as_deref() == Some("Custom")));
     assert!(both.config.player_mods.iter().any(|m| m.name == "Life" && m.source_label.as_deref() == Some("Custom:Default")));
     assert!(out(&both, "Life") > out(&base, "Life"));
+    // `customMods` is applied, so overriding it never raises the "not in the schema" warning;
+    // a genuinely unknown var still does.
+    let unknown = |e: &Phase2Evaluation, var: &str| e.config.diagnostics.iter().chain(e.diagnostics.iter()).any(|d| d.code == "config.unknown_option" && d.subject == var);
+    assert!(!unknown(&both, "customMods"));
+    let bogus = eval(&doc, 1, ConfigOverrides::default().set("notARealConfigVar", ConfigValue::Number(1.0)));
+    assert!(unknown(&bogus, "notARealConfigVar"));
     // The `custom_mods` field still replaces every block (oracle `set_custom_mods`).
     let replaced = eval(&doc, 1, ConfigOverrides { custom_mods: Some("+60 to maximum Life".into()), ..Default::default() });
     assert_eq!(custom_life(&replaced), 60.0);
+}
+
+/// One `<Skill>` socket group with an explicit `enabled` state.
+// @spec CAP-02#5, CAP-06#5
+fn group_enabled(label: &str, enabled: bool, gems: &[String]) -> String {
+    group(label, gems).replacen(r#"enabled="true""#, &format!(r#"enabled="{enabled}""#), 1)
+}
+
+/// Gem `game_id`'s stat requirements at `level` (`calcLib.getGemStatRequirement`).
+// @spec CAP-06#6.1
+fn gem_reqs(game_id: &str, level: u32) -> [f64; 3] {
+    let g = catalog().gem_by_game_id(game_id).expect("gem");
+    let e = catalog().effect(&g.granted_effect_id).expect("effect");
+    let lr = e.level(level).expect("level row").level_requirement;
+    let r = |m| pob2_calc::gem::gem_stat_requirement(lr, m, e.support);
+    [r(g.req_str), r(g.req_dex), r(g.req_int)]
+}
+
+// @spec CAP-08#6.1, CAP-06#6.1
+#[test]
+fn req_attributes_include_gem_and_support_gem_rows() {
+    const ED: &str = "Metadata/Items/Gems/SkillGemEssenceDrain";
+    const SUPPORTS: [(&str, &str, &str); 3] = [
+        ("Metadata/Items/Gems/SupportGemBrutality", "SupportBrutalityPlayer", "Brutality I"),
+        ("Metadata/Items/Gems/SupportGemHeavySwing", "SupportMeleePhysicalDamagePlayer", "Heavy Swing"),
+        ("Metadata/Items/Gems/SupportGemCloseCombatTwo", "SupportCloseCombatPlayerTwo", "Close Combat II"),
+    ];
+    let sup: Vec<String> = SUPPORTS.iter().map(|(g, s, n)| gem(g, s, n, 1)).collect();
+    // Enabled support gems count 5 per colour; the disabled group's supports do not.
+    let mut colour = [0.0; 3];
+    for (_, sid, _) in SUPPORTS {
+        let c = catalog().effect(sid).and_then(|e| e.color).expect("support colour") as usize;
+        colour[c - 1] += 5.0;
+    }
+    let build = |level: u32| {
+        doc(&build_xml(
+            "Witch",
+            1,
+            &[
+                group("Essence Drain", &[vec![gem(ED, "EssenceDrainPlayer", "Essence Drain", level)], sup.clone()].concat()),
+                group_enabled("Disabled", false, &[vec![gem(ED, "EssenceDrainPlayer", "Essence Drain", 20)], sup.clone(), sup.clone()].concat()),
+            ],
+            &[],
+            "",
+        ))
+    };
+    for level in [1, 20] {
+        let e = eval(&build(level), 1, ConfigOverrides::default());
+        let g = gem_reqs(ED, level);
+        for (i, k) in ["ReqStr", "ReqDex", "ReqInt"].iter().enumerate() {
+            assert_eq!(e.output(k).unwrap_or(0.0), f64::max(g[i], colour[i]), "level {level} {k}");
+        }
+    }
+    assert!(gem_reqs(ED, 20)[2] > 15.0, "level-20 Essence Drain must drive ReqInt above the support row");
+}
+
+// @spec CAP-06#6.7, CAP-08#6.3
+#[test]
+fn upfront_cost_per_second_is_cost_times_use_speed() {
+    let e = eval(&witch(), 1, ConfigOverrides::default());
+    let (cost, speed) = (out(&e, "ManaCost"), out(&e, "Speed"));
+    assert!(cost > 0.0 && speed > 0.0);
+    let repeats = e.output("Repeats").unwrap_or(1.0);
+    assert!(close(out(&e, "ManaPerSecondCost"), cost * speed / repeats), "{} vs {}", out(&e, "ManaPerSecondCost"), cost * speed / repeats);
+    assert_eq!(out(&e, "ManaPerSecondHasCost"), 1.0);
+    // Without Eldritch Battery the cost stays on Mana.
+    assert_eq!(e.output("ESPerSecondCost").unwrap_or(0.0), 0.0);
 }

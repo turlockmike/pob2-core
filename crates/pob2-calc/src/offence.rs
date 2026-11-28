@@ -649,6 +649,40 @@ fn weapon_source(env: &Env<'_>, slot: &str, class_id: Option<u32>) -> Option<BTr
     }
 }
 
+/// `-- set flask scaling` of `calcs.offence`: `LifeFlaskRecovery` (largest Life flask total)
+/// and `<Life|Mana>Flask<1|2>MaxCharges` from the item multipliers of the active flasks; a key
+/// PoB leaves nil (no such flask) stays absent.
+// @spec CAP-05#6.5, CAP-08#6.3
+fn flask_scaling(off: &mut Off<'_, '_>) {
+    for k in ["LifeFlaskRecovery", "LifeFlask1MaxCharges", "LifeFlask2MaxCharges", "ManaFlask1MaxCharges", "ManaFlask2MaxCharges"] {
+        if let Some(v) = off.env.equipment.multipliers.get(k) {
+            off.o[0].set(k, *v);
+        }
+    }
+}
+
+/// `SpiritReservedMod` of a reserving skill (`HasReservation`, not `ReservationBecomesCost`):
+/// `mod(SpiritReserved, Reserved) × floor(mod(ReservationMultiplier), 4) / max(0,
+/// mod(SpiritReservationEfficiency, ReservationEfficiency))`, 0 unless both the multiplier and
+/// the reserved mod are positive; `CurseEffectMod = mod(CurseEffect)` of a curse skill.
+// @spec CAP-06#6.6, CAP-06#6.8, CAP-08#6.3
+fn reserved_and_curse_mods(off: &mut Off<'_, '_>, scfg: &OCfg) {
+    if off.has_type("HasReservation") && !off.has_type("ReservationBecomesCost") {
+        let mult = off.calc_mod(scfg, &["ReservationMultiplier"]);
+        let reserved = off.calc_mod(scfg, &["SpiritReserved", "Reserved"]);
+        let mut v = 0.0;
+        if mult > 0.0 && reserved > 0.0 {
+            let eff = f64::max(0.0, off.calc_mod(scfg, &["SpiritReservationEfficiency", "ReservationEfficiency"]));
+            v = reserved * pob2_mods::round::floor_to(mult, 4) / eff;
+        }
+        off.o[0].set("SpiritReservedMod", v);
+    }
+    if off.has_type("AppliesCurse") {
+        let v = off.calc_mod(scfg, &["CurseEffect"]);
+        off.o[0].set("CurseEffectMod", v);
+    }
+}
+
 /// Port of `calcs.offence(env, env.player, mainSkill)` for one active skill.
 // @spec CAP-08#6.3, CAP-08#6.1, CAP-08#6.9, CAP-08#5, CAP-08#8
 pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>) -> OffenceResult {
@@ -749,6 +783,8 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     }
     off.o[0].set("ActiveTrapLimit", off.sum(ModKind::Base, &scfg, &["ActiveTrapLimit"]));
     off.o[0].set("ActiveMineLimit", off.sum(ModKind::Base, &scfg, &["ActiveMineLimit"]));
+    flask_scaling(off);
+    reserved_and_curse_mods(off, &scfg);
 
     repeats(off, &scfg);
     if off.flag("bothWeaponAttack") && off.sd_true("doubleHitsWhenDualWielding") {
@@ -841,6 +877,74 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     damage(off);
     crate::ailments::ailments(off);
     dot_and_combined(off);
+}
+
+/// The "cost per second for skills that don't already have one" pass of `calcs.offence`: for
+/// every upfront resource with a positive `<Res>Cost` (and no `<Res>PerSecondHasCost` unless
+/// Eldritch Battery converts it) on a skill with `Speed > 0` or a cooldown, adds
+/// `<Res>Cost × useSpeed` to `<Res>PerSecondCost` (Mana → ES under `EnergyShieldProtectsMana`),
+/// where `useSpeed` is the trap/mine, totem, full-unleash, crossbow-reload or plain
+/// `(Speed or 1/Cooldown) / Repeats` rate.
+// @spec CAP-06#6.7, CAP-08#6.3
+pub(crate) fn cost_per_second(off: &mut Off<'_, '_>, scfg: &OCfg) {
+    let eb = off.pflag(None, &["EnergyShieldProtectsMana"]);
+    for &(res, _, upfront, ..) in COST_ORDER.iter() {
+        let o = &off.o[0];
+        let cost = o.num(&format!("{res}Cost"));
+        let speed = o.num("Speed");
+        let cooldown = o.get("Cooldown");
+        let has_per_second = o.num(&format!("{res}PerSecondHasCost")) != 0.0;
+        if !(upfront && o.num(&format!("{res}HasCost")) != 0.0 && cost > 0.0 && (speed > 0.0 || cooldown.is_some())) {
+            continue;
+        }
+        if has_per_second && !(eb && off.sum(ModKind::Base, scfg, &["ManaCostAsEnergyShieldCost"]) != 0.0) {
+            continue;
+        }
+        let used = if eb && res == "Mana" { "ES" } else { res };
+        let repeats = o.get("Repeats").unwrap_or(1.0);
+        let cd_pos = cooldown.filter(|c| *c > 0.0);
+        let use_speed = if off.flag("trap") || off.flag("mine") {
+            let pre = o.get("TrapThrowingSpeed").or(o.get("MineLayingSpeed")).unwrap_or(0.0);
+            match o.get("TrapCooldown").or(cooldown) {
+                Some(c) if c > 0.0 => 1.0 / c,
+                _ => pre,
+            }
+        } else if off.flag("totem") {
+            let tps = o.num("TotemPlacementSpeed");
+            (match cd_pos {
+                Some(c) => {
+                    if tps > 0.0 {
+                        tps
+                    } else {
+                        1.0 / c
+                    }
+                }
+                None => tps,
+            }) / repeats
+        } else if off.flag_nil(&["HasSeals"]) && off.flag_nil(&["DamageSeal"]) && off.flag_nil(&["UseMaxUnleash"]) {
+            off.sd("hitTimeOverride").unwrap_or(0.0) / repeats
+        } else if o.get("EffectiveReloadTime").is_some() {
+            match o.get("EffectiveBoltCount") {
+                None => 0.0,
+                Some(_) => 1.0 / (o.num("TotalFiringTime") + o.num("EffectiveReloadTime")),
+            }
+        } else {
+            (match cd_pos {
+                Some(c) => {
+                    if speed > 0.0 {
+                        speed
+                    } else {
+                        1.0 / c
+                    }
+                }
+                None => speed,
+            }) / repeats
+        };
+        let key = format!("{used}PerSecondCost");
+        let v = off.o[0].num(&key) + cost * use_speed;
+        off.o[0].set(&format!("{used}PerSecondHasCost"), 1.0);
+        off.o[0].set(&key, v);
+    }
 }
 
 /// `output.ProjectileCount` of a projectile skill: 1 under `NoAdditionalProjectiles`, else
@@ -1959,8 +2063,11 @@ fn damage(off: &mut Off<'_, '_>) {
         if !off.flag_nil(&["IsHighestDamageTypeOVERRIDE"]) {
             off.new_mod(Mod::flag(&format!("Condition:{}IsHighestDamageType", DMG_TYPES[highest])), "Config");
         }
-        // Gain on hit / leech outputs are not part of the parity surface; enemy regen.
+        // Gain on hit / leech outputs are not part of the parity surface; enemy regeneration rate
+        // (CalcOffence.lua:4558-4561).
         off.o[p].set("EnemyLifeRegen", off.esum(ModKind::Inc, Some(&cfg), &["LifeRegen"]));
+        off.o[p].set("EnemyManaRegen", off.esum(ModKind::Inc, Some(&cfg), &["ManaRegen"]));
+        off.o[p].set("EnemyEnergyShieldRegen", off.esum(ModKind::Inc, Some(&cfg), &["EnergyShieldRegen"]));
         let cc = off.o[p].num("CritChance");
         let avg_hit = hit_avg * (1.0 - cc / 100.0) + crit_avg * cc / 100.0;
         off.o[p].set("AverageHit", avg_hit);
@@ -2000,6 +2107,55 @@ fn damage(off: &mut Off<'_, '_>) {
         // AverageHit and per-type averages are per hand in PoB; expose the main hand's at top level
         // the way the oracle's sidebar reads them is not part of `output`, so leave them per hand.
     }
+}
+
+/// Inputs of the enemy stun duration (CalcOffence.lua:5867-5872): skill base duration (default
+/// 0.35 s), increased / increased-on-crit / more stun duration, the capped chance to double and
+/// the enemy's increased stun recovery.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StunDurationInputs {
+    pub base: f64,
+    pub inc_dur: f64,
+    pub inc_dur_crit: f64,
+    pub more_dur: f64,
+    pub chance_to_double: f64,
+    pub inc_recov: f64,
+}
+
+/// `output.EnemyStunDuration` (CalcOffence.lua:5873-5896): the crit-weighted average duration.
+/// The `(minimum, maximum)` pair only feeds the breakdown, so only the average is returned.
+// @spec CAP-08#6.4
+pub fn enemy_stun_duration(i: StunDurationInputs, crit_chance: f64) -> f64 {
+    let min = i.base * i.more_dur / (1.0 + i.inc_recov / 100.0);
+    let mut dur = if i.inc_dur_crit != 0.0 && crit_chance != 0.0 {
+        if crit_chance == 100.0 {
+            min * (1.0 + (i.inc_dur + i.inc_dur_crit) / 100.0)
+        } else {
+            min * (1.0 + (i.inc_dur + i.inc_dur_crit * crit_chance / 100.0) / 100.0)
+        }
+    } else {
+        min * (1.0 + i.inc_dur / 100.0)
+    };
+    if i.chance_to_double != 0.0 {
+        dur *= 1.0 + i.chance_to_double / 100.0;
+    }
+    dur
+}
+
+/// Gather [`StunDurationInputs`] for pass `cfg` and set `EnemyStunDuration` on output `p`
+/// (CalcOffence.lua:5867-5896).
+// @spec CAP-08#6.4
+pub fn set_enemy_stun_duration(off: &mut Off<'_, '_>, cfg: &OCfg, p: usize) {
+    let i = StunDurationInputs {
+        base: off.sd("baseStunDuration").unwrap_or(0.35),
+        inc_dur: off.sum(ModKind::Inc, cfg, &["EnemyStunDuration"]),
+        inc_dur_crit: off.sum(ModKind::Inc, cfg, &["EnemyStunDurationOnCrit"]),
+        more_dur: off.more(cfg, &["EnemyStunDuration"]),
+        chance_to_double: f64::min(off.sum(ModKind::Base, cfg, &["DoubleEnemyStunDurationChance"]) + off.esum(ModKind::Base, Some(cfg), &["SelfDoubleStunDurationChance"]), 100.0),
+        inc_recov: off.esum(ModKind::Inc, None, &["StunRecovery"]),
+    };
+    let cc = off.o[p].num("CritChance");
+    off.o[p].set("EnemyStunDuration", enemy_stun_duration(i, cc));
 }
 
 /// Damage converted into `damageType` from the other types (`calcConvertedDamage`).
@@ -2197,6 +2353,7 @@ fn dot_and_combined(off: &mut Off<'_, '_>) {
         }
         off.o[0].set("TotalDot", instance);
     }
+    cost_per_second(off, &scfg);
     // Combined DPS.
     let show_avg = off.sd_true("showAverage");
     let base_dps = if show_avg { off.o[0].num("AverageDamage") } else { off.o[0].num("TotalDPS") };
@@ -2280,6 +2437,24 @@ pub fn floor4(v: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // @spec CAP-08#6.4
+    #[test]
+    fn enemy_stun_duration_follows_crit_and_double_branches() {
+        let base = StunDurationInputs { base: 0.35, inc_dur: 0.0, inc_dur_crit: 0.0, more_dur: 1.0, chance_to_double: 0.0, inc_recov: 0.0 };
+        assert_eq!(enemy_stun_duration(base, 5.0), 0.35);
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} != {b}");
+        // inc + recovery: 0.35 * 1.5 / 1.25 * (1 + 20%).
+        close(enemy_stun_duration(StunDurationInputs { inc_dur: 20.0, more_dur: 1.5, inc_recov: 25.0, ..base }, 0.0), 0.35 * 1.5 / 1.25 * 1.2);
+        // On-crit increase ignored at 0% crit, weighted at partial crit, full at 100% crit.
+        let crit = StunDurationInputs { inc_dur: 10.0, inc_dur_crit: 50.0, ..base };
+        close(enemy_stun_duration(crit, 0.0), 0.35 * 1.1);
+        close(enemy_stun_duration(crit, 40.0), 0.35 * (1.0 + (10.0 + 50.0 * 0.4) / 100.0));
+        close(enemy_stun_duration(crit, 100.0), 0.35 * 1.6);
+        // Chance to double scales the average by (1 + chance).
+        close(enemy_stun_duration(StunDurationInputs { chance_to_double: 30.0, ..base }, 0.0), 0.35 * 1.3);
+        close(enemy_stun_duration(StunDurationInputs { chance_to_double: 100.0, ..base }, 0.0), 0.7);
+    }
 
     // @spec CAP-08#6.3, CAP-08#6.9
     #[test]

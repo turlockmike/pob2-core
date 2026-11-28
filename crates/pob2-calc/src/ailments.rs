@@ -613,6 +613,7 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     let red = -off.sum(ModKind::Inc, &cfg, &["EnemyStunThreshold"]);
     let stm = if red > 75.0 { 1.0 - (75.0 + (red - 75.0) * 25.0 / (red - 50.0)) / 100.0 } else { 1.0 - red / 100.0 };
     off.o[p].set("EnemyStunThresholdMod", stm);
+    crate::offence::set_enemy_stun_duration(off, &cfg, p);
     if off.can_deal[0] && off.o[p].num("ImpaleChance") + off.o[p].num("ImpaleChanceOnCrit") > 0.0 {
         off.unsupported("Impale", "impale stored damage is not ported");
     }

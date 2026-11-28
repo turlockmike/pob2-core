@@ -1,0 +1,78 @@
+{
+  "id": "p3_06_flasks_charms_in_combat",
+  "log": [
+    {
+      "op": "base",
+      "steps": 8
+    },
+    {
+      "base": "Hunting Spear",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Utility Belt",
+      "id": 2,
+      "op": "item",
+      "slot": "Belt"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Ultimate Life Flask",
+      "id": 4,
+      "op": "item",
+      "slot": "Flask 1"
+    },
+    {
+      "base": "Gargantuan Mana Flask",
+      "id": 5,
+      "op": "item",
+      "slot": "Flask 2"
+    },
+    {
+      "base": "Ruby Charm",
+      "id": 6,
+      "op": "item",
+      "slot": "Charm 1"
+    },
+    {
+      "base": "Ruby Charm",
+      "id": 7,
+      "op": "item",
+      "slot": "Charm 2"
+    },
+    {
+      "base": "Topaz Charm",
+      "id": 8,
+      "op": "item",
+      "slot": "Charm 3"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Lightning Spear",
+          "quality": 0
+        }
+      ],
+      "label": "Lightning Spear",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "Lightning Spear"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "d131d787e8abbd33f36b02a211132e70d5366f372335f6a5f399171ed5ba3686"
+}

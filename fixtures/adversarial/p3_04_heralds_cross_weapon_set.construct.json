@@ -1,0 +1,155 @@
+{
+  "id": "p3_04_heralds_cross_weapon_set",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 54814,
+      "mode": 0,
+      "name": "Profane Commander",
+      "op": "alloc"
+    },
+    {
+      "id": 7473,
+      "mode": 0,
+      "name": "Herald Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 2211,
+      "mode": 0,
+      "name": "Herald Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Omen Sceptre",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Contagion",
+          "quality": 0
+        }
+      ],
+      "label": "Contagion",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 0
+        },
+        {
+          "level": 20,
+          "nameSpec": "Herald of Thunder",
+          "quality": 0
+        }
+      ],
+      "label": "Spark II",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ash",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ash",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ice",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ice",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Eternal Rage",
+          "quality": 0
+        }
+      ],
+      "label": "Eternal Rage",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Wind Dancer",
+          "quality": 0
+        }
+      ],
+      "label": "Wind Dancer",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Withering Presence",
+          "quality": 0
+        }
+      ],
+      "label": "Withering Presence",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Grim Feast",
+          "quality": 0
+        }
+      ],
+      "label": "Grim Feast",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "Contagion",
+        "Spark II",
+        "Herald of Ash",
+        "Herald of Ice",
+        "Eternal Rage",
+        "Wind Dancer",
+        "Withering Presence",
+        "Grim Feast"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "7bfbae00ac965ab5bd3f80603279dcb3ede6b1c32b228079fa971a8c703f3209"
+}

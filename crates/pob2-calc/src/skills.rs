@@ -490,6 +490,8 @@ struct GroupPlan<'c> {
     slot: Option<String>,
     source_item: Option<String>,
     binding: WeaponSetBinding,
+    /// `socketGroup.groupCount` (overrides per-gem counts in `getActiveSkillCount`).
+    group_count: Option<u32>,
     gems: Vec<GemPlan<'c>>,
 }
 
@@ -579,6 +581,7 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
             slot: g.slot.clone().or_else(|| item_slot.clone()),
             source_item: item_slot,
             binding: WeaponSetBinding::from_flags(g.set1, g.set2),
+            group_count: g.group_count,
             gems,
         });
     }
@@ -599,6 +602,7 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
                     slot: Some(slot.clone()),
                     source_item: Some(slot.clone()),
                     binding: WeaponSetBinding::Both,
+                    group_count: None,
                     gems: vec![GemPlan {
                         name_spec: effect.name.clone(),
                         gem: cat.gem_for_effect(&effect.id),
@@ -700,11 +704,24 @@ pub struct SkillCost {
     pub total: f64,
 }
 
-/// Reservation of one pool by one skill (§6.6).
+/// Reservation of one pool by one skill (§6.6) with its breakdown factors.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PoolReservation {
+    /// Reserved flat amount (`values.reservedFlat`).
     pub flat: f64,
+    /// Reserved percent of the pool (`values.reservedPercent`).
     pub percent: f64,
+    /// `values.baseFlat` / `values.basePercent` before multipliers.
+    pub base_flat: f64,
+    pub base_percent: f64,
+    /// `<Pool>Reserved` + `Reserved` INC and MORE.
+    pub inc: f64,
+    pub more: f64,
+    /// `max(<Pool>ReservationEfficiency + ReservationEfficiency INC, -100)` and its MORE.
+    pub efficiency: f64,
+    pub efficiency_more: f64,
+    /// Active skill count applied by `MultipleReservation` / Ancestral Bond totems.
+    pub count: Option<f64>,
 }
 
 /// Spirit / Mana / Life reservation of a skill.
@@ -713,6 +730,25 @@ pub struct Reservation {
     pub spirit: PoolReservation,
     pub mana: PoolReservation,
     pub life: PoolReservation,
+    /// The skill takes part in the reservation loop (`HasReservation` / autoexertion without
+    /// `ReservationBecomesCost`, or a totem with Ancestral Bond).
+    pub applies: bool,
+    /// `floor(More(ReservationMultiplier), 4)`.
+    pub multiplier: f64,
+    /// `HasUncancellableReservation`: percent reservations count as uncancellable.
+    pub uncancellable: bool,
+}
+
+impl Reservation {
+    /// The pool by name (`Spirit`, `Mana`, `Life`).
+    // @spec CAP-06#6.6
+    pub fn pool(&self, name: &str) -> &PoolReservation {
+        match name {
+            "Mana" => &self.mana,
+            "Life" => &self.life,
+            _ => &self.spirit,
+        }
+    }
 }
 
 /// A resolved active skill (CAP-06 §4.3), with its skill ModDB over the player ModDB.
@@ -742,6 +778,8 @@ pub struct ActiveSkill<'a> {
     pub stat_set_index: usize,
     pub skill_part: Option<u32>,
     pub stage_count: Option<u32>,
+    /// `calcs.getActiveSkillCount` (group count, else the source gem's count).
+    pub active_count: f64,
     pub minion: Option<String>,
     pub minion_list: Vec<String>,
     pub skill_types: BTreeSet<u32>,
@@ -819,6 +857,11 @@ pub struct GemRequirementRow {
     pub str: f64,
     pub dex: f64,
     pub int: f64,
+    /// `gemData.tags.melee` (Jarngreipr's `StrengthSatisfiesMeleeWeaponsAndSkills`).
+    pub melee: bool,
+    /// The `source = "Support Gems"` row (5 per socketed red / green / blue support gem of
+    /// the enabled groups): never scaled by `GlobalGemAttributeRequirements`.
+    pub support_gems: bool,
 }
 
 /// CAP-06 `SkillSet` of one env.
@@ -855,6 +898,64 @@ impl<'a> SkillSet<'a> {
     pub fn diagnostics_with(&self, code: &str) -> Vec<&Diagnostic> {
         self.diagnostics.iter().filter(|d| d.code == code).collect()
     }
+
+    /// `true` when the env has a paired other-weapon-set env (`env.weaponSetEnvs`): some
+    /// enabled group bound to the other set is more than a bare default attack.
+    // @spec CAP-06#6.1
+    pub fn has_paired_env(&self) -> bool {
+        !self.other_set_groups.is_empty()
+    }
+
+    /// `replaceWeaponSetActiveSkills(env, weaponSetEnv, otherSet)`: every group of this set
+    /// bound to `other.weapon_set` is replaced, at its first position, by that group's skills
+    /// built in the paired env `other` (their skill ModDBs keep the other set's player as
+    /// parent). Replaced skills are marked `in_env_set = false` — their actor is the paired
+    /// env's player, so they buff / debuff here but reserve only with
+    /// `reservesInAllWeaponSets`.
+    // @spec CAP-06#6.1, CAP-06#6.6, CAP-08#6.1
+    pub fn with_paired_env<'b>(self, other: SkillSet<'b>) -> SkillSet<'b>
+    where
+        'a: 'b,
+    {
+        let other_set = other.weapon_set;
+        let mut replacements: BTreeMap<usize, Vec<ActiveSkill<'b>>> = BTreeMap::new();
+        for mut s in other.skills {
+            if s.using_set == other_set && s.group > 0 {
+                s.in_env_set = false;
+                replacements.entry(s.group).or_default().push(s);
+            }
+        }
+        let SkillSet { skills: own, main_skill: main, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics } = self;
+        let mut skills: Vec<ActiveSkill<'b>> = Vec::with_capacity(own.len());
+        let mut main_skill = None;
+        for (i, s) in own.into_iter().enumerate() {
+            if s.group > 0 && s.using_set == other_set && replacements.contains_key(&s.group) {
+                if let Some(r) = replacements.remove(&s.group) {
+                    skills.extend(r);
+                }
+                continue;
+            }
+            if main == Some(i) {
+                main_skill = Some(skills.len());
+            }
+            skills.push(s);
+        }
+        SkillSet { skills, main_skill, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics }
+    }
+}
+
+/// `env.weaponSet = override.weaponSet or GetSocketGroupWeaponSet(mainSocketGroup)`: the set
+/// the main socket group is bound to (a group bound to both sets, or a generated group past
+/// the BuildDoc's list, evaluates in the item set's own weapon set).
+// @spec CAP-06#6.1, CAP-05#6.1
+pub fn main_group_weapon_set(doc: &BuildDoc, main_socket_group: Option<u32>) -> u8 {
+    let groups = doc.groups();
+    let idx = main_socket_group.unwrap_or(doc.selection.main_socket_group).max(1) as usize;
+    match groups.get(idx - 1).map(|g| WeaponSetBinding::from_flags(g.set1, g.set2)) {
+        Some(WeaponSetBinding::Set1) => 1,
+        Some(WeaponSetBinding::Set2) => 2,
+        _ => doc_weapon_set(doc),
+    }
 }
 
 /// An active skill between creation and mod-list build.
@@ -879,6 +980,8 @@ struct Draft<'a> {
     skill_part: Option<u32>,
     stage_count: Option<u32>,
     minion: Option<String>,
+    /// `calcs.getActiveSkillCount`: group count, else the source gem's count.
+    active_count: f64,
     gem_properties: Vec<GemProperty>,
     supports: Vec<SupportInstance>,
     superseded: Vec<SupportInstance>,
@@ -983,7 +1086,7 @@ fn payload_key(v: &ModValue) -> Option<String> {
 }
 
 /// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
-// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.7, CAP-06#6.8, CAP-06#8
+// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.6, CAP-06#6.7, CAP-06#6.8, CAP-06#8
 fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, env: &EnvFacts<'_>, inherited_level: Option<u32>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     let cat = cx.catalog;
     let eff = d.effect;
@@ -1382,9 +1485,10 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     }
 
     // Minion selection (CAP-07 builds the actor).
-    let mut minion_list: Vec<String> = if eff.name.starts_with("Spectre") && !eff.minion_list.is_empty() {
+    let listed = eff.minion_list_present || !eff.minion_list.is_empty();
+    let mut minion_list: Vec<String> = if eff.name.starts_with("Spectre") && listed {
         env.doc.spectres.clone()
-    } else if eff.name.starts_with("Companion") && !eff.minion_list.is_empty() {
+    } else if eff.name.starts_with("Companion") && listed {
         env.doc.beasts.clone()
     } else {
         eff.minion_list.clone()
@@ -1438,6 +1542,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
         stat_set_index: ss,
         skill_part: d.skill_part,
         stage_count: d.stage_count,
+        active_count: d.active_count,
         minion,
         minion_list,
         skill_types,
@@ -1478,8 +1583,11 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: &'a ModDB<'a>, e
     skill.duration = sd("duration");
     if skill.disabled.is_none() {
         skill.costs = skill_costs(cat, &skill);
-        skill.reservation = reservation(cat, &skill);
     }
+    // `doActorLifeManaSpiritReservation` has no disable check: a disabled skill (e.g. a Herald
+    // whose weapon restriction fails) still reserves its level-row base through the player-only
+    // skill ModDB PoB leaves it with (no support or own-stat mods).
+    skill.reservation = reservation(cat, &skill);
     skill
 }
 
@@ -1578,14 +1686,26 @@ pub fn reserve(base: f64, mult: f64, inc: f64, more: f64, efficiency: f64, effic
 
 /// Base reservation of a skill (§6.6): Spirit / Mana / Life flat and percent from the level row,
 /// skill data, `ExtraSpirit`, spectre / companion minion reservation, cost-as-reservation,
-/// `BloodMagicReserved`, `LifeReservePercentPerSpirit` and forced values.
+/// `BloodMagicReserved`, `LifeReservePercentPerSpirit` and forced values. Blasphemy's
+/// per-curse reservation needs the whole skill set and is added by [`reservation_with`].
 // @spec CAP-06#6.6, CAP-06#5
 pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
+    reservation_with(cat, s, 0.0)
+}
+
+/// `doActorLifeManaSpiritReservation` for one skill. `blasphemy_instances` is the number of
+/// skills the Blasphemy skill's own support effect supports (`supportEffect.isSupporting`);
+/// each adds `blasphemyReservationFlat<Pool>` to the pool's flat base. Mines multiply by
+/// `activeMineCount`, `MultipleReservation` (and totems with Ancestral Bond) multiply flat by
+/// `max(activeSkillCount − MinionFreeSpiritCount, 0)`, Blood Sacrament by stages + 1.
+// @spec CAP-06#6.6, CAP-06#5
+pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_instances: f64) -> Reservation {
     let has = |n: &str| cat.skill_types.has(&s.skill_types, n);
-    if !(has("HasReservation") || s.skill_data.contains_key("SupportedByAutoexertion")) || has("ReservationBecomesCost") {
+    let db = &s.skill_mod_db;
+    let totem_ab = has("SummonsTotem") && db.flag(&QueryConfig::new(), &["AncestralBond"]);
+    if !(((has("HasReservation") || s.skill_data.contains_key("SupportedByAutoexertion")) && !has("ReservationBecomesCost")) || totem_ab) {
         return Reservation::default();
     }
-    let db = &s.skill_mod_db;
     let row = s.level_row.clone().unwrap_or_default();
     let get = |k: &str| s.skill_data.get(k).copied().or_else(|| row.get(k)).unwrap_or(0.0);
     s.cfg.with(|q| {
@@ -1608,9 +1728,25 @@ pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
         if db.flag(q, &["LifeCostGainAsReservation"]) && !row.cost.is_empty() {
             life.0 = db.sum(ModKind::Base, q, &["LifeCostBase"]) + row.cost.get("Life").copied().unwrap_or(0.0);
         }
+        if has("IsBlasphemy") && blasphemy_instances > 0.0 {
+            spirit_flat += s.skill_data.get("blasphemyReservationFlatSpirit").copied().unwrap_or(0.0) * blasphemy_instances;
+            mana.0 += s.skill_data.get("blasphemyReservationFlatMana").copied().unwrap_or(0.0) * blasphemy_instances;
+            life.0 += s.skill_data.get("blasphemyReservationFlatLife").copied().unwrap_or(0.0) * blasphemy_instances;
+        }
+        let mut forced: BTreeMap<String, f64> = ["Spirit", "Mana", "Life"]
+            .iter()
+            .flat_map(|p| [format!("{p}ReservationFlatForced"), format!("{p}ReservationPercentForced")])
+            .filter_map(|k| s.skill_data.get(&k).map(|v| (k, *v)))
+            .collect();
         if db.flag(q, &["BloodMagicReserved"]) {
             life = (life.0 + mana.0, life.1 + mana.1);
             mana = (0.0, 0.0);
+            for kind in ["Flat", "Percent"] {
+                match forced.remove(&format!("ManaReservation{kind}Forced")) {
+                    Some(v) => forced.insert(format!("LifeReservation{kind}Forced"), v),
+                    None => forced.remove(&format!("LifeReservation{kind}Forced")),
+                };
+            }
         }
         let per_spirit = db.sum(ModKind::Base, q, &["LifeReservePercentPerSpirit"]);
         if per_spirit > 0.0 {
@@ -1618,22 +1754,52 @@ pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
             spirit_flat = 0.0;
             spirit_pct = 0.0;
         }
+        let mines = s.skill_data.get("activeMineCount").copied();
+        let blood_sacrament = (s.cfg.skill_name == "Blood Sacrament").then(|| s.stage_count.map(f64::from)).flatten();
         let pool = |name: &str, base: (f64, f64)| {
-            let more = db.more(q, &[&format!("{name}Reserved"), "Reserved"]);
-            let inc = db.sum(ModKind::Inc, q, &[&format!("{name}Reserved"), "Reserved"]);
-            let eff = db.sum(ModKind::Inc, q, &[&format!("{name}ReservationEfficiency"), "ReservationEfficiency"]).max(-100.0);
-            let eff_more = db.more(q, &[&format!("{name}ReservationEfficiency"), "ReservationEfficiency"]);
-            let mut flat = s.skill_data.get(&format!("{name}ReservationFlatForced")).copied().unwrap_or_else(|| reserve(base.0, mult, inc, more, eff, eff_more, 0));
-            let percent = s.skill_data.get(&format!("{name}ReservationPercentForced")).copied().unwrap_or_else(|| reserve(base.1, mult, inc, more, eff, eff_more, 2));
-            if has("MultipleReservation") {
-                let free = db.sum(ModKind::Base, q, &["MinionFreeSpiritCount"]);
-                let count = s.skill_data.get("activeSkillCount").copied().unwrap_or(1.0);
-                flat *= (count - free).max(0.0);
+            let names = [format!("{name}Reserved"), "Reserved".to_string()];
+            let n: Vec<&str> = names.iter().map(String::as_str).collect();
+            let en = [format!("{name}ReservationEfficiency"), "ReservationEfficiency".to_string()];
+            let e: Vec<&str> = en.iter().map(String::as_str).collect();
+            let more = db.more(q, &n);
+            let inc = db.sum(ModKind::Inc, q, &n);
+            let eff = db.sum(ModKind::Inc, q, &e).max(-100.0);
+            let eff_more = db.more(q, &e);
+            let mut flat = forced.get(&format!("{name}ReservationFlatForced")).copied().unwrap_or_else(|| reserve(base.0, mult, inc, more, eff, eff_more, 0));
+            let mut percent = forced.get(&format!("{name}ReservationPercentForced")).copied().unwrap_or_else(|| reserve(base.1, mult, inc, more, eff, eff_more, 2));
+            if let Some(m) = mines {
+                flat *= m;
+                percent *= m;
             }
-            PoolReservation { flat, percent }
+            let mut count = None;
+            if has("MultipleReservation") || totem_ab {
+                let free = db.sum(ModKind::Base, q, &["MinionFreeSpiritCount"]);
+                count = Some(s.active_count);
+                flat *= (s.active_count - free).max(0.0);
+            }
+            if let Some(stages) = blood_sacrament {
+                flat *= stages + 1.0;
+                percent *= stages + 1.0;
+            }
+            PoolReservation { flat, percent, base_flat: base.0, base_percent: base.1, inc, more, efficiency: eff, efficiency_more: eff_more, count }
         };
-        Reservation { spirit: pool("Spirit", (spirit_flat, spirit_pct)), mana: pool("Mana", mana), life: pool("Life", life) }
+        Reservation {
+            spirit: pool("Spirit", (spirit_flat, spirit_pct)),
+            mana: pool("Mana", mana),
+            life: pool("Life", life),
+            applies: true,
+            multiplier: mult,
+            uncancellable: db.flag(q, &["HasUncancellableReservation"]),
+        }
     })
+}
+
+/// `supportEffect.isSupporting` count of a Blasphemy skill: skills of its group whose applied
+/// supports include the support instance of the Blasphemy skill's own gem.
+// @spec CAP-06#6.6, CAP-06#6.8
+pub fn blasphemy_instances(skills: &[ActiveSkill<'_>], i: usize) -> f64 {
+    let b = &skills[i];
+    skills.iter().enumerate().filter(|(j, t)| *j != i && t.group == b.group && t.supports.iter().any(|sp| sp.group == b.group && sp.gem_index == b.gem_index && !sp.superseded)).count() as f64
 }
 
 // ---------------------------------------------------------------------------
@@ -1703,6 +1869,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
     // Supports per group, then active skills.
     let mut drafts: Vec<Draft<'a>> = Vec::new();
     let mut requirements = Vec::new();
+    let mut support_sockets = [0.0_f64; 3];
     for g in &groups {
         if !(g.index == main_group || g.enabled) {
             continue;
@@ -1823,6 +1990,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                     skill_part: gp.skill_part,
                     stage_count: gp.stage_count,
                     minion: gp.minion.clone(),
+                    active_count: g.group_count.unwrap_or(gp.count) as f64,
                     gem_properties,
                     supports: list.clone(),
                     superseded: superseded.clone(),
@@ -1841,6 +2009,8 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                     str: gem_stat_requirement(req, gem.req_str, support),
                     dex: gem_stat_requirement(req, gem.req_dex, support),
                     int: gem_stat_requirement(req, gem.req_int, support),
+                    melee: gem.tags.iter().any(|t| t == "melee"),
+                    support_gems: false,
                 };
                 let unmet: Vec<&str> = [("Str", row.str, attrs.str), ("Dex", row.dex, attrs.dex), ("Int", row.int, attrs.int)].iter().filter(|(_, need, have)| need > have).map(|(n, _, _)| *n).collect();
                 if !unmet.is_empty() || req > char_level {
@@ -1852,10 +2022,37 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                 requirements.push(row);
             }
         }
+        if g.enabled {
+            // `gem.supportEffect`: the last support effect `processGrantedEffect` saw (granted
+            // effect, then the additional ones) of each enabled gem.
+            for gp in g.gems.iter().filter(|gp| gp.enabled) {
+                let support = match gp.gem {
+                    Some(gem) => std::iter::once(&gem.granted_effect_id).chain(gem.additional_granted_effects.iter()).filter_map(|id| cat.effect(id)).rfind(|e| e.support),
+                    None => gp.effects.iter().copied().rfind(|e| e.support),
+                };
+                if let Some(e) = support.filter(|e| !e.hidden) {
+                    match e.color {
+                        Some(1.0) => support_sockets[0] += 1.0,
+                        Some(2.0) => support_sockets[1] += 1.0,
+                        Some(3.0) => support_sockets[2] += 1.0,
+                        _ => {}
+                    }
+                }
+            }
+        }
         if !produced && g.enabled && g.gems.iter().any(|gp| gp.enabled) {
             diags.push(Diagnostic::info("skill.no_active_skill", CAP06, format!("group {}", g.index), "enabled group produces no active skill"));
         }
     }
+
+    requirements.push(GemRequirementRow {
+        name: "Support Gems".into(),
+        str: support_sockets[0] * 5.0,
+        dex: support_sockets[1] * 5.0,
+        int: support_sockets[2] * 5.0,
+        support_gems: true,
+        ..Default::default()
+    });
 
     // Main skill.
     let main_draft = {
@@ -1909,6 +2106,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
                 skill_part: None,
                 stage_count: None,
                 minion: None,
+                active_count: 1.0,
                 gem_properties: Vec::new(),
                 supports: Vec::new(),
                 superseded: Vec::new(),
@@ -1920,6 +2118,10 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
 
     for i in 0..skills.len() {
         skills[i].crossbow_ammo = crossbow_ammo_for(cat, &skills, i);
+        if skills[i].has_type(cat, "IsBlasphemy") {
+            let n = blasphemy_instances(&skills, i);
+            skills[i].reservation = reservation_with(cat, &skills[i], n);
+        }
     }
 
     let other_set_groups = groups

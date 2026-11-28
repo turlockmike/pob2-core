@@ -262,6 +262,8 @@ pub struct GrantedEffect {
     pub weapon_types: Vec<String>,
     pub add_flags: Vec<String>,
     pub minion_list: Vec<String>,
+    /// `minionList` is present (Lua: an empty table is still truthy — Spectre / Companion).
+    pub minion_list_present: bool,
     pub levels: BTreeMap<u32, LevelRow>,
     pub quality_stats: Vec<(String, f64)>,
     pub alt_quality_stats: Vec<(String, f64)>,
@@ -606,6 +608,7 @@ pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
         weapon_types: str_list(v.get("weaponTypes")),
         add_flags: str_list(v.get("addFlags")),
         minion_list: str_list(v.get("minionList")),
+        minion_list_present: v.get("minionList").is_some_and(|m| !m.is_null()),
         levels,
         quality_stats: stat_pairs(v.get("qualityStats")),
         alt_quality_stats: stat_pairs(v.get("altQualityStats")),

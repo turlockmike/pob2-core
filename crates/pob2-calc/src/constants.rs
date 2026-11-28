@@ -431,6 +431,8 @@ impl GameData {
             "LowPoolThreshold" => 0.35,
             "TemporalChainsEffectCap" => 75.0,
             "EvadeChanceCap" => 95.0,
+            "EnergyShieldRechargeBase" => self.char_const("energy_shield_recharge_rate_per_minute_%") / 60.0 / 100.0,
+            "EnergyShieldRechargeDelay" => 4.0,
             _ => 0.0,
         }
     }

@@ -294,6 +294,11 @@ export interface PlayerSummary {
   TotalDPS?: number | null; TotalDotDPS?: number | null; CombinedDPS?: number | null; FullDPS?: number | null; FullDotDPS?: number | null;
   /** Ailment DPS of the main skill, present only when the engine reports them. */
   IgniteDPS?: number | null; BleedDPS?: number | null; PoisonDPS?: number | null;
+  /** Phase 3: reservation pools, regeneration recovery, charges and curse / mark limits. */
+  SpiritReserved?: number | null; SpiritUnreserved?: number | null; ManaReserved?: number | null; LifeReserved?: number | null;
+  LifeRegenRecovery?: number | null; ManaRegenRecovery?: number | null; EnergyShieldRegenRecovery?: number | null;
+  PowerCharges?: number | null; PowerChargesMax?: number | null; FrenzyCharges?: number | null; FrenzyChargesMax?: number | null;
+  EnduranceCharges?: number | null; EnduranceChargesMax?: number | null; EnemyCurseLimit?: number | null; EnemyMarkLimit?: number | null;
   [key: string]: number | null | undefined;
 }
 

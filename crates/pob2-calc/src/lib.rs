@@ -40,6 +40,8 @@ pub mod offence;
 pub mod perform;
 pub mod phase1;
 pub mod phase2;
+pub mod recovery;
+pub mod reservation;
 pub mod skills;
 pub mod tree;
 

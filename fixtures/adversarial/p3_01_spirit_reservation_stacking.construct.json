@@ -1,0 +1,142 @@
+{
+  "id": "p3_01_spirit_reservation_stacking",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 54814,
+      "mode": 0,
+      "name": "Profane Commander",
+      "op": "alloc"
+    },
+    {
+      "id": 45202,
+      "mode": 0,
+      "name": "Ancestral Bond",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Ruby Ring",
+      "id": 4,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Controlled Destruction",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ash",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ash",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ice",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ice",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Thunder",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Thunder",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Archmage",
+          "quality": 0
+        }
+      ],
+      "label": "Archmage",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Grim Feast",
+          "quality": 0
+        }
+      ],
+      "label": "Grim Feast",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Purity of Fire",
+          "quality": 0
+        }
+      ],
+      "label": "Purity of Fire",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Fireball",
+        "Herald of Ash",
+        "Herald of Ice",
+        "Herald of Thunder",
+        "Archmage",
+        "Grim Feast",
+        "Purity of Fire"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "77e613b16776920c546e72aa84337c5384df81af224f2b2d0fc6d679cbcbfeef"
+}

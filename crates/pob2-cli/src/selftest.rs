@@ -101,7 +101,43 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 128 allocated nodes", moon()));
     out.push(check("phase 1: rules load, moonlaif end-to-end Life 1747 / ES 10404 / Spirit 451", phase1(pack, path)));
     out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 575.6031666666668 saved / 172.68095000000002 uber", phase2(pack, path)));
+    out.push(check("phase 3: moonlaif Spirit 451 / reserved 219 / unreserved 232, per-group reservation, not over-reserved", phase3(pack, path)));
     out
+}
+
+/// moonlaif's Spirit reservation recorded by the PoB2 oracle (saved config): `(group, reserved
+/// Spirit)` of every reserving socket group, in skill-list order.
+pub const MOONLAIF_SPIRIT_GROUPS: [(usize, f64); 6] = [(3, 12.0), (4, 54.0), (7, 26.0), (8, 35.0), (9, 74.0), (10, 18.0)];
+
+/// Phase 3 end-to-end: moonlaif (saved config, Frost Bomb main group 5) reserves the oracle's
+/// Spirit — 219 of 451, 232 unreserved — split over its minion, spectre and Blasphemy groups
+/// exactly as [`MOONLAIF_SPIRIT_GROUPS`], with no `skill.over_reserved` diagnostic.
+// @spec CAP-11#11, CAP-06#6.6, CAP-06#10.3, CAP-08#6.2
+fn phase3(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(5), main_active_skill: None };
+    let t0 = Instant::now();
+    let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
+    let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
+    let groups: Vec<(usize, f64)> = pob2_calc::reservation::group_breakdown(&e.reservations, "Spirit").iter().map(|g| (g.group, g.flat)).collect();
+    let over_reserved = e.diagnostics.iter().filter(|d| d.code == "skill.over_reserved").count();
+    let pools = (o("Spirit"), o("SpiritReserved"), o("SpiritUnreserved"));
+    let by_group: serde_json::Map<String, Value> = groups.iter().map(|(g, v)| (g.to_string(), json!(v))).collect();
+    let d = json!({ "Spirit": pools.0, "SpiritReserved": pools.1, "SpiritUnreserved": pools.2, "groups": by_group,
+        "expected_groups": MOONLAIF_SPIRIT_GROUPS.iter().map(|(g, v)| (g.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
+        "over_reserved_diagnostics": over_reserved, "eval_ms": eval_ms });
+    if pools == (451.0, 219.0, 232.0) && groups == MOONLAIF_SPIRIT_GROUPS && over_reserved == 0 {
+        Ok(d)
+    } else {
+        Err(d)
+    }
 }
 
 /// Frost Bomb CombinedDPS of moonlaif group 5 recorded by the PoB2 oracle (saved config, `uber`

@@ -9,7 +9,8 @@ const USAGE: &str = "\
 usage: pob2-parity --phase N --corpus fixtures/corpus.json --snapshots fixtures/snapshots
                    --pack packs/poe2-0_5.pack [--out packs/phaseN.parity.json] [--threads N]
                    [--adversarial fixtures/adversarial/phase1_adversarial.oracle.json]
-                   [--adversarial2 fixtures/adversarial/phase2_adversarial.oracle.json] [--compact]
+                   [--adversarial2 fixtures/adversarial/phase2_adversarial.oracle.json]
+                   [--adversarial3 fixtures/adversarial/phase3_adversarial.oracle.json] [--compact]
 
 Runs the Rust engine against the frozen oracle snapshots for every corpus entry gating at phase N
 (CAP-12 §6.3, §7, §9), checks determinism (2 serial runs, N concurrent runs) and the coverage gate,
@@ -22,6 +23,10 @@ corpus, when present) evaluated end to end: player pools / defence, tree, equipm
 loads parser-rules.json / config-rules.json from beside the pack. 2 = Phase 1 plus the main-skill
 offence / ailment outputs of every Phase 2 oracle build (corpus <id>.phase2.oracle.json snapshots and
 the --adversarial2 file, default adversarial/ beside the corpus) for every variant and evaluated group,
+at float rel 1e-9 (equal = exact), with a determinism check of their canonical facts. 3 = Phase 2
+plus the buff / curse / mark / charge / flask / regeneration / Spirit-Mana-Life reservation outputs
+and per-group reservation of every Phase 3 oracle build (corpus <id>.phase3.oracle.json snapshots and
+the --adversarial3 file, default adversarial/ beside the corpus) for every variant and evaluated group,
 at float rel 1e-9 (equal = exact), with a determinism check of their canonical facts.
 ";
 
@@ -38,6 +43,7 @@ fn real_main(argv: Vec<String>) -> i32 {
     let mut compact = false;
     let mut adversarial = None;
     let mut adversarial2 = None;
+    let mut adversarial3 = None;
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -50,6 +56,7 @@ fn real_main(argv: Vec<String>) -> i32 {
                 "--out" => out = Some(PathBuf::from(val("--out")?)),
                 "--adversarial" => adversarial = Some(PathBuf::from(val("--adversarial")?)),
                 "--adversarial2" => adversarial2 = Some(PathBuf::from(val("--adversarial2")?)),
+                "--adversarial3" => adversarial3 = Some(PathBuf::from(val("--adversarial3")?)),
                 "--threads" => threads = val("--threads")?.parse::<usize>().map_err(|_| "--threads needs a number")?,
                 "--compact" => compact = true,
                 "--help" | "-h" => return Err(String::new()),
@@ -77,7 +84,7 @@ fn real_main(argv: Vec<String>) -> i32 {
         eprintln!("pob2-parity: only the Phase 0..={} gates are implemented (got --phase {phase})", pob2_parity::MAX_PHASE);
         return 2;
     }
-    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2 };
+    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2, adversarial3 };
     let res = match run(&o) {
         Ok(r) => r,
         Err(e) => {

@@ -123,7 +123,7 @@ Exit codes, identical on every platform: 0 success; 1 structured error (`{"error
 - `player` keys: TotalEHP, Life, LifeUnreserved, Mana, ManaUnreserved, EnergyShield, Armour, Evasion, Spirit, PhysicalDamageReduction, {Physical,Fire,Cold,Lightning,Chaos}MaximumHitTaken, {Fire,Cold,Lightning,Chaos}Resist, BlockChance, SpellBlockChance, {Life,EnergyShield,Mana}RegenRecovery, EffectiveMovementSpeedMod, AverageHit, Speed, CritChance, CritMultiplier, HitChance, TotalDPS, TotalDotDPS, CombinedDPS, FullDPS, FullDotDPS, Str, Dex, Int.
 - `minion` keys: Life, EnergyShield, Armour, Evasion, the four resists, Speed, AverageHit, TotalDPS, TotalDotDPS, CombinedDPS, CritChance, CritMultiplier, HitChance, LifeRegenRecovery, plus `type` (minion metadata id or PoB minion key).
 - `infernalLegionIgniteDPS` = sum of Full DPS rows whose source ends with `(Infernal Legion)`; present only when such rows exist.
-- Rust additions: `unparsed_count`, `unsupported_hooks`, `config: {preset, context_hash, overrides}`.
+- Rust additions: `unparsed_count`, `unsupported_hooks`, `config: {preset, context_hash, overrides}`; `player` also carries the main skill's ailment outputs and the Phase 3 keys {Spirit,Mana,Life}Reserved, SpiritUnreserved, {Power,Frenzy,Endurance}Charges and their `Max`, EnemyCurseLimit, EnemyMarkLimit (each present only when the engine produces it).
 
 ### 6.5 Stat selectors
 Shared with CAP-09: any output key, `Minion.<key>`, `IL` (alias `InfernalLegion`), `AllDPS`. `whatif` default stats: CombinedDPS, Minion.CombinedDPS, FullDPS, IL, TotalEHP, Life, EnergyShield. `nodepower` default: PoB's offence/defence pair (`stat: "offence/defence"`). Unknown selector ⇒ `bad_args` error with `sweep.unknown_stat` (v0 silently returned 0).

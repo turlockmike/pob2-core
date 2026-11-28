@@ -1,0 +1,160 @@
+{
+  "id": "p3_03_selfcast_curses_marks",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 56651,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 35234,
+      "mode": 0,
+      "name": "Projectile Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 35534,
+      "mode": 0,
+      "name": "Mark Use Speed",
+      "op": "alloc"
+    },
+    {
+      "id": 21279,
+      "mode": 0,
+      "name": "Mark Effect and Blind Effect",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Broadhead Quiver",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Lightning Arrow",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Lightning Penetration",
+          "quality": 0
+        }
+      ],
+      "label": "Lightning Arrow",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 0
+        }
+      ],
+      "label": "Spark",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Despair",
+          "quality": 0
+        }
+      ],
+      "label": "Despair",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Temporal Chains",
+          "quality": 0
+        }
+      ],
+      "label": "Temporal Chains",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Elemental Weakness",
+          "quality": 0
+        }
+      ],
+      "label": "Elemental Weakness",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Vulnerability",
+          "quality": 0
+        }
+      ],
+      "label": "Vulnerability",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Sniper's Mark",
+          "quality": 0
+        }
+      ],
+      "label": "Sniper's Mark",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Voltaic Mark",
+          "quality": 0
+        }
+      ],
+      "label": "Voltaic Mark",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Lightning Arrow",
+        "Spark",
+        "Despair",
+        "Temporal Chains",
+        "Elemental Weakness",
+        "Vulnerability",
+        "Sniper's Mark",
+        "Voltaic Mark"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "9e11d3d041234591d5366f44ba9d195e880a81705eac16af4028364e1ca75e88"
+}

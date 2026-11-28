@@ -1,0 +1,115 @@
+{
+  "id": "p3_02_blasphemy_multi_curse",
+  "log": [
+    {
+      "op": "base",
+      "steps": 5
+    },
+    {
+      "id": 8540,
+      "mode": 0,
+      "name": "Curse Area",
+      "op": "alloc"
+    },
+    {
+      "id": 45230,
+      "mode": 0,
+      "name": "Curse Area",
+      "op": "alloc"
+    },
+    {
+      "id": 28229,
+      "mode": 0,
+      "name": "Curse Area",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Essence Drain",
+          "quality": 0
+        }
+      ],
+      "label": "Essence Drain",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Blasphemy",
+          "quality": 0
+        },
+        {
+          "level": 20,
+          "nameSpec": "Temporal Chains",
+          "quality": 0
+        },
+        {
+          "level": 20,
+          "nameSpec": "Enfeeble",
+          "quality": 0
+        },
+        {
+          "level": 20,
+          "nameSpec": "Despair",
+          "quality": 0
+        }
+      ],
+      "label": "Blasphemy",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Vulnerability",
+          "quality": 0
+        }
+      ],
+      "label": "Vulnerability",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Elemental Weakness",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heightened Curse",
+          "quality": 0
+        }
+      ],
+      "label": "Elemental Weakness",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Essence Drain",
+        "Blasphemy",
+        "Vulnerability",
+        "Elemental Weakness"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "ea320e693371c96a38f398ec1d2e95826f962ac4ed24f63e92a87b7e241b6481"
+}

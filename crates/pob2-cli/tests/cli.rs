@@ -805,16 +805,21 @@ fn ui_is_unsupported_without_the_feature() {
 // Self-test
 // ---------------------------------------------------------------------------
 
-// @spec CAP-11#11, CAP-11#15.8
+// @spec CAP-11#11, CAP-11#15.8, CAP-06#10.3
 #[test]
 fn selftest_passes_every_check() {
     let (code, out, _) = run(&["--selftest"], None);
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 9);
+    assert_eq!(v["passed"], 10);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
     assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
+    let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");
+    let d3 = &p3["detail"];
+    assert_eq!((p3["ok"].as_bool(), d3["Spirit"].as_f64(), d3["SpiritReserved"].as_f64(), d3["SpiritUnreserved"].as_f64()), (Some(true), Some(451.0), Some(219.0), Some(232.0)), "{p3}");
+    assert_eq!(d3["groups"], json!({ "3": 12.0, "4": 54.0, "7": 26.0, "8": 35.0, "9": 74.0, "10": 18.0 }));
+    assert_eq!(d3["over_reserved_diagnostics"], 0);
     assert_eq!(v["platform"]["os"], std::env::consts::OS);
     let (code, out, _) = run_raw(&["--selftest", "--pack", "/no/such.pack"], None);
     assert_eq!(code, 1);

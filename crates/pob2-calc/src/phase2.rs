@@ -19,13 +19,15 @@ use pob2_tree::{EffectiveTree, TreeItems, TreeOptions};
 
 use crate::config::ConfigContext;
 use crate::constants::GameData;
-use crate::equipment::{equipment_state, EquipmentOptions};
+use crate::equipment::{equipment_state, EquipmentOptions, EquipmentState};
 use crate::gem::SkillCatalog;
 use crate::offence::{gem_level_quality, offence, OffenceResult};
 use crate::buffs::{collect_effects, exposure_facts, split_global_effects, SkillBuff};
 use crate::perform::{evaluate_env, init_env, perform, Env, MainSkillFacts, Output, PerformOptions};
-use crate::phase1::{doc_weapon_set, tree_input, BuildOptions, TreeData};
-use crate::skills::{resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
+use crate::phase1::{tree_input, BuildOptions, TreeData};
+use crate::reservation::{over_reserved_diagnostics, reservation_entries, ReservationEntry};
+use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
+use crate::tree::TreeInput;
 
 /// Per-evaluation inputs of the Phase 2 pipeline.
 #[derive(Debug, Clone, Default)]
@@ -59,6 +61,8 @@ pub struct Phase2Evaluation {
     /// Offence + ailment outputs of the main skill (`env.player.output` offence keys).
     pub offence: OffenceResult,
     pub main_skill: Option<MainSkillSummary>,
+    /// Reserving skills of the env (per-group Spirit / Mana / Life reservation breakdown).
+    pub reservations: Vec<ReservationEntry>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -238,40 +242,69 @@ fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &ConfigContext) -
     SkillOptions { weapon_set: Some(weapon_set), main_socket_group: opts.main_socket_group, main_active_skill: opts.main_active_skill, enemy_distance, ..Default::default() }
 }
 
-/// One-call end-to-end Phase 2 evaluation of a BuildDoc: config, effective tree, equipment,
-/// skills, player pipeline and the main skill's offence / ailments.
-// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-10#6.4
-#[allow(clippy::too_many_arguments)]
-pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
-    let weapon_set = opts.build.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
+/// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
+// @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
+fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8) -> (EffectiveTree, TreeInput, EquipmentState) {
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
     let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
     let effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
     let tinput = tree_input(&effective, Arc::clone(&tree.catalog));
-    let equipment = equipment_state(game, parser, doc, &tinput, &config, &EquipmentOptions { weapon_set, ..Default::default() });
+    let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, ..Default::default() });
+    (effective, tinput, equipment)
+}
+
+/// One-call end-to-end Phase 2 evaluation of a BuildDoc: config, effective tree, equipment,
+/// skills, player pipeline and the main skill's offence / ailments.
+///
+/// The env evaluates in the main socket group's weapon set unless the options force one
+/// (`env.weaponSet = override.weaponSet or GetSocketGroupWeaponSet(mainSocketGroup)`). When an
+/// enabled group is bound to the other set, PoB builds that set's env (`initEnv` with the other
+/// weapon set and that group as main skill) and swaps every other-set group's skills into this
+/// env's skill list: their buffs, debuffs and curses are computed over the other set's player
+/// and applied here, while their reservation counts only with `reservesInAllWeaponSets`.
+// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-06#6.1, CAP-06#6.6, CAP-10#6.4
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
+    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let weapon_set = opts.build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, opts.main_socket_group)).clamp(1, 2);
+    let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set);
     let cx = SkillContext { catalog: cat, game };
     let sopts = skill_options(opts, weapon_set, &config);
     let class_id = game.class_base(&tinput.tree_version, &doc.character.class).map(|c| c.id);
 
     // Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform.
     let mut popts: PerformOptions = opts.build.perform;
-    let effects = {
+    let (effects, reservations0, gem_requirements) = {
         let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &popts);
-        let mut set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
+        let set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
+        // Paired other-set env (`env.weaponSetEnvs`): `initEnv` state, never performed.
+        let other_set = 3 - weapon_set;
+        let paired = set0.has_paired_env().then(|| set_inputs(pack, game, parser, tree, doc, &config, other_set));
+        let env_o = paired.as_ref().map(|(_, t, e)| init_env(game, doc, t, &config, e, &opts.build.perform));
+        let mut set0 = match (&paired, &env_o) {
+            (Some((_, _, eq_o)), Some(eo)) => {
+                let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
+                let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
+                set0.with_paired_env(set_o)
+            }
+            _ => set0,
+        };
         let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
         popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
         popts.skill_exposure = skill_exposure_sources(&env0, &set0);
         let mut fx = collect_effects(&env0, cat, &set0, &buffs);
         (fx.exposure, fx.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
-        fx
+        (fx, reservation_entries(cat, &set0), set0.requirements.clone())
     };
 
     // Pass 2: final env, skills over its player ModDB, offence of the main skill.
     let mut env = init_env(game, doc, &tinput, &config, &equipment, &popts);
     env.skill_effects = Some(effects);
+    env.skill_reservations = reservations0;
+    env.skill_requirements = gem_requirements;
     perform(&mut env);
     let mut set = resolve_skills(&cx, doc, &equipment, &env.player, &sopts);
+
     for s in set.skills.iter_mut() {
         split_global_effects(s);
     }
@@ -280,6 +313,7 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
     diagnostics.extend(effective.diagnostics.iter().cloned());
     diagnostics.extend(env.diagnostics.iter().cloned());
     diagnostics.extend(set.diagnostics.iter().cloned());
+    diagnostics.extend(over_reserved_diagnostics(&env.output, &env.skill_reservations));
     let (off, main_skill) = match set.main_skill {
         Some(i) => {
             let s = &mut set.skills[i];
@@ -302,5 +336,5 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
         None => (OffenceResult::default(), None),
     };
     diagnostics.extend(off.diagnostics.iter().cloned());
-    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, diagnostics }
+    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, reservations: env.skill_reservations.clone(), diagnostics }
 }

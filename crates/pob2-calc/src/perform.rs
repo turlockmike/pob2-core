@@ -143,8 +143,16 @@ pub struct Env<'a> {
     /// CAP-06 skill buffs / debuffs / curses / exposure facts applied by [`perform`]
     /// (`None` = no skill set, Phase 1).
     pub skill_effects: Option<crate::buffs::SkillEffects>,
+    /// CAP-06 reserving skills of the env (`activeSkillList` rows of
+    /// `doActorLifeManaSpiritReservation`; empty = no skill set, Phase 1).
+    pub skill_reservations: Vec<crate::reservation::ReservationEntry>,
+    /// CAP-06 `env.requirementsTableGems` (gem and "Support Gems" rows; empty = no skill set,
+    /// Phase 1).
+    pub skill_requirements: Vec<crate::skills::GemRequirementRow>,
     /// `configInput.conditionLowEnergyShield`.
     pub config_low_es: bool,
+    /// `configInput.conditionLowLife`.
+    pub config_low_life: bool,
     /// `configInput.EHPUnluckyWorstOf` (1 when unset).
     pub unlucky_worst_of: f64,
     pub diagnostics: Vec<Diagnostic>,
@@ -234,15 +242,28 @@ impl<'a> Env<'a> {
     }
 }
 
+/// Tag parameters `ModStore:EvalMod` uses in arithmetic (`tag.percent / 100`, `/ tag.div`, …).
+const ARITHMETIC_TAG_PARAMS: [&str; 6] = ["percent", "div", "limit", "base", "threshold", "thresholdPercent"];
+
 /// Lua arithmetic coercion of a numeric-string mod value: ModCache keeps some values as strings
 /// (`value = "100"`), which `ModStore:Sum` / `More` add as numbers. Numeric (non-FLAG,
-/// non-LIST) mods whose string parses as a number carry that number.
-// @spec CAP-03#5
+/// non-LIST) mods whose string parses as a number carry that number; likewise numeric-string
+/// arithmetic tag parameters (`{ type = "PercentStat", percent = "6" }` from a parser capture).
+// @spec CAP-03#5, CAP-08#6.5
 pub(crate) fn lua_coerce(mut m: Mod) -> Mod {
     if !matches!(m.kind, ModKind::Flag | ModKind::List) {
         if let ModValue::Str(v) = &m.value {
             if let Ok(n) = v.trim().parse::<f64>() {
                 m.value = ModValue::Number(n);
+            }
+        }
+    }
+    for t in m.tags.iter_mut() {
+        for k in ARITHMETIC_TAG_PARAMS {
+            if let Some(Lit::Str(v)) = t.params.get(k) {
+                if let Ok(n) = v.trim().parse::<f64>() {
+                    t.params.insert(k.to_string(), Lit::Num(n));
+                }
             }
         }
     }
@@ -486,7 +507,10 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         main_skill: opts.main_skill,
         skill_exposure: opts.skill_exposure,
         skill_effects: None,
+        skill_reservations: Vec::new(),
+        skill_requirements: Vec::new(),
         config_low_es: config.flag("conditionLowEnergyShield"),
+        config_low_life: config.flag("conditionLowLife"),
         unlucky_worst_of: config.number("EHPUnluckyWorstOf").unwrap_or(1.0),
         diagnostics: Vec::new(),
     };
@@ -678,6 +702,22 @@ fn scaled(mods: &[Mod], scale: f64) -> Vec<Mod> {
         mods.to_vec()
     } else {
         crate::item::scale_mods(mods, scale)
+    }
+}
+
+/// The flask outputs `calcs.perform` writes before merging flasks: `FlaskEffect` (player
+/// `FlaskEffect` INC) and the charge generation per second, `FlaskChargeGen` = BASE
+/// `FlaskChargesGenerated`, plus the Life / Mana / Utility specific BASE for each flask type.
+// @spec CAP-05#6.5, CAP-08#6.1
+fn flask_outputs(env: &mut Env<'_>) {
+    let q_player = QueryConfig { actor: Some("player"), ..env.q() };
+    let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["FlaskEffect"]);
+    let gen = env.sum(ModKind::Base, &["FlaskChargesGenerated"]);
+    let per_type: Vec<(String, f64)> = ["Life", "Mana", "Utility"].iter().map(|t| (format!("{t}FlaskChargeGen"), gen + env.sum(ModKind::Base, &[&format!("{t}FlaskChargesGenerated")]))).collect();
+    env.out("FlaskEffect", effect_inc);
+    env.out("FlaskChargeGen", gen);
+    for (k, v) in per_type {
+        env.out(&k, v);
     }
 }
 
@@ -1032,9 +1072,12 @@ pub fn attribs_conditions(env: &mut Env<'_>) {
     env.player.set_condition("Surrounded", surrounded);
 }
 
-/// Attribute requirements of the equipped items (`env.requirementsTableItems`; gem rows are
-/// CAP-06): per-slot `<Attr>RequirementsOn<Slot>` and `Req<Attr>` with `calc.requirement_unmet`.
-// @spec CAP-08#6.1, CAP-08#8
+/// Attribute requirements (`env.requirementsTable` = item rows then the CAP-06 gem rows):
+/// per-slot `<Attr>RequirementsOn<Slot>` and `Req<Attr>` with `calc.requirement_unmet`. Item
+/// rows scale by the item / weapon multiplier, gem rows by `GlobalGemAttributeRequirements`
+/// (compared against the highest attribute under
+/// `GemAttributeRequirementsSatisfiedByHighestAttribute`), the "Support Gems" row is unscaled.
+// @spec CAP-08#6.1, CAP-08#8, CAP-06#6.1
 pub fn requirements(env: &mut Env<'_>) {
     let item_mult = env.calc_mod(&["GlobalAttributeRequirements", "GlobalItemAttributeRequirements"]);
     let gem_mult = env.calc_mod(&["GlobalAttributeRequirements", "GlobalGemAttributeRequirements"]);
@@ -1042,18 +1085,22 @@ pub fn requirements(env: &mut Env<'_>) {
     env.out("GlobalItemAttributeRequirements", item_mult);
     env.out("GlobalGemAttributeRequirements", gem_mult);
     env.out("GlobalWeaponAttributeRequirements", weapon_mult);
+    let highest_flag = env.flag(&["GemAttributeRequirementsSatisfiedByHighestAttribute"]);
+    let highest = if highest_flag { ["Str", "Dex", "Int"].iter().map(|a| env.output.num(a)).fold(0.0, f64::max) } else { 0.0 };
     let ignore = env.flag(&["IgnoreAttributeRequirements"]);
     let str_melee = env.flag(&["StrengthSatisfiesMeleeWeaponsAndSkills"]);
     let rows = env.equipment.requirements.clone();
+    let gem_rows = env.skill_requirements.clone();
     for attr in ["Str", "Dex", "Int"] {
+        let pick = |s: f64, d: f64, i: f64| match attr {
+            "Str" => s,
+            "Dex" => d,
+            _ => i,
+        };
         let mut best = 0.0;
-        let mut best_slot: Option<String> = None;
+        let mut best_source: Option<String> = None;
         for r in &rows {
-            let raw = match attr {
-                "Str" => r.str,
-                "Dex" => r.dex,
-                _ => r.int,
-            };
+            let raw = pick(r.str, r.dex, r.int);
             if raw <= 0.0 {
                 continue;
             }
@@ -1065,7 +1112,21 @@ pub fn requirements(env: &mut Env<'_>) {
             let cmp = if str_melee && melee && attr != "Str" { f64::max(best, env.output.num("Str")) } else { best };
             if req > cmp {
                 best = req;
-                best_slot = Some(r.slot.clone());
+                best_source = Some(r.slot.clone());
+            }
+        }
+        for r in &gem_rows {
+            let raw = pick(r.str, r.dex, r.int);
+            if raw <= 0.0 {
+                continue;
+            }
+            let req = if r.support_gems { libm::floor(raw) } else { libm::floor(raw * gem_mult) };
+            let satisfying = if highest_flag && !r.support_gems { highest } else { best };
+            let melee = !r.support_gems && r.melee;
+            let cmp = if str_melee && melee && attr != "Str" { f64::max(satisfying, env.output.num("Str")) } else { satisfying };
+            if req > cmp {
+                best = req;
+                best_source = Some(r.name.clone());
             }
         }
         if ignore {
@@ -1074,49 +1135,185 @@ pub fn requirements(env: &mut Env<'_>) {
         let key = format!("Req{attr}");
         if best > env.output.num(&key) {
             env.out(&key, best);
-            if best > env.output.num(attr) {
-                let slot = best_slot.unwrap_or_default();
+            let have = if highest_flag && best_source.as_deref().is_some_and(|n| gem_rows.iter().any(|r| !r.support_gems && r.name == n)) { highest } else { env.output.num(attr) };
+            if best > have {
+                let source = best_source.unwrap_or_default();
                 env.diagnostics.push(
-                    Diagnostic::warning("calc.requirement_unmet", CAP08, &slot, format!("{attr} requirement {best} exceeds {attr} {}", env.output.num(attr)))
-                        .with_data(serde_json::json!({"attribute": attr, "required": best, "have": env.output.num(attr)})),
+                    Diagnostic::warning("calc.requirement_unmet", CAP08, &source, format!("{attr} requirement {best} exceeds {attr} {have}"))
+                        .with_data(serde_json::json!({"attribute": attr, "required": best, "have": have})),
                 );
             }
         }
     }
 }
 
-/// `doActorCharges` for the player's power / frenzy / endurance charges (count, max and the
-/// `<Type>Charge` multipliers that per-charge mods read).
-// @spec CAP-08#6.1
+/// `doActorCharges` for the player: minimum / maximum / duration of Power, Frenzy and Endurance
+/// charges (with the `Maximum…IsMaximum…` links and OVERRIDEs), the alternate charges
+/// (Siphoning, Challenger, Blitz, Inspiration, Brutal, Absorption, Affliction, Blood, Spirit),
+/// the active counts from `Condition:Use<Type>Charges` (count = OVERRIDE `<Type>Charges` or the
+/// maximum, never below `min(max, min)`), the `…ConvertTo…` charges, `HaveMaximum<Type>Charges`,
+/// totals / removable counts and the `<Type>Charge` multipliers per-charge mods read.
+// @spec CAP-08#6.1, CAP-08#6.2
 pub fn charges(env: &mut Env<'_>) {
-    let power_max = f64::max(env.override_num(&["PowerChargesMax"]).unwrap_or_else(|| env.sum(ModKind::Base, &["PowerChargesMax"])), 0.0);
-    env.out("PowerChargesMax", power_max);
-    let frenzy_max = env.override_num(&["FrenzyChargesMax"]).unwrap_or_else(|| f64::max(if env.flag(&["MaximumFrenzyChargesIsMaximumPowerCharges"]) { power_max } else { env.sum(ModKind::Base, &["FrenzyChargesMax"]) }, 0.0));
-    env.out("FrenzyChargesMax", frenzy_max);
-    let endurance_max = f64::max(env.override_num(&["EnduranceChargesMax"]).unwrap_or_else(|| if env.flag(&["MaximumEnduranceChargesIsMaximumFrenzyCharges"]) { frenzy_max } else { env.sum(ModKind::Base, &["EnduranceChargesMax"]) }), 0.0);
-    env.out("EnduranceChargesMax", endurance_max);
-    for (kind, max) in [("Power", power_max), ("Frenzy", frenzy_max), ("Endurance", endurance_max)] {
-        let min_key = format!("{kind}ChargesMin");
-        let mut min = f64::max(env.sum(ModKind::Base, &[&min_key]), 0.0);
-        if env.flag(&[&format!("Minimum{kind}ChargesIsMaximum{kind}Charges")]) {
-            min = max;
-        }
-        let min = f64::min(min, max);
-        env.out(&min_key, min);
-        let mut count = 0.0;
-        if env.flag(&[&format!("Condition:Use{kind}Charges")]) {
-            count = env.override_num(&[&format!("{kind}Charges")]).unwrap_or(max);
-        }
-        count = f64::max(count, min);
-        env.out(&format!("{kind}Charges"), count);
-        env.player.set_multiplier(&format!("{kind}Charge"), count);
-        if count > 0.0 {
-            env.player.set_condition(&format!("Have{kind}Charge"), true);
-        }
-        if count >= max && max > 0.0 {
-            env.player.set_condition(&format!("AtMax{kind}Charges"), true);
-        }
+    let pos = |v: f64| f64::max(v, 0.0);
+    let sum = |env: &Env<'_>, n: &str| env.sum(ModKind::Base, &[n]);
+    let charge_duration = sum(env, "ChargeDuration");
+    let duration = |env: &Env<'_>, kind: &str| libm::floor(charge_duration * env.calc_mod(&[&format!("{kind}ChargesDuration"), "ChargeDuration"]));
+    let mut power_min = pos(sum(env, "PowerChargesMin"));
+    let power_max = env.override_num(&["PowerChargesMax"]).unwrap_or_else(|| pos(sum(env, "PowerChargesMax")));
+    let power_duration = duration(env, "Power");
+    let frenzy_link = env.flag(&["MaximumFrenzyChargesIsMaximumPowerCharges"]);
+    let mut frenzy_min = pos(sum(env, "FrenzyChargesMin"));
+    let frenzy_max = env.override_num(&["FrenzyChargesMax"]).unwrap_or_else(|| pos(if frenzy_link { power_max } else { sum(env, "FrenzyChargesMax") }));
+    let frenzy_duration = duration(env, "Frenzy");
+    let endurance_link = env.flag(&["MaximumEnduranceChargesIsMaximumFrenzyCharges"]);
+    let mut endurance_min = pos(sum(env, "EnduranceChargesMin"));
+    let endurance_max = pos(env.override_num(&["EnduranceChargesMax"]).unwrap_or_else(|| if endurance_link { frenzy_max } else { sum(env, "EnduranceChargesMax") }));
+    let endurance_duration = duration(env, "Endurance");
+    let f = |env: &Env<'_>, n: &str| env.flag(&[n]);
+    let brutal_min = pos(if f(env, "MinimumEnduranceChargesEqualsMinimumBrutalCharges") { if f(env, "MinimumEnduranceChargesIsMaximumEnduranceCharges") { endurance_max } else { endurance_min } } else { 0.0 });
+    let brutal_max = pos(if f(env, "MaximumEnduranceChargesEqualsMaximumBrutalCharges") { endurance_max } else { 0.0 });
+    let absorption_min = pos(if f(env, "MinimumPowerChargesEqualsMinimumAbsorptionCharges") { if f(env, "MinimumPowerChargesIsMaximumPowerCharges") { power_max } else { power_min } } else { 0.0 });
+    let absorption_max = pos(if f(env, "MaximumPowerChargesEqualsMaximumAbsorptionCharges") { power_max } else { 0.0 });
+    let affliction_min = pos(if f(env, "MinimumFrenzyChargesEqualsMinimumAfflictionCharges") { if f(env, "MinimumFrenzyChargesIsMaximumFrenzyCharges") { frenzy_max } else { frenzy_min } } else { 0.0 });
+    let affliction_max = pos(if f(env, "MaximumFrenzyChargesEqualsMaximumAfflictionCharges") { frenzy_max } else { 0.0 });
+    let alt_max: Vec<(&str, f64)> = ["Siphoning", "Challenger", "Blitz", "Inspiration", "Blood", "Spirit"].iter().map(|k| (*k, pos(sum(env, &format!("{k}ChargesMax"))))).collect();
+    let alt = |k: &str| alt_max.iter().find(|(n, _)| *n == k).map_or(0.0, |x| x.1);
+    let crab_max = pos(sum(env, "CrabBarriersMax"));
+    if f(env, "MinimumFrenzyChargesIsMaximumFrenzyCharges") {
+        frenzy_min = frenzy_max;
     }
+    if f(env, "MinimumEnduranceChargesIsMaximumEnduranceCharges") {
+        endurance_min = endurance_max;
+    }
+    if f(env, "MinimumPowerChargesIsMaximumPowerCharges") {
+        power_min = power_max;
+    }
+    // Active counts.
+    let used = |env: &Env<'_>, kind: &str, max: f64| if env.flag(&[&format!("Condition:Use{kind}Charges")]) { env.override_num(&[&format!("{kind}Charges")]).unwrap_or(max) } else { 0.0 };
+    let (mut power, mut absorption) = (used(env, "Power", power_max), 0.0);
+    if f(env, "PowerChargesConvertToAbsorptionCharges") {
+        absorption = f64::max(power, f64::min(absorption_max, absorption_min));
+        power = 0.0;
+    } else {
+        power = f64::max(power, f64::min(power_max, power_min));
+    }
+    let removable_power = pos(power - power_min);
+    let extra_consumable = if removable_power > 0.0 { sum(env, "Multiplier:ExtraConsumablePowerCharges") } else { 0.0 };
+    let removable_power = removable_power + extra_consumable;
+    let (mut frenzy, mut affliction) = (used(env, "Frenzy", frenzy_max), 0.0);
+    if f(env, "FrenzyChargesConvertToAfflictionCharges") {
+        affliction = f64::max(frenzy, f64::min(affliction_max, affliction_min));
+        frenzy = 0.0;
+    } else {
+        frenzy = f64::max(frenzy, f64::min(frenzy_max, frenzy_min));
+    }
+    let removable_frenzy = pos(frenzy - frenzy_min);
+    let (mut endurance, mut brutal) = (used(env, "Endurance", endurance_max), 0.0);
+    if f(env, "EnduranceChargesConvertToBrutalCharges") {
+        brutal = f64::max(endurance, f64::min(brutal_max, brutal_min));
+        endurance = 0.0;
+    } else {
+        endurance = f64::max(endurance, f64::min(endurance_max, endurance_min));
+    }
+    let removable_endurance = pos(endurance - endurance_min);
+    let flagged = |env: &Env<'_>, flag: &str, kind: &str, max: f64| if env.flag(&[flag]) { env.override_num(&[kind]).unwrap_or(max) } else { 0.0 };
+    let siphoning = flagged(env, "UseSiphoningCharges", "SiphoningCharges", alt("Siphoning"));
+    let challenger = flagged(env, "UseChallengerCharges", "ChallengerCharges", alt("Challenger"));
+    let blitz = flagged(env, "UseBlitzCharges", "BlitzCharges", alt("Blitz"));
+    let inspiration = env.override_num(&["InspirationCharges"]).unwrap_or(alt("Inspiration"));
+    let ghost = flagged(env, "UseGhostShrouds", "GhostShrouds", 3.0);
+    let blood = f64::min(env.override_num(&["BloodCharges"]).unwrap_or(alt("Blood")), alt("Blood"));
+    let spirit = f64::min(env.override_num(&["SpiritCharges"]).unwrap_or(0.0), alt("Spirit"));
+    let crab = f64::min(env.override_num(&["CrabBarriers"]).unwrap_or(crab_max), crab_max);
+    if f(env, "HaveMaximumPowerCharges") {
+        power = power_max;
+    }
+    if f(env, "HaveMaximumFrenzyCharges") {
+        frenzy = frenzy_max;
+    }
+    if f(env, "HaveMaximumEnduranceCharges") {
+        endurance = endurance_max;
+    }
+    let total = power + frenzy + endurance;
+    let removable_total = removable_endurance + removable_frenzy + removable_power;
+    for (k, v) in [
+        ("PowerChargesMin", power_min),
+        ("PowerChargesMax", power_max),
+        ("PowerChargesDuration", power_duration),
+        ("FrenzyChargesMin", frenzy_min),
+        ("FrenzyChargesMax", frenzy_max),
+        ("FrenzyChargesDuration", frenzy_duration),
+        ("EnduranceChargesMin", endurance_min),
+        ("EnduranceChargesMax", endurance_max),
+        ("EnduranceChargesDuration", endurance_duration),
+        ("SiphoningChargesMax", alt("Siphoning")),
+        ("ChallengerChargesMax", alt("Challenger")),
+        ("BlitzChargesMax", alt("Blitz")),
+        ("InspirationChargesMax", alt("Inspiration")),
+        ("CrabBarriersMax", crab_max),
+        ("BrutalChargesMin", brutal_min),
+        ("BrutalChargesMax", brutal_max),
+        ("AbsorptionChargesMin", absorption_min),
+        ("AbsorptionChargesMax", absorption_max),
+        ("AfflictionChargesMin", affliction_min),
+        ("AfflictionChargesMax", affliction_max),
+        ("BloodChargesMax", alt("Blood")),
+        ("SpiritChargesMax", alt("Spirit")),
+        ("PowerCharges", power),
+        ("FrenzyCharges", frenzy),
+        ("EnduranceCharges", endurance),
+        ("SiphoningCharges", siphoning),
+        ("ChallengerCharges", challenger),
+        ("BlitzCharges", blitz),
+        ("InspirationCharges", inspiration),
+        ("GhostShrouds", ghost),
+        ("BrutalCharges", brutal),
+        ("AbsorptionCharges", absorption),
+        ("AfflictionCharges", affliction),
+        ("BloodCharges", blood),
+        ("SpiritCharges", spirit),
+        ("CrabBarriers", crab),
+        ("RemovablePowerCharges", removable_power),
+        ("RemovableFrenzyCharges", removable_frenzy),
+        ("RemovableEnduranceCharges", removable_endurance),
+        ("TotalCharges", total),
+        ("RemovableTotalCharges", removable_total),
+    ] {
+        env.out(k, v);
+    }
+    for (k, v) in [
+        ("PowerCharge", power),
+        ("PowerChargeMax", power_max),
+        ("RemovablePowerCharge", removable_power),
+        ("FrenzyCharge", frenzy),
+        ("RemovableFrenzyCharge", removable_frenzy),
+        ("EnduranceCharge", endurance),
+        ("RemovableEnduranceCharge", removable_endurance),
+        ("TotalCharges", total),
+        ("RemovableTotalCharges", removable_total),
+        ("SiphoningCharge", siphoning),
+        ("ChallengerCharge", challenger),
+        ("BlitzCharge", blitz),
+        ("InspirationCharge", inspiration),
+        ("GhostShroud", ghost),
+        ("CrabBarrier", crab),
+        ("BrutalCharge", brutal),
+        ("AbsorptionCharge", absorption),
+        ("AfflictionCharge", affliction),
+        ("BloodCharge", blood),
+        ("SpiritCharge", spirit),
+    ] {
+        env.player.set_multiplier(k, v);
+    }
+}
+
+/// `output.EnemyCurseLimit` (maximum Power Charges with `CurseLimitIsMaximumPowerCharges`,
+/// else Σ BASE `EnemyCurseLimit`) and `output.EnemyMarkLimit` (Σ BASE `EnemyMarkLimit`).
+// @spec CAP-06#6.8, CAP-08#6.1
+pub fn curse_limits(env: &Env<'_>) -> (f64, f64) {
+    let curse = if env.flag(&["CurseLimitIsMaximumPowerCharges"]) { env.output.num("PowerChargesMax") } else { env.sum(ModKind::Base, &["EnemyCurseLimit"]) };
+    (curse, env.sum(ModKind::Base, &["EnemyMarkLimit"]))
 }
 
 /// The `doActorMisc` buffs that change Phase 1 outputs (movement / action speed, evasion,
@@ -1405,6 +1602,7 @@ pub fn perform(env: &mut Env<'_>) {
     if env.flag(&["MagebloodEquipped"]) {
         env.diagnostics.push(Diagnostic::warning("calc.unsupported_hook", CAP08, "Mageblood", "Mageblood legacy effects are not modelled"));
     }
+    flask_outputs(env);
     if env.mode_combat {
         merge_flasks(env);
         merge_charms(env);
@@ -1418,7 +1616,11 @@ pub fn perform(env: &mut Env<'_>) {
         env.new_mod(Mod::num("CurseEffectOnSelf", ModKind::Inc, -50.0 * e), "Consecrated Ground");
     }
     merge_keystones(env);
+    crate::recovery::merge_flask_recovery(env);
     charges(env);
+    let (curse_limit, mark_limit) = curse_limits(env);
+    env.out("EnemyCurseLimit", curse_limit);
+    env.out("EnemyMarkLimit", mark_limit);
     let effects = env.skill_effects.take();
     if let Some(fx) = &effects {
         crate::buffs::apply_effects(env, fx);

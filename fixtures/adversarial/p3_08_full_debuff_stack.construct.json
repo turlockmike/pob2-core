@@ -1,0 +1,115 @@
+{
+  "id": "p3_08_full_debuff_stack",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 21560,
+      "mode": 0,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 44405,
+      "mode": 0,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Flanged Mace",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 4,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Arc",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Lightning Exposure",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Lightning Penetration",
+          "quality": 0
+        }
+      ],
+      "label": "Arc",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Mace Strike",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Fire Exposure",
+          "quality": 0
+        }
+      ],
+      "label": "Mace Strike",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Elemental Weakness",
+          "quality": 0
+        }
+      ],
+      "label": "Elemental Weakness",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Withering Presence",
+          "quality": 0
+        }
+      ],
+      "label": "Withering Presence",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Arc",
+        "Mace Strike",
+        "Elemental Weakness",
+        "Withering Presence"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "83ffe62c598db47c8bb6fa5a3d6ad60551915920ae343939655f51c159f12800"
+}

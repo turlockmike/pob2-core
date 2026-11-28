@@ -214,6 +214,21 @@ fn curse_priority(env: &Env<'_>, cat: &SkillCatalog, name: &str, s: &ActiveSkill
     p(name) + socket * p("SocketPriorityBase") + slot_p + source_p
 }
 
+/// `skill.curse_dropped` (info) for every limited curse / mark whose name holds no slot after
+/// the priority fill (`EnemyCurseLimit` hexes, `EnemyMarkLimit` marks).
+// @spec CAP-06#6.8, CAP-06#8
+fn dropped_curses(curses: &[Curse], slots: &[Curse], curse_limit: f64, mark_limit: f64) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = Vec::new();
+    for c in curses.iter().filter(|c| !c.ignore_limit) {
+        if slots.iter().any(|x| x.name == c.name) || out.iter().any(|d| d.subject == c.name) {
+            continue;
+        }
+        let (kind, limit) = if c.is_mark { ("mark", mark_limit) } else { ("curse", curse_limit) };
+        out.push(Diagnostic::info("skill.curse_dropped", crate::CAP06, &c.name, format!("{kind} not applied: the enemy {kind} limit ({limit}) is filled by higher-priority {kind}s")).with_data(serde_json::json!({"mark": c.is_mark, "limit": limit, "priority": c.priority})));
+    }
+    out
+}
+
 /// Owned skill-side query helpers over the env's actors.
 struct SkillQ<'s, 'e> {
     s: &'s ActiveSkill<'s>,
@@ -313,13 +328,11 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
     let mut player_buffs: BTreeMap<String, (usize, Vec<Mod>, bool)> = BTreeMap::new();
     let mut debuffs: BTreeMap<String, (usize, Vec<Mod>)> = BTreeMap::new();
     let mut curses: Vec<Curse> = Vec::new();
-    let pq = env.q();
     let enemy_q = env.qe();
     let mut order = 0usize;
+    // The buff loop has no actor check: skills swapped in from the paired other-set env
+    // (`in_env_set = false`) apply their buffs here, computed over that env's player.
     for (i, s) in set.skills.iter().enumerate() {
-        if !s.in_env_set {
-            continue;
-        }
         let sq = SkillQ { s, env };
         // Every active skill (the buff loop has no disable check): a skill that can wither
         // records the player's Withered effect (`WitherEffectStack` MAX; minion skills 5).
@@ -440,8 +453,7 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
     }
 
     // Curse slots.
-    let curse_limit = env.player.sum(ModKind::Base, &pq, &["EnemyCurseLimit"]);
-    let mark_limit = env.player.sum(ModKind::Base, &pq, &["EnemyMarkLimit"]);
+    let (curse_limit, mark_limit) = crate::perform::curse_limits(env);
     let mut curse_slots: Vec<Option<Curse>> = vec![None; curse_limit.max(0.0) as usize];
     let mut mark_slots: Vec<Option<Curse>> = vec![None; mark_limit.max(0.0) as usize];
     for c in curses.iter().filter(|c| !c.ignore_limit) {
@@ -469,6 +481,7 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
         }
     }
     let mut final_slots: Vec<Curse> = curse_slots.into_iter().chain(mark_slots).flatten().collect();
+    fx.diagnostics.extend(dropped_curses(&curses, &final_slots, curse_limit, mark_limit));
     for c in curses.iter().filter(|c| c.ignore_limit) {
         match final_slots.iter_mut().find(|x| x.name == c.name) {
             Some(x) => {

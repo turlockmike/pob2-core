@@ -1,0 +1,914 @@
+{
+  "schema": "pob2-phase3-recipes/1",
+  "about": "Red-team unseen Phase 3 builds (CAP-12 §6.1 synthetic micro-builds) for reservation, buffs, curses/marks/Blasphemy, charges, flasks/charms and exposure. Built through PoB2's own APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup, paste text may carry 'Weapon Set: Set N') and saved with build:SaveDB as fixtures/adversarial/<id>.xml. Variants re-load the XML and change one thing (boss preset, config input, custom modifiers, weapon set) before evaluating every listed socket group as the main skill.",
+  "builds": [
+    {
+      "id": "p3_01_spirit_reservation_stacking",
+      "intent": "Spirit reservation stacking: Rattling Sceptre (Q20, 30% increased Spirit, +40) + amulet/body Spirit; Herald of Ash/Ice/Thunder, Archmage, Grim Feast and Purity of Fire all reserve flat Spirit; herald-only and global reservation efficiency; variants push into over-reservation (negative SpiritUnreserved) and add Spirit Reservation Efficiency.",
+      "traps": [
+        "Spirit = floor(base x (1 + INC))",
+        "flat reservation = round(base x mult x (100+INC)/100 x MORE / (1 + eff/100) / effMore)",
+        "herald-only efficiency (SkillType tag) vs global efficiency",
+        "over-reservation: SpiritUnreserved < 0, SpiritReserved clamped to Spirit",
+        "SpiritReservedPercent capped at 100",
+        "sceptre-granted Skeletal Warrior group reserves Spirit too"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Infernalist",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "spirit",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nSpirit Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+35 to Spirit\n15% increased Reservation Efficiency of Herald Skills"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+30 to Spirit\n+60 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nSpirit Loop\nRuby Ring\nQuality: 0\nImplicits: 1\n+20% to Fire Resistance\n12% increased Reservation Efficiency of Skills\nAdds 5 to 12 Fire Damage to Attacks"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Fireball",
+            "includeInFullDPS": true,
+            "text": "Fireball 20/0  1\nControlled Destruction 1/0  1"
+          },
+          {
+            "label": "Herald of Ash",
+            "includeInFullDPS": false,
+            "text": "Herald of Ash 20/0  1"
+          },
+          {
+            "label": "Herald of Ice",
+            "includeInFullDPS": false,
+            "text": "Herald of Ice 20/0  1"
+          },
+          {
+            "label": "Herald of Thunder",
+            "includeInFullDPS": false,
+            "text": "Herald of Thunder 20/0  1"
+          },
+          {
+            "label": "Archmage",
+            "includeInFullDPS": false,
+            "text": "Archmage 20/0  1"
+          },
+          {
+            "label": "Grim Feast",
+            "includeInFullDPS": false,
+            "text": "Grim Feast 20/0  1"
+          },
+          {
+            "label": "Purity of Fire",
+            "includeInFullDPS": false,
+            "text": "Purity of Fire 20/0  1"
+          }
+        ],
+        "main": "Fireball"
+      },
+      "evaluate": [
+        "Fireball",
+        "Herald of Ash"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "over_reserved",
+          "custom_mods": "-250 to Spirit"
+        },
+        {
+          "id": "spirit_efficiency",
+          "custom_mods": "20% increased Spirit Reservation Efficiency"
+        },
+        {
+          "id": "over_reserved_uber",
+          "preset": "uber",
+          "custom_mods": "-250 to Spirit\n20% increased Spirit Reservation Efficiency"
+        }
+      ]
+    },
+    {
+      "id": "p3_02_blasphemy_multi_curse",
+      "intent": "Blasphemy supporting three hexes (Temporal Chains, Enfeeble, Despair) reserves blasphemyReservationFlatSpirit x supported curses; self-cast Vulnerability and Elemental Weakness compete for the curse slots. Base curse limit 1 drops all but the highest-priority hex (aura curses vs socket position); variants add one and two curses (Whispers of Doom text) and check boss curse-effect penalties.",
+      "traps": [
+        "Blasphemy Spirit = blasphemyReservationFlat x isSupporting count",
+        "EnemyCurseLimit 1 vs 2 vs 3",
+        "determineCursePriority: base + socket x SocketPriorityBase + slot + CurseFromAura",
+        "lowest-priority hex dropped, not last-cast",
+        "aura curse effect adds AuraEffect INC",
+        "boss CurseEffectOnSelf MORE applies to curses, not marks",
+        "CurseOnEnemy multiplier"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Blood Mage",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "curse",
+              "count": 3,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nHex Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+60 to Spirit\n20% increased Effect of your Curses"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Essence Drain",
+            "includeInFullDPS": true,
+            "text": "Essence Drain 20/0  1"
+          },
+          {
+            "label": "Blasphemy",
+            "includeInFullDPS": false,
+            "text": "Blasphemy 20/0  1\nTemporal Chains 20/0  1\nEnfeeble 20/0  1\nDespair 20/0  1"
+          },
+          {
+            "label": "Vulnerability",
+            "includeInFullDPS": false,
+            "text": "Vulnerability 20/0  1"
+          },
+          {
+            "label": "Elemental Weakness",
+            "includeInFullDPS": false,
+            "text": "Elemental Weakness 20/0  1\nHeightened Curse 1/0  1"
+          }
+        ],
+        "main": "Essence Drain"
+      },
+      "evaluate": [
+        "Essence Drain",
+        "Blasphemy"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "curse_limit_2",
+          "custom_mods": "You can apply an additional Curse"
+        },
+        {
+          "id": "curse_limit_3_uber",
+          "preset": "uber",
+          "custom_mods": "You can apply an additional Curse\nYou can apply an additional Curse"
+        },
+        {
+          "id": "curse_effect",
+          "custom_mods": "You can apply an additional Curse\n30% increased Curse Magnitudes"
+        }
+      ]
+    },
+    {
+      "id": "p3_03_selfcast_curses_marks",
+      "intent": "Self-cast curses and marks on a bow attacker: Despair, Temporal Chains, Elemental Weakness and Vulnerability (Flammability/Conductivity are absent from the fork's Gems.lua) compete for curse slots, Sniper's Mark and Voltaic Mark for the single mark slot; Lightning Arrow and Spark evaluated under the boss presets (CurseEffectOnSelf MORE penalty on curses only) and with an extra mark slot / mark effect.",
+      "traps": [
+        "EnemyMarkLimit separate from EnemyCurseLimit",
+        "mark effect MarkEffect INC, no boss curse penalty",
+        "Temporal Chains action speed capped at TemporalChainsEffectCap",
+        "Despair chaos resist vs Elemental Weakness elemental resist",
+        "SelfCast<Curse> conditions"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Ranger",
+          "ascendancy": "Deadeye",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "projectile damage",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "alloc",
+              "match": "mark",
+              "count": 2,
+              "attribute": 2
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nHex Bow\nHeavy Bow\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 10 to 60 Lightning Damage\n+150 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 2",
+              "raw": "Rarity: NORMAL\nBroadhead Quiver\nQuality: 0\nImplicits: 1\nAdds 1 to 4 Physical Damage to Attacks"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nHex Charm\nGold Amulet\nQuality: 0\nImplicits: 0\n20% increased Effect of your Marks\n+30 to Intelligence"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Lightning Arrow",
+            "includeInFullDPS": true,
+            "text": "Lightning Arrow 20/0  1\nLightning Penetration 1/0  1"
+          },
+          {
+            "label": "Spark",
+            "includeInFullDPS": false,
+            "text": "Spark 20/0  1"
+          },
+          {
+            "label": "Despair",
+            "includeInFullDPS": false,
+            "text": "Despair 20/0  1"
+          },
+          {
+            "label": "Temporal Chains",
+            "includeInFullDPS": false,
+            "text": "Temporal Chains 20/0  1"
+          },
+          {
+            "label": "Elemental Weakness",
+            "includeInFullDPS": false,
+            "text": "Elemental Weakness 20/0  1"
+          },
+          {
+            "label": "Vulnerability",
+            "includeInFullDPS": false,
+            "text": "Vulnerability 20/0  1"
+          },
+          {
+            "label": "Sniper's Mark",
+            "includeInFullDPS": false,
+            "text": "Sniper's Mark 20/0  1"
+          },
+          {
+            "label": "Voltaic Mark",
+            "includeInFullDPS": false,
+            "text": "Voltaic Mark 20/0  1"
+          }
+        ],
+        "main": "Lightning Arrow"
+      },
+      "evaluate": [
+        "Lightning Arrow",
+        "Spark"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "mark_limit_2",
+          "custom_mods": "You can apply an additional Mark"
+        },
+        {
+          "id": "two_curses_pinnacle",
+          "preset": "pinnacle",
+          "custom_mods": "You can apply an additional Curse\n25% increased Effect of your Curses"
+        },
+        {
+          "id": "marks_curses_uber",
+          "preset": "uber",
+          "custom_mods": "You can apply an additional Mark\nYou can apply an additional Curse"
+        }
+      ]
+    },
+    {
+      "id": "p3_04_heralds_cross_weapon_set",
+      "intent": "Heralds, persistent buffs and the cross-weapon-set env: Weapon Set I (Rattling Sceptre) is active, Set II holds an Omen Sceptre. Herald of Ash / Herald of Ice / Withering Presence / Grim Feast are in both sets; Herald of Thunder sits in a Set II-only Spark group, so it is composed from the Set II initEnv (weaponSetEnvs) while Set I is active: PoB applies its buff but does not count its Spirit; Eternal Rage (reservesInAllWeaponSets) pasted as Set II is forced to both sets and reserves in every env; a pure Wind Dancer group pasted as Set II is reconciled back to both sets because it is not a valid main skill in either set. Evaluating the Set II group flips the env.",
+      "traps": [
+        "activeInWeaponSet = skill.actor == actor or reservesInAllWeaponSets",
+        "weaponSetEnvs[otherSet] composition",
+        "Set II-only herald buff applied while Set I active, Spirit not reserved",
+        "Spirit from the active set's sceptre only",
+        "ReconcileSocketGroupWeaponSets: forcedBoth for reservesInAllWeaponSets, both sets when invalid in both",
+        "Withering Presence aura debuff on enemy (Wither)",
+        "Grim Feast persistent buff"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Lich",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "spirit",
+              "count": 1,
+              "attribute": 3
+            },
+            {
+              "op": "alloc",
+              "match": "herald",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1 Swap",
+              "raw": "Rarity: RARE\nSwap Omen\nOmen Sceptre\nQuality: 10\nImplicits: 1\nGrants Skill: Level 10 Malice\n20% increased Spirit\n+25 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nHerald Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+50 to Spirit\n20% increased Reservation Efficiency of Herald Skills"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Contagion",
+            "includeInFullDPS": true,
+            "text": "Weapon Set: Set 1\nContagion 20/0  1"
+          },
+          {
+            "label": "Spark II",
+            "includeInFullDPS": true,
+            "text": "Weapon Set: Set 2\nSpark 20/0  1\nHerald of Thunder 20/0  1"
+          },
+          {
+            "label": "Herald of Ash",
+            "includeInFullDPS": false,
+            "text": "Herald of Ash 20/0  1"
+          },
+          {
+            "label": "Herald of Ice",
+            "includeInFullDPS": false,
+            "text": "Herald of Ice 20/0  1"
+          },
+          {
+            "label": "Eternal Rage",
+            "includeInFullDPS": false,
+            "text": "Weapon Set: Set 2\nEternal Rage 20/0  1"
+          },
+          {
+            "label": "Wind Dancer",
+            "includeInFullDPS": false,
+            "text": "Weapon Set: Set 2\nWind Dancer 20/0  1"
+          },
+          {
+            "label": "Withering Presence",
+            "includeInFullDPS": false,
+            "text": "Withering Presence 20/0  1"
+          },
+          {
+            "label": "Grim Feast",
+            "includeInFullDPS": false,
+            "text": "Grim Feast 20/0  1"
+          }
+        ],
+        "main": "Contagion"
+      },
+      "evaluate": [
+        "Contagion",
+        "Spark II",
+        "Wind Dancer"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "withered_enemy",
+          "config": {
+            "multiplierWitheredStackCount": 10
+          }
+        },
+        {
+          "id": "heralds_buffed",
+          "custom_mods": "20% increased Buff Effect\n30% increased Aura Magnitudes"
+        }
+      ]
+    },
+    {
+      "id": "p3_05_power_frenzy_endurance_charges",
+      "intent": "Power/Frenzy/Endurance charges: default PoE2 charge maxima and effects, use*Charges flags off/on, override counts below max, +max charges and per-charge modifiers (attack speed per Frenzy, damage per Power, elemental resist per Endurance) on a 2H melee attacker.",
+      "traps": [
+        "charges count only when use<Type>Charges is set",
+        "override<Type>Charges below max",
+        "override<Type>Charges above max is not clamped",
+        "Max = Override or max(Sum BASE, 0)",
+        "per-charge Multiplier tags",
+        "TotalCharges = P + F + E",
+        "charge effects change CritChance/Speed/resists"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Warrior",
+          "ascendancy": "Titan",
+          "level": 85,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "charge",
+              "count": 3,
+              "attribute": 1
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nCharge Maul\nGiant Maul\nQuality: 20\nImplicits: 0\n80% increased Physical Damage\nAdds 20 to 35 Physical Damage\n+150 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nCharge Chain\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n5% increased Attack Speed per Frenzy Charge\n4% increased Damage per Power Charge"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nCharge Loop\nRuby Ring\nQuality: 0\nImplicits: 1\n+20% to Fire Resistance\n+1% to all Elemental Resistances per Endurance Charge\n+1 to Maximum Frenzy Charges"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Boneshatter",
+            "includeInFullDPS": true,
+            "text": "Boneshatter 20/20  1\nHeavy Swing 1/0  1"
+          },
+          {
+            "label": "Mace Strike",
+            "includeInFullDPS": false,
+            "text": "skillId:Melee2HMacePlayer Mace Strike 20/0  1"
+          }
+        ],
+        "main": "Boneshatter"
+      },
+      "evaluate": [
+        "Boneshatter"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "all_charges",
+          "config": {
+            "usePowerCharges": true,
+            "useFrenzyCharges": true,
+            "useEnduranceCharges": true
+          }
+        },
+        {
+          "id": "partial_charges",
+          "config": {
+            "usePowerCharges": true,
+            "overridePowerCharges": 1,
+            "useFrenzyCharges": true,
+            "overrideFrenzyCharges": 2,
+            "useEnduranceCharges": true,
+            "overrideEnduranceCharges": 1
+          }
+        },
+        {
+          "id": "override_above_max",
+          "config": {
+            "usePowerCharges": true,
+            "overridePowerCharges": 6
+          }
+        },
+        {
+          "id": "extra_max_uber",
+          "preset": "uber",
+          "config": {
+            "usePowerCharges": true,
+            "useFrenzyCharges": true,
+            "useEnduranceCharges": true
+          },
+          "custom_mods": "+2 to Maximum Power Charges\n+1 to Maximum Endurance Charges"
+        }
+      ]
+    },
+    {
+      "id": "p3_06_flasks_charms_in_combat",
+      "intent": "Active flasks and charms in combat: Life and Mana flasks (instant + gradual recovery, Flask Effect from 'Flasks applied to you'), two Ruby Charms of different magnitude (non-stacking mergeBuff: larger value wins), Sapphire and Topaz charms over the limit (belt 1 slot + 1 custom = CharmLimit 2), charm effect scaling; variants raise the charm limit to 3, disable charms, and remove flasks from combat.",
+      "traps": [
+        "mergeBuff keyed by base name: largest wins per mod",
+        "CharmLimit = min(Override or Sum BASE, 3); first CharmLimit charms by slot index",
+        "charm effect = 1 + (CharmEffect INC + item effectInc + MagicCharmEffect)/100",
+        "FlaskEffect scaling of flask buffs",
+        "Life/Mana flask recovery outputs",
+        "UsingFlask/UsingCharm conditions",
+        "charm 'Used when ...' implicit kept as unparsed text (CAP-05 §6.6)"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Huntress",
+          "ascendancy": "Amazon",
+          "level": 80,
+          "steps": [
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nFlask Spear\nHunting Spear\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 8 to 40 Lightning Damage\n+120 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Belt",
+              "raw": "Rarity: RARE\nFlask Cinch\nUtility Belt\nQuality: 0\nImplicits: 2\nHas 1 Charm Slot\n20% of Flask Recovery applied Instantly\n+40 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nFlask Chain\nGold Amulet\nQuality: 0\nImplicits: 0\nCharms applied to you have 25% increased Effect\nFlasks applied to you have 20% increased Effect\n30% increased Life Recovery from Flasks"
+            },
+            {
+              "op": "item",
+              "slot": "Flask 1",
+              "raw": "Rarity: MAGIC\nSubstantial Ultimate Life Flask of Testing\nQuality: 20\nImplicits: 0\n30% increased Amount Recovered\n40% increased Flask Effect Duration",
+              "active": true
+            },
+            {
+              "op": "item",
+              "slot": "Flask 2",
+              "raw": "Rarity: MAGIC\nGargantuan Mana Flask of Instancy\nQuality: 13\nImplicits: 0\n50% of Recovery applied Instantly",
+              "active": true
+            },
+            {
+              "op": "item",
+              "slot": "Charm 1",
+              "raw": "Rarity: MAGIC\nRuby Charm of Testing\nQuality: 20\nImplicits: 1\nUsed when you take Fire damage from a Hit\n+5% to Maximum Fire Resistance",
+              "active": true
+            },
+            {
+              "op": "item",
+              "slot": "Charm 2",
+              "raw": "Rarity: MAGIC\nRuby Charm of the Weak\nQuality: 0\nImplicits: 1\nUsed when you take Fire damage from a Hit\n+2% to Maximum Fire Resistance",
+              "active": true
+            },
+            {
+              "op": "item",
+              "slot": "Charm 3",
+              "raw": "Rarity: NORMAL\nTopaz Charm\nQuality: 10\nImplicits: 1\nUsed when you take Lightning damage from a Hit",
+              "active": true
+            },
+            {
+              "op": "custom_mods",
+              "text": "+1 Charm Slot"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Lightning Spear",
+            "includeInFullDPS": true,
+            "text": "Lightning Spear 20/0  1"
+          }
+        ],
+        "main": "Lightning Spear"
+      },
+      "evaluate": [
+        "Lightning Spear"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "charm_limit_3",
+          "custom_mods": "+1 Charm Slot\n+1 Charm Slot"
+        },
+        {
+          "id": "cannot_use_charms",
+          "custom_mods": "Cannot use Charms"
+        },
+        {
+          "id": "charm_effect_uber",
+          "preset": "uber",
+          "custom_mods": "+1 Charm Slot\nCharms applied to you have 25% increased Effect"
+        }
+      ]
+    },
+    {
+      "id": "p3_07_life_reservation_rounding",
+      "intent": "Life reservation: Atziri's Communion turns supported persistent skills' Spirit cost into Life percent (LifeReservePercentPerSpirit 0.66 per Spirit), herald Spirit costs elsewhere stay Spirit; 'Skills reserve Life instead of Mana' (BloodMagicReserved) moves Mana into Life (no 0.5 skill reserves Mana, so the flag must be a no-op); Life reservation efficiency values chosen to stress round(x, 2) of percents and ceil(Life x percent / 100).",
+      "traps": [
+        "percent reservation rounds to 2 decimals",
+        "LifeReserved = ceil(Life x sum percent / 100)",
+        "LifeReservePercentPerSpirit zeroes the Spirit cost",
+        "BloodMagicReserved with zero mana reservation",
+        "efficiency 7 / 13 / 33 percent rounding",
+        "LifeUnreservedPercent / Low Life threshold"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Witch",
+          "ascendancy": "Blood Mage",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "maximum life",
+              "count": 3,
+              "attribute": 1
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nBlood Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+120 to maximum Life\n+30 to Spirit"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nBlood Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+40 to maximum Life\nSkills reserve Life instead of Mana"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Fireball",
+            "includeInFullDPS": true,
+            "text": "Fireball 20/0  1"
+          },
+          {
+            "label": "Herald of Ash",
+            "includeInFullDPS": false,
+            "text": "Herald of Ash 20/0  1\nAtziri's Communion 1/0  1"
+          },
+          {
+            "label": "Archmage",
+            "includeInFullDPS": false,
+            "text": "Archmage 20/0  1\nAtziri's Communion 1/0  1"
+          },
+          {
+            "label": "Herald of Ice",
+            "includeInFullDPS": false,
+            "text": "Herald of Ice 20/0  1"
+          }
+        ],
+        "main": "Fireball"
+      },
+      "evaluate": [
+        "Fireball"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "life_eff_7",
+          "custom_mods": "7% increased Life Reservation Efficiency"
+        },
+        {
+          "id": "life_eff_13",
+          "custom_mods": "13% increased Life Reservation Efficiency"
+        },
+        {
+          "id": "life_eff_33_uber",
+          "preset": "uber",
+          "custom_mods": "33% increased Life Reservation Efficiency\n12% increased Reservation Efficiency of Skills"
+        }
+      ]
+    },
+    {
+      "id": "p3_08_full_debuff_stack",
+      "intent": "Full debuff stack on a spell and an attack: Lightning Exposure / Fire Exposure supports + exposure effect, self-cast Elemental Weakness curse, Withering Presence + Wither stacks, enemy Shock with configured effect, boss presets (exposure / curse effect penalties, uber DamageTaken MORE); Arc (spell) and Mace Strike (one-hand mace attack with Fire Exposure) both evaluated.",
+      "traps": [
+        "exposure and curse resist reductions stack before penetration",
+        "boss ExposureEffectOnSelf / CurseEffectOnSelf MORE",
+        "Withered: ChaosDamageTaken INC per stack, limit 10",
+        "configured shock effect vs guaranteed shock",
+        "uber DamageTaken MORE -70",
+        "debuffs scaled by DebuffEffect / Magnitude"
+      ],
+      "recipe": {
+        "base": {
+          "class": "Sorceress",
+          "ascendancy": "Stormweaver",
+          "level": 90,
+          "steps": [
+            {
+              "op": "alloc",
+              "match": "lightning damage",
+              "count": 2,
+              "attribute": 3
+            },
+            {
+              "op": "item",
+              "slot": "Weapon 1",
+              "raw": "Rarity: RARE\nDebuff Mace\nFlanged Mace\nQuality: 20\nImplicits: 0\n70% increased Physical Damage\nAdds 12 to 24 Fire Damage\n+120 to Accuracy Rating"
+            },
+            {
+              "op": "item",
+              "slot": "Body Armour",
+              "raw": "Rarity: RARE\nDebuff Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+40 to Spirit\n+60 to maximum Life"
+            },
+            {
+              "op": "item",
+              "slot": "Amulet",
+              "raw": "Rarity: RARE\nDebuff Chain\nGold Amulet\nQuality: 0\nImplicits: 0\n+40 to Spirit\n30% increased Exposure Effect\nAdds 5 to 40 Lightning Damage to Spells"
+            },
+            {
+              "op": "item",
+              "slot": "Ring 1",
+              "raw": "Rarity: RARE\nDebuff Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\nEnemies you Curse have -10% to Chaos Resistance\nAdds 3 to 9 Physical Damage to Attacks"
+            }
+          ]
+        },
+        "groups": [
+          {
+            "label": "Arc",
+            "includeInFullDPS": true,
+            "text": "Arc 20/20  1\nLightning Exposure 1/0  1\nLightning Penetration 1/0  1"
+          },
+          {
+            "label": "Mace Strike",
+            "includeInFullDPS": false,
+            "text": "skillId:Melee1HMacePlayer Mace Strike 20/0  1\nFire Exposure 1/0  1"
+          },
+          {
+            "label": "Elemental Weakness",
+            "includeInFullDPS": false,
+            "text": "Elemental Weakness 20/0  1"
+          },
+          {
+            "label": "Withering Presence",
+            "includeInFullDPS": false,
+            "text": "Withering Presence 20/0  1"
+          }
+        ],
+        "main": "Arc"
+      },
+      "evaluate": [
+        "Arc",
+        "Mace Strike"
+      ],
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "mapping",
+          "preset": "mapping"
+        },
+        {
+          "id": "pinnacle",
+          "preset": "pinnacle"
+        },
+        {
+          "id": "uber",
+          "preset": "uber"
+        },
+        {
+          "id": "full_stack",
+          "config": {
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyFireExposure": true,
+            "conditionEnemyShocked": true,
+            "conditionShockEffect": 30,
+            "multiplierWitheredStackCount": 10
+          }
+        },
+        {
+          "id": "full_stack_pinnacle",
+          "preset": "pinnacle",
+          "config": {
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyFireExposure": true,
+            "conditionEnemyShocked": true,
+            "conditionShockEffect": 30,
+            "multiplierWitheredStackCount": 10
+          }
+        },
+        {
+          "id": "full_stack_uber",
+          "preset": "uber",
+          "config": {
+            "conditionEnemyLightningExposure": true,
+            "conditionEnemyFireExposure": true,
+            "conditionEnemyShocked": true,
+            "conditionShockEffect": 30,
+            "multiplierWitheredStackCount": 10
+          }
+        }
+      ]
+    }
+  ]
+}

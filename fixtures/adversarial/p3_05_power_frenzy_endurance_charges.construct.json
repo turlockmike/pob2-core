@@ -1,0 +1,81 @@
+{
+  "id": "p3_05_power_frenzy_endurance_charges",
+  "log": [
+    {
+      "op": "base",
+      "steps": 6
+    },
+    {
+      "id": 1865,
+      "mode": 0,
+      "name": "Fire Damage when consuming an Endurance Charge",
+      "op": "alloc"
+    },
+    {
+      "id": 15494,
+      "mode": 0,
+      "name": "Fire Damage when consuming an Endurance Charge",
+      "op": "alloc"
+    },
+    {
+      "id": 43584,
+      "mode": 0,
+      "name": "Flare",
+      "op": "alloc"
+    },
+    {
+      "base": "Giant Maul",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Ruby Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Boneshatter",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heavy Swing",
+          "quality": 0
+        }
+      ],
+      "label": "Boneshatter",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 19,
+          "nameSpec": "Mace Strike",
+          "quality": 0
+        }
+      ],
+      "label": "Mace Strike",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Boneshatter",
+        "Mace Strike"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "d6c93e6e019fe50811ed4264a4ce54438ceb4148c8025a53799ba031e700c1f1"
+}

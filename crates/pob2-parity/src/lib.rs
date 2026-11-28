@@ -1,4 +1,4 @@
-//! CAP-12 parity gate runner (Phases 0, 1 and 2).
+//! CAP-12 parity gate runner (Phases 0 to 3).
 //!
 //! Drives the Rust engine in-process through the same RPC dispatcher every `pob2` transport uses
 //! ([`pob2_cli::Engine`]) and compares it with frozen oracle snapshots (`pob2-oracle-snapshot/1`):
@@ -23,11 +23,18 @@
 //!   canonical facts. Corpus entries gating at Phase 2 have no Phase 0 snapshot: their
 //!   structural / coverage / determinism checks read the Phase 2 snapshot's header instead.
 //!
+//! - **Phase 3** (README §3; [`phase3`]): the Phase 2 gate plus buffs, curses, marks, charges,
+//!   flasks / charms, regeneration and Spirit / Mana / Life reservation of every Phase 3 oracle
+//!   build (moonlaif groups 5/9/2 and the eight `p3_*` adversarial builds) for every variant —
+//!   every Phase 3 player / named / enemy / pool output and every per-group reservation at
+//!   `float` rel 1e-9 (equal ⇒ exact) — with a determinism check of their canonical facts.
+//!
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
 pub mod phase1;
 pub mod phase2;
+pub mod phase3;
 
 use pob2_cli::calc::{find_rules_dir, CalcData};
 use pob2_cli::{Engine, EngineOptions};
@@ -44,7 +51,7 @@ pub const HARNESS_VERSION: &str = concat!("pob2-parity/", env!("CARGO_PKG_VERSIO
 pub const SNAPSHOT_SCHEMA: &str = "pob2-oracle-snapshot/1";
 pub const CORPUS_SCHEMA: &str = "pob2-corpus/1";
 /// Highest phase whose gate this runner implements.
-pub const MAX_PHASE: u32 = 2;
+pub const MAX_PHASE: u32 = 3;
 /// Adversarial oracle file looked up beside the corpus (`<corpus dir>/adversarial/…`).
 pub const ADVERSARIAL_FILE: &str = "adversarial/phase1_adversarial.oracle.json";
 
@@ -74,6 +81,9 @@ pub struct Options {
     /// Phase 2 adversarial oracle (`pob2-oracle-phase2/1`); `None` = `<corpus dir>/`
     /// [`phase2::ADVERSARIAL2_FILE`] when present.
     pub adversarial2: Option<PathBuf>,
+    /// Phase 3 adversarial oracle (`pob2-oracle-phase3/1`); `None` = `<corpus dir>/`
+    /// [`phase3::ADVERSARIAL3_FILE`] when present.
+    pub adversarial3: Option<PathBuf>,
 }
 
 /// A finished run.
@@ -307,6 +317,35 @@ fn query_value(q: &Value) -> Value {
     json!({ "id": q.get("id").cloned().unwrap_or(Value::Null), "command": q.get("command").cloned().unwrap_or(Value::Null) })
 }
 
+/// Determinism entry of a per-group gate (CAP-12 §7.1, §7.2): the facts hash `reference` of the
+/// reference run against one more serial run and `threads` concurrent runs of `rerun` (each
+/// returns the canonical facts hash of every case). Returns the `<label>.determinism` entry and
+/// whether any run differed.
+// @spec CAP-12#7.1, CAP-12#7.2, CAP-11#7.3
+pub fn determinism_entry(label: &str, reference: &str, threads: usize, cases: usize, evaluations: usize, rerun: impl Fn() -> String + Sync) -> (ParityEntry, bool) {
+    let hb = rerun();
+    let hn: BTreeSet<String> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..threads).map(|_| s.spawn(&rerun)).collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "error: thread panicked".to_owned())).collect()
+    });
+    let rn = if hn.len() == 1 { json!(hn.iter().next().cloned().unwrap_or_default()) } else { json!(hn.into_iter().collect::<Vec<_>>()) };
+    let mut det = Vec::new();
+    let mut nondeterministic = false;
+    for (path, rust) in [(format!("determinism.{label}.serial_run2_sha256"), json!(hb)), (format!("determinism.{label}.threads_{threads}_sha256"), rn)] {
+        let (mut m, c) = compare_exact(&path, Some(&rust), Some(&json!(reference)), &format!("{label}/all"));
+        m.kind = Some("hash".into());
+        nondeterministic |= c.is_some();
+        det.push(m);
+    }
+    let input = ParityInput {
+        corpus_id: Some(label.to_owned()),
+        file_hash: None,
+        variant: Some("all".into()),
+        query: Some(json!({ "id": format!("{label}.determinism"), "command": "determinism", "cases": cases, "evaluations": evaluations, "threads": threads })),
+    };
+    (ParityEntry::new(input, det), nondeterministic)
+}
+
 /// Run the gate. `Err` is a harness setup failure (missing files, malformed corpus): exit 2.
 // @spec CAP-12#11, CAP-12#4, CAP-12#7.1, CAP-12#9, CAP-12#12
 pub fn run(o: &Options) -> Result<RunOutput, String> {
@@ -334,6 +373,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     let det_queries: Vec<&str> = DETERMINISM_QUERIES.iter().chain(DETERMINISM_QUERIES_PHASE1.iter().filter(|_| o.phase >= 1)).copied().collect();
     let mut phase1_cases: Vec<phase1::Case> = Vec::new();
     let mut phase2_cases: Vec<phase2::Case> = Vec::new();
+    let mut phase3_cases: Vec<phase2::Case> = Vec::new();
     let variant = "saved";
     let target = Platform::current().target.unwrap_or_else(|| format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS));
 
@@ -366,11 +406,19 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         let member = load_member(format);
 
         // The structural queries compare with the Phase 0 snapshot (`pob2-oracle-snapshot/1`) at
-        // every phase; Phase 1 probes are read below. An entry gating at Phase 2 has only its
-        // Phase 2 snapshot (`pob2-oracle-phase2/1`, no structural queries): its header drives the
-        // coverage and determinism checks.
-        let base_phase = if gating >= 2 { 2 } else { 0 };
-        let base_schema = if base_phase == 2 { phase2::PHASE2_SCHEMA } else { SNAPSHOT_SCHEMA };
+        // every phase; Phase 1 probes are read below. An entry gating at Phase 2 (3) has only its
+        // Phase 2 (3) snapshot (`pob2-oracle-phase2/1`, `pob2-oracle-phase3/1`, no structural
+        // queries): its header drives the coverage and determinism checks.
+        let base_phase: u32 = match gating {
+            0 | 1 => 0,
+            2 => 2,
+            _ => 3,
+        };
+        let base_schema = match base_phase {
+            3 => phase3::PHASE3_SCHEMA,
+            2 => phase2::PHASE2_SCHEMA,
+            _ => SNAPSHOT_SCHEMA,
+        };
         let snap_path = snapshot_path(e, &o.snapshots, &id, base_phase);
         let snap = read_json(&snap_path)?;
         if snap.get("schema").and_then(Value::as_str) != Some(base_schema) {
@@ -433,7 +481,8 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                     "reason": match o.phase {
                         0 => "`summary` DPS needs the CAP-08 calculation engine (gating from Phase 2); the Phase 0 gate covers the structural queries (CAP-12 §6.3 item 1)".to_owned(),
                         1 => format!("`{cmd}` with a main skill / Full DPS needs CAP-06 offence (gating from Phase 2); the Phase 1 gate covers the structural queries and the player pools / defence (phase1.* entries)"),
-                        p => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase {p} gate compares every main-skill offence / ailment output per group (phase2.* entries)"),
+                        2 => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase 2 gate compares every main-skill offence / ailment output per group (phase2.* entries)"),
+                        p => format!("`{cmd}` with Full DPS (`fulldps`) needs the Full DPS aggregation, which is not computed yet; the Phase {p} gate compares every main-skill offence / ailment output (phase2.* entries) and every buff / curse / charge / flask / regeneration / reservation output (phase3.* entries) per group"),
                     } }));
                 continue;
             }
@@ -561,6 +610,30 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                 let fork = p2.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
                 let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
                 phase2_cases.extend(phase2::build_cases(&id, &p2, &text, &file_hash, want, fork, &pack)?);
+            }
+        }
+
+        // -- Phase 3 oracle of this entry ------------------------------------------
+        if o.phase >= 3 {
+            let p3_path = snapshot_path(e, &o.snapshots, &id, 3);
+            if e.pointer("/snapshots/3").is_some() || p3_path.is_file() {
+                let p3 = if base_phase == 3 { snap.clone() } else { read_json(&p3_path)? };
+                if p3.get("schema").and_then(Value::as_str) != Some(phase3::PHASE3_SCHEMA) {
+                    return Err(format!("{} is not {}", p3_path.display(), phase3::PHASE3_SCHEMA));
+                }
+                if p3.get("corpus_id").and_then(Value::as_str) != Some(id.as_str()) {
+                    return Err(format!("{} is for corpus id {}, not {id}", p3_path.display(), p3["corpus_id"]));
+                }
+                let p3_precision = p3.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+                precision = Some(precision.map_or(p3_precision, |p: u32| p.min(p3_precision)));
+                if base_phase != 3 {
+                    if let Some(t) = p3.get("capture_time").and_then(Value::as_str) {
+                        capture_times.push(json!({ "entry": id, "phase": 3, "capture_time": t }));
+                    }
+                }
+                let fork = p3.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
+                let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
+                phase3_cases.extend(phase2::build_cases(&id, &p3, &text, &file_hash, want, fork, &pack)?);
             }
         }
 
@@ -761,6 +834,59 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         });
     }
 
+    // -- Phase 3: adversarial builds, every (variant, group) end to end, determinism -------
+    let mut phase3_summary = Value::Null;
+    if let (Some(calc), true) = (&calc, o.phase >= 3) {
+        let adv_path = o.adversarial3.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase3::ADVERSARIAL3_FILE)).filter(|p| p.is_file()));
+        if let Some(path) = &adv_path {
+            let adv = read_json(path)?;
+            let adv_precision = adv.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+            precision = Some(precision.map_or(adv_precision, |p: u32| p.min(adv_precision)));
+            if let Some(t) = adv.get("capture_time").and_then(Value::as_str) {
+                capture_times.push(json!({ "entry": "adversarial", "phase": 3, "capture_time": t }));
+            }
+            phase3_cases.extend(phase3::adversarial_cases(&adv, &pack, |rel: &str| resolve(&o.corpus, rel))?);
+        }
+        if phase3_cases.is_empty() {
+            return Err("no Phase 3 oracle found (corpus <id>.phase3.oracle.json snapshots or the Phase 3 adversarial file)".to_owned());
+        }
+        let mut reference = Vec::new();
+        for c in &phase3_cases {
+            let out = phase3::run_case(calc, &pack, &pack_fork, c);
+            extra_codes.extend(out.codes);
+            entries.extend(out.entries);
+            if let Ok(f) = &out.facts {
+                lane_hashes.push(OutputHash {
+                    entry: Some(c.corpus_id.clone()),
+                    variant: Some(c.variant.clone()),
+                    query: Some(json!("phase3.facts")),
+                    hash: sha256_hex(serde_json::to_string(f).unwrap_or_default().as_bytes()),
+                });
+            }
+            reference.push(out.facts);
+        }
+        // Determinism: 2 serial + N concurrent runs over every (build, variant, group).
+        let threads = o.threads.max(2);
+        let ha = phase3::facts_hash(&reference);
+        let evaluations: usize = phase3_cases.iter().map(|c| c.groups.len()).sum();
+        let (det, nondeterministic) = determinism_entry("phase3", &ha, threads, phase3_cases.len(), evaluations, || phase3::facts_hash(&phase3::all_facts(calc, &pack, &phase3_cases)));
+        if nondeterministic {
+            lane_ok = false;
+            extra_codes.insert("parity.nondeterministic".into());
+        }
+        entries.push(det);
+        let builds: BTreeSet<&str> = phase3_cases.iter().map(|c| c.corpus_id.as_str()).collect();
+        phase3_summary = json!({
+            "cases": phase3_cases.len(),
+            "evaluations": evaluations,
+            "builds": builds.len(),
+            "oracle_values": phase3::oracle_values(&phase3_cases),
+            "adversarial": adv_path.map(|p| p.display().to_string()),
+            "tolerance": "float rel 1e-9 (equal = exact); main skill, absent keys and uncounted reserving groups exact",
+            "facts_sha256": ha,
+        });
+    }
+
     let header = ParityHeader {
         schema: PARITY_SCHEMA.to_owned(),
         harness_version: Some(HARNESS_VERSION.to_owned()),
@@ -794,6 +920,9 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     }
     if o.phase >= 2 {
         coverage.insert("phase2".to_owned(), phase2_summary);
+    }
+    if o.phase >= 3 {
+        coverage.insert("phase3".to_owned(), phase3_summary);
     }
     coverage.insert("pack".to_owned(), json!({ "pack_hash": pack.pack_hash(), "fork_commit": pack_fork, "game_version": pack.header().game_version,
         "tree_versions": pack.header().tree_versions }));

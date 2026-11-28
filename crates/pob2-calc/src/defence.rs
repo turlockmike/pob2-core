@@ -108,31 +108,12 @@ pub fn life_mana_spirit(env: &mut Env<'_>) {
     env.out("LowestOfMaximumLifeAndMaximumMana", lowest);
 }
 
-/// The pool part of `calcs.doActorLifeManaSpiritReservation` without skills (CAP-06 adds
-/// skill reservations): `Extra<Pool>Reserved` percentages, reserved / unreserved and the low
-/// pool conditions.
-// @spec CAP-08#6.2
+/// `calcs.doActorLifeManaSpiritReservation`: `Extra<Pool>Reserved` percentages plus the skill
+/// reservations of the env ([`crate::reservation::apply_reservation`]), reserved / unreserved
+/// and the low pool conditions.
+// @spec CAP-08#6.2, CAP-06#6.6
 pub fn reservation(env: &mut Env<'_>) {
-    let life_pct = env.sum(ModKind::Base, &["ExtraLifeReserved"]);
-    for pool in ["Life", "Mana", "Spirit"] {
-        let max = env.output.num(pool);
-        let low = env.sum(ModKind::Base, &[&format!("Low{pool}Percentage")]);
-        let pct = if pool == "Life" { life_pct } else { 0.0 };
-        let reserved = libm::ceil(max * pct / 100.0);
-        let uncancellable = env.sum(ModKind::Base, &[&format!("Extra{pool}Reserved")]);
-        env.out(&format!("{pool}Reserved"), f64::min(reserved, max));
-        env.out(&format!("{pool}Unreserved"), max - reserved);
-        env.out(&format!("{pool}UncancellableReservation"), f64::min(uncancellable, 0.0));
-        env.out(&format!("{pool}CancellableReservation"), 100.0 - uncancellable);
-        if max > 0.0 {
-            env.out(&format!("{pool}ReservedPercent"), f64::min(reserved / max * 100.0, 100.0));
-            env.out(&format!("{pool}UnreservedPercent"), (max - reserved) / max * 100.0);
-            let threshold = if low > 0.0 { low } else { env.game.misc("LowPoolThreshold") };
-            if (max - reserved) / max <= threshold {
-                env.player.set_condition(&format!("Low{pool}"), true);
-            }
-        }
-    }
+    crate::reservation::apply_reservation(env);
 }
 
 /// Resistance conversion mods (`<From>MaxResConvertTo<To>`, `<From>ResConvertTo<To>`).
@@ -715,6 +696,7 @@ pub fn defence(env: &mut Env<'_>) {
     primary_defences(env);
     life_mana_spirit(env);
     reservation(env);
+    crate::recovery::recovery(env);
     movement_speed(env);
 }
 

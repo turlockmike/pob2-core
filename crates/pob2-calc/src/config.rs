@@ -667,7 +667,8 @@ impl ConfigContext {
         for (var, v) in &overrides.values {
             match v {
                 Some(v) => {
-                    if schema.option(var).is_none() {
+                    // `customMods` is not a schema option but is applied (`custom_mods_text`).
+                    if schema.option(var).is_none() && var != "customMods" {
                         cx.diagnostics.push(Diagnostic::warning("config.unknown_option", CAP10, var, "override var not in the pack config schema; no effect"));
                     }
                     cx.input.insert(var.clone(), v.clone());
@@ -783,6 +784,19 @@ impl ConfigContext {
                     }
                 }
                 "enemyMaxResist" => enemy.push(sourced(Mod::flag("DoNotChangeMaxResFromConfig"), "EnemyConfig")),
+                // Configured ailment effects (`<Ailment>Val`, sourced by the ailment name): the
+                // generated rules only cover `Config`-sourced closures.
+                "conditionShockEffect" | "conditionEnemyChilledEffect" | "conditionSapEffect" | "conditionChilledEffect" => {
+                    if let ConfigValue::Number(n) = val {
+                        let (stat, kind, cond, source, on_enemy) = ailment_value_rule(&o.var);
+                        let m = sourced(Mod::num(stat, kind, n).tag(Tag::condition(cond)), source);
+                        if on_enemy {
+                            enemy.push(m);
+                        } else {
+                            player.push(m);
+                        }
+                    }
+                }
                 "resistancePenalty" | "enemyLevel" => {}
                 _ if o.apply_hook.is_some() => {
                     let set_by_user = user_set.contains_key(&o.var);
@@ -926,6 +940,19 @@ fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
     }
     player.push(sourced(Mod::num("WarcryPower", ModKind::Base, 20.0), "Boss"));
     player.push(sourced(Mod::num("Multiplier:EnemyPower", ModKind::Base, 20.0), "Boss"));
+}
+
+/// `(stat, type, condition, source, enemy?)` of a configured ailment-effect option
+/// (`ConfigOptions.lua`): enemy Shock / Chill / Sap values apply while the enemy is configured
+/// with that ailment; the player's own Chill effect overrides `ChillVal` while Chilled.
+// @spec CAP-10#6.2, CAP-08#6.4
+fn ailment_value_rule(var: &str) -> (&'static str, ModKind, &'static str, &'static str, bool) {
+    match var {
+        "conditionShockEffect" => ("ShockVal", ModKind::Base, "ShockedConfig", "Shock", true),
+        "conditionEnemyChilledEffect" => ("ChillVal", ModKind::Base, "ChilledConfig", "Chill", true),
+        "conditionSapEffect" => ("SapVal", ModKind::Base, "SappedConfig", "Sap", true),
+        _ => ("ChillVal", ModKind::Override, "Chilled", "Chill", false),
+    }
 }
 
 #[cfg(test)]

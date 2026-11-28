@@ -200,12 +200,21 @@ pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObjec
 
 /// The `summary.player` keys of a query: exactly `fields` when given, else the v0 keys
 /// ([`SUMMARY_PLAYER_KEYS`]) followed by the remaining offence / ailment keys
-/// ([`SUMMARY_OFFENCE_KEYS`]).
-// @spec CAP-11#6.4, CAP-11#6.5
+/// ([`SUMMARY_OFFENCE_KEYS`]) and the remaining Phase 3 reservation / recovery / charge keys
+/// ([`SUMMARY_PHASE3_KEYS`]), each key once.
+// @spec CAP-11#6.4, CAP-11#6.5, CAP-06#6.6
 pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
     match &p.fields {
         Some(f) => f.clone(),
-        None => SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter().filter(|k| !SUMMARY_PLAYER_KEYS.contains(k))).map(|k| (*k).to_owned()).collect(),
+        None => {
+            let mut keys: Vec<String> = Vec::new();
+            for k in SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter()).chain(SUMMARY_PHASE3_KEYS.iter()) {
+                if !keys.iter().any(|x| x == k) {
+                    keys.push((*k).to_owned());
+                }
+            }
+            keys
+        }
     }
 }
 
@@ -458,12 +467,16 @@ mod tests {
         assert_eq!(summary_overrides(&bad).unwrap_err().code, ErrorCode::BadArgs);
     }
 
-    // @spec CAP-11#6.4, CAP-11#6.5, CAP-08#8, CAP-10#6.1, CAP-10#7
+    // @spec CAP-11#6.4, CAP-11#6.5, CAP-08#8, CAP-10#6.1, CAP-10#7, CAP-06#6.6
     #[test]
     fn summary_keys_and_gate_status() {
         let k = summary_keys(&SummaryParams::default());
         assert_eq!(&k[..SUMMARY_PLAYER_KEYS.len()], SUMMARY_PLAYER_KEYS.map(str::to_owned).as_slice());
         assert!(k.contains(&"IgniteDPS".to_owned()) && k.iter().filter(|x| *x == "TotalDPS").count() == 1);
+        // Phase 3 keys follow, once each: v0 keys (LifeUnreserved, …) keep their v0 position.
+        assert!(SUMMARY_PHASE3_KEYS.iter().all(|p3| k.iter().filter(|x| x == p3).count() == 1));
+        assert_eq!(k.iter().position(|x| x == "LifeUnreserved"), Some(2));
+        assert!(k.iter().position(|x| x == "SpiritReserved") > k.iter().position(|x| x == "IgniteDPS"));
         assert_eq!(summary_keys(&SummaryParams { fields: Some(vec!["Life".into()]), ..Default::default() }), vec!["Life".to_owned()]);
         let mut doc = BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5");
         let opt = |gates: Vec<(String, Value)>| ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::Check, label: None, list: vec![], default: None, default_placeholder: None, apply_hook: None, generated: false, gates };
