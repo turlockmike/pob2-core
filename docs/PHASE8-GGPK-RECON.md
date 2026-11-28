@@ -1,0 +1,54 @@
+# Phase 8 Pure-Rust GGPK / Bundles2 / `.datc64` / `.psg` Recon (`PoE2 0.5.5h`)
+
+Crate: `crates/pob2-ggpk` (`pob2-ggpk`)  
+Verified install: Steam PoE2 **`0.5.5h`** (`tags/0.5.5h`, Steam `appid 2694490`, `buildid 26744644`, updated `2026-11-17`)  
+Comparison pack: `packs/poe2-0_5.pack` (`game_version=0.5`, `tree=0_5`, `fork=0a0f8e4ff2`)
+
+---
+
+## 1. Pure-Rust Extraction Architecture
+- **`src/bundle.rs`** — Unified `BundleSource` auto-detecting both **Steam loose `Bundles2/`** and **standalone `Content.ggpk`** (`GGPK` → `PDIR` → `FILE` UTF-16LE container parser), pure-Rust Oodle decompression via **`oozextract 0.5.7`** (zero `oo2core*.dll`, zero C/FFI), `_.index.bin` path-rep decoder, and MurmurHash64A(`0x1337B33F`) lookup with selective 256 KiB chunk-range reads.
+- **`src/datc64.rs` + `schemas/poe2-0.5.5h.schema.json`** — Versioned `.datc64` decoder with **mandatory `0xBB*8` sentinel check + strict `row_size` assertion** (`DatError::SchemaDrift`) plus typed decoders for all core PoE2 tables.
+- **`src/psg.rs`** — Pure-Rust v3 binary parser for `metadata/passiveskillgraph.psg` (root passives, groups, nodes, orbit/position, undirected edges).
+- **`src/diff.rs` + `schemas/ggg-gem-id-map-0.5.5h.json`** — Uses `pob2-data::Pack` directly to diff live `0.5.5h` data against `poe2-0_5.pack` and emit the deterministic `ggg_id -> pack_gem_id` mapping for Phase 7 `.build` import/export and Phase 8 pack generation.
+
+### Live Performance & Codecs (Windows Tower, Release Build)
+| Step | Time | Notes |
+|---|---|---|
+| `_.index.bin` decompress + parse (`116.4 MB → 151.3 MB`) | **1.18 s** (`0.17 s` Oodle) | `65,055` bundles, `4,325,204` files; codecs: Kraken `8c_06`/`cc_06` (170), Mermaid `8c_0a` (57), Leviathan `8c_0c` (351) |
+| Selective extract + validate **20 `.datc64` tables (~50 MB) + `.psg`** | **0.074 s** | Codecs: Kraken `8c_06` (72), Mermaid `8c_0a` (5), Leviathan `8c_0c` (138) |
+
+---
+
+## 2. Live `0.5.5h` Schema Validation & Drift Catch (20 / 20 Passing)
+
+Compared against PoB2 `0_5` `spec.lua`, **17 / 20 tables are exact byte-for-byte row-size matches** and **3 have live `0.5.5h` schema drift**:
+
+| Table | Rows | Live `0.5.5h` B/row | PoB2 `spec.lua` | Drift Detail |
+|---|---:|---:|---:|---|
+| `PassiveSkills` | 9,731 | **487** | 483 | **+4 B** inserted in `[161..168]`: `Id`@0, `PassiveSkillNodeId`@48, `Name`@50 unchanged; `MasteryGroup` `168→172`, `AtlasnodeGroup` `216→220`, `Attribute` `299→303`, `GrantedSkill` `317→321`, `ConstraintNode` `339→343`. |
+| `GrantedEffectsPerLevel` | 34,302 | **116** | 112 | **+4 B** inserted before `CostAmounts`: `CostAmounts` `88→92` (16,274 non-empty), `ActorLevel` `104→108` (28,560 valid floats), `ReservationMultiplier` `108→112` (34,140 valid ints). |
+| `ItemClasses` | 118 | **150** | 149 | **+1 B** (`Bool`) vs `spec.lua`; `Id`@0, `Name`@8 unaffected. |
+
+Exact-match tables (17): `PassiveSkillTrees` (5×120), `Ascendancy` (37×165), `BaseItemTypes` (5496×360), `SkillGems` (1191×250), `GrantedEffects` (8351×297), `GrantedEffectStatSets` (8285×101), `GrantedEffectStatSetsPerLevel` (41559×185), `Mods` (16911×693), `Stats` (27299×106), `MonsterVarieties` (2794×1030), `SoulCores` (313×98), `SoulCoreStats` (526×96), `ItemInherentSkills` (253×33), `UniqueMagesLegacy` (14×48), `TrapTools` (13×24), `UniqueStashLayout` (449×83), `Words` (3246×64).
+
+---
+
+## 3. Live Diff: PoE2 `0.5.5h` vs `poe2-0_5.pack`
+
+| Domain | Live `0.5.5h` | `poe2-0_5.pack` | Exact Overlap | Only in `0.5.5h` | Only in `0_5.pack` | Key Insight |
+|---|---:|---:|---:|---:|---:|---|
+| **Passive Nodes (`.psg`)** | 5,152 | 4,914 | **4,914 (100%)** | 238 | **0** | 5,152/5,152 resolve in `PassiveSkills.datc64`. All 238 extra nodes are disabled/unreleased ascendancy clusters (`Shadow`, `Marauder`, `Templar`, `Duelist`, `Druid3` `DNT-UNUSED`). |
+| **Passive Edges (`.psg`)** | 6,070 | 5,187 | **5,187 (100%)** | 883 | **0** | 100% containment of every pack edge. |
+| **Gems (by Display Name)** | 1,126 | 961 | **959 (99.8%)** | 167 | 2 | Live includes Tier III supports (`Adhesive Grenades III`, `Aftershock III`, `Ancestral Call III`), `Bind Spectre`, `Abyssal Pact`, `Atziri's Call`, `Cast on Freeze/Ignite/Shock`, plus `DNT`. Only `Morrigan's Insight` & `Oisin's Oath` are pack-only. |
+| **Gems (by Metadata ID)** | 1,191 | 966 | **185 (19.2%)** | 1,006 | 781 | **CRITICAL Phase 7 `.build` finding:** PoB2 `0_5` uses legacy/PoB-normalized IDs (`Metadata/Items/Gems/SkillGemAftershockChanceSupport`), while live `BaseItemTypes.datc64` and GGG `.build` files use real GGG IDs (`Metadata/Items/Gems/SupportGemAftershock`, `Metadata/Items/Gem/SupportGemAbidingHex`). Solved by `crates/pob2-ggpk/schemas/ggg-gem-id-map-0.5.5h.json`. |
+| **Bases (Equippable, 35 classes)** | 1,814 | 1,756 | **1,751 (99.7%)** | 63 | 5 | All 63 live-only equippable bases are unreleased `DNT` weapon classes (Axes, Swords, Flails, Daggers). All 5 pack-only bases are PoB2 virtual bases (`Energy Blade 1H/2H`, `Shrine Sceptre` ×3). |
+| **Uniques (`UniqueStashLayout→Words`)** | 441 | 441 | **434 (98.4%)** | 7 | 7 | Catches 2 PoB2 spelling typos (`Brynabas` vs `Byrnabas`, `Splinter of Loratta` vs `Lorrata`), 3 split `Sekhema's Resolve` variants, plus `Husk of Dreams` & `The Immortan`. |
+
+---
+
+## 4. Phase 7 & Phase 8 Integration Notes
+1. **Phase 7 `.build` Import/Export:** Use `crates/pob2-ggpk/schemas/ggg-gem-id-map-0.5.5h.json` (plus `PassiveSkills.datc64` `Id -> PassiveSkillNodeId` and `Ascendancy.datc64` `Id -> Name`) so GGG `.build` files resolve 100% of active skills, supports, passives, and ascendancies into `BuildDoc`.
+2. **Phase 8 Zero-PoB Ingestion Boundary:**
+   - **100% directly extractable from GGG client in <1.3 s (pure Rust, zero DLLs):** Passive tree graph + string IDs + hashes (`.psg` + `PassiveSkills` + `Ascendancy`), Gems/Supports/Levels/StatSets (`SkillGems`, `GrantedEffects*`), Bases/Runes/SoulCores/TrapTools/Spirit/InherentSkills (`BaseItemTypes`, `SoulCores*`, `TrapTools`, `ItemSpirit`, `ItemInherentSkills`), Mods & Stats (`Mods`, `Stats`, `StatDescriptions/*.csd`), Monsters/Spectres (`MonsterVarieties`), and `UniqueMagesLegacy` (14 flask legacies).
+   - **Standalone versioned JSON/overlay (not stored in client `.datc64`):** Unique explicit mod rolls (server-side in GGG), `SkillStatMap` semantic mappings, and `ModParser` / `ConfigOptions` rules.
