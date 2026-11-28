@@ -1,0 +1,13 @@
+[package]
+name = "pob2-mods"
+description = "pob2 modifier system: typed Mod algebra, ModDB queries with PoB2 rounding, and the PoE2 mod-text parser (CAP-03)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pob2-data.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libm.workspace = true

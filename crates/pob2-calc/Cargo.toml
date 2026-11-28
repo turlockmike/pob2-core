@@ -1,0 +1,18 @@
+[package]
+name = "pob2-calc"
+description = "pob2 core calculation engine: items/runes/flasks/charms (CAP-05), build config and quest rewards (CAP-10), and the staged deterministic pipeline (CAP-08, Phase 1: pools, attributes, defences, resistances)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pob2-data.workspace = true
+pob2-model.workspace = true
+pob2-mods.workspace = true
+pob2-tree.workspace = true
+libm.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,7 +1,7 @@
-// pob2 Reference & Testing UI — CAP-13 M0 shell. Built only on @pob2/sdk (./sdk.js); zero game math:
-// every number shown is an SDK response field, formatted for display only (CAP-13 §6.2).
-// Views (CAP-13 §5/§6.7 M0): import & fixtures, info & inspect, diagnostics, parity diff, about & self-test,
-// plus unavailable(feature) cards for the Phase 1+ panels.
+// pob2 Reference & Testing UI — CAP-13 M0 shell + M1 views. Built only on @pob2/sdk (./sdk.js); zero game
+// math: every number shown is an SDK response field, formatted for display only (CAP-13 §6.2).
+// Views (CAP-13 §5/§6.7): M0 import & fixtures, info & inspect, diagnostics, parity diff, about & self-test;
+// M1 passive tree canvas, pools/defences summary, items & runes inspector; unavailable(…) cards for M2+.
 
 import {
   Pob2Client, validateParityReport, reportVerdict, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION,
@@ -175,15 +175,22 @@ export function coverageCount(v) {
   return null;
 }
 
-/** Panels and the features that enable them (CAP-13 §6.7). `feature: null` = always on in M0. */
+/**
+ * Panels and what enables them (CAP-13 §6.7): `feature` must be in capabilities.features and every
+ * `methods` entry in capabilities.methods. `feature: null` and no methods = always on (M0).
+ */
 export const PANELS = [
   { id: 'import', title: 'Build import & fixtures', feature: null, needsServer: true },
   { id: 'info', title: 'Info & inspect', feature: null, needsServer: true },
+  { id: 'tree', title: 'Passive tree canvas', feature: 'tree_layout', methods: ['tree_layout', 'tree_state', 'node_detail'], milestone: 'M1', needsServer: true,
+    blurb: 'Nodes and edges at layout coordinates, allocation, Weapon Set I/II highlighting, node tooltips with parse status.' },
+  { id: 'summary', title: 'Pools & defences', feature: null, methods: ['summary'], milestone: 'M1', needsServer: true,
+    blurb: 'Attributes, Life/Mana/Energy Shield/Spirit, Armour/Evasion/block, resistances, as the engine reports them.' },
+  { id: 'items', title: 'Items & runes', feature: null, methods: ['inspect'], milestone: 'M1', needsServer: true,
+    blurb: 'Equipped items with local vs global lines, computed local values, runes, flasks and charms, per-line parse status.' },
   { id: 'diagnostics', title: 'Diagnostics', feature: null },
   { id: 'parity', title: 'Parity diff', feature: null },
   { id: 'about', title: 'About & self-test', feature: null },
-  { id: 'tree', title: 'Passive tree canvas', feature: 'tree_layout', milestone: 'M1', future: true,
-    blurb: 'Nodes and edges at layout coordinates, allocation, Weapon Set I/II highlighting, node tooltips.' },
   { id: 'heatmap', title: 'Node Power heatmap', feature: 'heatmap', milestone: 'M3', future: true,
     blurb: 'Per-node raw values coloured from the SDK scale, depth filter, streaming progress.' },
   { id: 'breakdown', title: 'Provenance breakdown', feature: 'breakdown', milestone: 'M2', future: true,
@@ -192,12 +199,379 @@ export const PANELS = [
     blurb: 'Revision list, undo/redo, diff and commit through CAP-11 edit sessions.' },
 ];
 
-/** Panel state from capabilities: `ready` or `unavailable(feature)`. */
+/**
+ * Panel state from capabilities: `ready`, `unavailable` with the missing `feature`, or `unavailable`
+ * with the missing `method` (checked only when the server lists methods, as the SDK does).
+ */
 // @spec CAP-13#6.7, CAP-13#7
 export function panelState(panel, caps) {
-  if (!panel.feature) return { state: 'ready' };
-  const ok = !!caps && Array.isArray(caps.features) && caps.features.includes(panel.feature);
-  return ok ? { state: 'ready' } : { state: 'unavailable', feature: panel.feature };
+  if (panel.feature && !(caps && Array.isArray(caps.features) && caps.features.includes(panel.feature))) {
+    return { state: 'unavailable', feature: panel.feature };
+  }
+  for (const m of panel.methods ?? []) {
+    if (!caps || (Array.isArray(caps.methods) && !caps.methods.includes(m))) return { state: 'unavailable', method: m };
+  }
+  return { state: 'ready' };
+}
+
+/** `unavailable(<feature or method>)` label for a panel state. */
+// @spec CAP-13#6.7
+export function unavailableLabel(st) {
+  return st.state === 'unavailable' ? `unavailable(${st.feature ?? st.method})` : st.state;
+}
+
+// ---------------------------------------------------------------------------
+// M1 · passive tree: geometry and styling (presentation only — no game math)
+// ---------------------------------------------------------------------------
+
+export const WEAPON_FILTERS = ['both', 'I', 'II'];
+/** Weapon-set filter → CAP-11 alloc mode for tree_state / node_detail path distances (CAP-11 §5.3). */
+export const FILTER_MODE = Object.freeze({ both: 0, I: 1, II: 2 });
+/** Node draw radius in pack units by shape kind. */
+export const NODE_RADIUS = Object.freeze({ normal: 26, notable: 40, keystone: 56, jewel_socket: 38, class_start: 72, ascendancy: 30 });
+export const MIN_SCALE = 0.004;
+export const MAX_SCALE = 4;
+export const MIN_NODE_PX = 2.5;
+/** `tree_state.source` values marked with a ring (allocated nodes carry no mark). */
+export const SOURCE_MARKS = ['granted', 'instilled', 'jewel', 'class_start'];
+
+/** Shape kind of a layout node: class_start | jewel_socket | keystone | ascendancy | notable | normal. */
+// @spec CAP-13#5
+export function nodeKind(n) {
+  const t = String(n?.type ?? '').toLowerCase();
+  if (n?.class_start || t === 'class_start' || t === 'classstart') return 'class_start';
+  if (n?.is_jewel_socket || t === 'jewel_socket' || t === 'jewel' || t === 'socket') return 'jewel_socket';
+  if (t === 'keystone') return 'keystone';
+  if (n?.ascendancy || t === 'ascendancy' || t === 'ascendancy_start') return 'ascendancy';
+  if (t === 'notable') return 'notable';
+  return 'normal';
+}
+
+/** Draw radius in pack units (ascendancy notables use the notable size). */
+// @spec CAP-13#5
+export function nodeRadius(n) {
+  const k = nodeKind(n);
+  return k === 'ascendancy' && String(n?.type ?? '').toLowerCase() === 'notable' ? NODE_RADIUS.notable : NODE_RADIUS[k];
+}
+
+/** Bounding box `{min_x, min_y, max_x, max_y}` of nodes with finite coordinates, or null. */
+// @spec CAP-13#5
+export function boundsOf(nodes) {
+  let b = null;
+  for (const n of nodes ?? []) {
+    if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    if (!b) b = { min_x: n.x, min_y: n.y, max_x: n.x, max_y: n.y };
+    else {
+      if (n.x < b.min_x) b.min_x = n.x;
+      if (n.y < b.min_y) b.min_y = n.y;
+      if (n.x > b.max_x) b.max_x = n.x;
+      if (n.y > b.max_y) b.max_y = n.y;
+    }
+  }
+  return b;
+}
+
+/** Layout bounds: `layout.bounds` when complete, else computed from the nodes. */
+// @spec CAP-13#5
+export function layoutBounds(layout) {
+  const b = layout?.bounds;
+  if (b && ['min_x', 'min_y', 'max_x', 'max_y'].every((k) => Number.isFinite(b[k]))) {
+    return { min_x: b.min_x, min_y: b.min_y, max_x: b.max_x, max_y: b.max_y };
+  }
+  return boundsOf(layout?.nodes) ?? { min_x: 0, min_y: 0, max_x: 0, max_y: 0 };
+}
+
+/** Grow a bounding box by `m` pack units on every side. */
+// @spec CAP-13#5
+export function expandBounds(b, m) {
+  return { min_x: b.min_x - m, min_y: b.min_y - m, max_x: b.max_x + m, max_y: b.max_y + m };
+}
+
+// @spec CAP-13#5
+export function clampScale(s) { return Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)); }
+
+/** Viewport `{cx, cy, scale, width, height}` (CSS px) that fits `bounds` with `pad` px margins. */
+// @spec CAP-13#5
+export function fitView(bounds, width, height, pad = 32) {
+  const w = Math.max(bounds.max_x - bounds.min_x, 1);
+  const hh = Math.max(bounds.max_y - bounds.min_y, 1);
+  const scale = clampScale(Math.min(Math.max(width - 2 * pad, 1) / w, Math.max(height - 2 * pad, 1) / hh));
+  return { cx: (bounds.min_x + bounds.max_x) / 2, cy: (bounds.min_y + bounds.max_y) / 2, scale, width, height };
+}
+
+/** Pack coordinates → canvas CSS pixels. */
+// @spec CAP-13#5
+export function project(view, x, y) {
+  return { x: (x - view.cx) * view.scale + view.width / 2, y: (y - view.cy) * view.scale + view.height / 2 };
+}
+
+/** Canvas CSS pixels → pack coordinates. */
+// @spec CAP-13#5
+export function unproject(view, sx, sy) {
+  return { x: (sx - view.width / 2) / view.scale + view.cx, y: (sy - view.height / 2) / view.scale + view.cy };
+}
+
+/** Zoom by `factor` keeping the pack point under `(sx, sy)` fixed on screen. */
+// @spec CAP-13#5
+export function zoomAt(view, sx, sy, factor) {
+  const p = unproject(view, sx, sy);
+  const scale = clampScale(view.scale * factor);
+  return { ...view, scale, cx: p.x - (sx - view.width / 2) / scale, cy: p.y - (sy - view.height / 2) / scale };
+}
+
+/** Pan by a screen-pixel drag `(dx, dy)`. */
+// @spec CAP-13#5
+export function panBy(view, dx, dy) {
+  return { ...view, cx: view.cx - dx / view.scale, cy: view.cy - dy / view.scale };
+}
+
+// @spec CAP-13#5
+export function screenRadius(n, view) { return Math.max(nodeRadius(n) * view.scale, MIN_NODE_PX); }
+
+/** Topmost-nearest node whose drawn disc (plus `slop` px) contains the screen point, or null. */
+// @spec CAP-13#5
+export function hitTest(nodes, view, sx, sy, slop = 4) {
+  let best = null;
+  let bestD = Infinity;
+  for (const n of nodes ?? []) {
+    if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    const p = project(view, n.x, n.y);
+    const dx = p.x - sx;
+    const dy = p.y - sy;
+    const r = screenRadius(n, view) + slop;
+    const d = dx * dx + dy * dy;
+    if (d <= r * r && d < bestD) { best = n; bestD = d; }
+  }
+  return best;
+}
+
+/**
+ * Canvas sweep for an arc edge: angles taken from the endpoint nodes around `arc.{cx,cy}` (falling back
+ * to `from_angle`/`to_angle` when a node lacks coordinates), drawn the short way round.
+ */
+// @spec CAP-13#5
+export function arcSweep(arc, a, b) {
+  const has = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  let start;
+  let end;
+  if (has(a) && has(b)) {
+    start = Math.atan2(a.y - arc.cy, a.x - arc.cx);
+    end = Math.atan2(b.y - arc.cy, b.x - arc.cx);
+  } else {
+    start = arc.from_angle;
+    end = arc.to_angle;
+  }
+  let d = end - start;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d <= -Math.PI) d += 2 * Math.PI;
+  return { start, end: start + d, anticlockwise: d < 0 };
+}
+
+/** True when the weapon-set filter de-emphasises a node/edge of weapon set `ws` (highlighting only). */
+// @spec CAP-13#5, CAP-13#7
+export function weaponSetDimmed(ws, filter) {
+  return (filter === 'I' && ws === 2) || (filter === 'II' && ws === 1);
+}
+
+/** Visual class of a node from its `tree_state` entry: fill (unalloc|alloc|ws1|ws2), source mark, dim. */
+// @spec CAP-13#5
+export function nodeVisual(st, filter = 'both') {
+  if (!st || !st.allocated) return { fill: 'unalloc', mark: null, dim: false, unreachable: st?.reachable === false };
+  const fill = st.weapon_set === 1 ? 'ws1' : st.weapon_set === 2 ? 'ws2' : 'alloc';
+  const mark = SOURCE_MARKS.includes(st.source) ? st.source : null;
+  return { fill, mark, dim: weaponSetDimmed(st.weapon_set, filter), unreachable: false };
+}
+
+/** Visual class of an edge: allocated when both ends are; a weapon-set end colours it. */
+// @spec CAP-13#5
+export function edgeVisual(sa, sb, filter = 'both') {
+  if (!sa?.allocated || !sb?.allocated) return { stroke: 'unalloc', dim: false };
+  const ws = sa.weapon_set || sb.weapon_set || 0;
+  return { stroke: ws === 1 ? 'ws1' : ws === 2 ? 'ws2' : 'alloc', dim: weaponSetDimmed(ws, filter) };
+}
+
+/** `tree_state.nodes` → Map(id → entry). */
+// @spec CAP-13#5
+export function indexState(state) {
+  return new Map((state?.nodes ?? []).map((n) => [n.id, n]));
+}
+
+/** Allocated node ids absent from the layout (not drawn; `tree.unknown_node`, CAP-13 §7). */
+// @spec CAP-13#5, CAP-13#7
+export function missingCoordinates(layoutIdx, state) {
+  return (state?.nodes ?? []).filter((n) => n.allocated && !layoutIdx.has(n.id)).map((n) => n.id);
+}
+
+/** Bounds of the allocated nodes that have coordinates (fit-to-build), or null. */
+// @spec CAP-13#5
+export function allocatedBounds(layoutIdx, state) {
+  return boundsOf((state?.nodes ?? []).filter((n) => n.allocated).map((n) => layoutIdx.get(n.id)).filter(Boolean));
+}
+
+/** Node id from a number, `"59"` or a version-scoped `"0_5:59"` (README §5.1). */
+// @spec CAP-13#5
+export function normNodeId(x) {
+  if (typeof x === 'number') return x;
+  const s = String(x ?? '');
+  const n = Number(s.includes(':') ? s.slice(s.lastIndexOf(':') + 1) : s);
+  return Number.isFinite(n) && s !== '' ? n : null;
+}
+
+/** Ids of SDK `search` node results (`results` / `nodes` / `hits` / bare array). */
+// @spec CAP-13#5
+export function searchResultIds(result) {
+  const list = Array.isArray(result) ? result : result?.results ?? result?.nodes ?? result?.hits ?? [];
+  const ids = list.map((r) => normNodeId(r !== null && typeof r === 'object' ? r.id ?? r.node : r)).filter((x) => x !== null);
+  return new Set(ids);
+}
+
+/** Case-insensitive name match over layout nodes (used when the server has no `search` method). */
+// @spec CAP-13#5
+export function localSearch(nodes, query) {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return new Set();
+  return new Set((nodes ?? []).filter((n) => String(n.name ?? '').toLowerCase().includes(q)).map((n) => n.id));
+}
+
+export const POINT_ROWS = [['normal', 'Passive'], ['ascendancy', 'Ascendancy'], ['secondary', 'Secondary'],
+  ['ws1', 'Weapon Set I'], ['ws2', 'Weapon Set II'], ['available', 'Available']];
+
+/** Points bar rows from `tree_state.points`, values verbatim. */
+// @spec CAP-13#5, CAP-13#6.2
+export function pointsRows(points) {
+  return POINT_ROWS.filter(([k]) => points && points[k] !== undefined)
+    .map(([key, label]) => ({ key, label, value: points[key], text: fmtNum(points[key]) }));
+}
+
+/** Badge class for a CAP-03 parse status (CAP-13 §6.5 inline highlighting). */
+// @spec CAP-13#6.5
+export function parseStatusClass(status) {
+  return status === 'parsed' ? 'ok' : status === 'partial' ? 'warn' : status === 'unparsed' ? 'bad' : 'info';
+}
+
+/** Fetch what the canvas needs through the SDK; the layout is cached by `layout_hash` (CAP-13 §6.3). */
+// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
+export async function fetchTreeData(client, buildId, treeVersion, mode = 0) {
+  const [layout, state] = await Promise.all([client.treeLayout(treeVersion), client.treeState(buildId, { mode })]);
+  const index = new Map((layout.nodes ?? []).map((n) => [n.id, n]));
+  return { layout, state, index, stateIdx: indexState(state), missing: missingCoordinates(index, state), mode };
+}
+
+/** SDK `layoutStore` over a Web Storage object; swallows quota/blocked errors (CAP-13 §6.3, §6.8). */
+// @spec CAP-13#6.3, CAP-11#5.5
+export function makeLayoutStore(storage, prefix = 'pob2.ui.layout.') {
+  if (!storage) return null;
+  // @spec CAP-13#6.3
+  function clearOurs() {
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(prefix)) keys.push(k); }
+    for (const k of keys) storage.removeItem(k);
+  }
+  return {
+    get(k) {
+      try { const v = storage.getItem(prefix + k); return v === null ? undefined : JSON.parse(v); } catch { return undefined; }
+    },
+    set(k, v) {
+      const text = JSON.stringify(v);
+      try { storage.setItem(prefix + k, text); } catch {
+        try { clearOurs(); storage.setItem(prefix + k, text); } catch { /* storage unavailable: memory cache serves */ }
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// M1 · summary bindings (every displayed number is one SDK field, CAP-13 §6.2 / §10.2)
+// ---------------------------------------------------------------------------
+
+/** Summary cards: `[key, label, unit, precision]` rows over `summary[actor]` (CAP-11 §6.4 keys). */
+export const SUMMARY_CARDS = [
+  { title: 'Attributes', actor: 'player', rows: [['Str', 'Strength', '', 2], ['Dex', 'Dexterity', '', 2], ['Int', 'Intelligence', '', 2]] },
+  { title: 'Pools', actor: 'player', rows: [['Life', 'Life', '', 2], ['LifeUnreserved', 'Life unreserved', '', 2], ['Mana', 'Mana', '', 2],
+    ['ManaUnreserved', 'Mana unreserved', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Spirit', 'Spirit', '', 2]] },
+  { title: 'Defences', actor: 'player', rows: [['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2],
+    ['PhysicalDamageReduction', 'Physical damage reduction', '%', 2], ['BlockChance', 'Block chance', '%', 2],
+    ['SpellBlockChance', 'Spell block chance', '%', 2], ['EffectiveMovementSpeedMod', 'Movement speed modifier', '×', 2]] },
+  { title: 'Resistances', actor: 'player', rows: [['FireResist', 'Fire', '%', 2], ['ColdResist', 'Cold', '%', 2],
+    ['LightningResist', 'Lightning', '%', 2], ['ChaosResist', 'Chaos', '%', 2]] },
+  { title: 'Offence & EHP (engine values)', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['TotalDPS', 'Total DPS', '', 1],
+    ['CombinedDPS', 'Combined DPS', '', 1], ['FullDPS', 'Full DPS', '', 1]] },
+  { title: 'Minion', actor: 'minion', rows: [['Life', 'Life', '', 2], ['EnergyShield', 'Energy Shield', '', 2], ['Armour', 'Armour', '', 2],
+    ['Evasion', 'Evasion', '', 2], ['FireResist', 'Fire resistance', '%', 2], ['ColdResist', 'Cold resistance', '%', 2],
+    ['LightningResist', 'Lightning resistance', '%', 2], ['ChaosResist', 'Chaos resistance', '%', 2], ['CombinedDPS', 'Combined DPS', '', 1]] },
+];
+
+/** Value at a dotted path (`player.Life`). */
+// @spec CAP-13#10.2
+export function getPath(obj, path) {
+  return String(path).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+}
+
+/**
+ * One binding per displayed summary number: `{card, field, label, unit, prec, raw, text, title}` where
+ * `raw` is the SDK field verbatim, `text = fmtNum(raw, prec)` and `title` the 17-digit value.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-11#6.4
+export function summaryBindings(summary) {
+  const out = [];
+  for (const card of SUMMARY_CARDS) {
+    const src = summary?.[card.actor];
+    if (!src || typeof src !== 'object') continue;
+    for (const [key, label, unit, prec] of card.rows) {
+      if (!(key in src)) continue;
+      const raw = src[key];
+      out.push({ card: card.title, field: `${card.actor}.${key}`, label, unit, prec, raw, text: fmtNum(raw, prec), title: typeof raw === 'number' ? fullNum(raw) : '' });
+    }
+  }
+  return out;
+}
+
+/** Error-severity diagnostics of a response (CAP-13 §6.5: any marks the panel untrustworthy). */
+// @spec CAP-13#6.5
+export function errorDiagnostics(result) {
+  return (Array.isArray(result?.diagnostics) ? result.diagnostics : []).filter((d) => d?.severity === 'error');
+}
+
+// ---------------------------------------------------------------------------
+// M1 · items & runes (inspect shapes normalised; values verbatim)
+// ---------------------------------------------------------------------------
+
+/** One item line → `{text, scope, kind, parse_status}`; `scope` from the line or the containing list. */
+// @spec CAP-13#5, CAP-13#6.5
+export function normalizeLine(l, scope = '') {
+  if (typeof l === 'string') return { text: l, scope: scope || 'global', kind: '', parse_status: '' };
+  const sc = l?.scope ?? (l?.local === true ? 'local' : l?.local === false ? 'global' : scope || 'global');
+  return { text: String(l?.text ?? l?.line ?? ''), scope: sc, kind: l?.kind ?? '', parse_status: l?.parse_status ?? l?.status ?? '' };
+}
+
+/** All lines of an item (`lines`, `local_lines`, `global_lines`), normalised, in that order. */
+// @spec CAP-13#5, CAP-13#6.5
+export function itemLines(item) {
+  const out = [];
+  for (const l of Array.isArray(item?.lines) ? item.lines : []) out.push(normalizeLine(l));
+  for (const l of Array.isArray(item?.local_lines) ? item.local_lines : []) out.push(normalizeLine(l, 'local'));
+  for (const l of Array.isArray(item?.global_lines) ? item.global_lines : []) out.push(normalizeLine(l, 'global'));
+  return out;
+}
+
+/** Split `inspect` into equipment, flasks and charms (separate arrays or `Flask N` / `Charm N` slots). */
+// @spec CAP-13#5
+export function inspectSections(ins) {
+  const items = Array.isArray(ins?.items) ? ins.items : [];
+  const isFlask = (i) => /^flask/i.test(String(i?.slot ?? ''));
+  const isCharm = (i) => /^charm/i.test(String(i?.slot ?? ''));
+  return {
+    equipment: items.filter((i) => !isFlask(i) && !isCharm(i)),
+    flasks: [...(Array.isArray(ins?.flasks) ? ins.flasks : []), ...items.filter(isFlask)],
+    charms: [...(Array.isArray(ins?.charms) ? ins.charms : []), ...items.filter(isCharm)],
+  };
+}
+
+/** Runes/augments of an item: its own `runes`, else `inspect.runes` for the same slot. */
+// @spec CAP-13#5
+export function runesFor(item, ins) {
+  if (Array.isArray(item?.runes)) return item.runes;
+  return (Array.isArray(ins?.runes) ? ins.runes : []).filter((r) => r && r.slot === item?.slot);
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +718,9 @@ async function guarded(label, fn) {
 // @spec CAP-13#5
 async function refreshTab(tab) {
   const c = S.client;
+  tab.summary = undefined;
+  delete tab.errors.summary;
+  if (tab.tree) { tab.tree.data = null; tab.tree.error = null; tab.tree.details = new Map(); }
   const [info, inspect, groups] = await Promise.allSettled([c.info(tab.build_id), c.inspect(tab.build_id), c.groups(tab.build_id)]);
   for (const [name, r] of [['info', info], ['inspect', inspect], ['groups', groups]]) {
     if (r.status === 'fulfilled') { tab[name] = r.value; record(tab, name, r.value); }
@@ -419,7 +796,11 @@ async function connect() {
     S.connDetail = '';
     for (const p of PANELS) {
       const st = panelState(p, S.caps);
-      if (st.state === 'unavailable') uiDiag('ui.feature_unavailable', 'info', p.title, `panel "${p.title}" needs feature "${st.feature}", which this server does not advertise`);
+      if (st.state === 'unavailable') {
+        uiDiag('ui.feature_unavailable', 'info', p.title, st.feature
+          ? `panel "${p.title}" needs feature "${st.feature}", which this server does not advertise`
+          : `panel "${p.title}" needs method "${st.method}", which is not in capabilities.methods`);
+      }
     }
     await refreshServerBuilds();
     for (const b of S.serverBuilds) {
@@ -781,20 +1162,737 @@ function viewAbout() {
 }
 
 // @spec CAP-13#6.7
+function viewUnavailable(p, st) {
+  const why = st.feature
+    ? `It is enabled when the server advertises the "${st.feature}" feature in capabilities.features.`
+    : `It is enabled when the server lists "${st.method}" in capabilities.methods.`;
+  return [h('section', { class: 'card unavailable' }, h('h2', null, p.title), h('p', null, badge(unavailableLabel(st), 'warn')),
+    h('p', null, `This panel lands with ${p.milestone ?? 'a later milestone'}. ${why}`),
+    p.blurb ? h('p', { class: 'muted' }, p.blurb) : null)];
+}
+
+// @spec CAP-13#6.7
 function viewFuture(p) {
-  const st = panelState(p, S.caps);
-  if (st.state === 'unavailable') {
-    return [h('section', { class: 'card unavailable' }, h('h2', null, p.title), h('p', null, badge(`unavailable(${p.feature})`, 'warn')),
-      h('p', null, `This panel lands with ${p.milestone}. It is enabled when the server advertises the "${p.feature}" feature in capabilities.features.`),
-      h('p', { class: 'muted' }, p.blurb))];
-  }
   return [h('section', { class: 'card' }, h('h2', null, p.title), h('p', null, badge(`feature ${p.feature} advertised`, 'ok')),
-    h('p', null, `This M0 bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
+    h('p', null, `This bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
+}
+
+// ---------------------------------------------------------------------------
+// M1 views: passive tree canvas
+// ---------------------------------------------------------------------------
+
+/** Persistent canvas controller (one canvas, bound to the active tab's tree view state). */
+const T = { root: null, wrap: null, canvas: null, tip: null, side: null, colors: null, raf: 0, drag: null, hoverTimer: 0, hoverCtl: null };
+
+const TREE_COLOR_VARS = {
+  bg: '--tree-bg', edge: '--tree-edge', unalloc: '--tree-unalloc', alloc: '--tree-alloc', ws1: '--tree-ws1', ws2: '--tree-ws2',
+  path: '--tree-path', orphan: '--tree-orphan', hit: '--tree-hit', hover: '--tree-hover', ring: '--tree-ring', label: '--fg',
+  granted: '--tree-granted', instilled: '--tree-instilled', jewel: '--tree-jewel', class_start: '--tree-start',
+};
+
+// @spec CAP-13#5
+function readTreeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const out = {};
+  for (const [k, v] of Object.entries(TREE_COLOR_VARS)) out[k] = cs.getPropertyValue(v).trim() || '#888';
+  T.colors = out;
+  return out;
+}
+
+// @spec CAP-13#5
+function treeTab() {
+  const tab = S.tabs[S.active];
+  return S.panel === 'tree' && tab?.tree?.data ? tab : null;
+}
+
+// @spec CAP-13#5
+function treeVS(tab) {
+  if (!tab.tree) tab.tree = { data: null, loading: false, error: null, filter: 'both', view: null, hover: null, pinned: null, details: new Map(), hits: new Set(), search: '', searchSource: '' };
+  return tab.tree;
+}
+
+// @spec CAP-13#5, CAP-13#6.3
+function ensureTreeDom() {
+  if (T.root) return T.root;
+  T.canvas = h('canvas', { class: 'tree-canvas', tabindex: 0, 'aria-label': 'Passive tree: drag to pan, wheel to zoom, click a node to pin it' });
+  T.tip = h('div', { class: 'tree-tip', role: 'tooltip' });
+  T.tip.hidden = true;
+  T.wrap = h('div', { class: 'tree-wrap' }, T.canvas, T.tip);
+  T.side = h('aside', { class: 'tree-side card' });
+  T.root = h('div', { class: 'tree-body' }, T.wrap, T.side);
+  T.canvas.addEventListener('pointerdown', onTreePointerDown);
+  T.canvas.addEventListener('pointermove', onTreePointerMove);
+  T.canvas.addEventListener('pointerup', onTreePointerUp);
+  T.canvas.addEventListener('pointercancel', () => { T.drag = null; });
+  T.canvas.addEventListener('pointerleave', onTreePointerLeave);
+  T.canvas.addEventListener('wheel', onTreeWheel, { passive: false });
+  T.canvas.addEventListener('keydown', onTreeKey);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => scheduleTreePaint()).observe(T.wrap);
+  return T.root;
+}
+
+// @spec CAP-13#5
+function currentView(tab) {
+  const tv = tab.tree;
+  const w = T.wrap?.clientWidth || 800;
+  const ht = T.wrap?.clientHeight || 600;
+  if (!tv.view) tv.view = fitView(expandBounds(allocatedBounds(tv.data.index, tv.data.state) ?? layoutBounds(tv.data.layout), 150), w, ht);
+  else if (tv.view.width !== w || tv.view.height !== ht) tv.view = { ...tv.view, width: w, height: ht };
+  return tv.view;
+}
+
+// @spec CAP-13#5
+function fitTo(tab, bounds) {
+  if (!bounds) return;
+  const v = currentView(tab);
+  tab.tree.view = fitView(expandBounds(bounds, 150), v.width, v.height);
+  scheduleTreePaint();
+}
+
+// @spec CAP-13#5, CAP-13#6.3
+function scheduleTreePaint() {
+  if (T.raf || typeof requestAnimationFrame === 'undefined') return;
+  T.raf = requestAnimationFrame(() => { T.raf = 0; paintTree(); });
+}
+
+// @spec CAP-13#5, CAP-13#7
+function detailKey(tab, id) {
+  const d = tab.tree.data;
+  return `${tab.build_id}|${d?.state?.snapshot_id ?? ''}|${d?.mode ?? 0}|${id}`;
+}
+
+/** Sets to emphasise: search hits, path preview (unallocated focus), orphans (allocated focus). */
+// @spec CAP-13#5, CAP-13#7
+function treeHighlights(tab) {
+  const tv = tab.tree;
+  const focus = tv.hover ?? tv.pinned;
+  const d = focus === null || focus === undefined ? null : tv.details.get(detailKey(tab, focus));
+  const st = focus === null || focus === undefined ? null : tv.data.stateIdx.get(focus);
+  const ok = !!d && !d.error;
+  return {
+    hits: tv.hits ?? new Set(),
+    preview: ok && !st?.allocated ? new Set(d.path ?? []) : new Set(),
+    orphans: ok && st?.allocated ? new Set(d.orphans_if_removed ?? []) : new Set(),
+    focus,
+  };
+}
+
+// @spec CAP-13#5
+function traceEdge(ctx, view, e, a, b) {
+  if (e.kind === 'arc' && e.arc && Number.isFinite(e.arc.r) && Number.isFinite(e.arc.cx) && Number.isFinite(e.arc.cy)) {
+    const sw = arcSweep(e.arc, a, b);
+    const c = project(view, e.arc.cx, e.arc.cy);
+    const r = e.arc.r * view.scale;
+    ctx.moveTo(c.x + r * Math.cos(sw.start), c.y + r * Math.sin(sw.start));
+    ctx.arc(c.x, c.y, r, sw.start, sw.end, sw.anticlockwise);
+    return;
+  }
+  const pa = project(view, a.x, a.y);
+  const pb = project(view, b.x, b.y);
+  ctx.moveTo(pa.x, pa.y);
+  ctx.lineTo(pb.x, pb.y);
+}
+
+// @spec CAP-13#5
+function traceNode(ctx, kind, p, r) {
+  if (kind === 'keystone') {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 6 + (i * Math.PI) / 3;
+      const x = p.x + r * Math.cos(a);
+      const y = p.y + r * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  } else if (kind === 'jewel_socket') {
+    ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r, p.y); ctx.lineTo(p.x, p.y + r); ctx.lineTo(p.x - r, p.y); ctx.closePath();
+  } else if (kind === 'ascendancy') {
+    ctx.rect(p.x - r * 0.85, p.y - r * 0.85, r * 1.7, r * 1.7);
+  } else {
+    ctx.moveTo(p.x + r, p.y);
+    ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+  }
+}
+
+const EDGE_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2', 'path', 'orphan'];
+const FILL_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2'];
+
+// @spec CAP-13#5, CAP-13#6.3
+function paintTree() {
+  const tab = treeTab();
+  if (!tab || !T.canvas?.isConnected) return;
+  const view = currentView(tab);
+  const dpr = globalThis.devicePixelRatio || 1;
+  const W = Math.max(1, Math.round(view.width * dpr));
+  const H = Math.max(1, Math.round(view.height * dpr));
+  if (T.canvas.width !== W) T.canvas.width = W;
+  if (T.canvas.height !== H) T.canvas.height = H;
+  const ctx = T.canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  const C = T.colors ?? readTreeColors();
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, view.width, view.height);
+  const { layout, index, stateIdx } = tab.tree.data;
+  const filter = tab.tree.filter;
+  const hi = treeHighlights(tab);
+  const onScreen = (x0, y0, x1, y1, m) => Math.max(x0, x1) >= -m && Math.min(x0, x1) <= view.width + m && Math.max(y0, y1) >= -m && Math.min(y0, y1) <= view.height + m;
+
+  const edgeBuckets = new Map();
+  for (const e of layout.edges ?? []) {
+    const a = index.get(e.a);
+    const b = index.get(e.b);
+    if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x)) continue;
+    const pa = project(view, a.x, a.y);
+    const pb = project(view, b.x, b.y);
+    const m = e.kind === 'arc' && e.arc ? Math.abs(e.arc.r * view.scale) : 0;
+    if (!onScreen(pa.x, pa.y, pb.x, pb.y, m)) continue;
+    const sa = stateIdx.get(e.a);
+    const sb = stateIdx.get(e.b);
+    const ev = edgeVisual(sa, sb, filter);
+    let stroke = ev.stroke;
+    if (hi.orphans.has(e.a) || hi.orphans.has(e.b)) stroke = 'orphan';
+    else if ((hi.preview.has(e.a) && (hi.preview.has(e.b) || sb?.allocated)) || (hi.preview.has(e.b) && sa?.allocated)) stroke = 'path';
+    const k = `${stroke}|${ev.dim ? 1 : 0}`;
+    if (!edgeBuckets.has(k)) edgeBuckets.set(k, []);
+    edgeBuckets.get(k).push([e, a, b]);
+  }
+  const lw = Math.max(1, Math.min(6, 10 * view.scale));
+  for (const [k, list] of [...edgeBuckets].sort((x, y) => EDGE_ORDER.indexOf(x[0].split('|')[0]) - EDGE_ORDER.indexOf(y[0].split('|')[0]))) {
+    const [stroke, dim] = k.split('|');
+    ctx.globalAlpha = dim === '1' ? 0.2 : 1;
+    ctx.strokeStyle = stroke === 'unalloc' ? C.edge : C[stroke];
+    ctx.lineWidth = stroke === 'unalloc' ? Math.max(1, lw * 0.5) : lw;
+    ctx.beginPath();
+    for (const [e, a, b] of list) traceEdge(ctx, view, e, a, b);
+    ctx.stroke();
+  }
+
+  const nodeBuckets = new Map();
+  const marks = [];
+  const labels = [];
+  for (const n of layout.nodes ?? []) {
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    const p = project(view, n.x, n.y);
+    const r = screenRadius(n, view);
+    if (!onScreen(p.x, p.y, p.x, p.y, r + 8)) continue;
+    const vis = nodeVisual(stateIdx.get(n.id), filter);
+    const kind = nodeKind(n);
+    const k = `${vis.fill}|${kind}|${vis.dim || vis.unreachable ? 1 : 0}`;
+    if (!nodeBuckets.has(k)) nodeBuckets.set(k, []);
+    nodeBuckets.get(k).push([p, r]);
+    if (vis.mark && !vis.dim) marks.push([vis.mark, p, r]);
+    if (view.scale >= 0.3 && (kind === 'notable' || kind === 'keystone' || kind === 'class_start')) labels.push([n.name, p, r]);
+  }
+  for (const [k, list] of [...nodeBuckets].sort((x, y) => FILL_ORDER.indexOf(x[0].split('|')[0]) - FILL_ORDER.indexOf(y[0].split('|')[0]))) {
+    const [fill, kind, dim] = k.split('|');
+    ctx.globalAlpha = dim === '1' ? 0.3 : 1;
+    ctx.fillStyle = C[fill];
+    ctx.strokeStyle = C.ring;
+    ctx.lineWidth = kind === 'normal' ? 1 : kind === 'class_start' ? 3 : 2;
+    ctx.beginPath();
+    for (const [p, r] of list) traceNode(ctx, kind, p, r);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([3, 2]);
+  ctx.lineWidth = 2;
+  for (const [mark, p, r] of marks) {
+    ctx.strokeStyle = C[mark];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 3, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const ring = (ids, color, extra, width) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const id of ids) {
+      const n = index.get(id);
+      if (!n || !Number.isFinite(n.x)) continue;
+      const p = project(view, n.x, n.y);
+      const r = screenRadius(n, view) + extra;
+      ctx.moveTo(p.x + r, p.y);
+      ctx.arc(p.x, p.y, r, 0, 2 * Math.PI);
+    }
+    ctx.stroke();
+  };
+  ring(hi.hits, C.hit, 5, 2.5);
+  ring(hi.preview, C.path, 4, 2);
+  ring(hi.orphans, C.orphan, 4, 2);
+  const focus = [tab.tree.pinned, tab.tree.hover].filter((x) => x !== null && x !== undefined);
+  ring(focus, C.hover, 7, 3);
+  if (labels.length) {
+    ctx.fillStyle = C.label;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (const [name, p, r] of labels) ctx.fillText(String(name ?? ''), p.x, p.y + r + 4);
+  }
+}
+
+// @spec CAP-13#5
+function canvasPoint(ev) {
+  const r = T.canvas.getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+// @spec CAP-13#5
+function onTreePointerDown(ev) {
+  if (!treeTab() || ev.button !== 0) return;
+  const p = canvasPoint(ev);
+  T.drag = { x: p.x, y: p.y, moved: false };
+  T.canvas.setPointerCapture?.(ev.pointerId);
+  T.canvas.focus?.({ preventScroll: true });
+}
+
+// @spec CAP-13#5
+function onTreePointerMove(ev) {
+  const tab = treeTab();
+  if (!tab) return;
+  const p = canvasPoint(ev);
+  if (T.drag) {
+    const dx = p.x - T.drag.x;
+    const dy = p.y - T.drag.y;
+    if (!T.drag.moved && Math.hypot(dx, dy) < 3) return;
+    T.drag.moved = true;
+    T.drag.x = p.x;
+    T.drag.y = p.y;
+    tab.tree.view = panBy(currentView(tab), dx, dy);
+    hideTip();
+    scheduleTreePaint();
+    return;
+  }
+  const n = hitTest(tab.tree.data.layout.nodes, currentView(tab), p.x, p.y);
+  setHover(tab, n ? n.id : null, p);
+}
+
+// @spec CAP-13#5
+function onTreePointerUp(ev) {
+  const tab = treeTab();
+  const d = T.drag;
+  T.drag = null;
+  T.canvas.releasePointerCapture?.(ev.pointerId);
+  if (!tab || !d || d.moved) return;
+  const p = canvasPoint(ev);
+  const n = hitTest(tab.tree.data.layout.nodes, currentView(tab), p.x, p.y);
+  pinNode(tab, n ? n.id : null);
+}
+
+// @spec CAP-13#5
+function onTreePointerLeave() {
+  const tab = treeTab();
+  if (tab && !T.drag) setHover(tab, null);
+}
+
+// @spec CAP-13#5
+function onTreeWheel(ev) {
+  const tab = treeTab();
+  if (!tab) return;
+  ev.preventDefault();
+  const p = canvasPoint(ev);
+  const unit = ev.deltaMode === 1 ? 0.05 : ev.deltaMode === 2 ? 1 : 0.0015;
+  tab.tree.view = zoomAt(currentView(tab), p.x, p.y, Math.exp(-ev.deltaY * unit));
+  hideTip();
+  scheduleTreePaint();
+}
+
+// @spec CAP-13#5
+function onTreeKey(ev) {
+  const tab = treeTab();
+  if (!tab) return;
+  const v = currentView(tab);
+  const pan = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[ev.key];
+  if (pan) tab.tree.view = panBy(v, pan[0], pan[1]);
+  else if (ev.key === '+' || ev.key === '=') tab.tree.view = zoomAt(v, v.width / 2, v.height / 2, 1.25);
+  else if (ev.key === '-') tab.tree.view = zoomAt(v, v.width / 2, v.height / 2, 0.8);
+  else if (ev.key === 'f') { fitTo(tab, allocatedBounds(tab.tree.data.index, tab.tree.data.state)); return; }
+  else if (ev.key === 'Escape') { pinNode(tab, null); return; }
+  else return;
+  ev.preventDefault();
+  scheduleTreePaint();
+}
+
+// @spec CAP-13#5, CAP-13#6.3
+function setHover(tab, id, p) {
+  const tv = tab.tree;
+  if (tv.hover === id) { if (id !== null && p) placeTip(p); return; }
+  tv.hover = id;
+  clearTimeout(T.hoverTimer);
+  if (id === null) { hideTip(); scheduleTreePaint(); return; }
+  showTip(tab, id);
+  if (p) placeTip(p);
+  scheduleTreePaint();
+  T.hoverTimer = setTimeout(() => {
+    requestDetail(tab, id, true).then(() => {
+      if (tv.hover === id) { showTip(tab, id); scheduleTreePaint(); }
+    });
+  }, 60);
+}
+
+// @spec CAP-13#5
+function pinNode(tab, id) {
+  tab.tree.pinned = id;
+  renderTreeSide(tab);
+  scheduleTreePaint();
+  if (id === null || id === undefined) return;
+  requestDetail(tab, id, false).then(() => {
+    if (tab.tree.pinned === id) { renderTreeSide(tab); scheduleTreePaint(); }
+  });
+}
+
+/** node_detail through the SDK, cached per (build, snapshot, mode, node); hover requests are latest-wins. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.5
+async function requestDetail(tab, id, hover) {
+  const tv = tab.tree;
+  const key = detailKey(tab, id);
+  if (tv.details.has(key)) return tv.details.get(key);
+  let ctl = null;
+  if (hover) { T.hoverCtl?.abort(); ctl = new AbortController(); T.hoverCtl = ctl; }
+  try {
+    const d = await S.client.nodeDetail(id, { build: tab.build_id, mode: tv.data.mode }, ctl ? { signal: ctl.signal } : undefined);
+    tv.details.set(key, d);
+    if (Array.isArray(d?.diagnostics) && d.diagnostics.length) {
+      tab.diagsBy[`node_detail ${id}`] = d.diagnostics;
+    }
+    return d;
+  } catch (e) {
+    if (e?.stale || e?.code === 'cancelled') return undefined;
+    if (e?.code === 'transport') onLost(e.message);
+    tv.details.set(key, { error: { code: e?.code ?? 'error', message: e?.message ?? String(e) } });
+    uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:node_detail ${id}`, e?.message ?? String(e));
+    return undefined;
+  } finally {
+    if (ctl && T.hoverCtl === ctl) T.hoverCtl = null;
+  }
+}
+
+// @spec CAP-13#5
+function wsBadge(ws) {
+  return ws === 1 ? badge('Weapon Set I', 'ws1') : ws === 2 ? badge('Weapon Set II', 'ws2') : null;
+}
+
+// @spec CAP-13#5
+function stateBadges(st) {
+  if (!st) return [badge('not in tree_state', 'info')];
+  if (!st.allocated) return [badge('unallocated'), st.reachable === false ? badge('unreachable', 'warn') : null];
+  return [badge('allocated', 'ok'), wsBadge(st.weapon_set), st.source && st.source !== 'allocated' ? badge(st.source, 'src') : null,
+    st.attribute_choice ? badge(`attribute: ${st.attribute_choice}`, 'info') : null];
+}
+
+// @spec CAP-13#6.5
+function statLine(s) {
+  const status = s?.parse_status ?? '';
+  return h('li', { class: `line ps-${status || 'none'}` }, status ? badge(status, parseStatusClass(status)) : null, ' ', String(s?.line ?? s?.text ?? ''));
+}
+
+// @spec CAP-13#5, CAP-13#6.5, CAP-13#7
+function nodeDetailView(tab, id, compact) {
+  const tv = tab.tree;
+  const ln = tv.data.index.get(id);
+  const st = tv.data.stateIdx.get(id);
+  const d = tv.details.get(detailKey(tab, id));
+  const kind = ln ? nodeKind(ln) : 'unknown';
+  const out = [h('div', { class: 'nd-head' }, h('strong', null, d?.name ?? ln?.name ?? `node ${id}`), ' ',
+    badge(String(d?.type ?? ln?.type ?? kind)), ln?.ascendancy ? badge(ln.ascendancy, 'info') : null, ' ', stateBadges(st))];
+  if (st && !st.allocated && st.reachable === false) out.push(h('p', { class: 'muted' }, 'unreachable (tree_state.reachable = false)'));
+  if (!d) { out.push(h('p', { class: 'muted' }, 'loading node_detail…')); return out; }
+  if (d.error) { out.push(h('p', null, badge(`rpc.${d.error.code}`, 'bad'), ' ', d.error.message)); return out; }
+  const stats = Array.isArray(d.stats) ? d.stats : [];
+  const flagged = stats.filter((x) => x?.parse_status && x.parse_status !== 'parsed').length;
+  out.push(h('ul', { class: 'lines' }, stats.map(statLine)));
+  if (flagged) out.push(h('p', null, badge(`${flagged} line${flagged > 1 ? 's' : ''} not fully parsed`, 'warn')));
+  if (!compact && Array.isArray(d.effective_stats) && d.effective_stats.length) {
+    out.push(h('h3', null, 'Effective stats'), h('ul', { class: 'lines' }, d.effective_stats.map((x) => (typeof x === 'string' ? h('li', { class: 'line' }, x) : statLine(x)))));
+  }
+  const orphans = Array.isArray(d.orphans_if_removed) ? d.orphans_if_removed : [];
+  const row = { path_cost: d.path_cost };
+  if (st?.dist !== undefined) row.dist = st.dist;
+  if (Array.isArray(d.path) && d.path.length) row.path = compact ? `${d.path.length} node${d.path.length > 1 ? 's' : ''}` : d.path.join(' → ');
+  if (st?.allocated) row.orphans_if_removed = compact ? orphans.length : (orphans.length ? `${orphans.length}: ${orphans.join(', ')}` : 0);
+  out.push(kvTable(row));
+  return out;
+}
+
+// @spec CAP-13#5
+function showTip(tab, id) {
+  T.tip.replaceChildren(...nodeDetailView(tab, id, true).flat().filter(Boolean));
+  T.tip.hidden = false;
+}
+
+// @spec CAP-13#5
+function placeTip(p) {
+  const w = T.wrap.clientWidth;
+  const ht = T.wrap.clientHeight;
+  const tw = T.tip.offsetWidth || 280;
+  const th = T.tip.offsetHeight || 120;
+  const x = p.x + 16 + tw > w ? Math.max(0, p.x - 16 - tw) : p.x + 16;
+  const y = p.y + 16 + th > ht ? Math.max(0, ht - th - 4) : p.y + 16;
+  T.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+// @spec CAP-13#5
+function hideTip() { if (T.tip) T.tip.hidden = true; }
+
+// @spec CAP-13#5, CAP-13#7
+function renderTreeSide(tab) {
+  if (!T.side) return;
+  const tv = tab.tree;
+  const body = [];
+  if (tv.pinned !== null && tv.pinned !== undefined) {
+    body.push(h('div', { class: 'row' }, h('h2', null, 'Node detail'), h('button', { onclick: () => pinNode(tab, null) }, 'Unpin')),
+      ...nodeDetailView(tab, tv.pinned, false));
+  } else {
+    body.push(h('h2', null, 'Node detail'), h('p', { class: 'muted' }, 'Hover a node for a tooltip; click to pin it here. Drag to pan, wheel to zoom, F fits the build.'));
+  }
+  if (tv.data.missing.length) {
+    body.push(h('h3', null, 'Not drawn'), h('p', null, badge('tree.unknown_node', 'warn'),
+      ` ${tv.data.missing.length} allocated node${tv.data.missing.length > 1 ? 's have' : ' has'} no layout coordinates: ${tv.data.missing.join(', ')}`));
+  }
+  const jewels = tv.data.state.jewels;
+  if (Array.isArray(jewels) && jewels.length) {
+    body.push(h('h3', null, 'Jewels'), rowsTable(jewels.map((j) => ({ socket: j.socket, item: j.item })), { columns: ['socket', 'item'] }));
+  }
+  T.side.replaceChildren(...body.flat().filter(Boolean));
+}
+
+// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
+async function loadTree(tab) {
+  const tv = treeVS(tab);
+  tv.loading = true;
+  const version = tab.info?.treeVersion ?? S.caps?.tree_versions?.at(-1);
+  try {
+    const data = await fetchTreeData(S.client, tab.build_id, version, FILTER_MODE[tv.filter] ?? 0);
+    record(tab, 'tree_layout', data.layout);
+    record(tab, 'tree_state', data.state);
+    tv.data = data;
+    tv.error = null;
+    tv.details = new Map();
+    if (tv.search) tv.hits = localSearch(data.layout.nodes, tv.search);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      tv.error = `${e?.code ?? 'error'}: ${e?.message ?? e}`;
+      uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:tree`, e?.message ?? String(e));
+    }
+  } finally {
+    tv.loading = false;
+    render();
+  }
+}
+
+/** Re-read tree_state only (new alloc mode or refresh); the cached layout is untouched (CAP-13 §6.3). */
+// @spec CAP-13#5, CAP-13#6.3
+async function reloadTreeState(tab) {
+  const tv = tab.tree;
+  if (!tv.data) return;
+  const mode = FILTER_MODE[tv.filter] ?? 0;
+  try {
+    const state = await S.client.treeState(tab.build_id, { mode });
+    record(tab, 'tree_state', state);
+    tv.data = { ...tv.data, state, stateIdx: indexState(state), missing: missingCoordinates(tv.data.index, state), mode };
+    tv.details = new Map();
+  } catch (e) {
+    if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:tree_state`, e?.message ?? String(e));
+  }
+  render();
+}
+
+// @spec CAP-13#5
+async function runTreeSearch(tab, query) {
+  const tv = tab.tree;
+  tv.search = query;
+  if (!query.trim()) { tv.hits = new Set(); tv.searchSource = ''; render(); return; }
+  if (S.client.supports('search')) {
+    try {
+      tv.hits = searchResultIds(await S.client.search({ build: tab.build_id, query, in: 'nodes', limit: 200 }));
+      tv.searchSource = 'search';
+    } catch (e) {
+      if (e?.stale) return;
+      uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:search`, e?.message ?? String(e));
+      tv.hits = localSearch(tv.data.layout.nodes, query);
+      tv.searchSource = 'layout names';
+    }
+  } else {
+    tv.hits = localSearch(tv.data.layout.nodes, query);
+    tv.searchSource = 'layout names';
+  }
+  fitTo(tab, boundsOf([...tv.hits].map((id) => tv.data.index.get(id)).filter(Boolean)));
+  render();
+}
+
+// @spec CAP-13#5
+function treeLegend() {
+  const sw = (cls, text) => h('span', { class: 'legend-item' }, h('span', { class: `swatch ${cls}` }), text);
+  return h('div', { class: 'row legend' }, sw('unalloc', 'unallocated'), sw('alloc', 'allocated'), sw('ws1', 'Weapon Set I'), sw('ws2', 'Weapon Set II'),
+    sw('ring granted', 'granted'), sw('ring instilled', 'instilled'), sw('ring jewel', 'jewel'), sw('ring class_start', 'class start'),
+    h('span', { class: 'muted' }, ' shapes: ○ normal · ◯ notable · ⬡ keystone · ◇ jewel socket · □ ascendancy'));
+}
+
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.5, CAP-13#7
+function viewTree() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Passive tree canvas', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const tv = treeVS(tab);
+  if (!tv.data && !tv.loading && !tv.error && S.conn === 'ready') { tv.loading = true; queueMicrotask(() => loadTree(tab)); }
+  if (!tv.data) {
+    const msg = tv.error ? h('p', null, badge('error', 'bad'), ' ', tv.error, ' ', h('button', { onclick: () => { tv.error = null; render(); } }, 'Retry'))
+      : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading tree_layout and tree_state…' : `Not loaded (${S.conn}).`);
+    return [section(`Passive tree — ${tab.label}`, msg)];
+  }
+  ensureTreeDom();
+  readTreeColors();
+  const errs = errorDiagnostics(tv.data.state);
+  const imbalance = (tv.data.state.diagnostics ?? []).filter((d) => d.code === 'tree.weapon_set_imbalance');
+  const search = h('input', { type: 'search', placeholder: 'search nodes…', value: tv.search, onchange: (ev) => runTreeSearch(tab, ev.target.value) });
+  const toolbar = h('div', { class: 'row tree-toolbar' },
+    h('label', null, 'weapon set ', h('select', { onchange: (ev) => { tv.filter = ev.target.value; reloadTreeState(tab); } },
+      WEAPON_FILTERS.map((f) => h('option', { value: f, selected: tv.filter === f }, f === 'both' ? 'both' : `Weapon Set ${f}`)))),
+    h('button', { onclick: () => fitTo(tab, allocatedBounds(tv.data.index, tv.data.state)) }, 'Fit build'),
+    h('button', { onclick: () => fitTo(tab, layoutBounds(tv.data.layout)) }, 'Fit tree'),
+    h('button', { onclick: () => { tv.view = zoomAt(currentView(tab), tv.view.width / 2, tv.view.height / 2, 1.25); scheduleTreePaint(); } }, '+'),
+    h('button', { onclick: () => { tv.view = zoomAt(currentView(tab), tv.view.width / 2, tv.view.height / 2, 0.8); scheduleTreePaint(); } }, '−'),
+    search, tv.search ? h('span', { class: 'muted' }, `${tv.hits.size} hit${tv.hits.size === 1 ? '' : 's'} (${tv.searchSource})`) : null,
+    h('button', { disabled: S.conn !== 'ready', onclick: () => reloadTreeState(tab) }, 'Refresh state'),
+    errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : null);
+  const points = h('div', { class: 'row points' }, pointsRows(tv.data.state.points).map((r) =>
+    h('span', { class: `point ${r.key}` }, `${r.label}: `, h('strong', { class: 'num', title: typeof r.value === 'number' ? fullNum(r.value) : null }, r.text))));
+  renderTreeSide(tab);
+  scheduleTreePaint();
+  return [section(`Passive tree — ${tab.label} (${tv.data.layout.tree_version ?? ''})`, toolbar, points,
+    imbalance.map((d) => h('p', null, badge(d.code, 'warn'), ' ', d.message, ' — the filter changes highlighting only, never allocation.')),
+    treeLegend()), T.root];
+}
+
+// ---------------------------------------------------------------------------
+// M1 views: pools & defences summary, items & runes
+// ---------------------------------------------------------------------------
+
+// @spec CAP-13#5, CAP-11#6.4
+async function loadSummary(tab) {
+  try {
+    const r = await S.client.summary(tab.build_id);
+    tab.summary = r;
+    delete tab.errors.summary;
+    record(tab, 'summary', r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      tab.errors.summary = e;
+      uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:summary`, e?.message ?? String(e));
+    }
+  } finally {
+    tab.summaryLoading = false;
+    render();
+  }
+}
+
+// @spec CAP-13#6.5
+function unparsedBadge(n) {
+  if (typeof n !== 'number') return null;
+  return n > 0 ? badge(`${n} unparsed line${n > 1 ? 's' : ''}`, 'warn') : badge('0 unparsed lines', 'ok');
+}
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5, CAP-13#10.2
+function viewSummary() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Pools & defences', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  if (tab.summary === undefined && !tab.summaryLoading && !tab.errors.summary && S.conn === 'ready') {
+    tab.summaryLoading = true;
+    queueMicrotask(() => loadSummary(tab));
+  }
+  const s = tab.summary;
+  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.summaryLoading, onclick: () => { tab.summaryLoading = true; loadSummary(tab); render(); } }, 'Refresh');
+  if (!s) {
+    return [section(`Pools & defences — ${tab.label}`, tab.errors.summary
+      ? h('p', null, badge(`rpc.${tab.errors.summary.code ?? 'error'}`, 'bad'), ' ', tab.errors.summary.message, ' ', refresh)
+      : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading summary…' : `Not loaded (${S.conn}).`))];
+  }
+  const errs = errorDiagnostics(s);
+  const nonFinite = new Set((s.diagnostics ?? []).filter((d) => d.code === 'output.non_finite').map((d) => String(d.subject)));
+  const head = section(`Pools & defences — ${tab.label}`,
+    h('div', { class: 'row' }, errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok'),
+      unparsedBadge(s.unparsed_count), s.config?.preset ? badge(`preset ${s.config.preset}`, 'info') : null,
+      Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length ? badge(`${s.unsupported_hooks.length} unsupported hooks`, 'warn') : null, refresh),
+    s.build ? kvTable(s.build, ['class', 'ascendancy', 'level', 'treeVersion', 'mainSkill', 'mainSocketGroup', 'allocatedNodes']) : null,
+    h('p', { class: 'muted' }, 'Engine values verbatim; floats rounded half-even for display, hover a value for all 17 significant digits.'));
+  const bindings = summaryBindings(s);
+  const cards = SUMMARY_CARDS.map((card) => {
+    const rows = bindings.filter((b) => b.card === card.title);
+    if (!rows.length) return null;
+    const title = card.actor === 'minion' && s.minion?.type ? `${card.title} · ${s.minion.type}` : card.title;
+    return h('section', { class: `card stat-card${errs.length ? ' untrusted' : ''}` }, h('h2', null, title),
+      h('table', { class: 'kv stats' }, h('tbody', null, rows.map((b) => h('tr', { 'data-field': b.field },
+        h('th', null, b.label),
+        h('td', { class: 'num', title: b.title || null }, b.text, b.unit && typeof b.raw === 'number' ? h('span', { class: 'unit' }, b.unit) : null,
+          b.raw === null ? [' ', badge('output.non_finite', 'warn')] : null,
+          nonFinite.has(b.field) || nonFinite.has(b.field.split('.')[1]) ? [' ', badge('non-finite', 'warn')] : null))))));
+  });
+  const out = [head, h('div', { class: 'stat-grid' }, cards.filter(Boolean))];
+  if (Array.isArray(s.fullDPS) && s.fullDPS.length) {
+    out.push(section('Full DPS rows', h('table', { class: 'grid' },
+      h('thead', null, h('tr', null, ['name', 'part', 'dps', 'count', 'source'].map((c) => h('th', null, c)))),
+      h('tbody', null, s.fullDPS.map((r) => h('tr', null, h('td', null, r.name ?? ''), h('td', null, r.part ?? ''),
+        h('td', null, num(r.dps, 1)), h('td', null, cell(r.count)), h('td', null, r.source ?? '')))))));
+  }
+  return out;
+}
+
+// @spec CAP-13#6.5
+function lineList(lines) {
+  if (!lines.length) return h('p', { class: 'muted' }, 'none');
+  return h('ul', { class: 'lines' }, lines.map((l) => h('li', { class: `line ps-${l.parse_status || 'none'}` },
+    l.parse_status ? badge(l.parse_status, parseStatusClass(l.parse_status)) : null, ' ', l.text,
+    l.kind ? h('span', { class: 'muted' }, ` (${l.kind})`) : null)));
+}
+
+// @spec CAP-13#5, CAP-13#6.5
+function itemCard(item, ins, subjects) {
+  const lines = itemLines(item);
+  const local = lines.filter((l) => l.scope === 'local');
+  const global = lines.filter((l) => l.scope !== 'local');
+  const bad = rowIsUntrustworthy(item, subjects);
+  const runes = runesFor(item, ins);
+  return h('section', { class: `card item${bad ? ' untrusted' : ''}` },
+    h('h2', null, String(item.slot ?? '?'), ' ', item.status ? cell(item.status, 'status') : null, ' ', wsBadge(item.weapon_set),
+      typeof item.active === 'boolean' ? badge(item.active ? 'active' : 'inactive', item.active ? 'ok' : 'info') : null,
+      bad ? [' ', badge('untrustworthy', 'bad')] : null),
+    h('p', null, h('strong', null, String(item.name ?? '')), item.base && item.base !== item.name ? h('span', { class: 'muted' }, ` · ${item.base}`) : null),
+    h('div', { class: 'split' }, h('div', null, h('h3', null, `Local (${local.length})`), lineList(local)),
+      h('div', null, h('h3', null, `Global (${global.length})`), lineList(global))),
+    item.computed && typeof item.computed === 'object' ? [h('h3', null, 'Computed local values (engine)'), kvTable(item.computed)] : null,
+    runes.length ? [h('h3', null, 'Runes & augments'), h('ul', { class: 'lines' }, runes.map((r) => h('li', null,
+      r.status ? cell(r.status, 'status') : null, ' ', String(r.name ?? ''), r.index !== undefined ? h('span', { class: 'muted' }, ` #${r.index}`) : null,
+      itemLines(r).length ? lineList(itemLines(r)) : null)))] : null);
+}
+
+// @spec CAP-13#5, CAP-13#6.5
+function viewItems() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Items & runes', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const ins = tab.inspect;
+  if (!ins) return [section('Items & runes', h('p', { class: 'muted' }, tab.errors.inspect ? `inspect failed: ${tab.errors.inspect.message}` : 'Not loaded.'))];
+  const subjects = untrustworthySubjects(tabDiags(tab));
+  const { equipment, flasks, charms } = inspectSections(ins);
+  const grid = (list) => (list.length ? h('div', { class: 'item-grid' }, list.map((it) => itemCard(it, ins, subjects))) : h('p', { class: 'muted' }, 'none'));
+  return [
+    section(`Items & runes — ${tab.label}`, h('div', { class: 'row' }, trustBadge(tab), badge('parsed', 'ok'), badge('partial', 'warn'), badge('unparsed', 'bad'),
+      h('button', { disabled: S.conn !== 'ready', onclick: () => guarded(`refresh ${tab.label}`, () => refreshTab(tab)) }, 'Refresh'))),
+    section(`Equipment (${equipment.length})`, grid(equipment)),
+    section(`Flasks (${flasks.length})`, grid(flasks)),
+    section(`Charms (${charms.length})`, grid(charms)),
+  ];
 }
 
 // ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
+
+/** Panels that show the active tab (kept when switching tabs). */
+const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items'];
 
 const CONN_TEXT = {
   connecting: ['connecting…', 'info'], ready: ['connected', 'ok'], incompatible: ['ui.sdk_incompatible', 'bad'],
@@ -811,7 +1909,7 @@ function render() {
 
   const tabs = document.getElementById('tabs');
   tabs.replaceChildren(...S.tabs.map((t, i) => h('span', { class: `tab ${i === S.active ? 'active' : ''}` },
-    h('button', { class: 'tab-label', onclick: () => { S.active = i; if (!['info', 'diagnostics'].includes(S.panel)) S.panel = 'info'; render(); } }, tabLabel(t),
+    h('button', { class: 'tab-label', onclick: () => { S.active = i; if (!TAB_PANELS.includes(S.panel)) S.panel = 'info'; render(); } }, tabLabel(t),
       tabDiags(t).some((d) => d.severity === 'error') ? badge('!', 'bad') : null),
     h('button', { class: 'tab-close', title: 'close tab and drop the build', onclick: () => closeTab(i) }, '×'))));
 
@@ -833,7 +1931,7 @@ function render() {
   nav.replaceChildren(...PANELS.map((p) => {
     const st = panelState(p, S.caps);
     return h('button', { class: `nav-item ${S.panel === p.id ? 'active' : ''} ${st.state}`, onclick: () => { S.panel = p.id; render(); } },
-      p.title, st.state === 'unavailable' ? h('small', null, `unavailable(${st.feature})`) : null,
+      p.title, st.state === 'unavailable' ? h('small', null, unavailableLabel(st)) : null,
       p.id === 'diagnostics' ? h('small', null, `${allDiags().length}`) : null);
   }));
 
@@ -841,12 +1939,17 @@ function render() {
   main.classList.toggle('stale', S.conn === 'lost');
   const panel = PANELS.find((p) => p.id === S.panel) ?? PANELS[0];
   let body;
-  if (panel.needsServer && S.conn !== 'ready' && S.conn !== 'lost' && !(panel.id === 'info' && S.tabs.length)) {
+  const pst = panelState(panel, S.caps);
+  if (panel.needsServer && S.conn !== 'ready' && S.conn !== 'lost' && !(TAB_PANELS.includes(panel.id) && S.tabs.length)) {
     body = [section(panel.title, h('p', { class: 'muted' }, S.conn === 'connecting' ? 'Connecting to the pob2 server…' : `Unavailable: ${S.connDetail || S.conn}`))];
+  } else if (pst.state === 'unavailable') {
+    body = viewUnavailable(panel, pst);
   } else {
     body = panel.id === 'import' ? viewImport() : panel.id === 'info' ? viewInfo() : panel.id === 'diagnostics' ? viewDiagnostics()
-      : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : viewFuture(panel);
+      : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
+        : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : viewFuture(panel);
   }
+  if (panel.id !== 'tree') hideTip();
   main.replaceChildren(...body.flat().filter(Boolean));
   main.setAttribute('data-panel', panel.id);
 }
@@ -863,7 +1966,9 @@ function main() {
   S.launch = params;
   const want = params.get('panel');
   if (want && PANELS.some((p) => p.id === want)) { S.panel = want; S.initialPanel = want; }
-  S.client = new Pob2Client({ url: location.origin, token, transport: params.get('transport') === 'ws' ? 'ws' : 'http' });
+  let storage = null;
+  try { storage = globalThis.localStorage ?? null; } catch { storage = null; }
+  S.client = new Pob2Client({ url: location.origin, token, transport: params.get('transport') === 'ws' ? 'ws' : 'http', layoutStore: makeLayoutStore(storage) });
   S.client.on('diagnostic', (d) => { if (d) { S.uiDiags.push({ ...d, origin: 'sdk' }); render(); } });
   S.client.on('close', () => onLost('WebSocket closed'));
   render();

@@ -1,6 +1,6 @@
 [package]
 name = "pob2-sdk"
-description = "pob2 UI & client SDK: typed pob2/1 envelopes, requests and results with JSON Schema (CAP-11, Phase 0)."
+description = "pob2 UI & client SDK: typed pob2/1 envelopes, requests and results with JSON Schema (CAP-11, Phases 0-1)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,10 @@ rust-version.workspace = true
 [dependencies]
 pob2-data = { workspace = true, features = ["schema"] }
 pob2-model.workspace = true
+pob2-tree.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
+
+[dev-dependencies]
+pob2-mods.workspace = true

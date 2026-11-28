@@ -86,7 +86,7 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
         let t0 = Instant::now();
         let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
         let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let info = pob2_sdk::build::info(&doc, Default::default(), load_ms, Some(pack.pack_hash()));
+        let info = pob2_sdk::build::info_in(&doc, Default::default(), load_ms, pack);
         let groups = doc.groups().len();
         let errors = info.diagnostics.iter().filter(|d| d.is_error()).count();
         let d = json!({ "fixture": p.display().to_string(), "class": info.class, "ascendancy": info.ascendancy, "level": info.level,
@@ -99,7 +99,37 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
         }
     };
     out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 128 allocated nodes", moon()));
+    out.push(check("phase 1: rules load, moonlaif end-to-end Life 1747 / ES 10404 / Spirit 451", phase1(pack, path)));
     out
+}
+
+/// Phase 1 end-to-end: the rule files beside the pack load, and moonlaif evaluates through the
+/// real tree, equipment and pipeline to the oracle's pools. Timings are reported in the detail.
+// @spec CAP-11#11, CAP-08#10.1
+fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let t0 = Instant::now();
+    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let rules_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "rules_dir": dir.display().to_string(), "rules_ms": rules_ms, "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let t1 = Instant::now();
+    c.tree(pack, &doc.tree_version).map_err(|e| json!({ "error": e }))?;
+    let tree_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    let t2 = Instant::now();
+    let e = c.evaluate(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let eval_ms = t2.elapsed().as_secs_f64() * 1000.0;
+    let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
+    let d = json!({ "rules_dir": dir.display().to_string(), "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,
+        "Life": o("Life"), "EnergyShield": o("EnergyShield"), "Spirit": o("Spirit"), "Mana": o("Mana"), "Str": o("Str"), "Dex": o("Dex"), "Int": o("Int") });
+    if (o("Life"), o("EnergyShield"), o("Spirit"), o("Mana")) == (1747.0, 10404.0, 451.0, 912.0) {
+        Ok(d)
+    } else {
+        Err(d)
+    }
 }
 
 /// A child `pob2 serve` with line readers on stdout and stderr.

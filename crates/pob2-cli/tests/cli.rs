@@ -341,9 +341,9 @@ fn stdio_server_phase0_session() {
     assert_eq!(c["protocol"], "pob2-rpc/1");
     assert_eq!(c["schemas"], json!(["pob2/1"]));
     assert_eq!(c["transport"], "stdio");
-    assert_eq!(c["features"], json!([]));
+    assert!(c["features"].as_array().unwrap().iter().any(|f| f == "tree_layout"), "{c}");
     let methods: Vec<&str> = c["methods"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
-    for m in ["capabilities", "hello", "ping", "load", "info", "inspect", "groups", "builds", "drop", "selftest", "schema", "shutdown"] {
+    for m in ["capabilities", "hello", "ping", "load", "info", "inspect", "groups", "builds", "drop", "selftest", "schema", "shutdown", "summary", "tree_layout", "tree_state", "node_detail"] {
         assert!(methods.contains(&m), "{m}");
     }
     assert_eq!(result(&s.call(json!({ "id": 2, "method": "hello" })))["protocol"], "pob2-rpc/1");
@@ -391,11 +391,12 @@ fn stdio_server_phase0_session() {
     let imp = s.call(json!({ "id": 19, "method": "load", "params": { "xml": POE1 } }));
     assert_eq!(err_code(&imp), "import");
     assert_eq!(imp["error"]["data"]["code"], "import.poe1_build");
-    let unsup = s.call(json!({ "id": 20, "method": "summary" }));
-    assert_eq!(err_code(&unsup), "unsupported");
-    let gated = s.call(json!({ "id": 21, "method": "tree_layout" }));
-    assert_eq!(err_code(&gated), "unsupported");
-    assert_eq!(gated["error"]["data"]["feature"], "tree_layout");
+    // Phase 1 methods are served; later-phase methods stay `unsupported`.
+    let summary = s.call(json!({ "id": 20, "method": "summary", "params": { "build": "b1" } }));
+    assert_eq!(result(&summary)["player"]["Life"].as_f64(), Some(1747.0));
+    let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "0_5" } }));
+    assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
+    assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "whatif" }))), "unsupported");
     assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open" }))), "unsupported");
     assert_eq!(err_code(&s.call(json!({ "id": 23, "method": "frobnicate" }))), "no_method");
     s.send_raw("this is not json\n");
@@ -535,9 +536,14 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     assert_eq!(ws.call(&json!({ "id": 6, "method": "capabilities" })).unwrap()["result"]["transport"], "loopback-ws");
     ws.close().unwrap();
     let mut ws = client::ws_connect(addr, &format!("/ws?token={token}"), &[("Origin", &same)]).unwrap().unwrap();
-    let r = ws.call(&json!([{ "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }])).unwrap();
+    let r = ws.call(&json!([{ "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }, { "id": 81, "method": "whatif" }, { "id": 82, "method": "nodepower" }])).unwrap();
     assert_eq!(r[0]["result"]["builds"][0]["build_id"], "b1", "listeners share builds");
-    assert_eq!(r[1]["error"]["code"], "unsupported");
+    // Phase 1: `summary` is served on the shared moonlaif build.
+    let player = &result(&r[1])["player"];
+    assert_eq!((player["Life"].as_f64(), player["EnergyShield"].as_f64(), player["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)), "{player}");
+    // Later-phase methods stay `unsupported`.
+    assert_eq!(err_code(&r[2]), "unsupported");
+    assert_eq!(err_code(&r[3]), "unsupported");
     // Large frame (>64 KiB, 8-byte length form) round-trips.
     let l = ws.call(&json!({ "id": 9, "method": "load", "params": { "json": moonlaif(), "name": "again" } })).unwrap();
     assert_eq!(l["result"]["build_id"], "b2");
@@ -696,7 +702,7 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 7);
+    assert_eq!(v["passed"], 8);
     assert_eq!(v["platform"]["os"], std::env::consts::OS);
     let (code, out, _) = run_raw(&["--selftest", "--pack", "/no/such.pack"], None);
     assert_eq!(code, 1);

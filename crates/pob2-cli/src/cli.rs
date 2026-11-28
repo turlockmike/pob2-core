@@ -14,10 +14,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub const USAGE: &str = "\
-pob2 — Path of Building 2 engine CLI (Phase 0)
+pob2 — Path of Building 2 engine CLI (Phase 1)
 
 usage:
   pob2 info BUILD | inspect BUILD | groups BUILD     one-shot queries (BUILD: file path or - for stdin)
+  pob2 summary BUILD [--config k=v]... [--preset mapping|boss|pinnacle|uber] [--weapon-set 1|2] [--fields a,b]
+                                                     pools, attributes, defences and resistances (CAP-11 §6.4)
+  pob2 tree-layout [VERSION]                         passive tree geometry (default: the pack's latest tree)
   pob2 pack list | pack which                        discovered Data Packs / the pack that would be used
   pob2 schema [TYPE|METHOD]                          JSON Schema of the wire types
   pob2 serve [--stdio] [--socket PATH] [--http 127.0.0.1:PORT] [--allow-origin ORIGIN]...
@@ -68,6 +71,11 @@ pub struct Args {
     pub report: Option<PathBuf>,
     pub no_open: bool,
     pub port: Option<u16>,
+    /// `--config k=v` (repeatable), in order.
+    pub config: Vec<(String, String)>,
+    pub preset: Option<String>,
+    pub weapon_set: Option<u8>,
+    pub fields: Option<Vec<String>>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -89,6 +97,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         report: None,
         no_open: false,
         port: None,
+        config: Vec::new(),
+        preset: None,
+        weapon_set: None,
+        fields: None,
         help: false,
         version: false,
         selftest: false,
@@ -136,6 +148,22 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--report" => a.report = Some(PathBuf::from(value("--report")?)),
             "--no-open" => a.no_open = true,
             "--port" => a.port = Some(value("--port")?.parse().map_err(|_| "--port needs a number 0-65535".to_owned())?),
+            "--config" => {
+                let kv = value("--config")?;
+                match kv.split_once('=') {
+                    Some((k, v)) if !k.is_empty() => a.config.push((k.to_owned(), v.to_owned())),
+                    _ => return Err(format!("--config {kv}: expected k=v")),
+                }
+            }
+            "--preset" => a.preset = Some(value("--preset")?),
+            "--weapon-set" => {
+                a.weapon_set = match value("--weapon-set")?.as_str() {
+                    "1" => Some(1),
+                    "2" => Some(2),
+                    other => return Err(format!("--weapon-set {other}: expected 1 or 2")),
+                }
+            }
+            "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,
@@ -167,6 +195,8 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     let Some(cmd) = args.pos.first().cloned() else { return usage("missing command") };
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
+        "summary" => summary_cmd(&args, started),
+        "tree-layout" => tree_layout_cmd(&args, started),
         "pack" => pack_cmd(&args, started),
         "schema" => schema_cmd(&args, started),
         "serve" => serve_cmd(&args, started),
@@ -251,6 +281,17 @@ fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
         Err(e) => return bad_input(&e),
     };
     let r = (|| -> Result<Value, ErrorObject> {
+        if cmd == "inspect" {
+            // Through the engine: item lines, parse status and computed values need the rules.
+            let engine = engine_for(args, started)?;
+            engine.load(&text, None)?;
+            let mut v = engine.call("inspect", json!({}))?;
+            if let Value::Object(m) = &mut v {
+                m.remove("build_id");
+                m.remove("snapshot_id");
+            }
+            return Ok(v);
+        }
         let chosen = discover(args)?;
         let pack = &chosen.pack;
         let t0 = Instant::now();
@@ -258,11 +299,68 @@ fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
         let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let hash = Some(pack.pack_hash());
         let v = match cmd {
-            "info" => serde_json::to_value(build::info(&doc, Identity::default(), load_ms, hash)),
-            "inspect" => serde_json::to_value(build::inspect(&doc, Identity::default(), hash)),
+            "info" => serde_json::to_value(build::info_in(&doc, Identity::default(), load_ms, pack)),
             _ => serde_json::to_value(build::groups(&doc, Identity::default(), hash)),
         };
         v.map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))
+    })();
+    emit_result(r, args, started)
+}
+
+/// Summary params of the `summary` command flags.
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
+pub fn summary_params(args: &Args) -> SummaryParams {
+    let config: std::collections::BTreeMap<String, Value> = args
+        .config
+        .iter()
+        .map(|(k, v)| {
+            let jv = match crate::calc::coerce_config(v) {
+                pob2_model::ConfigValue::Bool(b) => json!(b),
+                pob2_model::ConfigValue::Number(n) => json!(n),
+                pob2_model::ConfigValue::String(s) => json!(s),
+            };
+            (k.clone(), jv)
+        })
+        .collect();
+    SummaryParams {
+        config: (!config.is_empty()).then_some(config),
+        preset: args.preset.clone(),
+        weapon_set: args.weapon_set,
+        fields: args.fields.clone(),
+        ..Default::default()
+    }
+}
+
+/// `pob2 summary BUILD`: load into a one-shot engine and print the CAP-11 §6.4 summary.
+// @spec CAP-11#6.2, CAP-11#6.4
+fn summary_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage("summary needs exactly one BUILD") };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<SummaryResult, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut s = engine.summary_of(None, &summary_params(args))?;
+        s.identity = Identity::default();
+        Ok(s)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 tree-layout [VERSION]`: the CAP-11 §5.3 layout (no rules needed).
+// @spec CAP-11#6.2, CAP-11#5.3
+fn tree_layout_cmd(args: &Args, started: Instant) -> i32 {
+    if args.pos.len() > 2 {
+        return usage("tree-layout takes at most one VERSION");
+    }
+    let r = (|| -> Result<TreeLayoutResult, ErrorObject> {
+        let chosen = discover(args)?;
+        let pack = &chosen.pack;
+        let version = args.pos.get(1).cloned().unwrap_or_else(|| pack.header().latest_tree_version.clone());
+        let view = pob2_tree::tree_layout(pack, &version).map_err(|d| ErrorObject::not_found(d.message.clone()).with_data(json!({ "diagnostic": d, "tree_version": version })))?;
+        Ok(TreeLayoutResult::from_view(view, Some(pack.pack_hash())))
     })();
     emit_result(r, args, started)
 }
@@ -343,7 +441,7 @@ fn selftest(args: &Args, started: Instant) -> i32 {
 fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject> {
     let c = discover(args)?;
     let workers = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
-    let opts = EngineOptions { pack_path: Some(c.path.display().to_string()), pack_step: Some(c.step.to_owned()), started, workers };
+    let opts = EngineOptions { pack_path: Some(c.path.display().to_string()), pack_step: Some(c.step.to_owned()), started, workers, rules_dir: None };
     Ok(Arc::new(Engine::new(Arc::new(c.pack), opts)))
 }
 
@@ -392,6 +490,7 @@ fn serve_cmd(args: &Args, started: Instant) -> i32 {
         Ok(e) => e,
         Err(e) => return emit_result::<Value>(Err(e), args, started),
     };
+    engine.warm_up();
     let opts = ServeOptions {
         stdio: args.stdio || (args.socket.is_none() && http.is_none()),
         socket: args.socket.clone(),
@@ -446,6 +545,7 @@ fn ui_cmd(args: &Args, started: Instant) -> i32 {
         Ok(e) => e,
         Err(e) => return emit_result::<Value>(Err(e), args, started),
     };
+    engine.warm_up();
     for (path, text) in &texts {
         if let Err(e) = engine.load(text, None) {
             let e = ErrorObject { data: Some(json!({ "build": path, "import": e.data })), ..e };
@@ -489,6 +589,19 @@ mod tests {
         assert_eq!(a.pos, vec!["ui", "-"]);
         assert_eq!(a.port, Some(0));
         assert_eq!(a.allow_origin, vec!["http://localhost:5173"]);
+    }
+
+    // @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
+    #[test]
+    fn summary_flags_become_summary_params() {
+        let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--fields", "Life, Mana"]).unwrap();
+        let s = summary_params(&a);
+        let c = s.config.unwrap();
+        assert_eq!((c["enemyIsBoss"].clone(), c["resistancePenalty"].clone(), c["x"].clone()), (json!("Pinnacle"), json!(0.0), json!(true)));
+        assert_eq!((s.preset.as_deref(), s.weapon_set), (Some("boss"), Some(2)));
+        assert_eq!(s.fields, Some(vec!["Life".to_owned(), "Mana".to_owned()]));
+        assert!(p(&["--config", "novalue"]).is_err());
+        assert!(p(&["--weapon-set", "3"]).is_err());
     }
 
     // @spec CAP-11#6.2, CAP-11#6.3

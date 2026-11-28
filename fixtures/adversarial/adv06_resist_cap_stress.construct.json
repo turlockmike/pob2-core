@@ -1,0 +1,42 @@
+{
+  "id": "adv06_resist_cap_stress",
+  "log": [
+    {
+      "id": 14394,
+      "mode": 0,
+      "name": "Armour and Evasion",
+      "op": "alloc"
+    },
+    {
+      "id": 35743,
+      "mode": 0,
+      "name": "Saqawal's Hide",
+      "op": "alloc"
+    },
+    {
+      "id": 50124,
+      "mode": 0,
+      "name": "Armour and Evasion",
+      "op": "alloc"
+    },
+    {
+      "base": "Fur Plate",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Ruby Ring",
+      "id": 2,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Amethyst Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 2"
+    }
+  ],
+  "recipe_sha256": "c037f1d3495cbda86d930876fd7dafdc7f11e12b560de7376746ef4867f7919d"
+}

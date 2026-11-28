@@ -84,9 +84,35 @@ export interface BuildInfo extends ResultBase, BuildIdentity {
 
 export type LoadResult = BuildInfo;
 
+/** One item modifier line with its scope and CAP-03 parse status (Phase 1 inspect). */
+export interface ItemLine {
+  text: string;
+  /** `local` lines modify the item itself; `global` lines feed the actor's ModDB. */
+  scope?: 'local' | 'global' | (string & {});
+  kind?: 'implicit' | 'explicit' | 'rune' | 'enchant' | 'corrupted' | (string & {});
+  parse_status?: 'parsed' | 'partial' | 'unparsed' | (string & {});
+}
+
+/** An equipped item as `inspect` reports it; Phase 1 adds lines, computed local values and runes. */
+export interface InspectItem {
+  slot: string;
+  name?: string;
+  base?: string;
+  status?: string;
+  weapon_set?: 0 | 1 | 2;
+  lines?: ItemLine[];
+  /** Engine-computed local values (defences, Spirit, weapon damage/speed/crit), verbatim. */
+  computed?: Record<string, number | null>;
+  runes?: Array<{ index: number; name: string; status?: string; lines?: ItemLine[] }>;
+  active?: boolean;
+  [key: string]: unknown;
+}
+
 /** `inspect`: items, runes, gems, tree allocation, config with resolution status per id. Shape grows by phase. */
 export interface InspectResult extends ResultBase, BuildIdentity {
-  items?: unknown[];
+  items?: InspectItem[];
+  flasks?: InspectItem[];
+  charms?: InspectItem[];
   runes?: unknown[];
   gems?: unknown[];
   tree?: unknown;
@@ -144,6 +170,14 @@ export interface ClientOptions {
   autoConnect?: boolean;
   fetch?: typeof fetch;
   WebSocket?: typeof WebSocket;
+  /** Persistent store for content-addressed `tree_layout` results (e.g. a localStorage wrapper). */
+  layoutStore?: LayoutStore | null;
+}
+
+/** Synchronous key/value store the SDK uses to persist `tree_layout` by `layout_hash` (CAP-11 §5.5). */
+export interface LayoutStore {
+  get(key: string): unknown;
+  set(key: string, value: unknown): void;
 }
 
 export interface BatchCall { method: string; params?: Record<string, unknown> }
@@ -172,6 +206,110 @@ export declare function makeDiagnostic(code: string, severity: Severity, subject
 export declare function parseVersionTag(tag: unknown): { name: string; major: number } | null;
 export declare function checkCompatibility(caps: unknown): Pob2Error | null;
 
+// ---- CAP-11 §5.3 UI-ready primitives (Phase 1 / CAP-13 M1) ----
+
+/** Alloc mode for path distances: 0 = both weapon sets, 1 = Weapon Set I, 2 = Weapon Set II. */
+export type AllocMode = 0 | 1 | 2;
+
+export interface TreeLayoutNode {
+  id: number;
+  name: string;
+  /** Open enum: `normal` | `notable` | `keystone` | `jewel_socket` | `class_start` | `mastery` | … */
+  type: string;
+  x: number;
+  y: number;
+  group?: number;
+  orbit?: number;
+  orbit_index?: number;
+  ascendancy?: string;
+  class_start?: string | boolean;
+  icon_key?: string;
+  is_jewel_socket?: boolean;
+  is_attribute?: boolean;
+}
+
+export interface TreeArc { cx: number; cy: number; r: number; from_angle: number; to_angle: number }
+export interface TreeEdge { a: number; b: number; kind: 'line' | 'arc'; arc?: TreeArc }
+
+export interface TreeLayout extends ResultBase {
+  tree_version: string;
+  /** Content address: f(pack hash, tree version). */
+  layout_hash: string;
+  bounds?: { min_x: number; min_y: number; max_x: number; max_y: number };
+  nodes: TreeLayoutNode[];
+  edges: TreeEdge[];
+  groups?: Array<{ id: number; x: number; y: number; orbits: number[] }>;
+  ascendancies?: Array<{ name: string; origin_offset?: unknown; bounds?: unknown }>;
+  classes?: Array<{ name: string; start_node: number }>;
+}
+
+export type NodeSource = 'allocated' | 'granted' | 'instilled' | 'jewel' | 'class_start' | (string & {});
+
+export interface TreeStateNode {
+  id: number;
+  allocated: boolean;
+  weapon_set: 0 | 1 | 2;
+  source?: NodeSource;
+  attribute_choice?: string;
+  reachable?: boolean;
+  dist?: number | null;
+  path_cost?: number | null;
+}
+
+export interface TreePoints { normal?: number; ascendancy?: number; secondary?: number; ws1?: number; ws2?: number; available?: number }
+
+export interface TreeState extends ResultBase, BuildIdentity {
+  nodes: TreeStateNode[];
+  points: TreePoints;
+  jewels?: Array<{ socket: number; item: unknown }>;
+}
+
+export type ParseStatus = 'parsed' | 'partial' | 'unparsed' | (string & {});
+
+export interface NodeStatLine { line: string; parse_status: ParseStatus; mods?: unknown[] }
+
+export interface NodeDetail extends ResultBase, BuildIdentity {
+  id: number;
+  name: string;
+  type?: string;
+  stats: NodeStatLine[];
+  effective_stats?: Array<string | NodeStatLine>;
+  path: number[];
+  path_cost: number | null;
+  orphans_if_removed: number[];
+}
+
+export interface TreeStateParams { revision?: number; mode?: AllocMode; session?: string; [key: string]: unknown }
+export interface NodeDetailParams { build?: string; revision?: number; mode?: AllocMode; session?: string; [key: string]: unknown }
+
+// ---- CAP-11 §6.4 summary ----
+
+export interface PlayerSummary {
+  TotalEHP?: number | null; Life?: number | null; LifeUnreserved?: number | null; Mana?: number | null; ManaUnreserved?: number | null;
+  EnergyShield?: number | null; Armour?: number | null; Evasion?: number | null; Spirit?: number | null; PhysicalDamageReduction?: number | null;
+  FireResist?: number | null; ColdResist?: number | null; LightningResist?: number | null; ChaosResist?: number | null;
+  BlockChance?: number | null; SpellBlockChance?: number | null; EffectiveMovementSpeedMod?: number | null;
+  Str?: number | null; Dex?: number | null; Int?: number | null;
+  TotalDPS?: number | null; CombinedDPS?: number | null; FullDPS?: number | null;
+  [key: string]: number | null | undefined;
+}
+
+export interface MinionSummary { type?: string; [key: string]: number | string | null | undefined }
+export interface FullDpsRow { name: string; part?: string; dps: number | null; count?: number; source?: string }
+
+export interface SummaryParams { main?: number | string; fulldps?: string; config?: Record<string, unknown>; preset?: string; fields?: string[]; [key: string]: unknown }
+
+export interface Summary extends ResultBase, BuildIdentity {
+  build?: { source?: string; load_ms?: number; class?: string; ascendancy?: string; level?: number; treeVersion?: string; allocatedNodes?: number; mainSocketGroup?: number; mainSkill?: string };
+  player: PlayerSummary;
+  minion?: MinionSummary;
+  fullDPS?: FullDpsRow[];
+  infernalLegionIgniteDPS?: number | null;
+  unparsed_count?: number;
+  unsupported_hooks?: unknown[];
+  config?: { preset?: string; context_hash?: string; overrides?: unknown };
+}
+
 type P = Record<string, unknown>;
 
 export declare class Pob2Client {
@@ -189,6 +327,8 @@ export declare class Pob2Client {
   supports(method: string): boolean;
   latestSnapshot(buildId: string): string | undefined;
   latestRevision(session: string): number | undefined;
+  /** Cached `tree_layout` by `layout_hash` (memory, then `layoutStore`). */
+  cachedLayout(layoutHash: string): TreeLayout | undefined;
 
   call<T = unknown>(method: string, params?: P, opts?: CallOptions): Promise<T>;
   batch(calls: BatchCall[], opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<BatchOutcome[]>;
@@ -208,7 +348,8 @@ export declare class Pob2Client {
   selftest(opts?: CallOptions): Promise<SelftestResult>;
 
   // Later phases: reject with `unsupported` unless advertised in capabilities.methods / features.
-  summary(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  summary(build?: string | null, params?: SummaryParams, opts?: CallOptions): Promise<Summary>;
+  summary(params: SummaryParams & { build?: string }, opts?: CallOptions): Promise<Summary>;
   evaluate(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   setMain(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   setFulldps(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
@@ -226,9 +367,11 @@ export declare class Pob2Client {
   upgrade(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
   schema(type?: string, opts?: CallOptions): Promise<ResultBase>;
-  treeLayout(treeVersion: string, opts?: CallOptions): Promise<ResultBase & { layout_hash: string }>;
-  treeState(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  nodeDetail(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /** Cached by `(pack_hash, tree_version)` → `layout_hash`; `refresh: true` bypasses the cache. */
+  treeLayout(treeVersion: string, opts?: CallOptions & { refresh?: boolean }): Promise<TreeLayout>;
+  treeState(build?: string | null, params?: TreeStateParams, opts?: CallOptions): Promise<TreeState>;
+  treeState(params: TreeStateParams & { build?: string }, opts?: CallOptions): Promise<TreeState>;
+  nodeDetail(node: number | string, params?: NodeDetailParams, opts?: CallOptions): Promise<NodeDetail>;
   hoverDelta(params: P & { coalesce?: string }, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   heatmap(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   sessionOpen(build: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;

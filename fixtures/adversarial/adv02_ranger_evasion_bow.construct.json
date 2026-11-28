@@ -1,0 +1,72 @@
+{
+  "id": "adv02_ranger_evasion_bow",
+  "log": [
+    {
+      "id": 31409,
+      "mode": 0,
+      "name": "Evasion",
+      "op": "alloc"
+    },
+    {
+      "id": 50437,
+      "mode": 0,
+      "name": "Evasion",
+      "op": "alloc"
+    },
+    {
+      "id": 35987,
+      "mode": 0,
+      "name": "Blur",
+      "op": "alloc"
+    },
+    {
+      "id": 29843,
+      "mode": 0,
+      "name": "Evasion and Reduced Movement Penalty",
+      "op": "alloc"
+    },
+    {
+      "id": 20831,
+      "mode": 0,
+      "name": "Catlike Agility",
+      "op": "alloc"
+    },
+    {
+      "id": 48585,
+      "mode": 0,
+      "name": "Evasion and Reduced Movement Penalty",
+      "op": "alloc"
+    },
+    {
+      "base": "Shortbow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Broadhead Quiver",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Quilted Vest",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Laced Boots",
+      "id": 4,
+      "op": "item",
+      "slot": "Boots"
+    },
+    {
+      "base": "Felt Cap",
+      "id": 5,
+      "op": "item",
+      "slot": "Helmet"
+    }
+  ],
+  "recipe_sha256": "2eeb49b22417cfccc8c0a792c6b589a2cdaa9a12c99e5553996de450165a3f44"
+}

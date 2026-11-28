@@ -1,0 +1,24 @@
+{
+  "id": "adv10_moddb_more_rounding",
+  "log": [
+    {
+      "id": 55807,
+      "mode": 0,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 6686,
+      "mode": 0,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "base": "Iron Cuirass",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    }
+  ],
+  "recipe_sha256": "1a528873f190c5c06f8d91e8af7ec77cdcf4c6b3ffbe6d3aedc3d1efc9106650"
+}

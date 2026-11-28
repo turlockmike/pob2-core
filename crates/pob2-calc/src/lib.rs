@@ -1,0 +1,52 @@
+//! pob2-calc — the deterministic calculation engine (docs/specs/CAP-05, CAP-10, CAP-08).
+//!
+//! Phase 1 scope:
+//! - [`item`] / [`equipment`] (CAP-05): slot resolution for the active weapon set, PoB2-exact
+//!   local item math (weapon, armour, flask, charm, Spirit, requirements), Runes / Soul Cores /
+//!   Idols / Abyssal Eyes by slot category, bonded lines, item counters, special-item hooks and
+//!   non-destructive hypothetical swaps.
+//! - [`config`] (CAP-10): `ConfigContext` from the pack's config schema, BuildDoc inputs,
+//!   placeholders, quest rewards (incl. the GGG `quest_stats` import) and custom modifier lines;
+//!   resistance penalty, boss presets and per-query overrides that never mutate the BuildDoc.
+//! - [`perform`] / [`defence`] (CAP-08 stages 4, 5, 15, 18): class base stats, attributes,
+//!   flasks & charms, Life / Mana / Spirit / Energy Shield pools, Armour, Evasion, block,
+//!   resistances and movement speed, with PoB2's rounding at the same pipeline points.
+//!
+//! - [`inspect`]: item lines (local / global, parse status) and computed local values for the
+//!   CAP-13 items view.
+//! - [`phase1`]: the end-to-end pipeline [`evaluate_build_phase1`] (config → effective tree →
+//!   equipment → pools / defences) and the CAP-04 adapter [`tree_input`].
+//!
+//! Tree input arrives through the self-contained [`tree::TreeInput`]; [`phase1::tree_input`]
+//! fills it from a `pob2_tree::EffectiveTree`.
+
+pub mod config;
+pub mod constants;
+pub mod defence;
+pub mod equipment;
+pub mod inspect;
+pub mod item;
+pub mod modjson;
+pub mod perform;
+pub mod phase1;
+pub mod tree;
+
+pub use pob2_data as data;
+pub use pob2_model as model;
+pub use pob2_mods as mods;
+pub use pob2_tree as tree_crate;
+
+pub use config::{ConfigContext, ConfigOverrides, ConfigValueIn};
+pub use constants::{ClassBase, GameData};
+pub use equipment::{equipment_state, equipment_state_parsed, parse_build_items, EquipContext, EquipmentOptions, EquipmentState, ParsedItemTable};
+pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requirements};
+pub use perform::{evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result};
+pub use phase1::{evaluate_build_phase1, passive_catalog, tree_input, BuildEvaluation, BuildOptions, TreeData};
+pub use tree::{NodeInput, TreeInput};
+
+/// Capability id used in diagnostics raised by the item code.
+pub(crate) const CAP05: &str = "CAP-05";
+/// Capability id used in diagnostics raised by the config code.
+pub(crate) const CAP10: &str = "CAP-10";
+/// Capability id used in diagnostics raised by the calculation pipeline.
+pub(crate) const CAP08: &str = "CAP-08";

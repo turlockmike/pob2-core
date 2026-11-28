@@ -36,6 +36,27 @@ pub fn info(doc: &BuildDoc, identity: Identity, load_ms: f64, pack_hash: Option<
     }
 }
 
+/// Allocated passive nodes as PoB counts them (`info.allocatedNodes`): BuildDoc nodes present in
+/// the pack's tree for `doc.tree_version`, minus the class / ascendancy start nodes a PoB XML lists
+/// in `Spec@nodes` (GGG JSON never lists them). Falls back to every BuildDoc node when the tree
+/// version is not in the pack.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-02#4
+pub fn allocated_nodes(doc: &BuildDoc, pack: &pob2_data::Pack) -> u32 {
+    use pob2_data::model::NodeKind;
+    let Some(tree) = pack.tree(&doc.tree_version) else { return doc.passives.allocated_count() as u32 };
+    let counted = |h: &u32| tree.nodes.binary_search_by_key(h, |n| n.hash).is_ok_and(|i| !matches!(tree.nodes[i].kind, NodeKind::ClassStart | NodeKind::AscendancyStart));
+    doc.passives.nodes.keys().filter(|h| counted(h)).count() as u32
+}
+
+/// [`info`] resolved against the Data Pack the build was imported with: `pack_hash` set and
+/// `allocatedNodes` counted by [`allocated_nodes`] (the v0 / oracle count).
+// @spec CAP-11#6.2, CAP-11#7.2
+pub fn info_in(doc: &BuildDoc, identity: Identity, load_ms: f64, pack: &pob2_data::Pack) -> InfoResult {
+    let mut i = info(doc, identity, load_ms, Some(pack.pack_hash()));
+    i.allocated_nodes = allocated_nodes(doc, pack);
+    i
+}
+
 /// `groups` for `doc` (oracle shape: `label`/`slot` are `""` when absent).
 // @spec CAP-11#6.2, CAP-11#7.2
 pub fn groups(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> GroupsResult {
@@ -91,6 +112,11 @@ pub fn inspect(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> I
             base: item.base_name.clone(),
             rarity: Some(item.rarity.as_str().to_owned()),
             status: ResolutionStatus::all(parts),
+            weapon_set: None,
+            active: None,
+            lines: None,
+            computed: None,
+            runes: None,
         });
     };
     if let Some(set) = doc.active_item_set() {
@@ -161,6 +187,8 @@ pub fn inspect(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> I
         pack_hash: pack_hash.map(str::to_owned),
         identity,
         items,
+        flasks: None,
+        charms: None,
         runes,
         gems,
         tree,

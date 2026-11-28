@@ -1,0 +1,72 @@
+{
+  "id": "adv03_sorceress_ci_es",
+  "log": [
+    {
+      "id": 56349,
+      "mode": 0,
+      "name": "Chaos Inoculation",
+      "op": "alloc"
+    },
+    {
+      "id": 2254,
+      "mode": 0,
+      "name": "Pure Energy",
+      "op": "alloc"
+    },
+    {
+      "id": 10552,
+      "mode": 0,
+      "name": "Stun Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 703,
+      "mode": 0,
+      "name": "Stun Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 14666,
+      "mode": 0,
+      "name": "Stun and Ailment Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Beaded Circlet",
+      "id": 2,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Stitched Gloves",
+      "id": 3,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Withered Wand",
+      "id": 4,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Crystal Focus",
+      "id": 5,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Lapis Amulet",
+      "id": 6,
+      "op": "item",
+      "slot": "Amulet"
+    }
+  ],
+  "recipe_sha256": "7c35d604033f9c657974c5f005b1e111684104a284ed233264e9c3c97f242375"
+}

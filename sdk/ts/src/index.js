@@ -155,6 +155,10 @@ export class Pob2Client {
     this._identity = new Map();
     this._coalesce = new Map();
     this._listeners = new Map();
+    this._layouts = new Map();
+    this._layoutIndex = new Map();
+    this._layoutInflight = new Map();
+    this._layoutStore = opts.layoutStore ?? null;
     this._ws = null;
     this._wsOpening = null;
     this._connecting = null;
@@ -626,8 +630,15 @@ export class Pob2Client {
 
   // ---- later-phase methods (gated on capabilities.methods / features) -----
 
-  // @spec CAP-11#7.2
-  summary(params = {}, opts) { return this.call('summary', params, opts); }
+  /**
+   * CAP-11 §6.4 summary of `build` (default: the server's last build). `params` adds v0 flags
+   * (`main`, `fulldps`, `config`, `preset`, `fields`). A params object as the first argument is accepted.
+   */
+  // @spec CAP-11#6.4, CAP-11#7.2
+  summary(build, params, opts) {
+    const a = buildArgs(build, params, opts);
+    return this.call('summary', a.params, a.opts);
+  }
   // @spec CAP-11#7.2
   evaluate(params = {}, opts) { return this.call('evaluate', params, opts); }
   // @spec CAP-11#7.2
@@ -662,12 +673,99 @@ export class Pob2Client {
   cancel(id, opts) { return this.call('cancel', { id }, opts); }
   // @spec CAP-11#7.2
   schema(type, opts) { return this.call('schema', type === undefined ? {} : { type }, opts); }
+  /**
+   * `tree_layout` for `treeVersion`, cached by content address (CAP-11 §5.5): the version index is keyed
+   * by `(pack_hash, tree_version)` and layouts by `layout_hash`, in memory and in the optional
+   * `layoutStore`. Concurrent calls share one request. `opts.refresh` bypasses the cache.
+   */
+  // @spec CAP-11#5.3, CAP-11#5.5
+  async treeLayout(treeVersion, opts = {}) {
+    if (typeof treeVersion !== 'string' || !treeVersion) {
+      throw new Pob2Error('bad_args', 'treeLayout needs a tree version such as "0_5"', { method: 'tree_layout' });
+    }
+    if (!this.caps) {
+      if (!this.autoConnect) throw new Pob2Error('version', 'call connect() before other methods');
+      await this.connect();
+    }
+    const missing = this._unavailable('tree_layout');
+    if (missing) throw missing;
+    const key = `${this.caps.pack_hash ?? ''}|${treeVersion}`;
+    if (!opts.refresh) {
+      const hit = this._cachedLayoutFor(key);
+      if (hit) return hit;
+      const flying = this._layoutInflight.get(key);
+      if (flying) return flying;
+    }
+    const { refresh: _r, ...callOpts } = opts;
+    const p = this.call('tree_layout', { tree_version: treeVersion }, callOpts).then((layout) => {
+      if (layout && typeof layout.layout_hash === 'string' && layout.layout_hash) {
+        this._layouts.set(layout.layout_hash, layout);
+        this._layoutIndex.set(key, layout.layout_hash);
+        this._storeSet('idx:' + key, layout.layout_hash);
+        this._storeSet('layout:' + layout.layout_hash, layout);
+      }
+      return layout;
+    }).finally(() => { if (this._layoutInflight.get(key) === p) this._layoutInflight.delete(key); });
+    this._layoutInflight.set(key, p);
+    return p;
+  }
+
+  /** A cached `tree_layout` by `layout_hash` (memory, then `layoutStore`), or undefined. */
+  // @spec CAP-11#5.5
+  cachedLayout(layoutHash) {
+    const mem = this._layouts.get(layoutHash);
+    if (mem) return mem;
+    const stored = this._storeGet('layout:' + layoutHash);
+    if (stored && stored.layout_hash === layoutHash) { this._layouts.set(layoutHash, stored); return stored; }
+    return undefined;
+  }
+
+  // @spec CAP-11#5.5
+  _cachedLayoutFor(key) {
+    const hash = this._layoutIndex.get(key) ?? this._storeGet('idx:' + key);
+    if (typeof hash !== 'string') return undefined;
+    const layout = this.cachedLayout(hash);
+    if (layout) this._layoutIndex.set(key, hash);
+    return layout;
+  }
+
+  // @spec CAP-11#5.5
+  _storeGet(k) {
+    try { return this._layoutStore?.get(k) ?? undefined; } catch { return undefined; }
+  }
+
+  // @spec CAP-11#5.5
+  _storeSet(k, v) {
+    try { this._layoutStore?.set(k, v); } catch { /* storage full or blocked: memory cache still serves */ }
+  }
+
+  /**
+   * `tree_state` of `build` (default: last build): allocation, weapon_set, source, attribute_choice,
+   * reachable, dist, path_cost, points, jewels, diagnostics. `params`: `{revision?, mode?: 0|1|2, session?}`.
+   */
   // @spec CAP-11#5.3
-  treeLayout(treeVersion, opts) { return this.call('tree_layout', { tree_version: treeVersion }, opts); }
+  treeState(build, params, opts) {
+    const a = buildArgs(build, params, opts);
+    const bad = checkMode(a.params.mode, 'tree_state');
+    if (bad) return Promise.reject(bad);
+    return this.call('tree_state', a.params, a.opts);
+  }
+
+  /**
+   * `node_detail` for `node` (pack node id): stat lines with parse status, effective_stats, path,
+   * path_cost and orphans_if_removed. `params`: `{build?, mode?: 0|1|2, revision?, session?}`.
+   */
   // @spec CAP-11#5.3
-  treeState(params, opts) { return this.call('tree_state', params, opts); }
-  // @spec CAP-11#5.3
-  nodeDetail(params, opts) { return this.call('node_detail', params, opts); }
+  nodeDetail(node, params = {}, opts) {
+    if (node === undefined || node === null || node === '') {
+      return Promise.reject(new Pob2Error('bad_args', 'nodeDetail needs a node id', { method: 'node_detail' }));
+    }
+    const p = { node };
+    for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
+    const bad = checkMode(p.mode, 'node_detail');
+    if (bad) return Promise.reject(bad);
+    return this.call('node_detail', p, opts);
+  }
 
   /** `hover_delta`; with `params.coalesce`, a newer call with the same key aborts the older one locally too. */
   // @spec CAP-11#5.3
@@ -712,6 +810,25 @@ export class Pob2Client {
 
 // @spec CAP-11#7.2
 function buildParams(build) { return build === undefined || build === null ? {} : { build }; }
+
+/**
+ * `(build, params, opts)` → wire params. `build` is a build id (or absent); a plain object in its place
+ * is taken as the whole params object and the next argument as the call options.
+ */
+// @spec CAP-11#5.3, CAP-11#6.4
+function buildArgs(build, params, opts) {
+  if (build !== null && typeof build === 'object') return { params: { ...build }, opts: params };
+  const p = buildParams(build);
+  for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
+  return { params: p, opts };
+}
+
+/** Alloc mode must be 0, 1 or 2 (CAP-11 §5.3); rejected locally, nothing is sent. */
+// @spec CAP-11#5.3, CAP-11#9
+function checkMode(mode, method) {
+  if (mode === undefined || mode === 0 || mode === 1 || mode === 2) return null;
+  return new Pob2Error('bad_args', `${method}: mode must be 0, 1 or 2, got ${JSON.stringify(mode)}`, { method, data: { mode } });
+}
 
 // ---- CAP-12 §12 ParityReport validation ------------------------------------
 

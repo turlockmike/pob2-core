@@ -1,4 +1,4 @@
-//! JSON Schema of every Phase 0 request, result, notification and envelope type plus the
+//! JSON Schema of every Phase 0-1 request, result, notification and envelope type plus the
 //! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
 //!
 //! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
@@ -6,6 +6,7 @@
 
 use crate::params::*;
 use crate::parity::*;
+use crate::phase1::*;
 use crate::protocol::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -49,16 +50,19 @@ macro_rules! types {
 /// `report`, `shared`). Order is the document order.
 const TYPES: &[TypeEntry] = types! {
     "envelope" => [RpcRequest, RpcResponse, RpcError, RpcReply, RpcNotification, RpcId, ErrorObject, ErrorCode, CliError],
-    "params" => [EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams],
+    "params" => [EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams, SummaryParams, TreeLayoutParams, TreeStateParams, NodeDetailParams],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
         CancelResult, SchemaResult, SelftestResult, VersionInfo, ReadyRecord, BuildSummaryRef,
+        SummaryResult, TreeLayoutResult, TreeStateResult, NodeDetailResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
     "shared" => [
         Identity, Platform, Limits, PackInfo, ResolutionStatus, InspectItem, InspectRune, InspectGem, InspectTree,
         InspectConfig, GroupInfo, BuildListEntry, SelftestCheck, pob2_data::Diagnostic, pob2_data::Severity,
+        ItemLineInfo, InspectItemRune, NodeRef, SummaryConfig, TreeBounds, TreePoint, TreeLayoutNode, TreeArc, TreeEdge,
+        TreeGroup, TreeAscendancy, TreeClass, TreeStateNode, TreePoints, TreeJewel, NodeStatLine,
     ],
 };
 
@@ -76,6 +80,10 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("selftest", "EmptyParams", "SelftestResult"),
     ("cancel", "CancelParams", "CancelResult"),
     ("schema", "SchemaParams", "SchemaResult"),
+    ("summary", "SummaryParams", "SummaryResult"),
+    ("tree_layout", "TreeLayoutParams", "TreeLayoutResult"),
+    ("tree_state", "TreeStateParams", "TreeStateResult"),
+    ("node_detail", "NodeDetailParams", "NodeDetailResult"),
 ];
 
 /// Notification method → params type.

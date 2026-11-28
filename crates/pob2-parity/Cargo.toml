@@ -15,9 +15,11 @@ name = "pob2_parity"
 path = "src/lib.rs"
 
 [dependencies]
+pob2-calc.workspace = true
 pob2-cli.workspace = true
 pob2-data.workspace = true
 pob2-model.workspace = true
 pob2-sdk.workspace = true
+pob2-tree.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -1,6 +1,6 @@
 // Tiny zero-dependency mock of the pob2 loopback HTTP + WebSocket server (CAP-11 §7.1) for SDK/UI tests.
 // Usage: const srv = await startMockServer({ features: [], handlers: {...} }); ... await srv.close();
-// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N]
+// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1]
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -123,10 +123,161 @@ function withBuild(p, ctx, fn) {
   return fn(b);
 }
 
+// ---- Phase 1 / CAP-13 M1 fixtures (opt in with startMockServer({ m1: true })) -------------------
+
+/** Methods and features a Phase 1 server adds (CAP-11 §5.3, §6.4). */
+export const M1_METHODS = ['summary', 'tree_layout', 'tree_state', 'node_detail'];
+export const M1_FEATURES = ['tree_layout'];
+
+const Q = Math.PI / 2;
+
+/** A 20-node tree in pack units: every node type, line and arc edges, an ascendancy and a jewel socket. */
+export const M1_LAYOUT = {
+  tree_version: '0_5', layout_hash: 'layout-0_5-packmock0001',
+  bounds: { min_x: -1000, min_y: -700, max_x: 1200, max_y: 500 },
+  nodes: [
+    { id: 1, name: 'Witch', type: 'class_start', x: 0, y: 0, group: 1, orbit: 0, orbit_index: 0, class_start: 'Witch', icon_key: 'start', is_jewel_socket: false, is_attribute: false },
+    { id: 10, name: 'Intelligence', type: 'normal', x: 200, y: 0, group: 1, orbit: 1, orbit_index: 0, icon_key: 'int', is_jewel_socket: false, is_attribute: true },
+    { id: 11, name: 'Spell Damage', type: 'normal', x: 400, y: 0, group: 1, orbit: 2, orbit_index: 0, icon_key: 'spell', is_jewel_socket: false, is_attribute: false },
+    { id: 12, name: 'Arcane Focus', type: 'notable', x: 600, y: 0, group: 2, orbit: 2, orbit_index: 0, icon_key: 'arcane', is_jewel_socket: false, is_attribute: false },
+    { id: 13, name: 'Energy Shield', type: 'normal', x: 800, y: 200, group: 2, orbit: 2, orbit_index: 4, icon_key: 'es', is_jewel_socket: false, is_attribute: false },
+    { id: 14, name: 'Eldritch Battery', type: 'keystone', x: 800, y: 500, group: 3, orbit: 0, orbit_index: 0, icon_key: 'eb', is_jewel_socket: false, is_attribute: false },
+    { id: 15, name: 'Jewel Socket', type: 'jewel_socket', x: 0, y: 400, group: 4, orbit: 0, orbit_index: 0, icon_key: 'jewel', is_jewel_socket: true, is_attribute: false },
+    { id: 16, name: 'Minion Life', type: 'normal', x: -200, y: 0, group: 1, orbit: 1, orbit_index: 8, icon_key: 'minion', is_jewel_socket: false, is_attribute: false },
+    { id: 17, name: 'Lord of the Dead', type: 'notable', x: -400, y: 0, group: 1, orbit: 2, orbit_index: 8, icon_key: 'minion', is_jewel_socket: false, is_attribute: false },
+    { id: 18, name: 'Cast Speed', type: 'normal', x: 0, y: -300, group: 5, orbit: 0, orbit_index: 0, icon_key: 'cast', is_jewel_socket: false, is_attribute: false },
+    { id: 19, name: 'Attack Speed', type: 'normal', x: 0, y: -500, group: 5, orbit: 1, orbit_index: 0, icon_key: 'attack', is_jewel_socket: false, is_attribute: false },
+    { id: 20, name: 'Lich', type: 'normal', x: -900, y: -600, group: 9, orbit: 0, orbit_index: 0, ascendancy: 'Lich', icon_key: 'asc', is_jewel_socket: false, is_attribute: false },
+    { id: 21, name: 'Eternal Life', type: 'notable', x: -1000, y: -700, group: 9, orbit: 1, orbit_index: 0, ascendancy: 'Lich', icon_key: 'asc', is_jewel_socket: false, is_attribute: false },
+    { id: 22, name: 'Instilled Mana', type: 'notable', x: 1200, y: 0, group: 6, orbit: 0, orbit_index: 0, icon_key: 'mana', is_jewel_socket: false, is_attribute: false },
+    { id: 23, name: 'Mind over Matter', type: 'keystone', x: -800, y: 400, group: 7, orbit: 0, orbit_index: 0, icon_key: 'mom', is_jewel_socket: false, is_attribute: false },
+    { id: 24, name: 'Jewel Radius Life', type: 'normal', x: 100, y: 500, group: 4, orbit: 1, orbit_index: 3, icon_key: 'life', is_jewel_socket: false, is_attribute: false },
+  ],
+  edges: [
+    { a: 1, b: 10, kind: 'line' }, { a: 10, b: 11, kind: 'line' }, { a: 11, b: 12, kind: 'line' },
+    { a: 12, b: 13, kind: 'arc', arc: { cx: 600, cy: 200, r: 200, from_angle: -Q, to_angle: 0 } },
+    { a: 13, b: 14, kind: 'line' }, { a: 1, b: 15, kind: 'line' }, { a: 1, b: 16, kind: 'line' }, { a: 16, b: 17, kind: 'line' },
+    { a: 1, b: 18, kind: 'line' }, { a: 18, b: 19, kind: 'line' }, { a: 20, b: 21, kind: 'line' }, { a: 15, b: 24, kind: 'line' },
+  ],
+  groups: [{ id: 1, x: 0, y: 0, orbits: [0, 1, 2] }, { id: 2, x: 600, y: 200, orbits: [2] }],
+  ascendancies: [{ name: 'Lich', origin_offset: { x: -900, y: -600 }, bounds: { min_x: -1000, min_y: -700, max_x: -900, max_y: -600 } }],
+  classes: [{ name: 'Witch', start_node: 1 }],
+};
+
+// @spec CAP-11#5.3
+function m1TreeNodes(mode) {
+  const n = (id, allocated, weapon_set, source, extra = {}) => ({ id, allocated, weapon_set, source, reachable: true, dist: allocated ? 0 : null, path_cost: allocated ? 0 : null, ...extra });
+  return [
+    n(1, true, 0, 'class_start'), n(10, true, 0, 'allocated', { attribute_choice: 'Int' }), n(11, true, 0, 'allocated'), n(12, true, 0, 'allocated'),
+    n(13, false, 0, null, { dist: 1, path_cost: 1 }), n(14, false, 0, null, { dist: 2, path_cost: 2 }),
+    n(15, true, 0, 'allocated'), n(16, true, 2, 'allocated'), n(17, true, 2, 'allocated'), n(18, true, 1, 'allocated'),
+    n(19, false, 0, null, mode === 2 ? { reachable: false, dist: null, path_cost: null } : { dist: 1, path_cost: 1 }),
+    n(20, true, 0, 'allocated'), n(21, true, 0, 'allocated'), n(22, true, 0, 'instilled'), n(23, true, 0, 'granted'), n(24, true, 0, 'jewel'),
+    n(99999, true, 0, 'allocated', { reachable: false }),
+  ].map((x) => { if (x.source === null) delete x.source; return x; });
+}
+
+const M1_NODE_STATS = {
+  12: { stats: [
+    { line: '24% increased Spell Damage', parse_status: 'parsed', mods: [{ name: 'Damage', type: 'INC', value: 24, flags: 'Spell' }] },
+    { line: '+10 to Intelligence', parse_status: 'parsed', mods: [{ name: 'Int', type: 'BASE', value: 10 }] },
+    { line: 'Gain 5% of Damage as Extra Fire Damage while on Low Mana', parse_status: 'partial', mods: [{ name: 'DamageGainAsFire', type: 'BASE', value: 5 }] },
+  ] },
+  14: { stats: [
+    { line: 'Energy Shield protects Mana instead of Life', parse_status: 'parsed', mods: [{ name: 'EnergyShieldProtectsMana', type: 'FLAG', value: true }] },
+    { line: 'Your Arcane Whispers echo twice', parse_status: 'unparsed', mods: [] },
+  ] },
+};
+
+// @spec CAP-11#5.3
+function m1NodeDetail(id, mode) {
+  const node = M1_LAYOUT.nodes.find((x) => x.id === id);
+  if (!node) return null;
+  const st = M1_NODE_STATS[id] ?? { stats: [{ line: `+5 to ${node.name}`, parse_status: 'parsed', mods: [{ name: node.name, type: 'BASE', value: 5 }] }] };
+  const paths = { 13: [13], 14: [13, 14], 19: mode === 2 ? [] : [19] };
+  const orphans = { 10: [11, 12], 11: [12], 1: [], 16: [17], 18: [], 15: [24] };
+  const path = paths[id] ?? [];
+  return {
+    id, name: node.name, type: node.type, stats: st.stats,
+    effective_stats: st.stats.map((s) => s.line), path, path_cost: id in paths ? (path.length || null) : 0,
+    orphans_if_removed: orphans[id] ?? [],
+  };
+}
+
+/** CAP-11 §6.4 summary values for the mock build (not game-accurate; shapes and number kinds only). */
+export const M1_SUMMARY = {
+  player: {
+    TotalEHP: 18234.567891234, Life: 1503, LifeUnreserved: 1503, Mana: 2211, ManaUnreserved: 1011, EnergyShield: 4021, Armour: 312,
+    Evasion: 1207, Spirit: 245, PhysicalDamageReduction: 5.125, FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: -12,
+    BlockChance: 0, SpellBlockChance: 12.5, EffectiveMovementSpeedMod: 1.1, Str: 67, Dex: 89, Int: 412,
+    TotalDPS: 575.60316666667, TotalDotDPS: 0, CombinedDPS: 575.60316666667, FullDPS: 12345.678, FullDotDPS: null,
+  },
+  minion: { type: 'RaisedSkeletonWarriors', Life: 4012.5, EnergyShield: 0, Armour: 1450, Evasion: 300, FireResist: 30, ColdResist: 30, LightningResist: 30, ChaosResist: 0, CombinedDPS: 1234.25 },
+  fullDPS: [
+    { name: 'Frost Bomb', part: '', dps: 575.60316666667, count: 1, source: 'Frost Bomb' },
+    { name: 'Ignite', part: '', dps: 812.05, count: 1, source: 'Raise Spectre (Infernal Legion)' },
+  ],
+  infernalLegionIgniteDPS: 812.05,
+  unparsed_count: 3,
+  unsupported_hooks: [],
+  config: { preset: 'mapping', context_hash: 'ctx01', overrides: {} },
+};
+
+/** Phase 1 method implementations; `startMockServer({ m1: true })` layers them over the Phase 0 set. */
+export const M1_HANDLERS = {
+  tree_layout: (p) => (p.tree_version === '0_5' ? M1_LAYOUT : { error: { code: 'not_found', message: `no tree ${p.tree_version}` } }),
+  tree_state: (p, ctx) => withBuild(p, ctx, (b) => ({
+    build_id: b.id, snapshot_id: b.snapshot_id, nodes: m1TreeNodes(p.mode ?? 0),
+    points: { normal: 6, ascendancy: 2, secondary: 0, ws1: 1, ws2: 2, available: 3 },
+    jewels: [{ socket: 15, item: 'Grand Spectrum' }],
+    diagnostics: [
+      { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:99999', message: 'node 99999 is not in tree 0_5' },
+      { code: 'tree.weapon_set_imbalance', severity: 'warning', cap: 'CAP-04', subject: 'tree', message: 'Weapon Set I has 1 point, Weapon Set II has 2' },
+    ],
+  })),
+  node_detail: (p, ctx) => withBuild(p, ctx, (b) => {
+    const d = m1NodeDetail(Number(p.node), p.mode ?? 0);
+    if (!d) return { error: { code: 'not_found', message: `no node ${p.node}`, data: { diagnostic: 'tree.unknown_node' } } };
+    return { build_id: b.id, snapshot_id: b.snapshot_id, ...d };
+  }),
+  summary: (p, ctx) => withBuild(p, ctx, (b) => ({
+    build: { ...buildInfo(b), mainSkill: 'Frost Bomb' }, build_id: b.id, snapshot_id: b.snapshot_id, ...structuredClone(M1_SUMMARY),
+    diagnostics: [{ code: 'parse.unparsed_line', severity: 'warning', cap: 'CAP-03', subject: 'node:14', message: 'line not parsed: "Your Arcane Whispers echo twice"' }],
+  })),
+  inspect: (p, ctx) => withBuild(p, ctx, (b) => ({
+    build_id: b.id, snapshot_id: b.snapshot_id,
+    items: [
+      { slot: 'Weapon 1', name: 'Mystery Sceptre', base: 'Mystery Sceptre', status: 'unresolved', weapon_set: 1, lines: [{ text: 'Grants Skill: Purity of Fire', scope: 'global', kind: 'implicit', parse_status: 'unparsed' }] },
+      { slot: 'Weapon 2', name: 'Rattling Sceptre', base: 'Rattling Sceptre', status: 'resolved', weapon_set: 2,
+        lines: [{ text: '+40 to maximum Spirit', scope: 'local', kind: 'explicit', parse_status: 'parsed' }, { text: '18% increased Spirit', scope: 'local', kind: 'explicit', parse_status: 'parsed' }],
+        computed: { Spirit: 118 } },
+      { slot: 'Helmet', name: 'Doom Crown', base: 'Hubris Circlet', status: 'resolved',
+        lines: [
+          { text: '+120 to maximum Energy Shield', scope: 'local', kind: 'explicit', parse_status: 'parsed' },
+          { text: '+15% to Fire Resistance', scope: 'local', kind: 'rune', parse_status: 'parsed' },
+          { text: '+80 to maximum Life', scope: 'global', kind: 'explicit', parse_status: 'parsed' },
+          { text: '+1 to nothing', scope: 'global', kind: 'explicit', parse_status: 'unparsed' },
+          { text: '10% increased effect of Arcane Surge', scope: 'global', kind: 'explicit', parse_status: 'partial' },
+        ],
+        computed: { EnergyShield: 245, Armour: 0, Evasion: 0 },
+        runes: [{ index: 0, name: 'Greater Iron Rune', status: 'resolved', lines: [{ text: '+15% to Fire Resistance', scope: 'global', parse_status: 'parsed' }] }] },
+      { slot: 'Gloves', name: 'Grip', base: 'Gauze Wraps', status: 'resolved', lines: [{ text: '+25 to Evasion Rating', scope: 'local', parse_status: 'parsed' }], computed: { Evasion: 61.5 } },
+    ],
+    flasks: [{ slot: 'Flask 1', name: 'Ultimate Mana Flask', base: 'Ultimate Mana Flask', status: 'resolved', active: true, lines: [{ text: '50% increased Amount Recovered', scope: 'local', parse_status: 'parsed' }] }],
+    charms: [{ slot: 'Charm 1', name: 'Thawing Charm', base: 'Thawing Charm', status: 'resolved', active: false, lines: [{ text: 'Used when you become Frozen', scope: 'local', parse_status: 'parsed' }] }],
+    runes: [{ slot: 'Helmet', index: 0, name: 'Greater Iron Rune', status: 'resolved' }],
+    gems: [{ group: 8, id: 'Metadata/Items/Gems/SkillGemInfernalLegionSupportThree', name: 'Infernal Legion', status: 'resolved' }],
+    tree: { version: '0_5', allocated: 128, ws1: 4, ws2: 3, unknown: [99999] },
+    config: [{ var: 'enemyIsBoss', value: 'Pinnacle', status: 'resolved' }],
+    diagnostics: [MOCK_DIAGNOSTICS[1], { code: 'parse.unparsed_line', severity: 'info', cap: 'CAP-03', subject: 'item:Helmet', message: 'line not parsed: "+1 to nothing"' }],
+  })),
+};
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
 
 /**
  * Start the mock. Options: token, features[], capabilities{} (patched into the capabilities result),
+ * m1 (add the Phase 1 tree/summary methods, `tree_layout` feature and richer inspect),
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
@@ -134,7 +285,10 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
-  const handlers = { ...DEFAULT_HANDLERS, ...(opts.handlers ?? {}) };
+  if (opts.m1) {
+    opts = { ...opts, extraMethods: [...M1_METHODS, ...(opts.extraMethods ?? [])], features: opts.features ?? M1_FEATURES };
+  }
+  const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 ? M1_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -261,7 +415,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   })) : undefined;
   const srv = await startMockServer({
     staticDir: arg('--static'), port: Number(arg('--port') ?? 0), token: arg('--token'),
-    features: (arg('--features') ?? '').split(',').filter(Boolean),
+    features: arg('--features') ? arg('--features').split(',').filter(Boolean) : undefined,
+    m1: process.argv.includes('--m1'),
     report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : undefined,
     fixtures,
   });

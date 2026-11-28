@@ -1,6 +1,6 @@
 //! Shared helpers: repo paths, the real 0.5 pack, and a small JSON Schema validator covering
 //! the keywords `generate_schema` emits ($ref, type, properties, required,
-//! additionalProperties, items, anyOf, oneOf, enum, const, minimum).
+//! additionalProperties, items, anyOf, oneOf, enum, const, minimum, maximum).
 #![allow(dead_code)]
 
 use serde_json::Value;
@@ -90,7 +90,7 @@ pub fn check(doc: &Value, schema: &Value, v: &Value, path: &str, errs: &mut Vec<
     for k in s.keys() {
         let known = [
             "$ref", "type", "properties", "required", "additionalProperties", "items", "anyOf", "oneOf", "enum", "const",
-            "minimum", "format", "description", "default", "title", "$schema",
+            "minimum", "maximum", "format", "description", "default", "title", "$schema",
         ];
         assert!(known.contains(&k.as_str()) || k.starts_with("x-pob2-") || k == "$defs", "validator: unsupported keyword {k}");
     }
@@ -123,6 +123,11 @@ pub fn check(doc: &Value, schema: &Value, v: &Value, path: &str, errs: &mut Vec<
     if let (Some(m), Some(n)) = (s.get("minimum").and_then(Value::as_f64), v.as_f64()) {
         if n < m {
             errs.push(format!("{path}: {n} < minimum {m}"));
+        }
+    }
+    if let (Some(m), Some(n)) = (s.get("maximum").and_then(Value::as_f64), v.as_f64()) {
+        if n > m {
+            errs.push(format!("{path}: {n} > maximum {m}"));
         }
     }
     if let Some(alts) = s.get("anyOf").and_then(Value::as_array) {

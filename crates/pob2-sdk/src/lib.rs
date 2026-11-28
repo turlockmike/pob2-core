@@ -1,4 +1,4 @@
-//! pob2-sdk — the typed wire contract of pob2 (CAP-11 Phase 0; CAP-12 §12 ParityReport).
+//! pob2-sdk — the typed wire contract of pob2 (CAP-11 Phases 0-1; CAP-12 §12 ParityReport).
 //!
 //! Pure Rust, no network or GUI dependencies. Every type serializes deterministically
 //! (struct field order, `Vec` in document order, `BTreeMap` keyed maps), and every type the
@@ -9,18 +9,21 @@
 //! - [`protocol`]: version tags, feature/method tables, RPC envelopes, error taxonomy.
 //! - [`params`]: request params. [`results`]: result objects and notifications.
 //! - [`build`]: `info` / `inspect` / `groups` results derived from a [`pob2_model::BuildDoc`].
+//! - [`phase1`]: `summary`, `tree_layout`, `tree_state`, `node_detail` and the `inspect` item facts.
 //! - [`parity`]: typed `pob2-parity/1` reports and the validator the TS SDK mirrors.
 //! - [`schema`]: JSON Schema generation.
 
 pub mod build;
 pub mod params;
 pub mod parity;
+pub mod phase1;
 pub mod protocol;
 pub mod results;
 pub mod schema;
 
 pub use params::*;
 pub use parity::*;
+pub use phase1::*;
 pub use protocol::*;
 pub use results::*;
 pub use schema::{generate_schema, schema_names};

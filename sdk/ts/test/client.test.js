@@ -5,7 +5,7 @@ import {
   Pob2Client, Pob2Error, checkCompatibility, parseVersionTag, validateParityReport, reportVerdict,
   SDK_SCHEMA, SDK_PROTOCOL, METHOD_FEATURES,
 } from '../src/index.js';
-import { startMockServer } from './mock-server.js';
+import { startMockServer, M1_LAYOUT, M1_SUMMARY } from './mock-server.js';
 
 // @spec CAP-11#5.5
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
@@ -441,6 +441,239 @@ describe('timeouts, cancellation, progress, connection loss', () => {
       assert.equal(r.ms, 0.1);
       assert.equal(typeof r.id, 'number');
     } finally { await s4.close(); }
+  });
+});
+
+// @spec CAP-11#5.5
+const callsOf = (srv, method) => srv.state.calls.filter((c) => c.method === method);
+
+// @spec CAP-11#5.5
+function memoryStore() {
+  const m = new Map();
+  return { m, get: (k) => (m.has(k) ? JSON.parse(m.get(k)) : undefined), set: (k, v) => { m.set(k, JSON.stringify(v)); } };
+}
+
+for (const transport of ['http', 'ws']) {
+  describe(`M1 tree & summary primitives over ${transport}`, () => {
+    let srv; let client; let build;
+    before(async () => {
+      srv = await startMockServer({ m1: true });
+      client = new Pob2Client({ url: srv.url, token: srv.token, transport });
+      build = (await client.load({ xml: '<PathOfBuilding2/>', name: 'moonlaif' })).build_id;
+    });
+    after(async () => { client.close(); await srv.close(); });
+
+    // @spec CAP-11#5.3, CAP-11#5.2
+    test('M1 capabilities advertise tree_layout and the four methods', () => {
+      assert.equal(client.hasFeature('tree_layout'), true);
+      for (const m of ['tree_layout', 'tree_state', 'node_detail', 'summary']) assert.equal(client.supports(m), true, m);
+    });
+
+    // @spec CAP-11#5.3, CAP-11#5.5
+    test('treeLayout returns the layout and caches it by layout_hash', async () => {
+      const before = callsOf(srv, 'tree_layout').length;
+      const a = await client.treeLayout('0_5');
+      assert.equal(a.layout_hash, M1_LAYOUT.layout_hash);
+      assert.equal(a.nodes.length, M1_LAYOUT.nodes.length);
+      assert.ok(a.edges.some((e) => e.kind === 'arc' && typeof e.arc.r === 'number'));
+      const b = await client.treeLayout('0_5');
+      assert.equal(b, a, 'second call served from the content-addressed cache');
+      assert.equal(client.cachedLayout(a.layout_hash), a);
+      assert.equal(callsOf(srv, 'tree_layout').length, before + 1);
+      const c = await client.treeLayout('0_5', { refresh: true });
+      assert.equal(c.layout_hash, a.layout_hash);
+      assert.equal(callsOf(srv, 'tree_layout').length, before + 2, 'refresh bypasses the cache');
+    });
+
+    // @spec CAP-11#5.3, CAP-11#9
+    test('treeLayout rejects a missing version locally and surfaces not_found', async () => {
+      const before = srv.state.calls.length;
+      await assert.rejects(client.treeLayout(), { code: 'bad_args' });
+      assert.equal(srv.state.calls.length, before);
+      await assert.rejects(client.treeLayout('9_9'), { code: 'not_found' });
+      assert.equal(client.cachedLayout('nope'), undefined);
+    });
+
+    // @spec CAP-11#5.3
+    test('treeState: allocation, weapon sets, sources, reachability, points, jewels, diagnostics', async () => {
+      const st = await client.treeState(build);
+      assert.equal(st.build_id, build);
+      const byId = new Map(st.nodes.map((n) => [n.id, n]));
+      assert.deepEqual([byId.get(18).weapon_set, byId.get(16).weapon_set, byId.get(10).weapon_set], [1, 2, 0]);
+      assert.deepEqual(['class_start', 'granted', 'instilled', 'jewel'].map((s) => st.nodes.some((n) => n.source === s)), [true, true, true, true]);
+      assert.equal(byId.get(10).attribute_choice, 'Int');
+      assert.deepEqual([byId.get(14).allocated, byId.get(14).dist, byId.get(14).path_cost, byId.get(14).reachable], [false, 2, 2, true]);
+      assert.deepEqual(st.points, { normal: 6, ascendancy: 2, secondary: 0, ws1: 1, ws2: 2, available: 3 });
+      assert.deepEqual(st.jewels, [{ socket: 15, item: 'Grand Spectrum' }]);
+      assert.ok(st.diagnostics.some((d) => d.code === 'tree.weapon_set_imbalance'));
+      const sent = callsOf(srv, 'tree_state').at(-1);
+      assert.deepEqual(sent.params, { build });
+    });
+
+    // @spec CAP-11#5.3, CAP-11#9
+    test('treeState mode/revision params are sent; a bad mode is rejected without a request', async () => {
+      const st = await client.treeState(build, { mode: 2 });
+      assert.equal(st.nodes.find((n) => n.id === 19).reachable, false);
+      assert.deepEqual(callsOf(srv, 'tree_state').at(-1).params, { build, mode: 2 });
+      await client.treeState(undefined, { mode: 1 });
+      assert.deepEqual(callsOf(srv, 'tree_state').at(-1).params, { mode: 1 }, 'build omitted = server default build');
+      const before = srv.state.calls.length;
+      await assert.rejects(client.treeState(build, { mode: 3 }), (e) => e.code === 'bad_args' && e.data.mode === 3);
+      await assert.rejects(client.nodeDetail(12, { mode: '1' }), { code: 'bad_args' });
+      assert.equal(srv.state.calls.length, before);
+    });
+
+    // @spec CAP-11#5.3
+    test('nodeDetail: stat lines with parse status, effective stats, path, path_cost, orphans', async () => {
+      const d = await client.nodeDetail(12, { build });
+      assert.equal(d.name, 'Arcane Focus');
+      assert.deepEqual(d.stats.map((s) => s.parse_status), ['parsed', 'parsed', 'partial']);
+      assert.ok(Array.isArray(d.stats[0].mods));
+      assert.equal(d.effective_stats.length, 3);
+      const add = await client.nodeDetail(14, { build, mode: 0 });
+      assert.deepEqual([add.path, add.path_cost], [[13, 14], 2]);
+      assert.deepEqual((await client.nodeDetail(10)).orphans_if_removed, [11, 12]);
+      assert.deepEqual(callsOf(srv, 'node_detail').at(-1).params, { node: 10 });
+      await assert.rejects(client.nodeDetail(), { code: 'bad_args' });
+      await assert.rejects(client.nodeDetail(4242, { build }), { code: 'not_found' });
+    });
+
+    // @spec CAP-11#6.4, CAP-11#7.2
+    test('summary: CAP-11 §6.4 shape (player, minion, fullDPS, unparsed_count, diagnostics)', async () => {
+      const s = await client.summary(build);
+      for (const k of ['Life', 'Mana', 'EnergyShield', 'Spirit', 'Armour', 'Evasion', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist', 'Str', 'Dex', 'Int', 'BlockChance', 'SpellBlockChance']) {
+        assert.equal(s.player[k], M1_SUMMARY.player[k], k);
+      }
+      assert.equal(s.minion.type, 'RaisedSkeletonWarriors');
+      assert.equal(s.fullDPS.length, 2);
+      assert.equal(s.unparsed_count, 3);
+      assert.equal(s.build.class, 'Witch');
+      assert.equal(s.diagnostics[0].code, 'parse.unparsed_line');
+      assert.deepEqual(callsOf(srv, 'summary').at(-1).params, { build });
+      await client.summary(build, { preset: 'pinnacle', main: 5 });
+      assert.deepEqual(callsOf(srv, 'summary').at(-1).params, { build, preset: 'pinnacle', main: 5 });
+      await client.summary({ build, fulldps: 'all' });
+      assert.deepEqual(callsOf(srv, 'summary').at(-1).params, { build, fulldps: 'all' }, 'params-object form');
+      await client.summary();
+      assert.deepEqual(callsOf(srv, 'summary').at(-1).params, {});
+    });
+  });
+}
+
+describe('M1 tree_layout cache persistence', () => {
+  // @spec CAP-11#5.5, CAP-11#5.3
+  test('layoutStore persists across clients; concurrent calls share one request', async () => {
+    const srv = await startMockServer({ m1: true });
+    try {
+      const store = memoryStore();
+      const c1 = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: store });
+      const [a, b] = await Promise.all([c1.treeLayout('0_5'), c1.treeLayout('0_5')]);
+      assert.equal(a, b);
+      assert.equal(callsOf(srv, 'tree_layout').length, 1, 'in-flight request shared');
+      assert.equal(store.get('idx:packmock0001|0_5'), M1_LAYOUT.layout_hash);
+      const c2 = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: store });
+      const again = await c2.treeLayout('0_5');
+      assert.deepEqual(again, a);
+      assert.equal(callsOf(srv, 'tree_layout').length, 1, 'served from the store, no request');
+      assert.deepEqual(c2.cachedLayout(M1_LAYOUT.layout_hash), a);
+    } finally { await srv.close(); }
+  });
+
+  // @spec CAP-11#5.5
+  test('a different pack_hash is a different cache key; a throwing store never breaks the call', async () => {
+    const store = memoryStore();
+    const s1 = await startMockServer({ m1: true, packHash: 'packA' });
+    const s2 = await startMockServer({ m1: true, packHash: 'packB', handlers: { tree_layout: () => ({ ...M1_LAYOUT, layout_hash: 'layout-B' }) } });
+    try {
+      await new Pob2Client({ url: s1.url, token: s1.token, layoutStore: store }).treeLayout('0_5');
+      const b = await new Pob2Client({ url: s2.url, token: s2.token, layoutStore: store }).treeLayout('0_5');
+      assert.equal(b.layout_hash, 'layout-B');
+      assert.equal(callsOf(s2, 'tree_layout').length, 1);
+      const broken = { get() { throw new Error('blocked'); }, set() { throw new Error('quota'); } };
+      const c = new Pob2Client({ url: s1.url, token: s1.token, layoutStore: broken });
+      assert.equal((await c.treeLayout('0_5')).layout_hash, M1_LAYOUT.layout_hash);
+      assert.equal((await c.treeLayout('0_5')).layout_hash, M1_LAYOUT.layout_hash);
+      assert.equal(callsOf(s1, 'tree_layout').length, 2, 'memory cache still serves the second call');
+    } finally { await s1.close(); await s2.close(); }
+  });
+
+  // @spec CAP-11#5.5
+  test('a layout without layout_hash is returned but never cached', async () => {
+    const srv = await startMockServer({ m1: true, handlers: { tree_layout: () => ({ tree_version: '0_5', nodes: [], edges: [] }) } });
+    try {
+      const c = new Pob2Client({ url: srv.url, token: srv.token });
+      await c.treeLayout('0_5');
+      await c.treeLayout('0_5');
+      assert.equal(callsOf(srv, 'tree_layout').length, 2);
+    } finally { await srv.close(); }
+  });
+});
+
+describe('M1 feature gating', () => {
+  // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#9
+  test('features omit tree_layout → tree methods unsupported, nothing sent; summary still works', async () => {
+    const srv = await startMockServer({ m1: true, features: [] });
+    try {
+      const c = new Pob2Client({ url: srv.url, token: srv.token, layoutStore: memoryStore() });
+      await c.connect();
+      const before = srv.state.calls.length;
+      await assert.rejects(c.treeLayout('0_5'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
+      await assert.rejects(c.treeState('b1'), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
+      await assert.rejects(c.nodeDetail(12), (e) => e.code === 'unsupported' && e.data.feature === 'tree_layout');
+      assert.equal(srv.state.calls.length, before);
+      assert.equal(c.supports('summary'), true);
+      await c.load({ xml: '<x/>' });
+      assert.equal((await c.summary()).player.Life, M1_SUMMARY.player.Life);
+    } finally { await srv.close(); }
+  });
+
+  // @spec CAP-11#5.2, CAP-11#6.4, CAP-11#9
+  test('methods omit summary → summary unsupported without a request', async () => {
+    const srv = await startMockServer({ features: ['tree_layout'], extraMethods: ['tree_layout', 'tree_state', 'node_detail'], handlers: {} });
+    try {
+      const c = new Pob2Client({ url: srv.url, token: srv.token });
+      await c.connect();
+      const before = srv.state.calls.length;
+      await assert.rejects(c.summary('b1'), (e) => e.code === 'unsupported' && e.data.method === 'summary');
+      assert.equal(srv.state.calls.length, before);
+      assert.equal(c.supports('tree_state'), true);
+    } finally { await srv.close(); }
+  });
+});
+
+describe('M1 stale-response dropping', () => {
+  // @spec CAP-11#5.5, CAP-11#5.3, CAP-11#6.4
+  test('tree_state, node_detail and summary answered after a newer snapshot are dropped', async () => {
+    let gate = null;
+    let snap = 's1';
+    const slow = (fn) => async (p) => { const at = snap; if (gate) await gate.promise; return fn(p, at); };
+    const srv = await startMockServer({
+      m1: true, extraMethods: ['allocate'],
+      handlers: {
+        tree_state: slow((p, at) => ({ build_id: 'b1', snapshot_id: at, nodes: [], points: {} })),
+        node_detail: slow((p, at) => ({ build_id: 'b1', snapshot_id: at, id: p.node, name: 'x', stats: [], path: [], path_cost: 0, orphans_if_removed: [] })),
+        summary: slow((p, at) => ({ build_id: 'b1', snapshot_id: at, player: {} })),
+        allocate: (p) => { snap = p.to; return { build_id: 'b1', snapshot_id: p.to }; },
+      },
+    });
+    try {
+      const c = new Pob2Client({ url: srv.url, token: srv.token });
+      const diags = [];
+      c.on('diagnostic', (d) => diags.push(d));
+      assert.equal((await c.treeState('b1')).snapshot_id, 's1');
+      gate = deferred();
+      const seen = srv.state.calls.length;
+      const reads = [c.treeState('b1'), c.nodeDetail(12, { build: 'b1' }), c.summary('b1')]
+        .map((r) => r.then((v) => ({ ok: v }), (e) => ({ err: e }))); // outcomes captured now: no unhandled rejection
+      for (let i = 0; i < 200 && srv.state.calls.length < seen + 3; i++) await tick(5);
+      assert.equal(srv.state.calls.length, seen + 3, 'all three reads reached the server before the mutation');
+      await c.allocate({ build: 'b1', to: 's2' });
+      gate.resolve(); gate = null;
+      for (const r of await Promise.all(reads)) assert.ok(r.err?.stale && r.err.code === 'stale', JSON.stringify(r.ok ?? r.err?.code));
+      assert.equal(diags.filter((d) => d.code === 'sdk.stale_response').length, 3);
+      assert.equal((await c.summary('b1')).snapshot_id, 's2', 'fresh reads pass');
+      assert.equal((await c.treeState('b1', { revision: 0 })).snapshot_id, 's2');
+    } finally { await srv.close(); }
   });
 });
 

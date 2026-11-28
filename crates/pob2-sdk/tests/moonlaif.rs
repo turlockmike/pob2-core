@@ -98,3 +98,25 @@ Implicits: 0</Item><ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet><
     assert!(ins.items.iter().chain(std::iter::empty()).all(|i| i.status == ResolutionStatus::Unchecked));
     assert_eq!(ins.config[0].status, ResolutionStatus::Unchecked);
 }
+
+/// `info.allocatedNodes` counts like PoB: a PoB XML lists its class / ascendancy start nodes in
+/// `Spec@nodes`, the oracle's count excludes them (moonlaif GGG JSON lists none).
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-02#4
+#[test]
+fn allocated_nodes_exclude_class_and_ascendancy_starts() {
+    assert_eq!(build::info_in(moonlaif(), Identity::default(), 0.0, pack()).allocated_nodes, 128);
+    let adv = read_json("fixtures/adversarial/phase1_adversarial.oracle.json");
+    let mut checked = 0;
+    for b in adv["build_order"].as_array().unwrap().iter().map(|b| b.as_str().unwrap()) {
+        let build = &adv["builds"][b];
+        let doc = pob2_model::import(&read(build["input"]["path"].as_str().unwrap()), Some(pack()), &Default::default()).unwrap();
+        let first = build["variant_order"][0].as_str().unwrap();
+        let want = build["variants"][first]["info"]["allocatedNodes"].as_u64().unwrap() as u32;
+        let info = build::info_in(&doc, Identity::default(), 0.0, pack());
+        assert_eq!(info.allocated_nodes, want, "{b}");
+        assert_eq!(info.pack_hash.as_deref(), Some(pack().pack_hash()));
+        assert!(doc.passives.allocated_count() as u32 > want, "{b}: the XML lists its start node(s)");
+        checked += 1;
+    }
+    assert_eq!(checked, 12);
+}

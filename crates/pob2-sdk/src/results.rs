@@ -128,10 +128,18 @@ impl CapabilitiesResult {
             diagnostics: Vec::new(),
         }
     }
-    /// Capabilities for a loaded pack.
+    /// Capabilities for a loaded pack (Phase 0 method set).
     // @spec CAP-11#5.2
     pub fn for_pack(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
         CapabilitiesResult::phase0(pack.pack_hash(), pack.tree_versions().map(str::to_owned).collect(), transport)
+    }
+    /// Phase 1 capabilities: Phase 0 plus [`crate::PHASE1_METHODS`] and [`crate::PHASE1_FEATURES`].
+    // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#6.4
+    pub fn phase1(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
+        let mut caps = CapabilitiesResult::for_pack(pack, transport);
+        caps.methods.extend(crate::PHASE1_METHODS.iter().map(|m| (*m).to_owned()));
+        caps.features.extend(crate::PHASE1_FEATURES.iter().map(|f| (*f).to_owned()));
+        caps
     }
     // @spec CAP-11#5.2
     pub fn has_feature(&self, feature: &str) -> bool {
@@ -299,6 +307,21 @@ pub struct InspectItem {
     pub rarity: Option<String>,
     /// Base (and, for uniques, unique) resolution.
     pub status: ResolutionStatus,
+    /// Weapon set of the slot: 0 = both, 1 / 2 = Weapon Set I / II (Phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_set: Option<u8>,
+    /// In the evaluated env for the active weapon set; flasks / charms: enabled (Phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    /// Modifier lines with scope, section and parse status (Phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Vec<crate::phase1::ItemLineInfo>>,
+    /// Engine-computed local values (defences, Spirit, weapon damage, requirements), verbatim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computed: Option<std::collections::BTreeMap<String, Option<f64>>>,
+    /// Socketed augments of this item (Phase 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runes: Option<Vec<crate::phase1::InspectItemRune>>,
 }
 
 /// `inspect.runes[]`: one socketed augment.
@@ -366,6 +389,11 @@ pub struct InspectResult {
     #[serde(flatten)]
     pub identity: Identity,
     pub items: Vec<InspectItem>,
+    /// Flasks / charms as separate lists (servers may instead keep them in `items` by slot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flasks: Option<Vec<InspectItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charms: Option<Vec<InspectItem>>,
     pub runes: Vec<InspectRune>,
     pub gems: Vec<InspectGem>,
     pub tree: InspectTree,

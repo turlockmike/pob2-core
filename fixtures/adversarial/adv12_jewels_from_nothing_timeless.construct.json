@@ -1,0 +1,72 @@
+{
+  "id": "adv12_jewels_from_nothing_timeless",
+  "log": [
+    {
+      "id": 61834,
+      "mode": 0,
+      "name": "Jewel Socket",
+      "op": "alloc"
+    },
+    {
+      "base": "Timeless Jewel",
+      "id": 1,
+      "op": "item",
+      "slot": "Jewel 61834"
+    },
+    {
+      "id": 25520,
+      "mode": 0,
+      "name": "Sacrifice of Loyalty",
+      "op": "alloc"
+    },
+    {
+      "id": 4552,
+      "mode": 0,
+      "name": "Tribute",
+      "op": "alloc"
+    },
+    {
+      "id": 5766,
+      "mode": 0,
+      "name": "Tribute",
+      "op": "alloc"
+    },
+    {
+      "id": 21984,
+      "mode": 0,
+      "name": "Jewel Socket",
+      "op": "alloc"
+    },
+    {
+      "base": "Diamond",
+      "id": 2,
+      "op": "item",
+      "slot": "Jewel 21984"
+    },
+    {
+      "id": 338,
+      "mode": 0,
+      "name": "Invocated Limit",
+      "op": "alloc"
+    },
+    {
+      "id": 3443,
+      "mode": 0,
+      "name": "Minion Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 61419,
+      "mode": 0,
+      "name": "Jewel Socket",
+      "op": "alloc"
+    },
+    {
+      "base": "Ruby",
+      "id": 3,
+      "op": "item",
+      "slot": "Jewel 61419"
+    }
+  ],
+  "recipe_sha256": "2be4e34f8c3feeff9791420402b0a7dbe164fe6dca491332a13fdb79b79036fe"
+}

@@ -1,0 +1,36 @@
+{
+  "id": "adv08_runes_soulcores_idols",
+  "log": [
+    {
+      "base": "Wooden Club",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Iron Cuirass",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Soldier Greathelm",
+      "id": 3,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Riveted Mitts",
+      "id": 4,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 5,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    }
+  ],
+  "recipe_sha256": "79c798b9f36333d48cf89de04fc6355db9dd90c6211cbfc219b609155cb8987c"
+}

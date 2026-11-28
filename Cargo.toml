@@ -8,6 +8,9 @@ members = [
     "crates/pob2-cli",
     "crates/pob2-parity",
     "crates/pob2-trace",
+    "crates/pob2-mods",
+    "crates/pob2-tree",
+    "crates/pob2-calc",
 ]
 
 [workspace.package]
@@ -20,6 +23,9 @@ rust-version = "1.85"
 [workspace.dependencies]
 pob2-data = { path = "crates/pob2-data" }
 pob2-model = { path = "crates/pob2-model" }
+pob2-mods = { path = "crates/pob2-mods" }
+pob2-tree = { path = "crates/pob2-tree" }
+pob2-calc = { path = "crates/pob2-calc" }
 pob2-sdk = { path = "crates/pob2-sdk" }
 pob2-cli = { path = "crates/pob2-cli", default-features = false }
 serde = { version = "1", features = ["derive"] }

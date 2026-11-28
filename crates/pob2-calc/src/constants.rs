@@ -1,0 +1,440 @@
+//! Static game data the engine reads from the Data Pack (CAP-01): character / game constants,
+//! `data.misc`, weapon type info, item bases (weapon / armour / flask / charm blocks,
+//! requirements, Spirit, charm slots) and augments (`Data/ModRunes.lua`), decoded once into
+//! plain Rust values so per-evaluation work never touches the pack's generic `Value` tree.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use pob2_data::{Pack, Value};
+use serde_json::Value as J;
+
+use crate::config::ConfigSchema;
+
+/// Weapon type facts (`data.weaponTypeInfo`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeaponTypeInfo {
+    pub flag: String,
+    pub melee: bool,
+    pub one_hand: bool,
+    pub label: Option<String>,
+}
+
+/// Weapon block of an item base (`base.weapon`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BaseWeapon {
+    /// `PhysicalMin`, `FireMax`, … keyed by `<Type>Min|Max`.
+    pub damage: BTreeMap<String, f64>,
+    pub attack_rate_base: f64,
+    pub crit_chance_base: f64,
+    pub range: f64,
+    pub reload_time_base: Option<f64>,
+}
+
+/// Armour block of an item base (`base.armour`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BaseArmour {
+    pub armour: f64,
+    pub evasion: f64,
+    pub energy_shield: f64,
+    pub ward: f64,
+    pub block_chance: Option<f64>,
+    pub movement_penalty: Option<f64>,
+}
+
+/// Flask block of an item base (`base.flask`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BaseFlask {
+    pub life: Option<f64>,
+    pub mana: Option<f64>,
+    pub duration: f64,
+    pub charges_max: f64,
+    pub charges_used: f64,
+    pub buff: Vec<String>,
+}
+
+/// Charm block of an item base (`base.charm`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BaseCharm {
+    pub duration: f64,
+    pub charges_max: f64,
+    pub charges_used: f64,
+    pub buff: Vec<String>,
+}
+
+/// One item base, decoded from the pack (`data.itemBases[name]`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BaseInfo {
+    pub name: String,
+    pub item_type: String,
+    pub sub_type: Option<String>,
+    pub tags: Vec<String>,
+    pub implicit: Option<String>,
+    pub quality: Option<f64>,
+    pub socket_limit: Option<f64>,
+    pub spirit: Option<f64>,
+    pub charm_limit: Option<f64>,
+    pub req_str: f64,
+    pub req_dex: f64,
+    pub req_int: f64,
+    pub req_level: Option<f64>,
+    pub weapon: Option<BaseWeapon>,
+    pub armour: Option<BaseArmour>,
+    pub flask: Option<BaseFlask>,
+    pub charm: Option<BaseCharm>,
+}
+
+impl BaseInfo {
+    /// `base.tags[tag]`.
+    // @spec CAP-05#4.2
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|t| t == tag)
+    }
+}
+
+/// One augment entry for one slot category (`data.itemMods.Runes[name][category]`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RuneInfo {
+    pub name: String,
+    pub category: String,
+    /// `Rune`, `SoulCore`, `Idol`, `AbyssalEye`, `CongealedMist`.
+    pub kind: String,
+    pub level_req: f64,
+    pub local_mod: bool,
+    pub lines: Vec<String>,
+    pub stat_order: Vec<f64>,
+    pub bonded_lines: Vec<String>,
+    pub bonded_stat_order: Vec<f64>,
+    pub limit: Option<f64>,
+    pub limit_id: Option<String>,
+    pub can_socket_in_unique: bool,
+    pub can_socket_in_jewellery: bool,
+    pub can_socket_in_corrupted: bool,
+}
+
+/// Decoded static data for one Data Pack.
+#[derive(Debug, Clone)]
+pub struct GameData {
+    pub pack_hash: String,
+    pub character: BTreeMap<String, f64>,
+    pub game: BTreeMap<String, f64>,
+    /// `data.misc` magic numbers (`MaxResistCap`, `BlockChanceCap`, …).
+    pub misc: BTreeMap<String, f64>,
+    pub weapon_types: BTreeMap<String, WeaponTypeInfo>,
+    pub monster_accuracy: Vec<f64>,
+    /// Shared so a parsed item holds its base without a deep copy.
+    pub bases: BTreeMap<String, Arc<BaseInfo>>,
+    /// name → category → entry.
+    pub runes: BTreeMap<String, BTreeMap<String, RuneInfo>>,
+    /// `(tree version, class name)` → class base attributes (`classStats.base_str|dex|int`).
+    pub classes: BTreeMap<(String, String), ClassBase>,
+    pub config: ConfigSchema,
+}
+
+/// Base attributes of a character class (`tree.classes[classId].base_str` …).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ClassBase {
+    pub str: f64,
+    pub dex: f64,
+    pub int: f64,
+}
+
+/// Number from a JSON value.
+// @spec CAP-01#6
+pub(crate) fn jnum(v: Option<&J>) -> Option<f64> {
+    v.and_then(J::as_f64)
+}
+
+/// String from a JSON value.
+// @spec CAP-01#6
+pub(crate) fn jstr(v: Option<&J>) -> Option<String> {
+    v.and_then(J::as_str).map(str::to_string)
+}
+
+/// Lua-style sequence: a JSON array, or an object with `"1".."n"` keys.
+// @spec CAP-01#6
+pub(crate) fn jseq(v: Option<&J>) -> Vec<J> {
+    match v {
+        Some(J::Array(a)) => a.clone(),
+        Some(J::Object(o)) => {
+            let mut out = Vec::new();
+            let mut i = 1;
+            while let Some(x) = o.get(&i.to_string()) {
+                out.push(x.clone());
+                i += 1;
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `Vec<f64>` from a JSON array / sequence.
+// @spec CAP-01#6
+fn jnums(v: Option<&J>) -> Vec<f64> {
+    jseq(v).iter().filter_map(J::as_f64).collect()
+}
+
+/// Numeric map from a JSON object (non-numbers skipped).
+// @spec CAP-01#6
+fn jmap(v: Option<&J>) -> BTreeMap<String, f64> {
+    v.and_then(J::as_object).map(|o| o.iter().filter_map(|(k, x)| x.as_f64().map(|n| (k.clone(), n))).collect()).unwrap_or_default()
+}
+
+impl GameData {
+    /// Decode the engine's static data from a pack.
+    // @spec CAP-05#9, CAP-10#9, CAP-08#9
+    pub fn from_pack(pack: &Pack) -> Result<GameData, String> {
+        let syms = pack.symbols();
+        let constants = pack.constants().map_err(|e| format!("pack constants: {e}"))?.to_json(syms);
+        let misc_data = constants.get("misc_data").cloned().unwrap_or(J::Null);
+        let data_lua = constants.get("data_lua").cloned().unwrap_or(J::Null);
+        let weapon_types = data_lua
+            .get("weaponTypeInfo")
+            .and_then(J::as_object)
+            .map(|o| {
+                o.iter()
+                    .map(|(k, v)| {
+                        let info = WeaponTypeInfo {
+                            flag: jstr(v.get("flag")).unwrap_or_default(),
+                            melee: v.get("melee").and_then(J::as_bool).unwrap_or(false),
+                            one_hand: v.get("oneHand").and_then(J::as_bool).unwrap_or(false),
+                            label: jstr(v.get("label")),
+                        };
+                        (k.clone(), info)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut bases = BTreeMap::new();
+        for b in &pack.items().bases {
+            let info = decode_base(pack, b);
+            bases.insert(info.name.clone(), Arc::new(info));
+        }
+        let mut runes: BTreeMap<String, BTreeMap<String, RuneInfo>> = BTreeMap::new();
+        for r in &pack.items().runes {
+            let extra = r.extra.to_json(syms);
+            let bonded = extra.get("bonded");
+            let info = RuneInfo {
+                name: pack.str(r.name).to_string(),
+                category: pack.str(r.slot).to_string(),
+                kind: pack.str(r.kind).to_string(),
+                level_req: r.level_req,
+                local_mod: r.local_mod,
+                lines: r.lines.iter().map(|s| pack.str(*s).to_string()).collect(),
+                stat_order: r.stat_order.clone(),
+                bonded_lines: r.bonded_lines.iter().map(|s| pack.str(*s).to_string()).collect(),
+                bonded_stat_order: jnums(bonded.and_then(|b| b.get("statOrder"))),
+                limit: r.limit,
+                limit_id: r.limit_id.map(|s| pack.str(s).to_string()),
+                can_socket_in_unique: extra.get("canSocketInUniqueItems").and_then(J::as_bool).unwrap_or(false),
+                can_socket_in_jewellery: extra.get("canSocketInJewellery").and_then(J::as_bool).unwrap_or(false),
+                can_socket_in_corrupted: extra.get("canSocketInCorruptedSanctified").and_then(J::as_bool).unwrap_or(false),
+            };
+            runes.entry(info.name.clone()).or_default().insert(info.category.clone(), info);
+        }
+        let mut classes = BTreeMap::new();
+        for t in pack.trees() {
+            for c in &t.classes {
+                let base = ClassBase { str: c.base_str, dex: c.base_dex, int: c.base_int };
+                classes.insert((pack.str(t.version).to_string(), pack.str(c.name).to_string()), base);
+            }
+        }
+        Ok(GameData {
+            pack_hash: pack.pack_hash().to_string(),
+            character: jmap(misc_data.get("characterConstants")),
+            game: jmap(misc_data.get("gameConstants")),
+            misc: jmap(data_lua.get("misc")),
+            weapon_types,
+            monster_accuracy: jnums(misc_data.get("monsterAccuracyTable")),
+            bases,
+            runes,
+            classes,
+            config: ConfigSchema::from_pack(pack),
+        })
+    }
+
+    /// Attach the config template rules (`packs/config-rules.json` bytes) to the schema.
+    // @spec CAP-10#6, CAP-10#9
+    pub fn with_config_rules(mut self, bytes: &[u8]) -> Result<GameData, String> {
+        self.config = std::mem::take(&mut self.config).with_rules_json(bytes)?;
+        Ok(self)
+    }
+
+    /// Base attributes of `class` in tree `version` (any version as a fallback).
+    // @spec CAP-08#6.2
+    pub fn class_base(&self, version: &str, class: &str) -> Option<ClassBase> {
+        self.classes
+            .get(&(version.to_string(), class.to_string()))
+            .or_else(|| self.classes.iter().rev().find(|((_, c), _)| c == class).map(|(_, b)| b))
+            .copied()
+    }
+
+    /// `data.characterConstants[key]` (0 when absent).
+    // @spec CAP-08#6.2
+    pub fn char_const(&self, key: &str) -> f64 {
+        self.character.get(key).copied().unwrap_or(0.0)
+    }
+
+    /// `data.gameConstants[key]` (0 when absent).
+    // @spec CAP-08#6.2
+    pub fn game_const(&self, key: &str) -> f64 {
+        self.game.get(key).copied().unwrap_or(0.0)
+    }
+
+    /// `data.misc[key]`, falling back to the documented PoB2 default when the pack lacks it.
+    // @spec CAP-08#6.5, CAP-08#6.9
+    pub fn misc(&self, key: &str) -> f64 {
+        if let Some(v) = self.misc.get(key) {
+            return *v;
+        }
+        match key {
+            "MaxResistCap" | "BlockChanceCap" => 90.0,
+            "ResistFloor" => -200.0,
+            "AccuracyPerDexBase" => 6.0,
+            "LowPoolThreshold" => 0.35,
+            "TemporalChainsEffectCap" => 75.0,
+            "EvadeChanceCap" => 95.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Item base by exact name.
+    // @spec CAP-05#4.2
+    pub fn base(&self, name: &str) -> Option<&BaseInfo> {
+        self.bases.get(name).map(|b| &**b)
+    }
+
+    /// Shared handle of an item base (no deep copy).
+    // @spec CAP-05#4.2
+    pub fn base_arc(&self, name: &str) -> Option<Arc<BaseInfo>> {
+        self.bases.get(name).cloned()
+    }
+
+    /// `data.itemMods.Runes[name]` (all categories), if known.
+    // @spec CAP-05#4.3
+    pub fn rune(&self, name: &str) -> Option<&BTreeMap<String, RuneInfo>> {
+        self.runes.get(name)
+    }
+
+    /// Augment type of a rune (`Rune` / `SoulCore` / `Idol` / …): the type of its first entry,
+    /// mirroring the oracle's `pairs` scan (every category of one augment shares a type).
+    // @spec CAP-05#6.3
+    pub fn rune_kind(&self, name: &str) -> Option<&str> {
+        self.runes.get(name).and_then(|m| m.values().next()).map(|r| r.kind.as_str())
+    }
+}
+
+/// Decode one pack base into [`BaseInfo`].
+// @spec CAP-05#4.2
+fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
+    let extra = b.extra.to_json(pack.symbols());
+    let req = extra.get("req");
+    let weapon = extra.get("weapon").and_then(J::as_object).map(|w| {
+        let mut damage = BTreeMap::new();
+        for (k, v) in w {
+            if k.ends_with("Min") || k.ends_with("Max") {
+                if let Some(n) = v.as_f64() {
+                    damage.insert(k.clone(), n);
+                }
+            }
+        }
+        BaseWeapon {
+            damage,
+            attack_rate_base: jnum(w.get("AttackRateBase")).unwrap_or(0.0),
+            crit_chance_base: jnum(w.get("CritChanceBase")).unwrap_or(0.0),
+            range: jnum(w.get("Range")).unwrap_or(0.0),
+            reload_time_base: jnum(w.get("ReloadTimeBase")),
+        }
+    });
+    let armour = extra.get("armour").and_then(J::as_object).map(|a| BaseArmour {
+        armour: jnum(a.get("Armour")).unwrap_or(0.0),
+        evasion: jnum(a.get("Evasion")).unwrap_or(0.0),
+        energy_shield: jnum(a.get("EnergyShield")).unwrap_or(0.0),
+        ward: jnum(a.get("Ward")).unwrap_or(0.0),
+        block_chance: jnum(a.get("BlockChance")),
+        movement_penalty: jnum(a.get("MovementPenalty")),
+    });
+    let strs = |v: Option<&J>| jseq(v).iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>();
+    let flask = extra.get("flask").and_then(J::as_object).map(|f| BaseFlask {
+        life: jnum(f.get("life")),
+        mana: jnum(f.get("mana")),
+        duration: jnum(f.get("duration")).unwrap_or(0.0),
+        charges_max: jnum(f.get("chargesMax")).unwrap_or(0.0),
+        charges_used: jnum(f.get("chargesUsed")).unwrap_or(0.0),
+        buff: strs(f.get("buff")),
+    });
+    let charm = extra.get("charm").and_then(J::as_object).map(|c| BaseCharm {
+        duration: jnum(c.get("duration")).unwrap_or(0.0),
+        charges_max: jnum(c.get("chargesMax")).unwrap_or(0.0),
+        charges_used: jnum(c.get("chargesUsed")).unwrap_or(0.0),
+        buff: strs(c.get("buff")),
+    });
+    BaseInfo {
+        name: pack.str(b.name).to_string(),
+        item_type: pack.str(b.item_type).to_string(),
+        sub_type: pack.opt_str(b.sub_type).map(str::to_string),
+        tags: b.tags.iter().map(|t| pack.str(*t).to_string()).collect(),
+        implicit: pack.opt_str(b.implicit).map(str::to_string),
+        quality: b.quality,
+        socket_limit: b.socket_limit,
+        spirit: b.spirit,
+        charm_limit: b.charm_limit,
+        req_str: jnum(req.and_then(|r| r.get("str"))).unwrap_or(0.0),
+        req_dex: jnum(req.and_then(|r| r.get("dex"))).unwrap_or(0.0),
+        req_int: jnum(req.and_then(|r| r.get("int"))).unwrap_or(0.0),
+        req_level: jnum(req.and_then(|r| r.get("level"))),
+        weapon,
+        armour,
+        flask,
+        charm,
+    }
+}
+
+/// Convert a pack value to JSON (helper for config option metadata).
+// @spec CAP-01#6
+pub(crate) fn value_json(pack: &Pack, v: &Value) -> J {
+    v.to_json(pack.symbols())
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+
+    /// A `GameData` with no pack content (unit tests of pipeline helpers).
+    // @spec CAP-08#9
+    pub(crate) fn empty_game() -> GameData {
+        GameData {
+            pack_hash: String::new(),
+            character: BTreeMap::new(),
+            game: BTreeMap::new(),
+            misc: BTreeMap::new(),
+            weapon_types: BTreeMap::new(),
+            monster_accuracy: Vec::new(),
+            bases: BTreeMap::new(),
+            runes: BTreeMap::new(),
+            classes: BTreeMap::new(),
+            config: ConfigSchema::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-01#6
+    #[test]
+    fn json_sequence_helpers_follow_lua_tables() {
+        let a = serde_json::json!([1, 2, 3]);
+        assert_eq!(jnums(Some(&a)), vec![1.0, 2.0, 3.0]);
+        let o = serde_json::json!({"1": "x", "2": "y", "statOrder": [5]});
+        assert_eq!(jseq(Some(&o)).len(), 2);
+        assert_eq!(jstr(o.get("1")), Some("x".into()));
+        assert_eq!(jnum(None), None);
+        let m = serde_json::json!({"a": 1, "b": "s"});
+        assert_eq!(jmap(Some(&m)).len(), 1);
+        let b = BaseInfo { tags: vec!["sceptre".into()], ..Default::default() };
+        assert!(b.has_tag("sceptre") && !b.has_tag("wand"));
+    }
+}

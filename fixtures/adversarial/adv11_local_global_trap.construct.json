@@ -1,0 +1,30 @@
+{
+  "id": "adv11_local_global_trap",
+  "log": [
+    {
+      "base": "Wooden Club",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 4,
+      "op": "item",
+      "slot": "Amulet"
+    }
+  ],
+  "recipe_sha256": "3079560f0f5afb444b17297e8339ea8527aaacae793e87f0cff6ef6f87ce4922"
+}

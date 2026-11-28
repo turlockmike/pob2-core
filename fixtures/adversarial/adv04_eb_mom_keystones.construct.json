@@ -1,0 +1,54 @@
+{
+  "id": "adv04_eb_mom_keystones",
+  "log": [
+    {
+      "id": 57513,
+      "mode": 0,
+      "name": "Eldritch Battery",
+      "op": "alloc"
+    },
+    {
+      "id": 45918,
+      "mode": 0,
+      "name": "Mind Over Matter",
+      "op": "alloc"
+    },
+    {
+      "id": 58115,
+      "mode": 0,
+      "name": "Mana on Kill",
+      "op": "alloc"
+    },
+    {
+      "id": 52241,
+      "mode": 0,
+      "name": "Mana on Kill",
+      "op": "alloc"
+    },
+    {
+      "id": 94,
+      "mode": 0,
+      "name": "Efficient Killing",
+      "op": "alloc"
+    },
+    {
+      "base": "Feathered Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Twig Circlet",
+      "id": 2,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Azure Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    }
+  ],
+  "recipe_sha256": "f9cee74fd1545a406b89bfd0cc0fdd727138ece2a921cb436ea72971edbf21a6"
+}

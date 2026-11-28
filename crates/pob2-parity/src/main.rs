@@ -7,12 +7,18 @@ use std::path::PathBuf;
 
 const USAGE: &str = "\
 usage: pob2-parity --phase N --corpus fixtures/corpus.json --snapshots fixtures/snapshots
-                   --pack packs/poe2-0_5.pack [--out packs/phaseN.parity.json] [--threads N] [--compact]
+                   --pack packs/poe2-0_5.pack [--out packs/phaseN.parity.json] [--threads N]
+                   [--adversarial fixtures/adversarial/phase1_adversarial.oracle.json] [--compact]
 
 Runs the Rust engine against the frozen oracle snapshots for every corpus entry gating at phase N
 (CAP-12 §6.3, §7, §9), checks determinism (2 serial runs, N concurrent runs) and the coverage gate,
 writes the pob2-parity/1 report to --out (stdout when omitted) and prints a one-line summary on
 stderr. Exit 0 = green and schema-valid; 1 = red; 2 = usage or setup error.
+
+Phases: 0 = structural queries (info, groups). 1 = Phase 0 plus every gating entry's
+<id>.phase1.oracle.json probe and every adversarial variant (default: adversarial/ beside the
+corpus, when present) evaluated end to end: player pools / defence, tree, equipment. Phase 1
+loads parser-rules.json / config-rules.json from beside the pack.
 ";
 
 // @spec CAP-12#11
@@ -26,6 +32,7 @@ fn real_main(argv: Vec<String>) -> i32 {
     let (mut corpus, mut snapshots, mut pack, mut out) = (None, None, None, None);
     let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8);
     let mut compact = false;
+    let mut adversarial = None;
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -36,6 +43,7 @@ fn real_main(argv: Vec<String>) -> i32 {
                 "--snapshots" => snapshots = Some(PathBuf::from(val("--snapshots")?)),
                 "--pack" => pack = Some(PathBuf::from(val("--pack")?)),
                 "--out" => out = Some(PathBuf::from(val("--out")?)),
+                "--adversarial" => adversarial = Some(PathBuf::from(val("--adversarial")?)),
                 "--threads" => threads = val("--threads")?.parse::<usize>().map_err(|_| "--threads needs a number")?,
                 "--compact" => compact = true,
                 "--help" | "-h" => return Err(String::new()),
@@ -59,11 +67,11 @@ fn real_main(argv: Vec<String>) -> i32 {
         eprintln!("pob2-parity: --phase, --corpus, --snapshots and --pack are required\n\n{USAGE}");
         return 2;
     };
-    if phase != 0 {
-        eprintln!("pob2-parity: only the Phase 0 gate is implemented (got --phase {phase})");
+    if phase > pob2_parity::MAX_PHASE {
+        eprintln!("pob2-parity: only the Phase 0..={} gates are implemented (got --phase {phase})", pob2_parity::MAX_PHASE);
         return 2;
     }
-    let o = Options { phase, corpus, snapshots, pack, threads };
+    let o = Options { phase, corpus, snapshots, pack, threads, adversarial };
     let res = match run(&o) {
         Ok(r) => r,
         Err(e) => {

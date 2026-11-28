@@ -1,0 +1,684 @@
+{
+  "schema": "pob2-adversarial-recipes/1",
+  "about": "Red-team synthetic PoB2 builds for the Phase 1 parity gate (CAP-12 §6.1 synthetic micro-builds). Each recipe is interpreted by tools/oracle/lua/pob2core/phase1_probe.lua:construct through PoB2's own APIs and saved with build:SaveDB as fixtures/adversarial/<id>.xml. The XML is the fixture; the recipe documents intent and lets the XML be regenerated (capture_phase1_oracle.py --regen). Variants re-load the XML and change one thing (weapon set, config input, custom modifiers) before probing.",
+  "builds": [
+    {
+      "id": "adv01_warrior_armour_block",
+      "intent": "Pure Warrior armour + block + shield: local flat/inc armour and quality scaling on body/helmet/shield, local block INC on the shield (floor), global %Armour from config, hybrid 'Armour, Evasion and Energy Shield' local INC.",
+      "traps": [
+        "local vs global Armour INC",
+        "quality multiplies after INC",
+        "shield block floor((base+flat)*(1+inc))",
+        "Defences INC is local on armour pieces"
+      ],
+      "recipe": {
+        "class": "Warrior",
+        "ascendancy": "Titan",
+        "level": 70,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "increased armour",
+            "count": 4,
+            "attribute": 1
+          },
+          {
+            "op": "alloc",
+            "match": "block",
+            "count": 2,
+            "attribute": 1
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Bulwark\nIron Cuirass\nQuality: 20\nImplicits: 0\n+60 to Armour\n45% increased Armour\n+40 to maximum Life\n+20% to Fire Resistance"
+          },
+          {
+            "op": "item",
+            "slot": "Helmet",
+            "raw": "Rarity: MAGIC\nSoldier Greathelm of Testing\nQuality: 13\nImplicits: 0\n20% increased Armour, Evasion and Energy Shield\n+17 to Armour"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: NORMAL\nWooden Club\nQuality: 0\nImplicits: 0"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 2",
+            "raw": "Rarity: RARE\nRed Wall\nSplintered Tower Shield\nQuality: 7\nImplicits: 0\n+40 to Armour\n30% increased Armour\n30% increased Block chance\n+11% to Cold Resistance"
+          },
+          {
+            "op": "item",
+            "slot": "Boots",
+            "raw": "Rarity: MAGIC\nIron Greaves of Speed\nQuality: 20\nImplicits: 0\n10% increased Movement Speed\n+25 to Armour"
+          },
+          {
+            "op": "custom_mods",
+            "text": "20% increased Armour\n+15 to Strength\n10% increased Defences"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv02_ranger_evasion_bow",
+      "intent": "Pure Ranger evasion + bow + Dex: local flat/inc evasion, quality, global %Evasion from config and tree, movement speed from boots/tree, bow local physical damage and attack speed (weapon data rounding), quiver in Weapon 2.",
+      "traps": [
+        "Evasion local vs global",
+        "MovementSpeed INC vs base armour movement penalty",
+        "weapon AttackRate round(…,2)",
+        "bow + quiver offhand"
+      ],
+      "recipe": {
+        "class": "Ranger",
+        "ascendancy": "Deadeye",
+        "level": 75,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "increased evasion",
+            "count": 4,
+            "attribute": 2
+          },
+          {
+            "op": "alloc",
+            "match": "movement speed",
+            "count": 2,
+            "attribute": 2
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: RARE\nRed Arc\nShortbow\nQuality: 17\nImplicits: 0\nAdds 7 to 13 Physical Damage\n37% increased Physical Damage\n9% increased Attack Speed\n+31 to Dexterity"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 2",
+            "raw": "Rarity: MAGIC\nBroadhead Quiver of Testing\nImplicits: 0\n+40 to Accuracy Rating"
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Shade\nQuilted Vest\nQuality: 20\nImplicits: 0\n+33 to Evasion Rating\n61% increased Evasion Rating\n+52 to maximum Life"
+          },
+          {
+            "op": "item",
+            "slot": "Boots",
+            "raw": "Rarity: MAGIC\nLaced Boots of Haste\nQuality: 11\nImplicits: 0\n25% increased Movement Speed\n22% increased Evasion Rating"
+          },
+          {
+            "op": "item",
+            "slot": "Helmet",
+            "raw": "Rarity: NORMAL\nFelt Cap\nQuality: 0\nImplicits: 0"
+          },
+          {
+            "op": "custom_mods",
+            "text": "15% increased Evasion Rating\n+20 to Dexterity"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv03_sorceress_ci_es",
+      "intent": "Pure Sorceress Chaos Inoculation: Life = 1 override, chaos immunity, large ES pool from local flat/inc ES on several slots + global %maximum ES + Int.",
+      "traps": [
+        "Life OVERRIDE 1 ignores Life BASE/INC",
+        "ChaosResist under CI",
+        "ES from Int (+% per Int)",
+        "local ES quality"
+      ],
+      "recipe": {
+        "class": "Sorceress",
+        "level": 85,
+        "steps": [
+          {
+            "op": "alloc",
+            "name": "Chaos Inoculation",
+            "attribute": 3
+          },
+          {
+            "op": "alloc",
+            "match": "maximum energy shield",
+            "count": 4,
+            "attribute": 3
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Veil\nHexer's Robe\nQuality: 20\nImplicits: 0\n+77 to maximum Energy Shield\n88% increased Energy Shield\n+40 to Intelligence"
+          },
+          {
+            "op": "item",
+            "slot": "Helmet",
+            "raw": "Rarity: RARE\nRed Crown\nBeaded Circlet\nQuality: 15\nImplicits: 0\n+31 to maximum Energy Shield\n43% increased Energy Shield\n+35 to maximum Life"
+          },
+          {
+            "op": "item",
+            "slot": "Gloves",
+            "raw": "Rarity: MAGIC\nStitched Gloves of Testing\nQuality: 9\nImplicits: 0\n+19 to maximum Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: NORMAL\nWithered Wand\nQuality: 0\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 2",
+            "raw": "Rarity: RARE\nRed Orb\nCrystal Focus\nQuality: 20\nImplicits: 0\n+30 to maximum Energy Shield\n51% increased Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Amulet",
+            "raw": "Rarity: RARE\nRed Charm\nLapis Amulet\nImplicits: 0\n30% increased maximum Energy Shield\n+25 to maximum Energy Shield\n+20% to Chaos Resistance"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv04_eb_mom_keystones",
+      "intent": "Eldritch Battery (ES converted to Mana) + Mind Over Matter keystone interaction on an ES/mana Witch.",
+      "traps": [
+        "EnergyShield output 0 under EB while Mana gains ES",
+        "EB conversion happens after ES INC",
+        "MoM does not change pools"
+      ],
+      "recipe": {
+        "class": "Witch",
+        "level": 90,
+        "steps": [
+          {
+            "op": "alloc",
+            "name": "Eldritch Battery",
+            "attribute": 3
+          },
+          {
+            "op": "alloc",
+            "name": "Mind Over Matter",
+            "attribute": 3
+          },
+          {
+            "op": "alloc",
+            "match": "maximum mana",
+            "count": 3,
+            "attribute": 3
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Battery\nFeathered Robe\nQuality: 20\nImplicits: 0\n+60 to maximum Energy Shield\n70% increased Energy Shield\n+80 to maximum Mana"
+          },
+          {
+            "op": "item",
+            "slot": "Helmet",
+            "raw": "Rarity: MAGIC\nTwig Circlet of Testing\nQuality: 20\nImplicits: 0\n+27 to maximum Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Amulet",
+            "raw": "Rarity: RARE\nRed Mind\nAzure Amulet\nImplicits: 0\n+60 to maximum Mana\n15% increased maximum Mana\n12% increased maximum Energy Shield"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv05_dual_weapon_sets",
+      "intent": "Dual weapon set passives (allocMode 1 and 2, >= 4 nodes each) and different Weapon 1 / Weapon 1 Swap sceptres with different Spirit; captured with Weapon Set I and Weapon Set II active.",
+      "traps": [
+        "Condition:WeaponSet<n> tags on node mods",
+        "points used = normal - min(ws1, ws2)",
+        "inactive set's items skipped",
+        "Swap suffix stripped for set II",
+        "different sceptre Spirit per set"
+      ],
+      "recipe": {
+        "class": "Witch",
+        "level": 80,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "increased spirit",
+            "count": 1,
+            "attribute": 3
+          },
+          {
+            "op": "alloc",
+            "match": "maximum life",
+            "count": 4,
+            "mode": 1,
+            "attribute": 1
+          },
+          {
+            "op": "alloc",
+            "match": "energy shield",
+            "count": 4,
+            "mode": 2,
+            "attribute": 3
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: RARE\nRed Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n24% increased Spirit\n+11 to Spirit\n+30 to maximum Life"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 2",
+            "raw": "Rarity: NORMAL\nSplintered Tower Shield\nQuality: 0\nImplicits: 0"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1 Swap",
+            "raw": "Rarity: RARE\nRed Omen\nOmen Sceptre\nQuality: 9\nImplicits: 1\nGrants Skill: Level 10 Malice\n41% increased Spirit\n+35 to maximum Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 2 Swap",
+            "raw": "Rarity: RARE\nRed Leaf\nTwig Focus\nQuality: 20\nImplicits: 0\n+21 to maximum Energy Shield\n33% increased Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: NORMAL\nTattered Robe\nQuality: 0\nImplicits: 0"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "ws1",
+          "weapon_set": 1
+        },
+        {
+          "id": "ws2",
+          "weapon_set": 2
+        }
+      ]
+    },
+    {
+      "id": "adv06_resist_cap_stress",
+      "intent": "Resist cap / overcap stress: default -60% endgame penalty, +max resist lines, a large fire overcap, a negative cold total, a 'Your Maximum Resistances are N%' override, chaos resist; variants change the penalty and drop the override.",
+      "traps": [
+        "resistancePenalty applied to elemental only",
+        "Max resist OVERRIDE beats +max BASE",
+        "negative resist not clamped at 0",
+        "OverCap = Total - Max"
+      ],
+      "recipe": {
+        "class": "Mercenary",
+        "level": 60,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "resistance",
+            "count": 3,
+            "attribute": 1
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Furnace\nFur Plate\nQuality: 0\nImplicits: 0\n+90% to Fire Resistance\n+1% to Maximum Fire Resistance\n-30% to Cold Resistance"
+          },
+          {
+            "op": "item",
+            "slot": "Ring 1",
+            "raw": "Rarity: MAGIC\nRuby Ring of Testing\nImplicits: 0\n+3% to all Maximum Elemental Resistances\n+17% to Lightning Resistance"
+          },
+          {
+            "op": "item",
+            "slot": "Ring 2",
+            "raw": "Rarity: MAGIC\nAmethyst Ring of Testing\nImplicits: 0\n+37% to Chaos Resistance"
+          },
+          {
+            "op": "custom_mods",
+            "text": "Your Maximum Resistances are 78%\n+12% to Cold Resistance"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "penalty_0",
+          "config": {
+            "resistancePenalty": 0
+          }
+        },
+        {
+          "id": "penalty_30_no_override",
+          "config": {
+            "resistancePenalty": -30
+          },
+          "custom_mods": "+12% to Cold Resistance"
+        }
+      ]
+    },
+    {
+      "id": "adv07_attributes_anoint_orphans",
+      "intent": "Attribute travel node choices cycled Str/Dex/Int, an Instilled amulet anoint ('Allocates <notable>') granted without connectivity, and a long allocation chain so depends/orphans sets are deep.",
+      "traps": [
+        "attribute nodes resolve to chosen option",
+        "granted passive not in allocNodes and not a sweep candidate",
+        "depends chain lengths",
+        "path through attribute nodes"
+      ],
+      "recipe": {
+        "class": "Huntress",
+        "level": 50,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "attribute",
+            "type": "Normal",
+            "count": 7,
+            "attribute": 2
+          },
+          {
+            "op": "alloc",
+            "type": "Notable",
+            "count": 3,
+            "attribute": 1
+          },
+          {
+            "op": "cycle_attributes",
+            "order": [
+              1,
+              2,
+              3
+            ]
+          },
+          {
+            "op": "item",
+            "slot": "Amulet",
+            "raw": "Rarity: RARE\nRed Instill\nJade Amulet\nImplicits: 1\n{enchant}Allocates Heavy Buffer\n+12 to Strength\n+9 to Intelligence"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv08_runes_soulcores_idols",
+      "intent": "Slot-dependent augment math: Greater Iron Rune in a weapon (local phys INC), body armour (local AEE INC) and a sceptre (no 'sceptre' category: no mods); a Soul Core in a helmet, two AncientAugment-limited augments (over-limit warning) and gloves with 'increased effect of Socketed Augment Items'.",
+      "traps": [
+        "same rune, different slot category",
+        "missing category yields no mods",
+        "augment effect scaling",
+        "limitId shared count -> augmentLimitWarning"
+      ],
+      "recipe": {
+        "class": "Warrior",
+        "level": 70,
+        "steps": [
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: RARE\nRed Hammer\nWooden Club\nQuality: 20\nSockets: S S\nRune: Greater Iron Rune\nRune: Greater Iron Rune\nImplicits: 0\nAdds 3 to 6 Physical Damage\n25% increased Physical Damage"
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Rune Plate\nIron Cuirass\nQuality: 20\nSockets: S S\nRune: Greater Iron Rune\nRune: Emergent Vigour\nImplicits: 0\n+50 to Armour\n30% increased Armour"
+          },
+          {
+            "op": "item",
+            "slot": "Helmet",
+            "raw": "Rarity: RARE\nRed Core\nSoldier Greathelm\nQuality: 10\nSockets: S S\nRune: Soul Core of Tacati\nRune: Carved Cunning\nImplicits: 0\n+20 to Armour"
+          },
+          {
+            "op": "item",
+            "slot": "Gloves",
+            "raw": "Rarity: RARE\nRed Grip\nRiveted Mitts\nQuality: 0\nSockets: S S\nRune: Iron Rune\nRune: Desert Rune\nImplicits: 0\n60% increased effect of Socketed Augment Items\n+30 to Armour"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1 Swap",
+            "raw": "Rarity: RARE\nRed Sceptre\nRattling Sceptre\nQuality: 0\nSockets: S\nRune: Greater Iron Rune\nImplicits: 1\nGrants Skill: Level 8 Skeletal Warrior Minion\n+10 to Spirit"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "ws1",
+          "weapon_set": 1
+        },
+        {
+          "id": "ws2",
+          "weapon_set": 2
+        }
+      ]
+    },
+    {
+      "id": "adv09_flasks_charms_limits",
+      "intent": "Flasks + charms: belt 'Has 1 Charm Slot' + quest '+1 Charm Slot' = CharmLimit 2 with three active charms (third over the limit, slot ordering), flask quality / recovery / duration / instant %, charm quality scaling duration; variants add a third slot and Oasis-style 'Cannot use Charms'.",
+      "traps": [
+        "CharmLimit = min(Override or Sum BASE, 3)",
+        "charm duration scales with quality, flask duration does not",
+        "flask life = base*(1+Q)*(1+recovery INC)",
+        "EmptyCharms"
+      ],
+      "recipe": {
+        "class": "Huntress",
+        "level": 65,
+        "steps": [
+          {
+            "op": "quest_option",
+            "contains": "+1 Charm Slot"
+          },
+          {
+            "op": "item",
+            "slot": "Belt",
+            "raw": "Rarity: RARE\nRed Cinch\nUtility Belt\nImplicits: 2\nHas 1 Charm Slot\n20% of Flask Recovery applied Instantly\n+40 to maximum Life\n20% increased Charm Effect Duration"
+          },
+          {
+            "op": "item",
+            "slot": "Flask 1",
+            "raw": "Rarity: MAGIC\nSubstantial Ultimate Life Flask of Testing\nQuality: 20\nImplicits: 0\n30% increased Amount Recovered\n40% increased Flask Effect Duration",
+            "active": true
+          },
+          {
+            "op": "item",
+            "slot": "Flask 2",
+            "raw": "Rarity: MAGIC\nGargantuan Mana Flask of Instancy\nQuality: 13\nImplicits: 0\n50% of Recovery applied Instantly",
+            "active": true
+          },
+          {
+            "op": "item",
+            "slot": "Charm 1",
+            "raw": "Rarity: MAGIC\nRuby Charm of Testing\nQuality: 20\nImplicits: 1\nUsed when you take Fire damage from a Hit\n+5% to Maximum Fire Resistance",
+            "active": true
+          },
+          {
+            "op": "item",
+            "slot": "Charm 2",
+            "raw": "Rarity: NORMAL\nSapphire Charm\nQuality: 7\nImplicits: 1\nUsed when you take Cold damage from a Hit",
+            "active": true
+          },
+          {
+            "op": "item",
+            "slot": "Charm 3",
+            "raw": "Rarity: NORMAL\nTopaz Charm\nQuality: 0\nImplicits: 1\nUsed when you take Lightning damage from a Hit",
+            "active": true
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        },
+        {
+          "id": "charm_limit_3",
+          "custom_mods": "+1 Charm Slot"
+        },
+        {
+          "id": "cannot_use_charms",
+          "custom_mods": "Cannot use Charms"
+        }
+      ]
+    },
+    {
+      "id": "adv10_moddb_more_rounding",
+      "intent": "ModDB MORE stacking and rounding: several MORE / LESS lines on Life, ES, Armour and Mana, negative MORE, odd INC values and decimal lines that PoB2 only partially parses (and therefore does not apply).",
+      "traps": [
+        "MORE multiplies per mod (not summed)",
+        "LESS is negative MORE",
+        "Life rounding point",
+        "partially parsed custom lines are dropped"
+      ],
+      "recipe": {
+        "class": "Witch",
+        "level": 33,
+        "steps": [
+          {
+            "op": "alloc",
+            "match": "maximum life",
+            "count": 2,
+            "attribute": 1
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Ledger\nIron Cuirass\nQuality: 3\nImplicits: 0\n+37 to Armour\n17% increased Armour\n+29 to maximum Life"
+          },
+          {
+            "op": "custom_mods",
+            "text": "7% less maximum Life\n33% more maximum Life\n10% more maximum Life\n13% less maximum Energy Shield\n33% more maximum Energy Shield\n+41 to maximum Energy Shield\n10% more Armour\n10% more Armour\n10% more Armour\n3% less Armour\n+0 to maximum Mana\n11% increased maximum Mana\n12.5% more maximum Life\n13.37% increased Armour\n1.5% more maximum Mana"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    },
+    {
+      "id": "adv11_local_global_trap",
+      "intent": "Local vs global separation: weapon flat + inc physical (local) next to amulet inc physical (global); body armour flat + inc ES (local) next to amulet flat + inc maximum ES (global); sceptre local flat + % Spirit next to amulet flat Spirit (global).",
+      "traps": [
+        "weapon PhysicalDamage INC local only on that weapon",
+        "EnergyShield INC (local) vs maximum Energy Shield INC (global) text",
+        "flat Spirit on a sceptre is scaled by its local % Spirit",
+        "flat Spirit on an amulet is global"
+      ],
+      "recipe": {
+        "class": "Witch",
+        "level": 70,
+        "steps": [
+          {
+            "op": "item",
+            "slot": "Weapon 1",
+            "raw": "Rarity: RARE\nRed Trap Club\nWooden Club\nQuality: 20\nImplicits: 0\nAdds 10 to 20 Physical Damage\n50% increased Physical Damage"
+          },
+          {
+            "op": "item",
+            "slot": "Weapon 1 Swap",
+            "raw": "Rarity: RARE\nRed Trap Sceptre\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 11 Skeletal Warrior Minion\n+15 to Spirit\n30% increased Spirit"
+          },
+          {
+            "op": "item",
+            "slot": "Body Armour",
+            "raw": "Rarity: RARE\nRed Trap Robe\nTattered Robe\nQuality: 20\nImplicits: 0\n+50 to maximum Energy Shield\n40% increased Energy Shield"
+          },
+          {
+            "op": "item",
+            "slot": "Amulet",
+            "raw": "Rarity: RARE\nRed Trap Amulet\nGold Amulet\nImplicits: 0\n20% increased Physical Damage\n30% increased maximum Energy Shield\n+25 to maximum Energy Shield\n+20 to Spirit"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "ws1",
+          "weapon_set": 1
+        },
+        {
+          "id": "ws2",
+          "weapon_set": 2
+        }
+      ]
+    },
+    {
+      "id": "adv12_jewels_from_nothing_timeless",
+      "intent": "Jewel sockets: an Undying Hate timeless jewel socketed with a keystone in radius (keystone replaced by the conqueror keystone; normal nodes in radius become abyss tribute nodes), From Nothing allowing Ritual Cadence-radius nodes to be allocated without connection, and a rare jewel with plain stats.",
+      "traps": [
+        "jewel slot only active when socket allocated",
+        "From Nothing relaxes connectivity (intuitiveLeapLike)",
+        "timeless keystone replacement in radius",
+        "Limited to 1"
+      ],
+      "recipe": {
+        "class": "Monk",
+        "level": 90,
+        "steps": [
+          {
+            "op": "jewel_socket",
+            "raw": "Rarity: UNIQUE\nUndying Hate\nTimeless Jewel\nLimited to: 1 Historic\nRadius: Very Large\nImplicits: 0\nGlorifying the defilement of 4242 souls in tribute to Kulemak\nPassives in radius are Conquered by the Abyssals\nHistoric",
+            "near_type": "Keystone"
+          },
+          {
+            "op": "alloc",
+            "type": "Keystone",
+            "in_jewel_radius": true,
+            "count": 1,
+            "attribute": 3
+          },
+          {
+            "op": "alloc",
+            "type": "Normal",
+            "in_jewel_radius": true,
+            "count": 2,
+            "attribute": 3
+          },
+          {
+            "op": "jewel_socket",
+            "raw": "Rarity: UNIQUE\nFrom Nothing\nDiamond\nRadius: Small\nLimited to: 1\nImplicits: 0\nPassives in Radius of Ritual Cadence can be Allocated\nwithout being connected to your tree"
+          },
+          {
+            "op": "alloc",
+            "leap": true,
+            "type": "Notable",
+            "count": 1
+          },
+          {
+            "op": "alloc",
+            "leap": true,
+            "type": "Normal",
+            "count": 1
+          },
+          {
+            "op": "jewel_socket",
+            "raw": "Rarity: RARE\nRed Gem\nRuby\nImplicits: 0\n+12 to maximum Life\n7% increased Armour\n+9% to Fire Resistance"
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "saved"
+        }
+      ]
+    }
+  ]
+}

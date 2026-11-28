@@ -1,0 +1,47 @@
+{
+  "id": "adv09_flasks_charms_limits",
+  "log": [
+    {
+      "op": "quest_option",
+      "value": "30% increased Charm Charges Gained\n\t+1 Charm Slot",
+      "var": "questAct 2Valley of the TitansMedallion"
+    },
+    {
+      "base": "Utility Belt",
+      "id": 1,
+      "op": "item",
+      "slot": "Belt"
+    },
+    {
+      "base": "Ultimate Life Flask",
+      "id": 2,
+      "op": "item",
+      "slot": "Flask 1"
+    },
+    {
+      "base": "Gargantuan Mana Flask",
+      "id": 3,
+      "op": "item",
+      "slot": "Flask 2"
+    },
+    {
+      "base": "Ruby Charm",
+      "id": 4,
+      "op": "item",
+      "slot": "Charm 1"
+    },
+    {
+      "base": "Sapphire Charm",
+      "id": 5,
+      "op": "item",
+      "slot": "Charm 2"
+    },
+    {
+      "base": "Topaz Charm",
+      "id": 6,
+      "op": "item",
+      "slot": "Charm 3"
+    }
+  ],
+  "recipe_sha256": "2b7625f85bfb7c6d2aa9fd235872b8671a1f6a53275fbfb73d53641fb4a5bb6e"
+}

@@ -161,15 +161,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-calc"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "pob2-data",
+ "pob2-model",
+ "pob2-mods",
+ "pob2-tree",
+ "serde_json",
+]
+
+[[package]]
 name = "pob2-cli"
 version = "0.1.0"
 dependencies = [
  "base64",
  "getrandom",
  "libc",
+ "pob2-calc",
  "pob2-data",
  "pob2-model",
+ "pob2-mods",
  "pob2-sdk",
+ "pob2-tree",
  "serde",
  "serde_json",
  "sha1",
@@ -200,6 +215,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-mods"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "pob2-data",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pob2-pack"
 version = "0.1.0"
 dependencies = [
@@ -213,10 +238,12 @@ dependencies = [
 name = "pob2-parity"
 version = "0.1.0"
 dependencies = [
+ "pob2-calc",
  "pob2-cli",
  "pob2-data",
  "pob2-model",
  "pob2-sdk",
+ "pob2-tree",
  "serde_json",
  "sha2",
 ]
@@ -227,6 +254,8 @@ version = "0.1.0"
 dependencies = [
  "pob2-data",
  "pob2-model",
+ "pob2-mods",
+ "pob2-tree",
  "schemars",
  "serde",
  "serde_json",
@@ -239,6 +268,17 @@ dependencies = [
  "proc-macro2",
  "serde_json",
  "syn",
+]
+
+[[package]]
+name = "pob2-tree"
+version = "0.1.0"
+dependencies = [
+ "pob2-data",
+ "pob2-model",
+ "pob2-mods",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -44,6 +44,12 @@ pub const METHOD_FEATURES: [(&str, &str); 17] = [
 pub const PHASE0_METHODS: [&str; 12] =
     ["capabilities", "hello", "ping", "load", "info", "inspect", "groups", "builds", "drop", "selftest", "cancel", "schema"];
 
+/// Methods a Phase 1 server adds (CAP-11 §5.3 UI primitives, §6.4 summary).
+pub const PHASE1_METHODS: [&str; 4] = ["summary", "tree_layout", "tree_state", "node_detail"];
+
+/// Optional features a Phase 1 server advertises.
+pub const PHASE1_FEATURES: [&str; 1] = ["tree_layout"];
+
 /// Methods whose response publishes a new build Snapshot or session revision (CAP-11 §7.3).
 pub const MUTATIONS: [&str; 11] = [
     "load",

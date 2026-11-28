@@ -1,0 +1,107 @@
+{
+  "id": "adv07_attributes_anoint_orphans",
+  "log": [
+    {
+      "id": 1140,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 15507,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 48401,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 10909,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 16489,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 28556,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 48568,
+      "mode": 0,
+      "name": "Dexterity",
+      "op": "alloc"
+    },
+    {
+      "id": 35987,
+      "mode": 0,
+      "name": "Blur",
+      "op": "alloc"
+    },
+    {
+      "id": 10053,
+      "mode": 0,
+      "name": "Combat Alchemy",
+      "op": "alloc"
+    },
+    {
+      "id": 19104,
+      "mode": 0,
+      "name": "Reflex Action",
+      "op": "alloc"
+    },
+    {
+      "id": 1140,
+      "index": 1,
+      "op": "attribute"
+    },
+    {
+      "id": 10909,
+      "index": 2,
+      "op": "attribute"
+    },
+    {
+      "id": 15507,
+      "index": 3,
+      "op": "attribute"
+    },
+    {
+      "id": 16489,
+      "index": 1,
+      "op": "attribute"
+    },
+    {
+      "id": 28556,
+      "index": 2,
+      "op": "attribute"
+    },
+    {
+      "id": 48401,
+      "index": 3,
+      "op": "attribute"
+    },
+    {
+      "id": 48568,
+      "index": 1,
+      "op": "attribute"
+    },
+    {
+      "base": "Jade Amulet",
+      "id": 1,
+      "op": "item",
+      "slot": "Amulet"
+    }
+  ],
+  "recipe_sha256": "c124a51828ffe0aa2dbb4958568bc49972e2439ad21c3b04e008429ccdfdbd8e"
+}

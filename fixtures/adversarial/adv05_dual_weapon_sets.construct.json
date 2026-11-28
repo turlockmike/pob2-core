@@ -1,0 +1,90 @@
+{
+  "id": "adv05_dual_weapon_sets",
+  "log": [
+    {
+      "id": 54814,
+      "mode": 0,
+      "name": "Profane Commander",
+      "op": "alloc"
+    },
+    {
+      "id": 6686,
+      "mode": 1,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 55807,
+      "mode": 1,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 40894,
+      "mode": 1,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 1218,
+      "mode": 1,
+      "name": "Minion Life",
+      "op": "alloc"
+    },
+    {
+      "id": 29432,
+      "mode": 2,
+      "name": "Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 4061,
+      "mode": 2,
+      "name": "Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 27491,
+      "mode": 2,
+      "name": "Heavy Buffer",
+      "op": "alloc"
+    },
+    {
+      "id": 36994,
+      "mode": 2,
+      "name": "Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Splintered Tower Shield",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Omen Sceptre",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Twig Focus",
+      "id": 4,
+      "op": "item",
+      "slot": "Weapon 2 Swap"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 5,
+      "op": "item",
+      "slot": "Body Armour"
+    }
+  ],
+  "recipe_sha256": "e7db330eb1258f1a52af4686d3dfc6ddae8bc2f9982a70e3d4830ca5367332bd"
+}

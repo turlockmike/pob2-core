@@ -1,13 +1,21 @@
 //! The RPC dispatcher shared by every transport (stdio, Unix socket, loopback HTTP/WebSocket) and
 //! by in-process callers such as `pob2-parity` (CAP-11 §7). One [`Engine`] holds the Data Pack
 //! and the loaded builds; listeners in the same process share it.
+//!
+//! Phase 1 methods (`summary`, `tree_layout`, `tree_state`, `node_detail`, enriched `inspect`) use
+//! the calculation data of [`crate::calc`], loaded on first use (never at boot) from the rule
+//! files beside the pack; [`Engine::warm_up`] starts that load on a background thread.
 
+use crate::calc::{self, CalcData};
+use pob2_calc::BuildOptions;
 use pob2_data::Pack;
 use pob2_model::BuildDoc;
 use pob2_sdk::*;
+use pob2_tree::EffectiveTree;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
 /// Methods the Phase 0 server answers in addition to [`PHASE0_METHODS`] (v0 `shutdown`).
@@ -15,8 +23,7 @@ pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
 
 /// Known later-phase methods without a gating feature: calling them is `unsupported`, not
 /// `no_method` (CAP-11 §7.2).
-pub const LATER_METHODS: [&str; 16] = [
-    "summary",
+pub const LATER_METHODS: [&str; 15] = [
     "set_main",
     "set_fulldps",
     "set_config",
@@ -40,6 +47,8 @@ struct Build {
     name: Option<String>,
     doc: Arc<BuildDoc>,
     load_ms: f64,
+    /// The snapshot's EffectiveTree for its own weapon set (built on first tree query).
+    tree: Arc<OnceLock<Arc<EffectiveTree>>>,
 }
 
 #[derive(Default)]
@@ -68,12 +77,15 @@ pub struct EngineOptions {
     pub started: Instant,
     /// `ping.workers` / ready record `workers`.
     pub workers: u32,
+    /// Directory of `parser-rules.json` / `config-rules.json`; `None` = search beside
+    /// `pack_path`, then `./packs`, then the executable's directory ([`calc::find_rules_dir`]).
+    pub rules_dir: Option<PathBuf>,
 }
 
 impl Default for EngineOptions {
     // @spec CAP-11#7.1
     fn default() -> EngineOptions {
-        EngineOptions { pack_path: None, pack_step: None, started: Instant::now(), workers: 1 }
+        EngineOptions { pack_path: None, pack_step: None, started: Instant::now(), workers: 1, rules_dir: None }
     }
 }
 
@@ -93,6 +105,10 @@ pub struct Engine {
     boot_ms: f64,
     state: RwLock<State>,
     shutdown: (Mutex<bool>, Condvar),
+    /// Rules directory chosen at boot (file existence checks only).
+    rules_dir: Option<PathBuf>,
+    /// `tree_layout` results by tree version (content-addressed, immutable).
+    layouts: Mutex<BTreeMap<String, Arc<Value>>>,
 }
 
 // @spec CAP-11#7.1
@@ -108,8 +124,40 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
 impl Engine {
     // @spec CAP-11#7.1
     pub fn new(pack: Arc<Pack>, opts: EngineOptions) -> Engine {
+        let rules_dir = opts.rules_dir.clone().or_else(|| calc::find_rules_dir(opts.pack_path.as_deref().map(std::path::Path::new)));
         let boot_ms = ms_since(opts.started);
-        Engine { pack, opts, boot_ms, state: RwLock::new(State::default()), shutdown: (Mutex::new(false), Condvar::new()) }
+        Engine {
+            pack,
+            opts,
+            boot_ms,
+            state: RwLock::new(State::default()),
+            shutdown: (Mutex::new(false), Condvar::new()),
+            rules_dir,
+            layouts: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// Calculation data (parser rules, game data, trees), loaded on first use and shared
+    /// process-wide; `pack` error with `pack.rules_missing` when the rule files are absent.
+    // @spec CAP-11#7.1, CAP-11#10.3, CAP-11#9
+    pub fn calc(&self) -> Result<Arc<CalcData>, ErrorObject> {
+        let dir = self.rules_dir.as_deref().ok_or_else(|| {
+            let searched: Vec<String> = calc::rules_candidates(self.opts.pack_path.as_deref().map(std::path::Path::new)).iter().map(|p| p.display().to_string()).collect();
+            calc::rules_error(format!("{} not found beside the pack (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
+        })?;
+        CalcData::shared(&self.pack, dir)
+    }
+
+    /// Start loading the calculation data and the latest tree on a background thread so the first
+    /// Phase 1 request does not pay for it; boot itself stays I/O-free.
+    // @spec CAP-11#7.1, CAP-11#7.3
+    pub fn warm_up(self: &Arc<Self>) {
+        let e = Arc::clone(self);
+        let _ = std::thread::Builder::new().name("pob2-warm-up".into()).spawn(move || {
+            if let Ok(c) = e.calc() {
+                let _ = c.tree(&e.pack, &e.pack.header().latest_tree_version);
+            }
+        });
     }
 
     // @spec CAP-11#7.1
@@ -267,12 +315,44 @@ impl Engine {
             "info" => {
                 let p: BuildParams = req.params_as()?;
                 self.with_build(p.build.as_deref(), |b| {
-                    to_value(&build::info(&b.doc, self.identity(b), b.load_ms, Some(self.pack.pack_hash())))
+                    to_value(&build::info_in(&b.doc, self.identity(b), b.load_ms, &self.pack))
                 })
             }
             "inspect" => {
                 let p: BuildParams = req.params_as()?;
-                self.with_build(p.build.as_deref(), |b| to_value(&build::inspect(&b.doc, self.identity(b), Some(self.pack.pack_hash()))))
+                let b = self.build_ref(p.build.as_deref())?;
+                to_value(&self.inspect(&b))
+            }
+            "summary" => {
+                let p: SummaryParams = req.params_as()?;
+                let b = self.build_ref(p.build.as_deref())?;
+                to_value(&self.summary(&b, &p)?)
+            }
+            "tree_layout" => {
+                let p: TreeLayoutParams = req.params_as()?;
+                let v = p.tree_version.clone().unwrap_or_else(|| self.pack.header().latest_tree_version.clone());
+                self.tree_layout(&v).map(|l| (*l).clone())
+            }
+            "tree_state" => {
+                let p: TreeStateParams = req.params_as()?;
+                let mode = check_mode(p.mode, "tree_state")?;
+                no_session(p.session.as_deref())?;
+                let b = self.build_ref(p.build.as_deref())?;
+                let t = self.effective_tree(&b)?;
+                to_value(&TreeStateResult::from_view(pob2_tree::tree_state(&t, mode), b.identity(), Some(self.pack.pack_hash())))
+            }
+            "node_detail" => {
+                let p: NodeDetailParams = req.params_as()?;
+                let mode = check_mode(p.mode, "node_detail")?;
+                no_session(p.session.as_deref())?;
+                let node = p.node.id().ok_or_else(|| ErrorObject::bad_args("node_detail: node must be a node id"))?;
+                let b = self.build_ref(p.build.as_deref())?;
+                let t = self.effective_tree(&b)?;
+                let v = pob2_tree::node_detail(&t, node, mode).ok_or_else(|| {
+                    let msg = format!("node {node} is not in tree {}", t.ctx.graph.version);
+                    ErrorObject::not_found(msg.clone()).with_data(json!({ "diagnostic": pob2_data::Diagnostic::error("tree.unknown_node", "CAP-04", node.to_string(), msg) }))
+                })?;
+                to_value(&NodeDetailResult::from_view(v, b.identity(), Some(self.pack.pack_hash())))
             }
             "groups" => {
                 let p: BuildParams = req.params_as()?;
@@ -331,12 +411,82 @@ impl Engine {
         }
     }
 
-    /// `capabilities` for `transport`: Phase 0 methods plus `shutdown`.
-    // @spec CAP-11#5.2
+    /// `capabilities` for `transport`: Phase 0 and Phase 1 methods, the `tree_layout` feature,
+    /// plus `shutdown`.
+    // @spec CAP-11#5.2, CAP-11#5.3
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
-        let mut caps = CapabilitiesResult::for_pack(&self.pack, transport);
+        let mut caps = CapabilitiesResult::phase1(&self.pack, transport);
         caps.methods.extend(EXTRA_METHODS.iter().map(|m| (*m).to_owned()));
         caps
+    }
+
+    /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.
+    // @spec CAP-11#7.2, CAP-11#7.3
+    fn build_ref(&self, build: Option<&str>) -> Result<BuildRef, ErrorObject> {
+        self.with_build(build, |b| {
+            Ok(BuildRef {
+                identity: self.identity(b),
+                doc: Arc::clone(&b.doc),
+                load_ms: b.load_ms,
+                tree: Arc::clone(&b.tree),
+            })
+        })
+    }
+
+    /// The build's EffectiveTree (its own weapon set), built once per snapshot.
+    // @spec CAP-04#5, CAP-11#5.3
+    fn effective_tree(&self, b: &BuildRef) -> Result<Arc<EffectiveTree>, ErrorObject> {
+        if let Some(t) = b.tree.get() {
+            return Ok(Arc::clone(t));
+        }
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, &c.parser, &b.doc));
+        Ok(Arc::clone(b.tree.get_or_init(|| t)))
+    }
+
+    /// `tree_layout` of a version (cached; `not_found` + `tree.unknown_version` when absent).
+    // @spec CAP-11#5.3, CAP-11#5.5
+    pub fn tree_layout(&self, version: &str) -> Result<Arc<Value>, ErrorObject> {
+        if let Some(v) = self.layouts.lock().unwrap_or_else(|e| e.into_inner()).get(version) {
+            return Ok(Arc::clone(v));
+        }
+        let view = pob2_tree::tree_layout(&self.pack, version).map_err(|d| ErrorObject::not_found(d.message.clone()).with_data(json!({ "diagnostic": d, "tree_version": version })))?;
+        let v = Arc::new(to_value(&TreeLayoutResult::from_view(view, Some(self.pack.pack_hash())))?);
+        self.layouts.lock().unwrap_or_else(|e| e.into_inner()).insert(version.to_owned(), Arc::clone(&v));
+        Ok(v)
+    }
+
+    /// `inspect`: the BuildDoc references plus, when the calculation data loads, each item's
+    /// lines, scope, parse status and computed local values (`cli.rules_unavailable` otherwise).
+    // @spec CAP-11#6.2, CAP-13#5
+    fn inspect(&self, b: &BuildRef) -> InspectResult {
+        let mut r = build::inspect(&b.doc, b.identity(), Some(self.pack.pack_hash()));
+        match self.calc().and_then(|c| c.evaluate(&self.pack, &b.doc, &BuildOptions::default()).map(|e| calc::items_of(&c, &b.doc, &e))) {
+            Ok(details) => calc::enrich_inspect(&mut r, &details),
+            Err(e) => r.diagnostics.push(pob2_data::Diagnostic::warning("cli.rules_unavailable", "CAP-11", "inspect", format!("item lines and computed values unavailable: {}", e.message))),
+        }
+        r
+    }
+
+    /// CAP-11 §6.4 `summary` of a build with per-query overrides (never committed).
+    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7
+    pub fn summary_of(&self, build: Option<&str>, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
+        let b = self.build_ref(build)?;
+        self.summary(&b, p)
+    }
+
+    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7
+    fn summary(&self, b: &BuildRef, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
+        if let Some(ws) = p.weapon_set.filter(|w| !(1..=2).contains(w)) {
+            return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
+        }
+        let overrides = calc::summary_overrides(p)?;
+        let c = self.calc()?;
+        let e = c.evaluate(&self.pack, &b.doc, &BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() })?;
+        let items = calc::items_of(&c, &b.doc, &e);
+        let info = build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack);
+        Ok(calc::summary(&e, &items, BuildSummaryRef::from(&info), b.identity(), self.pack.pack_hash(), p))
     }
 
     // @spec CAP-11#5.2
@@ -365,14 +515,38 @@ impl Engine {
         st.next_build += 1;
         st.next_snap += 1;
         let key = st.next_build;
-        let b = Build { id: format!("b{key}"), snapshot_id: format!("s{}", st.next_snap), name: name.clone(), doc: Arc::new(doc), load_ms };
-        let mut info = build::info(&b.doc, self.identity(&b), load_ms, Some(self.pack.pack_hash()));
+        let b = Build { id: format!("b{key}"), snapshot_id: format!("s{}", st.next_snap), name: name.clone(), doc: Arc::new(doc), load_ms, tree: Arc::new(OnceLock::new()) };
+        let mut info = build::info_in(&b.doc, self.identity(&b), load_ms, &self.pack);
         if name.is_some() {
             info.name = name;
         }
         st.builds.insert(key, b);
         st.last = Some(key);
         Ok(info)
+    }
+}
+
+/// A build snapshot taken out of the state lock for a read (CAP-11 §7.3).
+struct BuildRef {
+    identity: Identity,
+    doc: Arc<BuildDoc>,
+    load_ms: f64,
+    tree: Arc<OnceLock<Arc<EffectiveTree>>>,
+}
+
+impl BuildRef {
+    // @spec CAP-11#5.2
+    fn identity(&self) -> Identity {
+        self.identity.clone()
+    }
+}
+
+/// Edit sessions are not served yet: `session` ⇒ `unsupported` (feature `edit_session`).
+// @spec CAP-11#5.3, CAP-11#9
+fn no_session(session: Option<&str>) -> Result<(), ErrorObject> {
+    match session {
+        Some(_) => Err(ErrorObject::unsupported("session", Some("edit_session"))),
+        None => Ok(()),
     }
 }
 
@@ -402,9 +576,16 @@ mod tests {
         assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "shutdown"));
         assert_eq!(e.call("ping", Value::Null).unwrap()["pong"], true);
         assert_eq!(e.call("info", json!({})).unwrap_err().code, ErrorCode::NoBuild);
-        let gated = e.call("tree_layout", json!({})).unwrap_err();
-        assert_eq!((gated.code, gated.data.unwrap()["feature"].clone()), (ErrorCode::Unsupported, json!("tree_layout")));
-        assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert!(caps["features"].as_array().unwrap().iter().any(|f| f == "tree_layout"));
+        let gated = e.call("breakdown", json!({})).unwrap_err();
+        assert_eq!((gated.code, gated.data.unwrap()["feature"].clone()), (ErrorCode::Unsupported, json!("breakdown")));
+        assert_eq!(e.call("whatif", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+        assert_eq!(e.call("tree_state", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+        assert_eq!(e.call("tree_state", json!({ "mode": 3 })).unwrap_err().code, ErrorCode::BadArgs);
+        let layout = e.call("tree_layout", json!({ "tree_version": "0_5" })).unwrap();
+        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
+        assert_eq!(e.call("tree_layout", json!({ "tree_version": "9_9" })).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(e.call("frobnicate", json!({})).unwrap_err().code, ErrorCode::NoMethod);
         let info = e.call("load", json!({ "xml": crate::selftest::MICRO_XML, "name": "micro" })).unwrap();
         assert_eq!((info["build_id"].as_str(), info["snapshot_id"].as_str(), info["name"].as_str()), (Some("b1"), Some("s1"), Some("micro")));
