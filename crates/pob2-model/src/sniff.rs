@@ -1,5 +1,6 @@
-//! Content-based input format detection (CAP-02 §5): `<PathOfBuilding2` ⇒ XML, JSON object ⇒
-//! GGG character JSON, base64url text ⇒ share code. PoE1 `<PathOfBuilding>` is rejected.
+//! Content-based input format detection (CAP-02 §5): `<PathOfBuilding2` ⇒ XML, JSON object with a
+//! `passives` array and no character keys ⇒ GGG Build Planner `.build`, other JSON ⇒ GGG character
+//! JSON, base64url text ⇒ share code. PoE1 `<PathOfBuilding>` is rejected.
 
 use crate::code::is_code_char;
 use crate::doc::SourceFormat;
@@ -33,7 +34,9 @@ pub fn sniff(input: &str) -> Result<SourceFormat, ImportError> {
         };
     }
     if s.starts_with('{') || s.starts_with('[') {
-        return Ok(SourceFormat::GggJson);
+        // Unparsable JSON stays GggJson so its importer reports `import.json_malformed`.
+        let build = s.starts_with('{') && serde_json::from_str::<serde_json::Value>(s).is_ok_and(|v| crate::ggg_build::is_ggg_build(&v));
+        return Ok(if build { SourceFormat::GggBuild } else { SourceFormat::GggJson });
     }
     if s.chars().all(|c| is_code_char(c) || c.is_whitespace()) {
         return Ok(SourceFormat::Code);
@@ -58,6 +61,19 @@ mod tests {
         assert_eq!(got, [SourceFormat::Xml, SourceFormat::GggJson, SourceFormat::Code]);
         assert_eq!(sniff("\u{feff}  <PathOfBuilding2/>").unwrap(), SourceFormat::Xml);
         assert_eq!(sniff("<!-- hi --><PathOfBuilding2/>").unwrap(), SourceFormat::Xml);
+    }
+
+    #[test]
+    // @spec CAP-02#5, CAP-02#6.3
+    fn build_planner_sniff() {
+        let build = r#"{"name": "b", "ascendancy": "Mercenary3", "passives": [{"id": "attributes107"}], "skills": []}"#;
+        assert_eq!(sniff(build).unwrap(), SourceFormat::GggBuild);
+        assert_eq!(sniff("\u{feff}{\"passives\": []}").unwrap(), SourceFormat::GggBuild);
+        // A bare character object also has `passives` (an object): still character JSON.
+        assert_eq!(sniff(r#"{"class": "Witch3", "passives": {"hashes": []}, "equipment": []}"#).unwrap(), SourceFormat::GggJson);
+        assert_eq!(sniff(r#"{"character": {"class": "Witch3"}, "passives": []}"#).unwrap(), SourceFormat::GggJson);
+        // Malformed JSON keeps the character-JSON route (its importer reports json_malformed).
+        assert_eq!(sniff(r#"{"passives": ["#).unwrap(), SourceFormat::GggJson);
     }
 
     #[test]

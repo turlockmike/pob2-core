@@ -24,7 +24,8 @@ usage:
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
   pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
-  pob2 export BUILD [--format xml|code]              re-export the build as PoB2 XML (default) or a share code
+  pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
+                                                     a GGG in-game Build Planner .build JSON (field `build`)
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -198,8 +199,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--actor" => a.actor = Some(value("--actor")?),
             "--format" => {
                 a.format = match value("--format")?.as_str() {
-                    f @ ("xml" | "code") => Some(f.to_owned()),
-                    other => return Err(format!("--format {other}: expected xml or code")),
+                    f @ ("xml" | "code" | "build") => Some(f.to_owned()),
+                    other => return Err(format!("--format {other}: expected xml, code or build")),
                 }
             }
             "--section" => a.section = Some(value("--section")?),
@@ -468,7 +469,8 @@ fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
-/// `pob2 export BUILD [--format xml|code]`: the build re-exported (CAP-02 §7).
+/// `pob2 export BUILD [--format xml|code|build]`: the build re-exported (CAP-02 §7). `build`
+/// (GGG Build Planner `.build` JSON) needs only the pack, so it is served here, not by the engine.
 // @spec CAP-11#6.2, CAP-02#7
 fn export_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("export needs exactly one BUILD") };
@@ -477,6 +479,13 @@ fn export_cmd(args: &Args, started: Instant) -> i32 {
         Err(e) => return bad_input(&e),
     };
     let r = (|| -> Result<Value, ErrorObject> {
+        if args.format.as_deref() == Some("build") {
+            let chosen = discover(args)?;
+            let pack = &chosen.pack;
+            let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            let (out, diagnostics) = pob2_model::ggg_build::export_with_diagnostics(&doc, pack);
+            return Ok(json!({ "schema": "pob2/1", "pack_hash": pack.pack_hash(), "format": "build", "build": out, "diagnostics": diagnostics }));
+        }
         let engine = engine_for(args, started)?;
         engine.load(&text, None)?;
         let mut v = engine.call("export", json!({ "format": args.format.as_deref().unwrap_or("xml") }))?;
@@ -748,6 +757,7 @@ mod tests {
         assert!(b.tree && b.actor.as_deref() == Some("minion"));
         assert_eq!(p(&["export", "b.xml", "--format=code"]).unwrap().format.as_deref(), Some("code"));
         assert!(p(&["export", "b.xml", "--format", "json"]).is_err());
+        assert_eq!(p(&["export", "b.xml", "--format", "build"]).unwrap().format.as_deref(), Some("build"));
         let c = p(&["config", "list", "--section", "Enemy Stats", "--keyword=boss"]).unwrap();
         assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
     }

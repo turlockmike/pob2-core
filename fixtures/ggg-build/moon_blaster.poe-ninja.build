@@ -1,0 +1,708 @@
+{
+  "name": "moon_blaster",
+  "author": "poe.ninja",
+  "ascendancy": "Mercenary3",
+  "passives": [
+    {
+      "id": "attributes107"
+    },
+    {
+      "id": "attributes70"
+    },
+    {
+      "id": "jewel_slot1974"
+    },
+    {
+      "id": "strength81"
+    },
+    {
+      "id": "attributes72"
+    },
+    {
+      "id": "AscendancyMercenary3Small7_"
+    },
+    {
+      "id": "strength70"
+    },
+    {
+      "id": "attributes3"
+    },
+    {
+      "id": "armour47"
+    },
+    {
+      "id": "dexterity26"
+    },
+    {
+      "id": "jewel_slot1969"
+    },
+    {
+      "id": "attributes7"
+    },
+    {
+      "id": "armour27"
+    },
+    {
+      "id": "area_attacks11"
+    },
+    {
+      "id": "armour23"
+    },
+    {
+      "id": "armour25"
+    },
+    {
+      "id": "cooldowns20"
+    },
+    {
+      "id": "AscendancyMercenary3Notable1_"
+    },
+    {
+      "id": "intelligence74"
+    },
+    {
+      "id": "armour46"
+    },
+    {
+      "id": "fire63_"
+    },
+    {
+      "id": "fire60_"
+    },
+    {
+      "id": "ailments17"
+    },
+    {
+      "id": "AscendancyMercenary3Notable4"
+    },
+    {
+      "id": "cooldowns2"
+    },
+    {
+      "id": "strength87"
+    },
+    {
+      "id": "slow_mitigation4_"
+    },
+    {
+      "id": "dexterity75"
+    },
+    {
+      "id": "armour49"
+    },
+    {
+      "id": "dexterity64"
+    },
+    {
+      "id": "DeliriumAnoint_Paragon"
+    },
+    {
+      "id": "strength67"
+    },
+    {
+      "id": "dexterity13"
+    },
+    {
+      "id": "intelligence41__"
+    },
+    {
+      "id": "strength103"
+    },
+    {
+      "id": "attributes19"
+    },
+    {
+      "id": "jewel_slot1977"
+    },
+    {
+      "id": "jewel_slot1956"
+    },
+    {
+      "id": "fire62"
+    },
+    {
+      "id": "strength69"
+    },
+    {
+      "id": "ailments15"
+    },
+    {
+      "id": "strength64"
+    },
+    {
+      "id": "strength85"
+    },
+    {
+      "id": "passive_keystone_iron_reflexes_"
+    },
+    {
+      "id": "strength48"
+    },
+    {
+      "id": "armour48"
+    },
+    {
+      "id": "strength46"
+    },
+    {
+      "id": "AscendancyMercenary3Notable3"
+    },
+    {
+      "id": "attributes4"
+    },
+    {
+      "id": "slow_mitigation5"
+    },
+    {
+      "id": "attributes100_"
+    },
+    {
+      "id": "slow_mitigation2"
+    },
+    {
+      "id": "intelligence72"
+    },
+    {
+      "id": "attributes20-"
+    },
+    {
+      "id": "attributes101"
+    },
+    {
+      "id": "AscendancyMercenary3Small1"
+    },
+    {
+      "id": "area_attacks15"
+    },
+    {
+      "id": "AscendancyMercenary3Notable2_3_"
+    },
+    {
+      "id": "slow_mitigation3"
+    },
+    {
+      "id": "strength44"
+    },
+    {
+      "id": "slow_mitigation1"
+    },
+    {
+      "id": "area_attacks61"
+    },
+    {
+      "id": "strength47"
+    },
+    {
+      "id": "dexterity65_"
+    },
+    {
+      "id": "dexterity27"
+    },
+    {
+      "id": "armour34"
+    },
+    {
+      "id": "AscendancyMercenary3Small4"
+    },
+    {
+      "id": "jewel_slot1970"
+    },
+    {
+      "id": "intelligence8"
+    },
+    {
+      "id": "attributes30_"
+    },
+    {
+      "id": "ailments14"
+    },
+    {
+      "id": "attributes103"
+    },
+    {
+      "id": "dexterity30_"
+    },
+    {
+      "id": "dexterity76"
+    },
+    {
+      "id": "strength71"
+    },
+    {
+      "id": "dexterity79"
+    },
+    {
+      "id": "ignite4"
+    },
+    {
+      "id": "attributes71"
+    },
+    {
+      "id": "strength83"
+    },
+    {
+      "id": "jewel_slot1975"
+    },
+    {
+      "id": "strength82"
+    },
+    {
+      "id": "dexterity29"
+    },
+    {
+      "id": "ailments16"
+    },
+    {
+      "id": "slow_mitigation8"
+    },
+    {
+      "id": "jewel_slot1971"
+    },
+    {
+      "id": "AscendancyMercenary3Start"
+    },
+    {
+      "id": "AscendancyMercenary3Small2"
+    },
+    {
+      "id": "dexterity77"
+    },
+    {
+      "id": "maximum_resistances3_"
+    },
+    {
+      "id": "attributes8_"
+    },
+    {
+      "id": "intelligence71"
+    },
+    {
+      "id": "area_attacks14"
+    },
+    {
+      "id": "armour33"
+    },
+    {
+      "id": "fire59"
+    },
+    {
+      "id": "strength65_"
+    },
+    {
+      "id": "attributes5"
+    },
+    {
+      "id": "dexterity28"
+    },
+    {
+      "id": "projectiles18"
+    },
+    {
+      "id": "AscendancyMercenary3Notable2"
+    },
+    {
+      "id": "attributes43"
+    },
+    {
+      "id": "maximum_resistances21"
+    },
+    {
+      "id": "maximum_resistances2"
+    },
+    {
+      "id": "attributes6"
+    },
+    {
+      "id": "strength68"
+    },
+    {
+      "id": "strength37"
+    },
+    {
+      "id": "slow_mitigation7_"
+    },
+    {
+      "id": "strength84"
+    },
+    {
+      "id": "ranged15"
+    },
+    {
+      "id": "ailments38",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments36",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire68",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments25",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire_penetration21",
+      "weapon_set": 1
+    },
+    {
+      "id": "ignite2__",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments22",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire69",
+      "weapon_set": 1
+    },
+    {
+      "id": "slow_attacks6_",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire21_",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire17",
+      "weapon_set": 1
+    },
+    {
+      "id": "slow_attacks2_",
+      "weapon_set": 1
+    },
+    {
+      "id": "slow_attacks11",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments23",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire66",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments35",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire64_",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire65",
+      "weapon_set": 1
+    },
+    {
+      "id": "slow_attacks4",
+      "weapon_set": 1
+    },
+    {
+      "id": "ailments39_",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire75",
+      "weapon_set": 1
+    },
+    {
+      "id": "ignite5",
+      "weapon_set": 1
+    },
+    {
+      "id": "fire70",
+      "weapon_set": 1
+    },
+    {
+      "id": "ignite3",
+      "weapon_set": 1
+    },
+    {
+      "id": "grenades6",
+      "weapon_set": 2
+    },
+    {
+      "id": "fire61",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades3",
+      "weapon_set": 2
+    },
+    {
+      "id": "cooldowns15",
+      "weapon_set": 2
+    },
+    {
+      "id": "area_attacks1",
+      "weapon_set": 2
+    },
+    {
+      "id": "cooldowns16",
+      "weapon_set": 2
+    },
+    {
+      "id": "ranged12",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades25",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades27",
+      "weapon_set": 2
+    },
+    {
+      "id": "movement_speed11",
+      "weapon_set": 2
+    },
+    {
+      "id": "area_attacks30",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades2",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades19",
+      "weapon_set": 2
+    },
+    {
+      "id": "area_attacks19",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades11",
+      "weapon_set": 2
+    },
+    {
+      "id": "area_attacks2",
+      "weapon_set": 2
+    },
+    {
+      "id": "area_attacks26",
+      "weapon_set": 2
+    },
+    {
+      "id": "cooldowns14",
+      "weapon_set": 2
+    },
+    {
+      "id": "ranged16",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades5",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades7",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades8",
+      "weapon_set": 2
+    },
+    {
+      "id": "grenades10",
+      "weapon_set": 2
+    },
+    {
+      "id": "movement_speed8_",
+      "weapon_set": 2
+    }
+  ],
+  "skills": [
+    {
+      "id": "Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemScattershot"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemPierce"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMobility"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemBountyTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemDeliberation"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemOilGrenade",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemNovaProjectiles"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemScattershotTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemExpediteTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemSuffuse"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemFlameblast",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemConcentratedEffect"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemConsideredCasting"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemBurgeonTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemSearingFlameTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemIgnitionThree"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemCastOnDodge",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SkillGemTornado"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemAdvancingStorm"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemImpetusTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemShockwaveTotem",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemDemolisher"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemInspirationTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemPersistence"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemHardyTotemsTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemFrostBomb",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gem/SupportGemStripAway"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemSpellEcho"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemOverabundanceTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemElementalWeakness",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemHeightenedCurse"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemFocusedCurse"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemInspirationTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gem/SkillGemManaRemnants",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gem/SupportGemDissipateTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemKhatalsRejuvenation"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemInterlude"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemTornado",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        },
+        {
+          "id": "Metadata/Items/Gem/SupportGemAdvancingStorm"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemExpand"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemArcticArmour",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemBountyTwo"
+        },
+        {
+          "id": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemAscendancyVirtuousBarrier",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemDemolisher"
+        }
+      ]
+    },
+    {
+      "id": "Metadata/Items/Gems/SkillGemSigilOfPower",
+      "support_skills": [
+        {
+          "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+        }
+      ]
+    }
+  ]
+}

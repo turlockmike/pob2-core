@@ -22,6 +22,8 @@ pub enum SourceFormat {
     Code,
     /// GGG Character API JSON.
     GggJson,
+    /// GGG in-game Build Planner `.build` JSON (passive string ids + skill/support gem ids).
+    GggBuild,
 }
 
 impl SourceFormat {
@@ -31,6 +33,7 @@ impl SourceFormat {
             SourceFormat::Xml => "xml",
             SourceFormat::Code => "code",
             SourceFormat::GggJson => "ggg_json",
+            SourceFormat::GggBuild => "ggg_build",
         }
     }
 }

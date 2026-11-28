@@ -1,10 +1,12 @@
-//! pob2-model — canonical BuildDoc, format sniffing, GGG Character JSON / PoB2 XML / share-code
-//! import and export (CAP-02). Pure Rust: no GUI, network or filesystem access.
+//! pob2-model — canonical BuildDoc, format sniffing, GGG Character JSON / GGG Build Planner
+//! `.build` / PoB2 XML / share-code import and export (CAP-02). Pure Rust: no GUI, network or
+//! filesystem access.
 
 pub mod code;
 pub mod doc;
 pub mod error;
 pub mod ggg;
+pub mod ggg_build;
 pub mod itemtext;
 pub mod pob_xml;
 pub mod resolve;
@@ -26,8 +28,9 @@ pub struct ImportOptions {
     pub ignore_weapon_swap: bool,
 }
 
-/// Import any supported input. GGG JSON needs a pack; XML/code resolve against it when given.
-// @spec CAP-02#5, CAP-02#6.1, CAP-02#6.2
+/// Import any supported input. GGG JSON and `.build` need a pack; XML/code resolve against it
+/// when given.
+// @spec CAP-02#5, CAP-02#6.1, CAP-02#6.2, CAP-02#6.3
 pub fn import(input: &str, pack: Option<&Pack>, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
     let text = sniff::clean_input(input);
     let format = match opts.format {
@@ -40,6 +43,10 @@ pub fn import(input: &str, pack: Option<&Pack>, opts: &ImportOptions) -> Result<
         SourceFormat::GggJson => {
             let pack = pack.ok_or_else(|| ImportError::new("import.pack_required", "json", "GGG JSON import needs a Data Pack"))?;
             return ggg::import(text, pack, opts);
+        }
+        SourceFormat::GggBuild => {
+            let pack = pack.ok_or_else(|| ImportError::new("import.pack_required", "build", "GGG .build import needs a Data Pack"))?;
+            return ggg_build::import(text, pack);
         }
     };
     if let Some(pack) = pack {
@@ -58,4 +65,11 @@ pub fn export_xml(doc: &BuildDoc) -> String {
 // @spec CAP-02#5, CAP-02#7
 pub fn export_code(doc: &BuildDoc) -> String {
     code::encode(&pob_xml::export(doc))
+}
+
+/// Export as GGG in-game Build Planner `.build` JSON (`Documents/My Games/Path of Exile 2/
+/// BuildPlanner/*.build`). Needs the pack to map node hashes to tree `stringId`s.
+// @spec CAP-02#7
+pub fn export_ggg_build(doc: &BuildDoc, pack: &Pack) -> String {
+    ggg_build::export(doc, pack)
 }

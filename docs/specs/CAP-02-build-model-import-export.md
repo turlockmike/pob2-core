@@ -1,7 +1,7 @@
 # CAP-02 — Build Model, Import & Export
 
 ## 1. Mapping to docs/DESIGN.md
-Implements [DESIGN](../DESIGN.md) §3 **CAP-02**: a canonical immutable-friendly build document covering class, ascendancy, level, passive allocations incl. Weapon Set splits, items and item sets, flasks/charms, socket groups/gems/spectres and configuration; import from PoB2 XML, PoB2 share codes and GGG Character API JSON; export to PoB2 XML and share codes; explicit structured diagnostics instead of silent drops. Performance target: load build < 50 ms (DESIGN §4). Bound by C1 (offline core: import from local input only) and C3 (structured diagnostics, never silent drops).
+Implements [DESIGN](../DESIGN.md) §3 **CAP-02**: a canonical immutable-friendly build document covering class, ascendancy, level, passive allocations incl. Weapon Set splits, items and item sets, flasks/charms, socket groups/gems/spectres and configuration; import from PoB2 XML, PoB2 share codes, GGG Character API JSON and the GGG in-game Build Planner `.build` JSON; export to PoB2 XML, share codes and `.build`; explicit structured diagnostics instead of silent drops. Performance target: load build < 50 ms (DESIGN §4). Bound by C1 (offline core: import from local input only) and C3 (structured diagnostics, never silent drops).
 
 ## 2. Goals
 1. One canonical **BuildDoc** that all other capabilities read; no capability reads raw XML/JSON.
@@ -43,6 +43,7 @@ Invariants:
 | PoB2 XML | root element `PathOfBuilding2` | Sections saved by PoB2: `Build`, then `Calcs`, `Config`, `Import`, `Items`, `Notes`, `Party`, `Skills`, `Tree`, `TreeView` (sorted). |
 | Share code | base64url text (`-`/`_` alphabet, padding optional, whitespace ignored) that inflates (zlib) to PoB2 XML | Decode: strip whitespace, map `-`→`+`, `_`→`/`, base64-decode, zlib-inflate. Encode: deflate, base64, map back. |
 | GGG Character JSON | object with `character` (or the character object itself) containing `class`, `passives`, `equipment` | `realm: poe2` required, else `import.wrong_realm`. |
+| GGG Build Planner `.build` | JSON object whose `passives` is an array and that has none of `character`, `class`, `equipment` | The in-game planner file (`Documents/My Games/Path of Exile 2/BuildPlanner/*.build`, also served by poe.ninja): `name`, `author`, `ascendancy` (internal id, `Mercenary3`), `passives[]{id: stringId, weapon_set?: 1\|2}`, `skills[]{id, support_skills[]{id}}`. Unparsable JSON keeps the character-JSON route (`import.json_malformed`). |
 
 Detection is content-based (the v0 `load_input` sniffing test: `<PathOfBuilding2/>` ⇒ XML, `{"character":…}` ⇒ JSON, base64 text ⇒ code); an explicit format flag overrides.
 
@@ -65,11 +66,19 @@ Detection is content-based (the v0 `load_input` sniffing test: `<PathOfBuilding2
 - Gem identity resolution order: `gemId` → `variantId` → `skillId` → `nameSpec` (PoB's own order); failure ⇒ `import.unknown_gem` and the gem is kept disabled.
 - Items are PoB item text; parsing to structured fields uses the same rules as PoB2 `Item:ParseRaw` (rarity, name/base lines, `Quality:`, `Sockets:`/`Rune:` lines, `Implicits: N`, `{crafted}`/`{fractured}`/`{enchant}`/`{rune}` tags, `Corrupted`, `Sanctified`).
 
+### 6.3 GGG Build Planner `.build`
+- **Character:** `ascendancy` is an ascendancy `internalId` (`Mercenary3` ⇒ class Mercenary, ascendancy Gemling Legionnaire; `Witch3b` ⇒ Abyssal Lich) resolved against the pack's latest tree; a bare class name gives the class without ascendancy; an unknown number ⇒ `import.unknown_ascendancy` (class kept), unknown class ⇒ `import.unknown_class`. `name` is the character name; `author` is kept in `passthrough` for export. Level is not in the file: level 1 with auto-level.
+- **Passives:** each `id` is a tree node `stringId` (`attributes107`, `jewel_slot1974`, `AscendancyMercenary3Notable1_`), resolved to the node hash through the pack's `Node.string_id`. `weapon_set` 1/2 ⇒ weapon set 1/2, absent ⇒ 0 (both); any other value ⇒ 0 plus `import.unknown_node`. An unknown `stringId` ⇒ `import.unknown_node` and the entry is kept in `passthrough` (`GggBuild/Passive`) so export writes it back.
+- **Skills:** each `skills[]` entry becomes one socket group: the skill gem first, then `support_skills` in file order. Gem ids are gem `gameId`s, written by GGG with either the `Metadata/Items/Gem/` or `Metadata/Items/Gems/` prefix; matching folds both to one form and tries the pack `gameId`, then the pack metadata id. The support flag comes from the pack gem (a skill gem under `support_skills`, Tornado under Cast on Dodge, stays an active gem). Unknown gems ⇒ `import.unknown_gem`, kept disabled with the raw id. Gems are at their natural max level, quality 0.
+- **Main group:** as §6.1 (`import.main_group_guessed`).
+- **Partial format:** every import emits `import.ggg_build_partial` (info) stating that gear, jewels, attribute choices, level, gem levels and configuration are absent, with resolved/unresolved counts in `data`. Unknown keys ⇒ `import.unknown_attribute` (info). Malformed entries (wrong JSON types) never panic; they become diagnostics.
+
 ## 7. Export rules
 - XML export writes `PathOfBuilding2` with the section order PoB2 uses and the `passthrough` elements restored in place.
 - Weapon-set allocations are written as `WeaponSet1`/`WeaponSet2` elements with sorted node lists; attribute choices as `AttributeOverride`; jewel sockets as `Sockets/Socket@nodeId,itemId`.
 - Values the engine computes (`PlayerStat`, `MinionStat`, `FullDPSSkill`) are written from the Rust engine's outputs so PoB2's build list shows correct numbers; they are never read back as inputs.
 - Share code = deflate(XML) → base64url without line breaks.
+- `.build` export (any BuildDoc, needs the pack): deterministic pretty JSON (2-space indent) with keys `name`, `author`, `ascendancy`, `passives`, `skills` in that order. `ascendancy` is the ascendancy `internalId` (from the document, else looked up by ascendancy name, else the class name). Passives: allocated node hashes → `stringId`, sorted by hash, `weapon_set` written only for weapon-set nodes, class-start roots left out (the ascendancy start node is written, as GGG does), unresolved `.build` passives appended from `passthrough`. Skills: gem-origin socket groups of the active skill set, first gem as `id` and the rest as `support_skills`, each as the pack gem's `gameId` (GGG's spelling), else the gem id as imported. Item-granted groups (`export.item_skill_skipped`), nodes without a `stringId` (`export.unknown_node`) and gems without any id (`export.unknown_gem`) are left out with a diagnostic.
 
 ## 8. Edge cases
 - Weapon-swap items ignored option (`charImportItemsIgnoreWeaponSwap` in PoB) is an import flag, default off.
@@ -80,7 +89,7 @@ Detection is content-based (the v0 `load_input` sniffing test: `<PathOfBuilding2
 - Duplicated support of the same family in one group is kept as authored; precedence is CAP-06's job.
 
 ## 9. Diagnostics
-`import.unknown_format`, `import.poe1_build`, `import.wrong_realm`, `import.xml_malformed`, `import.code_inflate_failed`, `import.unknown_class`, `import.unknown_ascendancy`, `import.unknown_node`, `import.unknown_jewel_socket`, `import.unknown_base`, `import.unknown_unique`, `import.unknown_rune`, `import.unknown_gem`, `import.unknown_spectre`, `import.unknown_slot`, `import.unknown_attribute`, `import.property_mismatch`, `import.gem_level_out_of_range`, `import.main_group_guessed`. Each carries a location (`equipment[3].explicitMods[2]`, `Skills/SkillSet[1]/Skill[4]/Gem[2]`).
+`import.unknown_format`, `import.poe1_build`, `import.wrong_realm`, `import.xml_malformed`, `import.code_inflate_failed`, `import.unknown_class`, `import.unknown_ascendancy`, `import.unknown_node`, `import.unknown_jewel_socket`, `import.unknown_base`, `import.unknown_unique`, `import.unknown_rune`, `import.unknown_gem`, `import.unknown_spectre`, `import.unknown_slot`, `import.unknown_attribute`, `import.property_mismatch`, `import.gem_level_out_of_range`, `import.main_group_guessed`, `import.ggg_build_partial`; `.build` export: `export.unknown_node`, `export.unknown_gem`, `export.item_skill_skipped`. Each carries a location (`equipment[3].explicitMods[2]`, `Skills/SkillSet[1]/Skill[4]/Gem[2]`).
 
 ## 10. Dependencies
 CAP-01 (id resolution, tree jewel slots, gem/spectre names). CAP-04/05/06/10 consume the BuildDoc. CAP-12 uses the corpus round-trip.
@@ -93,3 +102,4 @@ CAP-01 (id resolution, tree jewel slots, gem/spectre names). CAP-04/05/06/10 con
 5. **Sniffing:** the v0 three-file sniff test passes (XML, JSON, code each detected exactly once).
 6. **Fuzz:** malformed XML/JSON/base64 inputs never panic; they return `import.*` errors.
 7. **Performance:** moonlaif GGG JSON import (incl. item text parse, excluding first pack load) < 50 ms on the N150.
+8. **`.build` round trip:** `fixtures/ggg-build/moon_blaster.poe-ninja.build` imports as Mercenary / Gemling Legionnaire with 156 resolved passives (108 shared, 24 weapon set 1, 24 weapon set 2), 12 socket groups with 41 supports, all gems resolved, zero `error` diagnostics. `import → export → import` gives equal passives, weapon sets, character and skill sets; the export has the original's (stringId, weapon_set) set and its skill/support id lists byte for byte; export is a fixpoint. GGG character JSON and PoB2 XML documents export to `.build` and re-import.
