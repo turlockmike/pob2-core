@@ -7,7 +7,7 @@
 -- the passive spec. It never re-implements a formula.
 --
 -- The process must run with cwd = <checkout>/src, because PoB's dofile paths
--- are relative. bin/pob2 and python/pob2core handle that.
+-- are relative. tools/oracle/python/pob2core (Engine) handles that.
 
 local M = { version = "0.1.0" }
 

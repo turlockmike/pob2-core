@@ -1,0 +1,28 @@
+//! pob2-sdk — the typed wire contract of pob2 (CAP-11 Phase 0; CAP-12 §12 ParityReport).
+//!
+//! Pure Rust, no network or GUI dependencies. Every type serializes deterministically
+//! (struct field order, `Vec` in document order, `BTreeMap` keyed maps), and every type the
+//! server, CLI or parity harness emits has a JSON Schema in [`generate_schema`], the code
+//! generation source for `@pob2/sdk` (sdk/ts) and other clients.
+//!
+//! Modules:
+//! - [`protocol`]: version tags, feature/method tables, RPC envelopes, error taxonomy.
+//! - [`params`]: request params. [`results`]: result objects and notifications.
+//! - [`build`]: `info` / `inspect` / `groups` results derived from a [`pob2_model::BuildDoc`].
+//! - [`parity`]: typed `pob2-parity/1` reports and the validator the TS SDK mirrors.
+//! - [`schema`]: JSON Schema generation.
+
+pub mod build;
+pub mod params;
+pub mod parity;
+pub mod protocol;
+pub mod results;
+pub mod schema;
+
+pub use params::*;
+pub use parity::*;
+pub use protocol::*;
+pub use results::*;
+pub use schema::{generate_schema, schema_names};
+
+pub use pob2_data::{Diagnostic, Severity};

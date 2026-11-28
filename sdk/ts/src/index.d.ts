@@ -1,0 +1,309 @@
+// Type declarations for @pob2/sdk (CAP-11 §5, §7; CAP-12 §12).
+// Phase 0: hand-maintained against the specs. Once `pob2 schema` exists these are regenerated from it
+// (CAP-11 §5.1) and the schema diff gate covers them.
+
+export declare const SDK_VERSION: string;
+export declare const SDK_SCHEMA: 'pob2/1';
+export declare const SDK_PROTOCOL: 'pob2-rpc/1';
+export declare const PARITY_SCHEMA: 'pob2-parity/1';
+export declare const KNOWN_FEATURES: readonly Feature[];
+export declare const METHOD_FEATURES: Readonly<Record<string, Feature>>;
+
+/** Optional capabilities (CAP-11 §5.2); open enum. */
+export type Feature =
+  | 'breakdown' | 'tree_layout' | 'edit_session' | 'hover_delta' | 'heatmap'
+  | 'nodepower' | 'upgrade' | 'subscribe' | 'export' | (string & {});
+
+/** CAP-11 §9 error codes plus SDK-side `transport` and `stale`. */
+export type ErrorCode =
+  | 'parse' | 'bad_args' | 'not_found' | 'no_build' | 'no_method' | 'unsupported'
+  | 'unauthorized' | 'conflict' | 'version' | 'import' | 'pack' | 'cancelled' | 'engine'
+  | 'transport' | 'stale' | (string & {});
+
+export type Severity = 'error' | 'warning' | 'info';
+
+/** The one diagnostics shape (docs/specs/README.md §5.3). */
+export interface Diagnostic {
+  code: string;
+  severity: Severity;
+  cap: string;
+  subject: string;
+  message: string;
+  location?: string;
+  data?: unknown;
+}
+
+/** Fields every result carries (CAP-11 §6.3). */
+export interface ResultBase {
+  schema?: string;
+  pack_hash?: string;
+  diagnostics?: Diagnostic[];
+  [key: string]: unknown;
+}
+
+/** Fields echoed by every result derived from build state (CAP-11 §5.2 Identity). */
+export interface BuildIdentity {
+  build_id?: string;
+  snapshot_id?: string;
+  session?: string;
+  revision?: number;
+}
+
+export interface Capabilities extends ResultBase {
+  protocol: string;
+  schemas: string[];
+  methods: string[];
+  features: Feature[];
+  version: string;
+  pack_hash: string;
+  tree_versions: string[];
+  platform: { os: string; arch: string; target?: string };
+  transport: string;
+  limits?: { max_request_bytes?: number; max_batch?: number };
+}
+
+export interface PingResult extends ResultBase { pong: boolean; version: string; boot_ms: number; workers: number }
+
+export type LoadInput =
+  | { xml: string; code?: never; json?: never; name?: string }
+  | { code: string; xml?: never; json?: never; name?: string }
+  | { json: string; xml?: never; code?: never; name?: string };
+
+/** `info` (CAP-11 §6.2): v0 keys plus Rust identity. */
+export interface BuildInfo extends ResultBase, BuildIdentity {
+  class?: string;
+  ascendancy?: string;
+  level?: number;
+  treeVersion?: string;
+  allocatedNodes?: number;
+  mainSocketGroup?: number;
+  source?: string;
+  load_ms?: number;
+  name?: string;
+}
+
+export type LoadResult = BuildInfo;
+
+/** `inspect`: items, runes, gems, tree allocation, config with resolution status per id. Shape grows by phase. */
+export interface InspectResult extends ResultBase, BuildIdentity {
+  items?: unknown[];
+  runes?: unknown[];
+  gems?: unknown[];
+  tree?: unknown;
+  config?: unknown;
+}
+
+export interface SocketGroup {
+  index: number;
+  label?: string;
+  slot?: string;
+  enabled?: boolean;
+  includeInFullDPS?: boolean;
+  gems?: unknown[];
+  main?: boolean;
+  [key: string]: unknown;
+}
+
+export interface GroupsResult extends ResultBase, BuildIdentity { groups: SocketGroup[] }
+
+export interface BuildListEntry extends BuildIdentity { build_id: string; name?: string; [key: string]: unknown }
+export interface BuildsResult extends ResultBase { builds: BuildListEntry[] }
+
+export interface SelftestCheck { name: string; ok: boolean; detail?: unknown }
+export interface SelftestResult extends ResultBase {
+  passed: number;
+  failed: number;
+  platform: { os: string; arch: string; target?: string };
+  checks: SelftestCheck[];
+}
+
+export interface CallOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  onProgress?: (p: ProgressParams) => void;
+  /** Resolve with `{id, result, ms}` instead of the bare result. */
+  envelope?: boolean;
+}
+
+export interface ProgressParams { id: number; done: number; total: number; partial_rows?: unknown[] }
+export interface SnapshotChanged { build_id: string; snapshot_id: string; cause?: string }
+
+export interface ClientOptions {
+  /** Server origin, e.g. `http://127.0.0.1:41234`. Default: `location.origin` in a browser. */
+  url?: string;
+  /** Per-launch token: sent as `Authorization: Bearer` (HTTP) or `?token=` (WebSocket). */
+  token?: string | null;
+  transport?: 'http' | 'ws';
+  /** Per-request timeout; 0 disables. Default 30000. */
+  timeoutMs?: number;
+  /** Add `"jsonrpc": "2.0"` to every request. */
+  jsonrpc?: boolean;
+  /** Drop responses for superseded snapshots/revisions (`sdk.stale_response`). Default true. */
+  dropStale?: boolean;
+  /** Run the handshake automatically on the first call. Default true. */
+  autoConnect?: boolean;
+  fetch?: typeof fetch;
+  WebSocket?: typeof WebSocket;
+}
+
+export interface BatchCall { method: string; params?: Record<string, unknown> }
+export interface BatchOutcome { method: string; result?: unknown; error?: Pob2Error }
+
+export interface ClientEvents {
+  notification: { method: string; params: Record<string, unknown> };
+  progress: ProgressParams;
+  snapshot_changed: SnapshotChanged;
+  diagnostic: Diagnostic;
+  close: { code?: number; reason?: string };
+}
+
+export declare class Pob2Error extends Error {
+  constructor(code: ErrorCode, message: string, extra?: { data?: unknown; diagnostic?: Diagnostic; status?: number; method?: string; id?: number });
+  code: ErrorCode;
+  data?: any;
+  diagnostic?: Diagnostic;
+  status?: number;
+  method?: string;
+  id?: number;
+  readonly stale: boolean;
+}
+
+export declare function makeDiagnostic(code: string, severity: Severity, subject: string, message: string, data?: unknown): Diagnostic;
+export declare function parseVersionTag(tag: unknown): { name: string; major: number } | null;
+export declare function checkCompatibility(caps: unknown): Pob2Error | null;
+
+type P = Record<string, unknown>;
+
+export declare class Pob2Client {
+  constructor(opts?: ClientOptions);
+  readonly baseUrl: string;
+  readonly transport: 'http' | 'ws';
+  token: string | null;
+  caps: Capabilities | null;
+  readonly connected: boolean;
+
+  on<E extends keyof ClientEvents>(event: E, fn: (payload: ClientEvents[E]) => void): () => void;
+  connect(): Promise<Capabilities>;
+  close(): void;
+  hasFeature(feature: Feature): boolean;
+  supports(method: string): boolean;
+  latestSnapshot(buildId: string): string | undefined;
+  latestRevision(session: string): number | undefined;
+
+  call<T = unknown>(method: string, params?: P, opts?: CallOptions): Promise<T>;
+  batch(calls: BatchCall[], opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<BatchOutcome[]>;
+  getJson<T = unknown>(path: string, opts?: { signal?: AbortSignal }): Promise<T | null>;
+  getText(path: string, opts?: { signal?: AbortSignal }): Promise<string | null>;
+
+  // Phase 0
+  capabilities(opts?: CallOptions): Promise<Capabilities>;
+  hello(opts?: CallOptions): Promise<Capabilities>;
+  ping(opts?: CallOptions): Promise<PingResult>;
+  load(input: LoadInput, opts?: CallOptions): Promise<LoadResult>;
+  info(build?: string, opts?: CallOptions): Promise<BuildInfo>;
+  inspect(build?: string, opts?: CallOptions): Promise<InspectResult>;
+  groups(build?: string, opts?: CallOptions): Promise<GroupsResult>;
+  builds(opts?: CallOptions): Promise<BuildsResult>;
+  drop(build: string, opts?: CallOptions): Promise<ResultBase>;
+  selftest(opts?: CallOptions): Promise<SelftestResult>;
+
+  // Later phases: reject with `unsupported` unless advertised in capabilities.methods / features.
+  summary(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  evaluate(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  setMain(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  setFulldps(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  setConfig(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  whatif(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  nodepower(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  allocate(params: P, opts?: CallOptions): Promise<BuildInfo>;
+  deallocate(params: P, opts?: CallOptions): Promise<BuildInfo>;
+  search(params: P, opts?: CallOptions): Promise<ResultBase>;
+  export(params?: P, opts?: CallOptions): Promise<ResultBase & { xml?: string; code?: string }>;
+  breakdown(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  breakdownTree(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  configSchema(params?: P, opts?: CallOptions): Promise<ResultBase>;
+  configGet(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  upgrade(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
+  schema(type?: string, opts?: CallOptions): Promise<ResultBase>;
+  treeLayout(treeVersion: string, opts?: CallOptions): Promise<ResultBase & { layout_hash: string }>;
+  treeState(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  nodeDetail(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  hoverDelta(params: P & { coalesce?: string }, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  heatmap(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionOpen(build: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionApply(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionUndo(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionRedo(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionDiff(params: P, opts?: CallOptions): Promise<ResultBase>;
+  sessionCommit(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  subscribe(params: P, opts?: CallOptions): Promise<ResultBase>;
+  shutdown(opts?: CallOptions): Promise<ResultBase>;
+}
+
+// ---- CAP-12 §12 ParityReport (pob2-parity/1) ----
+
+export type ToleranceClass = 'exact' | 'float' | 'iterative';
+export type MetricVerdict = 'pass' | 'fail' | 'divergence' | (string & {});
+
+export interface ParityMetric {
+  path: string;
+  class?: ToleranceClass;
+  kind?: string;
+  rust?: unknown;
+  oracle?: unknown;
+  abs_err?: number | null;
+  rel_err?: number | null;
+  verdict: MetricVerdict;
+  divergence_id?: string;
+  explain?: { build: string; stat: string; actor?: string };
+}
+
+export interface ParityEntry {
+  corpus_id?: string;
+  file_hash?: string;
+  variant?: string;
+  query?: unknown;
+  input?: { corpus_id?: string; file_hash?: string; variant?: string; query?: unknown };
+  metrics: ParityMetric[];
+  rust_diagnostics?: Diagnostic[];
+  oracle_diagnostics?: Diagnostic[];
+}
+
+export interface ParityPlatformRun {
+  target: string;
+  runner_kind?: 'native' | 'emulated' | (string & {});
+  verdict?: string;
+  hashes?: Record<string, string> | Array<{ entry?: string; variant?: string; query?: unknown; hash: string }>;
+  first_mismatch?: { path: string; values?: Record<string, unknown> } | null;
+}
+
+export interface ParityReport {
+  header: {
+    schema: 'pob2-parity/1';
+    harness_version?: string;
+    git_sha?: string;
+    pack_hash?: string;
+    pack_fork_commit?: string;
+    oracle_commit?: string;
+    precision?: number;
+    mode?: 'snapshot' | 'live';
+    phase?: string | number;
+    lanes?: string[];
+  };
+  verdict: 'green' | 'red' | {
+    status: 'green' | 'red';
+    counts?: { pass?: number; fail?: number; divergence?: number; oracle_error?: number };
+    failing_codes?: string[];
+  };
+  entries: ParityEntry[];
+  platforms?: ParityPlatformRun[];
+  worst?: Record<string, { rel_err?: number; path?: string; entry?: string }>;
+  divergences?: { used?: Array<{ id: string; kind?: string; scope?: string }>; stale?: string[] };
+  coverage?: Record<string, unknown>;
+  bench?: unknown[];
+  timing?: unknown;
+}
+
+export declare function reportVerdict(v: unknown): string | null;
+export declare function validateParityReport(r: unknown): { ok: true } | { ok: false; errors: Array<{ path: string; message: string }> };

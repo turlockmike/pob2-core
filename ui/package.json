@@ -1,0 +1,9 @@
+{
+  "name": "@pob2/ui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "CAP-13 M0 Reference & Testing UI; static bundle in dist/ embedded by the pob2 binary.",
+  "dependencies": { "@pob2/sdk": "file:../sdk/ts" },
+  "scripts": { "build": "node build.mjs", "check": "node check.mjs", "test": "node --test \"test/*.test.js\"" }
+}

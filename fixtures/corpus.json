@@ -1,0 +1,98 @@
+{
+  "schema": "pob2-corpus/1",
+  "fork": {
+    "repo": "turlockmike/PathOfBuilding-PoE2",
+    "branch": "il-full",
+    "path": "vendor/PathOfBuilding-PoE2",
+    "commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c"
+  },
+  "entries": [
+    {
+      "id": "moonlaif",
+      "input": {
+        "path": "fixtures/moonlaif.char.json",
+        "format": "ggg_json",
+        "sha256": "259160d519e0593b50664942bf81f123479b623665c777471e98326bbbf8aa27"
+      },
+      "format": "ggg_json",
+      "game_version": "0.5.5g",
+      "tree_version": "0_5",
+      "gating_phase": 0,
+      "provenance": {
+        "source": "GGG character API export (realm poe2), stored unedited",
+        "character": "moonlaif",
+        "league": "Standard",
+        "game_version": "0.5.5g",
+        "tree_version": "0_5",
+        "added": "2026-11-27",
+        "baseline": "fixtures/moonlaif.baseline.json"
+      },
+      "archetype_tags": [
+        "minion",
+        "spectre",
+        "skeleton",
+        "infernal_legion",
+        "curse",
+        "blasphemy",
+        "spell",
+        "quest_rewards",
+        "runes",
+        "idols",
+        "anoint"
+      ],
+      "coverage_reason": "Lich spectre/skeleton build with Infernal Legion on two spectre groups, curses/Blasphemy, Frost Bomb, quest rewards, runes/idols and an Instilled anoint (CAP-12 §6.1 anchor build).",
+      "config_variants": [
+        "saved"
+      ],
+      "expected": {
+        "class": "Witch",
+        "ascendancy": "Lich",
+        "level": 97,
+        "allocated_nodes": 128,
+        "socket_groups": 10,
+        "tree_version": "0_5",
+        "unresolved_tree_nodes_at_boot": 14,
+        "unresolved_tree_nodes_allocated": 0
+      },
+      "snapshots": {
+        "0": "fixtures/snapshots/moonlaif.phase0.oracle.json"
+      },
+      "queries": {
+        "0": [
+          {
+            "id": "info",
+            "command": "info"
+          },
+          {
+            "id": "groups",
+            "command": "groups"
+          },
+          {
+            "id": "summary.main4.fulldps4",
+            "command": "summary",
+            "main": 4,
+            "fulldps": [
+              4
+            ]
+          },
+          {
+            "id": "summary.main5.fulldps5",
+            "command": "summary",
+            "main": 5,
+            "fulldps": [
+              5
+            ]
+          },
+          {
+            "id": "summary.main8.fulldps8",
+            "command": "summary",
+            "main": 8,
+            "fulldps": [
+              8
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

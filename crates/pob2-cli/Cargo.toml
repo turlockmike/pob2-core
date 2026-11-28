@@ -1,0 +1,33 @@
+[package]
+name = "pob2-cli"
+description = "pob2 command-line interface: one-shot commands, the persistent server (stdio, Unix socket, loopback HTTP/WebSocket) and the CAP-13 UI launcher (CAP-11)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pob2_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pob2"
+path = "src/main.rs"
+
+[features]
+default = ["ui"]
+# Embed ui/dist/{index.html,app.js,sdk.js,styles.css} and enable `pob2 ui` (CAP-13 M0).
+ui = []
+
+[dependencies]
+pob2-data.workspace = true
+pob2-model.workspace = true
+pob2-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+sha1.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

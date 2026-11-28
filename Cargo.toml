@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pob2-data",
+    "crates/pob2-pack",
+    "crates/pob2-model",
+    "crates/pob2-sdk",
+    "crates/pob2-cli",
+    "crates/pob2-parity",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/darmousseh/pob2-core"
+rust-version = "1.85"
+
+[workspace.dependencies]
+pob2-data = { path = "crates/pob2-data" }
+pob2-model = { path = "crates/pob2-model" }
+pob2-sdk = { path = "crates/pob2-sdk" }
+pob2-cli = { path = "crates/pob2-cli", default-features = false }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: exact f64 parsing of PoB literals (CAP-01 §9 numeric precision).
+serde_json = { version = "1", features = ["float_roundtrip"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+sha2 = "0.10"
+libm = "0.2"
+schemars = "1"
+quick-xml = "0.37"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+base64 = "0.22"
+# pob2-cli loopback server: OS randomness for session tokens, SHA-1 for the WebSocket handshake
+# (RFC 6455), libc for SIGINT/SIGTERM on Unix. All pure Rust: no C toolchain, no OpenSSL.
+getrandom = "0.3"
+sha1 = "0.10"
+libc = "0.2"
+
+[profile.release]
+debug = false
+codegen-units = 16

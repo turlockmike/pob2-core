@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 *.sock
+/target
+/packs
+/artifacts
+node_modules

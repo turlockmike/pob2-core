@@ -15,9 +15,15 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LUA_DIR = os.path.join(ROOT, "lua")
-DEFAULT_POB = os.path.join(ROOT, "vendor", "PathOfBuilding-PoE2")
+# Layout: <repo>/tools/oracle/python/pob2core/__init__.py
+#   ORACLE_DIR = <repo>/tools/oracle   (lua/server.lua, lua/pob2core/init.lua)
+#   REPO_ROOT  = <repo>                (vendor/PathOfBuilding-PoE2/src, fixtures/)
+ORACLE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO_ROOT = os.path.dirname(os.path.dirname(ORACLE_DIR))
+ROOT = REPO_ROOT
+LUA_DIR = os.path.join(ORACLE_DIR, "lua")
+DEFAULT_POB = os.path.join(REPO_ROOT, "vendor", "PathOfBuilding-PoE2")
+FIXTURES_DIR = os.path.join(REPO_ROOT, "fixtures")
 
 
 class EngineError(RuntimeError):
@@ -48,18 +54,29 @@ def engine_env(pob_dir):
 class Engine:
     """One warm PoB2 engine process. Thread-safe (calls are serialized)."""
 
-    def __init__(self, pob_dir=None, luajit=None, quiet=True):
+    def __init__(self, pob_dir=None, luajit=None, quiet=True, precision=None, stderr=None):
+        """precision: None/14 = v0 LuaJIT tostring output (14 significant digits);
+        17 = round-trip exact binary64 floats (%.17g) for oracle snapshot capture (CAP-12 §4).
+        stderr: optional file object receiving the engine's boot/log chatter (overrides quiet)."""
         self.pob_dir = pob_dir or os.environ.get("POB2_DIR", DEFAULT_POB)
         src = os.path.join(self.pob_dir, "src")
         if not os.path.isfile(os.path.join(src, "HeadlessWrapper.lua")):
             raise EngineError({"code": "no_pob", "message": f"no PoB2 checkout at {self.pob_dir} (git submodule update --init)"})
+        server = os.path.join(LUA_DIR, "server.lua")
+        if not os.path.isfile(server):
+            raise EngineError({"code": "no_server", "message": f"oracle RPC server missing at {server}"})
+        env = engine_env(self.pob_dir)
+        if precision is not None:
+            if int(precision) not in (14, 17):
+                raise EngineError({"code": "bad_args", "message": f"precision must be 14 or 17, got {precision}"})
+            env["POB2_FLOAT_DIGITS"] = str(int(precision))
         self._lock = threading.Lock()
         self._id = 0
         t0 = time.perf_counter()
         self.proc = subprocess.Popen(
-            [luajit or find_luajit(), os.path.join(LUA_DIR, "server.lua")], cwd=src, env=engine_env(self.pob_dir),
+            [luajit or find_luajit(), server], cwd=src, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL if quiet else None, text=True, bufsize=1)
+            stderr=stderr if stderr is not None else (subprocess.DEVNULL if quiet else None), text=True, bufsize=1)
         ready = self._read()
         if "error" in ready:
             raise EngineError(ready["error"])

@@ -1,0 +1,22 @@
+{
+  "name": "@pob2/sdk",
+  "version": "0.0.1",
+  "description": "Zero-dependency ESM client for the pob2 loopback HTTP/WebSocket JSON-RPC server (CAP-11 §5, §7).",
+  "type": "module",
+  "license": "MIT",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": ["src/"],
+  "sideEffects": false,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node --check src/index.js"
+  }
+}

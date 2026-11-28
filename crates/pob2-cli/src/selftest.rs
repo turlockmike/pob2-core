@@ -1,0 +1,321 @@
+//! `pob2 --selftest` and RPC `selftest` (CAP-11 §11). The RPC form runs the in-process checks;
+//! the CLI form adds round trips over every transport against child `pob2 serve` processes.
+//! Never uses the network beyond loopback and never contacts the oracle.
+
+use crate::client;
+use pob2_data::Pack;
+use pob2_sdk::SelftestCheck;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+
+/// A tiny PoB2 XML build used for the stdio/IPC/HTTP round trips.
+pub const MICRO_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Raise Zombie" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree></PathOfBuilding2>"#;
+
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Locate `fixtures/moonlaif.char.json`: `$POB2_FIXTURES`, `./fixtures`, next to the executable's
+/// repository (`target/<profile>/pob2` ⇒ `<repo>/fixtures`), then the source tree.
+pub fn find_moonlaif() -> Option<PathBuf> {
+    let name = "moonlaif.char.json";
+    let mut c: Vec<PathBuf> = Vec::new();
+    if let Some(d) = std::env::var_os("POB2_FIXTURES") {
+        c.push(PathBuf::from(d).join(name));
+    }
+    c.push(PathBuf::from("fixtures").join(name));
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().skip(1).take(4) {
+            c.push(anc.join("fixtures").join(name));
+        }
+    }
+    c.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name));
+    c.into_iter().find(|p| p.is_file())
+}
+
+fn check(name: &str, r: Result<Value, Value>) -> SelftestCheck {
+    match r {
+        Ok(d) => SelftestCheck::new(name, true, Some(d)),
+        Err(d) => SelftestCheck::new(name, false, Some(d)),
+    }
+}
+
+/// Checks that need no child process: pack hash, sniffing, moonlaif.
+pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) -> Vec<SelftestCheck> {
+    let mut out = Vec::new();
+    out.push(check(
+        "pack: discovered and hash verified",
+        match pack.verify() {
+            Ok(()) => Ok(json!({ "path": path, "step": step, "pack_hash": pack.pack_hash(), "fork_commit": pack.header().fork_commit,
+                "tree_versions": pack.header().tree_versions })),
+            Err(e) => Err(json!({ "path": path, "error": format!("{}: {}", e.code, e.message) })),
+        },
+    ));
+
+    let sniff = || -> Result<Value, Value> {
+        use pob2_model::SourceFormat as F;
+        let cases = [
+            ("<?xml version=\"1.0\"?>\n<PathOfBuilding2><Build/></PathOfBuilding2>", F::Xml),
+            ("{\"character\": {\"class\": \"Witch3\"}}", F::GggJson),
+            ("eNqzCXBJLEnMSbSzCcgvzSvJLwIAHxsEtQ==", F::Code),
+        ];
+        for (input, want) in cases {
+            match pob2_model::sniff(input) {
+                Ok(f) if f == want => {}
+                other => return Err(json!({ "input": input, "expected": format!("{want:?}"), "got": format!("{other:?}") })),
+            }
+        }
+        match pob2_model::sniff("<PathOfBuilding><Build/></PathOfBuilding>") {
+            Err(e) if e.code == "import.poe1_build" => {}
+            other => return Err(json!({ "poe1": format!("{other:?}") })),
+        }
+        Ok(json!({ "xml": "xml", "json": "json", "code": "code", "poe1": "import.poe1_build" }))
+    };
+    out.push(check("format sniffing (xml/json/code) and PoE1 rejection", sniff()));
+
+    let moon = || -> Result<Value, Value> {
+        let Some(p) = find_moonlaif() else {
+            return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+        };
+        let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+        let t0 = Instant::now();
+        let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+        let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let info = pob2_sdk::build::info(&doc, Default::default(), load_ms, Some(pack.pack_hash()));
+        let groups = doc.groups().len();
+        let errors = info.diagnostics.iter().filter(|d| d.is_error()).count();
+        let d = json!({ "fixture": p.display().to_string(), "class": info.class, "ascendancy": info.ascendancy, "level": info.level,
+            "socket_groups": groups, "allocatedNodes": info.allocated_nodes, "import_errors": errors, "load_ms": load_ms });
+        let ok = info.class == "Witch" && info.ascendancy == "Lich" && info.level == 97 && groups == 10 && info.allocated_nodes == 128 && errors == 0;
+        if ok {
+            Ok(d)
+        } else {
+            Err(d)
+        }
+    };
+    out.push(check("moonlaif: Witch/Lich 97, 10 socket groups, 128 allocated nodes", moon()));
+    out
+}
+
+/// A child `pob2 serve` with line readers on stdout and stderr.
+struct Proc {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    out: Receiver<String>,
+    err: Receiver<String>,
+}
+
+impl Proc {
+    fn spawn(args: &[String]) -> Result<Proc, Value> {
+        let exe = std::env::current_exe().map_err(|e| json!({ "error": format!("current_exe: {e}") }))?;
+        let mut child = Command::new(exe)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| json!({ "error": format!("spawn: {e}") }))?;
+        let lines = |r: Box<dyn std::io::Read + Send>| {
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                for l in BufReader::new(r).lines() {
+                    let Ok(l) = l else { return };
+                    if tx.send(l).is_err() {
+                        return;
+                    }
+                }
+            });
+            rx
+        };
+        let out = lines(Box::new(child.stdout.take().expect("piped stdout")));
+        let err = lines(Box::new(child.stderr.take().expect("piped stderr")));
+        let stdin = child.stdin.take();
+        Ok(Proc { child, stdin, out, err })
+    }
+
+    fn json_line(rx: &Receiver<String>, what: &str) -> Result<Value, Value> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let l = rx.recv_timeout(left).map_err(|_| json!({ "error": format!("timed out waiting for {what}") }))?;
+            if let Ok(v) = serde_json::from_str::<Value>(&l) {
+                return Ok(v);
+            }
+        }
+    }
+
+    fn send(&mut self, v: &Value) -> Result<(), Value> {
+        let w = self.stdin.as_mut().ok_or_else(|| json!({ "error": "stdin closed" }))?;
+        writeln!(w, "{v}").and_then(|_| w.flush()).map_err(|e| json!({ "error": format!("write: {e}") }))
+    }
+
+    fn wait(&mut self, timeout: Duration) -> Result<ExitStatus, Value> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(s) = self.child.try_wait().map_err(|e| json!({ "error": e.to_string() }))? {
+                return Ok(s);
+            }
+            if Instant::now() > deadline {
+                return Err(json!({ "error": "child did not exit" }));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn expect(cond: bool, what: &str, got: &Value) -> Result<(), Value> {
+    if cond {
+        Ok(())
+    } else {
+        Err(json!({ "failed": what, "got": got }))
+    }
+}
+
+fn pack_args(pack_path: &Path) -> Vec<String> {
+    vec!["--pack".into(), pack_path.display().to_string()]
+}
+
+fn stdio_round_trip(pack_path: &Path) -> Result<Value, Value> {
+    let mut args = vec!["serve".to_owned(), "--stdio".into()];
+    args.extend(pack_args(pack_path));
+    let mut p = Proc::spawn(&args)?;
+    let ready = Proc::json_line(&p.out, "ready record")?;
+    expect(ready["id"] == 0 && ready["result"]["ready"] == true, "ready record", &ready)?;
+    let code = pob2_model::export_code(&pob2_model::import(MICRO_XML, None, &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?);
+    let calls = [
+        json!({ "id": 1, "method": "load", "params": { "xml": MICRO_XML, "name": "micro-xml" } }),
+        json!({ "id": 2, "method": "load", "params": { "code": code, "name": "micro-code" } }),
+        json!({ "id": 3, "method": "ping" }),
+        json!({ "id": 4, "method": "builds" }),
+        json!({ "id": 5, "method": "info" }),
+        json!({ "id": 6, "method": "shutdown" }),
+    ];
+    let mut replies = Vec::new();
+    for c in &calls {
+        p.send(c)?;
+        let r = Proc::json_line(&p.out, c["method"].as_str().unwrap_or("reply"))?;
+        expect(r["id"] == c["id"] && r.get("result").is_some(), c["method"].as_str().unwrap_or(""), &r)?;
+        replies.push(r);
+    }
+    expect(replies[0]["result"]["source"] == "xml", "load xml source", &replies[0])?;
+    expect(replies[1]["result"]["source"] == "code", "load code source", &replies[1])?;
+    expect(replies[2]["result"]["pong"] == true, "ping", &replies[2])?;
+    expect(replies[3]["result"]["builds"].as_array().map(Vec::len) == Some(2), "two builds", &replies[3])?;
+    expect(replies[4]["result"]["build_id"] == "b2", "info answers the newest build", &replies[4])?;
+    expect(replies[5]["result"]["bye"] == true, "shutdown", &replies[5])?;
+    let status = p.wait(TIMEOUT)?;
+    expect(status.success(), "exit 0 after shutdown", &json!(status.code()))?;
+    Ok(json!({ "ready": ready["result"], "xml": "ok", "code": "ok", "exit": status.code() }))
+}
+
+#[cfg(unix)]
+fn socket_round_trip(pack_path: &Path) -> Result<Value, Value> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+    let mut rnd = [0u8; 6];
+    let _ = getrandom::fill(&mut rnd);
+    let tag: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+    let path = std::env::temp_dir().join(format!("pob2-selftest-{}-{tag}.sock", std::process::id()));
+    let mut args = vec!["serve".to_owned(), "--socket".into(), path.display().to_string()];
+    args.extend(pack_args(pack_path));
+    let mut p = Proc::spawn(&args)?;
+    let ready = Proc::json_line(&p.err, "socket ready record")?;
+    expect(ready["ready"] == true && ready["transport"] == "unix-socket", "ready record on stderr", &ready)?;
+    let mode = std::fs::metadata(&path).map(|m| m.permissions().mode() & 0o777).map_err(|e| json!({ "error": e.to_string() }))?;
+    expect(mode == 0o600, "socket mode 0600", &json!(format!("{mode:o}")))?;
+    let s = UnixStream::connect(&path).map_err(|e| json!({ "error": format!("connect: {e}") }))?;
+    s.set_read_timeout(Some(TIMEOUT)).ok();
+    let mut w = s.try_clone().map_err(|e| json!({ "error": e.to_string() }))?;
+    let mut r = BufReader::new(s);
+    let mut call = |v: Value| -> Result<Value, Value> {
+        writeln!(w, "{v}").and_then(|_| w.flush()).map_err(|e| json!({ "error": e.to_string() }))?;
+        let mut l = String::new();
+        r.read_line(&mut l).map_err(|e| json!({ "error": e.to_string() }))?;
+        serde_json::from_str(&l).map_err(|e| json!({ "error": e.to_string(), "line": l }))
+    };
+    let ping = call(json!({ "id": 1, "method": "ping" }))?;
+    expect(ping["result"]["pong"] == true, "ping", &ping)?;
+    let load = call(json!({ "id": 2, "method": "load", "params": { "xml": MICRO_XML } }))?;
+    expect(load["result"]["class"] == "Witch", "load", &load)?;
+    let bye = call(json!({ "id": 3, "method": "shutdown" }))?;
+    expect(bye["result"]["bye"] == true, "shutdown", &bye)?;
+    let status = p.wait(TIMEOUT)?;
+    expect(status.success(), "exit 0", &json!(status.code()))?;
+    expect(!path.exists(), "endpoint removed on shutdown", &json!(path.display().to_string()))?;
+    Ok(json!({ "endpoint": path.display().to_string(), "mode": "0600", "removed": true }))
+}
+
+#[cfg(not(unix))]
+fn socket_round_trip(_pack_path: &Path) -> Result<Value, Value> {
+    Ok(json!({ "skipped": "named pipes are not implemented in this build (platform.feature_unavailable)" }))
+}
+
+fn http_round_trip(pack_path: &Path) -> Result<Value, Value> {
+    let mut args = vec!["serve".to_owned(), "--http".into(), "127.0.0.1:0".into()];
+    args.extend(pack_args(pack_path));
+    let mut p = Proc::spawn(&args)?;
+    let ready = Proc::json_line(&p.err, "http ready record")?;
+    expect(ready["ready"] == true && ready["transport"] == "loopback-http", "ready record on stderr", &ready)?;
+    let addr: std::net::SocketAddr =
+        ready["endpoint"].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| json!({ "failed": "endpoint", "got": ready }))?;
+    let token = ready["token"].as_str().ok_or_else(|| json!({ "failed": "token", "got": ready }))?.to_owned();
+    let io = |e: std::io::Error| json!({ "error": e.to_string() });
+    let ping = json!({ "id": 1, "method": "ping" });
+    let no_tok = client::post_rpc(addr, None, &ping).map_err(io)?;
+    expect(no_tok.status == 401, "no token ⇒ 401", &json!(no_tok.status))?;
+    let bad_tok = client::post_rpc(addr, Some("0000"), &ping).map_err(io)?;
+    expect(bad_tok.status == 401, "wrong token ⇒ 401", &json!(bad_tok.status))?;
+    let auth = format!("Bearer {token}");
+    let body = ping.to_string();
+    let origin = client::http(addr, "POST", "/rpc", &[("Authorization", &auth), ("Origin", "http://evil.example")], body.as_bytes()).map_err(io)?;
+    expect(origin.status == 403, "foreign Origin ⇒ 403", &json!(origin.status))?;
+    let host = client::http(addr, "POST", "/rpc", &[("Authorization", &auth), ("Host", "attacker.example")], body.as_bytes()).map_err(io)?;
+    expect(host.status == 403, "foreign Host ⇒ 403", &json!(host.status))?;
+    let caps = client::post_rpc(addr, Some(&token), &json!({ "id": 2, "method": "capabilities" })).map_err(io)?;
+    let cv = caps.json().map_err(io)?;
+    expect(caps.status == 200 && cv["result"]["protocol"] == "pob2-rpc/1" && cv["result"]["transport"] == "loopback-http", "capabilities", &cv)?;
+    let ws_bad = client::ws_connect(addr, "/ws?token=nope", &[]).map_err(io)?;
+    expect(matches!(ws_bad, Err(401)), "ws wrong token ⇒ 401", &json!(ws_bad.as_ref().err()))?;
+    let mut ws = client::ws_connect(addr, &format!("/ws?token={token}"), &[]).map_err(io)?.map_err(|s| json!({ "failed": "ws upgrade", "status": s }))?;
+    let pong = ws.call(&json!({ "id": 3, "method": "ping" })).map_err(io)?;
+    expect(pong["result"]["pong"] == true, "ws ping", &pong)?;
+    let load = ws.call(&json!({ "id": 4, "method": "load", "params": { "xml": MICRO_XML } })).map_err(io)?;
+    expect(load["result"]["class"] == "Witch", "ws load", &load)?;
+    let _ = ws.close();
+    let bye = client::post_rpc(addr, Some(&token), &json!({ "id": 5, "method": "shutdown" })).map_err(io)?;
+    expect(bye.json().map_err(io)?["result"]["bye"] == true, "shutdown", &json!(bye.text()))?;
+    let status = p.wait(TIMEOUT)?;
+    expect(status.success(), "exit 0", &json!(status.code()))?;
+    Ok(json!({ "endpoint": addr.to_string(), "rejections": { "no_token": 401, "wrong_token": 401, "origin": 403, "host": 403, "ws_token": 401 },
+        "http": "ok", "ws": "ok" }))
+}
+
+fn non_loopback_refused(pack_path: &Path) -> Result<Value, Value> {
+    let mut args = vec!["serve".to_owned(), "--http".into(), "0.0.0.0:0".into()];
+    args.extend(pack_args(pack_path));
+    let mut p = Proc::spawn(&args)?;
+    let status = p.wait(TIMEOUT)?;
+    expect(status.code() == Some(2), "exit 2 (cli.non_loopback_bind)", &json!(status.code()))?;
+    Ok(json!({ "addr": "0.0.0.0:0", "exit": 2 }))
+}
+
+/// Every check: in-process plus the transport round trips (CLI `--selftest`).
+pub fn full_checks(pack: &Pack, pack_path: &Path, step: &str) -> Vec<SelftestCheck> {
+    let mut out = in_process_checks(pack, Some(&pack_path.display().to_string()), Some(step));
+    out.push(check("stdio round trip (ready record, xml + code loads, ping, shutdown)", stdio_round_trip(pack_path)));
+    out.push(check("unix socket round trip (0600, ping, load, shutdown removes endpoint)", socket_round_trip(pack_path)));
+    out.push(check("loopback HTTP/WebSocket round trip with token, Origin and Host rejection", http_round_trip(pack_path)));
+    out.push(check("non-loopback --http bind refused", non_loopback_refused(pack_path)));
+    out
+}

@@ -1,0 +1,672 @@
+{
+  "capture_time": "2026-11-28T04:28:55Z",
+  "config_variant": "saved",
+  "content_sha256": "553e1d749d45b18d1d7be16f76fc641c2296b94a3b67c3db97c56656d973088b",
+  "corpus": "fixtures/corpus.json",
+  "corpus_id": "moonlaif",
+  "fork_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c",
+  "input": {
+    "format": "ggg_json",
+    "path": "fixtures/moonlaif.char.json",
+    "sha256": "259160d519e0593b50664942bf81f123479b623665c777471e98326bbbf8aa27"
+  },
+  "oracle": {
+    "engine": "pob2core-v0",
+    "float_digits": 17,
+    "init_lua_sha256": "d7a60dc468777ad0efe176b6eedfdbc3811ef6ed06c5523ce64556ef95f5c27e",
+    "luajit": "LuaJIT 2.1.1784580905",
+    "server_lua_sha256": "e4c78aa910a8253d764047ff8b747115ba7bc463c1632bc0c7189a09674b9237",
+    "version": "0.1.0"
+  },
+  "oracle_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c",
+  "oracle_diagnostics": {
+    "boot_log_sorted": [
+      "Loading main script...",
+      "Loading passive tree assets...",
+      "Loading passive tree data for version '0_5'...",
+      "Processing tree...",
+      "Rares loaded",
+      "Startup time: <ms> ms",
+      "Unicode support detected",
+      "Uniques loaded",
+      "missing node 10889",
+      "missing node 16732",
+      "missing node 24665",
+      "missing node 26353",
+      "missing node 28429",
+      "missing node 35715",
+      "missing node 39383",
+      "missing node 45406",
+      "missing node 50198",
+      "missing node 5162",
+      "missing node 51916",
+      "missing node 54579",
+      "missing node 62386",
+      "missing node 950"
+    ],
+    "errors": [],
+    "query_logs": {},
+    "unresolved_tree_nodes": [
+      950,
+      5162,
+      10889,
+      16732,
+      24665,
+      26353,
+      28429,
+      35715,
+      39383,
+      45406,
+      50198,
+      51916,
+      54579,
+      62386
+    ],
+    "unresolved_tree_nodes_allocated": [],
+    "unresolved_tree_nodes_count": 14
+  },
+  "pack_hash": null,
+  "phase": 0,
+  "precision": 17,
+  "queries": [
+    {
+      "id": "info",
+      "outputs": {
+        "allocatedNodes": 128,
+        "ascendancy": "Lich",
+        "class": "Witch",
+        "level": 97,
+        "mainSocketGroup": 4,
+        "source": "json",
+        "treeVersion": "0_5"
+      },
+      "query": {
+        "command": "info",
+        "id": "info"
+      },
+      "rpc": [
+        {
+          "method": "load",
+          "params": {
+            "input": "fixtures/moonlaif.char.json"
+          }
+        },
+        {
+          "method": "info",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "groups",
+      "outputs": [
+        {
+          "enabled": true,
+          "gems": [
+            "Skeletal Warrior",
+            "Sacrificial Lamb II",
+            "Last Gasp",
+            "Meat Shield II",
+            "Amanamu's Tithe"
+          ],
+          "includeInFullDPS": false,
+          "index": 1,
+          "label": "",
+          "main": false,
+          "slot": "Weapon 1"
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Elemental Weakness",
+            "Doedre's Undoing",
+            "Prolonged Duration II",
+            "Heightened Curse",
+            "Focused Curse"
+          ],
+          "includeInFullDPS": false,
+          "index": 2,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Skeletal Cleric",
+            "Rapid Casting II",
+            "Last Gasp",
+            "Minion Mastery",
+            "Meat Shield II"
+          ],
+          "includeInFullDPS": false,
+          "index": 3,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Spectre: Gargantuan Wasp",
+            "Dialla's Desire",
+            "Muster",
+            "Infernal Legion III",
+            "Searing Flame II",
+            "Feeding Frenzy II"
+          ],
+          "includeInFullDPS": false,
+          "index": 4,
+          "label": "",
+          "main": true,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Frost Bomb",
+            "Overabundance II",
+            "Spell Echo",
+            "Potent Exposure",
+            "Cooldown Recovery II",
+            "Long Fuse II"
+          ],
+          "includeInFullDPS": false,
+          "index": 5,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Pain Offering",
+            "Prolonged Duration II",
+            "Brutus' Brain",
+            "Expanse",
+            "Danse Macabre",
+            "Sacrificial Offering"
+          ],
+          "includeInFullDPS": false,
+          "index": 6,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Skeletal Storm Mage",
+            "Shock",
+            "Overcharge",
+            "Muster",
+            "Esh's Radiance",
+            "Stormfire"
+          ],
+          "includeInFullDPS": false,
+          "index": 7,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Spectre: Bogfelled Commoner",
+            "Muster",
+            "Feeding Frenzy II",
+            "Xoph's Pyre",
+            "Infernal Legion III",
+            "Searing Flame II"
+          ],
+          "includeInFullDPS": false,
+          "index": 8,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Blasphemy",
+            "Temporal Chains",
+            "Upwelling II",
+            "Ritualistic Curse",
+            "Hex Bloom",
+            "Magnified Area II"
+          ],
+          "includeInFullDPS": false,
+          "index": 9,
+          "label": "",
+          "main": false,
+          "slot": ""
+        },
+        {
+          "enabled": true,
+          "gems": [
+            "Skeletal Reaver",
+            "Feeding Frenzy II",
+            "Muster",
+            "Rapid Attacks II",
+            "Physical Mastery",
+            "Heft"
+          ],
+          "includeInFullDPS": false,
+          "index": 10,
+          "label": "",
+          "main": false,
+          "slot": ""
+        }
+      ],
+      "query": {
+        "command": "groups",
+        "id": "groups"
+      },
+      "rpc": [
+        {
+          "method": "load",
+          "params": {
+            "input": "fixtures/moonlaif.char.json"
+          }
+        },
+        {
+          "method": "groups",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "summary.main4.fulldps4",
+      "outputs": {
+        "build": {
+          "allocatedNodes": 128,
+          "ascendancy": "Lich",
+          "class": "Witch",
+          "level": 97,
+          "mainSkill": "Spectre: Gargantuan Wasp",
+          "mainSocketGroup": 4,
+          "source": "json",
+          "treeVersion": "0_5"
+        },
+        "fullDPS": [
+          {
+            "count": 1,
+            "dps": 207688.31999999998,
+            "name": "Best Ignite DPS",
+            "source": "Spectre: Gargantuan Wasp (Infernal Legion)"
+          },
+          {
+            "count": 1,
+            "dps": 58965.523932532953,
+            "name": "Spectre: Gargantuan Wasp",
+            "part": "Gargantuan Wasp: Basic Attack",
+            "source": ""
+          }
+        ],
+        "infernalLegionIgniteDPS": 207688.31999999998,
+        "minion": {
+          "Armour": 3829,
+          "ChaosResist": 27,
+          "ColdResist": 83,
+          "CombinedDPS": 58965.523932532953,
+          "CritChance": 5.5999999999999996,
+          "CritMultiplier": 2.1699999999999999,
+          "EnergyShield": 0,
+          "Evasion": 1045,
+          "FireResist": 86,
+          "HitChance": 100,
+          "Life": 81173,
+          "LifeRegenRecovery": 4091.0999999999999,
+          "LightningResist": 83,
+          "Speed": 0.95726495726495719,
+          "TotalDPS": 58965.523932532953,
+          "TotalDotDPS": 0,
+          "type": "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer"
+        },
+        "player": {
+          "Armour": 0,
+          "AverageHit": 0,
+          "BlockChance": 0,
+          "ChaosMaximumHitTaken": 31468,
+          "ChaosResist": 75,
+          "ColdMaximumHitTaken": 49954,
+          "ColdResist": 75,
+          "CombinedDPS": 0,
+          "CritChance": 0,
+          "CritMultiplier": 2,
+          "Dex": 49,
+          "EffectiveMovementSpeedMod": 1.484,
+          "EnergyShield": 10404,
+          "EnergyShieldRegenRecovery": 0,
+          "Evasion": 229,
+          "FireMaximumHitTaken": 49954,
+          "FireResist": 75,
+          "FullDPS": 266653.84393253294,
+          "FullDotDPS": 207688.31999999998,
+          "HitChance": 100,
+          "Int": 157,
+          "Life": 1747,
+          "LifeRegenRecovery": 0,
+          "LifeUnreserved": 1747,
+          "LightningMaximumHitTaken": 49954,
+          "LightningResist": 75,
+          "Mana": 912,
+          "ManaRegenRecovery": 110.90000000000001,
+          "ManaUnreserved": 912,
+          "PhysicalDamageReduction": 0,
+          "PhysicalMaximumHitTaken": 13987,
+          "Speed": 1.1764705882352942,
+          "SpellBlockChance": 0,
+          "Spirit": 451,
+          "Str": 82,
+          "TotalDPS": 0,
+          "TotalDotDPS": 0,
+          "TotalEHP": 30655.752032499331
+        }
+      },
+      "query": {
+        "command": "summary",
+        "fulldps": [
+          4
+        ],
+        "id": "summary.main4.fulldps4",
+        "main": 4
+      },
+      "rpc": [
+        {
+          "method": "load",
+          "params": {
+            "input": "fixtures/moonlaif.char.json"
+          }
+        },
+        {
+          "method": "set_main",
+          "params": {
+            "group": 4
+          }
+        },
+        {
+          "method": "set_fulldps",
+          "params": {
+            "groups": [
+              4
+            ]
+          }
+        },
+        {
+          "method": "summary",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "summary.main5.fulldps5",
+      "outputs": {
+        "build": {
+          "allocatedNodes": 128,
+          "ascendancy": "Lich",
+          "class": "Witch",
+          "level": 97,
+          "mainSkill": "Frost Bomb",
+          "mainSocketGroup": 5,
+          "source": "json",
+          "treeVersion": "0_5"
+        },
+        "fullDPS": [
+          {
+            "count": 1,
+            "dps": 575.60316666666677,
+            "name": "Frost Bomb",
+            "source": ""
+          }
+        ],
+        "player": {
+          "Armour": 0,
+          "AverageHit": 1328.3150000000001,
+          "BlockChance": 0,
+          "ChaosMaximumHitTaken": 31468,
+          "ChaosResist": 75,
+          "ColdMaximumHitTaken": 49954,
+          "ColdResist": 75,
+          "CombinedDPS": 575.60316666666677,
+          "CritChance": 13,
+          "CritMultiplier": 2,
+          "Dex": 49,
+          "EffectiveMovementSpeedMod": 1.484,
+          "EnergyShield": 10404,
+          "EnergyShieldRegenRecovery": 0,
+          "Evasion": 229,
+          "FireMaximumHitTaken": 49954,
+          "FireResist": 75,
+          "FullDPS": 575.60316666666677,
+          "FullDotDPS": 0,
+          "HitChance": 100,
+          "Int": 157,
+          "Life": 1747,
+          "LifeRegenRecovery": 0,
+          "LifeUnreserved": 1747,
+          "LightningMaximumHitTaken": 49954,
+          "LightningResist": 75,
+          "Mana": 912,
+          "ManaRegenRecovery": 110.90000000000001,
+          "ManaUnreserved": 912,
+          "PhysicalDamageReduction": 0,
+          "PhysicalMaximumHitTaken": 13987,
+          "Speed": 0.43333333333333335,
+          "SpellBlockChance": 0,
+          "Spirit": 451,
+          "Str": 82,
+          "TotalDPS": 575.60316666666677,
+          "TotalDotDPS": 0,
+          "TotalEHP": 30655.752032499331
+        }
+      },
+      "query": {
+        "command": "summary",
+        "fulldps": [
+          5
+        ],
+        "id": "summary.main5.fulldps5",
+        "main": 5
+      },
+      "rpc": [
+        {
+          "method": "load",
+          "params": {
+            "input": "fixtures/moonlaif.char.json"
+          }
+        },
+        {
+          "method": "set_main",
+          "params": {
+            "group": 5
+          }
+        },
+        {
+          "method": "set_fulldps",
+          "params": {
+            "groups": [
+              5
+            ]
+          }
+        },
+        {
+          "method": "summary",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "summary.main8.fulldps8",
+      "outputs": {
+        "build": {
+          "allocatedNodes": 128,
+          "ascendancy": "Lich",
+          "class": "Witch",
+          "level": 97,
+          "mainSkill": "Spectre: Bogfelled Commoner",
+          "mainSocketGroup": 8,
+          "source": "json",
+          "treeVersion": "0_5"
+        },
+        "fullDPS": [
+          {
+            "count": 1,
+            "dps": 152753.66399999999,
+            "name": "Best Ignite DPS",
+            "source": "Spectre: Bogfelled Commoner (Infernal Legion)"
+          },
+          {
+            "count": 1,
+            "dps": 22658.524251218609,
+            "name": "Spectre: Bogfelled Commoner",
+            "part": "Bogfelled Commoner: Basic Attack",
+            "source": ""
+          }
+        ],
+        "infernalLegionIgniteDPS": 152753.66399999999,
+        "minion": {
+          "Armour": 3416,
+          "ChaosResist": 27,
+          "ColdResist": 83,
+          "CombinedDPS": 22826.430764461387,
+          "CritChance": 5.5999999999999996,
+          "CritMultiplier": 2.1699999999999999,
+          "EnergyShield": 0,
+          "Evasion": 1004,
+          "FireResist": 86,
+          "HitChance": 100,
+          "Life": 38144,
+          "LifeRegenRecovery": 1922.5,
+          "LightningResist": 83,
+          "Speed": 0.74666666666666659,
+          "TotalDPS": 22658.524251218609,
+          "TotalDotDPS": 167.90651324277971,
+          "type": "Metadata/Monsters/BogBodies/BogCorpseOneHandAxe"
+        },
+        "player": {
+          "Armour": 0,
+          "AverageHit": 0,
+          "BlockChance": 0,
+          "ChaosMaximumHitTaken": 31468,
+          "ChaosResist": 75,
+          "ColdMaximumHitTaken": 49954,
+          "ColdResist": 75,
+          "CombinedDPS": 0,
+          "CritChance": 0,
+          "CritMultiplier": 2,
+          "Dex": 49,
+          "EffectiveMovementSpeedMod": 1.484,
+          "EnergyShield": 10404,
+          "EnergyShieldRegenRecovery": 0,
+          "Evasion": 229,
+          "FireMaximumHitTaken": 49954,
+          "FireResist": 75,
+          "FullDPS": 175412.18825121858,
+          "FullDotDPS": 152753.66399999999,
+          "HitChance": 100,
+          "Int": 157,
+          "Life": 1747,
+          "LifeRegenRecovery": 0,
+          "LifeUnreserved": 1747,
+          "LightningMaximumHitTaken": 49954,
+          "LightningResist": 75,
+          "Mana": 912,
+          "ManaRegenRecovery": 110.90000000000001,
+          "ManaUnreserved": 912,
+          "PhysicalDamageReduction": 0,
+          "PhysicalMaximumHitTaken": 13987,
+          "Speed": 1.1764705882352942,
+          "SpellBlockChance": 0,
+          "Spirit": 451,
+          "Str": 82,
+          "TotalDPS": 0,
+          "TotalDotDPS": 0,
+          "TotalEHP": 30655.752032499331
+        }
+      },
+      "query": {
+        "command": "summary",
+        "fulldps": [
+          8
+        ],
+        "id": "summary.main8.fulldps8",
+        "main": 8
+      },
+      "rpc": [
+        {
+          "method": "load",
+          "params": {
+            "input": "fixtures/moonlaif.char.json"
+          }
+        },
+        {
+          "method": "set_main",
+          "params": {
+            "group": 8
+          }
+        },
+        {
+          "method": "set_fulldps",
+          "params": {
+            "groups": [
+              8
+            ]
+          }
+        },
+        {
+          "method": "summary",
+          "params": {}
+        }
+      ]
+    }
+  ],
+  "schema": "pob2-oracle-snapshot/1",
+  "timing": {
+    "oracle_boot_s": 3.7503688761498779,
+    "oracle_wall_ms": 12901.485681068152,
+    "queries": {
+      "groups": {
+        "engine_ms": {
+          "groups": 0.040999999999257852
+        },
+        "load_engine_ms": 914.21499999999924,
+        "wall_ms": 925.22255307994783
+      },
+      "info": {
+        "engine_ms": {
+          "info": 0.082999999999628926
+        },
+        "load_engine_ms": 1735.9559999999997,
+        "wall_ms": 1755.7763308286667
+      },
+      "summary.main4.fulldps4": {
+        "engine_ms": {
+          "set_fulldps": 376.00699999999961,
+          "set_main": 304.7549999999992,
+          "summary": 0.35200000000077125
+        },
+        "load_engine_ms": 1180.3629999999994,
+        "wall_ms": 1879.3393988162279
+      },
+      "summary.main5.fulldps5": {
+        "engine_ms": {
+          "set_fulldps": 325.99700000000121,
+          "set_main": 223.48099999999977,
+          "summary": 0.31500000000050932
+        },
+        "load_engine_ms": 1753.0159999999996,
+        "wall_ms": 2321.5114169288427
+      },
+      "summary.main8.fulldps8": {
+        "engine_ms": {
+          "set_fulldps": 320.00900000000001,
+          "set_main": 355.47700000000077,
+          "summary": 0.35200000000077125
+        },
+        "load_engine_ms": 1098.4179999999997,
+        "wall_ms": 1847.4360150285065
+      }
+    }
+  }
+}

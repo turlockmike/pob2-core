@@ -1,0 +1,58 @@
+//! pob2-model — canonical BuildDoc, format sniffing, GGG Character JSON / PoB2 XML / share-code
+//! import and export (CAP-02). Pure Rust: no GUI, network or filesystem access.
+
+pub mod code;
+pub mod doc;
+pub mod error;
+pub mod ggg;
+pub mod itemtext;
+pub mod pob_xml;
+pub mod resolve;
+pub mod sniff;
+pub mod xmltree;
+
+pub use doc::*;
+pub use error::ImportError;
+pub use sniff::sniff;
+
+use pob2_data::Pack;
+
+/// Import flags (CAP-02 §8).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportOptions {
+    /// Force a format instead of sniffing.
+    pub format: Option<SourceFormat>,
+    /// PoB `charImportItemsIgnoreWeaponSwap` (default off).
+    pub ignore_weapon_swap: bool,
+}
+
+/// Import any supported input. GGG JSON needs a pack; XML/code resolve against it when given.
+pub fn import(input: &str, pack: Option<&Pack>, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
+    let text = sniff::clean_input(input);
+    let format = match opts.format {
+        Some(f) => f,
+        None => sniff(text)?,
+    };
+    let mut doc = match format {
+        SourceFormat::Xml => pob_xml::import(text, SourceFormat::Xml)?,
+        SourceFormat::Code => pob_xml::import(&code::decode(text)?, SourceFormat::Code)?,
+        SourceFormat::GggJson => {
+            let pack = pack.ok_or_else(|| ImportError::new("import.pack_required", "json", "GGG JSON import needs a Data Pack"))?;
+            return ggg::import(text, pack, opts);
+        }
+    };
+    if let Some(pack) = pack {
+        resolve::resolve(&mut doc, pack);
+    }
+    Ok(doc)
+}
+
+/// Export as PoB2 XML.
+pub fn export_xml(doc: &BuildDoc) -> String {
+    pob_xml::export(doc)
+}
+
+/// Export as a PoB2 share code.
+pub fn export_code(doc: &BuildDoc) -> String {
+    code::encode(&pob_xml::export(doc))
+}

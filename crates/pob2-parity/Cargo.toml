@@ -1,0 +1,23 @@
+[package]
+name = "pob2-parity"
+description = "CAP-12 parity gate runner: Rust engine vs frozen oracle snapshots, determinism and coverage gates, pob2-parity/1 reports."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pob2-parity"
+path = "src/main.rs"
+
+[lib]
+name = "pob2_parity"
+path = "src/lib.rs"
+
+[dependencies]
+pob2-cli.workspace = true
+pob2-data.workspace = true
+pob2-model.workspace = true
+pob2-sdk.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

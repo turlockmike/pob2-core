@@ -1,0 +1,191 @@
+//! JSON Schema of every Phase 0 request, result, notification and envelope type plus the
+//! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
+//!
+//! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
+//! method tables below are fixed, so two runs give byte-identical output.
+
+use crate::params::*;
+use crate::parity::*;
+use crate::protocol::*;
+use crate::results::*;
+use schemars::generate::{SchemaGenerator, SchemaSettings};
+use schemars::{JsonSchema, Schema};
+use serde_json::{json, Map, Value};
+
+/// JSON Schema dialect of the generated document.
+pub const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
+
+type SubschemaFn = fn(&mut SchemaGenerator) -> Schema;
+
+struct TypeEntry {
+    name: &'static str,
+    kind: &'static str,
+    sub: SubschemaFn,
+    root: fn() -> Schema,
+}
+
+fn sub<T: JsonSchema>(g: &mut SchemaGenerator) -> Schema {
+    g.subschema_for::<T>()
+}
+
+fn root<T: JsonSchema>() -> Schema {
+    settings().into_generator().into_root_schema_for::<T>()
+}
+
+fn settings() -> SchemaSettings {
+    SchemaSettings::draft2020_12()
+}
+
+macro_rules! types {
+    ($($kind:literal => [$($t:ty),* $(,)?]),* $(,)?) => {
+        &[$($(TypeEntry { name: stringify!($t), kind: $kind, sub: sub::<$t>, root: root::<$t> },)*)*]
+    };
+}
+
+/// Every schema-covered type, grouped by kind (`envelope`, `params`, `result`, `notification`,
+/// `report`, `shared`). Order is the document order.
+const TYPES: &[TypeEntry] = types! {
+    "envelope" => [RpcRequest, RpcResponse, RpcError, RpcReply, RpcNotification, RpcId, ErrorObject, ErrorCode, CliError],
+    "params" => [EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams],
+    "result" => [
+        CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
+        CancelResult, SchemaResult, SelftestResult, VersionInfo, ReadyRecord, BuildSummaryRef,
+    ],
+    "notification" => [ProgressParams, SnapshotChanged],
+    "report" => [ParityReport, ValidationError],
+    "shared" => [
+        Identity, Platform, Limits, PackInfo, ResolutionStatus, InspectItem, InspectRune, InspectGem, InspectTree,
+        InspectConfig, GroupInfo, BuildListEntry, SelftestCheck, pob2_data::Diagnostic, pob2_data::Severity,
+    ],
+};
+
+/// Method → (params type, result type).
+const METHODS: &[(&str, &str, &str)] = &[
+    ("capabilities", "EmptyParams", "CapabilitiesResult"),
+    ("hello", "EmptyParams", "CapabilitiesResult"),
+    ("ping", "EmptyParams", "PingResult"),
+    ("load", "LoadParams", "InfoResult"),
+    ("info", "BuildParams", "InfoResult"),
+    ("inspect", "BuildParams", "InspectResult"),
+    ("groups", "BuildParams", "GroupsResult"),
+    ("builds", "EmptyParams", "BuildsResult"),
+    ("drop", "DropParams", "DropResult"),
+    ("selftest", "EmptyParams", "SelftestResult"),
+    ("cancel", "CancelParams", "CancelResult"),
+    ("schema", "SchemaParams", "SchemaResult"),
+];
+
+/// Notification method → params type.
+const NOTIFICATIONS: &[(&str, &str)] = &[("progress", "ProgressParams"), ("snapshot_changed", "SnapshotChanged")];
+
+fn short_name(full: &str) -> &str {
+    full.rsplit("::").next().unwrap_or(full)
+}
+
+fn def_ref(name: &str) -> Value {
+    json!({ "$ref": format!("#/$defs/{name}") })
+}
+
+/// Names accepted by [`generate_schema`]'s filter: type names and method names.
+pub fn schema_names() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = TYPES.iter().map(|t| short_name(t.name)).collect();
+    v.extend(METHODS.iter().map(|(m, _, _)| *m));
+    v.extend(NOTIFICATIONS.iter().map(|(m, _)| *m));
+    v
+}
+
+fn type_entry(name: &str) -> Option<&'static TypeEntry> {
+    TYPES.iter().find(|t| short_name(t.name).eq_ignore_ascii_case(name))
+}
+
+fn stamp(mut doc: Map<String, Value>, title: &str) -> Value {
+    doc.insert("$schema".into(), json!(JSON_SCHEMA_DIALECT));
+    doc.insert("title".into(), json!(title));
+    doc.insert("x-pob2-schema".into(), json!(SCHEMA));
+    doc.insert("x-pob2-protocol".into(), json!(PROTOCOL));
+    doc.insert("x-pob2-parity-schema".into(), json!(PARITY_SCHEMA));
+    doc.insert("x-pob2-version".into(), json!(VERSION));
+    Value::Object(doc)
+}
+
+fn full_document() -> Value {
+    let mut g = settings().into_generator();
+    let mut kinds: Map<String, Value> = Map::new();
+    for t in TYPES {
+        let reference = (t.sub)(&mut g).to_value();
+        let name = short_name(t.name);
+        // Simple enums may be inlined by schemars; register them under their own name.
+        if reference.get("$ref").is_none() {
+            g.definitions_mut().insert(name.to_owned(), reference);
+        }
+        if let Some(list) = kinds.entry(t.kind).or_insert_with(|| json!([])).as_array_mut() {
+            list.push(json!(name));
+        }
+    }
+    let defs = g.take_definitions(true);
+    let methods: Map<String, Value> = METHODS
+        .iter()
+        .map(|(m, p, r)| {
+            let feature = method_feature(m);
+            (
+                (*m).to_owned(),
+                json!({ "params": def_ref(p), "result": def_ref(r), "feature": feature, "mutation": MUTATIONS.contains(m) }),
+            )
+        })
+        .collect();
+    let notifications: Map<String, Value> =
+        NOTIFICATIONS.iter().map(|(m, p)| ((*m).to_owned(), json!({ "params": def_ref(p) }))).collect();
+    let mut doc = Map::new();
+    doc.insert("$defs".into(), Value::Object(defs));
+    doc.insert("x-pob2-kinds".into(), Value::Object(kinds));
+    doc.insert("x-pob2-methods".into(), Value::Object(methods));
+    doc.insert("x-pob2-notifications".into(), Value::Object(notifications));
+    doc.insert("x-pob2-features".into(), json!(KNOWN_FEATURES));
+    doc.insert("x-pob2-error-codes".into(), json!(ErrorCode::ALL.iter().map(|c| c.as_str()).collect::<Vec<_>>()));
+    stamp(doc, "pob2/1")
+}
+
+fn method_document(method: &str, params: &str, result: &str) -> Value {
+    let (p, r) = (type_entry(params).expect("params type"), type_entry(result).expect("result type"));
+    let mut g = settings().into_generator();
+    let pref = (p.sub)(&mut g).to_value();
+    let rref = (r.sub)(&mut g).to_value();
+    let mut doc = Map::new();
+    doc.insert("$defs".into(), Value::Object(g.take_definitions(true)));
+    doc.insert("x-pob2-method".into(), json!(method));
+    doc.insert("x-pob2-feature".into(), json!(method_feature(method)));
+    doc.insert("properties".into(), json!({ "params": pref, "result": rref }));
+    doc.insert("type".into(), json!("object"));
+    stamp(doc, method)
+}
+
+/// JSON Schema document.
+///
+/// - `None`: every type under `$defs`, plus `x-pob2-methods` (method → params/result refs,
+///   gating feature, mutation flag), `x-pob2-notifications`, `x-pob2-kinds`, feature and error
+///   code lists.
+/// - `Some(type name)` (case-insensitive, e.g. `CapabilitiesResult`, `ParityReport`): that
+///   type's root schema with the `$defs` it references.
+/// - `Some(method name)` (e.g. `load`, `progress`): `{params, result}` for that method.
+/// - Unknown name: `Value::Null` (the server maps it to `not_found`).
+pub fn generate_schema(filter: Option<&str>) -> Value {
+    let Some(name) = filter.map(str::trim).filter(|s| !s.is_empty()) else {
+        return full_document();
+    };
+    if let Some(&(m, p, r)) = METHODS.iter().find(|(m, _, _)| m.eq_ignore_ascii_case(name)) {
+        return method_document(m, p, r);
+    }
+    if let Some(&(m, p)) = NOTIFICATIONS.iter().find(|(m, _)| m.eq_ignore_ascii_case(name)) {
+        let entry = type_entry(p).expect("notification params type");
+        let Value::Object(mut doc) = (entry.root)().to_value() else { return Value::Null };
+        doc.insert("x-pob2-notification".into(), json!(m));
+        return stamp(doc, m);
+    }
+    match type_entry(name) {
+        Some(t) => match (t.root)().to_value() {
+            Value::Object(doc) => stamp(doc, short_name(t.name)),
+            _ => Value::Null,
+        },
+        None => Value::Null,
+    }
+}

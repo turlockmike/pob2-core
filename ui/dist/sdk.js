@@ -1,0 +1,693 @@
+// @pob2/sdk — zero-dependency ESM client for the pob2 loopback HTTP/WebSocket JSON-RPC server.
+// Contract: docs/specs/CAP-11-agent-interfaces-lib-cli-server.md §5 (SDK), §7 (server), §9 (errors).
+// Types: ./index.d.ts. Runs unchanged in browsers and Node >= 22 (global fetch + WebSocket).
+
+export const SDK_VERSION = '0.0.1';
+/** Wire schema major this SDK speaks (CAP-11 §5.2). */
+export const SDK_SCHEMA = 'pob2/1';
+/** RPC protocol major this SDK speaks (CAP-11 §5.2). */
+export const SDK_PROTOCOL = 'pob2-rpc/1';
+/** CAP-12 §12 parity report schema the validator accepts. */
+export const PARITY_SCHEMA = 'pob2-parity/1';
+
+/** Optional features a server may advertise in `capabilities.features` (CAP-11 §5.2). */
+export const KNOWN_FEATURES = Object.freeze([
+  'breakdown', 'tree_layout', 'edit_session', 'hover_delta', 'heatmap',
+  'nodepower', 'upgrade', 'subscribe', 'export',
+]);
+
+/** Method → feature that must be advertised before the SDK will send it. */
+export const METHOD_FEATURES = Object.freeze({
+  breakdown: 'breakdown',
+  breakdown_tree: 'breakdown',
+  tree_layout: 'tree_layout',
+  tree_state: 'tree_layout',
+  node_detail: 'tree_layout',
+  hover_delta: 'hover_delta',
+  heatmap: 'heatmap',
+  nodepower: 'nodepower',
+  upgrade: 'upgrade',
+  subscribe: 'subscribe',
+  export: 'export',
+  session_open: 'edit_session',
+  session_apply: 'edit_session',
+  session_undo: 'edit_session',
+  session_redo: 'edit_session',
+  session_diff: 'edit_session',
+  session_commit: 'edit_session',
+});
+
+/** Methods whose response publishes a new build Snapshot or session revision (CAP-11 §7.3). */
+const MUTATIONS = new Set([
+  'load', 'set_main', 'set_fulldps', 'set_config', 'allocate', 'deallocate',
+  'session_open', 'session_apply', 'session_undo', 'session_redo', 'session_commit',
+]);
+
+/** Methods that are always callable, before and regardless of the handshake. */
+const UNGATED = new Set(['capabilities', 'hello']);
+
+const SUPERSEDED_LIMIT = 256;
+
+/** Error raised for every failed call. `code` is a CAP-11 §9 code, or `transport` / `stale`. */
+export class Pob2Error extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.name = 'Pob2Error';
+    this.code = code;
+    if (extra.data !== undefined) this.data = extra.data;
+    if (extra.diagnostic !== undefined) this.diagnostic = extra.diagnostic;
+    if (extra.status !== undefined) this.status = extra.status;
+    if (extra.method !== undefined) this.method = extra.method;
+    if (extra.id !== undefined) this.id = extra.id;
+  }
+  /** True when the SDK dropped a response for a superseded snapshot/revision (`sdk.stale_response`). */
+  get stale() { return this.code === 'stale'; }
+}
+
+/** Build a CAP-wide diagnostic record (docs/specs/README.md §5.3). */
+export function makeDiagnostic(code, severity, subject, message, data) {
+  const d = { code, severity, cap: 'CAP-11', subject, message };
+  if (data !== undefined) d.data = data;
+  return d;
+}
+
+/** Parse `"name/MAJOR"` (e.g. `pob2/1`) → `{name, major}` or null. */
+export function parseVersionTag(tag) {
+  if (typeof tag !== 'string') return null;
+  const m = /^([A-Za-z0-9_.-]+)\/(\d+)(?:\.\d+)*$/.exec(tag);
+  return m ? { name: m[1], major: Number(m[2]) } : null;
+}
+
+function sameMajor(tag, want) {
+  const a = parseVersionTag(tag);
+  const b = parseVersionTag(want);
+  return !!a && !!b && a.name === b.name && a.major === b.major;
+}
+
+/**
+ * Check a `capabilities` result against this SDK's schema/protocol majors.
+ * Returns null when compatible, else a Pob2Error(code `version`) carrying `sdk.schema_mismatch`.
+ */
+export function checkCompatibility(caps) {
+  const schemas = Array.isArray(caps?.schemas) ? caps.schemas
+    : typeof caps?.schema === 'string' ? [caps.schema] : [];
+  const protoOk = caps?.protocol === undefined || sameMajor(caps.protocol, SDK_PROTOCOL);
+  const schemaOk = schemas.some((s) => sameMajor(s, SDK_SCHEMA));
+  if (protoOk && schemaOk) return null;
+  const message = `server speaks protocol ${caps?.protocol ?? '(none)'} / schemas [${schemas.join(', ') || 'none'}]; ` +
+    `this SDK requires ${SDK_PROTOCOL} / ${SDK_SCHEMA}`;
+  const data = {
+    sdk: { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL },
+    server: { version: caps?.version ?? null, schemas, protocol: caps?.protocol ?? null },
+  };
+  return new Pob2Error('version', message, {
+    data,
+    diagnostic: makeDiagnostic('sdk.schema_mismatch', 'error', 'capabilities', message, data),
+  });
+}
+
+function trimSlash(s) { return s.endsWith('/') ? s.slice(0, -1) : s; }
+
+function defaultBaseUrl() {
+  const loc = globalThis.location;
+  if (loc && typeof loc.origin === 'string' && /^https?:/.test(loc.origin)) return loc.origin;
+  return 'http://127.0.0.1';
+}
+
+function transportError(message, extra = {}) {
+  return new Pob2Error('transport', message, {
+    ...extra,
+    diagnostic: makeDiagnostic('cli.daemon_unreachable', 'error', 'transport', message),
+  });
+}
+
+/**
+ * Client for one pob2 server. Transports: `http` (POST /rpc) or `ws` (GET /ws).
+ * Construct, then `await client.connect()` (performs the capabilities handshake).
+ */
+export class Pob2Client {
+  constructor(opts = {}) {
+    this.baseUrl = trimSlash(opts.url ?? defaultBaseUrl());
+    this.token = opts.token ?? null;
+    this.transport = opts.transport ?? 'http';
+    if (this.transport !== 'http' && this.transport !== 'ws') {
+      throw new Pob2Error('bad_args', `unknown transport ${this.transport}; expected http or ws`);
+    }
+    this.timeoutMs = opts.timeoutMs ?? 30000;
+    this.jsonrpc = !!opts.jsonrpc;
+    this.dropStale = opts.dropStale !== false;
+    this.autoConnect = opts.autoConnect !== false;
+    this._fetch = opts.fetch ?? (globalThis.fetch ? globalThis.fetch.bind(globalThis) : null);
+    this._WebSocket = opts.WebSocket ?? globalThis.WebSocket ?? null;
+    this._nextId = 1;
+    this._seq = 0;
+    this._pending = new Map();
+    this._identity = new Map();
+    this._coalesce = new Map();
+    this._listeners = new Map();
+    this._ws = null;
+    this._wsOpening = null;
+    this._connecting = null;
+    /** Last accepted `capabilities` result, or null before the handshake. */
+    this.caps = null;
+  }
+
+  // ---- events -------------------------------------------------------------
+
+  /** Subscribe to `notification`, `progress`, `snapshot_changed`, `diagnostic` or `close`. Returns an unsubscribe fn. */
+  on(event, fn) {
+    if (!this._listeners.has(event)) this._listeners.set(event, new Set());
+    this._listeners.get(event).add(fn);
+    return () => this._listeners.get(event)?.delete(fn);
+  }
+
+  _emit(event, payload) {
+    for (const fn of this._listeners.get(event) ?? []) {
+      try { fn(payload); } catch { /* listener errors never break the client */ }
+    }
+  }
+
+  // ---- connection ---------------------------------------------------------
+
+  /** Open the transport and run the capabilities handshake. Idempotent. */
+  connect() {
+    if (this.caps && (this.transport === 'http' || this._ws)) return Promise.resolve(this.caps);
+    if (!this._connecting) {
+      this._connecting = (async () => {
+        if (this.transport === 'ws') await this._openWs();
+        return this.capabilities();
+      })().finally(() => { this._connecting = null; });
+    }
+    return this._connecting;
+  }
+
+  /** Close the WebSocket (if any) and reject in-flight requests. */
+  close() {
+    const ws = this._ws;
+    this._ws = null;
+    if (ws) { try { ws.close(1000, 'client close'); } catch { /* already closed */ } }
+    this._failAll(transportError('client closed the connection'));
+  }
+
+  get connected() { return !!this.caps && (this.transport === 'http' || !!this._ws); }
+
+  /** True when `capabilities.features` lists `feature`. */
+  hasFeature(feature) {
+    return !!this.caps && Array.isArray(this.caps.features) && this.caps.features.includes(feature);
+  }
+
+  /** True when the handshake advertised `method` (and its feature, if gated). */
+  supports(method) {
+    if (UNGATED.has(method)) return true;
+    if (!this.caps) return false;
+    return this._unavailable(method) === null;
+  }
+
+  _unavailable(method) {
+    const feature = METHOD_FEATURES[method];
+    if (feature && !this.hasFeature(feature)) {
+      return new Pob2Error('unsupported', `${method} needs feature "${feature}", which this server does not advertise`,
+        { method, data: { method, feature } });
+    }
+    if (Array.isArray(this.caps?.methods) && !this.caps.methods.includes(method)) {
+      return new Pob2Error('unsupported', `${method} is not in capabilities.methods`, { method, data: { method } });
+    }
+    return null;
+  }
+
+  _wsUrl() {
+    const u = new URL(this.baseUrl + '/ws');
+    u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (this.token) u.searchParams.set('token', this.token);
+    return u.toString();
+  }
+
+  _openWs() {
+    if (this._ws) return Promise.resolve();
+    if (this._wsOpening) return this._wsOpening;
+    if (!this._WebSocket) return Promise.reject(transportError('no WebSocket implementation available'));
+    this._wsOpening = new Promise((resolve, reject) => {
+      let opened = false;
+      let ws;
+      try { ws = new this._WebSocket(this._wsUrl()); } catch (e) {
+        reject(transportError(`WebSocket open failed: ${e?.message ?? e}`));
+        return;
+      }
+      ws.onopen = () => { opened = true; this._ws = ws; resolve(); };
+      ws.onmessage = (ev) => this._onWsMessage(typeof ev.data === 'string' ? ev.data : String(ev.data));
+      ws.onerror = () => { if (!opened) reject(transportError('WebSocket connection failed (token rejected or server unreachable)')); };
+      ws.onclose = (ev) => {
+        if (!opened) { reject(transportError(`WebSocket closed during open (code ${ev?.code ?? '?'})`)); return; }
+        if (this._ws === ws) this._ws = null;
+        this._failAll(transportError(`connection lost (code ${ev?.code ?? '?'})`));
+        this._emit('close', { code: ev?.code, reason: ev?.reason });
+      };
+    }).finally(() => { this._wsOpening = null; });
+    return this._wsOpening;
+  }
+
+  _failAll(err) {
+    const pending = [...this._pending.values()];
+    this._pending.clear();
+    for (const p of pending) p.fail(err);
+    if (pending.length) this._emit('diagnostic', err.diagnostic);
+  }
+
+  _onWsMessage(text) {
+    let msg;
+    try { msg = JSON.parse(text); } catch { return; }
+    for (const m of Array.isArray(msg) ? msg : [msg]) {
+      if (m === null || typeof m !== 'object') continue;
+      if (m.id === undefined || m.id === null) { this._onNotification(m); continue; }
+      const p = this._pending.get(m.id);
+      if (p) { this._pending.delete(m.id); p.settle(m); }
+    }
+  }
+
+  _onNotification(m) {
+    const method = m.method ?? Object.keys(m)[0];
+    const params = m.params ?? m[method] ?? {};
+    this._emit('notification', { method, params });
+    if (method === 'progress') {
+      const p = params.id !== undefined ? this._pending.get(params.id) : undefined;
+      if (p && p.onProgress) { try { p.onProgress(params); } catch { /* ignore */ } }
+      this._emit('progress', params);
+    } else if (method === 'snapshot_changed') {
+      if (params.build_id != null && params.snapshot_id != null) {
+        // Ordered after every request already issued: their differing answers are stale.
+        this._observe('b:' + params.build_id, params.snapshot_id, this._seq + 0.5, true);
+      }
+      this._emit('snapshot_changed', params);
+    }
+  }
+
+  // ---- stale-response tracking (CAP-11 §5.5) ------------------------------
+
+  /**
+   * Record that `value` (snapshot_id or revision) was observed for `key` by a request issued at `seq`.
+   * Returns false when the observation is stale. Mutation responses are authoritative; a read is stale
+   * when it returns a value already superseded, or a different value than a mutation issued after it.
+   */
+  _observe(key, value, seq, authoritative) {
+    const st = this._identity.get(key);
+    if (!st) { this._identity.set(key, { current: value, seq, superseded: new Set() }); return true; }
+    if (value === st.current) { if (seq > st.seq) st.seq = seq; return true; }
+    if (seq < st.seq) return false;
+    if (!authoritative && st.superseded.has(value)) return false;
+    st.superseded.add(st.current);
+    st.superseded.delete(value);
+    if (st.superseded.size > SUPERSEDED_LIMIT) st.superseded.delete(st.superseded.values().next().value);
+    st.current = value;
+    st.seq = seq;
+    return true;
+  }
+
+  _isFresh(method, params, result, seq) {
+    if (result === null || typeof result !== 'object') return true;
+    const auth = MUTATIONS.has(method);
+    let ok = true;
+    if (result.build_id != null && result.snapshot_id != null && params?.snapshot_id == null) {
+      ok = this._observe('b:' + result.build_id, result.snapshot_id, seq, auth) && ok;
+    }
+    if (result.session != null && result.revision != null && params?.revision == null) {
+      ok = this._observe('s:' + result.session, result.revision, seq, auth) && ok;
+    }
+    return ok;
+  }
+
+  /** Latest `snapshot_id` seen for a build, or undefined. */
+  latestSnapshot(buildId) { return this._identity.get('b:' + buildId)?.current; }
+
+  /** Latest revision seen for an edit session, or undefined. */
+  latestRevision(session) { return this._identity.get('s:' + session)?.current; }
+
+  // ---- core call path -----------------------------------------------------
+
+  /**
+   * Send one request. Options: `signal` (AbortSignal), `timeoutMs`, `onProgress`, `envelope`
+   * (resolve with `{id, result, ms}` instead of the bare result).
+   */
+  async call(method, params, opts = {}) {
+    if (!UNGATED.has(method)) {
+      if (!this.caps) {
+        if (!this.autoConnect) throw new Pob2Error('version', 'call connect() before other methods');
+        await this.connect();
+      }
+      const missing = this._unavailable(method);
+      if (missing) throw missing;
+    }
+    return this._send(method, params, opts);
+  }
+
+  _envelope(id, method, params) {
+    const msg = { id, method, params: params ?? {} };
+    if (this.jsonrpc) msg.jsonrpc = '2.0';
+    return msg;
+  }
+
+  _send(method, params, opts) {
+    const id = this._nextId++;
+    const seq = ++this._seq;
+    const timeoutMs = opts.timeoutMs ?? this.timeoutMs;
+    const msg = this._envelope(id, method, params);
+    return new Promise((resolve, reject) => {
+      let done = false;
+      let timer = null;
+      const ctl = new AbortController();
+      const cleanup = () => {
+        done = true;
+        if (timer) clearTimeout(timer);
+        if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+      };
+      const fail = (err) => { if (done) return; cleanup(); reject(err); };
+      const settle = (resp) => {
+        if (done) return;
+        cleanup();
+        try { resolve(this._accept(method, params, resp, seq, opts)); } catch (e) { reject(e); }
+      };
+      const cancelWith = (reason, message) => {
+        if (done) return;
+        this._pending.delete(id);
+        ctl.abort();
+        if (this.transport === 'ws' && this._ws && this.caps?.methods?.includes?.('cancel')) {
+          try { this._ws.send(JSON.stringify(this._envelope(this._nextId++, 'cancel', { id }))); } catch { /* best effort */ }
+        }
+        fail(new Pob2Error('cancelled', message, { method, id, data: { reason } }));
+      };
+      const onAbort = () => cancelWith('aborted', `${method} aborted by caller`);
+      if (opts.signal) {
+        if (opts.signal.aborted) { onAbort(); return; }
+        opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
+        timer = setTimeout(() => cancelWith('timeout', `${method} timed out after ${timeoutMs} ms`), timeoutMs);
+      }
+      if (this.transport === 'ws') {
+        if (!this._ws) { fail(transportError('WebSocket is not connected')); return; }
+        this._pending.set(id, { settle, fail, onProgress: opts.onProgress });
+        try { this._ws.send(JSON.stringify(msg)); } catch (e) {
+          this._pending.delete(id);
+          fail(transportError(`send failed: ${e?.message ?? e}`));
+        }
+      } else {
+        this._postRpc(msg, ctl.signal).then(
+          (body) => settle(Array.isArray(body) ? (body.find((r) => r?.id === id) ?? body[0]) : body),
+          (err) => fail(err),
+        );
+      }
+    });
+  }
+
+  _headers(json) {
+    const h = {};
+    if (json) h['Content-Type'] = 'application/json';
+    if (this.token) h.Authorization = `Bearer ${this.token}`;
+    return h;
+  }
+
+  async _postRpc(body, signal) {
+    if (!this._fetch) throw transportError('no fetch implementation available');
+    let res;
+    try {
+      res = await this._fetch(this.baseUrl + '/rpc', {
+        method: 'POST', headers: this._headers(true), body: JSON.stringify(body), signal,
+      });
+    } catch (e) {
+      if (signal?.aborted) throw new Pob2Error('cancelled', 'request aborted', { data: { reason: 'aborted' } });
+      throw transportError(`POST /rpc failed: ${e?.message ?? e}`);
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Pob2Error('unauthorized', `server refused the request (HTTP ${res.status})`, { status: res.status });
+    }
+    if (res.status === 413) throw new Pob2Error('bad_args', 'request exceeds server limits (HTTP 413)', { status: 413 });
+    if (!res.ok) throw transportError(`POST /rpc returned HTTP ${res.status}`, { status: res.status });
+    try { return await res.json(); } catch {
+      throw new Pob2Error('parse', 'server response is not valid JSON');
+    }
+  }
+
+  _accept(method, params, resp, seq, opts) {
+    if (!resp || typeof resp !== 'object') throw new Pob2Error('parse', `malformed response to ${method}`);
+    if (resp.error) {
+      const e = resp.error;
+      throw new Pob2Error(e.code ?? 'engine', e.message ?? String(e.code ?? 'error'), { data: e.data, method, id: resp.id });
+    }
+    const result = resp.result;
+    if (result && typeof result === 'object' && typeof result.schema === 'string' && !sameMajor(result.schema, SDK_SCHEMA)) {
+      const message = `${method} result carries schema ${result.schema}; this SDK requires ${SDK_SCHEMA}`;
+      const diagnostic = makeDiagnostic('sdk.schema_mismatch', 'error', method, message);
+      this._emit('diagnostic', diagnostic);
+      throw new Pob2Error('version', message, { method, diagnostic });
+    }
+    if (this.dropStale && !this._isFresh(method, params, result, seq)) {
+      const message = `dropped ${method} response for superseded snapshot/revision`;
+      const diagnostic = makeDiagnostic('sdk.stale_response', 'info', method, message, {
+        build_id: result.build_id, snapshot_id: result.snapshot_id, session: result.session, revision: result.revision,
+      });
+      this._emit('diagnostic', diagnostic);
+      throw new Pob2Error('stale', message, { method, diagnostic, data: diagnostic.data });
+    }
+    return opts.envelope ? { id: resp.id, result, ms: resp.ms } : result;
+  }
+
+  /**
+   * Send several requests as one JSON array (CAP-11 §5.2 batches). Resolves with one
+   * `{method, result}` or `{method, error}` per call, in input order.
+   */
+  async batch(calls, opts = {}) {
+    if (!this.caps && this.autoConnect) await this.connect();
+    const out = calls.map((c) => ({ method: c.method }));
+    const items = [];
+    calls.forEach((c, i) => {
+      if (!UNGATED.has(c.method)) {
+        const missing = this._unavailable(c.method);
+        if (missing) { out[i].error = missing; return; }
+      }
+      items.push({ i, id: this._nextId++, seq: ++this._seq, c });
+    });
+    if (!items.length) return out;
+    const body = items.map((it) => this._envelope(it.id, it.c.method, it.c.params));
+    const settleOne = (it, resp) => {
+      try { out[it.i].result = this._accept(it.c.method, it.c.params, resp, it.seq, {}); } catch (e) { out[it.i].error = e; }
+    };
+    if (this.transport === 'ws') {
+      if (!this._ws) throw transportError('WebSocket is not connected');
+      const timeoutMs = opts.timeoutMs ?? this.timeoutMs;
+      await new Promise((resolve) => {
+        let left = items.length;
+        const timer = timeoutMs > 0 ? setTimeout(() => {
+          for (const it of items) {
+            if (this._pending.delete(it.id)) {
+              out[it.i].error = new Pob2Error('cancelled', `${it.c.method} timed out`, { data: { reason: 'timeout' } });
+              if (--left === 0) resolve();
+            }
+          }
+        }, timeoutMs) : null;
+        const finish = () => { if (--left === 0) { if (timer) clearTimeout(timer); resolve(); } };
+        for (const it of items) {
+          this._pending.set(it.id, {
+            settle: (resp) => { settleOne(it, resp); finish(); },
+            fail: (err) => { out[it.i].error = err; finish(); },
+          });
+        }
+        this._ws.send(JSON.stringify(body));
+      });
+    } else {
+      const resps = await this._postRpc(body, opts.signal);
+      const byId = new Map((Array.isArray(resps) ? resps : [resps]).map((r) => [r?.id, r]));
+      for (const it of items) {
+        const r = byId.get(it.id);
+        if (r) settleOne(it, r);
+        else out[it.i].error = new Pob2Error('parse', `batch response missing id ${it.id}`);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * GET a same-origin JSON asset (e.g. `/report.json`, `/fixtures`) with the session token.
+   * Resolves null on 404; this is not an RPC method and carries no game data.
+   */
+  async getJson(path, opts = {}) {
+    const text = await this.getText(path, opts);
+    if (text === null) return null;
+    try { return JSON.parse(text); } catch {
+      throw new Pob2Error('parse', `${path} is not valid JSON`);
+    }
+  }
+
+  /** GET a same-origin text asset with the session token; null on 404. */
+  async getText(path, opts = {}) {
+    if (!this._fetch) throw transportError('no fetch implementation available');
+    let res;
+    try {
+      res = await this._fetch(this.baseUrl + (path.startsWith('/') ? path : '/' + path), {
+        method: 'GET', headers: this._headers(false), signal: opts.signal,
+      });
+    } catch (e) {
+      throw transportError(`GET ${path} failed: ${e?.message ?? e}`);
+    }
+    if (res.status === 404) return null;
+    if (res.status === 401 || res.status === 403) {
+      throw new Pob2Error('unauthorized', `server refused GET ${path} (HTTP ${res.status})`, { status: res.status });
+    }
+    if (!res.ok) throw transportError(`GET ${path} returned HTTP ${res.status}`, { status: res.status });
+    return res.text();
+  }
+
+  // ---- Phase 0 methods ----------------------------------------------------
+
+  /** Capabilities handshake (alias `hello`). Rejects a major mismatch with `sdk.schema_mismatch`. */
+  async capabilities(opts = {}) {
+    const caps = await this._send('capabilities', {}, opts);
+    const err = checkCompatibility(caps);
+    if (err) {
+      this.caps = null;
+      err.data.capabilities = caps;
+      this._emit('diagnostic', err.diagnostic);
+      throw err;
+    }
+    this.caps = caps;
+    return caps;
+  }
+
+  hello(opts) { return this.capabilities(opts); }
+  ping(opts) { return this.call('ping', {}, opts); }
+
+  /** Import a build: exactly one of `xml`, `code` or `json` (string), plus optional `name`. */
+  load(input, opts) {
+    const keys = ['xml', 'code', 'json'].filter((k) => input?.[k] !== undefined && input[k] !== null);
+    if (keys.length !== 1) {
+      return Promise.reject(new Pob2Error('bad_args', 'load needs exactly one of xml, code or json'));
+    }
+    const params = { [keys[0]]: input[keys[0]] };
+    if (input.name !== undefined) params.name = input.name;
+    return this.call('load', params, opts);
+  }
+
+  info(build, opts) { return this.call('info', buildParams(build), opts); }
+  inspect(build, opts) { return this.call('inspect', buildParams(build), opts); }
+  groups(build, opts) { return this.call('groups', buildParams(build), opts); }
+  builds(opts) { return this.call('builds', {}, opts); }
+
+  async drop(build, opts) {
+    const r = await this.call('drop', { build }, opts);
+    this._identity.delete('b:' + build);
+    return r;
+  }
+
+  selftest(opts) { return this.call('selftest', {}, opts); }
+
+  // ---- later-phase methods (gated on capabilities.methods / features) -----
+
+  summary(params = {}, opts) { return this.call('summary', params, opts); }
+  evaluate(params = {}, opts) { return this.call('evaluate', params, opts); }
+  setMain(params, opts) { return this.call('set_main', params, opts); }
+  setFulldps(params, opts) { return this.call('set_fulldps', params, opts); }
+  setConfig(params, opts) { return this.call('set_config', params, opts); }
+  whatif(params, opts) { return this.call('whatif', params, opts); }
+  nodepower(params = {}, opts) { return this.call('nodepower', params, opts); }
+  allocate(params, opts) { return this.call('allocate', params, opts); }
+  deallocate(params, opts) { return this.call('deallocate', params, opts); }
+  search(params, opts) { return this.call('search', params, opts); }
+  export(params = {}, opts) { return this.call('export', params, opts); }
+  breakdown(params, opts) { return this.call('breakdown', params, opts); }
+  breakdownTree(params, opts) { return this.call('breakdown_tree', params, opts); }
+  configSchema(params = {}, opts) { return this.call('config_schema', params, opts); }
+  configGet(params = {}, opts) { return this.call('config_get', params, opts); }
+  upgrade(params, opts) { return this.call('upgrade', params, opts); }
+  cancel(id, opts) { return this.call('cancel', { id }, opts); }
+  schema(type, opts) { return this.call('schema', type === undefined ? {} : { type }, opts); }
+  treeLayout(treeVersion, opts) { return this.call('tree_layout', { tree_version: treeVersion }, opts); }
+  treeState(params, opts) { return this.call('tree_state', params, opts); }
+  nodeDetail(params, opts) { return this.call('node_detail', params, opts); }
+
+  /** `hover_delta`; with `params.coalesce`, a newer call with the same key aborts the older one locally too. */
+  hoverDelta(params, opts = {}) {
+    const key = params?.coalesce;
+    if (key === undefined) return this.call('hover_delta', params, opts);
+    this._coalesce.get(key)?.abort();
+    const ctl = new AbortController();
+    this._coalesce.set(key, ctl);
+    if (opts.signal) opts.signal.addEventListener('abort', () => ctl.abort(), { once: true });
+    return this.call('hover_delta', params, { ...opts, signal: ctl.signal })
+      .finally(() => { if (this._coalesce.get(key) === ctl) this._coalesce.delete(key); });
+  }
+
+  heatmap(params, opts) { return this.call('heatmap', params, opts); }
+  sessionOpen(build, opts) { return this.call('session_open', { build }, opts); }
+  sessionApply(params, opts) { return this.call('session_apply', params, opts); }
+  sessionUndo(session, opts) { return this.call('session_undo', { session }, opts); }
+  sessionRedo(session, opts) { return this.call('session_redo', { session }, opts); }
+  sessionDiff(params, opts) { return this.call('session_diff', params, opts); }
+  sessionCommit(session, opts) { return this.call('session_commit', { session }, opts); }
+
+  /** WebSocket only: `snapshot_changed` notifications arrive via `on('snapshot_changed', fn)`. */
+  subscribe(params, opts) {
+    if (this.transport !== 'ws') {
+      return Promise.reject(new Pob2Error('unsupported', 'subscribe needs the WebSocket transport', { method: 'subscribe' }));
+    }
+    return this.call('subscribe', params, opts);
+  }
+
+  shutdown(opts) { return this.call('shutdown', {}, opts); }
+}
+
+function buildParams(build) { return build === undefined || build === null ? {} : { build }; }
+
+// ---- CAP-12 §12 ParityReport validation ------------------------------------
+
+const TOLERANCE_CLASSES = new Set(['exact', 'float', 'iterative']);
+
+function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+function isNumOrNull(v) { return v === null || (typeof v === 'number' && Number.isFinite(v)); }
+
+/** Overall verdict (`green` | `red`) of a report's `verdict` section, which may be a string or an object. */
+export function reportVerdict(v) {
+  if (typeof v === 'string') return v;
+  if (isObj(v)) return v.status ?? v.verdict ?? v.result ?? null;
+  return null;
+}
+
+/**
+ * Validate a CAP-12 `pob2-parity/1` ParityReport. Returns `{ok: true}` or
+ * `{ok: false, errors: [{path, message}]}` (JSON paths like `$.entries[2].metrics[0].verdict`).
+ * Unknown fields are tolerated (changes within pob2-parity/1 are additive).
+ */
+export function validateParityReport(r) {
+  const errors = [];
+  const err = (path, message) => { if (errors.length < 50) errors.push({ path, message }); };
+  if (!isObj(r)) { err('$', 'report must be a JSON object'); return { ok: false, errors }; }
+  if (!isObj(r.header)) err('$.header', 'missing header object');
+  else if (!sameMajor(r.header.schema, PARITY_SCHEMA)) {
+    err('$.header.schema', `expected ${PARITY_SCHEMA}, got ${JSON.stringify(r.header.schema ?? null)}`);
+  }
+  const verdict = reportVerdict(r.verdict);
+  if (verdict !== 'green' && verdict !== 'red') err('$.verdict', `expected green or red, got ${JSON.stringify(verdict)}`);
+  if (!Array.isArray(r.entries)) err('$.entries', 'missing entries array');
+  else {
+    r.entries.forEach((e, i) => {
+      const p = `$.entries[${i}]`;
+      if (!isObj(e)) { err(p, 'entry must be an object'); return; }
+      if (!Array.isArray(e.metrics)) { err(`${p}.metrics`, 'missing metrics array'); return; }
+      e.metrics.forEach((m, j) => {
+        const q = `${p}.metrics[${j}]`;
+        if (!isObj(m)) { err(q, 'metric must be an object'); return; }
+        if (typeof m.path !== 'string') err(`${q}.path`, 'path must be a string');
+        if (typeof m.verdict !== 'string') err(`${q}.verdict`, 'verdict must be a string');
+        if (m.class !== undefined && !TOLERANCE_CLASSES.has(m.class)) {
+          err(`${q}.class`, `class must be exact, float or iterative, got ${JSON.stringify(m.class)}`);
+        }
+        for (const k of ['abs_err', 'rel_err']) {
+          if (m[k] !== undefined && !isNumOrNull(m[k])) err(`${q}.${k}`, `${k} must be a number or null`);
+        }
+      });
+      for (const k of ['rust_diagnostics', 'oracle_diagnostics']) {
+        if (e[k] !== undefined && !Array.isArray(e[k])) err(`${p}.${k}`, `${k} must be an array`);
+      }
+    });
+  }
+  if (r.platforms !== undefined && !Array.isArray(r.platforms)) err('$.platforms', 'platforms must be an array');
+  if (r.coverage !== undefined && !isObj(r.coverage)) err('$.coverage', 'coverage must be an object');
+  return errors.length ? { ok: false, errors } : { ok: true };
+}
