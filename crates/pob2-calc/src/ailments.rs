@@ -194,8 +194,13 @@ fn calc_ailment_damage(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, crit_
 /// pass's weapon bits, the ailment / `<Type>Dot` keywords and `CriticalStrike` forced on.
 // @spec CAP-08#6.4
 fn ailment_dot_cfg(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str) -> OCfg {
-    let scfg = off.skill_cfg();
-    let cfg = &pc.cfg;
+    dot_cfg_of(&off.skill.cfg, &pc.cfg, ailment, dtype)
+}
+
+/// The DoT cfg of a damaging ailment from the skill cfg `scfg` and the hit pass cfg `cfg`
+/// (shared by the ailment section and breakdown mode's `<ailment>Cfg` queries).
+// @spec CAP-08#6.4, CAP-08#6.7
+pub(crate) fn dot_cfg_of(scfg: &OCfg, cfg: &OCfg, ailment: &str, dtype: &str) -> OCfg {
     let mut flags = ModFlags::DOT | ModFlags::AILMENT | ModFlags(cfg.flags.0 & ModFlags::WEAPON_MASK.0);
     if cfg.flags.0 & ModFlags::MELEE.0 != 0 {
         flags |= ModFlags::MELEE_HIT;

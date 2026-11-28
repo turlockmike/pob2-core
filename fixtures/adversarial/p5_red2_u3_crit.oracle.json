@@ -1,0 +1,1386 @@
+{
+ "build_order": [
+  "u3"
+ ],
+ "builds": {
+  "u3": {
+   "evaluate": {
+    "breakdowns": [
+     {
+      "id": "EnergyShield",
+      "kind": "energy_shield",
+      "stat": "EnergyShield"
+     },
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     }
+    ],
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ]
+   },
+   "input": {
+    "format": "pob_xml",
+    "path": "fixtures/adversarial/p5_red2_u3_crit.xml",
+    "sha256": "c6124667c083376309803b04c949921bdc3fff6ff0f67859d6760fb799b33a73"
+   },
+   "intent": "CI + high ES + 90 max-res cap + damage-taken-as conversion + enemy crit / pen + movement/action speed.",
+   "main": "Spark",
+   "recipe_sha256": "742c2516d8634113441c52b9865bf1d8152bd693aaa74a1dd02e17eb14cf541f",
+   "traps": [],
+   "variant_order": [
+    "uber_crit_pen"
+   ],
+   "variants": {
+    "uber_crit_pen": {
+     "custom_mods": [
+      {
+       "applied": true,
+       "line": "+100 to maximum Energy Shield",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "EnergyShield",
+         "tags": [],
+         "type": "BASE",
+         "value": 100
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "40% increased maximum Energy Shield",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "EnergyShield",
+         "tags": [
+          {
+           "type": "Global"
+          }
+         ],
+         "type": "INC",
+         "value": 40
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "+4% to all Maximum Elemental Resistances",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "ElementalResistMax",
+         "tags": [],
+         "type": "BASE",
+         "value": 4
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "+120% to all Elemental Resistances",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "ElementalResist",
+         "tags": [],
+         "type": "BASE",
+         "value": 120
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "20% of Physical Damage from Hits taken as Cold Damage",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "PhysicalDamageFromHitsTakenAsCold",
+         "tags": [],
+         "type": "BASE",
+         "value": 20
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "15% of Lightning damage taken as Cold damage",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "LightningDamageTakenAsCold",
+         "tags": [],
+         "type": "BASE",
+         "value": 15
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "10% increased Action Speed",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "ActionSpeed",
+         "tags": [],
+         "type": "INC",
+         "value": 10
+        }
+       ]
+      },
+      {
+       "applied": true,
+       "line": "15% increased Movement Speed",
+       "mods": [
+        {
+         "flags": 0,
+         "keywordFlags": 0,
+         "name": "MovementSpeed",
+         "tags": [],
+         "type": "INC",
+         "value": 15
+        }
+       ]
+      }
+     ],
+     "evaluation": {
+      "breakdowns": {
+       "EnergyShield": {
+        "calcs_breakdown_lines": [],
+        "id": "EnergyShield",
+        "kind": "energy_shield",
+        "mainSocketGroup": 1,
+        "output": 1178,
+        "outputs": {
+         "EnergyShield": 1178,
+         "EnergyShieldRecharge": 147.3,
+         "EnergyShieldRegenRecovery": 0,
+         "MaximumEnergyShield": 1178
+        },
+        "queries": [
+         {
+          "label": "EnergyShield",
+          "layers": 1,
+          "names": [
+           "EnergyShield"
+          ],
+          "row_sums": {
+           "BASE": 110,
+           "INC": 70,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "EnergyShield",
+             "source": "Custom:Default",
+             "tags": [],
+             "type": "BASE",
+             "value": 100
+            },
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "EnergyShield",
+             "source": "Tree:44871",
+             "tags": [],
+             "type": "BASE",
+             "value": 10
+            }
+           ],
+           "FLAG": [],
+           "INC": [
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "EnergyShield",
+             "source": "Custom:Default",
+             "tags": [
+              {
+               "type": "Global"
+              }
+             ],
+             "type": "INC",
+             "value": 40
+            },
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "EnergyShield",
+             "source": "Tree:2254",
+             "tags": [
+              {
+               "type": "Global"
+              }
+             ],
+             "type": "INC",
+             "value": 30
+            }
+           ],
+           "MORE": [],
+           "OVERRIDE": []
+          },
+          "source_count": {
+           "BASE": 2,
+           "FLAG": 0,
+           "INC": 2,
+           "MORE": 0,
+           "OVERRIDE": 0
+          },
+          "source_kinds": {
+           "BASE": {
+            "Custom": 100,
+            "Tree": 10
+           },
+           "FLAG": {},
+           "INC": {
+            "Custom": 40,
+            "Tree": 30
+           },
+           "MORE": {},
+           "OVERRIDE": {}
+          },
+          "sums": {
+           "BASE": 110,
+           "FLAG": false,
+           "INC": 70,
+           "MORE": 1
+          },
+          "top_sources": {
+           "BASE": [
+            {
+             "count": 1,
+             "source": "Custom:Default",
+             "value": 100
+            },
+            {
+             "count": 1,
+             "source": "Tree:44871",
+             "value": 10
+            }
+           ],
+           "FLAG": [],
+           "INC": [
+            {
+             "count": 1,
+             "source": "Custom:Default",
+             "value": 40
+            },
+            {
+             "count": 1,
+             "source": "Tree:2254",
+             "value": 30
+            }
+           ],
+           "MORE": [],
+           "OVERRIDE": []
+          }
+         },
+         {
+          "label": "Defences",
+          "layers": 1,
+          "names": [
+           "Defences"
+          ],
+          "row_sums": {
+           "BASE": 0,
+           "INC": 0,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          },
+          "source_count": {
+           "BASE": 0,
+           "FLAG": 0,
+           "INC": 0,
+           "MORE": 0,
+           "OVERRIDE": 0
+          },
+          "source_kinds": {
+           "BASE": {},
+           "FLAG": {},
+           "INC": {},
+           "MORE": {},
+           "OVERRIDE": {}
+          },
+          "sums": {
+           "BASE": 0,
+           "FLAG": false,
+           "INC": 0,
+           "MORE": 1
+          },
+          "top_sources": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          }
+         }
+        ],
+        "stat": "EnergyShield"
+       },
+       "Life": {
+        "calcs_breakdown_lines": [
+         "1190 ^8(base)",
+         "x 1.05 ^8(increased/reduced)",
+         "= 1"
+        ],
+        "formula": {
+         "base": 1190,
+         "conv": 0,
+         "extra": 0,
+         "inc": 5,
+         "more": 1,
+         "override": 1,
+         "total": 0,
+         "value": 1
+        },
+        "id": "Life",
+        "kind": "pool",
+        "mainSocketGroup": 1,
+        "output": 1,
+        "queries": [
+         {
+          "label": "Life",
+          "layers": 1,
+          "names": [
+           "Life"
+          ],
+          "row_sums": {
+           "BASE": 1190,
+           "INC": 5,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "Life",
+             "source": "Base",
+             "tags": [
+              {
+               "base": 16,
+               "type": "Multiplier",
+               "var": "Level"
+              }
+             ],
+             "type": "BASE",
+             "value": 1156
+            },
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "Life",
+             "source": "Quest:Act 1: Ogham Manor",
+             "tags": [],
+             "type": "BASE",
+             "value": 20
+            },
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "Life",
+             "source": "Strength",
+             "tags": [],
+             "type": "BASE",
+             "value": 14
+            }
+           ],
+           "FLAG": [],
+           "INC": [
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "Life",
+             "source": "Quest:Interlude 2: Khari Crossing",
+             "tags": [],
+             "type": "INC",
+             "value": 5
+            }
+           ],
+           "MORE": [],
+           "OVERRIDE": [
+            {
+             "flags": 0,
+             "keywordFlags": 0,
+             "layer": 0,
+             "name": "Life",
+             "source": "Tree:56349",
+             "tags": [],
+             "type": "OVERRIDE",
+             "value": 1
+            }
+           ]
+          },
+          "source_count": {
+           "BASE": 3,
+           "FLAG": 0,
+           "INC": 1,
+           "MORE": 0,
+           "OVERRIDE": 1
+          },
+          "source_kinds": {
+           "BASE": {
+            "Base": 1156,
+            "Quest": 20,
+            "Strength": 14
+           },
+           "FLAG": {},
+           "INC": {
+            "Quest": 5
+           },
+           "MORE": {},
+           "OVERRIDE": {
+            "Tree": 1
+           }
+          },
+          "sums": {
+           "BASE": 1190,
+           "FLAG": false,
+           "INC": 5,
+           "MORE": 1,
+           "OVERRIDE": 1
+          },
+          "top_sources": {
+           "BASE": [
+            {
+             "count": 1,
+             "source": "Base",
+             "value": 1156
+            },
+            {
+             "count": 1,
+             "source": "Quest:Act 1: Ogham Manor",
+             "value": 20
+            },
+            {
+             "count": 1,
+             "source": "Strength",
+             "value": 14
+            }
+           ],
+           "FLAG": [],
+           "INC": [
+            {
+             "count": 1,
+             "source": "Quest:Interlude 2: Khari Crossing",
+             "value": 5
+            }
+           ],
+           "MORE": [],
+           "OVERRIDE": [
+            {
+             "count": 1,
+             "source": "Tree:56349",
+             "value": 1
+            }
+           ]
+          }
+         },
+         {
+          "label": "ExtraLife",
+          "layers": 1,
+          "names": [
+           "ExtraLife"
+          ],
+          "row_sums": {
+           "BASE": 0,
+           "INC": 0,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          },
+          "source_count": {
+           "BASE": 0,
+           "FLAG": 0,
+           "INC": 0,
+           "MORE": 0,
+           "OVERRIDE": 0
+          },
+          "source_kinds": {
+           "BASE": {},
+           "FLAG": {},
+           "INC": {},
+           "MORE": {},
+           "OVERRIDE": {}
+          },
+          "sums": {
+           "BASE": 0,
+           "FLAG": false,
+           "INC": 0,
+           "MORE": 1
+          },
+          "top_sources": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          }
+         },
+         {
+          "label": "LifeTotal",
+          "layers": 1,
+          "names": [
+           "LifeTotal"
+          ],
+          "row_sums": {
+           "BASE": 0,
+           "INC": 0,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          },
+          "source_count": {
+           "BASE": 0,
+           "FLAG": 0,
+           "INC": 0,
+           "MORE": 0,
+           "OVERRIDE": 0
+          },
+          "source_kinds": {
+           "BASE": {},
+           "FLAG": {},
+           "INC": {},
+           "MORE": {},
+           "OVERRIDE": {}
+          },
+          "sums": {
+           "BASE": 0,
+           "FLAG": false,
+           "INC": 0,
+           "MORE": 1
+          },
+          "top_sources": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          }
+         },
+         {
+          "label": "LifeConvert",
+          "layers": 1,
+          "names": [
+           "LifeConvertToEnergyShield",
+           "LifeConvertToArmour",
+           "LifeConvertToEvasion"
+          ],
+          "row_sums": {
+           "BASE": 0,
+           "INC": 0,
+           "MORE": 1
+          },
+          "rows": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          },
+          "source_count": {
+           "BASE": 0,
+           "FLAG": 0,
+           "INC": 0,
+           "MORE": 0,
+           "OVERRIDE": 0
+          },
+          "source_kinds": {
+           "BASE": {},
+           "FLAG": {},
+           "INC": {},
+           "MORE": {},
+           "OVERRIDE": {}
+          },
+          "sums": {
+           "BASE": 0,
+           "FLAG": false,
+           "INC": 0,
+           "MORE": 1
+          },
+          "top_sources": {
+           "BASE": [],
+           "FLAG": [],
+           "INC": [],
+           "MORE": [],
+           "OVERRIDE": []
+          }
+         }
+        ],
+        "stat": "Life"
+       }
+      },
+      "defence": {
+       "absent": [
+        "ChaosMaximumHitTaken",
+        "AverageDamageTaken",
+        "TotalSpectreLife",
+        "TotalCompanionLife"
+       ],
+       "damageCategory": "Average",
+       "ehpMisc": {
+        "ehpCalcMaxDamage": 100000000,
+        "ehpCalcMaxIterationsToCalc": 50,
+        "ehpCalcSpeedUp": 8,
+        "maxHitSmoothingPasses": 8
+       },
+       "enemy": {
+        "enemyChaosDamage": {
+         "placeholder": 312
+        },
+        "enemyChaosPen": [],
+        "enemyColdDamage": {
+         "placeholder": 1248
+        },
+        "enemyColdPen": {
+         "input": 20,
+         "placeholder": 8
+        },
+        "enemyCritChance": {
+         "input": 25,
+         "placeholder": 5
+        },
+        "enemyCritDamage": {
+         "input": 70,
+         "placeholder": 30
+        },
+        "enemyDamageType": [],
+        "enemyFireDamage": {
+         "placeholder": 1248
+        },
+        "enemyFirePen": {
+         "placeholder": 8
+        },
+        "enemyIsBoss": {
+         "input": "Uber"
+        },
+        "enemyLevel": {
+         "placeholder": 82
+        },
+        "enemyLightningDamage": {
+         "placeholder": 1248
+        },
+        "enemyLightningPen": {
+         "input": 15,
+         "placeholder": 8
+        },
+        "enemyPhysicalDamage": {
+         "placeholder": 1248
+        },
+        "enemyPhysicalOverwhelm": [],
+        "enemySpeed": {
+         "placeholder": 700
+        }
+       },
+       "estimation": {
+        "AnyAegis": false,
+        "AnyBypass": false,
+        "AnyGuard": false,
+        "AnySpecificMindOverMatter": false,
+        "AnyTakenReflect": false,
+        "AttackTakenHitMult": 0,
+        "AverageEvadeChance": 1,
+        "AverageNotHitChance": 1,
+        "BlockDuration": 0.528,
+        "ChaosAegis": 0,
+        "ChaosAfterReductionTakenHitMulti": 0,
+        "ChaosAttackTakenHitMult": 0,
+        "ChaosBaseTakenHitMult": 0,
+        "ChaosDamageReduction": 0,
+        "ChaosEffectiveAppliedArmour": 0,
+        "ChaosEnemyDamage": 366.054,
+        "ChaosEnemyDamageMult": 1,
+        "ChaosEnemyOverwhelm": 0,
+        "ChaosEnemyPen": 0,
+        "ChaosEnergyShieldBypass": 0,
+        "ChaosGuardAbsorbRate": 0,
+        "ChaosManaEffectiveLife": 1,
+        "ChaosMindOverMatter": 0,
+        "ChaosMoMHitPool": 1,
+        "ChaosResistTakenHitMulti": 1,
+        "ChaosSpellTakenHitMult": 0,
+        "ChaosTakenDamage": 366.0539999999999,
+        "ChaosTakenDotMult": 0,
+        "ChaosTakenHit": 0,
+        "ChaosTakenHitMult": 0,
+        "ChaosTakenReflect": 0,
+        "ChaosTotalHitPool": 590,
+        "ChaosTotalPool": 590,
+        "ChaostakenFlat": 0,
+        "ColdAegis": 0,
+        "ColdAegisDisplay": 0,
+        "ColdAfterReductionTakenHitMulti": 1,
+        "ColdAttackTakenHitMult": 1,
+        "ColdBaseTakenHitMult": 0.41000000000000003,
+        "ColdDamageReduction": 0,
+        "ColdDotEHP": 5614.285714285716,
+        "ColdEffectiveAppliedArmour": 0,
+        "ColdEnemyDamage": 1464.216,
+        "ColdEnemyDamageMult": 1,
+        "ColdEnemyOverwhelm": 0,
+        "ColdEnemyPen": 20,
+        "ColdEnergyShieldBypass": 0,
+        "ColdGuardAbsorbRate": 0,
+        "ColdManaEffectiveLife": 1,
+        "ColdMaximumHitTaken": 2876,
+        "ColdMindOverMatter": 0,
+        "ColdMoMHitPool": 1,
+        "ColdResistTakenHitMulti": 0.41000000000000003,
+        "ColdSpellTakenHitMult": 1,
+        "ColdTakenDamage": 1976.6915999999997,
+        "ColdTakenDotMult": 0.20999999999999996,
+        "ColdTakenHit": 810.443556,
+        "ColdTakenHitMult": 0.41000000000000003,
+        "ColdTakenReflect": 1,
+        "ColdTotalHitPool": 1179,
+        "ColdTotalPool": 1179,
+        "ColdtakenFlat": 0,
+        "CompanionAllyDamageMitigation": 0,
+        "ComprehensiveNetEnergyShieldRegen": 0,
+        "ComprehensiveNetLifeRegen": -84.14640000000001,
+        "ComprehensiveNetManaRegen": 24.8,
+        "ComprehensiveNetWardRegen": 0,
+        "ComprehensiveTotalNetRegen": -59.34640000000002,
+        "ConfiguredDamageChance": 100,
+        "ConfiguredEvadeChance": 1,
+        "ConfiguredNotHitChance": 1,
+        "EHPSurvivalTime": 0.2791565308689941,
+        "EnemyCritChance": 24.75,
+        "EnemyCritEffect": 1.17325,
+        "FireAegis": 0,
+        "FireAegisDisplay": 0,
+        "FireAfterReductionTakenHitMulti": 1,
+        "FireAttackTakenHitMult": 1,
+        "FireBaseTakenHitMult": 0.38,
+        "FireDamageReduction": 0,
+        "FireDotEHP": 3929.9999999999995,
+        "FireEffectiveAppliedArmour": 0,
+        "FireEnemyDamage": 1464.216,
+        "FireEnemyDamageMult": 1,
+        "FireEnemyDegen": 84.14640000000001,
+        "FireEnemyOverwhelm": 0,
+        "FireEnemyPen": 8,
+        "FireEnergyShieldBypass": 0,
+        "FireGuardAbsorbRate": 0,
+        "FireManaEffectiveLife": 1,
+        "FireMaximumHitTaken": 3103,
+        "FireMindOverMatter": 0,
+        "FireMoMHitPool": 1,
+        "FireResistTakenHitMulti": 0.38,
+        "FireSpellTakenHitMult": 1,
+        "FireTakenDamage": 1464.2159999999997,
+        "FireTakenDotMult": 0.30000000000000004,
+        "FireTakenHit": 556.4020799999998,
+        "FireTakenHitMult": 0.38,
+        "FireTakenReflect": 1,
+        "FireTotalHitPool": 1179,
+        "FireTotalPool": 1179,
+        "FiretakenFlat": 0,
+        "FrostShieldDamageMitigation": 0,
+        "FrostShieldLife": 0,
+        "InterruptStunAvoidChance": 0,
+        "LifeHitPool": 1,
+        "LifeRecoverable": 1,
+        "LightningAegis": 0,
+        "LightningAegisDisplay": 0,
+        "LightningAfterReductionTakenHitMulti": 1,
+        "LightningAttackTakenHitMult": 1,
+        "LightningBaseTakenHitMult": 0.36,
+        "LightningDamageReduction": 0,
+        "LightningDotEHP": 5614.285714285716,
+        "LightningEffectiveAppliedArmour": 0,
+        "LightningEnemyDamage": 1464.216,
+        "LightningEnemyDamageMult": 1,
+        "LightningEnemyOverwhelm": 0,
+        "LightningEnemyPen": 15,
+        "LightningEnergyShieldBypass": 0,
+        "LightningGuardAbsorbRate": 0,
+        "LightningManaEffectiveLife": 1,
+        "LightningMaximumHitTaken": 3208,
+        "LightningMindOverMatter": 0,
+        "LightningMoMHitPool": 1,
+        "LightningResistTakenHitMulti": 0.36,
+        "LightningSpellTakenHitMult": 1,
+        "LightningTakenDamage": 1244.5836,
+        "LightningTakenDotMult": 0.20999999999999996,
+        "LightningTakenHit": 448.05009599999994,
+        "LightningTakenHitMult": 0.36,
+        "LightningTakenReflect": 1,
+        "LightningTotalHitPool": 1179,
+        "LightningTotalPool": 1179,
+        "LightningtakenFlat": 0,
+        "MeleeNotHitChance": 1,
+        "MinimumBypass": 0,
+        "NumberOfDamagingHits": 0.3948070936575774,
+        "NumberOfMitigatedDamagingHits": 0.3948070936575774,
+        "OnlySharedMindOverMatter": false,
+        "PhysicalAegis": 0,
+        "PhysicalAfterReductionTakenHitMulti": 1,
+        "PhysicalAttackTakenHitMult": 1,
+        "PhysicalBaseTakenHitMult": 1,
+        "PhysicalDamageReduction": 0,
+        "PhysicalDotEHP": 1179,
+        "PhysicalEffectiveAppliedArmour": 0,
+        "PhysicalEnemyDamage": 1464.216,
+        "PhysicalEnemyDamageMult": 1,
+        "PhysicalEnemyOverwhelm": 0,
+        "PhysicalEnemyPen": 0,
+        "PhysicalEnergyShieldBypass": 0,
+        "PhysicalGuardAbsorbRate": 0,
+        "PhysicalManaEffectiveLife": 1,
+        "PhysicalMaximumHitTaken": 1336,
+        "PhysicalMindOverMatter": 0,
+        "PhysicalMoMHitPool": 1,
+        "PhysicalResistTakenHitMulti": 1,
+        "PhysicalSpellTakenHitMult": 1,
+        "PhysicalTakenDamage": 1171.3728,
+        "PhysicalTakenDotMult": 1,
+        "PhysicalTakenHit": 1171.3728,
+        "PhysicalTakenHitMult": 1,
+        "PhysicalTakenReflect": 1,
+        "PhysicalTotalHitPool": 1179,
+        "PhysicalTotalPool": 1179,
+        "PhysicaltakenFlat": 0,
+        "ProjectileNotHitChance": 1,
+        "RadianceSentinelAllyDamageMitigation": 0,
+        "SecondMinimalMaximumHitTaken": 2876,
+        "SelfStunChance": 100,
+        "SoulLinkMitigation": 0,
+        "SpectreAllyDamageMitigation": 0,
+        "SpellNotHitChance": 1,
+        "SpellProjectileNotHitChance": 1,
+        "SpellTakenHitMult": 0,
+        "StunAvoidChance": 0,
+        "StunDuration": 0.528,
+        "StunThreshold": 1474,
+        "TotalDegen": 84.14640000000001,
+        "TotalEHP": 2115.2089138987785,
+        "TotalNumberOfHits": 0.39879504409856303,
+        "TotemAllyDamageMitigation": 0,
+        "UntypedNotHitChance": 0,
+        "VaalArcticArmourLife": 0,
+        "VaalArcticArmourMitigation": 0,
+        "VaalRejuvenationTotemAllyDamageMitigation": 0,
+        "ehpSectionAnySpecificTypes": false,
+        "enemySkillTime": 0.7,
+        "preventedLifeLoss": 0,
+        "preventedLifeLossBelowHalf": 0,
+        "preventedLifeLossTotal": 0,
+        "sharedAegis": 0,
+        "sharedElementalAegis": 0,
+        "sharedGuardAbsorbRate": 0,
+        "sharedManaEffectiveLife": 1,
+        "sharedMindOverMatter": 0,
+        "sharedMoMHitPool": 1,
+        "totalEnemyDamage": 6222.918,
+        "totalEnemyDamageIn": 5304,
+        "totalTakenDamage": 6222.917999999999,
+        "totalTakenHit": 2986.268532
+       },
+       "estimation_keys": [
+        "AnyAegis",
+        "AnyBypass",
+        "AnyGuard",
+        "AnySpecificMindOverMatter",
+        "AnyTakenReflect",
+        "AttackTakenHitMult",
+        "AverageEvadeChance",
+        "AverageNotHitChance",
+        "BlockDuration",
+        "ChaosAegis",
+        "ChaosAfterReductionTakenHitMulti",
+        "ChaosAttackTakenHitMult",
+        "ChaosBaseTakenHitMult",
+        "ChaosDamageReduction",
+        "ChaosEffectiveAppliedArmour",
+        "ChaosEnemyDamage",
+        "ChaosEnemyDamageMult",
+        "ChaosEnemyOverwhelm",
+        "ChaosEnemyPen",
+        "ChaosEnergyShieldBypass",
+        "ChaosGuardAbsorbRate",
+        "ChaosManaEffectiveLife",
+        "ChaosMindOverMatter",
+        "ChaosMoMHitPool",
+        "ChaosResistTakenHitMulti",
+        "ChaosSpellTakenHitMult",
+        "ChaosTakenDamage",
+        "ChaosTakenDotMult",
+        "ChaosTakenHit",
+        "ChaosTakenHitMult",
+        "ChaosTakenReflect",
+        "ChaosTotalHitPool",
+        "ChaosTotalPool",
+        "ChaostakenFlat",
+        "ColdAegis",
+        "ColdAegisDisplay",
+        "ColdAfterReductionTakenHitMulti",
+        "ColdAttackTakenHitMult",
+        "ColdBaseTakenHitMult",
+        "ColdDamageReduction",
+        "ColdDotEHP",
+        "ColdEffectiveAppliedArmour",
+        "ColdEnemyDamage",
+        "ColdEnemyDamageMult",
+        "ColdEnemyOverwhelm",
+        "ColdEnemyPen",
+        "ColdEnergyShieldBypass",
+        "ColdGuardAbsorbRate",
+        "ColdManaEffectiveLife",
+        "ColdMaximumHitTaken",
+        "ColdMindOverMatter",
+        "ColdMoMHitPool",
+        "ColdResistTakenHitMulti",
+        "ColdSpellTakenHitMult",
+        "ColdTakenDamage",
+        "ColdTakenDotMult",
+        "ColdTakenHit",
+        "ColdTakenHitMult",
+        "ColdTakenReflect",
+        "ColdTotalHitPool",
+        "ColdTotalPool",
+        "ColdtakenFlat",
+        "CompanionAllyDamageMitigation",
+        "ComprehensiveNetEnergyShieldRegen",
+        "ComprehensiveNetLifeRegen",
+        "ComprehensiveNetManaRegen",
+        "ComprehensiveNetWardRegen",
+        "ComprehensiveTotalNetRegen",
+        "ConfiguredDamageChance",
+        "ConfiguredEvadeChance",
+        "ConfiguredNotHitChance",
+        "EHPSurvivalTime",
+        "EnemyCritChance",
+        "EnemyCritEffect",
+        "FireAegis",
+        "FireAegisDisplay",
+        "FireAfterReductionTakenHitMulti",
+        "FireAttackTakenHitMult",
+        "FireBaseTakenHitMult",
+        "FireDamageReduction",
+        "FireDotEHP",
+        "FireEffectiveAppliedArmour",
+        "FireEnemyDamage",
+        "FireEnemyDamageMult",
+        "FireEnemyDegen",
+        "FireEnemyOverwhelm",
+        "FireEnemyPen",
+        "FireEnergyShieldBypass",
+        "FireGuardAbsorbRate",
+        "FireManaEffectiveLife",
+        "FireMaximumHitTaken",
+        "FireMindOverMatter",
+        "FireMoMHitPool",
+        "FireResistTakenHitMulti",
+        "FireSpellTakenHitMult",
+        "FireTakenDamage",
+        "FireTakenDotMult",
+        "FireTakenHit",
+        "FireTakenHitMult",
+        "FireTakenReflect",
+        "FireTotalHitPool",
+        "FireTotalPool",
+        "FiretakenFlat",
+        "FrostShieldDamageMitigation",
+        "FrostShieldLife",
+        "InterruptStunAvoidChance",
+        "LifeHitPool",
+        "LifeRecoverable",
+        "LightningAegis",
+        "LightningAegisDisplay",
+        "LightningAfterReductionTakenHitMulti",
+        "LightningAttackTakenHitMult",
+        "LightningBaseTakenHitMult",
+        "LightningDamageReduction",
+        "LightningDotEHP",
+        "LightningEffectiveAppliedArmour",
+        "LightningEnemyDamage",
+        "LightningEnemyDamageMult",
+        "LightningEnemyOverwhelm",
+        "LightningEnemyPen",
+        "LightningEnergyShieldBypass",
+        "LightningGuardAbsorbRate",
+        "LightningManaEffectiveLife",
+        "LightningMaximumHitTaken",
+        "LightningMindOverMatter",
+        "LightningMoMHitPool",
+        "LightningResistTakenHitMulti",
+        "LightningSpellTakenHitMult",
+        "LightningTakenDamage",
+        "LightningTakenDotMult",
+        "LightningTakenHit",
+        "LightningTakenHitMult",
+        "LightningTakenReflect",
+        "LightningTotalHitPool",
+        "LightningTotalPool",
+        "LightningtakenFlat",
+        "MeleeNotHitChance",
+        "MinimumBypass",
+        "NumberOfDamagingHits",
+        "NumberOfMitigatedDamagingHits",
+        "OnlySharedMindOverMatter",
+        "PhysicalAegis",
+        "PhysicalAfterReductionTakenHitMulti",
+        "PhysicalAttackTakenHitMult",
+        "PhysicalBaseTakenHitMult",
+        "PhysicalDamageReduction",
+        "PhysicalDotEHP",
+        "PhysicalEffectiveAppliedArmour",
+        "PhysicalEnemyDamage",
+        "PhysicalEnemyDamageMult",
+        "PhysicalEnemyOverwhelm",
+        "PhysicalEnemyPen",
+        "PhysicalEnergyShieldBypass",
+        "PhysicalGuardAbsorbRate",
+        "PhysicalManaEffectiveLife",
+        "PhysicalMaximumHitTaken",
+        "PhysicalMindOverMatter",
+        "PhysicalMoMHitPool",
+        "PhysicalResistTakenHitMulti",
+        "PhysicalSpellTakenHitMult",
+        "PhysicalTakenDamage",
+        "PhysicalTakenDotMult",
+        "PhysicalTakenHit",
+        "PhysicalTakenHitMult",
+        "PhysicalTakenReflect",
+        "PhysicalTotalHitPool",
+        "PhysicalTotalPool",
+        "PhysicaltakenFlat",
+        "ProjectileNotHitChance",
+        "RadianceSentinelAllyDamageMitigation",
+        "SecondMinimalMaximumHitTaken",
+        "SelfStunChance",
+        "SoulLinkMitigation",
+        "SpectreAllyDamageMitigation",
+        "SpellNotHitChance",
+        "SpellProjectileNotHitChance",
+        "SpellTakenHitMult",
+        "StunAvoidChance",
+        "StunDuration",
+        "StunThreshold",
+        "TotalDegen",
+        "TotalEHP",
+        "TotalNumberOfHits",
+        "TotemAllyDamageMitigation",
+        "UntypedNotHitChance",
+        "VaalArcticArmourLife",
+        "VaalArcticArmourMitigation",
+        "VaalRejuvenationTotemAllyDamageMitigation",
+        "ehpSectionAnySpecificTypes",
+        "enemySkillTime",
+        "preventedLifeLoss",
+        "preventedLifeLossBelowHalf",
+        "preventedLifeLossTotal",
+        "sharedAegis",
+        "sharedElementalAegis",
+        "sharedGuardAbsorbRate",
+        "sharedManaEffectiveLife",
+        "sharedMindOverMatter",
+        "sharedMoMHitPool",
+        "totalEnemyDamage",
+        "totalEnemyDamageIn",
+        "totalTakenDamage",
+        "totalTakenHit"
+       ],
+       "maximum_hit": {
+        "Chaos": null,
+        "Cold": 2876,
+        "Fire": 3103,
+        "Lightning": 3208,
+        "Physical": 1336
+       },
+       "named": {
+        "ActionSpeedMod": 1.1,
+        "Armour": 0,
+        "AverageEvadeChance": 1,
+        "AverageNotHitChance": 1,
+        "BlockChance": 0,
+        "BlockEffect": 100,
+        "ChaosDamageReduction": 0,
+        "ChaosInoculation": true,
+        "ChaosResist": 0,
+        "ChaosResistTotal": 0,
+        "ChaosTakenHit": 0,
+        "ChaosTotalHitPool": 590,
+        "ColdDamageReduction": 0,
+        "ColdMaximumHitTaken": 2876,
+        "ColdResist": 79,
+        "ColdResistTotal": 105,
+        "ColdTakenHit": 810.443556,
+        "ColdTotalHitPool": 1179,
+        "CompanionAllyDamageMitigation": 0,
+        "ConfiguredDamageChance": 100,
+        "ConfiguredEvadeChance": 1,
+        "ConfiguredNotHitChance": 1,
+        "DeflectChance": 0,
+        "DeflectEffect": 40,
+        "EHPSurvivalTime": 0.2791565308689941,
+        "EffectiveAverageBlockChance": 0,
+        "EffectiveMovementSpeedMod": 1.547,
+        "EnemyCritChance": 24.75,
+        "EnemyCritEffect": 1.17325,
+        "EnergyShield": 1178,
+        "Evasion": 54,
+        "FireDamageReduction": 0,
+        "FireMaximumHitTaken": 3103,
+        "FireResist": 70,
+        "FireResistTotal": 70,
+        "FireTakenHit": 556.4020799999998,
+        "FireTotalHitPool": 1179,
+        "Life": 1,
+        "LifeHitPool": 1,
+        "LifeRecoverable": 1,
+        "LifeUnreserved": 1,
+        "LightningDamageReduction": 0,
+        "LightningMaximumHitTaken": 3208,
+        "LightningResist": 79,
+        "LightningResistTotal": 100,
+        "LightningTakenHit": 448.05009599999994,
+        "LightningTotalHitPool": 1179,
+        "Mana": 620,
+        "ManaUnreserved": 620,
+        "MeleeEvadeChance": 1,
+        "MeleeNotHitChance": 1,
+        "MovementSpeedMod": 1.406,
+        "NumberOfDamagingHits": 0.3948070936575774,
+        "NumberOfMitigatedDamagingHits": 0.3948070936575774,
+        "PhysicalDamageReduction": 0,
+        "PhysicalMaximumHitTaken": 1336,
+        "PhysicalResist": 0,
+        "PhysicalTakenHit": 1171.3728,
+        "PhysicalTotalHitPool": 1179,
+        "ProjectileEvadeChance": 1,
+        "ProjectileNotHitChance": 1,
+        "SecondMinimalMaximumHitTaken": 2876,
+        "SpectreAllyDamageMitigation": 0,
+        "SpellBlockChance": 0,
+        "SpellEvadeChance": 1,
+        "SpellNotHitChance": 1,
+        "TotalEHP": 2115.2089138987785,
+        "TotalNumberOfHits": 0.39879504409856303,
+        "Ward": 0,
+        "enemySkillTime": 0.7,
+        "sharedMindOverMatter": 0,
+        "sharedMoMHitPool": 1,
+        "totalEnemyDamage": 6222.918,
+        "totalEnemyDamageIn": 5304,
+        "totalTakenDamage": 6222.917999999999,
+        "totalTakenHit": 2986.268532
+       },
+       "twin_mismatch": []
+      },
+      "fulldps": {
+       "saved": {
+        "FullDPS": 46.65822857142859,
+        "FullDotDPS": 0,
+        "best": {},
+        "direct_skills_match": true,
+        "groups": [
+         1
+        ],
+        "mode": "saved",
+        "per_group": [
+         {
+          "best": {},
+          "group": 1,
+          "label": "Spark",
+          "skills": [
+           {
+            "count": 1,
+            "dps": 46.65822857142859,
+            "name": "Spark",
+            "rollup": false
+           }
+          ],
+          "summary": {
+           "BleedDPS": 0,
+           "BurningGroundDPS": 0,
+           "CausticGroundDPS": 0,
+           "CorruptingBloodDPS": 0,
+           "CullMultiplier": 0,
+           "CullingDPS": 0,
+           "DecayDPS": 0,
+           "FullDPS": 46.65822857142859,
+           "FullDoTComponentDPS": 0,
+           "IgniteDPS": 0,
+           "ImpaleDPS": 0,
+           "PoisonDPS": 0,
+           "TotalDotDPS": 0
+          }
+         }
+        ],
+        "rollup_skills": [
+         {
+          "count": 1,
+          "dps": 46.65822857142859,
+          "name": "Spark",
+          "rollup": false
+         }
+        ],
+        "skills": [
+         {
+          "count": 1,
+          "dps": 46.65822857142859,
+          "name": "Spark",
+          "rollup": false
+         }
+        ],
+        "summary": {
+         "BleedDPS": 0,
+         "BurningGroundDPS": 0,
+         "CausticGroundDPS": 0,
+         "CorruptingBloodDPS": 0,
+         "CullMultiplier": 0,
+         "CullingDPS": 0,
+         "DecayDPS": 0,
+         "FullDPS": 46.65822857142859,
+         "FullDoTComponentDPS": 0,
+         "IgniteDPS": 0,
+         "ImpaleDPS": 0,
+         "PoisonDPS": 0,
+         "TotalDotDPS": 0
+        }
+       }
+      },
+      "invariants": {
+       "test_breakdown_invariants": {
+        "ok": true
+       },
+       "test_ehp_invariants": {
+        "ok": true
+       },
+       "test_fulldps_best_of_invariants": {
+        "ok": true
+       },
+       "test_fulldps_direct_invariants": {
+        "ok": true
+       }
+      },
+      "labels": [
+       "Spark"
+      ],
+      "main": 1,
+      "mainSocketGroup": 1,
+      "saved_fulldps": [
+       1
+      ],
+      "warnings": [
+       "You do not meet the Dexterity requirement of Storm Tread, Laced Boots",
+       "You do not meet the Intelligence requirement of Spark"
+      ],
+      "weaponSet": 1
+     },
+     "info": {
+      "allocatedNodes": 19,
+      "ascendancy": "Stormweaver",
+      "class": "Sorceress",
+      "level": 95,
+      "mainSocketGroup": 1,
+      "source": "xml",
+      "treeVersion": "0_5"
+     },
+     "labels": [
+      "Spark"
+     ],
+     "params": {
+      "breakdowns": [
+       {
+        "id": "EnergyShield",
+        "kind": "energy_shield",
+        "stat": "EnergyShield"
+       },
+       {
+        "id": "Life",
+        "kind": "pool",
+        "stat": "Life"
+       }
+      ],
+      "fulldps": [
+       {
+        "id": "saved",
+        "mode": "saved"
+       }
+      ]
+     },
+     "unparsed": [],
+     "variant": {
+      "config": {
+       "enemyColdPen": 20,
+       "enemyCritChance": 25,
+       "enemyCritDamage": 70,
+       "enemyLightningPen": 15
+      },
+      "id": "uber_crit_pen",
+      "preset": "uber"
+     }
+    }
+   }
+  }
+ },
+ "capture_time": "2026-11-28T20:28:44Z",
+ "fork_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c",
+ "kind": "adversarial",
+ "oracle": {
+  "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe + phase5_probe",
+  "float_digits": 17,
+  "init_lua_sha256": "47020419344e672b528eb94028fc8fd12d77845e2ba54321aaf320d7fefb6228",
+  "luajit": "LuaJIT 2.1.1784580905",
+  "phase1_probe_lua_sha256": "b65bbaaf6145aed1ae0bb12c2b3004881cae74acb58b88589cb38a150a5c3f1c",
+  "phase1_probe_version": "1.0.0",
+  "phase2_probe_lua_sha256": "3f540e1c5d2402e7fcce38ef721328ba334c19a84783fdc5683b9a5cb11cc1ea",
+  "phase2_probe_version": "1.0.0",
+  "phase4_probe_lua_sha256": "0f6745c58d40378acda606773a15fda9bd3513c4edd7ea35e2cf8d68126ad637",
+  "phase4_probe_version": "1.0.0",
+  "phase5_probe_lua_sha256": "26f227ddce2c2371d11a27f1b7961562c2ed2d0d1fc83d2da2b9a5c81413ecb4",
+  "phase5_server_lua_sha256": "620c1f0e07d68306b4b797e425da4d9cf65fac40be8dd39d3bf33ed5c6420d57",
+  "probe_version": "1.0.0",
+  "restart_every_units": 2,
+  "version": "0.1.0"
+ },
+ "oracle_commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c",
+ "phase": 5,
+ "precision": 17,
+ "schema": "pob2-oracle-phase5/1",
+ "source": "P5-Red-2 unseen oracle (u3, uber_crit_pen variant only): enemy crit 25% drives enemy Ignite degen + Comprehensive net regen"
+}

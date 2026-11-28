@@ -1,0 +1,824 @@
+{
+ "schema": "pob2-phase5-recipes/1",
+ "about": "Red-team unseen Phase 5 builds (CAP-12 §6.1 synthetic micro-builds) for the Full DPS roll-up, player defence EHP / maximum hit taken and breakdown provenance (CAP-08 §6.5-6.7, §10.4, §10.7). Built through PoB2's own APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup via phase4_probe.construct) and saved with build:SaveDB as fixtures/adversarial/<id>.xml. Variants re-load the XML and change one thing (boss preset, config input, custom modifiers, main socket group) before the probe evaluates every listed Full DPS membership (labels resolve to socket-group indices), the player defence estimations and the breakdown anchors.",
+ "builds": [
+  {
+   "id": "p5_01_fulldps_player_ailments",
+   "intent": "Player-only Full DPS with several ailment sources competing in calcFullDPS's merge: two bleed sources (Poisonburst Arrow + Bleed III, Gas Arrow + Bleed II), two ignite sources (Fireball x2 count + Ignite III, Flameblast at 10 stages + Ignite I), poison on two skills with poison stacking ('+2 of your Poisons at the same time'), Impale on the bow skill, two Culling Strike tiers and a Contagion DoT group at count 3. Variants isolate the ignite pair and the bleed pair, flag every group, and remove the poison stacking line.",
+   "traps": [
+    "best-of Ignite: the larger of Fireball / Flameblast IgniteDPS, never the sum",
+    "best-of Bleed: max over Poisonburst / Gas Arrow BleedDPS with that skill as source",
+    "poison stacking raises one skill's PoisonDPS but the roll-up still takes the max across skills",
+    "group count (Fireball count 2, Contagion count 3) multiplies TotalDPS rows, not the best ailments",
+    "DotCanStack is never set by PoB2 data in this fork: Contagion TotalDot adds x1 (dotScale 1) despite count 3",
+    "Impale is a legacy PoE1 ailment here (CalcOffence zeroes ImpaleChance each pass): the Impale support leaves ImpaleDPS 0; CullMultiplier takes the max over actors (Culling Strike I vs II), applied once at the end"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Ranger",
+     "ascendancy": "Pathfinder",
+     "level": 85,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "poison",
+       "count": 2,
+       "attribute": 2
+      },
+      {
+       "op": "alloc",
+       "match": "bleed",
+       "count": 2,
+       "attribute": 2
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nRot Fang\nHeavy Bow\nQuality: 20\nImplicits: 0\n60% increased Physical Damage\nAdds 14 to 26 Physical Damage\n30% chance to Poison on Hit\n25% chance to inflict Bleeding on Hit"
+      },
+      {
+       "op": "item",
+       "slot": "Gloves",
+       "raw": "Rarity: RARE\nGash Grip\nEngraved Bracers\nQuality: 0\nImplicits: 0\n50% increased Magnitude of Bleeding you inflict\nBleeding you inflict deals Damage 20% faster"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nPyre Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n80% increased Magnitude of Ignite\n40% increased Magnitude of Poison you inflict\n50% increased Ignite Duration on Enemies"
+      },
+      {
+       "op": "item",
+       "slot": "Ring 1",
+       "raw": "Rarity: RARE\nPyre Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n100% increased chance to Ignite\n+30 to Dexterity"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nGash Coat\nHunting Coat\nQuality: 0\nImplicits: 0\n+60 to Dexterity\n+60 to maximum Life"
+      },
+      {
+       "op": "custom_mods",
+       "text": "Targets can be affected by +2 of your Poisons at the same time"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Poisonburst Bleed",
+      "includeInFullDPS": true,
+      "text": "Poisonburst Arrow 20/20  1\nPoison III 1/0  1\nBleed III 1/0  1\nCulling Strike I 1/0  1\nImpale 1/0  1"
+     },
+     {
+      "label": "Gas Arrow Bleed",
+      "includeInFullDPS": true,
+      "text": "Gas Arrow 18/0  1\nBleed II 1/0  1\nPoison I 1/0  1\nCulling Strike II 1/0  1"
+     },
+     {
+      "label": "Fireball x2",
+      "includeInFullDPS": true,
+      "text": "Fireball 20/20  1\nIgnite III 1/0  1\nSearing Flame II 1/0  1",
+      "gems": [
+       {
+        "gem": 1,
+        "count": 2
+       }
+      ]
+     },
+     {
+      "label": "Flameblast",
+      "includeInFullDPS": true,
+      "text": "Flameblast 20/0  1\nIgnite I 1/0  1",
+      "gems": [
+       {
+        "gem": 1,
+        "stageCount": 10
+       }
+      ]
+     },
+     {
+      "label": "Contagion x3",
+      "includeInFullDPS": true,
+      "text": "Contagion 20/0  1",
+      "gems": [
+       {
+        "gem": 1,
+        "count": 3
+       }
+      ]
+     },
+     {
+      "label": "Poisonburst Spare",
+      "includeInFullDPS": false,
+      "text": "Poisonburst Arrow 18/0  1\nPoison II 1/0  1"
+     }
+    ],
+    "main": "Poisonburst Bleed"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     },
+     {
+      "id": "all",
+      "mode": "all"
+     },
+     {
+      "id": "ignites",
+      "mode": [
+       "Fireball x2",
+       "Flameblast"
+      ]
+     },
+     {
+      "id": "bleeds",
+      "mode": [
+       "Poisonburst Bleed",
+       "Gas Arrow Bleed"
+      ]
+     },
+     {
+      "id": "contagion_only",
+      "mode": [
+       "Contagion x3"
+      ]
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "IgniteDPS_fireball",
+      "kind": "ignite_dps",
+      "stat": "IgniteDPS",
+      "group": "Fireball x2"
+     },
+     {
+      "id": "TotalDPS_poisonburst",
+      "kind": "hit_dps",
+      "stat": "TotalDPS",
+      "group": "Poisonburst Bleed"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "no_poison_stacking",
+     "custom_mods": ""
+    },
+    {
+     "id": "pinnacle_ignited",
+     "preset": "pinnacle",
+     "config": {
+      "conditionEnemyIgnited": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "p5_02_fulldps_minions_il_weaponsets",
+   "intent": "Mixed player + minion Full DPS across both weapon sets: two Infernal Legion minion groups (IL I Skeletal Warriors, IL II Skeletal Brutes) and a player Fireball + Ignite compete for the single best ignite; a Skeletal Reaver group and a Spark group are bound to Weapon Set II (each gets its own env when the main skill is in Set I, and vice versa); a Lightless Moray spectre adds plain minion hit DPS. Variants flag subsets, every group, and flip the main skill to Set II.",
+   "traps": [
+    "best ignite over 2 IL derived actors + a player ignite: one winner, its source name '<skill> (Infernal Legion)' or 'Fireball'",
+    "IL actors have TotalDPS 0: they add nothing but the ignite candidate",
+    "Set II groups evaluate in a Set II env even when the main skill is in Set I (and Set I groups when main is Set II)",
+    "minion rows count = skill count, skillPart '<minion name>: <skill>'",
+    "per-group isolated roll-ups: max over groups reproduces the combined best ignite"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Witch",
+     "ascendancy": "Infernalist",
+     "level": 90,
+     "steps": [
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1 Swap",
+       "raw": "Rarity: RARE\nSwap Rattle\nRattling Sceptre\nQuality: 0\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n+30 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nSpirit Robe\nTattered Robe\nQuality: 0\nImplicits: 0\n+60 to Spirit\n+60 to maximum Life"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nPyre Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n80% increased Magnitude of Ignite\n+40 to Spirit"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "IL I Warriors",
+      "includeInFullDPS": true,
+      "text": "Skeletal Warrior 20/0  1\nInfernal Legion I 1/0  1"
+     },
+     {
+      "label": "IL II Brutes",
+      "includeInFullDPS": true,
+      "text": "Skeletal Brute 20/0  1\nInfernal Legion II 1/0  1"
+     },
+     {
+      "label": "Moray Spectre",
+      "includeInFullDPS": true,
+      "text": "Spectre: Lightless Moray 20/0  1"
+     },
+     {
+      "label": "Reavers Set II",
+      "includeInFullDPS": true,
+      "text": "Weapon Set: Set 2\nSkeletal Reaver 20/0  1"
+     },
+     {
+      "label": "Spark Set II",
+      "includeInFullDPS": true,
+      "text": "Weapon Set: Set 2\nSpark 20/0  1"
+     },
+     {
+      "label": "Fireball Ignite",
+      "includeInFullDPS": true,
+      "text": "Fireball 20/20  1\nIgnite II 1/0  1\nSearing Flame I 1/0  1"
+     }
+    ],
+    "main": "IL I Warriors"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     },
+     {
+      "id": "il_pair",
+      "mode": [
+       "IL I Warriors",
+       "IL II Brutes"
+      ]
+     },
+     {
+      "id": "il_vs_player",
+      "mode": [
+       "IL I Warriors",
+       "IL II Brutes",
+       "Fireball Ignite"
+      ]
+     },
+     {
+      "id": "set2_only",
+      "mode": [
+       "Reavers Set II",
+       "Spark Set II"
+      ]
+     },
+     {
+      "id": "minions_only",
+      "mode": [
+       "IL I Warriors",
+       "IL II Brutes",
+       "Moray Spectre",
+       "Reavers Set II"
+      ]
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "IgniteDPS_IL_I",
+      "kind": "il_ignite_dps",
+      "stat": "IgniteDPS",
+      "group": "IL I Warriors"
+     },
+     {
+      "id": "IgniteDPS_fireball",
+      "kind": "ignite_dps",
+      "stat": "IgniteDPS",
+      "group": "Fireball Ignite"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "main_set2",
+     "main": "Spark Set II"
+    },
+    {
+     "id": "uber_main_set2",
+     "preset": "uber",
+     "main": "Reavers Set II"
+    }
+   ]
+  },
+  {
+   "id": "p5_03_ehp_armour_evasion_block_deflect",
+   "intent": "Layered physical mitigation for the EHP / maximum-hit solver: armour (local + global), evasion (boots + global), a tower shield's block chance, deflection rating (flat + gained from evasion), additional physical damage reduction and max resists, evaluated under every CAP-10 boss preset (None / Boss / Pinnacle 15/5 pen / Uber 40/5 pen) plus a physical-only and a melee-only enemy damage profile.",
+   "traps": [
+    "armour DR depends on the incoming hit size: preset damage changes PhysicalDamageReduction in the EHP pass",
+    "pinnacle / uber penetration lowers effective resists only in the estimation (FireResist output unchanged)",
+    "block, evade and deflect are separate avoidance layers in ConfiguredNotHitChance / DeflectChance",
+    "physical DR cap 90 and resist cap 90 apply before the max-hit solve",
+    "enemyDamageType Melee drops spell avoidance from the average"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Warrior",
+     "ascendancy": "Titan",
+     "level": 88,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "increased armour",
+       "count": 3,
+       "attribute": 1
+      },
+      {
+       "op": "alloc",
+       "match": "block",
+       "count": 2,
+       "attribute": 1
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Bulwark\nIron Cuirass\nQuality: 20\nImplicits: 0\n+120 to Armour\n80% increased Armour\n+90 to maximum Life\n+30% to Fire Resistance"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: NORMAL\nWooden Club\nQuality: 0\nImplicits: 0"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 2",
+       "raw": "Rarity: RARE\nRed Wall\nSplintered Tower Shield\nQuality: 20\nImplicits: 0\n+80 to Armour\n60% increased Armour\n40% increased Block chance\n+30% to Cold Resistance"
+      },
+      {
+       "op": "item",
+       "slot": "Boots",
+       "raw": "Rarity: MAGIC\nLaced Boots of Haste\nQuality: 11\nImplicits: 0\n25% increased Movement Speed\n22% increased Evasion Rating"
+      },
+      {
+       "op": "item",
+       "slot": "Gloves",
+       "raw": "Rarity: RARE\nRed Grip\nRiveted Mitts\nQuality: 0\nImplicits: 0\n+300 to Deflection Rating\n+30 to Armour\n+30% to Lightning Resistance"
+      },
+      {
+       "op": "item",
+       "slot": "Helmet",
+       "raw": "Rarity: RARE\nRed Core\nSoldier Greathelm\nQuality: 10\nImplicits: 0\n+60 to Armour\n+20% to Chaos Resistance\n+60 to maximum Life"
+      },
+      {
+       "op": "custom_mods",
+       "text": "10% additional Physical Damage Reduction\n+400 to Evasion Rating\nGain Deflection Rating equal to 20% of Evasion Rating\n+20% to all Elemental Resistances\n+2% to all Maximum Elemental Resistances"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Boneshatter",
+      "includeInFullDPS": true,
+      "text": "Boneshatter 20/0  1"
+     }
+    ],
+    "main": "Boneshatter"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "boss",
+     "preset": "boss"
+    },
+    {
+     "id": "pinnacle_physical",
+     "preset": "pinnacle",
+     "config": {
+      "enemyPhysicalDamage": 6000,
+      "enemyFireDamage": 0,
+      "enemyColdDamage": 0,
+      "enemyLightningDamage": 0,
+      "enemyChaosDamage": 0
+     }
+    },
+    {
+     "id": "uber_melee",
+     "preset": "uber",
+     "config": {
+      "enemyDamageType": "Melee"
+     }
+    }
+   ]
+  },
+  {
+   "id": "p5_04_ehp_es_ci_mom_eb_spectre",
+   "intent": "Energy-shield EHP with keystone interactions and ally life sharing: Chaos Inoculation (Life 1, chaos immunity), Mind Over Matter (mana takes a share before life), Eldritch Battery (ES protects mana), large ES gear, plus a Lightless Moray spectre and a Bramble Ape companion with 'taken from your Spectres' / Damageable Companion's Life before you' lines so TotalSpectreLife / TotalCompanionLife join the hit pools. Variants run every preset and drop the sharing lines.",
+   "traps": [
+    "CI: Life = 1 and ChaosMaximumHitTaken follows chaos immunity",
+    "MoM + EB: mana pool is fed by ES; sharedMindOverMatter / sharedMoMHitPool move with the preset damage",
+    "spectre / companion life sharing raises TotalHitPool; removing the lines (custom_mods '') drops it",
+    "TotalEHP = TotalNumberOfHits x totalEnemyDamageIn under every preset"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Witch",
+     "ascendancy": "Infernalist",
+     "level": 90,
+     "steps": [
+      {
+       "op": "alloc",
+       "name": "Chaos Inoculation",
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "name": "Eldritch Battery",
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "name": "Mind Over Matter",
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "maximum energy shield",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Veil\nHexer's Robe\nQuality: 20\nImplicits: 0\n+77 to maximum Energy Shield\n88% increased Energy Shield\n+60 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Helmet",
+       "raw": "Rarity: RARE\nRed Crown\nBeaded Circlet\nQuality: 15\nImplicits: 0\n+31 to maximum Energy Shield\n43% increased Energy Shield\n+80 to maximum Mana"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 2",
+       "raw": "Rarity: RARE\nRed Orb\nCrystal Focus\nQuality: 20\nImplicits: 0\n+30 to maximum Energy Shield\n51% increased Energy Shield"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nRed Mind\nAzure Amulet\nImplicits: 0\n+60 to maximum Mana\n15% increased maximum Mana\n12% increased maximum Energy Shield"
+      },
+      {
+       "op": "custom_mods",
+       "text": "20% of Damage from Hits is taken from your Spectres' Life before you\n15% of Damage from Hits is taken from your Damageable Companion's Life before you"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Lightless Moray",
+      "includeInFullDPS": true,
+      "text": "Spectre: Lightless Moray 20/0  1"
+     },
+     {
+      "label": "Bramble Ape",
+      "includeInFullDPS": true,
+      "text": "Companion: Bramble Ape 20/0  1"
+     }
+    ],
+    "main": "Lightless Moray"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "EnergyShield",
+      "kind": "energy_shield",
+      "stat": "EnergyShield"
+     },
+     {
+      "id": "Mana",
+      "kind": "pool",
+      "stat": "Mana"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "no_sharing",
+     "custom_mods": ""
+    },
+    {
+     "id": "uber_no_sharing",
+     "preset": "uber",
+     "custom_mods": ""
+    }
+   ]
+  },
+  {
+   "id": "p5_05_ehp_edge_cases",
+   "intent": "Solver and cap edge cases: resists pushed past the 90% maximum-resist cap, armour driven negative by a flat penalty, a colossal Life pool that runs the max-hit / hits-to-die solvers towards their iteration and ehpCalcMaxDamage limits, and movement / action speed modifiers feeding EffectiveMovementSpeedMod.",
+   "traps": [
+    "max resist clamps at 90 (MaxResistCap) even with +20% maximum resists",
+    "negative flat armour floors at 0 (CalcDefence clamps output.Armour = m_max(round(Armour), 0))",
+    "very large pools: max-hit solve hits ehpCalcMaxIterationsToCalc / ehpCalcMaxDamage limits deterministically",
+    "EffectiveMovementSpeedMod = round(MovementSpeedMod x ActionSpeedMod, 3)"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Mercenary",
+     "level": 80,
+     "steps": [
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Furnace\nFur Plate\nQuality: 0\nImplicits: 0\n+90% to Fire Resistance\n+1% to Maximum Fire Resistance\n+80 to maximum Life"
+      },
+      {
+       "op": "item",
+       "slot": "Boots",
+       "raw": "Rarity: MAGIC\nLaced Boots of Haste\nQuality: 11\nImplicits: 0\n35% increased Movement Speed\n22% increased Evasion Rating"
+      },
+      {
+       "op": "item",
+       "slot": "Ring 1",
+       "raw": "Rarity: MAGIC\nRuby Ring of Testing\nImplicits: 0\n+3% to all Maximum Elemental Resistances\n+17% to Lightning Resistance"
+      },
+      {
+       "op": "custom_mods",
+       "text": "+20% to all Maximum Elemental Resistances\n+150% to all Elemental Resistances\n+90% to Chaos Resistance\n-2000 to Armour\n15% reduced Action Speed"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Crossbow Shot",
+      "includeInFullDPS": true,
+      "text": "skillId:MeleeCrossbowPlayer Crossbow Shot 20/0  1"
+     }
+    ],
+    "main": "Crossbow Shot"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "colossal_life",
+     "preset": "uber",
+     "custom_mods": "+5000000 to maximum Life\n+20% to all Maximum Elemental Resistances\n+150% to all Elemental Resistances\n+90% to Chaos Resistance"
+    },
+    {
+     "id": "positive_armour_fast",
+     "custom_mods": "+3000 to Armour\n20% increased Action Speed\n+20% to all Maximum Elemental Resistances\n+150% to all Elemental Resistances"
+    }
+   ]
+  },
+  {
+   "id": "p5_06_breakdowns_multi_source",
+   "intent": "Provenance-rich build for breakdown parity: Life, Spirit and Energy Shield fed by passive tree nodes, rare items (flat + increased), socketed runes, a gem-granted buff (Herald of Ash), configuration conditions and custom modifiers; Fireball + Ignite supports gives hit-DPS and ignite queries with many skill / item / tree sources.",
+   "traps": [
+    "Life rows: Base + Tree (Eldritch Will) + Item (incl. the socketed Soul Core of Jiquani rune) + Custom sources, INC rows sum to Sum(INC), pool formula reproduces Life",
+    "Spirit from items + tree; % Spirit INC on the sceptre",
+    "ES rows include local item ES only through the item's own computation (global rows only in the ModDB)",
+    "damage INC/MORE rows carry skill-support sources (Ignite / Searing Flame) and the Herald buff",
+    "ignite queries use the skill's igniteCfg (Dot | Ailment flags) - different rows from the hit query"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Witch",
+     "ascendancy": "Infernalist",
+     "level": 92,
+     "steps": [
+      {
+       "op": "alloc",
+       "name": "Eldritch Will",
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "fire damage",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "spirit",
+       "count": 1,
+       "attribute": 3
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nSpirit Rattle\nRattling Sceptre\nQuality: 20\nImplicits: 1\nGrants Skill: Level 10 Skeletal Warrior Minion\n30% increased Spirit\n+40 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Rune Robe\nHexer's Robe\nQuality: 20\nSockets: S S\nRune: Soul Core of Jiquani\nRune: Greater Iron Rune\nImplicits: 0\n+60 to maximum Energy Shield\n40% increased Energy Shield\n+70 to maximum Life\n8% increased maximum Life"
+      },
+      {
+       "op": "item",
+       "slot": "Helmet",
+       "raw": "Rarity: RARE\nRed Crown\nBeaded Circlet\nQuality: 15\nImplicits: 0\n+31 to maximum Energy Shield\n+45 to maximum Life\n+20 to Spirit"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nPyre Charm\nAmber Amulet\nQuality: 0\nImplicits: 1\n+12 to Strength\n80% increased Magnitude of Ignite\n30% increased Fire Damage\n+50 to maximum Life"
+      },
+      {
+       "op": "item",
+       "slot": "Ring 1",
+       "raw": "Rarity: RARE\nPyre Loop\nEmerald Ring\nQuality: 0\nImplicits: 1\n+140 to Accuracy Rating\n100% increased chance to Ignite\n6% increased maximum Life"
+      },
+      {
+       "op": "custom_mods",
+       "text": "+100 to maximum Life\n10% more maximum Life\n20% increased Spell Damage\n+30 to Spirit\n15% increased maximum Energy Shield"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Fireball",
+      "includeInFullDPS": true,
+      "text": "Fireball 20/20  1\nIgnite III 1/0  1\nSearing Flame II 1/0  1\nFire Penetration II 1/0  1"
+     },
+     {
+      "label": "Herald of Ash",
+      "includeInFullDPS": false,
+      "text": "Herald of Ash 20/0  1"
+     }
+    ],
+    "main": "Fireball"
+   },
+   "evaluate": {
+    "fulldps": [
+     {
+      "id": "saved",
+      "mode": "saved"
+     }
+    ],
+    "breakdowns": [
+     {
+      "id": "Life",
+      "kind": "pool",
+      "stat": "Life"
+     },
+     {
+      "id": "Spirit",
+      "kind": "pool",
+      "stat": "Spirit"
+     },
+     {
+      "id": "EnergyShield",
+      "kind": "energy_shield",
+      "stat": "EnergyShield"
+     },
+     {
+      "id": "CombinedDPS",
+      "kind": "hit_dps",
+      "stat": "CombinedDPS",
+      "group": "Fireball"
+     },
+     {
+      "id": "IgniteDPS",
+      "kind": "ignite_dps",
+      "stat": "IgniteDPS",
+      "group": "Fireball"
+     }
+    ]
+   },
+   "variants": [
+    {
+     "id": "saved"
+    },
+    {
+     "id": "mapping",
+     "preset": "mapping"
+    },
+    {
+     "id": "pinnacle",
+     "preset": "pinnacle"
+    },
+    {
+     "id": "uber",
+     "preset": "uber"
+    },
+    {
+     "id": "no_custom",
+     "custom_mods": ""
+    }
+   ]
+  }
+ ]
+}

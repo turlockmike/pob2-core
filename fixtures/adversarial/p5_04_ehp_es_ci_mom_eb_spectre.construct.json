@@ -1,0 +1,101 @@
+{
+  "id": "p5_04_ehp_es_ci_mom_eb_spectre",
+  "log": [
+    {
+      "op": "base",
+      "steps": 10
+    },
+    {
+      "id": 56349,
+      "mode": 0,
+      "name": "Chaos Inoculation",
+      "op": "alloc"
+    },
+    {
+      "id": 57513,
+      "mode": 0,
+      "name": "Eldritch Battery",
+      "op": "alloc"
+    },
+    {
+      "id": 45918,
+      "mode": 0,
+      "name": "Mind Over Matter",
+      "op": "alloc"
+    },
+    {
+      "id": 517,
+      "mode": 0,
+      "name": "Stun and Ailment Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 2254,
+      "mode": 0,
+      "name": "Pure Energy",
+      "op": "alloc"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Beaded Circlet",
+      "id": 2,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Crystal Focus",
+      "id": 4,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Azure Amulet",
+      "id": 5,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Lightless Moray",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Companion: Bramble Ape",
+          "quality": 0
+        }
+      ],
+      "label": "Bramble Ape",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Lightless Moray",
+        "Bramble Ape"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "69a78671ea8948e309213d5e60c267c905380b2ed973b2fb35addbc26f1aa424"
+}

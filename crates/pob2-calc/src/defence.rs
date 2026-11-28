@@ -345,83 +345,29 @@ pub fn block(env: &mut Env<'_>) {
     }
 }
 
-/// One row of PoB's defence conversion table (`resourceList`).
-struct Resource {
-    name: &'static str,
-    mods: &'static [&'static str],
-    total: &'static str,
-    inc_extra: Option<&'static str>,
-    defence: bool,
-    base_per_slot: [f64; 6],
-    global_base: f64,
-    total_base: f64,
-    rates: [f64; 6],
-    total_conversion: f64,
+/// One row of PoB's defence conversion table (`resourceList`), after the conversion / gain-as
+/// pass: per-[`ARMOUR_SLOTS`] item bases, the global base and the `<Name>Total` base.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Resource {
+    pub(crate) name: &'static str,
+    pub(crate) mods: &'static [&'static str],
+    pub(crate) total: &'static str,
+    pub(crate) inc_extra: Option<&'static str>,
+    pub(crate) defence: bool,
+    pub(crate) base_per_slot: [f64; 6],
+    pub(crate) global_base: f64,
+    pub(crate) total_base: f64,
+    pub(crate) rates: [f64; 6],
+    pub(crate) total_conversion: f64,
 }
 
-/// `calcs.defence` "primary defences": per-slot bases, global bases, the conversion / gain-as
-/// table across Armour, Evasion, ES, Life, Mana and Ward, then `max(round(x), 0)` per output.
+/// The defence conversion table of `calcs.defence` (Armour, Evasion, ES, Life, Mana, Ward):
+/// conversion rates capped at 100 % in total, per-slot item bases, then the conversion / gain-as
+/// transfers between resources. [`primary_defences`] turns it into outputs; breakdown mode reads
+/// it to explain a defence pool.
 // @spec CAP-08#6.5, CAP-08#6.9
-pub fn primary_defences(env: &mut Env<'_>) {
-    life_mana_spirit(env);
+pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bool) -> [Resource; 6] {
     let level = env.level;
-    let double_body = env.flag(&["DoubleBodyArmourDefence"]);
-    let es_to_ward = env.flag(&["EnergyShieldToWard"]);
-    let mut gear = [0.0f64; 4]; // ward, es, armour, evasion
-    for slot in ARMOUR_SLOTS {
-        let Some(s) = env.item(slot) else { continue };
-        if s.item.armour_data.is_none() {
-            continue;
-        }
-        let it = &s.item;
-        let body = slot == "Body Armour";
-        let mut ward = it.armour_value("Ward", level);
-        if ward > 0.0 {
-            if body && double_body {
-                ward *= 2.0;
-            }
-            gear[0] += ward;
-        }
-        let mut es = it.armour_value("EnergyShield", level);
-        if es > 0.0 {
-            if body && double_body {
-                es *= 2.0;
-            }
-            if es_to_ward || !env.flag(&["ConvertArmourESToLife"]) {
-                gear[1] += es;
-            }
-        }
-        let mut ar = it.armour_value("Armour", level);
-        if ar > 0.0 {
-            if body {
-                if double_body {
-                    ar *= 2.0;
-                }
-                if env.flag(&["Unbreakable"]) {
-                    ar *= 2.0;
-                }
-                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
-                    ar *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
-                }
-            }
-            gear[2] += ar;
-        }
-        let mut ev = it.armour_value("Evasion", level);
-        if ev > 0.0 {
-            if body {
-                if double_body {
-                    ev *= 2.0;
-                }
-                if env.flag(&["Unbreakable"]) && env.flag(&["IronReflexes"]) {
-                    ev *= 2.0;
-                }
-                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
-                    ev *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
-                }
-            }
-            gear[3] += ev;
-        }
-    }
     let mut res = [
         Resource { name: "Armour", mods: &["Armour", "ArmourAndEvasion", "Defences"], total: "ArmourTotal", inc_extra: None, defence: true, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
         Resource { name: "Evasion", mods: &["Evasion", "ArmourAndEvasion", "Defences"], total: "EvasionTotal", inc_extra: None, defence: true, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
@@ -494,6 +440,73 @@ pub fn primary_defences(env: &mut Env<'_>) {
             res[si].total_base = total_base * (100.0 - res[si].total_conversion) / 100.0;
         }
     }
+    res
+}
+
+/// `calcs.defence` "primary defences": per-slot bases, global bases, the conversion / gain-as
+/// table across Armour, Evasion, ES, Life, Mana and Ward, then `max(round(x), 0)` per output.
+// @spec CAP-08#6.5, CAP-08#6.9
+pub fn primary_defences(env: &mut Env<'_>) {
+    life_mana_spirit(env);
+    let level = env.level;
+    let double_body = env.flag(&["DoubleBodyArmourDefence"]);
+    let es_to_ward = env.flag(&["EnergyShieldToWard"]);
+    let mut gear = [0.0f64; 4]; // ward, es, armour, evasion
+    for slot in ARMOUR_SLOTS {
+        let Some(s) = env.item(slot) else { continue };
+        if s.item.armour_data.is_none() {
+            continue;
+        }
+        let it = &s.item;
+        let body = slot == "Body Armour";
+        let mut ward = it.armour_value("Ward", level);
+        if ward > 0.0 {
+            if body && double_body {
+                ward *= 2.0;
+            }
+            gear[0] += ward;
+        }
+        let mut es = it.armour_value("EnergyShield", level);
+        if es > 0.0 {
+            if body && double_body {
+                es *= 2.0;
+            }
+            if es_to_ward || !env.flag(&["ConvertArmourESToLife"]) {
+                gear[1] += es;
+            }
+        }
+        let mut ar = it.armour_value("Armour", level);
+        if ar > 0.0 {
+            if body {
+                if double_body {
+                    ar *= 2.0;
+                }
+                if env.flag(&["Unbreakable"]) {
+                    ar *= 2.0;
+                }
+                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
+                    ar *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
+                }
+            }
+            gear[2] += ar;
+        }
+        let mut ev = it.armour_value("Evasion", level);
+        if ev > 0.0 {
+            if body {
+                if double_body {
+                    ev *= 2.0;
+                }
+                if env.flag(&["Unbreakable"]) && env.flag(&["IronReflexes"]) {
+                    ev *= 2.0;
+                }
+                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
+                    ev *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
+                }
+            }
+            gear[3] += ev;
+        }
+    }
+    let res = defence_resources(env, double_body, es_to_ward);
     let mut values = [0.0f64; 6];
     for (ri, r) in res.iter().enumerate() {
         if r.defence {

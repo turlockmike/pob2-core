@@ -1,0 +1,110 @@
+{
+  "id": "p5_06_breakdowns_multi_source",
+  "log": [
+    {
+      "op": "base",
+      "steps": 9
+    },
+    {
+      "id": 3894,
+      "mode": 0,
+      "name": "Eldritch Will",
+      "op": "alloc"
+    },
+    {
+      "id": 23091,
+      "mode": 0,
+      "name": "Fire Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 39515,
+      "mode": 0,
+      "name": "Fire Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 45202,
+      "mode": 0,
+      "name": "Ancestral Bond",
+      "op": "alloc"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Beaded Circlet",
+      "id": 3,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 4,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 5,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Fire Penetration II",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Herald of Ash",
+          "quality": 0
+        }
+      ],
+      "label": "Herald of Ash",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Fireball",
+        "Herald of Ash"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "f5761c432ed20398d0bdbdab9eba09180a6c1268ee088f53ccb5ee5c9cfe69a7"
+}

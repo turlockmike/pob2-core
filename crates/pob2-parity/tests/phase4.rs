@@ -43,6 +43,7 @@ fn opts(snapshots: PathBuf, adversarial4: Option<PathBuf>, templates4: Option<Pa
         adversarial3: None,
         adversarial4,
         templates4,
+        adversarial5: None,
     }
 }
 

@@ -1646,7 +1646,8 @@ fn slot_bonus_effects(env: &mut Env<'_>) {
                 None => continue,
             }
         }
-        let label = format!("Many Sources:{}% {} Bonus Effect", lua_num(eff * 100.0), s.slot);
+        // `"Many Sources:" .. colorCodes.SOURCE .. tostring(slotEffectMod * 100)` (`%.14g`).
+        let label = format!("Many Sources:^x88FFFF{}% {} Bonus Effect", pob2_mods::template::lua_num_str(eff * 100.0), s.slot);
         let mut grouped: Vec<Mod> = Vec::new();
         for m in &item.item.mods {
             if m.tags.iter().any(|t| t.kind == Some(TagKind::SocketedIn)) {

@@ -464,7 +464,13 @@ fn stdio_server_phase0_session() {
     ] {
         assert!(methods.contains(&m), "{m}");
     }
-    for m in ["whatif", "nodepower", "set_fulldps", "set_config", "breakdown"] {
+    for m in ["set_fulldps", "allocate", "deallocate", "breakdown", "breakdown_tree", "export", "session_open", "session_apply", "session_undo", "session_redo", "session_diff", "session_commit"] {
+        assert!(methods.contains(&m), "{m} (Phase 5)");
+    }
+    for f in ["breakdown", "edit_session", "export"] {
+        assert!(c["features"].as_array().unwrap().iter().any(|x| x == f), "feature {f}");
+    }
+    for m in ["whatif", "nodepower", "set_config"] {
         assert!(!methods.contains(&m), "{m} is not served yet");
     }
     assert_eq!(result(&s.call(json!({ "id": 2, "method": "hello" })))["protocol"], "pob2-rpc/1");
@@ -533,7 +539,7 @@ fn stdio_server_phase0_session() {
     let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "0_5" } }));
     assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
     assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "whatif" }))), "unsupported");
-    assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open" }))), "unsupported");
+    assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open", "params": { "build": "b99" } }))), "not_found");
     assert_eq!(err_code(&s.call(json!({ "id": 23, "method": "frobnicate" }))), "no_method");
     s.send_raw("this is not json\n");
     let p = Server::line(&s.out);
@@ -850,7 +856,7 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 11);
+    assert_eq!(v["passed"], 12);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
     assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
     let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");
@@ -865,4 +871,82 @@ fn selftest_passes_every_check() {
     let (code, out, _) = run_raw(&["--selftest", "--pack", "/no/such.pack"], None);
     assert_eq!(code, 1);
     assert_eq!(json_out(&out)["failed"], 1);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: Full DPS, breakdowns, export, edit sessions
+// ---------------------------------------------------------------------------
+
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-08#6.6, CAP-08#4, CAP-02#7
+#[test]
+fn phase5_summary_fulldps_breakdown_and_export_commands() {
+    let path = "fixtures/moonlaif.char.json";
+    let (code, out, _) = run(&["summary", path, "--fulldps", "4,8"], None);
+    assert_eq!(code, 0, "{out}");
+    let s = json_out(&out);
+    assert!(close(s["player"]["FullDPS"].as_f64(), 289312.36818375153), "{}", s["player"]);
+    assert!(close(s["player"]["TotalEHP"].as_f64(), 30655.75203249933), "{}", s["player"]);
+    assert_eq!(s["player"]["PhysicalMaximumHitTaken"].as_f64(), Some(13987.0));
+    let rows = s["fullDPS"].as_array().expect("fullDPS rows");
+    assert!(rows.iter().any(|r| r["name"] == "Best Ignite DPS" && close(r["dps"].as_f64(), 207688.32)), "{rows:?}");
+    let (code, out, _) = run(&["breakdown", path, "Life", "--tree"], None);
+    assert_eq!(code, 0, "{out}");
+    let b = json_out(&out);
+    assert_eq!((b["stat"].as_str(), b["value"].as_f64(), b["root"]["node_id"].as_str()), (Some("Life"), Some(1747.0), Some("player.Life")), "{b}");
+    let (_, out, _) = run(&["breakdown", path, "Life"], None);
+    assert_eq!(json_out(&out)["value"].as_f64(), Some(1747.0));
+    let (code, out, _) = run(&["export", path, "--format", "xml"], None);
+    assert_eq!(code, 0);
+    let x = json_out(&out);
+    assert!(x["xml"].as_str().unwrap().contains("<PathOfBuilding2"), "{x}");
+    let (_, out, _) = run(&["info", "-"], Some(x["xml"].as_str().unwrap()));
+    assert_eq!(json_out(&out)["allocatedNodes"], 128);
+    let (_, out, _) = run(&["export", path, "--format", "code"], None);
+    let code_str = json_out(&out)["code"].as_str().unwrap().to_owned();
+    let (_, out, _) = run(&["info", "-"], Some(&code_str));
+    assert_eq!(json_out(&out)["source"], "code");
+}
+
+// @spec CAP-11#5.3, CAP-11#7.2, CAP-11#7.3, CAP-11#9, CAP-09#3
+#[test]
+fn phase5_rpc_sessions_mutations_and_conflicts() {
+    let mut s = Server::start(&["serve"]);
+    Server::line(&s.out);
+    result(&s.call(json!({ "id": 1, "method": "load", "params": { "json": moonlaif() } })));
+    let open = s.call(json!({ "id": 2, "method": "session_open" }));
+    let sid = result(&open)["session"].as_str().unwrap().to_owned();
+    assert_eq!((result(&open)["revision"].as_u64(), result(&open)["snapshot_id"].as_str()), (Some(0), Some("s1")));
+    let ap = s.call(json!({ "id": 3, "method": "session_apply", "params": { "session": sid, "base_revision": 0, "edits": [{ "kind": "set_fulldps", "groups": [4, 8] }] } }));
+    let a = result(&ap);
+    assert_eq!(a["revision"], 1, "{ap}");
+    assert_eq!(a["summary_delta"]["delta"]["Life"].as_f64(), Some(0.0), "{ap}");
+    assert!(a["summary_delta"]["pct"].is_object(), "{ap}");
+    assert_eq!(err_code(&s.call(json!({ "id": 4, "method": "session_apply", "params": { "session": sid, "base_revision": 0, "edits": [{ "kind": "set_main", "group": 5 }] } }))), "conflict");
+    let sum = s.call(json!({ "id": 5, "method": "summary", "params": { "session": sid } }));
+    assert!(close(result(&sum)["player"]["FullDPS"].as_f64(), 289312.36818375153), "{sum}");
+    assert_eq!(result(&sum)["revision"], 1);
+    assert_eq!(result(&s.call(json!({ "id": 6, "method": "session_undo", "params": { "session": sid } })))["revision"], 0);
+    assert_eq!(err_code(&s.call(json!({ "id": 7, "method": "session_undo", "params": { "session": sid } }))), "not_found");
+    assert_eq!(result(&s.call(json!({ "id": 8, "method": "session_redo", "params": { "session": sid } })))["revision"], 1);
+    let diff = s.call(json!({ "id": 9, "method": "session_diff", "params": { "session": sid, "from": 0, "to": 1 } }));
+    let d = result(&diff);
+    assert_eq!(d["edits"], json!([{ "kind": "set_fulldps", "groups": [4, 8] }]));
+    assert_eq!(d["build_diff"], json!(["skills.fullDPS"]));
+    assert!(close(d["output_deltas"]["FullDPS"]["to"].as_f64(), 289312.36818375153), "{diff}");
+    let commit = s.call(json!({ "id": 10, "method": "session_commit", "params": { "session": sid } }));
+    assert_eq!((result(&commit)["snapshot_id"].as_str(), result(&commit)["revision"].as_u64()), (Some("s2"), Some(1)));
+    let groups = s.call(json!({ "id": 11, "method": "groups" }));
+    let flags: Vec<bool> = result(&groups)["groups"].as_array().unwrap().iter().map(|g| g["includeInFullDPS"].as_bool().unwrap()).collect();
+    assert_eq!(flags.iter().enumerate().filter(|(_, f)| **f).map(|(i, _)| i + 1).collect::<Vec<_>>(), vec![4, 8]);
+    // v0 mutations publish new snapshots.
+    let sf = s.call(json!({ "id": 12, "method": "set_fulldps", "params": { "groups": "none" } }));
+    assert_eq!(result(&sf)["snapshot_id"], "s3");
+    assert_eq!(err_code(&s.call(json!({ "id": 13, "method": "set_fulldps", "params": { "groups": [42] } }))), "not_found");
+    let ex = s.call(json!({ "id": 14, "method": "export", "params": { "session": sid, "revision": 0 } }));
+    assert!(result(&ex)["xml"].as_str().unwrap().contains("<PathOfBuilding2"));
+    let bt = s.call(json!({ "id": 15, "method": "breakdown_tree", "params": { "stat": "Life" } }));
+    assert_eq!(result(&bt)["value"].as_f64(), Some(1747.0));
+    assert_eq!(err_code(&s.call(json!({ "id": 16, "method": "allocate", "params": { "ids": [] } }))), "bad_args");
+    assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
+    assert_eq!(s.wait(), 0);
 }

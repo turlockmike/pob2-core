@@ -1,0 +1,124 @@
+{
+  "id": "p6_02_dual_weapon_set_sweep",
+  "log": [
+    {
+      "op": "base",
+      "steps": 12
+    },
+    {
+      "id": 4739,
+      "mode": 1,
+      "name": "Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 18845,
+      "mode": 1,
+      "name": "Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 1755,
+      "mode": 2,
+      "name": "Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 45522,
+      "mode": 2,
+      "name": "Infused Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 21560,
+      "mode": 1,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 42680,
+      "mode": 2,
+      "name": "Blackflame Covenant",
+      "op": "alloc"
+    },
+    {
+      "id": 4748,
+      "mode": 0,
+      "name": "Energy Shield Delay",
+      "op": "alloc"
+    },
+    {
+      "id": 10552,
+      "mode": 0,
+      "name": "Stun Threshold from Energy Shield",
+      "op": "alloc"
+    },
+    {
+      "id": 33254,
+      "mode": 2,
+      "name": "Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Withered Wand",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Withered Wand",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Controlled Destruction",
+          "quality": 0
+        }
+      ],
+      "label": "Spark Set I",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Controlled Destruction",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball Set II",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "Spark Set I",
+        "Fireball Set II"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "7726aef91aa3380721a18b6705251750e2d304d5ff321a43a9276dc56ec4cd77"
+}

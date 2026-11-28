@@ -1,0 +1,82 @@
+{
+  "id": "p6_03_item_rune_support_upgrades",
+  "log": [
+    {
+      "op": "base",
+      "steps": 8
+    },
+    {
+      "id": 21560,
+      "mode": 0,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 44405,
+      "mode": 0,
+      "name": "Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 15618,
+      "mode": 0,
+      "name": "Spell Critical Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 18845,
+      "mode": 0,
+      "name": "Spell Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Withered Wand",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Gold Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Ultimate Life Flask",
+      "id": 4,
+      "op": "item",
+      "slot": "Flask 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Controlled Destruction",
+          "quality": 0
+        }
+      ],
+      "label": "Spark",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Spark"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "909ee8bec8e1737af2da7c4bdb033ef6f55efc3064c45b6c4d6b994f66c37f5d"
+}

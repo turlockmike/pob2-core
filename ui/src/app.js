@@ -3,10 +3,13 @@
 // Views (CAP-13 §5/§6.7): M0 import & fixtures, info & inspect, diagnostics, parity diff, about & self-test;
 // M1 passive tree canvas, pools/defences summary, items & runes inspector; M2 part 1 offence & ailment cards,
 // per-query combat preset bar (evaluate), skills & socket groups with main-group selector (set_main), config
-// inspector (config_schema / config_get); unavailable(…) cards for everything the server does not advertise.
+// inspector (config_schema / config_get); M2 completion: Full DPS rows and group toggles (set_fulldps as a session
+// edit), EHP & max-hit card, provenance breakdown drill-down (breakdown_tree), edit-session history with canvas click
+// allocate/deallocate, undo/redo/diff/commit, and XML / share-code export; unavailable(…) cards for everything the
+// server does not advertise.
 
 import {
-  Pob2Client, validateParityReport, reportVerdict, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION,
+  Pob2Client, validateParityReport, reportVerdict, makeEdit, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION,
 } from './sdk.js';
 
 // ---------------------------------------------------------------------------
@@ -181,6 +184,9 @@ export function coverageCount(v) {
  * Panels and what enables them (CAP-13 §6.7): `feature` must be in capabilities.features and every
  * `methods` entry in capabilities.methods. `feature: null` and no methods = always on (M0).
  */
+/** Edit-session methods the History panel and canvas click editing need (CAP-11 §5.3). */
+export const SESSION_METHODS = ['session_open', 'session_apply', 'session_undo', 'session_redo', 'session_diff', 'session_commit'];
+
 export const PANELS = [
   { id: 'import', title: 'Build import & fixtures', feature: null, needsServer: true },
   { id: 'info', title: 'Info & inspect', feature: null, needsServer: true },
@@ -199,10 +205,12 @@ export const PANELS = [
   { id: 'about', title: 'About & self-test', feature: null },
   { id: 'heatmap', title: 'Node Power heatmap', feature: 'heatmap', milestone: 'M3', future: true,
     blurb: 'Per-node raw values coloured from the SDK scale, depth filter, streaming progress.' },
-  { id: 'breakdown', title: 'Provenance breakdown', feature: 'breakdown', milestone: 'M2', future: true,
-    blurb: 'Expandable breakdown_tree with BASE/INC/MORE buckets and linked sources.' },
-  { id: 'history', title: 'Edit history & export', feature: 'edit_session', milestone: 'M2', future: true,
-    blurb: 'Revision list, undo/redo, diff and commit through CAP-11 edit sessions.' },
+  { id: 'breakdown', title: 'Provenance breakdown', feature: 'breakdown', methods: ['breakdown_tree'], milestone: 'M2', needsServer: true,
+    blurb: 'Expandable breakdown_tree with formula inputs, BASE/INC/MORE/override buckets and sources linked to the tree, items and gems.' },
+  { id: 'history', title: 'Edit history', feature: 'edit_session', methods: SESSION_METHODS, milestone: 'M2', needsServer: true,
+    blurb: 'Revision list, undo/redo (Ctrl+Z / Ctrl+Y), diff and commit through CAP-11 edit sessions; canvas clicks allocate/deallocate as session edits.' },
+  { id: 'export', title: 'Export', feature: 'export', methods: ['export'], milestone: 'M2', needsServer: true,
+    blurb: 'PoB2 XML or share code of the committed build or of any edit-session revision, with copy and download.' },
 ];
 
 /**
@@ -457,8 +465,9 @@ export function parseStatusClass(status) {
 
 /** Fetch what the canvas needs through the SDK; the layout is cached by `layout_hash` (CAP-13 §6.3). */
 // @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
-export async function fetchTreeData(client, buildId, treeVersion, mode = 0) {
-  const [layout, state] = await Promise.all([client.treeLayout(treeVersion), client.treeState(buildId, { mode })]);
+/** `read` adds `{session, revision}` to read an edit-session revision (CAP-11 §7.3). */
+export async function fetchTreeData(client, buildId, treeVersion, mode = 0, read = {}) {
+  const [layout, state] = await Promise.all([client.treeLayout(treeVersion), client.treeState(buildId, { mode, ...read })]);
   const index = new Map((layout.nodes ?? []).map((n) => [n.id, n]));
   return { layout, state, index, stateIdx: indexState(state), missing: missingCoordinates(index, state), mode };
 }
@@ -503,14 +512,14 @@ export const SUMMARY_CARDS = [
     ['SpiritReserved', 'Spirit reserved', '', 2], ['SpiritUnreserved', 'Spirit unreserved', '', 2],
     ['LifeRegenRecovery', 'Life regen recovery', '/s', 1], ['ManaRegenRecovery', 'Mana regen recovery', '/s', 1],
     ['EnergyShieldRegenRecovery', 'Energy Shield regen recovery', '/s', 1]] },
-  { title: 'Defences', actor: 'player', rows: [['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2],
-    ['PhysicalDamageReduction', 'Physical damage reduction', '%', 2], ['BlockChance', 'Block chance', '%', 2],
-    ['SpellBlockChance', 'Spell block chance', '%', 2], ['EffectiveMovementSpeedMod', 'Movement speed modifier', '×', 2]] },
+  { title: 'Defences', actor: 'player', rows: [['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2], ['BlockChance', 'Block chance', '%', 2],
+    ['SpellBlockChance', 'Spell block chance', '%', 2]] },
   { title: 'Resistances', actor: 'player', rows: [['FireResist', 'Fire', '%', 2], ['ColdResist', 'Cold', '%', 2],
     ['LightningResist', 'Lightning', '%', 2], ['ChaosResist', 'Chaos', '%', 2]] },
-  { title: 'Effective HP', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['PhysicalMaximumHitTaken', 'Physical max hit', '', 2],
+  { title: 'EHP & max hit', actor: 'player', rows: [['TotalEHP', 'Total EHP', '', 2], ['PhysicalMaximumHitTaken', 'Physical max hit', '', 2],
     ['FireMaximumHitTaken', 'Fire max hit', '', 2], ['ColdMaximumHitTaken', 'Cold max hit', '', 2],
-    ['LightningMaximumHitTaken', 'Lightning max hit', '', 2], ['ChaosMaximumHitTaken', 'Chaos max hit', '', 2]] },
+    ['LightningMaximumHitTaken', 'Lightning max hit', '', 2], ['ChaosMaximumHitTaken', 'Chaos max hit', '', 2],
+    ['PhysicalDamageReduction', 'Physical damage reduction', '%', 2], ['EffectiveMovementSpeedMod', 'Movement speed modifier', '×', 2]] },
   { title: 'Minion pools & defences', actor: 'minion', rows: [['Life', 'Life', '', 2], ['EnergyShield', 'Energy Shield', '', 2],
     ['Armour', 'Armour', '', 2], ['Evasion', 'Evasion', '', 2], ['LifeRegenRecovery', 'Life regen recovery', '/s', 1],
     ['FireResist', 'Fire resistance', '%', 2], ['ColdResist', 'Cold resistance', '%', 2],
@@ -766,6 +775,348 @@ export function runesFor(item, ins) {
 }
 
 // ---------------------------------------------------------------------------
+// M2 completion · Full DPS, EHP & max hit, provenance breakdown, edit sessions, export (pure; zero game math)
+// ---------------------------------------------------------------------------
+
+/** `{field, raw, text, title}` for one engine number: `raw` verbatim, `text = fmtNum(raw, prec)`, 17-digit `title`. */
+// @spec CAP-13#6.2, CAP-13#10.2
+export function bindValue(field, raw, prec = 2) {
+  return { field, raw, text: fmtNum(raw, prec), title: typeof raw === 'number' ? fullNum(raw) : '' };
+}
+
+/** Full DPS totals bound from `summary.player`: `[key, label, unit, precision]` (CAP-11 §6.4). */
+export const FULL_DPS_TOTALS = [['FullDPS', 'Full DPS', '', 1], ['FullDotDPS', 'Full DoT DPS', '', 1]];
+
+/**
+ * Full DPS panel model: `totals` (`player.FullDPS` / `player.FullDotDPS`, present keys only) and one row per
+ * `summary.fullDPS` entry (`name`, `part`, `source` strings; `dps`, `count` bindings). Every number is the SDK
+ * field verbatim; the UI never sums rows (CAP-13 §6.2).
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
+export function fullDpsView(summary) {
+  const p = summary?.player && typeof summary.player === 'object' ? summary.player : {};
+  const totals = FULL_DPS_TOTALS.filter(([k]) => k in p).map(([k, label, unit, prec]) => ({ ...bindValue(`player.${k}`, p[k], prec), label, unit, prec }));
+  const list = Array.isArray(summary?.fullDPS) ? summary.fullDPS : [];
+  const rows = list.map((r, i) => ({
+    name: String(r?.name ?? ''), part: String(r?.part ?? ''), source: String(r?.source ?? ''),
+    dps: bindValue(`fullDPS.${i}.dps`, r?.dps, 1), count: bindValue(`fullDPS.${i}.count`, r?.count, 2),
+  }));
+  return { totals, rows, hasPart: rows.some((r) => r.part !== '') };
+}
+
+/** Group indices counted in Full DPS after setting `index` to `on` (set membership only; `rows` order). */
+// @spec CAP-13#5, CAP-11#7.2
+export function fullDpsSelection(rows, index, on) {
+  return (Array.isArray(rows) ? rows : []).filter((r) => (r.index === index ? on : r.fullDPS)).map((r) => r.index);
+}
+
+/** `ready` when every edit-session method and the `edit_session` feature are advertised, else `unavailable(…)`. */
+// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
+export function editSessionState(caps) {
+  return panelState({ id: 'edit_session', feature: 'edit_session', methods: SESSION_METHODS }, caps);
+}
+
+/**
+ * How a Full DPS change is sent: as a `set_fulldps` session edit when edit sessions are advertised (CAP-13 §6.4),
+ * else through the direct `set_fulldps` method, else `{via: null, state: 'unavailable', method: 'set_fulldps'}`.
+ */
+// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
+export function fullDpsRoute(caps) {
+  if (editSessionState(caps).state === 'ready') return { via: 'session' };
+  const st = methodState(caps, 'set_fulldps');
+  return st.state === 'ready' ? { via: 'set_fulldps' } : { via: null, ...st };
+}
+
+/** Title of the EHP & max-hit card and the `summary.player` keys it binds, in display order. */
+export const EHP_CARD = 'EHP & max hit';
+export const EHP_KEYS = ['TotalEHP', 'PhysicalMaximumHitTaken', 'FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken',
+  'ChaosMaximumHitTaken', 'PhysicalDamageReduction', 'EffectiveMovementSpeedMod'];
+
+/** Bindings of the EHP & max-hit card (present keys only, verbatim via fmtNum). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
+export function ehpBindings(summary) {
+  return summaryBindings(summary).filter((b) => b.card === EHP_CARD);
+}
+
+/** Stats offered by the breakdown picker; `Minion.<key>` selects the minion actor (CAP-09 selector spelling). */
+export const BREAKDOWN_STATS = ['Life', 'Mana', 'EnergyShield', 'Spirit', 'Armour', 'Evasion', 'TotalEHP', 'CombinedDPS', 'TotalDPS',
+  'TotalDotDPS', 'FullDPS', 'IgniteDPS', 'BleedDPS', 'PoisonDPS', 'Minion.Life', 'Minion.EnergyShield', 'Minion.CombinedDPS'];
+export const BREAKDOWN_ACTORS = ['player', 'minion'];
+/** CAP-08 breakdown buckets in display order: response key → label. */
+export const BREAKDOWN_BUCKETS = [['base', 'BASE'], ['inc', 'INC'], ['more', 'MORE'], ['override', 'override']];
+
+/** Picker value → `{stat, actor}`: `Minion.Life` → `{stat: 'Life', actor: 'minion'}`; otherwise `actor` as chosen. */
+// @spec CAP-13#5, CAP-11#5.3
+export function parseStatChoice(choice, actor = 'player') {
+  const s = String(choice ?? '').trim();
+  const m = /^minion\.(.+)$/i.exec(s);
+  return m ? { stat: m[1], actor: 'minion' } : { stat: s, actor: BREAKDOWN_ACTORS.includes(actor) ? actor : 'player' };
+}
+
+/** Display precision for a stat (CAP-13 §6.2): DPS and hits 1 decimal, everything else 2. */
+// @spec CAP-13#6.2
+export function statPrec(stat) {
+  return /(DPS|AverageHit)$/.test(String(stat ?? '')) ? 1 : 2;
+}
+
+/**
+ * Where a breakdown `source` points (CAP-13 §5: click a source to select the node, item or gem):
+ * `{panel: 'tree', node}` | `{panel: 'items', slot}` | `{panel: 'skills', group, index}` | `{panel: 'config', var}` | null.
+ */
+// @spec CAP-13#5
+export function sourceTarget(kind, ref) {
+  if (ref === null || ref === undefined || ref === '') return null;
+  const k = String(kind ?? '').toLowerCase();
+  if (['tree_node', 'node', 'passive', 'keystone', 'notable'].includes(k)) {
+    const node = normNodeId(typeof ref === 'object' ? ref.id ?? ref.node : ref);
+    return node === null ? null : { panel: 'tree', node };
+  }
+  if (['item', 'rune', 'flask', 'charm', 'jewel'].includes(k)) {
+    const slot = typeof ref === 'object' ? ref.slot : ref;
+    return slot === undefined || slot === null ? null : { panel: 'items', slot: String(slot) };
+  }
+  if (['gem', 'skill', 'support'].includes(k)) {
+    const group = typeof ref === 'object' ? ref.group : ref;
+    return group === undefined || group === null ? null : { panel: 'skills', group: Number(group), index: typeof ref === 'object' ? ref.index : undefined };
+  }
+  if (k === 'config') return { panel: 'config', var: String(typeof ref === 'object' ? ref.var : ref) };
+  return null;
+}
+
+/** A breakdown `source: {kind, ref}` → `{kind, ref, refText, target}`; null when absent. */
+// @spec CAP-13#5
+export function sourceInfo(src) {
+  if (!src || typeof src !== 'object') return null;
+  const kind = String(src.kind ?? '');
+  const ref = src.ref;
+  let refText = '';
+  if (ref !== null && ref !== undefined) {
+    if (typeof ref !== 'object') refText = String(ref);
+    else if (ref.group !== undefined && ref.index !== undefined) refText = `group ${ref.group} · gem ${ref.index}`;
+    else refText = JSON.stringify(ref);
+  }
+  return { kind, ref, refText, target: sourceTarget(kind, ref) };
+}
+
+/** `inputs` as `[{name, value}]` from a list or a name → value map. */
+// @spec CAP-13#5
+function breakdownInputs(inputs) {
+  if (Array.isArray(inputs)) return inputs.map((x) => (x && typeof x === 'object' ? { name: String(x.name ?? x.key ?? ''), value: x.value } : { name: '', value: x }));
+  if (inputs && typeof inputs === 'object') return Object.entries(inputs).map(([name, value]) => ({ name, value }));
+  return [];
+}
+
+/**
+ * One `breakdown_tree` node for display: `{node_id, label, depth, formula, value, inputs, buckets, rows, source,
+ * children}`. Values are bindings over the response fields verbatim; buckets keep CAP-08 BASE/INC/MORE/override.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
+export function breakdownNode(n, prec = 2, depth = 0) {
+  const id = String(n?.node_id ?? n?.id ?? n?.label ?? '');
+  const b = n?.buckets && typeof n.buckets === 'object' ? n.buckets : null;
+  const bucketKey = (k) => (b && k in b ? k : b && k.toUpperCase() in b ? k.toUpperCase() : null);
+  return {
+    node_id: id, label: String(n?.label ?? n?.key ?? id), key: n?.key ?? '', depth, formula: n?.formula ?? '',
+    value: bindValue(`${id}:value`, n?.value, prec),
+    inputs: breakdownInputs(n?.inputs).map((x) => ({ name: x.name, ...bindValue(`${id}:input:${x.name}`, x.value, prec) })),
+    buckets: BREAKDOWN_BUCKETS.filter(([k]) => bucketKey(k)).map(([k, label]) => ({ bucket: label, ...bindValue(`${id}:${k}`, b[bucketKey(k)], prec) })),
+    rows: (Array.isArray(n?.rows) ? n.rows : []).map((r, i) => ({ mod: String(r?.mod ?? r?.label ?? r?.text ?? ''), ...bindValue(`${id}:row:${i}`, r?.value, prec), source: sourceInfo(r?.source) })),
+    source: sourceInfo(n?.source),
+    children: (Array.isArray(n?.children) ? n.children : []).map((c) => breakdownNode(c, prec, depth + 1)),
+  };
+}
+
+/** `breakdown_tree` response → `{stat, actor, value, root}` with the root converted by {@link breakdownNode}. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
+export function breakdownView(result) {
+  if (!result || typeof result !== 'object') return null;
+  const root = result.root ?? result.tree ?? (result.node_id !== undefined ? result : null);
+  const stat = String(result.stat ?? root?.key ?? '');
+  const prec = statPrec(stat);
+  return { stat, actor: String(result.actor ?? 'player'), value: bindValue('value', result.value ?? root?.value, prec), root: root ? breakdownNode(root, prec) : null };
+}
+
+/** Every node of a converted breakdown tree, depth first (for search / expand-all / tests). */
+// @spec CAP-13#5
+export function breakdownFlat(node) {
+  return node ? [node, ...node.children.flatMap(breakdownFlat)] : [];
+}
+
+/**
+ * The CAP-09 edit a canvas click makes (CAP-13 §5): an unallocated reachable node → `add_nodes` with its
+ * `node_detail.path` in alloc `mode`; an allocated node the user allocated → `remove_nodes` of the node and its
+ * `orphans_if_removed`. Granted / instilled / jewel / class-start nodes, unreachable nodes and nodes without a
+ * detail give null.
+ */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+export function clickEdit(id, st, detail, mode = 0) {
+  if (!st || !detail || detail.error) return null;
+  if (st.allocated) {
+    if (st.source && st.source !== 'allocated') return null;
+    const orphans = Array.isArray(detail.orphans_if_removed) ? detail.orphans_if_removed : [];
+    return makeEdit('remove_nodes', { ids: [...new Set([id, ...orphans])] });
+  }
+  if (st.reachable === false) return null;
+  const path = Array.isArray(detail.path) ? detail.path : [];
+  return makeEdit('add_nodes', { ids: [...new Set([...path, id])], mode });
+}
+
+/** Read params for the build or the session's current revision (`{build}` / `{build, session, revision}`). */
+// @spec CAP-13#6.4, CAP-11#7.3
+export function sessionReadParams(build, sess) {
+  return sess ? { build, session: sess.id, revision: sess.revision } : { build };
+}
+
+/** Open an edit session → `{id, build, revision, snapshot_id, committed, history: [{revision, snapshot_id, edits, summary_delta}]}`. */
+// @spec CAP-13#6.4, CAP-11#5.3
+export async function openEditSession(client, build) {
+  const r = await client.sessionOpen(build);
+  return { id: r.session, build: r.build_id ?? build, revision: r.revision, snapshot_id: r.snapshot_id, committed: null,
+    history: [{ revision: r.revision, snapshot_id: r.snapshot_id, edits: [], summary_delta: null, diagnostics: [] }] };
+}
+
+// @spec CAP-13#6.4
+function historyIndex(sess) { return sess ? sess.history.findIndex((x) => x.revision === sess.revision) : -1; }
+
+/** True when the session pointer can move back (a revision before the current one is in the history). */
+// @spec CAP-13#6.4, CAP-11#5.3
+export function canUndo(sess) { return historyIndex(sess) > 0; }
+
+/** True when the session pointer can move forward (an undone revision is still in the redo tail). */
+// @spec CAP-13#6.4, CAP-11#5.3
+export function canRedo(sess) {
+  const i = historyIndex(sess);
+  return i >= 0 && i < sess.history.length - 1;
+}
+
+/** `session_apply` of `edits` on the current revision; applying after an undo drops the redo tail (CAP-11 §5.3). */
+// @spec CAP-13#6.4, CAP-11#5.3, CAP-11#5.5
+export async function applySessionEdits(client, sess, edits) {
+  const r = await client.sessionApply(sess.id, sess.revision, edits);
+  sess.history.splice(historyIndex(sess) + 1);
+  sess.history.push({ revision: r.revision, snapshot_id: r.snapshot_id, edits: structuredClone(edits), summary_delta: r.summary_delta ?? null, diagnostics: r.diagnostics ?? [] });
+  sess.revision = r.revision;
+  sess.snapshot_id = r.snapshot_id;
+  return r;
+}
+
+/** `session_undo` / `session_redo` (`dir`): pointer move only; the history list is kept. */
+// @spec CAP-13#6.4, CAP-11#5.3
+export async function stepSession(client, sess, dir) {
+  const r = dir === 'redo' ? await client.sessionRedo(sess.id) : await client.sessionUndo(sess.id);
+  sess.revision = r.revision;
+  sess.snapshot_id = r.snapshot_id;
+  return r;
+}
+
+/** `session_commit`: publish the current revision as the build's Snapshot; remembers what was committed. */
+// @spec CAP-13#6.4, CAP-11#5.3
+export async function commitEditSession(client, sess) {
+  const r = await client.sessionCommit(sess.id);
+  sess.committed = { revision: r.revision ?? sess.revision, snapshot_id: r.snapshot_id };
+  return r;
+}
+
+/**
+ * Send a Full DPS group choice along {@link fullDpsRoute}: a `set_fulldps` session edit on `sess` (opened on
+ * demand) or the direct `set_fulldps` method → `{via, session, result}`.
+ */
+// @spec CAP-13#6.4, CAP-11#7.2, CAP-11#5.3
+export async function sendFullDps(client, build, sess, groups) {
+  const route = fullDpsRoute(client.caps);
+  if (route.via === 'session') {
+    const s = sess ?? await openEditSession(client, build);
+    return { via: 'session', session: s, result: await applySessionEdits(client, s, [makeEdit('set_fulldps', { groups: [...groups] })]) };
+  }
+  if (route.via === 'set_fulldps') return { via: 'set_fulldps', session: sess ?? null, result: await client.setFullDps([...groups], build) };
+  throw Object.assign(new Error(`Full DPS selection is ${unavailableLabel(route)}`), { code: 'unsupported' });
+}
+
+/** Ctrl/Cmd+Z → `undo`; Ctrl/Cmd+Y and Ctrl/Cmd+Shift+Z → `redo`; anything else → null. */
+// @spec CAP-13#5, CAP-13#6.4
+export function historyShortcut(ev) {
+  if (!ev || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return null;
+  const k = String(ev.key ?? '').toLowerCase();
+  if (k === 'z') return ev.shiftKey ? 'redo' : 'undo';
+  if (k === 'y' && !ev.shiftKey) return 'redo';
+  return null;
+}
+
+/** One CAP-09 edit as text: `add_nodes ids=13,14 mode=0`. */
+// @spec CAP-13#5
+export function editSummary(e) {
+  if (!e || typeof e !== 'object') return String(e ?? '');
+  const { kind, ...rest } = e;
+  const parts = Object.entries(rest).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v)}`);
+  return [String(kind ?? '?'), ...parts].join(' ');
+}
+
+/** `DeltaResult` (`{delta, pct}`) → `[{stat, delta, pct}]` bindings in response order; `pct = null` shows "—" (CAP-13 §6.2). */
+// @spec CAP-13#6.2, CAP-09#5
+export function deltaCells(dr) {
+  const d = dr?.delta && typeof dr.delta === 'object' ? dr.delta : {};
+  const p = dr?.pct && typeof dr.pct === 'object' ? dr.pct : {};
+  return Object.keys(d).map((stat) => ({ stat, delta: bindValue(`delta.${stat}`, d[stat], statPrec(stat)), pct: bindValue(`pct.${stat}`, p[stat] ?? null, 2) }));
+}
+
+/** History table rows: revision, current / committed flags, edit summaries and the engine's `summary_delta`. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
+export function historyRows(sess) {
+  if (!sess) return [];
+  return sess.history.map((x) => ({
+    revision: x.revision, snapshot_id: x.snapshot_id, current: x.revision === sess.revision, committed: sess.committed?.revision === x.revision,
+    edits: x.edits.map(editSummary), deltas: deltaCells(x.summary_delta),
+  }));
+}
+
+/** `session_diff` → `{edits, paths, rows: [{stat, from, to, delta, pct}]}` with every number verbatim. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
+export function diffView(diff) {
+  const od = diff?.output_deltas && typeof diff.output_deltas === 'object' ? diff.output_deltas : {};
+  return {
+    edits: (Array.isArray(diff?.edits) ? diff.edits : []).map(editSummary),
+    paths: (Array.isArray(diff?.build_diff) ? diff.build_diff : []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))),
+    rows: Object.entries(od).map(([stat, d]) => {
+      const prec = statPrec(stat);
+      return { stat, from: bindValue(`${stat}.from`, d?.from, prec), to: bindValue(`${stat}.to`, d?.to, prec),
+        delta: bindValue(`${stat}.delta`, d?.delta, prec), pct: bindValue(`${stat}.pct`, d?.pct ?? null, 2) };
+    }),
+  };
+}
+
+export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code']];
+
+/** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed). */
+// @spec CAP-13#6.4, CAP-11#7.2
+export function exportParams(format, build, sess, revision) {
+  const p = { format: format === 'code' ? 'code' : 'xml', build };
+  if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
+  return p;
+}
+
+/** The exported text of an `export` response (`xml` or `code`). */
+// @spec CAP-13#5, CAP-11#7.2
+export function exportText(r) {
+  if (!r || typeof r !== 'object') return '';
+  return String((r.format === 'code' ? r.code : r.xml) ?? r.xml ?? r.code ?? '');
+}
+
+/** Download file name: `<label>[-rN].xml` or `.txt` (share code), filesystem-safe. */
+// @spec CAP-13#5
+export function exportFileName(label, format, revision) {
+  const base = String(label ?? 'build').replace(/\.(xml|txt|json|pob)$/i, '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'build';
+  const rev = revision === null || revision === undefined ? '' : `-r${revision}`;
+  return `${base}${rev}.${format === 'code' ? 'txt' : 'xml'}`;
+}
+
+/** Run `export` through the SDK → `{format, text, revision, result}`. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
+export async function runExport(client, format, build, sess, revision) {
+  const r = await client.exportBuild(exportParams(format, build, sess, revision));
+  return { format: r?.format ?? format, text: exportText(r), revision: r?.revision ?? null, session: r?.session ?? null, result: r };
+}
+
+// ---------------------------------------------------------------------------
 // DOM helpers
 // ---------------------------------------------------------------------------
 
@@ -916,7 +1267,8 @@ async function refreshTab(tab) {
   delete tab.errors.summary;
   delete tab.errors.config;
   if (tab.tree) { tab.tree.data = null; tab.tree.error = null; tab.tree.details = new Map(); }
-  const [info, inspect, groups] = await Promise.allSettled([c.info(tab.build_id), c.inspect(tab.build_id), c.groups(tab.build_id)]);
+  if (tab.bd) tab.bd.result = undefined;
+  const [info, inspect, groups] = await Promise.allSettled([c.info(tab.build_id), c.inspect(tab.build_id), c.groups(sessionReadParams(tab.build_id, tab.session))]);
   for (const [name, r] of [['info', info], ['inspect', inspect], ['groups', groups]]) {
     if (r.status === 'fulfilled') { tab[name] = r.value; record(tab, name, r.value); }
     else if (!r.reason?.stale) { tab.errors[name] = r.reason; uiDiag(`rpc.${r.reason?.code ?? 'error'}`, 'error', `${tab.label}:${name}`, r.reason?.message ?? String(r.reason)); }
@@ -1329,7 +1681,18 @@ async function explain(row) {
   await guarded(`explain ${row.path}`, async () => {
     const r = await S.client.breakdownTree(row.explain);
     S.parity.explained = { row, result: r };
-    uiDiag('ui.explain', 'info', row.path, 'breakdown_tree loaded; the provenance panel renders it from M2', r);
+    const tab = S.tabs[S.active];
+    if (tab && isCurrentResult(r, currentSnapshot(tab))) {
+      const bd = bdState(tab);
+      bd.choice = String(r?.stat ?? row.path);
+      bd.actor = String(r?.actor ?? 'player');
+      bd.result = r;
+      bd.tried = `${currentSnapshot(tab)}|${parseStatChoice(bd.choice, bd.actor).stat}|${parseStatChoice(bd.choice, bd.actor).actor}`;
+      const v = breakdownView(r);
+      bd.open = new Set(v?.root ? [v.root.node_id] : []);
+      S.panel = 'breakdown';
+    }
+    uiDiag('ui.explain', 'info', row.path, 'breakdown_tree loaded into the provenance breakdown panel', r);
   });
 }
 
@@ -1409,7 +1772,7 @@ function treeVS(tab) {
 // @spec CAP-13#5, CAP-13#6.3
 function ensureTreeDom() {
   if (T.root) return T.root;
-  T.canvas = h('canvas', { class: 'tree-canvas', tabindex: 0, 'aria-label': 'Passive tree: drag to pan, wheel to zoom, click a node to pin it' });
+  T.canvas = h('canvas', { class: 'tree-canvas', tabindex: 0, 'aria-label': 'Passive tree: drag to pan, wheel to zoom, click a node to allocate/deallocate it (edit session) or pin it; Shift+click pins only' });
   T.tip = h('div', { class: 'tree-tip', role: 'tooltip' });
   T.tip.hidden = true;
   T.wrap = h('div', { class: 'tree-wrap' }, T.canvas, T.tip);
@@ -1674,6 +2037,7 @@ function onTreePointerUp(ev) {
   if (!tab || !d || d.moved) return;
   const p = canvasPoint(ev);
   const n = hitTest(tab.tree.data.layout.nodes, currentView(tab), p.x, p.y);
+  if (n && !ev.shiftKey && clickEditsOn(tab)) { treeClickEdit(tab, n.id); return; }
   pinNode(tab, n ? n.id : null);
 }
 
@@ -1748,7 +2112,7 @@ async function requestDetail(tab, id, hover) {
   let ctl = null;
   if (hover) { T.hoverCtl?.abort(); ctl = new AbortController(); T.hoverCtl = ctl; }
   try {
-    const d = await S.client.nodeDetail(id, { build: tab.build_id, mode: tv.data.mode }, ctl ? { signal: ctl.signal } : undefined);
+    const d = await S.client.nodeDetail(id, { build: tab.build_id, mode: tv.data.mode, ...sessionPart(tab) }, ctl ? { signal: ctl.signal } : undefined);
     tv.details.set(key, d);
     if (Array.isArray(d?.diagnostics) && d.diagnostics.length) {
       tab.diagsBy[`node_detail ${id}`] = d.diagnostics;
@@ -1841,7 +2205,9 @@ function renderTreeSide(tab) {
     body.push(h('div', { class: 'row' }, h('h2', null, 'Node detail'), h('button', { onclick: () => pinNode(tab, null) }, 'Unpin')),
       ...nodeDetailView(tab, tv.pinned, false));
   } else {
-    body.push(h('h2', null, 'Node detail'), h('p', { class: 'muted' }, 'Hover a node for a tooltip; click to pin it here. Drag to pan, wheel to zoom, F fits the build.'));
+    body.push(h('h2', null, 'Node detail'), h('p', { class: 'muted' }, clickEditsOn(tab)
+      ? 'Hover a node for a tooltip. Click allocates the path to an unallocated node or deallocates an allocated one with its orphans (edit session); Shift+click pins only. Drag to pan, wheel to zoom, F fits the build.'
+      : 'Hover a node for a tooltip; click to pin it here. Drag to pan, wheel to zoom, F fits the build.'));
   }
   if (tv.data.missing.length) {
     body.push(h('h3', null, 'Not drawn'), h('p', null, badge('tree.unknown_node', 'warn'),
@@ -1860,7 +2226,7 @@ async function loadTree(tab) {
   tv.loading = true;
   const version = tab.info?.treeVersion ?? S.caps?.tree_versions?.at(-1);
   try {
-    const data = await fetchTreeData(S.client, tab.build_id, version, FILTER_MODE[tv.filter] ?? 0);
+    const data = await fetchTreeData(S.client, tab.build_id, version, FILTER_MODE[tv.filter] ?? 0, sessionPart(tab));
     record(tab, 'tree_layout', data.layout);
     record(tab, 'tree_state', data.state);
     tv.data = data;
@@ -1886,7 +2252,7 @@ async function reloadTreeState(tab) {
   if (!tv.data) return;
   const mode = FILTER_MODE[tv.filter] ?? 0;
   try {
-    const state = await S.client.treeState(tab.build_id, { mode });
+    const state = await S.client.treeState(tab.build_id, { mode, ...sessionPart(tab) });
     record(tab, 'tree_state', state);
     tv.data = { ...tv.data, state, stateIdx: indexState(state), missing: missingCoordinates(tv.data.index, state), mode };
     tv.details = new Map();
@@ -1953,11 +2319,28 @@ function viewTree() {
     search, tv.search ? h('span', { class: 'muted' }, `${tv.hits.size} hit${tv.hits.size === 1 ? '' : 's'} (${tv.searchSource})`) : null,
     h('button', { disabled: S.conn !== 'ready', onclick: () => reloadTreeState(tab) }, 'Refresh state'),
     errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : null);
+  const es = editSessionState(S.caps);
+  const sess = tab.session;
+  const editBar = h('div', { class: 'row tree-edit' },
+    es.state === 'ready' ? [
+      h('label', null, h('input', { type: 'checkbox', checked: tv.clickEdits !== false, onchange: (ev) => { tv.clickEdits = ev.target.checked; render(); } }), ' click allocates / deallocates (edit session)'),
+      sess ? [h('span', { class: 'chip rev', 'data-revision': String(sess.revision) }, `session ${sess.id} · revision `, h('strong', null, fmtNum(sess.revision))),
+        h('button', { disabled: S.conn !== 'ready' || !canUndo(sess), title: 'Ctrl+Z', onclick: () => sessionStep(tab, 'undo') }, 'Undo'),
+        h('button', { disabled: S.conn !== 'ready' || !canRedo(sess), title: 'Ctrl+Y', onclick: () => sessionStep(tab, 'redo') }, 'Redo'),
+        h('button', { onclick: () => { S.panel = 'history'; render(); } }, 'History / commit…')] : h('span', { class: 'muted' }, 'no session yet; the first click opens one'),
+    ] : unavailableChip(es));
   const points = h('div', { class: 'row points' }, pointsRows(tv.data.state.points).map((r) =>
     h('span', { class: `point ${r.key}` }, `${r.label}: `, h('strong', { class: 'num', title: typeof r.value === 'number' ? fullNum(r.value) : null }, r.text))));
+  if (tv.pendingFocus !== null && tv.pendingFocus !== undefined) {
+    const id = tv.pendingFocus;
+    tv.pendingFocus = null;
+    const n = tv.data.index.get(id);
+    if (n) queueMicrotask(() => { fitTo(tab, boundsOf([n])); pinNode(tab, id); });
+    else uiDiag('tree.unknown_node', 'warning', `${tab.label}:node ${id}`, `breakdown source node ${id} has no layout coordinates`);
+  }
   renderTreeSide(tab);
   scheduleTreePaint();
-  return [section(`Passive tree — ${tab.label} (${tv.data.layout.tree_version ?? ''})`, toolbar, points,
+  return [section(`Passive tree — ${tab.label} (${tv.data.layout.tree_version ?? ''})`, toolbar, editBar, points,
     imbalance.map((d) => h('p', null, badge(d.code, 'warn'), ' ', d.message, ' — the filter changes highlighting only, never allocation.')),
     treeLegend()), T.root];
 }
@@ -1969,7 +2352,7 @@ function viewTree() {
 // @spec CAP-13#5, CAP-11#6.4
 async function loadSummary(tab) {
   try {
-    const r = await S.client.summary(tab.build_id);
+    const r = await S.client.summary(sessionReadParams(tab.build_id, tab.session));
     tab.summary = r;
     delete tab.errors.summary;
     record(tab, 'summary', r);
@@ -2046,6 +2429,7 @@ function viewSummary() {
       unparsedBadge(s.unparsed_count), s.config?.preset ? badge(`preset ${s.config.preset}`, 'info') : badge('saved config', 'info'),
       showingPreset ? badge('evaluate (per query, not committed)', 'info') : preset !== 'saved' ? badge(`showing saved: ${preset} not evaluated`, 'warn') : null,
       s.config?.context_hash ? h('code', null, `context_hash ${s.config.context_hash}`) : null,
+      tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)} (not committed)`, 'warn') : null,
       Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length ? badge(`${s.unsupported_hooks.length} unsupported hooks`, 'warn') : null, refresh),
     s.build ? kvTable(s.build, ['class', 'ascendancy', 'level', 'treeVersion', 'mainSkill', 'mainSocketGroup', 'allocatedNodes']) : null,
     h('p', { class: 'muted' }, 'Engine values verbatim; floats rounded half-even for display, hover a value for all 17 significant digits.'));
@@ -2064,12 +2448,8 @@ function viewSummary() {
   if (Array.isArray(s.unsupported_hooks) && s.unsupported_hooks.length) {
     out.push(section(`Unsupported hooks (${s.unsupported_hooks.length})`, diagTable(s.unsupported_hooks, false)));
   }
-  if (Array.isArray(s.fullDPS) && s.fullDPS.length) {
-    out.push(section('Full DPS rows', h('table', { class: 'grid' },
-      h('thead', null, h('tr', null, ['name', 'part', 'dps', 'count', 'source'].map((c) => h('th', null, c)))),
-      h('tbody', null, s.fullDPS.map((r) => h('tr', null, h('td', null, r.name ?? ''), h('td', null, r.part ?? ''),
-        h('td', null, num(r.dps, 1)), h('td', null, cell(r.count)), h('td', null, r.source ?? '')))))));
-  }
+  const fd = fullDpsSection(s);
+  if (fd) out.splice(3, 0, fd);
   return out;
 }
 
@@ -2088,7 +2468,7 @@ function itemCard(item, ins, subjects) {
   const global = lines.filter((l) => l.scope !== 'local');
   const bad = rowIsUntrustworthy(item, subjects);
   const runes = runesFor(item, ins);
-  return h('section', { class: `card item${bad ? ' untrusted' : ''}` },
+  return h('section', { class: `card item${bad ? ' untrusted' : ''}${isFocused(S.tabs[S.active], 'items', item.slot) ? ' focused' : ''}`, 'data-slot': String(item.slot ?? '') },
     h('h2', null, String(item.slot ?? '?'), ' ', item.status ? cell(item.status, 'status') : null, ' ', wsBadge(item.weapon_set),
       typeof item.active === 'boolean' ? badge(item.active ? 'active' : 'inactive', item.active ? 'ok' : 'info') : null,
       bad ? [' ', badge('untrustworthy', 'bad')] : null),
@@ -2123,10 +2503,22 @@ function viewItems() {
 // M2 · preset evaluation, main group, config (SDK calls; every number is an SDK field)
 // ---------------------------------------------------------------------------
 
-/** The tab's current Snapshot: the SDK's latest observation for the build, else the last info. */
+/** The tab's committed Snapshot: the SDK's latest observation for the build, else the last info. */
 // @spec CAP-13#4, CAP-11#5.5
-function currentSnapshot(tab) {
+function committedSnapshot(tab) {
   return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
+}
+
+/** The Snapshot the tab shows: the open edit session's current revision, else the committed Snapshot (CAP-13 §4). */
+// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.5
+function currentSnapshot(tab) {
+  return tab.session ? tab.session.snapshot_id : committedSnapshot(tab);
+}
+
+/** `{session, revision}` of the tab's open edit session (empty without one): added to every read. */
+// @spec CAP-13#6.4, CAP-11#7.3
+function sessionPart(tab) {
+  return tab.session ? { session: tab.session.id, revision: tab.session.revision } : {};
 }
 
 /** Evaluate `preset` for the tab without mutating the build (CAP-10 §6.7); stale answers are dropped. */
@@ -2135,7 +2527,7 @@ async function loadEvaluation(tab, preset) {
   if (preset === 'saved' || !S.client?.supports('evaluate')) return;
   const snap = currentSnapshot(tab);
   try {
-    const r = await S.client.evaluate({ preset }, tab.build_id);
+    const r = await S.client.evaluate({ preset, ...sessionPart(tab) }, tab.build_id);
     if (!isCurrentResult(r, currentSnapshot(tab))) {
       uiDiag('ui.stale_view', 'info', `${tab.label}:evaluate`, `dropped ${preset} evaluation for superseded snapshot ${r.snapshot_id}`);
       return;
@@ -2174,9 +2566,10 @@ async function compareAllPresets(tab) {
   S.busy = ''; render();
 }
 
-/** Make `index` the main socket group via `set_main`; then re-read everything for the new Snapshot. */
+/** Make `index` the main socket group (a `set_main` session edit when a session is open, else `set_main`); then re-read. */
 // @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function chooseMainGroup(tab, index) {
+  if (tab.session) { await sessionEdit(tab, [makeEdit('set_main', { group: index })], `set_main ${index}`); return; }
   await guarded(`set_main ${index}`, async () => {
     const r = await S.client.setMain(index, tab.build_id);
     record(tab, 'set_main', r);
@@ -2240,8 +2633,8 @@ function presetBar(tab) {
 }
 
 // @spec CAP-13#5, CAP-13#6.5
-function gemChip(g) {
-  return h('span', { class: `gem ${g.support ? 'support' : 'active'}` }, g.name,
+function gemChip(g, focused) {
+  return h('span', { class: `gem ${g.support ? 'support' : 'active'}${focused ? ' focused' : ''}` }, g.name,
     g.level !== undefined ? h('span', { class: 'muted' }, ` L${fmtNum(g.level)}`) : null,
     g.quality !== undefined ? h('span', { class: 'muted' }, ` Q${fmtNum(g.quality)}`) : null,
     g.support ? [' ', badge('support', 'info')] : null,
@@ -2257,17 +2650,23 @@ function viewSkills() {
     return [section('Skills & socket groups', h('p', { class: 'muted' }, tab.errors.groups ? `groups failed: ${tab.errors.groups.message}` : 'Not loaded.'))];
   }
   const sm = methodState(S.caps, 'set_main');
-  const canSet = sm.state === 'ready' && S.conn === 'ready';
+  const canSet = (sm.state === 'ready' || !!tab.session) && S.conn === 'ready';
+  const fdr = fullDpsRoute(S.caps);
+  const canFd = !!fdr.via && S.conn === 'ready';
   const diags = [...tabDiags(tab), ...(Array.isArray(tab.summary?.unsupported_hooks) ? tab.summary.unsupported_hooks : [])];
   const rows = skillGroupRows(groups, tab.inspect, diags);
   const subjects = untrustworthySubjects(tabDiags(tab));
   const head = section(`Skills & socket groups — ${tab.label}`,
-    h('div', { class: 'row' }, trustBadge(tab), badge(`${rows.length} groups`, 'info'), unavailableChip(sm),
+    h('div', { class: 'row' }, trustBadge(tab), badge(`${rows.length} groups`, 'info'), unavailableChip(sm), fdr.via ? null : unavailableChip(fdr),
+      tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : null,
       h('button', { disabled: S.conn !== 'ready', onclick: () => guarded(`refresh ${tab.label}`, () => refreshTab(tab)) }, 'Refresh')),
     h('p', { class: 'muted' }, canSet
       ? 'Set main calls set_main, which publishes a new Snapshot of the server build; every panel then re-reads it.'
-      : 'Main-group selection needs the "set_main" method in capabilities.methods; groups are shown read-only.'));
-  const cards = rows.map((r) => h('section', { class: `card group${r.main ? ' main' : ''}${r.enabled ? '' : ' disabled'}${rowIsUntrustworthy(r, subjects) ? ' untrusted' : ''}`, 'data-group': String(r.index) },
+      : 'Main-group selection needs the "set_main" method in capabilities.methods; groups are shown read-only.'),
+    h('p', { class: 'muted' }, fdr.via === 'session' ? 'Full DPS checkboxes apply set_fulldps as an edit-session edit (commit in Edit history).'
+      : fdr.via === 'set_fulldps' ? 'Full DPS checkboxes call set_fulldps, which publishes a new Snapshot of the server build.'
+        : `Full DPS selection is ${unavailableLabel(fdr)}; the checkboxes are read-only.`));
+  const cards = rows.map((r) => h('section', { class: `card group${r.main ? ' main' : ''}${r.enabled ? '' : ' disabled'}${rowIsUntrustworthy(r, subjects) ? ' untrusted' : ''}${isFocused(tab, 'skills', r.index) ? ' focused' : ''}`, 'data-group': String(r.index) },
     h('h2', null, `#${r.index} ${r.label}`, ' ',
       badge(r.enabled ? 'enabled' : 'disabled', r.enabled ? 'ok' : 'info'),
       r.main ? [' ', badge('main', 'ok')] : null,
@@ -2275,12 +2674,15 @@ function viewSkills() {
       r.weaponSet ? [' ', wsBadge(r.weaponSet)] : null,
       r.hooks.length ? [' ', badge(`${r.hooks.length} unsupported hook${r.hooks.length > 1 ? 's' : ''}`, 'warn')] : null),
     h('p', { class: 'muted' }, r.slot ? `slot ${r.slot}` : 'no slot'),
-    h('div', { class: 'gems' }, r.gems.length ? r.gems.map(gemChip) : h('span', { class: 'muted' }, 'no gems')),
+    h('div', { class: 'gems' }, r.gems.length ? r.gems.map((g, i) => gemChip(g, isFocused(tab, 'skills', r.index, i + 1))) : h('span', { class: 'muted' }, 'no gems')),
     r.hooks.length ? h('ul', { class: 'lines' }, r.hooks.map((d) => h('li', { class: 'line ps-partial' }, badge(d.code, 'warn'), ' ', d.message))) : null,
     h('div', { class: 'row' }, h('button', {
       disabled: !canSet || r.main, title: canSet ? `set_main ${r.index}` : unavailableLabel(sm),
       onclick: () => chooseMainGroup(tab, r.index),
-    }, r.main ? 'Main group' : 'Set main'))));
+    }, r.main ? 'Main group' : 'Set main'),
+    h('label', { class: 'fulldps-toggle', title: canFd ? `set_fulldps (${fdr.via})` : unavailableLabel(fdr) },
+      h('input', { type: 'checkbox', checked: r.fullDPS, disabled: !canFd, 'data-fulldps': String(r.index),
+        onchange: (ev) => toggleFullDps(tab, rows, r.index, ev.target.checked) }), ' Full DPS'))));
   return [head, h('div', { class: 'group-grid' }, cards)];
 }
 
@@ -2294,7 +2696,7 @@ function viewConfig() {
   }
   const refresh = h('button', { disabled: S.conn !== 'ready' || tab.configLoading, onclick: () => { tab.configLoading = true; loadConfig(tab); render(); } }, 'Refresh');
   const cur = tab.configCur;
-  if (!cur || !isCurrentResult(cur, currentSnapshot(tab))) {
+  if (!cur || !isCurrentResult(cur, committedSnapshot(tab))) {
     return [section(`Config inspector — ${tab.label}`, tab.errors.config
       ? h('p', null, badge(`rpc.${tab.errors.config.code ?? 'error'}`, 'bad'), ' ', tab.errors.config.message, ' ', refresh)
       : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading config…' : `Not loaded (${S.conn}).`))];
@@ -2312,7 +2714,7 @@ function viewConfig() {
     const list = rows.filter((r) => (r.section || '(no section)') === sec);
     out.push(section(`${sec} (${list.length})`, h('table', { class: 'grid config' },
       h('thead', null, h('tr', null, ['var', 'label', 'type', 'value', 'default', 'status', 'gate', 'choices'].map((c) => h('th', null, c)))),
-      h('tbody', null, list.map((r) => h('tr', { 'data-var': r.var, class: r.known ? null : 'untrusted' },
+      h('tbody', null, list.map((r) => h('tr', { 'data-var': r.var, class: `${r.known ? '' : 'untrusted'}${isFocused(tab, 'config', r.var) ? ' focused' : ''}` || null },
         h('td', null, h('code', null, r.var)), h('td', null, r.label), h('td', null, r.type),
         h('td', null, cell(r.value)), h('td', null, cell(r.default)),
         h('td', null, badge(r.status, r.status === 'input' ? 'ok' : r.status === 'unknown' ? 'warn' : 'info')),
@@ -2323,11 +2725,393 @@ function viewConfig() {
 }
 
 // ---------------------------------------------------------------------------
+// M2 completion · edit sessions, Full DPS, breakdown, export (SDK calls; every number is an SDK field)
+// ---------------------------------------------------------------------------
+
+/** Re-read everything the tab shows for its current revision (session) or committed Snapshot. */
+// @spec CAP-13#4, CAP-13#6.3, CAP-13#6.4
+async function afterRevisionChange(tab) {
+  tab.summary = undefined;
+  tab.evals = null;
+  tab.summaryLoading = true;
+  if (tab.bd) tab.bd.result = undefined;
+  try {
+    const g = await S.client.groups(sessionReadParams(tab.build_id, tab.session));
+    tab.groups = g;
+    record(tab, 'groups', g);
+  } catch (e) {
+    if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:groups`, e?.message ?? String(e));
+  }
+  if (tab.tree?.data) await reloadTreeState(tab);
+  await loadSummary(tab);
+}
+
+/** Apply CAP-09 `edits` in the tab's edit session (opened on first use), then re-read the new revision. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function sessionEdit(tab, edits, label) {
+  await guarded(label, async () => {
+    if (!tab.session) tab.session = await openEditSession(S.client, tab.build_id);
+    const r = await applySessionEdits(S.client, tab.session, edits);
+    record(tab, 'session_apply', r);
+    tab.diff = null;
+    await afterRevisionChange(tab);
+  });
+}
+
+/** Open an edit session explicitly (History panel). */
+// @spec CAP-13#6.4, CAP-11#5.3
+async function openSessionFor(tab) {
+  await guarded(`session_open ${tab.label}`, async () => {
+    tab.session = await openEditSession(S.client, tab.build_id);
+    tab.diff = null;
+    await afterRevisionChange(tab);
+  });
+}
+
+/** Undo / redo one revision (buttons and Ctrl+Z / Ctrl+Y). */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function sessionStep(tab, dir) {
+  if (!tab.session || (dir === 'undo' ? !canUndo(tab.session) : !canRedo(tab.session))) return;
+  await guarded(`session_${dir}`, async () => {
+    const r = await stepSession(S.client, tab.session, dir);
+    record(tab, `session_${dir}`, r);
+    await afterRevisionChange(tab);
+  });
+}
+
+/** Commit the current revision to the server build (CAP-13 §6.4: the only way the committed build changes). */
+// @spec CAP-13#6.4, CAP-11#5.3
+async function sessionCommitFor(tab) {
+  await guarded(`session_commit ${tab.label}`, async () => {
+    const r = await commitEditSession(S.client, tab.session);
+    record(tab, 'session_commit', r);
+    try { tab.info = await S.client.info(tab.build_id); record(tab, 'info', tab.info); } catch (e) { if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:info`, e?.message ?? String(e)); }
+    await refreshServerBuilds();
+  });
+}
+
+/** Forget the session locally and return the tab to the committed build. */
+// @spec CAP-13#6.4
+async function closeSession(tab) {
+  tab.session = null;
+  tab.diff = null;
+  await guarded(`close session ${tab.label}`, () => afterRevisionChange(tab));
+}
+
+/** Diff two revisions of the open session. */
+// @spec CAP-13#5, CAP-11#5.3
+async function sessionDiffFor(tab, from, to) {
+  await guarded(`session_diff ${from}→${to}`, async () => {
+    tab.diff = { from, to, result: await S.client.sessionDiff(tab.session.id, from, to) };
+  });
+}
+
+/** Skills panel Full DPS checkbox: session edit or `set_fulldps` along fullDpsRoute. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
+async function toggleFullDps(tab, rows, index, on) {
+  const groups = fullDpsSelection(rows, index, on);
+  await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
+    const r = await sendFullDps(S.client, tab.build_id, tab.session, groups);
+    record(tab, r.via === 'session' ? 'session_apply' : 'set_fulldps', r.result);
+    if (r.via === 'session') { tab.session = r.session; tab.diff = null; await afterRevisionChange(tab); } else {
+      await refreshTab(tab);
+      tab.summaryLoading = false;
+    }
+  });
+}
+
+/** True when a plain canvas click edits allocation (edit sessions advertised and the toolbar toggle on). */
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
+function clickEditsOn(tab) {
+  return S.conn === 'ready' && tab.tree?.clickEdits !== false && editSessionState(S.caps).state === 'ready';
+}
+
+/** Canvas click: allocate the path to an unallocated node / deallocate a node with its orphans as a session edit. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function treeClickEdit(tab, id) {
+  pinNode(tab, id);
+  const tv = tab.tree;
+  const d = await requestDetail(tab, id, false);
+  const st = tv.data.stateIdx.get(id);
+  const edit = clickEdit(id, st, d, tv.data.mode);
+  if (!edit) {
+    const why = !st ? 'is not in tree_state' : st.allocated ? `is ${st.source} (not user-allocated)` : st.reachable === false ? 'is unreachable' : 'has no node_detail';
+    uiDiag('ui.click_no_edit', 'info', `${tab.label}:node ${id}`, `node ${id} ${why}; the click changes nothing`);
+    render();
+    return;
+  }
+  await sessionEdit(tab, [edit], `${edit.kind} ${edit.ids.join(',')}`);
+}
+
+/** Follow a breakdown `source.ref`: select the node on the canvas, the item or the gem, or the config var. */
+// @spec CAP-13#5
+function focusSource(tab, target) {
+  if (!tab || !target) return;
+  if (target.panel === 'tree') {
+    const tv = treeVS(tab);
+    tv.pinned = target.node;
+    tv.pendingFocus = target.node;
+  } else {
+    tab.focus = target;
+    S.scrollFocus = true;
+  }
+  S.panel = target.panel;
+  render();
+}
+
+/** True when `target` (from focusSource) names this item / group / gem / config row. */
+// @spec CAP-13#5
+function isFocused(tab, kind, a, b) {
+  const f = tab?.focus;
+  if (!f || f.panel !== kind) return false;
+  if (kind === 'items') return f.slot === String(a);
+  if (kind === 'skills') return f.group === a && (b === undefined || f.index === b);
+  if (kind === 'config') return f.var === a;
+  return false;
+}
+
+// @spec CAP-13#5, CAP-11#5.3
+function bdState(tab) {
+  if (!tab.bd) tab.bd = { choice: 'Life', actor: 'player', result: undefined, open: new Set(), tried: '', loading: false };
+  return tab.bd;
+}
+
+/** Load `breakdown_tree` for the picker's stat/actor on the tab's current revision. */
+// @spec CAP-13#5, CAP-11#5.3
+async function loadBreakdown(tab) {
+  const bd = bdState(tab);
+  const { stat, actor } = parseStatChoice(bd.choice, bd.actor);
+  if (!stat) return;
+  bd.loading = true;
+  bd.tried = `${currentSnapshot(tab)}|${stat}|${actor}`;
+  try {
+    const r = await S.client.breakdownTree(stat, { actor, build: tab.build_id, ...sessionPart(tab) });
+    bd.result = r;
+    bd.error = null;
+    const v = breakdownView(r);
+    if (v?.root) bd.open = new Set([v.root.node_id]);
+    record(tab, 'breakdown_tree', r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      bd.result = null;
+      bd.error = e;
+      uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:breakdown_tree ${stat}`, e?.message ?? String(e), e?.data);
+    }
+  } finally {
+    bd.loading = false;
+    render();
+  }
+}
+
+// @spec CAP-13#5
+function sourceChip(tab, src) {
+  if (!src) return null;
+  const text = `${src.kind}${src.refText ? `: ${src.refText}` : ''}`;
+  return src.target
+    ? h('button', { class: 'src-link', 'data-kind': src.kind, title: `select ${src.target.panel === 'tree' ? 'the node on the canvas' : src.target.panel === 'items' ? 'the item' : src.target.panel === 'skills' ? 'the gem' : 'the config option'}`,
+      onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); focusSource(tab, src.target); } }, text)
+    : badge(text, 'info');
+}
+
+/** One expandable breakdown node: label, value, formula inputs, buckets, contributing rows, then children. */
+// @spec CAP-13#5, CAP-13#6.2
+function bdNodeView(tab, n) {
+  const bd = tab.bd;
+  const det = h('details', { class: 'bd-node', open: bd.open.has(n.node_id), 'data-node-id': n.node_id,
+    ontoggle: () => { if (det.open) bd.open.add(n.node_id); else bd.open.delete(n.node_id); } },
+  h('summary', null, h('span', { class: 'bd-label' }, n.label), ' ', h('span', { class: 'num', 'data-field': n.value.field, title: n.value.title || null }, n.value.text),
+    n.source ? [' ', sourceChip(tab, n.source)] : null, ' ', h('code', { class: 'muted' }, n.node_id),
+    n.children.length ? h('span', { class: 'muted' }, ` · ${n.children.length} child${n.children.length > 1 ? 'ren' : ''}`) : null),
+  n.formula ? h('p', { class: 'muted' }, 'formula ', h('code', null, String(n.formula))) : null,
+  n.inputs.length ? h('div', { class: 'row bd-inputs' }, 'inputs ', n.inputs.map((x) => h('span', { class: 'chip', title: x.title || null }, `${x.name} `, h('strong', { class: 'num' }, x.text)))) : null,
+  n.buckets.length ? h('div', { class: 'row bd-buckets' }, n.buckets.map((x) => h('span', { class: `chip bucket b-${x.bucket.toLowerCase()}`, title: x.title || null }, `${x.bucket} `, h('strong', { class: 'num' }, x.text)))) : null,
+  n.rows.length ? h('table', { class: 'grid bd-rows' }, h('thead', null, h('tr', null, ['value', 'modifier', 'source'].map((c) => h('th', null, c)))),
+    h('tbody', null, n.rows.map((r) => h('tr', null, h('td', { class: 'num', title: r.title || null }, r.text), h('td', null, r.mod), h('td', null, sourceChip(tab, r.source) ?? ''))))) : null,
+  n.children.map((c) => bdNodeView(tab, c)));
+  return det;
+}
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-11#5.3
+function viewBreakdown() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Provenance breakdown', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const bd = bdState(tab);
+  const { stat, actor } = parseStatChoice(bd.choice, bd.actor);
+  const key = `${currentSnapshot(tab)}|${stat}|${actor}`;
+  const fresh = bd.result && isCurrentResult(bd.result, currentSnapshot(tab)) ? bd.result : null;
+  if (!fresh && !bd.loading && bd.tried !== key && S.conn === 'ready') { bd.loading = true; queueMicrotask(() => loadBreakdown(tab)); }
+  const choices = BREAKDOWN_STATS.includes(bd.choice) ? BREAKDOWN_STATS : [bd.choice, ...BREAKDOWN_STATS];
+  const picker = h('div', { class: 'row bd-picker' },
+    h('label', null, 'stat ', h('select', { onchange: (ev) => { bd.choice = ev.target.value; if (/^minion\./i.test(bd.choice)) bd.actor = 'minion'; bd.tried = ''; render(); } },
+      choices.map((c) => h('option', { value: c, selected: c === bd.choice }, c)))),
+    h('input', { type: 'text', placeholder: 'or type a stat…', value: '', onchange: (ev) => { const v = ev.target.value.trim(); if (v) { bd.choice = v; bd.tried = ''; render(); } } }),
+    h('label', null, 'actor ', h('select', { disabled: /^minion\./i.test(bd.choice), onchange: (ev) => { bd.actor = ev.target.value; bd.tried = ''; render(); } },
+      BREAKDOWN_ACTORS.map((a) => h('option', { value: a, selected: a === actor }, a)))),
+    h('button', { disabled: S.conn !== 'ready' || bd.loading, onclick: () => loadBreakdown(tab) }, 'Load'),
+    tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
+  const out = [section(`Provenance breakdown — ${tab.label}`, picker,
+    h('p', { class: 'muted' }, 'breakdown_tree values verbatim (floats half-even for display; hover for 17 digits). Click a source to select the passive node on the canvas, the item or the gem it references.'))];
+  if (!fresh) {
+    out.push(section(`${actor}.${stat}`, bd.error ? h('p', null, badge(`rpc.${bd.error.code ?? 'error'}`, 'bad'), ' ', bd.error.message)
+      : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading breakdown_tree…' : `Not loaded (${S.conn}).`)));
+    return out;
+  }
+  const v = breakdownView(fresh);
+  const errs = errorDiagnostics(fresh);
+  const all = breakdownFlat(v.root);
+  out.push(section(`${v.actor}.${v.stat}`,
+    h('div', { class: 'row' }, h('span', { class: 'num big', 'data-field': 'value', title: v.value.title || null }, v.value.text),
+      errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok'),
+      h('button', { onclick: () => { bd.open = new Set(all.map((n) => n.node_id)); render(); } }, 'Expand all'),
+      h('button', { onclick: () => { bd.open = new Set(v.root ? [v.root.node_id] : []); render(); } }, 'Collapse')),
+    v.root ? h('div', { class: 'bd-tree' }, bdNodeView(tab, v.root)) : h('p', { class: 'muted' }, 'The engine returned no breakdown tree.'),
+    Array.isArray(fresh.diagnostics) && fresh.diagnostics.length ? diagTable(fresh.diagnostics, false) : null));
+  return out;
+}
+
+/** Full DPS section of the summary: totals and rows, verbatim (no client-side sums). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
+function fullDpsSection(s) {
+  const fd = fullDpsView(s);
+  if (!fd.rows.length && !fd.totals.length) return null;
+  const cols = ['name', ...(fd.hasPart ? ['part'] : []), 'dps', 'count', 'source'];
+  return section('Full DPS',
+    h('div', { class: 'row' }, fd.totals.map((t) => h('span', { class: 'chip', 'data-field': t.field }, `${t.label} `,
+      h('strong', { class: 'num', title: t.title || null }, t.text), t.raw === null ? [' ', badge('output.non_finite', 'warn')] : null))),
+    fd.rows.length ? h('table', { class: 'grid fulldps' },
+      h('thead', null, h('tr', null, cols.map((c) => h('th', null, c)))),
+      h('tbody', null, fd.rows.map((r) => h('tr', null, h('td', null, r.name), fd.hasPart ? h('td', null, r.part) : null,
+        h('td', { class: 'num', 'data-field': r.dps.field, title: r.dps.title || null }, r.dps.text),
+        h('td', { class: 'num', 'data-field': r.count.field, title: r.count.title || null }, r.count.text),
+        h('td', null, r.source))))) : h('p', { class: 'muted' }, 'No Full DPS rows (no groups selected).'),
+    h('p', { class: 'muted' }, 'Choose the groups counted in Full DPS with the checkboxes in Skills & socket groups.'));
+}
+
+// @spec CAP-13#5, CAP-13#6.2
+function deltaList(cells) {
+  return cells.length ? cells.map((c) => h('span', { class: 'chip delta', 'data-stat': c.stat }, `${c.stat} `,
+    h('strong', { class: 'num', title: c.delta.title || null }, c.delta.text), ' ', h('span', { class: 'muted', title: c.pct.title || null }, `(${c.pct.text}%)`))) : '';
+}
+
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
+function viewHistory() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Edit history', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const ready = S.conn === 'ready';
+  const sess = tab.session;
+  const exportReady = panelState(PANELS.find((p) => p.id === 'export'), S.caps).state === 'ready';
+  if (!sess) {
+    return [section(`Edit history — ${tab.label}`, h('p', null, 'No edit session. Every build change from this UI goes through an edit session; the server build changes only on Commit.'),
+      h('div', { class: 'row' }, h('button', { disabled: !ready, onclick: () => openSessionFor(tab) }, 'Open session')),
+      h('p', { class: 'muted' }, 'Clicking a node on the passive tree canvas, a Full DPS checkbox or Set main also opens one.'))];
+  }
+  const committed = sess.committed && sess.committed.revision === sess.revision;
+  const toolbar = h('div', { class: 'row history-bar' },
+    badge(`session ${sess.id}`, 'info'), h('span', { class: 'chip rev', 'data-revision': String(sess.revision) }, 'revision ', h('strong', null, fmtNum(sess.revision))),
+    sess.committed ? badge(`committed revision ${fmtNum(sess.committed.revision)} → ${sess.committed.snapshot_id}`, committed ? 'ok' : 'warn') : badge('not committed', 'warn'),
+    h('button', { disabled: !ready || !canUndo(sess), title: 'Ctrl+Z', onclick: () => sessionStep(tab, 'undo') }, 'Undo'),
+    h('button', { disabled: !ready || !canRedo(sess), title: 'Ctrl+Y / Ctrl+Shift+Z', onclick: () => sessionStep(tab, 'redo') }, 'Redo'),
+    h('button', { disabled: !ready || committed, onclick: () => sessionCommitFor(tab) }, 'Commit'),
+    h('button', { disabled: !exportReady, title: exportReady ? 'export this revision' : 'unavailable(export)', onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; render(); } }, 'Export…'),
+    h('button', { onclick: () => closeSession(tab) }, 'Close session'));
+  const rows = historyRows(sess);
+  const list = h('table', { class: 'grid history' },
+    h('thead', null, h('tr', null, ['revision', 'edits', 'summary_delta (engine)', ''].map((c) => h('th', null, c)))),
+    h('tbody', null, rows.map((r) => h('tr', { class: r.current ? 'current' : null, 'data-revision': String(r.revision) },
+      h('td', null, fmtNum(r.revision), r.current ? [' ', badge('current', 'ok')] : null, r.committed ? [' ', badge('committed', 'info')] : null),
+      h('td', null, r.edits.length ? h('ul', { class: 'lines' }, r.edits.map((e) => h('li', null, h('code', null, e)))) : h('span', { class: 'muted' }, r.revision === rows[0].revision ? 'session opened' : '—')),
+      h('td', null, deltaList(r.deltas)),
+      h('td', null, h('button', { disabled: !ready || r.revision === rows[0].revision && r.current, onclick: () => sessionDiffFor(tab, rows[0].revision, r.revision) }, `Diff ${fmtNum(rows[0].revision)}→${fmtNum(r.revision)}`))))));
+  const revOpts = (cur) => rows.map((r) => h('option', { value: String(r.revision), selected: r.revision === cur }, `revision ${fmtNum(r.revision)}`));
+  const df = tab.diff;
+  const fromSel = h('select', null, revOpts(df?.from ?? rows[0].revision));
+  const toSel = h('select', null, revOpts(df?.to ?? sess.revision));
+  const out = [section(`Edit history — ${tab.label}`, toolbar,
+    h('p', { class: 'muted' }, 'Undo / Redo move the session pointer (Ctrl+Z / Ctrl+Y). Applying an edit after Undo drops the redo tail. Deltas are the engine’s DeltaResult; pct null shows —.'),
+    list),
+  section('Diff', h('div', { class: 'row' }, 'from ', fromSel, ' to ', toSel,
+    h('button', { disabled: !ready, onclick: () => sessionDiffFor(tab, Number(fromSel.value), Number(toSel.value)) }, 'Diff')),
+  df ? diffSection(df) : h('p', { class: 'muted' }, 'Pick two revisions.'))];
+  return out;
+}
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
+function diffSection(df) {
+  const v = diffView(df.result);
+  return h('div', { class: 'diff' },
+    h('h3', null, `revision ${fmtNum(df.from)} → ${fmtNum(df.to)}`),
+    h('p', null, 'edits: ', v.edits.length ? v.edits.map((e) => [h('code', null, e), ' ']) : h('span', { class: 'muted' }, 'none')),
+    h('p', null, 'build_diff: ', v.paths.length ? v.paths.map((x) => [h('code', null, x), ' ']) : h('span', { class: 'muted' }, 'none')),
+    v.rows.length ? h('table', { class: 'grid diff-deltas' },
+      h('thead', null, h('tr', null, ['stat', 'from', 'to', 'delta', 'pct'].map((c) => h('th', null, c)))),
+      h('tbody', null, v.rows.map((r) => h('tr', { 'data-stat': r.stat }, h('th', null, r.stat),
+        [r.from, r.to, r.delta, r.pct].map((c) => h('td', { class: 'num', title: c.title || null }, c.text)))))) : null);
+}
+
+/** Run an export for the Export panel; the result text is kept on the tab. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
+async function doExport(tab) {
+  const ex = tab.exp;
+  const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
+  await guarded(`export ${ex.format}`, async () => {
+    const r = await runExport(S.client, ex.format, tab.build_id, tab.session, revision);
+    ex.out = { ...r, name: exportFileName(tab.label, r.format, r.revision), from: revision === null || revision === undefined ? 'committed build' : `session ${tab.session.id} revision ${revision}` };
+    ex.copied = false;
+    record(tab, 'export', r.result);
+  });
+}
+
+// @spec CAP-13#5
+async function copyText(text, ta) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    try { ta?.select(); return document.execCommand('copy'); } catch { return false; }
+  }
+}
+
+// @spec CAP-13#5
+function downloadText(text, name, format) {
+  const url = URL.createObjectURL(new Blob([text], { type: format === 'code' ? 'text/plain' : 'application/xml' }));
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
+function viewExport() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Export', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const ex = tab.exp ?? (tab.exp = { format: 'xml', source: 'committed', out: null });
+  if (!ex.format) ex.format = 'xml';
+  if (!ex.source || (ex.source !== 'committed' && !tab.session)) ex.source = 'committed';
+  const ready = S.conn === 'ready';
+  const sources = [['committed', 'committed build'], ...(tab.session ? [['current', `session revision ${fmtNum(tab.session.revision)} (current)`],
+    ...tab.session.history.filter((x) => x.revision !== tab.session.revision).map((x) => [String(x.revision), `session revision ${fmtNum(x.revision)}`])] : [])];
+  const ta = ex.out ? h('textarea', { rows: 12, readonly: true, spellcheck: 'false', class: 'export-text' }, ex.out.text) : null;
+  return [section(`Export — ${tab.label}`,
+    h('div', { class: 'row' },
+      h('label', null, 'format ', h('select', { onchange: (ev) => { ex.format = ev.target.value; render(); } },
+        EXPORT_FORMATS.map(([v, l]) => h('option', { value: v, selected: ex.format === v }, l)))),
+      h('label', null, 'from ', h('select', { onchange: (ev) => { ex.source = ev.target.value; render(); } },
+        sources.map(([v, l]) => h('option', { value: v, selected: ex.source === v }, l)))),
+      h('button', { disabled: !ready, onclick: () => doExport(tab) }, 'Export')),
+    h('p', { class: 'muted' }, 'Export works from the committed build or any edit-session revision without committing (CAP-13 §6.4).')),
+  ex.out ? section(`${ex.out.format === 'code' ? 'Share code' : 'PoB2 XML'} — ${ex.out.from}`,
+    h('div', { class: 'row' },
+      h('button', { onclick: async () => { ex.copied = await copyText(ex.out.text, ta); render(); } }, 'Copy'),
+      h('button', { onclick: () => downloadText(ex.out.text, ex.out.name, ex.out.format) }, `Download ${ex.out.name}`),
+      ex.copied ? badge('copied', 'ok') : null, badge(`${ex.out.text.length} chars`, 'info')),
+    ta) : null];
+}
+
+// ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
 
 /** Panels that show the active tab (kept when switching tabs). */
-const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config'];
+const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export'];
 
 const CONN_TEXT = {
   connecting: ['connecting…', 'info'], ready: ['connected', 'ok'], incompatible: ['ui.sdk_incompatible', 'bad'],
@@ -2383,11 +3167,26 @@ function render() {
     body = panel.id === 'import' ? viewImport() : panel.id === 'info' ? viewInfo() : panel.id === 'diagnostics' ? viewDiagnostics()
       : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
         : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : panel.id === 'skills' ? viewSkills()
-          : panel.id === 'config' ? viewConfig() : viewFuture(panel);
+          : panel.id === 'config' ? viewConfig() : panel.id === 'breakdown' ? viewBreakdown() : panel.id === 'history' ? viewHistory()
+            : panel.id === 'export' ? viewExport() : viewFuture(panel);
   }
   if (panel.id !== 'tree') hideTip();
   main.replaceChildren(...body.flat().filter(Boolean));
   main.setAttribute('data-panel', panel.id);
+  if (S.scrollFocus) { S.scrollFocus = false; main.querySelector('.focused')?.scrollIntoView?.({ block: 'center' }); }
+}
+
+/** Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo / redo the active tab's edit session, outside text fields. */
+// @spec CAP-13#5, CAP-13#6.4
+function onGlobalKey(ev) {
+  const act = historyShortcut(ev);
+  if (!act) return;
+  const t = ev.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? ''))) return;
+  const tab = S.tabs[S.active];
+  if (!tab?.session || S.conn !== 'ready') return;
+  ev.preventDefault();
+  sessionStep(tab, act);
 }
 
 // ---------------------------------------------------------------------------
@@ -2407,6 +3206,7 @@ function main() {
   S.client = new Pob2Client({ url: location.origin, token, transport: params.get('transport') === 'ws' ? 'ws' : 'http', layoutStore: makeLayoutStore(storage) });
   S.client.on('diagnostic', (d) => { if (d) { S.uiDiags.push({ ...d, origin: 'sdk' }); render(); } });
   S.client.on('close', () => onLost('WebSocket closed'));
+  document.addEventListener('keydown', onGlobalKey);
   render();
   connect();
 }

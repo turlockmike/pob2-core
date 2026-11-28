@@ -1,0 +1,219 @@
+{
+  "id": "p5_01_fulldps_player_ailments",
+  "log": [
+    {
+      "op": "base",
+      "steps": 9
+    },
+    {
+      "id": 35644,
+      "mode": 0,
+      "name": "Poison Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 33815,
+      "mode": 0,
+      "name": "Poison Duration",
+      "op": "alloc"
+    },
+    {
+      "id": 57517,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 28268,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
+      "base": "Heavy Bow",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Engraved Bracers",
+      "id": 2,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 3,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Emerald Ring",
+      "id": 4,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "base": "Hunting Coat",
+      "id": 5,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Poisonburst Arrow",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Bleed III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Culling Strike I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Impale",
+          "quality": 0
+        }
+      ],
+      "label": "Poisonburst Bleed",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Gas Arrow",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Bleed II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison I",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Culling Strike II",
+          "quality": 0
+        }
+      ],
+      "label": "Gas Arrow Bleed",
+      "op": "group"
+    },
+    {
+      "count": 2,
+      "gem": 1,
+      "group": "Fireball x2",
+      "op": "gem_setting",
+      "skillId": "FireballPlayer"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite III",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame II",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball x2",
+      "op": "group"
+    },
+    {
+      "gem": 1,
+      "group": "Flameblast",
+      "op": "gem_setting",
+      "skillId": "FlameblastPlayer",
+      "stageCount": 10
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Flameblast",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite I",
+          "quality": 0
+        }
+      ],
+      "label": "Flameblast",
+      "op": "group"
+    },
+    {
+      "count": 3,
+      "gem": 1,
+      "group": "Contagion x3",
+      "op": "gem_setting",
+      "skillId": "ContagionPlayer"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Contagion",
+          "quality": 0
+        }
+      ],
+      "label": "Contagion x3",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 18,
+          "nameSpec": "Poisonburst Arrow",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Poison II",
+          "quality": 0
+        }
+      ],
+      "label": "Poisonburst Spare",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Poisonburst Bleed",
+        "Gas Arrow Bleed",
+        "Fireball x2",
+        "Flameblast",
+        "Contagion x3",
+        "Poisonburst Spare"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "b7406a78edca36df279606c0eb421f8b3834ba28c6a47003e47e7c8bda8a391d"
+}

@@ -14,7 +14,7 @@ fn repo() -> PathBuf {
 
 // @spec CAP-12#11
 fn opts(snapshots: PathBuf) -> Options {
-    Options { phase: 0, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None }
+    Options { phase: 0, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None }
 }
 
 // @spec CAP-12#16.2

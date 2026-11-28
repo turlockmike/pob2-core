@@ -289,6 +289,8 @@ export interface PlayerSummary {
   EnergyShield?: number | null; Armour?: number | null; Evasion?: number | null; Spirit?: number | null; PhysicalDamageReduction?: number | null;
   FireResist?: number | null; ColdResist?: number | null; LightningResist?: number | null; ChaosResist?: number | null;
   BlockChance?: number | null; SpellBlockChance?: number | null; EffectiveMovementSpeedMod?: number | null;
+  PhysicalMaximumHitTaken?: number | null; FireMaximumHitTaken?: number | null; ColdMaximumHitTaken?: number | null;
+  LightningMaximumHitTaken?: number | null; ChaosMaximumHitTaken?: number | null;
   Str?: number | null; Dex?: number | null; Int?: number | null;
   AverageHit?: number | null; Speed?: number | null; CritChance?: number | null; CritMultiplier?: number | null; HitChance?: number | null;
   TotalDPS?: number | null; TotalDotDPS?: number | null; CombinedDPS?: number | null; FullDPS?: number | null; FullDotDPS?: number | null;
@@ -318,7 +320,15 @@ export interface MinionSummary {
   IgniteDPS?: number | null; BleedDPS?: number | null; PoisonDPS?: number | null;
   [key: string]: number | string | null | undefined;
 }
-export interface FullDpsRow { name: string; part?: string; dps: number | null; count?: number; source?: string }
+/** One `summary.fullDPS` row (CAP-11 §6.4): engine values verbatim. */
+export interface FullDpsRow {
+  name: string;
+  part?: string;
+  dps: number | null;
+  count?: number;
+  /** Socket group / skill label; rows whose source ends with `(Infernal Legion)` feed `infernalLegionIgniteDPS`. */
+  source?: string;
+}
 
 export interface SummaryParams { main?: number | string; fulldps?: string; config?: Record<string, unknown>; preset?: string; fields?: string[]; [key: string]: unknown }
 
@@ -381,6 +391,116 @@ export interface ConfigGetResult extends ResultBase, BuildIdentity {
   context_hash?: string;
 }
 
+// ---- CAP-11 §5.3 / §7.2 M2 completion: Full DPS, breakdowns, export, edit sessions ----
+
+/** `set_fulldps` selection: 1-based socket group indices, `"all"` or `"none"`. */
+export type FullDpsGroups = number[] | 'all' | 'none';
+
+/** `set_fulldps` result: the v0 groups list plus the new Snapshot identity. */
+export interface SetFullDpsResult extends ResultBase, BuildIdentity { groups?: SocketGroup[] }
+
+/** Where a breakdown entry comes from; `ref` uses the ids of `tree_layout` (node id), `inspect` (slot) and `groups`. */
+export interface BreakdownSource {
+  kind: 'tree_node' | 'item' | 'rune' | 'gem' | 'config' | 'base' | 'buff' | 'derived' | (string & {});
+  ref?: string | number | { slot?: string; index?: number; group?: number; node?: number; var?: string; [key: string]: unknown } | null;
+  label?: string;
+}
+
+/** CAP-08 multiplier buckets of one breakdown entry; each is an engine value or its contributing rows. */
+export interface BreakdownBuckets {
+  base?: number | BreakdownRow[] | null;
+  inc?: number | BreakdownRow[] | null;
+  more?: number | BreakdownRow[] | null;
+  override?: number | BreakdownRow[] | null;
+  flags?: unknown;
+}
+
+/** One contributing mod row (CAP-03 Tabulate): `(value, mod, source)`. */
+export interface BreakdownRow { value: number | null; mod?: string | Record<string, unknown>; type?: string; source?: BreakdownSource }
+
+/** One `breakdown_tree` entry with a stable `node_id`. */
+export interface BreakdownTreeNode {
+  node_id: string;
+  label: string;
+  value: number | null;
+  /** Output key and CAP-08 formula id this entry evaluates. */
+  key?: string;
+  formula?: string;
+  inputs?: Array<{ name: string; value: number | null }>;
+  buckets?: BreakdownBuckets;
+  rows?: BreakdownRow[];
+  source?: BreakdownSource;
+  children?: BreakdownTreeNode[];
+}
+
+/** `breakdown_tree` params besides `stat`. */
+export interface BreakdownParams { actor?: 'player' | 'minion' | (string & {}); build?: string; session?: string; revision?: number; [key: string]: unknown }
+
+/** `breakdown_tree` result: the tree for `stat` of `actor`. */
+export interface BreakdownTreeResult extends ResultBase, BuildIdentity {
+  stat: string;
+  actor?: string;
+  value?: number | null;
+  root: BreakdownTreeNode;
+}
+
+/** `breakdown` result: the flat CAP-08 Breakdown of `stat`. */
+export interface BreakdownResult extends ResultBase, BuildIdentity {
+  stat?: string;
+  actor?: string;
+  value?: number | null;
+  formula?: string;
+  inputs?: Array<{ name: string; value: number | null }>;
+  buckets?: BreakdownBuckets;
+  rows?: BreakdownRow[];
+}
+
+/** `export` params: committed build, or an edit-session revision (exported without committing). */
+export interface ExportParams { format?: 'xml' | 'code'; build?: string; session?: string; revision?: number }
+
+/** `export` result: `xml` (v0) or `code` (share code) for the requested format. */
+export interface ExportResult extends ResultBase, BuildIdentity { format?: 'xml' | 'code'; xml?: string; code?: string }
+
+/** One CAP-09 Edit as sent to `session_apply` / `hover_delta` (see `makeEdit`). */
+export type Edit =
+  | { kind: 'add_nodes'; ids: number[]; mode?: AllocMode }
+  | { kind: 'remove_nodes'; ids: number[] }
+  | { kind: 'set_attribute_choice'; node: number; choice: 'Str' | 'Dex' | 'Int' }
+  | { kind: 'set_main'; group: number | string }
+  | { kind: 'set_fulldps'; groups: FullDpsGroups }
+  | { kind: 'set_config'; config: Record<string, unknown> }
+  | { kind: string; [key: string]: unknown };
+
+/** `session_open` result. */
+export interface SessionOpenResult extends ResultBase { session: string; revision: 0; snapshot_id: string; build_id?: string }
+
+/** `session_apply` result; `summary_delta` is the CAP-09 DeltaResult over the default stats. */
+export interface SessionApplyResult extends ResultBase {
+  session?: string;
+  revision: number;
+  snapshot_id: string;
+  summary_delta?: { delta?: Record<string, number | null>; pct?: Record<string, number | null>; [key: string]: unknown };
+}
+
+/** `session_undo` / `session_redo` result (pointer move only). */
+export interface SessionRevisionResult extends ResultBase { session?: string; revision: number; snapshot_id: string }
+
+/** `session_diff` result (deterministic edit order). */
+export interface SessionDiffResult extends ResultBase {
+  session?: string;
+  from?: number;
+  to?: number;
+  edits: Edit[];
+  /** BuildDoc paths changed. */
+  build_diff: string[] | Array<{ path: string; [key: string]: unknown }>;
+  output_deltas: Record<string, unknown>;
+}
+
+/** `session_commit` result: the build's new Snapshot. */
+export interface SessionCommitResult extends ResultBase { build_id: string; snapshot_id: string; session?: string; revision?: number }
+
+export declare function makeEdit<K extends string>(kind: K, fields?: Record<string, unknown>): { kind: K; [key: string]: unknown };
+
 export declare class Pob2Client {
   constructor(opts?: ClientOptions);
   readonly baseUrl: string;
@@ -411,7 +531,7 @@ export declare class Pob2Client {
   load(input: LoadInput, opts?: CallOptions): Promise<LoadResult>;
   info(build?: string, opts?: CallOptions): Promise<BuildInfo>;
   inspect(build?: string, opts?: CallOptions): Promise<InspectResult>;
-  groups(build?: string, opts?: CallOptions): Promise<GroupsResult>;
+  groups(build?: string | { build?: string; session?: string; revision?: number }, opts?: CallOptions): Promise<GroupsResult>;
   builds(opts?: CallOptions): Promise<BuildsResult>;
   drop(build: string, opts?: CallOptions): Promise<ResultBase>;
   selftest(opts?: CallOptions): Promise<SelftestResult>;
@@ -425,16 +545,26 @@ export declare class Pob2Client {
   /** Main socket group by 1-based index or gem/label substring; publishes a new Snapshot. */
   setMain(group: number | string, build?: string | null, opts?: CallOptions): Promise<SetMainResult>;
   setMain(params: { group: number | string; build?: string }, opts?: CallOptions): Promise<SetMainResult>;
-  setFulldps(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /** Full DPS groups (1-based indices, `"all"` or `"none"`); publishes a new Snapshot. */
+  setFullDps(groups: FullDpsGroups, build?: string | null, opts?: CallOptions): Promise<SetFullDpsResult>;
+  setFullDps(params: { groups: FullDpsGroups; build?: string }, opts?: CallOptions): Promise<SetFullDpsResult>;
+  /** Older spelling of `setFullDps` (params object). */
+  setFulldps(params: { groups: FullDpsGroups; build?: string } | FullDpsGroups, opts?: CallOptions): Promise<SetFullDpsResult>;
   setConfig(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   whatif(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   nodepower(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  allocate(params: P, opts?: CallOptions): Promise<BuildInfo>;
-  deallocate(params: P, opts?: CallOptions): Promise<BuildInfo>;
+  allocate(ids: number | string | Array<number | string>, params?: string | (P & { build?: string }), opts?: CallOptions): Promise<BuildInfo>;
+  allocate(params: P & { ids: Array<number | string>; build?: string }, opts?: CallOptions): Promise<BuildInfo>;
+  deallocate(ids: number | string | Array<number | string>, params?: string | (P & { build?: string }), opts?: CallOptions): Promise<BuildInfo>;
+  deallocate(params: P & { ids: Array<number | string>; build?: string }, opts?: CallOptions): Promise<BuildInfo>;
   search(params: P, opts?: CallOptions): Promise<ResultBase>;
-  export(params?: P, opts?: CallOptions): Promise<ResultBase & { xml?: string; code?: string }>;
-  breakdown(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  breakdownTree(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  export(params?: P, opts?: CallOptions): Promise<ExportResult>;
+  /** XML or share code of the committed build or of a session revision (feature `export`). */
+  exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;
+  breakdown(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownResult>;
+  breakdown(params: BreakdownParams & { stat: string }, opts?: CallOptions): Promise<BreakdownResult>;
+  breakdownTree(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownTreeResult>;
+  breakdownTree(params: BreakdownParams & { stat: string }, opts?: CallOptions): Promise<BreakdownTreeResult>;
   configSchema(params?: P, opts?: CallOptions): Promise<ConfigSchemaResult>;
   configGet(build?: string | null | (P & { build?: string }), opts?: CallOptions): Promise<ConfigGetResult>;
   upgrade(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
@@ -447,12 +577,15 @@ export declare class Pob2Client {
   nodeDetail(node: number | string, params?: NodeDetailParams, opts?: CallOptions): Promise<NodeDetail>;
   hoverDelta(params: P & { coalesce?: string }, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
   heatmap(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  sessionOpen(build: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  sessionApply(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  sessionUndo(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  sessionRedo(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  sessionDiff(params: P, opts?: CallOptions): Promise<ResultBase>;
-  sessionCommit(session: string, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  sessionOpen(build?: string | null | { build?: string }, opts?: CallOptions): Promise<SessionOpenResult>;
+  /** `baseRevision` null/undefined ⇒ `latestRevision(session)`; a stale base is answered with `conflict`. */
+  sessionApply(session: string, baseRevision: number | null | undefined, edits: Edit[], opts?: CallOptions): Promise<SessionApplyResult>;
+  sessionApply(params: { session: string; base_revision: number; edits: Edit[]; [key: string]: unknown }, opts?: CallOptions): Promise<SessionApplyResult>;
+  sessionUndo(session: string, opts?: CallOptions): Promise<SessionRevisionResult>;
+  sessionRedo(session: string, opts?: CallOptions): Promise<SessionRevisionResult>;
+  sessionDiff(session: string, from: number, to: number, opts?: CallOptions): Promise<SessionDiffResult>;
+  sessionDiff(params: { session: string; from: number; to: number }, opts?: CallOptions): Promise<SessionDiffResult>;
+  sessionCommit(session: string, opts?: CallOptions): Promise<SessionCommitResult>;
   subscribe(params: P, opts?: CallOptions): Promise<ResultBase>;
   shutdown(opts?: CallOptions): Promise<ResultBase>;
 }

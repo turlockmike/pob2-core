@@ -135,6 +135,8 @@ pub struct BuildOptions {
     /// Per-query config overrides (never written back into the BuildDoc).
     pub overrides: ConfigOverrides,
     pub perform: PerformOptions,
+    /// Skip `calcs.buildDefenceEstimations` (Full DPS passes; PoB `fastCalcOptions.skipEHP`).
+    pub skip_ehp: bool,
 }
 
 /// Every stage of one end-to-end evaluation.

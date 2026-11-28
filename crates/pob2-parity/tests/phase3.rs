@@ -18,7 +18,7 @@ fn repo() -> PathBuf {
 
 // @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial3: Option<PathBuf>) -> Options {
-    Options { phase: 3, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3, adversarial4: None, templates4: None }
+    Options { phase: 3, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3, adversarial4: None, templates4: None, adversarial5: None }
 }
 
 // @spec CAP-12#16.2
@@ -145,13 +145,16 @@ fn phase3_gate_is_green_complete_and_schema_valid() {
         .sum();
     assert_eq!(spirit, 219.0);
     assert_eq!(output(a, "moonlaif", "saved", 5, "reservation.Spirit.groups_not_in_oracle").rust, Some(json!([])));
-    // The enemy regeneration and stun duration outputs (CalcOffence.lua:4558-4561, 5867-5896) are
-    // compared; enemy crit against the player stays with the Phase 5 EHP stage.
-    for (k, want) in [("EnemyLifeRegen", 0.0), ("EnemyManaRegen", 0.0), ("EnemyEnergyShieldRegen", 0.0), ("EnemyStunDuration", 0.35), ("EnemyStunThresholdMod", 1.0)] {
+    // The enemy regeneration and stun duration outputs (CalcOffence.lua:4558-4561, 5867-5896) and
+    // the incoming enemy hit's crit chance / effect (CalcDefence.lua:2283-2289) are compared.
+    for (k, want) in [("EnemyLifeRegen", 0.0), ("EnemyManaRegen", 0.0), ("EnemyEnergyShieldRegen", 0.0), ("EnemyStunDuration", 0.35), ("EnemyStunThresholdMod", 1.0), ("EnemyCritChance", 4.85), ("EnemyCritEffect", 1.01455)] {
         let m = output(a, "moonlaif", "saved", 5, &format!("enemy.{k}"));
         assert_eq!((m.rust.as_ref().and_then(Value::as_f64), m.verdict, m.class), (Some(want), MetricVerdict::Pass, Some(ToleranceClass::Float)), "{k}");
     }
-    assert!(!a.report.entries.iter().flat_map(|e| &e.metrics).any(|m| m.path == "enemy.EnemyCritChance" || m.path == "enemy.EnemyCritEffect"));
+    // Every oracle evaluation reporting enemy crit has both metrics, all passing.
+    let crit: Vec<&ParityMetric> = a.report.entries.iter().flat_map(|e| &e.metrics).filter(|m| m.path == "enemy.EnemyCritChance" || m.path == "enemy.EnemyCritEffect").collect();
+    assert!(crit.len() >= 2 * 96, "enemy crit metrics: {}", crit.len());
+    assert!(crit.iter().all(|m| m.verdict == MetricVerdict::Pass), "{crit:?}");
     // Every Phase 3 build has a coverage entry; the Phase 3 facts are deterministic.
     for (id, _) in &want {
         assert!(a.report.entries.iter().any(|e| e.corpus_id.as_deref() == Some(*id) && e.query.as_ref().is_some_and(|q| q["id"] == "phase3.coverage")), "{id} coverage");

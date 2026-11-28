@@ -334,11 +334,14 @@ export class Pob2Client {
   _isFresh(method, params, result, seq) {
     if (result === null || typeof result !== 'object') return true;
     const auth = MUTATIONS.has(method);
+    // A session-scoped result carries the revision's snapshot_id: it is keyed by (session, revision) only and
+    // never moves the build's committed Snapshot, except `session_commit`, which publishes it (CAP-13 §4).
+    const sessionScoped = result.session != null && result.revision != null;
     let ok = true;
-    if (result.build_id != null && result.snapshot_id != null && params?.snapshot_id == null) {
+    if (result.build_id != null && result.snapshot_id != null && params?.snapshot_id == null && (!sessionScoped || method === 'session_commit')) {
       ok = this._observe('b:' + result.build_id, result.snapshot_id, seq, auth) && ok;
     }
-    if (result.session != null && result.revision != null && params?.revision == null) {
+    if (sessionScoped && params?.revision == null) {
       ok = this._observe('s:' + result.session, result.revision, seq, auth) && ok;
     }
     return ok;
@@ -613,8 +616,9 @@ export class Pob2Client {
   info(build, opts) { return this.call('info', buildParams(build), opts); }
   // @spec CAP-11#7.2
   inspect(build, opts) { return this.call('inspect', buildParams(build), opts); }
-  // @spec CAP-11#7.2
-  groups(build, opts) { return this.call('groups', buildParams(build), opts); }
+  /** `groups` of `build`; a params object (`{build?, session?, revision?}`) reads an edit-session revision. */
+  // @spec CAP-11#7.2, CAP-11#7.3
+  groups(build, opts) { return this.call('groups', isPlainObject(build) ? { ...build } : buildParams(build), opts); }
   // @spec CAP-11#7.2
   builds(opts) { return this.call('builds', {}, opts); }
 
@@ -662,26 +666,88 @@ export class Pob2Client {
     const a = withBuildArg({ group }, build, opts);
     return this.call('set_main', a.params, a.opts);
   }
+  /**
+   * `set_fulldps`: choose the socket groups counted in Full DPS — an array of 1-based group indices,
+   * `"all"` or `"none"` — on `build` (default: the last build). Publishes a new Snapshot.
+   * A params object (`{groups, build?}`) as the first argument is accepted.
+   */
+  // @spec CAP-11#7.2, CAP-11#5.3
+  setFullDps(groups, build, opts) {
+    if (isPlainObject(groups)) return this.call('set_fulldps', groups, build);
+    const bad = checkFullDpsGroups(groups, 'set_fulldps');
+    if (bad) return Promise.reject(bad);
+    const a = withBuildArg({ groups: Array.isArray(groups) ? [...groups] : groups }, build, opts);
+    return this.call('set_fulldps', a.params, a.opts);
+  }
+  /** Older spelling of {@link setFullDps}; takes the params object (`{groups, build?}`). */
   // @spec CAP-11#7.2
-  setFulldps(params, opts) { return this.call('set_fulldps', params, opts); }
+  setFulldps(params, opts) { return isPlainObject(params) ? this.call('set_fulldps', params, opts) : this.setFullDps(params, undefined, opts); }
   // @spec CAP-11#7.2
   setConfig(params, opts) { return this.call('set_config', params, opts); }
   // @spec CAP-11#7.2
   whatif(params, opts) { return this.call('whatif', params, opts); }
   // @spec CAP-11#7.2
   nodepower(params = {}, opts) { return this.call('nodepower', params, opts); }
+  /**
+   * `allocate`: allocate passive nodes `ids` (array of pack node ids, or one id) on the committed build.
+   * `params` is a build id string or `{build?, …}`. A params object (`{ids, build?}`) as the first argument is accepted.
+   */
   // @spec CAP-11#7.2
-  allocate(params, opts) { return this.call('allocate', params, opts); }
+  allocate(ids, params, opts) { return this._allocCall('allocate', ids, params, opts); }
+  /** `deallocate`: the inverse of {@link allocate}, same arguments. */
   // @spec CAP-11#7.2
-  deallocate(params, opts) { return this.call('deallocate', params, opts); }
+  deallocate(ids, params, opts) { return this._allocCall('deallocate', ids, params, opts); }
+  // @spec CAP-11#7.2, CAP-11#9
+  _allocCall(method, ids, params, opts) {
+    if (isPlainObject(ids)) return this.call(method, ids, params);
+    const list = Array.isArray(ids) ? ids : [ids];
+    if (!list.length || !list.every(isNodeId)) {
+      return Promise.reject(new Pob2Error('bad_args', `${method} needs a non-empty list of node ids`, { method, data: { ids } }));
+    }
+    const p = typeof params === 'string' ? { build: params } : { ...(params ?? {}) };
+    return this.call(method, { ...p, ids: [...list] }, opts);
+  }
   // @spec CAP-11#7.2
   search(params, opts) { return this.call('search', params, opts); }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
-  // @spec CAP-11#7.2
-  breakdown(params, opts) { return this.call('breakdown', params, opts); }
+  /**
+   * `export` (feature `export`): the PoB2 XML (`format: "xml"`, default) or share code (`format: "code"`) of
+   * the committed build, or of an edit-session revision (`session`, optional `revision`) without committing.
+   */
+  // @spec CAP-11#7.2, CAP-13#6.4
+  exportBuild(params = {}, opts) {
+    const p = {};
+    for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
+    if (p.format !== undefined && p.format !== 'xml' && p.format !== 'code') {
+      return Promise.reject(new Pob2Error('bad_args', `export format must be "xml" or "code", got ${JSON.stringify(p.format)}`, { method: 'export', data: { format: p.format } }));
+    }
+    if (p.revision !== undefined && p.session === undefined) {
+      return Promise.reject(new Pob2Error('bad_args', 'export: revision needs a session', { method: 'export', data: { revision: p.revision } }));
+    }
+    return this.call('export', p, opts);
+  }
+  /**
+   * `breakdown` (feature `breakdown`) of output `stat` (e.g. `Life`, `CombinedDPS`). `params`: `{actor?, build?,
+   * session?, revision?}`. A params object (`{stat, …}`) as the first argument is accepted.
+   */
+  // @spec CAP-11#7.2, CAP-11#5.3
+  breakdown(stat, params, opts) { return this._breakdownCall('breakdown', stat, params, opts); }
+  /**
+   * `breakdown_tree` (feature `breakdown`): CAP-08 Breakdown of `stat` as a tree with a stable `node_id` per
+   * entry, `label`, `value`, `children[]` and `source: {kind, ref}`. Same arguments as {@link breakdown}.
+   */
   // @spec CAP-11#5.3
-  breakdownTree(params, opts) { return this.call('breakdown_tree', params, opts); }
+  breakdownTree(stat, params, opts) { return this._breakdownCall('breakdown_tree', stat, params, opts); }
+  // @spec CAP-11#5.3, CAP-11#9
+  _breakdownCall(method, stat, params, opts) {
+    if (isPlainObject(stat)) return this.call(method, stat, params);
+    if (typeof stat !== 'string' || !stat) {
+      return Promise.reject(new Pob2Error('bad_args', `${method} needs a stat name such as "Life"`, { method, data: { stat } }));
+    }
+    const a = buildArgs(undefined, typeof params === 'string' ? { build: params } : params, opts);
+    return this.call(method, { ...a.params, stat }, a.opts);
+  }
   /** `config_schema`: the ConfigSchema options (CAP-10 §5); `params` may filter (section, keyword, build). */
   // @spec CAP-11#7.2
   configSchema(params = {}, opts) { return this.call('config_schema', params, opts); }
@@ -805,18 +871,61 @@ export class Pob2Client {
 
   // @spec CAP-11#5.3
   heatmap(params, opts) { return this.call('heatmap', params, opts); }
-  // @spec CAP-11#5.3
-  sessionOpen(build, opts) { return this.call('session_open', { build }, opts); }
-  // @spec CAP-11#5.3
-  sessionApply(params, opts) { return this.call('session_apply', params, opts); }
-  // @spec CAP-11#5.3
-  sessionUndo(session, opts) { return this.call('session_undo', { session }, opts); }
-  // @spec CAP-11#5.3
-  sessionRedo(session, opts) { return this.call('session_redo', { session }, opts); }
-  // @spec CAP-11#5.3
-  sessionDiff(params, opts) { return this.call('session_diff', params, opts); }
-  // @spec CAP-11#5.3
-  sessionCommit(session, opts) { return this.call('session_commit', { session }, opts); }
+  /** `session_open` (feature `edit_session`) on `build` (default: the last build) → `{session, revision: 0, snapshot_id}`. */
+  // @spec CAP-11#5.3, CAP-13#6.4
+  sessionOpen(build, opts) {
+    return this.call('session_open', isPlainObject(build) ? { ...build } : buildParams(build), opts);
+  }
+  /**
+   * `session_apply`: apply CAP-09 `edits` on top of `baseRevision`. A `baseRevision` other than the session's
+   * current revision is answered with `conflict` by the server; `null`/`undefined` uses the latest revision this
+   * client has seen for the session (`latestRevision`). A params object (`{session, base_revision, edits}`) as the
+   * first argument is accepted.
+   */
+  // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.4
+  sessionApply(session, baseRevision, edits, opts) {
+    if (isPlainObject(session)) return this.call('session_apply', session, baseRevision);
+    const bad = checkSession(session, 'session_apply');
+    if (bad) return Promise.reject(bad);
+    const base = baseRevision === undefined || baseRevision === null ? this.latestRevision(session) : baseRevision;
+    if (!isRevision(base)) {
+      return Promise.reject(new Pob2Error('bad_args', `session_apply needs a base revision (integer >= 0), got ${JSON.stringify(base ?? null)}`,
+        { method: 'session_apply', data: { session, base_revision: base ?? null } }));
+    }
+    if (!Array.isArray(edits) || !edits.length || !edits.every(isPlainObject)) {
+      return Promise.reject(new Pob2Error('bad_args', 'session_apply needs a non-empty list of edit objects', { method: 'session_apply', data: { edits } }));
+    }
+    return this.call('session_apply', { session, base_revision: base, edits: [...edits] }, opts);
+  }
+  /** `session_undo`: move the session pointer back one revision → `{revision, snapshot_id}`. */
+  // @spec CAP-11#5.3, CAP-13#6.4
+  sessionUndo(session, opts) { return this._sessionCall('session_undo', session, opts); }
+  /** `session_redo`: move the session pointer forward one revision → `{revision, snapshot_id}`. */
+  // @spec CAP-11#5.3, CAP-13#6.4
+  sessionRedo(session, opts) { return this._sessionCall('session_redo', session, opts); }
+  /**
+   * `session_diff` between revisions `from` and `to` → `{edits[], build_diff, output_deltas}`. A params object
+   * (`{session, from, to}`) as the first argument is accepted.
+   */
+  // @spec CAP-11#5.3, CAP-13#6.4
+  sessionDiff(session, from, to, opts) {
+    if (isPlainObject(session)) return this.call('session_diff', session, from);
+    const bad = checkSession(session, 'session_diff');
+    if (bad) return Promise.reject(bad);
+    if (!isRevision(from) || !isRevision(to)) {
+      return Promise.reject(new Pob2Error('bad_args', 'session_diff needs revisions from and to (integers >= 0)', { method: 'session_diff', data: { from, to } }));
+    }
+    return this.call('session_diff', { session, from, to }, opts);
+  }
+  /** `session_commit`: publish the current revision as the build's Snapshot → `{build_id, snapshot_id}`. */
+  // @spec CAP-11#5.3, CAP-13#6.4
+  sessionCommit(session, opts) { return this._sessionCall('session_commit', session, opts); }
+  // @spec CAP-11#5.3, CAP-11#9
+  _sessionCall(method, session, opts) {
+    if (isPlainObject(session)) return this.call(method, session, opts);
+    const bad = checkSession(session, method);
+    return bad ? Promise.reject(bad) : this.call(method, { session }, opts);
+  }
 
   /** WebSocket only: `snapshot_changed` notifications arrive via `on('snapshot_changed', fn)`. */
   // @spec CAP-11#5.3, CAP-11#9
@@ -863,6 +972,44 @@ function buildArgs(build, params, opts) {
 function checkMode(mode, method) {
   if (mode === undefined || mode === 0 || mode === 1 || mode === 2) return null;
   return new Pob2Error('bad_args', `${method}: mode must be 0, 1 or 2, got ${JSON.stringify(mode)}`, { method, data: { mode } });
+}
+
+/** A plain `{…}` object (not an array or null): the params-object call form. */
+// @spec CAP-11#7.2
+function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+
+/** A pack node id: a non-negative integer, or its decimal string. */
+// @spec CAP-11#7.2
+function isNodeId(v) { return (Number.isInteger(v) && v >= 0) || (typeof v === 'string' && /^\d+$/.test(v)); }
+
+/** A session revision: a non-negative integer. */
+// @spec CAP-11#5.3
+function isRevision(v) { return Number.isInteger(v) && v >= 0; }
+
+/** `set_fulldps` groups: 1-based indices, `"all"` or `"none"` (CAP-11 §7.2); rejected locally, nothing is sent. */
+// @spec CAP-11#7.2, CAP-11#9
+function checkFullDpsGroups(groups, method) {
+  if (groups === 'all' || groups === 'none') return null;
+  if (Array.isArray(groups) && groups.every((g) => Number.isInteger(g) && g >= 1)) return null;
+  return new Pob2Error('bad_args', `${method}: groups must be 1-based group indices, "all" or "none", got ${JSON.stringify(groups ?? null)}`,
+    { method, data: { groups: groups ?? null } });
+}
+
+/** Edit-session id must be a non-empty string (CAP-11 §5.3); rejected locally, nothing is sent. */
+// @spec CAP-11#5.3, CAP-11#9
+function checkSession(session, method) {
+  if (typeof session === 'string' && session) return null;
+  return new Pob2Error('bad_args', `${method} needs a session id`, { method, data: { session: session ?? null } });
+}
+
+/**
+ * One CAP-09 `Edit` for `session_apply` / `hover_delta`: `{kind, ...fields}`, e.g.
+ * `makeEdit('add_nodes', {ids: [13, 14], mode: 0})` or `makeEdit('set_fulldps', {groups: [1, 4]})`.
+ */
+// @spec CAP-11#5.3, CAP-13#6.4
+export function makeEdit(kind, fields = {}) {
+  if (typeof kind !== 'string' || !kind) throw new Pob2Error('bad_args', 'makeEdit needs an edit kind such as "add_nodes"');
+  return { kind, ...(fields ?? {}) };
 }
 
 // ---- CAP-12 §12 ParityReport validation ------------------------------------

@@ -1,0 +1,95 @@
+{
+  "id": "p5_03_ehp_armour_evasion_block_deflect",
+  "log": [
+    {
+      "op": "base",
+      "steps": 11
+    },
+    {
+      "id": 7721,
+      "mode": 0,
+      "name": "Relentless",
+      "op": "alloc"
+    },
+    {
+      "id": 27726,
+      "mode": 0,
+      "name": "Armour",
+      "op": "alloc"
+    },
+    {
+      "id": 32416,
+      "mode": 0,
+      "name": "Sturdy Metal",
+      "op": "alloc"
+    },
+    {
+      "id": 18629,
+      "mode": 0,
+      "name": "Block",
+      "op": "alloc"
+    },
+    {
+      "id": 64327,
+      "mode": 0,
+      "name": "Defender's Resolve",
+      "op": "alloc"
+    },
+    {
+      "base": "Iron Cuirass",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Wooden Club",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Splintered Tower Shield",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "base": "Laced Boots",
+      "id": 4,
+      "op": "item",
+      "slot": "Boots"
+    },
+    {
+      "base": "Riveted Mitts",
+      "id": 5,
+      "op": "item",
+      "slot": "Gloves"
+    },
+    {
+      "base": "Soldier Greathelm",
+      "id": 6,
+      "op": "item",
+      "slot": "Helmet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Boneshatter",
+          "quality": 0
+        }
+      ],
+      "label": "Boneshatter",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Boneshatter"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "5002f9ddc16e5a362da9735ea7793a17f8a3b3d2249845a508915540b6480bc2"
+}

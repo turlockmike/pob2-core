@@ -1,8 +1,10 @@
 //! The calculation side of the CLI and server (CAP-11 §6.4, §5.3; CAP-08): the mod parser rules
 //! (`parser-rules.json`) and config rules (`config-rules.json`) shipped beside the Data Pack, the
 //! decoded game data, the skill catalog and one parsed tree context per tree version, plus the
-//! builders of the Phase 2 `summary` (pools, defences and the main skill's offence / ailments),
-//! the `config_schema` / `config_get` results and the Phase 1 `inspect` item facts.
+//! builders of the Phase 2 `summary` (pools, defences and the main skill's offence / ailments,
+//! plus the Phase 5 EHP / maximum hit taken and Full DPS roll-up), the Phase 5 `breakdown` /
+//! `breakdown_tree` converters, the `config_schema` / `config_get` results and the Phase 1
+//! `inspect` item facts.
 //!
 //! Loading the rules and parsing a tree takes seconds, so nothing here runs at engine boot:
 //! [`CalcData::shared`] loads on first use and caches process-wide by `(rules dir, pack hash)`,
@@ -13,8 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use pob2_calc::breakdown as bd;
 use pob2_calc::config::{import_quest_rewards, ConfigContext, ConfigOption, ConfigOverrides, OptionType};
 use pob2_calc::inspect::{item_details, unparsed_line_count, ItemDetail};
+use pob2_calc::{FullDpsOptions, FullDpsResult, FullDpsSelection};
 use pob2_calc::{evaluate_build_phase1, evaluate_build_phase2, BuildEvaluation, BuildOptions, GameData, Phase2Evaluation, Phase2Options, SkillCatalog, TreeData};
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{BuildDoc, ConfigValue};
@@ -147,6 +151,25 @@ impl CalcData {
         let cat = self.catalog(pack)?;
         Ok(evaluate_build_phase2(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
     }
+
+    /// Full DPS of `doc` (`calcs.calcFullDPS`): every selected socket group's active skills
+    /// evaluated as their own pass and merged in list order ([`pob2_calc::evaluate_full_dps`]).
+    // @spec CAP-08#6.6, CAP-08#6.8, CAP-11#6.4
+    pub fn evaluate_full_dps(&self, pack: &Pack, doc: &BuildDoc, opts: &FullDpsOptions) -> Result<FullDpsResult, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(pob2_calc::evaluate_full_dps(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
+    }
+
+    /// Breakdown of `stat` for `actor` (`player` default, `minion`) on one Phase 2 evaluation of
+    /// `doc` ([`pob2_calc::breakdown::breakdown`]): the formula tree with its CAP-03 rows and
+    /// provenance.
+    // @spec CAP-08#4, CAP-08#6.7, CAP-11#5.3
+    pub fn evaluate_breakdown(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> Result<bd::BreakdownEval, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(bd::breakdown(pack, &self.game, &self.parser, &tree, &cat, doc, opts, stat, actor))
+    }
 }
 
 /// v0 `--config k=v` coercion: `true` / `false`, numbers, else the string.
@@ -200,15 +223,16 @@ pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObjec
 
 /// The `summary.player` keys of a query: exactly `fields` when given, else the v0 keys
 /// ([`SUMMARY_PLAYER_KEYS`]) followed by the remaining offence / ailment keys
-/// ([`SUMMARY_OFFENCE_KEYS`]) and the remaining Phase 3 reservation / recovery / charge keys
-/// ([`SUMMARY_PHASE3_KEYS`]), each key once.
-// @spec CAP-11#6.4, CAP-11#6.5, CAP-06#6.6
+/// ([`SUMMARY_OFFENCE_KEYS`]), the remaining Phase 3 reservation / recovery / charge keys
+/// ([`SUMMARY_PHASE3_KEYS`]) and the remaining Phase 5 EHP / max-hit / Full DPS keys
+/// ([`SUMMARY_PHASE5_KEYS`]), each key once.
+// @spec CAP-11#6.4, CAP-11#6.5, CAP-06#6.6, CAP-08#6.6
 pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
     match &p.fields {
         Some(f) => f.clone(),
         None => {
             let mut keys: Vec<String> = Vec::new();
-            for k in SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter()).chain(SUMMARY_PHASE3_KEYS.iter()) {
+            for k in SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter()).chain(SUMMARY_PHASE3_KEYS.iter()).chain(SUMMARY_PHASE5_KEYS.iter()) {
                 if !keys.iter().any(|x| x == k) {
                     keys.push((*k).to_owned());
                 }
@@ -269,19 +293,35 @@ pub fn minion_summary(e2: &Phase2Evaluation, diagnostics: &mut Vec<Diagnostic>) 
 }
 
 /// The CAP-11 §6.4 `summary` of a query. `player` holds the Phase 2 outputs ([`summary_keys`]):
-/// pools, defences and attributes plus the main skill's offence and ailments (`e2`); `e1` (the
-/// Phase 1 evaluation of the same query) supplies the item and tree lines behind
-/// `unparsed_count`. A requested `fields` key the engine does not produce is reported as
-/// `output.field_unknown`; absent v0 keys (Full DPS, …) as one `calc.output_unavailable` info.
-/// A non-finite value is `null` with `output.non_finite`.
-// @spec CAP-11#6.4, CAP-11#6.3, CAP-11#6.5, CAP-08#5, CAP-08#8
+/// pools, defences (EHP, maximum hit taken) and attributes plus the main skill's offence and
+/// ailments (`e2`); `e1` (the Phase 1 evaluation of the same query) supplies the item and tree
+/// lines behind `unparsed_count`. `full` (the Full DPS roll-up, when the query selects groups or
+/// the build flags any) supplies `FullDPS` / `FullDotDPS` and the `fullDPS` rows. A requested
+/// `fields` key the engine does not produce is reported as `output.field_unknown`; absent v0
+/// keys as one `calc.output_unavailable` info. A non-finite value is `null` with
+/// `output.non_finite`.
+// @spec CAP-11#6.4, CAP-11#6.3, CAP-11#6.5, CAP-08#5, CAP-08#8, CAP-08#6.6
 #[allow(clippy::too_many_arguments)]
-pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail], build: BuildSummaryRef, identity: Identity, pack_hash: &str, p: &SummaryParams) -> SummaryResult {
+pub fn summary(
+    e1: &BuildEvaluation,
+    e2: &Phase2Evaluation,
+    items: &[ItemDetail],
+    build: BuildSummaryRef,
+    identity: Identity,
+    pack_hash: &str,
+    p: &SummaryParams,
+    full: Option<&FullDpsResult>,
+) -> SummaryResult {
     let mut diagnostics = e2.diagnostics.clone();
     let mut player = BTreeMap::new();
     let mut missing = Vec::new();
+    let value_of = |k: &str| match (k, full) {
+        ("FullDPS", Some(f)) => Some(f.full_dps),
+        ("FullDotDPS", Some(f)) => Some(f.full_dot_dps),
+        _ => e2.output(k),
+    };
     for k in summary_keys(p) {
-        match e2.output(&k) {
+        match value_of(&k) {
             Some(v) if v.is_finite() => {
                 player.insert(k, Some(v));
             }
@@ -301,9 +341,14 @@ pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]
             Diagnostic::info("calc.output_unavailable", "CAP-08", "summary", format!("{} v0 player keys are not produced by this engine", missing.len())).with_data(json!({ "keys": missing })),
         );
     }
-    if p.fulldps.is_some() {
-        diagnostics.push(Diagnostic::info("calc.output_unavailable", "CAP-08", "fullDPS", "Full DPS rows are not computed by this engine; fulldps is ignored"));
+    if let Some(f) = full {
+        for d in &f.diagnostics {
+            if !diagnostics.iter().any(|x| x.code == d.code && x.subject == d.subject && x.message == d.message) {
+                diagnostics.push(d.clone());
+            }
+        }
     }
+    let full_dps = full.map(|f| full_dps_rows(f).iter().map(|r| serde_json::to_value(r).unwrap_or(Value::Null)).collect());
     let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
     let unsupported_hooks = e2.unsupported_hooks();
@@ -314,13 +359,225 @@ pub fn summary(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]
         build,
         player,
         minion,
-        full_dps: None,
+        full_dps,
         infernal_legion_ignite_dps,
         unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
         config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },
         diagnostics,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Full DPS (CAP-11 §6.4, §7.2; CAP-08 §6.6)
+// ---------------------------------------------------------------------------
+
+/// A JSON Full DPS selector (`summary.fulldps`): `"all"`, `"none"`, an array of 1-based group
+/// indices (numbers or digit strings) or a comma-separated string of them; `bad_args` otherwise.
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-08#6.6
+pub fn fulldps_selection(v: &Value) -> Result<FullDpsSelection, ErrorObject> {
+    let bad = || ErrorObject::bad_args(format!("fulldps must be \"all\", \"none\" or 1-based group indices, got {v}"));
+    let index = |x: &Value| -> Result<u32, ErrorObject> {
+        let n = match x {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) => s.trim().parse::<u64>().ok(),
+            _ => None,
+        };
+        n.filter(|n| (1..=u64::from(u32::MAX)).contains(n)).map(|n| n as u32).ok_or_else(bad)
+    };
+    match v {
+        Value::String(s) if s.trim().eq_ignore_ascii_case("all") => Ok(FullDpsSelection::All),
+        Value::String(s) if s.trim().eq_ignore_ascii_case("none") => Ok(FullDpsSelection::None),
+        Value::String(s) => s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| index(&json!(x))).collect::<Result<Vec<_>, _>>().map(FullDpsSelection::Groups),
+        Value::Array(a) => a.iter().map(index).collect::<Result<Vec<_>, _>>().map(FullDpsSelection::Groups),
+        _ => Err(bad()),
+    }
+}
+
+/// `not_found` when a selected group index is not a socket group of `doc`.
+// @spec CAP-11#7.2, CAP-11#9
+pub fn check_fulldps_groups(doc: &BuildDoc, sel: &FullDpsSelection) -> Result<(), ErrorObject> {
+    let n = doc.groups().len() as u32;
+    match sel {
+        FullDpsSelection::Groups(g) => match g.iter().find(|i| **i == 0 || **i > n) {
+            Some(i) => Err(ErrorObject::not_found(format!("no socket group {i}")).with_data(json!({ "group": i, "groups": n }))),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+/// The Full DPS selection of a summary query: `fulldps` when given, else the build's own
+/// `includeInFullDPS` flags when any group sets one, else `None` (Full DPS is not computed).
+// @spec CAP-11#6.4, CAP-08#6.6
+pub fn summary_fulldps(doc: &BuildDoc, p: &SummaryParams) -> Result<Option<FullDpsSelection>, ErrorObject> {
+    match &p.fulldps {
+        Some(v) => {
+            let sel = fulldps_selection(v)?;
+            check_fulldps_groups(doc, &sel)?;
+            Ok(Some(sel))
+        }
+        None if doc.groups().iter().any(|g| g.include_in_full_dps) => Ok(Some(FullDpsSelection::Saved)),
+        None => Ok(None),
+    }
+}
+
+/// Display label of a non-stacking ailment output key (`IgniteDPS` → `Ignite`).
+// @spec CAP-08#6.6
+fn ailment_label(key: &str) -> String {
+    let base = key.strip_suffix("DPS").unwrap_or(key);
+    let mut out = String::new();
+    for (i, c) in base.chars().enumerate() {
+        if i > 0 && c.is_ascii_uppercase() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `summary.fullDPS` rows of a Full DPS result (`fullDPS.skills` of `calcs.calcFullDPS`): one row
+/// per pass actor, then the derived roll-ups (`Best <Ailment> DPS` with its source, `Full Impale
+/// DPS`, `Full Decay DPS`, `Full DoT DPS`), ordered by DPS descending (stable; `null` last).
+// @spec CAP-11#6.4, CAP-08#6.6
+pub fn full_dps_rows(r: &FullDpsResult) -> Vec<FullDpsRow> {
+    let finite = |v: f64| v.is_finite().then_some(v);
+    let mut rows: Vec<FullDpsRow> = r
+        .skills
+        .iter()
+        .map(|s| FullDpsRow {
+            group: Some(s.group),
+            name: s.name.clone(),
+            dps: finite(s.dps),
+            count: Some(s.count),
+            source: Some(s.source.clone()),
+            skill_part: s.skill_part.clone().filter(|p| !p.is_empty()),
+            is_minion: s.is_minion.then_some(true),
+            is_derived: s.is_derived.then_some(true),
+        })
+        .collect();
+    let derived = |name: String, dps: f64, source: Option<String>| FullDpsRow { name, dps: finite(dps), count: Some(1.0), source, is_derived: Some(true), ..Default::default() };
+    for key in pob2_calc::fulldps::BEST_AILMENTS {
+        if let Some(b) = r.best_ailments.get(key) {
+            rows.push(derived(format!("Best {} DPS", ailment_label(key)), b.dps, Some(b.source.clone())));
+        }
+    }
+    for (name, v) in [("Full Impale DPS", r.impale_dps), ("Full Decay DPS", r.decay_dps), ("Full DoT DPS", r.dot_dps)] {
+        if v > 0.0 {
+            rows.push(derived(name.to_owned(), v, None));
+        }
+    }
+    rows.sort_by(|a, b| b.dps.unwrap_or(f64::NEG_INFINITY).total_cmp(&a.dps.unwrap_or(f64::NEG_INFINITY)));
+    rows
+}
+
+// ---------------------------------------------------------------------------
+// breakdown / breakdown_tree (CAP-11 §5.3; CAP-08 §4, §6.7)
+// ---------------------------------------------------------------------------
+
+/// Wire form of a breakdown source.
+// @spec CAP-11#5.3, CAP-08#6.7
+pub fn breakdown_source(s: &bd::BreakdownSource) -> BreakdownSource {
+    let kind = match s.kind {
+        bd::BreakdownSourceKind::TreeNode => BreakdownSourceKind::TreeNode,
+        bd::BreakdownSourceKind::Item => BreakdownSourceKind::Item,
+        bd::BreakdownSourceKind::Rune => BreakdownSourceKind::Rune,
+        bd::BreakdownSourceKind::Gem => BreakdownSourceKind::Gem,
+        bd::BreakdownSourceKind::Config => BreakdownSourceKind::Config,
+        bd::BreakdownSourceKind::Base => BreakdownSourceKind::Base,
+        bd::BreakdownSourceKind::Buff => BreakdownSourceKind::Buff,
+        bd::BreakdownSourceKind::Derived => BreakdownSourceKind::Derived,
+    };
+    BreakdownSource { kind, ref_id: s.ref_id.clone(), label: s.label.clone() }
+}
+
+/// Wire form of a breakdown row; a non-finite value is `null`.
+// @spec CAP-11#5.3, CAP-08#4
+pub fn breakdown_row(r: &bd::BreakdownRow) -> BreakdownRow {
+    BreakdownRow { value: r.value.filter(|v| v.is_finite()), mod_text: r.mod_text.clone(), mod_type: r.mod_type.clone(), source: r.source.as_ref().map(breakdown_source), label: r.label.clone() }
+}
+
+/// Wire form of one multiplier bucket (absent / `null` / value / rows kept apart).
+// @spec CAP-08#4
+fn bucket(b: &Option<Option<bd::BucketValue>>) -> Option<Option<BucketValue>> {
+    b.as_ref().map(|inner| {
+        inner.as_ref().and_then(|v| match v {
+            bd::BucketValue::Value(x) if x.is_finite() => Some(BucketValue::Value(*x)),
+            bd::BucketValue::Value(_) => None,
+            bd::BucketValue::Rows(rows) => Some(BucketValue::Rows(rows.iter().map(breakdown_row).collect())),
+        })
+    })
+}
+
+/// Wire form of the CAP-08 multiplier buckets.
+// @spec CAP-08#4
+pub fn breakdown_buckets(b: &bd::BreakdownBuckets) -> BreakdownBuckets {
+    BreakdownBuckets { base: bucket(&b.base), inc: bucket(&b.inc), more: bucket(&b.more), override_val: bucket(&b.override_val), flags: b.flags.clone() }
+}
+
+/// Wire form of a breakdown node and its children (recursively); non-finite values are `null`.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_node(n: &bd::BreakdownNode) -> BreakdownTreeNode {
+    BreakdownTreeNode {
+        node_id: n.node_id.clone(),
+        label: n.label.clone(),
+        value: n.value.filter(|v| v.is_finite()),
+        key: n.key.clone(),
+        formula: n.formula.clone(),
+        inputs: n.inputs.as_ref().map(|i| i.iter().map(|x| BreakdownInput { name: x.name.clone(), value: x.value.filter(|v| v.is_finite()) }).collect()),
+        buckets: n.buckets.as_ref().map(breakdown_buckets),
+        rows: n.rows.as_ref().map(|r| r.iter().map(breakdown_row).collect()),
+        source: n.source.as_ref().map(breakdown_source),
+        children: n.children.as_ref().map(|c| c.iter().map(breakdown_node).collect()),
+    }
+}
+
+/// The root of a breakdown, or `bad_args` with `calc.output_unavailable` when the key is not
+/// produced for the actor / main skill.
+// @spec CAP-11#5.3, CAP-11#9, CAP-08#4
+fn breakdown_root(e: &bd::BreakdownEval) -> Result<&bd::BreakdownNode, ErrorObject> {
+    e.root.as_ref().ok_or_else(|| {
+        let msg = format!("{} is not produced for the {} actor of this evaluation", e.stat, e.actor);
+        ErrorObject::bad_args(msg.clone()).with_data(json!({ "stat": e.stat, "actor": e.actor, "diagnostic": Diagnostic::warning("calc.output_unavailable", "CAP-08", e.stat.clone(), msg) }))
+    })
+}
+
+/// `breakdown_tree` result of a breakdown evaluation.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_tree_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownTreeResult, ErrorObject> {
+    let root = breakdown_node(breakdown_root(e)?);
+    Ok(BreakdownTreeResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        stat: e.stat.clone(),
+        actor: Some(e.actor.clone()),
+        value: e.value.filter(|v| v.is_finite()),
+        root,
+        diagnostics: e.diagnostics.clone(),
+    })
+}
+
+/// `breakdown` result (the flat root, children kept) of a breakdown evaluation.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownResult, ErrorObject> {
+    let r = breakdown_node(breakdown_root(e)?);
+    Ok(BreakdownResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        stat: Some(e.stat.clone()),
+        actor: Some(e.actor.clone()),
+        key: r.key,
+        value: e.value.filter(|v| v.is_finite()),
+        formula: r.formula,
+        inputs: r.inputs,
+        buckets: r.buckets,
+        rows: r.rows,
+        source: r.source,
+        children: r.children,
+        diagnostics: e.diagnostics.clone(),
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -1055,7 +1055,7 @@ fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &GrantedEffe
         let tr = translate_stats(cat, set, &st, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected);
         unmapped.extend(tr.unmapped);
         hooks.extend(tr.hooks);
-        db.add_list(tr.mods);
+        db.add_list(relabel_global_stat_map(tr.mods, &eff.id));
         db.add_list(set.base_mods.iter().cloned());
     }
     if let Some(sel) = selected_set {
@@ -1066,10 +1066,32 @@ fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &GrantedEffe
             let st = stats_of(j);
             let tr = translate_stats(cat, set, &st, db, MergeOptions { only_globals: true, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected);
             hooks.extend(tr.hooks);
-            db.add_list(tr.mods);
+            db.add_list(relabel_global_stat_map(tr.mods, &eff.id));
             db.add_list(set.base_mods.iter().filter(|m| crate::gem::is_global_mod(m)).cloned());
         }
     }
+}
+
+/// Global `SkillStatMap` mods are sourced `Skill:<grantedEffect.id>` of the merging effect
+/// (`mergeStatSet` adds every translated mod with the effect's source), on the outer mod and
+/// on a wrapped `{ mod = … }` payload.
+// @spec CAP-06#6.5
+fn relabel_global_stat_map(mods: Vec<Mod>, effect_id: &str) -> Vec<Mod> {
+    const GLOBAL: &str = "Skill:SkillStatMap";
+    let src = format!("Skill:{effect_id}");
+    mods.into_iter()
+        .map(|mut m| {
+            if m.source_label.as_deref() == Some(GLOBAL) {
+                m.source_label = Some(src.clone());
+            }
+            if let ModValue::List(ListPayload::Wrapped { inner, .. }) = &mut m.value {
+                if inner.source_label.as_deref() == Some(GLOBAL) {
+                    inner.source_label = Some(src.clone());
+                }
+            }
+            m
+        })
+        .collect()
 }
 
 /// `getWeaponFlags`: weapon mod flags (or `None` with the type info when the skill's weapon

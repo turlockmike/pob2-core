@@ -563,12 +563,12 @@ pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
             if m.tags.is_empty() {
                 if let ModValue::List(ListPayload::Wrapped { inner, fields }) = &m.value {
                     if type_ok(fields) {
-                        out.push((**inner).clone());
+                        out.push(inherit_source((**inner).clone(), m));
                     }
                 }
             } else if let Some(ModValue::List(ListPayload::Wrapped { inner, fields })) = db.eval_mod(m, q) {
                 if type_ok(&fields) {
-                    out.push(*inner);
+                    out.push(inherit_source(*inner, m));
                 }
             }
         }
@@ -582,6 +582,16 @@ pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
 // @spec CAP-07#6.3
 pub fn add_minion_modifiers(db: &mut ModDB<'_>, payloads: &[Mod]) {
     db.add_list(payloads.iter().cloned());
+}
+
+/// `modLib.setSource` also stamps the wrapped `value.mod`: a payload without its own source
+/// carries the outer mod's (e.g. a jewel's `Item:<slot>:<name>`).
+// @spec CAP-07#6.3
+fn inherit_source(mut inner: Mod, outer: &Mod) -> Mod {
+    if inner.source_label.as_deref().is_none_or(str::is_empty) {
+        inner.source_label = outer.source_label.clone();
+    }
+    inner
 }
 
 /// `MinionModifier` payloads inside a plain mod list (`modList:List(skillCfg, …)` over a list

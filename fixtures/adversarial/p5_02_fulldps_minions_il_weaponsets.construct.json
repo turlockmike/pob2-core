@@ -1,0 +1,134 @@
+{
+  "id": "p5_02_fulldps_minions_il_weaponsets",
+  "log": [
+    {
+      "op": "base",
+      "steps": 4
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Rattling Sceptre",
+      "id": 2,
+      "op": "item",
+      "slot": "Weapon 1 Swap"
+    },
+    {
+      "base": "Tattered Robe",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 4,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Warrior",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion I",
+          "quality": 0
+        }
+      ],
+      "label": "IL I Warriors",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Brute",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Infernal Legion II",
+          "quality": 0
+        }
+      ],
+      "label": "IL II Brutes",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spectre: Lightless Moray",
+          "quality": 0
+        }
+      ],
+      "label": "Moray Spectre",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Skeletal Reaver",
+          "quality": 0
+        }
+      ],
+      "label": "Reavers Set II",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 0
+        }
+      ],
+      "label": "Spark Set II",
+      "op": "group"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Fireball",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Ignite II",
+          "quality": 0
+        },
+        {
+          "level": 1,
+          "nameSpec": "Searing Flame I",
+          "quality": 0
+        }
+      ],
+      "label": "Fireball Ignite",
+      "op": "group"
+    },
+    {
+      "group": 3,
+      "labels": [
+        "",
+        "",
+        "IL I Warriors",
+        "IL II Brutes",
+        "Moray Spectre",
+        "Reavers Set II",
+        "Spark Set II",
+        "Fireball Ignite"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "0b6b4f65d82990a767c6ae53ccde82ffc6765957e2d089c9d558d1d426b2c0dc"
+}

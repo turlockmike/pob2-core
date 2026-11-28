@@ -6,9 +6,15 @@
 //! the Phase 2 methods (`summary` offence, `set_main`, `evaluate`, `config_schema`, `config_get`)
 //! use the calculation data of [`crate::calc`], loaded on first use (never at boot) from the rule
 //! files beside the pack; [`Engine::warm_up`] starts that load on a background thread.
+//!
+//! Phase 5 adds Full DPS to `summary`, the mutations `set_fulldps` / `allocate` / `deallocate`,
+//! `breakdown` / `breakdown_tree`, `export` and the edit sessions of [`crate::sessions`]
+//! (`session_open` … `session_commit`). Every read method accepts `session` (+ optional
+//! `revision`) to read an edit-session revision instead of the committed build.
 
 use crate::calc::{self, CalcData};
-use pob2_calc::{BuildOptions, Phase2Options};
+use crate::sessions::{self, SessionRev, Sessions};
+use pob2_calc::{BuildOptions, FullDpsOptions, Phase2Options};
 use pob2_data::Pack;
 use pob2_model::BuildDoc;
 use pob2_sdk::*;
@@ -22,21 +28,12 @@ use std::time::Instant;
 /// Methods the Phase 0 server answers in addition to [`PHASE0_METHODS`] (v0 `shutdown`).
 pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
 
-/// Known later-phase methods without a gating feature: calling them is `unsupported`, not
+/// Known later-phase methods this engine does not serve: calling them is `unsupported`, not
 /// `no_method` (CAP-11 §7.2).
-pub const LATER_METHODS: [&str; 11] = [
-    "set_fulldps",
-    "set_config",
-    "whatif",
-    "nodepower",
-    "allocate",
-    "deallocate",
-    "search",
-    "export",
-    "breakdown",
-    "breakdown_tree",
-    "upgrade",
-];
+pub const LATER_METHODS: [&str; 5] = ["set_config", "whatif", "nodepower", "search", "upgrade"];
+
+/// Upper bound of the worker threads one Full DPS evaluation uses.
+const MAX_FULL_DPS_THREADS: usize = 8;
 
 struct Build {
     id: String,
@@ -54,6 +51,7 @@ struct State {
     next_build: u64,
     next_snap: u64,
     last: Option<u64>,
+    sessions: Sessions,
 }
 
 impl State {
@@ -61,6 +59,39 @@ impl State {
     fn key_of(&self, id: &str) -> Option<u64> {
         self.builds.iter().find(|(_, b)| b.id == id).map(|(k, _)| *k)
     }
+
+    /// Key of `build` (default: the most recent build).
+    // @spec CAP-11#7.2, CAP-11#9
+    fn key(&self, build: Option<&str>) -> Result<u64, ErrorObject> {
+        match build {
+            Some(id) => self.key_of(id).ok_or_else(|| ErrorObject::not_found(format!("no build {id}"))),
+            None => self.last.ok_or_else(ErrorObject::no_build),
+        }
+    }
+}
+
+/// The optional edit-session target of a read method (`session`, `revision`).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct Target {
+    #[serde(default)]
+    session: Option<String>,
+    #[serde(default)]
+    revision: Option<u64>,
+}
+
+/// Extra per-query members of `breakdown` / `breakdown_tree` (main group, weapon set).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct BreakdownExtra {
+    #[serde(default)]
+    main: Option<Value>,
+    #[serde(default)]
+    weapon_set: Option<u8>,
+}
+
+/// `conflict` for a stale `base_revision`.
+// @spec CAP-11#5.3, CAP-11#9
+fn conflict(session: &str, base: u64, current: u64) -> ErrorObject {
+    ErrorObject::new(ErrorCode::Conflict, format!("base_revision {base} is not the current revision {current}")).with_data(json!({ "session": session, "base_revision": base, "current_revision": current }))
 }
 
 /// Engine configuration.
@@ -311,23 +342,22 @@ impl Engine {
             }
             "info" => {
                 let p: BuildParams = req.params_as()?;
-                self.with_build(p.build.as_deref(), |b| {
-                    to_value(&build::info_in(&b.doc, self.identity(b), b.load_ms, &self.pack))
-                })
+                let b = self.target(p.build.as_deref(), &req.params_as()?)?;
+                to_value(&build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack))
             }
             "inspect" => {
                 let p: BuildParams = req.params_as()?;
-                let b = self.build_ref(p.build.as_deref())?;
+                let b = self.target(p.build.as_deref(), &req.params_as()?)?;
                 to_value(&self.inspect(&b))
             }
             "summary" => {
                 let p: SummaryParams = req.params_as()?;
-                let b = self.build_ref(p.build.as_deref())?;
+                let b = self.target(p.build.as_deref(), &req.params_as()?)?;
                 to_value(&self.summary(&b, &p)?)
             }
             "evaluate" => {
                 let p: EvaluateParams = req.params_as()?;
-                let b = self.build_ref(p.summary.build.as_deref())?;
+                let b = self.target(p.summary.build.as_deref(), &req.params_as()?)?;
                 to_value(&self.summary(&b, &p.summary_params())?)
             }
             "set_main" => {
@@ -341,7 +371,7 @@ impl Engine {
             }
             "config_get" => {
                 let p: ConfigGetParams = req.params_as()?;
-                let b = self.build_ref(p.build.as_deref())?;
+                let b = self.target(p.build.as_deref(), &req.params_as()?)?;
                 let c = self.calc()?;
                 to_value(&calc::config_get(&c, &b.doc, &p, b.identity(), self.pack.pack_hash())?)
             }
@@ -353,17 +383,15 @@ impl Engine {
             "tree_state" => {
                 let p: TreeStateParams = req.params_as()?;
                 let mode = check_mode(p.mode, "tree_state")?;
-                no_session(p.session.as_deref())?;
-                let b = self.build_ref(p.build.as_deref())?;
+                let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
                 let t = self.effective_tree(&b)?;
                 to_value(&TreeStateResult::from_view(pob2_tree::tree_state(&t, mode), b.identity(), Some(self.pack.pack_hash())))
             }
             "node_detail" => {
                 let p: NodeDetailParams = req.params_as()?;
                 let mode = check_mode(p.mode, "node_detail")?;
-                no_session(p.session.as_deref())?;
                 let node = p.node.id().ok_or_else(|| ErrorObject::bad_args("node_detail: node must be a node id"))?;
-                let b = self.build_ref(p.build.as_deref())?;
+                let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
                 let t = self.effective_tree(&b)?;
                 let v = pob2_tree::node_detail(&t, node, mode).ok_or_else(|| {
                     let msg = format!("node {node} is not in tree {}", t.ctx.graph.version);
@@ -373,7 +401,54 @@ impl Engine {
             }
             "groups" => {
                 let p: BuildParams = req.params_as()?;
-                self.with_build(p.build.as_deref(), |b| to_value(&build::groups(&b.doc, self.identity(b), Some(self.pack.pack_hash()))))
+                let b = self.target(p.build.as_deref(), &req.params_as()?)?;
+                to_value(&build::groups(&b.doc, b.identity(), Some(self.pack.pack_hash())))
+            }
+            "set_fulldps" => {
+                let p: SetFullDpsParams = req.params_as()?;
+                let b = self.mutate(p.build.as_deref(), true, |doc| sessions::set_fulldps(doc, &p.groups))?;
+                to_value(&build::groups(&b.doc, b.identity(), Some(self.pack.pack_hash())))
+            }
+            "allocate" => {
+                let p: AllocateParams = req.params_as()?;
+                let b = self.mutate(p.build.as_deref(), false, |doc| sessions::allocate(doc, &self.pack, &p.ids, p.mode))?;
+                to_value(&build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack))
+            }
+            "deallocate" => {
+                let p: DeallocateParams = req.params_as()?;
+                let b = self.mutate(p.build.as_deref(), false, |doc| sessions::deallocate(doc, &self.pack, &p.ids))?;
+                to_value(&build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack))
+            }
+            "breakdown" | "breakdown_tree" => {
+                let p: BreakdownParams = req.params_as()?;
+                let x: BreakdownExtra = req.params_as()?;
+                let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
+                self.breakdown(&b, &p, &x, req.method == "breakdown_tree")
+            }
+            "export" => {
+                let p: ExportParams = req.params_as()?;
+                let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
+                to_value(&self.export(&b, p.format.unwrap_or_default()))
+            }
+            "session_open" => {
+                let p: SessionOpenParams = req.params_as()?;
+                to_value(&self.session_open(p.build.as_deref())?)
+            }
+            "session_apply" => {
+                let p: SessionApplyParams = req.params_as()?;
+                to_value(&self.session_apply(&p)?)
+            }
+            "session_undo" | "session_redo" => {
+                let p: SessionStepParams = req.params_as()?;
+                to_value(&self.session_step(&p.session, req.method == "session_undo")?)
+            }
+            "session_diff" => {
+                let p: SessionDiffParams = req.params_as()?;
+                to_value(&self.session_diff(&p)?)
+            }
+            "session_commit" => {
+                let p: SessionCommitParams = req.params_as()?;
+                to_value(&self.session_commit(&p.session)?)
             }
             "builds" => {
                 let _: EmptyParams = req.params_as()?;
@@ -394,6 +469,7 @@ impl Engine {
                 let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
                 let key = st.key_of(&p.build).ok_or_else(|| ErrorObject::not_found(format!("no build {}", p.build)))?;
                 st.builds.remove(&key);
+                st.sessions.map.retain(|_, s| s.build_id != p.build);
                 if st.last == Some(key) {
                     st.last = st.builds.keys().next_back().copied();
                 }
@@ -422,19 +498,244 @@ impl Engine {
             "shutdown" => Ok(json!({ "schema": SCHEMA, "bye": true, "diagnostics": [] })),
             m => match method_feature(m) {
                 Some(f) => Err(ErrorObject::unsupported(m, Some(f))),
-                None if LATER_METHODS.contains(&m) || m.starts_with("session_") => Err(ErrorObject::unsupported(m, None)),
+                None if LATER_METHODS.contains(&m) => Err(ErrorObject::unsupported(m, None)),
                 None => Err(ErrorObject::no_method(m)),
             },
         }
     }
 
-    /// `capabilities` for `transport`: Phase 0, 1 and 2 methods, the `tree_layout` feature, plus
-    /// `shutdown`.
+    /// `capabilities` for `transport`: Phase 0, 1, 2 and 5 methods, the `tree_layout`,
+    /// `breakdown`, `edit_session` and `export` features, plus `shutdown`.
     // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::phase2(&self.pack, transport);
-        caps.methods.extend(EXTRA_METHODS.iter().map(|m| (*m).to_owned()));
+        for f in PHASE5_FEATURES {
+            if !caps.features.iter().any(|x| x == f) {
+                caps.features.push(f.to_owned());
+            }
+        }
+        for m in PHASE5_METHODS.iter().chain(EXTRA_METHODS.iter()) {
+            if !caps.methods.iter().any(|x| x == m) {
+                caps.methods.push((*m).to_owned());
+            }
+        }
         caps
+    }
+
+    /// The build or edit-session revision a read method targets: `session` (+ `revision`,
+    /// default the current one) reads that revision; otherwise the committed `build`.
+    // @spec CAP-11#5.3, CAP-11#7.3, CAP-11#9
+    fn target(&self, build: Option<&str>, t: &Target) -> Result<BuildRef, ErrorObject> {
+        let Some(sid) = t.session.as_deref() else {
+            if t.revision.is_some() {
+                return Err(ErrorObject::bad_args("revision needs session"));
+            }
+            return self.build_ref(build);
+        };
+        let st = self.state.read().unwrap_or_else(|e| e.into_inner());
+        let s = st.sessions.get(sid)?;
+        if let Some(b) = build.filter(|b| *b != s.build_id) {
+            return Err(ErrorObject::bad_args(format!("session {sid} edits build {}, not {b}", s.build_id)));
+        }
+        let r = s.rev(t.revision)?;
+        let load_ms = st.key_of(&s.build_id).and_then(|k| st.builds.get(&k)).map(|b| b.load_ms).unwrap_or(0.0);
+        Ok(rev_ref(&s.build_id, sid, r, load_ms))
+    }
+
+    /// Publish a new Snapshot of `build` whose BuildDoc is the committed one changed by `f`
+    /// (CAP-11 §7.3: serialized under the state write lock; in-flight reads keep their
+    /// Snapshot). `keep_tree` shares the EffectiveTree when `f` cannot change the allocation.
+    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#5.5
+    fn mutate(&self, build: Option<&str>, keep_tree: bool, f: impl FnOnce(&mut BuildDoc) -> Result<(), ErrorObject>) -> Result<BuildRef, ErrorObject> {
+        let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let key = st.key(build)?;
+        let doc = st.builds.get(&key).map(|b| Arc::clone(&b.doc)).ok_or_else(ErrorObject::no_build)?;
+        let mut next = (*doc).clone();
+        f(&mut next)?;
+        st.next_snap += 1;
+        let snap = format!("s{}", st.next_snap);
+        let b = st.builds.get_mut(&key).ok_or_else(ErrorObject::no_build)?;
+        b.doc = Arc::new(next);
+        b.snapshot_id = snap;
+        if !keep_tree {
+            b.tree = Arc::new(OnceLock::new());
+        }
+        Ok(BuildRef { identity: Identity::build(b.id.clone(), b.snapshot_id.clone()), doc: Arc::clone(&b.doc), load_ms: b.load_ms, tree: Arc::clone(&b.tree) })
+    }
+
+    /// `breakdown` / `breakdown_tree` of `stat` on `b` with the query's main group, weapon set,
+    /// preset and config (never committed).
+    // @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7, CAP-10#6.7
+    fn breakdown(&self, b: &BuildRef, p: &BreakdownParams, x: &BreakdownExtra, tree: bool) -> Result<Value, ErrorObject> {
+        if p.stat.trim().is_empty() {
+            return Err(ErrorObject::bad_args("breakdown needs stat"));
+        }
+        if let Some(a) = p.actor.as_deref().filter(|a| !matches!(*a, "player" | "minion")) {
+            return Err(ErrorObject::bad_args(format!("actor must be player or minion, got {a:?}")));
+        }
+        if let Some(ws) = x.weapon_set.filter(|w| !(1..=2).contains(w)) {
+            return Err(ErrorObject::bad_args(format!("breakdown: weapon_set must be 1 or 2, got {ws}")));
+        }
+        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, ..Default::default() };
+        let overrides = calc::summary_overrides(&sp)?;
+        let main = calc::summary_main(&b.doc, &sp)?;
+        let c = self.calc()?;
+        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
+        let e = c.evaluate_breakdown(&self.pack, &b.doc, &opts, p.stat.trim(), p.actor.as_deref())?;
+        match tree {
+            true => to_value(&calc::breakdown_tree_result(&e, b.identity(), self.pack.pack_hash())?),
+            false => to_value(&calc::breakdown_result(&e, b.identity(), self.pack.pack_hash())?),
+        }
+    }
+
+    /// `export` of `b` as PoB2 XML or a share code.
+    // @spec CAP-11#6.2, CAP-11#7.2, CAP-02#7
+    fn export(&self, b: &BuildRef, format: ExportFormat) -> ExportResult {
+        let (xml, code) = match format {
+            ExportFormat::Xml => (Some(pob2_model::export_xml(&b.doc)), None),
+            ExportFormat::Code => (None, Some(pob2_model::export_code(&b.doc))),
+        };
+        ExportResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), identity: b.identity(), format: Some(format), xml, code, diagnostics: Vec::new() }
+    }
+
+    /// [`sessions::DELTA_STATS`] of a session revision (saved config, the revision's own main
+    /// group), computed once per revision.
+    // @spec CAP-11#5.3, CAP-09#5
+    fn rev_stats(&self, build_id: &str, sid: &str, r: &SessionRev) -> Result<BTreeMap<String, Option<f64>>, ErrorObject> {
+        if let Some(s) = r.stats.get() {
+            return Ok(s.clone());
+        }
+        let p = SummaryParams { fields: Some(sessions::DELTA_STATS.iter().map(|s| (*s).to_owned()).collect()), ..Default::default() };
+        let s = self.summary(&rev_ref(build_id, sid, r, 0.0), &p)?;
+        let stats: BTreeMap<String, Option<f64>> = sessions::DELTA_STATS.iter().map(|k| ((*k).to_owned(), s.player.get(*k).copied().flatten())).collect();
+        Ok(r.stats.get_or_init(|| stats).clone())
+    }
+
+    /// `session_open`: a new edit session whose revision 0 is `build`'s committed Snapshot.
+    // @spec CAP-11#5.3, CAP-11#7.3
+    pub fn session_open(&self, build: Option<&str>) -> Result<SessionOpenResult, ErrorObject> {
+        let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let key = st.key(build)?;
+        let b = st.builds.get(&key).ok_or_else(ErrorObject::no_build)?;
+        let (build_id, snapshot_id) = (b.id.clone(), b.snapshot_id.clone());
+        let base = SessionRev::new(0, snapshot_id.clone(), Arc::clone(&b.doc), Vec::new(), Arc::clone(&b.tree));
+        let session = st.sessions.open(build_id.clone(), base);
+        Ok(SessionOpenResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), session, revision: 0, snapshot_id, build_id: Some(build_id), diagnostics: Vec::new() })
+    }
+
+    /// `session_apply`: apply `edits` to a clone of the current revision (`conflict` unless
+    /// `base_revision` is current), append the result as the next revision (discarding the redo
+    /// tail; evicting past the history limit) and report the default-stat `summary_delta`.
+    // @spec CAP-11#5.3, CAP-09#3, CAP-09#5, CAP-11#9
+    pub fn session_apply(&self, p: &SessionApplyParams) -> Result<SessionApplyResult, ErrorObject> {
+        if p.edits.is_empty() {
+            return Err(ErrorObject::bad_args("session_apply needs edits"));
+        }
+        let (cur, build_id) = {
+            let st = self.state.read().unwrap_or_else(|e| e.into_inner());
+            let s = st.sessions.get(&p.session)?;
+            if p.base_revision != s.ptr {
+                return Err(conflict(&s.id, p.base_revision, s.ptr));
+            }
+            (s.current().share(), s.build_id.clone())
+        };
+        let mut doc = (*cur.doc).clone();
+        let mut diagnostics = sessions::apply_edits(&mut doc, &self.pack, &p.edits)?;
+        let next = {
+            let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+            let s = st.sessions.get_mut(&p.session)?;
+            if p.base_revision != s.ptr {
+                return Err(conflict(&s.id, p.base_revision, s.ptr));
+            }
+            let (r, evicted) = s.push(Arc::new(doc), p.edits.clone());
+            diagnostics.extend(evicted);
+            r.share()
+        };
+        let summary_delta = match (self.rev_stats(&build_id, &p.session, &cur), self.rev_stats(&build_id, &p.session, &next)) {
+            (Ok(a), Ok(z)) => Some(sessions::summary_delta(&a, &z)),
+            (Err(e), _) | (_, Err(e)) => {
+                diagnostics.push(pob2_data::Diagnostic::warning("cli.rules_unavailable", "CAP-11", "summary_delta", format!("summary_delta unavailable: {}", e.message)));
+                None
+            }
+        };
+        Ok(SessionApplyResult {
+            schema: SCHEMA.to_owned(),
+            pack_hash: Some(self.pack.pack_hash().to_owned()),
+            build_id: Some(build_id),
+            session: Some(p.session.clone()),
+            revision: next.revision,
+            snapshot_id: next.snapshot_id.clone(),
+            summary_delta,
+            diagnostics,
+        })
+    }
+
+    /// `session_undo` (`back`) / `session_redo`: move the revision pointer (`not_found` at either
+    /// end; `session.history_evicted` when undo reaches evicted history).
+    // @spec CAP-11#5.3, CAP-11#9
+    pub fn session_step(&self, session: &str, back: bool) -> Result<SessionRevisionResult, ErrorObject> {
+        let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let s = st.sessions.get_mut(session)?;
+        let build_id = s.build_id.clone();
+        let r = s.step(back)?;
+        Ok(SessionRevisionResult {
+            schema: SCHEMA.to_owned(),
+            pack_hash: Some(self.pack.pack_hash().to_owned()),
+            build_id: Some(build_id),
+            session: Some(session.to_owned()),
+            revision: r.revision,
+            snapshot_id: r.snapshot_id.clone(),
+            diagnostics: Vec::new(),
+        })
+    }
+
+    /// `session_diff(from, to)`: the edits between the revisions in application order, the
+    /// BuildDoc paths they change and the default-stat deltas.
+    // @spec CAP-11#5.3, CAP-09#5
+    pub fn session_diff(&self, p: &SessionDiffParams) -> Result<SessionDiffResult, ErrorObject> {
+        let (edits, from, to, build_id) = {
+            let st = self.state.read().unwrap_or_else(|e| e.into_inner());
+            let s = st.sessions.get(&p.session)?;
+            (s.edits_between(p.from, p.to)?, s.rev(Some(p.from))?.share(), s.rev(Some(p.to))?.share(), s.build_id.clone())
+        };
+        let before = self.rev_stats(&build_id, &p.session, &from)?;
+        let after = self.rev_stats(&build_id, &p.session, &to)?;
+        Ok(SessionDiffResult {
+            schema: SCHEMA.to_owned(),
+            pack_hash: Some(self.pack.pack_hash().to_owned()),
+            session: Some(p.session.clone()),
+            from: Some(p.from),
+            to: Some(p.to),
+            build_diff: sessions::build_diff(&edits),
+            edits,
+            output_deltas: sessions::output_deltas(&before, &after),
+            diagnostics: Vec::new(),
+        })
+    }
+
+    /// `session_commit`: atomically publish the session's current revision as its build's
+    /// committed BuildDoc under a new `snapshot_id` (`not_found` when the build was dropped).
+    // @spec CAP-11#5.3, CAP-11#7.3
+    pub fn session_commit(&self, session: &str) -> Result<SessionCommitResult, ErrorObject> {
+        let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let s = st.sessions.get(session)?;
+        let (r, build_id) = (s.current().share(), s.build_id.clone());
+        let key = st.key_of(&build_id).ok_or_else(|| ErrorObject::not_found(format!("no build {build_id}")))?;
+        st.next_snap += 1;
+        let snap = format!("s{}", st.next_snap);
+        let b = st.builds.get_mut(&key).ok_or_else(ErrorObject::no_build)?;
+        b.doc = Arc::clone(&r.doc);
+        b.tree = Arc::clone(&r.tree);
+        b.snapshot_id = snap.clone();
+        Ok(SessionCommitResult {
+            schema: SCHEMA.to_owned(),
+            pack_hash: Some(self.pack.pack_hash().to_owned()),
+            build_id,
+            snapshot_id: snap,
+            session: Some(session.to_owned()),
+            revision: Some(r.revision),
+            diagnostics: Vec::new(),
+        })
     }
 
     /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.
@@ -494,18 +795,27 @@ impl Engine {
     }
 
     /// The Phase 2 summary of one query: `main` picks the socket group (index or gem / label
-    /// substring), `preset` / `config` override the config, `weapon_set` the active set; the
-    /// build itself is never changed (CAP-10 §6.7).
-    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7, CAP-08#5
+    /// substring), `preset` / `config` override the config, `weapon_set` the active set,
+    /// `fulldps` (or the build's own Full DPS flags) selects the Full DPS groups; the build
+    /// itself is never changed (CAP-10 §6.7).
+    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7, CAP-08#5, CAP-08#6.6
     fn summary(&self, b: &BuildRef, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
         if let Some(ws) = p.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
         }
         let overrides = calc::summary_overrides(p)?;
         let main = calc::summary_main(&b.doc, p)?;
+        let selection = calc::summary_fulldps(&b.doc, p)?;
         let c = self.calc()?;
         let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() };
         let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
+        let full = match selection {
+            Some(selection) => {
+                let threads = (self.opts.workers.max(1) as usize).min(MAX_FULL_DPS_THREADS);
+                Some(c.evaluate_full_dps(&self.pack, &b.doc, &FullDpsOptions { build: bopts.clone(), selection, threads })?)
+            }
+            None => None,
+        };
         let e2 = c.evaluate_phase2(&self.pack, &b.doc, &Phase2Options { build: bopts, main_socket_group: Some(main), main_active_skill: None })?;
         let items = calc::items_of(&c, &b.doc, &e1);
         let info = build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack);
@@ -514,7 +824,7 @@ impl Engine {
             bref.main_socket_group = main;
             bref.main_skill = b.doc.groups().get(main as usize - 1).and_then(|g| g.gems.first()).map(|g| g.name_spec.clone());
         }
-        Ok(calc::summary(&e1, &e2, &items, bref, b.identity(), self.pack.pack_hash(), p))
+        Ok(calc::summary(&e1, &e2, &items, bref, b.identity(), self.pack.pack_hash(), p, full.as_ref()))
     }
 
     /// `set_main`: make `group` the main socket group of the build, publishing a new Snapshot
@@ -522,10 +832,7 @@ impl Engine {
     // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#5.5
     pub fn set_main(&self, build: Option<&str>, group: &GroupRef) -> Result<SetMainResult, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let key = match build {
-            Some(id) => st.key_of(id).ok_or_else(|| ErrorObject::not_found(format!("no build {id}")))?,
-            None => st.last.ok_or_else(ErrorObject::no_build)?,
-        };
+        let key = st.key(build)?;
         let doc = st.builds.get(&key).map(|b| Arc::clone(&b.doc)).ok_or_else(ErrorObject::no_build)?;
         let main = group.resolve(&doc)?;
         let mut next = (*doc).clone();
@@ -600,12 +907,14 @@ impl BuildRef {
     }
 }
 
-/// Edit sessions are not served yet: `session` ⇒ `unsupported` (feature `edit_session`).
-// @spec CAP-11#5.3, CAP-11#9
-fn no_session(session: Option<&str>) -> Result<(), ErrorObject> {
-    match session {
-        Some(_) => Err(ErrorObject::unsupported("session", Some("edit_session"))),
-        None => Ok(()),
+/// The read view of a session revision (identity carries `session` / `revision`).
+// @spec CAP-11#5.3, CAP-11#7.3
+fn rev_ref(build_id: &str, sid: &str, r: &SessionRev, load_ms: f64) -> BuildRef {
+    BuildRef {
+        identity: Identity { build_id: Some(build_id.to_owned()), snapshot_id: Some(r.snapshot_id.clone()), session: Some(sid.to_owned()), revision: Some(r.revision) },
+        doc: Arc::clone(&r.doc),
+        load_ms,
+        tree: Arc::clone(&r.tree),
     }
 }
 
@@ -636,8 +945,10 @@ mod tests {
         assert_eq!(e.call("ping", Value::Null).unwrap()["pong"], true);
         assert_eq!(e.call("info", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert!(caps["features"].as_array().unwrap().iter().any(|f| f == "tree_layout"));
-        let gated = e.call("breakdown", json!({})).unwrap_err();
-        assert_eq!((gated.code, gated.data.unwrap()["feature"].clone()), (ErrorCode::Unsupported, json!("breakdown")));
+        for f in PHASE5_FEATURES {
+            assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "{f}");
+        }
+        assert_eq!(e.call("breakdown", json!({ "stat": "Life" })).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("whatif", json!({})).unwrap_err().code, ErrorCode::Unsupported);
         assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({})).unwrap_err().code, ErrorCode::NoBuild);

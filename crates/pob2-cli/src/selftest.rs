@@ -103,7 +103,49 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     out.push(check("phase 2: moonlaif Frost Bomb (group 5) CombinedDPS 575.6031666666668 saved / 172.68095000000002 uber", phase2(pack, path)));
     out.push(check("phase 3: moonlaif Spirit 451 / reserved 219 / unreserved 232, per-group reservation, not over-reserved", phase3(pack, path)));
     out.push(check("phase 4: moonlaif PlagueBringer (group 4) / BogCorpse (group 8) minion Life, CombinedDPS and Infernal Legion IgniteDPS", phase4(pack, path)));
+    out.push(check("phase 5: moonlaif Full DPS {4, 8} 289312.36818375153, TotalEHP 30655.75203249933, PhysicalMaximumHitTaken 13987, Life breakdown 1747, XML export round trip", phase5(pack, path)));
     out
+}
+
+/// moonlaif Phase 5 anchors recorded by the PoB2 oracle (saved config): Full DPS of groups
+/// {4, 8}, `TotalEHP` and `PhysicalMaximumHitTaken`.
+pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249933, 13987.0);
+
+/// Phase 5 end-to-end: moonlaif's Full DPS over groups {4, 8} (rel 1e-9), `TotalEHP` (rel
+/// 1e-9) and `PhysicalMaximumHitTaken` (exact) match the oracle, the `Life` breakdown explains
+/// 1747, and the XML export re-imports to the same allocation, groups and Life.
+// @spec CAP-11#11, CAP-08#6.6, CAP-08#4, CAP-02#7
+fn phase5(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let (want_full, want_ehp, want_phys) = MOONLAIF_PHASE5;
+    let t0 = Instant::now();
+    let fopts = pob2_calc::FullDpsOptions { selection: pob2_calc::FullDpsSelection::Groups(vec![4, 8]), threads: 2, ..Default::default() };
+    let full = c.evaluate_full_dps(pack, &doc, &fopts).map_err(|e| json!({ "error": e }))?.full_dps;
+    let full_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let e = c.evaluate_phase2(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
+    let (ehp, phys) = (o("TotalEHP"), o("PhysicalMaximumHitTaken"));
+    let b = c.evaluate_breakdown(pack, &doc, &Default::default(), "Life", None).map_err(|e| json!({ "error": e }))?;
+    let life = b.value.unwrap_or(f64::NAN);
+    let rebuilt = b.root.as_ref().and_then(|r| r.reconstruct());
+    let xml = pob2_model::export_xml(&doc);
+    let back = pob2_model::import(&xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+    let back_life = c.evaluate(pack, &back, &Default::default()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
+    let round_trip = back.passives.nodes.keys().eq(doc.passives.nodes.keys()) && back.groups().len() == doc.groups().len() && back_life == 1747.0;
+    let d = json!({ "FullDPS_4_8": full, "TotalEHP": ehp, "PhysicalMaximumHitTaken": phys, "Life_breakdown": life, "Life_reconstructed": rebuilt,
+        "xml_bytes": xml.len(), "xml_round_trip": round_trip, "full_dps_ms": full_ms,
+        "expected": { "FullDPS_4_8": want_full, "TotalEHP": want_ehp, "PhysicalMaximumHitTaken": want_phys, "Life": 1747.0 } });
+    if close(full, want_full) && close(ehp, want_ehp) && phys == want_phys && life == 1747.0 && round_trip {
+        Ok(d)
+    } else {
+        Err(d)
+    }
 }
 
 /// moonlaif's main-skill minions recorded by the PoB2 oracle (saved config): `(group, minion

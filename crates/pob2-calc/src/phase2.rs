@@ -254,14 +254,14 @@ pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut Mo
 
 /// Skill options of an evaluation.
 // @spec CAP-06#5
-fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &ConfigContext) -> SkillOptions {
+pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &ConfigContext) -> SkillOptions {
     let enemy_distance = config.input.get("enemyDistance").or_else(|| config.placeholder.get("enemyDistance")).and_then(crate::config::as_num);
     SkillOptions { weapon_set: Some(weapon_set), main_socket_group: opts.main_socket_group, main_active_skill: opts.main_active_skill, enemy_distance, ..Default::default() }
 }
 
 /// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
 // @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
-fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8) -> (EffectiveTree, TreeInput, EquipmentState) {
+pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8) -> (EffectiveTree, TreeInput, EquipmentState) {
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
     let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
     let effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
@@ -282,6 +282,24 @@ fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData,
 // @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-06#6.1, CAP-06#6.6, CAP-10#6.4
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
+    run_phase2(pack, game, parser, tree, cat, doc, opts, None)
+}
+
+/// Read-only hooks into the final state of one Phase 2 evaluation (CAP-08 §6.7). Breakdown mode
+/// ([`crate::breakdown`]) tabulates its queries here; [`evaluate_build_phase2`] passes no probe,
+/// so the normal path neither allocates breakdown rows nor resolves source labels.
+pub(crate) trait Phase2Probe {
+    /// After the main skill's offence: the final player / enemy env and the resolved skill set.
+    fn player(&mut self, env: &Env<'_>, set: &SkillSet<'_>, config: &ConfigContext);
+    /// After the minion's offence (only when the main skill has a minion): the env with
+    /// `env.minion` set and the minion's skills (layered over the pre-offence minion ModDB).
+    fn minion(&mut self, env: &mut Env<'_>, skills: &[ActiveSkill<'_>]);
+}
+
+/// [`evaluate_build_phase2`] with an optional [`Phase2Probe`].
+// @spec CAP-08#5, CAP-08#6.7, CAP-08#10.8
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, mut probe: Option<&mut dyn Phase2Probe>) -> Phase2Evaluation {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
     let weapon_set = opts.build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, opts.main_socket_group)).clamp(1, 2);
     let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set);
@@ -326,6 +344,10 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
     env.minion_setups = minion_setups;
     env.main_minion = main_minion;
     perform(&mut env);
+    // Stage 20: `calcs.buildDefenceEstimations(env, env.player)` unless `skipEHP`.
+    if !opts.build.skip_ehp {
+        crate::ehp::build_defence_estimations(&mut env, &config);
+    }
     let mut set = resolve_skills(&cx, doc, &equipment, &env.player, &sopts);
 
     for s in set.skills.iter_mut() {
@@ -360,6 +382,9 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
         None => (OffenceResult::default(), None),
     };
     diagnostics.extend(off.diagnostics.iter().cloned());
+    if let Some(p) = probe.as_deref_mut() {
+        p.player(&env, &set, &config);
+    }
     // Minion offence (end of `calcs.perform`, after the player's): `createMinionSkills` from the
     // summoning main skill, then the minion's main skill and its Infernal Legion derived actor.
     let minion_skills = match set.main_skill {
@@ -368,6 +393,9 @@ pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, t
     };
     drop(set);
     let minion_off = minion_offence(&mut env, &config, cat, &minion_skills);
+    if let (Some(p), true) = (probe, env.minion.is_some()) {
+        p.minion(&mut env, &minion_skills);
+    }
     if let Some(o) = &minion_off {
         diagnostics.extend(o.main.diagnostics.iter().cloned());
         diagnostics.extend(o.infernal_legion.iter().flat_map(|il| il.diagnostics.iter().cloned()));

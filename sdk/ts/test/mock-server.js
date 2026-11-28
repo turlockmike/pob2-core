@@ -1,6 +1,6 @@
 // Tiny zero-dependency mock of the pob2 loopback HTTP + WebSocket server (CAP-11 §7.1) for SDK/UI tests.
 // Usage: const srv = await startMockServer({ features: [], handlers: {...} }); ... await srv.close();
-// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2]
+// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2] [--m2full]
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -210,6 +210,7 @@ export const M1_SUMMARY = {
     TotalEHP: 18234.567891234, Life: 1503, LifeUnreserved: 1503, Mana: 2211, ManaUnreserved: 1011, EnergyShield: 4021, Armour: 312,
     Evasion: 1207, Spirit: 245, PhysicalDamageReduction: 5.125, FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: -12,
     BlockChance: 0, SpellBlockChance: 12.5, EffectiveMovementSpeedMod: 1.1, Str: 67, Dex: 89, Int: 412,
+    PhysicalMaximumHitTaken: 6012.5, FireMaximumHitTaken: 21544, ColdMaximumHitTaken: 21544.125, LightningMaximumHitTaken: 20981.75, ChaosMaximumHitTaken: 4210.333333333333,
     TotalDPS: 575.60316666667, TotalDotDPS: 0, CombinedDPS: 575.60316666667, FullDPS: 12345.678, FullDotDPS: null,
   },
   minion: { type: 'RaisedSkeletonWarriors', Life: 4012.5, EnergyShield: 0, Armour: 1450, Evasion: 300, FireResist: 30, ColdResist: 30, LightningResist: 30, ChaosResist: 0, CombinedDPS: 1234.25 },
@@ -414,12 +415,310 @@ export const M2_HANDLERS = {
   },
 };
 
+// ---- CAP-13 M2 completion fixtures (opt in with startMockServer({ m2full: true }); implies m2) -------
+
+/** Methods an M2-complete server adds: Full DPS, allocation, breakdowns, export, edit sessions (CAP-11 §5.3, §7.2). */
+export const M2_FULL_METHODS = ['set_fulldps', 'allocate', 'deallocate', 'breakdown', 'breakdown_tree', 'export',
+  'session_open', 'session_apply', 'session_undo', 'session_redo', 'session_diff', 'session_commit'];
+/** Features an M2-complete server advertises (CAP-11 §5.2). */
+export const M2_FULL_FEATURES = ['tree_layout', 'breakdown', 'edit_session', 'export'];
+/** Default stats of `session_apply.summary_delta` / `session_diff.output_deltas` in the mock. */
+export const M2_FULL_DELTA_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life'];
+
+const BASE_ALLOCATED = new Set(m1TreeNodes(0).filter((n) => n.allocated).map((n) => n.id));
+const DEFAULT_FULLDPS = M2_GROUPS.filter((g) => g.includeInFullDPS).map((g) => g.index);
+
+// @spec CAP-11#5.3, CAP-13#6.4
+function buildDoc(b) {
+  return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8 };
+}
+
+// @spec CAP-11#5.3, CAP-13#6.4
+function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main }; }
+
+// @spec CAP-11#5.3
+function isAlloc(doc, id) { return doc.alloc.has(id) ? doc.alloc.get(id) : BASE_ALLOCATED.has(id); }
+
+// @spec CAP-11#5.3
+function allocatedIds(doc) {
+  return [...new Set([...BASE_ALLOCATED, ...doc.alloc.keys()])].filter((id) => isAlloc(doc, id)).sort((a, b) => a - b);
+}
+
+/** Resolve `{build?, session?, revision?}` → `{b, doc, ident}` or `{error}` (reads run on the named revision, CAP-11 §7.3). */
+// @spec CAP-11#7.3, CAP-11#5.3, CAP-11#9
+function target(p, ctx) {
+  if (p.session !== undefined && p.session !== null) {
+    const s = ctx.state.sessions?.get(p.session);
+    if (!s) return { error: { code: 'not_found', message: `no session ${p.session}` } };
+    const want = p.revision ?? s.ptr;
+    const r = s.revs.find((x) => x.revision === want);
+    if (!r) return { error: { code: 'not_found', message: `session ${s.id} has no revision ${want}`, data: { diagnostic: 'session.history_evicted' } } };
+    const b = ctx.state.builds.get(s.build);
+    return { b, doc: r.doc, ident: { build_id: b.id, snapshot_id: r.snapshot_id, session: s.id, revision: r.revision } };
+  }
+  const id = p.build ?? ctx.state.last;
+  const b = ctx.state.builds.get(id);
+  if (!b) return id ? { error: { code: 'not_found', message: `no build ${id}` } } : { error: { code: 'no_build', message: 'no build loaded' } };
+  return { b, doc: buildDoc(b), ident: { build_id: b.id, snapshot_id: b.snapshot_id } };
+}
+
+/** Mock Full DPS rows for the selected groups (fixture values; the mock plays the engine). */
+// @spec CAP-11#6.4
+function m2FullDpsRows(doc) {
+  const rows = [];
+  for (const g of M2_GROUPS) {
+    if (!doc.fulldps.has(g.index)) continue;
+    const dps = M2_OFFENCE[g.index]?.CombinedDPS ?? 0;
+    if (dps) rows.push({ name: g.label, part: '', dps, count: 1, source: g.label });
+    if (g.index === 1) rows.push({ name: 'Ignite', part: '', dps: 812.05, count: 1, source: 'Raise Spectre (Infernal Legion)' });
+  }
+  return rows;
+}
+
+// @spec CAP-11#6.4, CAP-13#6.4
+function m2FullSummary(t, preset, overrides) {
+  const s = m2Summary({ ...t.b, main: t.doc.main }, preset, overrides);
+  const rows = m2FullDpsRows(t.doc);
+  const added = allocatedIds(t.doc).length - BASE_ALLOCATED.size;
+  s.player.Life = 1503 + 12 * added;
+  s.player.FullDPS = rows.reduce((a, r) => a + r.dps, 0);
+  s.fullDPS = rows;
+  if (rows.some((r) => / \(Infernal Legion\)$/.test(r.source))) s.infernalLegionIgniteDPS = 812.05; else delete s.infernalLegionIgniteDPS;
+  s.build.allocatedNodes = 128 + added;
+  return { ...s, ...t.ident };
+}
+
+// @spec CAP-11#5.3, CAP-09#5
+function m2Delta(before, after) {
+  const delta = {}; const pct = {};
+  for (const k of M2_FULL_DELTA_STATS) {
+    const a = before.player[k]; const z = after.player[k];
+    delta[k] = typeof a === 'number' && typeof z === 'number' ? z - a : null;
+    pct[k] = typeof a === 'number' && typeof z === 'number' && a !== 0 ? ((z - a) / a) * 100 : null;
+  }
+  return { delta, pct };
+}
+
+/** Apply CAP-09 edits to a doc; returns an error object or null. */
+// @spec CAP-11#5.3, CAP-09#5, CAP-11#9
+function applyEdits(doc, edits) {
+  for (const e of edits) {
+    if (e?.kind === 'add_nodes' || e?.kind === 'remove_nodes') {
+      for (const id of e.ids ?? []) {
+        if (!M1_LAYOUT.nodes.some((n) => n.id === Number(id))) return { error: { code: 'bad_args', message: `node ${id} is not in tree 0_5`, data: { diagnostic: 'tree.unknown_node' } } };
+        doc.alloc.set(Number(id), e.kind === 'add_nodes');
+      }
+    } else if (e?.kind === 'set_fulldps') {
+      doc.fulldps = new Set(e.groups === 'all' ? M2_GROUPS.map((g) => g.index) : e.groups === 'none' ? [] : e.groups);
+    } else if (e?.kind === 'set_main') {
+      doc.main = Number(e.group);
+    } else if (e?.kind !== 'set_attribute_choice') {
+      return { error: { code: 'bad_args', message: `unknown edit ${JSON.stringify(e?.kind)}`, data: { diagnostic: 'session.unknown_edit' } } };
+    }
+  }
+  return null;
+}
+
+/** BuildDoc paths an edit changes (session_diff.build_diff). */
+// @spec CAP-11#5.3
+function editPaths(e) {
+  return { add_nodes: 'passives.hashes', remove_nodes: 'passives.hashes', set_fulldps: 'skills.fullDPS', set_main: 'skills.mainSocketGroup', set_attribute_choice: 'passives.attributeChoices' }[e.kind] ?? `edit.${e.kind}`;
+}
+
+/** The mock CAP-08 breakdown tree for `stat` of `actor` (fixture shape; values are not game math). */
+// @spec CAP-11#5.3, CAP-08#4
+function m2BreakdownTree(stat, actor, summary) {
+  const value = summary?.[actor]?.[stat];
+  if (stat === 'Life' && actor === 'player') {
+    return {
+      node_id: 'player.Life', label: 'Life', key: 'Life', value, formula: 'life.total',
+      inputs: [{ name: 'base', value: 1336 }, { name: 'inc', value: 12.5 }, { name: 'more', value: 1 }],
+      buckets: { base: 1336, inc: 12.5, more: 1, override: null }, source: { kind: 'derived', ref: 'Life' },
+      children: [
+        { node_id: 'player.Life/base', label: 'Base Life', value: 1336, key: 'Life', formula: 'sum.base',
+          rows: [
+            { value: 1216, mod: 'BASE Life (level 97)', source: { kind: 'base', ref: 'Witch' } },
+            { value: 80, mod: '+80 to maximum Life', source: { kind: 'item', ref: 'Helmet' } },
+            { value: 40, mod: '+40 to maximum Life', source: { kind: 'tree_node', ref: 12 } },
+          ],
+          children: [
+            { node_id: 'player.Life/base/item:Helmet', label: 'Doom Crown', value: 80, source: { kind: 'item', ref: 'Helmet' }, children: [] },
+            { node_id: 'player.Life/base/node:12', label: 'Arcane Focus', value: 40, source: { kind: 'tree_node', ref: 12 }, children: [] },
+          ] },
+        { node_id: 'player.Life/inc', label: 'Increased Life', value: 12.5, key: 'Life', formula: 'sum.inc',
+          rows: [
+            { value: 8, mod: '8% increased maximum Life', source: { kind: 'tree_node', ref: 10 } },
+            { value: 4.5, mod: '4.5% increased maximum Life', source: { kind: 'gem', ref: { group: 1, index: 1 } } },
+          ],
+          children: [
+            { node_id: 'player.Life/inc/node:10', label: 'Intelligence', value: 8, source: { kind: 'tree_node', ref: 10 }, children: [] },
+            { node_id: 'player.Life/inc/gem:1:1', label: 'Infernal Legion', value: 4.5, source: { kind: 'gem', ref: { group: 1, index: 1 } }, children: [] },
+            { node_id: 'player.Life/inc/config:usePowerCharges', label: 'Power Charges (config)', value: 0, source: { kind: 'config', ref: 'usePowerCharges' }, children: [] },
+          ] },
+      ],
+    };
+  }
+  if (value === undefined) return null;
+  return { node_id: `${actor}.${stat}`, label: stat, key: stat, value, formula: 'output', source: { kind: 'derived', ref: stat },
+    inputs: [{ name: stat, value }], children: [] };
+}
+
+/** M2-complete method implementations; `startMockServer({ m2full: true })` layers them over Phase 0 + M1 + M2. */
+export const M2_FULL_HANDLERS = {
+  groups: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    return { ...t.ident, groups: M2_GROUPS.map((g) => ({ ...g, gems: [...g.gems], includeInFullDPS: t.doc.fulldps.has(g.index), main: g.index === t.doc.main })) };
+  },
+  summary: (p, ctx) => { const t = target(p, ctx); return t.error ? t : presetError(p.preset) ?? m2FullSummary(t, p.preset, {}); },
+  evaluate: (p, ctx) => { const t = target(p, ctx); return t.error ? t : presetError(p.preset) ?? m2FullSummary(t, p.preset, p.overrides ?? p.config ?? {}); },
+  tree_state: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const r = M1_HANDLERS.tree_state({ ...p, build: t.b.id, session: undefined }, ctx);
+    r.nodes = r.nodes.map((n) => {
+      if (!t.doc.alloc.has(n.id)) return n;
+      if (t.doc.alloc.get(n.id)) return { ...n, allocated: true, weapon_set: 0, source: n.source ?? 'allocated', reachable: true, dist: 0, path_cost: 0 };
+      const { source: _s, attribute_choice: _a, ...rest } = n;
+      return { ...rest, allocated: false, weapon_set: 0, reachable: true, dist: 1, path_cost: 1 };
+    });
+    return { ...r, ...t.ident };
+  },
+  node_detail: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const d = m1NodeDetail(Number(p.node), p.mode ?? 0);
+    if (!d) return { error: { code: 'not_found', message: `no node ${p.node}`, data: { diagnostic: 'tree.unknown_node' } } };
+    const path = d.path.filter((id) => !isAlloc(t.doc, id));
+    const extra = d.id === 13 && isAlloc(t.doc, 14) ? [14] : [];
+    return { ...t.ident, ...d, path, path_cost: isAlloc(t.doc, d.id) ? 0 : path.length || d.path_cost,
+      orphans_if_removed: [...d.orphans_if_removed, ...extra].filter((id) => isAlloc(t.doc, id)) };
+  },
+  set_fulldps: (p, ctx) => withBuild(p, ctx, (b) => {
+    const g = p.groups;
+    if (!(g === 'all' || g === 'none' || (Array.isArray(g) && g.every((x) => Number.isInteger(x) && x >= 1)))) {
+      return { error: { code: 'bad_args', message: 'groups must be indices, "all" or "none"' } };
+    }
+    b.fulldps = g === 'all' ? M2_GROUPS.map((x) => x.index) : g === 'none' ? [] : [...g];
+    b.snapshot_id = `s${ctx.state.nextSnap++}`;
+    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_fulldps' });
+    return M2_FULL_HANDLERS.groups({ build: b.id }, ctx);
+  }),
+  allocate: (p, ctx) => m2Alloc(p, ctx, true),
+  deallocate: (p, ctx) => m2Alloc(p, ctx, false),
+  breakdown_tree: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    if (typeof p.stat !== 'string' || !p.stat) return { error: { code: 'bad_args', message: 'breakdown_tree needs stat' } };
+    const actor = p.actor ?? 'player';
+    const root = m2BreakdownTree(p.stat, actor, m2FullSummary(t));
+    if (!root) return { error: { code: 'bad_args', message: `unknown stat ${p.stat} for ${actor}`, data: { diagnostic: 'sweep.unknown_stat' } } };
+    return { ...t.ident, stat: p.stat, actor, value: root.value, root };
+  },
+  breakdown: (p, ctx) => {
+    const r = M2_FULL_HANDLERS.breakdown_tree(p, ctx);
+    if (r.error) return r;
+    const { children: _c, node_id: _n, label: _l, ...flat } = r.root;
+    return { ...flat, build_id: r.build_id, snapshot_id: r.snapshot_id, ...(r.session ? { session: r.session, revision: r.revision } : {}), stat: r.stat, actor: r.actor };
+  },
+  export: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const format = p.format ?? 'xml';
+    if (format !== 'xml' && format !== 'code') return { error: { code: 'bad_args', message: `unknown export format ${format}` } };
+    const xml = `<PathOfBuilding2>\n<Build className="Witch" ascendClassName="Lich" level="97" mainSocketGroup="${t.doc.main}"/>\n` +
+      `<Tree activeSpec="1"><Spec treeVersion="0_5" nodes="${allocatedIds(t.doc).join(',')}"/></Tree>\n` +
+      `<Skills fullDPS="${[...t.doc.fulldps].sort((a, b) => a - b).join(',')}"/>\n</PathOfBuilding2>\n`;
+    return { ...t.ident, format, ...(format === 'xml' ? { xml } : { code: Buffer.from(xml, 'utf8').toString('base64url') }) };
+  },
+  session_open: (p, ctx) => withBuild(p, ctx, (b) => {
+    if (!ctx.state.sessions) { ctx.state.sessions = new Map(); ctx.state.nextSession = 1; }
+    const id = `x${ctx.state.nextSession++}`;
+    const s = { id, build: b.id, ptr: 0, last: 0, revs: [{ revision: 0, snapshot_id: b.snapshot_id, doc: buildDoc(b), edits: [] }] };
+    ctx.state.sessions.set(id, s);
+    return { build_id: b.id, session: id, revision: 0, snapshot_id: b.snapshot_id };
+  }),
+  session_apply: (p, ctx) => withSession(p, ctx, (s) => {
+    if (p.base_revision !== s.ptr) {
+      return { error: { code: 'conflict', message: `base_revision ${p.base_revision} is not the current revision ${s.ptr}`, data: { session: s.id, base_revision: p.base_revision, current_revision: s.ptr } } };
+    }
+    if (!Array.isArray(p.edits) || !p.edits.length) return { error: { code: 'bad_args', message: 'session_apply needs edits' } };
+    const at = s.revs.findIndex((r) => r.revision === s.ptr);
+    const cur = s.revs[at];
+    const doc = cloneDoc(cur.doc);
+    const bad = applyEdits(doc, p.edits);
+    if (bad) return bad;
+    s.revs.splice(at + 1); // applying after an undo discards the redo tail
+    const revision = ++s.last;
+    const r = { revision, snapshot_id: `${s.id}r${revision}`, doc, edits: structuredClone(p.edits) };
+    s.revs.push(r);
+    s.ptr = revision;
+    const b = ctx.state.builds.get(s.build);
+    const delta = m2Delta(m2FullSummary({ b, doc: cur.doc, ident: {} }), m2FullSummary({ b, doc, ident: {} }));
+    return { build_id: b.id, session: s.id, revision, snapshot_id: r.snapshot_id, summary_delta: delta, diagnostics: [] };
+  }),
+  session_undo: (p, ctx) => withSession(p, ctx, (s) => m2Move(s, ctx, -1)),
+  session_redo: (p, ctx) => withSession(p, ctx, (s) => m2Move(s, ctx, 1)),
+  session_diff: (p, ctx) => withSession(p, ctx, (s) => {
+    const i = s.revs.findIndex((r) => r.revision === p.from);
+    const j = s.revs.findIndex((r) => r.revision === p.to);
+    if (i < 0 || j < 0) return { error: { code: 'not_found', message: `no revision ${i < 0 ? p.from : p.to} in session ${s.id}` } };
+    const span = i <= j ? s.revs.slice(i + 1, j + 1) : s.revs.slice(j + 1, i + 1).reverse();
+    const edits = span.flatMap((r) => r.edits);
+    const b = ctx.state.builds.get(s.build);
+    const before = m2FullSummary({ b, doc: s.revs[i].doc, ident: {} });
+    const after = m2FullSummary({ b, doc: s.revs[j].doc, ident: {} });
+    const d = m2Delta(before, after);
+    const output_deltas = Object.fromEntries(M2_FULL_DELTA_STATS.map((k) => [k, { from: before.player[k], to: after.player[k], delta: d.delta[k], pct: d.pct[k] }]));
+    return { session: s.id, from: p.from, to: p.to, edits, build_diff: [...new Set(edits.map(editPaths))].sort(), output_deltas };
+  }),
+  session_commit: (p, ctx) => withSession(p, ctx, (s) => {
+    const b = ctx.state.builds.get(s.build);
+    const r = s.revs.find((x) => x.revision === s.ptr);
+    b.alloc = [...r.doc.alloc]; b.fulldps = [...r.doc.fulldps]; b.main = r.doc.main;
+    b.snapshot_id = `s${ctx.state.nextSnap++}`;
+    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'session_commit' });
+    return { build_id: b.id, snapshot_id: b.snapshot_id, session: s.id, revision: s.ptr };
+  }),
+};
+
+// @spec CAP-11#5.3, CAP-11#9
+function withSession(p, ctx, fn) {
+  const s = ctx.state.sessions?.get(p.session);
+  return s ? fn(s) : { error: { code: 'not_found', message: `no session ${p.session}` } };
+}
+
+/** Undo (-1) / redo (+1): pointer move only (CAP-11 §5.3). */
+// @spec CAP-11#5.3, CAP-11#9
+function m2Move(s, ctx, step) {
+  const at = s.revs.findIndex((r) => r.revision === s.ptr);
+  const to = s.revs[at + step];
+  if (!to) return { error: { code: 'conflict', message: step < 0 ? 'nothing to undo' : 'nothing to redo', data: { session: s.id, revision: s.ptr } } };
+  s.ptr = to.revision;
+  return { build_id: s.build, session: s.id, revision: to.revision, snapshot_id: to.snapshot_id };
+}
+
+// @spec CAP-11#7.2, CAP-11#9
+function m2Alloc(p, ctx, on) {
+  return withBuild(p, ctx, (b) => {
+    const ids = Array.isArray(p.ids) ? p.ids : [];
+    if (!ids.length) return { error: { code: 'bad_args', message: 'ids required' } };
+    const doc = buildDoc(b);
+    const bad = applyEdits(doc, [{ kind: on ? 'add_nodes' : 'remove_nodes', ids }]);
+    if (bad) return bad;
+    b.alloc = [...doc.alloc];
+    b.snapshot_id = `s${ctx.state.nextSnap++}`;
+    return { ...buildInfo(b), allocatedNodes: 128 + allocatedIds(doc).length - BASE_ALLOCATED.size };
+  });
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
 
 /**
  * Start the mock. Options: token, features[], capabilities{} (patched into the capabilities result),
  * m1 (add the Phase 1 tree/summary methods, `tree_layout` feature and richer inspect), m2 (m1 plus
- * `set_main` / `evaluate` / `config_schema` / `config_get`, offence fields, presets and gem details),
+ * `set_main` / `evaluate` / `config_schema` / `config_get`, offence fields, presets and gem details), m2full (m2 plus
+ * Full DPS, allocate, breakdown_tree, export and edit sessions with the `breakdown` / `edit_session` / `export` features),
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
@@ -427,11 +726,13 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
+  if (opts.m2full) opts = { ...opts, m2: true };
   if (opts.m1 || opts.m2) {
-    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.extraMethods ?? [])];
-    opts = { ...opts, extraMethods: extra, features: opts.features ?? M1_FEATURES };
+    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.m2full ? M2_FULL_METHODS : []), ...(opts.extraMethods ?? [])];
+    opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
   }
-  const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}), ...(opts.handlers ?? {}) };
+  const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}),
+    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -561,6 +862,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     features: arg('--features') ? arg('--features').split(',').filter(Boolean) : undefined,
     m1: process.argv.includes('--m1'),
     m2: process.argv.includes('--m2'),
+    m2full: process.argv.includes('--m2full'),
     report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : undefined,
     fixtures,
   });

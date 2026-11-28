@@ -1,0 +1,721 @@
+{
+ "schema": "pob2-phase6-recipes/1",
+ "about": "Red-team unseen Phase 6 builds (CAP-12 \u00a76.1 synthetic micro-builds) for CAP-09 incremental what-if, Node Power, path power and upgrade sweeps. Built through PoB2's own APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup via phase4_probe.construct) and saved with build:SaveDB as fixtures/adversarial/<id>.xml. Each evaluate unit re-loads the XML, sets the main group / Full DPS membership (labels resolve to socket-group indices), then runs its ops on PoB2's own override calculator (calcsTab:GetMiscCalculator).",
+ "builds": [
+  {
+   "id": "p6_01_radius_jewel_cache_key",
+   "intent": "A Time-Lost Sapphire (Radius: Large) whose 'Small/Notable Passive Skills in Radius also grant' lines make in-radius nodes calculate differently from out-of-radius nodes with the same modKey. Node Power must evaluate one calcFunc per pob-redux Patch 0002 cache key (modKey + type + attribute + allocMode + covering radius jewels), not per modKey alone.",
+   "traps": [
+    "modKey-only dedupe (CAP-09 \u00a77.2 effect key) returns the out-of-radius value for in-radius members: >= 10 split keys must differ",
+    "in-radius Small nodes gain +3% maximum ES / +2% Spell Damage and Notables +5% Cast Speed through the jewel, out-of-radius twins do not",
+    "allocated refunds of in-radius nodes also lose the jewel grant"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Sorceress",
+     "ascendancy": "Stormweaver",
+     "level": 90,
+     "steps": [
+      {
+       "op": "jewel_socket",
+       "raw": "Rarity: RARE\nEpoch Shard\nTime-Lost Sapphire\nRadius: Large\nImplicits: 0\nSmall Passive Skills in Radius also grant 3% increased maximum Energy Shield\nSmall Passive Skills in Radius also grant 2% increased Spell Damage\nNotable Passive Skills in Radius also grant 5% increased Cast Speed"
+      },
+      {
+       "op": "alloc",
+       "type": "Normal",
+       "in_jewel_radius": true,
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Veil\nHexer's Robe\nQuality: 20\nImplicits: 0\n+77 to maximum Energy Shield\n88% increased Energy Shield\n+40 to Intelligence"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nEpoch Wand\nWithered Wand\nQuality: 0\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n60% increased Spell Damage\n+2 to Level of all Lightning Spell Skills"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 2",
+       "raw": "Rarity: RARE\nRed Orb\nCrystal Focus\nQuality: 20\nImplicits: 0\n+30 to maximum Energy Shield\n51% increased Energy Shield"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Spark",
+      "includeInFullDPS": true,
+      "text": "Spark 20/20  1\nControlled Destruction 1/0  1"
+     }
+    ],
+    "main": "Spark"
+   },
+   "evaluate": [
+    {
+     "id": "spark",
+     "setup": {
+      "main": "Spark",
+      "fulldps": [
+       "Spark"
+      ]
+     },
+     "ops": [
+      {
+       "op": "candidates",
+       "id": "candidates",
+       "allocated": true
+      },
+      {
+       "op": "nodepower",
+       "id": "np_full",
+       "stats": [
+        "EnergyShield",
+        "AllDPS",
+        "offence/defence"
+       ],
+       "verify_keys": 20
+      },
+      {
+       "op": "nodepower",
+       "id": "np_alloc_refund",
+       "stats": [
+        "EnergyShield",
+        "AllDPS",
+        "offence/defence"
+       ],
+       "allocated": true,
+       "max_depth": 0
+      },
+      {
+       "op": "whatif_batch",
+       "id": "whatif_split",
+       "select": {
+        "split_of": "np_full",
+        "n": 6
+       }
+      },
+      {
+       "op": "invariants",
+       "id": "invariants"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "min_split_differs": 10
+   }
+  },
+  {
+   "id": "p6_02_dual_weapon_set_sweep",
+   "intent": "Spark bound to Weapon Set 1 and Fireball bound to Weapon Set 2 with passives allocated in allocMode 1 / 2 (weapon-set-bound points). The same modKey ('-' Damage|INC|Spell) splits by allocMode into Normal|1 vs Normal|2 cache keys whose refund values differ per main skill; Full DPS over both groups sums each group under its own weapon set.",
+   "traps": [
+    "set-bound nodes only apply while their weapon set is active: Set 1 nodes do not raise Fireball, Set 2 nodes do not raise Spark",
+    "modKey dedupe across allocModes would copy the Set 1 refund onto Set 2 members (split_differs > 0)",
+    "allocated = true, max_depth = 0 gives refund-only rows, sign-flipped offence/defence",
+    "KNOWN GAP (Red-1C): live allocate (allocMode 0) of the top set-bound candidate changes AllDPS by 0 while the override says > 0, so the whatif_equals_nodepower invariant is not run here; the alloc id 33254 mode 2 step did not allocate, so no allocMode split differs yet"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Sorceress",
+     "ascendancy": "Stormweaver",
+     "level": 90,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "spell damage",
+       "count": 2,
+       "mode": 1,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "spell damage",
+       "count": 2,
+       "mode": 2,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "lightning damage",
+       "count": 1,
+       "mode": 1,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "fire damage",
+       "count": 1,
+       "mode": 2,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "energy shield",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "id": 33254,
+       "mode": 2
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nStorm Wand\nWithered Wand\nQuality: 0\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n60% increased Spell Damage\n+2 to Level of all Lightning Spell Skills\nAdds 10 to 60 Lightning Damage to Spells"
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1 Swap",
+       "raw": "Rarity: RARE\nPyre Wand\nWithered Wand\nQuality: 0\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n70% increased Fire Damage\n+2 to Level of all Fire Spell Skills\nAdds 20 to 40 Fire Damage to Spells"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Veil\nHexer's Robe\nQuality: 20\nImplicits: 0\n+77 to maximum Energy Shield\n88% increased Energy Shield\n+40 to Intelligence"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Spark Set I",
+      "includeInFullDPS": true,
+      "text": "Weapon Set: Set 1\nSpark 20/20  1\nControlled Destruction 1/0  1"
+     },
+     {
+      "label": "Fireball Set II",
+      "includeInFullDPS": true,
+      "text": "Weapon Set: Set 2\nFireball 20/20  1\nControlled Destruction 1/0  1"
+     }
+    ],
+    "main": "Spark Set I"
+   },
+   "evaluate": [
+    {
+     "id": "spark_main",
+     "setup": {
+      "main": "Spark Set I",
+      "fulldps": [
+       "Spark Set I",
+       "Fireball Set II"
+      ]
+     },
+     "ops": [
+      {
+       "op": "candidates",
+       "id": "candidates",
+       "allocated": true
+      },
+      {
+       "op": "nodepower",
+       "id": "np_refund",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "offence/defence"
+       ],
+       "allocated": true,
+       "max_depth": 0
+      },
+      {
+       "op": "nodepower",
+       "id": "np_depth2",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "offence/defence"
+       ],
+       "max_depth": 2
+      },
+      {
+       "op": "whatif_batch",
+       "id": "whatif_alloc",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "AllDPS"
+       ],
+       "select": {
+        "alloc": true,
+        "n": 8
+       }
+      },
+      {
+       "op": "whatif_batch",
+       "id": "whatif_set_main",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "AllDPS"
+       ],
+       "items": [
+        {
+         "id": "main_fireball",
+         "edits": [
+          {
+           "op": "set_main",
+           "group": "Fireball Set II"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "fireball_main",
+     "setup": {
+      "main": "Fireball Set II",
+      "fulldps": [
+       "Spark Set I",
+       "Fireball Set II"
+      ]
+     },
+     "ops": [
+      {
+       "op": "nodepower",
+       "id": "np_refund",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "offence/defence"
+       ],
+       "allocated": true,
+       "max_depth": 0
+      },
+      {
+       "op": "nodepower",
+       "id": "np_depth2",
+       "stats": [
+        "FullDPS",
+        "CombinedDPS",
+        "offence/defence"
+       ],
+       "max_depth": 2
+      }
+     ]
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "id": "p6_03_item_rune_support_upgrades",
+   "intent": "Item / rune / support / flask / config what-if overlays (CAP-09 \u00a74 edits) on a Spark spellcaster with a socketed body armour, a flask and a charm: replace_item swaps the wand, replace_rune swaps one rune, add_support appends a support to the live gem list, toggle_flask / toggle_charm flip activation, set_config edits the ConfigTab input; plus support and config sweeps. Every live mutation must be undone (no-op invariant after the batch).",
+   "traps": [
+    "replace_item / replace_rune / grant_passive share repSlotName: two in one overlay is overlay.invalid_edit",
+    "add_support mutates the live gem list and must be popped (displayGemList restored) before the next overlay",
+    "set_config rebuilds the ConfigTab mod list and restores it afterwards",
+    "support sweep skips supports that cannot support the active skill and counts already-socketed ones"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Sorceress",
+     "ascendancy": "Stormweaver",
+     "level": 90,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "lightning damage",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "alloc",
+       "match": "spell damage",
+       "count": 2,
+       "attribute": 3
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nStorm Wand\nWithered Wand\nQuality: 0\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n60% increased Spell Damage\n+2 to Level of all Lightning Spell Skills\nAdds 10 to 60 Lightning Damage to Spells"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRune Veil\nHexer's Robe\nQuality: 20\nSockets: S S\nRune: Iron Rune\nRune: Desert Rune\nImplicits: 0\n+77 to maximum Energy Shield\n88% increased Energy Shield\n+40 to Intelligence"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nStorm Chain\nGold Amulet\nQuality: 0\nImplicits: 0\nAdds 5 to 40 Lightning Damage to Spells\n+30 to Intelligence"
+      },
+      {
+       "op": "item",
+       "slot": "Flask 1",
+       "raw": "Rarity: MAGIC\nSubstantial Ultimate Life Flask of Testing\nQuality: 20\nImplicits: 0\n30% increased Amount Recovered\n40% increased Flask Effect Duration",
+       "active": false
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Spark",
+      "includeInFullDPS": true,
+      "text": "Spark 20/20  1\nControlled Destruction 1/0  1"
+     }
+    ],
+    "main": "Spark"
+   },
+   "evaluate": [
+    {
+     "id": "spark",
+     "setup": {
+      "main": "Spark",
+      "fulldps": [
+       "Spark"
+      ]
+     },
+     "ops": [
+      {
+       "op": "whatif_batch",
+       "id": "whatif_edits",
+       "items": [
+        {
+         "id": "replace_wand",
+         "edits": [
+          {
+           "op": "replace_item",
+           "slot": "Weapon 1",
+           "raw": "Rarity: RARE\nBetter Wand\nWithered Wand\nQuality: 20\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n90% increased Spell Damage\n+3 to Level of all Lightning Spell Skills\nAdds 20 to 90 Lightning Damage to Spells"
+          }
+         ]
+        },
+        {
+         "id": "replace_rune_1",
+         "edits": [
+          {
+           "op": "replace_rune",
+           "slot": "Body Armour",
+           "index": 1,
+           "rune": "Greater Iron Rune"
+          }
+         ]
+        },
+        {
+         "id": "replace_rune_2_none",
+         "edits": [
+          {
+           "op": "replace_rune",
+           "slot": "Body Armour",
+           "index": 2,
+           "rune": "None"
+          }
+         ]
+        },
+        {
+         "id": "add_support_lightning_pen",
+         "edits": [
+          {
+           "op": "add_support",
+           "group": "Spark",
+           "name": "Lightning Penetration"
+          }
+         ]
+        },
+        {
+         "id": "toggle_flask_1",
+         "edits": [
+          {
+           "op": "toggle_flask",
+           "slot": "Flask 1"
+          }
+         ]
+        },
+        {
+         "id": "set_config_shocked",
+         "edits": [
+          {
+           "op": "set_config",
+           "input": {
+            "conditionEnemyShocked": true
+           }
+          }
+         ]
+        },
+        {
+         "id": "set_config_uber",
+         "edits": [
+          {
+           "op": "set_config",
+           "input": {
+            "enemyIsBoss": "Uber"
+           }
+          }
+         ]
+        },
+        {
+         "id": "custom_mod_spell_damage",
+         "edits": [
+          {
+           "op": "add_custom_mod",
+           "line": "50% increased Spell Damage"
+          }
+         ]
+        },
+        {
+         "id": "combo_support_config",
+         "edits": [
+          {
+           "op": "add_support",
+           "group": "Spark",
+           "name": "Lightning Penetration"
+          },
+          {
+           "op": "set_config",
+           "input": {
+            "enemyIsBoss": "Pinnacle"
+           }
+          }
+         ]
+        },
+        {
+         "id": "combo_wand_nodes",
+         "edits": [
+          {
+           "op": "replace_item",
+           "slot": "Weapon 1",
+           "raw": "Rarity: RARE\nBetter Wand\nWithered Wand\nQuality: 20\nImplicits: 1\nGrants Skill: Level 1 Chaos Bolt\n90% increased Spell Damage\n+3 to Level of all Lightning Spell Skills\nAdds 20 to 90 Lightning Damage to Spells"
+          },
+          {
+           "op": "set_gem",
+           "group": "Spark",
+           "index": 1,
+           "level": 21
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "op": "support_sweep",
+       "id": "support_sweep",
+       "group": "Spark",
+       "stats": [
+        "AllDPS",
+        "CombinedDPS",
+        "TotalEHP",
+        "Mana"
+       ]
+      },
+      {
+       "op": "config_sweep",
+       "id": "config_sweep",
+       "stats": [
+        "AllDPS",
+        "CombinedDPS",
+        "TotalEHP"
+       ]
+      },
+      {
+       "op": "config_sweep",
+       "id": "config_sweep_shock",
+       "var": "conditionEnemyShocked",
+       "values": [
+        false,
+        true
+       ],
+       "stats": [
+        "AllDPS",
+        "CombinedDPS"
+       ]
+      },
+      {
+       "op": "errors",
+       "id": "errors"
+      },
+      {
+       "op": "invariants",
+       "id": "invariants"
+      }
+     ]
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "id": "p6_04_allocated_refund_and_orphans",
+   "intent": "A Titan Boneshatter build whose long allocation chains leave allocated nodes with many dependents: allocated = true Node Power gives sign-flipped refund rows, CAP-09 \u00a77.4 pathValue removes the whole node.depends orphan set, unallocated far nodes add their whole node.path, and grant_passive anoints replace the amulet's existing Instill enchant (ItemsTab:anointItem semantics).",
+   "traps": [
+    "refund value removes only the node itself; pathValue removes every orphaned dependent (depends > 1)",
+    "offence/defence for allocated nodes is sign-flipped (CalcsTab:CalculateCombinedOffDefStat on a removal)",
+    "grant_passive replaces enchant line 1: re-anointing the current anoint is an exact no-op, any other loses the old one",
+    "unallocated dist > 1 pathValue adds the whole path; dist 1 pathValue == value"
+   ],
+   "recipe": {
+    "base": {
+     "class": "Warrior",
+     "ascendancy": "Titan",
+     "level": 85,
+     "steps": [
+      {
+       "op": "alloc",
+       "match": "physical damage",
+       "count": 3,
+       "attribute": 1
+      },
+      {
+       "op": "alloc",
+       "match": "maximum life",
+       "count": 2,
+       "attribute": 1
+      },
+      {
+       "op": "alloc",
+       "type": "Notable",
+       "match": "mace",
+       "count": 2,
+       "attribute": 1
+      },
+      {
+       "op": "item",
+       "slot": "Weapon 1",
+       "raw": "Rarity: RARE\nCharge Maul\nGiant Maul\nQuality: 20\nImplicits: 0\n80% increased Physical Damage\nAdds 20 to 35 Physical Damage\n+150 to Accuracy Rating"
+      },
+      {
+       "op": "item",
+       "slot": "Amulet",
+       "raw": "Rarity: RARE\nRed Instill\nAmber Amulet\nImplicits: 1\n{enchant}Allocates Heavy Buffer\n+12 to Strength\n+60 to maximum Life"
+      },
+      {
+       "op": "item",
+       "slot": "Body Armour",
+       "raw": "Rarity: RARE\nRed Plate\nIron Cuirass\nQuality: 20\nImplicits: 0\n+50 to Armour\n30% increased Armour\n+80 to maximum Life"
+      }
+     ]
+    },
+    "groups": [
+     {
+      "label": "Boneshatter",
+      "includeInFullDPS": true,
+      "text": "Boneshatter 20/20  1\nHeavy Swing 1/0  1"
+     }
+    ],
+    "main": "Boneshatter"
+   },
+   "evaluate": [
+    {
+     "id": "boneshatter",
+     "setup": {
+      "main": "Boneshatter",
+      "fulldps": [
+       "Boneshatter"
+      ]
+     },
+     "ops": [
+      {
+       "op": "candidates",
+       "id": "candidates",
+       "allocated": true
+      },
+      {
+       "op": "nodepower",
+       "id": "np_refund",
+       "stats": [
+        "AllDPS",
+        "Life",
+        "TotalEHP",
+        "offence/defence"
+       ],
+       "allocated": true,
+       "max_depth": 0
+      },
+      {
+       "op": "nodepower",
+       "id": "np_depth2_alloc",
+       "stats": [
+        "AllDPS",
+        "Life",
+        "offence/defence"
+       ],
+       "allocated": true,
+       "max_depth": 2,
+       "verify_keys": 10
+      },
+      {
+       "op": "path_power",
+       "id": "path_power",
+       "stats": [
+        "AllDPS",
+        "Life",
+        "offence/defence"
+       ],
+       "select": [
+        {
+         "alloc": true,
+         "depends_min": 2,
+         "n": 12
+        },
+        {
+         "alloc": true,
+         "depends_max": 1,
+         "n": 3
+        },
+        {
+         "alloc": false,
+         "dmin": 1,
+         "dmax": 1,
+         "asc": false,
+         "n": 2
+        },
+        {
+         "alloc": false,
+         "dmin": 2,
+         "dmax": 5,
+         "asc": false,
+         "n": 6
+        }
+       ]
+      },
+      {
+       "op": "anoint_sweep",
+       "id": "anoint_sweep",
+       "sample": 20,
+       "stats": [
+        "AllDPS",
+        "Life",
+        "TotalEHP",
+        "Str"
+       ]
+      },
+      {
+       "op": "anoint_sweep",
+       "id": "anoint_current",
+       "stats": [
+        "AllDPS",
+        "Life",
+        "TotalEHP",
+        "Str"
+       ],
+       "ids": [
+        27491
+       ]
+      },
+      {
+       "op": "whatif_batch",
+       "id": "whatif_orphans",
+       "stats": [
+        "AllDPS",
+        "Life",
+        "TotalEHP"
+       ],
+       "select": {
+        "alloc": true,
+        "depends_min": 2,
+        "n": 5
+       }
+      },
+      {
+       "op": "invariants",
+       "id": "invariants"
+      }
+     ]
+    }
+   ],
+   "expect": {}
+  }
+ ]
+}

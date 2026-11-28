@@ -1,0 +1,94 @@
+{
+  "id": "p6_04_allocated_refund_and_orphans",
+  "log": [
+    {
+      "op": "base",
+      "steps": 10
+    },
+    {
+      "id": 6544,
+      "mode": 0,
+      "name": "Burning Strikes",
+      "op": "alloc"
+    },
+    {
+      "id": 57608,
+      "mode": 0,
+      "name": "Shapeshifted Physical Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 61703,
+      "mode": 0,
+      "name": "Sharpened Claw",
+      "op": "alloc"
+    },
+    {
+      "id": 4665,
+      "mode": 0,
+      "name": "Life Regeneration",
+      "op": "alloc"
+    },
+    {
+      "id": 61534,
+      "mode": 0,
+      "name": "Life Regeneration",
+      "op": "alloc"
+    },
+    {
+      "id": 2645,
+      "mode": 0,
+      "name": "Skullcrusher",
+      "op": "alloc"
+    },
+    {
+      "id": 13980,
+      "mode": 0,
+      "name": "Split the Earth",
+      "op": "alloc"
+    },
+    {
+      "base": "Giant Maul",
+      "id": 1,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Amber Amulet",
+      "id": 2,
+      "op": "item",
+      "slot": "Amulet"
+    },
+    {
+      "base": "Iron Cuirass",
+      "id": 3,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Boneshatter",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Heavy Swing",
+          "quality": 0
+        }
+      ],
+      "label": "Boneshatter",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Boneshatter"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "006ea2b961c66cb83b7ef6ac6f150ee77fff2e78e08ad881b4ad42e6e61a8ae3"
+}

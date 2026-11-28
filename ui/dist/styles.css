@@ -54,3 +54,10 @@ table.compare td.num{white-space:nowrap}table.compare th:first-child{width:220px
 .gems{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.gem{padding:2px 8px;border:1px solid var(--line);border-radius:6px}
 .gem.active{border-color:var(--accent)}.gem.support{border-style:dashed}
 .num.big{font-size:18px;font-weight:600}.minion-head{margin-bottom:8px;gap:6px}
+.focused{outline:2px solid var(--tree-hit);outline-offset:1px}tr.focused{background:color-mix(in srgb,var(--tree-hit) 12%,transparent)}
+.fulldps-toggle{display:inline-flex;gap:4px;align-items:center}.tree-edit label{display:inline-flex;gap:4px;align-items:center}
+.chip.rev strong,.chip strong{margin-left:2px}.chip.delta{font-size:12px}tr.current{background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.bd-tree details{margin:2px 0 2px 14px;border-left:1px solid var(--line);padding-left:8px}.bd-tree>details{margin-left:0}
+.bd-tree summary{cursor:pointer;padding:2px 0}.bd-label{font-weight:600}.bd-rows{margin:4px 0;font-size:13px}
+.chip.bucket{font-size:12px}.chip.b-base{border-color:var(--info)}.chip.b-inc{border-color:var(--ok)}.chip.b-more{border-color:var(--warn)}.chip.b-override{border-color:var(--bad)}
+.src-link{font-size:12px;padding:0 6px;border-color:var(--accent);color:var(--accent)}.export-text{min-height:200px}

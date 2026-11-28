@@ -22,15 +22,21 @@
 //!   translation, weapon-set binding and item-granted skills, and [`skills::ActiveSkill`]s with
 //!   a skill ModDB layered over the player ModDB ([`resolve_skills`]).
 //!
+//! - [`fulldps`] (CAP-08 §6.6, §6.8): `calcs.calcFullDPS` over the selected socket groups, one
+//!   [`evaluate_build_phase2`] pass per active skill (optionally threaded), merged in list order.
+//!
 //! Tree input arrives through the self-contained [`tree::TreeInput`]; [`phase1::tree_input`]
 //! fills it from a `pob2_tree::EffectiveTree`.
 
 pub mod ailments;
+pub mod breakdown;
 pub mod buffs;
 pub mod config;
 pub mod constants;
 pub mod defence;
+pub mod ehp;
 pub mod equipment;
+pub mod fulldps;
 pub mod gem;
 pub mod hooks;
 pub mod infernal_legion;
@@ -57,6 +63,7 @@ pub use constants::{ClassBase, GameData};
 pub use equipment::{equipment_state, equipment_state_parsed, parse_build_items, EquipContext, EquipmentOptions, EquipmentState, ParsedItemTable};
 pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requirements};
 pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result, SkillTypeCounts};
+pub use fulldps::{evaluate_full_dps, BestAilment, FullDpsOptions, FullDpsResult, FullDpsSelection, SkillDpsRow};
 pub use phase2::{evaluate_build_phase2, MainSkillSummary, Phase2Evaluation, Phase2Options};
 pub use offence::OffenceResult;
 pub use phase1::{evaluate_build_phase1, passive_catalog, tree_input, BuildEvaluation, BuildOptions, TreeData};

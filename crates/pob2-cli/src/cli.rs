@@ -22,6 +22,9 @@ usage:
                      [--fulldps 4,8|all|none] [--fields a,b]
                                                      main skill offence / ailments, pools, attributes, defences
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
+                                                     CAP-08 breakdown of one output (--tree: the full formula tree)
+  pob2 export BUILD [--format xml|code]              re-export the build as PoB2 XML (default) or a share code
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -84,8 +87,14 @@ pub struct Args {
     pub fields: Option<Vec<String>>,
     /// `--main G`: 1-based socket group index or gem / label substring.
     pub main: Option<String>,
-    /// `--fulldps 4,8|all|none` (accepted; Full DPS rows are not computed yet).
+    /// `--fulldps 4,8|all|none`: Full DPS groups of `summary`.
     pub fulldps: Option<String>,
+    /// `breakdown --tree`.
+    pub tree: bool,
+    /// `breakdown --actor player|minion`.
+    pub actor: Option<String>,
+    /// `export --format xml|code`.
+    pub format: Option<String>,
     /// `config list` filters.
     pub section: Option<String>,
     pub keyword: Option<String>,
@@ -116,6 +125,9 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         fields: None,
         main: None,
         fulldps: None,
+        tree: false,
+        actor: None,
+        format: None,
         section: None,
         keyword: None,
         help: false,
@@ -182,6 +194,14 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             }
             "--main" => a.main = Some(value("--main")?),
             "--fulldps" => a.fulldps = Some(value("--fulldps")?),
+            "--tree" => a.tree = true,
+            "--actor" => a.actor = Some(value("--actor")?),
+            "--format" => {
+                a.format = match value("--format")?.as_str() {
+                    f @ ("xml" | "code") => Some(f.to_owned()),
+                    other => return Err(format!("--format {other}: expected xml or code")),
+                }
+            }
             "--section" => a.section = Some(value("--section")?),
             "--keyword" => a.keyword = Some(value("--keyword")?),
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
@@ -217,6 +237,8 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
         "summary" => summary_cmd(&args, started),
+        "breakdown" => breakdown_cmd(&args, started),
+        "export" => export_cmd(&args, started),
         "config" => config_cmd(&args, started),
         "tree-layout" => tree_layout_cmd(&args, started),
         "pack" => pack_cmd(&args, started),
@@ -412,6 +434,54 @@ fn summary_cmd(args: &Args, started: Instant) -> i32 {
         let mut s = engine.summary_of(None, &summary_params(args))?;
         s.identity = Identity::default();
         Ok(s)
+    })();
+    emit_result(r, args, started)
+}
+
+/// Drop the server-side build identity from a one-shot result.
+// @spec CAP-11#6.3
+fn strip_identity(v: &mut Value) {
+    if let Value::Object(m) = v {
+        m.remove("build_id");
+        m.remove("snapshot_id");
+    }
+}
+
+/// `pob2 breakdown BUILD STAT`: the CAP-08 breakdown (`--tree`: `breakdown_tree`) of one output
+/// under `--actor`, `--main`, `--preset` and `--config`.
+// @spec CAP-11#6.2, CAP-11#5.3, CAP-08#4
+fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build, stat] = args.pos.as_slice() else { return usage("breakdown needs BUILD and STAT") };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let sp = summary_params(args);
+        let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set });
+        let mut v = engine.call(if args.tree { "breakdown_tree" } else { "breakdown" }, params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 export BUILD [--format xml|code]`: the build re-exported (CAP-02 §7).
+// @spec CAP-11#6.2, CAP-02#7
+fn export_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage("export needs exactly one BUILD") };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut v = engine.call("export", json!({ "format": args.format.as_deref().unwrap_or("xml") }))?;
+        strip_identity(&mut v);
+        Ok(v)
     })();
     emit_result(r, args, started)
 }
@@ -674,6 +744,10 @@ mod tests {
         assert_eq!((m.main, m.fulldps), (Some(json!(5)), Some(json!([4, 8]))));
         let m = summary_params(&p(&["summary", "b.xml", "--main=Frost Bomb", "--fulldps", "all"]).unwrap());
         assert_eq!((m.main, m.fulldps), (Some(json!("Frost Bomb")), Some(json!("all"))));
+        let b = p(&["breakdown", "b.xml", "Life", "--tree", "--actor", "minion"]).unwrap();
+        assert!(b.tree && b.actor.as_deref() == Some("minion"));
+        assert_eq!(p(&["export", "b.xml", "--format=code"]).unwrap().format.as_deref(), Some("code"));
+        assert!(p(&["export", "b.xml", "--format", "json"]).is_err());
         let c = p(&["config", "list", "--section", "Enemy Stats", "--keyword=boss"]).unwrap();
         assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
     }

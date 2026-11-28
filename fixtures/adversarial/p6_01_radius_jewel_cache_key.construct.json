@@ -1,0 +1,76 @@
+{
+  "id": "p6_01_radius_jewel_cache_key",
+  "log": [
+    {
+      "op": "base",
+      "steps": 7
+    },
+    {
+      "id": 61419,
+      "mode": 0,
+      "name": "Jewel Socket",
+      "op": "alloc"
+    },
+    {
+      "base": "Time-Lost Sapphire",
+      "id": 1,
+      "op": "item",
+      "slot": "Jewel 61419"
+    },
+    {
+      "id": 3025,
+      "mode": 0,
+      "name": "Intelligence",
+      "op": "alloc"
+    },
+    {
+      "id": 3472,
+      "mode": 0,
+      "name": "Spell Critical Chance",
+      "op": "alloc"
+    },
+    {
+      "base": "Hexer's Robe",
+      "id": 2,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Withered Wand",
+      "id": 3,
+      "op": "item",
+      "slot": "Weapon 1"
+    },
+    {
+      "base": "Crystal Focus",
+      "id": 4,
+      "op": "item",
+      "slot": "Weapon 2"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Spark",
+          "quality": 20
+        },
+        {
+          "level": 1,
+          "nameSpec": "Controlled Destruction",
+          "quality": 0
+        }
+      ],
+      "label": "Spark",
+      "op": "group"
+    },
+    {
+      "group": 2,
+      "labels": [
+        "",
+        "Spark"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "c5141f9c000863b292fcba45857abc24a4c3b050cb85e44ab38f367bddc68023"
+}

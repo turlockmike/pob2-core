@@ -1,0 +1,506 @@
+//! Full DPS (docs/specs/CAP-08 §6.6, §6.8, §10.4, §10.6): the native port of
+//! `calcs.calcFullDPS` (`Modules/Calcs.lua`) and `calcs.getActiveSkillCount`
+//! (`Modules/CalcDefence.lua`).
+//!
+//! PoB walks the initial env's active skill list (socket-group order, other-set groups swapped
+//! in from the paired env), and for every skill whose group is in Full DPS and that
+//! `getActiveSkillCount` reports enabled it runs `calcs.perform` with that skill as the main
+//! skill, in an env of the group's own weapon set. Each pass yields actors (the minion, its
+//! Infernal Legion derived actor, the player skill) whose harvested outputs merge into the
+//! totals (`mergeFullDPSPass`): hit DPS × count adds, ailment DPS takes the best single source,
+//! Impale (× count) and Decay add, `TotalDot × dotScale` adds to Full DoT, the cull multiplier
+//! takes the maximum above 1. The totals then add the best ailments, Decay and Full DoT under
+//! `DotDpsCap`, Impale, and culling.
+//!
+//! Each pass is an independent [`evaluate_build_phase2`] call over read-only shared state, so
+//! passes may run on several threads (`std::thread::scope`); they always merge in active-skill
+//! list order, which makes the result bit-identical for any thread count (§6.8).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use pob2_data::{Diagnostic, Pack};
+use pob2_model::BuildDoc;
+use pob2_mods::{ModParser, QueryConfig};
+
+use crate::config::ConfigContext;
+use crate::constants::GameData;
+use crate::gem::SkillCatalog;
+use crate::perform::{evaluate_env, init_env};
+use crate::phase1::{BuildOptions, TreeData};
+use crate::phase2::{evaluate_build_phase2, set_inputs, skill_options, Phase2Evaluation, Phase2Options};
+use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions};
+use crate::CAP08;
+
+/// `data.misc.DotDpsCap` (2^31 / 60, rounded down): the ceiling of the combined DoT DPS; used
+/// when the pack's misc table lacks the key.
+pub const DOT_DPS_CAP: f64 = 35_791_394.0;
+
+/// `harvestFields`: the outputs captured from every actor of a pass.
+pub const HARVEST_FIELDS: [&str; 11] = ["TotalDPS", "BleedDPS", "CorruptingBloodDPS", "IgniteDPS", "BurningGroundDPS", "PoisonDPS", "CausticGroundDPS", "ImpaleDPS", "DecayDPS", "TotalDot", "CullMultiplier"];
+
+/// The non-stacking ailments, in the order `calcFullDPS` re-adds their best values.
+pub const BEST_AILMENTS: [&str; 6] = ["BleedDPS", "CorruptingBloodDPS", "IgniteDPS", "BurningGroundDPS", "PoisonDPS", "CausticGroundDPS"];
+
+/// Which socket groups take part in Full DPS.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum FullDpsSelection {
+    /// The BuildDoc's own `includeInFullDPS` flags.
+    #[default]
+    Saved,
+    /// Every enabled group with an active skill.
+    All,
+    /// These 1-based socket groups.
+    Groups(Vec<u32>),
+    /// No group: Full DPS is 0.
+    None,
+}
+
+/// Inputs of one Full DPS evaluation.
+#[derive(Debug, Clone)]
+pub struct FullDpsOptions {
+    /// Weapon set, config overrides (incl. the `enemyIsBoss` preset) and buff mode of the
+    /// initial env; every pass still evaluates in its group's own weapon set.
+    pub build: BuildOptions,
+    pub selection: FullDpsSelection,
+    /// Worker threads for the independent passes (`0` and `1` = sequential).
+    pub threads: usize,
+}
+
+impl Default for FullDpsOptions {
+    // @spec CAP-08#6.6
+    fn default() -> Self {
+        FullDpsOptions { build: BuildOptions::default(), selection: FullDpsSelection::Saved, threads: 1 }
+    }
+}
+
+/// One `SkillDPS` row: an actor of a pass with `TotalDPS > 0`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkillDpsRow {
+    /// 1-based socket group of the pass.
+    pub group: u32,
+    pub name: String,
+    /// `TotalDPS` of one instance.
+    pub dps: f64,
+    pub count: f64,
+    /// `sourceName` (the name ailment maxima remember).
+    pub source: String,
+    pub skill_part: Option<String>,
+    pub is_minion: bool,
+    /// The Infernal Legion derived actor.
+    pub is_derived: bool,
+}
+
+/// The best single source of a non-stacking ailment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestAilment {
+    pub dps: f64,
+    pub source: String,
+}
+
+/// Every output of one Full DPS evaluation.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FullDpsResult {
+    /// `FullDPS` (`fullDPS.combinedDPS`).
+    pub full_dps: f64,
+    /// `FullDotDPS` (`fullDPS.TotalDotDPS`).
+    pub full_dot_dps: f64,
+    /// `min(Σ best ailments + Decay + Full DoT, DotDpsCap)`.
+    pub total_dot_dps: f64,
+    /// `fullDPS.dotDPS` ("Full DoT DPS"): Σ `TotalDot × dotScale` before the cap.
+    pub dot_dps: f64,
+    /// Highest `CullMultiplier` above 1 (`0` when none).
+    pub cull_multiplier: f64,
+    /// Per-actor rows in pass order.
+    pub skills: Vec<SkillDpsRow>,
+    /// Best value per non-stacking ailment output key (`IgniteDPS`, …), only when positive.
+    pub best_ailments: BTreeMap<String, BestAilment>,
+    pub impale_dps: f64,
+    pub decay_dps: f64,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// One actor of a pass (`pass.actors[i]`): its captured outputs and merge parameters.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PassActor {
+    pub group: u32,
+    pub name: String,
+    pub source: String,
+    pub count: f64,
+    /// `dotScale`; `None` = its `TotalDot` is not part of Full DoT (the IL actor).
+    pub dot_scale: Option<f64>,
+    pub skill_part: Option<String>,
+    pub is_minion: bool,
+    pub is_derived: bool,
+    /// `captureFields(output)`: the [`HARVEST_FIELDS`] the actor produced.
+    pub out: BTreeMap<String, f64>,
+}
+
+impl PassActor {
+    /// `captureFields`: the harvested outputs read through `get`.
+    // @spec CAP-08#6.6
+    pub fn capture(get: impl Fn(&str) -> Option<f64>) -> BTreeMap<String, f64> {
+        HARVEST_FIELDS.iter().filter_map(|k| get(k).map(|v| (k.to_string(), v))).collect()
+    }
+}
+
+/// The actors of one calc pass.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Pass {
+    pub actors: Vec<PassActor>,
+}
+
+/// The running `fullDPS` table of `calcFullDPS`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FullDpsTotals {
+    pub combined_dps: f64,
+    pub skills: Vec<SkillDpsRow>,
+    /// Best value and `sourceName` per [`BEST_AILMENTS`] key.
+    pub best: BTreeMap<String, BestAilment>,
+    pub impale_dps: f64,
+    pub decay_dps: f64,
+    pub dot_dps: f64,
+    pub culling_multi: f64,
+}
+
+impl FullDpsTotals {
+    /// `mergeFullDPSPass`: per actor, `TotalDPS > 0` emits a row and adds `TotalDPS × count`;
+    /// the ailments keep the strictly larger value (and its source); positive `ImpaleDPS × count`
+    /// and `DecayDPS` add; a `CullMultiplier` above 1 and above the current one replaces it;
+    /// positive `TotalDot × dotScale` adds to Full DoT.
+    // @spec CAP-08#6.6
+    pub fn merge_pass(&mut self, pass: &Pass) {
+        for a in &pass.actors {
+            let get = |k: &str| a.out.get(k).copied();
+            if let Some(dps) = get("TotalDPS").filter(|v| *v > 0.0) {
+                self.skills.push(SkillDpsRow { group: a.group, name: a.name.clone(), dps, count: a.count, source: a.source.clone(), skill_part: a.skill_part.clone(), is_minion: a.is_minion, is_derived: a.is_derived });
+                self.combined_dps += dps * a.count;
+            }
+            for key in BEST_AILMENTS {
+                if let Some(v) = get(key) {
+                    let cur = self.best.get(key).map_or(0.0, |b| b.dps);
+                    if v > cur {
+                        self.best.insert(key.to_string(), BestAilment { dps: v, source: a.source.clone() });
+                    }
+                }
+            }
+            if let Some(v) = get("ImpaleDPS").filter(|v| *v > 0.0) {
+                self.impale_dps += v * a.count;
+            }
+            if let Some(v) = get("DecayDPS").filter(|v| *v > 0.0) {
+                self.decay_dps += v;
+            }
+            if let Some(v) = get("CullMultiplier").filter(|v| *v > 1.0 && *v > self.culling_multi) {
+                self.culling_multi = v;
+            }
+            if let (Some(v), Some(scale)) = (get("TotalDot").filter(|v| *v > 0.0), a.dot_scale) {
+                self.dot_dps += v * scale;
+            }
+        }
+    }
+
+    /// The tail of `calcFullDPS`: `TotalDotDPS = Σ best ailments (Bleed, Corrupting Blood,
+    /// Ignite, Burning Ground, Poison, Caustic Ground) + Decay + Full DoT`, capped at `dot_cap`
+    /// (`calc.dot_cap_reached` info when it binds); `combined += Impale`, `combined +=
+    /// TotalDotDPS`, then culling `combined += combined × (cullMulti − 1)`.
+    // @spec CAP-08#6.6, CAP-08#8
+    pub fn finish(self, dot_cap: f64) -> FullDpsResult {
+        let mut diagnostics = Vec::new();
+        let mut total_dot = 0.0;
+        for key in BEST_AILMENTS {
+            if let Some(b) = self.best.get(key).filter(|b| b.dps > 0.0) {
+                total_dot += b.dps;
+            }
+        }
+        let mut combined = self.combined_dps;
+        if self.impale_dps > 0.0 {
+            combined += self.impale_dps;
+        }
+        if self.decay_dps > 0.0 {
+            total_dot += self.decay_dps;
+        }
+        if self.dot_dps > 0.0 {
+            total_dot += self.dot_dps;
+        }
+        if total_dot > dot_cap {
+            diagnostics.push(Diagnostic::info("calc.dot_cap_reached", CAP08, "FullDPS", "Full DPS TotalDotDPS reached DotDpsCap").with_data(serde_json::json!({"uncapped": total_dot, "cap": dot_cap})));
+        }
+        let total_dot = f64::min(total_dot, dot_cap);
+        combined += total_dot;
+        if self.culling_multi > 0.0 {
+            combined += combined * (self.culling_multi - 1.0);
+        }
+        let best_ailments = self.best.into_iter().filter(|(_, b)| b.dps > 0.0).collect();
+        FullDpsResult {
+            full_dps: combined,
+            full_dot_dps: total_dot,
+            total_dot_dps: total_dot,
+            dot_dps: self.dot_dps,
+            cull_multiplier: self.culling_multi,
+            skills: self.skills,
+            best_ailments,
+            impale_dps: self.impale_dps,
+            decay_dps: self.decay_dps,
+            diagnostics,
+        }
+    }
+}
+
+/// One entry of the initial env's active skill list, reduced to what a pass needs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullDpsSkill {
+    /// 1-based socket group.
+    pub group: u32,
+    /// 1-based position among the group's active skills (`mainActiveSkill`).
+    pub active_skill: u32,
+    /// `group.usingSkillSet`.
+    pub using_set: u8,
+    pub effect_id: String,
+    pub effect_name: String,
+    /// `calcs.getActiveSkillDisplayName`.
+    pub display_name: String,
+    /// `group.includeInFullDPS`.
+    pub include: bool,
+    /// `calcs.getActiveSkillCount` → count.
+    pub count: f64,
+    /// `calcs.getActiveSkillCount` → enabled.
+    pub enabled: bool,
+}
+
+/// `calcs.getActiveSkillCount(activeSkill)`: the group's `groupCount` (enabled), else the source
+/// gem's `count` — for a Vaal gem enabled by `enableGlobal1` / `enableGlobal2` per granted
+/// effect — else `1, true`.
+// @spec CAP-08#6.6, CAP-06#4.3
+pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>) -> (f64, bool) {
+    let Some(g) = s.group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return (s.active_count, true) };
+    if g.group_count.is_some() {
+        return (s.active_count, true);
+    }
+    let vaal = s.gem.is_some_and(|gem| gem.tags.iter().any(|t| t == "vaal"));
+    let gem = s.gem_index.checked_sub(1).and_then(|i| g.gems.get(i));
+    match (vaal, gem) {
+        (true, Some(gp)) if s.effect_index == 1 => (s.active_count, gp.enable_global1),
+        (true, Some(gp)) if s.effect_index == 2 => (s.active_count, gp.enable_global2),
+        _ => (s.active_count, true),
+    }
+}
+
+/// The initial env's active skill list (`fullEnv.player.activeSkillList`): the skills resolved
+/// in the env of the main group's weapon set (or the forced one), every enabled other-set group
+/// replaced by its skills from the paired env, exactly as [`evaluate_build_phase2`]'s pass 1.
+// @spec CAP-08#6.6, CAP-06#6.1
+#[allow(clippy::too_many_arguments)]
+pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions) -> Vec<FullDpsSkill> {
+    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level);
+    let weapon_set = build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, None)).clamp(1, 2);
+    let (_effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set);
+    let cx = SkillContext { catalog: cat, game };
+    let sopts = skill_options(&Phase2Options { build: build.clone(), main_socket_group: None, main_active_skill: None }, weapon_set, &config);
+    let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &build.perform);
+    let set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
+    let other_set = 3 - weapon_set;
+    let paired = set0.has_paired_env().then(|| set_inputs(pack, game, parser, tree, doc, &config, other_set));
+    let env_o = paired.as_ref().map(|(_, t, e)| init_env(game, doc, t, &config, e, &build.perform));
+    let set = match (&paired, &env_o) {
+        (Some((_, _, eq_o)), Some(eo)) => {
+            let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
+            let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
+            set0.with_paired_env(set_o)
+        }
+        _ => set0,
+    };
+    let mut position: BTreeMap<usize, u32> = BTreeMap::new();
+    set.skills
+        .iter()
+        .filter(|s| s.group > 0)
+        .map(|s| {
+            let pos = position.entry(s.group).or_insert(0);
+            *pos += 1;
+            let (count, enabled) = active_skill_count(doc, s);
+            FullDpsSkill {
+                group: s.group as u32,
+                active_skill: *pos,
+                using_set: s.using_set,
+                effect_id: s.effect.id.clone(),
+                effect_name: s.effect.name.clone(),
+                display_name: s.display_name.clone(),
+                include: s.include_full_dps,
+                count,
+                enabled,
+            }
+        })
+        .collect()
+}
+
+/// The BuildDoc as Full DPS sees it: for `All` / `Groups` the `includeInFullDPS` flags of the
+/// active skill set are rewritten to the selection (the env then matches a build saved with
+/// those groups ticked).
+// @spec CAP-08#6.6
+fn selected_doc(doc: &BuildDoc, selection: &FullDpsSelection) -> Option<BuildDoc> {
+    let pick: Box<dyn Fn(u32) -> bool> = match selection {
+        FullDpsSelection::Saved | FullDpsSelection::None => return None,
+        FullDpsSelection::All => Box::new(|_| true),
+        FullDpsSelection::Groups(list) => {
+            let list = list.clone();
+            Box::new(move |g| list.contains(&g))
+        }
+    };
+    let mut doc = doc.clone();
+    let active = doc.selection.active_skill_set;
+    let idx = doc.skill_sets.iter().position(|s| s.id == active).or(if doc.skill_sets.is_empty() { None } else { Some(0) });
+    if let Some(set) = idx.and_then(|i| doc.skill_sets.get_mut(i)) {
+        for (i, g) in set.groups.iter_mut().enumerate() {
+            g.include_in_full_dps = pick(i as u32 + 1);
+        }
+    }
+    Some(doc)
+}
+
+/// Whether `s` takes part under `selection` (`socketGroup.includeInFullDPS` and enabled).
+// @spec CAP-08#6.6
+fn selected(s: &FullDpsSkill, selection: &FullDpsSelection) -> bool {
+    s.enabled
+        && match selection {
+            FullDpsSelection::Saved => s.include,
+            FullDpsSelection::All => true,
+            FullDpsSelection::Groups(list) => list.contains(&s.group),
+            FullDpsSelection::None => false,
+        }
+}
+
+/// The actors of one pass (`calcFullDPS`'s per-skill body after `calcs.perform`): the minion
+/// (count = skill count, `dotScale 1`), its Infernal Legion derived actor (count 1, no
+/// `dotScale`), and the player skill (count = skill count, or 1 for Absolution's spell hit when
+/// `Condition:AbsolutionSkillDamageCountedOnce`; `dotScale` = count when `DotCanStack`, else 1).
+// @spec CAP-08#6.6, CAP-07#4.4
+pub fn pass_actors(cat: &SkillCatalog, skill: &FullDpsSkill, eval: &Phase2Evaluation) -> Pass {
+    let mut actors = Vec::new();
+    let name = skill.display_name.clone();
+    let mut count = skill.count;
+    let mut minion_contributed = false;
+    let mut minion_skill_name = None;
+    if let Some(m) = &eval.minion {
+        let out = PassActor::capture(|k| m.get(k));
+        minion_contributed = out.get("TotalDPS").is_some_and(|v| *v > 0.0);
+        minion_skill_name = m.main_skill_id.as_deref().and_then(|id| cat.effect(id)).map(|e| e.name.clone());
+        let skill_part = Some(match &minion_skill_name {
+            Some(part) => format!("{}: {part}", m.actor.template.name),
+            None => m.actor.template.name.clone(),
+        });
+        actors.push(PassActor { group: skill.group, name: name.clone(), source: name.clone(), count, dot_scale: Some(1.0), skill_part, is_minion: true, is_derived: false, out });
+        if skill.effect_name == "Absolution" && m.parent_db.flag(&QueryConfig::new(), &["Condition:AbsolutionSkillDamageCountedOnce"]) {
+            count = 1.0;
+        }
+        if let Some(il) = m.derived.first().filter(|d| d.outputs.iter().next().is_some()) {
+            let il_name = format!("{name} (Infernal Legion)");
+            actors.push(PassActor { group: skill.group, name: il_name.clone(), source: il_name, count: 1.0, dot_scale: None, skill_part: None, is_minion: true, is_derived: true, out: PassActor::capture(|k| il.outputs.get(k)) });
+        }
+    }
+    let dot_can_stack = eval.offence.skill_flags.contains("DotCanStack");
+    let skill_part = if minion_contributed { None } else { minion_skill_name };
+    actors.push(PassActor {
+        group: skill.group,
+        name: name.clone(),
+        source: name,
+        count,
+        dot_scale: Some(if dot_can_stack { count } else { 1.0 }),
+        skill_part,
+        is_minion: false,
+        is_derived: false,
+        out: PassActor::capture(|k| eval.output(k)),
+    });
+    Pass { actors }
+}
+
+/// One Full DPS pass: `skill` as the main skill of its group, in its group's weapon set.
+// @spec CAP-08#6.6
+#[allow(clippy::too_many_arguments)]
+fn run_pass(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, skill: &FullDpsSkill) -> (Pass, Vec<Diagnostic>) {
+    let mut build = build.clone();
+    build.weapon_set = Some(skill.using_set);
+    let eval = evaluate_build_phase2(pack, game, parser, tree, cat, doc, &Phase2Options { build: BuildOptions { skip_ehp: true, ..build.clone() }, main_socket_group: Some(skill.group), main_active_skill: Some(skill.active_skill) });
+    let mut diagnostics = eval.diagnostics.clone();
+    if eval.main_skill.as_ref().is_none_or(|m| m.effect_id != skill.effect_id) {
+        diagnostics.push(Diagnostic::warning("calc.output_unavailable", CAP08, format!("group {} {}", skill.group, skill.effect_id), "Full DPS pass did not resolve the listed skill as its main skill").with_data(serde_json::json!({"group": skill.group, "active_skill": skill.active_skill, "resolved": eval.main_skill.as_ref().map(|m| m.effect_id.clone())})));
+    }
+    (pass_actors(cat, skill, &eval), diagnostics)
+}
+
+/// `calcs.calcFullDPS`: every selected active skill evaluated as its own pass (in parallel when
+/// `opts.threads > 1`), merged strictly in active-skill list order, then the best ailments,
+/// Decay, Full DoT (under `DotDpsCap`), Impale and culling. `FullDpsSelection::None` (or no
+/// selected skill) yields 0 with no rows.
+// @spec CAP-08#6.6, CAP-08#6.8, CAP-08#10.4, CAP-08#10.6
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions) -> FullDpsResult {
+    let dot_cap = game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
+    if opts.selection == FullDpsSelection::None {
+        return FullDpsTotals::default().finish(dot_cap);
+    }
+    let owned = selected_doc(doc, &opts.selection);
+    let doc = owned.as_ref().unwrap_or(doc);
+    let skills: Vec<FullDpsSkill> = full_dps_skill_list(pack, game, parser, tree, cat, doc, &opts.build).into_iter().filter(|s| selected(s, &opts.selection)).collect();
+
+    let threads = opts.threads.max(1).min(skills.len().max(1));
+    let run = |s: &FullDpsSkill| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s);
+    let passes: Vec<(Pass, Vec<Diagnostic>)> = if threads <= 1 {
+        skills.iter().map(run).collect()
+    } else {
+        let mut slots: Vec<Option<(Pass, Vec<Diagnostic>)>> = (0..skills.len()).map(|_| None).collect();
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|w| {
+                    let skills = &skills;
+                    let run = &run;
+                    scope.spawn(move || skills.iter().enumerate().skip(w).step_by(threads).map(|(i, s)| (i, run(s))).collect::<Vec<_>>())
+                })
+                .collect();
+            for w in workers {
+                for (i, r) in w.join().expect("Full DPS pass panicked") {
+                    slots[i] = Some(r);
+                }
+            }
+        });
+        slots.into_iter().map(|r| r.expect("every Full DPS pass ran")).collect()
+    };
+
+    // Merge strictly in list order (§6.8).
+    let mut totals = FullDpsTotals::default();
+    let mut diagnostics = Vec::new();
+    let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
+    for (pass, diags) in &passes {
+        totals.merge_pass(pass);
+        for d in diags {
+            if seen.insert((d.code.clone(), d.subject.clone(), d.message.clone())) {
+                diagnostics.push(d.clone());
+            }
+        }
+    }
+    let mut result = totals.finish(dot_cap);
+    diagnostics.append(&mut result.diagnostics);
+    result.diagnostics = diagnostics;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-08#6.6
+    fn actor(source: &str, count: f64, dot_scale: Option<f64>, out: &[(&str, f64)]) -> PassActor {
+        PassActor { group: 1, name: source.into(), source: source.into(), count, dot_scale, out: out.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
+    }
+
+    // @spec CAP-08#6.6
+    #[test]
+    fn merge_follows_calc_full_dps() {
+        let mut t = FullDpsTotals::default();
+        t.merge_pass(&Pass { actors: vec![actor("A", 2.0, Some(2.0), &[("TotalDPS", 100.0), ("IgniteDPS", 50.0), ("TotalDot", 10.0), ("CullMultiplier", 1.1)])] });
+        t.merge_pass(&Pass { actors: vec![actor("B", 1.0, None, &[("TotalDPS", 0.0), ("IgniteDPS", 70.0), ("TotalDot", 5.0)])] });
+        let r = t.finish(DOT_DPS_CAP);
+        assert_eq!(r.skills.len(), 1);
+        assert_eq!(r.best_ailments["IgniteDPS"], BestAilment { dps: 70.0, source: "B".into() });
+        assert_eq!(r.dot_dps, 20.0);
+        assert_eq!(r.full_dot_dps, 90.0);
+        assert_eq!(r.full_dps, (200.0 + 90.0) * 1.1);
+    }
+}

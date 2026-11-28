@@ -1,0 +1,46 @@
+{
+  "id": "p5_05_ehp_edge_cases",
+  "log": [
+    {
+      "op": "base",
+      "steps": 3
+    },
+    {
+      "base": "Fur Plate",
+      "id": 1,
+      "op": "item",
+      "slot": "Body Armour"
+    },
+    {
+      "base": "Laced Boots",
+      "id": 2,
+      "op": "item",
+      "slot": "Boots"
+    },
+    {
+      "base": "Ruby Ring",
+      "id": 3,
+      "op": "item",
+      "slot": "Ring 1"
+    },
+    {
+      "gems": [
+        {
+          "level": 20,
+          "nameSpec": "Crossbow Shot",
+          "quality": 0
+        }
+      ],
+      "label": "Crossbow Shot",
+      "op": "group"
+    },
+    {
+      "group": 1,
+      "labels": [
+        "Crossbow Shot"
+      ],
+      "op": "main"
+    }
+  ],
+  "recipe_sha256": "2e2687e903fefca25007dde1475ed646d865e9b00b75a3bbbf6fbb86fa343dad"
+}

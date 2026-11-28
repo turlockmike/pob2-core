@@ -1,4 +1,4 @@
-//! JSON Schema of every Phase 0-2 request, result, notification and envelope type plus the
+//! JSON Schema of every Phase 0-5 request, result, notification and envelope type plus the
 //! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
 //!
 //! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
@@ -8,6 +8,7 @@ use crate::params::*;
 use crate::parity::*;
 use crate::phase1::*;
 use crate::phase2::*;
+use crate::phase5::*;
 use crate::protocol::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -54,12 +55,15 @@ const TYPES: &[TypeEntry] = types! {
     "params" => [
         EmptyParams, LoadParams, BuildParams, DropParams, CancelParams, SchemaParams, SummaryParams, TreeLayoutParams, TreeStateParams, NodeDetailParams,
         SetMainParams, EvaluateParams, ConfigSchemaParams, ConfigGetParams,
+        SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
+        SessionApplyParams, SessionStepParams, SessionDiffParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
         CancelResult, SchemaResult, SelftestResult, VersionInfo, ReadyRecord, BuildSummaryRef,
         SummaryResult, TreeLayoutResult, TreeStateResult, NodeDetailResult, SetMainResult, ConfigSchemaResult,
-        ConfigGetResult,
+        ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
+        SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -69,6 +73,8 @@ const TYPES: &[TypeEntry] = types! {
         ItemLineInfo, InspectItemRune, NodeRef, SummaryConfig, TreeBounds, TreePoint, TreeLayoutNode, TreeArc, TreeEdge,
         TreeGroup, TreeAscendancy, TreeClass, TreeStateNode, TreePoints, TreeJewel, NodeStatLine,
         SummaryPlayer, GroupRef, ConfigOptionInfo, ConfigListItem, ConfigGate, ConfigValueInfo,
+        FullDpsRow, FullDpsGroups, FullDpsKeyword, BreakdownSourceKind, BreakdownSource, BreakdownRow, BucketValue,
+        BreakdownBuckets, BreakdownInput, BreakdownTreeNode, ExportFormat, Edit, SummaryDelta, BuildDiffEntry, StatDelta,
     ],
 };
 
@@ -94,6 +100,18 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("evaluate", "EvaluateParams", "SummaryResult"),
     ("config_schema", "ConfigSchemaParams", "ConfigSchemaResult"),
     ("config_get", "ConfigGetParams", "ConfigGetResult"),
+    ("set_fulldps", "SetFullDpsParams", "SetFullDpsResult"),
+    ("allocate", "AllocateParams", "InfoResult"),
+    ("deallocate", "DeallocateParams", "InfoResult"),
+    ("breakdown", "BreakdownParams", "BreakdownResult"),
+    ("breakdown_tree", "BreakdownParams", "BreakdownTreeResult"),
+    ("export", "ExportParams", "ExportResult"),
+    ("session_open", "SessionOpenParams", "SessionOpenResult"),
+    ("session_apply", "SessionApplyParams", "SessionApplyResult"),
+    ("session_undo", "SessionStepParams", "SessionRevisionResult"),
+    ("session_redo", "SessionStepParams", "SessionRevisionResult"),
+    ("session_diff", "SessionDiffParams", "SessionDiffResult"),
+    ("session_commit", "SessionStepParams", "SessionCommitResult"),
 ];
 
 /// Notification method → params type.

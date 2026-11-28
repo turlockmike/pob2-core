@@ -19,7 +19,8 @@
 //!     charges, regeneration recovery, curse / mark limits, Darkness, flask charges) plus
 //!     [`OUTPUT_KEYS`]; an [`OUTPUT_KEYS`] key absent in the oracle must stay absent;
 //!   - `phase3.absent_keys_present`: the oracle's Phase 3 `absent` keys must stay absent;
-//!   - `enemy.*`: the enemy outputs the oracle reports (`EnemyCurseLimit`, crit, stun, …);
+//!   - `enemy.*`: every enemy output the oracle reports (`EnemyCurseLimit`, stun, regeneration,
+//!     and `EnemyCritChance` / `EnemyCritEffect` of the incoming enemy hit, CalcDefence.lua:2283-2289);
 //!   - `pool.*`: every reservation pool output (`<Pool>`, `<Pool>Reserved`, `…Unreserved`,
 //!     `…ReservedPercent`, `…UnreservedPercent`, `…CancellableReservation`,
 //!     `…UncancellableReservation`);
@@ -58,10 +59,6 @@ pub const PHASE3_PLAYER_FRAGMENTS: [&str; 6] = ["Reserved", "Unreserved", "Regen
 /// Further `output` keys compared on every evaluation: flask max charges, the Spirit reservation
 /// modifier, curse effect and the ES recharge delay. A key the oracle leaves unset must stay unset.
 pub const OUTPUT_KEYS: [&str; 7] = ["LifeFlask1MaxCharges", "LifeFlask2MaxCharges", "ManaFlask1MaxCharges", "ManaFlask2MaxCharges", "SpiritReservedMod", "CurseEffectMod", "EnergyShieldRechargeDelay"];
-
-/// Enemy crit against the player: computed by the incoming enemy-hit / EHP stage
-/// (CalcDefence.lua:2283-2289, CAP-08 §6.5), gated with EHP at Phase 5, not compared here.
-pub const ENEMY_DEFERRED_KEYS: [&str; 2] = ["EnemyCritChance", "EnemyCritEffect"];
 
 /// `true` for an output of the Phase 3 families ([`PHASE3_OUTPUT_FRAGMENTS`]).
 // @spec CAP-06#6.6, CAP-06#6.8, CAP-08#6.2
@@ -153,7 +150,7 @@ pub fn phase3_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMet
     }
     let present: Vec<Value> = p3["absent"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| out.get(*k).is_some()).map(|k| json!(k)).collect();
     push(&mut metrics, &mut codes, compare_exact("phase3.absent_keys_present", Some(&json!(present)), Some(&json!([])), build));
-    for (k, w) in p3["enemy"]["output_enemy_keys"].as_object().into_iter().flatten().filter(|(k, w)| w.is_number() && !ENEMY_DEFERRED_KEYS.contains(&k.as_str())) {
+    for (k, w) in p3["enemy"]["output_enemy_keys"].as_object().into_iter().flatten().filter(|(_, w)| w.is_number()) {
         push(&mut metrics, &mut codes, compare_float(&format!("enemy.{k}"), out.get(k), Some(w), build));
     }
     for (pool, p) in p3["reservation"]["pools"].as_object().into_iter().flatten() {
@@ -205,7 +202,7 @@ pub fn oracle_values(cases: &[Case]) -> usize {
             let p3 = &e["phase3"];
             let pools: usize = p3["reservation"]["pools"].as_object().into_iter().flatten().map(|(_, p)| p.as_object().map_or(0, |o| o.keys().filter(|k| !k.starts_with("actor")).count())).sum();
             let groups = p3["reservation"]["groups"].as_object().map_or(0, Map::len) * 2 * POOLS.len();
-            n(&e["offence"]) + n(&p3["named"]) + p3["enemy"]["output_enemy_keys"].as_object().map_or(0, |o| o.iter().filter(|(k, x)| x.is_number() && !ENEMY_DEFERRED_KEYS.contains(&k.as_str())).count()) + pools + groups
+            n(&e["offence"]) + n(&p3["named"]) + n(&p3["enemy"]["output_enemy_keys"]) + pools + groups
         })
         .sum()
 }

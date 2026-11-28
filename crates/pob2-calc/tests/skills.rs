@@ -50,7 +50,8 @@ fn moonlaif_skill_set() {
     // Group 9: Blasphemy supports the curse, not the aura itself.
     assert!(ss.group(9)[1].support_ids().contains(&"SupportBlasphemyPlayer"));
     assert!(ss.group(9)[0].rejected.iter().any(|(s, r)| s.effect_id == "SupportBlasphemyPlayer" && *r == IneligibleReason::RequiredTypeMissing));
-    // Unsupported hook recorded by id; zero error diagnostics.
-    assert!(!ss.diagnostics_with("skill.unsupported_hook").is_empty());
+    // Dark Consequences' hook (Doedre's Undoing, group 2) is native: no unsupported-hook record
+    // for it; zero error diagnostics.
+    assert!(ss.diagnostics_with("skill.unsupported_hook").iter().all(|d| d.data.as_ref().and_then(|v| v["hook"].as_str()) != Some(pob2_calc::hooks::DARK_CONSEQUENCES_HOOK)));
     assert_eq!(ss.diagnostics.iter().filter(|d| d.is_error()).count(), 0);
 }
