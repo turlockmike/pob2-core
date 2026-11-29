@@ -29,7 +29,7 @@ skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done
 
 cargo test --workspace --release --locked --lib --bins -- "${skips[@]}"
-cargo test --release --locked -p pob2-model --test clipboard
+cargo test --release --locked -p pob2-model --test clipboard -- --skip every_fixture_base_is_in_the_pack
 cargo test --release --locked -p pob2-mods --test moddb
 cargo test --release --locked -p pob2-sdk --test parity_report --test phase3_compat --test phase5_compat --test phase6_compat
 # Phase 9 encyclopedia: pack-free by design (embedded catalog), incl. its doctest, and the

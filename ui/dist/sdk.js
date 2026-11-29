@@ -802,6 +802,40 @@ export class Pob2Client {
     }
     return this.call('search', { ...params, query }, call);
   }
+  /**
+   * `encyclopedia` (Phase 9, ungated, pack-free): offline PoE2 0.5.5 mechanics lookup. A string is a ranked
+   * search; a params object takes exactly one of `query`, `topic` (one entry, `not_found` with `suggestions`)
+   * or `check_trap` (PoE1-trap check: `traps`, `ok`), plus the search filters `status`
+   * (live | redesigned | 1.0 | poe1-only | unconfirmed), `category` and `limit` (0 = all, default 20).
+   */
+  // @spec CAP-11#7.2
+  encyclopedia(query, opts = {}) {
+    const p = isPlainObject(query) ? { ...query } : { query };
+    const fail = (message, data) => Promise.reject(new Pob2Error('bad_args', message, { method: 'encyclopedia', data }));
+    for (const k of ['query', 'topic', 'check_trap', 'status', 'category']) {
+      if (p[k] === undefined || p[k] === null) { delete p[k]; continue; }
+      if (typeof p[k] !== 'string' || !p[k].trim()) return fail(`encyclopedia: ${k} must be a non-empty string`, { [k]: p[k] });
+    }
+    const modes = ['query', 'topic', 'check_trap'].filter((k) => k in p);
+    if (modes.length > 1) return fail(`encyclopedia takes one of query, topic or check_trap, got ${modes.join(', ')}`, { modes });
+    if (!modes.length && !('status' in p) && !('category' in p)) return fail('encyclopedia needs query, topic, check_trap, status or category', {});
+    const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (p.status !== undefined && !ENCYCLOPEDIA_STATUSES.some((x) => norm(x) === norm(p.status))) {
+      return fail(`encyclopedia: status must be one of ${ENCYCLOPEDIA_STATUSES.join(', ')}, got ${JSON.stringify(p.status)}`, { status: p.status });
+    }
+    if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit >= 0)) {
+      return fail(`encyclopedia: limit must be an integer >= 0, got ${JSON.stringify(p.limit)}`, { limit: p.limit });
+    }
+    return this.call('encyclopedia', p, opts);
+  }
+  /** `encyclopedia` `check_trap`: does `text` rely on a PoE1 rule, a known false claim or a PoE1-only mechanic? */
+  // @spec CAP-11#7.2
+  checkTrap(text, opts) {
+    if (typeof text !== 'string' || !text.trim()) {
+      return Promise.reject(new Pob2Error('bad_args', 'checkTrap needs a non-empty term or statement', { method: 'encyclopedia', data: { check_trap: text ?? null } }));
+    }
+    return this.encyclopedia({ check_trap: text }, opts);
+  }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
   /**
@@ -1329,6 +1363,10 @@ export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
   const matched = out.filter((r) => r.match).length;
   return { ok: matched === out.length, total: out.length, matched, rows: out };
 }
+
+/** `encyclopedia` `status` filters the server accepts (case-insensitive; `coming` / `poe1` are aliases). */
+// (compared case-insensitively ignoring punctuation, like the server's `Status::from_str`.)
+export const ENCYCLOPEDIA_STATUSES = Object.freeze(['live', 'redesigned', 'redesign', '1.0', 'coming', 'coming1_0', 'poe1-only', 'poe1', 'unconfirmed']);
 
 export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
 
