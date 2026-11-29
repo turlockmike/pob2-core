@@ -80,8 +80,10 @@ fn different_skill_swap_rebinds_and_keeps_supports() {
     let eq = case.equipment();
     let granted: Vec<&str> = eq.granted_skills.iter().filter(|(s, _)| s == "Weapon 1").map(|(_, g)| g.skill_id.as_str()).collect();
     assert_eq!(granted.len(), 1, "Ashen Staff grants one innate skill: {granted:?}");
-    let (ids, _, all, codes) = group1(&case);
+    let (ids, kept, all, codes) = group1(&case);
     assert_eq!(ids, [granted[0]], "group 1 re-bound to the staff's skill");
+    assert!(kept < 4, "minion supports cannot support the staff's spell: {kept} applied");
+    assert!(codes.iter().any(|c| c == "skill.support_ineligible"), "incompatible supports reported: {codes:?}");
     assert_eq!(all, 4, "all four supports stay on the group (applied or reported ineligible)");
     assert!(codes.iter().any(|c| c == "skill.innate_rebound"), "{codes:?}");
     assert_eq!(case.doc.groups()[0].gems.len(), 5, "the BuildDoc group is untouched");

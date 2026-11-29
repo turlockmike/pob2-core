@@ -61,6 +61,7 @@ fn session_replace_item_keeps_innate_group_and_undoes() {
     // Different skill: re-bound with supports kept in the doc.
     let r = e.call("session_apply", json!({ "session": sid, "base_revision": 1, "edits": [{ "kind": "replace_item", "slot": "Weapon 1", "item": STAFF }] })).unwrap();
     assert!(codes(&r).iter().any(|c| c == "skill.innate_rebound"), "{r}");
+    assert!(codes(&r).iter().any(|c| c == "skill.support_ineligible"), "incompatible supports reported: {r}");
     assert_eq!(group1(&e, &sid, 2), base);
 
     // No innate skill: the group is disabled for evaluation only.

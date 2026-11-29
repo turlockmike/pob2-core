@@ -290,6 +290,9 @@ Wooden Club", Some("skill.innate_unbound")),
                 None => assert!(!c.iter().any(|x| x.starts_with("skill.innate_")), "{r}"),
                 Some(n) => assert!(c.iter().any(|x| x == n), "{r}"),
             }
+            if rev == 1 {
+                assert!(c.iter().any(|x| x == "skill.support_ineligible"), "incompatible supports reported: {r}");
+            }
             assert_eq!(group1(rev as u64 + 1), base, "doc group and supports untouched");
         }
         for want in [2, 1, 0] {
