@@ -115,7 +115,7 @@
         ],
         "applies_when": "a build carries a line only the PoE2 0.5.5 parser extensions parse whose mod is gated on Condition:EnemyBleeding/EnemyIsBleeding/EnemyIgnited/EnemyIsIgnited/EnemyShocked/EnemyIsShocked/EnemyArmourFullyBroken/ArchonBuff/BannerActive/Parrying/EnemyParried/InvocationSpell or scaled by Multiplier:UndeadMinion/MissingManaPercent/MissingUnreservedLifePercent/Volatility"
       },
-      "justification": "PoB2 never sets these vars, so the mods carrying them are dead in PoB2. Rust aliases each condition to the state PoB2 already models (enemy Bleeding/Ignited/Shocked/ArmourFullyBroken, BannerPlanted, ParryActive, ParriedRecently) via lazy ActorCondition-gated flags, derives MissingManaPercent from 'Current Mana %' and MissingUnreservedLifePercent from Low Life (65%), and reads PoE2-native config vars conditionArchonBuff, conditionInvocationSpell, multiplierVolatility, multiplierUndeadMinion, multiplierMissingUnreservedLifePercent.",
+      "justification": "PoB2 never sets these vars, so the mods carrying them are dead in PoB2. Rust aliases each condition to the state PoB2 already models (enemy Bleeding/Ignited/Shocked/ArmourFullyBroken, BannerPlanted; Parrying <- ParriedRecently; EnemyParried <- ParryActive, PoB2's 'Enemy has Parry Debuff') via lazy ActorCondition-gated flags, derives MissingManaPercent from 'Current Mana %' and MissingUnreservedLifePercent from Low Life (65%), and reads PoE2-native config vars conditionArchonBuff, conditionInvocationSpell, multiplierVolatility, multiplierUndeadMinion, multiplierMissingUnreservedLifePercent.",
       "evidence": {
         "fork": "C:/workspace/pob2/src/Modules/ConfigOptions.lua and CalcSetup.lua: no option or code sets these vars",
         "rust": "crates/pob2-calc/src/mechanics/conditions.rs (alias_mods, config_mods); perform.rs init_env",
@@ -176,7 +176,7 @@
       "evidence": {
         "fork": "C:/workspace/pob2/src/Data/Skills/act_*.lua statMap entries of the sibling skills",
         "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS (skill_data)",
-        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (sibling_skill_stats_are_mapped_like_their_pob2_siblings, whirling_slash_nova_radius_follows_whirlwind_stages)",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (sibling_skill_stats_are_mapped_like_their_pob2_siblings, hailstorm_rounds_hits_each_target_every_0_2_seconds, wither_now_withers_the_enemy, whirling_slash_nova_radius_follows_whirlwind_stages)",
         "analysis": "Phase 11 Track 2 batch 2"
       },
       "allowed": "skip (Rust is right)",
@@ -196,11 +196,11 @@
         ],
         "applies_when": "a socket group contains Splinter Totem I/II, Branching Fissures I/II, Echoing Cry, Fluke, Ixchel's Torment, Spectral Volley, Malady or Tectonic Slams"
       },
-      "justification": "PoB2 leaves these supports unmapped (zero effect). Rust applies both the extra instances and the per-instance modifier, so a build is never shown a bare penalty: Splinter Totem DPS x (1 + sum_k ((1+d)(1+s))^k, k=1..X; one splinter per generation assumed); Branching Fissures DPS x (1 + n(1+d)), penalty on branches only; Echoing Cry DPS x (1 + X) and Damage x (1+d) on every cast; Fluke / Ixchel's at the 50/50 mean (Damage MORE +10, AoE / projectile speed MORE +5); Spectral Volley per-hit Damage MORE -60 plus a second Spectral hit at +20 (x1.6 total); Tectonic Slams one Aftershock per Slam at 45% less damage; Malady swaps base Bleed and Poison chance. Totem life, branch/aftershock area, echo area growth and cost recovery are acknowledged but not modelled.",
+      "justification": "PoB2 leaves these supports unmapped (zero effect). Rust applies both the extra instances and the per-instance modifier, so a build is never shown a bare penalty: Splinter Totem DPS x (1 + sum_k ((1+d)(1+s))^k, k=1..X; one splinter per generation assumed); Branching Fissures DPS x (1 + n(1+d)), penalty on branches only; Echoing Cry DPS x (1 + X) and Damage x (1+d) on every cast; Fluke / Ixchel's at the 50/50 mean (Damage MORE +10, AoE / projectile speed MORE +5); Spectral Volley initial hit at -60 plus a Spectral hit at +20 (hit DPS x1.6; per-hit value is the stronger Spectral hit, so highest-only ailments are never lowered); Tectonic Slams one Aftershock per Slam at 45% less damage; Malady swaps base Bleed and Poison chance. Splinter Totem caps the active totem limit at 1. Totem life, branch/aftershock area, echo area growth and cost recovery are acknowledged but not modelled.",
       "evidence": {
         "fork": "C:/workspace/pob2/src/Data/Skills/sup_*.lua: stats absent from statMap and SkillStatMap.lua",
         "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS + combine_native; gem.rs translate_stats; ailments.rs Malady swap; poe2_stats.rs slam_aftershocks",
-        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (multi_instance_supports_are_never_falsely_penalised, malady_swaps_base_bleed_and_poison_chance, slam_aftershock_chance_and_tectonic_slams_raise_slam_dps); src/mechanics/supports.rs tests",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (multi_instance_supports_are_never_falsely_penalised, spectral_volley_never_lowers_hit_or_ailment_damage, malady_swaps_base_bleed_and_poison_chance, slam_aftershock_chance_and_tectonic_slams_raise_slam_dps); src/mechanics/supports.rs tests",
         "analysis": "Phase 11 Track 2 batch 2"
       },
       "allowed": "skip (Rust is right; compare these groups against the oracle only with the support removed)",

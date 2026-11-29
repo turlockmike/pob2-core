@@ -193,6 +193,8 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_splinter_totem_maximum_life_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
     NativeStat { stat: "support_splinter_totem_area_of_effect_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
     NativeStat { stat: "support_splinter_totem_splinter_after_X_actions", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
+    // "preventing having more than one active Totem": the splinters are the only extra totems.
+    NativeStat { stat: "number_of_totems_allowed_is_1", gems: &["Splinter Totem I", "Splinter Totem II"], map: |_| vec![Mod::num("ActiveTotemLimit", ModKind::Override, 1.0)] },
     // Branching Fissures I/II 0.5.5: "create additional secondary Fissures which branch off from
     // the primary fissure, with lowered area of effect and Damage" (penalty on branches only).
     NativeStat { stat: "number_of_branching_fissures", gems: &["Branching Fissures I", "Branching Fissures II"], map: |v| part("BranchCount", v) },
@@ -247,8 +249,9 @@ pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
 /// - Branching Fissures: `n` branches at `(1+d)` each ⇒ `DPS` MORE `n (1+d)`;
 /// - Fluke / Ixchel's: the 50/50 mean of raised and lowered `Damage` / `AreaOfEffect` /
 ///   `ProjectileSpeed` MORE;
-/// - Spectral Volley: `Damage` MORE `i` (the per-hit value) and `DPS` MORE `(1+f)/(1+i)` (the
-///   second, Spectral hit).
+/// - Spectral Volley: each projectile hits at `(1+i)` and again as a Spectral Projectile at
+///   `(1+f)`; per-hit `Damage` MORE is the stronger hit (it carries the highest-only ailments)
+///   and `DPS` MORE scales the hit rate so hit DPS is `(1+i) + (1+f)`.
 // @spec CAP-06#6.5
 pub fn combine_native(mods: &mut Vec<Mod>) {
     if !mods.iter().any(|m| m.name.starts_with(PART_PREFIX)) {
@@ -281,10 +284,11 @@ pub fn combine_native(mods: &mut Vec<Mod>) {
         }
     }
     if let Some(i) = get("SpectralInitial") {
-        let first = (1.0 + i / 100.0).max(0.01);
-        let fired = (1.0 + get("SpectralFired").unwrap_or(0.0) / 100.0).max(0.0);
-        mods.push(Mod::num("Damage", ModKind::More, i));
-        mods.push(Mod::num("DPS", ModKind::More, fired / first * 100.0));
+        let f = get("SpectralFired").unwrap_or(0.0);
+        let strongest = i.max(f);
+        let both = (1.0 + i / 100.0).max(0.0) + (1.0 + f / 100.0).max(0.0);
+        mods.push(Mod::num("Damage", ModKind::More, strongest));
+        mods.push(Mod::num("DPS", ModKind::More, (both / (1.0 + strongest / 100.0).max(0.01) - 1.0) * 100.0));
     }
 }
 
@@ -330,7 +334,7 @@ mod tests {
         let fluke = translate(&[("support_randomise_higher_damage_+%_final", 60.0), ("support_randomise_lower_damage_+%_final", -40.0)]);
         assert!((total(&fluke, "Damage") - 1.1).abs() < 1e-9);
         let volley = translate(&[("support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles", -60.0), ("support_spectral_arrows_damage_+%_final_with_spectral_projectiles", 20.0)]);
-        assert!((total(&volley, "Damage") - 0.4).abs() < 1e-9, "per-hit");
+        assert!((total(&volley, "Damage") - 1.2).abs() < 1e-9, "per-hit: the stronger Spectral hit");
         assert!((total(&volley, "Damage") * total(&volley, "DPS") - 1.6).abs() < 1e-9, "both hits");
         for m in [&splinter, &branch, &echo, &fluke, &volley] {
             assert!(total(m, "DPS") * total(m, "Damage") > 1.0, "never a bare penalty");

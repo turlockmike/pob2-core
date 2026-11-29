@@ -236,8 +236,8 @@ fn banner_active_and_parrying_alias_pob2_config_state() {
     assert!(out(&on, "LifeRegen") > out(&off, "LifeRegen"), "BannerActive <= BannerPlanted");
     let parry = "50% increased Stun Threshold while Parrying";
     let off = warrior_cfg(skill(BONESHATTER, &[], ""), parry, ConfigOverrides::default());
-    let on = warrior_cfg(skill(BONESHATTER, &[], ""), parry, cfg(&[("parryActive", yes())]));
-    assert!(out(&on, "StunThreshold") > out(&off, "StunThreshold"), "Parrying <= ParryActive");
+    let on = warrior_cfg(skill(BONESHATTER, &[], ""), parry, cfg(&[("conditionParriedRecently", yes())]));
+    assert!(out(&on, "StunThreshold") > out(&off, "StunThreshold"), "Parrying <= ParriedRecently");
 }
 
 // @spec CAP-08#6.1
@@ -409,4 +409,40 @@ fn multi_instance_supports_are_never_falsely_penalised() {
     let (mal, unmapped) = translate_effect("SupportMaladyPlayer");
     assert!(unmapped.is_empty(), "{unmapped:?}");
     assert_eq!(mal.iter().filter(|m| m.name.starts_with("Base") && m.name.ends_with("Chance")).count(), 2);
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn spectral_volley_never_lowers_hit_or_ailment_damage() {
+    let la = ("Metadata/Items/Gems/SkillGemLightningArrow", "LightningArrowPlayer", "Lightning Arrow");
+    let sv = ("Metadata/Items/Gem/SupportGemSpectralVolley", "SupportSpectralVolleyPlayer", "Spectral Volley");
+    let lines = "+300 to Dexterity\n100% chance to cause Bleeding on Hit";
+    let b = eval("Ranger", &[skill(la, &[], "")], &[(BOW, "Weapon 1")], lines, ConfigOverrides::default());
+    let v = eval("Ranger", &[skill(la, &[sv], "")], &[(BOW, "Weapon 1")], lines, ConfigOverrides::default());
+    let hit = out(&v, "TotalDPS") / out(&b, "TotalDPS");
+    assert!((hit - 1.6).abs() < 0.01, "initial 40% + Spectral 120% = x1.6 hit DPS, got {hit}");
+    let bleed = out(&v, "BleedDPS") / out(&b, "BleedDPS");
+    assert!(bleed >= 1.2 - 0.01, "the Spectral hit (20% more) carries the strongest Bleed, got x{bleed}");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn hailstorm_rounds_hits_each_target_every_0_2_seconds() {
+    let xbow = "Rarity: RARE\nTest Crossbow\nMakeshift Crossbow\nAdds 100 to 200 Physical Damage";
+    let hail = ("Metadata/Items/Gem/SkillGemHailstormRounds", "HailstormRoundsAmmoPlayer", "Hailstorm Rounds");
+    let h = eval("Mercenary", &[skill(hail, &[], "")], &[(xbow, "Weapon 1")], "+300 to Dexterity\n+300 to Strength", ConfigOverrides::default());
+    assert_eq!(h.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("HailstormRoundsPlayer"));
+    assert_eq!(out(&h, "HitTime"), 0.2, "rain_hit_delay_ms 200 -> maxHitRatePerEnemy");
+    assert!(out(&h, "TotalDPS") > 0.0);
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn wither_now_withers_the_enemy() {
+    let wither = ("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither");
+    let lines = "+300 to Intelligence\nGain 50% of Damage as Extra Chaos Damage";
+    let ov = || cfg(&[("multiplierWitheredStackCount", num(10.0))]);
+    let alone = eval("Sorceress", &[skill(SPARK, &[], "")], &[], lines, ov());
+    let with = eval("Sorceress", &[skill(SPARK, &[], ""), skill(wither, &[], "")], &[], lines, ov());
+    assert!(out(&with, "TotalDPS") > out(&alone, "TotalDPS"), "10 Withered stacks raise Chaos damage taken: {} -> {}", out(&alone, "TotalDPS"), out(&with, "TotalDPS"));
 }

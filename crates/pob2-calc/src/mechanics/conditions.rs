@@ -8,8 +8,8 @@
 //!   (`ActorCondition`), so they follow the configuration exactly: `EnemyBleeding` /
 //!   `EnemyIsBleeding` ⇐ enemy `Bleeding`, `EnemyIgnited` / `EnemyIsIgnited` ⇐ enemy `Ignited`,
 //!   `EnemyShocked` / `EnemyIsShocked` ⇐ enemy `Shocked`, `EnemyArmourFullyBroken` ⇐ enemy
-//!   `ArmourFullyBroken`, `BannerActive` ⇐ `BannerPlanted`, `Parrying` ⇐ `ParryActive`,
-//!   `EnemyParried` ⇐ `ParriedRecently`;
+//!   `ArmourFullyBroken`, `BannerActive` ⇐ `BannerPlanted`, `Parrying` ⇐ `ParriedRecently` ("Have you Parried
+//!   Recently?"), `EnemyParried` ⇐ `ParryActive` ("Enemy has Parry Debuff");
 //! - **config-derived multipliers / conditions** — `Multiplier:MissingManaPercent` = 100 −
 //!   "Current Mana %", `Multiplier:MissingUnreservedLifePercent` = 65 on Low Life (35% life),
 //!   plus the PoE2-native config vars below for state PoB2 has no option for (Archon buffs,
@@ -49,8 +49,8 @@ pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
     ("EnemyIsShocked", "enemy", "Shocked"),
     ("EnemyArmourFullyBroken", "enemy", "ArmourFullyBroken"),
     ("BannerActive", "player", "BannerPlanted"),
-    ("Parrying", "player", "ParryActive"),
-    ("EnemyParried", "player", "ParriedRecently"),
+    ("Parrying", "player", "ParriedRecently"),
+    ("EnemyParried", "player", "ParryActive"),
 ];
 
 // @spec CAP-08#6.1
