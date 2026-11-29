@@ -653,6 +653,116 @@ fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 /// Base item implicits, flask / charm mods and affix lines.
 // @spec CAP-03#6.2, CAP-03#7
 fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
+    let a = nv(n, 0);
+    let d = nv(n, 1);
+    Some(match t {
+        // base implicits
+        "breaks {num} armour on critical hit" => vec![b("ArmourBreakOnCrit", a)],
+        "every {num} seconds, gain a verisium infusion" => vec![b("VerisiumInfusionInterval", a)],
+        "unblockable" => vec![f("CannotBeBlocked")],
+        // charm / flask affixes
+        "also grants {num} guard" => vec![c(b("CharmGuard", a), "UsingCharm")],
+        "recover {num} life when used" => vec![b("FlaskInstantLifeOnUse", a)],
+        "recover {num} mana when used" => vec![b("FlaskInstantManaOnUse", a)],
+        "grants immunity to corrupted blood for {num} seconds if used while affected by corrupted blood" => vec![b("CorruptedBloodImmunityOnUseDuration", a)],
+        "grants {num}% of life recovery to minions" => vec![b("FlaskLifeRecoveryToMinionsPercent", a)],
+        "removes {num}% of life recovered from mana when used" => vec![b("FlaskLifeRecoveryManaCostPercent", a)],
+        "removes {num}% of mana recovered from life when used" => vec![b("FlaskManaRecoveryLifeCostPercent", a)],
+        "{num}% more recovery if used while on low mana" => vec![c(more("FlaskRecovery", a), "LowMana")],
+        // item / desecrated / jewel affixes
+        "anaemia allows {num} corrupted blood debuffs to be inflicted on enemies" => vec![b("AnaemiaCorruptedBloodStacks", a)],
+        "inflict anaemia on hit" => vec![f("AnaemiaOnHit")],
+        "attack hits aggravate any bleeding on targets which is older than {num} seconds" => vec![b("AggravateBleedOlderThan", a).with_flags(ModFlags::ATTACK | ModFlags::HIT)],
+        "attacks have added chaos damage equal to {num}% of maximum life" => {
+            vec![per_stat(b("ChaosMin", a).with_flags(ModFlags::ATTACK), "Life", 100.0), per_stat(b("ChaosMax", a).with_flags(ModFlags::ATTACK), "Life", 100.0)]
+        }
+        "blind enemies on hit while you have a ruby and a sapphire socketed in your tree" => vec![c(b("BlindOnHitChance", 100.0), "RubyAndSapphireSocketed")],
+        "debilitate enemies on hit while you have an emerald and a sapphire socketed in your tree" => vec![c(b("DebilitateChance", 100.0), "EmeraldAndSapphireSocketed")],
+        "break armour equal to {num}% of physical damage dealt" => vec![b("ArmourBreakPercentOfPhysicalDamage", a)],
+        "minions break armour equal to {num}% of physical damage dealt" => vec![b("MinionArmourBreakPercentOfPhysicalDamage", a).with_keywords(KeywordFlags::MINION)],
+        "chance to poison is calculated from your base chance to inflict bleeding instead" => vec![f("PoisonChanceFromBleedChance")],
+        "chance to inflict bleeding is calculated from your base chance to poison instead" => vec![f("BleedChanceFromPoisonChance")],
+        "chill nearby enemies when you block" => vec![f("ChillNearbyOnBlock")],
+        "increases and reductions to" => vec![f("RadiusDamageTransformJewel")],
+        "cold and fire damage in radius are transformed to apply to lightning damage" => vec![list("RadiusDamageTransform", "Cold,Fire>Lightning")],
+        "cold and lightning damage in radius are transformed to apply to fire damage" => vec![list("RadiusDamageTransform", "Cold,Lightning>Fire")],
+        "fire and lightning damage in radius are transformed to apply to cold damage" => vec![list("RadiusDamageTransform", "Fire,Lightning>Cold")],
+        "increases and reductions to cold and fire damage in radius are transformed to apply to lightning damage" => {
+            vec![list("RadiusDamageTransform", "Cold,Fire>Lightning")]
+        }
+        "increases and reductions to cold and lightning damage in radius are transformed to apply to fire damage" => {
+            vec![list("RadiusDamageTransform", "Cold,Lightning>Fire")]
+        }
+        "increases and reductions to fire and lightning damage in radius are transformed to apply to cold damage" => {
+            vec![list("RadiusDamageTransform", "Fire,Lightning>Cold")]
+        }
+        "leech mana {num}% faster" => vec![inc("ManaLeechRate", a)],
+        "lightning damage from hits also contributes to flammability and ignite magnitudes" => vec![f("LightningCanIgnite")],
+        "melee attacks fire an additional projectile" => vec![b("ProjectileCount", 1.0).with_flags(ModFlags::MELEE | ModFlags::ATTACK)],
+        "melee attacks fire {num} additional projectiles" => vec![b("ProjectileCount", a).with_flags(ModFlags::MELEE | ModFlags::ATTACK)],
+        "minions' strikes have melee splash" => vec![f("MinionStrikeSplash").with_keywords(KeywordFlags::MINION)],
+        "poison you inflict is reflected to you" => vec![f("PoisonReflectedToSelf")],
+        "projectile attacks have a {num}% chance to fire two additional projectiles while moving" => {
+            vec![c(b("TwoAdditionalProjectilesChance", a).with_flags(ModFlags::PROJECTILE | ModFlags::ATTACK), "Moving")]
+        }
+        "recover {num} runic ward when a charm is used" => vec![b("WardOnCharmUse", a)],
+        "recover {num}% of maximum life when you expend at least {num} combo" => vec![b("LifeOnComboExpendPercent", a), b("LifeOnComboExpendThreshold", d)],
+        "recover {num}% of maximum mana when you expend at least {num} combo" => vec![b("ManaOnComboExpendPercent", a), b("ManaOnComboExpendThreshold", d)],
+        "recover {num}% of maximum life when you use a warcry" => vec![b("LifeOnWarcryPercent", a)],
+        "sealed skills have {num} to maximum seals" => vec![b("MaximumSeals", a)],
+        "shield skills fully break armour when they heavy stun targets" => vec![f("ShieldSkillsFullArmourBreakOnHeavyStun")],
+        "skills which create fissures have a {num}% chance to create an additional fissure" => vec![b("AdditionalFissureChance", a)],
+        "socketed non-curse aura gems have {num}% increased aura effect" => vec![c(inc("AuraEffect", a), "SocketedNonCurseAura")],
+        "tempest bells are destroyed after an additional {num} hits" => vec![b("TempestBellAdditionalHits", a)],
+        "when your marks are consumed, they have {num}% chance to mark another enemy within {num} metres" => {
+            vec![b("MarkTransferOnConsumeChance", a), b("MarkTransferRadius", d)]
+        }
+        "you take {num}% of damage from blocked hits with a raised shield" => vec![c(b("BlockedHitDamageTakenPercent", a), "ShieldRaised")],
+        "your heavy stun buildup empties {num}% faster" => vec![inc("HeavyStunBuildupDecayRate", a)],
+        "your minions are gigantic if they have revived recently" => vec![c(f("MinionsGigantic"), "MinionRevivedRecently")],
+        "{num}% chance to gain nature's archon when your plants overgrow" => vec![b("NaturesArchonOnOvergrowChance", a)],
+        "{num}% chance to gain a power charge when you block" => vec![b("PowerChargeOnBlockChance", a)],
+        "{num}% chance to gain a power charge when you stun" => vec![b("PowerChargeOnStunChance", a)],
+        "{num}% chance to gain a power, frenzy, or endurance charge on kill" => vec![b("RandomChargeOnKillChance", a)],
+        "gain onslaught for {num} seconds when hit" | "you gain onslaught for {num} seconds when hit" => vec![b("OnslaughtWhenHitDuration", a)],
+        "minions have {num}% surpassing chance to fire an additional projectile" => vec![b("MinionAdditionalProjectileChance", a).with_keywords(KeywordFlags::MINION)],
+        "projectiles have {num}% chance to fork if you've dealt a melee hit in the past eight seconds" => {
+            vec![c(b("ForkChance", a).with_flags(ModFlags::PROJECTILE), "MeleeHitRecently")]
+        }
+        "skills have {num}% chance to not remove elemental infusions but still count as consuming them if you've lost an archon buff in the past {num} seconds" => {
+            vec![c(b("InfusionNotRemovedChance", a), "LostArchonRecently"), b("LostArchonWindow", d)]
+        }
+        "{num} maximum stacks of puppet master" => vec![b("PuppetMasterMaxStacks", a)],
+        "{num} to maximum number of spectral spirits" => vec![b("ActiveSpectralSpiritLimit", a)],
+        "{num}% chance for mace slam skills you use yourself to cause an additional aftershock" => vec![b("SlamAdditionalAftershockChance", a).with_flags(ModFlags::MACE)],
+        "{num}% chance for remnants you pick up to count as picking up an additional remnant" => vec![b("RemnantDoublePickupChance", a)],
+        "{num}% chance for skills to retain {num}% of glory on use" => vec![b("GloryRetainChance", a), b("GloryRetainPercent", d)],
+        "{num}% chance to crush on hit" => vec![b("CrushOnHitChance", a)],
+        "{num}% chance to recover {num}% of maximum mana when you use a skill" => vec![b("ManaOnSkillUseChance", a), b("ManaOnSkillUsePercent", d)],
+        "{num}% increased cold damage if you've collected a cold infusion in the last {num} seconds" => vec![c(inc("ColdDamage", a), "CollectedColdInfusionRecently")],
+        "{num}% increased fire damage if you've collected a fire infusion in the last {num} seconds" => vec![c(inc("FireDamage", a), "CollectedFireInfusionRecently")],
+        "{num}% increased lightning damage if you've collected a lightning infusion in the last {num} seconds" => {
+            vec![c(inc("LightningDamage", a), "CollectedLightningInfusionRecently")]
+        }
+        "{num}% increased magnitude of elemental ailments you inflict with spells" => vec![inc("AilmentMagnitude", a).with_flags(ModFlags::SPELL).with_keywords(KeywordFlags::AILMENT)],
+        "{num}% increased mana cost efficiency if you have dodge rolled recently" => vec![c(inc("ManaCostEfficiency", a), "DodgeRolledRecently")],
+        "{num}% increased mana cost efficiency of spells" => vec![inc("ManaCostEfficiency", a).with_flags(ModFlags::SPELL)],
+        "{num}% increased minion damage per different command skill used in the past {num} seconds" => {
+            vec![per(inc("MinionDamage", a), "DistinctCommandSkillsRecent")]
+        }
+        "{num}% increased movement speed while on burning, chilled or shocked ground" => vec![c(inc("MovementSpeed", a), "OnElementalGround")],
+        "{num}% increased chance to poison" => vec![inc("PoisonChance", a)],
+        "{num}% increased chance to inflict bleeding" => vec![inc("BleedChance", a)],
+        "{num}% of physical damage taken as lightning while your shield is raised" => vec![c(b("PhysicalDamageTakenAsLightning", a), "ShieldRaised")],
+        "{num}% increased slowing potency of debuffs on you if you've used a charm recently" => vec![c(inc("SlowPotencyOnSelf", a), "UsedCharmRecently")],
+        "{num}% to gain archon of undeath when you create an offering" => vec![b("ArchonOfUndeathOnOfferingChance", a)],
+        _ => return rules_exclusive(t, n),
+    })
+}
+
+/// Unique-only (`Exclusive` pool) affix lines that are not already covered as unique text.
+// @spec CAP-03#6.2, CAP-03#7
+fn rules_exclusive(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let _ = (t, n);
     None
 }

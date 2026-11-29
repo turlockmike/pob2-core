@@ -177,6 +177,9 @@ fn is_non_combat_line(line: &str) -> bool {
         || l.starts_with("when used in the synthesiser")
         || l.starts_with("bears the mark of ")
         || l == "destroys all augment sockets on the item to create a jewel socket"
+        || l == "karui stone hook"
+        || l == "rhoa feather lure"
+        || l.starts_with("on corruption, item gains ")
 }
 
 #[derive(Default)]
@@ -280,7 +283,7 @@ fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
     for b in &items.bases {
         if let Some(imp) = b.implicit {
             let owner = format!("base:{}", pack.str(b.name));
-            let lines: Vec<String> = vec![roll_ranges_midpoint(strip_pob_prefixes(pack.str(imp)))];
+            let lines: Vec<String> = pack.str(imp).split('\n').map(|l| roll_ranges_midpoint(strip_pob_prefixes(l))).filter(|l| !l.is_empty()).collect();
             for (line, st, ex, _) in parse_joined_lines(parser, &lines, 2) {
                 counts.record(&owner, &line, &st, ex.as_deref());
             }
