@@ -39,17 +39,9 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
     "TransfigurationOfBody",
     "TransfigurationOfMind",
     "TransfigurationOfSoul",
-    "Battlemage",
-    "SkillDamageIncreasedPerRedSupport",
-    "SkillSpeedIncreasedPerGreenSupport",
-    "SkillCritChanceIncreasedPerBlueSupport",
-    "MinionDamageAppliesToPlayer",
     "CompanionDamageAppliesToPlayer",
-    "MinionAttackSpeedAppliesToPlayer",
-    "SpellDamageAppliesToAttacks",
     "ThornsDamageApplyToAttackDamage",
     "CastSpeedAppliesToAttacks",
-    "CastSpeedAppliesToProjectileSpeed",
     "WarcryDamageAppliesToSkill",
     "PinBuildupInsteadOfHeavyStunBuildup",
     "FreezeBuildupInsteadOfStunBuildup",
@@ -58,7 +50,6 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
     "ClawCritChanceAppliesToUnarmed",
     "CritChanceIncreasedByUncappedLightningRes",
     "CritChanceIncreasedByLightningRes",
-    "CritChanceIncreasedByOvercappedLightningRes",
     "CritChanceIncreasedBySpellSuppressChance",
     "LightRadiusAppliesToAccuracy",
     "LightRadiusAppliesToAreaOfEffect",
@@ -68,14 +59,10 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
     "HasTrauma",
     "AncestralEmpowerment",
     "PointBlank",
-    "FarShot",
-    "CritChanceLucky",
-    "InevitableCriticalHits",
     "MainHandCritIsEqualToParent",
     "MainHandCritIsEqualToPartyMember",
     "ChaosDamageUsesLowestResistance",
     "ChaosDamageUsesHighestResistance",
-    "ElementalDamageUsesLowestResistance",
     "GainMainHandDmgFromParent",
 ];
 
@@ -797,6 +784,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
             off.unsupported(f, "CalcOffence branch for this modifier is not ported");
         }
     }
+    apply_offence_conversions(off);
     projectile_speed_to_damage(off);
     off.o[0].set("ActiveTrapLimit", off.sum(ModKind::Base, &scfg, &["ActiveTrapLimit"]));
     off.o[0].set("ActiveMineLimit", off.sum(ModKind::Base, &scfg, &["ActiveMineLimit"]));
@@ -1474,6 +1462,221 @@ fn corpse_explosion(off: &mut Off<'_, '_>) {
     off.data.insert(format!("{t}BonusMax"), v);
 }
 
+/// `calcLib.getConvertedModTags(mod, multiplier)`: copy tags, scaling `limitTotal` limits by `mult`.
+// @spec CAP-08#6.3, CAP-03#4.2
+fn converted_mod_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
+    m.tags
+        .iter()
+        .map(|t| match (t.flag("limitTotal"), t.num("limit")) {
+            (true, Some(l)) => t.clone().with("limit", l * mult),
+            _ => t.clone(),
+        })
+        .collect()
+}
+
+/// Ported CalcOffence modifier-conversion branches (`Battlemage`, Gemling `Integrated Efficiency`
+/// red/green/blue support bonuses, `MinionDamageAppliesToPlayer`, `MinionAttackSpeedAppliesToPlayer`,
+/// `SpellDamageAppliesToAttacks`, `CastSpeedAppliesToProjectileSpeed`,
+/// `CritChanceIncreasedByOvercappedLightningRes`, and `FarShot`; CalcOffence.lua:791–1447).
+// @spec CAP-08#6.3
+fn apply_offence_conversions(off: &mut Off<'_, '_>) {
+    let scfg = off.skill_cfg();
+
+    // Battlemage: main-hand weapon base damage added as Spell BASE damage.
+    if off.flag_nil(&["Battlemage"]) {
+        if let Some(wd) = off.env.item("Weapon 1").and_then(|s| s.item.weapon_data.as_ref()) {
+            let mult = off.max_q(&scfg, &["MainHandWeaponDamageAppliesToSpells"]).unwrap_or(100.0) / 100.0;
+            for t in DMG_TYPES {
+                let mn = libm::floor(wd.get(&format!("{t}Min")).unwrap_or(0.0) * mult);
+                let mx = libm::floor(wd.get(&format!("{t}Max")).unwrap_or(0.0) * mult);
+                let mut m_min = Mod::num(&format!("{t}Min"), ModKind::Base, mn);
+                m_min.flags = ModFlags::SPELL;
+                off.new_mod(m_min, "Battlemage");
+                let mut m_max = Mod::num(&format!("{t}Max"), ModKind::Base, mx);
+                m_max.flags = ModFlags::SPELL;
+                off.new_mod(m_max, "Battlemage");
+            }
+        }
+    }
+
+    // Gemling Legionnaire "Integrated Efficiency" (red / green / blue support counts).
+    let has_red = off.flag_nil(&["SkillDamageIncreasedPerRedSupport"]);
+    let has_green = off.flag_nil(&["SkillSpeedIncreasedPerGreenSupport"]);
+    let has_blue = off.flag_nil(&["SkillCritChanceIncreasedPerBlueSupport"]);
+    if has_red || has_green || has_blue {
+        let (mut red, mut green, mut blue) = (0.0, 0.0, 0.0);
+        for s in off.skill.supports.iter().filter(|s| !s.superseded) {
+            match off.cat.effect(&s.effect_id).and_then(|e| e.color) {
+                Some(1.0) => red += 1.0,
+                Some(2.0) => green += 1.0,
+                Some(3.0) => blue += 1.0,
+                _ => {}
+            }
+        }
+        let lookup_flag_val = |off: &Off<'_, '_>, flag: &str| -> (f64, String) {
+            let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Flag), &q, &[flag])
+                .first()
+                .map(|r| (r.modifier.number().unwrap_or(0.0), r.modifier.source_label.clone().unwrap_or_else(|| flag.to_string())))
+                .unwrap_or((0.0, flag.to_string()))
+        };
+        if has_red {
+            let (val, src) = lookup_flag_val(off, "SkillDamageIncreasedPerRedSupport");
+            off.new_mod(Mod::num("Damage", ModKind::Inc, red * val), &src);
+        }
+        if has_green {
+            let (val, src) = lookup_flag_val(off, "SkillSpeedIncreasedPerGreenSupport");
+            off.new_mod(Mod::num("Speed", ModKind::Inc, green * val), &src);
+            off.new_mod(Mod::num("WarcrySpeed", ModKind::Inc, green * val), &src);
+            off.new_mod(Mod::num("TotemPlacementSpeed", ModKind::Inc, green * val), &src);
+        }
+        if has_blue {
+            let (val, src) = lookup_flag_val(off, "SkillCritChanceIncreasedPerBlueSupport");
+            off.new_mod(Mod::num("CritChance", ModKind::Inc, blue * val), &src);
+        }
+    }
+
+    // MinionDamageAppliesToPlayer (Spiritual Aid / Lord of Horrors).
+    if off.flag_nil(&["MinionDamageAppliesToPlayer"]) || off.flag_q(&scfg, &["MinionDamageAppliesToPlayer"]) {
+        let mult = off.max_q(&scfg, &["ImprovedMinionDamageAppliesToPlayer"]).unwrap_or(100.0) / 100.0;
+        let rows: Vec<Mod> = {
+            bind_q!(q = &scfg, Off::actors(off.env));
+            off.skill
+                .skill_mod_db
+                .list(&q, &["MinionModifier"])
+                .into_iter()
+                .filter_map(|v| match v {
+                    ModValue::List(pob2_mods::ListPayload::Wrapped { inner, .. })
+                        if inner.name == "Damage" && inner.kind == ModKind::Inc =>
+                    {
+                        Some(*inner)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        for m in rows {
+            let mut n = Mod::num("Damage", ModKind::Inc, m.number().unwrap_or(0.0) * mult);
+            n.flags = m.flags;
+            n.keyword_flags = m.keyword_flags;
+            n.source_label = m.source_label.clone();
+            n.tags = converted_mod_tags(&m, mult);
+            off.skill.skill_mod_db.add_mod(n);
+        }
+    }
+
+    // MinionAttackSpeedAppliesToPlayer (Spiritual Command).
+    if off.flag_nil(&["MinionAttackSpeedAppliesToPlayer"]) {
+        let mult = off.max_q(&scfg, &["ImprovedMinionAttackSpeedAppliesToPlayer"]).unwrap_or(100.0) / 100.0;
+        let rows: Vec<Mod> = {
+            bind_q!(q = &scfg, Off::actors(off.env));
+            off.skill
+                .skill_mod_db
+                .list(&q, &["MinionModifier"])
+                .into_iter()
+                .filter_map(|v| match v {
+                    ModValue::List(pob2_mods::ListPayload::Wrapped { inner, .. })
+                        if inner.name == "Speed"
+                            && inner.kind == ModKind::Inc
+                            && (inner.flags.0 == 0 || inner.flags.contains(ModFlags::ATTACK)) =>
+                    {
+                        Some(*inner)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        for m in rows {
+            let mut n = Mod::num("Speed", ModKind::Inc, m.number().unwrap_or(0.0) * mult);
+            n.flags = ModFlags::ATTACK;
+            n.keyword_flags = m.keyword_flags;
+            n.source_label = m.source_label.clone();
+            n.tags = converted_mod_tags(&m, mult);
+            off.skill.skill_mod_db.add_mod(n);
+        }
+    }
+
+    // SpellDamageAppliesToAttacks (Crown of Eyes / Wandslinger).
+    if off.flag_nil(&["SpellDamageAppliesToAttacks"]) {
+        let mult = off.max_q(&scfg, &["ImprovedSpellDamageAppliesToAttacks"]).unwrap_or(100.0) / 100.0;
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: ModFlags::SPELL, ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Damage"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::SPELL))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for m in rows {
+            let mut n = Mod::num("Damage", ModKind::Inc, m.number().unwrap_or(0.0) * mult);
+            n.flags = ModFlags((m.flags.0 & !ModFlags::SPELL.0) | ModFlags::ATTACK.0);
+            n.keyword_flags = m.keyword_flags;
+            n.source_label = m.source_label.clone();
+            n.tags = converted_mod_tags(&m, mult);
+            off.skill.skill_mod_db.add_mod(n);
+            if m.source_label.as_deref() == Some("Strength") {
+                let mut zero = Mod::num("PhysicalDamage", ModKind::Inc, 0.0);
+                zero.flags = ModFlags::MELEE;
+                zero.source_label = Some("Strength".into());
+                off.skill.skill_mod_db.replace_mod(zero);
+            }
+        }
+    }
+
+    // CastSpeedAppliesToProjectileSpeed.
+    if off.flag_nil(&["CastSpeedAppliesToProjectileSpeed"]) {
+        let mult = off.max_q(&scfg, &["ImprovedCastSpeedAppliesToProjectileSpeed"]).unwrap_or(100.0) / 100.0;
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: ModFlags::CAST, ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Speed"])
+                .into_iter()
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for m in rows {
+            let mut n = Mod::num("ProjectileSpeed", ModKind::Inc, m.number().unwrap_or(0.0) * mult);
+            n.flags = ModFlags(m.flags.0 & !ModFlags::CAST.0);
+            n.keyword_flags = m.keyword_flags;
+            n.source_label = m.source_label.clone();
+            n.tags = converted_mod_tags(&m, mult);
+            off.skill.skill_mod_db.add_mod(n);
+        }
+    }
+
+    // CritChanceIncreasedByOvercappedLightningRes.
+    if off.flag_nil(&["CritChanceIncreasedByOvercappedLightningRes"]) {
+        let overcap = off.env.output.num("LightningResistOverCap");
+        let src = {
+            let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+            off.env
+                .player
+                .tabulate(Some(ModKind::Flag), &q, &["CritChanceIncreasedByOvercappedLightningRes"])
+                .first()
+                .and_then(|r| r.modifier.source_label.clone())
+                .unwrap_or_else(|| "CritChanceIncreasedByOvercappedLightningRes".into())
+        };
+        off.new_mod(Mod::num("CritChance", ModKind::Inc, overcap), &src);
+    }
+
+    // FarShot: DistanceRamp {{10, -0.2}, {25, 0}, {70, 0.6}} MORE Damage for Attack | Projectile.
+    if off.flag_nil(&["FarShot"]) {
+        let pt = |d: f64, f: f64| {
+            pob2_mods::Lit::Table(pob2_mods::LitTable { seq: vec![pob2_mods::Lit::Num(d), pob2_mods::Lit::Num(f)], map: Default::default() })
+        };
+        let ramp = pob2_mods::Lit::Table(pob2_mods::LitTable { seq: vec![pt(10.0, -0.2), pt(25.0, 0.0), pt(70.0, 0.6)], map: Default::default() });
+        let mut m = Mod::num("Damage", ModKind::More, 100.0);
+        m.flags = ModFlags::ATTACK | ModFlags::PROJECTILE;
+        m.tags.push(pob2_mods::Tag::new(pob2_mods::TagKind::DistanceRamp).with("ramp", ramp));
+        off.new_mod(m, "Far Shot");
+    }
+}
+
 /// `ProjectileSpeedAppliesToBowDamage` / `ProjectileSpeedAppliesToProjectileDamage` (Projectile
 /// Acceleration III, bow mastery): every INC `ProjectileSpeed` mod (tabulated with `{ flags = Bow }`
 /// / `{ }`) is re-added as INC `Damage` with flags `Bow | Hit` / `Projectile`, keeping its raw
@@ -2053,6 +2256,7 @@ fn damage(off: &mut Off<'_, '_>) {
             }
         }
         // Crit chance.
+        let mut inevitable_crits = false;
         let mut crit_chance;
         if off.flag_q(&cfg, &["NeverCrit"]) {
             off.o[p].set("PreEffectiveCritChance", 0.0);
@@ -2092,9 +2296,26 @@ fn damage(off: &mut Off<'_, '_>) {
                 if env.mode_effective {
                     crit_chance = crit_chance * off.o[p].num("AccuracyHitChance") / 100.0;
                 }
+                if env.mode_effective && off.flag_q(&cfg, &["CritChanceLucky"]) {
+                    crit_chance = (1.0 - (1.0 - crit_chance / 100.0).powi(2)) * 100.0;
+                }
                 off.o[p].set("PreBifurcateCritChance", crit_chance);
                 if env.mode_effective && off.flag_q(&cfg, &["BifurcateCrit"]) {
                     crit_chance = (1.0 - (1.0 - crit_chance / 100.0).powi(2)) * 100.0;
+                }
+                if env.mode_effective && off.flag_q(&cfg, &["InevitableCriticalHits"]) && crit_chance > 0.0 {
+                    inevitable_crits = true;
+                    let cc = crit_chance / 100.0;
+                    let nc = 1.0 - cc;
+                    let mut bonus_mult = cc + 0.7 * nc * cc + 0.4 * nc * nc * cc + 0.1 * nc * nc * nc * cc;
+                    if off.flag_q(&cfg, &["BifurcateCrit"]) {
+                        let pre = off.o[p].num("PreBifurcateCritChance");
+                        bonus_mult = bonus_mult * 2.0 * pre / crit_chance;
+                        off.o[p].set("CritBifurcates", pre * pre / crit_chance);
+                    }
+                    let less_crit_bonus = round((1.0 - bonus_mult) * -100.0, 0);
+                    off.new_mod(Mod::num("CritMultiplier", ModKind::More, less_crit_bonus), "Tree:55135");
+                    crit_chance = 100.0;
                 }
             }
         }
@@ -2111,7 +2332,7 @@ fn damage(off: &mut Off<'_, '_>) {
                     extra = o / 100.0;
                 }
                 off.o[p].set("PreEffectiveCritMultiplier", 1.0 + extra);
-                if env.mode_effective && off.flag_q(&cfg, &["BifurcateCrit"]) {
+                if env.mode_effective && !inevitable_crits && off.flag_q(&cfg, &["BifurcateCrit"]) {
                     let pre = off.o[p].num("PreBifurcateCritChance");
                     let bifurcate_multi_chance = (pre * pre) / 100.0;
                     let cond = if crit_chance > 0.0 { bifurcate_multi_chance / crit_chance } else { 0.0 };
@@ -2493,7 +2714,24 @@ fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
         }
     } else {
         resist = off.resist_for_type(t, Some(cfg));
-        if is_elemental(t) {
+        if is_elemental(t) && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"]) {
+            let mut element_used = t;
+            taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
+            for ele in ["Lightning", "Cold", "Fire"] {
+                if ele != t
+                    && !off.flag_q(cfg, &[&format!("Ignore{ele}Resistance"), "IgnoreElementalResistances"])
+                    && !off.eflag(None, &[&format!("SelfIgnore{ele}Resistance")])
+                {
+                    let cur = off.resist_for_type(ele, Some(cfg));
+                    if resist > cur {
+                        resist = cur;
+                        element_used = ele;
+                    }
+                }
+            }
+            pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}Penetration"), "ElementalPenetration"]);
+            min_pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
+        } else if is_elemental(t) {
             pen = off.sum(ModKind::Base, cfg, &[&format!("{t}Penetration"), "ElementalPenetration"]);
             min_pen = off.sum(ModKind::Base, cfg, &[&format!("{t}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
             taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);

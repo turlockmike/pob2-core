@@ -128,6 +128,9 @@ pub struct LineContext {
 pub struct ModParser {
     rules: RuleSet,
     cache: RwLock<HashMap<String, Arc<ParseResult>>>,
+    /// When `true`, consults [`crate::poe2_ext`] as a fallback for PoE2 0.5.5 lines left
+    /// unparsed or partial by PoB2's extracted rules. Defaults to `false` (Static PoB2 parity).
+    poe2_extensions: bool,
 }
 
 impl std::fmt::Debug for ModParser {
@@ -226,20 +229,35 @@ impl ModParser {
     /// Build a parser from in-memory `parser-rules.json` bytes (no filesystem access).
     // @spec CAP-03#6.1, CAP-03#6.3
     pub fn from_rules_json(bytes: &[u8]) -> Result<ModParser, RulesError> {
-        Ok(ModParser { rules: RuleSet::from_json(bytes)?, cache: RwLock::new(HashMap::new()) })
+        Ok(ModParser { rules: RuleSet::from_json(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
     /// Build a parser from in-memory binary `postcard` rule bytes produced by
     /// [`RuleSet::to_postcard`] (no filesystem access).
     // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
     pub fn from_rules_postcard(bytes: &[u8]) -> Result<ModParser, RulesError> {
-        Ok(ModParser { rules: RuleSet::from_postcard(bytes)?, cache: RwLock::new(HashMap::new()) })
+        Ok(ModParser { rules: RuleSet::from_postcard(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
     /// Build a parser from in-memory binary `postcard` (`P2PR`) or JSON `parser-rules.json` bytes.
     // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
     pub fn from_rules_bytes(bytes: &[u8]) -> Result<ModParser, RulesError> {
-        Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()) })
+        Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
+    }
+
+    /// Enable or disable PoE2 0.5.5 native extension fallback rules ([`crate::poe2_ext`]).
+    /// Clears the parse cache so subsequent calls reflect the new mode.
+    // @spec CAP-03#6.1, CAP-03#6.2
+    pub fn with_poe2_extensions(mut self, enabled: bool) -> Self {
+        self.poe2_extensions = enabled;
+        self.cache.write().expect("parse cache poisoned").clear();
+        self
+    }
+
+    /// Whether PoE2 0.5.5 native extension fallback rules are active.
+    // @spec CAP-03#6.1
+    pub fn poe2_extensions_enabled(&self) -> bool {
+        self.poe2_extensions
     }
 
     /// The loaded rule tables.
@@ -845,7 +863,14 @@ impl ModParser {
             fired.clear();
             r = self.parse_mod(line.as_bytes(), 2, &mut fired);
         }
-        self.finish(line, r, fired)
+        let res = self.finish(line, r, fired);
+        if self.poe2_extensions && res.status != ParseStatus::Parsed && res.status != ParseStatus::UnresolvedRange {
+            if let Some(mods) = crate::poe2_ext::try_parse(line) {
+                let raw = Lit::Table(LitTable { seq: mods.iter().map(Mod::to_lit).collect(), map: Default::default() });
+                return ParseResult { line: line.to_string(), raw: Some(raw), mods, extra: None, status: ParseStatus::Parsed, rule_ids: Vec::new() };
+            }
+        }
+        res
     }
 
     // @spec CAP-03#6.1, CAP-03#9

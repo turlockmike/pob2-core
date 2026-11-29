@@ -77,9 +77,9 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 const BONESTORM_HOOK: &str = "skills:skills.BonestormPlayer.preDamageFunc";
-const FLAMEBLAST_HOOK: &str = "skills:skills.FlameblastPlayer.preDamageFunc";
+const UNPORTED_HOOK: &str = "skills:skills.TemperWeaponPlayer.preDamageFunc";
 
-/// Witch with Essence Drain (group 1), Bonestorm (group 2) and Flameblast (group 3, unported hook).
+/// Witch with Essence Drain (group 1), Bonestorm (group 2) and Temper Weapon (group 3, unported hook).
 // @spec CAP-02#5, CAP-12#4
 fn witch() -> BuildDoc {
     doc(&build_xml(
@@ -88,10 +88,10 @@ fn witch() -> BuildDoc {
         &[
             group("Essence Drain", &[gem("Metadata/Items/Gems/SkillGemEssenceDrain", "EssenceDrainPlayer", "Essence Drain", 20)]),
             group("Bonestorm", &[gem("Metadata/Items/Gem/SkillGemBonestorm", "BonestormPlayer", "Bonestorm", 20)]),
-            group("Flameblast", &[gem("Metadata/Items/Gems/SkillGemFlameblast", "FlameblastPlayer", "Flameblast", 20)]),
+            group("Temper Weapon", &[gem("Metadata/Items/Gem/SkillGemAscendancyTemperWeapon", "TemperWeaponPlayer", "Temper Weapon", 16)]),
             group("Wither", &[gem("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither", 20)]),
         ],
-        &[],
+        &[("Rarity: NORMAL\nWooden Club", "Weapon 1")],
         "",
     ))
 }
@@ -101,7 +101,7 @@ fn witch() -> BuildDoc {
 fn bonestorm_hook_is_registered_natively() {
     assert!(pob2_calc::hooks::is_native(BONESTORM_HOOK));
     assert!(catalog().hook_implemented(BONESTORM_HOOK));
-    assert!(!pob2_calc::hooks::is_native(FLAMEBLAST_HOOK) && !catalog().hook_implemented(FLAMEBLAST_HOOK));
+    assert!(!pob2_calc::hooks::is_native(UNPORTED_HOOK) && !catalog().hook_implemented(UNPORTED_HOOK));
     assert_eq!(pob2_calc::hooks::kind(BONESTORM_HOOK), "preDamageFunc");
     assert!(pob2_calc::hooks::native("skills:skills.BonestormPlayer.initialFunc").is_none());
 }
@@ -132,16 +132,16 @@ fn bonestorm_pre_damage_sets_stage_hit_and_channel_times() {
 fn unsupported_hooks_attach_only_to_their_own_main_skill() {
     let doc = witch();
     let has = |e: &Phase2Evaluation, h: &str| e.unsupported_hooks().iter().any(|d| d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(h) || d.subject.contains(h));
-    // Essence Drain main: Flameblast's unported hook (group 3) stays a group-3 diagnostic.
+    // Essence Drain main: Temper Weapon's unported hook (group 3) stays a group-3 diagnostic.
     let ed = eval(&doc, 1, ConfigOverrides::default());
-    assert!(!has(&ed, FLAMEBLAST_HOOK));
-    let fb_diag = ed.diagnostics.iter().find(|d| d.code == "skill.unsupported_hook" && d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(FLAMEBLAST_HOOK)).expect("group-3 hook diagnostic kept");
-    assert_eq!(fb_diag.subject, "group 3 FlameblastPlayer");
-    assert_eq!(fb_diag.data.as_ref().map(|v| (v["group"].as_u64(), v["skill"].as_str().map(str::to_string))), Some((Some(3), Some("FlameblastPlayer".into()))));
-    // Flameblast main: its hook is attributed (skill + offence).
-    let fb = eval(&doc, 3, ConfigOverrides::default());
-    assert!(has(&fb, FLAMEBLAST_HOOK));
-    assert!(fb.unsupported_hooks().iter().any(|d| d.code == "calc.unsupported_hook"));
+    assert!(!has(&ed, UNPORTED_HOOK));
+    let tw_diag = ed.diagnostics.iter().find(|d| d.code == "skill.unsupported_hook" && d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(UNPORTED_HOOK)).expect("group-3 hook diagnostic kept");
+    assert_eq!(tw_diag.subject, "group 3 TemperWeaponPlayer");
+    assert_eq!(tw_diag.data.as_ref().map(|v| (v["group"].as_u64(), v["skill"].as_str().map(str::to_string))), Some((Some(3), Some("TemperWeaponPlayer".into()))));
+    // Temper Weapon main: its hook is attributed (skill + offence).
+    let tw = eval(&doc, 3, ConfigOverrides::default());
+    assert!(has(&tw, UNPORTED_HOOK));
+    assert!(tw.unsupported_hooks().iter().any(|d| d.code == "calc.unsupported_hook"));
     // Bonestorm main: native, so nothing is attributed for it.
     assert!(!has(&eval(&doc, 2, ConfigOverrides::default()), BONESTORM_HOOK));
 }

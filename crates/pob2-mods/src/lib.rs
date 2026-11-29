@@ -13,6 +13,7 @@ pub mod luapat;
 pub mod model;
 pub mod native;
 pub mod parser;
+pub mod poe2_ext;
 pub mod round;
 pub mod rules;
 pub mod template;
