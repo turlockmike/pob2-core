@@ -81,13 +81,32 @@ fn arctic_howl(name: &str, v: f64) -> Vec<Mod> {
         )]
 }
 
+/// PoB2 `SkillType.Attack` (Data/Global.lua; pinned by a phase11 test against the catalog).
+pub const SKILL_TYPE_ATTACK: f64 = 1.0;
+/// PoB2 `SkillType.SkillGrantedBySupport` (Data/Global.lua; pinned by a phase11 test).
+pub const SKILL_TYPE_GRANTED_BY_SUPPORT: f64 = 115.0;
+
+/// `SkillType` tag matching any of `types` (keeps a stat off minion skills that share it).
+fn player_skill_types(types: &[f64]) -> Tag {
+    let mut list = pob2_mods::LitTable::new();
+    list.seq = types.iter().map(|&t| pob2_mods::Lit::Num(t)).collect();
+    Tag::new(TagKind::SkillType).with("skillTypeList", list)
+}
+
 /// Active-skill stats.
 pub const STATS: &[NativeStat] = &[
     // High Velocity Rounds / Battershout 0.5.5: "N% more damage against Unique enemies".
+    // The minion skill CorpseBeetleExplode also carries this stat (40); PoB2 leaves it unmapped
+    // there, so the mod is gated to the two player skills' types (HVR: Attack; Battershout's
+    // explosion: SkillGrantedBySupport) to keep the minion template sweep exact.
     NativeStat {
         stat: "active_skill_damage_+%_final_vs_unique_enemies",
         gems: &["High Velocity Rounds", "Battershout"],
-        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Unique"))],
+        map: |v| {
+            vec![Mod::num("Damage", ModKind::More, v)
+                .tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Unique"))
+                .tag(player_skill_types(&[SKILL_TYPE_ATTACK, SKILL_TYPE_GRANTED_BY_SUPPORT]))]
+        },
     },
     // High Velocity Rounds / Frostbolt 0.5.5: "N% more Projectile Damage after Piercing an Enemy".
     // PoB2's pattern for "after piercing" stats (SkillStatMap: StatThreshold PiercedCount >= 1,
