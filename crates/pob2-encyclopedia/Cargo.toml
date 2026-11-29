@@ -1,0 +1,19 @@
+[package]
+name = "pob2-encyclopedia"
+description = "Offline, patch-stamped PoE2 mechanics encyclopedia: deterministic lookup/search and PoE1-trap (anti-hallucination) checks over an embedded catalog. No network or filesystem access at runtime."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pob2-encyclopedia"
+path = "src/bin/pob2-encyclopedia.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true

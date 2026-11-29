@@ -1,0 +1,59 @@
+{
+  "diagnostics": [],
+  "entry": {
+    "aliases": [
+      "ward",
+      "rune ward",
+      "runic ward pool"
+    ],
+    "category": "Defence",
+    "engine_stats": [
+      "Ward",
+      "WardRegenRecovery",
+      "WardBypass"
+    ],
+    "id": "runic-ward",
+    "patch": "0.5.5",
+    "poe1_difference": "PoE1 Ward fully absorbs one hit and then breaks, with a restore delay.",
+    "poe2_formula": "WardRegen = 5% of Ward per second (300%/min), continuous, never interrupted by hits; absorbs damage after Life reaches 1",
+    "sources": [
+      "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+      "crates/pob2-calc/src/ehp.rs",
+      "docs/POE2-BEYOND-POB-AUDIT.md §3.2 (Runic Ward 300%/min, never breaks on hit)",
+      "docs/POE2-BEYOND-POB-AUDIT.md §4 item 3",
+      "docs/divergences.json oracle_bug.runic_ward_multihit (pob2-calc fix, Phase 8)"
+    ],
+    "status": "Live",
+    "summary": "Runic Ward is a pool that protects below 1 Life. It never breaks on hit and regenerates continuously at 5% per second; hits never interrupt the regeneration (unlike Energy Shield recharge). It ties into the Trial of the Sekhemas Honour system. Remnants of Kalguur drop Runic Ward remnants.",
+    "title": "Runic Ward",
+    "traps": [
+      {
+        "claim": "Ward breaks on hit (PoE1 Expedition Ward)",
+        "correction": "PoE2 0.5.5 Runic Ward never breaks on hit: it is a pool below 1 Life that keeps absorbing damage and regenerates at 5%/s (engine: Ward, WardRegenRecovery). PoB2 still zeroes Ward on multi-hit passes; pob2-calc fixed that as oracle_bug.runic_ward_multihit.",
+        "match_all": [
+          "ward",
+          "break|broke|shatter|pops"
+        ],
+        "unless": [
+          "sorcery"
+        ]
+      },
+      {
+        "claim": "Runic Ward regeneration is interrupted by hits / has a recharge delay like ES",
+        "correction": "Runic Ward regeneration (5%/s) is never interrupted by hits and has no delay; Energy Shield recharge is the pool that a hit resets (4 s delay).",
+        "match_all": [
+          "ward",
+          "interrupt|delay|reset|stop"
+        ],
+        "unless": [
+          "sorcery"
+        ]
+      }
+    ]
+  },
+  "mode": "topic",
+  "patch": "0.5.5",
+  "query": "runic-ward",
+  "schema": "pob2/1",
+  "verified": "2026-11-28"
+}

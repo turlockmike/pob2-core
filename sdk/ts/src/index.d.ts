@@ -751,6 +751,40 @@ export interface MatchSpan { field: string; start: number; end: number }
 export interface SearchHit { id: number | string; name: string; type?: string; alloc?: boolean; dist?: number | null; stats?: string[]; domain?: string; match_spans?: MatchSpan[]; [key: string]: unknown }
 
 /** `search` result. */
+/** `encyclopedia` params (Phase 9): exactly one of query / topic / check_trap, or only the filters. */
+export interface EncyclopediaParams {
+  query?: string;
+  topic?: string;
+  check_trap?: string;
+  status?: 'live' | 'redesigned' | '1.0' | 'coming' | 'poe1-only' | 'poe1' | 'unconfirmed' | (string & {});
+  category?: string;
+  /** Max search results (default 20, 0 = all). */
+  limit?: number;
+}
+export type EncyclopediaStatus = 'Live' | 'Redesigned' | 'Coming1_0' | 'PoE1Only' | 'Unconfirmed';
+export interface EncyclopediaHit {
+  id: string; title: string; category: string; status: EncyclopediaStatus; patch: string;
+  match_kind: 'Exact' | 'Prefix' | 'Keyword' | 'Text'; summary: string; engine_stats: string[];
+}
+/** A false statement an agent might make and its patch-stamped correction. */
+export interface TrapClaim { claim: string; match_all: string[]; unless?: string[]; correction: string }
+export interface EncyclopediaEntry {
+  id: string; title: string; category: string; status: EncyclopediaStatus; patch: string; summary: string;
+  poe2_formula?: string | null; poe1_difference?: string | null; engine_stats: string[]; aliases: string[];
+  sources: string[]; traps: TrapClaim[];
+}
+export interface TrapWarning {
+  term: string; id: string; title: string; status: EncyclopediaStatus; patch: string;
+  matched: 'claim' | 'name' | 'poe1_term'; claim?: string | null; correction: string; message: string;
+  engine_stats: string[];
+  /** `"[PoE2 <patch>] <source>"`. */
+  citations: string[];
+}
+export interface EncyclopediaResult extends ResultBase {
+  mode: 'search' | 'topic' | 'check_trap'; patch: string; verified: string; query: string;
+  results?: EncyclopediaHit[]; total?: number; entry?: EncyclopediaEntry; traps?: TrapWarning[]; ok?: boolean;
+}
+export declare const ENCYCLOPEDIA_STATUSES: readonly string[];
 export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
 
 /** `subscribe` target. */
@@ -826,6 +860,10 @@ export declare class Pob2Client {
   /** CAP-11 §8 search; hits carry `match_spans`. */
   search(query: string, opts?: ParamOptions<Omit<SearchParams, 'query'>>): Promise<SearchResult>;
   search(params: SearchParams & { query: string }, opts?: CallOptions): Promise<SearchResult>;
+  /** Offline PoE2 mechanics encyclopedia (Phase 9): a string searches; params pick query / topic / check_trap. */
+  encyclopedia(query: string | EncyclopediaParams, opts?: CallOptions): Promise<EncyclopediaResult>;
+  /** `encyclopedia` `check_trap`: `ok` false plus `traps` when `text` relies on PoE1 rules or a known false claim. */
+  checkTrap(text: string, opts?: CallOptions): Promise<EncyclopediaResult>;
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;

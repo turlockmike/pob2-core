@@ -4,6 +4,7 @@
 // in-memory WASM transport seam, over HTTP and WebSocket.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Pob2Client, compareSummaries, exportPayload, loadMemberFor, ROUND_TRIP_IGNORE, makeEdit } from '../src/index.js';
 import { startMockServer, DEFAULT_HANDLERS, M4_EXPORT_FORMATS, M4_FIXTURES, M4_CLIPBOARD_ITEMS, stripClipboardAnnotations } from './mock-server.js';
 
@@ -196,4 +197,79 @@ test('wasm transport seam: a {call(req)} engine handle serves the handshake, loa
   assert.deepEqual(c.exportFormats(), ['xml', 'code']);
   assert.deepEqual(state.calls.slice(0, 3), ['capabilities', 'load', 'info']);
   assert.throws(() => new Pob2Client({ transport: 'wasm' }), { code: 'bad_args' });
+});
+
+/** Real native `encyclopedia` results (checked against the Rust handler by pob2-cli tests/encyclopedia.rs). */
+// @spec CAP-11#7.2
+function encycFixture(name) {
+  return JSON.parse(readFileSync(new URL(`./fixtures/encyclopedia-${name}.json`, import.meta.url), 'utf8'));
+}
+
+// @spec CAP-11#7.2
+test('encyclopedia: query / topic / check_trap reach the server unchanged; checkTrap returns the patch-stamped correction', async () => {
+  const trap = encycFixture('check-trap');
+  const topic = encycFixture('topic');
+  const seen = [];
+  const srv = await startMockServer({
+    extraMethods: ['encyclopedia'],
+    handlers: {
+      encyclopedia: (p) => {
+        seen.push(p);
+        if (p.check_trap) return trap;
+        if (p.topic === 'nope') return { error: { code: 'not_found', message: 'no encyclopedia topic named "nope"', data: { topic: 'nope', suggestions: ['deflect'] } } };
+        if (p.topic) return topic;
+        return { mode: 'search', patch: '0.5.5', verified: trap.verified, query: p.query ?? '', results: [], total: 0, diagnostics: [] };
+      },
+    },
+  });
+  const c = new Pob2Client({ url: srv.url, token: srv.token });
+  try {
+    await c.connect();
+    const r = await c.checkTrap('Grim Feast gives ES remnants');
+    assert.equal(r.ok, false);
+    assert.equal(r.traps[0].id, 'grim-feast');
+    assert.equal(r.traps[0].matched, 'claim');
+    assert.ok(r.traps[0].message.startsWith('WRONG FOR PoE2 0.5.5'));
+    assert.ok(r.traps[0].citations.every((x) => x.startsWith('[PoE2 0.5.5] ')));
+    assert.ok(r.traps[0].engine_stats.includes('Spirit'));
+    assert.equal((await c.encyclopedia({ topic: 'Runic Ward' })).entry.id, 'runic-ward');
+    await c.encyclopedia('energy shield', {});
+    await c.encyclopedia({ status: 'PoE1Only', limit: 0 });
+    await c.encyclopedia({ status: '1.0', category: 'Classes' });
+    await assert.rejects(c.encyclopedia({ topic: 'nope' }), (e) => e.code === 'not_found' && e.data.suggestions[0] === 'deflect');
+    assert.deepEqual(seen, [
+      { check_trap: 'Grim Feast gives ES remnants' },
+      { topic: 'Runic Ward' },
+      { query: 'energy shield' },
+      { status: 'PoE1Only', limit: 0 },
+      { status: '1.0', category: 'Classes' },
+      { topic: 'nope' },
+    ]);
+    // Client-side validation rejects before any request.
+    for (const bad of [{}, { query: 'a', topic: 'b' }, { check_trap: '  ' }, { status: 'nope' }, { query: 'x', limit: -1 }, { query: 'x', limit: 1.5 }]) {
+      await assert.rejects(c.encyclopedia(bad), (e) => e.code === 'bad_args' && e.method === 'encyclopedia', JSON.stringify(bad));
+    }
+    await assert.rejects(c.encyclopedia(''), { code: 'bad_args' });
+    await assert.rejects(c.checkTrap(''), { code: 'bad_args' });
+    assert.equal(seen.length, 6);
+  } finally { c.close(); await srv.close(); }
+});
+
+// @spec CAP-11#7.2, CAP-13#10.4
+test('encyclopedia: wasm transport passes the engine result through untouched', async () => {
+  const trap = encycFixture('check-trap');
+  const engine = {
+    call(req) {
+      const one = (m) => {
+        if (m.method === 'capabilities') return { id: m.id, result: { schema: 'pob2/1', protocol: 'pob2-rpc/1', schemas: ['pob2/1'], transport: 'wasm', features: [], methods: ['capabilities', 'encyclopedia'], version: '0.1.0' } };
+        if (m.method === 'encyclopedia') return { id: m.id, result: trap };
+        return { id: m.id, error: { code: 'no_method', message: m.method } };
+      };
+      const msg = typeof req === 'string' ? JSON.parse(req) : req;
+      return Array.isArray(msg) ? msg.map(one) : one(msg);
+    },
+  };
+  const c = new Pob2Client({ transport: 'wasm', wasm: engine });
+  await c.connect();
+  assert.deepEqual(await c.checkTrap('Grim Feast gives ES remnants'), trap);
 });

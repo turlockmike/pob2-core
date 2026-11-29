@@ -50,6 +50,12 @@ usage:
                [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
                                                      CAP-09 upgrade sweep ranked by the delta of --stat
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
+  pob2 encyclopedia [QUERY...] [--topic ID] [--check-trap TEXT] [--status live|redesigned|1.0|poe1-only]
+                    [--category C] [--limit N] [--json]
+                                                     offline PoE2 0.5.5 mechanics encyclopedia (no pack needed):
+                                                     ranked search, one topic, or a PoE1-trap check of a term or
+                                                     statement (exit 3 when a trap is found); text output unless
+                                                     --json (the `encyclopedia` RPC result)
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -179,6 +185,16 @@ pub struct Args {
     pub var: Option<String>,
     /// `upgrade --values a,b` (config sweep values).
     pub values: Vec<String>,
+    /// `encyclopedia --topic ID`.
+    pub topic: Option<String>,
+    /// `encyclopedia --check-trap TEXT`.
+    pub check_trap: Option<String>,
+    /// `encyclopedia --status S`.
+    pub status: Option<String>,
+    /// `encyclopedia --category C`.
+    pub category: Option<String>,
+    /// `encyclopedia --json`: the RPC result instead of text.
+    pub json: bool,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -238,6 +254,11 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         sample: None,
         var: None,
         values: Vec::new(),
+        topic: None,
+        check_trap: None,
+        status: None,
+        category: None,
+        json: false,
         help: false,
         version: false,
         selftest: false,
@@ -360,6 +381,11 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--sample" => a.sample = Some(positive(&value("--sample")?, "--sample")?),
             "--var" => a.var = Some(value("--var")?),
             "--values" => a.values.extend(list(&value("--values")?)),
+            "--topic" => a.topic = Some(value("--topic")?),
+            "--check-trap" | "--check" => a.check_trap = Some(value("--check-trap")?),
+            "--status" => a.status = Some(value("--status")?),
+            "--category" => a.category = Some(value("--category")?),
+            "--json" => a.json = true,
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
@@ -412,6 +438,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "export" => export_cmd(&args, started),
         "whatif" => whatif_cmd(&args, started),
         "search" => search_cmd(&args, started),
+        "encyclopedia" | "encyc" => encyclopedia_cmd(&args, started),
         "nodepower" => sweep_cmd("nodepower", &args, started),
         "power-report" => sweep_cmd("power-report", &args, started),
         "upgrade" => upgrade_cmd(&args, started),
@@ -789,6 +816,111 @@ fn search_cmd(args: &Args, started: Instant) -> i32 {
         engine.call("search", params)
     })();
     emit_result(r, args, started)
+}
+
+/// Exit status of `pob2 encyclopedia --check-trap` when the text relies on a PoE1 rule, a known
+/// false claim or a PoE1-only mechanic.
+pub const EXIT_TRAP_FOUND: i32 = 3;
+
+/// The `encyclopedia` params of a `pob2 encyclopedia` command line (positional words = query).
+// @spec CAP-11#6.2, CAP-11#7.2
+pub fn encyclopedia_params(args: &Args) -> EncyclopediaParams {
+    let words = args.pos.get(1..).unwrap_or_default().join(" ");
+    EncyclopediaParams {
+        query: (!words.trim().is_empty()).then_some(words),
+        topic: args.topic.clone(),
+        check_trap: args.check_trap.clone(),
+        status: args.status.clone(),
+        category: args.category.clone(),
+        limit: args.limit,
+    }
+}
+
+/// `pob2 encyclopedia`: offline PoE2 mechanics lookup through the same handler as the
+/// `encyclopedia` RPC method (no pack, no engine).
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-11#6.3
+fn encyclopedia_cmd(args: &Args, started: Instant) -> i32 {
+    let r = encyclopedia(&encyclopedia_params(args));
+    let trap = matches!(&r, Ok(EncyclopediaResult { ok: Some(false), .. }));
+    if args.json {
+        let code = emit_result(r, args, started);
+        return if code == exit::SUCCESS && trap { EXIT_TRAP_FOUND } else { code };
+    }
+    match r {
+        Ok(res) => {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(render_encyclopedia(&res).as_bytes());
+            let _ = out.flush();
+            if trap {
+                EXIT_TRAP_FOUND
+            } else {
+                exit::SUCCESS
+            }
+        }
+        Err(e) => {
+            let hint = e.data.as_ref().and_then(|d| d.get("suggestions")).and_then(Value::as_array).filter(|a| !a.is_empty());
+            match hint {
+                Some(a) => eprintln!("pob2: {} (did you mean: {})", e.message, a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
+                None => eprintln!("pob2: {}", e.message),
+            }
+            if e.code == ErrorCode::BadArgs {
+                exit::USAGE
+            } else {
+                exit::STRUCTURED_ERROR
+            }
+        }
+    }
+}
+
+/// Human-readable text of an `encyclopedia` result.
+// @spec CAP-11#6.3
+pub fn render_encyclopedia(r: &EncyclopediaResult) -> String {
+    let mut s = String::new();
+    if let Some(e) = &r.entry {
+        s.push_str(&format!("{} [{}] — {} · {} · PoE2 {}\n  {}\n", e.title, e.id, e.category, e.status, e.patch, e.summary));
+        if let Some(f) = &e.poe2_formula {
+            s.push_str(&format!("  PoE2 formula: {f}\n"));
+        }
+        if let Some(d) = &e.poe1_difference {
+            s.push_str(&format!("  PoE1 difference: {d}\n"));
+        }
+        if !e.engine_stats.is_empty() {
+            s.push_str(&format!("  engine stats: {}\n", e.engine_stats.join(", ")));
+        }
+        for t in &e.traps {
+            s.push_str(&format!("  PoE1 trap: \"{}\" -> {}\n", t.claim, t.correction));
+        }
+        if !e.aliases.is_empty() {
+            s.push_str(&format!("  aliases: {}\n", e.aliases.join(", ")));
+        }
+        s.push_str(&format!("  sources (PoE2 {}): {}\n", e.patch, e.sources.join("; ")));
+    }
+    if let Some(traps) = &r.traps {
+        if traps.is_empty() {
+            s.push_str(&format!("OK: no PoE1 rule, known false claim or PoE1-only mechanic found (catalog PoE2 {}, verified {})\n", r.patch, r.verified));
+        }
+        for t in traps {
+            s.push_str(&format!("{}\n", t.message));
+            if !t.engine_stats.is_empty() {
+                s.push_str(&format!("  engine stats: {}\n", t.engine_stats.join(", ")));
+            }
+            for c in &t.citations {
+                s.push_str(&format!("  cite: {c}\n"));
+            }
+        }
+    }
+    if let Some(hits) = &r.results {
+        if hits.is_empty() {
+            s.push_str(&format!("no encyclopedia entries match {:?} (PoE2 {})\n", r.query, r.patch));
+        }
+        for h in hits {
+            s.push_str(&format!("{:<28} {:<11} {:<14} {}\n", h.id, h.status.as_str(), h.category, h.title));
+        }
+        if let Some(total) = r.total.filter(|t| *t as usize > hits.len()) {
+            s.push_str(&format!("({} of {total} shown; --limit 0 for all)\n", hits.len()));
+        }
+    }
+    s
 }
 
 /// Base-snapshot members shared by the sweep commands: `--main`, `--preset`, `--config`,

@@ -13,6 +13,7 @@ members = [
     "crates/pob2-tree",
     "crates/pob2-calc",
     "crates/pob2-wasm",
+    "crates/pob2-encyclopedia",
 ]
 
 [workspace.package]
@@ -29,6 +30,7 @@ pob2-mods = { path = "crates/pob2-mods" }
 pob2-tree = { path = "crates/pob2-tree" }
 pob2-calc = { path = "crates/pob2-calc" }
 pob2-sdk = { path = "crates/pob2-sdk" }
+pob2-encyclopedia = { path = "crates/pob2-encyclopedia" }
 pob2-cli = { path = "crates/pob2-cli", default-features = false }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: exact f64 parsing of PoB literals (CAP-01 §9 numeric precision).
