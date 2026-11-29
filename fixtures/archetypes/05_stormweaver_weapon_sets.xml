@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Stormweaver" characterLevelAutoMode="false" className="Sorceress" level="90" mainSocketGroup="3" targetVersion="0_1" viewMode="TREE"/>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="3"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Storm Wand
+Withered Wand
+Quality: 0
+LevelReq: 0
+Implicits: 1
+Grants Skill: Level 1 Chaos Bolt
+60% increased Spell Damage
++2 to Level of all Lightning Spell Skills
+Adds 10 to 60 Lightning Damage to Spells</Item>
+		<Item id="2">Rarity: RARE
+Pyre Wand
+Withered Wand
+Quality: 0
+LevelReq: 0
+Implicits: 1
+Grants Skill: Level 1 Chaos Bolt
+70% increased Fire Damage
++2 to Level of all Fire Spell Skills
+Adds 20 to 40 Fire Damage to Spells</Item>
+		<Item id="3">Rarity: RARE
+Storm Focus
+Arrayed Focus
+Quality: 20
+LevelReq: 54
+Implicits: 0
+50% increased Spell Damage
+35% increased Critical Hit Chance for Spells
++30% to Lightning Resistance</Item>
+		<Item id="4">Rarity: RARE
+Ember Focus
+Crystal Focus
+Quality: 20
+LevelReq: 26
+Implicits: 0
++35 to maximum Energy Shield
+50% increased Energy Shield
++30% to Fire Resistance</Item>
+		<Item id="5">Rarity: RARE
+Red Veil
+Hexer's Robe
+Quality: 20
+LevelReq: 11
+Implicits: 0
++77 to maximum Energy Shield
+88% increased Energy Shield
++140 to Intelligence</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Weapon 1 Swap"/>
+			<Slot itemId="3" name="Weapon 2"/>
+			<Slot itemId="4" name="Weapon 2 Swap"/>
+			<Slot itemId="5" name="Body Armour"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" slot="Weapon 1" source="Item:1:Storm Wand, Withered Wand">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemChaosbolt" level="1" nameSpec="Chaos Bolt" quality="0" skillId="WeaponGrantedChaosboltPlayer" variantId="Chaosbolt"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="false" set2="true" slot="Weapon 1 Swap" source="Item:2:Pyre Wand, Withered Wand">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemChaosbolt" level="1" nameSpec="Chaos Bolt" quality="0" skillId="WeaponGrantedChaosboltPlayer" variantId="Chaosbolt"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Spark Set I" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSpark" level="20" nameSpec="Spark" quality="20" skillId="SparkPlayer" variantId="Spark"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" level="1" nameSpec="Controlled Destruction" quality="0" skillId="SupportControlledDestructionPlayer" variantId="ControlledDestructionSupport"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Fireball Set II" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="false" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemFireball" level="20" nameSpec="Fireball" quality="20" skillId="FireballPlayer" variantId="Fireball"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" level="1" nameSpec="Controlled Destruction" quality="0" skillId="SupportControlledDestructionPlayer" variantId="ControlledDestructionSupport"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="1" ascendancyInternalId="Sorceress1" classId="7" classInternalId="7" masteryEffects="" nodes="1755,2254,3025,3242,4203,4739,4748,8569,8616,10552,13769,17672,18407,18845,21560,22314,22419,25557,29695,30346,35896,38732,39886,40721,41029,41965,42736,43736,44871,45522,46034,46819,47555,49046,51184,54447,55668,56935,57710,59636,60685" treeVersion="0_5">
+			<WeaponSet1 nodes="4739,8616,18407,18845,21560,22419,39886,46819,47555,56935,57710"/>
+			<WeaponSet2 nodes="1755,3025,3242,13769,17672,22314,25557,35896,38732,41029,41965,45522,51184,55668,59636"/>
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="" strNodes=""/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

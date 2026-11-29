@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Lich" characterLevelAutoMode="false" className="Witch" level="92" mainSocketGroup="2" targetVersion="0_1" viewMode="TREE">
+		<Spectre id="Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer"/>
+		<Spectre id="Metadata/Monsters/LeagueAbyss/Lightless/MorayClanCasterSpectre"/>
+	</Build>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="2"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Spirit Rattle
+Rattling Sceptre
+Quality: 20
+LevelReq: 0
+Implicits: 1
+Grants Skill: Level 10 Skeletal Warrior Minion
+30% increased Spirit
++45 to Spirit</Item>
+		<Item id="2">Rarity: RARE
+Spirit Shroud
+Hexer's Robe
+Quality: 20
+LevelReq: 11
+Implicits: 0
++80 to maximum Energy Shield
+85% increased Energy Shield
++150 to Intelligence
++60 to Spirit
++65 to maximum Life</Item>
+		<Item id="3">Rarity: RARE
+Bone Crown
+Beaded Circlet
+Quality: 15
+LevelReq: 16
+Implicits: 0
++45 to maximum Energy Shield
+50% increased Energy Shield
++2 to Level of all Minion Skills
++30% to Cold Resistance</Item>
+		<Item id="4">Rarity: RARE
+Pyre Charm
+Amber Amulet
+Quality: 0
+LevelReq: 8
+Implicits: 1
++12 to Strength
+80% increased Magnitude of Ignite
++45 to Spirit
++30% to Fire Resistance</Item>
+		<Item id="5">Rarity: RARE
+Soul Orb
+Crystal Focus
+Quality: 20
+LevelReq: 26
+Implicits: 0
++35 to maximum Energy Shield
+55% increased Energy Shield
++30% to Lightning Resistance</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="5" name="Weapon 2"/>
+			<Slot itemId="3" name="Helmet"/>
+			<Slot itemId="2" name="Body Armour"/>
+			<Slot itemId="4" name="Amulet"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" slot="Weapon 1" source="Item:1:Spirit Rattle, Rattling Sceptre">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill" level="3" nameSpec="Skeletal Warrior" quality="0" skillId="SummonSkeletalWarriorsPlayer" skillMinion="RaisedSkeletonWarriors" skillMinionCalcs="RaisedSkeletonWarriors" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SkeletalWarrior"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Plague Bringer Spectre" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="20" nameSpec="Spectre: Plague Bringer" quality="20" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer" skillMinionCalcs="Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemInfernalLegionTwo" level="1" nameSpec="Infernal Legion II" quality="0" skillId="SupportInfernalLegionPlayerTwo" variantId="InfernalLegionSupportTwo"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="IL Brutes" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSkeletalBrute" level="20" nameSpec="Skeletal Brute" quality="0" skillId="SummonSkeletalBrutesPlayer" skillMinion="RaisedSkeletonBrute" skillMinionCalcs="RaisedSkeletonBrute" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SkeletalBrute"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemInfernalLegion" level="1" nameSpec="Infernal Legion I" quality="0" skillId="SupportInfernalLegionPlayer" variantId="InfernalLegionSupport"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Moray Spectre" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="20" nameSpec="Spectre: Lightless Moray" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/LeagueAbyss/Lightless/MorayClanCasterSpectre" skillMinionCalcs="Metadata/Monsters/LeagueAbyss/Lightless/MorayClanCasterSpectre" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="3" ascendancyInternalId="Witch3" classId="1" classInternalId="1" masteryEffects="" nodes="32699,54447" treeVersion="0_5">
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="" strNodes=""/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>
