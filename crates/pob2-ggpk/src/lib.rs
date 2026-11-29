@@ -8,6 +8,7 @@ pub mod csd;
 pub mod datc64;
 pub mod diff;
 pub mod psg;
+pub mod semantics;
 pub mod slice1;
 pub mod slice3;
 pub mod slice4;

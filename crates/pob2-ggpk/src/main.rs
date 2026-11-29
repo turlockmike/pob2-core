@@ -13,6 +13,7 @@ use pob2_ggpk::datc64::{
 };
 use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, strip_ggg_markup, DiffInputs};
 use pob2_ggpk::psg::PsgGraph;
+use pob2_ggpk::semantics::export_semantics_from_pack;
 use pob2_ggpk::slice1::{decode_slice1, diff_slice1_against_pack, Slice1Tables};
 use pob2_ggpk::slice3::{decode_slice3, Slice3Tables};
 use pob2_ggpk::slice4::{decode_slice4, Slice4Tables};
@@ -28,12 +29,14 @@ use std::time::Instant;
 struct CliArgs {
     verify_pack: bool,
     smoke_calc: bool,
+    export_semantics: bool,
     poe2_path: PathBuf,
     schema_path: PathBuf,
     pack_path: PathBuf,
     build_path: PathBuf,
     rules_dir: Option<PathBuf>,
     uniques_overlay: Option<PathBuf>,
+    semantics_path: Option<PathBuf>,
     pack_out: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
     report_out: Option<PathBuf>,
@@ -54,12 +57,14 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
     let mut a = CliArgs {
         verify_pack: false,
         smoke_calc: false,
+        export_semantics: false,
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
         schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
         build_path: PathBuf::from("fixtures/moonlaif.char.json"),
         rules_dir: None,
         uniques_overlay: None,
+        semantics_path: None,
         pack_out: None,
         gem_map_out: None,
         report_out: None,
@@ -70,6 +75,7 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
         match arg.as_str() {
             "verify-pack" => a.verify_pack = true,
             "smoke-calc" => a.smoke_calc = true,
+            "export-semantics" => a.export_semantics = true,
             "--poe2" => a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into(),
             "--schema" => a.schema_path = it.next().ok_or("--schema requires a path")?.into(),
             "--pack" | "--ref" | "--ref-pack" => {
@@ -81,6 +87,9 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             }
             "--uniques-overlay" => {
                 a.uniques_overlay = Some(it.next().ok_or("--uniques-overlay requires a path")?.into())
+            }
+            "--semantics" => {
+                a.semantics_path = Some(it.next().ok_or("--semantics requires a path")?.into())
             }
             "--out" => a.pack_out = Some(it.next().ok_or("--out requires a path")?.into()),
             "--gem-map-out" => {
@@ -194,6 +203,45 @@ fn run_csd_passive_parity(
 // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10, CAP-01#12.1, CAP-01#12.2
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
+    if args.export_semantics {
+        let ref_bytes = fs::read(&args.pack_path)?;
+        let ref_pack = Pack::from_bytes(ref_bytes)?;
+        let mut known_ge: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        if args.poe2_path.exists() && args.schema_path.exists() {
+            let schema = SchemaFile::load(&args.schema_path)?;
+            let idx = BundleIndex::open(&args.poe2_path)?;
+            let mut codecs = BTreeMap::new();
+            let ge_schema = &schema.tables["GrantedEffects"];
+            let ge_raw = idx.extract(&ge_schema.path, &mut codecs)?;
+            let ge_tbl = Dat64Table::parse("GrantedEffects", ge_raw, ge_schema)
+                .map_err(|e| e.to_string())?;
+            for r in 0..ge_tbl.row_count {
+                let id = ge_tbl.get_str(r, "Id");
+                if !id.is_empty() {
+                    known_ge.insert(id);
+                }
+            }
+        }
+        let bundle = export_semantics_from_pack(&ref_pack, "0.5.5h", &known_ge)?;
+        let out_path = args
+            .pack_out
+            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json"));
+        let txt = serde_json::to_string(&bundle)?;
+        fs::write(&out_path, &txt)?;
+        println!(
+            "wrote semantics bundle -> {} ({:.2} MB | stat_map={} skill_overlays={} synthetic={} minions={} spectres={} config_opts={} hooks={})",
+            out_path.display(),
+            txt.len() as f64 / 1_048_576.0,
+            bundle.skill_stat_map.len(),
+            bundle.skill_overlays.len(),
+            bundle.synthetic_skills.len(),
+            bundle.minions.len(),
+            bundle.spectre_allowlist.len(),
+            bundle.config_options.len(),
+            bundle.hooks.len(),
+        );
+        return Ok(());
+    }
     if args.smoke_calc {
         let rep = run_smoke_calc(
             &args.poe2_path,
@@ -202,6 +250,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.pack_path,
             args.rules_dir.as_deref(),
             args.uniques_overlay.as_deref(),
+            args.semantics_path.as_deref(),
         )?;
         print!("{}", format_smoke_report(&rep));
         if let Some(p) = &args.report_out {
@@ -215,6 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.poe2_path,
             &args.schema_path,
             args.uniques_overlay.as_deref(),
+            args.semantics_path.as_deref(),
         )?;
         if let Some(outp) = &args.pack_out {
             fs::write(outp, &built.pack_bytes)?;

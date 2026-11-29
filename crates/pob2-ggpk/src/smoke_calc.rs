@@ -446,6 +446,7 @@ pub fn diagnose_top_gaps(
 /// Run end-to-end live `smoke-calc`: build zero-PoB pack from `--poe2`, evaluate `--build` on BOTH
 /// zero-PoB pack and `--ref-pack`, and return the full comparison report.
 // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1, CAP-01#12.2
+#[allow(clippy::too_many_arguments)]
 pub fn run_smoke_calc(
     poe2_dir: &Path,
     schema_path: &Path,
@@ -453,6 +454,7 @@ pub fn run_smoke_calc(
     ref_pack_path: &Path,
     rules_dir_opt: Option<&Path>,
     uniques_overlay: Option<&Path>,
+    semantics_path: Option<&Path>,
 ) -> Result<SmokeCalcReport, String> {
     let rules_dir = resolve_rules_dir(rules_dir_opt, ref_pack_path)?;
     let parser_bytes = fs::read(rules_dir.join("parser-rules.json"))
@@ -465,7 +467,7 @@ pub fn run_smoke_calc(
     let build_text = fs::read_to_string(build_path)
         .map_err(|e| format!("read build {}: {e}", build_path.display()))?;
 
-    let built = build_pack_from_client(poe2_dir, schema_path, uniques_overlay)?;
+    let built = build_pack_from_client(poe2_dir, schema_path, uniques_overlay, semantics_path)?;
     let zero_pack_bytes = built.pack_bytes.len();
     let zero_pack = Pack::from_bytes(built.pack_bytes)
         .map_err(|e| format!("open zero-PoB pack: {e}"))?;

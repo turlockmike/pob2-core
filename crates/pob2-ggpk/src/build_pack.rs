@@ -12,6 +12,7 @@ use crate::datc64::{
 };
 use crate::diff::strip_ggg_markup;
 use crate::psg::PsgGraph;
+use crate::semantics::{apply_skill_overlay, merge_spectre_skills, SemanticBundle};
 use crate::slice1::{compare_map_f64, compare_vec_f64, decode_slice1, Slice1Tables};
 use crate::slice5::{decode_slice5, Slice5Tables};
 use crate::templates::GggTemplate;
@@ -500,9 +501,14 @@ pub fn build_pack_from_client(
     poe2_dir: &Path,
     schema_path: &Path,
     uniques_overlay_path: Option<&Path>,
+    semantics_path: Option<&Path>,
 ) -> Result<BuildPackOutput, String> {
     let t_start = Instant::now();
     let schema = SchemaFile::load(schema_path)?;
+    let semantics = match semantics_path {
+        Some(p) => Some(SemanticBundle::load(p)?),
+        None => None,
+    };
 
     let t0 = Instant::now();
     let idx = BundleIndex::open(poe2_dir)?;
@@ -543,6 +549,7 @@ pub fn build_pack_from_client(
         &char_ot,
         &mon_ot,
         &uniques_overlay,
+        semantics.as_ref(),
     )?;
     let assemble_s = t2.elapsed().as_secs_f64();
 
@@ -586,6 +593,7 @@ fn assemble_pack_contents(
     char_ot: &GggTemplate,
     mon_ot: &GggTemplate,
     uniques_overlay: &[UniqueOverlayEntry],
+    semantics: Option<&SemanticBundle>,
 ) -> Result<(PackContents, HeaderMeta), String> {
     let mut i = Interner::new();
     let passive_rows = decode_passive_skills(&tables["PassiveSkills"]);
@@ -1640,6 +1648,11 @@ fn assemble_pack_contents(
                 let nm_clean = if g.is_support && bit.id != "Metadata/Items/Gems/SupportGemBarrage"
                 {
                     raw_nm.strip_suffix(" Support").unwrap_or(&raw_nm).to_string()
+                } else if let Some(ad) = active_display
+                    .as_ref()
+                    .filter(|s| s.starts_with("Spectre:") || s.starts_with("Companion:"))
+                {
+                    ad.clone()
                 } else if !eff_name.is_empty() {
                     eff_name
                 } else if let Some(ad) = &active_display {
@@ -1695,13 +1708,20 @@ fn assemble_pack_contents(
                 )
             };
 
+        let final_display_nm = semantics
+            .and_then(|sem| sem.skill_overlays.get(&primary_ge_id))
+            .and_then(|ov| ov.name_override.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(display_nm);
         let extra = if disp_order.is_empty() {
             Value::Null
         } else {
             Value::from_json(&json!({ "grantedEffectDisplayOrder": disp_order }), &mut i)
         };
         let id_sym = i.intern(&bit.id);
-        let name_sym = i.intern(&display_nm);
+        let name_sym = i.intern(&final_display_nm);
         let base_type_sym = i.intern(&base_type_nm);
         let variant_sym = i.intern(&variant_id_str);
         let ge_sym = i.intern(&primary_ge_id);
@@ -1729,6 +1749,12 @@ fn assemble_pack_contents(
     }
     gems.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
     gems.dedup_by(|a, b| a.id == b.id);
+
+    // EffectivenessCostConstants lookup (`skills.lua:627`: FloatStatsValues / InterpolationBases.Value)
+    let ecc_tbl = &tables["EffectivenessCostConstants"];
+    let ecc_vals: Vec<f64> = (0..ecc_tbl.row_count)
+        .map(|r| f64::from(ecc_tbl.get_f32(r, "Value")))
+        .collect();
 
     // Helper: assemble one StatSet JSON from `GrantedEffectStatSets` + `GrantedEffectStatSetsPerLevel`
     let build_stat_set_json = |ss_row: usize, fallback_label: &str| -> J {
@@ -1759,6 +1785,7 @@ fn assemble_pack_contents(
             let fstats = gesspl_tbl.get_key_list(r, "FloatStats");
             let bres = gesspl_tbl.get_i32_list(r, "BaseResolvedValues");
             let fvals = gesspl_tbl.get_f32_list(r, "FloatStatsValues");
+            let ibases = gesspl_tbl.get_key_list(r, "InterpolationBases");
             let astats = gesspl_tbl.get_key_list(r, "AdditionalStats");
             let avals = gesspl_tbl.get_i32_list(r, "AdditionalStatsValues");
             let interps = gesspl_tbl.get_i32_list(r, "StatInterpolations");
@@ -1780,7 +1807,13 @@ fn assemble_pack_contents(
                 let val = if resolve_interp {
                     f64::from(bres.get(idx).copied().unwrap_or(0))
                 } else {
-                    f64::from(fvals.get(idx).copied().unwrap_or(0.0))
+                    let denom = ibases
+                        .get(idx)
+                        .and_then(|&er| ecc_vals.get(er))
+                        .copied()
+                        .unwrap_or(1.0)
+                        .max(0.00001);
+                    f64::from(fvals.get(idx).copied().unwrap_or(0.0)) / denom
                 };
                 lobj.insert(pos.to_string(), json!(val));
                 let ip = if resolve_interp {
@@ -1839,10 +1872,18 @@ fn assemble_pack_contents(
         })
     };
 
+    let skill_allow: Option<BTreeSet<&str>> = semantics
+        .filter(|sem| !sem.skill_allowlist.is_empty())
+        .map(|sem| sem.skill_allowlist.iter().map(String::as_str).collect());
     let mut skills_with_details: Vec<(Skill, Value)> = Vec::with_capacity(ge_rows.len());
     for ge in &ge_rows {
         if ge.id.is_empty() {
             continue;
+        }
+        if let Some(allow) = &skill_allow {
+            if !allow.contains(ge.id.as_str()) && !sg_info_by_ge.contains_key(&ge.row) {
+                continue;
+            }
         }
         let id_sym = i.intern(&ge.id);
         let active_row = ge_tbl
@@ -2051,22 +2092,92 @@ fn assemble_pack_contents(
             })
             .unwrap_or_default();
 
+        let mut sk_hooks: Vec<Sym> = Vec::new();
+        let mut sk_minion_list: Vec<Sym> = Vec::new();
+        let mut sk_name_sym = name_sym;
+        if let Some(sem) = semantics {
+            if let Some(ov) = sem.skill_overlays.get(&ge.id) {
+                let h = apply_skill_overlay(&mut detail_map, ov);
+                sk_hooks = h.iter().map(|s| i.intern(s)).collect();
+                if let Some(ml) = &ov.minion_list {
+                    sk_minion_list = ml.iter().map(|s| i.intern(s)).collect();
+                }
+                if let Some(nm) = &ov.name_override {
+                    sk_name_sym = i.intern(nm);
+                }
+            }
+        }
+
         let detail = Value::from_json(&J::Object(detail_map), &mut i);
         let sk = Skill {
             id: id_sym,
-            name: name_sym,
+            name: sk_name_sym,
             file: None,
             support: ge.is_support,
             hidden: sg_meta.is_none(),
             color: None,
             cast_time: (!ge.is_support).then(|| f64::from(ge.cast_time) / 1000.0),
             skill_types: skill_types_ids,
-            minion_list: Vec::new(),
-            hooks: Vec::new(),
+            minion_list: sk_minion_list,
+            hooks: sk_hooks,
             level_count,
             stat_set_count,
         };
         skills_with_details.push((sk, detail));
+    }
+    if let Some(sem) = semantics {
+        let existing_sk: BTreeSet<String> = skills_with_details
+            .iter()
+            .map(|(sk, _)| i.get(sk.id).to_string())
+            .collect();
+        for (syn_id, syn_detail) in &sem.synthetic_skills {
+            if existing_sk.contains(syn_id) {
+                continue;
+            }
+            let id_sym = i.intern(syn_id);
+            let nm = syn_detail
+                .get("name")
+                .and_then(J::as_str)
+                .unwrap_or(syn_id.as_str());
+            let name_sym = i.intern(nm);
+            let hooks: Vec<Sym> = sem
+                .skill_overlays
+                .get(syn_id)
+                .map(|ov| ov.hooks.iter().map(|s| i.intern(s)).collect())
+                .unwrap_or_default();
+            let minion_list: Vec<Sym> = sem
+                .skill_overlays
+                .get(syn_id)
+                .and_then(|ov| ov.minion_list.as_ref())
+                .map(|ml| ml.iter().map(|s| i.intern(s)).collect())
+                .unwrap_or_default();
+            let lvl_count = syn_detail
+                .get("levels")
+                .and_then(J::as_object)
+                .map(Map::len)
+                .unwrap_or(0) as u32;
+            let ss_count = syn_detail
+                .get("statSets")
+                .and_then(J::as_array)
+                .map(Vec::len)
+                .unwrap_or(0) as u32;
+            let detail = Value::from_json(syn_detail, &mut i);
+            let sk = Skill {
+                id: id_sym,
+                name: name_sym,
+                file: None,
+                support: syn_detail.get("support").and_then(J::as_bool).unwrap_or(false),
+                hidden: syn_detail.get("hidden").and_then(J::as_bool).unwrap_or(false),
+                color: None,
+                cast_time: syn_detail.get("castTime").and_then(J::as_f64),
+                skill_types: Vec::new(),
+                minion_list,
+                hooks,
+                level_count: lvl_count,
+                stat_set_count: ss_count,
+            };
+            skills_with_details.push((sk, detail));
+        }
     }
     skills_with_details.sort_by(|a, b| i.get(a.0.id).cmp(i.get(b.0.id)));
     skills_with_details.dedup_by(|a, b| a.0.id == b.0.id);
@@ -2078,10 +2189,18 @@ fn assemble_pack_contents(
         skills,
         globals: skills_globals,
     };
-    let skill_details = SkillDetailsSection {
-        details,
-        stat_map: Value::Null,
+    let stat_map = match semantics {
+        Some(sem) if !sem.skill_stat_map.is_empty() => {
+            let m: Map<String, J> = sem
+                .skill_stat_map
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            Value::from_json(&J::Object(m), &mut i)
+        }
+        _ => Value::Null,
     };
+    let skill_details = SkillDetailsSection { details, stat_map };
 
     // -------------------------------------------------------------------------
     // 4. MonstersSection (`MonsterVarieties` + `MonsterTypes` + `MonsterResistances`)
@@ -2089,6 +2208,9 @@ fn assemble_pack_contents(
     let mv_tbl = &tables["MonsterVarieties"];
     let mt_tbl = &tables["MonsterTypes"];
     let mr_tbl = &tables["MonsterResistances"];
+    let allow_set: Option<BTreeSet<&str>> = semantics
+        .filter(|sem| !sem.spectre_allowlist.is_empty())
+        .map(|sem| sem.spectre_allowlist.iter().map(String::as_str).collect());
     let mut spectres: Vec<Monster> = Vec::new();
     for r in 0..mv_tbl.row_count {
         let mid = mv_tbl.get_str(r, "Id");
@@ -2096,11 +2218,16 @@ fn assemble_pack_contents(
         if mid.is_empty() || name.is_empty() || mv_tbl.get_bool(r, "NotSpectre") {
             continue;
         }
-        let skill_list: Vec<Sym> = mv_tbl
+        if let Some(allow) = &allow_set {
+            if !allow.contains(mid.as_str()) {
+                continue;
+            }
+        }
+        let base_skills: Vec<String> = mv_tbl
             .get_key_list(r, "GrantedEffects")
             .into_iter()
             .filter_map(|ger| ge_rows.get(ger))
-            .map(|ge| i.intern(&ge.id))
+            .map(|ge| ge.id.clone())
             .collect();
         let exp_mult = mv_tbl.get_i32(r, "ExperienceMultiplier");
         let (spectre_res, companion_res) = if exp_mult > 0 {
@@ -2166,6 +2293,27 @@ fn assemble_pack_contents(
                 stats_obj.insert("companionChaosResist".into(), json!(first_i("RareChaos")));
             }
         }
+        let mut monster_category = None;
+        let mut monster_tags: Vec<Sym> = Vec::new();
+        let mut final_skills = base_skills;
+        if let Some(ov) = semantics.and_then(|sem| sem.spectre_overlays.get(&mid)) {
+            monster_category = ov.monster_category.as_deref().map(|s| i.intern(s));
+            monster_tags = ov.monster_tags.iter().map(|s| i.intern(s)).collect();
+            final_skills = merge_spectre_skills(final_skills, &ov.extra_skills);
+            if let Some(w1) = &ov.weapon_type1 {
+                stats_obj.insert("weaponType1".into(), json!(w1));
+            }
+            if let Some(w2) = &ov.weapon_type2 {
+                stats_obj.insert("weaponType2".into(), json!(w2));
+            }
+            if let Some(df) = ov.damage_fixup {
+                stats_obj.insert("damageFixup".into(), json!(df));
+            }
+            if !ov.mod_list.is_empty() {
+                stats_obj.insert("modList".into(), J::Array(ov.mod_list.clone()));
+            }
+        }
+        let skill_list: Vec<Sym> = final_skills.iter().map(|s| i.intern(s)).collect();
         spectres.push(Monster {
             id: i.intern(&mid),
             kind: MonsterKind::Spectre,
@@ -2174,28 +2322,54 @@ fn assemble_pack_contents(
             damage: f64::from(mv_tbl.get_i32(r, "DamageMultiplier")) / 100.0,
             spectre_reservation: spectre_res,
             companion_reservation: companion_res,
-            monster_category: None,
-            monster_tags: Vec::new(),
+            monster_category,
+            monster_tags,
             skill_list,
             stats: Value::from_json(&J::Object(stats_obj), &mut i),
         });
     }
     spectres.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
     spectres.dedup_by(|a, b| a.id == b.id);
-    let monsters_section = MonstersSection {
-        minions: Vec::new(),
-        spectres,
-    };
+
+    let mut minions: Vec<Monster> = semantics
+        .map(|sem| {
+            sem.minions
+                .iter()
+                .map(|m| Monster {
+                    id: i.intern(&m.id),
+                    kind: MonsterKind::Minion,
+                    name: i.intern(&m.name),
+                    life: m.life,
+                    damage: m.damage,
+                    spectre_reservation: m.spectre_reservation,
+                    companion_reservation: m.companion_reservation,
+                    monster_category: m.monster_category.as_deref().map(|s| i.intern(s)),
+                    monster_tags: m.monster_tags.iter().map(|s| i.intern(s)).collect(),
+                    skill_list: m.skill_list.iter().map(|s| i.intern(s)).collect(),
+                    stats: Value::from_json(&m.stats, &mut i),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    minions.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
+    let monsters_section = MonstersSection { minions, spectres };
 
     // -------------------------------------------------------------------------
-    // 5. Constants (`misc_data`, `costs`) & ConfigSection (`quest_rewards` + generated options)
+    // 5. Constants (`misc_data`, `costs`, `data_lua`), World, Config & Hooks
     // -------------------------------------------------------------------------
     let dms = &s1.default_monster_stats;
     let char_consts = char_ot.numeric_constants(&["Stats", "Pathfinding"]);
     let mon_consts = mon_ot.numeric_constants(&["Stats"]);
-    let constants_json = json!({
-        "costs": costs_json_arr,
-        "misc_data": {
+    let mut constants_map = Map::new();
+    constants_map.insert("costs".into(), J::Array(costs_json_arr));
+    if let Some(sem) = semantics {
+        if !sem.data_lua.is_null() {
+            constants_map.insert("data_lua".into(), sem.data_lua.clone());
+        }
+    }
+    constants_map.insert(
+        "misc_data".into(),
+        json!({
             "gameConstants": s1.game_constants,
             "characterConstants": char_consts,
             "monsterConstants": mon_consts,
@@ -2215,15 +2389,64 @@ fn assemble_pack_contents(
             "mapLevelBossAilmentMult": s1.map_level_boss_ailment_mult,
             "resistancePenaltyPerAreaLevel": s1.resistance_penalty_per_area_level,
             "effectivenessCostConstants": s1.effectiveness_cost_constants,
-        }
-    });
-    let constants = Value::from_json(&constants_json, &mut i);
-    let (quest_rewards, quest_options) =
+        }),
+    );
+    let constants = Value::from_json(&J::Object(constants_map), &mut i);
+    let (quest_rewards, mut quest_options) =
         build_quest_rewards_and_options(&s5.quest_static_rewards, csd_general, &mut i);
+    let mut all_config_options: Vec<ConfigOption> = semantics
+        .map(|sem| {
+            sem.config_options
+                .iter()
+                .map(|o| ConfigOption {
+                    index: o.index,
+                    var: o.var.as_deref().map(|s| i.intern(s)),
+                    label: o.label.as_deref().map(|s| i.intern(s)),
+                    kind: o.kind.as_deref().map(|s| i.intern(s)),
+                    section: o.section.as_deref().map(|s| i.intern(s)),
+                    generated: false,
+                    apply_hook: o.apply_hook.as_deref().map(|s| i.intern(s)),
+                    extra: Value::from_json(&o.extra, &mut i),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let base_idx = all_config_options.len() as u32;
+    for (k, o) in quest_options.iter_mut().enumerate() {
+        o.index = base_idx + k as u32;
+    }
+    all_config_options.extend(quest_options);
     let config_section = ConfigSection {
-        options: quest_options,
+        options: all_config_options,
         quest_rewards,
     };
+
+    let world_section = match semantics {
+        Some(sem) if !sem.world_bosses.is_null() => WorldSection {
+            bosses: Value::from_json(&sem.world_bosses, &mut i),
+            ..WorldSection::default()
+        },
+        _ => WorldSection::default(),
+    };
+    let empty_sym = i.intern("");
+    let mut hooks_vec: Vec<Hook> = semantics
+        .map(|sem| {
+            sem.hooks
+                .iter()
+                .map(|(id, imp)| Hook {
+                    id: i.intern(id),
+                    owner: empty_sym,
+                    kind: empty_sym,
+                    source_file: empty_sym,
+                    line: 0,
+                    implemented: *imp,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    hooks_vec.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
+    hooks_vec.dedup_by(|a, b| a.id == b.id);
+    let hooks_section = HooksSection { hooks: hooks_vec };
 
     // -------------------------------------------------------------------------
     // 6. Indexes + Coverage JSON + PackContents
@@ -2263,11 +2486,11 @@ fn assemble_pack_contents(
         skills: skills_section,
         skill_details,
         monsters: monsters_section,
-        world: WorldSection::default(),
+        world: world_section,
         constants,
         config: config_section,
         modcache: ModCacheSection::default(),
-        hooks: HooksSection::default(),
+        hooks: hooks_section,
         indexes,
         coverage_json,
     };

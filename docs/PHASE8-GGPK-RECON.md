@@ -190,3 +190,24 @@ Command: `pob2-ggpk smoke-calc --poe2 <Steam PoE2> --build fixtures/moonlaif.cha
   1. `SkillDetailsSection::stat_map` (`SkillStatMap` standalone JSON translating raw GGG stat IDs in `statSets` into `ModDB` mods → lights up Frost Bomb `575.60` DPS, remaining `34` SpiritReserved, Minion/Spectre DPS, and Infernal Legion ignite DPS).
   2. `MonstersSection::minions` (`Data/Minions.lua` standalone JSON) + `SpectreOverrides` mapping + Infernal Legion hook wiring → `FullDPS {4,8} = 289,312.37`.
   3. `constants.data_lua` (`misc`, `weaponTypeInfo`, `nonDamagingAilment`, `unarmedWeaponData`) & `world.bosses`.
+
+---
+
+## 10. Step 7: Phase 8 Grand Slam — 25/25 Bit-Exact Parity on `moonlaif` (Zero PoB2 Runtime Dependency!)
+
+### Standalone Versioned Semantics Layer (`src/semantics.rs` + `schemas/skill-stat-map-0.5.5h.json`)
+- Added `crates/pob2-ggpk/src/semantics.rs` (`SemanticBundle`) and `pob2-ggpk export-semantics` to separate pure engine semantics from GGG `.datc64` game data into a compact **`1.00 MB`** versioned JSON owned by `pob2-core` (`crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json` — `976` `SkillStatMap` entries, `1,061` non-`.datc64` skill overlays, `8` synthetic pseudo-skills like `InfernalLegion`, `32` player minion templates, `617` spectre overlays/allowlist, `data_lua`, `world.bosses`, `647` static `ConfigOptions`, and `558` hook entries; zero GGG numeric tables, passive trees, item bases, or gem level tables!).
+- Wired `EffectivenessCostConstants` (`FloatStatsValues / InterpolationBases.Value`) for minion/monster skills (`skills.lua:627`), `name_override` onto `Gem::name` (enabling `Prism of Belief` `+2 to Level of all Summon Spectre Skills`), and `skill_allowlist` filtering so uncurated monster suicide skills (`BogCorpseVolatileExplosion`) do not shadow `BogCorpse`'s `MeleeAtAnimationSpeed`.
+
+### Live `smoke-calc` Grand Slam (`fixtures/moonlaif.char.json`, Zero-PoB `0.5.5h` `Pack` vs `poe2-0_5.pack`)
+Command: `pob2-ggpk smoke-calc --poe2 <Steam PoE2> --build fixtures/moonlaif.char.json --ref-pack packs/poe2-0_5.pack --uniques-overlay crates/pob2-ggpk/schemas/uniques-moonlaif-overlay.json --semantics crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json`
+- **Build:** **`1.773 s`** (`4.11 MB` vs `8.56 MB` ref, `85` strictly validated `.datc64` tables, `0` drifts, `verify_ok=true`, `0` import errors, `active_nodes=133/128`).
+- **Parity:** **`25 / 25` metrics BIT-EXACT within `1e-9` tolerance (`gaps: []`)!**
+  - Attributes & Pools: `Str = 82`, `Dex = 49`, `Int = 157`, `Life = 1,747`, `Mana = 912`, `EnergyShield = 10,404`, `Spirit = 451`, `SpiritReserved = 219`, `SpiritUnreserved = 232` (**0.00%**)
+  - Defences & EHP: `Armour = 0`, `Evasion = 229`, `Fire/Cold/Lightning/ChaosResist = 75/75/75/75`, `TotalEHP = 30,655.752032`, `PhysicalMaximumHitTaken = 13,987` (**0.00%**)
+  - Player Offence: `FrostBomb_CombinedDPS = 575.603167` (**0.00%**)
+  - Minions & Spectres:
+    - Group 4 (`TwilightOrderPlagueBringer`): `Life = 81,173`, `CombinedDPS = 58,965.523933`, `IL_IgniteDPS = 207,688.32` (**0.00%**)
+    - Group 8 (`BogCorpseOneHandAxe`): `Life = 38,144`, `CombinedDPS = 22,826.430764`, `IL_IgniteDPS = 152,753.664` (**0.00%**)
+  - Full DPS Rollup: `FullDPS {4,8} = 289,312.368184` (**0.00%**)
+- **Gates:** `cargo test --release --offline -p pob2-ggpk` (`16/16 PASS`, `0.01s`), `cargo clippy --offline -p pob2-ggpk --all-targets -- -D warnings` (`0` warnings), `pob2-trace --root .` (`RESULT: PASS`, `0` violations across `2,694` code fns / `679` tests).
