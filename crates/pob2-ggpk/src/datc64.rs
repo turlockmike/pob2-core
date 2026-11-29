@@ -271,6 +271,23 @@ impl Dat64Table {
         }
         out
     }
+
+    // @spec CAP-01#4
+    pub fn get_f32_list(&self, row: usize, col: &str) -> Vec<f32> {
+        let off = self.row_base(row) + self.cols[col].offset;
+        let count = read_u64(&self.raw, off) as usize;
+        let ptr = read_u64(&self.raw, off + 8) as usize;
+        let start = self.data_offset.saturating_add(ptr);
+        let mut out = Vec::with_capacity(count.min(256));
+        for i in 0..count {
+            let p = start + i * 4;
+            if p + 4 > self.raw.len() {
+                break;
+            }
+            out.push(f32::from_le_bytes(self.raw[p..p + 4].try_into().expect("f32")));
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -439,7 +456,14 @@ pub fn decode_granted_effects(t: &Dat64Table) -> Vec<GrantedEffectRow> {
 pub struct GrantedEffectPerLevelRow {
     pub row: usize,
     pub granted_effect: Option<usize>,
+    pub level: i32,
     pub cost_multiplier: i32,
+    pub stored_uses: i32,
+    pub cooldown: i32,
+    pub vaal_souls: i32,
+    pub pvp_damage_multiplier: i32,
+    pub attack_speed_multiplier: i32,
+    pub attack_time: i32,
     pub spirit_reservation: i32,
     pub cost_amounts: Vec<i32>,
     pub actor_level: f32,
@@ -452,7 +476,14 @@ pub fn decode_granted_effects_per_level(t: &Dat64Table) -> Vec<GrantedEffectPerL
         .map(|r| GrantedEffectPerLevelRow {
             row: r,
             granted_effect: t.get_key(r, "GrantedEffect"),
+            level: t.get_i32(r, "Level"),
             cost_multiplier: t.get_i32(r, "CostMultiplier"),
+            stored_uses: t.get_i32(r, "StoredUses"),
+            cooldown: t.get_i32(r, "Cooldown"),
+            vaal_souls: t.get_i32(r, "VaalSouls"),
+            pvp_damage_multiplier: t.get_i32(r, "PvPDamageMultiplier"),
+            attack_speed_multiplier: t.get_i32(r, "AttackSpeedMultiplier"),
+            attack_time: t.get_i32(r, "AttackTime"),
             spirit_reservation: t.get_i32(r, "SpiritReservation"),
             cost_amounts: t.get_i32_list(r, "CostAmounts"),
             actor_level: t.get_f32(r, "ActorLevel"),

@@ -154,3 +154,39 @@ Command: `pob2-ggpk smoke-calc --poe2 <Steam PoE2> --build fixtures/moonlaif.cha
 3. **Skills semantic layer (`SkillsSection::globals` + `SkillDetailsSection::stat_map` + per-skill `statSets`):** Unlocks Frost Bomb DPS (`575.60`), Spirit reservation (`219`), and support gem matching.
 4. **Minion templates & Spectre reservations (`MonstersSection::minions` + `spectre_reservation`):** Unlocks PlagueBringer (group 4), BogCorpse (group 8), Infernal Legion ignite DPS, and `FullDPS {4,8}` (`289,312.37`).
 5. **`constants.data_lua` + `world.bosses` + `ConfigSection::options`:** Eliminates fallback defaults for ailment/EHP/config toggles.
+
+---
+
+## 9. Step 6: 100% Phase 1 + Max-Hit Parity on Zero-PoB Pack (`quest_rewards`, `--uniques-overlay`, Skills/Monsters Wiring)
+
+### Changes Implemented
+- **Schema expanded to 85 strictly validated `.datc64` tables (`0` drifts against live `0.5.5h`):**
+  - Added `GemEffects` (142B), `GemTags` (64B), `GrantedEffectQualityStats` (144B), `ItemExperiencePerLevel` (28B).
+  - Corrected `GrantedEffectsPerLevel` (116B) exact column layout (`Level@16`, `CostMultiplier@20`, ..., `AttackTime@80`, `SpiritReservation@84`, `CostAmounts@92`, `ActorLevel@108`, `ReservationMultiplier@112`).
+- **Gap #1 (`ConfigSection::quest_rewards` + generated `ConfigOption`s):** Mapped `QuestStaticRewards.datc64` rendered through `.csd` into `ConfigSection::quest_rewards` + generated `ConfigOption` entries (`King In The Mists` +30 / `Ignagduk` +30 / `Lythara` +40 Spirit, Candlemass +20 Life, Molten Shrine +5% Life, Silent Hall +5% Mana, elemental resistances, choice rewards, and all 12 campaign `+2` Weapon Set Skill Books → `quest_points = 24`).
+- **Gap #2 (Standalone `--uniques-overlay` + Jewel Radii + Canonical Base Types):**
+  - Added `UniqueOverlayEntry.meta` and standalone zero-PoB `crates/pob2-ggpk/schemas/uniques-moonlaif-overlay.json` (`From Nothing` `Radius: Small` + moonlaif uniques).
+  - Fixed `Tree::radii` from `PassiveJewelRadii.datc64` (4 standard circles `inner=0, outer=radius` for `Small`/`Medium`/`Large`/`Very Large`, plus all 8 `Variable` rings `ring_inner..ring_outer`).
+  - Singularized `Base::item_type` (`ItemClasses.Name` → canonical `Jewel`, `Body Armour`, `Helmet`, `Sceptre`, `Focus`, `Ring`, `Amulet`, `Belt`, `Flask`, `Charm`, etc.) + basic armour tags.
+- **Gaps #3 & #4 (`SkillsSection`, `SkillDetailsSection`, `MonstersSection`, `constants.costs`):**
+  - Linked `SkillGems` → `GemEffects` → `GrantedEffects` + `GemTags` (`granted_effect_id`, `additional_granted_effects`, `variant_id`, `base_type_name`, `tags`, `grantedEffectDisplayOrder`).
+  - Populated `skills.globals` (`SkillType` from `ActiveSkillType.datc64` + `ModFlag` bitmasks), `constants.costs` from `CostTypes.datc64` + `Soul`, per-skill `levels` (`GrantedEffectsPerLevel` + `ItemExperiencePerLevel` + `CostTypes`), `qualityStats`/`altQualityStats`, and `statSets` (`GrantedEffectStatSets` + `GrantedEffectStatSetsPerLevel`).
+  - Populated `MonstersSection::spectres` from `MonsterVarieties` + `MonsterTypes` + `MonsterResistances` (including exact `spectre_reservation = floor(((ExperienceMultiplier/100)^0.75) * 50)`, `companion_reservation`, resists, ES/armour/evasion, attack time/range/crit, `damageSpread`, and `skill_list`).
+
+### Live `smoke-calc` Results (`fixtures/moonlaif.char.json`, Zero-PoB `0.5.5h` + `uniques-moonlaif-overlay.json` vs `poe2-0_5.pack`)
+- **Build time:** `1.725 s` (`5.64 MB`, `verify_ok=true`), **`0` import errors** (`0/1` identical to `poe2-0_5.pack`), **`active_nodes = 133/128` exact** (`0` disconnected nodes, `0` `tree.too_many_points`, `0` `config.quest_unmatched`, `0` `import.unknown_spectre`).
+- **14 / 14 Phase 1 + Max-Hit metrics are 100.00% BIT-EXACT:**
+  - `Str = 82`, `Dex = 49`, `Int = 157` (**0.00%**)
+  - `Life = 1,747`, `Mana = 912`, `EnergyShield = 10,404`, `Spirit = 451` (**0.00%**)
+  - `Armour = 0`, `Evasion = 229` (**0.00%**)
+  - `FireResist = 75`, `ColdResist = 75`, `LightningResist = 75`, `ChaosResist = 75` (**0.00%**)
+  - `PhysicalMaximumHitTaken = 13,987` (**0.00%**)
+- **Phase 2–5 metrics lit up on zero-PoB pack:**
+  - `SpiritReserved = 185.00` vs `219.00` (`-34`, up from `0`; remaining delta is `SkillStatMap` reservation efficiency / support multipliers)
+  - `Group4_MinionLife = 67,229` vs `81,173` (`-17.18%`, PlagueBringer spectre live!)
+  - `Group8_MinionLife = 134,457` vs `38,144` (BogCorpse spectre live; needs `SpectreOverrides` + `SkillStatMap` minion life mods)
+  - `TotalEHP = 31,930.13` vs `30,655.75` (`+4.16%`)
+- **Remaining standalone semantic tables needed for 100% Phase 2–5 DPS parity:**
+  1. `SkillDetailsSection::stat_map` (`SkillStatMap` standalone JSON translating raw GGG stat IDs in `statSets` into `ModDB` mods → lights up Frost Bomb `575.60` DPS, remaining `34` SpiritReserved, Minion/Spectre DPS, and Infernal Legion ignite DPS).
+  2. `MonstersSection::minions` (`Data/Minions.lua` standalone JSON) + `SpectreOverrides` mapping + Infernal Legion hook wiring → `FullDPS {4,8} = 289,312.37`.
+  3. `constants.data_lua` (`misc`, `weaponTypeInfo`, `nonDamagingAilment`, `unarmedWeaponData`) & `world.bosses`.

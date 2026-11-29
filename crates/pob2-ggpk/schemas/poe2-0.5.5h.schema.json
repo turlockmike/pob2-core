@@ -2108,6 +2108,121 @@
         }
       ]
     },
+    "GemEffects": {
+      "path": "data/balance/gemeffects.datc64",
+      "row_size": 142,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "GrantedEffect",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "Description",
+          "offset": 32,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SecondarySupportName",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Tags",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GemTags"
+        },
+        {
+          "name": "HungryLoopMod",
+          "offset": 64,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "ItemColor",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AdditionalGrantedEffects",
+          "offset": 100,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "SpiritGem",
+          "offset": 116,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "GrantedEffectDisplayOrder",
+          "offset": 118,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "GemTags": {
+      "path": "data/balance/gemtags.datc64",
+      "row_size": 64,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "LocalLevelStat",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "LocalQualityStat",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "GlobalSpellLevelStat",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        }
+      ]
+    },
     "GenericBuffAuras": {
       "path": "data/balance/genericbuffauras.datc64",
       "row_size": 8,
@@ -2117,6 +2232,71 @@
           "offset": 0,
           "kind": "String",
           "list": false
+        }
+      ]
+    },
+    "GrantedEffectQualityStats": {
+      "path": "data/balance/grantedeffectqualitystats.datc64",
+      "row_size": 144,
+      "columns": [
+        {
+          "name": "GrantedEffect",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "GrantedStats",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValues",
+          "offset": 32,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AddTypes",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "AddMinionTypes",
+          "offset": 64,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "StatSetIndex",
+          "offset": 80,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AltStats",
+          "offset": 96,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "AltStatValues",
+          "offset": 112,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AltStatSetIndex",
+          "offset": 128,
+          "kind": "Int",
+          "list": true
         }
       ]
     },
@@ -2497,75 +2677,81 @@
           "ref_to": "GrantedEffects"
         },
         {
-          "name": "CostMultiplier",
+          "name": "Level",
           "offset": 16,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "StoredUses",
+          "name": "CostMultiplier",
           "offset": 20,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "Cooldown",
+          "name": "StoredUses",
           "offset": 24,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "CooldownBypassType",
+          "name": "Cooldown",
           "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CooldownBypassType",
+          "offset": 32,
           "kind": "Enum",
           "list": false,
           "ref_to": "CooldownBypassTypes"
         },
         {
           "name": "VaalSouls",
-          "offset": 32,
-          "kind": "Int",
-          "list": false
-        },
-        {
-          "name": "VaalStoredUses",
           "offset": 36,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "CooldownGroup",
+          "name": "VaalStoredUses",
           "offset": 40,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "PvPDamageMultiplier",
+          "name": "CooldownGroup",
           "offset": 44,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "SoulGainPreventionDuration",
+          "name": "PvPDamageMultiplier",
           "offset": 48,
           "kind": "Int",
           "list": false
         },
         {
-          "name": "AttackSpeedMultiplier",
+          "name": "SoulGainPreventionDuration",
           "offset": 52,
           "kind": "Int",
           "list": false
         },
         {
+          "name": "AttackSpeedMultiplier",
+          "offset": 56,
+          "kind": "Int",
+          "list": false
+        },
+        {
           "name": "AttackTime",
-          "offset": 76,
+          "offset": 80,
           "kind": "Int",
           "list": false
         },
         {
           "name": "SpiritReservation",
-          "offset": 80,
+          "offset": 84,
           "kind": "Int",
           "list": false
         },
@@ -2587,8 +2773,7 @@
           "kind": "Int",
           "list": false
         }
-      ],
-      "drift_note": "PoE2 0.5.5h inserted +4 bytes before CostAmounts (row_size 112->116); CostAmounts 88->92, ActorLevel 104->108, ReservationMultiplier 108->112."
+      ]
     },
     "Incursion2Crafting": {
       "path": "data/balance/incursion2crafting.datc64",
@@ -2843,6 +3028,37 @@
           "name": "UsedInMapDevice",
           "offset": 146,
           "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "ItemExperiencePerLevel": {
+      "path": "data/balance/itemexperienceperlevel.datc64",
+      "row_size": 28,
+      "columns": [
+        {
+          "name": "ItemExperienceType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemExperienceTypes"
+        },
+        {
+          "name": "Level",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Experience",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PlayerLevel",
+          "offset": 24,
+          "kind": "Int",
           "list": false
         }
       ]

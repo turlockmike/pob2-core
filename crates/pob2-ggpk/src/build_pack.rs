@@ -36,6 +36,8 @@ pub struct UniqueOverlayEntry {
     #[serde(default)]
     pub variants: Vec<String>,
     #[serde(default)]
+    pub meta: Vec<(String, String)>,
+    #[serde(default)]
     pub implicits: u32,
     #[serde(default)]
     pub lines: Vec<String>,
@@ -133,6 +135,276 @@ fn sorted_index(interner: &Interner, mut v: Vec<(Sym, u32)>) -> NameIndex {
     v.sort_by(|a, b| (interner.get(a.0), a.1).cmp(&(interner.get(b.0), b.1)));
     v.dedup();
     v
+}
+
+/// Map GGG `ItemClasses.Name` (often plural) to canonical PoB2 `Base::item_type` names.
+// @spec CAP-01#5.3
+fn canonical_item_type(ic_name: &str) -> &str {
+    match ic_name {
+        "Amulets" => "Amulet",
+        "Rings" => "Ring",
+        "Belts" => "Belt",
+        "Jewels" => "Jewel",
+        "Quivers" => "Quiver",
+        "Charms" => "Charm",
+        "Foci" => "Focus",
+        "Sceptres" => "Sceptre",
+        "Wands" => "Wand",
+        "Staves" | "Quarterstaves" => "Staff",
+        "Body Armours" => "Body Armour",
+        "Helmets" => "Helmet",
+        "Gloves" => "Gloves",
+        "Boots" => "Boots",
+        "Shields" | "Bucklers" => "Shield",
+        "Life Flasks" | "Mana Flasks" | "Hybrid Flasks" | "Utility Flasks" => "Flask",
+        "One Hand Axes" => "One Handed Axe",
+        "Two Hand Axes" => "Two Handed Axe",
+        "One Hand Maces" => "One Handed Mace",
+        "Two Hand Maces" => "Two Handed Mace",
+        "One Hand Swords" => "One Handed Sword",
+        "Two Hand Swords" => "Two Handed Sword",
+        "Bows" => "Bow",
+        "Crossbows" => "Crossbow",
+        "Daggers" => "Dagger",
+        "Claws" => "Claw",
+        "Flails" => "Flail",
+        "Spears" => "Spear",
+        "Talismans" => "Talisman",
+        "Trap Tools" => "Trap Tool",
+        other => other,
+    }
+}
+
+/// Build `SkillsSection::globals` (`SkillType` from `ActiveSkillType.datc64` + standard `ModFlag`
+/// / `KeywordFlag` bitmasks).
+// @spec CAP-01#5, CAP-01#6
+fn build_skills_globals(ast_tbl: &Dat64Table, i: &mut Interner) -> Value {
+    let mut skill_type_map = Map::new();
+    for r in 0..ast_tbl.row_count {
+        let id = ast_tbl.get_str(r, "Id");
+        if !id.is_empty() {
+            skill_type_map.insert(id, json!((r + 1) as u32));
+        }
+    }
+    let mod_flags = json!({
+        "Attack": 1u64,
+        "Spell": 2u64,
+        "Hit": 4u64,
+        "Dot": 8u64,
+        "Cast": 16u64,
+        "Thorns": 32u64,
+        "Melee": 256u64,
+        "Area": 512u64,
+        "Projectile": 1024u64,
+        "SourceMask": 1536u64,
+        "Ailment": 2048u64,
+        "MeleeHit": 4096u64,
+        "Weapon": 8192u64,
+        "Axe": 0x10000u64,
+        "Bow": 0x20000u64,
+        "Claw": 0x40000u64,
+        "Dagger": 0x80000u64,
+        "Mace": 0x100000u64,
+        "Staff": 0x200000u64,
+        "Sword": 0x400000u64,
+        "Wand": 0x800000u64,
+        "Unarmed": 0x1000000u64,
+        "Fishing": 0x2000000u64,
+        "Crossbow": 0x4000000u64,
+        "Flail": 0x8000000u64,
+        "Spear": 0x10000000u64,
+        "Warstaff": 0x20000000u64,
+        "Talisman": 0x40000000u64,
+        "WeaponMelee": 0x100000000u64,
+        "WeaponRanged": 0x200000000u64,
+        "Weapon1H": 0x400000000u64,
+        "Weapon2H": 0x800000000u64,
+    });
+    Value::from_json(&json!({ "SkillType": skill_type_map, "ModFlag": mod_flags }), i)
+}
+
+/// Convert live `QuestStaticRewards` rows into `ConfigSection::quest_rewards` + generated
+/// `ConfigOption` entries compatible with `pob2_calc::config::ConfigSchema` & `TreeGraph`.
+// @spec CAP-01#5, CAP-01#6
+fn build_quest_rewards_and_options(
+    qsr: &[crate::slice5::QuestStaticRewardEntry],
+    csd_general: &CsdDatabase,
+    i: &mut Interner,
+) -> (Value, Vec<ConfigOption>) {
+    let mut by_flag: HashMap<&str, &crate::slice5::QuestStaticRewardEntry> = HashMap::new();
+    for row in qsr {
+        if !row.quest_flag_id.is_empty() {
+            by_flag.insert(row.quest_flag_id.as_str(), row);
+        }
+    }
+    let render_flag = |flag: &str| -> String {
+        let Some(row) = by_flag.get(flag) else {
+            return String::new();
+        };
+        let mut smap = BTreeMap::new();
+        for (sid, val) in &row.stats {
+            if sid == "number_of_broken_faces" {
+                continue;
+            }
+            smap.insert(sid.clone(), (i64::from(*val), i64::from(*val)));
+        }
+        csd_general.describe_stats(&smap).join("\n\t")
+    };
+
+    let mut entries: Vec<J> = Vec::new();
+    let push_stat = |entries: &mut Vec<J>, act: i32, desc: &str, area: &str, info: &str, flag: &str| {
+        let stat = render_flag(flag);
+        if !stat.is_empty() {
+            entries.push(json!({
+                "Act": act,
+                "Description": desc,
+                "Area": area,
+                "Info": info,
+                "Stat": stat,
+                "useConfig": true,
+            }));
+        }
+    };
+    let push_opts = |entries: &mut Vec<J>, act: i32, desc: &str, area: &str, info: &str, flags: &[&str]| {
+        let opts: Vec<String> = flags
+            .iter()
+            .map(|f| render_flag(f))
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !opts.is_empty() {
+            entries.push(json!({
+                "Act": act,
+                "Description": desc,
+                "Area": area,
+                "Info": info,
+                "Options": opts,
+                "useConfig": true,
+            }));
+        }
+    };
+
+    // Campaign static & choice rewards directly rendered from `QuestStaticRewards.datc64` via `.csd`
+    push_stat(&mut entries, 1, "Act 1", "Clearfell", "Beira", "CroneDropUsed");
+    push_stat(&mut entries, 1, "Act 1", "Freythorn", "King In The Mists", "SpiritDraught1Used");
+    push_stat(&mut entries, 1, "Act 1", "Ogham Manor", "Candlemass", "ManorGargoyleUsed");
+    push_opts(
+        &mut entries,
+        2,
+        "Act 2",
+        "Valley of the Titans",
+        "Medallion",
+        &["MedallionSerpentActive", "MedallionHyenaActive"],
+    );
+    push_stat(&mut entries, 2, "Act 2", "Spires of Deshar", "Sisters of Garukhan Shrine", "KinarhaShrineActivated");
+    push_stat(&mut entries, 3, "Act 3", "Azak Bog", "Ignagduk", "SpiritDraught2Used");
+    push_opts(
+        &mut entries,
+        3,
+        "Act 3",
+        "Venom Crypts",
+        "Venom Draught",
+        &["SnakeLadyPotionUsed1", "SnakeLadyPotionUsed2", "SnakeLadyPotionUsed3"],
+    );
+    push_stat(&mut entries, 3, "Act 3", "Jiquani's Machinarium", "Blackjaw", "SoulCoreConsumableUsed");
+    push_stat(&mut entries, 4, "Act 4", "Eye of Hinekora", "Silent Hall", "NavaliCorpseActivated");
+    push_opts(
+        &mut entries,
+        4,
+        "Act 4",
+        "Eye of Hinekora",
+        "Tribal Medicine",
+        &["Act4KaomTotemUsed", "Act4RakiataTotemUsed"],
+    );
+    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Tawhoa's Test", &["Tattoo1Used", "Tattoo1_2Used"]);
+    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Tasalio's Test", &["Tattoo2Used", "Tattoo2_2Used"]);
+    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Ngamahu's Test", &["Tattoo3Used", "Tattoo3_2Used"]);
+    push_opts(
+        &mut entries,
+        4,
+        "Act 4",
+        "Abandoned Prison",
+        "Goddess of Justice",
+        &["JusticeScaleActive1", "JusticeScaleActive2"],
+    );
+    push_stat(&mut entries, 5, "Interlude 2", "Khari Crossing", "Molten Shrine", "InterludeP2_1TitansHeadUsed");
+    push_opts(
+        &mut entries,
+        5,
+        "Interlude 2",
+        "Qimah",
+        "Seven Pillars",
+        &[
+            "InterludeP2Sekhemas_01",
+            "InterludeP2Sekhemas_02",
+            "InterludeP2Sekhemas_03",
+            "InterludeP2Sekhemas_04",
+            "InterludeP2Sekhemas_05",
+            "InterludeP2Sekhemas_06",
+            "InterludeP2Sekhemas_07",
+        ],
+    );
+    push_stat(&mut entries, 5, "Interlude 3", "Kriar Village", "Lythara", "GemcrustSkullUsed");
+
+    // Campaign +2 Weapon Set Skill Point books (drives `TreeGraph::quest_points` = 24)
+    let mut point_idx = 0usize;
+    for row in qsr {
+        let f = row.quest_flag_id.as_str();
+        if row.weapon_passives == 2
+            && row.weapon_set_points == 2
+            && !f.contains("Test")
+            && !f.starts_with("OLD_")
+        {
+            point_idx += 1;
+            entries.push(json!({
+                "Act": row.act.max(1),
+                "Description": format!("QuestPoints{point_idx}"),
+                "Area": if row.quest_name.is_empty() { f } else { &row.quest_name },
+                "Info": f,
+                "Stat": "+2 Weapon Set Passive Skill Points",
+                "questPoints": 2,
+                "useConfig": false,
+            }));
+        }
+    }
+
+    // Synthesize generated `ConfigOption` entries for every `useConfig: true` quest reward
+    let mut options: Vec<ConfigOption> = Vec::new();
+    let sec_sym = i.intern("Quest Rewards");
+    let check_sym = i.intern("check");
+    let list_sym = i.intern("list");
+    for (idx, e) in entries.iter().enumerate() {
+        if e.get("useConfig").and_then(J::as_bool) != Some(true) {
+            continue;
+        }
+        let desc = e.get("Description").and_then(J::as_str).unwrap_or("");
+        let area = e.get("Area").and_then(J::as_str).unwrap_or("");
+        let info = e.get("Info").and_then(J::as_str).unwrap_or("");
+        let var = format!("quest{desc}{area}{info}");
+        let label = format!("{desc}: {area} ({info})");
+        let (kind, extra) = if let Some(opts) = e.get("Options").and_then(J::as_array) {
+            let mut list_vals = vec![json!({"val": "None", "label": "None"})];
+            for o in opts {
+                if let Some(s) = o.as_str() {
+                    list_vals.push(json!({"val": s, "label": s}));
+                }
+            }
+            (list_sym, Value::from_json(&json!({ "list": list_vals, "defaultIndex": 1 }), i))
+        } else {
+            (check_sym, Value::Null)
+        };
+        options.push(ConfigOption {
+            index: idx as u32,
+            var: Some(i.intern(&var)),
+            label: Some(i.intern(&label)),
+            kind: Some(kind),
+            section: Some(sec_sym),
+            generated: true,
+            apply_hook: None,
+            extra,
+        });
+    }
+
+    (Value::from_json(&J::Array(entries), i), options)
 }
 
 // @spec CAP-01#5, CAP-01#6
@@ -729,16 +1001,33 @@ fn assemble_pack_contents(
         .map(|js| u32::from(js.passive_hash))
         .collect();
 
-    let radii: Vec<JewelRadius> = s5
-        .jewel_radii
-        .iter()
-        .map(|jr| JewelRadius {
-            label: i.intern(&jr.name),
+    // Build PoB2-compatible `radii`: 4 standard circles (Small, Medium, Large, Very Large; inner=0)
+    // followed by all 8 `Variable` rings (`ring_inner..ring_outer`) directly from `PassiveJewelRadii.datc64`.
+    let mut radii: Vec<JewelRadius> = Vec::with_capacity(12);
+    for (name_key, label_txt) in [
+        ("Small", "Small"),
+        ("Medium", "Medium"),
+        ("Large", "Large"),
+        ("VeryLarge", "Very Large"),
+    ] {
+        if let Some(jr) = s5.jewel_radii.iter().find(|r| r.name == name_key) {
+            radii.push(JewelRadius {
+                label: i.intern(label_txt),
+                inner: 0.0,
+                outer: f64::from(jr.radius),
+                extra: Value::Null,
+            });
+        }
+    }
+    let var_sym = i.intern("Variable");
+    for jr in &s5.jewel_radii {
+        radii.push(JewelRadius {
+            label: var_sym,
             inner: f64::from(jr.ring_inner),
-            outer: f64::from(jr.radius.max(jr.ring_outer)),
+            outer: f64::from(jr.ring_outer),
             extra: Value::Null,
-        })
-        .collect();
+        });
+    }
 
     // Classes & active ascendancies from `psg.root_passives` -> `PassiveSkills.ClassStart` ->
     // `Characters` (`IntegerId`, `BaseStrength`/`BaseDexterity`/`BaseIntelligence`) + `Ascendancy`
@@ -957,13 +1246,27 @@ fn assemble_pack_contents(
         } else {
             Value::from_json(&J::Object(extra_map), &mut i)
         };
-        let file_sym = i.intern(&ic_name.to_ascii_lowercase());
+        let canon_type = canonical_item_type(&ic_name);
+        let file_sym = i.intern(&canon_type.to_ascii_lowercase());
+        let mut tags: Vec<Sym> = Vec::new();
+        tags.push(i.intern(&canon_type.to_ascii_lowercase().replace(' ', "_")));
+        if let Some(a) = arm_by_bit.get(&b.row) {
+            if a.get("Armour").and_then(J::as_i64).unwrap_or(0) > 0 {
+                tags.push(i.intern("str_armour"));
+            }
+            if a.get("Evasion").and_then(J::as_i64).unwrap_or(0) > 0 {
+                tags.push(i.intern("dex_armour"));
+            }
+            if a.get("EnergyShield").and_then(J::as_i64).unwrap_or(0) > 0 {
+                tags.push(i.intern("int_armour"));
+            }
+        }
         bases_by_name.entry(nm.clone()).or_insert_with(|| Base {
             name: i.intern(&nm),
             file: file_sym,
-            item_type: i.intern(&ic_name),
+            item_type: i.intern(canon_type),
             sub_type: None,
-            tags: Vec::new(),
+            tags,
             implicit: None,
             quality: None,
             socket_limit: None,
@@ -1091,7 +1394,11 @@ fn assemble_pack_contents(
                 file: overlay_file,
                 ordinal: ord as u32,
                 variants: u.variants.iter().map(|s| i.intern(s)).collect(),
-                meta: Vec::new(),
+                meta: u
+                    .meta
+                    .iter()
+                    .map(|(k, v)| (i.intern(k), i.intern(v)))
+                    .collect(),
                 implicits: u.implicits,
                 lines: u.lines.iter().map(|s| i.intern(s)).collect(),
             });
@@ -1137,10 +1444,73 @@ fn assemble_pack_contents(
 
     // -------------------------------------------------------------------------
     // 3. SkillsSection + SkillDetailsSection
+    //    (`SkillGems`, `GemEffects`, `GemTags`, `SupportGems`, `SupportGemFamily`,
+    //     `GrantedEffects`, `GrantedEffectsPerLevel`, `GrantedEffectStatSets`,
+    //     `GrantedEffectStatSetsPerLevel`, `GrantedEffectQualityStats`,
+    //     `ItemExperiencePerLevel`, `ActiveSkills`, `ActiveSkillType`, `CostTypes`)
     // -------------------------------------------------------------------------
     let sgf_tbl = &tables["SupportGemFamily"];
     let sup_tbl = &tables["SupportGems"];
-    let mut fam_by_sg_row: HashMap<usize, Vec<String>> = HashMap::new();
+    let sg_tbl = &tables["SkillGems"];
+    let ge_tbl = &tables["GrantedEffects"];
+    let as_tbl = &tables["ActiveSkills"];
+    let ast_tbl = &tables["ActiveSkillType"];
+    let ct_tbl = &tables["CostTypes"];
+    let gess_tbl = &tables["GrantedEffectStatSets"];
+    let gesspl_tbl = &tables["GrantedEffectStatSetsPerLevel"];
+    let geqs_tbl = &tables["GrantedEffectQualityStats"];
+    let gemeff_tbl = &tables["GemEffects"];
+    let gemtag_tbl = &tables["GemTags"];
+    let iepl_tbl = &tables["ItemExperiencePerLevel"];
+
+    // CostTypes (1-based index & constants.costs array matching `costs.lua`)
+    let mut cost_resources: Vec<String> = Vec::with_capacity(ct_tbl.row_count);
+    let mut costs_json_arr: Vec<J> = Vec::with_capacity(ct_tbl.row_count + 1);
+    for r in 0..ct_tbl.row_count {
+        let res = ct_tbl.get_str(r, "Resource");
+        let stat_id = ct_tbl
+            .get_key(r, "Stat")
+            .filter(|&sr| sr < stats_tbl.row_count)
+            .map(|sr| stats_tbl.get_str(sr, "Id"))
+            .unwrap_or_default();
+        let mut rstr = ct_tbl.get_str(r, "ResourceString");
+        if res.starts_with("Ward") {
+            rstr = rstr.replace("Ward", "Runic Ward");
+        }
+        let div = ct_tbl.get_i32(r, "Divisor");
+        cost_resources.push(res.clone());
+        costs_json_arr.push(json!({
+            "Resource": res,
+            "Stat": stat_id,
+            "ResourceString": rstr,
+            "Divisor": div,
+        }));
+    }
+    costs_json_arr.push(json!({
+        "Resource": "Soul",
+        "Stat": " ",
+        "ResourceString": "{0} Souls Per Use",
+        "Divisor": 1,
+    }));
+
+    // ActiveSkillType id lookup (1-based `SkillType` index matching `skills.lua:1-4`)
+    let ast_id_by_row: Vec<String> = (0..ast_tbl.row_count)
+        .map(|r| ast_tbl.get_str(r, "Id"))
+        .collect();
+    let triggered_ast_row: Option<usize> = ast_id_by_row.iter().position(|s| s == "Triggered");
+
+    // ItemExperiencePerLevel: (ItemExperienceType row) -> Vec<(Level, PlayerLevel)>
+    let mut exp_req_by_type: HashMap<usize, BTreeMap<i32, i32>> = HashMap::new();
+    for r in 0..iepl_tbl.row_count {
+        if let Some(et) = iepl_tbl.get_key(r, "ItemExperienceType") {
+            let lvl = iepl_tbl.get_i32(r, "Level");
+            let plvl = iepl_tbl.get_i32(r, "PlayerLevel");
+            exp_req_by_type.entry(et).or_default().insert(lvl, plvl);
+        }
+    }
+
+    // SupportGems: SkillGem row -> (families, is_lineage)
+    let mut fam_by_sg_row: HashMap<usize, (Vec<String>, bool)> = HashMap::new();
     for r in 0..sup_tbl.row_count {
         if let Some(sg_row) = sup_tbl.get_key(r, "SkillGem") {
             let fams: Vec<String> = sup_tbl
@@ -1149,25 +1519,65 @@ fn assemble_pack_contents(
                 .filter(|&fr| fr < sgf_tbl.row_count)
                 .map(|fr| sgf_tbl.get_str(fr, "Id"))
                 .collect();
-            fam_by_sg_row.insert(sg_row, fams);
+            let lineage = sup_tbl.get_bool(r, "Lineage");
+            fam_by_sg_row.insert(sg_row, (fams, lineage));
         }
     }
 
-    let mut ge_level_counts: HashMap<usize, u32> = HashMap::new();
-    let mut ge_levels_json: HashMap<usize, Vec<J>> = HashMap::new();
+    // GrantedEffectQualityStats: GrantedEffect row -> (qualityStats, altQualityStats)
+    let mut qual_by_ge: HashMap<usize, (Vec<J>, Vec<J>)> = HashMap::new();
+    for r in 0..geqs_tbl.row_count {
+        let Some(ge_r) = geqs_tbl.get_key(r, "GrantedEffect") else {
+            continue;
+        };
+        let gs = geqs_tbl.get_key_list(r, "GrantedStats");
+        let gv = geqs_tbl.get_i32_list(r, "StatValues");
+        let mut q_arr = Vec::new();
+        for (idx, &srow) in gs.iter().enumerate() {
+            if srow < stats_tbl.row_count {
+                let sid = stats_tbl.get_str(srow, "Id");
+                let val = f64::from(gv.get(idx).copied().unwrap_or(0)) / 1000.0;
+                q_arr.push(json!([sid, val]));
+            }
+        }
+        let als = geqs_tbl.get_key_list(r, "AltStats");
+        let alv = geqs_tbl.get_i32_list(r, "AltStatValues");
+        let mut aq_arr = Vec::new();
+        for (idx, &srow) in als.iter().enumerate() {
+            if srow < stats_tbl.row_count {
+                let sid = stats_tbl.get_str(srow, "Id");
+                let val = f64::from(alv.get(idx).copied().unwrap_or(0)) / 1000.0;
+                aq_arr.push(json!([sid, val]));
+            }
+        }
+        qual_by_ge.insert(ge_r, (q_arr, aq_arr));
+    }
+
+    // GrantedEffectStatSetsPerLevel grouped by GrantedEffectStatSets row
+    let mut gesspl_by_set: HashMap<usize, Vec<usize>> = HashMap::new();
+    for r in 0..gesspl_tbl.row_count {
+        if let Some(ss_r) = gesspl_tbl.get_key(r, "GrantedEffectStatSets") {
+            gesspl_by_set.entry(ss_r).or_default().push(r);
+        }
+    }
+
+    // GrantedEffectsPerLevel grouped by GrantedEffect row
+    let mut gepl_by_ge: HashMap<usize, Vec<&crate::datc64::GrantedEffectPerLevelRow>> =
+        HashMap::new();
     for row in &gepl_rows {
         if let Some(ge_r) = row.granted_effect {
-            *ge_level_counts.entry(ge_r).or_insert(0) += 1;
-            ge_levels_json.entry(ge_r).or_default().push(json!({
-                "actorLevel": row.actor_level,
-                "costMultiplier": row.cost_multiplier,
-                "spiritReservation": row.spirit_reservation,
-                "reservationMultiplier": row.reservation_multiplier,
-                "costAmounts": row.cost_amounts,
-            }));
+            gepl_by_ge.entry(ge_r).or_default().push(row);
         }
     }
 
+    // Link SkillGems -> GemEffects -> GrantedEffects (`gems` + per-GE gem metadata)
+    struct GemLinkMeta {
+        exp_type: Option<usize>,
+        display_name: String,
+        families: Vec<String>,
+        is_lineage: bool,
+    }
+    let mut sg_info_by_ge: HashMap<usize, GemLinkMeta> = HashMap::new();
     let mut gems: Vec<Gem> = Vec::new();
     for g in &gem_rows {
         let Some(br) = g.base_item_type else {
@@ -1176,27 +1586,136 @@ fn assemble_pack_contents(
         let Some(bit) = base_rows.get(br) else {
             continue;
         };
-        let nm = strip_ggg_markup(&bit.name);
-        if bit.id.is_empty() || nm.is_empty() || nm.starts_with("[DNT") || nm.starts_with("[UNUSED") {
+        let raw_nm = strip_ggg_markup(&bit.name);
+        if bit.id.is_empty()
+            || raw_nm.is_empty()
+            || raw_nm.starts_with("[DNT")
+            || raw_nm.starts_with("[UNUSED")
+        {
             continue;
         }
-        let fams: Vec<Sym> = fam_by_sg_row
+        let (fams_str, is_lineage) = fam_by_sg_row
             .get(&g.row)
-            .map(|v| v.iter().map(|s| i.intern(s)).collect())
-            .unwrap_or_default();
+            .cloned()
+            .unwrap_or_else(|| (Vec::new(), false));
+        let fams: Vec<Sym> = fams_str.iter().map(|s| i.intern(s)).collect();
+        let exp_type = sg_tbl.get_key(g.row, "GemLevelProgression");
+        let gem_eff_rows = sg_tbl.get_key_list(g.row, "GemEffects");
+        let primary_geff = gem_eff_rows
+            .first()
+            .copied()
+            .filter(|&r| r < gemeff_tbl.row_count);
+
+        let (variant_id_str, primary_ge_id, add_ge_ids, gem_tags, disp_order, display_nm, base_type_nm) =
+            if let Some(eff_r) = primary_geff {
+                let eff_id = gemeff_tbl.get_str(eff_r, "Id");
+                let eff_name = strip_ggg_markup(&gemeff_tbl.get_str(eff_r, "Name"));
+                let ge_row_opt = gemeff_tbl.get_key(eff_r, "GrantedEffect");
+                let ge_id = ge_row_opt
+                    .and_then(|gr| ge_rows.get(gr))
+                    .map(|gr| gr.id.clone())
+                    .unwrap_or_else(|| bit.id.clone());
+                let add_ids: Vec<String> = gemeff_tbl
+                    .get_key_list(eff_r, "AdditionalGrantedEffects")
+                    .into_iter()
+                    .filter_map(|gr| ge_rows.get(gr))
+                    .map(|gr| gr.id.clone())
+                    .collect();
+                let mut tags_vec: Vec<String> = gemeff_tbl
+                    .get_key_list(eff_r, "Tags")
+                    .into_iter()
+                    .filter(|&tr| tr < gemtag_tbl.row_count)
+                    .map(|tr| gemtag_tbl.get_str(tr, "Id").to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if g.is_support && !tags_vec.iter().any(|t| t == "support") {
+                    tags_vec.push("support".into());
+                }
+                let order = gemeff_tbl.get_i32_list(eff_r, "GrantedEffectDisplayOrder");
+                let active_display = ge_row_opt
+                    .and_then(|gr| ge_tbl.get_key(gr, "ActiveSkill"))
+                    .filter(|&ar| ar < as_tbl.row_count)
+                    .map(|ar| strip_ggg_markup(&as_tbl.get_str(ar, "DisplayName")))
+                    .filter(|s| !s.is_empty());
+                let nm_clean = if g.is_support && bit.id != "Metadata/Items/Gems/SupportGemBarrage"
+                {
+                    raw_nm.strip_suffix(" Support").unwrap_or(&raw_nm).to_string()
+                } else if !eff_name.is_empty() {
+                    eff_name
+                } else if let Some(ad) = &active_display {
+                    ad.clone()
+                } else {
+                    raw_nm.clone()
+                };
+                if let Some(gr) = ge_row_opt {
+                    sg_info_by_ge.entry(gr).or_insert_with(|| GemLinkMeta {
+                        exp_type,
+                        display_name: nm_clean.clone(),
+                        families: fams_str.clone(),
+                        is_lineage,
+                    });
+                }
+                for agr in gemeff_tbl.get_key_list(eff_r, "AdditionalGrantedEffects") {
+                    sg_info_by_ge.entry(agr).or_insert_with(|| GemLinkMeta {
+                        exp_type,
+                        display_name: nm_clean.clone(),
+                        families: fams_str.clone(),
+                        is_lineage,
+                    });
+                }
+                (
+                    if eff_id.is_empty() { bit.id.clone() } else { eff_id },
+                    ge_id,
+                    add_ids,
+                    tags_vec,
+                    order,
+                    nm_clean,
+                    raw_nm.clone(),
+                )
+            } else {
+                let nm_clean = if g.is_support && bit.id != "Metadata/Items/Gems/SupportGemBarrage"
+                {
+                    raw_nm.strip_suffix(" Support").unwrap_or(&raw_nm).to_string()
+                } else {
+                    raw_nm.clone()
+                };
+                let tags_vec = if g.is_support {
+                    vec!["support".into()]
+                } else {
+                    Vec::new()
+                };
+                (
+                    bit.id.clone(),
+                    bit.id.clone(),
+                    Vec::new(),
+                    tags_vec,
+                    Vec::new(),
+                    nm_clean,
+                    raw_nm.clone(),
+                )
+            };
+
+        let extra = if disp_order.is_empty() {
+            Value::Null
+        } else {
+            Value::from_json(&json!({ "grantedEffectDisplayOrder": disp_order }), &mut i)
+        };
         let id_sym = i.intern(&bit.id);
-        let name_sym = i.intern(&nm);
+        let name_sym = i.intern(&display_nm);
+        let base_type_sym = i.intern(&base_type_nm);
+        let variant_sym = i.intern(&variant_id_str);
+        let ge_sym = i.intern(&primary_ge_id);
         gems.push(Gem {
             id: id_sym,
             name: name_sym,
-            base_type_name: Some(name_sym),
+            base_type_name: Some(base_type_sym),
             game_id: id_sym,
-            variant_id: id_sym,
-            granted_effect_id: id_sym,
-            additional_granted_effects: Vec::new(),
+            variant_id: variant_sym,
+            granted_effect_id: ge_sym,
+            additional_granted_effects: add_ge_ids.iter().map(|s| i.intern(s)).collect(),
             additional_stat_sets: Vec::new(),
             support: g.is_support,
-            tags: Vec::new(),
+            tags: gem_tags.iter().map(|s| i.intern(s)).collect(),
             gem_type: None,
             tag_string: None,
             gem_family: fams,
@@ -1205,11 +1724,120 @@ fn assemble_pack_contents(
             req_int: f64::from(g.int_req),
             tier: f64::from(g.tier),
             natural_max_level: 20.0,
-            extra: Value::Null,
+            extra,
         });
     }
     gems.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
     gems.dedup_by(|a, b| a.id == b.id);
+
+    // Helper: assemble one StatSet JSON from `GrantedEffectStatSets` + `GrantedEffectStatSetsPerLevel`
+    let build_stat_set_json = |ss_row: usize, fallback_label: &str| -> J {
+        let base_eff = f64::from(gess_tbl.get_f32(ss_row, "BaseEffectiveness"));
+        let inc_eff = f64::from(gess_tbl.get_f32(ss_row, "IncrementalEffectiveness"));
+        let dmg_inc_eff = f64::from(gess_tbl.get_f32(ss_row, "DamageIncrementalEffectiveness"));
+        let const_keys = gess_tbl.get_key_list(ss_row, "ConstantStats");
+        let const_vals = gess_tbl.get_i32_list(ss_row, "ConstantStatsValues");
+        let mut constant_stats: Vec<J> = Vec::new();
+        for (idx, &sr) in const_keys.iter().enumerate() {
+            if sr < stats_tbl.row_count {
+                let sid = stats_tbl.get_str(sr, "Id");
+                let v = const_vals.get(idx).copied().unwrap_or(0);
+                constant_stats.push(json!([sid, v]));
+            }
+        }
+        let mut stat_order: Vec<String> = Vec::new();
+        let mut stat_pos: HashMap<String, usize> = HashMap::new();
+        let mut levels_map = Map::new();
+        let mut spl_rows = gesspl_by_set.get(&ss_row).cloned().unwrap_or_default();
+        spl_rows.sort_by_key(|&r| gesspl_tbl.get_i32(r, "GemLevel"));
+        let resolve_interp = spl_rows.len() > 5;
+        for &r in &spl_rows {
+            let glvl = gesspl_tbl.get_i32(r, "GemLevel");
+            if glvl <= 0 {
+                continue;
+            }
+            let fstats = gesspl_tbl.get_key_list(r, "FloatStats");
+            let bres = gesspl_tbl.get_i32_list(r, "BaseResolvedValues");
+            let fvals = gesspl_tbl.get_f32_list(r, "FloatStatsValues");
+            let astats = gesspl_tbl.get_key_list(r, "AdditionalStats");
+            let avals = gesspl_tbl.get_i32_list(r, "AdditionalStatsValues");
+            let interps = gesspl_tbl.get_i32_list(r, "StatInterpolations");
+            let actor_lvl = f64::from(gesspl_tbl.get_f32(r, "ActorLevel"));
+            let crit = gesspl_tbl.get_i32(r, "AttackCritChance");
+            let base_mult = gesspl_tbl.get_i32(r, "BaseMultiplier");
+
+            let mut lobj = Map::new();
+            let mut interp_out: Vec<u32> = Vec::new();
+            for (idx, &sr) in fstats.iter().enumerate() {
+                if sr >= stats_tbl.row_count {
+                    continue;
+                }
+                let sid = stats_tbl.get_str(sr, "Id");
+                let pos = *stat_pos.entry(sid.clone()).or_insert_with(|| {
+                    stat_order.push(sid);
+                    stat_order.len()
+                });
+                let val = if resolve_interp {
+                    f64::from(bres.get(idx).copied().unwrap_or(0))
+                } else {
+                    f64::from(fvals.get(idx).copied().unwrap_or(0.0))
+                };
+                lobj.insert(pos.to_string(), json!(val));
+                let ip = if resolve_interp {
+                    1u32
+                } else {
+                    interps.get(idx).copied().unwrap_or(1).max(0) as u32
+                };
+                interp_out.push(ip);
+            }
+            for (idx, &sr) in astats.iter().enumerate() {
+                if sr >= stats_tbl.row_count {
+                    continue;
+                }
+                let sid = stats_tbl.get_str(sr, "Id");
+                let pos = *stat_pos.entry(sid.clone()).or_insert_with(|| {
+                    stat_order.push(sid);
+                    stat_order.len()
+                });
+                let val = f64::from(avals.get(idx).copied().unwrap_or(0));
+                lobj.insert(pos.to_string(), json!(val));
+                interp_out.push(1);
+            }
+            lobj.insert("statInterpolation".into(), json!(interp_out));
+            if actor_lvl > 0.0 {
+                lobj.insert("actorLevel".into(), json!(actor_lvl));
+            }
+            if crit != 0 {
+                lobj.insert("critChance".into(), json!(f64::from(crit) / 100.0));
+            }
+            if base_mult != 0 {
+                lobj.insert(
+                    "baseMultiplier".into(),
+                    json!(f64::from(base_mult) / 10000.0 + 1.0),
+                );
+            }
+            levels_map.insert(glvl.to_string(), J::Object(lobj));
+        }
+        // Append ImplicitStats (boolean/flag stats) to stat_order
+        for sr in gess_tbl.get_key_list(ss_row, "ImplicitStats") {
+            if sr < stats_tbl.row_count {
+                let sid = stats_tbl.get_str(sr, "Id");
+                stat_pos.entry(sid.clone()).or_insert_with(|| {
+                    stat_order.push(sid);
+                    stat_order.len()
+                });
+            }
+        }
+        json!({
+            "label": fallback_label,
+            "baseEffectiveness": base_eff,
+            "incrementalEffectiveness": inc_eff,
+            "damageIncrementalEffectiveness": dmg_inc_eff,
+            "constantStats": constant_stats,
+            "stats": stat_order,
+            "levels": levels_map,
+        })
+    };
 
     let mut skills_with_details: Vec<(Skill, Value)> = Vec::with_capacity(ge_rows.len());
     for ge in &ge_rows {
@@ -1217,21 +1845,226 @@ fn assemble_pack_contents(
             continue;
         }
         let id_sym = i.intern(&ge.id);
-        let lvls = ge_levels_json.get(&ge.row).cloned().unwrap_or_default();
-        let detail = Value::from_json(&json!({"levels": lvls}), &mut i);
+        let active_row = ge_tbl
+            .get_key(ge.row, "ActiveSkill")
+            .filter(|&ar| ar < as_tbl.row_count);
+        let active_name = active_row
+            .map(|ar| strip_ggg_markup(&as_tbl.get_str(ar, "DisplayName")))
+            .filter(|s| !s.is_empty());
+        let sg_meta = sg_info_by_ge.get(&ge.row);
+        let display_name = active_name
+            .clone()
+            .or_else(|| sg_meta.map(|m| m.display_name.clone()))
+            .unwrap_or_else(|| ge.id.clone());
+        let name_sym = i.intern(&display_name);
+
+        let cost_type_rows = ge_tbl.get_key_list(ge.row, "CostType");
+        let exp_req_map = sg_meta
+            .and_then(|m| m.exp_type)
+            .and_then(|et| exp_req_by_type.get(&et));
+
+        let mut primary_spl_by_lvl: HashMap<i32, usize> = HashMap::new();
+        if let Some(ss_r) = ge.stat_set.filter(|&r| r < gess_tbl.row_count) {
+            if let Some(spls) = gesspl_by_set.get(&ss_r) {
+                for &sr in spls {
+                    primary_spl_by_lvl.insert(gesspl_tbl.get_i32(sr, "GemLevel"), sr);
+                }
+            }
+        }
+
+        let mut levels_obj = Map::new();
+        let mut level_count = 0u32;
+        if let Some(rows) = gepl_by_ge.get(&ge.row) {
+            let mut sorted_rows = rows.clone();
+            sorted_rows.sort_by_key(|r| r.level);
+            let mut prev_lvl_req = 0i32;
+            for (idx, row) in sorted_rows.iter().enumerate() {
+                let lvl_key = if row.level > 0 { row.level } else { (idx + 1) as i32 };
+                level_count += 1;
+                let mut lo = Map::new();
+                let req = exp_req_map
+                    .and_then(|m| m.get(&lvl_key).copied())
+                    .unwrap_or(0)
+                    .max(prev_lvl_req);
+                prev_lvl_req = req;
+                lo.insert("levelRequirement".into(), json!(req));
+                let mut cost_obj = Map::new();
+                for (ci, &ct_row) in cost_type_rows.iter().enumerate() {
+                    if let Some(res_name) = cost_resources.get(ct_row) {
+                        if let Some(&amt) = row.cost_amounts.get(ci) {
+                            if amt != 0 {
+                                cost_obj.insert(res_name.clone(), json!(amt));
+                            }
+                        }
+                    }
+                }
+                if row.vaal_souls != 0 {
+                    cost_obj.insert("Soul".into(), json!(row.vaal_souls));
+                }
+                if !cost_obj.is_empty() {
+                    lo.insert("cost".into(), J::Object(cost_obj));
+                }
+                if row.spirit_reservation != 0 {
+                    lo.insert("spiritReservationFlat".into(), json!(row.spirit_reservation));
+                }
+                if row.reservation_multiplier != 0 && row.reservation_multiplier != 100 {
+                    lo.insert(
+                        "reservationMultiplier".into(),
+                        json!(row.reservation_multiplier - 100),
+                    );
+                }
+                if row.cost_multiplier != 0 && row.cost_multiplier != 100 {
+                    lo.insert("manaMultiplier".into(), json!(row.cost_multiplier - 100));
+                }
+                if row.cooldown != 0 {
+                    lo.insert("cooldown".into(), json!(f64::from(row.cooldown) / 1000.0));
+                }
+                if row.stored_uses != 0 {
+                    lo.insert("storedUses".into(), json!(row.stored_uses));
+                }
+                if row.attack_speed_multiplier != 0 {
+                    lo.insert(
+                        "attackSpeedMultiplier".into(),
+                        json!(row.attack_speed_multiplier),
+                    );
+                }
+                if row.attack_time != 0 {
+                    lo.insert("attackTime".into(), json!(row.attack_time));
+                }
+                if row.pvp_damage_multiplier != 0 {
+                    lo.insert(
+                        "PvPDamageMultiplier".into(),
+                        json!(row.pvp_damage_multiplier),
+                    );
+                }
+                if let Some(&sr) = primary_spl_by_lvl.get(&lvl_key) {
+                    let crit = gesspl_tbl.get_i32(sr, "AttackCritChance");
+                    if crit != 0 {
+                        lo.insert("critChance".into(), json!(f64::from(crit) / 100.0));
+                    }
+                    let bm = gesspl_tbl.get_i32(sr, "BaseMultiplier");
+                    if bm != 0 {
+                        lo.insert("baseMultiplier".into(), json!(f64::from(bm) / 10000.0 + 1.0));
+                    }
+                }
+                levels_obj.insert(lvl_key.to_string(), J::Object(lo));
+            }
+        }
+
+        let mut detail_map = Map::new();
+        detail_map.insert("name".into(), json!(display_name));
+        if ge.is_support {
+            detail_map.insert("support".into(), json!(true));
+            let req_types: Vec<u32> = ge_tbl
+                .get_key_list(ge.row, "SupportTypes")
+                .into_iter()
+                .map(|r| (r + 1) as u32)
+                .collect();
+            let add_rows = ge_tbl.get_key_list(ge.row, "AddTypes");
+            let is_trigger = triggered_ast_row.is_some_and(|tr| add_rows.contains(&tr));
+            let add_types: Vec<u32> = add_rows.into_iter().map(|r| (r + 1) as u32).collect();
+            let exc_types: Vec<u32> = ge_tbl
+                .get_key_list(ge.row, "ExcludeTypes")
+                .into_iter()
+                .map(|r| (r + 1) as u32)
+                .collect();
+            detail_map.insert("requireSkillTypes".into(), json!(req_types));
+            detail_map.insert("addSkillTypes".into(), json!(add_types));
+            detail_map.insert("excludeSkillTypes".into(), json!(exc_types));
+            if is_trigger {
+                detail_map.insert("isTrigger".into(), json!(true));
+            }
+            if ge_tbl.get_bool(ge.row, "SupportGemsOnly") {
+                detail_map.insert("supportGemsOnly".into(), json!(true));
+            }
+            if ge_tbl.get_bool(ge.row, "IgnoreMinionTypes") {
+                detail_map.insert("ignoreMinionTypes".into(), json!(true));
+            }
+            if let Some(m) = sg_meta {
+                if !m.families.is_empty() {
+                    detail_map.insert("gemFamily".into(), json!(m.families));
+                }
+                if m.is_lineage {
+                    detail_map.insert("isLineage".into(), json!(true));
+                }
+            }
+        } else {
+            detail_map.insert("castTime".into(), json!(f64::from(ge.cast_time) / 1000.0));
+            if ge_tbl.get_bool(ge.row, "CannotBeSupported") {
+                detail_map.insert("cannotBeSupported".into(), json!(true));
+            }
+            if let Some(ar) = active_row {
+                let mut st_obj = Map::new();
+                for tr in as_tbl.get_key_list(ar, "SkillTypes") {
+                    st_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                }
+                detail_map.insert("skillTypes".into(), J::Object(st_obj));
+                let m_rows = as_tbl.get_key_list(ar, "MinionSkillTypes");
+                if !m_rows.is_empty() {
+                    let mut mt_obj = Map::new();
+                    for tr in m_rows {
+                        mt_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                    }
+                    detail_map.insert("minionSkillTypes".into(), J::Object(mt_obj));
+                }
+                let totem = as_tbl.get_i32(ar, "SkillTotem");
+                if (0..25).contains(&totem) {
+                    detail_map.insert("skillTotemId".into(), json!(totem));
+                }
+                let as_id = as_tbl.get_str(ar, "Id").to_ascii_lowercase();
+                if as_id.contains("spectre") || as_id.contains("tame_beast") {
+                    detail_map.insert("minionList".into(), json!([]));
+                }
+            }
+        }
+        if let Some((q, aq)) = qual_by_ge.get(&ge.row) {
+            if !q.is_empty() {
+                detail_map.insert("qualityStats".into(), J::Array(q.clone()));
+            }
+            if !aq.is_empty() {
+                detail_map.insert("altQualityStats".into(), J::Array(aq.clone()));
+            }
+        }
+        detail_map.insert("levels".into(), J::Object(levels_obj));
+
+        let mut stat_sets_arr: Vec<J> = Vec::new();
+        if let Some(ss_r) = ge.stat_set.filter(|&r| r < gess_tbl.row_count) {
+            stat_sets_arr.push(build_stat_set_json(ss_r, &display_name));
+        }
+        for add_ss_r in ge_tbl.get_key_list(ge.row, "AdditionalStatSets") {
+            if add_ss_r < gess_tbl.row_count {
+                stat_sets_arr.push(build_stat_set_json(add_ss_r, &display_name));
+            }
+        }
+        let stat_set_count = stat_sets_arr.len() as u32;
+        if !stat_sets_arr.is_empty() {
+            detail_map.insert("statSets".into(), J::Array(stat_sets_arr));
+        }
+
+        let skill_types_ids: Vec<u32> = active_row
+            .map(|ar| {
+                as_tbl
+                    .get_key_list(ar, "SkillTypes")
+                    .into_iter()
+                    .map(|tr| (tr + 1) as u32)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let detail = Value::from_json(&J::Object(detail_map), &mut i);
         let sk = Skill {
             id: id_sym,
-            name: id_sym,
+            name: name_sym,
             file: None,
             support: ge.is_support,
-            hidden: false,
+            hidden: sg_meta.is_none(),
             color: None,
-            cast_time: Some(f64::from(ge.cast_time) / 1000.0),
-            skill_types: Vec::new(),
+            cast_time: (!ge.is_support).then(|| f64::from(ge.cast_time) / 1000.0),
+            skill_types: skill_types_ids,
             minion_list: Vec::new(),
             hooks: Vec::new(),
-            level_count: ge_level_counts.get(&ge.row).copied().unwrap_or(0),
-            stat_set_count: u32::from(ge.stat_set.is_some()),
+            level_count,
+            stat_set_count,
         };
         skills_with_details.push((sk, detail));
     }
@@ -1239,10 +2072,11 @@ fn assemble_pack_contents(
     skills_with_details.dedup_by(|a, b| a.0.id == b.0.id);
     let (skills, details): (Vec<Skill>, Vec<Value>) = skills_with_details.into_iter().unzip();
 
+    let skills_globals = build_skills_globals(ast_tbl, &mut i);
     let skills_section = SkillsSection {
         gems,
         skills,
-        globals: Value::Null,
+        globals: skills_globals,
     };
     let skill_details = SkillDetailsSection {
         details,
@@ -1250,9 +2084,11 @@ fn assemble_pack_contents(
     };
 
     // -------------------------------------------------------------------------
-    // 4. MonstersSection (`MonsterVarieties` + `MonsterTypes`)
+    // 4. MonstersSection (`MonsterVarieties` + `MonsterTypes` + `MonsterResistances`)
     // -------------------------------------------------------------------------
     let mv_tbl = &tables["MonsterVarieties"];
+    let mt_tbl = &tables["MonsterTypes"];
+    let mr_tbl = &tables["MonsterResistances"];
     let mut spectres: Vec<Monster> = Vec::new();
     for r in 0..mv_tbl.row_count {
         let mid = mv_tbl.get_str(r, "Id");
@@ -1266,18 +2102,82 @@ fn assemble_pack_contents(
             .filter_map(|ger| ge_rows.get(ger))
             .map(|ge| i.intern(&ge.id))
             .collect();
+        let exp_mult = mv_tbl.get_i32(r, "ExperienceMultiplier");
+        let (spectre_res, companion_res) = if exp_mult > 0 {
+            let ef = f64::from(exp_mult) / 100.0;
+            (
+                Some((ef.powf(0.75) * 50.0).floor()),
+                Some(((ef.sqrt() * 100.0).floor() / 100.0) * 30.0),
+            )
+        } else {
+            (None, None)
+        };
+        let mut stats_obj = Map::new();
+        stats_obj.insert(
+            "attackTime".into(),
+            json!(f64::from(mv_tbl.get_i32(r, "AttackDuration")) / 1000.0),
+        );
+        stats_obj.insert(
+            "attackRange".into(),
+            json!(mv_tbl.get_i32(r, "MaximumAttackRange")),
+        );
+        let crit_pct = (f64::from(mv_tbl.get_f32(r, "AttackCrit")) * 10000.0).round() / 100.0;
+        stats_obj.insert("critChance".into(), json!(crit_pct));
+        stats_obj.insert(
+            "baseMovementSpeed".into(),
+            json!(mv_tbl.get_i32(r, "MovementSpeed")),
+        );
+        if let Some(mt_r) = mv_tbl.get_key(r, "Type").filter(|&tr| tr < mt_tbl.row_count) {
+            if mt_tbl.get_bool(mt_r, "BaseDamageIgnoresAttackSpeed") {
+                stats_obj.insert("baseDamageIgnoresAttackSpeed".into(), json!(true));
+            }
+            let es = mt_tbl.get_i32(mt_r, "EnergyShield");
+            if es != 0 {
+                stats_obj.insert("energyShield".into(), json!(f64::from(es) / 100.0));
+            }
+            let arm = mt_tbl.get_i32(mt_r, "Armour");
+            if arm != 0 {
+                stats_obj.insert("armour".into(), json!(f64::from(arm) / 100.0));
+            }
+            let eva = mt_tbl.get_i32(mt_r, "Evasion");
+            if eva != 0 {
+                stats_obj.insert("evasion".into(), json!(f64::from(eva) / 100.0));
+            }
+            stats_obj.insert(
+                "damageSpread".into(),
+                json!(f64::from(mt_tbl.get_i32(mt_r, "DamageSpread")) / 100.0),
+            );
+            if let Some(&mr_r) = mt_tbl
+                .get_key_list(mt_r, "Resistances")
+                .first()
+                .filter(|&&rr| rr < mr_tbl.row_count)
+            {
+                let first_i = |col: &str| mr_tbl.get_i32_list(mr_r, col).first().copied().unwrap_or(0);
+                stats_obj.insert("fireResist".into(), json!(first_i("NormalFire")));
+                stats_obj.insert("coldResist".into(), json!(first_i("NormalCold")));
+                stats_obj.insert("lightningResist".into(), json!(first_i("NormalLightning")));
+                stats_obj.insert("chaosResist".into(), json!(first_i("NormalChaos")));
+                stats_obj.insert("companionFireResist".into(), json!(first_i("RareFire")));
+                stats_obj.insert("companionColdResist".into(), json!(first_i("RareCold")));
+                stats_obj.insert(
+                    "companionLightningResist".into(),
+                    json!(first_i("RareLightning")),
+                );
+                stats_obj.insert("companionChaosResist".into(), json!(first_i("RareChaos")));
+            }
+        }
         spectres.push(Monster {
             id: i.intern(&mid),
             kind: MonsterKind::Spectre,
             name: i.intern(&name),
             life: f64::from(mv_tbl.get_i32(r, "LifeMultiplier")) / 100.0,
             damage: f64::from(mv_tbl.get_i32(r, "DamageMultiplier")) / 100.0,
-            spectre_reservation: None,
-            companion_reservation: None,
+            spectre_reservation: spectre_res,
+            companion_reservation: companion_res,
             monster_category: None,
             monster_tags: Vec::new(),
             skill_list,
-            stats: Value::Null,
+            stats: Value::from_json(&J::Object(stats_obj), &mut i),
         });
     }
     spectres.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
@@ -1288,12 +2188,13 @@ fn assemble_pack_contents(
     };
 
     // -------------------------------------------------------------------------
-    // 5. Constants (`misc_data`) & ConfigSection (`quest_rewards`)
+    // 5. Constants (`misc_data`, `costs`) & ConfigSection (`quest_rewards` + generated options)
     // -------------------------------------------------------------------------
     let dms = &s1.default_monster_stats;
     let char_consts = char_ot.numeric_constants(&["Stats", "Pathfinding"]);
     let mon_consts = mon_ot.numeric_constants(&["Stats"]);
     let constants_json = json!({
+        "costs": costs_json_arr,
         "misc_data": {
             "gameConstants": s1.game_constants,
             "characterConstants": char_consts,
@@ -1317,9 +2218,10 @@ fn assemble_pack_contents(
         }
     });
     let constants = Value::from_json(&constants_json, &mut i);
-    let quest_rewards = Value::from_json(&serde_json::to_value(&s5.quest_static_rewards).unwrap_or(J::Null), &mut i);
+    let (quest_rewards, quest_options) =
+        build_quest_rewards_and_options(&s5.quest_static_rewards, csd_general, &mut i);
     let config_section = ConfigSection {
-        options: Vec::new(),
+        options: quest_options,
         quest_rewards,
     };
 
@@ -1561,6 +2463,12 @@ mod tests {
     // @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#5.4, CAP-01#6, CAP-01#12.1, CAP-01#12.2
     #[test]
     fn encodes_and_verifies_minimal_zero_pob_pack_offline() {
+        assert_eq!(canonical_item_type("Jewels"), "Jewel");
+        assert_eq!(canonical_item_type("Body Armours"), "Body Armour");
+        assert_eq!(canonical_item_type("Sceptres"), "Sceptre");
+        assert_eq!(canonical_item_type("Foci"), "Focus");
+        assert_eq!(canonical_item_type("Life Flasks"), "Flask");
+
         let angles16 = calc_orbit_angles(16);
         assert_eq!(angles16.len(), 16);
         assert!((angles16[1] - PI / 6.0).abs() < 1e-9);
