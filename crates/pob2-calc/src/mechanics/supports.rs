@@ -27,6 +27,7 @@ pub struct NativeStat {
     pub map: fn(f64) -> Vec<Mod>,
 }
 
+// @spec CAP-06#6.5
 fn damage_more(v: f64) -> Vec<Mod> {
     vec![Mod::num("Damage", ModKind::More, v)]
 }

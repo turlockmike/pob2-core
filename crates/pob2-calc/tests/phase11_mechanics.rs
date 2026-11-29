@@ -83,6 +83,7 @@ fn warrior(group: String, shield: bool, custom: &str) -> Phase2Evaluation {
     eval("Warrior", &[group], &items, &format!("+300 to Strength\n{custom}"), ConfigOverrides::default())
 }
 
+// @spec CAP-08#6.3
 fn out(e: &Phase2Evaluation, k: &str) -> f64 {
     e.output(k).unwrap_or_else(|| panic!("output {k} missing"))
 }
