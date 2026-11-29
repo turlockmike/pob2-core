@@ -1,5 +1,5 @@
-//! CLI for `pob2-ggpk`: extract & validate live PoE2 `.datc64`/`.psg`/`.csd` tables,
-//! run Slice #5/#1/#2 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
+//! CLI for `pob2-ggpk`: extract & validate live PoE2 `.datc64`/`.psg`/`.csd`/`.it`/`.ot` data,
+//! run Slice #1–#5 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
 
 use pob2_data::Pack;
 use pob2_ggpk::bundle::BundleIndex;
@@ -7,11 +7,14 @@ use pob2_ggpk::csd::{CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
     decode_ascendancy, decode_base_item_types, decode_granted_effects,
     decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems,
-    decode_unique_mages_legacy, Dat64Table, PassiveSkillRow, SchemaFile,
+    decode_unique_mages_legacy, BaseItemTypeRow, Dat64Table, PassiveSkillRow, SchemaFile,
+    SkillGemRow,
 };
-use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, DiffInputs};
+use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, strip_ggg_markup, DiffInputs};
 use pob2_ggpk::psg::PsgGraph;
 use pob2_ggpk::slice1::{decode_slice1, diff_slice1_against_pack, Slice1Tables};
+use pob2_ggpk::slice3::{decode_slice3, Slice3Tables};
+use pob2_ggpk::slice4::{decode_slice4, Slice4Tables};
 use pob2_ggpk::slice5::{decode_slice5, Slice5Tables};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -33,6 +36,8 @@ struct CliArgs {
 struct ExtendedReport {
     slice5: pob2_ggpk::slice5::Slice5Report,
     slice1_diff: pob2_ggpk::slice1::Slice1PackDiff,
+    slice3: pob2_ggpk::slice3::Slice3Report,
+    slice4: pob2_ggpk::slice4::Slice4Report,
     csd_passive_parity: CsdPassiveParityReport,
 }
 
@@ -69,6 +74,8 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
 fn run_csd_passive_parity(
     csd: &CsdDatabase,
     passive_rows: &[PassiveSkillRow],
+    gem_rows: &[SkillGemRow],
+    base_rows: &[BaseItemTypeRow],
     stats_table: &Dat64Table,
     pack: &Pack,
 ) -> Result<CsdPassiveParityReport, String> {
@@ -111,7 +118,21 @@ fn run_csd_passive_parity(
                 smap.insert(sid, (val, val));
             }
         }
-        let live_lines = csd.describe_stats(&smap);
+        let mut live_lines = csd.describe_stats(&smap);
+        // Resolve PassiveSkills.GrantedSkill FK -> SkillGems -> BaseItemTypes.Name ("Grants Skill: <Name>")
+        if let Some(sg_row) = pr.granted_skill {
+            if let Some(sg) = gem_rows.get(sg_row) {
+                if let Some(brow) = sg.base_item_type {
+                    if let Some(bit) = base_rows.get(brow) {
+                        let gname = strip_ggg_markup(&bit.name);
+                        if !gname.is_empty() {
+                            live_lines.push(format!("Grants Skill: {gname}"));
+                        }
+                    }
+                }
+            }
+        }
+
         total_lines += pack_lines.len();
         let mut all_ok = true;
         for pl in &pack_lines {
@@ -305,10 +326,97 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s1_diff.player_minion_intrinsic.exact_matches, s1_diff.player_minion_intrinsic.pack_len,
     );
 
-    // Slice #2 (.csd passive rendering parity)
-    let csd_rep = run_csd_passive_parity(&csd, &passive_rows, &tables["Stats"], &pack)?;
+    // Slice #3
+    let s3 = decode_slice3(
+        &Slice3Tables {
+            weapon_types: &tables["WeaponTypes"],
+            armour_types: &tables["ArmourTypes"],
+            shield_types: &tables["ShieldTypes"],
+            flasks: &tables["Flasks"],
+            component_charges: &tables["ComponentCharges"],
+            attr_reqs: &tables["AttributeRequirements"],
+            wieldable_classes: &tables["WieldableClasses"],
+            blight_recipes: &tables["BlightCraftingRecipes"],
+            blight_results: &tables["BlightCraftingResults"],
+            blight_items: &tables["BlightCraftingItems"],
+            liquid_emotions: &tables["LiquidEmotionOutcomes"],
+            essences: &tables["Essences"],
+            essence_mods: &tables["EssenceMods"],
+            sc_limits: &tables["SoulCoreLimits"],
+            sc_types: &tables["SoulCoreTypes"],
+            sc_categories: &tables["SoulCoreStatCategories"],
+            inc2_crafting: &tables["Incursion2Crafting"],
+            inc2_mutated: &tables["Incursion2MutatedUniqueModsClient"],
+            exp2_runes: &tables["Expedition2Runes"],
+            base_rows: &base_rows,
+            passive_rows: &passive_rows,
+        },
+        &idx,
+        &mut table_codecs,
+    );
     println!(
-        "slice2 (.csd): files={} descs={} stats_idx={} | passive nodes exact={}/{} lines exact={}/{}",
+        "slice3: weapons={} armours={} shields={} flasks={} charges={} attr_reqs={} anoints={} liquid_emotions={} essences={} sc_limits={} inc2={} exp2={} it_templates={}/5",
+        s3.weapon_types_count,
+        s3.armour_types_count,
+        s3.shield_types_count,
+        s3.flasks_count,
+        s3.component_charges_count,
+        s3.attribute_requirements_count,
+        s3.instill_anoint_recipes,
+        s3.liquid_emotion_outcomes_count,
+        s3.essences_count,
+        s3.soul_core_limits_count,
+        s3.incursion2_crafting_count,
+        s3.expedition2_runes_count,
+        s3.sample_it_templates_parsed
+    );
+
+    // Slice #4
+    let s4 = decode_slice4(
+        &Slice4Tables {
+            active_skills: &tables["ActiveSkills"],
+            active_skill_type: &tables["ActiveSkillType"],
+            active_skill_weapon_req: &tables["ActiveSkillWeaponRequirement"],
+            support_gem_family: &tables["SupportGemFamily"],
+            cost_types: &tables["CostTypes"],
+            buff_defs: &tables["BuffDefinitions"],
+            buff_templates: &tables["BuffTemplates"],
+            generic_buff_auras: &tables["GenericBuffAuras"],
+            shapeshift_forms: &tables["ShapeShiftForms"],
+            char_shapeshift_skills: &tables["CharacterShapeshiftBasicSkills"],
+            spectre_overrides: &tables["SpectreOverrides"],
+            summoned_monsters: &tables["SummonedSpecificMonsters"],
+            monster_resistances: &tables["MonsterResistances"],
+            monster_types: &tables["MonsterTypes"],
+            minion_stats: &tables["MinionStats"],
+        },
+        &idx,
+        &pack,
+        &mut table_codecs,
+    )?;
+    println!(
+        "slice4: active_skills={} skill_types={} sup_families={} cost_types={} buffs={} buff_tpls={} shapeshift={} spectres_ovr={} mon_res={} mon_types={} minion_stats={} | Character.ot={}/{} Monster.ot={}/{}",
+        s4.active_skills_count,
+        s4.active_skill_types_count,
+        s4.support_gem_families_count,
+        s4.cost_types.len(),
+        s4.buff_definitions_count,
+        s4.buff_templates_count,
+        s4.shapeshift_forms_count,
+        s4.spectre_overrides_count,
+        s4.monster_resistances_count,
+        s4.monster_types_count,
+        s4.minion_stats_count,
+        s4.character_constants_parity.exact_matches,
+        s4.character_constants_parity.pack_len,
+        s4.monster_constants_parity.exact_matches,
+        s4.monster_constants_parity.pack_len,
+    );
+
+    // Slice #2 (.csd + GrantedSkill passive rendering parity)
+    let csd_rep = run_csd_passive_parity(&csd, &passive_rows, &gem_rows, &base_rows, &tables["Stats"], &pack)?;
+    println!(
+        "slice2 (.csd + GrantedSkill): files={} descs={} stats_idx={} | passive nodes exact={}/{} lines exact={}/{}",
         csd_rep.files_loaded,
         csd_rep.descriptors_loaded,
         csd_rep.stats_indexed,
@@ -327,6 +435,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let ext = ExtendedReport {
             slice5: s5,
             slice1_diff: s1_diff,
+            slice3: s3,
+            slice4: s4,
             csd_passive_parity: csd_rep,
         };
         fs::write(p, serde_json::to_string_pretty(&ext)? + "\n")?;

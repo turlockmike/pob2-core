@@ -78,3 +78,24 @@ Every numeric engine table extracted directly from live `0.5.5h` matches `packs/
 ### Slice #2 (`src/csd.rs`) — Pure-Rust `.csd` Stat Descriptions Parser & Renderer
 - Loaded `passive_skill_stat_descriptions.csd` + included `stat_descriptions.csd` (`10,983` descriptors, `11,167` indexed stats) with UTF-16LE decoding, in-order `include` override precedence, range matching, and PoE2 value handlers.
 - Live `0.5.5h` passive-node rendering parity vs `poe2-0_5.pack`: **`5,984 / 6,058` lines (`98.78%`)** and **`4,431 / 4,496` nodes (`98.55%`)** exact matches (the remaining ~1.2% are primarily `Grants Skill: <X>` lines derived from `PassiveSkills.GrantedSkill`, not `.csd` stats).
+
+---
+
+## 6. Slice #3 (Items / Anoints / Runes / `.it`) & Slice #4 (Skills / Buffs / Monsters / `.ot`)
+
+Expanded `schemas/poe2-0.5.5h.schema.json` to **79 strictly validated `.datc64` tables** (`79/79` passing mandatory `0xBB*8` sentinel + `row_size` checks; **0.165 s** total extraction for all 79 tables + `.psg` + `.csd` + `.it` + `.ot`!).
+
+### Additional `0.5.5h` Schema Drifts Caught (5 total across 79 tables)
+- **`ShieldTypes` (`24 → 20`, -4 B across 203 rows):** Trailing unnamed 4-byte field after `Block@16` removed in `0.5.5h`; `BaseItemType@0` + `Block@16` = 20 bytes exact.
+- **`Expedition2Runes` (`108 → 104`, -4 B across 34 rows):** `Id@0` unchanged.
+
+### Slice #3 (`src/slice3.rs` + `src/templates.rs`)
+- Decoded: `WeaponTypes` (`407`), `ArmourTypes` (`1,280`), `ShieldTypes` (`203`), `Flasks` (`31`), `ComponentCharges` (`31`), `AttributeRequirements` (`1,735`), `WieldableClasses` (`29`), **`BlightCraftingRecipes`/`Results`/`Items` (`875` Instill anoint recipes — exact match to CAP-01 §4's 875 notables in `0_5`!)**, `LiquidEmotionOutcomes` (`26`), `Essences` (`95`), `EssenceMods` (`589`), `SoulCoreLimits` (`4`), `SoulCoreTypes` (`10`), `SoulCoreStatCategories` (`50`), `Incursion2Crafting` (`23`), `Incursion2MutatedUniqueModsClient`, `Expedition2Runes` (`34`).
+- Pure-Rust UTF-16LE `.it`/`.ot` template parser (`src/templates.rs`) verified `5/5` core `.it` templates with recursive `extends` inheritance.
+- Resolved `PassiveSkills.GrantedSkill` FK (`@321`) → `SkillGems` → `BaseItemTypes.Name`, raising `.csd` passive-node rendering parity vs `poe2-0_5.pack` to **`6,038 / 6,058` lines (`99.67%`)** and **`4,485 / 4,496` nodes (`99.76%`)** exact match!
+
+### Slice #4 (`src/slice4.rs` + `src/templates.rs`)
+- Decoded: `ActiveSkills` (`1,148`), `ActiveSkillType` (`290`), `ActiveSkillWeaponRequirement` (`53`), `SupportGemFamily` (`389`), `CostTypes` (`18`), `BuffDefinitions` (`3,218`), `BuffTemplates` (`665`), `GenericBuffAuras`, `ShapeShiftForms` (`8`), `CharacterShapeshiftBasicSkills`, `SpectreOverrides` (`206`), `SummonedSpecificMonsters`, `MonsterResistances` (`22`), `MonsterTypes` (`1,571`), `MinionStats` (`398`).
+- **100.0% `.ot` template constant parity vs `poe2-0_5.pack`:**
+  - `Metadata/Characters/Character.ot` (`characterConstants`): **99 / 99** (`max_rel_diff = 0.0`)
+  - `Metadata/Monsters/Monster.ot` (`monsterConstants`): **33 / 33** (`max_rel_diff = 0.0`)

@@ -285,6 +285,7 @@ pub struct PassiveSkillRow {
     pub ascendancy: Option<usize>,
     pub ascendancy_start: bool,
     pub attribute: bool,
+    pub granted_skill: Option<usize>,
     pub stats: Vec<usize>,
     pub stat_values: Vec<i32>,
 }
@@ -303,6 +304,7 @@ pub fn decode_passive_skills(t: &Dat64Table) -> Vec<PassiveSkillRow> {
             ascendancy: t.get_key(r, "Ascendancy"),
             ascendancy_start: t.get_bool(r, "AscendancyStart"),
             attribute: t.get_bool(r, "Attribute"),
+            granted_skill: t.get_key(r, "GrantedSkill"),
             stats: t.get_key_list(r, "Stats"),
             stat_values: vec![
                 t.get_i32(r, "Stat1"),
