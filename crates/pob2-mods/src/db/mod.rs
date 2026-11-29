@@ -14,6 +14,7 @@
 //! `QueryConfig::skill_stats`; derived reservation stats are populated there by CAP-08.
 
 mod eval;
+mod flat_map;
 mod insert;
 #[cfg(feature = "profile-counters")]
 mod profile;
@@ -25,6 +26,7 @@ mod trace;
 #[cfg(test)]
 mod tests;
 
+pub use flat_map::{CowFlatMap, ExactEq};
 #[cfg(feature = "profile-counters")]
 pub use profile::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use query::source_prefix;
@@ -580,11 +582,11 @@ pub struct ModDB<'p> {
     mods: BucketMap,
     count: usize,
     /// `ModStore.conditions`.
-    pub conditions: BTreeMap<String, bool>,
+    pub conditions: CowFlatMap<bool>,
     /// `ModStore.multipliers`.
-    pub multipliers: BTreeMap<String, f64>,
+    pub multipliers: CowFlatMap<f64>,
     /// Actor output stats read by `StatThreshold` / `PerStat` / `PercentStat` (`actor.output`).
-    pub stats: BTreeMap<String, f64>,
+    pub stats: CowFlatMap<f64>,
     /// `data.highPrecisionMods` used by `More` (of the queried DB) and by scaled insertion.
     pub high_precision_mods: Arc<HighPrecisionMods>,
     parent: Option<&'p ModDB<'p>>,
@@ -629,9 +631,9 @@ impl<'p> ModDB<'p> {
             present: PresenceBloom::default(),
             mods: BucketMap::new(),
             count: 0,
-            conditions: BTreeMap::new(),
-            multipliers: BTreeMap::new(),
-            stats: BTreeMap::new(),
+            conditions: CowFlatMap::new(),
+            multipliers: CowFlatMap::new(),
+            stats: CowFlatMap::new(),
             high_precision_mods: default_high_precision(),
             parent: None,
             traced: false,

@@ -82,19 +82,19 @@ impl<'p> ModDB<'p> {
     /// Set a condition (`modDB.conditions[var] = v`).
     // @spec CAP-03#4.2
     pub fn set_condition(&mut self, var: &str, v: bool) {
-        self.conditions.insert(var.to_string(), v);
+        self.conditions.set(var, v);
     }
 
     /// Set a multiplier (`modDB.multipliers[var] = v`).
     // @spec CAP-03#4.2
     pub fn set_multiplier(&mut self, var: &str, v: f64) {
-        self.multipliers.insert(var.to_string(), v);
+        self.multipliers.set(var, v);
     }
 
     /// Set an actor output stat.
     // @spec CAP-03#4.2
     pub fn set_stat(&mut self, stat: &str, v: f64) {
-        self.stats.insert(stat.to_string(), v);
+        self.stats.set(stat, v);
     }
 }
 

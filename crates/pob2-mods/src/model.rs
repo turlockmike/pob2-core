@@ -6,8 +6,10 @@
 //! parity gate meaningful.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::flags::{KeywordFlags, ModFlags};
 use crate::lit::{Lit, LitTable};
@@ -217,20 +219,178 @@ impl TagKind {
     }
 }
 
+/// Sorted copy-on-write tag parameter map (`Option<Arc<Vec<(String, Lit)>>>`):
+/// empty is `None` (8 bytes, zero allocations), `Clone` is one `Arc::clone` (zero heap allocs),
+/// lookups scan 1–3 contiguous entries in L1 cache, and iteration is always sorted by key (exact
+/// C2 match to `BTreeMap<String, Lit>`).
+#[derive(Debug, Clone, Default)]
+pub struct TagParams(Option<Arc<Vec<(String, Lit)>>>);
+
+impl TagParams {
+    /// Empty parameter map (zero allocation).
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn new() -> Self {
+        TagParams(None)
+    }
+
+    // @spec CAP-03#4.2
+    #[inline]
+    fn slice(&self) -> &[(String, Lit)] {
+        match &self.0 {
+            Some(v) => v.as_slice(),
+            None => &[],
+        }
+    }
+
+    /// Number of stored parameters.
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.slice().len()
+    }
+
+    /// `true` when no parameters are set.
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.slice().is_empty()
+    }
+
+    /// Lookup by parameter key.
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn get(&self, key: &str) -> Option<&Lit> {
+        let s = self.slice();
+        if s.len() <= 8 {
+            s.iter().find(|(k, _)| k.as_str() == key).map(|(_, v)| v)
+        } else {
+            s.binary_search_by(|(k, _)| k.as_str().cmp(key)).ok().map(|i| &s[i].1)
+        }
+    }
+
+    /// Insert or replace `key` while keeping entries sorted by key (copy-on-write).
+    // @spec CAP-03#4.2
+    pub fn insert(&mut self, key: String, val: Lit) -> Option<Lit> {
+        let v = Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(Vec::with_capacity(2))));
+        match v.binary_search_by(|(k, _)| k.as_str().cmp(key.as_str())) {
+            Ok(i) => Some(std::mem::replace(&mut v[i].1, val)),
+            Err(i) => {
+                v.insert(i, (key, val));
+                None
+            }
+        }
+    }
+
+    /// Remove `key`, returning its previous value if present.
+    // @spec CAP-03#4.2
+    pub fn remove(&mut self, key: &str) -> Option<Lit> {
+        let arc = self.0.as_mut()?;
+        let idx = arc.binary_search_by(|(k, _)| k.as_str().cmp(key)).ok()?;
+        let v = Arc::make_mut(arc);
+        let (_, old) = v.remove(idx);
+        if v.is_empty() {
+            self.0 = None;
+        }
+        Some(old)
+    }
+
+    /// Sorted `(key, value)` iterator (exact `BTreeMap` order).
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Lit)> {
+        self.slice().iter().map(|(k, v)| (k, v))
+    }
+
+    /// Values in sorted key order.
+    // @spec CAP-03#4.2
+    #[inline]
+    pub fn values(&self) -> impl Iterator<Item = &Lit> {
+        self.slice().iter().map(|(_, v)| v)
+    }
+
+    /// Mutable values in sorted key order (triggers copy-on-write only when non-empty).
+    // @spec CAP-03#4.2
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Lit> {
+        let slice: &mut [(String, Lit)] = match self.0.as_mut() {
+            Some(arc) => Arc::make_mut(arc).as_mut_slice(),
+            None => &mut [],
+        };
+        slice.iter_mut().map(|(_, v)| v)
+    }
+}
+
+impl PartialEq for TagParams {
+    // @spec CAP-03#4.2
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => true,
+            _ => self.slice() == other.slice(),
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a TagParams {
+    type Item = (&'a String, &'a Lit);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (String, Lit)>, fn(&'a (String, Lit)) -> (&'a String, &'a Lit)>;
+
+    // @spec CAP-03#4.2
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        // @spec CAP-03#4.2
+        fn pair((k, v): &(String, Lit)) -> (&String, &Lit) {
+            (k, v)
+        }
+        self.slice().iter().map(pair)
+    }
+}
+
+impl From<BTreeMap<String, Lit>> for TagParams {
+    // @spec CAP-03#4.2
+    fn from(m: BTreeMap<String, Lit>) -> Self {
+        if m.is_empty() {
+            TagParams(None)
+        } else {
+            TagParams(Some(Arc::new(m.into_iter().collect())))
+        }
+    }
+}
+
+impl Serialize for TagParams {
+    // @spec CAP-03#4.2
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let s = self.slice();
+        let mut map = serializer.serialize_map(Some(s.len()))?;
+        for (k, v) in s {
+            map.serialize_entry(k, v)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for TagParams {
+    // @spec CAP-03#4.2
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let m = BTreeMap::<String, Lit>::deserialize(deserializer)?;
+        Ok(TagParams::from(m))
+    }
+}
+
 /// One tag: its kind plus its parameters (`var`, `div`, `limit`, `actor`, `neg`, …) in a sorted
-/// map, exactly as PoB stores them.
+/// CoW map, exactly as PoB stores them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tag {
     /// `None` only for PoB tag tables without a `type` field (kept for fidelity).
     pub kind: Option<TagKind>,
-    pub params: BTreeMap<String, Lit>,
+    pub params: TagParams,
 }
 
 impl Tag {
     /// New tag of `kind` with no parameters.
     // @spec CAP-03#4.2
     pub fn new(kind: TagKind) -> Tag {
-        Tag { kind: Some(kind), params: BTreeMap::new() }
+        Tag { kind: Some(kind), params: TagParams::new() }
     }
 
     /// Builder: set a parameter.
@@ -292,7 +452,7 @@ impl Tag {
         for (i, x) in t.seq.iter().enumerate() {
             params.insert((i + 1).to_string(), x.clone());
         }
-        Some(Tag { kind, params })
+        Some(Tag { kind, params: TagParams::from(params) })
     }
 
     /// Encode as a PoB tag table.

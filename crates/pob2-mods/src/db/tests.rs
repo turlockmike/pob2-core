@@ -258,3 +258,40 @@ fn stat_id_intern_lookup_promotion_and_id_queries() {
     assert!(trace_id.stats.contains_key("P12TestFlag"));
     assert!(trace_id.stats.contains_key("P12TestOvr"));
 }
+
+/// CoW `TagParams` and `CowFlatMap` preserve sorted iteration, copy-on-write isolation,
+/// Small->Large promotion, JSON round-trip, and `-0.0` vs `+0.0` sign bits.
+// @spec CAP-03#4.2, CAP-03#5
+#[test]
+fn cow_tag_params_and_flat_map_semantics() {
+    use crate::lit::Lit;
+    use crate::model::{Tag, TagKind};
+
+    let t1 = Tag::new(TagKind::Multiplier).with("var", "PowerCharge").with("div", Lit::Num(2.0)).with("base", Lit::Num(1.0));
+    let mut t2 = t1.clone();
+    assert_eq!(t1, t2);
+    let keys: Vec<&str> = t1.params.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["base", "div", "var"]);
+    t2.params.insert("limit".into(), Lit::Num(5.0));
+    assert_eq!(t1.params.get("limit"), None);
+    assert_eq!(t2.num("limit"), Some(5.0));
+    let json = serde_json::to_string(&t2).expect("serialize Tag");
+    let decoded: Tag = serde_json::from_str(&json).expect("deserialize Tag");
+    assert_eq!(decoded, t2);
+
+    let mut db = ModDB::new();
+    for i in (0..32).rev() {
+        db.set_stat(&format!("Stat_{i:02}"), f64::from(i));
+        db.set_condition(&format!("Cond_{i:02}"), i % 2 == 0);
+    }
+    assert_eq!(db.stats.len(), 32);
+    assert!(db.conditions["Cond_00"] && !db.conditions["Cond_01"]);
+    let mut cloned = db.clone();
+    assert_eq!(cloned.stats, db.stats);
+    // Preserve exact `-0.0` vs `+0.0` sign bit on overwrite.
+    cloned.set_stat("Stat_00", -0.0);
+    assert_eq!(cloned.stats["Stat_00"].to_bits(), (-0.0f64).to_bits());
+    assert_eq!(db.stats["Stat_00"].to_bits(), (0.0f64).to_bits());
+    let sorted_keys: Vec<&str> = cloned.stats.iter().map(|(k, _)| k).collect();
+    assert!(sorted_keys.windows(2).all(|w| w[0] < w[1]));
+}
