@@ -115,6 +115,7 @@ pob2-core/
 │   ├── DESIGN.md                      # Vision, CAP-01..13 scope, perf budgets, C1-C3
 │   ├── divergences.json               # Registered oracle_bug & beyond_pob divergences
 │   ├── OVERLAY-FORMAT.md              # Custom JSON overlay schema for skills/uniques/nodes
+│   ├── PHASE12-PROFILE.md             # Empirical hot-path profiling & bottleneck report
 │   ├── POE2-MECHANICS-ENCYCLOPEDIA.md # Verified PoE2 0.5.5 mechanics reference
 │   ├── POE2-BEYOND-POB-AUDIT.md       # Empirical gaps in legacy PoB2 vs PoE2 0.5.5
 │   ├── SKILL-AND-STAT-CONSUMPTION-AUDIT.md # Audit of unconsumed stats & unmapped gems
@@ -130,6 +131,7 @@ pob2-core/
 │   │       ├── eval.rs                # EvalMod tag dispatch, Multiplier/PerStat/Condition scalers
 │   │       ├── tags.rs                # DistanceRamp, SocketedIn, SkillName, ItemCondition
 │   │       ├── trace.rs               # CAP-09 §6.2 zero-overhead ReadTrace scope recorder
+│   │       ├── profile.rs             # Optional `perf-profile` ModDB query counters & histograms
 │   │       └── tests.rs               # CoW isolation, bucket splice & ReadTrace soundness tests
 │   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
 │   ├── pob2-calc/
@@ -190,7 +192,8 @@ pob2-core/
 │   │   │   │   ├── parry_offerings.rs # Parry debuff & Bone/Pain/Soul Offering wiring
 │   │   │   │   ├── meta_energy.rs     # Meta gem maximum Energy & cast-time scaling
 │   │   │   │   ├── active_skills.rs   # Flagship 0.5.5 active-skill native stat mappings
-│   │   │   │   └── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
+│   │   │   │   ├── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
+│   │   │   │   └── supports_stateful.rs # State-gated & enemy-condition 0.5.5 support gems
 │   │   │   ├── snapshot.rs, breakdown.rs
 │   │   │   ├── overlay/               # CAP-09 what-if overlays, 5-Dimension Scorecard & Red Flags
 │   │   │   │   ├── mod.rs

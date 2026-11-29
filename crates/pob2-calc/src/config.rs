@@ -871,7 +871,8 @@ impl ConfigContext {
                         }
                     }
                 }
-                "resistancePenalty" | "enemyLevel" => {}
+                // `conditionEnemyArmourBroken` is handled natively in `mechanics::conditions::armour_break_mods`.
+                "resistancePenalty" | "enemyLevel" | "conditionEnemyArmourBroken" => {}
                 _ if o.apply_hook.is_some() => {
                     let set_by_user = user_set.contains_key(&o.var);
                     let d = if set_by_user {
