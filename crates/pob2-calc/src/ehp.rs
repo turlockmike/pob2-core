@@ -493,10 +493,12 @@ pub fn number_of_hits_to_die(ctx: &PoolCtx, din: &mut DamageIn, misc_speed_up: f
         return f64::INFINITY;
     }
     num_hits = 0.0;
+    // PoB2 (`CalcDefence.lua` numberOfHitsToDie, inherited from PoE1 breaking Ward) zeroes Ward
+    // for the accelerated multi-hit passes (`DamageIn.cycles > 1`). PoE2 0.5 Runic Ward never
+    // breaks on hit: it stays a pool consumed by damage in every pass. Registered divergence
+    // `oracle_bug.runic_ward_multihit` (docs/divergences.json); continuous 5%/s Ward regen is
+    // Phase 10 (CAP-08 §6.11 survival matrix).
     let mut pools = ctx.fresh_pools();
-    if din.cycles > 1.0 {
-        pools.ward = 0.0;
-    }
     if din.cycles == 1.0 {
         // TrackRecoupable / TrackLifeLossOverTime keep their values.
     } else {
@@ -2048,6 +2050,28 @@ mod tests {
     // @spec CAP-08#6.5
     fn ctx(life: f64, es: f64) -> PoolCtx {
         PoolCtx { life, life_recoverable: life, es_recovery_cap: es, ward_applies: true, ..Default::default() }
+    }
+
+    // @spec CAP-08#6.5, CAP-12#8
+    #[test]
+    fn runic_ward_persists_through_accelerated_multi_hit_passes() {
+        // 1000 Life + 600 Ward: Ward absorbs damage once Life is down to 1.
+        let warded = PoolCtx { ward: 600.0, ..ctx(1000.0, 0.0) };
+        // An accelerated pass (cycles 8, 500 damage per merged hit): 1000 -> 500 -> 1 (Ward 599)
+        // -> Ward 99 -> dead on the 4th. PoB2's breaking Ward (zeroed when cycles > 1) dies on
+        // the 2nd, which is what `oracle_bug.runic_ward_multihit` registers.
+        let mut din = DamageIn { damage: [500.0, 0.0, 0.0, 0.0, 0.0], cycles: 8.0, cycles_ran: true, ..DamageIn::new([0.0; 5]) };
+        let n = number_of_hits_to_die(&warded, &mut din, 8.0, 1e8, 50, &mut HitsTracking::default());
+        assert_eq!(n, 4.0);
+        let bare = ctx(1000.0, 0.0);
+        let mut din = DamageIn { damage: [500.0, 0.0, 0.0, 0.0, 0.0], cycles: 8.0, cycles_ran: true, ..DamageIn::new([0.0; 5]) };
+        assert_eq!(number_of_hits_to_die(&bare, &mut din, 8.0, 1e8, 50, &mut HitsTracking::default()), 2.0);
+        // Top level (cycles 1, with the accelerated sub-pass): 999 Life + 600 Ward + the last
+        // point of Life = 1600 effective pool at 100 per hit.
+        let n = number_of_hits_to_die(&warded, &mut DamageIn::new([100.0, 0.0, 0.0, 0.0, 0.0]), 8.0, 1e8, 50, &mut HitsTracking::default());
+        assert!((n - 16.0).abs() < 1e-9, "{n}");
+        let n = number_of_hits_to_die(&bare, &mut DamageIn::new([100.0, 0.0, 0.0, 0.0, 0.0]), 8.0, 1e8, 50, &mut HitsTracking::default());
+        assert!((n - 10.0).abs() < 1e-9, "{n}");
     }
 
     // @spec CAP-08#6.5

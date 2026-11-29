@@ -61,10 +61,12 @@ fork@commit ──(1) export──► Raw IR (JSON, per domain) ──(2) valida
 | `config_schema` | CAP-10 option definitions (Phase 8: folded `config-rules` & `parser-rules` bundled in single-file `.pack`) | indexed |
 | `encyclopedia` | Phase 9: structured, patch-versioned PoE2 Mechanics Encyclopedia entries & PoE1-vs-PoE2 index (CAP-11/CAP-13) | indexed, on demand |
 | `coverage` | the coverage report (also emitted as JSON next to the pack) | on demand |
+| `parser_rules`, `config_rules` (optional, schema 2) | Phase 8 single-file pack: `parser-rules.json` / `config-rules.json` as raw-deflate streams (pure-Rust `flate2`/miniz_oxide, fixed level 9), appended after the required sections in this order | inflated once on first calc use; engines fall back to the JSON files beside the pack when absent |
 
 Invariants:
 - The pack is immutable after build and safe to share across threads with no locking.
 - Every cross-reference in the pack resolves inside the pack, or is listed in `coverage.unresolved` with a diagnostic code.
+- Schema versions: a pack with no optional section is written as schema 1 (byte-identical to pre-Phase-8 compilers); a pack with `parser_rules` / `config_rules` is schema 2, and a schema-1-only reader refuses it with `pack.schema_mismatch`. Readers accept schemas 1..=2. `pob2-pack build --parser-rules/--config-rules` (or the files beside `--out`) and `pob2-pack embed` produce schema 2 packs.
 - Content hash covers all sections; the engine embeds it in every result (`pack_hash`) so CAP-12 can pair results with oracle snapshots.
 
 ## 7. Behavioural rules

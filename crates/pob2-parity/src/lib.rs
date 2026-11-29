@@ -415,8 +415,13 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     let calc = match o.phase {
         0 => None,
         _ => {
-            let dir = eopts.rules_dir.clone().ok_or_else(|| format!("{} not found beside {} (needed from Phase 1)", pob2_cli::calc::PARSER_RULES, o.pack.display()))?;
-            Some(CalcData::shared(&pack, &dir).map_err(|e| format!("cannot load calculation data from {}: {}", dir.display(), e.message))?)
+            let dir = if pack.has_embedded_rules() {
+                None
+            } else {
+                Some(eopts.rules_dir.clone().ok_or_else(|| format!("{} not embedded in {} and not found beside it (needed from Phase 1)", pob2_cli::calc::PARSER_RULES, o.pack.display()))?)
+            };
+            let src = dir.as_ref().map_or_else(|| "the pack".to_owned(), |d| d.display().to_string());
+            Some(CalcData::shared(&pack, dir.as_deref()).map_err(|e| format!("cannot load calculation data from {src}: {}", e.message))?)
         }
     };
     let det_queries: Vec<&str> = DETERMINISM_QUERIES.iter().chain(DETERMINISM_QUERIES_PHASE1.iter().filter(|_| o.phase >= 1)).copied().collect();
@@ -879,7 +884,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
             "builds": builds.len(),
             "adversarial": adv_path.map(|p| p.display().to_string()),
             "player_keys": phase1::PLAYER_KEYS.len(),
-            "rules_dir": calc.rules_dir.display().to_string(),
+            "rules_dir": calc.rules_source(),
             "facts_sha256": ha,
         });
     }

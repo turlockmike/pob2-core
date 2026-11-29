@@ -30,6 +30,9 @@ pub struct Pack {
     constants: OnceLock<Result<Value, PackError>>,
     modcache: OnceLock<Result<ModCacheSection, PackError>>,
     coverage: OnceLock<Result<String, PackError>>,
+    /// Inflated embedded rule sections (schema 2), decoded on first use; `None` when absent.
+    parser_rules: OnceLock<Result<Option<Vec<u8>>, PackError>>,
+    config_rules: OnceLock<Result<Option<Vec<u8>>, PackError>>,
 }
 
 impl std::fmt::Debug for Pack {
@@ -155,6 +158,8 @@ impl Pack {
             constants: OnceLock::new(),
             modcache: OnceLock::new(),
             coverage: OnceLock::new(),
+            parser_rules: OnceLock::new(),
+            config_rules: OnceLock::new(),
         })
     }
 
@@ -168,7 +173,43 @@ impl Pack {
         self.constants()?;
         self.modcache()?;
         self.coverage_json()?;
+        self.embedded_parser_rules()?;
+        self.embedded_config_rules()?;
         Ok(())
+    }
+
+    // @spec CAP-01#6
+    fn embedded<'a>(&self, cell: &'a OnceLock<Result<Option<Vec<u8>>, PackError>>, name: &str) -> Result<Option<&'a [u8]>, PackError> {
+        cell.get_or_init(|| {
+            if !format::has_section(&self.header, name) {
+                return Ok(None);
+            }
+            format::section_bytes(&self.bytes, &self.header, self.body_start, name).and_then(|b| format::inflate(name, b)).map(Some)
+        })
+        .as_ref()
+        .map(|o| o.as_deref())
+        .map_err(Clone::clone)
+    }
+
+    /// Pack schema version of the loaded file (1 = required sections only, 2 = embedded rules).
+    // @spec CAP-01#6
+    pub fn schema(&self) -> u32 {
+        u32::from_le_bytes(self.bytes[8..12].try_into().unwrap_or([0; 4]))
+    }
+    /// Whether both rule files (`parser-rules.json`, `config-rules.json`) are embedded.
+    // @spec CAP-01#6
+    pub fn has_embedded_rules(&self) -> bool {
+        format::has_section(&self.header, "parser_rules") && format::has_section(&self.header, "config_rules")
+    }
+    /// Embedded `parser-rules.json` bytes (inflated once), or `None` for a pack without them.
+    // @spec CAP-01#6, CAP-03#6.1
+    pub fn embedded_parser_rules(&self) -> Result<Option<&[u8]>, PackError> {
+        self.embedded(&self.parser_rules, "parser_rules")
+    }
+    /// Embedded `config-rules.json` bytes (inflated once), or `None` for a pack without them.
+    // @spec CAP-01#6, CAP-10#9
+    pub fn embedded_config_rules(&self) -> Result<Option<&[u8]>, PackError> {
+        self.embedded(&self.config_rules, "config_rules")
     }
 
     // @spec CAP-01#6

@@ -194,6 +194,7 @@ dependencies = [
 name = "pob2-data"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "libm",
  "postcard",
  "schemars",

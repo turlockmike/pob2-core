@@ -372,7 +372,8 @@ fn kind_name(k: UpgradeKind) -> &'static str {
 
 impl WasmEngine {
     /// Initialize a [`WasmEngine`] strictly from in-memory bytes: Data Pack, `parser-rules.json`
-    /// and `config-rules.json` (CAP-11 §5.4).
+    /// and `config-rules.json` (CAP-11 §5.4). Empty rule slices use the copies embedded in a
+    /// schema 2 single-file pack.
     // @spec CAP-11#5.4, CAP-01#6
     pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<WasmEngine, ErrorObject> {
         let pack = Pack::from_bytes(pack_bytes).map_err(|e| {

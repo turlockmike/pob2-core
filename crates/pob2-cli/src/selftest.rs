@@ -120,12 +120,12 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
     let Some(p) = find_moonlaif() else {
         return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
-    let rules = crate::calc::find_rules_dir(Some(Path::new(pp))).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let rules = crate::calc::resolve_rules(pack, Some(Path::new(pp)), None).map_err(|e| json!({ "error": e }))?;
     let owned = Pack::open(Path::new(pp)).map_err(|e| json!({ "error": format!("{e:?}") }))?;
     if owned.pack_hash() != pack.pack_hash() {
         return Err(json!({ "error": "re-opened pack hash differs" }));
     }
-    let opts = crate::EngineOptions { pack_path: Some(pp.to_owned()), rules_dir: Some(rules), ..Default::default() };
+    let opts = crate::EngineOptions { pack_path: Some(pp.to_owned()), rules_dir: rules, ..Default::default() };
     let e = crate::Engine::new(std::sync::Arc::new(owned), opts);
     let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
     let err = |e: pob2_sdk::ErrorObject| json!({ "error": e.message.to_string() });
@@ -156,8 +156,8 @@ pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249
 /// 1747, and the XML export re-imports to the same allocation, groups and Life.
 // @spec CAP-11#11, CAP-08#6.6, CAP-08#4, CAP-02#7
 fn phase5(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
-    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
-    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
+    let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
     let Some(p) = find_moonlaif() else {
         return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
@@ -207,8 +207,8 @@ fn close(got: f64, want: f64) -> bool {
 /// IL ignite never part of the minion's CombinedDPS.
 // @spec CAP-11#11, CAP-07#10, CAP-07#6.5, CAP-07#6.6
 fn phase4(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
-    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
-    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
+    let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
     let Some(p) = find_moonlaif() else {
         return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
@@ -246,8 +246,8 @@ pub const MOONLAIF_SPIRIT_GROUPS: [(usize, f64); 6] = [(3, 12.0), (4, 54.0), (7,
 /// exactly as [`MOONLAIF_SPIRIT_GROUPS`], with no `skill.over_reserved` diagnostic.
 // @spec CAP-11#11, CAP-06#6.6, CAP-06#10.3, CAP-08#6.2
 fn phase3(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
-    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
-    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
+    let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
     let Some(p) = find_moonlaif() else {
         return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
@@ -281,8 +281,8 @@ pub const FROST_BOMB_DPS: [(&str, f64); 2] = [("saved", 575.6031666666668), ("ub
 /// config and the `uber` preset.
 // @spec CAP-11#11, CAP-08#10.2, CAP-10#6.7
 fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
-    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
-    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
+    let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
     let Some(p) = find_moonlaif() else {
         return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
@@ -311,12 +311,12 @@ fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
 /// real tree, equipment and pipeline to the oracle's pools. Timings are reported in the detail.
 // @spec CAP-11#11, CAP-08#10.1
 fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
-    let dir = crate::calc::find_rules_dir(path.map(Path::new)).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let t0 = Instant::now();
-    let c = crate::calc::CalcData::shared(pack, &dir).map_err(|e| json!({ "error": e }))?;
+    let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
     let rules_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let Some(p) = find_moonlaif() else {
-        return Ok(json!({ "rules_dir": dir.display().to_string(), "rules_ms": rules_ms, "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+        return Ok(json!({ "rules_dir": c.rules_source(), "rules_ms": rules_ms, "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
     };
     let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
     let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
@@ -327,7 +327,7 @@ fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let e = c.evaluate(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
     let eval_ms = t2.elapsed().as_secs_f64() * 1000.0;
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
-    let d = json!({ "rules_dir": dir.display().to_string(), "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,
+    let d = json!({ "rules_dir": c.rules_source(), "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,
         "Life": o("Life"), "EnergyShield": o("EnergyShield"), "Spirit": o("Spirit"), "Mana": o("Mana"), "Str": o("Str"), "Dex": o("Dex"), "Int": o("Int") });
     if (o("Life"), o("EnergyShield"), o("Spirit"), o("Mana")) == (1747.0, 10404.0, 451.0, 912.0) {
         Ok(d)

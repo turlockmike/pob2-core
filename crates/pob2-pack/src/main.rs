@@ -9,13 +9,21 @@ const USAGE: &str = "pob2-pack — compile PoB2 game data into a pob2 Data Pack 
 usage:
   pob2-pack build --fork <PathOfBuilding-PoE2 dir> [--ir-out DIR] [--luajit BIN] [--exporter FILE]
                   [--out packs/poe2-0_5.pack] [--coverage packs/coverage.json]
-  pob2-pack build --ir <Raw IR dir> [--out ...] [--coverage ...]
+                  [--parser-rules FILE] [--config-rules FILE] [--no-rules]
+  pob2-pack build --ir <Raw IR dir> [--out ...] [--coverage ...] [rules options]
+  pob2-pack embed <pack> [--parser-rules FILE] [--config-rules FILE] [--out FILE]
+                              fold the rule files into an existing pack (single-file pack)
   pob2-pack verify <pack>     full verification (re-hash every section, decode everything)
   pob2-pack info <pack>       header + pack hash (cold open only)
   pob2-pack --selftest | --help | --version
 
 build runs tools/pack-exporter/export.lua (LuaJIT, offline) when --fork is given, then
-validates, normalises and compiles. Output: one JSON summary line on stdout.";
+validates, normalises and compiles. Output: one JSON summary line on stdout.
+
+Single-file pack (schema 2): build and embed fold parser-rules.json and config-rules.json into
+the pack as deflate-compressed sections. Without --parser-rules / --config-rules they are taken
+from beside the output pack when both exist (build: skip with --no-rules); embed defaults --out
+to the input pack (rewritten in place) and the rule files to the input pack's directory.";
 
 // @spec CAP-01#2.1
 fn main() {
@@ -50,6 +58,7 @@ fn run(args: &[String]) -> Res {
         }
         Some("--selftest") => selftest(),
         Some("build") => build(&args[1..]),
+        Some("embed") => embed(&args[1..]),
         Some("verify") => open_cmd(&args[1..], true),
         Some("info") => open_cmd(&args[1..], false),
         Some(other) => Err(usage_err(&format!("unknown command {other}"))),
@@ -71,6 +80,7 @@ fn build(args: &[String]) -> Res {
     let mut exporter = workspace_root().join("tools/pack-exporter/export.lua");
     let mut out = PathBuf::from("packs/poe2-0_5.pack");
     let mut coverage = PathBuf::from("packs/coverage.json");
+    let mut rules = RulesArgs::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or_else(|| usage_err(&format!("{a} needs a value")));
@@ -82,6 +92,9 @@ fn build(args: &[String]) -> Res {
             "--exporter" => exporter = PathBuf::from(val()?),
             "--out" => out = PathBuf::from(val()?),
             "--coverage" => coverage = PathBuf::from(val()?),
+            "--parser-rules" => rules.parser = Some(PathBuf::from(val()?)),
+            "--config-rules" => rules.config = Some(PathBuf::from(val()?)),
+            "--no-rules" => rules.skip = true,
             other => return Err(usage_err(&format!("unknown option {other}"))),
         }
     }
@@ -99,7 +112,12 @@ fn build(args: &[String]) -> Res {
     };
     let export_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let t1 = Instant::now();
-    let built = pob2_pack::build_from_ir_dir(&ir_dir).map_err(|e| (1, e))?;
+    let mut built = pob2_pack::build_from_ir_dir(&ir_dir).map_err(|e| (1, e))?;
+    let rule_files = rules.resolve(out.parent())?;
+    if let Some((parser, config)) = &rule_files {
+        let (p, c) = (read_file(parser)?, read_file(config)?);
+        built = pob2_pack::embed_rules(built, &p, &c).map_err(|e| (1, e))?;
+    }
     let compile_ms = t1.elapsed().as_secs_f64() * 1000.0;
     for p in [&out, &coverage] {
         if let Some(parent) = p.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -117,6 +135,8 @@ fn build(args: &[String]) -> Res {
         "ir": ir_dir.display().to_string(),
         "pack_hash": built.pack_hash,
         "pack_bytes": built.bytes.len(),
+        "schema": if rule_files.is_some() { 2 } else { 1 },
+        "rules": rule_files.as_ref().map(|(p, c)| serde_json::json!({"parser": p.display().to_string(), "config": c.display().to_string()})),
         "diagnostics": {"error": e, "warning": w, "info": i},
         "export_ms": (export_ms * 10.0).round() / 10.0,
         "compile_ms": (compile_ms * 10.0).round() / 10.0,
@@ -125,6 +145,98 @@ fn build(args: &[String]) -> Res {
     if e > 0 {
         return Err((1, format!("{e} error diagnostic(s); see {}", coverage.display())));
     }
+    Ok(())
+}
+
+/// `--parser-rules` / `--config-rules` / `--no-rules`.
+#[derive(Default)]
+struct RulesArgs {
+    parser: Option<PathBuf>,
+    config: Option<PathBuf>,
+    skip: bool,
+}
+
+impl RulesArgs {
+    /// The rule files to embed: both explicit, or both found in `dir`; `None` = schema 1 pack.
+    // @spec CAP-01#6
+    fn resolve(&self, dir: Option<&Path>) -> Result<Option<(PathBuf, PathBuf)>, (i32, String)> {
+        if self.skip {
+            if self.parser.is_some() || self.config.is_some() {
+                return Err(usage_err("--no-rules conflicts with --parser-rules / --config-rules"));
+            }
+            return Ok(None);
+        }
+        let dir = dir.filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+        match (&self.parser, &self.config) {
+            (Some(p), Some(c)) => Ok(Some((p.clone(), c.clone()))),
+            (Some(_), None) | (None, Some(_)) => {
+                let (p, c) = (self.parser.clone().unwrap_or_else(|| dir.join(PARSER_RULES)), self.config.clone().unwrap_or_else(|| dir.join(CONFIG_RULES)));
+                if p.is_file() && c.is_file() {
+                    Ok(Some((p, c)))
+                } else {
+                    Err(usage_err("give both --parser-rules and --config-rules (the other was not found beside the pack)"))
+                }
+            }
+            (None, None) => {
+                let (p, c) = (dir.join(PARSER_RULES), dir.join(CONFIG_RULES));
+                Ok((p.is_file() && c.is_file()).then_some((p, c)))
+            }
+        }
+    }
+}
+
+const PARSER_RULES: &str = "parser-rules.json";
+const CONFIG_RULES: &str = "config-rules.json";
+
+// @spec CAP-01#2.1
+fn read_file(p: &Path) -> Result<Vec<u8>, (i32, String)> {
+    std::fs::read(p).map_err(|e| (1, format!("{}: {e}", p.display())))
+}
+
+/// `embed <pack>`: fold the rule files into an existing pack (required sections untouched).
+// @spec CAP-01#6, CAP-01#2.1
+fn embed(args: &[String]) -> Res {
+    let mut input = None;
+    let mut out = None;
+    let mut rules = RulesArgs::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| usage_err(&format!("{a} needs a value")));
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(val()?)),
+            "--parser-rules" => rules.parser = Some(PathBuf::from(val()?)),
+            "--config-rules" => rules.config = Some(PathBuf::from(val()?)),
+            s if s.starts_with("--") => return Err(usage_err(&format!("unknown option {s}"))),
+            s if input.is_none() => input = Some(PathBuf::from(s)),
+            s => return Err(usage_err(&format!("unexpected argument {s}"))),
+        }
+    }
+    let input = input.ok_or_else(|| usage_err("embed needs a pack path"))?;
+    let out = out.unwrap_or_else(|| input.clone());
+    let t0 = Instant::now();
+    let Some((parser, config)) = rules.resolve(input.parent())? else {
+        return Err((1, format!("{PARSER_RULES} and {CONFIG_RULES} not found beside {}; pass --parser-rules / --config-rules", input.display())));
+    };
+    let bytes = read_file(&input)?;
+    let (p, c) = (read_file(&parser)?, read_file(&config)?);
+    let (packed, hash) = pob2_data::format::with_optional_sections(&bytes, &[("parser_rules", &p), ("config_rules", &c)]).map_err(|e| (1, e.to_string()))?;
+    // Never write something that does not open and verify.
+    let pack = Pack::from_bytes(packed.clone()).map_err(|e| (1, e.to_string()))?;
+    pack.verify().map_err(|e| (1, e.to_string()))?;
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| (1, format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(&out, &packed).map_err(|e| (1, format!("{}: {e}", out.display())))?;
+    let summary = serde_json::json!({
+        "pack": out.display().to_string(),
+        "pack_hash": pob2_data::format::hex(&hash),
+        "pack_bytes": packed.len(),
+        "input_bytes": bytes.len(),
+        "rules": {"parser": parser.display().to_string(), "parser_bytes": p.len(), "config": config.display().to_string(), "config_bytes": c.len()},
+        "schema": pack.schema(),
+        "embed_ms": (t0.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
+    });
+    println!("{summary}");
     Ok(())
 }
 
@@ -149,6 +261,8 @@ fn open_cmd(args: &[String], full: bool) -> Res {
         "exporter_version": h.exporter_version,
         "compiler_version": h.compiler_version,
         "tree_versions": h.tree_versions,
+        "schema": pack.schema(),
+        "embedded_rules": pack.has_embedded_rules(),
         "sections": h.sections.iter().map(|s| serde_json::json!({"name": s.name, "bytes": s.len})).collect::<Vec<_>>(),
         "verified": full,
         "open_ms": open_ms,
@@ -174,12 +288,27 @@ fn selftest() -> Res {
     let ok = pob2_pack_selftest_ir(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     check("synthetic IR compiles, is deterministic and loads", ok);
+    let dir = std::env::temp_dir().join(format!("pob2-pack-selftest-rules-{}", std::process::id()));
+    let ok = selftest_embed(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    check("rules embed into a schema 2 single-file pack and inflate back", ok);
     if failed == 0 {
         println!("selftest: all passed");
         Ok(())
     } else {
         Err((1, format!("selftest: {failed} failed")))
     }
+}
+
+// @spec CAP-01#6, CAP-01#12.1
+fn selftest_embed(dir: &Path) -> bool {
+    if pob2_pack::testkit::write_synthetic_ir(dir).is_err() {
+        return false;
+    }
+    let Ok(a) = pob2_pack::build_from_ir_dir(dir) else { return false };
+    let Ok(b) = pob2_pack::embed_rules(a, b"{\"p\":1}", b"{\"c\":2}") else { return false };
+    let Ok(pack) = Pack::from_bytes(b.bytes) else { return false };
+    pack.schema() == 2 && pack.embedded_parser_rules().ok().flatten() == Some(&b"{\"p\":1}"[..]) && pack.embedded_config_rules().ok().flatten() == Some(&b"{\"c\":2}"[..]) && pack.verify().is_ok()
 }
 
 // @spec CAP-01#12.1

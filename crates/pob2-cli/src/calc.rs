@@ -1,5 +1,6 @@
 //! The calculation side of the CLI and server (CAP-11 §6.4, §5.3; CAP-08): the mod parser rules
-//! (`parser-rules.json`) and config rules (`config-rules.json`) shipped beside the Data Pack, the
+//! (`parser-rules.json`) and config rules (`config-rules.json`) — embedded in a schema 2
+//! single-file Data Pack, else shipped beside it — the
 //! decoded game data, the skill catalog and one parsed tree context per tree version, plus the
 //! builders of the Phase 2 `summary` (pools, defences and the main skill's offence / ailments,
 //! plus the Phase 5 EHP / maximum hit taken and Full DPS roll-up), the Phase 5 `breakdown` /
@@ -7,8 +8,9 @@
 //! `inspect` item facts.
 //!
 //! Loading the rules and parsing a tree takes seconds, so nothing here runs at engine boot:
-//! [`CalcData::shared`] loads on first use and caches process-wide by `(rules dir, pack hash)`,
-//! so every engine in a process (server listeners, parity runs) shares one immutable copy.
+//! [`CalcData::shared`] loads on first use and caches process-wide by `(rules dir, pack hash)`
+//! (rules dir empty for embedded rules: the pack hash already covers them), so every engine in a
+//! process (server listeners, parity runs) shares one immutable copy.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -54,11 +56,29 @@ pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
     rules_candidates(pack_path).into_iter().find(|d| d.join(PARSER_RULES).is_file())
 }
 
+/// Where the rules for `pack` come from: `Ok(None)` when the pack embeds them (schema 2,
+/// preferred), else the first directory beside the pack holding the JSON files; `Err` with the
+/// searched directories when neither exists.
+// @spec CAP-11#10.3, CAP-01#6
+pub fn resolve_rules(pack: &Pack, pack_path: Option<&Path>, explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    if pack.has_embedded_rules() {
+        return Ok(None);
+    }
+    if let Some(d) = explicit {
+        return Ok(Some(d.to_path_buf()));
+    }
+    find_rules_dir(pack_path).map(Some).ok_or_else(|| {
+        let searched: Vec<String> = rules_candidates(pack_path).iter().map(|p| p.display().to_string()).collect();
+        format!("{PARSER_RULES} not embedded in the pack and not found beside it (searched {})", searched.join(", "))
+    })
+}
+
 /// Loaded rule tables, game data and parsed trees for one Data Pack.
 pub struct CalcData {
     pub parser: ModParser,
     pub game: GameData,
-    pub rules_dir: PathBuf,
+    /// Directory the rule files were read from; `None` when they came from the pack itself.
+    pub rules_dir: Option<PathBuf>,
     /// Time to load the parser rules, game data and config rules.
     pub load_ms: f64,
     trees: Mutex<BTreeMap<String, Arc<TreeData>>>,
@@ -78,30 +98,46 @@ pub fn rules_error(msg: String, dir: Option<&Path>) -> ErrorObject {
 type Cache = Mutex<BTreeMap<(PathBuf, String), Arc<CalcData>>>;
 
 impl CalcData {
-    /// Load `parser-rules.json` and `config-rules.json` from `dir` for `pack`.
-    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9
-    pub fn load(pack: &Pack, dir: &Path) -> Result<CalcData, ErrorObject> {
+    /// Load `parser-rules.json` and `config-rules.json` for `pack`: from the pack itself when it
+    /// embeds them (schema 2 single-file pack), else from `dir` (older packs).
+    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6
+    pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
         let t0 = Instant::now();
-        let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(name).display()), Some(dir)));
-        let parser = ModParser::from_rules_json(&read(PARSER_RULES)?).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), Some(dir)))?;
-        let game = GameData::from_pack(pack)
-            .and_then(|g| g.with_config_rules(&read(CONFIG_RULES).map_err(|e| e.message)?))
-            .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), Some(dir)))?;
+        let embedded = pack.has_embedded_rules();
+        let read = |name: &str, section: Result<Option<&[u8]>, pob2_data::PackError>| -> Result<Vec<u8>, ErrorObject> {
+            if embedded {
+                return match section {
+                    Ok(Some(b)) => Ok(b.to_vec()),
+                    Ok(None) => Err(rules_error(format!("{name} section missing from the pack"), None)),
+                    Err(e) => Err(rules_error(format!("embedded {name}: {e}"), None)),
+                };
+            }
+            let dir = dir.ok_or_else(|| rules_error(format!("{name} not embedded in the pack and no rules directory given"), None))?;
+            std::fs::read(dir.join(name)).map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(name).display()), Some(dir)))
+        };
+        let dir = if embedded { None } else { dir };
+        let parser_bytes = read(PARSER_RULES, if embedded { pack.embedded_parser_rules() } else { Ok(None) })?;
+        let parser = ModParser::from_rules_json(&parser_bytes).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), dir))?;
+        drop(parser_bytes);
+        let config_bytes = read(CONFIG_RULES, if embedded { pack.embedded_config_rules() } else { Ok(None) })?;
+        let game = GameData::from_pack(pack).and_then(|g| g.with_config_rules(&config_bytes)).map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), dir))?;
         Ok(CalcData {
             parser,
             game,
-            rules_dir: dir.to_path_buf(),
+            rules_dir: dir.map(Path::to_path_buf),
             load_ms: t0.elapsed().as_secs_f64() * 1000.0,
             trees: Mutex::new(BTreeMap::new()),
             catalog: OnceLock::new(),
         })
     }
 
-    /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use.
+    /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use (`dir` is ignored
+    /// when the pack embeds its rules).
     // @spec CAP-11#7.3, CAP-08#7
-    pub fn shared(pack: &Pack, dir: &Path) -> Result<Arc<CalcData>, ErrorObject> {
+    pub fn shared(pack: &Pack, dir: Option<&Path>) -> Result<Arc<CalcData>, ErrorObject> {
         static CACHE: OnceLock<Cache> = OnceLock::new();
-        let key = (dir.to_path_buf(), pack.pack_hash().to_owned());
+        let dir = if pack.has_embedded_rules() { None } else { dir };
+        let key = (dir.map(Path::to_path_buf).unwrap_or_default(), pack.pack_hash().to_owned());
         let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
         let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(d) = c.get(&key) {
@@ -110,6 +146,12 @@ impl CalcData {
         let d = Arc::new(CalcData::load(pack, dir)?);
         c.insert(key, Arc::clone(&d));
         Ok(d)
+    }
+
+    /// `"embedded"` or the rules directory, for diagnostics and selftest output.
+    // @spec CAP-11#10.3
+    pub fn rules_source(&self) -> String {
+        self.rules_dir.as_ref().map_or_else(|| "embedded".to_owned(), |d| d.display().to_string())
     }
 
     /// The parsed tree context of `version` (built once).

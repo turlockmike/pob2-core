@@ -77,7 +77,8 @@ pub extern "C" fn pob2_dealloc(ptr: *mut u8, len: usize) {
 }
 
 /// Initialize the WASM engine from in-memory Data Pack, `parser-rules.json` and
-/// `config-rules.json` bytes (CAP-11 §5.4). Returns `0` on success, non-zero on error; a JSON
+/// `config-rules.json` bytes (CAP-11 §5.4). Pass zero-length rule slices with a schema 2
+/// single-file pack to use its embedded rules. Returns `0` on success, non-zero on error; a JSON
 /// status / error object is written into the result buffer (`pob2_result_ptr` / `pob2_result_len`).
 // @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
@@ -186,6 +187,9 @@ mod tests {
     use pob2_sdk::{ErrorCode, PHASE5_FEATURES, PHASE5_METHODS};
     use serde_json::Value;
     use std::path::PathBuf;
+
+    /// Serializes the tests that drive the process-global C ABI state (engine + result buffer).
+    static ABI_LOCK: Mutex<()> = Mutex::new(());
 
     // @spec CAP-11#5.4
     fn repo_root() -> PathBuf {
@@ -369,6 +373,7 @@ mod tests {
     // @spec CAP-11#5.4, CAP-11#10.1, CAP-11#7.1, CAP-11#5.5
     #[test]
     fn c_abi_roundtrip_and_batch() {
+        let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (pack, parser, config, moonlaif) = load_assets();
         let rc = pob2_init(pack.as_ptr(), pack.len(), parser.as_ptr(), parser.len(), config.as_ptr(), config.len());
         assert_eq!(rc, 0, "pob2_init failed: {}", read_result_json());
@@ -391,5 +396,50 @@ mod tests {
         // Zero-length allocation and deallocation are safe no-ops.
         assert!(pob2_alloc(0).is_null());
         pob2_dealloc(std::ptr::null_mut(), 0);
+    }
+
+    /// Drop volatile keys (`ms`, `*_ms`, `pack_hash`) so results from two packs compare.
+    // @spec CAP-11#5.4
+    fn strip_volatile(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                m.retain(|k, _| k != "ms" && !k.ends_with("_ms") && k != "pack_hash");
+                m.values_mut().for_each(strip_volatile);
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip_volatile),
+            _ => {}
+        }
+    }
+
+    // @spec CAP-11#5.4, CAP-01#6
+    #[test]
+    fn wasm_engine_single_file_pack_uses_embedded_rules() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let single = pob2_data::format::with_optional_sections(&pack, &[("parser_rules", &parser), ("config_rules", &config)]).expect("embed rules").0;
+        // Zero-length rule slices: the engine reads the rules from the pack itself.
+        let a = WasmEngine::from_bytes(single.clone(), &[], &[]).expect("single-file init");
+        assert_eq!(a.pack().schema(), 2);
+        let b = WasmEngine::from_bytes(pack.clone(), &parser, &config).expect("external-rules init");
+        let mut sums = Vec::new();
+        for eng in [&a, &b] {
+            eng.call("load", json!({ "json": moonlaif })).unwrap();
+            let mut s = eng.call("summary", json!({})).unwrap();
+            strip_volatile(&mut s);
+            sums.push(s);
+        }
+        assert_eq!(sums[0], sums[1], "embedded and external rules give the same summary");
+        assert_eq!(sums[0]["player"]["Life"], 1747.0);
+        // A schema 1 pack with no rule bytes is a clean `pack` error, not a panic.
+        let err = WasmEngine::from_bytes(pack, &[], &[]).err().expect("rules required");
+        assert_eq!(err.code, ErrorCode::Pack);
+        // Through the C ABI as well: zero-length rule slices with the single-file pack.
+        let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ptr = pob2_alloc(single.len());
+        // SAFETY: `ptr` has `single.len()` writable bytes.
+        unsafe { std::ptr::copy_nonoverlapping(single.as_ptr(), ptr, single.len()) };
+        let rc = pob2_init(ptr, single.len(), std::ptr::null(), 0, std::ptr::null(), 0);
+        pob2_dealloc(ptr, single.len());
+        assert_eq!(rc, 0, "pob2_init with embedded rules: {}", read_result_json());
+        assert_eq!(read_result_json()["pack_hash"], a.pack().pack_hash());
     }
 }
