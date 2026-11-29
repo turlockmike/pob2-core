@@ -49,7 +49,7 @@
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right; compare Shield Charge / Rake damage only with the distance bonus divided out)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     },
@@ -73,7 +73,7 @@
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right; compare these groups against the oracle only with the support removed)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     },
@@ -99,7 +99,7 @@
         "analysis": "Phase 11 Track 2 batch 1"
       },
       "allowed": "skip (Rust is right)",
-      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (all Phase 0..6 parity gates green on rust-rewrite)",
       "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     }

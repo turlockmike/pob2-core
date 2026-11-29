@@ -1,0 +1,162 @@
+# pob2-core Architecture
+
+`pob2-core` is a pure-Rust Path of Building 2 calculation engine, UI/client SDK, CLI, and WASM module built natively for Path of Exile 2 (`0.5.5`+). For high-level vision, performance targets, and per-capability contracts, see [DESIGN.md](DESIGN.md) and [specs/README.md](specs/README.md).
+
+## 1. Workspace Crate Map
+
+The Cargo workspace is strictly layered so core simulation crates stay **zero-IO, single-source-of-truth, and WASM-safe**, while runtime adapters and offline pipelines sit above them:
+
+```mermaid
+flowchart TD
+    subgraph Core["Core Zero-IO Crates (native + wasm32)"]
+        data["pob2-data<br/>Binary Data Pack reader & schema"]
+        encyc["pob2-encyclopedia<br/>Offline PoE2 0.5.5 rules catalog"]
+        model["pob2-model<br/>BuildDoc, GGG JSON, .build, PoB2 XML, clipboard"]
+        mods["pob2-mods<br/>Mod algebra, ModDB, deterministic text parser"]
+        tree["pob2-tree<br/>Passive graph, Weapon Sets, pathing, jewels"]
+        calc["pob2-calc<br/>Offence, Defence/EHP, Minions, FullDPS, WhatIf, Realism & Combo"]
+        sdk["pob2-sdk<br/>Typed JSON-RPC/SDK contracts & JSON Schema"]
+
+        data --> model
+        data --> mods
+        data --> tree
+        model --> tree
+        mods --> tree
+        data --> calc
+        model --> calc
+        mods --> calc
+        tree --> calc
+        data --> sdk
+        model --> sdk
+        mods --> sdk
+        tree --> sdk
+        encyc --> sdk
+    end
+
+    subgraph Adapters["Runtime Adapters & UIs"]
+        cli["pob2-cli (pob2)<br/>CLI, JSON-RPC server (stdio/IPC/HTTP+WS), embedded UI"]
+        wasm["pob2-wasm<br/>wasm32-unknown-unknown C-ABI & JS/TS engine"]
+        redux["pob-redux (external Tauri 2 + Svelte 5)<br/>Desktop UI over pob2-sdk"]
+
+        calc --> cli
+        sdk --> cli
+        calc --> wasm
+        sdk --> wasm
+        sdk -.-> redux
+        cli -.-> redux
+    end
+
+    subgraph Offline["Offline Pipelines & Verification Tools"]
+        pack["pob2-pack<br/>IR/overlays -> single-file .pack compiler"]
+        ggpk["pob2-ggpk<br/>Direct .ggpk / Bundles2 / .datc64 / .psg / .csd extractor"]
+        parity["pob2-parity<br/>Differential Lua oracle harness & determinism gates"]
+        trace["pob2-trace<br/>AST linter enforcing Code -> Test -> Spec -> Design"]
+
+        calc --> pack
+        mods --> pack
+        calc --> ggpk
+        tree --> ggpk
+        cli --> parity
+        calc --> parity
+        sdk --> parity
+    end
+```
+
+### Layer Responsibilities
+
+| Layer | Crates | Role |
+|---|---|---|
+| **Core (zero-IO)** | `pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk` | All domain types, math, modifier algebra, passive tree, simulation, snapshots/sweeps, and typed wire contracts. No filesystem, socket, or platform-specific `libm` calls. |
+| **Runtime / Adapters** | `pob2-cli`, `pob2-wasm`, `@pob2/sdk` (`sdk/ts`), `ui/`, `pob-redux` | Pack discovery, edit sessions, transports (CLI, stdio, Unix socket / Windows named pipe, loopback HTTP+WebSocket, WASM), and browser/desktop UIs consuming only `pob2-sdk`. |
+| **Offline Tools** | `pob2-pack`, `pob2-ggpk`, `pob2-parity`, `pob2-trace` | Build single-file `.pack` bundles directly from PoE2 client files or IR, verify bit-exact parity against the offline Lua oracle, and enforce `@spec` traceability. |
+
+> **Phase 11 Note:** Shared session/dispatch glue currently mirrored between `pob2-cli` and `pob2-wasm` is slated for consolidation into a shared `pob2-runtime` crate without changing wire contracts.
+
+## 2. Two Evaluation Modes: Static PoB2 Parity vs. PoE2-Native Realism & Combo
+
+`pob2-core` separates **oracle-compatible parity calculation** from **PoE2-native combat simulation** so improvements beyond PoB2 never silently corrupt parity metrics:
+
+1. **Static PoB2 Parity Mode (Default — `CAP-08 §6.1–6.9`)**
+   - Reproduces PoB2's staged pipeline (`phase1` pools/defence → `phase2` offence/ailments → `buffs`/`reservation` → `minions`/`infernal_legion` → `fulldps` & `ehp`) with PoB2 output keys (`Life`, `TotalDPS`, `CombinedDPS`, `FullDPS`, `TotalEHP`, …) and exact PoB2 rounding points.
+   - Serves as the ground layer for `pob2-parity` differential tests (Phases 0–6) and fast `BaseSnapshot` + `Overlay` what-if deltas / Node Power sweeps (`CAP-09`).
+   - Where PoE2 `0.5.5` facts deliberately go beyond PoB2 (e.g., Runic Ward not breaking on hit, unmapped `0.5.5` support gems, Shield Charge distance `MORE`, Incinerate Fuel max-stage cap), every change is isolated in `crates/pob2-calc/src/mechanics/` or `hooks/` and registered in [divergences.json](divergences.json).
+
+2. **PoE2-Native Realism & Combo/APL Mode (Layered On Top — `CAP-08 §6.10–6.11`)**
+   - Never mutates Static PoB2 outputs; instead consumes an immutable `Phase2Evaluation` / `FullDps` snapshot in `< 0.5 ms` with zero RNG:
+   - **Auto-Combo & Custom APL (`combo.rs`):** Infers Producer → Consumer skill graphs (exposure, curses, offerings, broken armour, clouds/detonators, Tempest Bell, Weapon Set swaps) and evaluates deterministic priority rotations with per-skill attribution (*direct DPS* vs. *enabled DPS*).
+   - **Hit Geometry & Ailments (`geometry.rs`):** Explicit `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`), `HitGeometry` (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell*), cumulative 8 s **Flammability**, **Light Stun** (`min 15%`, `ratioScale 58`, `+50%` melee/phys), poise escalation cycles, and Bleed `TimeToStripES`.
+   - **Cadence & Resource Economy (`resources.rs`):** Crossbow reload + `300 ms` ammo-switch, cooldown charges, channel release stages, `TimeToOOM`, `SustainableDPS`, and `0.5.5` Remnants (Mana/Life/Kalguur).
+   - **4-Profile Survival Matrix (`survival.rs`):** Replaces single-scalar PoB1 `TotalEHP` with `RedFlashSlam`, `PackSwarm` (ES recharge interruption vs. uninterruptible `5%/s` Runic Ward), `SustainedDoT`, and `PinnacleBossCycle`.
+   - **Optimizers (`optimize.rs`, `realism.rs`):** Deterministic 5-link support solver (respecting Lineage 1-per-character & Spirit/Mana) and K-point tree respec swapper, paired with the 5-Dimension Scorecard and Red-Flag constraint gates.
+
+## 3. Architectural Invariants (`C1` / `C2` / `C3`)
+
+All code in this repository is bound by three non-negotiable constraints from [DESIGN.md](DESIGN.md) §5:
+
+- **C1 — Pure Cross-Platform Rust, Zero External Runtime:** Stable Rust (`MSRV 1.85`), zero Lua/LuaJIT/Python at runtime, strictly offline core crates, and identical native binaries on Windows/Linux/macOS (`x86_64` & `ARM64`) plus `wasm32-unknown-unknown`. Game data lives exclusively in versioned single-file `.pack` bundles (never hardcoded from legacy PoB2 runtime).
+- **C2 — Deterministic, Lock-Free Immutable State:** Same Data Pack hash + `BuildDoc` + query ⇒ **bit-identical IEEE-754 binary64 outputs** across OS, CPU architecture, native vs. WASM, thread count, and session history.
+  - All transcendental math (`pow`, `exp`, `log`, `ceil`, `floor`, …) uses `libm` (never platform `libm`), avoiding implicit FMA drift.
+  - `ModDB` summation runs in deterministic insertion order, never hash-map iteration order.
+  - Parallel sweeps share read-only `BaseSnapshot`s lock-free and merge outputs in fixed index order.
+  - Hypotheticals and `session_apply` edits never mutate committed base state (`SocketGroup.innate_slot` preserves weapon-innate supports losslessly across swaps and undo).
+- **C3 — Transparent, Verifiable Semantics:**
+  - Every unparsed modifier, unmapped stat, unsupported hook, or innate skill rebind/unbind surfaces as a structured `Diagnostic` (`{ code, severity, cap, subject, message, location?, data? }`) — nothing is dropped silently.
+  - Provenance breakdowns are built into `ModDB` queries (zero-overhead when disabled, full source tree when requested).
+  - Every code function and test carries `@spec <CAP-NN#section>` annotations machine-checked by `pob2-trace` (`0` violations).
+  - Every deliberate difference from the Lua oracle is registered in [divergences.json](divergences.json).
+
+## 4. Repository File Map
+
+```text
+pob2-core/
+├── Cargo.toml                         # Workspace root (13 crates)
+├── CONTRIBUTING.md                    # Build/test guide & 0.5.5 mechanic authoring workflow
+├── docs/
+│   ├── ARCHITECTURE.md                # This document
+│   ├── DESIGN.md                      # Vision, CAP-01..13 scope, perf budgets, C1-C3
+│   ├── divergences.json               # Registered oracle_bug & beyond_pob divergences
+│   ├── OVERLAY-FORMAT.md              # Custom JSON overlay schema for skills/uniques/nodes
+│   ├── POE2-MECHANICS-ENCYCLOPEDIA.md # Verified PoE2 0.5.5 mechanics reference
+│   ├── POE2-BEYOND-POB-AUDIT.md       # Empirical gaps in legacy PoB2 vs PoE2 0.5.5
+│   ├── SKILL-AND-STAT-CONSUMPTION-AUDIT.md # Audit of unconsumed stats & unmapped gems
+│   └── specs/                         # CAP-01..CAP-13 specifications + README.md
+├── crates/
+│   ├── pob2-data/                     # Compiled .pack binary format & embedded rules
+│   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
+│   ├── pob2-mods/                     # Mod, ModDB, mod-text parser, poe2_ext.rs & poe2_ext_items.rs
+│   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
+│   ├── pob2-calc/
+│   │   ├── src/
+│   │   │   ├── phase1.rs, phase2.rs   # Pools/defence & single-skill offence orchestration
+│   │   │   ├── offence.rs, ailments.rs, defence.rs, ehp.rs, recovery.rs
+│   │   │   ├── skills.rs, gem.rs, buffs.rs, reservation.rs, equipment.rs, item.rs, tree.rs
+│   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs, perform.rs
+│   │   │   ├── hooks/                 # Modular 0.5.5 skill preDamageFunc hooks
+│   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (16/16 hooks)
+│   │   │   │   ├── channeling.rs      # Bonestorm, Detonating Arrow, Flameblast, Incinerate, Snipe, ...
+│   │   │   │   ├── explode.rs         # EnemyExplode, MinionInstability, DarkConsequences
+│   │   │   │   └── combat.rs          # Flicker Strike, Shield Charge, Temper Weapon
+│   │   │   ├── mechanics/             # Zero-trust 0.5.5 mechanics PoB2 leaves unmodelled
+│   │   │   │   ├── mod.rs
+│   │   │   │   ├── chains_and_area.rs # ChainCountMax/ChainRemaining, AreaOfEffectRadius
+│   │   │   │   └── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
+│   │   │   ├── snapshot.rs, overlay.rs, sweep.rs, breakdown.rs
+│   │   │   └── combo.rs, geometry.rs, resources.rs, survival.rs, realism.rs, optimize.rs
+│   │   └── tests/                     # Phase 1..11 integration, coverage, & innate-slot tests
+│   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
+│   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
+│   ├── pob2-cli/                      # `pob2` binary: CLI, JSON-RPC server, `pob2 ui`
+│   ├── pob2-wasm/                     # `wasm32` C-ABI & JS/TS bindings
+│   ├── pob2-pack/                     # Offline .pack compiler
+│   ├── pob2-ggpk/                     # Direct GGG .ggpk/Bundles2/.datc64/.psg/.csd extractor
+│   ├── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
+│   └── pob2-trace/                    # `@spec` traceability linter
+├── sdk/ts/                            # TypeScript/JS client SDK & Node test suite
+├── ui/                                # Reference & Testing UI (CAP-13), SDK-only
+├── fixtures/                          # Character fixtures (`moonlaif`, archetypes) & oracle snapshots
+├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
+└── tools/
+    ├── ci/test-no-pack.sh             # Cross-OS pack-free CI test runner
+    ├── oracle/                        # Quarantined offline Lua oracle runner
+    └── pack-exporter/                 # Offline IR exporter
+```
