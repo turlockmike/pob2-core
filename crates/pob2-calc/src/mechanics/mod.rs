@@ -8,14 +8,84 @@
 //!   lucky spell crits, overflow caps, Remnants, Meta energy);
 //! - [`supports`]: native stat-map entries for gem stats PoB2 has no `statMap` entry for (supports
 //!   and skills such as Shield Charge's distance bonus), consulted by
-//!   [`crate::gem::translate_stats`] through [`native_stat_mods`].
+//!   [`crate::gem::translate_stats`] through [`native_stat_mods`];
+//! - [`infusions`]: Elemental Infusion bonuses (Firestorm, Frost Bomb, Comet / Spark / Ice Nova);
+//! - [`banners_glory`]: unmapped Banner Aura stats and the Glory cost (`GloryRequired`);
+//! - [`parry_offerings`]: Parry (already PoB2, documented) and Bone Offering's minion buff;
+//! - [`meta_energy`]: Meta gem Energy (`MetaEnergyMax`, `MetaEnergyGainPct`);
+//! - [`active_skills`]: flagship skill stats (High Velocity Rounds, Cluster Grenade, Rolling Magma,
+//!   Volcano, Spell Totem, Flame Breath, Arctic Howl, Toxic Growth, Blood Hunt).
 //!
 //! Anything here that changes a number PoB2 also computes is registered in
 //! `docs/divergences.json` (`beyond_pob.*`).
 
+pub mod active_skills;
+pub mod banners_glory;
 pub mod chains_and_area;
 pub mod conditions;
+pub mod infusions;
+pub mod meta_energy;
+pub mod parry_offerings;
 pub mod poe2_stats;
 pub mod supports;
 
-pub use supports::native_stat_mods;
+use pob2_mods::Mod;
+
+use crate::config::ConfigContext;
+use crate::offence::{OCfg, Off};
+use supports::NativeStat;
+
+/// Every native stat table, consulted in this order (stats are unique across tables).
+pub const NATIVE_TABLES: &[&[NativeStat]] =
+    &[supports::NATIVE_STATS, infusions::STATS, banners_glory::STATS, parry_offerings::STATS, meta_energy::STATS, active_skills::STATS];
+
+/// Native mapping of a gem stat PoB2 has no `statMap` entry for (`None` = still unmapped).
+// @spec CAP-06#6.5
+pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
+    NATIVE_TABLES.iter().flat_map(|t| t.iter()).find(|n| n.stat == stat).map(|n| (n.map)(value))
+}
+
+/// Number of gem stats the native tables consume (the Layer-C regression floor counts these).
+// @spec CAP-06#6.5
+pub fn native_stat_count() -> usize {
+    NATIVE_TABLES.iter().map(|t| t.len()).sum()
+}
+
+/// PoE2-native config vars (not in PoB2's config schema) the mechanics modules read.
+// @spec CAP-10#6.7
+pub fn is_native_config_var(var: &str) -> bool {
+    [conditions::NATIVE_CONFIG_VARS, infusions::CONFIG_VARS, active_skills::CONFIG_VARS].iter().any(|l| l.contains(&var))
+}
+
+/// Player mods from the PoE2-native config vars.
+// @spec CAP-10#6.7
+pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
+    let mut out = conditions::config_mods(config);
+    out.extend(infusions::config_mods(config));
+    out.extend(active_skills::config_mods(config));
+    out
+}
+
+/// Main-skill pre-damage hooks and outputs of the native modules.
+// @spec CAP-06#6.5
+pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
+    active_skills::pre_damage(off, scfg);
+    banners_glory::outputs(off);
+    meta_energy::outputs(off, scfg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-06#6.5
+    #[test]
+    fn native_stats_are_unique_across_tables() {
+        let mut seen = std::collections::BTreeSet::new();
+        for n in NATIVE_TABLES.iter().flat_map(|t| t.iter()) {
+            assert!(seen.insert(n.stat), "stat {} is in two native tables", n.stat);
+            assert!(!n.gems.is_empty(), "{}", n.stat);
+        }
+        assert_eq!(seen.len(), native_stat_count());
+    }
+}

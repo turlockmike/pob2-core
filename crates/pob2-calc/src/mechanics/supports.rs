@@ -48,7 +48,7 @@ fn damage_more(v: f64) -> Vec<Mod> {
 /// A stat the calculator recognises but deliberately does not model (cosmetic timing, totem
 /// life, area penalties on secondary instances): kept out of `unmapped_stat`.
 // @spec CAP-06#6.5
-fn acknowledged(_: f64) -> Vec<Mod> {
+pub(crate) fn acknowledged(_: f64) -> Vec<Mod> {
     Vec::new()
 }
 
@@ -237,7 +237,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
 /// The native mapping of `stat` at `value`, when PoB2 has none.
 // @spec CAP-06#6.5
 pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
-    NATIVE_STATS.iter().find(|n| n.stat == stat).map(|n| (n.map)(value))
+    super::native_stat_mods(stat, value)
 }
 
 /// Folds one stat set's intermediate [`PART_PREFIX`] values into final mods, so supports whose

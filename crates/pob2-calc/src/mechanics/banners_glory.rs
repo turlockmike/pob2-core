@@ -1,0 +1,81 @@
+//! Banners and Glory (PoE2 0.5.5, CAP-06 §6.5). PoB2 maps War Banner's Attack damage / Accuracy
+//! and Dread Banner's flask charges / stun threshold as Banner Auras (`Condition:BannerPlanted`,
+//! `GlobalEffect` Aura) but leaves three of their Aura stats unmapped; this module maps them the
+//! same way, so they apply exactly when the "Banner planted" config is on. It also reads
+//! `active_skill_requires_X_glory` (12 Glory skills) as skill data `gloryRequired`, published as
+//! the output `GloryRequired` when such a skill is the main skill.
+
+use pob2_mods::{Mod, ModFlags, ModKind, Tag, TagKind};
+
+use super::supports::{acknowledged, skill_data, NativeStat};
+use crate::offence::Off;
+
+/// Skill data key carrying the Glory cost.
+pub const GLORY_KEY: &str = "gloryRequired";
+
+/// A Banner Aura mod (PoB2's War / Dread Banner `statMap` pattern).
+// @spec CAP-06#6.5
+pub fn banner_aura(m: Mod) -> Mod {
+    m.tag(Tag::condition("BannerPlanted")).tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Aura"))
+}
+
+/// Banner and Glory stats.
+pub const STATS: &[NativeStat] = &[
+    // War Banner 0.5.5: "Aura grants 15% increased Attack Speed".
+    NativeStat {
+        stat: "base_skill_buff_banner_attack_speed_+%_to_apply",
+        gems: &["War Banner"],
+        map: |v| vec![banner_aura(Mod::num("Speed", ModKind::Inc, v).with_flags(ModFlags::ATTACK))],
+    },
+    // Dread Banner 0.5.5: "Aura grants +2% to all Maximum Elemental Resistances".
+    NativeStat {
+        stat: "base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply",
+        gems: &["Dread Banner"],
+        map: |v| vec![banner_aura(Mod::num("ElementalResistMax", ModKind::Base, v))],
+    },
+    // Dread Banner 0.5.5: "Aura grants 30% more Elemental Ailment Threshold".
+    NativeStat {
+        stat: "base_skill_buff_ailment_threshold_+%_final_to_apply",
+        gems: &["Dread Banner"],
+        map: |v| vec![banner_aura(Mod::num("AilmentThreshold", ModKind::More, v))],
+    },
+    // The 12 Glory skills 0.5.5: "Requires N Glory".
+    NativeStat {
+        stat: "active_skill_requires_X_glory",
+        gems: &[
+            "Spear of Solaris", "Ancestral Cry", "Defiance Banner", "Dread Banner", "Hammer of the Gods", "Walking Calamity", "War Banner",
+            "Apocalypse", "Archon of Chayula", "Skyfall", "Starborn Onslaught", "Zerphi's Infamy",
+        ],
+        map: |v| vec![skill_data(GLORY_KEY, v)],
+    },
+    // Glory generation itself ("Attack Hits generate 1 Glory") is runtime state.
+    NativeStat { stat: "active_skill_generates_mp_%_glory_per_attack_hit", gems: &["War Banner", "Dread Banner", "Defiance Banner"], map: acknowledged },
+    NativeStat {
+        stat: "active_skill_can_generate_glory_even_if_an_instance_of_this_skill_is_active",
+        gems: &["War Banner", "Dread Banner", "Defiance Banner"],
+        map: acknowledged,
+    },
+];
+
+/// `GloryRequired` when the main skill is a Glory skill.
+// @spec CAP-06#6.5
+pub fn outputs(off: &mut Off<'_, '_>) {
+    if let Some(g) = off.sd(GLORY_KEY) {
+        off.o[0].set("GloryRequired", g);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @spec CAP-06#6.5
+    #[test]
+    fn banner_aura_stats_are_gated_on_the_planted_banner() {
+        for n in &STATS[..3] {
+            let m = &(n.map)(10.0)[0];
+            assert_eq!(m.tags[0].str("var"), Some("BannerPlanted"), "{}", n.stat);
+            assert_eq!(m.tags[1].kind, Some(TagKind::GlobalEffect));
+        }
+    }
+}

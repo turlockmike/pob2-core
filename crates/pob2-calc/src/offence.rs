@@ -792,6 +792,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     crate::mechanics::chains_and_area::chains(off, &scfg);
     crate::mechanics::chains_and_area::area_of_effect(off, &scfg);
     crate::mechanics::poe2_stats::slam_aftershocks(off, &scfg);
+    crate::mechanics::skill_pre_damage(off, &scfg);
     run_hooks(off, "preDamageFunc");
     corpse_explosion(off);
 
