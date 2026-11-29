@@ -21,6 +21,8 @@ pub mod rules;
 pub mod template;
 
 pub use db::{kind_bit, source_prefix, ActorCtx, GemInfo, HighPrecisionMods, ItemInfo, ModDB, QueryConfig, ReadEntry, ReadTrace, TabulateRow};
+#[cfg(feature = "profile-counters")]
+pub use db::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use flags::{KeywordFlags, ModFlags};
 pub use lit::{Lit, LitTable};
 pub use model::{Conversion, ListPayload, Mod, ModKind, ModValue, PayloadKind, Source, SourceId, SourceKind, SourceTable, Tag, TagKind};

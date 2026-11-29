@@ -26,6 +26,8 @@ impl<'p> ModDB<'p> {
     /// `AddMod`.
     // @spec CAP-03#5
     pub fn add_mod(&mut self, m: Mod) {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_ADD_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         match self.mods.get_mut(m.name.as_str()) {
             Some(bucket) => Arc::make_mut(bucket).push(m),
             None => {

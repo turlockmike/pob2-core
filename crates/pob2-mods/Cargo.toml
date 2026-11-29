@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+profile-counters = []
+
 [dependencies]
 pob2-data.workspace = true
 postcard.workspace = true

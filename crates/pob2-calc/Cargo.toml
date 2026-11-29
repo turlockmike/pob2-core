@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+profile-counters = ["pob2-mods/profile-counters"]
+
 [dependencies]
 pob2-data.workspace = true
 pob2-model.workspace = true
