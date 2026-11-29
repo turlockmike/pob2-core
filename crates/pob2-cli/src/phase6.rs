@@ -794,3 +794,138 @@ fn engine_kind(k: UpgradeKind) -> csweep::UpgradeKind {
 fn kind_name(k: UpgradeKind) -> &'static str {
     engine_kind(k).as_str()
 }
+
+// ---- Phase 10: combo / optimize (CAP-08 §6.10, CAP-09 §14) ------------------------------------
+
+/// Engine combo options from `combo` params (DSL text is parsed here; `combo.apl_parse` → bad_args).
+// @spec CAP-08#6.10, CAP-11#7.2
+pub(crate) fn combo_options(p: &ComboParams, threads: usize) -> Result<pob2_calc::ComboOptions, ErrorObject> {
+    let apl = match &p.apl {
+        None => None,
+        Some(AplSpec::Text(t)) => Some(pob2_calc::parse_apl(t).map_err(overlay_error)?),
+        Some(AplSpec::Rules(r)) => Some(serde_json::from_value(serde_json::to_value(r).unwrap_or_default()).map_err(|e| ErrorObject::bad_args(format!("combo: invalid apl rule: {e}")))?),
+    };
+    let d = pob2_calc::ComboOptions::default();
+    Ok(pob2_calc::ComboOptions { window: p.window.unwrap_or(d.window), burst_window: p.burst_window.unwrap_or(d.burst_window), apl, prebuff: p.prebuff.unwrap_or(false), ammo_switch: p.ammo_switch.unwrap_or(false), threads })
+}
+
+/// The engine combo result as the wire report (same serde shape; `timeline: false` drops events).
+// @spec CAP-08#6.10, CAP-11#7.2
+pub(crate) fn combo_report(r: &pob2_calc::ComboResult, timeline: bool) -> ComboReport {
+    let mut rep: ComboReport = serde_json::from_value(serde_json::to_value(r).unwrap_or_default()).unwrap_or_default();
+    if !timeline {
+        rep.timeline.clear();
+    }
+    rep
+}
+
+/// Links-solver result as the wire `OptimizeResult` body.
+// @spec CAP-09#14.1, CAP-11#7.2
+pub(crate) fn links_result(r: pob2_calc::LinkResult, edit: impl Fn(&OverlayEdit) -> Edit, flag: impl Fn(&pob2_calc::RedFlag) -> RedFlag) -> OptimizeResult {
+    OptimizeResult {
+        schema: SCHEMA.to_owned(),
+        kind: "links".into(),
+        stat: r.stat.clone(),
+        before: r.before,
+        after: r.after,
+        delta: r.delta,
+        improved: r.improved,
+        edits: r.edits.iter().map(edit).collect(),
+        red_flags: r.red_flags.iter().map(flag).collect(),
+        evaluated: r.evaluated,
+        links: Some(LinksReport {
+            group: r.group,
+            skill: r.skill,
+            slots: r.slots,
+            original: r.original,
+            best: r.best,
+            candidates: r.candidates.into_iter().map(|c| LinkCandidate { name: c.name, gain: c.gain, current: c.current, lineage: c.lineage }).collect(),
+            lineage_elsewhere: r.lineage_elsewhere,
+        }),
+        diagnostics: r.diagnostics,
+        ..Default::default()
+    }
+}
+
+/// Respec-solver result as the wire `OptimizeResult` body.
+// @spec CAP-09#14.2, CAP-11#7.2
+pub(crate) fn respec_result(r: pob2_calc::RespecResult, edit: impl Fn(&OverlayEdit) -> Edit, flag: impl Fn(&pob2_calc::RedFlag) -> RedFlag) -> OptimizeResult {
+    let node = |n: pob2_calc::RespecNode| RespecNode { id: n.id, name: n.name, step: n.step };
+    OptimizeResult {
+        schema: SCHEMA.to_owned(),
+        kind: "respec".into(),
+        stat: r.stat.clone(),
+        before: r.before,
+        after: r.after,
+        delta: r.delta,
+        improved: r.improved,
+        edits: r.edits.iter().map(edit).collect(),
+        red_flags: r.red_flags.iter().map(flag).collect(),
+        evaluated: r.evaluated,
+        respec: Some(RespecReport { points: r.points, removed: r.removed.into_iter().map(node).collect(), added: r.added.into_iter().map(node).collect(), points_before: r.points_before, points_after: r.points_after, connected: r.connected }),
+        diagnostics: r.diagnostics,
+        ..Default::default()
+    }
+}
+
+impl Engine {
+    /// `combo`: Auto-Combo graph + default / custom APL timeline (combo-aware what-if with `edits`).
+    // @spec CAP-08#6.10, CAP-11#7.2
+    pub fn combo(&self, p: &ComboParams, token: &CancelToken) -> Result<ComboResult, ErrorObject> {
+        let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
+        let q = BaseQuery::parse(&p.other)?;
+        let opts = combo_options(p, self.sweep_threads(None))?;
+        let snap = self.base_snapshot(&b, &q, true)?;
+        token.check("combo")?;
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let cat = c.catalog(&self.pack)?;
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let timeline = p.timeline.unwrap_or(true);
+        let (report, whatif) = match p.edits.as_ref().filter(|e| !e.is_empty()) {
+            None => (combo_report(&pob2_calc::evaluate_combo(&eng, &snap, &opts).map_err(overlay_error)?, timeline), None),
+            Some(edits) => {
+                let oe = sessions::overlay_edits(&b.doc, &self.pack, edits)?;
+                let w = pob2_calc::combo_whatif(&eng, &snap, &oe, &opts).map_err(overlay_error)?;
+                let cw = ComboWhatif { edits: edits.clone(), after: combo_report(&w.after, timeline), delta_sustained: w.delta_sustained, delta_burst: w.delta_burst, delta_static: w.delta_static };
+                (combo_report(&w.before, timeline), Some(cw))
+            }
+        };
+        Ok(ComboResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), identity: b.identity.clone(), report, whatif })
+    }
+
+    /// `optimize`: support-gem links (`kind: "links"`) or K-point respec (`kind: "respec"`).
+    // @spec CAP-09#14.1, CAP-09#14.2, CAP-11#7.2
+    pub fn optimize(&self, p: &OptimizeParams, token: &CancelToken) -> Result<OptimizeResult, ErrorObject> {
+        if !OPTIMIZE_KINDS.contains(&p.kind.as_str()) {
+            return Err(ErrorObject::bad_args(format!("optimize: kind must be links or respec, got {:?}", p.kind)));
+        }
+        let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
+        let q = BaseQuery::parse(&p.other)?;
+        let stat = p.stat.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "FullDPS".to_owned());
+        let snap = self.base_snapshot(&b, &q, true)?;
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let cat = c.catalog(&self.pack)?;
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let ctl = SweepControl { cancel: Some(token.flag()), deadline: None, progress: None };
+        let threads = self.sweep_threads(None);
+        let gate = p.gate.unwrap_or(true);
+        let mut r = if p.kind == "links" {
+            let group = match p.group {
+                Some(g) => g,
+                None => calc::summary_main(&b.doc, &q.summary_params())?,
+            };
+            let d = pob2_calc::LinkOptions::default();
+            let o = pob2_calc::LinkOptions { group, stat, beam: p.beam.map_or(d.beam, |v| v as usize), top: p.top.map_or(d.top, |v| v as usize), gate, threads };
+            links_result(pob2_calc::optimize_links(&eng, &snap, &o, &ctl).map_err(overlay_error)?, sdk_edit, sdk_red_flag)
+        } else {
+            let o = pob2_calc::RespecOptions { points: p.points.unwrap_or(2), stat, gate, threads };
+            respec_result(pob2_calc::optimize_respec(&eng, &snap, &o, &ctl).map_err(overlay_error)?, sdk_edit, sdk_red_flag)
+        };
+        token.check("optimize")?;
+        r.pack_hash = Some(self.pack.pack_hash().to_owned());
+        r.identity = b.identity.clone();
+        Ok(r)
+    }
+}
