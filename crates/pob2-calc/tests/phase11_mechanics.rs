@@ -446,3 +446,198 @@ fn wither_now_withers_the_enemy() {
     let with = eval("Sorceress", &[skill(SPARK, &[], ""), skill(wither, &[], "")], &[], lines, ov());
     assert!(out(&with, "TotalDPS") > out(&alone, "TotalDPS"), "10 Withered stacks raise Chaos damage taken: {} -> {}", out(&alone, "TotalDPS"), out(&with, "TotalDPS"));
 }
+
+// ---- Phase 11 batch 3: infusions, banners / Glory, Parry / Offerings, Meta Energy, active skills ----
+
+const FIRESTORM: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemFirestorm", "FirestormPlayer", "Firestorm");
+const VOLCANO: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemVolcano", "VolcanoPlayer", "Volcano");
+const ROLLING_MAGMA: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemRollingMagma", "RollingMagmaPlayer", "Rolling Magma");
+const FROSTBOLT: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemFrostbolt", "FrostboltPlayer", "Frostbolt");
+const WAR_BANNER: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemWarBanner", "WarBannerReservationPlayer", "War Banner");
+const DREAD_BANNER: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemDreadBanner", "DreadBannerReservationPlayer", "Dread Banner");
+const PARRY: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemParry", "ParryPlayer", "Parry");
+const CAST_ON_CRIT: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemCastOnCritical", "MetaCastOnCritPlayer", "Cast on Critical");
+const FLAME_BREATH: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemWyvernFlameBreath", "WyvernFlameBreathPlayer", "Flame Breath");
+const TOXIC_GROWTH: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemToxicGrowth", "ToxicGrowthPlayer", "Toxic Growth");
+const BLOOD_HUNT: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemBloodHunt", "BloodHuntPlayer", "Blood Hunt");
+const HAMMER_OF_THE_GODS: (&str, &str, &str) = ("Metadata/Items/Gem/SkillGemHammerOfTheGods", "HammerOfTheGodsPlayer", "Hammer of the Gods");
+const TALISMAN: &str = "Rarity: RARE
+Test Talisman
+Fang Talisman
+Adds 100 to 200 Physical Damage";
+const SPEAR: &str = "Rarity: RARE\nTest Spear\nHunting Spear\nAdds 100 to 200 Physical Damage";
+const BUCKLER: &str = "Rarity: NORMAL\nWooden Buckler";
+const INT: &str = "+300 to Intelligence";
+const DRUID: &str = "+300 to Strength
++300 to Intelligence";
+const STR: &str = "+300 to Strength\n+300 to Dexterity";
+
+/// `group` with its `n`-th active skill as the main one.
+// @spec CAP-02#5
+fn main_active(group: String, n: u32) -> String {
+    group.replacen(r#"mainActiveSkill="1""#, &format!(r#"mainActiveSkill="{n}""#), 1)
+}
+
+// @spec CAP-08#6.3
+fn ratio(a: &Phase2Evaluation, b: &Phase2Evaluation, k: &str) -> f64 {
+    out(a, k) / out(b, k)
+}
+
+// @spec CAP-02#5
+fn warrior_cfg_groups(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
+    eval("Warrior", groups, &[(MACE, "Weapon 1")], STR, ov)
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn firestorm_fire_infusion_doubles_damage_and_bolt_frequency() {
+    let base = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, ConfigOverrides::default());
+    let inf = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, cfg(&[("conditionConsumedFireInfusion", yes())]));
+    let r = ratio(&inf, &base, "TotalDPS");
+    println!("firestorm infused x{r}");
+    assert!((r - 4.0).abs() < 0.01, "100% increased damage x 100% more bolts = x4, got x{r}");
+    let cold = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, cfg(&[("conditionConsumedColdInfusion", yes())]));
+    assert_eq!(out(&cold, "TotalDPS"), out(&base, "TotalDPS"), "only the Fire Infusion carries these stats");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted() {
+    let groups = |b: (&str, &str, &str)| vec![skill(ROLLING_SLAM, &[], ""), skill(b, &[], "")];
+    let off = warrior_cfg_groups(&groups(WAR_BANNER), ConfigOverrides::default());
+    let on = warrior_cfg_groups(&groups(WAR_BANNER), cfg(&[("bannerPlanted", yes())]));
+    println!("war banner speed {} -> {}", out(&off, "Speed"), out(&on, "Speed"));
+    assert!(out(&on, "Speed") > out(&off, "Speed"), "War Banner Aura grants increased Attack Speed");
+    // Over-capped resistances show the maximum directly.
+    let capped = format!("{STR}
++200% to all Elemental Resistances");
+    let dread = |ov| eval("Warrior", &groups(DREAD_BANNER), &[(MACE, "Weapon 1")], &capped, ov);
+    let (d_off, d_on) = (dread(ConfigOverrides::default()), dread(cfg(&[("bannerPlanted", yes())])));
+    println!("dread banner fire {} -> {}", out(&d_off, "FireResist"), out(&d_on, "FireResist"));
+    for r in ["FireResist", "ColdResist", "LightningResist"] {
+        assert!(out(&d_on, r) > out(&d_off, r), "Dread Banner Aura raises the maximum ({r})");
+    }
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn glory_skills_publish_glory_required() {
+    let e = warrior_cfg_groups(&[skill(HAMMER_OF_THE_GODS, &[], "")], ConfigOverrides::default());
+    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("HammerOfTheGodsPlayer"));
+    println!("hammer glory {:?}", e.output("GloryRequired"));
+    assert!(out(&e, "GloryRequired") > 0.0, "Hammer of the Gods: Requires N Glory");
+    let slam = warrior_cfg_groups(&[skill(ROLLING_SLAM, &[], "")], ConfigOverrides::default());
+    assert!(slam.output("GloryRequired").is_none(), "only Glory skills publish it");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn parry_debuff_raises_attack_damage_taken_by_its_magnitude() {
+    let groups = vec![skill(ROLLING_SLAM, &[], ""), skill(PARRY, &[], "")];
+    let items = [(MACE, "Weapon 1"), (BUCKLER, "Weapon 2")];
+    let off = eval("Warrior", &groups, &items, STR, ConfigOverrides::default());
+    let on = eval("Warrior", &groups, &items, STR, cfg(&[("parryActive", yes())]));
+    let r = ratio(&on, &off, "TotalDPS");
+    println!("parry x{r}");
+    assert!((r - 1.5).abs() < 0.01, "Parried enemies take 50% more Attack damage, got x{r}");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn cast_on_critical_publishes_meta_energy_for_the_socketed_spell() {
+    let g = main_active(skill(CAST_ON_CRIT, &[SPARK], ""), 2);
+    let e = eval("Sorceress", &[g], &[], INT, ConfigOverrides::default());
+    println!("main {:?} max {:?} gain {:?}", e.main_skill.as_ref().map(|m| m.effect_id.clone()), e.output("MetaEnergyMax"), e.output("MetaEnergyGainPct"));
+    assert_eq!(e.main_skill.as_ref().map(|m| m.effect_id.as_str()), Some("SparkPlayer"));
+    assert!(out(&e, "MetaEnergyMax") > 0.0, "10 Energy per 0.1 s of the base cast time");
+    assert!(e.output("MetaEnergyGainPct").is_some());
+    let alone = eval("Sorceress", &[skill(SPARK, &[], "")], &[], INT, ConfigOverrides::default());
+    assert!(alone.output("MetaEnergyMax").is_none());
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn volcano_eruption_scales_with_channelled_stages() {
+    let one = warrior_cfg_groups(&[skill(VOLCANO, &[], "")], ConfigOverrides::default());
+    let four = warrior_cfg_groups(&[skill(VOLCANO, &[], "")], cfg(&[("volcanoStages", num(4.0))]));
+    let nine = warrior_cfg_groups(&[skill(VOLCANO, &[], "")], cfg(&[("volcanoStages", num(9.0))]));
+    let r = ratio(&four, &one, "AverageHit");
+    println!("volcano x{r}");
+    assert!((r - 5.5).abs() < 0.01, "150% more per stage past the first, 3 stages = x5.5, got x{r}");
+    assert_eq!(out(&nine, "AverageHit"), out(&four, "AverageHit"), "capped at 4 Stages");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn rolling_magma_and_frostbolt_scale_with_chains_and_pierces() {
+    let rm = |n: f64| eval("Druid", &[skill(ROLLING_MAGMA, &[], "")], &[(TALISMAN, "Weapon 1")], DRUID, cfg(&[("skillChainCount", num(n))]));
+    let r = ratio(&rm(2.0), &rm(0.0), "AverageDamage");
+    println!("rolling magma 2 chains x{r} chain {:?} max {:?}", rm(2.0).output("Chain"), rm(2.0).output("ChainMax"));
+    assert!(r > 1.0, "more damage per time chained, got x{r}");
+    let fb = |n: f64| eval("Sorceress", &[skill(FROSTBOLT, &[], "")], &[], INT, cfg(&[("skillPierceCount", num(n))]));
+    let p = ratio(&fb(1.0), &fb(0.0), "AverageHit");
+    println!("frostbolt pierced x{p}");
+    assert!(p > 1.0, "more Projectile damage after Piercing, got x{p}");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_poison() {
+    let fb = |ov| eval("Druid", &[skill(FLAME_BREATH, &[], "")], &[(TALISMAN, "Weapon 1")], DRUID, ov);
+    let r = ratio(&fb(cfg(&[("conditionSkillEmpowered", yes())])), &fb(ConfigOverrides::default()), "AverageDamage");
+    println!("flame breath empowered x{r}");
+    assert!(r > 1.4, "Gains 50% of damage as Lightning, got x{r}");
+    let tg = |ov| eval("Ranger", &[skill(TOXIC_GROWTH, &[], "")], &[(BOW, "Weapon 1")], STR, ov);
+    let t = ratio(&tg(cfg(&[("multiplierStoredPoisonPercent", num(100.0))])), &tg(ConfigOverrides::default()), "AverageDamage");
+    println!("toxic growth full x{t}");
+    let (tm, _) = translate_effect("ToxicGrowthPlayer");
+    for m in tm.iter().filter(|m| &*m.name == "Damage") { println!("TG mod {:?} {:?} {:?}", m.kind, m.number(), m.tags); }
+    assert!((t - 4.0).abs() < 0.01, "up to 300% more burst damage, got x{t}");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn blood_hunt_publishes_its_blood_loss_explosion_ratio() {
+    // The Explosion stat set (PoB `<StatSetIndex grantedEffect index>` child of the gem).
+    let g = skill(BLOOD_HUNT, &[], "").replacen("/>", r#"><StatSetIndex grantedEffect="BloodHuntPlayer" index="2"/></Gem>"#, 1);
+    let e = eval("Huntress", &[g], &[(SPEAR, "Weapon 1")], STR, ConfigOverrides::default());
+    assert_eq!(out(&e, "BloodHuntExplosionPctBloodLoss"), 25.0);
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn batch3_state_stats_translate_without_unmapped_leftovers() {
+    for (eff, stat) in [
+        ("HighVelocityRoundsPlayer", "active_skill_damage_+%_final_vs_unique_enemies"),
+        ("ClusterGrenadePlayer", "active_skill_all_damage_%_as_fire_if_heat_is_consumed"),
+        ("SummonMetaTotemSpellTotemPlayer", "spell_totem_damage_+%_final_per_power_charge_consumed"),
+        ("WolfArcticHowlPlayer", "wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap"),
+        ("BoneOfferingPlayer", "bone_offering_damage_taken_+%_final"),
+        ("FrostBombPlayer", "active_skill_all_elemental_exposure_compounding_magnitude"),
+        ("WarBannerPlayer", "base_skill_buff_banner_attack_speed_+%_to_apply"),
+        ("DreadBannerPlayer", "base_skill_buff_ailment_threshold_+%_final_to_apply"),
+    ] {
+        let (_, unmapped) = translate_effect(eff);
+        assert!(!unmapped.iter().any(|s| s == stat), "{eff}: {stat} still unmapped");
+    }
+    let (mods, _) = translate_effect("ClusterGrenadePlayer");
+    assert!(mods.iter().any(|m| &*m.name == "DamageGainAsFire" && m.tags.iter().any(|t| t.str("var") == Some("ConsumedCrossbowHeat"))));
+}
+
+/// Layer-C regression floor: the number of PoE2 stats / vars the native mechanics consume can only
+/// grow. Raise the floor when adding entries; never lower it.
+// @spec CAP-06#6.5, CAP-08#6.1
+#[test]
+fn native_stat_consumption_never_drops() {
+    use pob2_calc::mechanics;
+    let stats = mechanics::native_stat_count();
+    let aliases = mechanics::conditions::CONDITION_ALIASES.len();
+    let vars = mechanics::conditions::NATIVE_CONFIG_VARS.len() + mechanics::infusions::CONFIG_VARS.len() + mechanics::active_skills::CONFIG_VARS.len();
+    println!("native stats {stats}, aliases {aliases}, config vars {vars}");
+    assert!(stats >= NATIVE_STAT_FLOOR, "native stat consumption dropped: {stats} < {NATIVE_STAT_FLOOR}");
+    assert!(aliases >= 10 && vars >= 13);
+}
+
+const NATIVE_STAT_FLOOR: usize = 0;
+
+

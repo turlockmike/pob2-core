@@ -85,7 +85,7 @@ pub const STATS: &[NativeStat] = &[
     NativeStat {
         stat: "active_skill_damage_+%_final_per_time_chained",
         gems: &["Rolling Magma"],
-        map: |v| vec![Mod::num("Damage", ModKind::More, v).with_keywords(KeywordFlags::HIT).tag(Tag::new(TagKind::PerStat).with("stat", "Chain"))],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::PerStat).with("stat", "Chain"))],
     },
     // Volcano 0.5.5: "150% more Eruption damage per additional Stage", "Channelling ends when
     // reaching 4 Stages". The initial Eruption is the skill's hit; stages past the first come from
