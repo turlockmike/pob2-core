@@ -18,7 +18,7 @@ import { createWasmEngine } from '../src/wasm.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 
-const TIMING_KEYS = new Set(['ms', 'wall_ms', 'load_ms', 'boot_ms']);
+const TIMING_KEYS = new Set(['ms', 'wall_ms', 'load_ms', 'boot_ms', 'cold_ms', 'timeline_ms']);
 
 // @spec CAP-11#5.4, CAP-11#10.1
 function resolveWasmPath() {
@@ -153,7 +153,7 @@ test('WASM transport validation, capabilities handshake, batching and error hand
   assert.equal(caps.transport, 'wasm');
   assert.equal(caps.platform.arch, 'wasm32');
   assert.equal(caps.pack_hash, wasm.packHash);
-  for (const feature of ['tree_layout', 'breakdown', 'edit_session', 'export', 'hover_delta', 'heatmap', 'nodepower', 'upgrade']) {
+  for (const feature of ['tree_layout', 'breakdown', 'edit_session', 'export', 'hover_delta', 'heatmap', 'nodepower', 'upgrade', 'combo', 'optimize']) {
     assert.equal(client.hasFeature(feature), true, `missing feature ${feature}`);
   }
   assert.equal(client.hasFeature('subscribe'), false);
@@ -254,6 +254,29 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
       () => client.realism({ scenario: 'bogus' }),
       (err) => err instanceof Pob2Error && err.code === 'bad_args',
     );
+
+    // 3c. Phase 10 Combo/APL (Auto-Combo) + Optimizer (respec K=1) byte-identity
+    assert.ok(wasmCaps.methods.includes('combo') && wasmCaps.features.includes('combo'), 'WASM capabilities must advertise combo');
+    assert.ok(nativeCaps.methods.includes('combo') && nativeCaps.features.includes('combo'), 'native capabilities must advertise combo');
+    assert.ok(wasmCaps.methods.includes('optimize') && wasmCaps.features.includes('optimize'), 'WASM capabilities must advertise optimize');
+    assert.ok(nativeCaps.methods.includes('optimize') && nativeCaps.features.includes('optimize'), 'native capabilities must advertise optimize');
+
+    const comboParams = { main: 4, fulldps_groups: [4, 8], config: { enemyIsBoss: 'Pinnacle' } };
+    const wasmCombo = await client.combo(comboParams);
+    const nativeCombo = await native.call('combo', comboParams);
+    assert.equal(wasmCombo.apl_source, 'auto');
+    assert.ok(wasmCombo.sustained_dps > 0, 'combo sustained_dps must be positive');
+    assert.ok(Array.isArray(wasmCombo.skills) && wasmCombo.skills.length > 0, 'combo skills must be populated');
+    assert.ok(Array.isArray(wasmCombo.graph?.edges) && wasmCombo.graph.edges.length > 0, 'combo graph edges must be populated');
+    assertByteIdentical('combo(auto)', wasmCombo, nativeCombo);
+
+    const optRespecParams = { kind: 'respec', points: 1, stat: 'Life', main: 4, fulldps_groups: [4, 8], config: { enemyIsBoss: 'Pinnacle' } };
+    const wasmOptRespec = await client.optimize(optRespecParams);
+    const nativeOptRespec = await native.call('optimize', optRespecParams);
+    assert.equal(wasmOptRespec.kind, 'respec');
+    assert.equal(wasmOptRespec.respec?.connected, true);
+    assert.equal(wasmOptRespec.respec?.points_before, wasmOptRespec.respec?.points_after);
+    assertByteIdentical('optimize(respec K=1)', wasmOptRespec, nativeOptRespec);
 
     // 4. tree_layout & tree_state
     const wasmLayout = await client.treeLayout('0_5');

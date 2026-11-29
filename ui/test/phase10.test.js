@@ -262,8 +262,48 @@ for (const transport of ['http', 'ws']) {
       const applied = await app.applySessionEdits(client, sess, respecView.rows[0].edits);
       assert.equal(applied.revision, 1);
 
+      // Real Rust wire shape compatibility for comboView & optimizerView
+      const rustCombo = app.comboView({
+        apl_source: 'auto', apl_text: 'cast "Frost Bomb"\ncast "Spark"', window: 30,
+        sustained_dps: 120000, burst_dps: 180000,
+        states: [{ id: 'exposure', uptime: 0.85 }],
+        graph: {
+          nodes: [{ id: 'skill:5:1', label: 'Frost Bomb' }, { id: 'state:exposure', label: 'Exposure' }],
+          edges: [{ from: 'skill:5:1', to: 'state:exposure', kind: 'applies', dps: 52000 }],
+        },
+        skills: [{ name: 'Spark', roles: ['consumer'], direct_dps: 90000, enabled_dps: 1000, actor_dps: 91000, action_share: 0.72, casts: 42 }],
+      });
+      assert.equal(rustCombo.mode, 'auto');
+      assert.equal(rustCombo.duration.raw, 30);
+      assert.equal(rustCombo.edges[0].producer, 'Frost Bomb');
+      assert.equal(rustCombo.edges[0].consumer, 'Exposure');
+      assert.equal(rustCombo.edges[0].uptime.raw, 0.85);
+      assert.equal(rustCombo.attribution[0].skill, 'Spark');
+      assert.equal(rustCombo.attribution[0].directDps.raw, 90000);
+
+      const rustLinks = app.optimizerView({
+        kind: 'links', stat: 'FullDPS', before: 100000, after: 125000, delta: 25000, improved: true, evaluated: 34,
+        edits: [{ kind: 'add_support', group: 4, gem: 'Concentrated Effect' }], red_flags: [],
+        links: { group: 4, skill: 'Spark', slots: [2, 3, 4], original: ['A', 'B', 'C'], best: ['A', 'Concentrated Effect', 'C'], candidates: [{ name: 'Concentrated Effect', gain: 25000, current: false, lineage: false }] },
+      });
+      assert.equal(rustLinks.kind, 'links');
+      assert.equal(rustLinks.evals.raw, 34);
+      assert.equal(rustLinks.rows[0].value.raw, 25000);
+      assert.equal(rustLinks.rows[0].edits.length, 1);
+
+      const rustRespec = app.optimizerView({
+        kind: 'respec', stat: 'Life', before: 3000, after: 3250, delta: 250, improved: true, evaluated: 90,
+        edits: [{ kind: 'remove_nodes', ids: [11] }, { kind: 'add_nodes', ids: [13] }], red_flags: [],
+        respec: { points: 2, removed: [{ id: 11, name: 'Travel', step: -10 }], added: [{ id: 13, name: 'Life Notable', step: 260 }], points_before: 95, points_after: 95, connected: true },
+      });
+      assert.equal(rustRespec.kind, 'respec');
+      assert.equal(rustRespec.budget.raw, 2);
+      assert.equal(rustRespec.rows[0].value.raw, 250);
+      assert.equal(rustRespec.rows[0].pointsChanged.raw, 2);
+
       // Local bad_args validation
       await assert.rejects(() => client.optimize({ kind: 'respec', budget: 0 }), (e) => e.code === 'bad_args');
+      await assert.rejects(() => client.optimize({ kind: 'respec', points: 0 }), (e) => e.code === 'bad_args');
     });
   });
 }

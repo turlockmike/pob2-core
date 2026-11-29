@@ -583,9 +583,9 @@ pub fn parse_apl(text: &str) -> Result<Vec<AplRule>, Diagnostic> {
             None => (line, None),
         };
         if let Some(c) = &cond {
-            parse_cond(c).map_err(&bad)?;
+            parse_cond(c).map_err(bad)?;
         }
-        let toks = lex(head).map_err(&bad)?;
+        let toks = lex(head).map_err(bad)?;
         let mut it = toks.into_iter().peekable();
         let verb = match it.next() {
             Some(Tok::Ident(v)) => v,
@@ -1402,7 +1402,7 @@ fn compile_apl(rules: &[AplRule], skills: &[ComboSkill]) -> Result<Vec<Compiled>
             AplAction::Wait(s) => return Err(bad(format!("wait {s}: seconds must be > 0"))),
         };
         let cond = match &r.cond {
-            Some(c) if !c.trim().is_empty() => Some(parse_cond(c).map_err(&bad)?),
+            Some(c) if !c.trim().is_empty() => Some(parse_cond(c).map_err(bad)?),
             _ => None,
         };
         let mut consts = Vec::new();
