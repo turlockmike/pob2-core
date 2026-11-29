@@ -121,6 +121,16 @@ Because PoE2 builds rely heavily on cross-skill synergies rather than scaling a 
 4. **Combo Outputs & What-If Attribution:** Produces **Sustained Rotation DPS**, **Burst Window DPS**, per-skill uptime / action-time share, **Combo Attribution** (*direct DPS* vs. *enabled DPS contributed to other skills/actors*), and **Combo-Aware What-Ifs** (so swapping a gem, passive, or item on a setup skill like *Frost Bomb* reports its true net combo DPS delta).
 5. **Parity Guardrail:** Static PoB2 evaluation (§6.1–§6.6) remains the default mode for all PoB2 oracle parity gates (Phases 0–8); Combo/APL mode is explicitly requested via CLI/SDK/UI and carries full provenance breakdowns.
 
+### 6.11 PoE2-Native Realism Layer — Hit Geometry, Sustained Resources & 4-Profile Survival Matrix (Phase 10)
+Complementing PoB2 parity (§6.1–§6.6) and the Combo/APL engine (§6.10), see [POE2-BEYOND-POB-AUDIT.md](../../POE2-BEYOND-POB-AUDIT.md) for exact `0.5.5` formulas:
+1. **Hit Geometry & Cumulative Ailments:** Explicit `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`) and `HitGeometry` for behavior-changing supports (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell* echoes), plus cumulative **Flammability** buildup (`TimeToIgnite` & fight-window uptime), PoE2 **Light Stun** (`min 15%`, `ratioScale 58`), poise escalation cycles, and Bleed `TimeToStripES`.
+2. **Resource Economy & Remnants:** Reconciles `ManaPerSecondCost` / Life costs against total recovery including `0.5.5` **Mana Remnants** (`281` Mana, `2.0 s` crit ICD / `25%` kill, `2×` Overflow), **Life Remnants**, **Remnants of Kalguur** (Runic Ward), and boss flask charge generation; outputs `NetManaRate`, `TimeToOOM`, `SustainableDPS`, and the `resource_deficit` Red Flag.
+3. **4-Profile PoE2 Survival Matrix:** Deterministic (`< 0.5 ms`) survivability decomposition replacing reliance on a single PoB1 `TotalEHP` scalar:
+   - **`RedFlashSlam`:** `Evasion = 0%`, `Block = 0%`, dual-bound Deflect (`GuaranteedMaxHit` vs `DeflectedMaxHit` + `OneShotRisk`), Armour collapse, exact `0.5` pool stack.
+   - **`PackSwarm`:** Entropy hit rate, Block/Deflect/Armour mitigation, exact **ES Recharge Interruption** (`Δt_hit < 4.0 s` → `ESRecharge = 0/s` vs uninterruptible `5%/s` Runic Ward), and 99th-percentile 1-second burst risk.
+   - **`SustainedDoT`:** Zero hit avoidance; split across Ele Ground (`1×` ES), Non-Poison Chaos (`2×` ES), Poison (`100%` ES bypass), and Bleed (`1×` moving on players / `2×` Aggravated).
+   - **`PinnacleBossCycle`:** Chip + degen + periodic Red-Flash Slams every `T_slam` (4 s / 6 s) → `BossCycleStable`, `SlamRecoveryTime_s`, and `SurvivableSlamsInRow`.
+
 ## 7. Edge cases
 - Builds with no main skill evaluate the default unarmed attack; Full DPS = 0 with no groups flagged.
 - moonlaif `FullDPS` spans groups {4, 8} (spectres) whose IL actors feed the best ignite; the larger IL value wins, not the sum.

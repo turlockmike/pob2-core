@@ -43,6 +43,14 @@ Alongside **Static PoB2 Mode** (the default for Phases 0–8 oracle parity), `po
 - **Custom APLs:** Lets players and AI agents author, share, and prove their own deterministic **Action Priority Lists** (priority-ordered `skill if <condition>` rules over cooldowns, debuff/buff timers, charges/infusions/seals/broken-armour/combo states, and weapon sets) evaluated analytically over a bounded combat window using our fast CAP-09 `BaseSnapshot` + `Overlay` engine.
 - **True Combo Attribution & What-Ifs:** Reports **Sustained Rotation DPS**, **Burst Window DPS**, action-time budget & uptime, and **per-skill combo attribution** (*direct DPS* vs. *enabled DPS contributed to other skills/minions*), so upgrading a support gem on *Frost Bomb* or *Pain Offering* reflects its true net combo gain across the whole build.
 
+### 3.2 Beyond-PoB1 PoE2-Native Realism Layer (Phase 10)
+
+Guided by our verified `0.5.5` game-data audit ([POE2-BEYOND-POB-AUDIT.md](POE2-BEYOND-POB-AUDIT.md)), Phase 10 layers four deterministic PoE2-native models on top of Static PoB2 parity (zero Monte Carlo RNG, zero PoB1 baggage):
+
+- **Hit Geometry & True Ailment Buildup:** Data-driven `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`) + `HitGeometry` (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell* echoes), plus cumulative **Flammability** (`TimeToIgnite`), **Light Stun** (`min 15%`, `ratioScale 58`, `+50%` melee/phys), poise escalation cycles, and Bleed ES-blocking (`TimeToStripES`).
+- **True Cadence & Resource Economy:** Unified `SkillCadenceSpec` (Crossbow reload + `300 ms` ammo-switch, cooldown charges, optimal channel release stage, Combo counters) paired with analytical **Time-to-OOM**, **Sustainable DPS**, `resource_deficit` Red Flag, and `0.5.5` Remnants (**Mana Remnants**, **Life Remnants**, **Remnants of Kalguur**, *Meditate* ES overflow).
+- **4-Profile PoE2 Survival Matrix (Replacing Single-Scalar PoB1 `TotalEHP`):** Deterministic `< 0.5 ms` evaluation across **(1) `RedFlashSlam`** (`Evasion = Block = 0%`, dual-bound Deflect, Armour collapse), **(2) `PackSwarm`** (entropy hit rate, **ES recharge interruption** whenever `Δt_hit < 4.0 s` vs uninterruptible `5%/s` Runic Ward, 99th-percentile 1-second burst), **(3) `SustainedDoT`** (Ele `1×` ES, Chaos `2×` ES, Poison `100%` ES bypass, Bleed), and **(4) `PinnacleBossCycle`** (chip + degen + periodic red-flash slams → 2-slam recovery stability).
+
 ## 4. Performance Targets (4-Core Intel N150, Full Endgame Build)
 
 | Operation | Legacy Lua PoB2 (v0) | Rust Target |
