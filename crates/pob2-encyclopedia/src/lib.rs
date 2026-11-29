@@ -596,10 +596,15 @@ mod tests {
     fn engine_stats_exist_in_pob2_calc() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pob2-calc/src");
         let mut src = String::new();
-        for f in std::fs::read_dir(&dir).expect("pob2-calc/src") {
-            let p = f.unwrap().path();
-            if p.extension().is_some_and(|x| x == "rs") {
-                src.push_str(&std::fs::read_to_string(p).unwrap());
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for f in std::fs::read_dir(&d).expect("pob2-calc/src") {
+                let p = f.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    src.push_str(&std::fs::read_to_string(p).unwrap());
+                }
             }
         }
         let missing: Vec<String> = Encyclopedia::builtin()

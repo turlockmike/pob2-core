@@ -16,6 +16,7 @@ flowchart TD
         tree["pob2-tree<br/>Passive graph, Weapon Sets, pathing, jewels"]
         calc["pob2-calc<br/>Offence, Defence/EHP, Minions, FullDPS, WhatIf, Realism & Combo"]
         sdk["pob2-sdk<br/>Typed JSON-RPC/SDK contracts & JSON Schema"]
+        runtime["pob2-runtime<br/>Shared wasm32-safe RPC engine, sessions, search & dispatch"]
 
         data --> model
         data --> mods
@@ -31,17 +32,17 @@ flowchart TD
         mods --> sdk
         tree --> sdk
         encyc --> sdk
+        calc --> runtime
+        sdk --> runtime
     end
 
     subgraph Adapters["Runtime Adapters & UIs"]
-        cli["pob2-cli (pob2)<br/>CLI, JSON-RPC server (stdio/IPC/HTTP+WS), embedded UI"]
-        wasm["pob2-wasm<br/>wasm32-unknown-unknown C-ABI & JS/TS engine"]
+        cli["pob2-cli (pob2)<br/>CLI, transports (stdio/IPC/HTTP+WS), pack discovery, embedded UI"]
+        wasm["pob2-wasm<br/>Thin wasm32-unknown-unknown C-ABI wrapper over pob2-runtime"]
         redux["pob-redux (external Tauri 2 + Svelte 5)<br/>Desktop UI over pob2-sdk"]
 
-        calc --> cli
-        sdk --> cli
-        calc --> wasm
-        sdk --> wasm
+        runtime --> cli
+        runtime --> wasm
         sdk -.-> redux
         cli -.-> redux
     end
@@ -66,11 +67,9 @@ flowchart TD
 
 | Layer | Crates | Role |
 |---|---|---|
-| **Core (zero-IO)** | `pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk` | All domain types, math, modifier algebra, passive tree, simulation, snapshots/sweeps, and typed wire contracts. No filesystem, socket, or platform-specific `libm` calls. |
-| **Runtime / Adapters** | `pob2-cli`, `pob2-wasm`, `@pob2/sdk` (`sdk/ts`), `ui/`, `pob-redux` | Pack discovery, edit sessions, transports (CLI, stdio, Unix socket / Windows named pipe, loopback HTTP+WebSocket, WASM), and browser/desktop UIs consuming only `pob2-sdk`. |
+| **Core (zero-IO)** | `pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk`, `pob2-runtime` | All domain types, math, modifier algebra, passive tree, simulation, snapshots/sweeps, typed wire contracts, and the shared `wasm32`-safe RPC engine (`calc`, `sessions`, `search`, `phase6`, `server`, `engine`). No network, C dependencies, or platform-specific `libm` calls (and zero filesystem/`Instant::now()` calls on `wasm32`). |
+| **Runtime / Adapters** | `pob2-cli`, `pob2-wasm`, `@pob2/sdk` (`sdk/ts`), `ui/`, `pob-redux` | Thin transport shells over `pob2-runtime`: pack discovery and transports (CLI, stdio, Unix socket / Windows named pipe, loopback HTTP+WebSocket), linear-memory `wasm32` C-ABI, and browser/desktop UIs consuming only `pob2-sdk`. Native and WASM stay byte-identical by construction. |
 | **Offline Tools** | `pob2-pack`, `pob2-ggpk`, `pob2-parity`, `pob2-trace` | Build single-file `.pack` bundles directly from PoE2 client files or IR, verify bit-exact parity against the offline Lua oracle, and enforce `@spec` traceability. |
-
-> **Phase 11 Note:** Shared session/dispatch glue currently mirrored between `pob2-cli` and `pob2-wasm` is slated for consolidation into a shared `pob2-runtime` crate without changing wire contracts.
 
 ## 2. Two Evaluation Modes: Static PoB2 Parity vs. PoE2-Native Realism & Combo
 
@@ -109,7 +108,7 @@ All code in this repository is bound by three non-negotiable constraints from [D
 
 ```text
 pob2-core/
-├── Cargo.toml                         # Workspace root (13 crates)
+├── Cargo.toml                         # Workspace root (14 crates)
 ├── CONTRIBUTING.md                    # Build/test guide & 0.5.5 mechanic authoring workflow
 ├── docs/
 │   ├── ARCHITECTURE.md                # This document
@@ -140,13 +139,25 @@ pob2-core/
 │   │   │   │   ├── mod.rs
 │   │   │   │   ├── chains_and_area.rs # ChainCountMax/ChainRemaining, AreaOfEffectRadius
 │   │   │   │   └── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
-│   │   │   ├── snapshot.rs, overlay.rs, sweep.rs, breakdown.rs
+│   │   │   ├── snapshot.rs, breakdown.rs
+│   │   │   ├── overlay/               # CAP-09 what-if overlays, 5-Dimension Scorecard & Red Flags
+│   │   │   │   ├── mod.rs
+│   │   │   │   ├── edits.rs           # OverlayEdit wire parsing, validation, Plan & BuildDoc cloning
+│   │   │   │   ├── scorecard.rs       # StatSelector, offence_defence, Scorecard & RedFlags
+│   │   │   │   └── eval.rs            # OverlayEval cached fast paths, whatif & debug_verify
+│   │   │   ├── sweep/                 # CAP-09 parallel deterministic tree & upgrade sweeps
+│   │   │   │   ├── mod.rs             # SweepControl, par_run, wire types & JSON formatters
+│   │   │   │   ├── candidates.rs      # PoB modKey, Patch-0002 cache keys, sharding & selection
+│   │   │   │   ├── node_power.rs      # StatPlan, node_power, node_power_multi & heatmap scale
+│   │   │   │   ├── power_report.rs    # path_target, power_report, path_power & path_steps
+│   │   │   │   └── upgrade.rs         # anoint / support / item / rune / config upgrade sweeps
 │   │   │   └── combo.rs, geometry.rs, resources.rs, survival.rs, realism.rs, optimize.rs
 │   │   └── tests/                     # Phase 1..11 integration, coverage, & innate-slot tests
 │   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
-│   ├── pob2-cli/                      # `pob2` binary: CLI, JSON-RPC server, `pob2 ui`
-│   ├── pob2-wasm/                     # `wasm32` C-ABI & JS/TS bindings
+│   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine, calc, sessions, search, server & clock
+│   ├── pob2-cli/                      # `pob2` binary: CLI, transports (stdio/IPC/HTTP+WS), `pob2 ui`
+│   ├── pob2-wasm/                     # Thin `wasm32` C-ABI wrapper over `pob2-runtime`
 │   ├── pob2-pack/                     # Offline .pack compiler
 │   ├── pob2-ggpk/                     # Direct GGG .ggpk/Bundles2/.datc64/.psg/.csd extractor
 │   ├── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
