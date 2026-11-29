@@ -203,6 +203,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-encyclopedia"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pob2-model"
 version = "0.1.0"
 dependencies = [
