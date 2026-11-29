@@ -209,14 +209,18 @@ impl Engine {
     }
 
     /// Calculation data (parser rules, game data, trees), loaded on first use and shared
-    /// process-wide; `pack` error with `pack.rules_missing` when the rule files are absent.
+    /// process-wide: rules embedded in the pack first, else the JSON files beside it; `pack` error
+    /// with `pack.rules_missing` when neither exists.
     // @spec CAP-11#7.1, CAP-11#10.3, CAP-11#9
     pub fn calc(&self) -> Result<Arc<CalcData>, ErrorObject> {
+        if self.pack.has_embedded_rules() {
+            return CalcData::shared(&self.pack, None);
+        }
         let dir = self.rules_dir.as_deref().ok_or_else(|| {
             let searched: Vec<String> = calc::rules_candidates(self.opts.pack_path.as_deref().map(std::path::Path::new)).iter().map(|p| p.display().to_string()).collect();
-            calc::rules_error(format!("{} not found beside the pack (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
+            calc::rules_error(format!("{} not embedded in the pack and not found beside it (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
         })?;
-        CalcData::shared(&self.pack, dir)
+        CalcData::shared(&self.pack, Some(dir))
     }
 
     /// Start loading the calculation data and the latest tree on a background thread so the first

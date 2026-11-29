@@ -35,9 +35,23 @@ pub fn rules_error(msg: String) -> ErrorObject {
 }
 
 impl CalcData {
-    /// Load parser rules and config rules from in-memory JSON bytes for `pack` (zero filesystem).
-    // @spec CAP-11#5.4, CAP-03#6.1, CAP-10#9
-    pub fn from_bytes(pack: &Pack, parser_rules: &[u8], config_rules: &[u8]) -> Result<CalcData, ErrorObject> {
+    /// Load parser rules and config rules for `pack` (zero filesystem): an empty slice means
+    /// "use the copy embedded in the pack" (schema 2 single-file pack); non-empty host bytes
+    /// are used as given (older packs, or an explicit override).
+    // @spec CAP-11#5.4, CAP-03#6.1, CAP-10#9, CAP-01#6
+    pub fn from_bytes<'a>(pack: &'a Pack, parser_rules: &'a [u8], config_rules: &'a [u8]) -> Result<CalcData, ErrorObject> {
+        let pick = |host: &'a [u8], name: &str, embedded: Result<Option<&'a [u8]>, pob2_data::PackError>| -> Result<&'a [u8], ErrorObject> {
+            if !host.is_empty() {
+                return Ok(host);
+            }
+            match embedded {
+                Ok(Some(b)) => Ok(b),
+                Ok(None) => Err(rules_error(format!("{name}: no bytes given and the Data Pack does not embed it"))),
+                Err(e) => Err(rules_error(format!("embedded {name}: {e}"))),
+            }
+        };
+        let parser_rules = pick(parser_rules, "parser-rules.json", if parser_rules.is_empty() { pack.embedded_parser_rules() } else { Ok(None) })?;
+        let config_rules = pick(config_rules, "config-rules.json", if config_rules.is_empty() { pack.embedded_config_rules() } else { Ok(None) })?;
         let parser = ModParser::from_rules_json(parser_rules).map_err(|e| rules_error(format!("parser-rules.json: {e:?}")))?;
         let game = GameData::from_pack(pack)
             .and_then(|g| g.with_config_rules(config_rules))

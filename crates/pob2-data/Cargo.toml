@@ -17,4 +17,6 @@ serde_json.workspace = true
 postcard.workspace = true
 sha2.workspace = true
 libm.workspace = true
+# Pure-Rust raw deflate (miniz_oxide backend) for the embedded rule sections; wasm32-safe.
+flate2.workspace = true
 schemars = { workspace = true, optional = true }

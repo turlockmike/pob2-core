@@ -24,7 +24,7 @@ stderr. Exit 0 = green and schema-valid; 1 = red; 2 = usage or setup error.
 Phases: 0 = structural queries (info, groups). 1 = Phase 0 plus every gating entry's
 <id>.phase1.oracle.json probe and every adversarial variant (default: adversarial/ beside the
 corpus, when present) evaluated end to end: player pools / defence, tree, equipment. Phase 1
-loads parser-rules.json / config-rules.json from beside the pack. 2 = Phase 1 plus the main-skill
+loads parser-rules.json / config-rules.json from the pack (schema 2) or from beside it. 2 = Phase 1 plus the main-skill
 offence / ailment outputs of every Phase 2 oracle build (corpus <id>.phase2.oracle.json snapshots and
 the --adversarial2 file, default adversarial/ beside the corpus) for every variant and evaluated group,
 at float rel 1e-9 (equal = exact), with a determinism check of their canonical facts. 3 = Phase 2
