@@ -470,9 +470,13 @@ fn stdio_server_phase0_session() {
     for f in ["breakdown", "edit_session", "export"] {
         assert!(c["features"].as_array().unwrap().iter().any(|x| x == f), "feature {f}");
     }
-    for m in ["whatif", "nodepower", "set_config"] {
-        assert!(!methods.contains(&m), "{m} is not served yet");
+    for m in ["whatif", "hover_delta", "search", "subscribe"] {
+        assert!(methods.contains(&m), "{m} (Phase 6)");
     }
+    for m in ["nodepower", "heatmap", "upgrade"] {
+        assert!(methods.contains(&m), "{m} (Phase 6 sweeps)");
+    }
+    assert!(!methods.contains(&"set_config"), "set_config is not served yet");
     assert_eq!(result(&s.call(json!({ "id": 2, "method": "hello" })))["protocol"], "pob2-rpc/1");
     let ping = s.call(json!({ "id": 3, "method": "ping" }));
     assert_eq!(result(&ping)["pong"], true);
@@ -538,7 +542,8 @@ fn stdio_server_phase0_session() {
     assert_eq!(result(&cs)["options"][0]["var"], "enemyIsBoss");
     let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "0_5" } }));
     assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
-    assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "whatif" }))), "unsupported");
+    assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "nodepower", "params": { "build": "b99" } }))), "not_found", "nodepower is served");
+    assert_eq!(err_code(&s.call(json!({ "id": 212, "method": "whatif" }))), "bad_args", "whatif is served: no edits is bad_args");
     assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open", "params": { "build": "b99" } }))), "not_found");
     assert_eq!(err_code(&s.call(json!({ "id": 23, "method": "frobnicate" }))), "no_method");
     s.send_raw("this is not json\n");
@@ -686,7 +691,7 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     ws.close().unwrap();
     let mut ws = client::ws_connect(addr, &format!("/ws?token={token}"), &[("Origin", &same)]).unwrap().unwrap();
     let r = ws.call(&json!([
-        { "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }, { "id": 81, "method": "whatif" }, { "id": 82, "method": "nodepower" },
+        { "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }, { "id": 81, "method": "whatif" }, { "id": 82, "method": "nodepower", "params": { "build": "b99" } },
         { "id": 83, "method": "evaluate", "params": { "main": "frost", "preset": "mapping" } }
     ])).unwrap();
     // Phase 2: `evaluate` on the shared build (Frost Bomb, mapping preset).
@@ -695,9 +700,9 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     // Phase 1: `summary` is served on the shared moonlaif build.
     let player = &result(&r[1])["player"];
     assert_eq!((player["Life"].as_f64(), player["EnergyShield"].as_f64(), player["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)), "{player}");
-    // Later-phase methods stay `unsupported`.
-    assert_eq!(err_code(&r[2]), "unsupported");
-    assert_eq!(err_code(&r[3]), "unsupported");
+    // `whatif` and the sweeps are served (no edits ⇒ bad_args; unknown build ⇒ not_found).
+    assert_eq!(err_code(&r[2]), "bad_args");
+    assert_eq!(err_code(&r[3]), "not_found");
     // Large frame (>64 KiB, 8-byte length form) round-trips.
     let l = ws.call(&json!({ "id": 9, "method": "load", "params": { "json": moonlaif(), "name": "again" } })).unwrap();
     assert_eq!(l["result"]["build_id"], "b2");
@@ -760,7 +765,8 @@ fn unix_socket_mode_stale_in_use_and_cleanup() {
     };
     assert_eq!(call(json!({ "id": 1, "method": "capabilities" }))["result"]["transport"], "unix-socket");
     assert_eq!(call(json!({ "id": 2, "method": "load", "params": { "json": moonlaif() } }))["result"]["class"], "Witch");
-    assert_eq!(err_code(&call(json!({ "id": 3, "method": "whatif" }))), "unsupported");
+    assert_eq!(err_code(&call(json!({ "id": 3, "method": "nodepower", "params": { "build": "b99" } }))), "not_found");
+    assert_eq!(err_code(&call(json!({ "id": 4, "method": "whatif" }))), "bad_args");
 
     // SIGTERM ⇒ graceful shutdown, endpoint removed.
     let st = Command::new("kill").args(["-TERM", &s.child.id().to_string()]).status().unwrap();
@@ -856,7 +862,7 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 12);
+    assert_eq!(v["passed"], 13);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
     assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
     let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");

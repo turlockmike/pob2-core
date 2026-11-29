@@ -12,23 +12,28 @@
 //! takes the maximum above 1. The totals then add the best ailments, Decay and Full DoT under
 //! `DotDpsCap`, Impale, and culling.
 //!
-//! Each pass is an independent [`evaluate_build_phase2`] call over read-only shared state, so
+//! Each pass is an independent call ([`crate::phase2::evaluate_build_phase2`]) over read-only shared state, so
 //! passes may run on several threads (`std::thread::scope`); they always merge in active-skill
 //! list order, which makes the result bit-identical for any thread count (§6.8).
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::BuildDoc;
 use pob2_mods::{ModParser, QueryConfig};
+use pob2_tree::EffectiveTree;
 
 use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::gem::SkillCatalog;
 use crate::perform::{evaluate_env, init_env};
 use crate::phase1::{BuildOptions, TreeData};
-use crate::phase2::{evaluate_build_phase2, set_inputs, skill_options, Phase2Evaluation, Phase2Options};
+use crate::phase2::{run_phase2, set_inputs, skill_options, Phase2Evaluation, Phase2Options};
+use crate::snapshot::TreeEdit;
 use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions};
+use crate::equipment::EquipmentState;
+use crate::tree::TreeInput;
 use crate::CAP08;
 
 /// `data.misc.DotDpsCap` (2^31 / 60, rounded down): the ceiling of the combined DoT DPS; used
@@ -117,6 +122,15 @@ pub struct FullDpsResult {
     pub impale_dps: f64,
     pub decay_dps: f64,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl FullDpsResult {
+    /// `true` when this Full DPS evaluation produced any row (matching PoB `Calcs.lua`
+    /// `#fullDPS.skills > 0`: actor rows, best ailments, impale, decay, DoT or culling).
+    // @spec CAP-08#6.6, CAP-09#4
+    pub fn has_rows(&self) -> bool {
+        !self.skills.is_empty() || !self.best_ailments.is_empty() || self.impale_dps > 0.0 || self.decay_dps > 0.0 || self.dot_dps > 0.0 || self.cull_multiplier > 0.0
+    }
 }
 
 /// One actor of a pass (`pass.actors[i]`): its captured outputs and merge parameters.
@@ -286,22 +300,49 @@ pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>) -> (f64, bool) {
 
 /// The initial env's active skill list (`fullEnv.player.activeSkillList`): the skills resolved
 /// in the env of the main group's weapon set (or the forced one), every enabled other-set group
-/// replaced by its skills from the paired env, exactly as [`evaluate_build_phase2`]'s pass 1.
+/// replaced by its skills from the paired env, exactly as [`crate::phase2::evaluate_build_phase2`]'s pass 1.
 // @spec CAP-08#6.6, CAP-06#6.1
 #[allow(clippy::too_many_arguments)]
 pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions) -> Vec<FullDpsSkill> {
+    full_dps_skill_list_edited(pack, game, parser, tree, cat, doc, build, None)
+}
+
+/// [`full_dps_skill_list`] over the what-if tree of `edit`.
+// @spec CAP-08#6.6, CAP-06#6.1, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn full_dps_skill_list_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, edit: Option<&TreeEdit>) -> Vec<FullDpsSkill> {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level);
-    let weapon_set = build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, None)).clamp(1, 2);
-    let (_effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set);
+    let weapon_set = skill_list_weapon_set(doc, build);
+    let (_effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
+    let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
+    let other = || {
+        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
+        (t, e)
+    };
+    full_dps_skill_list_inputs(game, cat, doc, build, &config, weapon_set, &tinput, &equipment, &other).0
+}
+
+/// Weapon set of the Full DPS initial env: the forced one, else the main group's.
+// @spec CAP-08#6.6, CAP-06#6.1
+pub(crate) fn skill_list_weapon_set(doc: &BuildDoc, build: &BuildOptions) -> u8 {
+    build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, None)).clamp(1, 2)
+}
+
+/// [`full_dps_skill_list`] over given weapon-set inputs (`other` yields the other set's, called
+/// only for a paired env); also returns whether the env had a paired other-set env.
+// @spec CAP-08#6.6, CAP-06#6.1, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> (Vec<FullDpsSkill>, bool) {
     let cx = SkillContext { catalog: cat, game };
-    let sopts = skill_options(&Phase2Options { build: build.clone(), main_socket_group: None, main_active_skill: None }, weapon_set, &config);
-    let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &build.perform);
-    let set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
+    let sopts = skill_options(&Phase2Options { build: build.clone(), main_socket_group: None, main_active_skill: None }, weapon_set, config);
+    let env0 = evaluate_env(game, doc, tinput, config, equipment, &build.perform);
+    let set0 = resolve_skills(&cx, doc, equipment, &env0.player, &sopts);
     let other_set = 3 - weapon_set;
-    let paired = set0.has_paired_env().then(|| set_inputs(pack, game, parser, tree, doc, &config, other_set));
-    let env_o = paired.as_ref().map(|(_, t, e)| init_env(game, doc, t, &config, e, &build.perform));
-    let set = match (&paired, &env_o) {
-        (Some((_, _, eq_o)), Some(eo)) => {
+    let has_paired_env = set0.has_paired_env();
+    let paired = has_paired_env.then(other);
+    let env_o = paired.map(|(t, e)| init_env(game, doc, t, config, e, &build.perform));
+    let set = match (paired, &env_o) {
+        (Some((_, eq_o)), Some(eo)) => {
             let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
             let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
             set0.with_paired_env(set_o)
@@ -309,7 +350,8 @@ pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tre
         _ => set0,
     };
     let mut position: BTreeMap<usize, u32> = BTreeMap::new();
-    set.skills
+    let skills = set
+        .skills
         .iter()
         .filter(|s| s.group > 0)
         .map(|s| {
@@ -328,14 +370,15 @@ pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tre
                 enabled,
             }
         })
-        .collect()
+        .collect();
+    (skills, has_paired_env)
 }
 
 /// The BuildDoc as Full DPS sees it: for `All` / `Groups` the `includeInFullDPS` flags of the
 /// active skill set are rewritten to the selection (the env then matches a build saved with
 /// those groups ticked).
 // @spec CAP-08#6.6
-fn selected_doc(doc: &BuildDoc, selection: &FullDpsSelection) -> Option<BuildDoc> {
+pub(crate) fn selected_doc(doc: &BuildDoc, selection: &FullDpsSelection) -> Option<BuildDoc> {
     let pick: Box<dyn Fn(u32) -> bool> = match selection {
         FullDpsSelection::Saved | FullDpsSelection::None => return None,
         FullDpsSelection::All => Box::new(|_| true),
@@ -357,7 +400,7 @@ fn selected_doc(doc: &BuildDoc, selection: &FullDpsSelection) -> Option<BuildDoc
 
 /// Whether `s` takes part under `selection` (`socketGroup.includeInFullDPS` and enabled).
 // @spec CAP-08#6.6
-fn selected(s: &FullDpsSkill, selection: &FullDpsSelection) -> bool {
+pub(crate) fn selected(s: &FullDpsSkill, selection: &FullDpsSelection) -> bool {
     s.enabled
         && match selection {
             FullDpsSelection::Saved => s.include,
@@ -411,18 +454,30 @@ pub fn pass_actors(cat: &SkillCatalog, skill: &FullDpsSkill, eval: &Phase2Evalua
     Pass { actors }
 }
 
-/// One Full DPS pass: `skill` as the main skill of its group, in its group's weapon set.
+/// Phase 2 options of the Full DPS pass of `skill`: its group / active skill as the main skill,
+/// in its group's weapon set, without EHP.
 // @spec CAP-08#6.6
-#[allow(clippy::too_many_arguments)]
-fn run_pass(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, skill: &FullDpsSkill) -> (Pass, Vec<Diagnostic>) {
-    let mut build = build.clone();
-    build.weapon_set = Some(skill.using_set);
-    let eval = evaluate_build_phase2(pack, game, parser, tree, cat, doc, &Phase2Options { build: BuildOptions { skip_ehp: true, ..build.clone() }, main_socket_group: Some(skill.group), main_active_skill: Some(skill.active_skill) });
+pub(crate) fn pass_options(build: &BuildOptions, skill: &FullDpsSkill) -> Phase2Options {
+    Phase2Options { build: BuildOptions { skip_ehp: true, weapon_set: Some(skill.using_set), ..build.clone() }, main_socket_group: Some(skill.group), main_active_skill: Some(skill.active_skill) }
+}
+
+/// The pass of `skill` from its evaluation: actors plus the evaluation's diagnostics (and
+/// `calc.output_unavailable` when the listed skill did not resolve as the main skill).
+// @spec CAP-08#6.6
+pub(crate) fn finish_pass(cat: &SkillCatalog, skill: &FullDpsSkill, eval: &Phase2Evaluation) -> (Pass, Vec<Diagnostic>) {
     let mut diagnostics = eval.diagnostics.clone();
     if eval.main_skill.as_ref().is_none_or(|m| m.effect_id != skill.effect_id) {
         diagnostics.push(Diagnostic::warning("calc.output_unavailable", CAP08, format!("group {} {}", skill.group, skill.effect_id), "Full DPS pass did not resolve the listed skill as its main skill").with_data(serde_json::json!({"group": skill.group, "active_skill": skill.active_skill, "resolved": eval.main_skill.as_ref().map(|m| m.effect_id.clone())})));
     }
-    (pass_actors(cat, skill, &eval), diagnostics)
+    (pass_actors(cat, skill, eval), diagnostics)
+}
+
+/// One Full DPS pass: `skill` as the main skill of its group, in its group's weapon set.
+// @spec CAP-08#6.6
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_pass(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, skill: &FullDpsSkill, edit: Option<&TreeEdit>) -> (Pass, Vec<Diagnostic>) {
+    let eval = run_phase2(pack, game, parser, tree, cat, doc, &pass_options(build, skill), None, edit);
+    finish_pass(cat, skill, &eval)
 }
 
 /// `calcs.calcFullDPS`: every selected active skill evaluated as its own pass (in parallel when
@@ -440,34 +495,50 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     let doc = owned.as_ref().unwrap_or(doc);
     let skills: Vec<FullDpsSkill> = full_dps_skill_list(pack, game, parser, tree, cat, doc, &opts.build).into_iter().filter(|s| selected(s, &opts.selection)).collect();
 
+    #[cfg(target_arch = "wasm32")]
+    let threads = 1usize;
+    #[cfg(not(target_arch = "wasm32"))]
     let threads = opts.threads.max(1).min(skills.len().max(1));
-    let run = |s: &FullDpsSkill| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s);
+    let run = |s: &FullDpsSkill| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s, None);
     let passes: Vec<(Pass, Vec<Diagnostic>)> = if threads <= 1 {
         skills.iter().map(run).collect()
     } else {
-        let mut slots: Vec<Option<(Pass, Vec<Diagnostic>)>> = (0..skills.len()).map(|_| None).collect();
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads)
-                .map(|w| {
-                    let skills = &skills;
-                    let run = &run;
-                    scope.spawn(move || skills.iter().enumerate().skip(w).step_by(threads).map(|(i, s)| (i, run(s))).collect::<Vec<_>>())
-                })
-                .collect();
-            for w in workers {
-                for (i, r) in w.join().expect("Full DPS pass panicked") {
-                    slots[i] = Some(r);
+        #[cfg(target_arch = "wasm32")]
+        {
+            skills.iter().map(run).collect()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut slots: Vec<Option<(Pass, Vec<Diagnostic>)>> = (0..skills.len()).map(|_| None).collect();
+            std::thread::scope(|scope| {
+                let workers: Vec<_> = (0..threads)
+                    .map(|w| {
+                        let skills = &skills;
+                        let run = &run;
+                        scope.spawn(move || skills.iter().enumerate().skip(w).step_by(threads).map(|(i, s)| (i, run(s))).collect::<Vec<_>>())
+                    })
+                    .collect();
+                for w in workers {
+                    for (i, r) in w.join().expect("Full DPS pass panicked") {
+                        slots[i] = Some(r);
+                    }
                 }
-            }
-        });
-        slots.into_iter().map(|r| r.expect("every Full DPS pass ran")).collect()
+            });
+            slots.into_iter().map(|r| r.expect("every Full DPS pass ran")).collect()
+        }
     };
 
-    // Merge strictly in list order (§6.8).
+    merge_passes(&passes, dot_cap)
+}
+
+/// Merge pass results strictly in active-skill list order (§6.8): totals, best ailments, Full
+/// DoT under `dot_cap`, Impale, culling, and the passes' diagnostics de-duplicated in order.
+// @spec CAP-08#6.6, CAP-08#6.8
+pub fn merge_passes(passes: &[(Pass, Vec<Diagnostic>)], dot_cap: f64) -> FullDpsResult {
     let mut totals = FullDpsTotals::default();
     let mut diagnostics = Vec::new();
     let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
-    for (pass, diags) in &passes {
+    for (pass, diags) in passes {
         totals.merge_pass(pass);
         for d in diags {
             if seen.insert((d.code.clone(), d.subject.clone(), d.message.clone())) {

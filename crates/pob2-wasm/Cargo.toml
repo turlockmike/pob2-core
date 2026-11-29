@@ -1,0 +1,22 @@
+[package]
+name = "pob2-wasm"
+description = "Pure-Rust wasm32-unknown-unknown engine for pob2 (CAP-11 §5.4, §10): zero-dep linear-memory JSON-RPC ABI with byte-identical outputs to native pob2."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pob2_wasm"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pob2-data.workspace = true
+pob2-model.workspace = true
+pob2-mods.workspace = true
+pob2-tree.workspace = true
+pob2-calc.workspace = true
+pob2-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true

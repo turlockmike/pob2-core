@@ -203,8 +203,12 @@ export const PANELS = [
   { id: 'diagnostics', title: 'Diagnostics', feature: null },
   { id: 'parity', title: 'Parity diff', feature: null },
   { id: 'about', title: 'About & self-test', feature: null },
-  { id: 'heatmap', title: 'Node Power heatmap', feature: 'heatmap', milestone: 'M3', future: true,
-    blurb: 'Per-node raw values coloured from the SDK scale, depth filter, streaming progress.' },
+  { id: 'heatmap', title: 'Node Power heatmap', feature: 'heatmap', milestone: 'M3', needsServer: true,
+    anyOf: [{ feature: 'heatmap', methods: ['heatmap'] }, { feature: 'nodepower', methods: ['nodepower'] }],
+    blurb: 'Per-node raw values coloured from the SDK scale on the tree canvas, stat / depth / per-point / allocated controls, streaming progress with cancel, and a ranked Power Report with path steps.' },
+  { id: 'upgrade', title: 'Swap tester & upgrades', feature: 'upgrade', milestone: 'M3', needsServer: true,
+    anyOf: [{ feature: 'upgrade', methods: ['upgrade'] }, { feature: 'hover_delta', methods: ['hover_delta'] }],
+    blurb: 'Preview a rare / unique item, rune, anoint or support swap (hover_delta) or rank candidates (upgrade) with the 5-Dimension Scorecard and Red Flags; apply one to the edit session.' },
   { id: 'breakdown', title: 'Provenance breakdown', feature: 'breakdown', methods: ['breakdown_tree'], milestone: 'M2', needsServer: true,
     blurb: 'Expandable breakdown_tree with formula inputs, BASE/INC/MORE/override buckets and sources linked to the tree, items and gems.' },
   { id: 'history', title: 'Edit history', feature: 'edit_session', methods: SESSION_METHODS, milestone: 'M2', needsServer: true,
@@ -215,10 +219,15 @@ export const PANELS = [
 
 /**
  * Panel state from capabilities: `ready`, `unavailable` with the missing `feature`, or `unavailable`
- * with the missing `method` (checked only when the server lists methods, as the SDK does).
+ * with the missing `method` (checked only when the server lists methods, as the SDK does). A panel with
+ * `anyOf` gates is ready when any gate is; otherwise it reports the first gate's missing feature / method.
  */
 // @spec CAP-13#6.7, CAP-13#7
 export function panelState(panel, caps) {
+  if (Array.isArray(panel.anyOf) && panel.anyOf.length) {
+    const states = panel.anyOf.map((g) => panelState({ id: panel.id, feature: g.feature ?? null, methods: g.methods }, caps));
+    return states.find((st) => st.state === 'ready') ?? states[0];
+  }
   if (panel.feature && !(caps && Array.isArray(caps.features) && caps.features.includes(panel.feature))) {
     return { state: 'unavailable', feature: panel.feature };
   }
@@ -1117,6 +1126,385 @@ export async function runExport(client, format, build, sess, revision) {
 }
 
 // ---------------------------------------------------------------------------
+// M3 · live what-if, Node Power heatmap, swap tester / upgrade ranking, snapshot_changed (pure; zero game math)
+// ---------------------------------------------------------------------------
+
+/** CAP-09 §5 Red Flag codes the UI names (any other code is still shown verbatim). */
+export const RED_FLAG_CODES = ['resist_uncapped', 'attribute_unmet', 'spirit_over_reserved'];
+export const RED_FLAG_LABELS = Object.freeze({ resist_uncapped: 'resist uncapped', attribute_unmet: 'attribute unmet', spirit_over_reserved: 'Spirit over-reserved' });
+
+/** `ready` / `unavailable(feature | method)` for one M3 capability: `feature` advertised and every `methods` entry listed. */
+// @spec CAP-13#6.7, CAP-13#7, CAP-11#5.3
+export function featureState(caps, feature, methods = [feature]) {
+  return panelState({ id: feature, feature, methods }, caps);
+}
+
+/** Live hover delta gate (`hover_delta` feature + method). */
+// @spec CAP-13#6.3, CAP-13#6.7
+export function hoverDeltaState(caps) { return featureState(caps, 'hover_delta'); }
+
+/** "Build changed elsewhere" gate (`subscribe` feature + method). */
+// @spec CAP-13#6.4, CAP-13#6.7
+export function subscribeState(caps) { return featureState(caps, 'subscribe'); }
+
+/**
+ * Whether hovering a node asks the engine for a live delta (CAP-13 §7): `{call: true, action: 'add' | 'remove'}` for a
+ * reachable unallocated node or a user-allocated one; `{call: false, reason}` for class-start, granted / instilled /
+ * jewel nodes, unreachable nodes and nodes without a tree_state entry (their status is shown, no hover_delta is sent).
+ */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
+export function hoverPlan(st, layoutNode) {
+  if (layoutNode && nodeKind(layoutNode) === 'class_start') return { call: false, reason: 'class_start' };
+  if (!st) return { call: false, reason: 'not_in_state' };
+  if (st.allocated) {
+    if (st.source && st.source !== 'allocated') return { call: false, reason: String(st.source) };
+    return { call: true, action: 'remove' };
+  }
+  if (st.reachable === false) return { call: false, reason: 'unreachable' };
+  return { call: true, action: 'add' };
+}
+
+/** Wire params of a canvas hover: `{coalesce: 'hover', build, mode}` plus `{session, revision}` of an open session. */
+// @spec CAP-13#6.3, CAP-13#6.4, CAP-11#5.3
+export function hoverDeltaParams(build, sess, mode = 0) {
+  return { coalesce: 'hover', ...sessionReadParams(build, sess), mode };
+}
+
+/**
+ * The 5-Dimension Scorecard verbatim: one entry per `scorecard.dimensions[]` (`dimension`, `label`, engine `verdict`,
+ * `weakest` tag) with metric bindings (`before`, `after`, `delta`, `pct`) at `<base>.dimensions.i.metrics.j.*`.
+ */
+// @spec CAP-13#6.2, CAP-13#10.2, CAP-09#5
+export function scorecardView(sc, base = 'scorecard') {
+  const dims = Array.isArray(sc?.dimensions) ? sc.dimensions : [];
+  return dims.map((d, i) => ({
+    dimension: String(d?.dimension ?? ''), label: String(d?.label ?? d?.dimension ?? ''), verdict: String(d?.verdict ?? ''), weakest: d?.weakest === true,
+    metrics: (Array.isArray(d?.metrics) ? d.metrics : []).map((m, j) => {
+      const f = `${base}.dimensions.${i}.metrics.${j}`;
+      const prec = statPrec(m?.stat);
+      return { stat: String(m?.stat ?? ''), weakest: m?.weakest === true, before: bindValue(`${f}.before`, m?.before ?? null, prec),
+        after: bindValue(`${f}.after`, m?.after ?? null, prec), delta: bindValue(`${f}.delta`, m?.delta ?? null, prec), pct: bindValue(`${f}.pct`, m?.pct ?? null, 2) };
+    }),
+  }));
+}
+
+/** Red Flags verbatim: `{code, known, severity, subject, message, value, limit}` with bindings at `<base>.i.value` / `.limit`. */
+// @spec CAP-13#6.2, CAP-13#6.5, CAP-09#5
+export function redFlagView(flags, base = 'red_flags') {
+  return (Array.isArray(flags) ? flags : []).map((f, i) => ({
+    code: String(f?.code ?? ''), known: RED_FLAG_CODES.includes(f?.code), severity: String(f?.severity ?? 'warning'),
+    subject: String(f?.subject ?? f?.stat ?? ''), message: String(f?.message ?? ''),
+    value: bindValue(`${base}.${i}.value`, f?.value ?? null, 2), limit: bindValue(`${base}.${i}.limit`, f?.limit ?? null, 2),
+  }));
+}
+
+/** Badge class of a Red Flag: `error` severity → bad, anything else → warn. */
+// @spec CAP-13#6.5
+export function redFlagClass(f) { return f?.severity === 'error' ? 'bad' : 'warn'; }
+
+/**
+ * A `hover_delta` / `whatif` answer for display: `{node, action, path, orphans, path_cost, deltas, scorecard, flags,
+ * edits}`; every number is a binding over the response (deltas via {@link deltaCells}).
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-09#5
+export function hoverDeltaView(r) {
+  if (!r || typeof r !== 'object') return null;
+  return {
+    node: r.node ?? null, action: String(r.action ?? ''), path: Array.isArray(r.path) ? r.path : [], orphans: Array.isArray(r.orphans) ? r.orphans : [],
+    path_cost: bindValue('path_cost', r.path_cost ?? null, 2), deltas: deltaCells(r), scorecard: scorecardView(r.scorecard), flags: redFlagView(r.red_flags),
+    edits: Array.isArray(r.edits) ? r.edits : [],
+  };
+}
+
+/** Canvas sets from a hover answer: the path preview (allocate) or the orphan set (remove). */
+// @spec CAP-13#5, CAP-13#7
+export function hoverHighlightSets(v) {
+  if (!v) return { preview: new Set(), orphans: new Set() };
+  return v.action === 'remove' ? { preview: new Set(), orphans: new Set(v.orphans) } : { preview: new Set(v.path), orphans: new Set() };
+}
+
+/** `superseded` outcome for a coalesced / aborted / stale M3 answer (never displayed, CAP-13 §6.3); other errors rethrow. */
+// @spec CAP-13#6.3, CAP-11#5.5
+function supersededOr(e) {
+  if (e?.stale) return { status: 'superseded', reason: 'stale' };
+  if (e?.code === 'cancelled') return { status: 'superseded', reason: String(e.data?.reason ?? 'cancelled') };
+  throw e;
+}
+
+/**
+ * One canvas hover through the SDK: `{status: 'skipped', reason}` without a request when {@link hoverPlan} says so, else
+ * `hoverDelta(id, {coalesce: 'hover', build, session, revision, mode})` → `{status: 'ok', result, view}`; a newer hover
+ * (coalesced) or a newer revision (stale) gives `{status: 'superseded', reason}`.
+ */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
+export async function fetchHoverDelta(client, ctx, id, plan) {
+  if (!plan?.call) return { status: 'skipped', reason: plan?.reason ?? 'not_in_state' };
+  try {
+    const result = await client.hoverDelta(id, hoverDeltaParams(ctx.build, ctx.session, ctx.mode ?? 0));
+    return { status: 'ok', result, view: hoverDeltaView(result) };
+  } catch (e) { return supersededOr(e); }
+}
+
+/** Node Power stat selectors offered by the heatmap panel (CAP-09 selectors; `Minion.<key>` selects the minion actor). */
+export const HEAT_STATS = ['AllDPS', 'IL', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield', 'offence/defence', 'Minion.CombinedDPS'];
+/** Number of steps of the monotone heatmap colour ramp (`--heat-0` … `--heat-7`). */
+export const HEAT_STEPS = 8;
+
+/** Default heatmap controls (CAP-13 §4 `ViewState.heatmap`). */
+// @spec CAP-13#4, CAP-13#5
+export function defaultHeat() {
+  return { stat: 'AllDPS', max_depth: 3, per_point: false, allocated: false, clampP95: false, overlay: true };
+}
+
+/** Which sweep feeds the heatmap panel: `heatmap` (rows + colour scale) when advertised, else `nodepower` (rows only), else null. */
+// @spec CAP-13#5, CAP-13#6.7
+export function sweepMethod(caps) {
+  if (featureState(caps, 'heatmap').state === 'ready') return 'heatmap';
+  if (featureState(caps, 'nodepower').state === 'ready') return 'nodepower';
+  return null;
+}
+
+/** CAP-09 sweep spec from the controls and the tab's read params; `max_depth` null / non-integer is omitted; `path: true` asks for path_steps. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+export function sweepSpec(ctl, build, sess) {
+  const spec = { stat: String(ctl?.stat || 'AllDPS'), per_point: !!ctl?.per_point, allocated: !!ctl?.allocated, path: true, ...sessionReadParams(build, sess) };
+  if (Number.isInteger(ctl?.max_depth) && ctl.max_depth >= 0) spec.max_depth = ctl.max_depth;
+  return spec;
+}
+
+/** Row field the colour binds to: the SDK's `scale.field` (`value` | `perPoint`), else the per-point toggle's field. */
+// @spec CAP-13#6.2
+export function heatField(scale, perPoint = false) {
+  if (scale?.field === 'value' || scale?.field === 'perPoint') return scale.field;
+  return perPoint ? 'perPoint' : 'value';
+}
+
+/**
+ * Monotone colour step (0 … HEAT_STEPS − 1) of `x` on `[scale.min, scale.max]` — or `[scale.min, scale.p95]` with the
+ * p95 clamp — from the SDK response (CAP-13 §6.2); −1 (grey) for null / non-finite values or a missing scale. Presentation
+ * only: nothing is re-ranked, normalised per point or summed.
+ */
+// @spec CAP-13#6.2
+export function heatRampIndex(x, scale, clampP95 = false) {
+  if (typeof x !== 'number' || !Number.isFinite(x) || !scale || typeof scale !== 'object') return -1;
+  const lo = scale.min;
+  const hi = clampP95 && typeof scale.p95 === 'number' ? scale.p95 : scale.max;
+  if (typeof lo !== 'number' || typeof hi !== 'number') return -1;
+  if (x <= lo) return 0;
+  if (x >= hi) return HEAT_STEPS - 1;
+  const step = Math.floor(((x - lo) / (hi - lo)) * HEAT_STEPS);
+  return step >= HEAT_STEPS ? HEAT_STEPS - 1 : step;
+}
+
+/** Node id → colour step for every row, bound to `row[heatField(scale)]`; response order kept, nothing re-ranked. */
+// @spec CAP-13#5, CAP-13#6.2
+export function heatColorMap(rows, scale, perPoint = false, clampP95 = false) {
+  const field = heatField(scale, perPoint);
+  const out = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const id = normNodeId(r?.id ?? r?.node);
+    if (id !== null) out.set(id, heatRampIndex(r?.[field], scale, clampP95));
+  }
+  return out;
+}
+
+/** Legend stops of the SDK `scale` (`min`, `p50`, `p95`, `max`), each a binding at `scale.<key>`. */
+// @spec CAP-13#5, CAP-13#6.2
+export function heatLegend(scale, stat) {
+  if (!scale || typeof scale !== 'object') return [];
+  const prec = statPrec(stat);
+  return ['min', 'p50', 'p95', 'max'].filter((k) => k in scale).map((k) => ({ key: k, ...bindValue(`scale.${k}`, scale[k], prec) }));
+}
+
+/** Streamed `progress.partial_rows` appended in arrival order (a repeated id replaces its row); never sorted or ranked. */
+// @spec CAP-13#6.3, CAP-11#5.3
+export function mergePartialRows(rows, progress) {
+  const add = Array.isArray(progress?.partial_rows) ? progress.partial_rows : [];
+  if (!add.length) return Array.isArray(rows) ? rows : [];
+  const ids = new Set(add.map((r) => r?.id));
+  return [...(Array.isArray(rows) ? rows : []).filter((r) => !ids.has(r?.id)), ...add];
+}
+
+/** `progress {done, total}` → `{done, total, text}` (text via fmtNum; the bar is a native `<progress max=total value=done>`). */
+// @spec CAP-13#6.2, CAP-13#6.3
+export function progressView(p) {
+  if (!p || typeof p !== 'object') return null;
+  return { done: p.done ?? null, total: p.total ?? null, text: `${fmtNum(p.done)} / ${fmtNum(p.total)}` };
+}
+
+/**
+ * Power Report rows verbatim in the given (engine) order: `{id, name, type, alloc, rank, dist, value, perPoint, pathValue,
+ * offence, defence, path, steps}` with bindings at `<base>.i.*` and `path_steps` at `<base>.i.path_steps.j.{value, cumulative}`.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-09#5
+export function powerRowsView(rows, stat, base = 'rows') {
+  const prec = statPrec(stat);
+  return (Array.isArray(rows) ? rows : []).map((r, i) => {
+    const f = `${base}.${i}`;
+    const opt = (k, p) => (r && typeof r === 'object' && k in r ? bindValue(`${f}.${k}`, r[k], p) : null);
+    return {
+      id: normNodeId(r?.id ?? r?.node), name: String(r?.name ?? ''), type: String(r?.type ?? ''), alloc: r?.alloc === true,
+      rank: bindValue(`${f}.rank`, r?.rank ?? null, 0), dist: bindValue(`${f}.dist`, r?.dist ?? null, 0),
+      value: bindValue(`${f}.value`, r?.value ?? null, prec), perPoint: bindValue(`${f}.perPoint`, r?.perPoint ?? null, prec),
+      pathValue: bindValue(`${f}.pathValue`, r?.pathValue ?? null, prec), offence: opt('offence', 2), defence: opt('defence', 2),
+      path: (Array.isArray(r?.path) ? r.path : []).map(normNodeId).filter((x) => x !== null),
+      steps: (Array.isArray(r?.path_steps) ? r.path_steps : []).map((s, j) => ({
+        id: normNodeId(s?.id), name: String(s?.name ?? ''), dist: bindValue(`${f}.path_steps.${j}.dist`, s?.dist ?? null, 0),
+        value: bindValue(`${f}.path_steps.${j}.value`, s?.value ?? null, prec), cumulative: bindValue(`${f}.path_steps.${j}.cumulative`, s?.cumulative ?? null, prec),
+      })),
+    };
+  });
+}
+
+/** Power Report of a `heatmap` / `nodepower` result (rows in the engine's rank order). */
+// @spec CAP-13#5, CAP-13#6.2
+export function powerReportRows(result) { return powerRowsView(result?.rows, result?.stat); }
+
+/** Node ids a Power Report row highlights on the canvas: its `path` (the node and the steps to it), else the node alone. */
+// @spec CAP-13#5
+export function powerPathIds(row) {
+  if (row?.path?.length) return [...row.path];
+  return row?.id !== null && row?.id !== undefined ? [row.id] : [];
+}
+
+/**
+ * Run a streamed M3 call: `start(onProgress)` returns the SDK promise. Partial rows accumulate in arrival order and are
+ * reported through `onUpdate({rows, progress})`; the final answer replaces them. → `{status: 'done', result, rows}`, or
+ * `{status: 'cancelled' | 'stale', rows}` keeping the partial rows (CAP-13 §6.3, §7).
+ */
+// @spec CAP-13#6.3, CAP-13#7, CAP-11#5.3
+export async function runStreamed(start, onUpdate) {
+  let rows = [];
+  let progress = null;
+  try {
+    const result = await start((p) => {
+      rows = mergePartialRows(rows, p);
+      progress = progressView(p);
+      if (onUpdate) onUpdate({ rows, progress });
+    });
+    return { status: 'done', result, rows: Array.isArray(result?.rows) ? result.rows : [], progress };
+  } catch (e) {
+    if (e?.stale) return { status: 'stale', rows, progress };
+    if (e?.code === 'cancelled') return { status: 'cancelled', rows, progress, reason: String(e.data?.reason ?? 'cancelled') };
+    throw e;
+  }
+}
+
+/** `heatmap` / `nodepower` through {@link runStreamed} with an AbortSignal (Cancel button) and streamed progress. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
+export function runSweep(client, method, spec, { signal, onUpdate } = {}) {
+  return runStreamed((onProgress) => (method === 'nodepower' ? client.nodepower(spec, { signal, onProgress }) : client.heatmap(spec, { signal, onProgress })), onUpdate);
+}
+
+/** Swap tester kinds: `[kind, label]` (CAP-09 §9 upgrade kinds the panel drives). */
+export const SWAP_KINDS = [['item', 'Item (paste rare / unique text)'], ['rune', 'Rune / soul core'], ['anoint', 'Anoint'], ['support', 'Support gem']];
+/** Stats the upgrade ranker can rank by (CAP-09 selectors). */
+export const UPGRADE_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield', 'IL', 'AllDPS'];
+
+/** Candidates from the paste box: item texts separated by blank lines; other kinds one name per line. */
+// @spec CAP-13#5
+export function parseCandidates(kind, text) {
+  const t = String(text ?? '').replace(/\r\n?/g, '\n');
+  return (kind === 'item' ? t.split(/\n[ \t]*\n/) : t.split('\n')).map((x) => x.trim()).filter(Boolean);
+}
+
+/** CAP-09 edits that swap in one candidate: `replace_item` / `replace_rune` / `grant_passive` / `add_support`. */
+// @spec CAP-13#5, CAP-09#4
+export function swapEdits(kind, cand, o = {}) {
+  if (kind === 'item') return [makeEdit('replace_item', { slot: o.slot || 'Helmet', item: cand })];
+  if (kind === 'rune') return [makeEdit('replace_rune', { slot: o.slot || 'Helmet', index: Number.isInteger(o.index) ? o.index : 1, rune: cand })];
+  if (kind === 'anoint') return [makeEdit('grant_passive', { notable: cand })];
+  if (kind === 'support') return [makeEdit('add_support', { group: o.group, gem: cand })];
+  return [];
+}
+
+/** `upgrade` candidates: item / rune texts as given; anoint / support overlays `{label, edits}`, or undefined (server-enumerated). */
+// @spec CAP-13#5, CAP-09#9
+export function upgradeCandidates(kind, list, o = {}) {
+  const l = Array.isArray(list) ? list : [];
+  if (kind === 'item' || kind === 'rune') return [...l];
+  return l.length ? l.map((c) => ({ label: c, edits: swapEdits(kind, c, o) })) : undefined;
+}
+
+/** `upgrade` spec: `{kind, stat, slot?, index?, group?}` plus the tab's read params. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-09#9
+export function upgradeSpec(kind, o, build, sess) {
+  const s = { kind, stat: String(o?.stat || 'CombinedDPS'), ...sessionReadParams(build, sess) };
+  if (kind === 'item' || kind === 'rune') s.slot = o?.slot || 'Helmet';
+  if (kind === 'rune') s.index = Number.isInteger(o?.index) ? o.index : 1;
+  if (kind === 'support' && o?.group !== undefined && o?.group !== null) s.group = o.group;
+  return s;
+}
+
+/**
+ * Upgrade ranking rows verbatim in the engine's order: `{id, label, rank, value, deltas, scorecard, flags, edits,
+ * requirementsFailed}`; `value` / `rank` / scorecard / flag bindings resolve against the result at `<base>.i.*`.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-09#9
+export function upgradeRowsView(rows, stat, base = 'rows') {
+  return (Array.isArray(rows) ? rows : []).map((r, i) => {
+    const f = `${base}.${i}`;
+    return {
+      id: String(r?.id ?? i), label: String(r?.label ?? ''), rank: bindValue(`${f}.rank`, r?.rank ?? null, 0),
+      value: bindValue(`${f}.value`, r?.value ?? null, statPrec(stat)), deltas: deltaCells(r),
+      scorecard: scorecardView(r?.scorecard, `${f}.scorecard`), flags: redFlagView(r?.red_flags, `${f}.red_flags`),
+      edits: Array.isArray(r?.edits) ? r.edits : [], requirementsFailed: Array.isArray(r?.requirements_failed) ? r.requirements_failed.map(String) : [],
+    };
+  });
+}
+
+/** `upgrade` through {@link runStreamed} with an AbortSignal and streamed progress. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-09#9
+export function runUpgrade(client, candidates, spec, { signal, onUpdate } = {}) {
+  return runStreamed((onProgress) => client.upgrade(candidates, spec, { signal, onProgress }), onUpdate);
+}
+
+/** Swap preview: `hoverDelta(edits, {coalesce: 'swap', …read params})` → `{status: 'ok', result, view}` or `superseded`. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
+export async function previewSwap(client, ctx, edits) {
+  try {
+    const result = await client.hoverDelta(edits, { coalesce: 'swap', ...sessionReadParams(ctx.build, ctx.session) });
+    return { status: 'ok', result, view: hoverDeltaView(result) };
+  } catch (e) { return supersededOr(e); }
+}
+
+/** True when the UI can subscribe to `snapshot_changed`: `subscribe` advertised and the WebSocket transport in use. */
+// @spec CAP-13#6.4, CAP-13#6.7
+export function shouldSubscribe(client) {
+  return !!client && client.transport === 'ws' && subscribeState(client.caps).state === 'ready';
+}
+
+/** Subscribe to `snapshot_changed` for every build (`onChange(notification)`); null when not available. */
+// @spec CAP-13#6.4, CAP-11#5.3
+export async function subscribeChanges(client, onChange) {
+  if (!shouldSubscribe(client)) return null;
+  return client.subscribe({ events: ['snapshot_changed'] }, onChange);
+}
+
+/**
+ * True when a `snapshot_changed` notification is another client's committed change to this tab's build: same
+ * `build_id`, not an uncommitted edit-session notification (`n.session == null`), a Snapshot this UI did not publish
+ * itself (`own`), and not the tab's own session commit (CAP-13 §6.4).
+ */
+// @spec CAP-13#6.4
+export function foreignChange(n, tab, own) {
+  if (!n || !tab || n.build_id !== tab.build_id || n.snapshot_id === undefined || n.snapshot_id === null) return false;
+  if (n.session != null) return false;
+  if (own?.has?.(n.snapshot_id)) return false;
+  return tab.session?.committed?.snapshot_id !== n.snapshot_id;
+}
+
+/** Banner model for a tab whose build changed elsewhere: offers a new session on the latest Snapshot; never merges. */
+// @spec CAP-13#6.4
+export function elsewhereBanner(tab) {
+  const e = tab?.elsewhere;
+  if (!e) return null;
+  const sess = tab.session ? { id: tab.session.id, revision: tab.session.revision } : null;
+  return { snapshot_id: e.snapshot_id, cause: String(e.cause ?? ''), session: sess,
+    action: sess ? 'Open new session on latest snapshot' : 'Reload latest snapshot' };
+}
+
+// ---------------------------------------------------------------------------
 // DOM helpers
 // ---------------------------------------------------------------------------
 
@@ -1209,7 +1597,15 @@ const S = {
   parity: { report: null, errors: null, source: '', f: { verdict: '', class: '', entry: '', path: '', lane: '', code: '' } },
   diagF: { severities: new Set(SEVERITIES), code: '', cap: '', text: '', scope: 'all' },
   busy: '',
+  own: new Set(), // Snapshots this UI published itself (never a "changed elsewhere" banner)
+  subscription: null,
 };
+
+/** Remember a Snapshot this UI published (commit, set_main, set_fulldps) so its own snapshot_changed is not "elsewhere". */
+// @spec CAP-13#6.4
+function ownSnapshot(r) {
+  if (r && r.snapshot_id !== undefined && r.snapshot_id !== null) S.own.add(r.snapshot_id);
+}
 
 // @spec CAP-13#6.5
 function uiDiag(code, severity, subject, message, data) {
@@ -1349,6 +1745,7 @@ async function connect() {
           : `panel "${p.title}" needs method "${st.method}", which is not in capabilities.methods`);
       }
     }
+    await startSubscription();
     await refreshServerBuilds();
     for (const b of S.serverBuilds) {
       if (!S.tabs.some((t) => t.build_id === b.build_id)) {
@@ -1745,7 +2142,7 @@ const T = { root: null, wrap: null, canvas: null, tip: null, side: null, colors:
 const TREE_COLOR_VARS = {
   bg: '--tree-bg', edge: '--tree-edge', unalloc: '--tree-unalloc', alloc: '--tree-alloc', ws1: '--tree-ws1', ws2: '--tree-ws2',
   path: '--tree-path', orphan: '--tree-orphan', hit: '--tree-hit', hover: '--tree-hover', ring: '--tree-ring', label: '--fg',
-  granted: '--tree-granted', instilled: '--tree-instilled', jewel: '--tree-jewel', class_start: '--tree-start',
+  granted: '--tree-granted', instilled: '--tree-instilled', jewel: '--tree-jewel', class_start: '--tree-start', partial: '--tree-partial',
 };
 
 // @spec CAP-13#5
@@ -1753,6 +2150,7 @@ function readTreeColors() {
   const cs = getComputedStyle(document.documentElement);
   const out = {};
   for (const [k, v] of Object.entries(TREE_COLOR_VARS)) out[k] = cs.getPropertyValue(v).trim() || '#888';
+  out.heat = Array.from({ length: HEAT_STEPS }, (_, i) => cs.getPropertyValue(`--heat-${i}`).trim() || '#888');
   T.colors = out;
   return out;
 }
@@ -1760,12 +2158,13 @@ function readTreeColors() {
 // @spec CAP-13#5
 function treeTab() {
   const tab = S.tabs[S.active];
-  return S.panel === 'tree' && tab?.tree?.data ? tab : null;
+  return (S.panel === 'tree' || S.panel === 'heatmap') && tab?.tree?.data ? tab : null;
 }
 
 // @spec CAP-13#5
 function treeVS(tab) {
-  if (!tab.tree) tab.tree = { data: null, loading: false, error: null, filter: 'both', view: null, hover: null, pinned: null, details: new Map(), hits: new Set(), search: '', searchSource: '' };
+  if (!tab.tree) tab.tree = { data: null, loading: false, error: null, filter: 'both', view: null, hover: null, pinned: null, details: new Map(), hovers: new Map(), hits: new Set(), search: '', searchSource: '' };
+  if (!tab.tree.hovers) tab.tree.hovers = new Map();
   return tab.tree;
 }
 
@@ -1827,10 +2226,13 @@ function treeHighlights(tab) {
   const d = focus === null || focus === undefined ? null : tv.details.get(detailKey(tab, focus));
   const st = focus === null || focus === undefined ? null : tv.data.stateIdx.get(focus);
   const ok = !!d && !d.error;
+  const hv = focus === null || focus === undefined || !hoverDeltaOn(tab) ? null : tv.hovers?.get(detailKey(tab, focus));
+  const live = hoverHighlightSets(hv?.view);
+  const power = tab.heat?.path && freshHeat(tab) ? tab.heat.path : [];
   return {
     hits: tv.hits ?? new Set(),
-    preview: ok && !st?.allocated ? new Set(d.path ?? []) : new Set(),
-    orphans: ok && st?.allocated ? new Set(d.orphans_if_removed ?? []) : new Set(),
+    preview: new Set([...(ok && !st?.allocated ? d.path ?? [] : []), ...live.preview, ...power]),
+    orphans: new Set([...(ok && st?.allocated ? d.orphans_if_removed ?? [] : []), ...live.orphans]),
     focus,
   };
 }
@@ -1895,6 +2297,7 @@ function paintTree() {
   const { layout, index, stateIdx } = tab.tree.data;
   const filter = tab.tree.filter;
   const hi = treeHighlights(tab);
+  const ov = heatOverlay(tab);
   const onScreen = (x0, y0, x1, y1, m) => Math.max(x0, x1) >= -m && Math.min(x0, x1) <= view.width + m && Math.max(y0, y1) >= -m && Math.min(y0, y1) <= view.height + m;
 
   const edgeBuckets = new Map();
@@ -1935,9 +2338,13 @@ function paintTree() {
     const p = project(view, n.x, n.y);
     const r = screenRadius(n, view);
     if (!onScreen(p.x, p.y, p.x, p.y, r + 8)) continue;
-    const vis = nodeVisual(stateIdx.get(n.id), filter);
+    const st = stateIdx.get(n.id);
+    const vis = nodeVisual(st, filter);
     const kind = nodeKind(n);
-    const k = `${vis.fill}|${kind}|${vis.dim || vis.unreachable ? 1 : 0}`;
+    const step = ov ? ov.colors.get(n.id) : undefined;
+    const fill = step !== undefined && step >= 0 ? `heat${step}` : vis.fill;
+    const greyed = !!ov && ov.colors.size > 0 && step === undefined && !st?.allocated;
+    const k = `${fill}|${kind}|${vis.dim || vis.unreachable || greyed ? 1 : 0}`;
     if (!nodeBuckets.has(k)) nodeBuckets.set(k, []);
     nodeBuckets.get(k).push([p, r]);
     if (vis.mark && !vis.dim) marks.push([vis.mark, p, r]);
@@ -1946,7 +2353,7 @@ function paintTree() {
   for (const [k, list] of [...nodeBuckets].sort((x, y) => FILL_ORDER.indexOf(x[0].split('|')[0]) - FILL_ORDER.indexOf(y[0].split('|')[0]))) {
     const [fill, kind, dim] = k.split('|');
     ctx.globalAlpha = dim === '1' ? 0.3 : 1;
-    ctx.fillStyle = C[fill];
+    ctx.fillStyle = fill.startsWith('heat') ? C.heat[Number(fill.slice(4))] : C[fill];
     ctx.strokeStyle = C.ring;
     ctx.lineWidth = kind === 'normal' ? 1 : kind === 'class_start' ? 3 : 2;
     ctx.beginPath();
@@ -1978,6 +2385,7 @@ function paintTree() {
     }
     ctx.stroke();
   };
+  if (ov) ring(ov.partial, C.partial, 3, 1.5);
   ring(hi.hits, C.hit, 5, 2.5);
   ring(hi.preview, C.path, 4, 2);
   ring(hi.orphans, C.orphan, 4, 2);
@@ -2089,6 +2497,11 @@ function setHover(tab, id, p) {
     requestDetail(tab, id, true).then(() => {
       if (tv.hover === id) { showTip(tab, id); scheduleTreePaint(); }
     });
+    if (hoverDeltaOn(tab)) {
+      requestHoverDelta(tab, id).then(() => {
+        if (tv.hover === id) { showTip(tab, id); scheduleTreePaint(); }
+      });
+    }
   }, 60);
 }
 
@@ -2158,6 +2571,7 @@ function nodeDetailView(tab, id, compact) {
   const out = [h('div', { class: 'nd-head' }, h('strong', null, d?.name ?? ln?.name ?? `node ${id}`), ' ',
     badge(String(d?.type ?? ln?.type ?? kind)), ln?.ascendancy ? badge(ln.ascendancy, 'info') : null, ' ', stateBadges(st))];
   if (st && !st.allocated && st.reachable === false) out.push(h('p', { class: 'muted' }, 'unreachable (tree_state.reachable = false)'));
+  if (hoverDeltaOn(tab)) out.push(hoverSection(tab, id, compact));
   if (!d) { out.push(h('p', { class: 'muted' }, 'loading node_detail…')); return out; }
   if (d.error) { out.push(h('p', null, badge(`rpc.${d.error.code}`, 'bad'), ' ', d.error.message)); return out; }
   const stats = Array.isArray(d.stats) ? d.stats : [];
@@ -2232,6 +2646,7 @@ async function loadTree(tab) {
     tv.data = data;
     tv.error = null;
     tv.details = new Map();
+    tv.hovers = new Map();
     if (tv.search) tv.hits = localSearch(data.layout.nodes, tv.search);
   } catch (e) {
     if (!e?.stale) {
@@ -2256,6 +2671,7 @@ async function reloadTreeState(tab) {
     record(tab, 'tree_state', state);
     tv.data = { ...tv.data, state, stateIdx: indexState(state), missing: missingCoordinates(tv.data.index, state), mode };
     tv.details = new Map();
+    tv.hovers = new Map();
   } catch (e) {
     if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:tree_state`, e?.message ?? String(e));
   }
@@ -2318,6 +2734,10 @@ function viewTree() {
     h('button', { onclick: () => { tv.view = zoomAt(currentView(tab), tv.view.width / 2, tv.view.height / 2, 0.8); scheduleTreePaint(); } }, '−'),
     search, tv.search ? h('span', { class: 'muted' }, `${tv.hits.size} hit${tv.hits.size === 1 ? '' : 's'} (${tv.searchSource})`) : null,
     h('button', { disabled: S.conn !== 'ready', onclick: () => reloadTreeState(tab) }, 'Refresh state'),
+    hoverDeltaState(S.caps).state === 'ready'
+      ? h('label', null, h('input', { type: 'checkbox', checked: tv.liveDelta !== false, onchange: (ev) => { tv.liveDelta = ev.target.checked; render(); } }), ' live hover delta')
+      : unavailableChip(hoverDeltaState(S.caps)),
+    tab.heat?.overlay && freshHeat(tab) ? h('button', { onclick: () => { S.panel = 'heatmap'; render(); } }, 'Heatmap overlay on') : null,
     errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : null);
   const es = editSessionState(S.caps);
   const sess = tab.session;
@@ -2572,6 +2992,7 @@ async function chooseMainGroup(tab, index) {
   if (tab.session) { await sessionEdit(tab, [makeEdit('set_main', { group: index })], `set_main ${index}`); return; }
   await guarded(`set_main ${index}`, async () => {
     const r = await S.client.setMain(index, tab.build_id);
+    ownSnapshot(r);
     record(tab, 'set_main', r);
     await refreshTab(tab);
     tab.summaryLoading = false;
@@ -2784,6 +3205,8 @@ async function sessionStep(tab, dir) {
 async function sessionCommitFor(tab) {
   await guarded(`session_commit ${tab.label}`, async () => {
     const r = await commitEditSession(S.client, tab.session);
+    ownSnapshot(r);
+    tab.elsewhere = null;
     record(tab, 'session_commit', r);
     try { tab.info = await S.client.info(tab.build_id); record(tab, 'info', tab.info); } catch (e) { if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:info`, e?.message ?? String(e)); }
     await refreshServerBuilds();
@@ -2812,6 +3235,7 @@ async function toggleFullDps(tab, rows, index, on) {
   const groups = fullDpsSelection(rows, index, on);
   await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
     const r = await sendFullDps(S.client, tab.build_id, tab.session, groups);
+    if (r.via === 'set_fulldps') ownSnapshot(r.result);
     record(tab, r.via === 'session' ? 'session_apply' : 'set_fulldps', r.result);
     if (r.via === 'session') { tab.session = r.session; tab.diff = null; await afterRevisionChange(tab); } else {
       await refreshTab(tab);
@@ -3107,11 +3531,453 @@ function viewExport() {
 }
 
 // ---------------------------------------------------------------------------
+// M3 · live hover delta, Node Power heatmap + Power Report, swap tester / upgrade ranker, changed-elsewhere banner
+// (SDK calls; every number is an SDK field via fmtNum)
+// ---------------------------------------------------------------------------
+
+/** True when canvas hovers request live deltas (hover_delta advertised, connected, toolbar toggle on). */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.7
+function hoverDeltaOn(tab) {
+  return S.conn === 'ready' && tab?.tree?.liveDelta !== false && hoverDeltaState(S.caps).state === 'ready';
+}
+
+/** hover_delta for a hovered node, cached per (build, snapshot, mode, node); skipped nodes are cached as such. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.5
+async function requestHoverDelta(tab, id) {
+  const tv = tab.tree;
+  const key = detailKey(tab, id);
+  if (tv.hovers.has(key)) return tv.hovers.get(key);
+  const plan = hoverPlan(tv.data.stateIdx.get(id), tv.data.index.get(id));
+  try {
+    const out = await fetchHoverDelta(S.client, { build: tab.build_id, session: tab.session, mode: tv.data.mode }, id, plan);
+    if (out.status === 'superseded') return out;
+    tv.hovers.set(key, out);
+    if (Array.isArray(out.result?.diagnostics) && out.result.diagnostics.length) tab.diagsBy[`hover_delta ${id}`] = out.result.diagnostics;
+    return out;
+  } catch (e) {
+    if (e?.code === 'transport') onLost(e.message);
+    const out = { status: 'error', error: { code: e?.code ?? 'error', message: e?.message ?? String(e) } };
+    tv.hovers.set(key, out);
+    uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:hover_delta ${id}`, e?.message ?? String(e), e?.data);
+    return out;
+  }
+}
+
+/** Red Flag badges verbatim (`code: subject value / limit`, message on hover); "no red flags" when the list is empty. */
+// @spec CAP-13#6.2, CAP-13#6.5
+function redFlagBadges(flags) {
+  if (!flags.length) return h('div', { class: 'row flags' }, badge('no red flags', 'ok'));
+  return h('div', { class: 'row flags' }, flags.map((f) => h('span', { class: `badge flag ${redFlagClass(f)}`, 'data-flag': f.code, title: f.message || null },
+    `${RED_FLAG_LABELS[f.code] ?? f.code}: ${f.subject} `, h('span', { class: 'num', title: f.value.title || null }, f.value.text),
+    ' / ', h('span', { class: 'num', title: f.limit.title || null }, f.limit.text))));
+}
+
+/** 5-Dimension Scorecard: compact (one line per dimension) for tooltips, full before/after/delta/pct table otherwise. */
+// @spec CAP-13#6.2, CAP-09#5
+function scorecardTable(dims, compact) {
+  if (!dims.length) return null;
+  const verdictClass = (v) => (v === 'better' ? 'ok' : v === 'worse' ? 'bad' : v === 'mixed' ? 'warn' : 'info');
+  const head = (d) => [h('strong', null, d.label), ' ', badge(d.verdict || '—', verdictClass(d.verdict)), d.weakest ? [' ', badge('weakest', 'bad')] : null];
+  if (compact) {
+    return h('div', { class: 'scorecard compact' }, dims.map((d) => h('div', { class: 'sc-dim', 'data-dimension': d.dimension }, head(d), ' ',
+      d.metrics.map((m) => h('span', { class: `chip sc-metric${m.weakest ? ' weakest' : ''}`, title: m.delta.title || null }, `${m.stat} `, h('strong', { class: 'num' }, m.delta.text),
+        m.weakest ? ' (weakest)' : null)))));
+  }
+  return h('table', { class: 'grid scorecard' },
+    h('thead', null, h('tr', null, ['dimension / stat', 'before', 'after', 'delta', 'pct'].map((c) => h('th', null, c)))),
+    h('tbody', null, dims.map((d) => [
+      h('tr', { class: 'sc-dim', 'data-dimension': d.dimension }, h('th', { colspan: 5 }, head(d))),
+      d.metrics.map((m) => h('tr', { class: m.weakest ? 'weakest' : null, 'data-stat': m.stat },
+        h('td', null, m.stat, m.weakest ? [' ', badge('weakest', 'bad')] : null),
+        [m.before, m.after, m.delta, m.pct].map((c) => h('td', { class: 'num', title: c.title || null }, c.text)))),
+    ])));
+}
+
+/** A what-if answer (hover or swap preview): action, path cost, engine deltas, Red Flags, Scorecard. */
+// @spec CAP-13#5, CAP-13#6.2
+function whatIfView(v, compact) {
+  if (!v) return null;
+  const act = v.action === 'remove' ? 'remove with orphans' : v.action === 'add' ? 'allocate path' : 'swap preview';
+  return h('div', { class: 'whatif' },
+    h('div', { class: 'row' }, badge(act, 'info'), v.action === 'add' ? ['path cost ', h('strong', { class: 'num', title: v.path_cost.title || null }, v.path_cost.text)] : null,
+      v.action === 'remove' && v.orphans.length ? h('span', { class: 'muted' }, `orphans: ${v.orphans.join(', ')}`) : null),
+    h('div', { class: 'row deltas' }, deltaList(v.deltas)),
+    redFlagBadges(v.flags),
+    scorecardTable(v.scorecard, compact));
+}
+
+/** Tooltip / side-panel live-delta block for node `id` (status only for nodes hover_delta is not asked about). */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
+function hoverSection(tab, id, compact) {
+  const tv = tab.tree;
+  const plan = hoverPlan(tv.data.stateIdx.get(id), tv.data.index.get(id));
+  if (!plan.call) return h('p', { class: 'muted hover-skip' }, badge(`no live delta: ${plan.reason}`, 'info'));
+  const out = tv.hovers.get(detailKey(tab, id));
+  if (!out) return h('p', { class: 'muted' }, 'hover_delta…');
+  if (out.status === 'error') return h('p', null, badge(`rpc.${out.error.code}`, 'bad'), ' ', out.error.message);
+  return whatIfView(out.view, compact);
+}
+
+// @spec CAP-13#4, CAP-13#5
+function heatVS(tab) {
+  if (!tab.heat) tab.heat = { ...defaultHeat(), ctl: null, progress: null, partial: [], result: null, status: '', error: null, selected: null, path: null, open: new Set() };
+  return tab.heat;
+}
+
+/** The tab's heatmap / nodepower result when it belongs to the Snapshot shown (CAP-13 §7: older sweeps are discarded). */
+// @spec CAP-13#4, CAP-13#6.3, CAP-13#7
+function freshHeat(tab) {
+  const r = tab?.heat?.result;
+  return r && isCurrentResult(r, currentSnapshot(tab)) ? r : null;
+}
+
+/** Canvas overlay: node colour steps from the SDK scale and the ids of streamed partial rows; null when off. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3
+function heatOverlay(tab) {
+  const hs = tab.heat;
+  if (!hs || !hs.overlay) return null;
+  const r = freshHeat(tab);
+  const colors = r && r.scale ? heatColorMap(r.rows, r.scale, hs.per_point, hs.clampP95) : new Map();
+  const partial = hs.ctl ? new Set(hs.partial.map((x) => normNodeId(x?.id)).filter((x) => x !== null)) : new Set();
+  return colors.size || partial.size ? { colors, partial } : null;
+}
+
+/** Run the Node Power sweep (heatmap, else nodepower) for the tab's current revision; streams partial rows. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
+async function runHeat(tab) {
+  const hs = heatVS(tab);
+  const method = sweepMethod(S.caps);
+  if (!method) return;
+  hs.ctl?.abort();
+  const ctl = new AbortController();
+  Object.assign(hs, { ctl, progress: null, partial: [], error: null, status: 'running', method });
+  render();
+  try {
+    const out = await runSweep(S.client, method, sweepSpec(hs, tab.build_id, tab.session), {
+      signal: ctl.signal,
+      onUpdate: ({ rows, progress }) => { if (hs.ctl !== ctl) return; hs.partial = rows; hs.progress = progress; render(); scheduleTreePaint(); },
+    });
+    if (hs.ctl !== ctl) return;
+    hs.status = out.status;
+    if (out.status === 'done') {
+      hs.result = out.result;
+      hs.partial = [];
+      hs.selected = null;
+      hs.path = null;
+      hs.open = new Set();
+      record(tab, method, out.result);
+    } else if (out.status === 'stale') {
+      uiDiag('ui.stale_view', 'info', `${tab.label}:${method}`, `${method} answered for a superseded revision; discarded (run it again for the current revision)`);
+    }
+  } catch (e) {
+    if (hs.ctl !== ctl) return;
+    if (e?.code === 'transport') onLost(e.message);
+    hs.status = 'error';
+    hs.error = e;
+    uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:${method}`, e?.message ?? String(e), e?.data);
+  } finally {
+    if (hs.ctl === ctl) hs.ctl = null;
+    render();
+    scheduleTreePaint();
+  }
+}
+
+/** Power Report row click: highlight its full path on the canvas and fit the view to it. */
+// @spec CAP-13#5
+function selectPowerRow(tab, row) {
+  const hs = heatVS(tab);
+  const ids = powerPathIds(row);
+  hs.selected = row.id;
+  hs.path = new Set(ids);
+  if (tab.tree?.data) fitTo(tab, boundsOf(ids.map((id) => tab.tree.data.index.get(id)).filter(Boolean)));
+  render();
+}
+
+/** Streaming progress: a native `<progress>` bound to `done` / `total` plus the `done / total` text. */
+// @spec CAP-13#6.2, CAP-13#6.3
+function progressBar(p, running) {
+  if (!p) return running ? h('span', { class: 'muted' }, 'running…') : null;
+  return h('span', { class: 'progress-wrap' }, h('progress', { class: 'sweep-progress', max: String(p.total ?? 0), value: p.done ?? 0 }), ' ', h('span', { class: 'num' }, p.text));
+}
+
+/** Path-steps sub-table of a Power Report row (step-by-step power along the path, verbatim). */
+// @spec CAP-13#5, CAP-13#6.2
+function stepsTable(steps) {
+  if (!steps.length) return h('p', { class: 'muted' }, 'No path_steps in the response.');
+  return h('table', { class: 'grid steps' }, h('thead', null, h('tr', null, ['step', 'node', 'value', 'cumulative'].map((c) => h('th', null, c)))),
+    h('tbody', null, steps.map((s) => h('tr', { 'data-node': String(s.id) }, h('td', { class: 'num' }, s.dist.text), h('td', null, s.name || String(s.id)),
+      h('td', { class: 'num', title: s.value.title || null }, s.value.text), h('td', { class: 'num', title: s.cumulative.title || null }, s.cumulative.text)))));
+}
+
+/** Power Report table; rows in the given order; clicking a row highlights its path, the toggle expands path_steps. */
+// @spec CAP-13#5, CAP-13#6.2
+function powerTable(tab, rows, live) {
+  const hs = tab.heat;
+  const extra = rows.some((r) => r.offence || r.defence);
+  const cols = ['rank', 'node', 'dist', 'value', 'per point', 'path value', ...(extra ? ['offence %', 'defence %'] : []), 'path'];
+  const cellOf = (b) => h('td', { class: 'num', title: b?.title || null }, b ? b.text : '');
+  return h('table', { class: `grid power${live ? ' partial' : ''}` },
+    h('thead', null, h('tr', null, cols.map((c) => h('th', null, c)))),
+    h('tbody', null, rows.map((r) => [
+      h('tr', { class: `power-row${hs.selected === r.id ? ' selected' : ''}`, 'data-node': String(r.id), title: 'highlight this path on the canvas', onclick: () => selectPowerRow(tab, r) },
+        cellOf(r.rank), h('td', null, r.name || String(r.id), r.alloc ? [' ', badge('allocated', 'ok')] : null), cellOf(r.dist), cellOf(r.value), cellOf(r.perPoint), cellOf(r.pathValue),
+        extra ? [cellOf(r.offence), cellOf(r.defence)] : null,
+        h('td', null, h('button', { onclick: (ev) => { ev.stopPropagation(); if (hs.open.has(r.id)) hs.open.delete(r.id); else hs.open.add(r.id); render(); } },
+          `${hs.open.has(r.id) ? '▾' : '▸'} ${r.steps.length || r.path.length} steps`))),
+      hs.open.has(r.id) ? h('tr', { class: 'steps-row' }, h('td', { colspan: cols.length }, stepsTable(r.steps))) : null,
+    ])));
+}
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3, CAP-13#6.7
+function viewHeatmap() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Node Power heatmap', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const hs = heatVS(tab);
+  const tv = treeVS(tab);
+  const method = sweepMethod(S.caps);
+  const ready = S.conn === 'ready' && !!method;
+  const running = !!hs.ctl;
+  if (!tv.data && !tv.loading && !tv.error && S.conn === 'ready') { tv.loading = true; queueMicrotask(() => loadTree(tab)); }
+  const fresh = freshHeat(tab);
+  const controls = h('div', { class: 'row heat-controls' },
+    h('label', null, 'stat ', h('select', { 'data-control': 'stat', onchange: (ev) => { hs.stat = ev.target.value; render(); } },
+      HEAT_STATS.map((x) => h('option', { value: x, selected: hs.stat === x }, x)))),
+    h('label', null, 'max depth ', h('input', { type: 'number', min: '0', step: '1', 'data-control': 'max_depth', placeholder: 'any', value: Number.isInteger(hs.max_depth) ? String(hs.max_depth) : '',
+      onchange: (ev) => { const v = ev.target.value.trim(); hs.max_depth = v === '' ? null : Number(v); } })),
+    h('label', null, h('input', { type: 'checkbox', 'data-control': 'per_point', checked: hs.per_point, onchange: (ev) => { hs.per_point = ev.target.checked; render(); } }), ' per point'),
+    h('label', null, h('input', { type: 'checkbox', 'data-control': 'allocated', checked: hs.allocated, onchange: (ev) => { hs.allocated = ev.target.checked; render(); } }), ' allocated (removal value)'),
+    h('label', null, h('input', { type: 'checkbox', checked: hs.clampP95, onchange: (ev) => { hs.clampP95 = ev.target.checked; render(); scheduleTreePaint(); } }), ' clamp colours at p95'),
+    h('label', null, h('input', { type: 'checkbox', checked: hs.overlay, onchange: (ev) => { hs.overlay = ev.target.checked; render(); scheduleTreePaint(); } }), ' overlay on canvas'),
+    h('button', { disabled: !ready || running, onclick: () => runHeat(tab) }, method ? `Run ${method}` : 'Run'),
+    h('button', { disabled: !running, onclick: () => hs.ctl?.abort() }, 'Cancel'),
+    progressBar(hs.progress, running),
+    method === 'nodepower' ? badge('nodepower only: no colour scale (unavailable(heatmap))', 'warn') : null,
+    tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
+  const legend = fresh?.scale ? h('div', { class: 'row heat-legend' }, h('span', { class: 'muted' }, `colour = ${heatField(fresh.scale, hs.per_point)} on [min, ${hs.clampP95 ? 'p95' : 'max'}]`),
+    h('span', { class: 'ramp' }, Array.from({ length: HEAT_STEPS }, (_, i) => h('span', { class: `heat-swatch h${i}` }))),
+    heatLegend(fresh.scale, fresh.stat).map((x) => h('span', { class: 'chip', 'data-field': x.field, title: x.title || null }, `${x.key} `, h('strong', { class: 'num' }, x.text)))) : null;
+  const out = [section(`Node Power heatmap — ${tab.label}`, controls, legend,
+    h('p', { class: 'muted' }, 'Engine values verbatim. Colour is a monotone map of the SDK scale field onto [scale.min, scale.max]; rows keep the engine’s rank order — nothing is re-ranked, divided per point or summed here. Unreached / filtered nodes are greyed.'),
+    hs.status === 'cancelled' ? h('p', null, badge('cancelled', 'warn'), ` partial rows kept: ${hs.partial.length}`) : null,
+    hs.error ? h('p', null, badge(`rpc.${hs.error.code ?? 'error'}`, 'bad'), ' ', hs.error.message) : null)];
+  if (tv.data) {
+    ensureTreeDom();
+    readTreeColors();
+    renderTreeSide(tab);
+    scheduleTreePaint();
+    out.push(T.root);
+  } else {
+    out.push(section('Passive tree', h('p', { class: 'muted' }, tv.error ? `tree failed: ${tv.error}` : 'Loading tree_layout and tree_state…')));
+  }
+  if (hs.partial.length && (running || hs.status === 'cancelled')) {
+    out.push(section(`Partial rows (${hs.partial.length}, arrival order — not ranked)`, powerTable(tab, powerRowsView(hs.partial, hs.stat, 'partial'), true)));
+  }
+  if (fresh) {
+    const rows = powerReportRows(fresh);
+    out.push(section(`Power Report — ${fresh.stat ?? hs.stat} (${rows.length} rows)`,
+      h('div', { class: 'row' }, ['candidates', 'evals', 'ms'].filter((k) => k in fresh).map((k) => h('span', { class: 'chip' }, `${k} `, h('strong', { class: 'num' }, fmtNum(fresh[k])))),
+        errorDiagnostics(fresh).length ? badge('untrustworthy', 'bad') : null),
+      rows.length ? powerTable(tab, rows, false) : h('p', { class: 'muted' }, 'No rows.')));
+  } else if (hs.result && !running) {
+    out.push(section('Power Report', h('p', null, badge('ui.stale_view', 'warn'), ' The last result belongs to an older revision; run the sweep again for the current one.')));
+  }
+  return out;
+}
+
+// @spec CAP-13#5
+function upVS(tab) {
+  if (!tab.up) {
+    const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : undefined;
+    tab.up = { kind: 'item', slot: 'Helmet', index: 1, group: main ?? null, stat: 'CombinedDPS', text: '', preview: null, ctl: null, progress: null, partial: [], result: null, status: '', error: null, open: new Set() };
+  }
+  return tab.up;
+}
+
+/** Swap preview of the first pasted candidate through hover_delta (delta only; nothing is applied). */
+// @spec CAP-13#5, CAP-13#6.3
+async function runSwapPreview(tab) {
+  const up = upVS(tab);
+  const cand = parseCandidates(up.kind, up.text)[0];
+  if (!cand) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'paste a candidate first'); render(); return; }
+  const edits = swapEdits(up.kind, cand, up);
+  await guarded(`hover_delta ${up.kind}`, async () => {
+    const out = await previewSwap(S.client, { build: tab.build_id, session: tab.session }, edits);
+    if (out.status !== 'ok') return;
+    up.preview = { ...out, edits, label: up.kind === 'item' ? cand.split('\n')[1] ?? cand.split('\n')[0] : cand };
+    record(tab, 'hover_delta', out.result);
+  });
+}
+
+/** Rank every pasted (or server-enumerated) candidate with `upgrade`, streaming progress; Cancel aborts. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-09#9
+async function runUpgradeRank(tab) {
+  const up = upVS(tab);
+  up.ctl?.abort();
+  const ctl = new AbortController();
+  Object.assign(up, { ctl, progress: null, partial: [], error: null, status: 'running' });
+  render();
+  try {
+    const list = parseCandidates(up.kind, up.text);
+    const out = await runUpgrade(S.client, upgradeCandidates(up.kind, list, up), upgradeSpec(up.kind, up, tab.build_id, tab.session), {
+      signal: ctl.signal,
+      onUpdate: ({ rows, progress }) => { if (up.ctl !== ctl) return; up.partial = rows; up.progress = progress; render(); },
+    });
+    if (up.ctl !== ctl) return;
+    up.status = out.status;
+    if (out.status === 'done') { up.result = out.result; up.partial = []; up.open = new Set(); record(tab, 'upgrade', out.result); }
+  } catch (e) {
+    if (up.ctl !== ctl) return;
+    if (e?.code === 'transport') onLost(e.message);
+    up.status = 'error';
+    up.error = e;
+    uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:upgrade`, e?.message ?? String(e), e?.data);
+  } finally {
+    if (up.ctl === ctl) up.ctl = null;
+    render();
+  }
+}
+
+/** "Apply to session": the candidate's CAP-09 edits as one session edit (CAP-13 §6.4); previews and rankings go stale. */
+// @spec CAP-13#5, CAP-13#6.4
+async function applySwap(tab, edits, label) {
+  if (!edits.length) return;
+  await sessionEdit(tab, edits, `apply ${label}`);
+  const up = upVS(tab);
+  up.preview = null;
+}
+
+/** Upgrade ranking table: rank, label, engine value, deltas, Red Flags, expandable Scorecard, Apply to Session. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
+function upgradeTable(tab, rows, live) {
+  const up = tab.up;
+  const canApply = S.conn === 'ready' && editSessionState(S.caps).state === 'ready';
+  return h('table', { class: `grid upgrade${live ? ' partial' : ''}` },
+    h('thead', null, h('tr', null, ['rank', 'candidate', 'value', 'deltas', 'red flags', ''].map((c) => h('th', null, c)))),
+    h('tbody', null, rows.map((r) => [
+      h('tr', { 'data-candidate': r.id },
+        h('td', { class: 'num' }, r.rank.text), h('td', null, r.label, r.requirementsFailed.length ? [' ', badge(`requirements: ${r.requirementsFailed.join(', ')}`, 'bad')] : null),
+        h('td', { class: 'num', title: r.value.title || null }, r.value.text), h('td', null, deltaList(r.deltas)), h('td', null, redFlagBadges(r.flags)),
+        h('td', null,
+          h('button', { onclick: () => { if (up.open.has(r.id)) up.open.delete(r.id); else up.open.add(r.id); render(); } }, up.open.has(r.id) ? 'Hide scorecard' : 'Scorecard'),
+          live ? null : h('button', { disabled: !canApply || !r.edits.length, title: canApply ? 'apply as an edit-session edit' : unavailableLabel(editSessionState(S.caps)), onclick: () => applySwap(tab, r.edits, r.label) }, 'Apply to Session'))),
+      up.open.has(r.id) ? h('tr', null, h('td', { colspan: 6 }, scorecardTable(r.scorecard, false))) : null,
+    ])));
+}
+
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
+function viewUpgrade() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Swap tester & upgrades', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const up = upVS(tab);
+  const hd = hoverDeltaState(S.caps);
+  const ug = featureState(S.caps, 'upgrade');
+  const ready = S.conn === 'ready';
+  const running = !!up.ctl;
+  const groups = Array.isArray(tab.groups?.groups) ? tab.groups.groups : [];
+  const placeholder = { item: 'Paste one or more rare / unique item texts; separate candidates with a blank line', rune: 'One rune or soul core per line (e.g. Greater Storm Rune)',
+    anoint: 'One notable per line; leave empty to rank the server’s anoint list', support: 'One support gem per line; leave empty to rank the server’s support list' }[up.kind];
+  const controls = h('div', { class: 'row swap-controls' },
+    h('label', null, 'kind ', h('select', { onchange: (ev) => { up.kind = ev.target.value; up.preview = null; render(); } }, SWAP_KINDS.map(([k, l]) => h('option', { value: k, selected: up.kind === k }, l)))),
+    up.kind === 'item' || up.kind === 'rune' ? h('label', null, 'slot ', h('input', { type: 'text', value: up.slot, size: 10, onchange: (ev) => { up.slot = ev.target.value.trim() || 'Helmet'; } })) : null,
+    up.kind === 'rune' ? h('label', null, 'socket ', h('input', { type: 'number', min: '1', step: '1', value: String(up.index), onchange: (ev) => { const v = Number(ev.target.value); up.index = Number.isInteger(v) && v >= 1 ? v : 1; } })) : null,
+    up.kind === 'support' ? h('label', null, 'group ', h('select', { onchange: (ev) => { up.group = Number(ev.target.value); } },
+      groups.map((g) => h('option', { value: String(g.index), selected: up.group === g.index }, `#${g.index} ${g.label ?? ''}`)))) : null,
+    h('label', null, 'rank by ', h('select', { onchange: (ev) => { up.stat = ev.target.value; } }, UPGRADE_STATS.map((x) => h('option', { value: x, selected: up.stat === x }, x)))));
+  const ta = h('textarea', { rows: up.kind === 'item' ? 8 : 4, spellcheck: 'false', placeholder, oninput: (ev) => { up.text = ev.target.value; } }, up.text);
+  const actions = h('div', { class: 'row' },
+    h('button', { disabled: !ready || hd.state !== 'ready', title: hd.state === 'ready' ? 'hover_delta of the first candidate' : unavailableLabel(hd), onclick: () => runSwapPreview(tab) }, 'Preview first candidate'),
+    unavailableChip(hd),
+    h('button', { disabled: !ready || ug.state !== 'ready' || running, title: ug.state === 'ready' ? 'rank all candidates with upgrade' : unavailableLabel(ug), onclick: () => runUpgradeRank(tab) }, 'Rank candidates'),
+    h('button', { disabled: !running, onclick: () => up.ctl?.abort() }, 'Cancel'),
+    unavailableChip(ug), progressBar(up.progress, running),
+    tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
+  const out = [section(`Swap tester & upgrades — ${tab.label}`, controls, ta, actions,
+    h('p', { class: 'muted' }, 'Previews and rankings are engine answers for this revision only; nothing changes until Apply to Session (then Commit in Edit history). Scorecard and Red Flags are shown verbatim.'),
+    up.status === 'cancelled' ? h('p', null, badge('cancelled', 'warn'), ` partial rows kept: ${up.partial.length}`) : null,
+    up.error ? h('p', null, badge(`rpc.${up.error.code ?? 'error'}`, 'bad'), ' ', up.error.message) : null)];
+  const pv = up.preview && isCurrentResult(up.preview.result, currentSnapshot(tab)) ? up.preview : null;
+  if (pv) {
+    const canApply = ready && editSessionState(S.caps).state === 'ready';
+    out.push(section(`Preview — ${pv.label}`, whatIfView(pv.view, false),
+      h('div', { class: 'row' }, h('button', { disabled: !canApply, title: canApply ? 'apply as an edit-session edit' : unavailableLabel(editSessionState(S.caps)), onclick: () => applySwap(tab, pv.edits, pv.label) }, 'Apply to Session'),
+        h('code', null, pv.edits.map(editSummary).join(' ; ').slice(0, 160)))));
+  }
+  if (up.partial.length && (running || up.status === 'cancelled')) {
+    out.push(section(`Partial ranking (${up.partial.length}, arrival order)`, upgradeTable(tab, upgradeRowsView(up.partial, up.stat, 'partial'), true)));
+  }
+  const res = up.result && isCurrentResult(up.result, currentSnapshot(tab)) ? up.result : null;
+  if (res) {
+    const rows = upgradeRowsView(res.rows, res.stat);
+    out.push(section(`Upgrade ranking — ${res.kind ?? up.kind} by ${res.stat ?? up.stat} (${rows.length})`,
+      h('div', { class: 'row' }, ['candidates', 'evals', 'skipped'].filter((k) => k in res).map((k) => h('span', { class: 'chip' }, `${k} `, h('strong', { class: 'num' }, fmtNum(res[k]))))),
+      rows.length ? upgradeTable(tab, rows, false) : h('p', { class: 'muted' }, 'No rows.')));
+  }
+  return out;
+}
+
+/** Subscribe to snapshot_changed after connecting (WebSocket + `subscribe` advertised). */
+// @spec CAP-13#6.4, CAP-13#6.7
+async function startSubscription() {
+  try { S.subscription?.unsubscribe?.(); } catch { /* ignore */ }
+  S.subscription = null;
+  if (!shouldSubscribe(S.client)) {
+    if (subscribeState(S.caps).state === 'ready') uiDiag('ui.feature_unavailable', 'info', 'build changed elsewhere', 'subscribe needs the WebSocket transport (#transport=ws); the changed-elsewhere banner is off');
+    return;
+  }
+  try { S.subscription = await subscribeChanges(S.client, onSnapshotChanged); } catch (e) {
+    if (!e?.stale) uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', 'subscribe', e?.message ?? String(e), e?.data);
+  }
+}
+
+/** snapshot_changed from another client: flag every affected tab; edits are never overwritten or merged. */
+// @spec CAP-13#6.4
+function onSnapshotChanged(n) {
+  let hit = false;
+  for (const tab of S.tabs) {
+    if (!foreignChange(n, tab, S.own)) continue;
+    tab.elsewhere = { snapshot_id: n.snapshot_id, cause: n.cause ?? '' };
+    hit = true;
+    uiDiag('ui.stale_view', 'info', tab.label, `build changed elsewhere (${n.cause ?? 'snapshot_changed'} → ${n.snapshot_id})${tab.session ? `; session ${tab.session.id} is kept unchanged` : ''}`);
+  }
+  if (hit) render();
+}
+
+/** Banner action: start a new edit session on the latest committed Snapshot (the old session stays on the server). */
+// @spec CAP-13#6.4, CAP-11#5.3
+async function openLatestSession(tab) {
+  tab.elsewhere = null;
+  tab.session = null;
+  tab.diff = null;
+  await guarded(`session_open ${tab.label} (latest)`, async () => {
+    tab.info = await S.client.info(tab.build_id);
+    record(tab, 'info', tab.info);
+    tab.session = await openEditSession(S.client, tab.build_id);
+    await afterRevisionChange(tab);
+  });
+}
+
+/** "Build changed elsewhere" banner (CAP-13 §6.4) for the active tab, or null. */
+// @spec CAP-13#6.4
+function elsewhereSection(tab) {
+  const b = elsewhereBanner(tab);
+  if (!b) return null;
+  return h('section', { class: 'card elsewhere', role: 'alert' },
+    h('p', null, h('strong', null, 'Build changed elsewhere: '), `another client published Snapshot `, h('code', null, String(b.snapshot_id)),
+      b.cause ? [' (', h('code', null, b.cause), ')'] : null, '. ',
+      b.session ? `Your session ${b.session.id} (revision ${fmtNum(b.session.revision)}) is unchanged and was not merged.` : 'The views below show the older Snapshot.'),
+    h('div', { class: 'row' },
+      h('button', { disabled: S.conn !== 'ready', onclick: () => (b.session ? openLatestSession(tab) : (() => { tab.elsewhere = null; return guarded(`refresh ${tab.label}`, async () => { await refreshTab(tab); await afterRevisionChange(tab); }); })()) }, b.action),
+      b.session && panelState(PANELS.find((p) => p.id === 'export'), S.caps).state === 'ready'
+        ? h('button', { onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; render(); } }, 'Export my revision first') : null,
+      h('button', { onclick: () => { tab.elsewhere = null; render(); } }, 'Dismiss')));
+}
+
+// ---------------------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------------------
 
 /** Panels that show the active tab (kept when switching tabs). */
-const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export'];
+const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export', 'heatmap', 'upgrade'];
 
 const CONN_TEXT = {
   connecting: ['connecting…', 'info'], ready: ['connected', 'ok'], incompatible: ['ui.sdk_incompatible', 'bad'],
@@ -3168,9 +4034,11 @@ function render() {
       : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
         : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : panel.id === 'skills' ? viewSkills()
           : panel.id === 'config' ? viewConfig() : panel.id === 'breakdown' ? viewBreakdown() : panel.id === 'history' ? viewHistory()
-            : panel.id === 'export' ? viewExport() : viewFuture(panel);
+            : panel.id === 'export' ? viewExport() : panel.id === 'heatmap' ? viewHeatmap() : panel.id === 'upgrade' ? viewUpgrade() : viewFuture(panel);
+    const eb = TAB_PANELS.includes(panel.id) ? elsewhereSection(S.tabs[S.active]) : null;
+    if (eb) body = [eb, ...body];
   }
-  if (panel.id !== 'tree') hideTip();
+  if (panel.id !== 'tree' && panel.id !== 'heatmap') hideTip();
   main.replaceChildren(...body.flat().filter(Boolean));
   main.setAttribute('data-panel', panel.id);
   if (S.scrollFocus) { S.scrollFocus = false; main.querySelector('.focused')?.scrollIntoView?.({ block: 'center' }); }

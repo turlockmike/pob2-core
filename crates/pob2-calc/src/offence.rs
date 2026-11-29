@@ -50,11 +50,9 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
     "ThornsDamageApplyToAttackDamage",
     "CastSpeedAppliesToAttacks",
     "CastSpeedAppliesToProjectileSpeed",
-    "ProjectileSpeedAppliesToBowDamage",
     "WarcryDamageAppliesToSkill",
     "PinBuildupInsteadOfHeavyStunBuildup",
     "FreezeBuildupInsteadOfStunBuildup",
-    "ProjectileSpeedAppliesToProjectileDamage",
     "ClawDamageAppliesToUnarmed",
     "ClawAttackSpeedAppliesToUnarmed",
     "ClawCritChanceAppliesToUnarmed",
@@ -66,14 +64,12 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
     "LightRadiusAppliesToAreaOfEffect",
     "LightRadiusAppliesToDamage",
     "CastSpeedAppliesToTrapThrowingSpeed",
-    "HasSeals",
     "SupportedByMomentum",
     "HasTrauma",
     "AncestralEmpowerment",
     "PointBlank",
     "FarShot",
     "CritChanceLucky",
-    "BifurcateCrit",
     "InevitableCriticalHits",
     "MainHandCritIsEqualToParent",
     "MainHandCritIsEqualToPartyMember",
@@ -801,6 +797,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
             off.unsupported(f, "CalcOffence branch for this modifier is not ported");
         }
     }
+    projectile_speed_to_damage(off);
     off.o[0].set("ActiveTrapLimit", off.sum(ModKind::Base, &scfg, &["ActiveTrapLimit"]));
     off.o[0].set("ActiveMineLimit", off.sum(ModKind::Base, &scfg, &["ActiveMineLimit"]));
     flask_scaling(off);
@@ -814,6 +811,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     if off.has_type("Grenade") {
         off.unsupported("Grenade", "grenade detonation model is not ported");
     }
+    seals(off, &scfg);
     random_gains(off, &scfg);
     off.is_attack = off.flag("attack");
 
@@ -828,6 +826,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     costs(off, &scfg);
     projectile_count(off, &scfg);
     run_hooks(off, "preDamageFunc");
+    corpse_explosion(off);
 
     // Damage-type availability.
     for (i, t) in DMG_TYPES.iter().enumerate() {
@@ -1132,8 +1131,10 @@ const COST_ORDER: [(&str, &str, bool, bool, bool); 16] = [
 /// The cost section of `calcs.offence`: per-resource base cost (level row / Divisor, support
 /// multiplier floored to 4 places), Life / ES / Ward / Rage conversions, then INC / MORE /
 /// efficiency with PoB's ceil-or-floor rounding into `<Res>Cost`, `<Res>CostRaw` and
-/// `<Res>HasCost`.
-// @spec CAP-06#6.7, CAP-08#6.3, CAP-08#6.9
+/// `<Res>HasCost`. Each `<Res>Cost` is `actor.output[<Res>Cost]`, so it is also mirrored into
+/// the skill's stat layer for the `PerStat` tags that run later in the damage pass (Atalui's
+/// Bloodletting: `DamageGainAsPhysical` per 20 `LifeCost`).
+// @spec CAP-06#6.7, CAP-08#6.3, CAP-08#6.9, CAP-03#4.2
 fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if off.flag_q(scfg, &["HasNoCost"]) {
         return;
@@ -1274,6 +1275,7 @@ fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 raw = raw.map(|r| f64::max(0.0, (1.0 - hybrid) * r));
             }
             off.o[0].set(&cost, c);
+            off.skill.skill_mod_db.set_stat(&cost, c);
             if let Some(r) = raw {
                 off.o[0].set(&raw_name, r);
             }
@@ -1289,6 +1291,7 @@ fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
             }
             c = f64::max(0.0, c + v.total);
             off.o[0].set(&cost, c);
+            off.skill.skill_mod_db.set_stat(&cost, c);
             if let Some(r) = v.raw {
                 off.o[0].set(&raw_name, f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * (r + v.no_mult) * more_type / eff) + v.total));
             }
@@ -1442,6 +1445,130 @@ fn repeats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
     if off.flag("trap") || off.flag("mine") {
         off.new_mod(Mod::num("DPS", ModKind::More, (reps - 1.0) * 100.0), "Repeat Count");
+    }
+}
+
+/// "Handle corpse and enemy explosions" of `calcs.offence`: a skill with `explodeCorpse`
+/// (Fiery Death, Detonate Dead, …) gains `<type>BonusMin/Max = monsterLife ×
+/// (corpseExplosionLifeMultiplier or selfFireExplosionLifeMultiplier)`, where `monsterLife` is
+/// the configured `corpseLife` else `data.monsterLifeTable[env.enemyLevel]`; the damage type is
+/// `corpseExplosionDamageType` (default Physical). `skillFlags.monsterExplode` is not set by any
+/// 0.5 skill and has no branch here.
+// @spec CAP-08#6.3, CAP-06#6.5
+fn corpse_explosion(off: &mut Off<'_, '_>) {
+    if !off.sd_true("explodeCorpse") {
+        return;
+    }
+    let corpse_life = off.sd("corpseLife");
+    let level = off.env.enemy_level;
+    if corpse_life.is_none() && level <= 0.0 {
+        return;
+    }
+    let monster_life = corpse_life.unwrap_or_else(|| off.env.game.combat.monster_life.get((level as usize).wrapping_sub(1)).copied().unwrap_or(100.0));
+    let Some(mult) = off.sd("corpseExplosionLifeMultiplier").or_else(|| off.sd("selfFireExplosionLifeMultiplier")) else {
+        return;
+    };
+    let t = off.skill.skill_data_str.get("corpseExplosionDamageType").cloned().unwrap_or_else(|| "Physical".to_string());
+    let v = monster_life * mult;
+    off.data.insert(format!("{t}BonusMin"), v);
+    off.data.insert(format!("{t}BonusMax"), v);
+}
+
+/// `ProjectileSpeedAppliesToBowDamage` / `ProjectileSpeedAppliesToProjectileDamage` (Projectile
+/// Acceleration III, bow mastery): every INC `ProjectileSpeed` mod (tabulated with `{ flags = Bow }`
+/// / `{ }`) is re-added as INC `Damage` with flags `Bow | Hit` / `Projectile`, keeping its raw
+/// value, keyword flags and tags (CalcOffence.lua:953, 997).
+// @spec CAP-08#6.3
+fn projectile_speed_to_damage(off: &mut Off<'_, '_>) {
+    for (flag, tab_flags, new_flags) in [("ProjectileSpeedAppliesToBowDamage", ModFlags::BOW, ModFlags::BOW | ModFlags::HIT), ("ProjectileSpeedAppliesToProjectileDamage", ModFlags(0), ModFlags::PROJECTILE)] {
+        if !off.flag_nil(&[flag]) {
+            continue;
+        }
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: tab_flags, ..QueryConfig::new() };
+            off.skill.skill_mod_db.tabulate(Some(ModKind::Inc), &q, &["ProjectileSpeed"]).into_iter().map(|r| r.modifier.clone()).collect()
+        };
+        for m in rows {
+            let mut n = m;
+            n.name = "Damage".into();
+            n.flags = new_flags;
+            off.skill.skill_mod_db.add_mod(n);
+        }
+    }
+}
+
+/// `calcLib.mod(SealRepeatPenalty)` when the skill has damage seals (`HasSeals` + `DamageSeal`,
+/// no `NoRepeatBonuses`), else 1: the burst-damage weight of each extra seal hit.
+// @spec CAP-08#6.3
+fn seal_repeat_penalty(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
+    if off.flag_nil(&["HasSeals"]) && off.flag_nil(&["DamageSeal"]) && !off.flag_nil(&["NoRepeatBonuses"]) {
+        off.calc_mod(scfg, &["SealRepeatPenalty"])
+    } else {
+        1.0
+    }
+}
+
+/// The name of the gem granting `flag` (`getSkillNameFromFlag`: the first FLAG mod's
+/// `Skill:<effect id>` source), else `Support`.
+// @spec CAP-08#6.3
+fn skill_name_from_flag(off: &Off<'_, '_>, flag: &str) -> String {
+    let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+    let rows = off.skill.skill_mod_db.tabulate(Some(ModKind::Flag), &q, &[flag]);
+    rows.first()
+        .and_then(|r| r.modifier.source_label.as_deref())
+        .and_then(|s| off.cat.effect(s.strip_prefix("Skill:").unwrap_or(s)))
+        .map_or_else(|| "Support".to_string(), |e| e.name.clone())
+}
+
+/// Seals (`HasSeals`, Zarokh's Revolt / Unleash; CalcOffence.lua:1291): `SealCooldown`,
+/// `SealMax`, `TimeMaxSeals`; a damage seal sets `AverageBurstHits = SealMax` and adds the
+/// seal-repeat DPS MORE (or, with `UseMaxUnleash`, the max-seal crit / DPS and
+/// `hitTimeOverride`); an area seal adds INC `AreaOfEffect`.
+// @spec CAP-08#6.3
+fn seals(off: &mut Off<'_, '_>, scfg: &OCfg) {
+    if !off.flag_nil(&["HasSeals"]) || off.flag_nil(&["NoRepeatBonuses"]) {
+        return;
+    }
+    let cast_time = off.skill.effect.cast_time.unwrap_or(0.0);
+    let total_cast_speed = 1.0 / cast_time * off.calc_mod(scfg, &["Speed"]);
+    let cooldown = cast_time * off.sum(ModKind::Base, scfg, &["SealGainFrequency"]) / off.calc_mod(scfg, &["SealGainFrequency"]) / 100.0;
+    let max = off.sum(ModKind::Base, scfg, &["SealCount"]);
+    let time_max = cooldown * max;
+    off.o[0].set("SealCooldown", cooldown);
+    off.o[0].set("SealMax", max);
+    off.o[0].set("TimeMaxSeals", time_max);
+    let penalty = off.calc_mod(scfg, &["SealRepeatPenalty"]);
+    let max_unleash = off.flag_nil(&["UseMaxUnleash"]);
+    if off.flag_nil(&["DamageSeal"]) {
+        off.o[0].set("AverageBurstHits", max);
+    }
+    if off.flag_nil(&["DamageSeal"]) && off.sd("hitTimeOverride").is_none() {
+        let name = skill_name_from_flag(off, "DamageSeal");
+        if max_unleash {
+            let rows: Vec<Mod> = {
+                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+                off.skill.skill_mod_db.tabulate(Some(ModKind::Inc), &q, &["MaxSealCrit"]).into_iter().map(|r| r.modifier.clone()).collect()
+            };
+            for m in rows {
+                let mut n = m;
+                n.name = "CritChance".into();
+                off.skill.skill_mod_db.add_mod(n);
+            }
+            off.new_mod(Mod::num("DPS", ModKind::More, max * penalty * 100.0), &name);
+            off.data.insert("hitTimeOverride".into(), f64::max(time_max, total_cast_speed * 1.1));
+        } else {
+            off.new_mod(Mod::num("DPS", ModKind::More, round(1.0 / cooldown / (total_cast_speed * 1.1) * penalty * 100.0, 2)), &name);
+        }
+    }
+    if off.flag_nil(&["AreaSeal"]) {
+        let name = skill_name_from_flag(off, "AreaSeal");
+        let area = (penalty - 1.0) * 100.0;
+        if max_unleash {
+            off.new_mod(Mod::num("AreaOfEffect", ModKind::Inc, max * area), &name);
+            off.data.insert("hitTimeOverride".into(), f64::max(time_max, total_cast_speed * 1.1));
+        } else {
+            off.new_mod(Mod::num("AreaOfEffect", ModKind::Inc, round(1.0 / cooldown / total_cast_speed * area, 2)), &name);
+        }
     }
 }
 
@@ -1941,6 +2068,7 @@ fn damage(off: &mut Off<'_, '_>) {
             if crit_override == Some(100.0) {
                 off.o[p].set("PreEffectiveCritChance", 100.0);
                 crit_chance = 100.0;
+                off.o[p].set("PreBifurcateCritChance", 100.0);
             } else {
                 let (mut base, mut inc, mut more) = (0.0, 0.0, 1.0);
                 if crit_override.is_none() {
@@ -1959,6 +2087,9 @@ fn damage(off: &mut Off<'_, '_>) {
                     crit_chance = crit_chance * off.o[p].num("AccuracyHitChance") / 100.0;
                 }
                 off.o[p].set("PreBifurcateCritChance", crit_chance);
+                if env.mode_effective && off.flag_q(&cfg, &["BifurcateCrit"]) {
+                    crit_chance = (1.0 - (1.0 - crit_chance / 100.0).powi(2)) * 100.0;
+                }
             }
         }
         off.o[p].set("CritChance", crit_chance);
@@ -1974,6 +2105,15 @@ fn damage(off: &mut Off<'_, '_>) {
                     extra = o / 100.0;
                 }
                 off.o[p].set("PreEffectiveCritMultiplier", 1.0 + extra);
+                if env.mode_effective && off.flag_q(&cfg, &["BifurcateCrit"]) {
+                    let pre = off.o[p].num("PreBifurcateCritChance");
+                    let bifurcate_multi_chance = (pre * pre) / 100.0;
+                    let cond = if crit_chance > 0.0 { bifurcate_multi_chance / crit_chance } else { 0.0 };
+                    off.o[p].set("CritBifurcates", 1.0 + cond);
+                    extra += cond * extra;
+                    let more_val = ((cond * 100.0) * 100.0 + 0.0001).floor() / 100.0;
+                    off.new_mod(Mod::num("CritMultiplier", ModKind::More, more_val), "Bifurcated Crit Damage Bonus");
+                }
                 if env.mode_effective {
                     let enemy_inc = 1.0 + off.esum(ModKind::Inc, None, &["SelfCritMultiplier"]) / 100.0;
                     extra += off.esum(ModKind::Base, None, &["SelfCritMultiplier"]) / 100.0;
@@ -2189,7 +2329,7 @@ fn damage(off: &mut Off<'_, '_>) {
         off.o[p].set("AverageDamage", avg_dmg);
         let bursts = off.o[p].get("AverageBurstHits").unwrap_or(1.0);
         off.o[0].set("AverageBurstHits", bursts);
-        let abd = avg_dmg + avg_dmg * (bursts - 1.0) * 1.0;
+        let abd = avg_dmg + avg_dmg * (bursts - 1.0) * seal_repeat_penalty(off, &scfg);
         off.o[0].set("AverageBurstDamage", abd);
         let speed_g = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
         let total = avg_dmg * speed_g * off.o[p].num("DpsMultiplier") * off.quantity;
@@ -2201,6 +2341,7 @@ fn damage(off: &mut Off<'_, '_>) {
             ("CritChance", "CRIT"),
             ("PreEffectiveCritMultiplier", "AVERAGE"),
             ("CritMultiplier", "AVERAGE"),
+            ("CritBifurcates", "AVERAGE"),
             ("AverageDamage", "DPS"),
             ("DpsMultiplier", "DPS"),
             ("TotalDPS", "DPS"),
@@ -2373,8 +2514,12 @@ fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
     let cannot_pen = is_elemental(t) && off.flag_q(cfg, &["CannotElePenIgnore"]);
     let ignore_nn = is_elemental(t) && off.pflag(Some(cfg), &["IgnoreNonNegativeEleRes"]);
     let normal = calc_hit_resist(resist, min_pen, pen, cannot_pen, ignore_nn);
+    // `HitsInvertEleResChance` (Rakiata's Flow): the chance-weighted mix of the normal and the
+    // inverted (`-resist`) hit resistance.
+    let invert = if is_elemental(t) { off.sum(ModKind::Other("CHANCE".into()), cfg, &["HitsInvertEleResChance"]).clamp(0.0, 1.0) } else { 0.0 };
     if cannot_pen || use_res {
-        eff *= 1.0 - normal / 100.0;
+        let effective = if invert > 0.0 { normal * (1.0 - invert) + calc_hit_resist(-resist, min_pen, pen, cannot_pen, ignore_nn) * invert } else { normal };
+        eff *= 1.0 - effective / 100.0;
     }
     eff
 }

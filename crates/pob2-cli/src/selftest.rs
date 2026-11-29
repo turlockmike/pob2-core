@@ -104,7 +104,47 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     out.push(check("phase 3: moonlaif Spirit 451 / reserved 219 / unreserved 232, per-group reservation, not over-reserved", phase3(pack, path)));
     out.push(check("phase 4: moonlaif PlagueBringer (group 4) / BogCorpse (group 8) minion Life, CombinedDPS and Infernal Legion IgniteDPS", phase4(pack, path)));
     out.push(check("phase 5: moonlaif Full DPS {4, 8} 289312.36818375153, TotalEHP 30655.75203249933, PhysicalMaximumHitTaken 13987, Life breakdown 1747, XML export round trip", phase5(pack, path)));
+    out.push(check("phase 6: moonlaif whatif (5-dimension Scorecard + attribute_unmet red flag), search, bounded nodepower", phase6_whatif_search_sweep(pack, path)));
     out
+}
+
+/// Phase 6 end-to-end on a throwaway engine (the pack re-opened from `path`) with moonlaif:
+/// `whatif` removing node 1433 drops Mana 912 → 903 with the 5-dimension Scorecard and the
+/// `attribute_unmet` red flag, `search` finds "Fire Attunement", and a 2-node `nodepower` sweep
+/// returns ranked rows. Bounded (`ids`, no Full DPS) so it stays fast.
+// @spec CAP-11#11, CAP-11#7.2, CAP-11#8, CAP-09#4, CAP-09#5, CAP-09#6.2
+fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
+    let Some(pp) = path else {
+        return Ok(json!({ "skipped": "pack path unknown" }));
+    };
+    let Some(p) = find_moonlaif() else {
+        return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
+    };
+    let rules = crate::calc::find_rules_dir(Some(Path::new(pp))).ok_or_else(|| json!({ "error": format!("{} not found beside the pack", crate::calc::PARSER_RULES) }))?;
+    let owned = Pack::open(Path::new(pp)).map_err(|e| json!({ "error": format!("{e:?}") }))?;
+    if owned.pack_hash() != pack.pack_hash() {
+        return Err(json!({ "error": "re-opened pack hash differs" }));
+    }
+    let opts = crate::EngineOptions { pack_path: Some(pp.to_owned()), rules_dir: Some(rules), ..Default::default() };
+    let e = crate::Engine::new(std::sync::Arc::new(owned), opts);
+    let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
+    let err = |e: pob2_sdk::ErrorObject| json!({ "error": e.message.to_string() });
+    e.load(&text, None).map_err(err)?;
+    let t0 = Instant::now();
+    let w = e.call("whatif", json!({ "remove": [1433], "fulldps": false, "stats": ["Life", "Mana"] })).map_err(err)?;
+    let dims = w["scorecard"]["dimensions"].as_array().map_or(0, Vec::len);
+    let flag = w["red_flags"][0]["code"].clone();
+    let s = e.call("search", json!({ "query": "fire", "in": "gems", "limit": 1 })).map_err(err)?;
+    let np = e.call("nodepower", json!({ "stat": "Life", "ids": [752, 11672], "allocated": true, "fulldps": false })).map_err(err)?;
+    let rows = np["rows"].as_array().map_or(0, Vec::len);
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let d = json!({ "whatif_mana_delta": w["delta"]["Mana"], "scorecard_dimensions": dims, "red_flag": flag, "search_top": s["results"][0]["name"],
+        "nodepower_rows": rows, "nodepower_evals": np["evals"], "ms": ms });
+    if w["delta"]["Mana"].as_f64() == Some(-9.0) && dims == 5 && flag == "attribute_unmet" && s["results"][0]["name"] == "Fire Attunement" && rows >= 1 {
+        Ok(d)
+    } else {
+        Err(d)
+    }
 }
 
 /// moonlaif Phase 5 anchors recorded by the PoB2 oracle (saved config): Full DPS of groups

@@ -25,7 +25,7 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-11**: an embeddable Rust library usa
 | Area | Operations | Notes |
 |---|---|---|
 | Pack | open pack (explicit path or discovery §10.3), header/info, hash, list tree versions | Read-only, shared across threads (CAP-01). |
-| Build | import (XML / share code / GGG JSON, auto-detected), export (XML, share code), BuildDoc edits | CAP-02; returns BuildDoc + diagnostics. |
+| Build | import (XML / share code / GGG JSON / GGG Build Planner `.build`, auto-detected), export (XML, share code, GGG `.build`), BuildDoc edits | CAP-02; returns BuildDoc + diagnostics. |
 | Session | create session over a pack; load build ⇒ `build_id`; drop build | Holds one current Snapshot per build (CAP-09). |
 | Evaluate | summary, groups, info, outputs by key, breakdown of a stat | CAP-08; provenance only when requested. |
 | Configure | list/get schema options, set config (commit), evaluate with overrides (no commit) | CAP-10. |
@@ -87,7 +87,7 @@ All three expose the same method names, params and result types as the server (�
 ## 6. CLI (`pob2`)
 
 ### 6.1 Inputs
-`BUILD` is a PoB2 XML export, a GGG character-API JSON (`{"character":{…}}` or bare), a PoB build code, or `-` for stdin; detection follows CAP-02 (`<PathOfBuilding2` ⇒ XML, JSON object ⇒ GGG, base64url text ⇒ code). With `--socket ENDPOINT` (or `$POB2_SOCKET`) one-shot commands are forwarded to a running server and `BUILD` may be `.` = "the build the server already has loaded". `ENDPOINT` is a Unix socket path on Linux/macOS or a named pipe (`\\.\pipe\NAME` or bare `NAME`) on Windows. `.` without a reachable server ⇒ usage error, as in v0. File paths accept the platform's native form (Windows drive letters, UNC and long paths included) and non-ASCII names.
+`BUILD` is a PoB2 XML export, a GGG character-API JSON (`{"character":{…}}` or bare), a GGG in-game Build Planner `.build` JSON, a PoB build code, or `-` for stdin; detection follows CAP-02 (`<PathOfBuilding2` ⇒ XML, GGG character JSON ⇒ GGG, Build Planner JSON ⇒ `.build`, base64url text ⇒ code). With `--socket ENDPOINT` (or `$POB2_SOCKET`) one-shot commands are forwarded to a running server and `BUILD` may be `.` = "the build the server already has loaded". `ENDPOINT` is a Unix socket path on Linux/macOS or a named pipe (`\\.\pipe\NAME` or bare `NAME`) on Windows. `.` without a reachable server ⇒ usage error, as in v0. File paths accept the platform's native form (Windows drive letters, UNC and long paths included) and non-ASCII names.
 
 ### 6.2 Commands
 
@@ -98,7 +98,7 @@ All three expose the same method names, params and result types as the server (�
 | `whatif BUILD` | yes | `--add ID[,ID]`, `--remove ID[,ID]`, `--stat S` (repeatable), `--fast`, `--no-fulldps`; Rust adds `--item SLOT=FILE`, `--rune SLOT:IDX=NAME`, `--gem G:IDX=NAME[@LVL/Q]`, `--support G=NAME`, `--anoint NOTABLE`, `--config k=v` (all compose into one CAP-09 overlay) |
 | `nodepower BUILD` | yes | `--stat S`, `--limit N`, `--workers N` (Rust: threads), `--max-depth D`, `--allocated`, `--fast`, `--no-fulldps`; Rust adds `--type`, `--keyword`, `--path` (path values), `--attribute-options` |
 | `search BUILD QUERY` | yes | `--limit N` (default 20); Rust adds `--in nodes\|gems\|items\|uniques\|bases\|mods\|runes\|config` (default nodes, v0 behaviour); BUILD optional for non-node domains |
-| `export BUILD` | yes (RPC) | `--format xml\|code` (default xml: v0 returns PoB2 XML text from `build:SaveDB`, whose `"code"` argument is only a file-name label) |
+| `export BUILD` | yes (RPC) | `--format xml\|code\|build` (default xml: v0 returns PoB2 XML text from `build:SaveDB`, whose `"code"` argument is only a file-name label; `build` exports Phase 7 GGG Build Planner `.build` JSON) |
 | `serve` | yes | `--socket ENDPOINT`, `--stdio` (default when no listener is given), `--http 127.0.0.1:PORT` (loopback only; port 0 = ephemeral), `--allow-origin ORIGIN`, `--workers N`, `--history N` (§7) |
 | `call METHOD [JSON]` | yes | one RPC against a running server (`--socket` or `--http`) |
 | `info BUILD` | RPC | class, ascendancy, level, treeVersion, allocatedNodes, mainSocketGroup, source, load_ms |
@@ -111,6 +111,7 @@ All three expose the same method names, params and result types as the server (�
 | `schema [TYPE]` | new | JSON Schema of every request, result and notification type; the SDK code-generation source |
 | `pack list\|which` | new | discovered packs with path, hash, tree versions; `which` prints the pack that would be chosen and why (§10.3) |
 | `ui` | new | launches the CAP-13 Reference & Testing UI (contract in CAP-13) |
+| `encyclopedia QUERY` | new | Phase 9: offline, patch-versioned PoE2 Mechanics Encyclopedia lookup (`pob2 encyclopedia <query\|topic>`), PoE1-vs-PoE2 status, exact formulas & linked engine stat keys |
 | `--selftest` | yes | §11 |
 | `--version` | new | `{version, schema, protocol, target, pack_hash?}` |
 
@@ -120,10 +121,10 @@ Exit codes, identical on every platform: 0 success; 1 structured error (`{"error
 
 ### 6.4 Summary shape (v0-compatible)
 `{ build: {source, load_ms, class, ascendancy, level, treeVersion, allocatedNodes, mainSocketGroup, mainSkill}, player: {…}, minion: {…, type}, fullDPS: [{name, part, dps, count, source}], infernalLegionIgniteDPS }`.
-- `player` keys: TotalEHP, Life, LifeUnreserved, Mana, ManaUnreserved, EnergyShield, Armour, Evasion, Spirit, PhysicalDamageReduction, {Physical,Fire,Cold,Lightning,Chaos}MaximumHitTaken, {Fire,Cold,Lightning,Chaos}Resist, BlockChance, SpellBlockChance, {Life,EnergyShield,Mana}RegenRecovery, EffectiveMovementSpeedMod, AverageHit, Speed, CritChance, CritMultiplier, HitChance, TotalDPS, TotalDotDPS, CombinedDPS, FullDPS, FullDotDPS, Str, Dex, Int.
+- `player` keys: TotalEHP, Life, LifeUnreserved, Mana, ManaUnreserved, EnergyShield, Armour, Evasion, Spirit, PhysicalDamageReduction, {Physical,Fire,Cold,Lightning,Chaos}MaximumHitTaken, {Fire,Cold,Lightning,Chaos}Resist, BlockChance, SpellBlockChance *(v0/PoB2-parity compat alias slated for Phase 8 deprecation — PoE2 Block is unified)*, {Life,EnergyShield,Mana}RegenRecovery, EffectiveMovementSpeedMod, AverageHit, Speed, CritChance, CritMultiplier, HitChance, TotalDPS, TotalDotDPS, CombinedDPS, FullDPS, FullDotDPS, Str, Dex, Int.
 - `minion` keys: Life, EnergyShield, Armour, Evasion, the four resists, Speed, AverageHit, TotalDPS, TotalDotDPS, CombinedDPS, CritChance, CritMultiplier, HitChance, LifeRegenRecovery, plus `type` (minion metadata id or PoB minion key).
 - `infernalLegionIgniteDPS` = sum of Full DPS rows whose source ends with `(Infernal Legion)`; present only when such rows exist.
-- Rust additions: `unparsed_count`, `unsupported_hooks`, `config: {preset, context_hash, overrides}`; `player` also carries the main skill's ailment outputs and the Phase 3 keys {Spirit,Mana,Life}Reserved, SpiritUnreserved, {Power,Frenzy,Endurance}Charges and their `Max`, EnemyCurseLimit, EnemyMarkLimit (each present only when the engine produces it).
+- Rust additions: `unparsed_count`, `unsupported_hooks`, `config: {preset, context_hash, overrides}`; `player` also carries the main skill's ailment outputs, live 0.3–0.5 PoE2 defence layers (`Ward` [Runic Ward], `WardRegenRecovery`, `NetWardRegen`, `DeflectChance`, `DeflectionRating`, `SorceryWard`), and the Phase 3 keys {Spirit,Mana,Life}Reserved, SpiritUnreserved, {Power,Frenzy,Endurance}Charges and their `Max`, EnemyCurseLimit, EnemyMarkLimit (each present only when the engine produces it).
 
 ### 6.5 Stat selectors
 Shared with CAP-09: any output key, `Minion.<key>`, `IL` (alias `InfernalLegion`), `AllDPS`. `whatif` default stats: CombinedDPS, Minion.CombinedDPS, FullDPS, IL, TotalEHP, Life, EnergyShield. `nodepower` default: PoB's offence/defence pair (`stat: "offence/defence"`). Unknown selector ⇒ `bad_args` error with `sweep.unknown_stat` (v0 silently returned 0).
@@ -144,8 +145,8 @@ For IPC and HTTP listeners the ready record `{"ready":true,"endpoint":…,"trans
 - Limits: request size (default 64 MiB, room for multi-MB GGG JSON) and batch length are advertised in `capabilities.limits`; exceeding them ⇒ `bad_args`.
 
 ### 7.2 Methods
-v0 set, unchanged names and params: `ping` (→ `{pong, version, boot_ms, workers}`), `load` (`{xml}|{code}|{json}`, optional `name`), `info`, `summary`, `groups`, `set_main` (`{group}` index or substring → `{mainSocketGroup}`), `set_fulldps` (`{groups: [..]|"all"|"none"}` → groups), `set_config` (`{config: {var: value}}` → `{ok}`), `whatif`, `nodepower` (incl. `shard: [i, n]` and `ids`), `allocate` / `deallocate` (`{ids}` → info), `search` (`{query, limit}`), `export` (→ `{xml}` with PoB2 XML text as v0; Rust adds a `format` param returning `{code}` for share codes), `shutdown` (→ `{bye: true}`, then exit).
-Rust additions: `capabilities`/`hello`, `breakdown`, `breakdown_tree`, `inspect`, `config_schema`, `config_get`, `evaluate` (summary with per-query `overrides`, no commit), `upgrade`, `builds` (list loaded), `drop`, `cancel` (`{id}` of an in-flight request), `schema`, `selftest`, and the §5.3 UI primitives (`tree_layout`, `tree_state`, `node_detail`, `hover_delta`, `heatmap`, `session_*`, `subscribe`).
+v0 set, unchanged names and params: `ping` (→ `{pong, version, boot_ms, workers}`), `load` (`{xml}|{code}|{json}|{build}`, optional `name`), `info`, `summary`, `groups`, `set_main` (`{group}` index or substring → `{mainSocketGroup}`), `set_fulldps` (`{groups: [..]|"all"|"none"}` → groups), `set_config` (`{config: {var: value}}` → `{ok}`), `whatif`, `nodepower` (incl. `shard: [i, n]` and `ids`), `allocate` / `deallocate` (`{ids}` → info), `search` (`{query, limit}`), `export` (→ `{xml}` with PoB2 XML text as v0; Rust adds a `format` param returning `{code}` for share codes or `{build}` for Phase 7 GGG Build Planner `.build` JSON), `shutdown` (→ `{bye: true}`, then exit).
+Rust additions: `capabilities`/`hello`, `breakdown`, `breakdown_tree`, `inspect`, `config_schema`, `config_get`, `evaluate` (summary with per-query `overrides`, no commit), `upgrade`, `encyclopedia` (Phase 9 offline PoE2 mechanics lookup), `builds` (list loaded), `drop`, `cancel` (`{id}` of an in-flight request), `schema`, `selftest`, and the §5.3 UI primitives (`tree_layout`, `tree_state`, `node_detail`, `hover_delta`, `heatmap`, `session_*`, `subscribe`).
 Multi-build: `load` returns `build_id`; every method takes optional `build`; omitted = most recently loaded (v0 single-build semantics).
 
 ### 7.3 Concurrency

@@ -41,6 +41,7 @@ fn opts(snapshots: PathBuf, adversarial5: Option<PathBuf>, threads: usize) -> Op
         adversarial4: None,
         templates4: None,
         adversarial5,
+        adversarial6: None,
     }
 }
 

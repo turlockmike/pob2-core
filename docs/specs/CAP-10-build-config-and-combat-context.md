@@ -67,7 +67,7 @@ Config mods tagged `Condition: Combat` or `Condition: Effective` apply only when
 | Pinnacle (default) | Boss set + `Condition:PinnacleBoss`, `PoiseThreshold` MORE 838 (Xesht) instead of 213 | ele resists 50, chaos 0; enemy level `max(82, enemyLevel)`; damage × `pinnacleBossDPSMult` (8/4.4), chaos = that / 2.5; penetration `pinnacleBossPen` = 3; armour/evasion × `PinnacleArmourMean`/`PinnacleEvasionMean` % |
 | Uber | Pinnacle set + `DamageTaken` MORE −70 | ele resists 50; level `max(82, enemyLevel)`; damage × `uberBossDPSMult` (10/4.25), chaos = that / 4; penetration `uberBossPen` = 8; armour/evasion × `UberArmourMean`/`UberEvasionMean` % |
 
-All enemy-damage placeholders feed CAP-08 EHP/max-hit; enemy resist/armour/evasion feed hit chance, armour DR and effective DPS.
+All enemy-damage placeholders feed CAP-08 EHP/max-hit; enemy resist/armour/evasion feed hit chance, armour DR and effective DPS. Live 0.3–0.5 combat-context hooks include **Flammability** buildup, **Aggravated Bleed/Ignite** (`conditionBleedAggravated`, `conditionIgniteAggravated`), **Runic Ward** recovery/state, and Trial of the Sekhemas **Honour** resistance.
 
 ### 6.5 Custom modifiers
 Lines from every enabled custom block are stripped of escapes, trimmed and parsed by CAP-03 (kind `config-custom`); fully parsed lines add their mods with source `Custom:<title>` (legacy single `customMods` text uses source `Custom`; the saved value applies only when no block has text, a per-query override of `customMods` is appended to the blocks). Lines that fail to parse or leave a remainder are **not** applied (PoB: `mods and not extra`) and are reported as `parse.unparsed_line` / `parse.partial_line` with `subject = config.custom`.
@@ -83,7 +83,7 @@ Imported values land in the ConfigSet `input` (not overrides), so XML export rou
 `ConfigContext = resolve(active set ⊕ overrides)`: an override value replaces the input value for that query only; `null` resets to the schema default. Overrides are a CAP-09 `set_config` overlay, so only config-dependent layers recompute. The response echoes the `context_hash` and the effective values of overridden vars. Named **context presets** shipped with the CLI are thin override bundles over real vars only: `mapping` (`enemyIsBoss = None`), `boss` (`Boss`), `pinnacle` (`Pinnacle`), `uber` (`Uber`).
 
 ### 6.8 Counts and charges
-Active minion/spectre counts (`Multiplier:SummonedMinion`, `MinionPresenceCount` derived from minion `limit` outputs), charges (`use<X>Charges` + `override<X>Charges` OVERRIDE gated by `ifOption`), `multiplierNearbyEnemies`, Rage and similar counters are ordinary options; derived counts from CAP-06/07 are tagged `Condition: Combat` exactly as the fork does.
+Active minion/spectre counts (`Multiplier:SummonedMinion`, `MinionPresenceCount` derived from minion `limit` outputs), charges (`use<X>Charges` + `override<X>Charges` OVERRIDE gated by `ifOption`), `multiplierNearbyEnemies`, Rage and similar counters are ordinary options; derived counts from CAP-06/07 are tagged `Condition: Combat` exactly as the fork does. In Phase 8, standalone versioned `config-rules` are folded directly into the single-file `.pack` (detached from PoB2 Lua), keeping the data-driven schema extensible for PoE2 1.0 combat states such as **Shadow Stealth / Ambush** and **Duelist Stances (`Ready` / `Blood` / `Sand`)**.
 
 ## 7. Edge cases
 - XML `Placeholder` elements are preserved separately from `Input` (CAP-02); placeholders never override an explicit input.

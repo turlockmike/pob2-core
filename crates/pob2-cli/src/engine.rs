@@ -11,9 +11,16 @@
 //! `breakdown` / `breakdown_tree`, `export` and the edit sessions of [`crate::sessions`]
 //! (`session_open` … `session_commit`). Every read method accepts `session` (+ optional
 //! `revision`) to read an edit-session revision instead of the committed build.
+//!
+//! Phase 6 adds `whatif`, `hover_delta`, `search`, `subscribe` and the CAP-09 sweeps `nodepower`,
+//! `heatmap` and `upgrade` ([`crate::phase6`]), per-request cancellation (`cancel`,
+//! [`crate::server::Hub`]), streamed sweep `progress` and the `snapshot_changed` notifications of
+//! every mutation.
 
 use crate::calc::{self, CalcData};
-use crate::sessions::{self, SessionRev, Sessions};
+use crate::phase6::ENGINE_SNAP_CAP;
+use crate::server::{id_key, CallCtx, Hub};
+use crate::sessions::{self, SessionRev, Sessions, SnapCache};
 use pob2_calc::{BuildOptions, FullDpsOptions, Phase2Options};
 use pob2_data::Pack;
 use pob2_model::BuildDoc;
@@ -22,6 +29,7 @@ use pob2_tree::EffectiveTree;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
@@ -30,7 +38,13 @@ pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
 
 /// Known later-phase methods this engine does not serve: calling them is `unsupported`, not
 /// `no_method` (CAP-11 §7.2).
-pub const LATER_METHODS: [&str; 5] = ["set_config", "whatif", "nodepower", "search", "upgrade"];
+pub const LATER_METHODS: [&str; 1] = ["set_config"];
+
+/// Phase 6 methods this engine serves: every [`PHASE6_METHODS`] entry.
+pub const SERVED_PHASE6_METHODS: [&str; 7] = PHASE6_METHODS;
+
+/// Phase 6 features this engine advertises: every [`PHASE6_FEATURES`] entry.
+pub const SERVED_PHASE6_FEATURES: [&str; 5] = PHASE6_FEATURES;
 
 /// Upper bound of the worker threads one Full DPS evaluation uses.
 const MAX_FULL_DPS_THREADS: usize = 8;
@@ -43,15 +57,17 @@ struct Build {
     load_ms: f64,
     /// The snapshot's EffectiveTree for its own weapon set (built on first tree query).
     tree: Arc<OnceLock<Arc<EffectiveTree>>>,
+    /// CAP-09 base snapshots of this Snapshot (shared with session revision 0).
+    snaps: Arc<SnapCache>,
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     builds: BTreeMap<u64, Build>,
     next_build: u64,
     next_snap: u64,
     last: Option<u64>,
-    sessions: Sessions,
+    pub(crate) sessions: Sessions,
 }
 
 impl State {
@@ -72,11 +88,11 @@ impl State {
 
 /// The optional edit-session target of a read method (`session`, `revision`).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
-struct Target {
+pub(crate) struct Target {
     #[serde(default)]
-    session: Option<String>,
+    pub(crate) session: Option<String>,
     #[serde(default)]
-    revision: Option<u64>,
+    pub(crate) revision: Option<u64>,
 }
 
 /// Extra per-query members of `breakdown` / `breakdown_tree` (main group, weapon set).
@@ -128,15 +144,27 @@ pub struct Outcome {
 }
 
 pub struct Engine {
-    pack: Arc<Pack>,
+    pub(crate) pack: Arc<Pack>,
     opts: EngineOptions,
     boot_ms: f64,
-    state: RwLock<State>,
+    pub(crate) state: RwLock<State>,
     shutdown: (Mutex<bool>, Condvar),
     /// Rules directory chosen at boot (file existence checks only).
     rules_dir: Option<PathBuf>,
     /// `tree_layout` results by tree version (content-addressed, immutable).
     layouts: Mutex<BTreeMap<String, Arc<Value>>>,
+    /// Cancellation registry, coalescing and `snapshot_changed` subscribers.
+    pub(crate) hub: Hub,
+    /// Engine-wide LRU of CAP-09 base snapshots.
+    pub(crate) snap_lru: SnapCache,
+    /// Number of base snapshots built (cache misses).
+    pub(crate) snap_builds: AtomicU64,
+}
+
+/// The JSON id of a request (`None` for a notification), echoed by `progress`.
+// @spec CAP-11#5.3, CAP-11#7.2
+fn req_id(req: &RpcRequest) -> Option<Value> {
+    req.id.as_ref().and_then(|i| serde_json::to_value(i).ok())
 }
 
 // @spec CAP-11#7.1
@@ -162,7 +190,22 @@ impl Engine {
             shutdown: (Mutex::new(false), Condvar::new()),
             rules_dir,
             layouts: Mutex::new(BTreeMap::new()),
+            hub: Hub::default(),
+            snap_lru: SnapCache::with_capacity(ENGINE_SNAP_CAP),
+            snap_builds: AtomicU64::new(0),
         }
+    }
+
+    /// Sweep worker threads (`--workers N`, reported by `ping.workers`).
+    // @spec CAP-11#7.3, CAP-09#8
+    pub fn workers(&self) -> u32 {
+        self.opts.workers
+    }
+
+    /// Connection-level state shared by the streaming transports.
+    // @spec CAP-11#7.1, CAP-11#7.2
+    pub fn hub(&self) -> &Hub {
+        &self.hub
     }
 
     /// Calculation data (parser rules, game data, trees), loaded on first use and shared
@@ -243,6 +286,24 @@ impl Engine {
     /// Handle one JSON-lines request (or batch). Blank lines yield `None`.
     // @spec CAP-11#7.1, CAP-11#9
     pub fn handle_text(&self, text: &str, transport: &str) -> Option<Outcome> {
+        let ctx = CallCtx::detached();
+        let o = self.handle_text_in(text, transport, &ctx);
+        self.publish(&ctx);
+        o
+    }
+
+    /// Deliver the `snapshot_changed` notifications queued on `ctx` (after its response).
+    // @spec CAP-11#5.3, CAP-11#7.1
+    pub fn publish(&self, ctx: &CallCtx) {
+        for n in ctx.take_pending() {
+            self.hub.publish(&n);
+        }
+    }
+
+    /// [`Engine::handle_text`] on a connection context: request ids are registered for
+    /// `cancel` and notifications stay queued on `ctx` until [`Engine::publish`].
+    // @spec CAP-11#7.1, CAP-11#7.2, CAP-11#9
+    pub fn handle_text_in(&self, text: &str, transport: &str, ctx: &CallCtx) -> Option<Outcome> {
         let t = text.trim();
         if t.is_empty() {
             return None;
@@ -252,7 +313,7 @@ impl Engine {
             return Some(Outcome { response: error_value(None, None, e), shutdown: false });
         }
         Some(match serde_json::from_str::<Value>(t) {
-            Ok(v) => self.handle_value(v, transport),
+            Ok(v) => self.handle_value_in(v, transport, ctx),
             Err(e) => Outcome {
                 response: error_value(None, None, ErrorObject::new(ErrorCode::Parse, format!("invalid JSON: {e}"))),
                 shutdown: false,
@@ -263,6 +324,15 @@ impl Engine {
     /// Handle one parsed request object or a batch array.
     // @spec CAP-11#5.2, CAP-11#7.1
     pub fn handle_value(&self, v: Value, transport: &str) -> Outcome {
+        let ctx = CallCtx::detached();
+        let o = self.handle_value_in(v, transport, &ctx);
+        self.publish(&ctx);
+        o
+    }
+
+    /// [`Engine::handle_value`] on a connection context.
+    // @spec CAP-11#5.2, CAP-11#7.1, CAP-11#7.2
+    pub fn handle_value_in(&self, v: Value, transport: &str, ctx: &CallCtx) -> Outcome {
         match v {
             Value::Array(items) => {
                 let limits = Limits::default();
@@ -277,7 +347,7 @@ impl Engine {
                 let out = items
                     .into_iter()
                     .map(|item| {
-                        let (r, s) = self.handle_one(item, transport);
+                        let (r, s) = self.handle_one(item, transport, ctx);
                         shutdown |= s;
                         r
                     })
@@ -285,27 +355,49 @@ impl Engine {
                 Outcome { response: Value::Array(out), shutdown }
             }
             other => {
-                let (response, shutdown) = self.handle_one(other, transport);
+                let (response, shutdown) = self.handle_one(other, transport, ctx);
                 Outcome { response, shutdown }
             }
         }
     }
 
-    // @spec CAP-11#7.1, CAP-11#9
-    fn handle_one(&self, v: Value, transport: &str) -> (Value, bool) {
+    /// One request of a line / batch: on a connection its id is registered as in flight (the
+    /// token `preflight` created, if any) and unregistered once it has an answer.
+    // @spec CAP-11#7.1, CAP-11#7.2, CAP-11#9
+    fn handle_one(&self, v: Value, transport: &str, ctx: &CallCtx) -> (Value, bool) {
         let raw_id = v.get("id").cloned().and_then(|id| serde_json::from_value::<RpcId>(id).ok());
+        let key = v.get("id").filter(|i| !i.is_null()).map(id_key);
         let req: RpcRequest = match serde_json::from_value(v) {
             Ok(r) => r,
             Err(e) => return (error_value(None, raw_id, ErrorObject::new(ErrorCode::Parse, format!("invalid request: {e}"))), false),
         };
-        self.handle_request(&req, transport)
+        match (ctx.conn, key) {
+            (Some(conn), Some(key)) if req.method != "cancel" => {
+                let token = self.hub.register(conn, &key);
+                let rctx = ctx.with_token(Arc::clone(&token));
+                let out = self.handle_request_in(&req, transport, &rctx);
+                self.hub.finish(conn, &key, &token);
+                ctx.absorb(rctx);
+                out
+            }
+            _ => self.handle_request_in(&req, transport, ctx),
+        }
     }
 
     /// Handle one typed request: `(response, shutdown_requested)`.
     // @spec CAP-11#7.1, CAP-11#7.2
     pub fn handle_request(&self, req: &RpcRequest, transport: &str) -> (Value, bool) {
+        let ctx = CallCtx::detached();
+        let out = self.handle_request_in(req, transport, &ctx);
+        self.publish(&ctx);
+        out
+    }
+
+    /// [`Engine::handle_request`] on a request context (its token and notification queue).
+    // @spec CAP-11#7.1, CAP-11#7.2
+    pub fn handle_request_in(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> (Value, bool) {
         let t0 = Instant::now();
-        let result = self.dispatch(req, transport);
+        let result = self.dispatch(req, transport, ctx);
         let ms = ms_since(t0);
         match result {
             Ok(v) => (serde_json::to_value(req.respond(v, ms)).unwrap_or(Value::Null), req.method == "shutdown"),
@@ -317,13 +409,19 @@ impl Engine {
     // @spec CAP-11#4, CAP-11#7.2
     pub fn call(&self, method: &str, params: Value) -> Result<Value, ErrorObject> {
         let req = RpcRequest { jsonrpc: None, id: None, method: method.to_owned(), params };
-        self.dispatch(&req, "in-process")
+        let ctx = CallCtx::detached();
+        let r = self.dispatch(&req, "in-process", &ctx);
+        self.publish(&ctx);
+        r
     }
 
     // -- methods --------------------------------------------------------------
 
     // @spec CAP-11#7.2, CAP-11#9, CAP-11#5.2
-    fn dispatch(&self, req: &RpcRequest, transport: &str) -> Result<Value, ErrorObject> {
+    fn dispatch(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> Result<Value, ErrorObject> {
+        if req.method != "cancel" {
+            ctx.token.check(&req.method)?;
+        }
         match req.method.as_str() {
             "capabilities" | "hello" => to_value(&self.capabilities(transport)),
             "ping" => to_value(&PingResult {
@@ -362,7 +460,11 @@ impl Engine {
             }
             "set_main" => {
                 let p: SetMainParams = req.params_as()?;
-                to_value(&self.set_main(p.build.as_deref(), &p.group)?)
+                let r = self.set_main(p.build.as_deref(), &p.group)?;
+                if let Some(id) = r.identity.build_id.as_deref() {
+                    self.announce(ctx, "set_main", id, None);
+                }
+                to_value(&r)
             }
             "config_schema" => {
                 let p: ConfigSchemaParams = req.params_as()?;
@@ -407,16 +509,19 @@ impl Engine {
             "set_fulldps" => {
                 let p: SetFullDpsParams = req.params_as()?;
                 let b = self.mutate(p.build.as_deref(), true, |doc| sessions::set_fulldps(doc, &p.groups))?;
+                self.announce_ref(ctx, "set_fulldps", &b);
                 to_value(&build::groups(&b.doc, b.identity(), Some(self.pack.pack_hash())))
             }
             "allocate" => {
                 let p: AllocateParams = req.params_as()?;
                 let b = self.mutate(p.build.as_deref(), false, |doc| sessions::allocate(doc, &self.pack, &p.ids, p.mode))?;
+                self.announce_ref(ctx, "allocate", &b);
                 to_value(&build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack))
             }
             "deallocate" => {
                 let p: DeallocateParams = req.params_as()?;
                 let b = self.mutate(p.build.as_deref(), false, |doc| sessions::deallocate(doc, &self.pack, &p.ids))?;
+                self.announce_ref(ctx, "deallocate", &b);
                 to_value(&build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack))
             }
             "breakdown" | "breakdown_tree" => {
@@ -436,11 +541,19 @@ impl Engine {
             }
             "session_apply" => {
                 let p: SessionApplyParams = req.params_as()?;
-                to_value(&self.session_apply(&p)?)
+                let r = self.session_apply(&p)?;
+                if let Some(id) = r.build_id.as_deref() {
+                    self.announce(ctx, "session_apply", id, Some(&p.session));
+                }
+                to_value(&r)
             }
             "session_undo" | "session_redo" => {
                 let p: SessionStepParams = req.params_as()?;
-                to_value(&self.session_step(&p.session, req.method == "session_undo")?)
+                let r = self.session_step(&p.session, req.method == "session_undo")?;
+                if let Some(id) = r.build_id.as_deref() {
+                    self.announce(ctx, &req.method, id, Some(&p.session));
+                }
+                to_value(&r)
             }
             "session_diff" => {
                 let p: SessionDiffParams = req.params_as()?;
@@ -448,7 +561,9 @@ impl Engine {
             }
             "session_commit" => {
                 let p: SessionCommitParams = req.params_as()?;
-                to_value(&self.session_commit(&p.session)?)
+                let r = self.session_commit(&p.session)?;
+                self.announce(ctx, "session_commit", &r.build_id, None);
+                to_value(&r)
             }
             "builds" => {
                 let _: EmptyParams = req.params_as()?;
@@ -489,11 +604,43 @@ impl Engine {
                 }
                 to_value(&SchemaResult { schema: SCHEMA.to_owned(), json_schema: doc, diagnostics: Vec::new() })
             }
+            "whatif" => {
+                let p: WhatifParams = req.params_as()?;
+                to_value(&self.whatif(&p, &ctx.token)?)
+            }
+            "hover_delta" => {
+                let p: HoverDeltaParams = req.params_as()?;
+                to_value(&self.hover_delta(&p, &ctx.token)?)
+            }
+            "search" => {
+                let p: SearchParams = req.params_as()?;
+                to_value(&self.search(&p)?)
+            }
+            "nodepower" => {
+                let p: NodePowerParams = req.params_as()?;
+                to_value(&self.nodepower(&p, ctx, req_id(req).as_ref())?)
+            }
+            "heatmap" => {
+                let p: HeatmapParams = req.params_as()?;
+                to_value(&self.heatmap(&p, ctx, req_id(req).as_ref())?)
+            }
+            "upgrade" => {
+                let p: UpgradeParams = req.params_as()?;
+                to_value(&self.upgrade(&p, ctx, req_id(req).as_ref())?)
+            }
+            "subscribe" => {
+                let p: SubscribeParams = req.params_as()?;
+                to_value(&self.subscribe(&p, ctx)?)
+            }
             "cancel" => {
-                // Requests on a connection run to completion in order, so nothing is ever in flight
-                // when a cancel is read: `ok: false` (CAP-11 §7.2 semantics for an unknown id).
-                let _: CancelParams = req.params_as()?;
-                to_value(&CancelResult { schema: SCHEMA.to_owned(), ok: false, diagnostics: Vec::new() })
+                // Trips the token of a queued or running request of this connection; `ok: false`
+                // when none is in flight (or without a connection).
+                let p: CancelParams = req.params_as()?;
+                let ok = match ctx.conn {
+                    Some(conn) => self.hub.cancel(conn, &id_key(&to_value(&p.id)?)),
+                    None => false,
+                };
+                to_value(&CancelResult { schema: SCHEMA.to_owned(), ok, diagnostics: Vec::new() })
             }
             "shutdown" => Ok(json!({ "schema": SCHEMA, "bye": true, "diagnostics": [] })),
             m => match method_feature(m) {
@@ -504,17 +651,19 @@ impl Engine {
         }
     }
 
-    /// `capabilities` for `transport`: Phase 0, 1, 2 and 5 methods, the `tree_layout`,
-    /// `breakdown`, `edit_session` and `export` features, plus `shutdown`.
+    /// `capabilities` for `transport`: Phase 0, 1, 2 and 5 methods, every Phase 6 method
+    /// (`whatif`, `hover_delta`, `nodepower`, `heatmap`, `upgrade`, `search`, `subscribe`), the
+    /// Phase 5 features plus `hover_delta`, `heatmap`, `nodepower`, `upgrade` and `subscribe`, and
+    /// `shutdown`.
     // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::phase2(&self.pack, transport);
-        for f in PHASE5_FEATURES {
+        for f in PHASE5_FEATURES.iter().chain(SERVED_PHASE6_FEATURES.iter()) {
             if !caps.features.iter().any(|x| x == f) {
-                caps.features.push(f.to_owned());
+                caps.features.push((*f).to_owned());
             }
         }
-        for m in PHASE5_METHODS.iter().chain(EXTRA_METHODS.iter()) {
+        for m in PHASE5_METHODS.iter().chain(SERVED_PHASE6_METHODS.iter()).chain(EXTRA_METHODS.iter()) {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
             }
@@ -525,7 +674,7 @@ impl Engine {
     /// The build or edit-session revision a read method targets: `session` (+ `revision`,
     /// default the current one) reads that revision; otherwise the committed `build`.
     // @spec CAP-11#5.3, CAP-11#7.3, CAP-11#9
-    fn target(&self, build: Option<&str>, t: &Target) -> Result<BuildRef, ErrorObject> {
+    pub(crate) fn target(&self, build: Option<&str>, t: &Target) -> Result<BuildRef, ErrorObject> {
         let Some(sid) = t.session.as_deref() else {
             if t.revision.is_some() {
                 return Err(ErrorObject::bad_args("revision needs session"));
@@ -560,7 +709,16 @@ impl Engine {
         if !keep_tree {
             b.tree = Arc::new(OnceLock::new());
         }
-        Ok(BuildRef { identity: Identity::build(b.id.clone(), b.snapshot_id.clone()), doc: Arc::clone(&b.doc), load_ms: b.load_ms, tree: Arc::clone(&b.tree) })
+        b.snaps = Arc::default();
+        Ok(BuildRef { identity: Identity::build(b.id.clone(), b.snapshot_id.clone()), doc: Arc::clone(&b.doc), load_ms: b.load_ms, tree: Arc::clone(&b.tree), snaps: Arc::clone(&b.snaps) })
+    }
+
+    /// [`Engine::announce`] of a mutated committed build.
+    // @spec CAP-11#5.3, CAP-11#7.3
+    fn announce_ref(&self, ctx: &CallCtx, cause: &str, b: &BuildRef) {
+        if let Some(id) = b.identity.build_id.as_deref() {
+            self.announce(ctx, cause, id, None);
+        }
     }
 
     /// `breakdown` / `breakdown_tree` of `stat` on `b` with the query's main group, weapon set,
@@ -618,7 +776,8 @@ impl Engine {
         let key = st.key(build)?;
         let b = st.builds.get(&key).ok_or_else(ErrorObject::no_build)?;
         let (build_id, snapshot_id) = (b.id.clone(), b.snapshot_id.clone());
-        let base = SessionRev::new(0, snapshot_id.clone(), Arc::clone(&b.doc), Vec::new(), Arc::clone(&b.tree));
+        let mut base = SessionRev::new(0, snapshot_id.clone(), Arc::clone(&b.doc), Vec::new(), Arc::clone(&b.tree));
+        base.snaps = Arc::clone(&b.snaps);
         let session = st.sessions.open(build_id.clone(), base);
         Ok(SessionOpenResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), session, revision: 0, snapshot_id, build_id: Some(build_id), diagnostics: Vec::new() })
     }
@@ -726,6 +885,7 @@ impl Engine {
         let b = st.builds.get_mut(&key).ok_or_else(ErrorObject::no_build)?;
         b.doc = Arc::clone(&r.doc);
         b.tree = Arc::clone(&r.tree);
+        b.snaps = Arc::new(r.snaps.rekeyed(&snap));
         b.snapshot_id = snap.clone();
         Ok(SessionCommitResult {
             schema: SCHEMA.to_owned(),
@@ -740,20 +900,21 @@ impl Engine {
 
     /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.
     // @spec CAP-11#7.2, CAP-11#7.3
-    fn build_ref(&self, build: Option<&str>) -> Result<BuildRef, ErrorObject> {
+    pub(crate) fn build_ref(&self, build: Option<&str>) -> Result<BuildRef, ErrorObject> {
         self.with_build(build, |b| {
             Ok(BuildRef {
                 identity: self.identity(b),
                 doc: Arc::clone(&b.doc),
                 load_ms: b.load_ms,
                 tree: Arc::clone(&b.tree),
+                snaps: Arc::clone(&b.snaps),
             })
         })
     }
 
     /// The build's EffectiveTree (its own weapon set), built once per snapshot.
     // @spec CAP-04#5, CAP-11#5.3
-    fn effective_tree(&self, b: &BuildRef) -> Result<Arc<EffectiveTree>, ErrorObject> {
+    pub(crate) fn effective_tree(&self, b: &BuildRef) -> Result<Arc<EffectiveTree>, ErrorObject> {
         if let Some(t) = b.tree.get() {
             return Ok(Arc::clone(t));
         }
@@ -843,6 +1004,7 @@ impl Engine {
         let b = st.builds.get_mut(&key).ok_or_else(ErrorObject::no_build)?;
         b.doc = Arc::new(next);
         b.snapshot_id = snap;
+        b.snaps = Arc::default();
         // The EffectiveTree does not depend on the main group: the new Snapshot shares it.
         let info = build::info(&b.doc, Identity::build(b.id.clone(), b.snapshot_id.clone()), b.load_ms, None);
         Ok(SetMainResult {
@@ -881,7 +1043,7 @@ impl Engine {
         st.next_build += 1;
         st.next_snap += 1;
         let key = st.next_build;
-        let b = Build { id: format!("b{key}"), snapshot_id: format!("s{}", st.next_snap), name: name.clone(), doc: Arc::new(doc), load_ms, tree: Arc::new(OnceLock::new()) };
+        let b = Build { id: format!("b{key}"), snapshot_id: format!("s{}", st.next_snap), name: name.clone(), doc: Arc::new(doc), load_ms, tree: Arc::new(OnceLock::new()), snaps: Arc::default() };
         let mut info = build::info_in(&b.doc, self.identity(&b), load_ms, &self.pack);
         if name.is_some() {
             info.name = name;
@@ -893,16 +1055,18 @@ impl Engine {
 }
 
 /// A build snapshot taken out of the state lock for a read (CAP-11 §7.3).
-struct BuildRef {
-    identity: Identity,
-    doc: Arc<BuildDoc>,
-    load_ms: f64,
-    tree: Arc<OnceLock<Arc<EffectiveTree>>>,
+pub(crate) struct BuildRef {
+    pub(crate) identity: Identity,
+    pub(crate) doc: Arc<BuildDoc>,
+    pub(crate) load_ms: f64,
+    pub(crate) tree: Arc<OnceLock<Arc<EffectiveTree>>>,
+    /// CAP-09 base snapshots of this build Snapshot / session revision.
+    pub(crate) snaps: Arc<SnapCache>,
 }
 
 impl BuildRef {
     // @spec CAP-11#5.2
-    fn identity(&self) -> Identity {
+    pub(crate) fn identity(&self) -> Identity {
         self.identity.clone()
     }
 }
@@ -915,6 +1079,7 @@ fn rev_ref(build_id: &str, sid: &str, r: &SessionRev, load_ms: f64) -> BuildRef 
         doc: Arc::clone(&r.doc),
         load_ms,
         tree: Arc::clone(&r.tree),
+        snaps: Arc::clone(&r.snaps),
     }
 }
 
@@ -949,7 +1114,17 @@ mod tests {
             assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "{f}");
         }
         assert_eq!(e.call("breakdown", json!({ "stat": "Life" })).unwrap_err().code, ErrorCode::NoBuild);
-        assert_eq!(e.call("whatif", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert_eq!(e.call("nodepower", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+        assert_eq!(e.call("set_config", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        for m in PHASE6_METHODS {
+            assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "{m}");
+        }
+        for f in PHASE6_FEATURES {
+            assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "{f}");
+        }
+        assert_eq!(e.call("whatif", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+        assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "whatif"));
+        assert_eq!(e.call("cancel", json!({ "id": 1 })).unwrap()["ok"], false);
         assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({ "mode": 3 })).unwrap_err().code, ErrorCode::BadArgs);

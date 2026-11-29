@@ -9,6 +9,8 @@
 //! the skill set whose facts feed the second env's `perform`; the skills are then resolved again
 //! over the final player ModDB and the main skill runs through [`crate::offence::offence`].
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -23,11 +25,12 @@ use crate::equipment::{equipment_state, EquipmentOptions, EquipmentState};
 use crate::gem::SkillCatalog;
 use crate::minions::{build_minion_setup, create_minion_skills, create_minion_skills_for, minion_offence, MinionEvaluation, MinionSetup};
 use crate::offence::{gem_level_quality, offence, OffenceResult};
-use crate::buffs::{collect_effects, exposure_facts, split_global_effects, MinionSkillBuffs, SkillBuff};
+use crate::buffs::{collect_effects, exposure_facts, split_global_effects, MinionSkillBuffs, SkillBuff, SkillEffects};
 use crate::perform::{evaluate_env, init_env, perform, Env, MainSkillFacts, Output, PerformOptions, SkillTypeCounts};
 use crate::phase1::{tree_input, BuildOptions, TreeData};
 use crate::reservation::{over_reserved_diagnostics, reservation_entries, ReservationEntry};
-use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
+use crate::snapshot::TreeEdit;
+use crate::skills::{main_group_weapon_set, resolve_skills, resolve_skills_scoped, ActiveSkill, GemRequirementRow, SkillContext, SkillOptions, SkillScope, SkillSet};
 use crate::tree::TreeInput;
 
 /// Per-evaluation inputs of the Phase 2 pipeline.
@@ -207,7 +210,21 @@ pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut Mo
         let mx = format!("{ailment}Max");
         let max = match player.override_val(&pq(player, enemy), &[&mx]).and_then(|v| v.as_f64()) {
             Some(m) => m,
-            None => set.skills.iter().map(|s| data.max + s.skill_mod_db.sum(ModKind::Base, &QueryConfig::new(), &[&mx]) - player.sum(ModKind::Base, &QueryConfig::new(), &[&mx])).fold(0.0, f64::max),
+            None => {
+                // Full skill list order; an omitted skill (scoped pass 2) has no own `<Ailment>Max`
+                // mod and the player's are untagged, so its layered sum is `0.0 + player`.
+                let p = || player.sum(ModKind::Base, &QueryConfig::new(), &[&mx]);
+                let mut built = set.skills.iter();
+                (0..set.skills.len() + set.omitted.len())
+                    .map(|pos| match set.omitted.binary_search(&pos) {
+                        Ok(_) => {
+                            let p = p();
+                            data.max + (0.0 + p) - p
+                        }
+                        Err(_) => built.next().map_or(0.0, |s| data.max + s.skill_mod_db.sum(ModKind::Base, &QueryConfig::new(), &[&mx]) - p()),
+                    })
+                    .fold(0.0, f64::max)
+            }
         };
         output.set(&format!("Maximum{ailment}"), max);
         let p10 = libm::pow(10.0, data.precision);
@@ -259,15 +276,35 @@ pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &Confi
     SkillOptions { weapon_set: Some(weapon_set), main_socket_group: opts.main_socket_group, main_active_skill: opts.main_active_skill, enemy_distance, ..Default::default() }
 }
 
-/// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
-// @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
-pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8) -> (EffectiveTree, TreeInput, EquipmentState) {
+/// Effective tree and CAP-04 tree input of one weapon set. With `edit`, the built tree is
+/// replaced by its what-if copy ([`TreeEdit::apply`]).
+// @spec CAP-04#4.1, CAP-06#6.1, CAP-09#6.2
+pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput) {
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
     let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
-    let effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
+    let mut effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
+    if let Some(e) = edit {
+        effective = e.apply(parser, &effective);
+    }
     let tinput = tree_input(&effective, Arc::clone(&tree.catalog));
+    (effective, tinput)
+}
+
+/// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
+/// With `edit`, the built tree is replaced by its what-if copy ([`TreeEdit::apply`]).
+// @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput, EquipmentState) {
+    let (effective, tinput) = set_tree(pack, parser, tree, doc, config, weapon_set, edit);
     let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, ..Default::default() });
     (effective, tinput, equipment)
+}
+
+/// The weapon set an evaluation runs in: the forced one, else the main socket group's
+/// (`env.weaponSet = override.weaponSet or GetSocketGroupWeaponSet(mainSocketGroup)`).
+// @spec CAP-08#6.3, CAP-06#6.1
+pub(crate) fn eval_weapon_set(doc: &BuildDoc, opts: &Phase2Options) -> u8 {
+    opts.build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, opts.main_socket_group)).clamp(1, 2)
 }
 
 /// One-call end-to-end Phase 2 evaluation of a BuildDoc: config, effective tree, equipment,
@@ -282,7 +319,7 @@ pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree:
 // @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-06#6.1, CAP-06#6.6, CAP-10#6.4
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
-    run_phase2(pack, game, parser, tree, cat, doc, opts, None)
+    run_phase2(pack, game, parser, tree, cat, doc, opts, None, None)
 }
 
 /// Read-only hooks into the final state of one Phase 2 evaluation (CAP-08 §6.7). Breakdown mode
@@ -299,47 +336,111 @@ pub(crate) trait Phase2Probe {
 /// [`evaluate_build_phase2`] with an optional [`Phase2Probe`].
 // @spec CAP-08#5, CAP-08#6.7, CAP-08#10.8
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, mut probe: Option<&mut dyn Phase2Probe>) -> Phase2Evaluation {
+pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, probe: Option<&mut dyn Phase2Probe>, edit: Option<&TreeEdit>) -> Phase2Evaluation {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
-    let weapon_set = opts.build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, opts.main_socket_group)).clamp(1, 2);
-    let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set);
+    let weapon_set = eval_weapon_set(doc, opts);
+    let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
+    let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
+    let other = || {
+        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
+        (t, e)
+    };
+    let pass1 = run_pass1(pack, game, cat, doc, opts, &config, weapon_set, &tinput, &equipment, &other);
+    run_pass2_with_pass1(game, cat, doc, opts, Cow::Owned(config), weapon_set, &effective.diagnostics, &tinput, &equipment, Cow::Owned(pass1), probe, Pass2Skills::All)
+}
+
+/// Everything pass 1 of [`run_phase2`] hands to pass 2: the perform options carrying the main
+/// skill's facts, exposure sources and skill-type counts, the collected skill effects, the
+/// reservation / gem requirement rows and the minion setups.
+#[derive(Debug, Clone)]
+pub(crate) struct Pass1Output {
+    pub popts: PerformOptions,
+    pub effects: SkillEffects,
+    pub reservations: Vec<ReservationEntry>,
+    pub gem_requirements: Vec<GemRequirementRow>,
+    pub minion_setups: Vec<MinionSetup>,
+    pub main_minion: Option<usize>,
+    pub minion_diagnostics: Vec<Diagnostic>,
+    /// The env had a paired other-weapon-set env (`env.weaponSetEnvs`).
+    pub has_paired_env: bool,
+}
+
+/// Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform, over the
+/// weapon set's tree input and equipment; `other` yields the other set's inputs, called only
+/// when the env has a paired other-set env.
+// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_pass1<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> Pass1Output {
+    let cx = SkillContext { catalog: cat, game };
+    let sopts = skill_options(opts, weapon_set, config);
+    let mut popts: PerformOptions = opts.build.perform;
+    let mut minion_diagnostics: Vec<Diagnostic> = Vec::new();
+    let env0 = evaluate_env(game, doc, tinput, config, equipment, &popts);
+    let set0 = resolve_skills(&cx, doc, equipment, &env0.player, &sopts);
+    // Paired other-set env (`env.weaponSetEnvs`): `initEnv` state, never performed.
+    let other_set = 3 - weapon_set;
+    let has_paired_env = set0.has_paired_env();
+    let paired = has_paired_env.then(other);
+    let env_o = paired.map(|(t, e)| init_env(game, doc, t, config, e, &opts.build.perform));
+    let mut set0 = match (paired, &env_o) {
+        (Some((_, eq_o)), Some(eo)) => {
+            let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
+            let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
+            set0.with_paired_env(set_o)
+        }
+        _ => set0,
+    };
+    let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
+    popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
+    popts.skill_exposure = skill_exposure_sources(&env0, &set0);
+    popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
+    let (minion_setups, main_minion) = minion_setups(pack, game, cat, &env0, &set0, &mut minion_diagnostics);
+    let minion_buffs = minion_skill_buffs(&cx, doc, &sopts, &env0, &set0, &minion_setups);
+    let mut effects = collect_effects(&env0, cat, &set0, &buffs, &minion_buffs);
+    (effects.exposure, effects.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
+    let reservations = reservation_entries(cat, &set0);
+    let gem_requirements = set0.requirements.clone();
+    Pass1Output { popts, effects, reservations, gem_requirements, minion_setups, main_minion, minion_diagnostics, has_paired_env }
+}
+
+/// Own-layer skill stats pass 2 reads from every skill of its list ([`non_damaging_ailments`]);
+/// every other pass-2 read of the list is of the main skill.
+const PASS2_LIST_STATS: [&str; 2] = ["ChillMax", "ShockMax"];
+
+/// Which skills pass 2 resolves over its final player ModDB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pass2Skills {
+    /// Every socket group (PoB's list; per-skill diagnostics of every group).
+    All,
+    /// The main group plus the groups that may carry `ChillMax` / `ShockMax`
+    /// ([`SkillScope::MainAnd`]): every computed output is bit-identical to [`Self::All`]; the
+    /// per-skill build diagnostics of the omitted groups are absent. Breakdown mode (a probe)
+    /// always resolves every group.
+    Needed,
+}
+
+/// Pass 2: final env, skills over its player ModDB, offence of the main skill (and its minion's)
+/// from a pass-1 result. `tree_diagnostics` are the effective tree's.
+// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#6.7, CAP-07#6.5, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_pass2_with_pass1(game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: Cow<'_, ConfigContext>, weapon_set: u8, tree_diagnostics: &[Diagnostic], tinput: &TreeInput, equipment: &EquipmentState, pass1: Cow<'_, Pass1Output>, mut probe: Option<&mut dyn Phase2Probe>, skills: Pass2Skills) -> Phase2Evaluation {
     let cx = SkillContext { catalog: cat, game };
     let sopts = skill_options(opts, weapon_set, &config);
     let class_id = game.class_base(&tinput.tree_version, &doc.character.class).map(|c| c.id);
-
-    // Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform.
-    let mut popts: PerformOptions = opts.build.perform;
-    let mut minion_diagnostics: Vec<Diagnostic> = Vec::new();
-    let (effects, reservations0, gem_requirements, minion_setups, main_minion) = {
-        let env0 = evaluate_env(game, doc, &tinput, &config, &equipment, &popts);
-        let set0 = resolve_skills(&cx, doc, &equipment, &env0.player, &sopts);
-        // Paired other-set env (`env.weaponSetEnvs`): `initEnv` state, never performed.
-        let other_set = 3 - weapon_set;
-        let paired = set0.has_paired_env().then(|| set_inputs(pack, game, parser, tree, doc, &config, other_set));
-        let env_o = paired.as_ref().map(|(_, t, e)| init_env(game, doc, t, &config, e, &opts.build.perform));
-        let mut set0 = match (&paired, &env_o) {
-            (Some((_, _, eq_o)), Some(eo)) => {
-                let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
-                let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
-                set0.with_paired_env(set_o)
-            }
-            _ => set0,
-        };
-        let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
-        popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
-        popts.skill_exposure = skill_exposure_sources(&env0, &set0);
-        popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
-        let (setups, main_minion) = minion_setups(pack, game, cat, &env0, &set0, &mut minion_diagnostics);
-        let minion_buffs = minion_skill_buffs(&cx, doc, &sopts, &env0, &set0, &setups);
-        let mut fx = collect_effects(&env0, cat, &set0, &buffs, &minion_buffs);
-        (fx.exposure, fx.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
-        (fx, reservation_entries(cat, &set0), set0.requirements.clone(), setups, main_minion)
-    };
+    let Pass1Output { popts, effects, reservations, gem_requirements, minion_setups, main_minion, minion_diagnostics, .. } = pass1.into_owned();
 
     // Pass 2: final env, skills over its player ModDB, offence of the main skill.
-    let mut env = init_env(game, doc, &tinput, &config, &equipment, &popts);
+    let mut env = init_env(game, doc, tinput, &config, equipment, &popts);
     env.skill_effects = Some(effects);
-    env.skill_reservations = reservations0;
+    env.skill_reservations = reservations;
+    // End of `calcs.initEnv`: `modDB.multipliers.{Red,Green,Blue}SupportGems` = the socketed
+    // support gems of every enabled group by colour (the "Support Gems" requirement row is 5 per
+    // gem), visible to everything `perform` and offence read.
+    if let Some(row) = gem_requirements.iter().find(|r| r.support_gems) {
+        for (var, attr) in [("RedSupportGems", row.str), ("GreenSupportGems", row.dex), ("BlueSupportGems", row.int)] {
+            env.player.set_multiplier(var, attr / 5.0);
+        }
+    }
     env.skill_requirements = gem_requirements;
     env.minion_setups = minion_setups;
     env.main_minion = main_minion;
@@ -348,14 +449,15 @@ pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     if !opts.build.skip_ehp {
         crate::ehp::build_defence_estimations(&mut env, &config);
     }
-    let mut set = resolve_skills(&cx, doc, &equipment, &env.player, &sopts);
+    let scope = if skills == Pass2Skills::Needed && probe.is_none() { SkillScope::MainAnd(&PASS2_LIST_STATS) } else { SkillScope::All };
+    let mut set = resolve_skills_scoped(&cx, doc, equipment, &env.player, &sopts, scope);
 
     for s in set.skills.iter_mut() {
         split_global_effects(s);
     }
     non_damaging_ailments(game, &env.player, &mut env.enemy, &mut env.output, &set);
     let mut diagnostics = config.diagnostics.clone();
-    diagnostics.extend(effective.diagnostics.iter().cloned());
+    diagnostics.extend(tree_diagnostics.iter().cloned());
     diagnostics.extend(env.diagnostics.iter().cloned());
     diagnostics.extend(minion_diagnostics);
     diagnostics.extend(set.diagnostics.iter().cloned());
@@ -401,7 +503,9 @@ pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree:
         diagnostics.extend(o.infernal_legion.iter().flat_map(|il| il.diagnostics.iter().cloned()));
     }
     let minion = crate::minions::evaluation(&env, minion_off);
-    Phase2Evaluation { config, player: env.output.clone(), offence: off, main_skill, reservations: env.skill_reservations.clone(), minion, diagnostics }
+    let (player, reservations) = (env.output.clone(), env.skill_reservations.clone());
+    drop(env);
+    Phase2Evaluation { config: config.into_owned(), player, offence: off, main_skill, reservations, minion, diagnostics }
 }
 
 /// The minion skills and buff lists of every summoning skill of the pass-1 skill set, in skill

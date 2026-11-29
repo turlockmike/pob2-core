@@ -12,21 +12,21 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-01**: ingest PoE2 static data from u
 ## 3. Non-goals
 - Shipping PoB2 source, Lua, or GGG art assets (tree `.dds.zst`/`.png` sprites are excluded).
 - Network fetching at runtime. Syncing the fork is an explicit opt-in tool (`pob2-data sync`), never part of `pob2` itself.
-- Reading the GGPK directly in v1. PoB2's own `src/Export` scripts already turn GGPK tables into `src/Data`; we consume their output. A GGPK path may be added later behind the same Raw IR contract.
+- Reading the GGPK directly in v1 / Phases 0–7 (PoB2's own `src/Export` scripts turn GGPK tables into `src/Data`, which v1 consumes behind the Raw IR contract). **Superseded in Phase 8** (`README.md` §3): direct pure-Rust `.ggpk`/`.datc64` → single-file zstd-compressed `.pack` ingestion (folding `parser-rules` & `config-rules` into the pack) replaces Lua pack production while keeping PoB2 as an offline comparison oracle.
 - PoE1 data of any kind (DESIGN §5 Explicit Non-Goals), including PoE1-shaped leftovers in the fork that PoE2 does not use (see §7).
 
 ## 4. Source inventory (verified in the fork)
 
 | Domain | Fork source | Notes |
 |---|---|---|
-| Passive trees | `TreeData/0_1` … `TreeData/0_5/tree.json` (+ `tree.lua`) | `GameVersions.lua`: `treeVersionList = {0_1..0_5}`, latest `0_5`. `0_5` has 4,914 nodes, 8 classes (Ranger, Huntress, Warrior, Mercenary, Druid, Witch, Sorceress, Monk), 31 `jewelSlots`. |
+| Passive trees | `TreeData/0_1` … `TreeData/0_5/tree.json` (+ `tree.lua`) | `GameVersions.lua`: `treeVersionList = {0_1..0_5}`, latest `0_5`. `0_5` has 4,914 nodes, 8 classes (Ranger, Huntress, Warrior, Mercenary, Druid, Witch, Sorceress, Monk; expanding to 10 classes in 1.0 with Shadow & Duelist, and 12 post-1.0 with Marauder & Templar), 31 `jewelSlots` (18 standard `isJewelSocket` + 6 `sinister` + 1 `containJewelSocket`). |
 | Timeless/legion | `TreeData/legion/tree-legion.lua`, `Data/TimelessJewelData/{LegionPassives,NodeIndexMapping,LegionTradeIds}.lua` | Node replacement/addition tables. |
 | Jewel radii | `Modules/Data.lua` `data.jewelRadii` per tree version | Radius picked as the newest entry ≤ tree version; distance multiplier `PassiveTreeJewelDistanceMultiplier = 1.2`. |
-| Item bases | `Data/Bases/*.lua` (28 files) | Includes `spiritValue`, weapon/armour data, implicits, `charmLimit`, socket counts. |
-| Uniques | `Data/Uniques/*.lua`, `Data/Uniques/Special/*.lua` | Text-form uniques with variants. |
+| Item bases | `Data/Bases/*.lua` (28 files) | Includes `spiritValue`, weapon/armour/Runic Ward (`Runeforged`/`Runemastered`) data, implicits, `charmLimit`, socket counts; includes live/reserved 1.0 & post-1.0 weapon classes (`traptool.lua` for 1.0 Shadow 2H Traps, `dagger.lua`, `sword.lua`, `axe.lua`, `flail.lua`, `claw.lua`) and `incursionlimb.lua`. |
+| Uniques | `Data/Uniques/*.lua`, `Data/Uniques/Special/*.lua` | Text-form uniques with variants (incl. 0.5 PoE2 `Mageblood`, `Voices`, `Split Personality`). |
 | Mod pools | `Data/ModItem.lua`, `ModItemExclusive`, `ModJewel`, `ModFlask`, `ModCharm`, `ModCorrupted`, `ModVeiled`, `ModRunes`, `ModIncursionLimb`, `Essence`, `VerisiumCrafts` | Affix id, type (Prefix/Suffix/…), text, statOrder, level, group, weights, tags, trade hashes. |
-| Runes & augments | `Data/ModRunes.lua` | Keyed by augment name → slot category (`helmet`, `boots`, `gloves`, `body armour`, `armour`, `caster`, `sceptre`, `wand`, `staff`, `bow`, …) → `{type, limit, localMod, lines, levelReq, canSocketIn*}`. Types present: Rune 435, SoulCore 102, Idol 77, AbyssalEye 12, CongealedMist 1. |
-| Liquid Emotions | `Data/LiquidEmotions.lua` | Distilled emotions; `radiusJewel` flag and per-jewel-colour (Ruby/Sapphire/Emerald/Diamond) mod mapping. Instill recipes live on tree nodes (`recipe`, 875 notables in `0_5`). |
+| Runes & augments | `Data/ModRunes.lua` | Keyed by augment name → slot category (`helmet`, `boots`, `gloves`, `body armour`, `armour`, `caster`, `sceptre`, `wand`, `staff`, `bow`, …) → `{type, limit, localMod, lines, levelReq, canSocketIn*}`. Types present: Rune 435, SoulCore 102, Idol 77, AbyssalEye 12, CongealedMist 1 (incl. 63 *Aldur's Legacy Runes*). |
+| Liquid Emotions | `Data/LiquidEmotions.lua` | Liquid Emotions (renamed from Distilled Emotions); Amulet anoints + 0.5 Jewel/Time-Lost crafting; `radiusJewel` flag and per-jewel-colour (Ruby/Sapphire/Emerald/Diamond) mod mapping. Instill recipes live on tree nodes (`recipe`, 875 notables in `0_5`). |
 | Gems & skills | `Data/Gems.lua` (967 gems), `Data/Skills/{act_*,sup_*,minion,spectre,other}.lua`, `Data/SkillStatMap.lua` | Gem tiers, families, requirements, granted effects, stat sets, skill types, levels, `statMap`. |
 | Minions/spectres | `Data/Minions.lua` (32), `Data/Spectres.lua` (619) | Life/damage multipliers, resists, reservations, skill lists, monster tags. |
 | Bosses/areas | `Data/Bosses.lua`, `Data/BossSkills.lua`, `Data/WorldAreas.lua` | Boss armour/evasion multipliers, uber flags. |
@@ -58,7 +58,8 @@ fork@commit ──(1) export──► Raw IR (JSON, per domain) ──(2) valida
 | `monsters` | minions, spectres, bosses, level tables | indexed |
 | `constants` | all named constants used by CAP-08 | flat |
 | `mods` | compiled mod table, line → mod-range index, parse status | contiguous arrays |
-| `config_schema` | CAP-10 option definitions | indexed |
+| `config_schema` | CAP-10 option definitions (Phase 8: folded `config-rules` & `parser-rules` bundled in single-file `.pack`) | indexed |
+| `encyclopedia` | Phase 9: structured, patch-versioned PoE2 Mechanics Encyclopedia entries & PoE1-vs-PoE2 index (CAP-11/CAP-13) | indexed, on demand |
 | `coverage` | the coverage report (also emitted as JSON next to the pack) | on demand |
 
 Invariants:
@@ -70,7 +71,7 @@ Invariants:
 - **Multiple tree versions.** All `treeVersionList` entries are compiled. A BuildDoc names its version; missing version ⇒ `tree.unknown_version` error and no silent upgrade. Conversion between versions is an explicit CAP-04 operation.
 - **Behavior hooks.** The coverage report lists every hook id and whether the engine has a native implementation registered (the engine exports its hook registry at build time). Unimplemented hooks used by a build are surfaced at evaluation time as `skill.unsupported_hook` warnings (CAP-06/07).
 - **Fork-specific content.** The Infernal Legion data (`SupportInfernalLegionPlayer{,Two,Three}`, hidden minion skill `InfernalLegion`, `Catha's Brilliance` wiring in `Data/Skills/other.lua`) is ingested like any other data; the IL-specific `preDamageFunc` is a hook implemented natively (CAP-07).
-- **PoE1 leftovers.** `Data/ClusterJewels.lua` and similar PoE1-shaped tables are exported to Raw IR but excluded from the pack unless a PoE2 base or unique references them; exclusions are listed in the coverage report under `excluded`.
+- **PoE1 leftovers.** Verified PoE1-only tables (`Data/ClusterJewels.lua`, `Data/Pantheons.lua`, `Data/Uniques/tincture.lua`, utility flasks, Bandits, Passive Masteries, Spell Suppression/Dodge/Acrobatics, Spell Block, Alt-Quality/Awakened/Transfigured gems, and PoE1 Mine/Brand/Vaal-dual-gem leftovers) are excluded from the pack (and purged from Raw IR in Phase 8); exclusions are listed in the coverage report under `excluded`. Live 0.5 and confirmed 1.0/post-1.0 PoE2 tables MUST be retained/reserved: `traptool.lua` (1.0 Shadow 2H weapon class), `dagger.lua`, `sword.lua`, `axe.lua`, `flail.lua`, `claw.lua`, `VerisiumCrafts.lua`, `ModIncursionLimb.lua`, Runic Ward (`Runeforged`/`Runemastered`) bases, and PoE2 `Mageblood`.
 - **Licensing boundary.** Extracted data lives only in the pack and Raw IR artifacts, never in the engine source tree; the pack header carries attribution for PoB2 and GGG data.
 
 ## 8. Update workflow

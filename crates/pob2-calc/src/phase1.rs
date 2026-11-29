@@ -90,6 +90,20 @@ fn node_mods_for_calc(t: &EffectiveTree, idx: u32) -> Vec<Mod> {
     mods
 }
 
+/// `SocketedJewelEffect` INC of a node's mods (`containJewelSocket` nodes).
+// @spec CAP-04#6.5, CAP-08#6.1
+pub(crate) fn socketed_jewel_inc(mods: &[Mod]) -> f64 {
+    mods.iter().filter(|m| m.name == "SocketedJewelEffect" && m.kind == ModKind::Inc).filter_map(Mod::number).sum()
+}
+
+/// The [`NodeInput`] of node index `i` with the given calculation mods.
+// @spec CAP-08#6.1, CAP-04#4.3
+pub(crate) fn node_input(t: &EffectiveTree, i: u32, granted: bool, alloc_mode: u8, mods: Vec<Mod>) -> NodeInput {
+    let g = &t.ctx.graph;
+    let n = g.node(i);
+    NodeInput { id: n.hash, name: t.name(i).to_string(), kind: node_kind(n.ntype), alloc_mode, is_attribute: n.is_attribute, ascendancy: g.ascendancy_name(i).map(str::to_string), mods, granted }
+}
+
 /// The CAP-04 → CAP-08 adapter: [`TreeInput`] of an effective tree (node ids are tree hashes).
 // @spec CAP-08#6.1, CAP-04#4.3, CAP-04#6.2, CAP-04#6.4, CAP-04#6.5
 pub fn tree_input(t: &EffectiveTree, catalog: Arc<BTreeMap<String, NodeInput>>) -> TreeInput {
@@ -97,22 +111,12 @@ pub fn tree_input(t: &EffectiveTree, catalog: Arc<BTreeMap<String, NodeInput>>) 
     let mut nodes = Vec::with_capacity(t.active.len());
     let mut socketed = BTreeMap::new();
     for (&i, &src) in &t.active {
-        let n = g.node(i);
-        let mods = node_mods_for_calc(t, i);
-        let inc: f64 = mods.iter().filter(|m| m.name == "SocketedJewelEffect" && m.kind == ModKind::Inc).filter_map(Mod::number).sum();
+        let n = node_input(t, i, src == NodeSource::Granted, t.mode.get(&i).copied().unwrap_or(0), node_mods_for_calc(t, i));
+        let inc = socketed_jewel_inc(&n.mods);
         if inc != 0.0 {
-            socketed.insert(n.hash, inc);
+            socketed.insert(n.id, inc);
         }
-        nodes.push(NodeInput {
-            id: n.hash,
-            name: t.name(i).to_string(),
-            kind: node_kind(n.ntype),
-            alloc_mode: t.mode.get(&i).copied().unwrap_or(0),
-            is_attribute: n.is_attribute,
-            ascendancy: g.ascendancy_name(i).map(str::to_string),
-            mods,
-            granted: src == NodeSource::Granted,
-        });
+        nodes.push(n);
     }
     TreeInput { tree_version: g.version.clone(), nodes, jewel_mods: t.jewel_mods.clone(), socketed_jewel_effect: socketed, passive_catalog: catalog }
 }

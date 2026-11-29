@@ -282,6 +282,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-wasm"
+version = "0.1.0"
+dependencies = [
+ "pob2-calc",
+ "pob2-data",
+ "pob2-model",
+ "pob2-mods",
+ "pob2-sdk",
+ "pob2-tree",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "postcard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

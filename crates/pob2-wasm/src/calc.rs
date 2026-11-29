@@ -1,0 +1,623 @@
+//! In-memory calculation data and wire converters for `pob2-wasm` (CAP-11 §5.4, §6.4; CAP-08):
+//! loads `parser-rules.json` and `config-rules.json` strictly from host-supplied bytes (zero
+//! filesystem, zero wall-clock calls) and builds the exact same `summary`, `breakdown`,
+//! `breakdown_tree`, `config_schema`, `config_get` and `inspect` wire results as native `pob2`.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use pob2_calc::breakdown as bd;
+use pob2_calc::config::{import_quest_rewards, ConfigContext, ConfigOption, ConfigOverrides, OptionType};
+use pob2_calc::inspect::{item_details, unparsed_line_count, ItemDetail};
+use pob2_calc::{
+    evaluate_build_phase1, evaluate_build_phase2, BuildEvaluation, BuildOptions, FullDpsOptions, FullDpsResult, FullDpsSelection, GameData, Phase2Evaluation, Phase2Options, SkillCatalog, TreeData,
+};
+use pob2_data::{Diagnostic, Pack};
+use pob2_model::{BuildDoc, ConfigValue};
+use pob2_mods::ModParser;
+use pob2_sdk::*;
+use serde_json::{json, Value};
+
+/// Loaded rule tables, game data, parsed trees and skill catalog for one in-memory Data Pack.
+pub struct CalcData {
+    pub parser: ModParser,
+    pub game: GameData,
+    trees: Mutex<BTreeMap<String, Arc<TreeData>>>,
+    catalog: OnceLock<Result<Arc<SkillCatalog>, String>>,
+}
+
+/// `pack` error for invalid in-memory rule bytes (`pack.rules_missing`).
+// @spec CAP-11#5.4, CAP-11#9
+pub fn rules_error(msg: String) -> ErrorObject {
+    ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({
+        "diagnostic": Diagnostic::error("pack.rules_missing", "CAP-11", "rules", msg),
+    }))
+}
+
+impl CalcData {
+    /// Load parser rules and config rules from in-memory JSON bytes for `pack` (zero filesystem).
+    // @spec CAP-11#5.4, CAP-03#6.1, CAP-10#9
+    pub fn from_bytes(pack: &Pack, parser_rules: &[u8], config_rules: &[u8]) -> Result<CalcData, ErrorObject> {
+        let parser = ModParser::from_rules_json(parser_rules).map_err(|e| rules_error(format!("parser-rules.json: {e:?}")))?;
+        let game = GameData::from_pack(pack)
+            .and_then(|g| g.with_config_rules(config_rules))
+            .map_err(|e| rules_error(format!("game data / config-rules.json: {e}")))?;
+        Ok(CalcData { parser, game, trees: Mutex::new(BTreeMap::new()), catalog: OnceLock::new() })
+    }
+
+    /// The parsed tree context of `version` (built once).
+    // @spec CAP-04#4.1, CAP-04#8
+    pub fn tree(&self, pack: &Pack, version: &str) -> Result<Arc<TreeData>, ErrorObject> {
+        let mut trees = self.trees.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = trees.get(version) {
+            return Ok(Arc::clone(t));
+        }
+        let t = Arc::new(TreeData::new(pack, version, &self.parser).map_err(|d| {
+            ErrorObject::not_found(format!("tree version {version} is not in the Data Pack")).with_data(json!({ "diagnostic": d }))
+        })?);
+        trees.insert(version.to_owned(), Arc::clone(&t));
+        Ok(t)
+    }
+
+    /// End-to-end Phase 1 evaluation of `doc`.
+    // @spec CAP-08#5, CAP-11#6.4
+    pub fn evaluate(&self, pack: &Pack, doc: &BuildDoc, opts: &BuildOptions) -> Result<BuildEvaluation, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        Ok(evaluate_build_phase1(pack, &self.game, &self.parser, &tree, doc, opts))
+    }
+
+    /// The pack's skill catalog (decoded once).
+    // @spec CAP-06#4.1, CAP-11#9
+    pub fn catalog(&self, pack: &Pack) -> Result<Arc<SkillCatalog>, ErrorObject> {
+        self.catalog.get_or_init(|| SkillCatalog::from_pack(pack).map(Arc::new)).clone().map_err(|e| {
+            let msg = format!("skill catalog: {e}");
+            ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({ "diagnostic": Diagnostic::error("pack.skills_invalid", "CAP-11", "skills", msg) }))
+        })
+    }
+
+    /// End-to-end Phase 2 evaluation of `doc`.
+    // @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-11#6.4
+    pub fn evaluate_phase2(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options) -> Result<Phase2Evaluation, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(evaluate_build_phase2(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
+    }
+
+    /// Full DPS of `doc` (`calcs.calcFullDPS`).
+    // @spec CAP-08#6.6, CAP-08#6.8, CAP-11#6.4
+    pub fn evaluate_full_dps(&self, pack: &Pack, doc: &BuildDoc, opts: &FullDpsOptions) -> Result<FullDpsResult, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(pob2_calc::evaluate_full_dps(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
+    }
+
+    /// Breakdown of `stat` for `actor` (`player` default, `minion`).
+    // @spec CAP-08#4, CAP-08#6.7, CAP-11#5.3
+    pub fn evaluate_breakdown(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> Result<bd::BreakdownEval, ErrorObject> {
+        let tree = self.tree(pack, &doc.tree_version)?;
+        let cat = self.catalog(pack)?;
+        Ok(bd::breakdown(pack, &self.game, &self.parser, &tree, &cat, doc, opts, stat, actor))
+    }
+}
+
+/// JSON config value → BuildDoc config value (`null` resets the var to its default).
+// @spec CAP-10#6.7
+pub fn json_config(v: &Value) -> Result<Option<ConfigValue>, String> {
+    Ok(match v {
+        Value::Null => None,
+        Value::Bool(b) => Some(ConfigValue::Bool(*b)),
+        Value::Number(n) => Some(ConfigValue::Number(n.as_f64().ok_or("config number out of range")?)),
+        Value::String(s) => Some(ConfigValue::String(s.clone())),
+        other => return Err(format!("config values are bool, number, string or null, got {other}")),
+    })
+}
+
+/// Per-query config overrides of a summary: the preset bundle, then `config` vars.
+// @spec CAP-10#6.7, CAP-11#6.4
+pub fn summary_overrides(p: &SummaryParams) -> Result<ConfigOverrides, ErrorObject> {
+    let mut ov = match &p.preset {
+        Some(name) => ConfigOverrides::preset(name).map_err(|d| ErrorObject::bad_args(d.message.clone()).with_data(json!({ "diagnostic": d })))?,
+        None => ConfigOverrides::default(),
+    };
+    for (k, v) in p.config.iter().flatten() {
+        let cv = json_config(v).map_err(|e| ErrorObject::bad_args(format!("config {k}: {e}")))?;
+        ov.values.insert(k.clone(), cv);
+    }
+    Ok(ov)
+}
+
+/// The main socket group a summary evaluates.
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-11#7.2
+pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObject> {
+    match &p.main {
+        Some(v) => GroupRef::from_value(v)?.resolve(doc),
+        None => Ok(doc.selection.main_socket_group),
+    }
+}
+
+/// The `summary.player` keys of a query.
+// @spec CAP-11#6.4, CAP-11#6.5, CAP-06#6.6, CAP-08#6.6
+pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
+    match &p.fields {
+        Some(f) => f.clone(),
+        None => {
+            let mut keys: Vec<String> = Vec::new();
+            for k in SUMMARY_PLAYER_KEYS.iter().chain(SUMMARY_OFFENCE_KEYS.iter()).chain(SUMMARY_PHASE3_KEYS.iter()).chain(SUMMARY_PHASE5_KEYS.iter()) {
+                if !keys.iter().any(|x| x == k) {
+                    keys.push((*k).to_owned());
+                }
+            }
+            keys
+        }
+    }
+}
+
+/// Active-node stat lines of the effective tree that are not fully parsed.
+// @spec CAP-11#6.4, CAP-04#6.3
+fn unparsed_tree_lines(e: &BuildEvaluation) -> usize {
+    e.tree.active.keys().map(|&i| e.tree.stats(i).parse.iter().filter(|p| p.status != pob2_mods::ParseStatus::Parsed).count()).sum()
+}
+
+/// The Phase 4 members of a summary: `minion` and `infernalLegionIgniteDPS`.
+// @spec CAP-11#6.4, CAP-11#6.3, CAP-07#6.5, CAP-07#6.6, CAP-07#10
+pub fn minion_summary(e2: &Phase2Evaluation, diagnostics: &mut Vec<Diagnostic>) -> (Option<BTreeMap<String, Value>>, Option<f64>) {
+    let Some(m) = &e2.minion else { return (None, None) };
+    let mut non_finite = |path: String| diagnostics.push(Diagnostic::warning("output.non_finite", "CAP-11", path, "non-finite value emitted as null"));
+    let mut out = BTreeMap::new();
+    out.insert("MinionType".to_owned(), json!(m.actor.template.id));
+    out.insert("MinionName".to_owned(), json!(m.actor.template.name));
+    let level = m.actor.level;
+    if !level.is_finite() {
+        non_finite("minion.MinionLevel".to_owned());
+    }
+    out.insert("MinionLevel".to_owned(), if level.is_finite() { json!(level) } else { Value::Null });
+    for k in SUMMARY_MINION_KEYS {
+        match m.get(k) {
+            Some(v) if v.is_finite() => {
+                out.insert(k.to_owned(), json!(v));
+            }
+            Some(_) => {
+                non_finite(format!("minion.{k}"));
+                out.insert(k.to_owned(), Value::Null);
+            }
+            None => {}
+        }
+    }
+    let il: Vec<f64> = m.derived.iter().filter(|a| a.skill_id == "InfernalLegion").map(|a| a.outputs.get("IgniteDPS").unwrap_or(0.0) * a.count).collect();
+    let il_dps = match il.is_empty() {
+        true => None,
+        false => {
+            let v: f64 = il.iter().sum();
+            if !v.is_finite() {
+                non_finite("infernalLegionIgniteDPS".to_owned());
+            }
+            Some(v).filter(|v| v.is_finite())
+        }
+    };
+    (Some(out), il_dps)
+}
+
+/// The CAP-11 §6.4 `summary` of a query.
+// @spec CAP-11#6.4, CAP-11#6.3, CAP-11#6.5, CAP-08#5, CAP-08#8, CAP-08#6.6
+#[allow(clippy::too_many_arguments)]
+pub fn summary(
+    e1: &BuildEvaluation,
+    e2: &Phase2Evaluation,
+    items: &[ItemDetail],
+    build: BuildSummaryRef,
+    identity: Identity,
+    pack_hash: &str,
+    p: &SummaryParams,
+    full: Option<&FullDpsResult>,
+) -> SummaryResult {
+    let mut diagnostics = e2.diagnostics.clone();
+    let mut player = BTreeMap::new();
+    let mut missing = Vec::new();
+    let value_of = |k: &str| match (k, full) {
+        ("FullDPS", Some(f)) => Some(f.full_dps),
+        ("FullDotDPS", Some(f)) => Some(f.full_dot_dps),
+        _ => e2.output(k),
+    };
+    for k in summary_keys(p) {
+        match value_of(&k) {
+            Some(v) if v.is_finite() => {
+                player.insert(k, Some(v));
+            }
+            Some(_) => {
+                diagnostics.push(Diagnostic::warning("output.non_finite", "CAP-11", format!("player.{k}"), "non-finite value emitted as null"));
+                player.insert(k, None);
+            }
+            None if p.fields.is_some() => {
+                diagnostics.push(Diagnostic::warning("output.field_unknown", "CAP-11", format!("player.{k}"), format!("{k} is not produced for this build / main skill")));
+            }
+            None if SUMMARY_PLAYER_KEYS.contains(&k.as_str()) => missing.push(k),
+            None => {}
+        }
+    }
+    if !missing.is_empty() {
+        diagnostics.push(
+            Diagnostic::info("calc.output_unavailable", "CAP-08", "summary", format!("{} v0 player keys are not produced by this engine", missing.len())).with_data(json!({ "keys": missing })),
+        );
+    }
+    if let Some(f) = full {
+        for d in &f.diagnostics {
+            if !diagnostics.iter().any(|x| x.code == d.code && x.subject == d.subject && x.message == d.message) {
+                diagnostics.push(d.clone());
+            }
+        }
+    }
+    let full_dps = full.map(|f| full_dps_rows(f).iter().map(|r| serde_json::to_value(r).unwrap_or(Value::Null)).collect());
+    let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
+    let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
+    let unsupported_hooks = e2.unsupported_hooks();
+    SummaryResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        build,
+        player,
+        minion,
+        full_dps,
+        infernal_legion_ignite_dps,
+        unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
+        unsupported_hooks,
+        config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },
+        diagnostics,
+    }
+}
+
+/// A JSON Full DPS selector (`summary.fulldps`).
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-08#6.6
+pub fn fulldps_selection(v: &Value) -> Result<FullDpsSelection, ErrorObject> {
+    let bad = || ErrorObject::bad_args(format!("fulldps must be \"all\", \"none\" or 1-based group indices, got {v}"));
+    let index = |x: &Value| -> Result<u32, ErrorObject> {
+        let n = match x {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) => s.trim().parse::<u64>().ok(),
+            _ => None,
+        };
+        n.filter(|n| (1..=u64::from(u32::MAX)).contains(n)).map(|n| n as u32).ok_or_else(bad)
+    };
+    match v {
+        Value::String(s) if s.trim().eq_ignore_ascii_case("all") => Ok(FullDpsSelection::All),
+        Value::String(s) if s.trim().eq_ignore_ascii_case("none") => Ok(FullDpsSelection::None),
+        Value::String(s) => s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| index(&json!(x))).collect::<Result<Vec<_>, _>>().map(FullDpsSelection::Groups),
+        Value::Array(a) => a.iter().map(index).collect::<Result<Vec<_>, _>>().map(FullDpsSelection::Groups),
+        _ => Err(bad()),
+    }
+}
+
+/// `not_found` when a selected group index is not a socket group of `doc`.
+// @spec CAP-11#7.2, CAP-11#9
+pub fn check_fulldps_groups(doc: &BuildDoc, sel: &FullDpsSelection) -> Result<(), ErrorObject> {
+    let n = doc.groups().len() as u32;
+    match sel {
+        FullDpsSelection::Groups(g) => match g.iter().find(|i| **i == 0 || **i > n) {
+            Some(i) => Err(ErrorObject::not_found(format!("no socket group {i}")).with_data(json!({ "group": i, "groups": n }))),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+/// The Full DPS selection of a summary query.
+// @spec CAP-11#6.4, CAP-08#6.6
+pub fn summary_fulldps(doc: &BuildDoc, p: &SummaryParams) -> Result<Option<FullDpsSelection>, ErrorObject> {
+    match &p.fulldps {
+        Some(v) => {
+            let sel = fulldps_selection(v)?;
+            check_fulldps_groups(doc, &sel)?;
+            Ok(Some(sel))
+        }
+        None if doc.groups().iter().any(|g| g.include_in_full_dps) => Ok(Some(FullDpsSelection::Saved)),
+        None => Ok(None),
+    }
+}
+
+/// Display label of a non-stacking ailment output key.
+// @spec CAP-08#6.6
+fn ailment_label(key: &str) -> String {
+    let base = key.strip_suffix("DPS").unwrap_or(key);
+    let mut out = String::new();
+    for (i, c) in base.chars().enumerate() {
+        if i > 0 && c.is_ascii_uppercase() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `summary.fullDPS` rows of a Full DPS result.
+// @spec CAP-11#6.4, CAP-08#6.6
+pub fn full_dps_rows(r: &FullDpsResult) -> Vec<FullDpsRow> {
+    let finite = |v: f64| v.is_finite().then_some(v);
+    let mut rows: Vec<FullDpsRow> = r
+        .skills
+        .iter()
+        .map(|s| FullDpsRow {
+            group: Some(s.group),
+            name: s.name.clone(),
+            dps: finite(s.dps),
+            count: Some(s.count),
+            source: Some(s.source.clone()),
+            skill_part: s.skill_part.clone().filter(|p| !p.is_empty()),
+            is_minion: s.is_minion.then_some(true),
+            is_derived: s.is_derived.then_some(true),
+        })
+        .collect();
+    let derived = |name: String, dps: f64, source: Option<String>| FullDpsRow { name, dps: finite(dps), count: Some(1.0), source, is_derived: Some(true), ..Default::default() };
+    for key in pob2_calc::fulldps::BEST_AILMENTS {
+        if let Some(b) = r.best_ailments.get(key) {
+            rows.push(derived(format!("Best {} DPS", ailment_label(key)), b.dps, Some(b.source.clone())));
+        }
+    }
+    for (name, v) in [("Full Impale DPS", r.impale_dps), ("Full Decay DPS", r.decay_dps), ("Full DoT DPS", r.dot_dps)] {
+        if v > 0.0 {
+            rows.push(derived(name.to_owned(), v, None));
+        }
+    }
+    rows.sort_by(|a, b| b.dps.unwrap_or(f64::NEG_INFINITY).total_cmp(&a.dps.unwrap_or(f64::NEG_INFINITY)));
+    rows
+}
+
+/// Wire form of a breakdown source.
+// @spec CAP-11#5.3, CAP-08#6.7
+pub fn breakdown_source(s: &bd::BreakdownSource) -> BreakdownSource {
+    let kind = match s.kind {
+        bd::BreakdownSourceKind::TreeNode => BreakdownSourceKind::TreeNode,
+        bd::BreakdownSourceKind::Item => BreakdownSourceKind::Item,
+        bd::BreakdownSourceKind::Rune => BreakdownSourceKind::Rune,
+        bd::BreakdownSourceKind::Gem => BreakdownSourceKind::Gem,
+        bd::BreakdownSourceKind::Config => BreakdownSourceKind::Config,
+        bd::BreakdownSourceKind::Base => BreakdownSourceKind::Base,
+        bd::BreakdownSourceKind::Buff => BreakdownSourceKind::Buff,
+        bd::BreakdownSourceKind::Derived => BreakdownSourceKind::Derived,
+    };
+    BreakdownSource { kind, ref_id: s.ref_id.clone(), label: s.label.clone() }
+}
+
+/// Wire form of a breakdown row; a non-finite value is `null`.
+// @spec CAP-11#5.3, CAP-08#4
+pub fn breakdown_row(r: &bd::BreakdownRow) -> BreakdownRow {
+    BreakdownRow { value: r.value.filter(|v| v.is_finite()), mod_text: r.mod_text.clone(), mod_type: r.mod_type.clone(), source: r.source.as_ref().map(breakdown_source), label: r.label.clone() }
+}
+
+/// Wire form of one multiplier bucket.
+// @spec CAP-08#4
+fn bucket(b: &Option<Option<bd::BucketValue>>) -> Option<Option<BucketValue>> {
+    b.as_ref().map(|inner| {
+        inner.as_ref().and_then(|v| match v {
+            bd::BucketValue::Value(x) if x.is_finite() => Some(BucketValue::Value(*x)),
+            bd::BucketValue::Value(_) => None,
+            bd::BucketValue::Rows(rows) => Some(BucketValue::Rows(rows.iter().map(breakdown_row).collect())),
+        })
+    })
+}
+
+/// Wire form of the CAP-08 multiplier buckets.
+// @spec CAP-08#4
+pub fn breakdown_buckets(b: &bd::BreakdownBuckets) -> BreakdownBuckets {
+    BreakdownBuckets { base: bucket(&b.base), inc: bucket(&b.inc), more: bucket(&b.more), override_val: bucket(&b.override_val), flags: b.flags.clone() }
+}
+
+/// Wire form of a breakdown node and its children.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_node(n: &bd::BreakdownNode) -> BreakdownTreeNode {
+    BreakdownTreeNode {
+        node_id: n.node_id.clone(),
+        label: n.label.clone(),
+        value: n.value.filter(|v| v.is_finite()),
+        key: n.key.clone(),
+        formula: n.formula.clone(),
+        inputs: n.inputs.as_ref().map(|i| i.iter().map(|x| BreakdownInput { name: x.name.clone(), value: x.value.filter(|v| v.is_finite()) }).collect()),
+        buckets: n.buckets.as_ref().map(breakdown_buckets),
+        rows: n.rows.as_ref().map(|r| r.iter().map(breakdown_row).collect()),
+        source: n.source.as_ref().map(breakdown_source),
+        children: n.children.as_ref().map(|c| c.iter().map(breakdown_node).collect()),
+    }
+}
+
+/// The root of a breakdown, or `bad_args` with `calc.output_unavailable`.
+// @spec CAP-11#5.3, CAP-11#9, CAP-08#4
+fn breakdown_root(e: &bd::BreakdownEval) -> Result<&bd::BreakdownNode, ErrorObject> {
+    e.root.as_ref().ok_or_else(|| {
+        let msg = format!("{} is not produced for the {} actor of this evaluation", e.stat, e.actor);
+        ErrorObject::bad_args(msg.clone()).with_data(json!({ "stat": e.stat, "actor": e.actor, "diagnostic": Diagnostic::warning("calc.output_unavailable", "CAP-08", e.stat.clone(), msg) }))
+    })
+}
+
+/// `breakdown_tree` result of a breakdown evaluation.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_tree_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownTreeResult, ErrorObject> {
+    let root = breakdown_node(breakdown_root(e)?);
+    Ok(BreakdownTreeResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        stat: e.stat.clone(),
+        actor: Some(e.actor.clone()),
+        value: e.value.filter(|v| v.is_finite()),
+        root,
+        diagnostics: e.diagnostics.clone(),
+    })
+}
+
+/// `breakdown` result of a breakdown evaluation.
+// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
+pub fn breakdown_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownResult, ErrorObject> {
+    let r = breakdown_node(breakdown_root(e)?);
+    Ok(BreakdownResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        stat: Some(e.stat.clone()),
+        actor: Some(e.actor.clone()),
+        key: r.key,
+        value: e.value.filter(|v| v.is_finite()),
+        formula: r.formula,
+        inputs: r.inputs,
+        buckets: r.buckets,
+        rows: r.rows,
+        source: r.source,
+        children: r.children,
+        diagnostics: e.diagnostics.clone(),
+    })
+}
+
+/// JSON form of a config value.
+// @spec CAP-11#7.2, CAP-10#5
+pub fn config_value_json(v: &ConfigValue) -> Value {
+    match v {
+        ConfigValue::Bool(b) => json!(b),
+        ConfigValue::Number(n) => json!(n),
+        ConfigValue::String(s) => json!(s),
+    }
+}
+
+/// PoB type string of an option.
+// @spec CAP-10#4, CAP-10#5
+fn option_type(t: &OptionType) -> String {
+    match t {
+        OptionType::Check => "check".into(),
+        OptionType::Count => "count".into(),
+        OptionType::CountAllowZero => "countAllowZero".into(),
+        OptionType::Integer => "integer".into(),
+        OptionType::Float => "float".into(),
+        OptionType::List => "list".into(),
+        OptionType::Text => "text".into(),
+        OptionType::Other(o) => o.clone(),
+    }
+}
+
+/// Gate status of an option for `doc`.
+// @spec CAP-10#6.1, CAP-10#7
+pub fn gate_status(o: &ConfigOption, doc: &BuildDoc) -> Option<&'static str> {
+    let gates: Vec<&(String, Value)> = o.gates.iter().filter(|(k, _)| k.starts_with("if")).collect();
+    if gates.is_empty() {
+        return Some("active");
+    }
+    if !gates.iter().all(|(k, _)| k == "ifSkill") {
+        return None;
+    }
+    let names: Vec<String> = doc.groups().iter().flat_map(|g| &g.gems).map(|x| x.name_spec.to_lowercase()).collect();
+    let wanted = |v: &Value| -> Vec<String> {
+        match v {
+            Value::String(s) => vec![s.to_lowercase()],
+            Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let hit = gates.iter().any(|(_, v)| wanted(v).iter().any(|w| names.iter().any(|n| n == w)));
+    Some(if hit { "active" } else { "inactive" })
+}
+
+/// `config_schema`: every ConfigSchema option passing the filters.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5
+pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc>, pack_hash: &str) -> ConfigSchemaResult {
+    let options = c
+        .game
+        .config
+        .options
+        .iter()
+        .filter(|o| p.matches(&o.var, o.label.as_deref(), o.section.as_deref()))
+        .filter(|o| doc.is_none_or(|d| gate_status(o, d) != Some("inactive")))
+        .map(|o| ConfigOptionInfo {
+            var: o.var.clone(),
+            section: o.section.clone(),
+            option_type: option_type(&o.kind),
+            label: o.label.clone(),
+            default: o.default.as_ref().map(config_value_json).unwrap_or(Value::Null),
+            placeholder: o.default_placeholder.as_ref().map(config_value_json),
+            list: (o.kind == OptionType::List).then(|| o.list.iter().map(|v| ConfigListItem { val: config_value_json(v), label: None }).collect()),
+            gates: o.gates.iter().map(|(k, v)| ConfigGate { kind: k.clone(), operand: v.clone() }).collect(),
+            generated: o.generated,
+        })
+        .collect();
+    ConfigSchemaResult { schema: SCHEMA.to_owned(), pack_hash: Some(pack_hash.to_owned()), options, presets: CONTEXT_PRESETS.iter().map(|s| (*s).to_owned()).collect(), diagnostics: Vec::new() }
+}
+
+/// `config_get`: effective value of every schema option for `doc`.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5, CAP-10#6.1, CAP-10#6.6, CAP-10#6.7
+pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: Identity, pack_hash: &str) -> Result<ConfigGetResult, ErrorObject> {
+    let sp = p.summary_params();
+    let ov = summary_overrides(&sp)?;
+    let schema = &c.game.config;
+    let set = doc.active_config_set();
+    let cx = ConfigContext::resolve(schema, &c.parser, set, &doc.config.quest_stats, &ov, doc.character.level);
+    let mut user: std::collections::BTreeSet<String> = set.map(|s| s.inputs.keys().cloned().collect()).unwrap_or_default();
+    if !doc.config.quest_stats.is_empty() {
+        user.extend(import_quest_rewards(schema, &doc.config.quest_stats).input.into_keys());
+    }
+    for (k, v) in &ov.values {
+        match v {
+            Some(_) => user.insert(k.clone()),
+            None => user.remove(k),
+        };
+    }
+    let mut values: Vec<ConfigValueInfo> = schema
+        .options
+        .iter()
+        .map(|o| {
+            let (status, value) = if user.contains(&o.var) {
+                ("input", cx.input.get(&o.var))
+            } else if let Some(ph) = cx.placeholder.get(&o.var) {
+                ("placeholder", Some(ph))
+            } else {
+                ("default", cx.input.get(&o.var))
+            };
+            ConfigValueInfo {
+                var: o.var.clone(),
+                value: value.map(config_value_json).unwrap_or(Value::Null),
+                default: o.default.as_ref().map(config_value_json).unwrap_or(Value::Null),
+                status: status.to_owned(),
+                gate: gate_status(o, doc).map(str::to_owned),
+                section: o.section.clone(),
+            }
+        })
+        .collect();
+    for var in user.iter().filter(|v| schema.option(v).is_none() && v.as_str() != "customMods") {
+        values.push(ConfigValueInfo {
+            var: var.clone(),
+            value: cx.input.get(var).map(config_value_json).unwrap_or(Value::Null),
+            default: Value::Null,
+            status: "unknown".to_owned(),
+            gate: None,
+            section: None,
+        });
+    }
+    Ok(ConfigGetResult {
+        schema: SCHEMA.to_owned(),
+        pack_hash: Some(pack_hash.to_owned()),
+        identity,
+        values,
+        preset: p.preset.clone(),
+        context_hash: format!("{:016x}", cx.context_hash),
+        diagnostics: cx.diagnostics.clone(),
+    })
+}
+
+/// Item facts of an evaluation's BuildDoc.
+// @spec CAP-11#6.2, CAP-05#4.4
+pub fn items_of(c: &CalcData, doc: &BuildDoc, e: &BuildEvaluation) -> Vec<ItemDetail> {
+    item_details(&c.game, &c.parser, doc, &e.equipment)
+}
+
+/// Enrich `inspect` with item lines, scope, parse status, computed local values and runes.
+// @spec CAP-11#6.2, CAP-13#5
+pub fn enrich_inspect(r: &mut InspectResult, details: &[ItemDetail]) {
+    let runes = r.runes.clone();
+    for it in &mut r.items {
+        let Some(d) = details.iter().find(|d| d.slot == it.slot) else { continue };
+        it.weapon_set = Some(d.weapon_set);
+        it.active = Some(d.active);
+        it.lines = Some(
+            d.lines
+                .iter()
+                .map(|l| ItemLineInfo { text: l.text.clone(), scope: Some(l.scope.as_str().to_owned()), kind: Some(l.kind.to_owned()), parse_status: Some(l.parse_status.to_owned()) })
+                .collect(),
+        );
+        it.computed = Some(d.computed.iter().map(|(k, v)| (k.clone(), v.is_finite().then_some(*v))).collect());
+        it.runes = Some(runes.iter().filter(|x| x.slot == it.slot).map(|x| InspectItemRune { index: x.index, name: x.name.clone(), status: Some(x.status), lines: None }).collect());
+    }
+}

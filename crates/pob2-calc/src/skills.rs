@@ -20,7 +20,7 @@ use crate::constants::GameData;
 use crate::equipment::EquipmentState;
 use crate::gem::{
     build_instance_stats, does_type_expression_match, gem_is_type, gem_stat_requirement, granted_skill_level, translate_stats, validate_gem_level, Attributes, GemData, GrantedEffect, InstanceInput,
-    LevelRow, MergeOptions, SkillCatalog, StatTable,
+    LevelRow, MergeOptions, SkillCatalog, StatMapEntry, StatMapItem, StatTable,
 };
 use crate::phase1::doc_weapon_set;
 use crate::CAP06;
@@ -899,6 +899,11 @@ pub struct SkillSet<'a> {
     pub other_set_groups: Vec<usize>,
     pub requirements: Vec<GemRequirementRow>,
     pub diagnostics: Vec<Diagnostic>,
+    /// Positions, in the full skill list order, of the skills a [`SkillScope::MainAnd`]
+    /// resolution did not build (ascending; empty for [`SkillScope::All`]). Each omitted skill
+    /// provably holds no own-layer mod named in the scope's list, and every player mod so named
+    /// is untagged, so a query of those names through its ModDB equals `0.0 +` the player's.
+    pub omitted: Vec<usize>,
 }
 
 impl<'a> SkillSet<'a> {
@@ -946,7 +951,8 @@ impl<'a> SkillSet<'a> {
                 replacements.entry(s.group).or_default().push(s);
             }
         }
-        let SkillSet { skills: own, main_skill: main, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics } = self;
+        let SkillSet { skills: own, main_skill: main, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics, omitted } = self;
+        debug_assert!(omitted.is_empty(), "with_paired_env on a scoped skill set");
         let mut skills: Vec<ActiveSkill<'b>> = Vec::with_capacity(own.len());
         let mut main_skill = None;
         for (i, s) in own.into_iter().enumerate() {
@@ -961,7 +967,7 @@ impl<'a> SkillSet<'a> {
             }
             skills.push(s);
         }
-        SkillSet { skills, main_skill, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics }
+        SkillSet { skills, main_skill, weapon_set, main_socket_group, group_count, other_set_groups, requirements, diagnostics, omitted }
     }
 }
 
@@ -1988,10 +1994,108 @@ pub fn blasphemy_instances(skills: &[ActiveSkill<'_>], i: usize) -> f64 {
 // resolve_skills
 // ---------------------------------------------------------------------------
 
+/// Which socket groups' active skills [`resolve_skills_scoped`] builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SkillScope<'n> {
+    /// Every group (PoB's active skill list).
+    #[default]
+    All,
+    /// The main socket group plus every group whose skills could hold an own-layer mod named in
+    /// the list; the other groups' skills are not built ([`SkillSet::omitted`]). Group planning,
+    /// requirement rows and the group-level diagnostics are unchanged; only the per-skill build
+    /// diagnostics of omitted skills are absent. Falls back to [`SkillScope::All`] whenever the
+    /// omission cannot be proven exact (`scoped_groups`).
+    MainAnd(&'n [&'n str]),
+}
+
 /// `resolve_skills` (CAP-06 §5): the SkillSet of one env from BuildDoc groups, CAP-05
 /// equipment (granted skills, weapons) and the player ModDB (gem properties, attributes).
 // @spec CAP-06#5, CAP-06#6.1, CAP-06#6.2, CAP-06#6.4, CAP-06#4.3, CAP-06#8, CAP-06#2
 pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions) -> SkillSet<'a> {
+    resolve_skills_scoped(cx, doc, eq, player, opts, SkillScope::All)
+}
+
+/// `true` when `m`, or a mod it wraps (`ExtraSkillMod`-style payloads), satisfies `pred`.
+// @spec CAP-09#6.2, CAP-06#6.5
+fn mod_any(m: &Mod, pred: &dyn Fn(&Mod) -> bool) -> bool {
+    pred(m) || matches!(&m.value, ModValue::List(ListPayload::Wrapped { inner, .. }) if mod_any(inner, pred))
+}
+
+/// `true` when a stat map entry can emit a mod satisfying `pred` (any value).
+// @spec CAP-09#6.2, CAP-06#6.5
+fn entry_any(e: &StatMapEntry, pred: &dyn Fn(&Mod) -> bool) -> bool {
+    e.items.iter().any(|it| match it {
+        StatMapItem::Mod(m) => mod_any(m, pred),
+        StatMapItem::Group(g) => entry_any(g, pred),
+    })
+}
+
+/// Superset test: merging any instance of `eff` (any stat set, level or quality) could add a mod
+/// satisfying `pred` to a skill layer — a set-specific stat map entry or base mod that emits one,
+/// or a stat the effect can carry whose global `SkillStatMap` entry emits one.
+// @spec CAP-09#6.2, CAP-06#6.5
+fn effect_may_add(cat: &SkillCatalog, eff: &GrantedEffect, pred: &dyn Fn(&Mod) -> bool) -> bool {
+    let global = |s: &String| cat.global_stat_map.get(s).is_some_and(|e| entry_any(e, pred));
+    eff.quality_stats.iter().chain(&eff.alt_quality_stats).map(|(s, _)| s).any(global)
+        || eff.stat_sets.iter().any(|set| {
+            set.base_mods.iter().any(|m| mod_any(m, pred)) || set.stat_map.values().any(|e| entry_any(e, pred)) || set.stats.iter().chain(set.constant_stats.iter().map(|(s, _)| s)).any(global)
+        })
+}
+
+/// The groups a [`SkillScope::MainAnd`] resolution builds, or `None` (build every group) when
+/// omitting the rest cannot be proven exact. A group is omitted only when none of its effects
+/// can add a mod named in `names` to a skill layer, directly, wrapped, or through an emitted
+/// `ExtraSkillStat` whose stat maps to one ([`effect_may_add`]); and the scope is refused when any
+/// player layer holds a mod so named with tags (a parent mod's tags are evaluated against the
+/// skill layer), an `ExtraSkillMod` that wraps one, an `ExtraSkillStat` whose stat maps to one,
+/// or an `ExtraSupport` whose effect may add one or the `CrossbowSkill` type; or when a built
+/// group may yield a `CrossbowSkill` (its ammo comes from the first matching skill of the whole
+/// list). The player reads are raw layer reads, so a snapshot trace covers this decision.
+// @spec CAP-09#6.2, CAP-06#5, CAP-06#6.5
+fn scoped_groups<'c>(cat: &SkillCatalog, player: &ModDB<'_>, groups: &[GroupPlan<'c>], main_group: usize, names: &[&str]) -> Option<BTreeSet<usize>> {
+    let effects = |g: &GroupPlan<'c>| -> Vec<&'c GrantedEffect> { g.gems.iter().flat_map(|gp| gp.effects.iter().copied()).collect() };
+    let all: Vec<&GrantedEffect> = groups.iter().flat_map(effects).collect();
+    let named = |m: &Mod| names.contains(&m.name.as_str());
+    // A stat that some map (global, or a set map of any effect here) turns into a named mod.
+    let stat_adds = |k: &str| cat.global_stat_map.get(k).is_some_and(|e| entry_any(e, &named)) || all.iter().any(|e| e.stat_sets.iter().any(|s| s.stat_map.get(k).is_some_and(|x| entry_any(x, &named))));
+    let extra_stat_adds = |m: &Mod| m.name == "ExtraSkillStat" && payload_key(&m.value).is_none_or(|k| stat_adds(&k));
+    let target = |m: &Mod| named(m) || extra_stat_adds(m);
+    let may_add = |e: &GrantedEffect| effect_may_add(cat, e, &target);
+    let crossbow_type = |t: &u32| cat.skill_types.name(*t) == Some("CrossbowSkill");
+    let mut layer = Some(player);
+    while let Some(l) = layer {
+        for n in names {
+            if l.mods(n).iter().any(|m| !m.tags.is_empty()) {
+                return None;
+            }
+        }
+        if l.mods("ExtraSkillMod").iter().any(|m| mod_any(m, &target)) {
+            return None;
+        }
+        if l.mods("ExtraSkillStat").iter().any(extra_stat_adds) {
+            return None;
+        }
+        for m in l.mods("ExtraSupport") {
+            let ModValue::List(ListPayload::Custom(t)) = &m.value else { continue };
+            let Some(id) = t.get("skillId").and_then(Lit::as_str) else { continue };
+            let se = cat.effect(id).filter(|e| e.support).or_else(|| cat.effect(&format!("Support{id}")));
+            if se.is_some_and(|e| may_add(e) || e.add_skill_types.iter().any(crossbow_type)) {
+                return None;
+            }
+        }
+        layer = l.parent();
+    }
+    let keep: BTreeSet<usize> = groups.iter().filter(|g| g.index == main_group || effects(g).into_iter().any(may_add)).map(|g| g.index).collect();
+    let crossbow = |e: &GrantedEffect| cat.skill_types.has(&e.skill_types, "CrossbowSkill") || e.add_skill_types.iter().any(crossbow_type);
+    if groups.iter().filter(|g| keep.contains(&g.index)).flat_map(effects).any(crossbow) {
+        return None;
+    }
+    Some(keep)
+}
+
+/// [`resolve_skills`] building only the groups `scope` selects (see [`SkillScope`]).
+// @spec CAP-06#5, CAP-09#6.2
+pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>) -> SkillSet<'a> {
     let cat = cx.catalog;
     let mut diags = Vec::new();
     let env_set = opts.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
@@ -2251,11 +2355,18 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
     };
 
     // Build mod lists: support-granted active skills last (they inherit levels).
+    let keep = match scope {
+        SkillScope::All => None,
+        SkillScope::MainAnd(names) => scoped_groups(cat, player, &groups, main_group, names),
+    };
     let deferred = |d: &Draft<'_>| d.gem.is_some_and(|g| cat.effect(&g.granted_effect_id).is_some_and(|e| e.support));
     let order: Vec<usize> = (0..drafts.len()).filter(|&i| !deferred(&drafts[i])).chain((0..drafts.len()).filter(|&i| deferred(&drafts[i]))).collect();
     let mut built: Vec<Option<ActiveSkill<'a>>> = (0..drafts.len()).map(|_| None).collect();
     let mut slots_d: Vec<Option<Draft<'a>>> = drafts.into_iter().map(Some).collect();
     for i in order {
+        if keep.as_ref().is_some_and(|k| slots_d[i].as_ref().is_some_and(|d| !k.contains(&d.group))) {
+            continue;
+        }
         let Some(d) = slots_d[i].take() else { continue };
         let inherited = if deferred(&d) {
             built.iter().flatten().find(|s| s.group == d.group && !s.gem.is_some_and(|g| cat.effect(&g.granted_effect_id).is_some_and(|e| e.support)) && s.supports.iter().any(|sp| sp.gem_index == d.gem_index)).map(|s| s.level)
@@ -2264,8 +2375,10 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
         };
         built[i] = Some(build_skill(cx, d, Some(player), &env, inherited, None, &mut diags));
     }
+    // Omitted skills keep their full-list positions; the main group is always built.
+    let omitted: Vec<usize> = built.iter().enumerate().filter(|(_, b)| b.is_none()).map(|(i, _)| i).collect();
     let mut skills: Vec<ActiveSkill<'a>> = built.into_iter().flatten().collect();
-    let mut main_skill = main_draft;
+    let mut main_skill = main_draft.map(|i| i - omitted.iter().take_while(|&&o| o < i).count());
     if main_skill.is_none() {
         if let Some(e) = cat.effect(DEFAULT_SKILL_ID) {
             let d = Draft {
@@ -2313,7 +2426,7 @@ pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentS
         .filter(|g| g.enabled && g.binding.using_set(item_set_second) != env_set && (g.source_item.is_none() || g.gems.len() > 1 || g.include_full_dps))
         .map(|g| g.index)
         .collect();
-    SkillSet { skills, main_skill, weapon_set: env_set, main_socket_group: main_group, group_count, other_set_groups, requirements, diagnostics: diags }
+    SkillSet { skills, main_skill, weapon_set: env_set, main_socket_group: main_group, group_count, other_set_groups, requirements, diagnostics: diags, omitted }
 }
 
 #[cfg(test)]

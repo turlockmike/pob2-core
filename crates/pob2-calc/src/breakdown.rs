@@ -401,7 +401,7 @@ pub fn breakdown(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeDa
         return BreakdownEval { stat: stat.to_string(), actor: actor.as_str().to_string(), value: Some(r.full_dps), root: Some(root), diagnostics: r.diagnostics };
     }
     let mut cap = Capture { res, actor, plan: plan.clone(), key: key.clone(), root_id: root_id.clone(), out: None };
-    let eval = run_phase2(pack, game, parser, tree, cat, doc, opts, Some(&mut cap));
+    let eval = run_phase2(pack, game, parser, tree, cat, doc, opts, Some(&mut cap), None);
     let value = match actor {
         Actor::Player => eval.output(&key),
         Actor::Minion => eval.minion.as_ref().and_then(|m| m.output.get(&key)),

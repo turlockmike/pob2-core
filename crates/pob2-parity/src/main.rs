@@ -13,7 +13,8 @@ usage: pob2-parity --phase N --corpus fixtures/corpus.json --snapshots fixtures/
                    [--adversarial3 fixtures/adversarial/phase3_adversarial.oracle.json]
                    [--adversarial4 fixtures/adversarial/phase4_adversarial.oracle.json]
                    [--templates4 fixtures/adversarial/phase4_templates.oracle.json]
-                   [--adversarial5 fixtures/adversarial/phase5_adversarial.oracle.json] [--compact]
+                   [--adversarial5 fixtures/adversarial/phase5_adversarial.oracle.json]
+                   [--adversarial6 fixtures/adversarial/phase6_adversarial.oracle.json] [--compact]
 
 Runs the Rust engine against the frozen oracle snapshots for every corpus entry gating at phase N
 (CAP-12 §6.3, §7, §9), checks determinism (2 serial runs, N concurrent runs) and the coverage gate,
@@ -43,7 +44,16 @@ estimation output (EHP, maximum hit; iterative rel 1e-6) and every breakdown anc
 reconstruct, BASE / INC / MORE buckets; rows and source counts exact) of every Phase 5 oracle build
 (corpus <id>.phase5.oracle.json snapshots and the --adversarial5 file, default
 adversarial/phase5_adversarial.oracle.json beside the corpus) for every variant, with a determinism
-check of their canonical facts and a 1- vs 4-thread Full DPS bit-identity check.
+check of their canonical facts and a 1- vs 4-thread Full DPS bit-identity check. 6 = Phase 5 plus
+every op of every Phase 6 oracle unit (corpus <id>.phase6.oracle.json snapshots and the --adversarial6
+file, default adversarial/phase6_adversarial.oracle.json beside the corpus) replayed on a base snapshot
+of the unit's setup: what-if overlays (debug_verify) and request errors, candidate selection and the
+Patch-0002 cache keys, Node Power, the Full Power Report and the anoint / support / item / rune /
+config upgrade sweeps (float rel 1e-9, iterative rel 1e-6 for EHP selectors; counts, ids, keys,
+ranked order and error codes exact), the same queries through the RPC dispatcher (whatif with the
+Scorecard and Red Flags, hover_delta, nodepower, heatmap, upgrade, search), a determinism check of
+the bounded ops and RPC facts (2 serial + N concurrent runs) and a 1- vs 4-thread sweep
+byte-identity check.
 ";
 
 // @spec CAP-12#11
@@ -63,6 +73,7 @@ fn real_main(argv: Vec<String>) -> i32 {
     let mut adversarial4 = None;
     let mut templates4 = None;
     let mut adversarial5 = None;
+    let mut adversarial6 = None;
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -79,6 +90,7 @@ fn real_main(argv: Vec<String>) -> i32 {
                 "--adversarial4" => adversarial4 = Some(PathBuf::from(val("--adversarial4")?)),
                 "--templates4" => templates4 = Some(PathBuf::from(val("--templates4")?)),
                 "--adversarial5" => adversarial5 = Some(PathBuf::from(val("--adversarial5")?)),
+                "--adversarial6" => adversarial6 = Some(PathBuf::from(val("--adversarial6")?)),
                 "--threads" => threads = val("--threads")?.parse::<usize>().map_err(|_| "--threads needs a number")?,
                 "--compact" => compact = true,
                 "--help" | "-h" => return Err(String::new()),
@@ -106,7 +118,7 @@ fn real_main(argv: Vec<String>) -> i32 {
         eprintln!("pob2-parity: only the Phase 0..={} gates are implemented (got --phase {phase})", pob2_parity::MAX_PHASE);
         return 2;
     }
-    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2, adversarial3, adversarial4, templates4, adversarial5 };
+    let o = Options { phase, corpus, snapshots, pack, threads, adversarial, adversarial2, adversarial3, adversarial4, templates4, adversarial5, adversarial6 };
     let res = match run(&o) {
         Ok(r) => r,
         Err(e) => {

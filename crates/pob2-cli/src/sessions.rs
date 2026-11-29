@@ -8,7 +8,10 @@
 //! same way. Nothing here evaluates; [`crate::engine`] computes the summaries behind the deltas.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use pob2_calc::snapshot::BaseSnapshot;
+use pob2_calc::OverlayEdit;
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{AllocNode, Attribute, BuildDoc, ConfigSet, CustomModBlock, GemInstance, ItemSlot, ModLine, ModSection, Res, RuneRef, SocketGroup};
@@ -33,6 +36,90 @@ pub struct SessionRev {
     pub tree: Arc<OnceLock<Arc<EffectiveTree>>>,
     /// [`DELTA_STATS`] of this revision under the build's saved config (computed once).
     pub stats: Arc<OnceLock<BTreeMap<String, Option<f64>>>>,
+    /// Lazily built CAP-09 [`BaseSnapshot`]s of this revision (`whatif` / `hover_delta`).
+    pub snaps: Arc<SnapCache>,
+}
+
+/// Revisions' per-key snapshots kept per revision / build.
+pub const REV_SNAP_CAP: usize = 2;
+
+/// What a cached [`BaseSnapshot`] was built from: the revision / build Snapshot and the query's
+/// main group, Full DPS selection, config (preset + overrides) and weapon set.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SnapKey {
+    pub snapshot_id: String,
+    pub main: u32,
+    pub fulldps: String,
+    pub config: String,
+    pub weapon_set: Option<u8>,
+}
+
+/// A small most-recently-used cache of immutable snapshots (never mutated once inserted).
+pub struct SnapCache {
+    cap: usize,
+    entries: Mutex<Vec<(SnapKey, Arc<BaseSnapshot>)>>,
+}
+
+impl Default for SnapCache {
+    // @spec CAP-09#6.2
+    fn default() -> SnapCache {
+        SnapCache::with_capacity(REV_SNAP_CAP)
+    }
+}
+
+impl SnapCache {
+    /// An empty cache holding at most `cap` snapshots.
+    // @spec CAP-09#6.2
+    pub fn with_capacity(cap: usize) -> SnapCache {
+        SnapCache { cap: cap.max(1), entries: Mutex::new(Vec::new()) }
+    }
+
+    /// The snapshot of `key`, marked most recently used.
+    // @spec CAP-09#6.2, CAP-11#7.3
+    pub fn get(&self, key: &SnapKey) -> Option<Arc<BaseSnapshot>> {
+        let mut e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let i = e.iter().position(|(k, _)| k == key)?;
+        let hit = e.remove(i);
+        let snap = Arc::clone(&hit.1);
+        e.push(hit);
+        Some(snap)
+    }
+
+    /// Insert `snap` under `key` (the least recently used entry is evicted past the capacity);
+    /// returns the cached snapshot (an existing one wins, so concurrent builders converge).
+    // @spec CAP-09#6.2, CAP-11#7.3
+    pub fn insert(&self, key: SnapKey, snap: Arc<BaseSnapshot>) -> Arc<BaseSnapshot> {
+        let mut e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, s)) = e.iter().find(|(k, _)| *k == key) {
+            return Arc::clone(s);
+        }
+        e.push((key, Arc::clone(&snap)));
+        while e.len() > self.cap {
+            e.remove(0);
+        }
+        snap
+    }
+
+    /// A copy whose entries are re-keyed to `snapshot_id` (a committed session revision becomes
+    /// the build's new Snapshot without rebuilding its base snapshots).
+    // @spec CAP-09#6.2, CAP-11#7.3
+    pub fn rekeyed(&self, snapshot_id: &str) -> SnapCache {
+        let e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = e.iter().map(|(k, s)| (SnapKey { snapshot_id: snapshot_id.to_owned(), ..k.clone() }, Arc::clone(s))).collect();
+        SnapCache { cap: self.cap, entries: Mutex::new(entries) }
+    }
+
+    /// Number of cached snapshots.
+    // @spec CAP-09#6.2
+    pub fn len(&self) -> usize {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// `true` when nothing is cached.
+    // @spec CAP-09#6.2
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl std::fmt::Debug for SessionRev {
@@ -46,13 +133,21 @@ impl SessionRev {
     /// A fresh revision of `doc`.
     // @spec CAP-11#5.3
     pub fn new(revision: u64, snapshot_id: String, doc: Arc<BuildDoc>, edits: Vec<Edit>, tree: Arc<OnceLock<Arc<EffectiveTree>>>) -> SessionRev {
-        SessionRev { revision, snapshot_id, doc, edits, tree, stats: Arc::new(OnceLock::new()) }
+        SessionRev { revision, snapshot_id, doc, edits, tree, stats: Arc::new(OnceLock::new()), snaps: Arc::default() }
     }
 
     /// A cheap copy sharing the document, tree and stats.
     // @spec CAP-11#5.3, CAP-11#7.3
     pub fn share(&self) -> SessionRev {
-        SessionRev { revision: self.revision, snapshot_id: self.snapshot_id.clone(), doc: Arc::clone(&self.doc), edits: self.edits.clone(), tree: Arc::clone(&self.tree), stats: Arc::clone(&self.stats) }
+        SessionRev {
+            revision: self.revision,
+            snapshot_id: self.snapshot_id.clone(),
+            doc: Arc::clone(&self.doc),
+            edits: self.edits.clone(),
+            tree: Arc::clone(&self.tree),
+            stats: Arc::clone(&self.stats),
+            snaps: Arc::clone(&self.snaps),
+        }
     }
 }
 
@@ -202,7 +297,7 @@ fn unknown_node(node: &str, version: &str) -> ErrorObject {
 /// The tree node a reference names in `doc`'s tree version: a node id, or (when `by_name`) a
 /// node name (notables first).
 // @spec CAP-11#5.3, CAP-04#8
-fn node_of(pack: &Pack, doc: &BuildDoc, r: &NodeRef, by_name: bool) -> Result<(u32, String), ErrorObject> {
+pub(crate) fn node_of(pack: &Pack, doc: &BuildDoc, r: &NodeRef, by_name: bool) -> Result<(u32, String), ErrorObject> {
     let v = &doc.tree_version;
     if let Some(id) = r.id() {
         return pack.node(v, id).map(|n| (id, pack.str(n.name).to_owned())).ok_or_else(|| unknown_node(&id.to_string(), v));
@@ -457,7 +552,7 @@ fn apply_one(doc: &mut BuildDoc, pack: &Pack, e: &Edit) -> Result<(), ErrorObjec
         Edit::ReplaceRune { slot, index, rune } => {
             let id = slot_item(doc, slot)?;
             let item = doc.items.get_mut(&id).ok_or_else(|| ErrorObject::not_found(format!("no item in slot {slot}")))?;
-            let i = *index as usize;
+            let i = (*index as usize).checked_sub(1).ok_or_else(|| ErrorObject::bad_args("replace_rune index is 1-based"))?;
             let r = RuneRef { name: rune.clone(), res: Res::Unchecked };
             if i < item.runes.len() {
                 item.runes[i] = r;
@@ -491,10 +586,15 @@ fn apply_one(doc: &mut BuildDoc, pack: &Pack, e: &Edit) -> Result<(), ErrorObjec
             Ok(())
         }
         Edit::AddSupport { group, gem } => {
-            if gem.trim().is_empty() {
+            let name = gem.trim();
+            if name.is_empty() {
                 return Err(ErrorObject::bad_args("add_support needs a gem name"));
             }
-            group_mut(doc, *group)?.gems.push(new_gem(gem.trim(), true));
+            let mut g = new_gem(name, true);
+            if let Some(found) = pob2_model::resolve::find_gem(pack, &g) {
+                g.level = (found.natural_max_level.max(0.0) as u32).max(1);
+            }
+            group_mut(doc, *group)?.gems.push(g);
             Ok(())
         }
     }
@@ -522,6 +622,68 @@ pub fn apply_edits(doc: &mut BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Ve
     let fresh: Vec<Diagnostic> = new.into_iter().filter(|d| !doc.diagnostics.contains(d) && seen.insert((d.code.clone(), d.subject.clone()))).collect();
     doc.diagnostics.extend(fresh.iter().cloned());
     Ok(fresh)
+}
+
+/// The CAP-09 overlay of wire [`Edit`]s on `doc` (never applied to it): node references and
+/// group selectors are resolved against `doc` (`not_found` / `bad_args` as `session_apply`), the
+/// 1-based `replace_rune.index` becomes the 0-based socket, `set_fulldps all` lists every group.
+// @spec CAP-09#3, CAP-09#4, CAP-11#5.3, CAP-11#9
+pub fn overlay_edits(doc: &BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Vec<OverlayEdit>, ErrorObject> {
+    let ids = |refs: &[NodeRef]| -> Result<Vec<u32>, ErrorObject> { refs.iter().map(|r| node_of(pack, doc, r, false).map(|(id, _)| id)).collect() };
+    let mut out = Vec::new();
+    for (i, e) in edits.iter().enumerate() {
+        let one = (|| -> Result<Vec<OverlayEdit>, ErrorObject> {
+            Ok(match e {
+                Edit::AddNodes { ids: r, mode } => vec![OverlayEdit::AddNodes { ids: ids(r)?, mode: mode.unwrap_or(0) }],
+                Edit::RemoveNodes { ids: r } => vec![OverlayEdit::RemoveNodes { ids: ids(r)? }],
+                Edit::SetAttributeChoice { node, attr } => {
+                    let (id, _) = node_of(pack, doc, node, false)?;
+                    let a = attribute(attr).ok_or_else(|| ErrorObject::bad_args(format!("choice must be Str, Dex or Int, got {attr:?}")))?;
+                    vec![OverlayEdit::SetAttributeChoice { node: id, attr: a }]
+                }
+                Edit::SetMain { group } => vec![OverlayEdit::SetMain { group: group.resolve(doc)? }],
+                Edit::SetFullDps { groups } => {
+                    let n = doc.groups().len() as u32;
+                    let list = match groups {
+                        FullDpsGroups::Keyword(FullDpsKeyword::All) => (1..=n).collect(),
+                        FullDpsGroups::Keyword(FullDpsKeyword::None) => Vec::new(),
+                        FullDpsGroups::Indices(ix) => {
+                            if let Some(bad) = ix.iter().find(|i| **i == 0 || **i > n) {
+                                return Err(ErrorObject::not_found(format!("no socket group {bad}")).with_data(json!({ "group": bad, "groups": n })));
+                            }
+                            ix.clone()
+                        }
+                    };
+                    vec![OverlayEdit::SetFullDps { groups: list }]
+                }
+                Edit::SetConfig { config } => config
+                    .iter()
+                    .map(|(k, v)| crate::calc::json_config(v).map(|value| OverlayEdit::SetConfig { var: k.clone(), value }).map_err(|e| ErrorObject::bad_args(format!("config {k}: {e}"))))
+                    .collect::<Result<_, _>>()?,
+                Edit::AddCustomMod { line } => vec![OverlayEdit::AddCustomMod { line: line.clone() }],
+                Edit::GrantPassive { notable } => vec![OverlayEdit::GrantPassive { node: node_of(pack, doc, notable, true)?.0 }],
+                Edit::ReplaceItem { slot, item } => vec![OverlayEdit::ReplaceItem { slot: slot.clone(), raw: item.clone() }],
+                Edit::ReplaceRune { slot, index, rune } => {
+                    let socket = (*index as usize).checked_sub(1).ok_or_else(|| ErrorObject::bad_args("replace_rune index is 1-based"))?;
+                    vec![OverlayEdit::ReplaceRune { slot: slot.clone(), socket, rune: rune.clone() }]
+                }
+                Edit::ToggleFlask { slot } => vec![OverlayEdit::ToggleFlask { slot: slot.clone() }],
+                Edit::ToggleCharm { slot } => vec![OverlayEdit::ToggleCharm { slot: slot.clone() }],
+                Edit::SetGem { group, index, gem, level, quality, enabled } => vec![OverlayEdit::SetGem { group: *group, index: *index, gem: gem.clone(), level: *level, quality: *quality, enabled: *enabled }],
+                Edit::AddSupport { group, gem } => vec![OverlayEdit::AddSupport { group: *group, gem: gem.clone(), level: None }],
+            })
+        })()
+        .map_err(|err| {
+            let mut data = err.data.clone().unwrap_or_else(|| json!({}));
+            if let Some(m) = data.as_object_mut() {
+                m.insert("edit".into(), json!(i));
+                m.insert("kind".into(), json!(e.kind()));
+            }
+            ErrorObject { data: Some(data), ..err }
+        })?;
+        out.extend(one);
+    }
+    Ok(out)
 }
 
 /// BuildDoc path an edit changes (`session_diff.build_diff`).

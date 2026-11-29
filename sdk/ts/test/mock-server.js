@@ -1,6 +1,6 @@
 // Tiny zero-dependency mock of the pob2 loopback HTTP + WebSocket server (CAP-11 §7.1) for SDK/UI tests.
 // Usage: const srv = await startMockServer({ features: [], handlers: {...} }); ... await srv.close();
-// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2] [--m2full]
+// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2] [--m2full] [--m3]
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -388,7 +388,7 @@ export const M2_HANDLERS = {
     if (!g) return { error: { code: 'not_found', message: `no socket group ${JSON.stringify(want)}` } };
     b.main = g.index;
     b.snapshot_id = `s${ctx.state.nextSnap++}`;
-    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_main' });
+    publish(ctx, { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_main' });
     return { build_id: b.id, snapshot_id: b.snapshot_id, mainSocketGroup: g.index };
   }),
   config_schema: () => structuredClone(M2_CONFIG_SCHEMA),
@@ -430,11 +430,11 @@ const DEFAULT_FULLDPS = M2_GROUPS.filter((g) => g.includeInFullDPS).map((g) => g
 
 // @spec CAP-11#5.3, CAP-13#6.4
 function buildDoc(b) {
-  return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8 };
+  return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8, m3: !!b.m3, ext: structuredClone(b.ext ?? emptyExt()) };
 }
 
 // @spec CAP-11#5.3, CAP-13#6.4
-function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main }; }
+function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main, m3: !!d.m3, ext: structuredClone(d.ext ?? emptyExt()) }; }
 
 // @spec CAP-11#5.3
 function isAlloc(doc, id) { return doc.alloc.has(id) ? doc.alloc.get(id) : BASE_ALLOCATED.has(id); }
@@ -485,6 +485,7 @@ function m2FullSummary(t, preset, overrides) {
   s.fullDPS = rows;
   if (rows.some((r) => / \(Infernal Legion\)$/.test(r.source))) s.infernalLegionIgniteDPS = 812.05; else delete s.infernalLegionIgniteDPS;
   s.build.allocatedNodes = 128 + added;
+  if (t.doc.m3) applyM3Gains(s, t.doc);
   return { ...s, ...t.ident };
 }
 
@@ -512,6 +513,9 @@ function applyEdits(doc, edits) {
       doc.fulldps = new Set(e.groups === 'all' ? M2_GROUPS.map((g) => g.index) : e.groups === 'none' ? [] : e.groups);
     } else if (e?.kind === 'set_main') {
       doc.main = Number(e.group);
+    } else if (doc.m3 && M3_EDIT_KINDS.includes(e?.kind)) {
+      const bad = applyM3Edit(doc, e);
+      if (bad) return bad;
     } else if (e?.kind !== 'set_attribute_choice') {
       return { error: { code: 'bad_args', message: `unknown edit ${JSON.stringify(e?.kind)}`, data: { diagnostic: 'session.unknown_edit' } } };
     }
@@ -522,7 +526,8 @@ function applyEdits(doc, edits) {
 /** BuildDoc paths an edit changes (session_diff.build_diff). */
 // @spec CAP-11#5.3
 function editPaths(e) {
-  return { add_nodes: 'passives.hashes', remove_nodes: 'passives.hashes', set_fulldps: 'skills.fullDPS', set_main: 'skills.mainSocketGroup', set_attribute_choice: 'passives.attributeChoices' }[e.kind] ?? `edit.${e.kind}`;
+  return { add_nodes: 'passives.hashes', remove_nodes: 'passives.hashes', set_fulldps: 'skills.fullDPS', set_main: 'skills.mainSocketGroup', set_attribute_choice: 'passives.attributeChoices',
+    replace_item: 'items', replace_rune: 'items.runes', grant_passive: 'passives.granted', add_support: 'skills.gems', set_config: 'config' }[e.kind] ?? `edit.${e.kind}`;
 }
 
 /** The mock CAP-08 breakdown tree for `stat` of `actor` (fixture shape; values are not game math). */
@@ -601,7 +606,7 @@ export const M2_FULL_HANDLERS = {
     }
     b.fulldps = g === 'all' ? M2_GROUPS.map((x) => x.index) : g === 'none' ? [] : [...g];
     b.snapshot_id = `s${ctx.state.nextSnap++}`;
-    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_fulldps' });
+    publish(ctx, { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'set_fulldps' });
     return M2_FULL_HANDLERS.groups({ build: b.id }, ctx);
   }),
   allocate: (p, ctx) => m2Alloc(p, ctx, true),
@@ -675,9 +680,9 @@ export const M2_FULL_HANDLERS = {
   session_commit: (p, ctx) => withSession(p, ctx, (s) => {
     const b = ctx.state.builds.get(s.build);
     const r = s.revs.find((x) => x.revision === s.ptr);
-    b.alloc = [...r.doc.alloc]; b.fulldps = [...r.doc.fulldps]; b.main = r.doc.main;
+    b.alloc = [...r.doc.alloc]; b.fulldps = [...r.doc.fulldps]; b.main = r.doc.main; b.ext = structuredClone(r.doc.ext);
     b.snapshot_id = `s${ctx.state.nextSnap++}`;
-    ctx.notify('snapshot_changed', { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'session_commit' });
+    publish(ctx, { build_id: b.id, snapshot_id: b.snapshot_id, cause: 'session_commit' });
     return { build_id: b.id, snapshot_id: b.snapshot_id, session: s.id, revision: s.ptr };
   }),
 };
@@ -712,6 +717,474 @@ function m2Alloc(p, ctx, on) {
   });
 }
 
+// ---- CAP-13 M3 fixtures (opt in with startMockServer({ m3: true }); implies m2full) -----------------
+// Live what-if (whatif / hover_delta with the 5-Dimension Scorecard and Red Flags), Node Power (nodepower /
+// heatmap with streamed `progress`), upgrade ranking, search and subscribe. The mock plays the engine: every
+// number below is fixture arithmetic so SDK and UI tests can check that values travel verbatim.
+
+/** Methods an M3 server adds (CAP-11 §5.3, §7.2); `cancel` is already a Phase 0 method. */
+export const M3_METHODS = ['whatif', 'hover_delta', 'nodepower', 'heatmap', 'upgrade', 'search', 'subscribe'];
+/** Features an M3 server advertises (CAP-11 §5.2). */
+export const M3_FEATURES = [...M2_FULL_FEATURES, 'hover_delta', 'heatmap', 'nodepower', 'upgrade', 'subscribe'];
+/** Default `stats` of a DeltaResult in the mock. */
+export const M3_DELTA_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield'];
+/** Stat selectors the mock sweeps accept (`sweep.unknown_stat` otherwise). */
+export const M3_SWEEP_STATS = ['AllDPS', 'IL', 'FullDPS', 'CombinedDPS', 'TotalEHP', 'Life', 'EnergyShield', 'offence/defence', 'Minion.CombinedDPS'];
+/** Edit kinds an M3 doc accepts on top of the M2 ones (CAP-09 §4 `Edit`). */
+const M3_EDIT_KINDS = ['replace_item', 'replace_rune', 'grant_passive', 'add_support', 'set_config'];
+
+/** Per-node fixture gains (player stat, `Minion.X` or `IL`) applied while a node's allocation differs from the base build. */
+export const M3_NODE_GAINS = {
+  10: { Int: 10, Mana: 20 },
+  11: { CombinedDPS: 88.125, FullDPS: 88.125 },
+  12: { CombinedDPS: 210.5, FullDPS: 315.75, Int: 10 },
+  13: { EnergyShield: 42, TotalEHP: 310.25, NetManaRegen: 4.5 },
+  14: { CombinedDPS: 120.5, FullDPS: 240.75, TotalEHP: -950.5 },
+  16: { 'Minion.Life': 150 },
+  17: { 'Minion.CombinedDPS': 250.5, IL: 95.25 },
+  18: { CombinedDPS: 60.25, FullDPS: 60.25, Speed: 0.0625 },
+  19: { CombinedDPS: 15.25, FullDPS: 30.5, Speed: 0.03125 },
+  24: { Life: 20, TotalEHP: 150 },
+};
+
+/** Equipped item text per slot the swap tester replaces (fixture; parsed by {@link parseItemGains}). */
+export const M3_EQUIPPED = {
+  Helmet: 'Rare Helmet\nDoom Crown\nHubris Circlet\n+120 to maximum Energy Shield\n+80 to maximum Life',
+  Gloves: 'Rare Gloves\nGrip\nGauze Wraps\n+25 to Evasion Rating',
+  Boots: 'Rare Boots\nPace\nWrapped Sandals\n+20% to Lightning Resistance',
+};
+/** Rune gains; Helmet socket 1 (0-based array index 0) holds a Greater Iron Rune (its +15% Fire Resistance keeps Fire capped). */
+export const M3_RUNES = {
+  'Greater Iron Rune': { FireResist: 15 }, 'Greater Desert Rune': { FireResist: 16 }, 'Greater Storm Rune': { LightningResist: 15 },
+  'Greater Glacial Rune': { ColdResist: 15 }, 'Soul Core of Tacati': { ChaosResist: 13 },
+};
+const M3_RUNE_SOCKETS = { 'Helmet#0': 'Greater Iron Rune' };
+/** Server-enumerated anoint candidates (`grant_passive`). */
+export const M3_ANOINTS = [
+  { notable: 'Mystic Talents', gains: { CombinedDPS: 130.5, FullDPS: 130.5 } },
+  { notable: 'Heart of Flame', gains: { FireResist: 10, CombinedDPS: 45 } },
+  { notable: 'Sigil of Power', gains: { CombinedDPS: 96.25, FullDPS: 96.25 } },
+  { notable: 'Cooked Alive', gains: { IL: 140.5 } },
+];
+/** Server-enumerated support candidates (`add_support`); `minion` supports are ineligible for a spell group (skipped). */
+export const M3_SUPPORTS = [
+  { gem: 'Elemental Focus', gains: { CombinedDPS: 380.5, FullDPS: 380.5 } },
+  { gem: 'Magnified Effect', gains: { CombinedDPS: 210.25, FullDPS: 210.25 } },
+  { gem: 'Grim Feast', gains: { CombinedDPS: 95, FullDPS: 95, SpiritUnreserved: -30 } },
+  { gem: 'Meat Shield', minion: true, gains: { 'Minion.Life': 400 } },
+];
+/** Candidate item texts for tests and the UI demo: a plain upgrade, a unique with a resistance penalty, a Str-heavy rare. */
+export const M3_SAMPLE_ITEMS = [
+  'Rare Helmet\nGale Crown\nHubris Circlet\n+95 to maximum Life\n+140 to maximum Energy Shield\n20% increased Spell Damage',
+  'Unique Helmet\nAsh Crown\nHubris Circlet\n+150 to maximum Energy Shield\n-25% to Fire Resistance\n40% increased Spell Damage',
+  'Rare Helmet\nIron Visage\nKnight Armet\nRequires 150 Str\n+110 to maximum Life\n+60 to Strength',
+];
+/** Attribute requirements of the equipped gear (Red Flag `attribute_unmet` when an attribute drops below). */
+const M3_REQUIREMENTS = { Str: 60, Dex: 80, Int: 400 };
+/** Fixture player stats the scorecard reads that the M2 summary does not carry. */
+const M3_EXTRA_PLAYER = { NetLifeRegen: 45.5, NetManaRegen: 120.25, SpiritUnreserved: 25, Speed: 1.25 };
+
+/** The five scorecard dimensions and the engine stats each one reports (README Phase 6). */
+export const M3_SCORECARD = [
+  ['damage', 'Damage', ['CombinedDPS', 'FullDPS', 'Minion.CombinedDPS']],
+  ['ehp', 'EHP & weakest max hit', ['TotalEHP', 'PhysicalMaximumHitTaken', 'FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken', 'ChaosMaximumHitTaken']],
+  ['sustain', 'Net Sustain', ['NetLifeRegen', 'NetManaRegen']],
+  ['resources', 'Spirit / Mana', ['SpiritUnreserved', 'ManaUnreserved']],
+  ['speed', 'Speed / Feel', ['Speed', 'EffectiveMovementSpeedMod']],
+];
+const MAX_HITS = ['PhysicalMaximumHitTaken', 'FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken', 'ChaosMaximumHitTaken'];
+
+// @spec CAP-09#4
+function emptyExt() { return { items: {}, runes: {}, anoints: [], supports: [], config: {} }; }
+
+/** Fixture item parser: resistances, flat pools, attributes, spell damage and `Requires N Attr`. */
+// @spec CAP-09#4, CAP-09#9
+export function parseItemGains(text) {
+  const g = {}; const req = {};
+  const add = (k, v) => { g[k] = (g[k] ?? 0) + v; };
+  for (const line of String(text ?? '').split('\n')) {
+    let m;
+    if ((m = /^([+-]?\d+(?:\.\d+)?)% to (Fire|Cold|Lightning|Chaos) Resistance$/i.exec(line))) add(`${m[2]}Resist`, Number(m[1]));
+    else if ((m = /^([+-]?\d+) to maximum (Life|Mana|Energy Shield|Spirit)$/i.exec(line))) add(m[2].replace(/ /g, ''), Number(m[1]));
+    else if ((m = /^([+-]?\d+) to (Strength|Dexterity|Intelligence)$/i.exec(line))) add(m[2].slice(0, 3), Number(m[1]));
+    else if ((m = /^(\d+)% increased Spell Damage$/i.exec(line))) { add('CombinedDPS', Number(m[1]) * 10); add('FullDPS', Number(m[1]) * 10); }
+    else if ((m = /^Requires (\d+) (Str|Dex|Int)$/i.exec(line))) req[m[2]] = Number(m[1]);
+  }
+  return { gains: g, req };
+}
+
+// @spec CAP-09#4
+function addGains(acc, gains, k = 1) {
+  for (const [s, v] of Object.entries(gains ?? {})) acc[s] = (acc[s] ?? 0) + k * v;
+}
+
+/** Apply one M3 edit kind to a doc's ext; returns an error object or null. */
+// @spec CAP-09#4, CAP-11#9
+function applyM3Edit(doc, e) {
+  const bad = (message) => ({ error: { code: 'bad_args', message, data: { diagnostic: 'session.bad_edit' } } });
+  if (e.kind === 'replace_item') {
+    if (typeof e.slot !== 'string' || typeof e.item !== 'string' || !e.item.trim()) return bad('replace_item needs slot and item text');
+    doc.ext.items[e.slot] = e.item;
+  } else if (e.kind === 'replace_rune') {
+    if (!(e.rune in M3_RUNES)) return bad(`unknown rune ${JSON.stringify(e.rune)}`);
+    const idx = e.index ?? 1;
+    if (!Number.isInteger(idx) || idx < 1) return bad('replace_rune index is 1-based');
+    doc.ext.runes[`${e.slot}#${idx - 1}`] = e.rune;
+  } else if (e.kind === 'grant_passive') {
+    if (!M3_ANOINTS.some((a) => a.notable === e.notable)) return bad(`unknown anoint ${JSON.stringify(e.notable)}`);
+    doc.ext.anoints = [e.notable];
+  } else if (e.kind === 'add_support') {
+    if (!M3_SUPPORTS.some((x) => x.gem === e.gem)) return bad(`unknown support ${JSON.stringify(e.gem)}`);
+    doc.ext.supports.push({ group: Number(e.group), gem: e.gem });
+  } else if (e.kind === 'set_config') {
+    Object.assign(doc.ext.config, Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'kind')));
+  }
+  return null;
+}
+
+/** Fold node gains and ext (items, runes, anoints, supports) into a summary — the mock's "engine" for M3 docs. */
+// @spec CAP-09#4, CAP-11#6.4
+function applyM3Gains(s, doc) {
+  const acc = {};
+  for (const [id, gains] of Object.entries(M3_NODE_GAINS)) {
+    const k = (isAlloc(doc, Number(id)) ? 1 : 0) - (BASE_ALLOCATED.has(Number(id)) ? 1 : 0);
+    if (k) addGains(acc, gains, k);
+  }
+  const req = { ...M3_REQUIREMENTS };
+  for (const [slot, text] of Object.entries(doc.ext.items)) {
+    const now = parseItemGains(text);
+    addGains(acc, now.gains);
+    addGains(acc, parseItemGains(M3_EQUIPPED[slot]).gains, -1);
+    for (const [a, v] of Object.entries(now.req)) if (v > req[a]) req[a] = v;
+  }
+  for (const [key, rune] of Object.entries(doc.ext.runes)) {
+    addGains(acc, M3_RUNES[rune]);
+    if (M3_RUNE_SOCKETS[key]) addGains(acc, M3_RUNES[M3_RUNE_SOCKETS[key]], -1);
+  }
+  for (const n of doc.ext.anoints) addGains(acc, M3_ANOINTS.find((a) => a.notable === n)?.gains);
+  for (const x of doc.ext.supports) {
+    const sup = M3_SUPPORTS.find((y) => y.gem === x.gem);
+    if (sup && !sup.minion) addGains(acc, sup.gains);
+  }
+  const pool = (acc.Life ?? 0) + (acc.EnergyShield ?? 0);
+  if (pool) { acc.TotalEHP = (acc.TotalEHP ?? 0) + pool; for (const k of MAX_HITS) acc[k] = (acc[k] ?? 0) + pool; }
+  if (acc.Spirit) acc.SpiritUnreserved = (acc.SpiritUnreserved ?? 0) + acc.Spirit;
+  s.player = { ...M3_EXTRA_PLAYER, ...s.player };
+  if (s.minion) s.minion = { ...s.minion };
+  for (const [k, v] of Object.entries(acc)) {
+    if (k === 'IL') { if (typeof s.infernalLegionIgniteDPS === 'number') s.infernalLegionIgniteDPS += v; }
+    else if (k.startsWith('Minion.')) { if (s.minion) s.minion[k.slice(7)] = (s.minion[k.slice(7)] ?? 0) + v; }
+    else s.player[k] = (s.player[k] ?? 0) + v;
+  }
+  s.requirements = req;
+}
+
+/** Value of a CAP-09 stat selector in a mock summary. */
+// @spec CAP-09#5
+function statOf(s, sel) {
+  if (sel === 'IL') return s.infernalLegionIgniteDPS ?? 0;
+  if (sel === 'AllDPS') return (s.player.FullDPS ?? 0) + (s.minion?.CombinedDPS ?? 0);
+  if (sel.startsWith('Minion.')) return s.minion?.[sel.slice(7)] ?? null;
+  const v = s.player[sel];
+  return typeof v === 'number' ? v : null;
+}
+
+// @spec CAP-09#4
+function diffOf(a, z) { return typeof a === 'number' && typeof z === 'number' ? z - a : null; }
+// @spec CAP-09#4
+function pctOf(a, z) { return typeof a === 'number' && typeof z === 'number' && a !== 0 ? ((z - a) / Math.abs(a)) * 100 : null; }
+
+/** The 5-Dimension Scorecard of before → after (engine verdicts; `weakest` marks the lowest max hit after). */
+// @spec CAP-09#5
+function m3Scorecard(before, after) {
+  return { dimensions: M3_SCORECARD.map(([dimension, label, stats]) => {
+    const metrics = stats.map((stat) => {
+      const b = statOf(before, stat); const a = statOf(after, stat);
+      return { stat, before: b, after: a, delta: diffOf(b, a), pct: pctOf(b, a) };
+    });
+    if (dimension === 'ehp') {
+      const hits = metrics.filter((m) => MAX_HITS.includes(m.stat) && typeof m.after === 'number');
+      const low = hits.reduce((x, m) => (x === null || m.after < x.after ? m : x), null);
+      if (low) low.weakest = true;
+    }
+    const ds = metrics.map((m) => m.delta).filter((d) => typeof d === 'number');
+    const up = ds.some((d) => d > 0); const down = ds.some((d) => d < 0);
+    return { dimension, label, metrics, verdict: up && down ? 'mixed' : up ? 'better' : down ? 'worse' : 'same' };
+  }) };
+}
+
+/** Red Flags of an evaluated summary: uncapped elemental resistance, unmet attribute requirement, over-reserved Spirit. */
+// @spec CAP-09#5
+function m3RedFlags(after) {
+  const out = [];
+  for (const r of ['FireResist', 'ColdResist', 'LightningResist']) {
+    const v = after.player[r];
+    if (typeof v === 'number' && v < 75) out.push({ code: 'resist_uncapped', severity: 'warning', subject: r, stat: r, value: v, limit: 75, message: `${r} ${v}% is below the 75% cap` });
+  }
+  for (const [a, need] of Object.entries(after.requirements ?? M3_REQUIREMENTS)) {
+    const v = after.player[a];
+    if (typeof v === 'number' && v < need) out.push({ code: 'attribute_unmet', severity: 'error', subject: a, stat: a, value: v, limit: need, message: `${a} ${v} is below the ${need} required by equipped gear` });
+  }
+  const sp = after.player.SpiritUnreserved;
+  if (typeof sp === 'number' && sp < 0) out.push({ code: 'spirit_over_reserved', severity: 'error', subject: 'Spirit', stat: 'SpiritUnreserved', value: sp, limit: 0, message: `Spirit over-reserved by ${-sp}` });
+  return out;
+}
+
+/** CAP-09 DeltaResult (+ scorecard, red flags) of `edits` on target `t`, or `{error}`. */
+// @spec CAP-09#4, CAP-09#5
+function m3Delta(t, edits, stats) {
+  const doc = cloneDoc(t.doc);
+  const bad = applyEdits(doc, edits);
+  if (bad) return bad;
+  const before = m2FullSummary(t);
+  const after = m2FullSummary({ b: t.b, doc, ident: {} });
+  const list = Array.isArray(stats) && stats.length ? stats : M3_DELTA_STATS;
+  const pick = (s) => Object.fromEntries(list.map((k) => [k, statOf(s, k)]));
+  const b = pick(before); const a = pick(after);
+  return {
+    stats: list, before: b, after: a,
+    delta: Object.fromEntries(list.map((k) => [k, diffOf(b[k], a[k])])),
+    pct: Object.fromEntries(list.map((k) => [k, pctOf(b[k], a[k])])),
+    scorecard: m3Scorecard(before, after), red_flags: m3RedFlags(after), edits: structuredClone(edits),
+  };
+}
+
+/** Configured artificial latency (`opts.delays[method]`: ms or `(params) => ms`). */
+// @spec CAP-11#7.2
+function delayFor(ctx, method, p) {
+  const d = ctx.opts.delays?.[method];
+  const ms = typeof d === 'function' ? d(p) : d ?? 0;
+  return ms > 0 ? new Promise((r) => setTimeout(r, ms)) : new Promise((r) => setImmediate(r));
+}
+
+/** True when this connection sent `cancel {id}` for request `id` (CAP-11 §7.2). */
+// @spec CAP-11#7.2, CAP-11#9
+function wasCancelled(ctx) {
+  return ctx.state.cancelled?.get(ctx.notify)?.has(ctx.id) ?? false;
+}
+
+/** `snapshot_changed`: broadcast to every subscribed connection in m3 mode (after the response), else notify the caller. */
+// @spec CAP-11#5.3, CAP-13#6.4
+function publish(ctx, params) {
+  if (!ctx.state.subs) { ctx.notify('snapshot_changed', params); return; }
+  setImmediate(() => {
+    for (const s of ctx.state.subs) {
+      if (s.build && s.build !== params.build_id) continue;
+      s.notify('snapshot_changed', params);
+    }
+  });
+}
+
+/** `hover_delta` target: the path to an unallocated node, or the node and its orphans for an allocated one. */
+// @spec CAP-11#5.3, CAP-09#5
+function hoverTarget(t, id, mode) {
+  const d = m1NodeDetail(id, mode);
+  if (!d) return { error: { code: 'not_found', message: `no node ${id}`, data: { diagnostic: 'tree.unknown_node' } } };
+  if (isAlloc(t.doc, id)) {
+    const st = m1TreeNodes(mode).find((n) => n.id === id);
+    if (!t.doc.alloc.has(id) && st?.source && st.source !== 'allocated') {
+      return { error: { code: 'bad_args', message: `node ${id} is ${st.source}, not user-allocated`, data: { diagnostic: 'tree.not_removable' } } };
+    }
+    const extra = id === 13 && isAlloc(t.doc, 14) ? [14] : [];
+    const orphans = [...d.orphans_if_removed, ...extra].filter((x) => isAlloc(t.doc, x));
+    return { action: 'remove', path: [], path_cost: 0, orphans, edits: [{ kind: 'remove_nodes', ids: [id, ...orphans] }] };
+  }
+  let path = d.path.filter((x) => !isAlloc(t.doc, x));
+  if (!path.length && t.doc.alloc.get(id) === false) path = [id];
+  if (!path.length) return { error: { code: 'bad_args', message: `node ${id} is unreachable`, data: { diagnostic: 'tree.unreachable', node: id } } };
+  return { action: 'add', path, path_cost: path.length, orphans: [], edits: [{ kind: 'add_nodes', ids: path, mode }] };
+}
+
+/** Node Power candidates: reachable unallocated nodes (their path) and, with `allocated`, user-allocated ones (removal). */
+// @spec CAP-09#5, CAP-09#7.1
+function m3PowerCandidates(t, p) {
+  const mode = p.filters?.mode ?? 0;
+  const out = [];
+  for (const n of M1_LAYOUT.nodes) {
+    if (Array.isArray(p.ids) && !p.ids.includes(n.id)) continue;
+    const alloc = isAlloc(t.doc, n.id);
+    if (alloc && !p.allocated) continue;
+    const ht = hoverTarget(t, n.id, mode);
+    if (ht.error) continue;
+    const dist = alloc ? 1 + ht.orphans.length : ht.path.length;
+    if (!alloc && p.max_depth !== undefined && dist > p.max_depth) continue;
+    if (p.filters?.keyword && !n.name.toLowerCase().includes(String(p.filters.keyword).toLowerCase())) continue;
+    out.push({ n, alloc, dist, ht, mode });
+  }
+  return out;
+}
+
+/** One SweepRow for a candidate (value: the node alone; pathValue: its whole path; path_steps cumulative). */
+// @spec CAP-09#5
+function m3PowerRow(t, c, p) {
+  const stat = p.stat ?? 'offence/defence';
+  const val = (edits) => {
+    const r = m3Delta(t, edits, ['CombinedDPS', 'TotalEHP', ...(stat === 'offence/defence' ? [] : [stat])]);
+    const offence = r.pct.CombinedDPS; const defence = r.pct.TotalEHP;
+    return { v: stat === 'offence/defence' ? offence : r.delta[stat], offence, defence };
+  };
+  const row = { id: c.n.id, name: c.n.name, type: c.n.type, alloc: c.alloc, dist: c.dist, asc: c.n.ascendancy ?? null };
+  if (c.alloc) {
+    const r = val(c.ht.edits);
+    Object.assign(row, { value: r.v, perPoint: r.v === null ? null : r.v / c.dist, pathValue: r.v, offence: r.offence, defence: r.defence });
+    if (p.path) { row.path = [c.n.id, ...c.ht.orphans]; row.path_steps = row.path.map((id, i) => ({ id, name: M1_LAYOUT.nodes.find((x) => x.id === id)?.name, value: i ? null : r.v, cumulative: r.v, dist: i + 1 })); }
+    return row;
+  }
+  const single = val([{ kind: 'add_nodes', ids: [c.n.id], mode: c.mode }]);
+  const whole = val(c.ht.edits);
+  Object.assign(row, { value: single.v, perPoint: whole.v === null ? null : whole.v / c.dist, pathValue: whole.v, offence: single.offence, defence: single.defence });
+  if (p.path) {
+    row.path = [...c.ht.path];
+    let prev = 0;
+    row.path_steps = c.ht.path.map((id, i) => {
+      const cum = val([{ kind: 'add_nodes', ids: c.ht.path.slice(0, i + 1), mode: c.mode }]).v;
+      const step = { id, name: M1_LAYOUT.nodes.find((x) => x.id === id)?.name, value: cum === null ? null : cum - prev, cumulative: cum, dist: i + 1 };
+      prev = cum ?? prev;
+      return step;
+    });
+  }
+  return row;
+}
+
+/** Nearest-rank quantile over ascending `xs` (CAP-11 §5.3 heatmap scale rule). */
+// @spec CAP-11#5.3
+function nearestRank(xs, q) { return xs.length ? xs[Math.max(0, Math.ceil(q * xs.length) - 1)] : null; }
+
+/** Shared nodepower / heatmap sweep: optional streaming `progress {id, done, total, partial_rows}` and `cancel`. */
+// @spec CAP-09#5, CAP-11#5.3, CAP-11#7.2
+async function m3Sweep(method, p, ctx) {
+  const t = target(p, ctx);
+  if (t.error) return t;
+  const stat = p.stat ?? 'offence/defence';
+  if (!M3_SWEEP_STATS.includes(stat)) return { error: { code: 'bad_args', message: `unknown stat ${stat}`, data: { diagnostic: 'sweep.unknown_stat', stats: M3_SWEEP_STATS } } };
+  const cands = m3PowerCandidates(t, p);
+  const stream = !!p.stream && ctx.transport === 'loopback-ws';
+  const rows = [];
+  for (const c of cands) {
+    await delayFor(ctx, method, p);
+    if (wasCancelled(ctx)) return { error: { code: 'cancelled', message: `${method} cancelled`, data: { reason: 'cancelled', partial: rows } } };
+    const row = m3PowerRow(t, c, { ...p, stat });
+    rows.push(row);
+    if (stream) ctx.notify('progress', { id: ctx.id, done: rows.length, total: cands.length, partial_rows: [row] });
+  }
+  const key = p.per_point ? 'perPoint' : 'value';
+  const ranked = [...rows].sort((a, b) => (b[key] ?? -Infinity) - (a[key] ?? -Infinity) || a.id - b.id).map((r, i) => ({ ...r, rank: i + 1 }));
+  const out = { ...t.ident, stat, rows: ranked.slice(0, p.limit ?? ranked.length), candidates: cands.length, evals: cands.length, unique_keys: cands.length, ms: 0.5, threads: 1 };
+  if (method === 'heatmap') {
+    const xs = out.rows.map((r) => r[key]).filter((v) => typeof v === 'number').sort((a, b) => a - b);
+    out.scale = { min: xs[0] ?? null, max: xs.at(-1) ?? null, p50: nearestRank(xs, 0.5), p95: nearestRank(xs, 0.95), field: key };
+  }
+  return out;
+}
+
+/** Upgrade candidates → `{label, edits}` overlays (caller-supplied, or server-enumerated anoints / supports). */
+// @spec CAP-09#9
+function m3UpgradeCandidates(p, t) {
+  const kind = p.kind ?? 'item';
+  const given = Array.isArray(p.candidates) ? p.candidates : null;
+  const fromText = (c, i) => {
+    if (typeof c !== 'string') return { id: c.id ?? `c${i + 1}`, label: c.label ?? `candidate ${i + 1}`, edits: c.edits ?? [] };
+    if (kind === 'rune') return { id: `c${i + 1}`, label: c, edits: [{ kind: 'replace_rune', slot: p.slot ?? 'Helmet', index: p.index ?? 1, rune: c }] };
+    const lines = c.split('\n');
+    return { id: `c${i + 1}`, label: lines[1] ?? lines[0], edits: [{ kind: 'replace_item', slot: p.slot ?? 'Helmet', item: c }] };
+  };
+  if (given) return { list: given.map(fromText), skipped: 0 };
+  if (kind === 'anoint') return { list: M3_ANOINTS.map((a, i) => ({ id: `a${i + 1}`, label: a.notable, edits: [{ kind: 'grant_passive', notable: a.notable }] })), skipped: 0 };
+  if (kind === 'support') {
+    const group = p.group ?? t.doc.main;
+    const ok = M3_SUPPORTS.filter((s) => !s.minion);
+    return { list: ok.map((s, i) => ({ id: `s${i + 1}`, label: s.gem, edits: [{ kind: 'add_support', group, gem: s.gem }] })), skipped: M3_SUPPORTS.length - ok.length };
+  }
+  return { error: { code: 'bad_args', message: `upgrade kind ${kind} needs candidates` } };
+}
+
+/** M3 method implementations; `startMockServer({ m3: true })` layers them over Phase 0 + M1 + M2 + M2-complete. */
+export const M3_HANDLERS = {
+  load: (p, ctx) => {
+    const r = DEFAULT_HANDLERS.load(p, ctx);
+    if (!r.error) ctx.state.builds.get(r.build_id).m3 = true;
+    return r;
+  },
+  whatif: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const edits = Array.isArray(p.edits) ? p.edits
+      : [...(p.add?.length ? [{ kind: 'add_nodes', ids: p.add, mode: 0 }] : []), ...(p.remove?.length ? [{ kind: 'remove_nodes', ids: p.remove }] : [])];
+    if (!edits.length) return { error: { code: 'bad_args', message: 'whatif needs edits (or add / remove)' } };
+    const r = m3Delta(t, edits, p.stats);
+    return r.error ? r : { ...t.ident, ...r, diagnostics: [] };
+  },
+  hover_delta: async (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    let ht;
+    if (Array.isArray(p.edits)) ht = { action: 'edits', path: [], path_cost: null, orphans: [], edits: p.edits };
+    else ht = hoverTarget(t, Number(p.node), p.mode ?? 0);
+    if (ht.error) return ht;
+    await delayFor(ctx, 'hover_delta', p);
+    if (wasCancelled(ctx)) return { error: { code: 'cancelled', message: 'hover_delta superseded', data: { reason: 'coalesced' } } };
+    const r = m3Delta(t, ht.edits, p.stats);
+    if (r.error) return r;
+    return { ...t.ident, ...(p.node !== undefined ? { node: Number(p.node) } : {}), action: ht.action, path: ht.path, path_cost: ht.path_cost, orphans: ht.orphans, ...r, diagnostics: [] };
+  },
+  nodepower: (p, ctx) => m3Sweep('nodepower', p, ctx),
+  heatmap: (p, ctx) => m3Sweep('heatmap', p, ctx),
+  upgrade: async (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const stat = p.stat ?? 'CombinedDPS';
+    const c = m3UpgradeCandidates(p, t);
+    if (c.error) return c;
+    const stream = !!p.stream && ctx.transport === 'loopback-ws';
+    const rows = [];
+    for (const cand of c.list) {
+      await delayFor(ctx, 'upgrade', p);
+      if (wasCancelled(ctx)) return { error: { code: 'cancelled', message: 'upgrade cancelled', data: { reason: 'cancelled', partial: rows } } };
+      const r = m3Delta(t, cand.edits, [...new Set([stat, ...(p.stats ?? M3_DELTA_STATS)])]);
+      if (r.error) return r;
+      const row = { id: cand.id, label: cand.label, value: r.delta[stat], ...r };
+      const unmet = r.red_flags.filter((f) => f.code === 'attribute_unmet').map((f) => f.subject);
+      if (unmet.length) row.requirements_failed = unmet;
+      rows.push(row);
+      if (stream) ctx.notify('progress', { id: ctx.id, done: rows.length, total: c.list.length, partial_rows: [row] });
+    }
+    const ranked = [...rows].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity)).map((r, i) => ({ ...r, rank: i + 1 }));
+    return { ...t.ident, kind: p.kind ?? 'item', stat, rows: ranked.slice(0, p.limit ?? ranked.length), candidates: c.list.length, evals: c.list.length, skipped: c.skipped, diagnostics: [] };
+  },
+  search: (p, ctx) => {
+    const q = String(p.query ?? '').toLowerCase();
+    if (!q) return { error: { code: 'bad_args', message: 'search needs query' } };
+    const domain = p.in ?? 'nodes';
+    const span = (field, s) => { const i = s.toLowerCase().indexOf(q); return i < 0 ? null : { field, start: i, end: i + q.length }; };
+    let results = [];
+    if (domain === 'nodes') {
+      const t = target(p, ctx);
+      const doc = t.error ? buildDoc({}) : t.doc;
+      for (const n of M1_LAYOUT.nodes) {
+        const stats = m1NodeDetail(n.id, 0).stats.map((s) => s.line);
+        const spans = [span('name', n.name), ...stats.map((l, i) => span(`stats.${i}`, l))].filter(Boolean);
+        if (spans.length) results.push({ id: n.id, name: n.name, type: n.type, alloc: isAlloc(doc, n.id), dist: isAlloc(doc, n.id) ? 0 : null, stats, domain, match_spans: spans });
+      }
+    } else {
+      const names = { gems: [...M2_GEMS.map((g) => g.name), ...M3_SUPPORTS.map((s) => s.gem)], runes: Object.keys(M3_RUNES), uniques: ['Ash Crown'], items: M3_SAMPLE_ITEMS.map((x) => x.split('\n')[1]) }[domain] ?? [];
+      results = [...new Set(names)].map((name) => ({ id: name, name, domain, match_spans: [span('name', name)].filter(Boolean) })).filter((r) => r.match_spans.length);
+    }
+    return { query: p.query, in: domain, results: results.slice(0, p.limit ?? 50) };
+  },
+  subscribe: (p, ctx) => {
+    if (ctx.transport !== 'loopback-ws') return { error: { code: 'unsupported', message: 'subscribe needs a streaming transport (WebSocket)', data: { method: 'subscribe' } } };
+    if (p.build && !ctx.state.builds.has(p.build)) return { error: { code: 'not_found', message: `no build ${p.build}` } };
+    ctx.state.subs.push({ notify: ctx.notify, build: p.build ?? null, session: p.session ?? null });
+    return { subscribed: true, ...(p.build ? { build_id: p.build } : {}), ...(p.session ? { session: p.session } : {}), events: ['snapshot_changed'] };
+  },
+  cancel: (p, ctx) => {
+    if (!ctx.state.cancelled.has(ctx.notify)) ctx.state.cancelled.set(ctx.notify, new Set());
+    ctx.state.cancelled.get(ctx.notify).add(p.id);
+    ctx.state.cancels.push(p.id);
+    return { ok: true };
+  },
+};
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
 
 /**
@@ -719,6 +1192,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
  * m1 (add the Phase 1 tree/summary methods, `tree_layout` feature and richer inspect), m2 (m1 plus
  * `set_main` / `evaluate` / `config_schema` / `config_get`, offence fields, presets and gem details), m2full (m2 plus
  * Full DPS, allocate, breakdown_tree, export and edit sessions with the `breakdown` / `edit_session` / `export` features),
+ * m3 (m2full plus whatif / hover_delta / nodepower / heatmap / upgrade / search / subscribe with the M3 features, streamed
+ * `progress`, `cancel` and `snapshot_changed` broadcast to subscribers; `delays: {method: ms | (params) => ms}` slows handlers),
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
@@ -726,13 +1201,14 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
+  if (opts.m3) { opts = { ...opts, m2full: true }; state.subs = []; state.cancelled = new Map(); state.cancels = []; }
   if (opts.m2full) opts = { ...opts, m2: true };
   if (opts.m1 || opts.m2) {
-    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.m2full ? M2_FULL_METHODS : []), ...(opts.extraMethods ?? [])];
-    opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
+    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.m2full ? M2_FULL_METHODS : []), ...(opts.m3 ? M3_METHODS : []), ...(opts.extraMethods ?? [])];
+    opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.m3 ? M3_FEATURES : opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
   }
   const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}),
-    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.handlers ?? {}) };
+    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -863,6 +1339,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     m1: process.argv.includes('--m1'),
     m2: process.argv.includes('--m2'),
     m2full: process.argv.includes('--m2full'),
+    m3: process.argv.includes('--m3'),
     report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : undefined,
     fixtures,
   });

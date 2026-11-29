@@ -10,6 +10,13 @@ use common::*;
 use pob2_sdk::*;
 use serde_json::{json, Value};
 
+/// A repo text file with CRLF line endings normalized to LF, so the `"\n}"` / `";\n\n"` /
+/// `"}\n"` declaration anchors hold on a Windows (`core.autocrlf`) checkout too.
+// @spec CAP-11#15.4
+fn read_lf(rel: &str) -> String {
+    read(rel).replace("\r\n", "\n")
+}
+
 /// Quoted strings between `start` and the next `end` in `text`.
 // @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
@@ -51,7 +58,7 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(def: &str, v: &
 // @spec CAP-11#5.2, CAP-11#7.2, CAP-11#15.4
 #[test]
 fn phase5_tables_match_the_ts_mock() {
-    let mock = read("sdk/ts/test/mock-server.js");
+    let mock = read_lf("sdk/ts/test/mock-server.js");
     assert_eq!(quoted_between(&mock, "export const M2_FULL_METHODS = [", "];"), PHASE5_METHODS);
     assert_eq!(quoted_between(&mock, "export const M2_FULL_FEATURES = [", "];"), PHASE5_FEATURES);
     let full = full_schema();
@@ -77,7 +84,7 @@ fn phase5_tables_match_the_ts_mock() {
 // @spec CAP-11#6.4, CAP-11#15.4
 #[test]
 fn phase5_keys_match_the_ts_player_summary() {
-    let dts = read("sdk/ts/src/index.d.ts");
+    let dts = read_lf("sdk/ts/src/index.d.ts");
     let body = dts_decl(&dts, "export interface PlayerSummary {", "\n}");
     // Keys index.d.ts does not declare as named members ride on its `[key: string]: number | null | undefined` index signature.
     let indexed = ["EnemyCritChance", "EnemyCritEffect", "TotalNumberOfHits", "SecondMinimalMaximumHitTaken"];
@@ -94,7 +101,7 @@ fn phase5_keys_match_the_ts_player_summary() {
 // @spec CAP-11#5.3, CAP-08#4, CAP-11#15.4
 #[test]
 fn breakdown_and_fulldps_names_match_index_dts() {
-    let dts = read("sdk/ts/src/index.d.ts");
+    let dts = read_lf("sdk/ts/src/index.d.ts");
     let src = dts_decl(&dts, "export interface BreakdownSource {", "\n}");
     for k in ["tree_node", "item", "rune", "gem", "config", "base", "buff", "derived"] {
         assert!(src.contains(&format!("'{k}'")), "BreakdownSource.kind lacks {k}");
@@ -140,7 +147,7 @@ fn breakdown_and_fulldps_names_match_index_dts() {
 // @spec CAP-11#5.3, CAP-09#3, CAP-11#15.4
 #[test]
 fn edit_kinds_and_session_members_match_index_dts() {
-    let dts = read("sdk/ts/src/index.d.ts");
+    let dts = read_lf("sdk/ts/src/index.d.ts");
     let edit = dts_decl(&dts, "export type Edit =", ";\n\n");
     // Every kind index.d.ts names, with its members, is an `Edit` variant with the same wire shape.
     let typed = [
@@ -169,7 +176,7 @@ fn edit_kinds_and_session_members_match_index_dts() {
             assert!(body.contains(m), "{head} lacks {m}");
         }
     }
-    let js = read("sdk/ts/src/index.js");
+    let js = read_lf("sdk/ts/src/index.js");
     assert!(js.contains("return this.call('session_apply', { session, base_revision: base, edits: [...edits] }, opts);"));
     assert!(js.contains("return this.call('session_diff', { session, from, to }, opts);"));
     assert!(js.contains("return { kind, ...(fields ?? {}) };"), "makeEdit shape");

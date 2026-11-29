@@ -245,6 +245,8 @@ pub struct GrantedEffect {
     pub hide_from_sidebar: bool,
     pub from_item: bool,
     pub from_tree: bool,
+    /// `grantedEffect.legacy` (retired support kept for old builds; not in the gem selector).
+    pub legacy: bool,
     pub color: Option<f64>,
     /// `grantedEffect.skillTotemId` (index into `data.totemLifeMult`).
     pub skill_totem_id: Option<f64>,
@@ -603,6 +605,7 @@ pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
         hide_from_sidebar: flag(v, "hideFromSideBar"),
         from_item: flag(v, "fromItem"),
         from_tree: flag(v, "fromTree"),
+        legacy: flag(v, "legacy"),
         color: num(v.get("color")),
         skill_totem_id: num(v.get("skillTotemId")),
         cast_time: num(v.get("castTime")),
@@ -764,6 +767,21 @@ impl SkillCatalog {
     // @spec CAP-06#4.1
     pub fn gem_by_name(&self, name: &str) -> Option<&GemData> {
         self.gem_by_name.get(&name.to_lowercase()).and_then(|v| v.first()).and_then(|k| self.gems.get(k))
+    }
+
+    /// Gem picked for a display name typed into an overlay edit (`add_support` / `set_gem`): a
+    /// unique display name is that gem; a name several gems share (`Unleash`: the support and the
+    /// staff skill) resolves through `data.gemForBaseName[name]`, where support base names carry a
+    /// ` Support` suffix, so the bare name is the non-support gem.
+    // @spec CAP-09#9, CAP-06#4.2, CAP-06#6.2
+    pub fn gem_for_display_name(&self, name: &str) -> Option<&GemData> {
+        let key = name.to_lowercase();
+        let ids = self.gem_by_name.get(&key)?;
+        let id = match ids.as_slice() {
+            [one] => one,
+            _ => self.gem_by_base_name.get(&key).filter(|b| ids.contains(b)).or(ids.first())?,
+        };
+        self.gems.get(id)
     }
 
     /// `calcLib.getGameIdFromGemName(name, true)`.

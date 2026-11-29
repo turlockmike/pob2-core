@@ -267,6 +267,7 @@ mod signals {
     static CLEANUP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
     // @spec CAP-11#7.1
+    #[cfg(unix)]
     pub fn register_cleanup(p: PathBuf) {
         CLEANUP.lock().unwrap_or_else(|e| e.into_inner()).push(p);
     }

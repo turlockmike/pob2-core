@@ -45,12 +45,15 @@ pub mod item;
 pub mod minions;
 pub mod modjson;
 pub mod offence;
+pub mod overlay;
 pub mod perform;
 pub mod phase1;
 pub mod phase2;
 pub mod recovery;
 pub mod reservation;
 pub mod skills;
+pub mod snapshot;
+pub mod sweep;
 pub mod tree;
 
 pub use pob2_data as data;
@@ -65,6 +68,9 @@ pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requi
 pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result, SkillTypeCounts};
 pub use fulldps::{evaluate_full_dps, BestAilment, FullDpsOptions, FullDpsResult, FullDpsSelection, SkillDpsRow};
 pub use phase2::{evaluate_build_phase2, MainSkillSummary, Phase2Evaluation, Phase2Options};
+pub use overlay::{whatif, Engine, OverlayEdit, RedFlag, Scorecard, ScorecardEntry, ScorecardMetric, StatSelector, WhatifOptions, WhatifResult};
+pub use sweep::{compute_heatmap_scale, node_power, power_report, select_candidates, upgrade_sweep, CandidateSet, HeatmapScale, SweepControl, SweepResult, SweepRow, SweepSpec, UpgradeResult, UpgradeRow};
+pub use snapshot::{evaluate_build_phase2_edited, evaluate_full_dps_edited, BaseSnapshot, FastEvalResult, TreeEdit};
 pub use offence::OffenceResult;
 pub use phase1::{evaluate_build_phase1, passive_catalog, tree_input, BuildEvaluation, BuildOptions, TreeData};
 pub use gem::{GemData, GrantedEffect, SkillCatalog};
@@ -79,3 +85,5 @@ pub(crate) const CAP10: &str = "CAP-10";
 pub(crate) const CAP06: &str = "CAP-06";
 /// Capability id used in diagnostics raised by the calculation pipeline.
 pub(crate) const CAP08: &str = "CAP-08";
+/// Capability id used in diagnostics raised by the what-if overlay code.
+pub(crate) const CAP09: &str = "CAP-09";

@@ -340,7 +340,9 @@ pub fn equipment_state(game: &GameData, parser: &ModParser, doc: &BuildDoc, tree
 pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDoc, items: &ParsedItemTable, tree: &TreeInput, config: &ConfigContext, opts: &EquipmentOptions) -> EquipmentState {
     let mut st = EquipmentState { weapon_set: opts.weapon_set.max(1), ..Default::default() };
     let level = doc.character.level;
+    // A traced DB (tree mods): a what-if snapshot records the item setup's reads (CAP-09 §6.2).
     let tree_db = tree.flag_db_for(&QUERIED_STATS);
+    debug_assert!(tree_db.is_traced());
     // Config flags: a DB only when a config mod carries one of the queried stats (otherwise
     // every flag query on it is false).
     let cfg_db = config.player_mods.iter().any(|m| QUERIED_STATS.contains(&m.name.as_str())).then(|| {

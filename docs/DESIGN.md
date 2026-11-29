@@ -8,7 +8,7 @@ Legacy Path of Building 2 (PoB2) is a decade-old, single-threaded Lua desktop ap
 
 1. **Speed:** Sub-millisecond what-if queries and sub-second full-tree sweeps for real-time agent and UI workflows.
 2. **Verified Parity:** Use the legacy Lua PoB2 (`il-full`) fork strictly as an offline **differential oracle**, never a runtime dependency.
-3. **PoE2-Native Model:** Model PoE2 mechanics cleanly (Spirit, Weapon Sets, Charms, Runes/Soul Cores, Uncut/Support gems, Instilled anoints, Spectres, Infernal Legion) with zero PoE1 baggage.
+3. **PoE2-Native Model:** Model PoE2 mechanics cleanly (Spirit, Weapon Sets, Charms, Runes/Soul Cores, Uncut/Support gems, Instilled anoints, Spectres, Infernal Legion, and multi-skill **Auto-Combos + custom APLs**) with zero PoE1 baggage.
 4. **UI SDK & Agent Ergonomics:** Ship a typed SDK, structured JSON/RPC, tree geometry, live hover diffs, and stat provenance breakdowns so anyone can build custom UIs or agent tools on top.
 5. **Effortless Cross-Platform Install:** Self-contained native installs on Windows, Linux, and macOS (`x86_64` & `ARM64`) with zero external runtimes.
 6. **Patch Sustainability & Phased Delivery:** Reproducible offline game-data compilation and vertical-slice parity gates backed by a lightweight testing UI.
@@ -20,10 +20,10 @@ Each capability maps 1-to-1 to a specification in `docs/specs/`.
 | ID | Capability | Scope |
 |---|---|---|
 | **CAP-01** | Game Data Ingestion & Compiled Data Pack | Offline pipeline extracting and normalizing PoB2/PoE2 static data into a fast, versioned multi-tree data pack with coverage diffing. |
-| **CAP-02** | Build Model, Import & Export | Canonical immutable build document with lossless PoB2 XML, share-code, and GGG Character API JSON import/export. |
+| **CAP-02** | Build Model, Import & Export | Canonical immutable build document with lossless PoB2 XML, share-code, GGG Character API JSON, and GGG Build Planner `.build` JSON import/export. |
 | **CAP-03** | Modifier System & Mod Text Parser | Typed, interned modifier algebra (PoE2 stacking, conversions, conditions) and pre-compiled/cached mod text parser with source attribution. |
-| **CAP-04** | Passive Tree Graph, Pathfinding & Jewels | Tree topology, Weapon Set I/II splits, shortest paths, orphan dependencies, Instilled anoints, radius, cluster, and timeless jewels. |
-| **CAP-05** | Items, Equipment, Runes, Flasks & Charms | Dual Weapon Sets, local vs. global item math, quality/corruption, socketed Runes/Soul Cores, flasks, charms, requirements, and swaps. |
+| **CAP-04** | Passive Tree Graph, Pathfinding & Jewels | Tree topology, Weapon Set I/II splits, shortest paths, orphan dependencies, Instilled anoints, radius/Time-Lost, Sinister-socket/Split-Personality, and timeless jewels. |
+| **CAP-05** | Items, Equipment, Runes, Flasks & Charms | Dual Weapon Sets, local vs. global item math (incl. Runic Ward), quality/corruption, socketed Runes/Soul Cores/Idols/Legacy Runes, Transcendent Limbs, flasks, charms, requirements, and swaps. |
 | **CAP-06** | Skills, Supports, Triggers & Resources | Active/support scaling, eligibility, Spirit reservations, Mana/Life costs, weapon-set bindings, buffs/auras/curses, and triggered skills. |
 | **CAP-07** | Minions, Spectres & Multi-Actor Simulation | First-class minion/spectre/companion/totem/mirage actors, stat inheritance, and Infernal Legion self-burn + ignite-aura actors. |
 | **CAP-08** | Core Calculation Engine & Breakdowns | Multi-stage offence, ailments, defence/EHP, and multi-actor Full DPS pipeline with on-demand stat provenance breakdowns. |
@@ -32,6 +32,16 @@ Each capability maps 1-to-1 to a specification in `docs/specs/`.
 | **CAP-11** | Interfaces, UI SDK & Cross-Platform Distribution | Rust crate, WASM/TypeScript UI SDK, CLI, portable warm server (stdio/socket/named pipe/loopback HTTP), and Win/Linux/macOS installs. |
 | **CAP-12** | Differential Oracle Parity & Benchmarks | Automated Lua PoB2 oracle diffs (anchored on `moonlaif` + archetypes), cross-platform determinism checks, and perf budgets. |
 | **CAP-13** | Reference & Testing UI | Lightweight cross-platform UI built strictly on the CAP-11 SDK for visual testing, tree/Node Power heatmaps, breakdowns, and parity diffs. |
+
+### 3.1 PoE2 Combo Engine: Auto-Combos & Custom APLs (Phase 10)
+
+Unlike PoE1's single-skill scaling, PoE2 (especially heading into 1.0) is fundamentally **combo-centric**: builds pair setup/generator skills with payoff/spender skills or independent actors (e.g. casting *Frost Bomb* for Cold Exposure + *Pain Offering* + Weapon Set II curses while minions attack at 100% uptime; *Armour Break → Consume Broken Armour*; *Gas Cloud → Detonator*; *Flame Wall* + projectiles; *Tempest Bell*; *Infusions*, *Charges*, *Seals*, and *Combo* counters). Evaluating a skill "in a vacuum" with static checkboxes misses uptime, action-time opportunity cost, state consumption, and the real DPS value of setup supports.
+
+Alongside **Static PoB2 Mode** (the default for Phases 0–8 oracle parity), `pob2-core` adds a deterministic **Combo & Action Priority List (APL)** layer (CAP-08 §6.10, Phase 10):
+
+- **Auto-Combos:** Automatically infers the build's Producer → Consumer skill graph from its equipped gems, supports, and Weapon Sets (exposure, curses, offerings, broken armour, grounds/clouds, bells, charges, infusions, weapon swaps) and synthesizes a default priority rotation with zero manual checkbox hunting.
+- **Custom APLs:** Lets players and AI agents author, share, and prove their own deterministic **Action Priority Lists** (priority-ordered `skill if <condition>` rules over cooldowns, debuff/buff timers, charges/infusions/seals/broken-armour/combo states, and weapon sets) evaluated analytically over a bounded combat window using our fast CAP-09 `BaseSnapshot` + `Overlay` engine.
+- **True Combo Attribution & What-Ifs:** Reports **Sustained Rotation DPS**, **Burst Window DPS**, action-time budget & uptime, and **per-skill combo attribution** (*direct DPS* vs. *enabled DPS contributed to other skills/minions*), so upgrading a support gem on *Frost Bomb* or *Pain Offering* reflects its true net combo gain across the whole build.
 
 ## 4. Performance Targets (4-Core Intel N150, Full Endgame Build)
 

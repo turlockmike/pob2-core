@@ -131,18 +131,22 @@ function transportError(message, extra = {}) {
 }
 
 /**
- * Client for one pob2 server. Transports: `http` (POST /rpc) or `ws` (GET /ws).
+ * Client for one pob2 engine. Transports: `http` (POST /rpc), `ws` (GET /ws) or `wasm` (in-memory).
  * Construct, then `await client.connect()` (performs the capabilities handshake).
  */
 export class Pob2Client {
-  // @spec CAP-11#5.1, CAP-11#7.1
+  // @spec CAP-11#5.1, CAP-11#5.4, CAP-11#7.1
   constructor(opts = {}) {
     this.baseUrl = trimSlash(opts.url ?? defaultBaseUrl());
     this.token = opts.token ?? null;
     this.transport = opts.transport ?? 'http';
-    if (this.transport !== 'http' && this.transport !== 'ws') {
-      throw new Pob2Error('bad_args', `unknown transport ${this.transport}; expected http or ws`);
+    if (this.transport !== 'http' && this.transport !== 'ws' && this.transport !== 'wasm') {
+      throw new Pob2Error('bad_args', `unknown transport ${this.transport}; expected http, ws or wasm`);
     }
+    if (this.transport === 'wasm' && !(opts.wasm && typeof opts.wasm.call === 'function')) {
+      throw new Pob2Error('bad_args', 'wasm transport needs opts.wasm with a call() method');
+    }
+    this._wasm = opts.wasm ?? null;
     this.timeoutMs = opts.timeoutMs ?? 30000;
     this.jsonrpc = !!opts.jsonrpc;
     this.dropStale = opts.dropStale !== false;
@@ -188,7 +192,7 @@ export class Pob2Client {
   /** Open the transport and run the capabilities handshake. Idempotent. */
   // @spec CAP-11#5.2
   connect() {
-    if (this.caps && (this.transport === 'http' || this._ws)) return Promise.resolve(this.caps);
+    if (this.caps && (this.transport !== 'ws' || this._ws)) return Promise.resolve(this.caps);
     if (!this._connecting) {
       this._connecting = (async () => {
         if (this.transport === 'ws') await this._openWs();
@@ -208,7 +212,7 @@ export class Pob2Client {
   }
 
   // @spec CAP-11#5.2
-  get connected() { return !!this.caps && (this.transport === 'http' || !!this._ws); }
+  get connected() { return !!this.caps && (this.transport !== 'ws' || !!this._ws); }
 
   /** True when `capabilities.features` lists `feature`. */
   // @spec CAP-11#5.2
@@ -300,7 +304,7 @@ export class Pob2Client {
       if (p && p.onProgress) { try { p.onProgress(params); } catch { /* ignore */ } }
       this._emit('progress', params);
     } else if (method === 'snapshot_changed') {
-      if (params.build_id != null && params.snapshot_id != null) {
+      if (params.session == null && params.build_id != null && params.snapshot_id != null) {
         // Ordered after every request already issued: their differing answers are stale.
         this._observe('b:' + params.build_id, params.snapshot_id, this._seq + 0.5, true);
       }
@@ -411,7 +415,9 @@ export class Pob2Client {
         }
         fail(new Pob2Error('cancelled', message, { method, id, data: { reason } }));
       };
-      const onAbort = () => cancelWith('aborted', `${method} aborted by caller`);
+      const onAbort = () => (opts.signal?.reason === 'coalesced'
+        ? cancelWith('coalesced', `${method} superseded by a newer coalesced request`)
+        : cancelWith('aborted', `${method} aborted by caller`));
       if (opts.signal) {
         if (opts.signal.aborted) { onAbort(); return; }
         opts.signal.addEventListener('abort', onAbort, { once: true });
@@ -426,6 +432,13 @@ export class Pob2Client {
           this._pending.delete(id);
           fail(transportError(`send failed: ${e?.message ?? e}`));
         }
+      } else if (this.transport === 'wasm') {
+        Promise.resolve()
+          .then(() => this._wasm.call(msg))
+          .then(
+            (body) => settle(Array.isArray(body) ? (body.find((r) => r?.id === id) ?? body[0]) : body),
+            (err) => fail(err instanceof Pob2Error ? err : transportError(`wasm call failed: ${err?.message ?? err}`)),
+          );
       } else {
         this._postRpc(msg, ctl.signal).then(
           (body) => settle(Array.isArray(body) ? (body.find((r) => r?.id === id) ?? body[0]) : body),
@@ -479,15 +492,54 @@ export class Pob2Client {
       this._emit('diagnostic', diagnostic);
       throw new Pob2Error('version', message, { method, diagnostic });
     }
-    if (this.dropStale && !this._isFresh(method, params, result, seq)) {
-      const message = `dropped ${method} response for superseded snapshot/revision`;
-      const diagnostic = makeDiagnostic('sdk.stale_response', 'info', method, message, {
-        build_id: result.build_id, snapshot_id: result.snapshot_id, session: result.session, revision: result.revision,
-      });
-      this._emit('diagnostic', diagnostic);
-      throw new Pob2Error('stale', message, { method, diagnostic, data: diagnostic.data });
-    }
+    if (this.dropStale && !this._isFresh(method, params, result, seq)) throw this._staleError(method, result);
     return opts.envelope ? { id: resp.id, result, ms: resp.ms } : result;
+  }
+
+  /** `stale` error carrying `sdk.stale_response` (also emitted as a `diagnostic` event). */
+  // @spec CAP-11#5.5, README#5.3
+  _staleError(method, result) {
+    const message = `dropped ${method} response for superseded snapshot/revision`;
+    const diagnostic = makeDiagnostic('sdk.stale_response', 'info', method, message, {
+      build_id: result.build_id, snapshot_id: result.snapshot_id, session: result.session, revision: result.revision,
+    });
+    this._emit('diagnostic', diagnostic);
+    return new Pob2Error('stale', message, { method, diagnostic, data: diagnostic.data });
+  }
+
+  /**
+   * Drop an M3 read answered for a revision (or Snapshot) other than the latest this client has seen, even when the
+   * request named its `revision` explicitly: hover and sweep answers for an older revision are never shown (CAP-13 §6.3).
+   */
+  // @spec CAP-11#5.5, CAP-13#6.3
+  _dropSuperseded(method, result) {
+    if (!this.dropStale || result === null || typeof result !== 'object') return result;
+    let current;
+    let got;
+    if (result.session != null && result.revision != null) { current = this.latestRevision(result.session); got = result.revision; }
+    else if (result.build_id != null && result.snapshot_id != null) { current = this.latestSnapshot(result.build_id); got = result.snapshot_id; }
+    if (current !== undefined && got !== undefined && current !== got) throw this._staleError(method, result);
+    return result;
+  }
+
+  /** `call` + {@link _dropSuperseded} (on `result` of an `envelope` answer). */
+  // @spec CAP-11#5.5, CAP-13#6.3
+  async _m3Call(method, params, opts = {}) {
+    const r = await this.call(method, params, opts);
+    if (opts.envelope) { this._dropSuperseded(method, r?.result); return r; }
+    return this._dropSuperseded(method, r);
+  }
+
+  /**
+   * Sweep call (`nodepower` / `heatmap` / `upgrade`): with `opts.onProgress` on the WebSocket transport the request sets
+   * `stream: true` so the server emits `progress {id, done, total, partial_rows?}`; the final result is identical either way.
+   */
+  // @spec CAP-11#5.3, CAP-13#6.3
+  _sweep(method, params, opts = {}) {
+    const p = {};
+    for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
+    if (opts.onProgress && this.transport === 'ws' && p.stream === undefined) p.stream = true;
+    return this._m3Call(method, p, opts);
   }
 
   /**
@@ -533,6 +585,14 @@ export class Pob2Client {
         }
         this._ws.send(JSON.stringify(body));
       });
+    } else if (this.transport === 'wasm') {
+      const resps = await this._wasm.call(body);
+      const byId = new Map((Array.isArray(resps) ? resps : [resps]).map((r) => [r?.id, r]));
+      for (const it of items) {
+        const r = byId.get(it.id);
+        if (r) settleOne(it, r);
+        else out[it.i].error = new Pob2Error('parse', `batch response missing id ${it.id}`);
+      }
     } else {
       const resps = await this._postRpc(body, opts.signal);
       const byId = new Map((Array.isArray(resps) ? resps : [resps]).map((r) => [r?.id, r]));
@@ -684,10 +744,28 @@ export class Pob2Client {
   setFulldps(params, opts) { return isPlainObject(params) ? this.call('set_fulldps', params, opts) : this.setFullDps(params, undefined, opts); }
   // @spec CAP-11#7.2
   setConfig(params, opts) { return this.call('set_config', params, opts); }
-  // @spec CAP-11#7.2
-  whatif(params, opts) { return this.call('whatif', params, opts); }
-  // @spec CAP-11#7.2
-  nodepower(params = {}, opts) { return this.call('nodepower', params, opts); }
+  /**
+   * `whatif`: CAP-09 DeltaResult (+ `scorecard`, `red_flags`) of `edits` (a non-empty Edit list) on the build or a
+   * session revision, without committing. `opts` carries wire params (`build`, `session`, `revision`, `stats`, `fulldps`,
+   * …) next to the call options. A params object (`{edits | add | remove, …}`) as the first argument is accepted.
+   */
+  // @spec CAP-11#7.2, CAP-09#5
+  whatif(edits, opts = {}) {
+    if (isPlainObject(edits)) return this._m3Call('whatif', { ...edits }, opts);
+    const bad = checkEdits(edits, 'whatif');
+    if (bad) return Promise.reject(bad);
+    const { params, call } = splitCallOpts(opts);
+    return this._m3Call('whatif', { ...params, edits: [...edits] }, call);
+  }
+  /**
+   * `nodepower` (feature `nodepower`): CAP-09 SweepResult for `spec` (`stat`, `max_depth`, `per_point`, `allocated`,
+   * `limit`, `path`, filters, …). `opts.onProgress` streams `progress` (WebSocket); `opts.signal` cancels.
+   */
+  // @spec CAP-11#7.2, CAP-11#5.3, CAP-09#5
+  nodepower(spec = {}, opts = {}) {
+    const bad = checkSweepSpec(spec, 'nodepower');
+    return bad ? Promise.reject(bad) : this._sweep('nodepower', spec, opts);
+  }
   /**
    * `allocate`: allocate passive nodes `ids` (array of pack node ids, or one id) on the committed build.
    * `params` is a build id string or `{build?, …}`. A params object (`{ids, build?}`) as the first argument is accepted.
@@ -707,8 +785,22 @@ export class Pob2Client {
     const p = typeof params === 'string' ? { build: params } : { ...(params ?? {}) };
     return this.call(method, { ...p, ids: [...list] }, opts);
   }
-  // @spec CAP-11#7.2
-  search(params, opts) { return this.call('search', params, opts); }
+  /**
+   * `search` for `query` (CAP-11 §8); `opts` carries `in` (nodes | gems | items | uniques | bases | mods | runes | config),
+   * `limit`, `build` next to the call options. Hits carry `match_spans`. A params object (`{query, …}`) is accepted.
+   */
+  // @spec CAP-11#7.2, CAP-11#8
+  search(query, opts = {}) {
+    if (isPlainObject(query)) return this.call('search', { ...query }, opts);
+    if (typeof query !== 'string' || !query.trim()) {
+      return Promise.reject(new Pob2Error('bad_args', 'search needs a non-empty query string', { method: 'search', data: { query: query ?? null } }));
+    }
+    const { params, call } = splitCallOpts(opts);
+    if (params.limit !== undefined && !(Number.isInteger(params.limit) && params.limit >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `search: limit must be an integer >= 1, got ${JSON.stringify(params.limit)}`, { method: 'search', data: { limit: params.limit } }));
+    }
+    return this.call('search', { ...params, query }, call);
+  }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
   /**
@@ -756,8 +848,20 @@ export class Pob2Client {
   configGet(build, opts) {
     return this.call('config_get', buildArgs(build).params, opts);
   }
-  // @spec CAP-11#7.2
-  upgrade(params, opts) { return this.call('upgrade', params, opts); }
+  /**
+   * `upgrade` (feature `upgrade`): rank caller-supplied `candidates` (one overlay each: `{label?, edits[]}`, or item text
+   * strings for `kind: "item"`) with CAP-09 upgrade sweeps; `spec` = `{kind: anoint|support|item|rune|config, stat, slot?,
+   * group?, limit?, build?, session?, revision?}`. Rows keep the DeltaResult shape plus `edits`, `scorecard`, `red_flags`.
+   * `candidates` may be omitted for server-enumerated kinds (anoint, support). `opts.onProgress` streams; `opts.signal`
+   * cancels. A params object (`{candidates?, kind, …}`) as the first argument is accepted (then the second is the options).
+   */
+  // @spec CAP-11#7.2, CAP-09#9
+  upgrade(candidates, spec, opts) {
+    if (isPlainObject(candidates)) return this._sweep('upgrade', candidates, spec ?? {});
+    const s = spec ?? {};
+    const bad = checkUpgrade(candidates, s);
+    return bad ? Promise.reject(bad) : this._sweep('upgrade', { ...s, ...(Array.isArray(candidates) ? { candidates: [...candidates] } : {}) }, opts ?? {});
+  }
   // @spec CAP-11#7.2
   cancel(id, opts) { return this.call('cancel', { id }, opts); }
   // @spec CAP-11#7.2
@@ -856,21 +960,54 @@ export class Pob2Client {
     return this.call('node_detail', p, opts);
   }
 
-  /** `hover_delta`; with `params.coalesce`, a newer call with the same key aborts the older one locally too. */
-  // @spec CAP-11#5.3
-  hoverDelta(params, opts = {}) {
-    const key = params?.coalesce;
-    if (key === undefined) return this.call('hover_delta', params, opts);
-    this._coalesce.get(key)?.abort();
+  /**
+   * `hover_delta` (feature `hover_delta`): DeltaResult + `{path, path_cost, scorecard, red_flags}` for `target` — a node
+   * id (add its shortest path when unallocated, remove it with its orphans when allocated) or a non-empty Edit list (swap
+   * preview). `opts` carries wire params (`build`, `session`, `revision`, `stats`, `mode`, `coalesce`) next to the call
+   * options. With `coalesce` (e.g. `"hover"`) a newer call with the same key cancels the older in-flight one: it rejects
+   * with `cancelled` (`data.reason = "coalesced"`) and the server is sent `cancel` on the WebSocket. An answer for a
+   * revision other than the latest seen is dropped (`stale`, `sdk.stale_response`). A params object (`{node | edits, …}`)
+   * as the first argument is accepted (then `opts` holds call options only).
+   */
+  // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.3
+  hoverDelta(target, opts = {}) {
+    let params;
+    let callOpts;
+    if (isPlainObject(target)) { params = { ...target }; callOpts = opts ?? {}; }
+    else {
+      const split = splitCallOpts(opts);
+      callOpts = split.call;
+      if (Array.isArray(target)) {
+        const bad = checkEdits(target, 'hover_delta');
+        if (bad) return Promise.reject(bad);
+        params = { ...split.params, edits: [...target] };
+      } else if (isNodeId(target)) params = { ...split.params, node: target };
+      else return Promise.reject(new Pob2Error('bad_args', 'hover_delta needs a node id or a non-empty list of edit objects', { method: 'hover_delta', data: { target: target ?? null } }));
+    }
+    const key = params.coalesce;
+    if (key === undefined || key === null) return this._m3Call('hover_delta', params, callOpts);
+    this._coalesce.get(key)?.abort('coalesced');
     const ctl = new AbortController();
     this._coalesce.set(key, ctl);
-    if (opts.signal) opts.signal.addEventListener('abort', () => ctl.abort(), { once: true });
-    return this.call('hover_delta', params, { ...opts, signal: ctl.signal })
+    const outer = callOpts.signal;
+    if (outer) {
+      if (outer.aborted) ctl.abort();
+      else outer.addEventListener('abort', () => ctl.abort(), { once: true });
+    }
+    return this._m3Call('hover_delta', params, { ...callOpts, signal: ctl.signal })
       .finally(() => { if (this._coalesce.get(key) === ctl) this._coalesce.delete(key); });
   }
 
-  // @spec CAP-11#5.3
-  heatmap(params, opts) { return this.call('heatmap', params, opts); }
+  /**
+   * `heatmap` (feature `heatmap`): CAP-09 SweepResult + `scale: {min, max, p50, p95, field?}` for `spec` (`stat`,
+   * `max_depth`, `per_point`, `allocated`, `filters`, `build`, `session`, `revision`). Raw values only; colour mapping is
+   * the UI's job. `opts.onProgress` streams partial rows (WebSocket); `opts.signal` cancels (`cancelled`, `data.partial`).
+   */
+  // @spec CAP-11#5.3, CAP-09#5
+  heatmap(spec = {}, opts = {}) {
+    const bad = checkSweepSpec(spec, 'heatmap');
+    return bad ? Promise.reject(bad) : this._sweep('heatmap', spec, opts);
+  }
   /** `session_open` (feature `edit_session`) on `build` (default: the last build) → `{session, revision: 0, snapshot_id}`. */
   // @spec CAP-11#5.3, CAP-13#6.4
   sessionOpen(build, opts) {
@@ -927,13 +1064,37 @@ export class Pob2Client {
     return bad ? Promise.reject(bad) : this.call(method, { session }, opts);
   }
 
-  /** WebSocket only: `snapshot_changed` notifications arrive via `on('snapshot_changed', fn)`. */
-  // @spec CAP-11#5.3, CAP-11#9
-  subscribe(params, opts) {
-    if (this.transport !== 'ws') {
-      return Promise.reject(new Pob2Error('unsupported', 'subscribe needs the WebSocket transport', { method: 'subscribe' }));
+  /**
+   * `subscribe` (feature `subscribe`, WebSocket only): stream `snapshot_changed {build_id, snapshot_id, cause}` for
+   * `target` — a build id, `{build}` / `{session}`, or a list of event names (`{events}`). `onEvent` (optional) is
+   * called for each matching notification (also delivered via `on('snapshot_changed', fn)`); the resolved result has a
+   * non-enumerable `unsubscribe()` that removes it. `(params, opts)` (no callback) is accepted.
+   */
+  // @spec CAP-11#5.3, CAP-11#9, CAP-13#6.4
+  async subscribe(target, onEvent, opts) {
+    if (onEvent !== undefined && onEvent !== null && typeof onEvent !== 'function') { opts = onEvent; onEvent = undefined; }
+    let params;
+    if (target === undefined || target === null) params = {};
+    else if (typeof target === 'string' && target) params = { build: target };
+    else if (Array.isArray(target) && target.every((e) => typeof e === 'string' && e)) params = { events: [...target] };
+    else if (isPlainObject(target)) params = { ...target };
+    else throw new Pob2Error('bad_args', 'subscribe needs a build id, {build} / {session} or a list of event names', { method: 'subscribe', data: { target } });
+    if (this.transport !== 'ws') throw new Pob2Error('unsupported', 'subscribe needs the WebSocket transport', { method: 'subscribe' });
+    const offs = [];
+    if (onEvent) {
+      for (const ev of Array.isArray(params.events) && params.events.length ? params.events : ['snapshot_changed']) {
+        offs.push(this.on(ev, (n) => {
+          if (params.build != null && n?.build_id != null && n.build_id !== params.build) return;
+          if (params.session != null && n?.session != null && n.session !== params.session) return;
+          onEvent(n);
+        }));
+      }
     }
-    return this.call('subscribe', params, opts);
+    let r;
+    try { r = await this.call('subscribe', params, opts); } catch (e) { for (const off of offs) off(); throw e; }
+    const out = r !== null && typeof r === 'object' ? r : { result: r };
+    Object.defineProperty(out, 'unsubscribe', { value: () => { for (const off of offs.splice(0)) off(); }, enumerable: false });
+    return out;
   }
 
   // @spec CAP-11#7.2
@@ -1000,6 +1161,60 @@ function checkFullDpsGroups(groups, method) {
 function checkSession(session, method) {
   if (typeof session === 'string' && session) return null;
   return new Pob2Error('bad_args', `${method} needs a session id`, { method, data: { session: session ?? null } });
+}
+
+/** Keys of an options object that configure the call itself; every other key is a wire param (M3 methods). */
+const CALL_KEYS = new Set(['signal', 'timeoutMs', 'onProgress', 'envelope']);
+
+/** Split `{build, stats, coalesce, signal, onProgress, …}` into wire `params` and call options (`call`). */
+// @spec CAP-11#5.3, CAP-11#7.2
+function splitCallOpts(opts) {
+  const params = {};
+  const call = {};
+  for (const [k, v] of Object.entries(opts ?? {})) {
+    if (v === undefined) continue;
+    if (CALL_KEYS.has(k)) call[k] = v; else params[k] = v;
+  }
+  return { params, call };
+}
+
+/** A non-empty list of CAP-09 edit objects (`whatif` / `hover_delta`); rejected locally, nothing is sent. */
+// @spec CAP-09#4, CAP-11#9
+function checkEdits(edits, method) {
+  if (Array.isArray(edits) && edits.length && edits.every((e) => isPlainObject(e) && typeof e.kind === 'string' && e.kind)) return null;
+  return new Pob2Error('bad_args', `${method} needs a non-empty list of edit objects ({kind, …})`, { method, data: { edits: edits ?? null } });
+}
+
+/** Sweep spec checks (`nodepower` / `heatmap`): a params object; `max_depth` ≥ 0 and `limit` ≥ 1 integers; `stat` a non-empty string. */
+// @spec CAP-09#4, CAP-09#7.1, CAP-11#9
+function checkSweepSpec(spec, method) {
+  const s = spec ?? {};
+  const fail = (message, data) => new Pob2Error('bad_args', `${method}: ${message}`, { method, data });
+  if (!isPlainObject(s)) return fail('spec must be a params object', { spec });
+  if (s.max_depth !== undefined && s.max_depth !== null && !(Number.isInteger(s.max_depth) && s.max_depth >= 0)) return fail(`max_depth must be an integer >= 0, got ${JSON.stringify(s.max_depth)}`, { max_depth: s.max_depth });
+  if (s.limit !== undefined && s.limit !== null && !(Number.isInteger(s.limit) && s.limit >= 1)) return fail(`limit must be an integer >= 1, got ${JSON.stringify(s.limit)}`, { limit: s.limit });
+  if (s.stat !== undefined && s.stat !== null && (typeof s.stat !== 'string' || !s.stat)) return fail(`stat must be a stat selector such as "Life", got ${JSON.stringify(s.stat)}`, { stat: s.stat });
+  return null;
+}
+
+/** CAP-09 §5 / §9 upgrade sweep kinds. */
+export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
+
+/** `upgrade` checks: candidates a list of overlays (`{edits}` objects) or item-text strings; `item` / `rune` need candidates. */
+// @spec CAP-09#9, CAP-11#9
+function checkUpgrade(candidates, spec) {
+  const fail = (message, data) => new Pob2Error('bad_args', `upgrade: ${message}`, { method: 'upgrade', data });
+  if (!isPlainObject(spec)) return fail('spec must be a params object', { spec });
+  if (spec.kind !== undefined && !UPGRADE_KINDS.includes(spec.kind)) return fail(`kind must be one of ${UPGRADE_KINDS.join(', ')}, got ${JSON.stringify(spec.kind)}`, { kind: spec.kind });
+  if (candidates !== undefined && candidates !== null
+    && !(Array.isArray(candidates) && candidates.every((c) => (typeof c === 'string' && c.trim()) || isPlainObject(c)))) {
+    return fail('candidates must be a list of overlays ({label?, edits}) or item text strings', { candidates });
+  }
+  if ((spec.kind === 'item' || spec.kind === 'rune') && !(Array.isArray(candidates) && candidates.length)) {
+    return fail(`kind "${spec.kind}" needs at least one caller-supplied candidate`, { kind: spec.kind });
+  }
+  const sweep = checkSweepSpec({ stat: spec.stat, limit: spec.limit }, 'upgrade');
+  return sweep;
 }
 
 /**

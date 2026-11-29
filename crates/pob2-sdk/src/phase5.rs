@@ -239,7 +239,7 @@ pub struct BreakdownBuckets {
 }
 
 /// Absent ⇒ `None`, `null` ⇒ `Some(None)`, value ⇒ `Some(Some(v))`.
-mod nullable {
+pub(crate) mod nullable {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     // @spec CAP-08#4

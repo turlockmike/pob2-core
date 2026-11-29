@@ -62,22 +62,22 @@ Minion skill level = highest `levels` row whose `levelRequirement ≤ minion lev
 | Accuracy | Minions get `CannotBeEvaded`, unless the player has `MinionAccuracyEqualsAccuracy`, in which case `Accuracy BASE = val(Accuracy) + val(Dex) × (DexAccBonusOverride or AccuracyPerDexBase 6)` from the player. |
 | Crit multiplier | `CritMultiplier BASE = monsterConstants base_critical_hit_damage_bonus (30) + playerMinionIntrinsicStats base_critical_hit_damage_bonus (70)`. |
 | Resists | template resists; companions (`summonBeast`) use the companion resist fields. |
-| Misc | `ProjectileCount BASE 1`; heavy-stun buildup MORE mods from monster constants; `Damage MORE = hiddenDamageFixup × 100` (source "Hidden Level Scaling"). |
+| Misc | `ProjectileCount BASE 1`; heavy-stun buildup MORE mods from monster constants; `Damage MORE = hiddenDamageFixup × 100` (source "Hidden Level Scaling"); persistent minions auto-revive after `7.5 s` (`global_resummon_time_ms = 7500`, scaled by revive-speed mods such as *Idol of Ralakesh* `Minions Revive 8% faster`). |
 | Base damage | `floor(damageTable[level]) × template.damage`, × `attackTime` unless `baseDamageIgnoresAttackSpeed`; `monsterAllyDamageTable` for allies, `monsterDamageTable` for monster-damage (spectre) and hostile minions. |
 | Hidden damage fixup | spectres/monster-damage minions: `round(monsterAllyDamageTable[level] / damageTable[level] × SpectreBeastDamageFixup (1.25), 2) − 1`; others 0. |
 
 ### 6.3 Inheritance (strict order of `initMinionModDB` then `addMinionModifiers`)
 1. Template `modList`, then the summoning skill's `extraSkillModList`.
-2. Necromantic Talisman amulet mods (CAP-05 hook) and The Iron Mass (Raised Skeletons only).
+2. Necromantic Talisman amulet mods (CAP-05 hook). *(PoE1 `The Iron Mass` does not exist in PoE2 0.5 and is excluded.)*
 3. Bow + quiver mods for `minionUseBowAndQuiver` skills (quiver scaled by `EffectOfBonusesFromQuiver`); `minionUses` item slots or the minion's item set (set II slots via ` Swap`).
 4. Attribute grants rounded from the player: `StrengthAddedToMinions` (`round(val(Str))`), `StrengthAddedToCompanions`, `HalfStrengthAddedToMinions` (`round(val(Str) × 0.5)`), `DexterityAddedToMinions`, `DexterityAddedToCompanions`.
 5. `MinionModifier` LIST payloads from the summoning skill's ModDB (player tree, items, supports), filtered by optional minion `type`.
-6. Buffs, auras and `AllyPresence` couplings exported by player skills (CAP-06 §4.4) whose recipients include minions. `Allies in your Presence …` lines parse to `ExtraAura` with `onlyAllies` (CAP-03 `newAuraOnlyAllies`) and reach every friendly minion; there is no distance model, matching the oracle.
+6. Buffs, auras and `AllyPresence` couplings exported by player skills (CAP-06 §4.4) whose recipients include minions. `Allies in your Presence …` lines parse to `ExtraAura` with `onlyAllies` (CAP-03 `newAuraOnlyAllies`) and reach every friendly minion (PoE2 base Presence radius is `40` units / 4 m; *Spirit Walker* Bear 8 m; the engine evaluates steady-state presence without a spatial distance model, matching the oracle).
 Each inherited mod keeps its original source plus an inheritance marker so breakdowns show "player tree → minion".
 
 ### 6.4 Spectres and companions
 - A spectre gem's `minion_choice` (monster metadata id) selects the template; unknown ids ⇒ `minion.unknown_spectre` (error) and the group yields no actor.
-- Spectre-cast skills are re-sourced to `Spectre: <skill> - <monster>` for provenance; reservation comes from `spectreReservation` (flat) or `companionReservation` (percent) via CAP-06 §6.6.
+- Spectre-cast skills are re-sourced to `Spectre: <skill> - <monster>` for provenance; reservation comes from `spectreReservation` (flat) or `companionReservation` (percent) via CAP-06 §6.6. Companions default to 1 active (raised to 2 distinct companion types by the *Trusted Kinship* keystone); persistent minions auto-revive after `7.5 s` (`global_resummon_time_ms = 7500`).
 - Totals for "damage taken from your Spectres'/Companion's Life before you" use the sum of spectre/companion Life after their pools are computed (§6.7).
 
 ### 6.5 Infernal Legion (fork-specific; hook `InfernalLegion.preDamageFunc`)

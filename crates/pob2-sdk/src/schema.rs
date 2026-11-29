@@ -1,4 +1,4 @@
-//! JSON Schema of every Phase 0-5 request, result, notification and envelope type plus the
+//! JSON Schema of every Phase 0-6 request, result, notification and envelope type plus the
 //! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
 //!
 //! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
@@ -9,6 +9,7 @@ use crate::parity::*;
 use crate::phase1::*;
 use crate::phase2::*;
 use crate::phase5::*;
+use crate::phase6::*;
 use crate::protocol::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -57,6 +58,7 @@ const TYPES: &[TypeEntry] = types! {
         SetMainParams, EvaluateParams, ConfigSchemaParams, ConfigGetParams,
         SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
         SessionApplyParams, SessionStepParams, SessionDiffParams,
+        WhatifParams, HoverDeltaParams, NodePowerParams, UpgradeParams, SearchParams, SubscribeParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
@@ -64,6 +66,7 @@ const TYPES: &[TypeEntry] = types! {
         SummaryResult, TreeLayoutResult, TreeStateResult, NodeDetailResult, SetMainResult, ConfigSchemaResult,
         ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
         SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
+        DeltaResult, HoverDeltaResult, SweepResult, HeatmapResult, UpgradeResult, SearchResult, SubscribeResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -75,6 +78,9 @@ const TYPES: &[TypeEntry] = types! {
         SummaryPlayer, GroupRef, ConfigOptionInfo, ConfigListItem, ConfigGate, ConfigValueInfo,
         FullDpsRow, FullDpsGroups, FullDpsKeyword, BreakdownSourceKind, BreakdownSource, BreakdownRow, BucketValue,
         BreakdownBuckets, BreakdownInput, BreakdownTreeNode, ExportFormat, Edit, SummaryDelta, BuildDiffEntry, StatDelta,
+        ScorecardMetric, ScorecardEntry, Scorecard, RedFlag, AscendancyFilter, NodePowerFilters, PowerReportPathStep, AscRef,
+        SweepRow, HeatmapScale, UpgradeKind, UpgradeCandidate, UpgradeCandidateSpec, UpgradeRow, MatchSpan, SearchHit,
+        CancelledData,
     ],
 };
 
@@ -112,6 +118,13 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("session_redo", "SessionStepParams", "SessionRevisionResult"),
     ("session_diff", "SessionDiffParams", "SessionDiffResult"),
     ("session_commit", "SessionStepParams", "SessionCommitResult"),
+    ("whatif", "WhatifParams", "DeltaResult"),
+    ("hover_delta", "HoverDeltaParams", "HoverDeltaResult"),
+    ("nodepower", "NodePowerParams", "SweepResult"),
+    ("heatmap", "NodePowerParams", "HeatmapResult"),
+    ("upgrade", "UpgradeParams", "UpgradeResult"),
+    ("search", "SearchParams", "SearchResult"),
+    ("subscribe", "SubscribeParams", "SubscribeResult"),
 ];
 
 /// Notification method → params type.

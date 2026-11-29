@@ -1,4 +1,4 @@
-//! CAP-12 parity gate runner (Phases 0 to 5).
+//! CAP-12 parity gate runner (Phases 0 to 6).
 //!
 //! Drives the Rust engine in-process through the same RPC dispatcher every `pob2` transport uses
 //! ([`pob2_cli::Engine`]) and compares it with frozen oracle snapshots (`pob2-oracle-snapshot/1`):
@@ -43,6 +43,18 @@
 //!   moonlaif and the six `p5_*` adversarial builds for every variant, with a determinism check of
 //!   their canonical facts and a 1- vs 4-thread Full DPS bit-identity check.
 //!
+//! - **Phase 6** (README §3; [`phase6`]): the Phase 5 gate plus every op of every Phase 6 oracle
+//!   unit (moonlaif's `g4_whatif` / `g4_full` / `g4_sweeps` / `g8` / `g4_fd48` and the four
+//!   `p6_*` adversarial builds) replayed on a base snapshot of the unit's setup: what-if overlays
+//!   (with `debug_verify`) and request errors, candidate selection with the Patch-0002 cache keys
+//!   (radius-jewel split included), Node Power, the Full Power Report (equal-length shortest-path
+//!   tie-breaks re-scored on both sides) and the anoint / support / item / rune / config upgrade
+//!   sweeps (`float` rel 1e-9, `iterative` rel 1e-6 for EHP selectors; counts, ids, keys and
+//!   error codes `exact`); the same queries through the `pob2` RPC dispatcher (`whatif` with the
+//!   Scorecard and Red Flags, `hover_delta`, `nodepower`, `heatmap`, `upgrade`, `search`); and a
+//!   determinism check of the bounded ops and RPC facts plus a 1- vs 4-thread sweep byte-identity
+//!   check.
+//!
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
@@ -51,6 +63,7 @@ pub mod phase2;
 pub mod phase3;
 pub mod phase4;
 pub mod phase5;
+pub mod phase6;
 
 use pob2_cli::calc::{find_rules_dir, CalcData};
 use pob2_cli::{Engine, EngineOptions};
@@ -67,7 +80,7 @@ pub const HARNESS_VERSION: &str = concat!("pob2-parity/", env!("CARGO_PKG_VERSIO
 pub const SNAPSHOT_SCHEMA: &str = "pob2-oracle-snapshot/1";
 pub const CORPUS_SCHEMA: &str = "pob2-corpus/1";
 /// Highest phase whose gate this runner implements.
-pub const MAX_PHASE: u32 = 5;
+pub const MAX_PHASE: u32 = 6;
 /// Adversarial oracle file looked up beside the corpus (`<corpus dir>/adversarial/…`).
 pub const ADVERSARIAL_FILE: &str = "adversarial/phase1_adversarial.oracle.json";
 
@@ -109,6 +122,9 @@ pub struct Options {
     /// Phase 5 adversarial oracle (`pob2-oracle-phase5/1`); `None` = `<corpus dir>/`
     /// [`phase5::ADVERSARIAL5_FILE`] when present.
     pub adversarial5: Option<PathBuf>,
+    /// Phase 6 adversarial oracle (`pob2-oracle-phase6/1`); `None` = `<corpus dir>/`
+    /// [`phase6::ADVERSARIAL6_FILE`] when present.
+    pub adversarial6: Option<PathBuf>,
 }
 
 /// A finished run.
@@ -409,6 +425,8 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     let mut phase3_cases: Vec<phase2::Case> = Vec::new();
     let mut phase4_cases: Vec<phase2::Case> = Vec::new();
     let mut phase5_cases: Vec<phase5::Case> = Vec::new();
+    let mut phase6_units: Vec<phase6::Unit> = Vec::new();
+    let mut rpc_plan: Option<phase6::RpcPlan> = None;
     let variant = "saved";
     let target = Platform::current().target.unwrap_or_else(|| format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS));
 
@@ -719,6 +737,30 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
                 let fork = p5.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
                 let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
                 phase5_cases.extend(phase5::build_cases(&id, &p5, &text, &file_hash, want, fork, &pack)?);
+            }
+        }
+
+        // -- Phase 6 oracle of this entry ------------------------------------------
+        if o.phase >= 6 {
+            let p6_path = snapshot_path(e, &o.snapshots, &id, 6);
+            if e.pointer("/snapshots/6").is_some() || p6_path.is_file() {
+                let p6 = read_json(&p6_path)?;
+                if p6.get("schema").and_then(Value::as_str) != Some(phase6::PHASE6_SCHEMA) {
+                    return Err(format!("{} is not {}", p6_path.display(), phase6::PHASE6_SCHEMA));
+                }
+                if p6.get("corpus_id").and_then(Value::as_str) != Some(id.as_str()) {
+                    return Err(format!("{} is for corpus id {}, not {id}", p6_path.display(), p6["corpus_id"]));
+                }
+                let p6_precision = p6.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+                precision = Some(precision.map_or(p6_precision, |p: u32| p.min(p6_precision)));
+                if let Some(t) = p6.get("capture_time").and_then(Value::as_str) {
+                    capture_times.push(json!({ "entry": id, "phase": 6, "capture_time": t }));
+                }
+                let want = e.pointer("/input/sha256").and_then(Value::as_str).map(str::to_owned);
+                phase6_units.extend(phase6::corpus_units(&id, &p6, &text, &file_hash, want, &pack)?);
+                if rpc_plan.is_none() {
+                    rpc_plan = phase6::rpc_plan(&id, &p6, &text, member, &file_hash);
+                }
             }
         }
 
@@ -1129,6 +1171,67 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         });
     }
 
+    // -- Phase 6: overlays, sweeps, Power Report, upgrades, RPC surface, determinism --------
+    let mut phase6_summary = Value::Null;
+    if let (Some(calc), true) = (&calc, o.phase >= 6) {
+        let t6 = Instant::now();
+        let adv_path = o.adversarial6.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase6::ADVERSARIAL6_FILE)).filter(|p| p.is_file()));
+        if let Some(path) = &adv_path {
+            let adv = read_json(path)?;
+            let adv_precision = adv.get("precision").and_then(Value::as_u64).unwrap_or(14) as u32;
+            precision = Some(precision.map_or(adv_precision, |p| p.min(adv_precision)));
+            if let Some(t) = adv.get("capture_time").and_then(Value::as_str) {
+                capture_times.push(json!({ "entry": "adversarial", "phase": 6, "capture_time": t }));
+            }
+            phase6_units.extend(phase6::adversarial_units(&adv, &pack, |rel: &str| resolve(&o.corpus, rel))?);
+        }
+        if phase6_units.is_empty() {
+            return Err("no Phase 6 oracle found (corpus <id>.phase6.oracle.json snapshots or the Phase 6 adversarial file)".to_owned());
+        }
+        let first_entry = entries.len();
+        let reference = phase6::all_facts(calc, &pack, &phase6_units, phase6::SWEEP_THREADS, &|_, _| true);
+        for (u, f) in phase6_units.iter().zip(&reference) {
+            let out = phase6::compare_unit(u, &pack_fork, f);
+            extra_codes.extend(out.codes);
+            entries.extend(out.entries);
+            lane_hashes.push(OutputHash { entry: Some(u.corpus_id.clone()), variant: Some(u.unit.clone()), query: Some(json!("phase6.facts")), hash: phase6::facts_hash(f) });
+        }
+        let rpc_ref = rpc_plan.as_ref().map(|p| phase6::rpc_facts(&pack, &eopts, p));
+        if let (Some(p), Some(f)) = (&rpc_plan, &rpc_ref) {
+            let (e, c) = phase6::compare_rpc(p, f);
+            extra_codes.extend(c);
+            entries.push(e);
+            lane_hashes.push(OutputHash { entry: Some(p.corpus_id.clone()), variant: Some("rpc".into()), query: Some(json!("phase6.rpc")), hash: phase6::facts_hash(f) });
+        }
+        let compare_ms = t6.elapsed().as_secs_f64() * 1000.0;
+        let comparisons = phase6::comparisons(&entries[first_entry..]);
+        let threads = o.threads.max(2);
+        let td = Instant::now();
+        let (det, nondeterministic) = phase6::determinism(calc, &pack, &eopts, &phase6_units, &reference, rpc_plan.as_ref().zip(rpc_ref.as_ref()), threads);
+        if nondeterministic {
+            lane_ok = false;
+            extra_codes.insert("parity.nondeterministic".into());
+        }
+        entries.push(det);
+        let builds: BTreeSet<&str> = phase6_units.iter().map(|u| u.corpus_id.as_str()).collect();
+        let units: Vec<String> = phase6_units.iter().map(phase6::Unit::build).collect();
+        phase6_summary = json!({
+            "units": phase6_units.len(),
+            "unit_ids": units,
+            "builds": builds.len(),
+            "build_ids": builds,
+            "ops": phase6::op_counts(&phase6_units),
+            "comparisons": comparisons,
+            "rpc": rpc_plan.as_ref().map(|p| json!({ "build": p.corpus_id, "node": p.node, "methods": ["whatif", "hover_delta", "nodepower", "heatmap", "upgrade", "search"] })),
+            "adversarial": adv_path.map(|p| p.display().to_string()),
+            "sweep_threads": phase6::SWEEP_THREADS,
+            "tolerance": "sweep / what-if / upgrade values float rel 1e-9 (EHP and maximum-hit selectors iterative rel 1e-6); counts, ids, cache keys, modKey text, ranked order (value ties allowed), split reports, request error codes / messages exact; equal-length shortest-path tie-breaks re-scored on both sides",
+            "facts_sha256": phase6::facts_hash(&json!(reference)),
+            "bounded_facts_sha256": phase6::facts_hash(&json!({ "units": phase6::subset(&phase6_units, &reference, phase6::bounded), "rpc": rpc_ref })),
+            "timing_ms": { "compare": compare_ms, "determinism": td.elapsed().as_secs_f64() * 1000.0 },
+        });
+    }
+
     let header = ParityHeader {
         schema: PARITY_SCHEMA.to_owned(),
         harness_version: Some(HARNESS_VERSION.to_owned()),
@@ -1171,6 +1274,9 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     }
     if o.phase >= 5 {
         coverage.insert("phase5".to_owned(), phase5_summary);
+    }
+    if o.phase >= 6 {
+        coverage.insert("phase6".to_owned(), phase6_summary);
     }
     coverage.insert("pack".to_owned(), json!({ "pack_hash": pack.pack_hash(), "fork_commit": pack_fork, "game_version": pack.header().game_version,
         "tree_versions": pack.header().tree_versions }));

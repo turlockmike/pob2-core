@@ -304,3 +304,27 @@ fn pack_open_and_moonlaif_import_meet_latency_budgets() {
     assert!(open_ms < 100.0 * slack, "pack open {open_ms:.2} ms exceeds {} ms", 100.0 * slack);
     assert!(import_ms < 50.0 * slack, "moonlaif import {import_ms:.2} ms exceeds {} ms", 50.0 * slack);
 }
+
+// @spec CAP-02#4, CAP-02#6.2, CAP-06#4.2
+#[test]
+fn builtin_thorns_player_skill_imports_without_unknown_gem() {
+    let xml = r#"<PathOfBuilding2>
+        <Build level="50" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+        <Tree activeSpec="1"><Spec treeVersion="0_5" nodes="1"/></Tree>
+        <Items activeItemSet="1"><ItemSet id="1"/></Items>
+        <Skills activeSkillSet="1">
+            <SkillSet id="1">
+                <Skill enabled="true" includeInFullDPS="nil" label="Thorns" mainActiveSkill="1" set1="true" set2="true" source="Thorns">
+                    <Gem enabled="true" level="1" nameSpec="" quality="0" skillId="ThornsPlayer"/>
+                </Skill>
+            </SkillSet>
+        </Skills>
+    </PathOfBuilding2>"#;
+    let doc = import(xml, Some(pack()), &ImportOptions::default()).expect("xml imports");
+    let unknown: Vec<_> = doc.diagnostics.iter().filter(|d| d.code == "import.unknown_gem").collect();
+    assert!(unknown.is_empty(), "ThornsPlayer should not emit import.unknown_gem: {unknown:?}");
+    let gem = &doc.groups()[0].gems[0];
+    assert_eq!(gem.res, Res::Resolved);
+    assert!(gem.enabled, "ThornsPlayer should remain enabled");
+    assert_eq!(gem.skill_id.as_deref(), Some("ThornsPlayer"));
+}
