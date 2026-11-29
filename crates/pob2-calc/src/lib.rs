@@ -44,6 +44,7 @@ pub mod hooks;
 pub mod infernal_legion;
 pub mod inspect;
 pub mod item;
+pub mod mechanics;
 pub mod minions;
 pub mod modjson;
 pub mod offence;

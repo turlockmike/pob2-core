@@ -1051,7 +1051,11 @@ pub fn translate_stats(cat: &SkillCatalog, set: &StatSet, stats: &StatTable, db:
     for (stat, value) in &stats.entries {
         let Some(map) = cat.stat_map(set, stat) else {
             if !opts.only_globals {
-                out.unmapped.push(stat.clone());
+                // Phase 11: PoE2 0.5.5 stats PoB2 leaves unmapped (mechanics::supports).
+                match crate::mechanics::native_stat_mods(stat, *value) {
+                    Some(mods) => out.mods.extend(mods),
+                    None => out.unmapped.push(stat.clone()),
+                }
             }
             continue;
         };

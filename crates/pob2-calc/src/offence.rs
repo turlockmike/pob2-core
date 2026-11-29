@@ -789,6 +789,8 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     cooldown(off, &scfg);
     costs(off, &scfg);
     projectile_count(off, &scfg);
+    crate::mechanics::chains_and_area::chains(off, &scfg);
+    crate::mechanics::chains_and_area::area_of_effect(off, &scfg);
     run_hooks(off, "preDamageFunc");
     corpse_explosion(off);
 

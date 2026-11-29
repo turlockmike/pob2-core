@@ -5,7 +5,17 @@
     {
       "id": "oracle_bug.runic_ward_multihit",
       "kind": "oracle_bug",
-      "scope": { "corpus": ["*"], "metrics": ["player.*EHP*", "player.*NumberOfHits*", "player.*MaximumHitTaken*"], "applies_when": "player.Ward > 0 and Ward is not bypassed" },
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "player.*EHP*",
+          "player.*NumberOfHits*",
+          "player.*MaximumHitTaken*"
+        ],
+        "applies_when": "player.Ward > 0 and Ward is not bypassed"
+      },
       "justification": "PoB2 numberOfHitsToDie zeroes Ward for the accelerated multi-hit passes (DamageIn.cycles > 1), the PoE1 'Ward breaks on hit' rule. PoE2 0.5 Runic Ward sits below the last point of Life and never breaks on hit, so it stays a damage-absorbing pool in every pass.",
       "evidence": {
         "fork": "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua numberOfHitsToDie: `if DamageIn.cycles > 1 then ward = 0`",
@@ -16,6 +26,81 @@
       "allowed": "skip (Rust is right; compare only builds with Ward = 0 against the oracle)",
       "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (no build has Ward > 0); continuous 5%/s Runic Ward regen is Phase 10",
       "introduced_in": "phase8-single-pack",
+      "review_by": "next pack refresh"
+    },
+    {
+      "id": "beyond_pob.distance_more_damage",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "offence.*Damage*",
+          "offence.*DPS*"
+        ],
+        "applies_when": "the main skill is Shield Charge or Rake (stat base_additional_damage_from_distance_+%_final)"
+      },
+      "justification": "PoE2 0.5.5 Shield Charge and Rake deal 'up to 100% more damage based on distance travelled'. PoB2 has no statMap entry for base_additional_damage_from_distance_+%_final, so the bonus is dropped. Rust maps it to Damage MORE <value>, assuming the full charge distance.",
+      "evidence": {
+        "fork": "C:/workspace/pob2/src/Data/Skills/act_str.lua ShieldChargePlayer: stat present in constantStats, absent from statMap and SkillStatMap.lua",
+        "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS (wired in gem.rs translate_stats)",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs shield_charge_distance_bonus_is_100_percent_more_damage",
+        "analysis": "Phase 11 Track 2 batch 1"
+      },
+      "allowed": "skip (Rust is right; compare Shield Charge / Rake damage only with the distance bonus divided out)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "introduced_in": "phase11-mechanics-batch1",
+      "review_by": "next pack refresh"
+    },
+    {
+      "id": "beyond_pob.native_support_stat_map",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "offence.*"
+        ],
+        "applies_when": "a socket group contains Mark for Death II, Uruk's Smelting, Ratha's Assault, Combo Finisher I/II, Profanity I/II, Cadence, Volt, Alignment I/II/III, Tectonic Slams, Fist of Kalguur or Cirel's Cultivation"
+      },
+      "justification": "These 0.5.5 gems carry stats PoB2 leaves unmapped, so in PoB2 they have zero effect. Rust maps each to its 0.5.5 effect: Mark for Death II gets tier I's armour-break flag; Uruk's adds ArmourBreakPerHit MORE 70; Ratha's adds CrossbowBoltCount +3; Combo Finisher adds Damage MORE on the finisher; Profanity adds ChaosDamage MORE gated on the corpse-consumed config; Cadence adds Speed MORE 8 x 6 stacks; Volt adds DamageGainAsLightning 10 x 3; Alignment adds projectile Damage MORE or ProjectileCount; Tectonic Slams adds Speed MORE -15; Fist of Kalguur adds DamageGainAsPhysical 20; Cirel's adds Damage MORE per TotemsSummoned (max 5). Stack-, charge- and direction-dependent gems assume the sustained or optimal state.",
+      "evidence": {
+        "fork": "C:/workspace/pob2/src/Data/Skills/sup_*.lua: stats present in constantStats, absent from statMap and SkillStatMap.lua",
+        "rust": "crates/pob2-calc/src/mechanics/supports.rs NATIVE_STATS",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs (uruks_smelting_breaks_70_percent_more_armour, combo_finisher_and_cadence_have_a_nonzero_effect, mark_for_death_two_at_least_matches_tier_one); src/mechanics/supports.rs tests",
+        "analysis": "Phase 11 Track 2 batch 1"
+      },
+      "allowed": "skip (Rust is right; compare these groups against the oracle only with the support removed)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "introduced_in": "phase11-mechanics-batch1",
+      "review_by": "next pack refresh"
+    },
+    {
+      "id": "beyond_pob.incinerate_fuel_stage_cap",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "offence.*Incinerate*",
+          "offence.ChannelTime*",
+          "offence.*DPS*"
+        ],
+        "applies_when": "the main skill is Incinerate and the configured stage exceeds Multiplier:IncinerateMaxStages"
+      },
+      "justification": "In the 0.5.5 Fuel rework Incinerate's maximum stage is set by the gem (incinerate_maximum_stages). PoB2 still stretches the channel by the configured stage. Rust caps the stage at the gem maximum. Pre-0.5.5 data without the stat keeps the configured stage, so the legacy stage tests stay green.",
+      "evidence": {
+        "fork": "C:/workspace/pob2/src/Data/Skills/act_int.lua IncineratePlayer.preDamageFunc",
+        "rust": "crates/pob2-calc/src/hooks/channeling.rs incinerate_pre_damage / incinerate_stage",
+        "rust_test": "crates/pob2-calc/src/hooks/channeling.rs tests::incinerate_stage_is_capped_by_the_fuel_rework_max",
+        "analysis": "Phase 11 Track 2 batch 1"
+      },
+      "allowed": "skip (Rust is right)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (parity gates 1-4 and 6 green on phase11-mechanics-batch1; phase 5 fails at base d6fb88f on its pinned facts fingerprint)",
+      "introduced_in": "phase11-mechanics-batch1",
       "review_by": "next pack refresh"
     }
   ]
