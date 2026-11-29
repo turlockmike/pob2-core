@@ -534,6 +534,13 @@ fn phase10_pack_wide_coverage_audit() {
     assert!(ext_tree.combat_gap + 180 <= base_tree.combat_gap, "expected >=180 passive combat lines burned down");
     assert!(ext_uniques.combat_gap + 50 <= base_uniques.combat_gap, "expected >=50 unique combat lines burned down");
     assert!(ext_runes.combat_gap + 35 <= base_runes.combat_gap, "expected >=35 rune/core/idol combat lines burned down");
+    eprintln!(
+        "FULL-CATALOG GAPS:   unique_combat_gaps={} rune_combat_gaps={} base_item_combat_gaps={}",
+        ext_uniques.combat_gap, ext_runes.combat_gap, ext_bases.combat_gap
+    );
+    assert_eq!(ext_uniques.combat_gap, 0, "unique_combat_gaps must be 0 (every unique combat line parses)");
+    assert_eq!(ext_runes.combat_gap, 0, "rune_combat_gaps must be 0 (runes / soul cores / idols / abyssal eyes)");
+    assert_eq!(ext_bases.combat_gap, 0, "base_item_combat_gaps must be 0 (base implicits, flask / charm, all affix pools)");
     assert_eq!(pre_damage_impl, 14, "14/16 preDamageFunc hooks natively ported");
     assert_eq!(UNMODELLED_FLAGS.len(), 28, "13 PoE2-active UNMODELLED_FLAGS burned down (41 -> 28)");
 }

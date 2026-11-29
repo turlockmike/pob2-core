@@ -838,10 +838,8 @@ fn exclusive_families(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     if let Some(r) = t.strip_prefix("reflects ") {
         let (lo_hi, r) = if let Some(r) = r.strip_prefix("{num} to {num} ") {
             ((a, d), r)
-        } else if let Some(r) = r.strip_prefix("{num} ") {
-            ((a, a), r)
         } else {
-            return None;
+            ((a, a), r.strip_prefix("{num} ")?)
         };
         if let Some((ty, rest)) = r.split_once(" damage to ") {
             if let Some(ty) = dmg(ty) {
@@ -1386,5 +1384,60 @@ mod tests {
         assert!(p("used when 5 things").is_none());
         assert!(p("Grants Skill: Level 3 Foo 4").is_none());
         assert!(p("Projectiles deal 53% increased Damage with Hits for each time they have Forked").is_none());
+    }
+
+    // @spec CAP-03#6.2, CAP-03#7
+    #[test]
+    fn rune_and_base_rules_carry_values_and_conditions() {
+        let m = p("Damage of Enemies Hitting you is Unlucky if your Runic Ward has been damaged Recently").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].tags.clone()), ("EnemyHitDamageUnlucky", vec![Tag::condition("WardDamagedRecently")]));
+        let m = p("Energy Shield Recharge starts after spending a total of 2000 Mana, no more than once every 2 seconds").unwrap();
+        assert_eq!((m[0].number(), m[1].number()), (Some(2000.0), Some(2.0)));
+        let m = p("Projectiles have 12% chance to Fork").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].flags), ("ForkChance", ModFlags::PROJECTILE));
+        let m = p("Breaks 25 Armour on Critical Hit").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("ArmourBreakOnCrit", Some(25.0)));
+        let m = p("Minions break Armour equal to 5% of Physical damage dealt").unwrap();
+        assert_eq!(m[0].keyword_flags, KeywordFlags::MINION);
+        let m = p("20% more Recovery if used while on Low Mana").unwrap();
+        assert_eq!((m[0].kind.clone(), m[0].tags.clone()), (ModKind::More, vec![Tag::condition("LowMana")]));
+        let m = p("Increases and Reductions to Cold and Fire Damage in Radius are Transformed to apply to Lightning Damage").unwrap();
+        assert_eq!(m[0].value, ModValue::Str("Cold,Fire>Lightning".into()));
+    }
+
+    // @spec CAP-03#6.2, CAP-03#7
+    #[test]
+    fn exclusive_families_and_table_parse_structured_mods() {
+        let m = p("Socketed Gems are Supported by Level 10 Faster Attacks").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("SocketedSupportLevel", Some(10.0)));
+        assert_eq!(m[1].value, ModValue::Str("faster attacks".into()));
+        let m = p("Grants Level 15 Envy Skill").unwrap();
+        assert_eq!(m[1].value, ModValue::Str("envy".into()));
+        let m = p("Reflects 4 to 8 Physical Damage to Attackers on Block").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number(), m[1].number()), ("PhysicalReflectMinBlock", Some(4.0), Some(8.0)));
+        let m = p("Gain 1 Frenzy Charge on use").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("FrenzyChargeOnFlaskUse", Some(1.0)));
+        let m = p("25% chance to gain an Endurance Charge when you Block").unwrap();
+        assert_eq!(m[0].name, "EnduranceChargeOnWhenYouBlockChance");
+        let m = p("Recover 3% of maximum Life when you Ignite an Enemy").unwrap();
+        assert_eq!(m[0].name, "LifeRecoverWhenYouIgniteAnEnemyPercent");
+        let m = p("Hits are Resisted by 20% Fire Resistance instead of target's value").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("EnemyFixedFireResist", Some(20.0)));
+        let m = p("Monsters have 10% less Life").unwrap();
+        assert_eq!((m[0].kind.clone(), m[0].number()), (ModKind::More, Some(-10.0)));
+        let m = p("DNT-UNUSED Blasphemy has no Reservation").unwrap();
+        assert_eq!(m[0].name, "NoReservation");
+        let m = p("Always Critical Hit Shocked Enemies").unwrap();
+        assert_eq!(m[0].tags, vec![Tag::condition("EnemyShocked")]);
+    }
+
+    // @spec CAP-03#6.2
+    #[test]
+    fn exclusive_near_misses_are_rejected() {
+        assert!(p("Socketed Gems are Supported by Level 10").is_none());
+        assert!(p("Gain 1 Banana Charge on use").is_none());
+        assert!(p("Reflects 10 Fire Damage to Ranged Attackers").is_none());
+        assert!(p("Hits are Resisted by 20% Banana Resistance instead of target's value").is_none());
+        assert!(p("DNT-UNUSED nonsense words").is_none());
     }
 }
