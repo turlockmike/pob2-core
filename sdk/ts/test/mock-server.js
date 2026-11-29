@@ -430,11 +430,11 @@ const DEFAULT_FULLDPS = M2_GROUPS.filter((g) => g.includeInFullDPS).map((g) => g
 
 // @spec CAP-11#5.3, CAP-13#6.4
 function buildDoc(b) {
-  return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8, m3: !!b.m3, ext: structuredClone(b.ext ?? emptyExt()) };
+  return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8, m3: !!b.m3, p10: !!b.p10, ext: structuredClone(b.ext ?? emptyExt()) };
 }
 
 // @spec CAP-11#5.3, CAP-13#6.4
-function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main, m3: !!d.m3, ext: structuredClone(d.ext ?? emptyExt()) }; }
+function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main, m3: !!d.m3, p10: !!d.p10, ext: structuredClone(d.ext ?? emptyExt()) }; }
 
 // @spec CAP-11#5.3
 function isAlloc(doc, id) { return doc.alloc.has(id) ? doc.alloc.get(id) : BASE_ALLOCATED.has(id); }
@@ -516,6 +516,9 @@ function applyEdits(doc, edits) {
     } else if (doc.m3 && M3_EDIT_KINDS.includes(e?.kind)) {
       const bad = applyM3Edit(doc, e);
       if (bad) return bad;
+    } else if (doc.p10 && PHASE10_EDIT_KINDS.includes(e?.kind)) {
+      const bad = applyPhase10Edit(doc, e);
+      if (bad) return bad;
     } else if (e?.kind !== 'set_attribute_choice') {
       return { error: { code: 'bad_args', message: `unknown edit ${JSON.stringify(e?.kind)}`, data: { diagnostic: 'session.unknown_edit' } } };
     }
@@ -527,7 +530,7 @@ function applyEdits(doc, edits) {
 // @spec CAP-11#5.3
 function editPaths(e) {
   return { add_nodes: 'passives.hashes', remove_nodes: 'passives.hashes', set_fulldps: 'skills.fullDPS', set_main: 'skills.mainSocketGroup', set_attribute_choice: 'passives.attributeChoices',
-    replace_item: 'items', replace_rune: 'items.runes', grant_passive: 'passives.granted', add_support: 'skills.gems', set_config: 'config' }[e.kind] ?? `edit.${e.kind}`;
+    replace_item: 'items', replace_rune: 'items.runes', grant_passive: 'passives.granted', add_support: 'skills.gems', set_gem: 'skills.gems', add_custom_mod: 'config.customMods', set_config: 'config' }[e.kind] ?? `edit.${e.kind}`;
 }
 
 /** The mock CAP-08 breakdown tree for `stat` of `actor` (fixture shape; values are not game math). */
@@ -795,7 +798,7 @@ export const M3_SCORECARD = [
 const MAX_HITS = ['PhysicalMaximumHitTaken', 'FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken', 'ChaosMaximumHitTaken'];
 
 // @spec CAP-09#4
-function emptyExt() { return { items: {}, runes: {}, anoints: [], supports: [], config: {} }; }
+function emptyExt() { return { items: {}, runes: {}, anoints: [], supports: [], gems: [], customMods: [], config: {} }; }
 
 /** Fixture item parser: resistances, flat pools, attributes, spell damage and `Requires N Attr`. */
 // @spec CAP-09#4, CAP-09#9
@@ -866,6 +869,11 @@ function applyM3Gains(s, doc) {
     const sup = M3_SUPPORTS.find((y) => y.gem === x.gem);
     if (sup && !sup.minion) addGains(acc, sup.gains);
   }
+  for (const g of doc.ext.gems ?? []) {
+    if (g.enabled === false) addGains(acc, { CombinedDPS: -120, FullDPS: -120 });
+    else if (typeof g.level === 'number' && g.level > 20) addGains(acc, { CombinedDPS: (g.level - 20) * 35, FullDPS: (g.level - 20) * 35 });
+  }
+  for (const line of doc.ext.customMods ?? []) addGains(acc, parseItemGains(line).gains);
   const pool = (acc.Life ?? 0) + (acc.EnergyShield ?? 0);
   if (pool) { acc.TotalEHP = (acc.TotalEHP ?? 0) + pool; for (const k of MAX_HITS) acc[k] = (acc[k] ?? 0) + pool; }
   if (acc.Spirit) acc.SpiritUnreserved = (acc.SpiritUnreserved ?? 0) + acc.Spirit;
@@ -1255,16 +1263,483 @@ export const M4_HANDLERS = {
   load: (p, ctx) => {
     const r = M3_HANDLERS.load(p, ctx);
     if (r.error) return r;
-    const text = ['xml', 'code', 'json'].map((k) => p[k]).find((v) => typeof v === 'string');
+    const text = ['xml', 'code', 'json', 'build'].map((k) => p[k]).find((v) => typeof v === 'string');
     const hit = ctx.state.exports?.get(text);
     if (hit) {
       const b = ctx.state.builds.get(r.build_id);
       const doc = cloneDoc(hit.doc);
       if ((ctx.opts.lossy ?? []).includes(hit.format)) doc.ext.items = {};
-      b.alloc = [...doc.alloc]; b.fulldps = [...doc.fulldps]; b.main = doc.main; b.ext = doc.ext; b.m3 = true;
+      b.alloc = [...doc.alloc]; b.fulldps = [...doc.fulldps]; b.main = doc.main; b.ext = doc.ext; b.m3 = true; b.p10 = !!doc.p10;
       return { ...buildInfo(b), diagnostics: [] };
     }
     return r;
+  },
+};
+
+// ---- Phase 10 fixtures (opt in with startMockServer({ phase10: true }); implies m4) ----------------
+
+/** Methods a Phase 10 server adds (realism, encyclopedia, combo, optimize). */
+export const PHASE10_METHODS = ['realism', 'encyclopedia', 'combo', 'optimize'];
+/** Features a Phase 10 server adds (matching pob2-sdk PHASE10_FEATURES). */
+export const PHASE10_FEATURES = [...M3_FEATURES, 'combo', 'optimize'];
+/** Export formats advertised by a Phase 10 server (adds `.build` alongside xml/code/json). */
+export const PHASE10_EXPORT_FORMATS = ['xml', 'code', 'json', 'build'];
+/** Authoring edit kinds accepted in Phase 10 sessions on top of M3. */
+const PHASE10_EDIT_KINDS = ['set_gem', 'add_custom_mod'];
+
+/** Apply one Phase 10 authoring edit (`set_gem` or `add_custom_mod`); returns an error object or null. */
+// @spec CAP-09#4, CAP-11#9
+function applyPhase10Edit(doc, e) {
+  const bad = (message) => ({ error: { code: 'bad_args', message, data: { diagnostic: 'session.bad_edit' } } });
+  if (e.kind === 'set_gem') {
+    if (!Number.isInteger(Number(e.group)) || Number(e.group) < 1) return bad('set_gem needs a 1-based group index');
+    doc.ext.gems.push({ group: Number(e.group), index: e.index ?? 1, gem: e.gem ?? '', level: e.level !== undefined ? Number(e.level) : undefined, quality: e.quality !== undefined ? Number(e.quality) : undefined, enabled: e.enabled });
+  } else if (e.kind === 'add_custom_mod') {
+    if (typeof e.text !== 'string' || !e.text.trim()) return bad('add_custom_mod needs non-empty mod text');
+    doc.ext.customMods.push(e.text.trim());
+  }
+  return null;
+}
+
+/** Phase 10 mock PoE2 0.5.5 Encyclopedia entries (pack-free mechanics reference + PoE1 trap checks). */
+export const PHASE10_ENCYCLOPEDIA = [
+  {
+    id: 'runic_ward',
+    title: 'Runic Ward (Kalguuran Remnants)',
+    category: 'defences',
+    status: 'Live',
+    patch: '0.5.5',
+    summary: 'Runic Ward absorbs incoming hit damage before Energy Shield and Life; unlike ES Recharge, Kalguuran Ward Remnants recover Ward directly during pack swarms without interruption.',
+    poe2_formula: 'WardAbsorb = min(HitDamage, CurrentWard); WardRemnantRecovery = GlobesPerSec * WardPerGlobe * Potency',
+    poe1_difference: 'PoE1 Ward breaks completely on a single hit and waits on a fixed 2s restoration cooldown; PoE2 0.5.5 Runic Ward integrates with Remnant globe recovery.',
+    engine_stats: ['Ward', 'WardRecoveryPerSec', 'WardOverflowCap'],
+    aliases: ['ward', 'kalguur', 'ward remnants'],
+    sources: ['PoE2 0.5.5 Patch Notes — Defences & Remnants'],
+    traps: [],
+  },
+  {
+    id: 'poison_es_bypass',
+    title: 'Poison & Chaos Damage vs Energy Shield',
+    category: 'ailments',
+    status: 'Live',
+    patch: '0.5.5',
+    summary: 'In PoE2, Poison bypasses Energy Shield 100% directly to Life, whereas non-poison Chaos hits and Chaos DoTs deal 2x damage to Energy Shield before reaching Life.',
+    poe2_formula: 'PoisonESBypass = 1.0; NonPoisonChaosESMult = 2.0',
+    poe1_difference: 'In PoE1 ALL Chaos damage bypasses Energy Shield; in PoE2 only Poison and Bleed bypass ES (non-poison Chaos hits ES at 2x).',
+    engine_stats: ['ChaosResist', 'EnergyShield', 'Life'],
+    aliases: ['chaos damage', 'chaos es', 'poison bypass'],
+    sources: ['PoE2 0.5.5 Core Mechanics — Energy Shield & Chaos'],
+    traps: [{
+      claim: 'All chaos damage bypasses Energy Shield',
+      match_all: ['chaos', 'bypass', 'energy shield'],
+      unless: ['poison', '2x'],
+      correction: 'In PoE2 0.5.5, non-poison Chaos damage does NOT bypass Energy Shield — it deals 2x damage to Energy Shield. Only Poison bypasses ES directly to Life.',
+    }],
+  },
+  {
+    id: 'flammability',
+    title: 'Flammability & Rolling Ignite Window',
+    category: 'ailments',
+    status: 'Redesigned',
+    patch: '0.5.5',
+    summary: 'Fire hits accumulate Flammability stacks over a 4-second rolling window; Ignite chance scales with accumulated Flammability rather than an isolated per-hit roll.',
+    poe2_formula: 'SteadyFlammability = min(100, PerHitFlammability * HitsIn4sWindow)',
+    poe1_difference: 'PoE1 rolled independent Chance to Ignite per hit; PoE2 0.5.5 uses a 4s rolling Flammability window.',
+    engine_stats: ['IgniteDPS', 'FlammabilityPct'],
+    aliases: ['ignite', 'burn', 'rolling window'],
+    sources: ['PoE2 0.5.5 Ailments Rework — Flammability'],
+    traps: [],
+  },
+  {
+    id: 'mana_remnants',
+    title: 'Mana & Life Remnants (Overflow Caps)',
+    category: 'resources',
+    status: 'Redesigned',
+    patch: '0.5.5',
+    summary: 'Remnant globes restore Mana, Life, or Runic Ward on pickup and can overflow resource pools up to their configured overflow cap, scaled by pickup efficiency and remnant potency.',
+    poe2_formula: 'RemnantRecovery = GlobesPerSec * BaseRestore * Potency * PickupEfficiency',
+    poe1_difference: 'Remnants and overflow caps are PoE2-native mechanics with no PoE1 equivalent.',
+    engine_stats: ['ManaRegenRecovery', 'LifeRegenRecovery', 'SustainableDPS'],
+    aliases: ['remnants', 'globes', 'meditate', 'overflow'],
+    sources: ['PoE2 0.5.5 Patch Notes — Remnant Skills'],
+    traps: [],
+  },
+  {
+    id: 'spell_suppression',
+    title: 'Spell Suppression',
+    category: 'defences',
+    status: 'PoE1Only',
+    patch: '0.5.5',
+    summary: 'Spell Suppression does not exist in Path of Exile 2. PoE2 Evasion applies to both attacks and spells (except red-flash slams), paired with Deflection for partial hit mitigation.',
+    poe2_formula: null,
+    poe1_difference: 'PoE1 capped 100% Spell Suppression halved all spell damage; PoE2 removed Spell Suppression in favour of universal Evasion + Deflection.',
+    engine_stats: ['Evasion', 'DeflectionChance'],
+    aliases: ['suppression', 'suppress'],
+    sources: ['PoE2 0.5.5 Mechanics FAQ — Removed PoE1 Defences'],
+    traps: [{
+      claim: 'Cap 100% Spell Suppression for bossing',
+      match_all: ['spell suppression'],
+      correction: 'Spell Suppression does NOT exist in PoE2 0.5.5. Use Evasion, Deflection, Block, and Guaranteed Max Hit planning instead.',
+    }],
+  },
+  {
+    id: 'swords_daggers',
+    title: 'Swords, Daggers & Traps',
+    category: 'items',
+    status: 'Coming1_0',
+    patch: '0.5.5',
+    summary: 'Swords, Daggers, and Traps are scheduled for a future milestone leading into PoE2 1.0 and are not yet live in patch 0.5.5.',
+    poe2_formula: null,
+    poe1_difference: 'Core weapon classes in PoE1; deferred to pre-1.0 / 1.0 in PoE2.',
+    engine_stats: [],
+    aliases: ['sword', 'dagger', 'traps'],
+    sources: ['PoE2 0.5.5 Roadmap — Weapon & Class Schedule'],
+    traps: [],
+  },
+];
+
+/** Build a deterministic CAP-08 §6.11 RealismResult from a target summary and params (fixture math only). */
+// @spec CAP-08#6.11, CAP-11#7.2
+function phase10Realism(t, p) {
+  const s = m2FullSummary(t);
+  const scenario = p.scenario ?? 'single-boss';
+  if (!['single-boss', 'boss-adds', 'pack-clear'].includes(scenario)) {
+    return { error: { code: 'bad_args', message: `unknown realism scenario ${scenario}` } };
+  }
+  const slamInterval = typeof p.slam_interval === 'number' && p.slam_interval > 0 ? p.slam_interval : 4;
+  const life = s.player.Life ?? 1503;
+  const es = s.player.EnergyShield ?? 451;
+  const dps = s.player.CombinedDPS ?? 575.6;
+  const isPack = scenario === 'pack-clear';
+  const isAdds = scenario === 'boss-adds';
+  const benchSlam = p.slam_raw ?? (slamInterval === 6 ? 18500 : 14000);
+  const physHit = s.player.PhysicalMaximumHitTaken ?? 3420;
+  const chaosHit = s.player.ChaosMaximumHitTaken ?? 1503;
+  const esInterrupted = isPack || isAdds;
+  const wardRec = isPack ? 145 : isAdds ? 90 : 40;
+  const oomNoFlask = isPack ? null : 11.4;
+  const oomBossFlask = isPack ? null : 28.6;
+  const sustainableDps = isPack ? dps : Number((dps * 0.84).toFixed(2));
+  const redFlags = [];
+  if (chaosHit < benchSlam) {
+    redFlags.push({ code: 'oneshot_vulnerable', severity: 'error', subject: 'RedFlashSlam', stat: 'ChaosMaximumHitTaken', value: chaosHit, limit: benchSlam, message: `Weakest guaranteed max hit (${chaosHit}) is below ${benchSlam} red-flash slam benchmark` });
+  }
+  if (esInterrupted) {
+    redFlags.push({ code: 'es_recharge_interrupted', severity: 'warning', subject: 'PackSwarm', stat: 'ESRecharge', value: 0, limit: 1, message: 'ES Recharge is interrupted under continuous pack hits; rely on Runic Ward or active recovery' });
+  }
+  if (oomNoFlask !== null) {
+    redFlags.push({ code: 'resource_deficit', severity: 'warning', subject: 'Mana', stat: 'TimeToOOM', value: oomNoFlask, limit: 30, message: `Mana runs dry in ${oomNoFlask}s without flasks (${oomBossFlask}s with boss flask reserve)` });
+  }
+  if (life < 1600) {
+    redFlags.push({ code: 'dot_collapse', severity: 'warning', subject: 'Poison', stat: 'PoisonTimeToDie', value: 2.35, limit: 4, message: 'Poison (100% ES bypass) depletes Life pool in 2.35s under benchmark DoT' });
+  }
+  return {
+    ...t.ident,
+    scenario,
+    slam_interval_s: slamInterval,
+    survival: {
+      red_flash_slam: {
+        guaranteed_max_hit: { physical: physHit, fire: s.player.FireMaximumHitTaken ?? 7810, cold: s.player.ColdMaximumHitTaken ?? 7810, lightning: s.player.LightningMaximumHitTaken ?? 7810, chaos: chaosHit },
+        deflected_max_hit: { physical: Math.round(physHit * 1.4), fire: Math.round((s.player.FireMaximumHitTaken ?? 7810) * 1.4), cold: Math.round((s.player.ColdMaximumHitTaken ?? 7810) * 1.4), lightning: Math.round((s.player.LightningMaximumHitTaken ?? 7810) * 1.4), chaos: Math.round(chaosHit * 1.4) },
+        weakest_type: 'chaos',
+        weakest_guaranteed_max_hit: chaosHit,
+        benchmark_slam_raw: benchSlam,
+        red_flash_margin: Number((chaosHit / benchSlam).toFixed(4)),
+        one_shot_risk: chaosHit < benchSlam,
+      },
+      pack_swarm: {
+        landed_hits_per_sec: isPack ? 4.2 : isAdds ? 1.8 : 0.4,
+        dt_damaging_hit_s: isPack ? 0.24 : isAdds ? 0.56 : 2.5,
+        es_recharge_active_in_swarm: !esInterrupted,
+        es_recharge_effective_per_sec: esInterrupted ? 0 : 182.5,
+        ward_recovery_per_sec: wardRec,
+        swarm_incoming_dps: isPack ? 1420 : isAdds ? 680 : 190,
+        swarm_active_recovery: isPack ? 520 : isAdds ? 410 : 360,
+        swarm_net_sustain: isPack ? -900 : isAdds ? -270 : 170,
+        swarm_time_to_die_s: isPack ? 2.17 : isAdds ? 7.23 : null,
+        spike_1s_damage: isPack ? 2640 : isAdds ? 1290 : 480,
+        swarm_roller_coaster_risk: isPack,
+      },
+      sustained_dot: {
+        ele_ground: { effective_pool: life + es, active_recovery_per_sec: 215, taken_multiplier: 1, max_survivable_raw_dps: 860, benchmark_raw_dps: 1200, benchmark_taken_dps: 300, time_to_die_s: 22.9 },
+        non_poison_chaos: { effective_pool: life + Math.round(es / 2), active_recovery_per_sec: 165, taken_multiplier: 2, max_survivable_raw_dps: 420, benchmark_raw_dps: 750, benchmark_taken_dps: 600, time_to_die_s: 3.97 },
+        poison: { effective_pool: life, active_recovery_per_sec: 95, taken_multiplier: 1, max_survivable_raw_dps: 190, benchmark_raw_dps: 735, benchmark_taken_dps: 735, time_to_die_s: 2.35 },
+        bleed_standard: { effective_pool: life, active_recovery_per_sec: 95, taken_multiplier: 1, max_survivable_raw_dps: 240, benchmark_raw_dps: 450, benchmark_taken_dps: 450, time_to_die_s: 4.23 },
+        bleed_aggravated: { effective_pool: life, active_recovery_per_sec: 95, taken_multiplier: 2, max_survivable_raw_dps: 120, benchmark_raw_dps: 450, benchmark_taken_dps: 900, time_to_die_s: 1.87 },
+        weakest_channel: 'bleed_aggravated',
+        weakest_time_to_die_s: 1.87,
+      },
+      pinnacle_boss_cycle: {
+        slam_interval_s: slamInterval,
+        slam_raw_damage: benchSlam,
+        boss_cycle_stable: slamInterval >= 6 && life >= 1500,
+        slam_recovery_time_s: slamInterval >= 6 ? 4.8 : 5.4,
+        survivable_slams_in_row: slamInterval >= 6 ? 4 : 1,
+        life_before_slam2_pct: slamInterval >= 6 ? 96.5 : 74.2,
+        es_before_slam2_pct: slamInterval >= 6 ? 88 : 42.5,
+        ward_before_slam2_pct: 100,
+        es_recharge_interrupted_by_boss: slamInterval <= 4,
+      },
+    },
+    resources: {
+      mana_cost_per_sec: 184.5,
+      mana_recovery_per_sec: isPack ? 210.25 : 138.25,
+      net_mana_rate: isPack ? 25.75 : -46.25,
+      life_cost_per_sec: 0,
+      life_recovery_per_sec: 112.5,
+      net_life_rate: 112.5,
+      mana_flask_sustained_per_sec: 64,
+      life_flask_sustained_per_sec: 140,
+      boss_mana_flask_reserve: 800,
+      boss_life_flask_reserve: 1200,
+      time_to_oom_no_flask_s: oomNoFlask,
+      time_to_oom_with_boss_flasks_s: oomBossFlask,
+      mana_duty_cycle: isPack ? 1 : 0.84,
+      life_duty_cycle: 1,
+      peak_dps: dps,
+      sustainable_dps: sustainableDps,
+      unusable_skill: false,
+      remnants: {
+        pickup_efficiency: isPack ? 0.85 : 0.6,
+        potency_multiplier: 1.25,
+        mana_remnants_active: true,
+        mana_remnants_globes_per_sec: isPack ? 1.8 : 0.5,
+        mana_remnants_recovery_per_sec: isPack ? 72 : 20,
+        life_remnants_active: false,
+        life_remnants_globes_per_sec: 0,
+        life_remnants_recovery_per_sec: 0,
+        kalguur_ward_remnants_active: true,
+        kalguur_globes_per_sec: isPack ? 1.4 : 0.4,
+        kalguur_ward_recovery_per_sec: wardRec,
+        meditate_es_overflow_active: true,
+        mana_overflow_cap: 1580,
+        life_overflow_cap: life,
+        ward_overflow_cap: 650,
+        es_overflow_cap: Math.round(es * 2),
+      },
+    },
+    geometry: {
+      scenario,
+      geometry: { shotgun_mode: 'overlap', proj_count: 5, split_count: 0, fork_count: 1, fork_dmg_mult: 1, chain_count: 2, terrain_ricochet_chance: 0.25, payload_double_chance: 0, aoe_radius_m: 2.8, cascade_count: 0, bell_echo_active: false, flame_wall_pass_through: true },
+      hits_per_use_single_boss: 1.75,
+      hits_per_use_pack_clear: 3.4,
+      hits_per_use_scenario: isPack ? 3.4 : isAdds ? 2.3 : 1.75,
+      base_combined_dps: dps,
+      single_boss_dps: Number((dps * 1.75).toFixed(2)),
+      pack_clear_dps: Number((dps * 3.4).toFixed(2)),
+      scenario_dps: Number((dps * (isPack ? 3.4 : isAdds ? 2.3 : 1.75)).toFixed(2)),
+      flammability: {
+        per_hit_flammability_pct: 22.5,
+        rolling_window_s: 4,
+        hits_in_window: isPack ? 8 : 5,
+        steady_state_flammability_pct: 100,
+        expected_hits_to_ignite: 4.44,
+        time_to_ignite_s: 1.92,
+        fight_window_ignite_uptime: 0.91,
+        nonhit_ignite_time_s: null,
+      },
+      light_stun: {
+        raw_chance_pct: 18.5,
+        effective_chance_pct: 18.5,
+        melee_bonus_applied: false,
+        physical_bonus_applied: false,
+        duration_ms: 350,
+      },
+      poise_escalation_stacks: isPack ? 3 : 1,
+      applied_chill_slow_pct: 18,
+      shock_magnitude_pct: 20,
+      shock_steady_uptime: 0.86,
+      poison_time_to_max_stacks_s: 2.1,
+      bleed_time_to_strip_es_s: null,
+    },
+    red_flags: redFlags,
+    diagnostics: [],
+  };
+}
+
+/** Phase 10 encyclopedia handler (search / topic / check_trap). */
+// @spec CAP-11#7.2
+function phase10Encyclopedia(p) {
+  const norm = (x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (p.topic) {
+    const want = norm(p.topic);
+    const entry = PHASE10_ENCYCLOPEDIA.find((e) => norm(e.id) === want || norm(e.title) === want);
+    if (!entry) {
+      return { error: { code: 'not_found', message: `unknown topic ${p.topic}`, data: { suggestions: PHASE10_ENCYCLOPEDIA.map((e) => e.id) } } };
+    }
+    return { mode: 'topic', patch: '0.5.5', verified: '2026-11-29', query: p.topic, entry };
+  }
+  if (p.check_trap) {
+    const text = String(p.check_trap).toLowerCase();
+    const traps = [];
+    for (const e of PHASE10_ENCYCLOPEDIA) {
+      for (const tr of e.traps ?? []) {
+        const hit = tr.match_all.every((w) => text.includes(w.toLowerCase()));
+        const exempt = (tr.unless ?? []).some((w) => text.includes(w.toLowerCase()));
+        if (hit && !exempt) {
+          traps.push({
+            term: tr.match_all.join(' '), id: e.id, title: e.title, status: e.status, patch: e.patch,
+            matched: 'claim', claim: tr.claim, correction: tr.correction, message: `${e.title}: ${tr.correction}`,
+            engine_stats: e.engine_stats, citations: e.sources.map((src) => `[PoE2 ${e.patch}] ${src}`),
+          });
+        }
+      }
+      if (e.status === 'PoE1Only' && !traps.some((x) => x.id === e.id)) {
+        const hitAlias = [e.title, ...e.aliases].some((a) => text.includes(a.toLowerCase()));
+        if (hitAlias) {
+          traps.push({
+            term: e.title, id: e.id, title: e.title, status: e.status, patch: e.patch,
+            matched: 'poe1_term', claim: null, correction: e.summary, message: `${e.title} is PoE1-only. ${e.summary}`,
+            engine_stats: e.engine_stats, citations: e.sources.map((src) => `[PoE2 ${e.patch}] ${src}`),
+          });
+        }
+      }
+    }
+    return { mode: 'check_trap', patch: '0.5.5', verified: '2026-11-29', query: p.check_trap, traps, ok: traps.length === 0 };
+  }
+  const statusMap = { live: 'Live', redesigned: 'Redesigned', redesign: 'Redesigned', '10': 'Coming1_0', coming: 'Coming1_0', coming10: 'Coming1_0', poe1only: 'PoE1Only', poe1: 'PoE1Only', unconfirmed: 'Unconfirmed' };
+  const wantStatus = p.status ? statusMap[norm(p.status)] ?? p.status : null;
+  const wantCat = p.category ? p.category.toLowerCase() : null;
+  const q = String(p.query ?? '').trim().toLowerCase();
+  const hits = [];
+  for (const e of PHASE10_ENCYCLOPEDIA) {
+    if (wantStatus && e.status !== wantStatus) continue;
+    if (wantCat && e.category.toLowerCase() !== wantCat) continue;
+    let match_kind = 'Text';
+    if (q) {
+      const titleL = e.title.toLowerCase();
+      const idL = e.id.toLowerCase();
+      const hay = `${e.id} ${e.title} ${e.category} ${e.summary} ${e.aliases.join(' ')} ${e.engine_stats.join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+      if (idL === q || titleL === q) match_kind = 'Exact';
+      else if (titleL.startsWith(q) || idL.startsWith(q)) match_kind = 'Prefix';
+      else if (e.aliases.some((a) => a.toLowerCase().includes(q))) match_kind = 'Keyword';
+    }
+    hits.push({
+      id: e.id, title: e.title, category: e.category, status: e.status, patch: e.patch,
+      match_kind, summary: e.summary, engine_stats: e.engine_stats,
+      citations: e.sources.map((src) => `[PoE2 ${e.patch}] ${src}`),
+    });
+  }
+  const limit = p.limit === 0 ? hits.length : (p.limit ?? 20);
+  return { mode: 'search', patch: '0.5.5', verified: '2026-11-29', query: p.query ?? '', results: hits.slice(0, limit), total: hits.length };
+}
+
+/** Phase 10 Combo / APL mock handler. */
+// @spec CAP-11#7.2
+function phase10Combo(t, p) {
+  const s = m2FullSummary(t);
+  const base = s.player.CombinedDPS ?? 575.6;
+  const customApl = typeof p.apl === 'string' && p.apl.trim() ? p.apl.trim() : null;
+  const aplLines = customApl ? customApl.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
+  const mult = customApl ? 1.18 : 1.0;
+  const sustained = Number((base * 2.15 * mult).toFixed(2));
+  const burst = Number((sustained * 1.42).toFixed(2));
+  return {
+    ...t.ident,
+    mode: customApl ? 'apl' : 'auto',
+    apl: customApl ?? 'cast Flame Wall if !buff.flame_wall\ncast Frost Bomb if cooldown.ready\ncast Spark',
+    apl_steps: aplLines.length || 3,
+    sustained_dps: sustained,
+    burst_dps: burst,
+    duration_s: p.duration_s ?? 12,
+    edges: [
+      { producer: 'Flame Wall', consumer: 'Spark', resource: 'Fire Projectile Infusion', effect: '+34% Added Fire Damage', uptime_pct: 92.5 },
+      { producer: 'Frost Bomb', consumer: 'Spark', resource: 'Cold Exposure', effect: '-20% Enemy Elemental Resistance', uptime_pct: 84 },
+      { producer: 'Orb of Storms', consumer: 'Lightning Conduit', resource: 'Shock', effect: 'Consumes Shock for 100% More Hit Damage', uptime_pct: 78.5 },
+    ],
+    attribution: [
+      { skill: 'Spark', role: 'consumer', direct_dps: Number((sustained * 0.62).toFixed(2)), enabled_dps: Number((sustained * 0.04).toFixed(2)), total_contribution_dps: Number((sustained * 0.66).toFixed(2)), action_share_pct: 68.5, casts_per_sec: 2.85 },
+      { skill: 'Flame Wall', role: 'producer', direct_dps: Number((sustained * 0.08).toFixed(2)), enabled_dps: Number((sustained * 0.21).toFixed(2)), total_contribution_dps: Number((sustained * 0.29).toFixed(2)), action_share_pct: 16.5, casts_per_sec: 0.42 },
+      { skill: 'Frost Bomb', role: 'producer', direct_dps: Number((sustained * 0.06).toFixed(2)), enabled_dps: Number((sustained * 0.14).toFixed(2)), total_contribution_dps: Number((sustained * 0.20).toFixed(2)), action_share_pct: 15, casts_per_sec: 0.35 },
+    ],
+    diagnostics: [],
+  };
+}
+
+/** Phase 10 Optimizer mock handler (`five_link` support optimizer & `respec` K-point passive respec). */
+// @spec CAP-11#7.2
+function phase10Optimize(t, p) {
+  const kind = p.kind ?? 'links';
+  const stat = p.stat ?? 'CombinedDPS';
+  const group = p.group ?? t.doc.main;
+  if (kind === 'links' || kind === 'five_link') {
+    const rows = [
+      {
+        rank: 1, id: '5l-1', label: 'Elemental Focus + Magnified Effect', summary: 'Optimal 5-link spell DPS pair (+590.75 DPS)',
+        value: 590.75, pct: 102.63, points_changed: 0,
+        edits: [{ kind: 'add_support', group, gem: 'Elemental Focus' }, { kind: 'add_support', group, gem: 'Magnified Effect' }],
+        red_flags: [],
+      },
+      {
+        rank: 2, id: '5l-2', label: 'Elemental Focus + Grim Feast', summary: 'High DPS + Spirit reservation cost (-30 Spirit)',
+        value: 475.5, pct: 82.61, points_changed: 0,
+        edits: [{ kind: 'add_support', group, gem: 'Elemental Focus' }, { kind: 'add_support', group, gem: 'Grim Feast' }],
+        red_flags: [{ code: 'spirit_over_reserved', severity: 'error', subject: 'Spirit', stat: 'SpiritUnreserved', value: -5, limit: 0, message: 'Spirit over-reserved by 5' }],
+      },
+    ];
+    return { ...t.ident, kind, stat, budget: null, candidates: 6, evals: 6, rows: rows.slice(0, p.limit ?? rows.length), diagnostics: [] };
+  }
+  if (kind === 'respec') {
+    const rawPts = p.points ?? p.budget;
+    const budget = Number.isInteger(rawPts) && rawPts >= 1 ? rawPts : 3;
+    const rows = [
+      {
+        rank: 1, id: 'respec-1', label: `Swap node 11 → node 13 (+14) [${budget}pt budget]`, summary: 'Reallocate 1 weak travel node into Energy Shield + Arcane cluster',
+        value: 310.25, pct: 8.42, points_changed: Math.min(budget, 2),
+        edits: [{ kind: 'add_nodes', ids: [13], mode: 0 }],
+        red_flags: [],
+      },
+      {
+        rank: 2, id: 'respec-2', label: `Add node 18 [${budget}pt budget]`, summary: 'Cast speed & spell damage branch',
+        value: 60.25, pct: 10.47, points_changed: 1,
+        edits: [{ kind: 'add_nodes', ids: [18], mode: 0 }],
+        red_flags: [],
+      },
+    ];
+    return { ...t.ident, kind, stat, budget, candidates: 12, evals: 12, rows: rows.slice(0, p.limit ?? rows.length), diagnostics: [] };
+  }
+  return { error: { code: 'bad_args', message: `unknown optimize kind ${kind}` } };
+}
+
+/** Phase 10 method overrides (`realism`, `encyclopedia`, `combo`, `optimize`, `.build` export, authoring edits). */
+export const PHASE10_HANDLERS = {
+  load: (p, ctx) => {
+    const r = M4_HANDLERS.load(p, ctx);
+    if (!r.error) ctx.state.builds.get(r.build_id).p10 = true;
+    return r;
+  },
+  export: (p, ctx) => {
+    if (p.format === 'build') {
+      const t = target(p, ctx);
+      if (t.error) return t;
+      if (!ctx.state.exports) ctx.state.exports = new Map();
+      const tag = `p10b${ctx.state.exports.size + 1}`;
+      const build = JSON.stringify({
+        schema: 'pob2-build/1',
+        character: { class: 'Witch', ascendancy: 'Lich', level: 97 },
+        passives: { hashes: allocatedIds(t.doc) },
+        skills: { mainSocketGroup: t.doc.main, fullDPS: [...t.doc.fulldps].sort((a, b) => a - b) },
+        customMods: t.doc.ext.customMods ?? [],
+        mock: tag,
+      }, null, 2);
+      ctx.state.exports.set(build, { doc: cloneDoc(t.doc), format: 'build' });
+      return { ...t.ident, format: 'build', build };
+    }
+    return M4_HANDLERS.export(p, ctx);
+  },
+  realism: (p, ctx) => {
+    const t = target(p, ctx);
+    return t.error ? t : phase10Realism(t, p);
+  },
+  encyclopedia: (p) => phase10Encyclopedia(p),
+  combo: (p, ctx) => {
+    const t = target(p, ctx);
+    return t.error ? t : phase10Combo(t, p);
+  },
+  optimize: (p, ctx) => {
+    const t = target(p, ctx);
+    return t.error ? t : phase10Optimize(t, p);
   },
 };
 
@@ -1286,15 +1761,21 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
+  if (opts.phase10) {
+    opts = {
+      ...opts, m4: true,
+      capabilities: { export_formats: PHASE10_EXPORT_FORMATS, load_formats: PHASE10_EXPORT_FORMATS, ...(opts.capabilities ?? {}) },
+    };
+  }
   if (opts.m4) opts = { ...opts, m3: true, capabilities: { export_formats: M4_EXPORT_FORMATS, ...(opts.capabilities ?? {}) } };
   if (opts.m3) { opts = { ...opts, m2full: true }; state.subs = []; state.cancelled = new Map(); state.cancels = []; }
   if (opts.m2full) opts = { ...opts, m2: true };
   if (opts.m1 || opts.m2) {
-    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.m2full ? M2_FULL_METHODS : []), ...(opts.m3 ? M3_METHODS : []), ...(opts.extraMethods ?? [])];
-    opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.m3 ? M3_FEATURES : opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
+    const extra = [...M1_METHODS, ...(opts.m2 ? M2_METHODS : []), ...(opts.m2full ? M2_FULL_METHODS : []), ...(opts.m3 ? M3_METHODS : []), ...(opts.phase10 ? PHASE10_METHODS : []), ...(opts.extraMethods ?? [])];
+    opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.phase10 ? PHASE10_FEATURES : opts.m3 ? M3_FEATURES : opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
   }
   const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}),
-    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.m4 ? M4_HANDLERS : {}), ...(opts.handlers ?? {}) };
+    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.m4 ? M4_HANDLERS : {}), ...(opts.phase10 ? PHASE10_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -1427,8 +1908,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     m2full: process.argv.includes('--m2full'),
     m3: process.argv.includes('--m3'),
     m4: process.argv.includes('--m4'),
-    report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : process.argv.includes('--m4') ? M4_REPORT : undefined,
-    fixtures: fixtures ?? (process.argv.includes('--m4') ? M4_FIXTURES : undefined),
+    phase10: process.argv.includes('--phase10'),
+    report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : (process.argv.includes('--m4') || process.argv.includes('--phase10')) ? M4_REPORT : undefined,
+    fixtures: fixtures ?? ((process.argv.includes('--m4') || process.argv.includes('--phase10')) ? M4_FIXTURES : undefined),
   });
   process.stderr.write(JSON.stringify({ ready: true, transport: 'loopback-http', token: srv.token, url: `${srv.url}/#token=${srv.token}` }) + '\n');
 }

@@ -13,7 +13,7 @@ export const PARITY_SCHEMA = 'pob2-parity/1';
 /** Optional features a server may advertise in `capabilities.features` (CAP-11 §5.2). */
 export const KNOWN_FEATURES = Object.freeze([
   'breakdown', 'tree_layout', 'edit_session', 'hover_delta', 'heatmap',
-  'nodepower', 'upgrade', 'subscribe', 'export',
+  'nodepower', 'upgrade', 'subscribe', 'export', 'combo', 'optimize',
 ]);
 
 /** Method → feature that must be advertised before the SDK will send it. */
@@ -35,6 +35,8 @@ export const METHOD_FEATURES = Object.freeze({
   session_redo: 'edit_session',
   session_diff: 'edit_session',
   session_commit: 'edit_session',
+  combo: 'combo',
+  optimize: 'optimize',
 });
 
 /** Methods whose response publishes a new build Snapshot or session revision (CAP-11 §7.3). */
@@ -842,22 +844,58 @@ export class Pob2Client {
    * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
    */
   // @spec CAP-08#6.11, CAP-11#7.2
-  realism(params, opts, extraOpts) {
-    const a = typeof params === 'string'
-      ? buildArgs(params, opts, extraOpts)
-      : buildArgs(undefined, params, opts);
+  realism(build, params, opts) {
+    const a = buildArgs(build, params, opts);
     const p = a.params;
     const fail = (message, data) => Promise.reject(new Pob2Error('bad_args', message, { method: 'realism', data }));
-    if (p.pack_size !== undefined && !(Number.isInteger(p.pack_size) && p.pack_size >= 1)) {
+    if (p.scenario !== undefined && p.scenario !== null && !REALISM_SCENARIOS.includes(p.scenario)) {
+      return fail(`realism: scenario must be one of ${REALISM_SCENARIOS.join(', ')}, got ${JSON.stringify(p.scenario)}`, { scenario: p.scenario });
+    }
+    if (p.pack_size !== undefined && p.pack_size !== null && !(Number.isInteger(p.pack_size) && p.pack_size >= 1)) {
       return fail(`realism: pack_size must be an integer >= 1, got ${JSON.stringify(p.pack_size)}`, { pack_size: p.pack_size });
     }
-    if (p.slam_interval !== undefined && !(typeof p.slam_interval === 'number' && Number.isFinite(p.slam_interval) && p.slam_interval > 0)) {
+    if (p.slam_interval !== undefined && p.slam_interval !== null && !(typeof p.slam_interval === 'number' && Number.isFinite(p.slam_interval) && p.slam_interval > 0)) {
       return fail(`realism: slam_interval must be a positive finite number, got ${JSON.stringify(p.slam_interval)}`, { slam_interval: p.slam_interval });
     }
-    if (p.slam_raw !== undefined && !(typeof p.slam_raw === 'number' && Number.isFinite(p.slam_raw) && p.slam_raw > 0)) {
+    if (p.slam_raw !== undefined && p.slam_raw !== null && !(typeof p.slam_raw === 'number' && Number.isFinite(p.slam_raw) && p.slam_raw > 0)) {
       return fail(`realism: slam_raw must be a positive finite number, got ${JSON.stringify(p.slam_raw)}`, { slam_raw: p.slam_raw });
     }
     return this.call('realism', p, a.opts);
+  }
+  /**
+   * `combo` (feature `combo`, CAP-08 §6.10): Auto-Combo Producer → Consumer graph and APL timeline
+   * returning SustainedRotationDPS, BurstWindowDPS, and per-skill Direct vs Enabled DPS attribution.
+   * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
+   */
+  // @spec CAP-08#6.10, CAP-11#7.2
+  combo(build, params, opts) {
+    const a = buildArgs(build, params, opts);
+    if (a.params.apl !== undefined && a.params.apl !== null && typeof a.params.apl !== 'string' && !Array.isArray(a.params.apl)) {
+      return Promise.reject(new Pob2Error('bad_args', 'combo: apl must be a DSL string or AplRule[]', { method: 'combo', data: { apl: a.params.apl } }));
+    }
+    return this.call('combo', a.params, a.opts);
+  }
+  /**
+   * `optimize` (feature `optimize`, CAP-09 §14): support-gem links optimizer (`kind: "links"`) or
+   * K-point passive respec optimizer (`kind: "respec"`), returning CAP-09 edits, deltas, and red flags.
+   */
+  // @spec CAP-09#14, CAP-11#7.2
+  optimize(params = {}, opts) {
+    if (!isPlainObject(params)) {
+      return Promise.reject(new Pob2Error('bad_args', 'optimize needs a params object', { method: 'optimize', data: { params } }));
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) p[k] = v;
+    if (p.points !== undefined && !(Number.isInteger(p.points) && p.points >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `optimize: points must be an integer >= 1, got ${JSON.stringify(p.points)}`, { method: 'optimize', data: { points: p.points } }));
+    }
+    if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `optimize: budget must be an integer >= 1, got ${JSON.stringify(p.budget)}`, { method: 'optimize', data: { budget: p.budget } }));
+    }
+    if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `optimize: limit must be an integer >= 1, got ${JSON.stringify(p.limit)}`, { method: 'optimize', data: { limit: p.limit } }));
+    }
+    return this.call('optimize', p, opts);
   }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
@@ -1390,6 +1428,9 @@ export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
 /** `encyclopedia` `status` filters the server accepts (case-insensitive; `coming` / `poe1` are aliases). */
 // (compared case-insensitively ignoring punctuation, like the server's `Status::from_str`.)
 export const ENCYCLOPEDIA_STATUSES = Object.freeze(['live', 'redesigned', 'redesign', '1.0', 'coming', 'coming1_0', 'poe1-only', 'poe1', 'unconfirmed']);
+
+/** `realism` combat scenarios (CAP-08 §6.11). */
+export const REALISM_SCENARIOS = Object.freeze(['single-boss', 'boss-adds', 'pack-clear']);
 
 export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
 

@@ -509,6 +509,8 @@ export type Edit =
   | { kind: 'replace_rune'; slot: string; /** 1-based rune socket index (default 1; values < 1 are rejected with `bad_args`). */ index?: number; rune: string }
   | { kind: 'grant_passive'; notable: string }
   | { kind: 'add_support'; group?: number; gem: string }
+  | { kind: 'set_gem'; group?: number; index?: number; gem?: string; level?: number; quality?: number; enabled?: boolean }
+  | { kind: 'add_custom_mod'; text: string }
   | { kind: string; [key: string]: unknown };
 
 /** `session_open` result. */
@@ -545,17 +547,6 @@ export declare function makeEdit<K extends string>(kind: K, fields?: Record<stri
 
 /** Wire params that read the committed build or an edit-session revision. */
 export interface ReadTarget { build?: string; session?: string; revision?: number }
-
-/** One APL rule (structured form); exactly one of `cast` / `swap` / `wait`. */
-export interface AplRule { cast?: string; swap?: 1 | 2; wait?: number; if?: string; gain?: Record<string, number>; spend?: Record<string, number>; }
-/** `combo` params (CAP-08 §6.10). `apl`: DSL text or structured rules. */
-export interface ComboParams { build?: string; session?: string; revision?: number; apl?: string | AplRule[]; window?: number; burst_window?: number; prebuff?: boolean; ammo_switch?: boolean; edits?: Edit[]; timeline?: boolean; [k: string]: unknown; }
-/** `combo` result: SustainedRotationDPS (`sustained_dps`), BurstWindowDPS (`burst_dps`), skills, states, graph, APL, timeline. */
-export interface ComboResult extends ResultBase { window: number; burst_window: number; sustained_dps: number; burst_dps: number; burst_start: number; static_full_dps: number; continuous_dps: number; skills: Array<Record<string, unknown>>; states: Array<Record<string, unknown>>; graph: { nodes: Array<Record<string, unknown>>; edges: Array<{ from: string; to: string; kind: string; dps: number }> }; apl_source: 'auto' | 'custom'; apl: AplRule[]; apl_text: string; timeline: Array<{ t: number; action: string; skill?: string; duration: number }>; memo: Record<string, unknown>; whatif?: { edits: Edit[]; after: Record<string, unknown>; delta_sustained: number; delta_burst: number; delta_static: number }; }
-/** `optimize` params (CAP-09 §14). */
-export interface OptimizeParams { kind: 'links' | 'respec'; build?: string; session?: string; revision?: number; group?: number; points?: number; stat?: string; beam?: number; top?: number; gate?: boolean; [k: string]: unknown; }
-/** `optimize` result. */
-export interface OptimizeResult extends ResultBase { kind: 'links' | 'respec'; stat: string; before: number; after: number; delta: number; improved: boolean; edits: Edit[]; red_flags: RedFlag[]; evaluated: number; links?: Record<string, unknown>; respec?: Record<string, unknown>; }
 
 /** `whatif` params (CAP-11 §7.2; CAP-09 `whatif(snapshot, overlay, stats, opts)`). */
 export interface WhatifParams extends ReadTarget {
@@ -799,9 +790,12 @@ export interface EncyclopediaResult extends ResultBase {
   results?: EncyclopediaHit[]; total?: number; entry?: EncyclopediaEntry; traps?: TrapWarning[]; ok?: boolean;
 }
 export declare const ENCYCLOPEDIA_STATUSES: readonly string[];
+export declare const REALISM_SCENARIOS: readonly ['single-boss', 'boss-adds', 'pack-clear'];
+
+// ---- Phase 10: PoE2 Realism (CAP-08 §6.11), Combo / APL & Optimizers ----
 
 /** Phase 10 PoE2-Native Realism Layer target topology (`CAP-08 §6.11`). */
-export type RealismScenario = 'single-boss' | 'boss-adds' | 'pack-clear' | (string & {});
+export type RealismScenario = 'single-boss' | 'boss-adds' | 'pack-clear';
 
 /** `realism` RPC params (`CAP-08 §6.11`, `CAP-11 §7.2`). */
 export interface RealismParams extends ReadTarget {
@@ -820,20 +814,258 @@ export interface RealismParams extends ReadTarget {
   [key: string]: unknown;
 }
 
+export interface RealismDamageTypes {
+  physical: number;
+  fire: number;
+  cold: number;
+  lightning: number;
+  chaos: number;
+}
+
+export interface RealismDotChannel {
+  effective_pool: number;
+  active_recovery_per_sec: number;
+  taken_multiplier: number;
+  max_survivable_raw_dps: number;
+  benchmark_raw_dps: number;
+  benchmark_taken_dps: number;
+  time_to_die_s: number | null;
+}
+
 /** `realism` RPC result (`CAP-08 §6.11`, `CAP-11 §7.2`). */
 export interface RealismResult extends ResultBase, BuildIdentity {
-  scenario: string;
+  scenario: RealismScenario;
   slam_interval_s: number;
-  /** 4-Profile PoE2 Survival Matrix (`red_flash_slam`, `pack_swarm`, `sustained_dot`, `pinnacle_boss_cycle`). */
-  survival: Record<string, unknown>;
-  /** Resource Economy & verified 0.5.5 Remnants (`net_mana_rate`, `time_to_oom_*`, `sustainable_dps`, `remnants`). */
-  resources: Record<string, unknown>;
-  /** Hit Geometry & Cumulative Ailments (`flammability`, `light_stun`, poise escalation cycles, `bleed_time_to_strip_es_s`). */
-  geometry: Record<string, unknown>;
-  /** Realism-layer Red Flags (`resource_deficit`, `oneshot_vulnerable`, `es_recharge_interrupted`, `dot_collapse`). */
+  survival: {
+    red_flash_slam: {
+      guaranteed_max_hit: RealismDamageTypes;
+      deflected_max_hit: RealismDamageTypes;
+      weakest_type: string;
+      weakest_guaranteed_max_hit: number;
+      benchmark_slam_raw: number;
+      red_flash_margin: number;
+      one_shot_risk: boolean;
+    };
+    pack_swarm: {
+      landed_hits_per_sec: number;
+      dt_damaging_hit_s: number;
+      es_recharge_active_in_swarm: boolean;
+      es_recharge_effective_per_sec: number;
+      ward_recovery_per_sec: number;
+      swarm_incoming_dps: number;
+      swarm_active_recovery: number;
+      swarm_net_sustain: number;
+      swarm_time_to_die_s: number | null;
+      spike_1s_damage: number;
+      swarm_roller_coaster_risk: boolean;
+    };
+    sustained_dot: {
+      ele_ground: RealismDotChannel;
+      non_poison_chaos: RealismDotChannel;
+      poison: RealismDotChannel;
+      bleed_standard: RealismDotChannel;
+      bleed_aggravated: RealismDotChannel;
+      weakest_channel: string;
+      weakest_time_to_die_s: number | null;
+    };
+    pinnacle_boss_cycle: {
+      slam_interval_s: number;
+      slam_raw_damage: number;
+      boss_cycle_stable: boolean;
+      slam_recovery_time_s: number | null;
+      survivable_slams_in_row: number;
+      life_before_slam2_pct: number;
+      es_before_slam2_pct: number;
+      ward_before_slam2_pct: number;
+      es_recharge_interrupted_by_boss: boolean;
+    };
+  };
+  resources: {
+    mana_cost_per_sec: number;
+    mana_recovery_per_sec: number;
+    net_mana_rate: number;
+    life_cost_per_sec: number;
+    life_recovery_per_sec: number;
+    net_life_rate: number;
+    mana_flask_sustained_per_sec: number;
+    life_flask_sustained_per_sec: number;
+    boss_mana_flask_reserve: number;
+    boss_life_flask_reserve: number;
+    time_to_oom_no_flask_s: number | null;
+    time_to_oom_with_boss_flasks_s: number | null;
+    mana_duty_cycle: number;
+    life_duty_cycle: number;
+    peak_dps: number;
+    sustainable_dps: number;
+    unusable_skill: boolean;
+    remnants: {
+      pickup_efficiency: number;
+      potency_multiplier: number;
+      mana_remnants_active: boolean;
+      mana_remnants_globes_per_sec: number;
+      mana_remnants_recovery_per_sec: number;
+      life_remnants_active: boolean;
+      life_remnants_globes_per_sec: number;
+      life_remnants_recovery_per_sec: number;
+      kalguur_ward_remnants_active: boolean;
+      kalguur_globes_per_sec: number;
+      kalguur_ward_recovery_per_sec: number;
+      meditate_es_overflow_active: boolean;
+      mana_overflow_cap: number;
+      life_overflow_cap: number;
+      ward_overflow_cap: number;
+      es_overflow_cap: number;
+    };
+  };
+  geometry: {
+    scenario: RealismScenario;
+    geometry: Record<string, unknown>;
+    hits_per_use_single_boss: number;
+    hits_per_use_pack_clear: number;
+    hits_per_use_scenario: number;
+    base_combined_dps: number;
+    single_boss_dps: number;
+    pack_clear_dps: number;
+    scenario_dps: number;
+    flammability: {
+      per_hit_flammability_pct: number;
+      rolling_window_s: number;
+      hits_in_window: number;
+      steady_state_flammability_pct: number;
+      expected_hits_to_ignite: number | null;
+      time_to_ignite_s: number | null;
+      fight_window_ignite_uptime: number;
+      nonhit_ignite_time_s: number | null;
+    };
+    light_stun: {
+      raw_chance_pct: number;
+      effective_chance_pct: number;
+      melee_bonus_applied: boolean;
+      physical_bonus_applied: boolean;
+      duration_ms: number;
+    };
+    [key: string]: unknown;
+  };
   red_flags: RedFlag[];
 }
 
+/** One APL rule (structured form); exactly one of `cast` / `swap` / `wait`. */
+export interface AplRule {
+  cast?: string;
+  swap?: 1 | 2;
+  wait?: number;
+  if?: string;
+  gain?: Record<string, number>;
+  spend?: Record<string, number>;
+}
+
+/** `combo` params (CAP-08 §6.10). `apl`: DSL text or structured rules. */
+export interface ComboParams extends ReadTarget {
+  apl?: string | AplRule[];
+  window?: number;
+  burst_window?: number;
+  prebuff?: boolean;
+  ammo_switch?: boolean;
+  edits?: Edit[];
+  timeline?: boolean;
+  scenario?: RealismScenario;
+  duration_s?: number;
+  [key: string]: unknown;
+}
+
+export interface ComboGraphEdge {
+  from: string;
+  to: string;
+  kind: string;
+  dps: number;
+}
+
+export interface ComboEdge {
+  producer: string;
+  consumer: string;
+  resource: string;
+  effect?: string;
+  uptime_pct?: number | null;
+}
+
+export interface ComboSkillAttribution {
+  skill: string;
+  role?: 'producer' | 'consumer' | 'buff' | 'trigger' | (string & {});
+  direct_dps: number | null;
+  enabled_dps: number | null;
+  total_contribution_dps?: number | null;
+  action_share_pct: number | null;
+  casts_per_sec?: number | null;
+}
+
+/** `combo` result: SustainedRotationDPS (`sustained_dps`), BurstWindowDPS (`burst_dps`), skills, states, graph, APL, timeline. */
+export interface ComboResult extends ResultBase, BuildIdentity {
+  window?: number;
+  burst_window?: number;
+  sustained_dps: number | null;
+  burst_dps?: number | null;
+  burst_start?: number;
+  static_full_dps?: number;
+  continuous_dps?: number;
+  skills?: Array<Record<string, unknown>>;
+  states?: Array<Record<string, unknown>>;
+  graph?: { nodes: Array<Record<string, unknown>>; edges: ComboGraphEdge[] };
+  apl_source?: 'auto' | 'custom' | (string & {});
+  apl?: AplRule[] | string;
+  apl_text?: string;
+  timeline?: Array<{ t: number; action: string; skill?: string; duration: number }>;
+  memo?: Record<string, unknown>;
+  whatif?: { edits: Edit[]; after: Record<string, unknown>; delta_sustained: number; delta_burst: number; delta_static: number };
+  mode?: 'auto' | 'apl' | (string & {});
+  duration_s?: number | null;
+  edges?: ComboEdge[];
+  attribution?: ComboSkillAttribution[];
+}
+
+/** `optimize` params (CAP-09 §14). */
+export interface OptimizeParams extends ReadTarget {
+  kind: 'links' | 'respec' | 'five_link' | (string & {});
+  stat?: string;
+  group?: number;
+  points?: number;
+  beam?: number;
+  top?: number;
+  gate?: boolean;
+  budget?: number;
+  limit?: number;
+  [key: string]: unknown;
+}
+
+export interface OptimizeRow {
+  rank?: number;
+  id?: string;
+  label: string;
+  summary?: string;
+  value: number | null;
+  pct?: number | null;
+  points_changed?: number | null;
+  edits: Edit[];
+  red_flags?: RedFlag[];
+}
+
+/** `optimize` result (CAP-09 §14). */
+export interface OptimizeResult extends ResultBase, BuildIdentity {
+  kind: string;
+  stat?: string;
+  before?: number;
+  after?: number;
+  delta?: number;
+  improved?: boolean;
+  edits?: Edit[];
+  red_flags?: RedFlag[];
+  evaluated?: number;
+  links?: Record<string, unknown>;
+  respec?: Record<string, unknown>;
+  budget?: number | null;
+  candidates?: number;
+  evals?: number;
+  rows?: OptimizeRow[];
+}
 export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
 
 /** `subscribe` target. */
@@ -913,9 +1145,14 @@ export declare class Pob2Client {
   encyclopedia(query: string | EncyclopediaParams, opts?: CallOptions): Promise<EncyclopediaResult>;
   /** `encyclopedia` `check_trap`: `ok` false plus `traps` when `text` relies on PoE1 rules or a known false claim. */
   checkTrap(text: string, opts?: CallOptions): Promise<EncyclopediaResult>;
-  /** Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`): 4-Profile Survival Matrix, Resource Economy/Remnants, HitGeometry & Ailments. */
-  realism(params?: RealismParams, opts?: CallOptions): Promise<RealismResult>;
-  realism(build: string, params?: Omit<RealismParams, 'build'>, opts?: CallOptions): Promise<RealismResult>;
+  /** Phase 10 PoE2 Realism (CAP-08 §6.11): 4-Profile Survival Matrix, TimeToOOM / Remnants, HitGeometry, Red Flags. */
+  realism(build?: string | null, params?: RealismParams, opts?: CallOptions): Promise<RealismResult>;
+  realism(params: RealismParams, opts?: CallOptions): Promise<RealismResult>;
+  /** Feature `combo` (CAP-08 §6.10): Auto-Combo producer→consumer graph, custom APL rotation, and per-skill attribution. */
+  combo(build?: string | null, params?: ComboParams, opts?: CallOptions): Promise<ComboResult>;
+  combo(params: ComboParams, opts?: CallOptions): Promise<ComboResult>;
+  /** Feature `optimize` (CAP-09 §14): support-gem links (`links`) or K-point passive respec (`respec`) optimizer. */
+  optimize(params: OptimizeParams, opts?: CallOptions): Promise<OptimizeResult>;
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;
@@ -938,10 +1175,6 @@ export declare class Pob2Client {
   /** Feature `upgrade`: rank candidate overlays (item / rune / anoint / support / config); `onProgress` streams. */
   upgrade(candidates: Array<UpgradeCandidate | string> | null | undefined, spec?: Omit<UpgradeParams, 'candidates'>, opts?: CallOptions): Promise<UpgradeResult>;
   upgrade(params: UpgradeParams, opts?: CallOptions): Promise<UpgradeResult>;
-  /** Feature `combo` (CAP-08 §6.10): Auto-Combo graph, default / custom APL timeline, sustained & burst DPS. */
-  combo(params?: ComboParams, opts?: CallOptions): Promise<ComboResult>;
-  /** Feature `optimize` (CAP-09 §14): support-gem links or K-point respec. */
-  optimize(params: OptimizeParams, opts?: CallOptions): Promise<OptimizeResult>;
   cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
   schema(type?: string, opts?: CallOptions): Promise<ResultBase>;
   /** Cached by `(pack_hash, tree_version)` → `layout_hash`; `refresh: true` bypasses the cache. */
