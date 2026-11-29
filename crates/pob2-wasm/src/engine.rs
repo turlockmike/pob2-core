@@ -645,6 +645,14 @@ impl WasmEngine {
                 let p: UpgradeParams = req.params_as()?;
                 to_value(&self.upgrade(&p)?)
             }
+            "realism" => {
+                let p: RealismParams = req.params_as()?;
+                let b = self.target(
+                    p.build.as_deref(),
+                    &Target { session: p.session.clone(), revision: p.revision },
+                )?;
+                to_value(&calc::realism(&self.calc, &self.pack, &b.doc, &p, b.identity())?)
+            }
             "cancel" => {
                 let _: CancelParams = req.params_as()?;
                 to_value(&CancelResult { schema: SCHEMA.to_owned(), ok: false, diagnostics: Vec::new() })
@@ -667,7 +675,11 @@ impl WasmEngine {
                 caps.features.push((*f).to_owned());
             }
         }
-        for m in PHASE5_METHODS.iter().chain(WASM_PHASE6_METHODS.iter()) {
+        for m in PHASE5_METHODS
+            .iter()
+            .chain(WASM_PHASE6_METHODS.iter())
+            .chain(PHASE10_METHODS.iter())
+        {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
             }

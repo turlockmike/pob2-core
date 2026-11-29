@@ -427,7 +427,7 @@ pub struct Scorecard {
 
 /// One broken constraint (`pob2_sdk::RedFlag`; `value` / `limit` use the SDK's
 /// `Option<Option<f64>>` so absent and `null` stay apart).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RedFlag {
     pub code: String,
     pub severity: Severity,

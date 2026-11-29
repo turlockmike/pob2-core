@@ -184,7 +184,7 @@ pub extern "C" fn pob2_result_len() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pob2_sdk::{ErrorCode, PHASE5_FEATURES, PHASE5_METHODS};
+    use pob2_sdk::{ErrorCode, PHASE10_METHODS, PHASE5_FEATURES, PHASE5_METHODS};
     use serde_json::Value;
     use std::path::PathBuf;
 
@@ -240,7 +240,11 @@ mod tests {
         for f in PHASE5_FEATURES.iter().chain(engine::WASM_PHASE6_FEATURES.iter()) {
             assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "missing feature {f}");
         }
-        for m in PHASE5_METHODS.iter().chain(engine::WASM_PHASE6_METHODS.iter()) {
+        for m in PHASE5_METHODS
+            .iter()
+            .chain(engine::WASM_PHASE6_METHODS.iter())
+            .chain(PHASE10_METHODS.iter())
+        {
             assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "missing method {m}");
         }
         assert_eq!(eng.call("subscribe", json!({})).unwrap_err().code, ErrorCode::Unsupported);
@@ -444,5 +448,31 @@ mod tests {
         pob2_dealloc(ptr, single.len());
         assert_eq!(rc, 0, "pob2_init with embedded rules: {}", read_result_json());
         assert_eq!(read_result_json()["pack_hash"], a.pack().pack_hash());
+    }
+
+    // @spec CAP-08#6.11, CAP-11#5.4, CAP-11#7.2
+    #[test]
+    fn wasm_engine_realism_rpc_surface() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        eng.call("load", json!({ "json": moonlaif })).expect("load moonlaif");
+
+        let r = eng
+            .call(
+                "realism",
+                json!({ "main": 5, "scenario": "pack-clear", "slam_interval": 6.0 }),
+            )
+            .expect("realism rpc");
+        assert_eq!(r["schema"], "pob2/1");
+        assert_eq!(r["scenario"], "pack-clear");
+        assert_eq!(r["slam_interval_s"], 6.0);
+        assert!(r["survival"]["red_flash_slam"]["guaranteed_max_hit"]["physical"].as_f64().unwrap_or(0.0) > 0.0);
+        assert_eq!(r["survival"]["pack_swarm"]["es_recharge_active_in_swarm"], false);
+        assert!(r["resources"]["net_mana_rate"].is_number());
+        assert!(r["geometry"]["flammability"]["rolling_window_s"].as_f64() == Some(8.0));
+
+        // Bad scenario produces structured BadArgs error
+        let err = eng.call("realism", json!({ "scenario": "bogus" })).unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadArgs);
     }
 }
