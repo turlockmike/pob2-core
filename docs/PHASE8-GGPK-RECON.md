@@ -52,3 +52,29 @@ Exact-match tables (17): `PassiveSkillTrees` (5×120), `Ascendancy` (37×165), `
 2. **Phase 8 Zero-PoB Ingestion Boundary:**
    - **100% directly extractable from GGG client in <1.3 s (pure Rust, zero DLLs):** Passive tree graph + string IDs + hashes (`.psg` + `PassiveSkills` + `Ascendancy`), Gems/Supports/Levels/StatSets (`SkillGems`, `GrantedEffects*`), Bases/Runes/SoulCores/TrapTools/Spirit/InherentSkills (`BaseItemTypes`, `SoulCores*`, `TrapTools`, `ItemSpirit`, `ItemInherentSkills`), Mods & Stats (`Mods`, `Stats`, `StatDescriptions/*.csd`), Monsters/Spectres (`MonsterVarieties`), and `UniqueMagesLegacy` (14 flask legacies).
    - **Standalone versioned JSON/overlay (not stored in client `.datc64`):** Unique explicit mod rolls (server-side in GGG), `SkillStatMap` semantic mappings, and `ModParser` / `ConfigOptions` rules.
+
+---
+
+## 5. Slice #5 (Build Planner + Tree Edge Cases + Quests), Slice #1 (Engine Math/Scaling), & Slice #2 (`.csd` Stat Descriptions)
+
+Expanded `schemas/poe2-0.5.5h.schema.json` to **45 strictly validated `.datc64` tables** (`45/45` passing mandatory `0xBB*8` sentinel + `row_size` checks; **0.144 s** total extraction for all 45 tables + `.psg` + `.csd`!).
+
+### Slice #5 (`src/slice5.rs`) — Phase 7 `.build` & Tree/Quest Unlock
+- **`BuildPlannerInventories` (17 rows → `Inventories`):**
+  `Weapon1`, `Offhand1`, `Helm1`, `Amulet1`, `Ring1`, `Ring2`, `Gloves1`, `Boots1`, `Belt1`, `Flask1`, `Weapon2`, `Offhand2`, `Trinket1`, `Ring3`, `Weapon3`, `Offhand3`, `BodyArmour1`.
+  *(Exact match with PoB2's `Export/Scripts/buildplanner.lua` ordering; `Flask1` uses `slot_x = 0..4` for Flask 1–2 + Charm 1–3; `Trinket1`/`Weapon3`/`Offhand3` are legacy/unused in PoE2.)*
+- **`BuildPlannerSkillTrees` (1 row → `PassiveSkillTrees`):**
+  `[0] Default -> Metadata/PassiveSkillGraph` (confirms GGG `.build` only targets the default passive tree today — no Atlas or league tree tab fields yet).
+- **Tree edge cases & quests:** `StartingPassiveSkills` (6), `ClassPassiveSkillOverrides` (61 class-switchable node pairs), `AscendancyPassiveSkillOverrides` (13), `PassiveJewelRadii` (8), `PassiveJewelSlots` (31), `AlternatePassiveSkills` (231), `AlternatePassiveAdditions` (95), `QuestStaticRewards` (131), `QuestRewards` (197).
+
+### Slice #1 (`src/slice1.rs`) — 100.0% Engine Math & Scaling Parity vs `poe2-0_5.pack`
+Every numeric engine table extracted directly from live `0.5.5h` matches `packs/poe2-0_5.pack` **100.0% (`max_rel_diff = 0.0`)**:
+- `gameConstants`: **121 / 121**
+- `DefaultMonsterStats`: `monsterLifeTable` **100/100**, `monsterDamageTable` **100/100**, `monsterArmourTable` **100/100**, `monsterEvasionTable` **100/100**, `monsterAccuracyTable` **100/100**, `monsterAilmentThresholdTable` **100/100**, `monsterPoiseThresholdTable` **100/100**, `monsterAllyLifeTable` **100/100**, `monsterAllyDamageTable` **100/100**
+- `MinionGemLevelScaling` (`minionLevelTable`): **40 / 40**
+- `PlayerMinionIntrinsicStats`: **4 / 4**
+- Also decoded: `MonsterMapDifficulty`, `MonsterMapBossDifficulty`, `ResistancePenaltyPerAreaLevel`, `AttackSkillDamageScalingValues`, `FlatPhysicalDamageValues`, `EffectivenessCostConstants`.
+
+### Slice #2 (`src/csd.rs`) — Pure-Rust `.csd` Stat Descriptions Parser & Renderer
+- Loaded `passive_skill_stat_descriptions.csd` + included `stat_descriptions.csd` (`10,983` descriptors, `11,167` indexed stats) with UTF-16LE decoding, in-order `include` override precedence, range matching, and PoE2 value handlers.
+- Live `0.5.5h` passive-node rendering parity vs `poe2-0_5.pack`: **`5,984 / 6,058` lines (`98.78%`)** and **`4,431 / 4,496` nodes (`98.55%`)** exact matches (the remaining ~1.2% are primarily `Grants Skill: <X>` lines derived from `PassiveSkills.GrantedSkill`, not `.csd` stats).

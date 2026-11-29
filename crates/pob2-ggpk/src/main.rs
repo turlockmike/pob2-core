@@ -1,15 +1,19 @@
-//! CLI for `pob2-ggpk`: extract & validate live PoE2 `.datc64`/`.psg` tables, diff against a
-//! `pob2-data::Pack`, and export `ggg-gem-id-map-<version>.json`.
+//! CLI for `pob2-ggpk`: extract & validate live PoE2 `.datc64`/`.psg`/`.csd` tables,
+//! run Slice #5/#1/#2 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
 
 use pob2_data::Pack;
 use pob2_ggpk::bundle::BundleIndex;
+use pob2_ggpk::csd::{CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
     decode_ascendancy, decode_base_item_types, decode_granted_effects,
     decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems,
-    decode_unique_mages_legacy, Dat64Table, SchemaFile,
+    decode_unique_mages_legacy, Dat64Table, PassiveSkillRow, SchemaFile,
 };
 use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, DiffInputs};
 use pob2_ggpk::psg::PsgGraph;
+use pob2_ggpk::slice1::{decode_slice1, diff_slice1_against_pack, Slice1Tables};
+use pob2_ggpk::slice5::{decode_slice5, Slice5Tables};
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
@@ -22,6 +26,14 @@ struct CliArgs {
     pack_path: PathBuf,
     gem_map_out: Option<PathBuf>,
     report_out: Option<PathBuf>,
+    audit_schema: bool,
+}
+
+#[derive(Serialize)]
+struct ExtendedReport {
+    slice5: pob2_ggpk::slice5::Slice5Report,
+    slice1_diff: pob2_ggpk::slice1::Slice1PackDiff,
+    csd_passive_parity: CsdPassiveParityReport,
 }
 
 // @spec CAP-01#4, CAP-01#5
@@ -32,6 +44,7 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
         gem_map_out: None,
         report_out: None,
+        audit_schema: false,
     };
     let mut it = argv.into_iter();
     while let Some(arg) = it.next() {
@@ -45,10 +58,90 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             "--report-out" => {
                 a.report_out = Some(it.next().ok_or("--report-out requires a path")?.into())
             }
+            "--audit-schema" => a.audit_schema = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
     Ok(a)
+}
+
+// @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#6
+fn run_csd_passive_parity(
+    csd: &CsdDatabase,
+    passive_rows: &[PassiveSkillRow],
+    stats_table: &Dat64Table,
+    pack: &Pack,
+) -> Result<CsdPassiveParityReport, String> {
+    let mut ps_by_hash: HashMap<u32, &PassiveSkillRow> = HashMap::new();
+    for pr in passive_rows {
+        ps_by_hash.insert(u32::from(pr.node_hash), pr);
+    }
+    let pack_tree = pack
+        .trees()
+        .iter()
+        .find(|t| pack.str(t.version) == pack.header().latest_tree_version)
+        .or_else(|| pack.trees().last())
+        .ok_or("pack missing tree")?;
+
+    let mut nodes_checked = 0usize;
+    let mut exact_nodes = 0usize;
+    let mut total_lines = 0usize;
+    let mut exact_lines = 0usize;
+    let mut samples = Vec::new();
+
+    for node in &pack_tree.nodes {
+        let pack_lines: Vec<String> = node
+            .stats
+            .iter()
+            .map(|&s| pack.str(s).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if pack_lines.is_empty() {
+            continue;
+        }
+        let Some(pr) = ps_by_hash.get(&node.hash) else {
+            continue;
+        };
+        nodes_checked += 1;
+        let mut smap: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+        for (i, &srow) in pr.stats.iter().enumerate() {
+            if srow < stats_table.row_count {
+                let sid = stats_table.get_str(srow, "Id");
+                let val = i64::from(pr.stat_values.get(i).copied().unwrap_or(0));
+                smap.insert(sid, (val, val));
+            }
+        }
+        let live_lines = csd.describe_stats(&smap);
+        total_lines += pack_lines.len();
+        let mut all_ok = true;
+        for pl in &pack_lines {
+            if live_lines.iter().any(|ll| ll.eq_ignore_ascii_case(pl)) {
+                exact_lines += 1;
+            } else {
+                all_ok = false;
+            }
+        }
+        if all_ok {
+            exact_nodes += 1;
+        } else if samples.len() < 15 {
+            samples.push(format!(
+                "hash={} ({}) pack={pack_lines:?} vs live={live_lines:?}",
+                node.hash,
+                pack.str(node.name)
+            ));
+        }
+    }
+
+    Ok(CsdPassiveParityReport {
+        files_loaded: csd.files_loaded,
+        descriptors_loaded: csd.descriptors.len(),
+        stats_indexed: csd.by_stat.len(),
+        pack_nodes_checked: nodes_checked,
+        exact_node_stat_matches: exact_nodes,
+        total_pack_lines: total_lines,
+        exact_line_matches: exact_lines,
+        sample_mismatches: samples,
+    })
 }
 
 // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10
@@ -63,13 +156,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t1 = Instant::now();
     let mut table_codecs = BTreeMap::new();
     let mut tables: HashMap<String, Dat64Table> = HashMap::new();
+    let mut drifts = Vec::new();
     for (tname, tschema) in &schema.tables {
         let raw = idx.extract(&tschema.path, &mut table_codecs)?;
-        let parsed = Dat64Table::parse(tname, raw, tschema).map_err(|e| e.to_string())?;
-        tables.insert(tname.clone(), parsed);
+        match Dat64Table::parse(tname, raw, tschema) {
+            Ok(parsed) => {
+                tables.insert(tname.clone(), parsed);
+            }
+            Err(e) if args.audit_schema => drifts.push(e.to_string()),
+            Err(e) => return Err(e.to_string().into()),
+        }
     }
+    if args.audit_schema {
+        println!("AUDIT: {} ok, {} drifts:", tables.len(), drifts.len());
+        for d in &drifts {
+            println!("  DRIFT: {d}");
+        }
+        return Ok(());
+    }
+
     let psg_raw = idx.extract("metadata/passiveskillgraph.psg", &mut table_codecs)?;
     let psg = PsgGraph::parse(&psg_raw)?;
+    let csd = CsdDatabase::load_from_bundle(&idx, "passive_skill_stat_descriptions.csd", &mut table_codecs)?;
     let extract_s = t1.elapsed().as_secs_f64();
 
     let passive_rows = decode_passive_skills(&tables["PassiveSkills"]);
@@ -81,13 +189,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let uml_rows = decode_unique_mages_legacy(&tables["UniqueMagesLegacy"]);
 
     println!(
-        "pob2-ggpk ({}): index={index_s:.2}s ({} bundles, {} files), 20 tables+.psg={extract_s:.3}s | codecs={table_codecs:?}",
+        "pob2-ggpk ({}): index={index_s:.2}s ({} bundles, {} files), {} tables+.psg+.csd={extract_s:.3}s | codecs={table_codecs:?}",
         idx.source.kind_name(),
         idx.bundles.len(),
-        idx.files_by_hash.len()
+        idx.files_by_hash.len(),
+        tables.len()
     );
     println!(
-        "decoded: PassiveSkills={} Ascendancy={} BaseItemTypes={} SkillGems={} GrantedEffects={} GEPL={} UniqueMagesLegacy={}",
+        "decoded core: PassiveSkills={} Ascendancy={} BaseItemTypes={} SkillGems={} GrantedEffects={} GEPL={} UniqueMagesLegacy={}",
         passive_rows.len(),
         asc_rows.len(),
         base_rows.len(),
@@ -111,7 +220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &pack,
     )?;
     println!(
-        "diff vs {} (tree={}): nodes={}/{} (+{} live), edges={}/{} (+{} live), gems_name={}/{}, gems_id={}/{}, bases={}/{}, uniques={}/{}",
+        "diff vs {} (tree={}): nodes={}/{} (+{} live), edges={}/{} (+{} live), gems_name={}/{}, bases={}/{}, uniques={}/{}",
         pack.header().game_version,
         pack.header().latest_tree_version,
         diff.passive_graph_diff.overlap_count,
@@ -122,33 +231,106 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         diff.passive_edge_diff.only_in_live_count,
         diff.gems_by_name_diff.overlap_count,
         diff.gems_by_name_diff.pack_count,
-        diff.gems_by_id_diff.overlap_count,
-        diff.gems_by_id_diff.pack_count,
         diff.bases_equippable_diff.overlap_count,
         diff.bases_equippable_diff.pack_count,
         diff.uniques_diff.overlap_count,
         diff.uniques_diff.pack_count
     );
 
-    let gem_map = build_ggg_gem_id_map(&schema.game_version, &gem_rows, &base_rows, &pack);
+    // Slice #5
+    let s5 = decode_slice5(&Slice5Tables {
+        bp_inv: &tables["BuildPlannerInventories"],
+        bp_trees: &tables["BuildPlannerSkillTrees"],
+        inventories: &tables["Inventories"],
+        passive_skill_trees: &tables["PassiveSkillTrees"],
+        characters: &tables["Characters"],
+        ascendancy: &tables["Ascendancy"],
+        starting_passives: &tables["StartingPassiveSkills"],
+        class_overrides: &tables["ClassPassiveSkillOverrides"],
+        asc_overrides: &tables["AscendancyPassiveSkillOverrides"],
+        jewel_radii: &tables["PassiveJewelRadii"],
+        jewel_slots: &tables["PassiveJewelSlots"],
+        alt_passives: &tables["AlternatePassiveSkills"],
+        alt_additions: &tables["AlternatePassiveAdditions"],
+        quest_static_rewards: &tables["QuestStaticRewards"],
+        quest_rewards: &tables["QuestRewards"],
+        quest: &tables["Quest"],
+        quest_flags: &tables["QuestFlags"],
+        stats: &tables["Stats"],
+        passive_rows: &passive_rows,
+    });
     println!(
-        "ggg-gem-id-map: {}/{} matched (exact_id={}, norm_id={}, name={}, name_tier={}, unmatched={})",
-        gem_map.stats.matched_total,
-        gem_map.stats.live_skill_gems,
-        gem_map.stats.matched_by_exact_id,
-        gem_map.stats.matched_by_norm_id,
-        gem_map.stats.matched_by_name,
-        gem_map.stats.matched_by_name_tier,
-        gem_map.stats.unmatched_live_only
+        "slice5: bp_inv={} bp_trees={} starting={} class_ovr={} asc_ovr={} jewel_radii={} jewel_slots={} alt_ps={} alt_add={} quest_static={} quest_rew={}",
+        s5.build_planner_inventories.len(),
+        s5.build_planner_skill_trees.len(),
+        s5.starting_passive_groups,
+        s5.class_passive_overrides.len(),
+        s5.ascendancy_passive_overrides.len(),
+        s5.jewel_radii.len(),
+        s5.jewel_slots.len(),
+        s5.alternate_passive_skills_count,
+        s5.alternate_passive_additions_count,
+        s5.quest_static_rewards.len(),
+        s5.quest_rewards_count
+    );
+
+    // Slice #1
+    let s1 = decode_slice1(&Slice1Tables {
+        game_constants: &tables["GameConstants"],
+        default_monster_stats: &tables["DefaultMonsterStats"],
+        monster_map_diff: &tables["MonsterMapDifficulty"],
+        monster_map_boss_diff: &tables["MonsterMapBossDifficulty"],
+        res_penalty: &tables["ResistancePenaltyPerAreaLevel"],
+        attack_scaling: &tables["AttackSkillDamageScalingValues"],
+        flat_phys: &tables["FlatPhysicalDamageValues"],
+        eff_cost: &tables["EffectivenessCostConstants"],
+        minion_gem_lvl: &tables["MinionGemLevelScaling"],
+        player_minion_intrinsic: &tables["PlayerMinionIntrinsicStats"],
+        stats: &tables["Stats"],
+    });
+    let s1_diff = diff_slice1_against_pack(&s1, &pack)?;
+    println!(
+        "slice1 parity vs pack: gameConstants={}/{} life={}/{} dmg={}/{} armour={}/{} eva={}/{} acc={}/{} ail={}/{} poise={}/{} allyLife={}/{} allyDmg={}/{} minionLvl={}/{} minionIntrinsic={}/{}",
+        s1_diff.game_constants.exact_matches, s1_diff.game_constants.pack_len,
+        s1_diff.monster_life.exact_matches, s1_diff.monster_life.pack_len,
+        s1_diff.monster_damage.exact_matches, s1_diff.monster_damage.pack_len,
+        s1_diff.monster_armour.exact_matches, s1_diff.monster_armour.pack_len,
+        s1_diff.monster_evasion.exact_matches, s1_diff.monster_evasion.pack_len,
+        s1_diff.monster_accuracy.exact_matches, s1_diff.monster_accuracy.pack_len,
+        s1_diff.monster_ailment_threshold.exact_matches, s1_diff.monster_ailment_threshold.pack_len,
+        s1_diff.monster_poise_threshold.exact_matches, s1_diff.monster_poise_threshold.pack_len,
+        s1_diff.monster_ally_life.exact_matches, s1_diff.monster_ally_life.pack_len,
+        s1_diff.monster_ally_damage.exact_matches, s1_diff.monster_ally_damage.pack_len,
+        s1_diff.minion_level_table.exact_matches, s1_diff.minion_level_table.pack_len,
+        s1_diff.player_minion_intrinsic.exact_matches, s1_diff.player_minion_intrinsic.pack_len,
+    );
+
+    // Slice #2 (.csd passive rendering parity)
+    let csd_rep = run_csd_passive_parity(&csd, &passive_rows, &tables["Stats"], &pack)?;
+    println!(
+        "slice2 (.csd): files={} descs={} stats_idx={} | passive nodes exact={}/{} lines exact={}/{}",
+        csd_rep.files_loaded,
+        csd_rep.descriptors_loaded,
+        csd_rep.stats_indexed,
+        csd_rep.exact_node_stat_matches,
+        csd_rep.pack_nodes_checked,
+        csd_rep.exact_line_matches,
+        csd_rep.total_pack_lines
     );
 
     if let Some(p) = &args.gem_map_out {
+        let gem_map = build_ggg_gem_id_map(&schema.game_version, &gem_rows, &base_rows, &pack);
         fs::write(p, serde_json::to_string_pretty(&gem_map)? + "\n")?;
         println!("wrote gem map -> {}", p.display());
     }
     if let Some(p) = &args.report_out {
-        fs::write(p, serde_json::to_string_pretty(&diff)? + "\n")?;
-        println!("wrote diff report -> {}", p.display());
+        let ext = ExtendedReport {
+            slice5: s5,
+            slice1_diff: s1_diff,
+            csd_passive_parity: csd_rep,
+        };
+        fs::write(p, serde_json::to_string_pretty(&ext)? + "\n")?;
+        println!("wrote extended report -> {}", p.display());
     }
     Ok(())
 }
@@ -161,13 +343,14 @@ mod tests {
     #[test]
     fn parses_cli_flags() {
         let a = parse_cli(
-            ["--poe2", "D:/PoE2", "--gem-map-out", "map.json"]
+            ["--poe2", "D:/PoE2", "--gem-map-out", "map.json", "--audit-schema"]
                 .into_iter()
                 .map(String::from),
         )
         .expect("parse");
         assert_eq!(a.poe2_path, PathBuf::from("D:/PoE2"));
         assert_eq!(a.gem_map_out, Some(PathBuf::from("map.json")));
+        assert!(a.audit_schema);
         assert!(parse_cli(["--nope".to_string()]).is_err());
     }
 }
