@@ -21,7 +21,7 @@
 
 use pob2_mods::{KeywordFlags, Mod, ModFlags, ModKind, Tag, TagKind};
 
-use super::supports::{acknowledged, enemy_modifier, minion_modifier, NativeStat};
+use super::supports::{acknowledged, minion_modifier, NativeStat};
 use crate::config::ConfigContext;
 
 /// Config var: "Have your Minions Revived Recently?" (Crazed Minions).
@@ -41,6 +41,8 @@ pub const CONFIG_VARS: &[&str] = &[CFG_REVIVED, CFG_UNDYING, CFG_COMMANDS, CFG_C
 pub const ENCROACHING_MAX: &str = "EncroachingGroundMaxAreaPct";
 /// Cirel's Cultivation's totem cap at 0.5.5
 /// (`support_greatwood_maximum_number_of_active_totems_in_radius_for_effects`).
+/// Debuff name of Uruk's Smelting's Physical damage taken.
+pub const URUK_DEBUFF: &str = "Uruk's Smelting";
 pub const CIREL_MAX_TOTEMS: f64 = 5.0;
 /// Buff name of Thrill of the Kill's Attack buff.
 pub const THRILL_BUFF: &str = "Thrill of the Kill";
@@ -53,6 +55,12 @@ fn self_buff(m: Mod, name: &str) -> Mod {
 }
 
 // @spec CAP-06#6.5
+/// Minion-side gate on a player (`parent`) config condition: the wrapped minion mod is evaluated
+/// in the minion's env, where the player's config conditions live on `actor.parent`.
+fn parent_condition(var: &str) -> Tag {
+    Tag::new(TagKind::ActorCondition).with("actor", "parent").with("var", var)
+}
+
 fn enemy(var: &str) -> Tag {
     Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var)
 }
@@ -100,14 +108,14 @@ pub const STATS: &[NativeStat] = &[
     NativeStat {
         stat: "support_crazed_minions_minion_damage_+%_final_if_revived_recently",
         gems: &["Crazed Minions"],
-        map: |v| vec![minion_modifier(Mod::num("Damage", ModKind::More, v)).tag(Tag::condition("MinionRevivedRecently"))],
+        map: |v| vec![minion_modifier(Mod::num("Damage", ModKind::More, v).tag(parent_condition("MinionRevivedRecently")))],
     },
     // Tecrod's Revenge 0.5.5: "Minions from Supported Skills gain 40% increased Attack and Cast
     // Speed when their Life is reduced to 0" (`support_last_gasp_attack_and_cast_speed_+%_while_undying`).
     NativeStat {
         stat: "support_last_gasp_attack_and_cast_speed_+%_while_undying",
         gems: &["Tecrod's Revenge"],
-        map: |v| vec![minion_modifier(Mod::num("Speed", ModKind::Inc, v)).tag(Tag::condition("MinionLifeReducedToZero"))],
+        map: |v| vec![minion_modifier(Mod::num("Speed", ModKind::Inc, v).tag(parent_condition("MinionLifeReducedToZero")))],
     },
     NativeStat { stat: "support_last_gasp_duration_ms", gems: &["Tecrod's Revenge", "Last Gasp"], map: acknowledged },
     // Practical Magic I / II 0.5.5: "Gain 30% / 40% increased Spell damage for 8 seconds on Heavy
@@ -155,10 +163,14 @@ pub const STATS: &[NativeStat] = &[
     // permanently take 5% increased Physical Damage, up to 20%"
     // (`support_demolisher_physical_damage_taken_+%_on_fully_armour_breaking_up_to_20%`). Gated on
     // PoB2's enemy `Condition:ArmourFullyBroken`; one Full Break (5%) is credited, not the 20% cap.
+    // A skill Debuff (PoB2's `GlobalEffect` Debuff pattern), so it lands in the enemy's modDB.
     NativeStat {
         stat: "support_demolisher_physical_damage_taken_+%_on_fully_armour_breaking_up_to_20%",
         gems: &["Uruk's Smelting"],
-        map: |v| vec![enemy_modifier(Mod::num("PhysicalDamageTaken", ModKind::Inc, v)).tag(enemy("ArmourFullyBroken"))],
+        map: |v| {
+            vec![Mod::num("PhysicalDamageTaken", ModKind::Inc, v)
+                .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Debuff").with("effectName", URUK_DEBUFF).with("effectEnemyCond", "ArmourFullyBroken"))]
+        },
     },
     // Abiding Hex 0.5.5: "Supported Skills consume a Power Charge on use. Supported Skills have 80%
     // more duration when consuming a Power Charge"

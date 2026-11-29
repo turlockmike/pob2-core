@@ -71,17 +71,12 @@ pub fn skill_data(key: &str, value: f64) -> Mod {
 /// A PoB2 `mod("MinionModifier", "LIST", { mod = inner })`.
 // @spec CAP-06#6.5
 pub fn minion_modifier(inner: Mod) -> Mod {
-    wrapped("MinionModifier", inner)
+    wrap_list("MinionModifier", inner)
 }
 
-/// A PoB2 `mod("EnemyModifier", "LIST", { mod = inner })`.
+/// A PoB2 `mod(name, "LIST", { mod = inner })` (`MinionModifier`, `EnemyModifier`).
 // @spec CAP-06#6.5
-pub fn enemy_modifier(inner: Mod) -> Mod {
-    wrapped("EnemyModifier", inner)
-}
-
-// @spec CAP-06#6.5
-fn wrapped(name: &str, inner: Mod) -> Mod {
+pub fn wrap_list(name: &str, inner: Mod) -> Mod {
     Mod::new(name, ModKind::List, ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: std::collections::BTreeMap::new() }))
 }
 
