@@ -590,6 +590,9 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
 
     env.player.add_list(config.player_mods.iter().cloned());
     env.enemy.add_list(config.enemy_mods.iter().cloned());
+    // Phase 11: PoE2 condition / multiplier vars no PoB2 module sets (mechanics::conditions).
+    env.player.add_list(crate::mechanics::conditions::alias_mods());
+    env.player.add_list(crate::mechanics::conditions::config_mods(config));
 
     let notables = tree.allocated_notable_count();
     if notables > 0 {
