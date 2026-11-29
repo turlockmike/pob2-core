@@ -67,7 +67,9 @@ export interface PingResult extends ResultBase { pong: boolean; version: string;
 export type LoadInput =
   | { xml: string; code?: never; json?: never; name?: string }
   | { code: string; xml?: never; json?: never; name?: string }
-  | { json: string; xml?: never; code?: never; name?: string };
+  | { json: string; xml?: never; code?: never; name?: string }
+  /** GGG `.build` text; accepted only when `capabilities.load_formats` lists `build`. */
+  | { build: string; xml?: never; code?: never; json?: never; name?: string };
 
 /** `info` (CAP-11 §6.2): v0 keys plus Rust identity. */
 export interface BuildInfo extends ResultBase, BuildIdentity {
@@ -466,10 +468,32 @@ export interface BreakdownResult extends ResultBase, BuildIdentity {
 }
 
 /** `export` params: committed build, or an edit-session revision (exported without committing). */
-export interface ExportParams { format?: 'xml' | 'code'; build?: string; session?: string; revision?: number }
+export interface ExportParams { format?: ExportFormat; build?: string; session?: string; revision?: number }
+
+/** Export format: `xml` / `code` always with feature `export`; `json` (GGG JSON) / `build` (GGG `.build`) only when `capabilities.export_formats` lists them. */
+export type ExportFormat = 'xml' | 'code' | 'json' | 'build' | (string & {});
 
 /** `export` result: `xml` (v0) or `code` (share code) for the requested format. */
-export interface ExportResult extends ResultBase, BuildIdentity { format?: 'xml' | 'code'; xml?: string; code?: string }
+export interface ExportResult extends ResultBase, BuildIdentity { format?: ExportFormat; xml?: string; code?: string; json?: string | Record<string, unknown>; build?: string }
+
+/** One leaf of a {@link compareSummaries} result. */
+export interface SummaryCompareRow { path: string; original?: unknown; reimported?: unknown; match: boolean; missing?: 'original' | 'reimported' }
+/** Leaf-by-leaf comparison of two summaries (exact identity, no arithmetic). */
+export interface SummaryComparison { ok: boolean; total: number; matched: number; rows: SummaryCompareRow[] }
+/** `roundTrip` params: what to export and re-import. */
+export interface RoundTripParams extends ExportParams { keep?: boolean; ignore?: string[]; name?: string }
+/** `roundTrip` result. */
+export interface RoundTripResult {
+  format: ExportFormat; text: string; member: 'xml' | 'code' | 'json' | 'build'; export: ExportResult;
+  original: Summary; reimported: Summary; loaded: LoadResult; comparison: SummaryComparison; ok: boolean; kept: boolean;
+}
+/** One corpus fixture from `GET /fixtures`; extra manifest fields (tags, gating phase, expected facts) are kept verbatim. */
+export interface FixtureEntry { id: string; label?: string; format?: string; [key: string]: unknown }
+
+export declare function exportPayload(r: unknown): string;
+export declare function loadMemberFor(format: string, loadFormats?: string[]): 'xml' | 'code' | 'json' | 'build';
+export declare const ROUND_TRIP_IGNORE: readonly string[];
+export declare function compareSummaries(a: unknown, b: unknown, opts?: { ignore?: readonly string[] }): SummaryComparison;
 
 /** One CAP-09 Edit as sent to `session_apply` / `hover_delta` / `whatif` (see `makeEdit`). */
 export type Edit =
@@ -803,6 +827,16 @@ export declare class Pob2Client {
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;
+  /** Advertised export formats (`capabilities.export_formats`, else xml + code with feature `export`). */
+  exportFormats(): string[];
+  /** Advertised `load` members (`capabilities.load_formats`, else xml / code / json). */
+  loadFormats(): string[];
+  /** Export → summary → load (temporary build) → summary → drop → leaf-by-leaf comparison (CAP-13 M4). */
+  roundTrip(params: RoundTripParams, opts?: CallOptions): Promise<RoundTripResult>;
+  /** `GET /fixtures` (corpus mounted with `--corpus`), or null. */
+  fixtures(opts?: { signal?: AbortSignal }): Promise<{ entries: FixtureEntry[] } | null>;
+  /** `GET /fixtures/<id>` raw text, or null. */
+  fixtureText(id: string, opts?: { signal?: AbortSignal }): Promise<string | null>;
   breakdown(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownResult>;
   breakdown(params: BreakdownParams & { stat: string }, opts?: CallOptions): Promise<BreakdownResult>;
   breakdownTree(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownTreeResult>;
