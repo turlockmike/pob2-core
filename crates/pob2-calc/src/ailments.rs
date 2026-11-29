@@ -456,7 +456,18 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
             let mut c = cfg.clone();
             c.skill_cond.insert("CriticalStrike".into(), crit);
             let n = format!("{a}Chance");
-            let base = off.sum(ModKind::Base, &c, &[&n, "AilmentChance"]) + off.esum(ModKind::Base, None, &[&format!("Self{a}Chance")]);
+            let mut base = off.sum(ModKind::Base, &c, &[&n, "AilmentChance"]) + off.esum(ModKind::Base, None, &[&format!("Self{a}Chance")]);
+            // Phase 11: Malady swaps the base Bleed / Poison chances (mechanics::supports).
+            {
+                use crate::mechanics::supports::{MALADY_BLEED_TO_POISON as B2P, MALADY_POISON_TO_BLEED as P2B};
+                let (give, take, other) = if a == "Bleed" { (B2P, P2B, "PoisonChance") } else { (P2B, B2P, "BleedChance") };
+                if off.flag_q(&c, &[give]) {
+                    base -= off.sum(ModKind::Base, &c, &[&n]);
+                }
+                if off.flag_q(&c, &[take]) {
+                    base += off.sum(ModKind::Base, &c, &[other]);
+                }
+            }
             let inc = off.sum(ModKind::Inc, &c, &[&n, "AilmentChance"]);
             let more = off.more(&c, &[&n, "AilmentChance"]);
             let chance = f64::min(100.0, off.override_q(&c, &[&n]).unwrap_or(base * (1.0 + inc / 100.0) * more));

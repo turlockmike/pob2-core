@@ -45,6 +45,13 @@ pub fn aftershock_mult(chance: f64) -> f64 {
     1.0 + chance.clamp(0.0, 100.0) / 100.0
 }
 
+/// Expected Slam damage per use relative to the Slam alone: `1 + (chance/100 + count) × per`,
+/// where `per` is the Aftershock hits' own MORE multiplier.
+// @spec CAP-08#6.3, CAP-06#6.5
+pub fn aftershock_hits(chance: f64, count: f64, per: f64) -> f64 {
+    1.0 + (aftershock_mult(chance) - 1.0 + count.max(0.0)) * per.max(0.0)
+}
+
 /// `RecoupSpeed` (INC) on the player.
 // @spec CAP-08#6.5
 pub fn recoup_speed_inc(env: &Env<'_>) -> f64 {
@@ -61,18 +68,22 @@ pub fn bleed_aggravation(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
     aggravation_mult(off.sum(ModKind::Base, scfg, &["AggravateBleedChance"]))
 }
 
-/// Slam skills: the additional-Aftershock chance scales `skillData.dpsMultiplier`; also
-/// published as `SlamAftershockChance` / `AftershockHitMultiplier`.
-// @spec CAP-08#6.3
+/// Slam skills: the additional-Aftershock chance and Tectonic Slams' guaranteed Aftershocks
+/// (`AdditionalAftershockCount`, each at the `AftershockDamage` MORE) scale
+/// `skillData.dpsMultiplier`; also published as `SlamAftershockChance` /
+/// `AftershockHitMultiplier`.
+// @spec CAP-08#6.3, CAP-06#6.5
 pub fn slam_aftershocks(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.has_type("Slam") {
         return;
     }
     let chance = off.sum(ModKind::Base, scfg, &["SlamAdditionalAftershockChance"]);
-    if chance <= 0.0 {
+    let count = off.sum(ModKind::Base, scfg, &[crate::mechanics::supports::AFTERSHOCK_COUNT]);
+    if chance <= 0.0 && count <= 0.0 {
         return;
     }
-    let mult = aftershock_mult(chance);
+    let per = off.more(scfg, &[crate::mechanics::supports::AFTERSHOCK_DAMAGE]);
+    let mult = aftershock_hits(chance, count, per);
     let dps = off.sd("dpsMultiplier").unwrap_or(1.0) * mult;
     off.data.insert("dpsMultiplier".into(), dps);
     off.o[0].set("SlamAftershockChance", chance.min(100.0));
@@ -143,6 +154,8 @@ mod tests {
         assert_eq!(aggravation_mult(25.0), 1.25);
         assert_eq!(aggravation_mult(250.0), 2.0);
         assert_eq!(aftershock_mult(40.0), 1.4);
+        assert_eq!(aftershock_hits(40.0, 0.0, 1.0), 1.4);
+        assert!((aftershock_hits(0.0, 1.0, 0.55) - 1.55).abs() < 1e-12, "Tectonic Slams: one Aftershock at 45% less");
         assert_eq!(remnant_mult(1.5, 10.0), 1.5 * 1.1);
         assert_eq!(overflow_cap(1000.0, 1.0, Some(200.0)), 2000.0);
         assert_eq!(overflow_cap(1000.0, 2.0, Some(150.0)), 2000.0, "never below the skill's own overflow");
