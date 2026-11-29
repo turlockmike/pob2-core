@@ -144,9 +144,11 @@ impl TreeInput {
     }
 
     /// `nodesModsList` (keystone mods included): the list the item setup reads tree flags from.
+    /// Traced (CAP-09 §6.2): it holds what-if-variable tree mods.
     // @spec CAP-05#6.1.1
     pub fn flag_db(&self) -> ModDB<'static> {
         let mut db = ModDB::new();
+        db.set_traced(true);
         db.add_list(self.mod_list(true));
         db
     }
@@ -157,6 +159,7 @@ impl TreeInput {
     // @spec CAP-05#6.1.1
     pub fn flag_db_for(&self, names: &[&str]) -> ModDB<'static> {
         let mut db = ModDB::new();
+        db.set_traced(true);
         for n in &self.nodes {
             if n.mods.iter().any(|m| query_relevant(m, names)) {
                 let mut mods: Vec<Mod> = n.mods.iter().filter(|m| query_relevant(m, names)).cloned().collect();

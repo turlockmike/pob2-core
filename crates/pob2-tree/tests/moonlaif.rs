@@ -150,3 +150,49 @@ fn moonlaif_attribute_choices_and_raw_node_mods_match_oracle() {
     assert_eq!(compared, 188, "oracle mods compared");
     let _: &J = o;
 }
+
+/// What-if edits without pathing (`override.addNodes` / `removeNodes`): an empty edit rebuilds
+/// identical mod lists; an added unconnected node becomes active with its own mods (no BFS
+/// pruning, paths untouched); a removed node leaves the env; an attribute edit re-resolves the
+/// node; radius coverage agrees with the per-node query.
+// @spec CAP-04#6.2, CAP-04#6.3, CAP-04#6.5, CAP-09#6.2
+#[test]
+fn moonlaif_with_edited_nodes_overrides_without_pathing() {
+    let t = tree();
+    let g = &ctx().graph;
+    let same = t.with_edited_nodes(parser(), &[], &[], &[], &[]);
+    assert_eq!(same.node_mods, t.node_mods);
+    assert_eq!(same.jewel_mods, t.jewel_mods);
+    assert_eq!(same.active, t.active);
+
+    // node 4 ("Shock Chance") is 22 steps from the tree: added as-is, not pruned.
+    let i4 = g.index(4).unwrap();
+    assert!(!t.is_active(i4) && t.path_dist(i4).is_some());
+    let added = t.with_edited_nodes(parser(), &[4], &[], &[], &[]);
+    assert!(added.is_active(i4));
+    assert_eq!(added.mode.get(&i4), Some(&0));
+    assert_eq!(added.effective_mods(i4).unwrap(), t.raw_mods(i4));
+    assert_eq!(added.paths.dist, t.paths.dist, "paths are not rebuilt");
+    for (i, m) in &t.node_mods {
+        assert_eq!(added.node_mods.get(i), Some(m), "node {} unchanged", g.hash(*i));
+    }
+
+    let alloc = t.allocated();
+    let victim = *alloc.iter().find(|&&i| !g.node(i).is_attribute).unwrap();
+    let removed = t.with_edited_nodes(parser(), &[], &[g.hash(victim)], &[], &[]);
+    assert!(!removed.is_active(victim) && !removed.node_mods.contains_key(&victim));
+    assert_eq!(removed.active.len() + 1, t.active.len());
+
+    let attr = *alloc.iter().find(|&&i| g.node(i).is_attribute).unwrap();
+    let cur = t.alloc.attribute_choices[&g.hash(attr)];
+    let other = [pob2_tree::model::Attribute::Str, pob2_tree::model::Attribute::Dex, pob2_tree::model::Attribute::Int].into_iter().find(|a| *a != cur).unwrap();
+    let switched = t.with_edited_nodes(parser(), &[], &[], &[(g.hash(attr), other)], &[]);
+    assert_ne!(switched.node_mods.get(&attr), t.node_mods.get(&attr), "attribute edit changes the node's mods");
+    assert_eq!(switched.alloc.attribute_choices[&g.hash(attr)], other);
+
+    let cov = t.radius_jewel_coverage();
+    assert_eq!(cov.len(), g.len());
+    for i in (0..g.len() as u32).step_by(7) {
+        assert_eq!(cov[i as usize], t.affecting_radius_jewels(i), "coverage of {}", g.hash(i));
+    }
+}

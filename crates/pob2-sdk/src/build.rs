@@ -11,6 +11,7 @@ pub fn source_label(source: SourceFormat) -> &'static str {
         SourceFormat::Xml => "xml",
         SourceFormat::Code => "code",
         SourceFormat::GggJson => "json",
+        SourceFormat::GggBuild => "build",
     }
 }
 

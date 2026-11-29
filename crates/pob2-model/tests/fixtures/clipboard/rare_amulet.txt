@@ -1,0 +1,18 @@
+Item Class: Amulets
+Rarity: Rare
+Soul Locket
+Stellar Amulet
+--------
+Requires: Level 64
+--------
+Item Level: 82
+--------
+Allocates [Warlord Leader|Warlord Leader] (enchant)
+--------
++11 to all Attributes (implicit)
+--------
++92 to maximum [Life|Life]
++31% to [Lightning|Lightning] [Resistances|Resistance]
++25 to [Spirit|Spirit]
+--------
+Sanctified

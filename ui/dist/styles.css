@@ -61,3 +61,13 @@ table.compare td.num{white-space:nowrap}table.compare th:first-child{width:220px
 .bd-tree summary{cursor:pointer;padding:2px 0}.bd-label{font-weight:600}.bd-rows{margin:4px 0;font-size:13px}
 .chip.bucket{font-size:12px}.chip.b-base{border-color:var(--info)}.chip.b-inc{border-color:var(--ok)}.chip.b-more{border-color:var(--warn)}.chip.b-override{border-color:var(--bad)}
 .src-link{font-size:12px;padding:0 6px;border-color:var(--accent);color:var(--accent)}.export-text{min-height:200px}
+:root{--tree-partial:#64748b;--heat-0:#313695;--heat-1:#4575b4;--heat-2:#74add1;--heat-3:#abd9e9;--heat-4:#fee090;--heat-5:#fdae61;--heat-6:#f46d43;--heat-7:#d73027}
+.heat-controls label,.swap-controls label{display:inline-flex;gap:4px;align-items:center}.ramp{display:inline-flex}.heat-swatch{width:16px;height:12px;display:inline-block}
+.heat-swatch.h0{background:var(--heat-0)}.heat-swatch.h1{background:var(--heat-1)}.heat-swatch.h2{background:var(--heat-2)}.heat-swatch.h3{background:var(--heat-3)}
+.heat-swatch.h4{background:var(--heat-4)}.heat-swatch.h5{background:var(--heat-5)}.heat-swatch.h6{background:var(--heat-6)}.heat-swatch.h7{background:var(--heat-7)}
+tr.power-row{cursor:pointer}tr.power-row.selected{background:color-mix(in srgb,var(--tree-path) 16%,transparent)}table.partial{opacity:.8}
+.whatif{margin-top:6px}.scorecard.compact .sc-dim{margin:2px 0;font-size:12px}.sc-metric{font-size:11px;margin-left:2px}.sc-metric.weakest,tr.weakest{border-color:var(--bad)}
+.badge.flag{font-weight:600}.card.elsewhere{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card))}.sweep-progress{width:160px}
+.transport-bar{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}.chip.transport select{padding:0 4px;margin-left:4px}.chip.wasm{font-size:12px}
+.corpus-controls label,.clip-hint{display:inline-flex;gap:4px;align-items:center}.chip.tag{font-size:12px;margin:1px;cursor:pointer}.chip.tag.active{border-color:var(--accent);color:var(--accent)}.small{font-size:12px}
+table.roundtrip td.num{white-space:nowrap}table.corpus td{vertical-align:top}

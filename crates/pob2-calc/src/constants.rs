@@ -340,7 +340,9 @@ impl CombatData {
 /// Base attributes of a character class (`tree.classes[classId].base_str` …).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClassBase {
-    /// `env.classId`: 0-based position in the tree's `classes`.
+    /// `env.classId` = `spec.curClassId`: the class's `integerId` (`PassiveTree` re-keys
+    /// `tree.classes` by it), e.g. Witch = 1 — the key of `data.unarmedWeaponData`, not the
+    /// class's position in tree.json.
     pub id: u32,
     pub str: f64,
     pub dex: f64,
@@ -444,7 +446,7 @@ impl GameData {
         let mut classes = BTreeMap::new();
         for t in pack.trees() {
             for c in &t.classes {
-                let base = ClassBase { id: c.index, str: c.base_str, dex: c.base_dex, int: c.base_int };
+                let base = ClassBase { id: c.integer_id, str: c.base_str, dex: c.base_dex, int: c.base_int };
                 classes.insert((pack.str(t.version).to_string(), pack.str(c.name).to_string()), base);
             }
         }

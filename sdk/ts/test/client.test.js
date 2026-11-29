@@ -307,6 +307,10 @@ describe('stale-response dropping keyed by (build_id, snapshot_id)', () => {
       await assert.rejects(read, { code: 'stale' });
       assert.deepEqual(seen, [{ build_id: 'b9', snapshot_id: 'new', cause: 'commit' }]);
       assert.equal(c.latestSnapshot('b9'), 'new');
+      conn.notify('snapshot_changed', { build_id: 'b9', snapshot_id: 'new#x1.1', session: 'x1', revision: 1, cause: 'session_apply' });
+      await tick(20);
+      assert.equal(c.latestSnapshot('b9'), 'new', 'uncommitted session snapshot_changed never overwrites committed latestSnapshot');
+      assert.equal(seen.length, 2);
       c.close();
     } finally { await s2.close(); }
   });

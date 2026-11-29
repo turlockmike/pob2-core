@@ -303,14 +303,14 @@ struct ListState<'a> {
 
 /// `calcs.buildModListForNode(env, node, nil, incSmallPassiveSkill, includeKeystoneMods)`.
 // @spec CAP-04#6.2, CAP-04#6.5, CAP-04#6.6
-fn build_node(env: &TreeEnv<'_>, st: &mut ListState<'_>, idx: u32, inc_small: f64, include_keystone_mods: bool) -> Vec<Mod> {
+/// `allocated` / `node_mode` are the node's `env.allocNodes` membership and weapon set.
+#[allow(clippy::too_many_arguments)]
+fn build_node(env: &TreeEnv<'_>, st: &mut ListState<'_>, idx: u32, inc_small: f64, include_keystone_mods: bool, allocated: bool, node_mode: u8) -> Vec<Mod> {
     let t = env.tree;
     let g = &t.ctx.graph;
     let gn = g.node(idx);
     let raw = t.raw_mods(idx);
     let fnode = FuncNode { ntype: gn.ntype, is_attribute: gn.is_attribute, mods: raw };
-    let allocated = t.is_active(idx);
-    let node_mode = t.mode.get(&idx).copied().unwrap_or(0);
 
     let mut list: Vec<Entry> = Vec::new();
     if gn.ntype == NodeType::Keystone {
@@ -438,6 +438,29 @@ fn build_node(env: &TreeEnv<'_>, st: &mut ListState<'_>, idx: u32, inc_small: f6
     list.into_iter().map(|e| e.m).collect()
 }
 
+/// `incSmallPassiveSkill`: the `SmallPassiveSkillEffect` INC sum over the active nodes' raw mods.
+// @spec CAP-04#6.2
+pub fn small_passive_inc(t: &EffectiveTree) -> f64 {
+    t.active
+        .keys()
+        .map(|&i| {
+            let mut db = ModDB::new();
+            db.add_list(t.raw_mods(i).iter().filter(|m| m.name == "SmallPassiveSkillEffect").cloned());
+            db.sum(ModKind::Inc, &QueryConfig::new(), &["SmallPassiveSkillEffect"])
+        })
+        .sum()
+}
+
+/// `buildModListForNode` of one node no radius jewel covers, as it would be with the given
+/// `env.allocNodes` membership and weapon set (radius functions never run on it, so the result
+/// depends on nothing but the node, `inc_small` and the env's weapon set).
+// @spec CAP-04#6.2, CAP-09#6.2
+pub fn isolated_node_mods(t: &EffectiveTree, idx: u32, allocated: bool, node_mode: u8, inc_small: f64) -> Vec<Mod> {
+    let env = TreeEnv { tree: t, rads: Vec::new(), weapon_set: t.options.weapon_set };
+    let mut st = ListState { data: Vec::new(), cache: None, also: &t.also_grant };
+    build_node(&env, &mut st, idx, inc_small, false, allocated, node_mode)
+}
+
 /// `calcs.buildModListForNodeList(env, env.allocNodes, finishJewels = true, includeKeystoneMods)`:
 /// final lists of the active nodes (hash order) and of the extra radius nodes, and the mods the
 /// radius jewels add when they finish.
@@ -451,25 +474,17 @@ pub fn build_mod_list_for_node_list(env: &TreeEnv<'_>, include_keystone_mods: bo
         cache: None,
         also,
     };
-    let inc: f64 = t
-        .active
-        .keys()
-        .map(|&i| {
-            let mut db = ModDB::new();
-            db.add_list(t.raw_mods(i).iter().filter(|m| m.name == "SmallPassiveSkillEffect").cloned());
-            db.sum(ModKind::Inc, &QueryConfig::new(), &["SmallPassiveSkillEffect"])
-        })
-        .sum();
+    let inc = small_passive_inc(t);
     let mut out = BTreeMap::new();
     for &i in t.active.keys() {
-        out.insert(i, build_node(env, &mut st, i, inc, include_keystone_mods));
+        out.insert(i, build_node(env, &mut st, i, inc, include_keystone_mods, true, t.mode.get(&i).copied().unwrap_or(0)));
     }
     // extraRadiusNodeList: unallocated nodes in radius of non-Self functions.
     let mut extra: Vec<u32> = env.rads.iter().filter(|r| r.ftype() != FuncType::Self_).flat_map(|r| r.nodes.iter().copied()).filter(|i| !t.is_active(*i)).collect();
     extra.sort_unstable();
     extra.dedup();
     for i in extra {
-        let m = build_node(env, &mut st, i, inc, false);
+        let m = build_node(env, &mut st, i, inc, false, false, t.mode.get(&i).copied().unwrap_or(0));
         out.insert(i, m);
     }
     let mut finish: Vec<Entry> = Vec::new();

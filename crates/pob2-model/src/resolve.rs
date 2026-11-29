@@ -270,22 +270,22 @@ pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
             for (ki, gem) in group.gems.iter_mut().enumerate() {
                 let loc = format!("skill_sets[{ssi}].groups[{gi}].gems[{ki}]");
                 if gem.res == Res::Unchecked {
-                    match find_gem(pack, gem) {
-                        Some(found) => {
-                            gem.res = Res::Resolved;
-                            gem.resolved_gem = Some(pack.str(found.id).to_owned());
-                            gem.support = found.support;
-                        }
-                        None => {
-                            gem.res = Res::Unresolved;
-                            gem.enabled = false;
-                            d.push(diag::error(
-                                "import.unknown_gem",
-                                gem.name_spec.as_str(),
-                                format!("gem {:?} is not in the pack; kept disabled", gem.name_spec),
-                                loc.as_str(),
-                            ));
-                        }
+                    if let Some(found) = find_gem(pack, gem) {
+                        gem.res = Res::Resolved;
+                        gem.resolved_gem = Some(pack.str(found.id).to_owned());
+                        gem.support = found.support;
+                    } else if let Some(skill) = gem.skill_id.as_deref().filter(|s| !s.is_empty()).and_then(|id| pack.skill(id)) {
+                        gem.res = Res::Resolved;
+                        gem.support = skill.support;
+                    } else {
+                        gem.res = Res::Unresolved;
+                        gem.enabled = false;
+                        d.push(diag::error(
+                            "import.unknown_gem",
+                            gem.name_spec.as_str(),
+                            format!("gem {:?} is not in the pack; kept disabled", gem.name_spec),
+                            loc.as_str(),
+                        ));
                     }
                 }
                 if let Some(g) = gem.resolved_gem.as_deref().and_then(|id| pack.gem(id)) {

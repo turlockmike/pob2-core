@@ -975,15 +975,13 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
         .player
         .tabulate(None, &env.q(), &["ExtraAura"])
         .into_iter()
-        .filter_map(|r| match &r.value {
-            ModValue::List(ListPayload::Wrapped { inner, .. }) => {
-                let mut m = (**inner).clone();
-                if m.source_label.is_none() {
-                    m.source_label = r.modifier.source_label.clone();
-                }
-                Some(m)
+        .filter_map(|r| {
+            // Blackened Heart's payload carries a positional GlobalEffect member (`Custom`).
+            let (mut m, _) = crate::perform::payload_mod(&r.value)?;
+            if m.source_label.is_none() {
+                m.source_label = r.modifier.source_label.clone();
             }
-            _ => None,
+            Some(m)
         })
         .collect();
     let buff_minion_mods = fx.map(|fx| list_minion_modifiers(&fx.player_mods, &setup.skill_cfg, &minion_type)).unwrap_or_default();

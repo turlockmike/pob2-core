@@ -239,7 +239,7 @@ pub struct BreakdownBuckets {
 }
 
 /// Absent ⇒ `None`, `null` ⇒ `Some(None)`, value ⇒ `Some(Some(v))`.
-mod nullable {
+pub(crate) mod nullable {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     // @spec CAP-08#4
@@ -348,13 +348,14 @@ pub struct BreakdownResult {
 
 // ---- Export (CAP-11 §6.2, §7.2) ---------------------------------------------------------------
 
-/// `export` format: PoB2 XML (v0 default) or share code.
+/// `export` format: PoB2 XML (v0 default), share code, or GGG Build Planner `.build` JSON.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ExportFormat {
     #[default]
     Xml,
     Code,
+    Build,
 }
 
 /// `export` params: the committed build, or an edit-session revision (exported without committing).
@@ -370,7 +371,7 @@ pub struct ExportParams {
     pub revision: Option<u64>,
 }
 
-/// `export` result: `xml` or `code` for the requested format.
+/// `export` result: `xml`, `code`, or `build` for the requested format.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ExportResult {
     #[serde(default = "schema_tag")]
@@ -385,6 +386,8 @@ pub struct ExportResult {
     pub xml: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     #[serde(default)]
     pub diagnostics: Vec<Diagnostic>,
 }

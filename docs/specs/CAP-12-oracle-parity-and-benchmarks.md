@@ -54,6 +54,7 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-12**: an automated harness that runs
 | defence archetypes: ES, evasion, armour (one each) | pools, mitigation, EHP / max hit | Phase 5 |
 | dual weapon set build (allocMode 1/2 nodes, set-bound groups) | weapon-set envs, cross-set Full DPS | Phase 7 |
 | minion breadth (companion, totem, mirage) | non-spectre actors | Phase 7 |
+| 0.5 PoE2 mechanics corpus: Runic Ward (`Runeforged` bases, below-1-Life pool, 5%/s regen), PoE2 Mageblood (14-Legacy duplicate scaling), Voices Sinister Sockets + Split Personality, Deflect + 50% Block cap / *Turtle Charm*, PoE2 Impale (`0.3`/60 Extract model + `oracle_bug` registry entry for PoB2's leftover `Data.lua:276` `0.1` constant), plus GGG `.build` round-trip fixtures | live 0.3–0.5 PoE2-native mechanics & Build Planner sharing parity | Phase 7 |
 | synthetic micro-builds | one node / one item / one gem on a bare character; isolate a rule | per spec |
 Real builds are stored as their original export; no hand edits. Each addition records why it adds coverage (domains not yet exercised).
 
@@ -67,7 +68,7 @@ Every real build runs under its own saved config plus the CAP-10 presets `mappin
 4. Minion metrics per minion type: the moonlaif baseline fields Life, Armour, Evasion, EnergyShield, the five resists (incl. Physical), CombinedDPS, TotalDPS, TotalDotDPS, Speed, CritChance, CritMultiplier, HitChance, LifeRegenRecovery, LifeInc/LifeMore/LifeNetScaling; `IL_IgniteDPS` for IL groups.
 5. `whatif` on 40 reachable unallocated nodes picked deterministically (the first 40 rows of a depth-3 `CombinedDPS` sweep, as v0 `scripts/bench`), default stats.
 6. `nodepower --max-depth 2 --stat AllDPS` (all rows keyed by node id) and a full default-pair sweep.
-7. Export round trip: Rust export → oracle import → oracle `summary` equals the original oracle `summary` (Phase 7).
+7. Export round trip: Rust export → oracle import → oracle `summary` equals the original oracle `summary`, plus GGG Build Planner `.build` import/export round-trip against real GGG / `poe.ninja` `.build` fixtures (Phase 7).
 
 ### 6.4 Pinned moonlaif facts (from the baseline)
 | Metric | Value | Class |
@@ -140,7 +141,7 @@ History is appended per commit. A median more than 10 % slower than the rolling 
 - **CI (every change):** snapshot mode — Rust vs stored snapshots for all gating entries on the reference lane; determinism checks (1 vs N threads) and the §7.2 cross-platform determinism subset on every lane; coverage gates; schema gate (CAP-11). Nightly: full corpus on every lane.
 - **Capture (on oracle or corpus change):** live mode drives the v0 CLI/daemon (one warm daemon per build, `--workers 4`), writes 17-digit snapshots, and diffs them against the previous capture to flag oracle drift.
 - **Phase gate:** README §3 table; green requires the reference lane parity verdict and every §7.2 lane green; the report lists every metric of the phase with class, worst relative error and registry ids used, plus the per-lane hash table.
-- **Patch refresh drill (Final phase):** rebuild pack from a newer fork commit (CAP-01 `refresh`), re-capture snapshots at that commit, run the full corpus; accept only with zero unregistered divergences and all registry entries re-reviewed.
+- **Patch refresh drill (Phase 8 / Final phase):** rebuild pack from a newer fork commit (CAP-01 `refresh`) — or in Phase 8+ directly from GGG `.ggpk`/`.datc64` with zero PoB2 files present while using PoB2 strictly as comparison oracle — re-capture snapshots at that commit, run the full corpus; accept only with zero unregistered divergences and all registry entries re-reviewed.
 
 ## 12. Reports
 One JSON `ParityReport` plus a rendered summary per run. Reports are artifacts of the run; the human-readable summary and the CAP-13 Parity Diff viewer are generated from the JSON, never hand-edited.

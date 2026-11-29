@@ -1,0 +1,97 @@
+# CI (CAP-11 §10, CAP-12 §7.2): lint + traceability + wasm on Linux, pack-free Rust tests,
+# Node SDK/UI tests and tool selftests on Linux x86_64, Windows x86_64 and macOS ARM64.
+#
+# packs/ is gitignored (built from the PoB2 fork with LuaJIT), so the Rust test step runs the
+# pack-free set in tools/ci/test-no-pack.sh; the oracle parity suites still run locally where
+# the pack exists.
+name: CI
+
+on:
+  push:
+    branches: [rust-rewrite, main]
+  pull_request:
+    branches: [rust-rewrite, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: clippy, trace, wasm (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: pob2-trace (0 traceability violations)
+        run: cargo run --release --locked -p pob2-trace -- --root .
+      - name: wasm32 build check (including pob2-wasm)
+        run: |
+          cargo check --locked --target wasm32-unknown-unknown -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-sdk -p pob2-wasm
+          cargo build --release --locked --target wasm32-unknown-unknown -p pob2-wasm
+
+  clippy-windows:
+    # Informational until Phase 6 lands: pob2-cli's Unix-only serve::register_cleanup is dead
+    # code on Windows, which -D warnings rejects.
+    name: clippy (Windows, informational)
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rust tests (pack-free set)
+        run: bash tools/ci/test-no-pack.sh
+      - name: pob2 binary smoke test
+        run: |
+          cargo build --release --locked -p pob2-cli --bin pob2
+          ./target/release/pob2 --version
+      - name: Node SDK tests (pack-free set; wasm.test.js requires packs/)
+        run: node --test sdk/ts/test/client.test.js sdk/ts/test/m2full.test.js sdk/ts/test/m3.test.js sdk/ts/test/m4.test.js
+      - name: Node UI tests
+        run: node --test ui/test/*.test.js
+      - name: UI static checks
+        run: node ui/check.mjs
+      - name: pob2-fetch selftest (offline, loopback only)
+        run: |
+          python tools/pob2-fetch.py --selftest
+          python tools/test_pob2_fetch.py

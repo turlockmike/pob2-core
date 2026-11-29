@@ -365,16 +365,7 @@ impl EffectiveTree {
         }
 
         // ---- timeless conquest (last socket in hash order wins, as PoB overwrites `conqueredBy`)
-        let mut conquest: BTreeMap<u32, Conquest> = BTreeMap::new();
-        for j in jewels.iter().filter(|j| j.active) {
-            let (Some(c), Some(r)) = (&j.facts.conquered_by, j.facts.radius) else { continue };
-            for &i in g.in_radius(j.socket, r) {
-                let n = g.node(i);
-                if n.ntype != NodeType::ClassStart && n.ntype != NodeType::Socket && n.asc == 0 {
-                    conquest.insert(i, Conquest { socket: j.socket, ctype: c.ctype.clone(), id: c.id });
-                }
-            }
-        }
+        let conquest = Self::conquest_map(g, &jewels);
 
         // ---- node replacement in PoB order for every node
         let cx = ReplaceCtx { class: &alloc.class, ascendancy: alloc.ascendancy.as_deref() };
@@ -532,6 +523,127 @@ impl EffectiveTree {
         }
         tree.diagnostics = diags;
         tree
+    }
+
+    /// Timeless conquest per node: the last active timeless jewel (socket-hash order) whose radius
+    /// holds it wins, as PoB overwrites `conqueredBy`.
+    // @spec CAP-04#6.6
+    fn conquest_map(g: &TreeGraph, jewels: &[SocketedJewel]) -> BTreeMap<u32, Conquest> {
+        let mut conquest: BTreeMap<u32, Conquest> = BTreeMap::new();
+        for j in jewels.iter().filter(|j| j.active) {
+            let (Some(c), Some(r)) = (&j.facts.conquered_by, j.facts.radius) else { continue };
+            for &i in g.in_radius(j.socket, r) {
+                let n = g.node(i);
+                if n.ntype != NodeType::ClassStart && n.ntype != NodeType::Socket && n.asc == 0 {
+                    conquest.insert(i, Conquest { socket: j.socket, ctype: c.ctype.clone(), id: c.id });
+                }
+            }
+        }
+        conquest
+    }
+
+    /// What-if copy of this tree with the active node set edited exactly like PoB's
+    /// `calcs.initEnv` overrides (`CalcSetup.lua` `override.addNodes` / `removeNodes`): nodes are
+    /// added to / removed from `env.allocNodes` as given — no pathing, no BFS, no pruning — and
+    /// only the effective mod lists are rebuilt (`buildModListForNodeList`). Every argument is a
+    /// node hash; `attr_edits` switch attribute nodes, `granted_add` adds item-granted passives.
+    /// Paths, points, jewels and diagnostics stay those of the base allocation; unknown hashes are
+    /// ignored.
+    // @spec CAP-04#6.2, CAP-04#6.3, CAP-09#6.2
+    pub fn with_edited_nodes(&self, parser: &ModParser, add: &[u32], remove: &[u32], attr_edits: &[(u32, Attribute)], granted_add: &[u32]) -> EffectiveTree {
+        self.with_edited_nodes_modes(parser, add, &[], remove, attr_edits, granted_add)
+    }
+
+    /// [`Self::with_edited_nodes`] with weapon-set bound additions (`(hash, mode)`): removals
+    /// clear active state and mode first, then `add` (mode 0) and `add_mode` (mode `0..=2`)
+    /// activate nodes with their requested mode.
+    // @spec CAP-04#6.2, CAP-04#6.3, CAP-09#6.2
+    pub fn with_edited_nodes_modes(&self, parser: &ModParser, add: &[u32], add_mode: &[(u32, u8)], remove: &[u32], attr_edits: &[(u32, Attribute)], granted_add: &[u32]) -> EffectiveTree {
+        let g = &self.ctx.graph;
+        let mut t = self.clone();
+        for i in remove.iter().filter_map(|&h| g.index(h)) {
+            t.active.remove(&i);
+            t.mode.remove(&i);
+        }
+        for i in add.iter().filter_map(|&h| g.index(h)) {
+            t.active.entry(i).or_insert(NodeSource::Allocated);
+            t.mode.entry(i).or_insert(0);
+        }
+        for &(h, mode) in add_mode {
+            if let Some(i) = g.index(h) {
+                t.active.entry(i).or_insert(NodeSource::Allocated);
+                t.mode.entry(i).or_insert(mode.min(2));
+            }
+        }
+        for i in granted_add.iter().filter_map(|&h| g.index(h)) {
+            t.active.entry(i).or_insert(NodeSource::Granted);
+            t.mode.entry(i).or_insert(0);
+        }
+        if !attr_edits.is_empty() {
+            let conquest = Self::conquest_map(g, &t.jewels);
+            let mut diags = Vec::new();
+            for &(h, a) in attr_edits {
+                let Some(i) = g.index(h).filter(|&i| g.node(i).is_attribute) else { continue };
+                t.alloc.attribute_choices.insert(h, a);
+                let cx = ReplaceCtx { class: &t.alloc.class, ascendancy: t.alloc.ascendancy.as_deref() };
+                match resolve_node(&t.ctx.catalog, parser, cx, i, self.paths.alloc[i as usize], Some(a.name()), conquest.get(&i), &mut diags) {
+                    Some(r) => t.resolved.insert(i, r),
+                    None => t.resolved.remove(&i),
+                };
+            }
+        }
+        let (node_mods, jewel_mods) = t.build_mod_lists(false);
+        t.node_mods = node_mods;
+        t.jewel_mods = jewel_mods;
+        t
+    }
+
+    /// Socket indices of the active radius jewels whose radius holds node `idx` (the jewels whose
+    /// functions can rewrite that node's mods), in socket order.
+    // @spec CAP-04#6.5
+    pub fn affecting_radius_jewels(&self, idx: u32) -> Vec<u32> {
+        let g = &self.ctx.graph;
+        self.jewels
+            .iter()
+            .filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER))
+            .filter(|j| j.facts.radius.is_some_and(|r| g.in_radius(j.socket, r).binary_search(&idx).is_ok()))
+            .map(|j| j.socket)
+            .collect()
+    }
+
+    /// `incSmallPassiveSkill` of the active node set (`SmallPassiveSkillEffect` INC over raw mods).
+    // @spec CAP-04#6.2
+    pub fn small_passive_inc(&self) -> f64 {
+        modlist::small_passive_inc(self)
+    }
+
+    /// The effective mod list (`node.finalModList`) node `idx` would have if it were active
+    /// (`active`) in weapon set `mode` — what [`Self::with_edited_nodes`] would build for it —
+    /// or `None` when a radius jewel covers it or it is a keystone (those lists depend on more
+    /// than the node). `inc_small` is [`Self::small_passive_inc`] of the edited node set.
+    // @spec CAP-04#6.2, CAP-09#6.2
+    pub fn isolated_node_mods(&self, idx: u32, active: bool, mode: u8, inc_small: f64) -> Option<Vec<Mod>> {
+        if self.ctx.graph.node(idx).ntype == NodeType::Keystone || !self.affecting_radius_jewels(idx).is_empty() {
+            return None;
+        }
+        Some(modlist::isolated_node_mods(self, idx, active, mode, inc_small))
+    }
+
+    /// [`Self::affecting_radius_jewels`] for every node index (cache-key input for what-if sweeps).
+    // @spec CAP-04#6.5
+    pub fn radius_jewel_coverage(&self) -> Vec<Vec<u32>> {
+        let g = &self.ctx.graph;
+        let mut out = vec![Vec::new(); g.len()];
+        for j in self.jewels.iter().filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER)) {
+            let Some(r) = j.facts.radius else { continue };
+            for &i in g.in_radius(j.socket, r) {
+                let row: &mut Vec<u32> = &mut out[i as usize];
+                if row.last() != Some(&j.socket) {
+                    row.push(j.socket);
+                }
+            }
+        }
+        out
     }
 
     /// Jewels of allocated sockets in socket-hash order (`orderedSlots`), with `Limited to`.

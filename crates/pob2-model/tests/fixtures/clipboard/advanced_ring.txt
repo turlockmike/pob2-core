@@ -1,0 +1,20 @@
+Item Class: Rings
+Rarity: Rare
+Rune Loop
+Ruby Ring
+--------
+Requires: Level 52
+--------
+Item Level: 80
+--------
+{ Implicit Modifier — Elemental, Fire, Resistance }
++25(20-30)% to [Fire|Fire] [Resistances|Resistance]
+--------
+{ Prefix Modifier "Virile" (Tier: 4) — Life }
++60(55-69) to maximum [Life|Life]
+{ Prefix Modifier "Flaring" (Tier: 3) — Damage, Physical, Attack }
+Adds 5(4-6) to 11(9-12) [Physical|Physical] Damage to Attacks
+{ Fractured Suffix Modifier "of the Wind" (Tier: 2) — Attribute }
++28(25-32) to [Dexterity|Dexterity]
+--------
+Mirrored

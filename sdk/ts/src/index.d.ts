@@ -60,6 +60,8 @@ export interface Capabilities extends ResultBase {
   platform: { os: string; arch: string; target?: string };
   transport: string;
   limits?: { max_request_bytes?: number; max_batch?: number };
+  export_formats?: string[];
+  load_formats?: string[];
 }
 
 export interface PingResult extends ResultBase { pong: boolean; version: string; boot_ms: number; workers: number }
@@ -67,7 +69,9 @@ export interface PingResult extends ResultBase { pong: boolean; version: string;
 export type LoadInput =
   | { xml: string; code?: never; json?: never; name?: string }
   | { code: string; xml?: never; json?: never; name?: string }
-  | { json: string; xml?: never; code?: never; name?: string };
+  | { json: string; xml?: never; code?: never; name?: string }
+  /** GGG `.build` text; accepted only when `capabilities.load_formats` lists `build`. */
+  | { build: string; xml?: never; code?: never; json?: never; name?: string };
 
 /** `info` (CAP-11 §6.2): v0 keys plus Rust identity. */
 export interface BuildInfo extends ResultBase, BuildIdentity {
@@ -152,14 +156,24 @@ export interface CallOptions {
 }
 
 export interface ProgressParams { id: number; done: number; total: number; partial_rows?: unknown[] }
-export interface SnapshotChanged { build_id: string; snapshot_id: string; cause?: string }
+export interface SnapshotChanged { build_id: string; snapshot_id: string; cause?: string; session?: string | null; revision?: number; build_hash?: string }
+
+/** In-memory WASM transport handle returned by `@pob2/sdk/wasm` `createWasmEngine` (CAP-11 §5.4). */
+export interface WasmTransport {
+  packHash?: string | null;
+  treeVersions?: string[];
+  call(req: unknown): unknown | Promise<unknown>;
+  dispose?: () => void;
+}
 
 export interface ClientOptions {
   /** Server origin, e.g. `http://127.0.0.1:41234`. Default: `location.origin` in a browser. */
   url?: string;
   /** Per-launch token: sent as `Authorization: Bearer` (HTTP) or `?token=` (WebSocket). */
   token?: string | null;
-  transport?: 'http' | 'ws';
+  transport?: 'http' | 'ws' | 'wasm';
+  /** Required when `transport === 'wasm'`: engine handle with `call(reqObj)`. */
+  wasm?: WasmTransport | null;
   /** Per-request timeout; 0 disables. Default 30000. */
   timeoutMs?: number;
   /** Add `"jsonrpc": "2.0"` to every request. */
@@ -456,12 +470,34 @@ export interface BreakdownResult extends ResultBase, BuildIdentity {
 }
 
 /** `export` params: committed build, or an edit-session revision (exported without committing). */
-export interface ExportParams { format?: 'xml' | 'code'; build?: string; session?: string; revision?: number }
+export interface ExportParams { format?: ExportFormat; build?: string; session?: string; revision?: number }
 
-/** `export` result: `xml` (v0) or `code` (share code) for the requested format. */
-export interface ExportResult extends ResultBase, BuildIdentity { format?: 'xml' | 'code'; xml?: string; code?: string }
+/** Export format: `xml` / `code` always with feature `export`; `json` (GGG JSON) / `build` (GGG `.build`) only when `capabilities.export_formats` lists them. */
+export type ExportFormat = 'xml' | 'code' | 'json' | 'build' | (string & {});
 
-/** One CAP-09 Edit as sent to `session_apply` / `hover_delta` (see `makeEdit`). */
+/** `export` result: `xml` (v0), `code` (share code), `json` (GGG JSON), or `build` (GGG `.build` JSON) for the requested format. */
+export interface ExportResult extends ResultBase, BuildIdentity { format?: ExportFormat; xml?: string; code?: string; json?: string | Record<string, unknown>; build?: string }
+
+/** One leaf of a {@link compareSummaries} result. */
+export interface SummaryCompareRow { path: string; original?: unknown; reimported?: unknown; match: boolean; missing?: 'original' | 'reimported' }
+/** Leaf-by-leaf comparison of two summaries (exact identity, no arithmetic). */
+export interface SummaryComparison { ok: boolean; total: number; matched: number; rows: SummaryCompareRow[] }
+/** `roundTrip` params: what to export and re-import. */
+export interface RoundTripParams extends ExportParams { keep?: boolean; ignore?: string[]; name?: string }
+/** `roundTrip` result. */
+export interface RoundTripResult {
+  format: ExportFormat; text: string; member: 'xml' | 'code' | 'json' | 'build'; export: ExportResult;
+  original: Summary; reimported: Summary; loaded: LoadResult; comparison: SummaryComparison; ok: boolean; kept: boolean;
+}
+/** One corpus fixture from `GET /fixtures`; extra manifest fields (tags, gating phase, expected facts) are kept verbatim. */
+export interface FixtureEntry { id: string; label?: string; format?: string; [key: string]: unknown }
+
+export declare function exportPayload(r: unknown): string;
+export declare function loadMemberFor(format: string, loadFormats?: string[]): 'xml' | 'code' | 'json' | 'build';
+export declare const ROUND_TRIP_IGNORE: readonly string[];
+export declare function compareSummaries(a: unknown, b: unknown, opts?: { ignore?: readonly string[] }): SummaryComparison;
+
+/** One CAP-09 Edit as sent to `session_apply` / `hover_delta` / `whatif` (see `makeEdit`). */
 export type Edit =
   | { kind: 'add_nodes'; ids: number[]; mode?: AllocMode }
   | { kind: 'remove_nodes'; ids: number[] }
@@ -469,6 +505,10 @@ export type Edit =
   | { kind: 'set_main'; group: number | string }
   | { kind: 'set_fulldps'; groups: FullDpsGroups }
   | { kind: 'set_config'; config: Record<string, unknown> }
+  | { kind: 'replace_item'; slot: string; item: string }
+  | { kind: 'replace_rune'; slot: string; /** 1-based rune socket index (default 1; values < 1 are rejected with `bad_args`). */ index?: number; rune: string }
+  | { kind: 'grant_passive'; notable: string }
+  | { kind: 'add_support'; group?: number; gem: string }
   | { kind: string; [key: string]: unknown };
 
 /** `session_open` result. */
@@ -501,10 +541,233 @@ export interface SessionCommitResult extends ResultBase { build_id: string; snap
 
 export declare function makeEdit<K extends string>(kind: K, fields?: Record<string, unknown>): { kind: K; [key: string]: unknown };
 
+// ---- CAP-11 §5.3 / CAP-09 M3: live what-if, Node Power & Power Report, upgrade sweeps, search, subscribe ----
+
+/** Wire params that read the committed build or an edit-session revision. */
+export interface ReadTarget { build?: string; session?: string; revision?: number }
+
+/** `whatif` params (CAP-11 §7.2; CAP-09 `whatif(snapshot, overlay, stats, opts)`). */
+export interface WhatifParams extends ReadTarget {
+  /** CAP-09 Edit overlay (Rust); the v0 `add` / `remove` node lists are accepted too. */
+  edits?: Edit[];
+  add?: number[];
+  remove?: number[];
+  /** CAP-09 stat selectors; default CombinedDPS, Minion.CombinedDPS, FullDPS, IL, TotalEHP, Life, EnergyShield. */
+  stats?: string[];
+  fulldps?: boolean;
+  fast?: boolean;
+  [key: string]: unknown;
+}
+
+/** One requested stat of a DeltaResult: `pct = delta / |before| × 100`, `null` when `before = 0` (CAP-09 §4). */
+export interface StatDelta { before: number | null; after: number | null; delta: number | null; pct: number | null }
+
+/** The five scorecard dimensions (README Phase 6): Damage, EHP + weakest max hit, Net Sustain, Spirit/Mana, Speed/Feel. */
+export type ScorecardDimension = 'damage' | 'ehp' | 'sustain' | 'resources' | 'speed' | (string & {});
+
+/** One engine metric of a scorecard dimension, verbatim (`weakest` marks the weakest max-hit metric). */
+export interface ScorecardMetric extends StatDelta { stat: string; label?: string; weakest?: boolean }
+
+/** One dimension of the 5-Dimension Scorecard; `verdict` is the engine's, never derived by a client. */
+export interface ScorecardEntry {
+  dimension: ScorecardDimension;
+  label: string;
+  metrics: ScorecardMetric[];
+  verdict?: 'better' | 'worse' | 'same' | 'mixed' | (string & {});
+}
+
+/** 5-Dimension Scorecard attached to every what-if / hover / upgrade comparison (README Phase 6). */
+export interface Scorecard { dimensions: ScorecardEntry[] }
+
+/** Red-Flag constraint gate codes (open enum). */
+export type RedFlagCode = 'resist_uncapped' | 'attribute_unmet' | 'spirit_over_reserved' | (string & {});
+
+/** One constraint the overlay breaks (uncapped resistance, unmet attribute requirement, over-reserved Spirit). */
+export interface RedFlag {
+  code: RedFlagCode;
+  severity: Severity;
+  message: string;
+  /** What it concerns, e.g. `FireResist`, `Str`, `Spirit`, `item:Helmet`. */
+  subject?: string;
+  stat?: string;
+  /** Engine value after the overlay and the limit it is compared with, verbatim. */
+  value?: number | null;
+  limit?: number | null;
+}
+
+/**
+ * CAP-09 DeltaResult: `before` / `after` / `delta` / `pct` maps keyed by stat selector (`pct` null when `before = 0`),
+ * plus the scorecard, red flags and overlay diagnostics.
+ */
+export interface DeltaResult extends ResultBase, BuildIdentity {
+  stats?: string[];
+  before?: Record<string, number | null>;
+  after?: Record<string, number | null>;
+  delta: Record<string, number | null>;
+  pct: Record<string, number | null>;
+  scorecard?: Scorecard;
+  red_flags?: RedFlag[];
+  /** Echo of the overlay evaluated. */
+  edits?: Edit[];
+}
+
+/** `hover_delta` params: one node (path / orphan preview) or an Edit list (swap preview). */
+export interface HoverDeltaParams extends ReadTarget {
+  node?: number | string;
+  edits?: Edit[];
+  stats?: string[];
+  mode?: AllocMode;
+  /** Latest-wins key: a newer request with the same key cancels the older in-flight one (UI: `"hover"`). */
+  coalesce?: string;
+  [key: string]: unknown;
+}
+
+/** `hover_delta` result: DeltaResult + the evaluated path (unallocated) or orphan set (allocated). */
+export interface HoverDeltaResult extends DeltaResult {
+  node?: number;
+  /** `add` for an unallocated node (its shortest path), `remove` for an allocated one (with orphans), `edits` otherwise. */
+  action?: 'add' | 'remove' | 'edits' | (string & {});
+  path: number[];
+  path_cost: number | null;
+  orphans?: number[];
+}
+
+/** Options of `whatif` / `hoverDelta` / `search`: wire params next to the call options. */
+export type ParamOptions<T> = CallOptions & T;
+
+/** CAP-09 SweepSpec subset accepted by `nodepower` / `heatmap`. */
+export interface NodePowerParams extends ReadTarget {
+  /** Any CAP-09 selector: `AllDPS`, `IL`, `FullDPS`, `TotalEHP`, `Life`, `EnergyShield`, `Minion.CombinedDPS`, `offence/defence` (default). */
+  stat?: string;
+  max_depth?: number;
+  per_point?: boolean;
+  allocated?: boolean;
+  limit?: number;
+  /** Request path values and Power Report `path_steps`. */
+  path?: boolean;
+  filters?: { type?: string[]; ascendancy?: 'only' | 'exclude'; keyword?: string; mode?: AllocMode; [key: string]: unknown };
+  ids?: number[];
+  shard?: [number, number];
+  fulldps?: boolean;
+  /** Set by the SDK when `onProgress` is given on the WebSocket transport. */
+  stream?: boolean;
+  [key: string]: unknown;
+}
+
+/** `heatmap` params (CAP-11 §5.3). */
+export type HeatmapParams = NodePowerParams;
+
+/** One step of a Power Report path: the node, its own value and the cumulative power along the path so far. */
+export interface PowerReportPathStep { id: number; name?: string; value: number | null; cumulative: number | null; dist?: number }
+
+/** One CAP-09 SweepResult row (v0 row names kept); `rank` and `path_steps` are Rust additions. */
+export interface SweepRow {
+  id: number;
+  name: string;
+  type?: string;
+  alloc: boolean;
+  dist: number;
+  asc?: boolean | string | null;
+  value: number | null;
+  perPoint: number | null;
+  pathValue?: number | null;
+  offence?: number | null;
+  defence?: number | null;
+  rank?: number;
+  path?: number[];
+  path_steps?: PowerReportPathStep[];
+  variant?: string;
+}
+
+/** CAP-09 SweepResult. */
+export interface SweepResult extends ResultBase, BuildIdentity {
+  rows: SweepRow[];
+  candidates: number;
+  evals: number;
+  unique_keys?: number;
+  ms?: number;
+  stat: string;
+  threads?: number;
+  partial?: boolean;
+}
+
+/** `nodepower` result. */
+export type NodePowerResult = SweepResult;
+
+/** `heatmap.scale`: nearest-rank quantiles over the returned rows' `field` (default `value`). */
+export interface HeatmapScale { min: number | null; max: number | null; p50: number | null; p95: number | null; field?: 'value' | 'perPoint' | (string & {}) }
+
+/** `heatmap` result: SweepResult + scale (raw values only; colour mapping is the UI's job). */
+export interface HeatmapResult extends SweepResult { scale: HeatmapScale }
+
+/** One `upgrade` candidate overlay. */
+export interface UpgradeCandidate { id?: string; label?: string; edits: Edit[]; [key: string]: unknown }
+
+/** `upgrade` spec (CAP-09 §9). */
+export interface UpgradeParams extends ReadTarget {
+  kind?: 'anoint' | 'support' | 'item' | 'rune' | 'config';
+  stat?: string;
+  stats?: string[];
+  slot?: string;
+  /** 1-based rune socket index when `kind === 'rune'` (default 1; values < 1 are rejected with `bad_args`). */
+  index?: number;
+  group?: number;
+  limit?: number;
+  candidates?: Array<UpgradeCandidate | string>;
+  stream?: boolean;
+  [key: string]: unknown;
+}
+
+/** One ranked `upgrade` row: DeltaResult shape + edit echo, scorecard and red flags; requirement failures per row. */
+export interface UpgradeRow extends Omit<DeltaResult, 'schema' | 'pack_hash' | 'diagnostics'> {
+  id?: string;
+  label: string;
+  value: number | null;
+  rank?: number;
+  edits: Edit[];
+  recipe?: string[];
+  requirements_failed?: string[];
+}
+
+/** `upgrade` result. */
+export interface UpgradeResult extends ResultBase, BuildIdentity {
+  kind: string;
+  stat: string;
+  rows: UpgradeRow[];
+  candidates: number;
+  evals: number;
+  /** Ineligible candidates (e.g. supports that fail CAP-06 eligibility), never evaluated as zero. */
+  skipped?: number;
+  partial?: boolean;
+}
+
+/** `search` params (CAP-11 §8). */
+export interface SearchParams { query?: string; in?: 'nodes' | 'gems' | 'items' | 'uniques' | 'bases' | 'mods' | 'runes' | 'config' | (string & {}); limit?: number; build?: string; [key: string]: unknown }
+
+/** Code-point span of a matched field. */
+export interface MatchSpan { field: string; start: number; end: number }
+
+/** One `search` hit; node hits carry v0 `{id, name, type, alloc, dist, stats}`. */
+export interface SearchHit { id: number | string; name: string; type?: string; alloc?: boolean; dist?: number | null; stats?: string[]; domain?: string; match_spans?: MatchSpan[]; [key: string]: unknown }
+
+/** `search` result. */
+export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
+
+/** `subscribe` target. */
+export type SubscribeTarget = string | { build?: string; session?: string; events?: string[] } | string[];
+
+/** `subscribe` result; `unsubscribe()` removes the local `onEvent` listener. */
+export interface SubscribeResult extends ResultBase { subscribed?: boolean; build_id?: string; session?: string; events?: string[]; readonly unsubscribe: () => void }
+
+/** `cancelled` error data: `reason` (`aborted` | `timeout` | `coalesced`) and the rows completed so far. */
+export interface CancelledData { reason?: 'aborted' | 'timeout' | 'coalesced' | (string & {}); partial?: unknown[] }
+
+export declare const UPGRADE_KINDS: readonly ['anoint', 'support', 'item', 'rune', 'config'];
+
 export declare class Pob2Client {
   constructor(opts?: ClientOptions);
   readonly baseUrl: string;
-  readonly transport: 'http' | 'ws';
+  readonly transport: 'http' | 'ws' | 'wasm';
   token: string | null;
   caps: Capabilities | null;
   readonly connected: boolean;
@@ -551,23 +814,40 @@ export declare class Pob2Client {
   /** Older spelling of `setFullDps` (params object). */
   setFulldps(params: { groups: FullDpsGroups; build?: string } | FullDpsGroups, opts?: CallOptions): Promise<SetFullDpsResult>;
   setConfig(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  whatif(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  nodepower(params?: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /** DeltaResult (+ scorecard, red flags) of an Edit overlay; `opts` mixes wire params (`build`, `session`, `revision`, `stats`) and call options. */
+  whatif(edits: Edit[], opts?: ParamOptions<Omit<WhatifParams, 'edits'>>): Promise<DeltaResult>;
+  whatif(params: WhatifParams, opts?: CallOptions): Promise<DeltaResult>;
+  /** Feature `nodepower`: SweepResult; `onProgress` streams partial rows (WebSocket). */
+  nodepower(spec?: NodePowerParams, opts?: CallOptions): Promise<NodePowerResult>;
   allocate(ids: number | string | Array<number | string>, params?: string | (P & { build?: string }), opts?: CallOptions): Promise<BuildInfo>;
   allocate(params: P & { ids: Array<number | string>; build?: string }, opts?: CallOptions): Promise<BuildInfo>;
   deallocate(ids: number | string | Array<number | string>, params?: string | (P & { build?: string }), opts?: CallOptions): Promise<BuildInfo>;
   deallocate(params: P & { ids: Array<number | string>; build?: string }, opts?: CallOptions): Promise<BuildInfo>;
-  search(params: P, opts?: CallOptions): Promise<ResultBase>;
+  /** CAP-11 §8 search; hits carry `match_spans`. */
+  search(query: string, opts?: ParamOptions<Omit<SearchParams, 'query'>>): Promise<SearchResult>;
+  search(params: SearchParams & { query: string }, opts?: CallOptions): Promise<SearchResult>;
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;
+  /** Advertised export formats (`capabilities.export_formats`, else xml + code with feature `export`). */
+  exportFormats(): string[];
+  /** Advertised `load` members (`capabilities.load_formats`, else xml / code / json). */
+  loadFormats(): string[];
+  /** Export → summary → load (temporary build) → summary → drop → leaf-by-leaf comparison (CAP-13 M4). */
+  roundTrip(params: RoundTripParams, opts?: CallOptions): Promise<RoundTripResult>;
+  /** `GET /fixtures` (corpus mounted with `--corpus`), or null. */
+  fixtures(opts?: { signal?: AbortSignal }): Promise<{ entries: FixtureEntry[] } | null>;
+  /** `GET /fixtures/<id>` raw text, or null. */
+  fixtureText(id: string, opts?: { signal?: AbortSignal }): Promise<string | null>;
   breakdown(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownResult>;
   breakdown(params: BreakdownParams & { stat: string }, opts?: CallOptions): Promise<BreakdownResult>;
   breakdownTree(stat: string, params?: string | BreakdownParams, opts?: CallOptions): Promise<BreakdownTreeResult>;
   breakdownTree(params: BreakdownParams & { stat: string }, opts?: CallOptions): Promise<BreakdownTreeResult>;
   configSchema(params?: P, opts?: CallOptions): Promise<ConfigSchemaResult>;
   configGet(build?: string | null | (P & { build?: string }), opts?: CallOptions): Promise<ConfigGetResult>;
-  upgrade(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /** Feature `upgrade`: rank candidate overlays (item / rune / anoint / support / config); `onProgress` streams. */
+  upgrade(candidates: Array<UpgradeCandidate | string> | null | undefined, spec?: Omit<UpgradeParams, 'candidates'>, opts?: CallOptions): Promise<UpgradeResult>;
+  upgrade(params: UpgradeParams, opts?: CallOptions): Promise<UpgradeResult>;
   cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
   schema(type?: string, opts?: CallOptions): Promise<ResultBase>;
   /** Cached by `(pack_hash, tree_version)` → `layout_hash`; `refresh: true` bypasses the cache. */
@@ -575,8 +855,14 @@ export declare class Pob2Client {
   treeState(build?: string | null, params?: TreeStateParams, opts?: CallOptions): Promise<TreeState>;
   treeState(params: TreeStateParams & { build?: string }, opts?: CallOptions): Promise<TreeState>;
   nodeDetail(node: number | string, params?: NodeDetailParams, opts?: CallOptions): Promise<NodeDetail>;
-  hoverDelta(params: P & { coalesce?: string }, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
-  heatmap(params: P, opts?: CallOptions): Promise<ResultBase & BuildIdentity>;
+  /**
+   * Feature `hover_delta`: node path / orphan preview (node id) or swap preview (Edit list). `coalesce: "hover"` cancels the
+   * older in-flight call with the same key (`cancelled`, `data.reason = "coalesced"`); older-revision answers reject `stale`.
+   */
+  hoverDelta(target: number | string | Edit[], opts?: ParamOptions<Omit<HoverDeltaParams, 'node' | 'edits'>>): Promise<HoverDeltaResult>;
+  hoverDelta(params: HoverDeltaParams, opts?: CallOptions): Promise<HoverDeltaResult>;
+  /** Feature `heatmap`: SweepResult + scale; `onProgress` streams partial rows; `signal` cancels (`data.partial`). */
+  heatmap(spec?: HeatmapParams, opts?: CallOptions): Promise<HeatmapResult>;
   sessionOpen(build?: string | null | { build?: string }, opts?: CallOptions): Promise<SessionOpenResult>;
   /** `baseRevision` null/undefined ⇒ `latestRevision(session)`; a stale base is answered with `conflict`. */
   sessionApply(session: string, baseRevision: number | null | undefined, edits: Edit[], opts?: CallOptions): Promise<SessionApplyResult>;
@@ -586,7 +872,9 @@ export declare class Pob2Client {
   sessionDiff(session: string, from: number, to: number, opts?: CallOptions): Promise<SessionDiffResult>;
   sessionDiff(params: { session: string; from: number; to: number }, opts?: CallOptions): Promise<SessionDiffResult>;
   sessionCommit(session: string, opts?: CallOptions): Promise<SessionCommitResult>;
-  subscribe(params: P, opts?: CallOptions): Promise<ResultBase>;
+  /** Feature `subscribe` (WebSocket only): `snapshot_changed` for a build / session; `onEvent` gets each matching notification. */
+  subscribe(target?: SubscribeTarget | null, onEvent?: (n: SnapshotChanged) => void, opts?: CallOptions): Promise<SubscribeResult>;
+  subscribe(params: SubscribeTarget, opts?: CallOptions): Promise<SubscribeResult>;
   shutdown(opts?: CallOptions): Promise<ResultBase>;
 }
 

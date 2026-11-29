@@ -492,47 +492,7 @@ fn parse_lines(parser: &ModParser, text: &str, source: &str, subject: &str, trim
 
 /// `escapeGGGString(text):lower()` trimmed, reduced to a numberless key and its value
 /// (`tradeHelpers.modLineTemplate` / `modLineValue`).
-// @spec CAP-10#6.6.1
-pub fn quest_stat_key(text: &str) -> (String, f64) {
-    let t = pob2_data::strip_markup(text).to_lowercase();
-    let t = t.trim();
-    let b = t.as_bytes();
-    let mut key = String::new();
-    let mut nums: Vec<f64> = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let neg = b[i] == b'-' && i + 1 < b.len() && b[i + 1].is_ascii_digit();
-        if b[i].is_ascii_digit() || neg {
-            let start = i;
-            if neg {
-                i += 1;
-            }
-            while i < b.len() && b[i].is_ascii_digit() {
-                i += 1;
-            }
-            if i < b.len() && b[i] == b'.' {
-                i += 1;
-                while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1;
-                }
-            }
-            nums.push(t[start..i].trim_end_matches('.').parse().unwrap_or(0.0));
-            key.push('#');
-            continue;
-        }
-        let ch = t[i..].chars().next().unwrap_or(' ');
-        key.push(ch);
-        i += ch.len_utf8();
-    }
-    // "(%-?%d+%.?%d*) to (%-?%d+%.?%d*)" → midpoint; else the first number.
-    let value = if key.contains("# to #") && nums.len() >= 2 {
-        let pos = key.find("# to #").map(|p| key[..p].matches('#').count()).unwrap_or(0);
-        (nums[pos] + nums[pos + 1]) / 2.0
-    } else {
-        nums.first().copied().unwrap_or(0.0)
-    };
-    (key, value)
-}
+pub use pob2_model::quest::quest_stat_key;
 
 /// Result of the GGG quest-reward import.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -668,6 +628,7 @@ impl ConfigContext {
     ) -> ConfigContext {
         let mut cx = ConfigContext::default();
         let mut user_set: BTreeMap<String, bool> = BTreeMap::new();
+        let mut user_placeholders: BTreeMap<String, bool> = BTreeMap::new();
         for o in &schema.options {
             if let Some(d) = &o.default {
                 cx.input.insert(o.var.clone(), d.clone());
@@ -689,15 +650,22 @@ impl ConfigContext {
             }
             for (var, v) in &set.placeholders {
                 cx.placeholder.insert(var.clone(), v.clone());
+                user_placeholders.insert(var.clone(), true);
             }
         }
         if !quest_stats.is_empty() {
             let qi = import_quest_rewards(schema, quest_stats);
             for (k, v) in qi.input {
-                user_set.insert(k.clone(), true);
-                cx.input.insert(k, v);
+                if !user_set.contains_key(&k) {
+                    user_set.insert(k.clone(), true);
+                    cx.input.insert(k, v);
+                }
             }
-            cx.placeholder.extend(qi.placeholder);
+            for (k, v) in qi.placeholder {
+                if !user_placeholders.contains_key(&k) {
+                    cx.placeholder.insert(k, v);
+                }
+            }
             cx.diagnostics.extend(qi.diagnostics);
         }
         for (var, v) in &overrides.values {

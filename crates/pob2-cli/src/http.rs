@@ -7,9 +7,12 @@
 //!   or listed by `--allow-origin`. No wildcard CORS. Unauthorized ⇒ 401, rejected Host/Origin ⇒ 403.
 //! - Static UI bundle (feature `ui`) is mounted at `/` by `pob2 ui`; it carries no data and
 //!   needs no token (the token travels in the URL fragment, never sent to the server).
+//! - Each WebSocket connection has a reader (control frames, `cancel`, coalescing) and an ordered
+//!   worker (responses, then `snapshot_changed` notifications) sharing one writer.
 
 use crate::corpus::Fixture;
 use crate::engine::Engine;
+use crate::server;
 use crate::wire::{self, ReadError};
 use pob2_data::Diagnostic;
 use pob2_sdk::Limits;
@@ -18,7 +21,7 @@ use std::io::{self, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 /// Listener configuration.
@@ -319,7 +322,19 @@ fn fixture(opts: &HttpOptions, id: &str) -> Reply {
     }
 }
 
+/// Write one WebSocket frame through the connection's shared writer.
 // @spec CAP-11#7.1
+fn ws_send(w: &Mutex<TcpStream>, op: u8, payload: &[u8]) -> io::Result<()> {
+    let mut w = w.lock().unwrap_or_else(|e| e.into_inner());
+    w.write_all(&wire::encode_frame(op, payload, None))?;
+    w.flush()
+}
+
+/// One WebSocket connection: the reader thread answers control frames, runs
+/// [`server::preflight`] on every request (registering it for `cancel`, applying `hover_delta`
+/// coalescing, answering a `cancel` at once) and queues the rest for an ordered worker that
+/// writes the responses and then publishes the `snapshot_changed` notifications they caused.
+// @spec CAP-11#7.1, CAP-11#7.2, CAP-11#5.3, CAP-11#12
 fn websocket(msg: wire::Message, mut reader: BufReader<TcpStream>, mut w: TcpStream, engine: &Engine) -> io::Result<()> {
     if msg.header("sec-websocket-version") != Some("13") {
         let r = Reply { extra: vec![("Sec-WebSocket-Version", "13".into())], ..Reply::error(426, "bad_args", "WebSocket version 13 required", None) };
@@ -335,29 +350,62 @@ fn websocket(msg: wire::Message, mut reader: BufReader<TcpStream>, mut w: TcpStr
     w.write_all(head.as_bytes())?;
     w.flush()?;
     let _ = reader.get_ref().set_read_timeout(None);
+    let hub = engine.hub();
+    let conn = hub.new_conn();
+    let writer = Arc::new(Mutex::new(w));
+    let sink_writer = Arc::clone(&writer);
+    let sink: server::Sink = Arc::new(move |v: &Value| ws_send(&sink_writer, wire::OP_TEXT, &serde_json::to_vec(v).unwrap_or_default()).is_ok());
+    let (tx, rx) = mpsc::channel::<String>();
+    let result = std::thread::scope(|scope| {
+        let worker_writer = Arc::clone(&writer);
+        let worker = std::thread::Builder::new().name("pob2-ws-worker".into()).spawn_scoped(scope, move || {
+            for text in rx {
+                let ctx = server::CallCtx::on(conn, Some(Arc::clone(&sink)));
+                let Some(o) = engine.handle_text_in(&text, "loopback-ws", &ctx) else { continue };
+                if ws_send(&worker_writer, wire::OP_TEXT, &serde_json::to_vec(&o.response).unwrap_or_default()).is_err() {
+                    return;
+                }
+                engine.publish(&ctx);
+                if o.shutdown {
+                    let _ = ws_send(&worker_writer, wire::OP_CLOSE, &1001u16.to_be_bytes());
+                    engine.request_shutdown();
+                    let _ = worker_writer.lock().unwrap_or_else(|e| e.into_inner()).shutdown(std::net::Shutdown::Both);
+                    return;
+                }
+            }
+        });
+        let r = ws_read_loop(&mut reader, &writer, hub, conn, &tx);
+        drop(tx);
+        hub.drop_conn(conn);
+        if let Ok(h) = worker {
+            let _ = h.join();
+        }
+        r
+    });
+    hub.drop_conn(conn);
+    result
+}
+
+/// The reader half of [`websocket`]: frames in, requests queued on `tx`.
+// @spec CAP-11#7.1, CAP-11#7.2
+fn ws_read_loop(reader: &mut BufReader<TcpStream>, w: &Mutex<TcpStream>, hub: &server::Hub, conn: u64, tx: &mpsc::Sender<String>) -> io::Result<()> {
     let max = Limits::default().max_request_bytes;
     let mut partial: Vec<u8> = Vec::new();
     let mut partial_op = wire::OP_TEXT;
-    let close = |w: &mut TcpStream, code: u16| -> io::Result<()> {
-        w.write_all(&wire::encode_frame(wire::OP_CLOSE, &code.to_be_bytes(), None))?;
-        w.flush()
-    };
+    let close = |code: u16| -> io::Result<()> { ws_send(w, wire::OP_CLOSE, &code.to_be_bytes()) };
     loop {
-        let f = match wire::read_frame(&mut reader, max) {
+        let f = match wire::read_frame(reader, max) {
             Ok(Some(f)) => f,
             Ok(None) | Err(ReadError::Io(_)) => return Ok(()),
-            Err(ReadError::TooLarge(_)) => return close(&mut w, 1009),
-            Err(ReadError::Malformed(_)) => return close(&mut w, 1002),
+            Err(ReadError::TooLarge(_)) => return close(1009),
+            Err(ReadError::Malformed(_)) => return close(1002),
         };
         match f.op {
-            wire::OP_PING => {
-                w.write_all(&wire::encode_frame(wire::OP_PONG, &f.payload, None))?;
-                w.flush()?;
-            }
+            wire::OP_PING => ws_send(w, wire::OP_PONG, &f.payload)?,
             wire::OP_PONG => {}
             wire::OP_CLOSE => {
                 let code = if f.payload.len() >= 2 { u16::from_be_bytes([f.payload[0], f.payload[1]]) } else { 1000 };
-                return close(&mut w, code);
+                return close(code);
             }
             wire::OP_TEXT | wire::OP_BINARY | wire::OP_CONT => {
                 if f.op != wire::OP_CONT {
@@ -366,28 +414,26 @@ fn websocket(msg: wire::Message, mut reader: BufReader<TcpStream>, mut w: TcpStr
                 }
                 partial.extend_from_slice(&f.payload);
                 if partial.len() as u64 > max {
-                    return close(&mut w, 1009);
+                    return close(1009);
                 }
                 if !f.fin {
                     continue;
                 }
                 if partial_op == wire::OP_BINARY {
-                    return close(&mut w, 1003);
+                    return close(1003);
                 }
-                let Ok(text) = std::str::from_utf8(&partial) else { return close(&mut w, 1007) };
-                if let Some(o) = engine.handle_text(text, "loopback-ws") {
-                    let out = serde_json::to_vec(&o.response).unwrap_or_default();
-                    w.write_all(&wire::encode_frame(wire::OP_TEXT, &out, None))?;
-                    w.flush()?;
-                    if o.shutdown {
-                        let _ = close(&mut w, 1001);
-                        engine.request_shutdown();
-                        return Ok(());
+                let Ok(text) = std::str::from_utf8(&partial) else { return close(1007) };
+                match server::preflight(hub, conn, text) {
+                    Some(answer) => ws_send(w, wire::OP_TEXT, &serde_json::to_vec(&answer).unwrap_or_default())?,
+                    None => {
+                        if tx.send(text.to_owned()).is_err() {
+                            return Ok(());
+                        }
                     }
                 }
                 partial.clear();
             }
-            _ => return close(&mut w, 1002),
+            _ => return close(1002),
         }
     }
 }

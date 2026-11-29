@@ -95,6 +95,29 @@ fn version_and_help() {
     assert!(out.contains("pob2 serve"));
 }
 
+// @spec CAP-11#6.2, CAP-02#6.3, CAP-02#7, CAP-02#11.8
+#[test]
+fn ggg_build_planner_import_and_export() {
+    let path = "fixtures/ggg-build/moon_blaster.poe-ninja.build";
+    let (code, out, _) = run(&["info", path], None);
+    assert_eq!(code, 0, "{out}");
+    let v = json_out(&out);
+    assert_eq!((v["source"].as_str(), v["class"].as_str(), v["ascendancy"].as_str()), (Some("build"), Some("Mercenary"), Some("Gemling Legionnaire")), "{v}");
+    // 156 .build passives; PoB's count leaves out the ascendancy start node.
+    assert_eq!(v["allocatedNodes"], 155);
+    let (code, out, _) = run(&["export", path, "--format", "build"], None);
+    assert_eq!(code, 0, "{out}");
+    let x = json_out(&out);
+    assert_eq!(x["format"], "build");
+    let b: Value = serde_json::from_str(x["build"].as_str().unwrap()).unwrap();
+    assert_eq!((b["ascendancy"].as_str(), b["passives"].as_array().map(Vec::len), b["skills"].as_array().map(Vec::len)), (Some("Mercenary3"), Some(156), Some(12)));
+    // The character JSON exports to .build too, and the result imports back.
+    let (code, out, _) = run(&["export", "fixtures/moonlaif.char.json", "--format", "build"], None);
+    assert_eq!(code, 0, "{out}");
+    let (_, out, _) = run(&["info", "-"], Some(json_out(&out)["build"].as_str().unwrap()));
+    assert_eq!(json_out(&out)["ascendancy"], "Lich");
+}
+
 // @spec CAP-11#6.2, CAP-11#6.3, CAP-11#15.2
 #[test]
 fn info_groups_inspect_match_the_oracle() {
@@ -470,9 +493,13 @@ fn stdio_server_phase0_session() {
     for f in ["breakdown", "edit_session", "export"] {
         assert!(c["features"].as_array().unwrap().iter().any(|x| x == f), "feature {f}");
     }
-    for m in ["whatif", "nodepower", "set_config"] {
-        assert!(!methods.contains(&m), "{m} is not served yet");
+    for m in ["whatif", "hover_delta", "search", "subscribe"] {
+        assert!(methods.contains(&m), "{m} (Phase 6)");
     }
+    for m in ["nodepower", "heatmap", "upgrade"] {
+        assert!(methods.contains(&m), "{m} (Phase 6 sweeps)");
+    }
+    assert!(!methods.contains(&"set_config"), "set_config is not served yet");
     assert_eq!(result(&s.call(json!({ "id": 2, "method": "hello" })))["protocol"], "pob2-rpc/1");
     let ping = s.call(json!({ "id": 3, "method": "ping" }));
     assert_eq!(result(&ping)["pong"], true);
@@ -538,7 +565,8 @@ fn stdio_server_phase0_session() {
     assert_eq!(result(&cs)["options"][0]["var"], "enemyIsBoss");
     let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "0_5" } }));
     assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
-    assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "whatif" }))), "unsupported");
+    assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "nodepower", "params": { "build": "b99" } }))), "not_found", "nodepower is served");
+    assert_eq!(err_code(&s.call(json!({ "id": 212, "method": "whatif" }))), "bad_args", "whatif is served: no edits is bad_args");
     assert_eq!(err_code(&s.call(json!({ "id": 22, "method": "session_open", "params": { "build": "b99" } }))), "not_found");
     assert_eq!(err_code(&s.call(json!({ "id": 23, "method": "frobnicate" }))), "no_method");
     s.send_raw("this is not json\n");
@@ -686,7 +714,7 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     ws.close().unwrap();
     let mut ws = client::ws_connect(addr, &format!("/ws?token={token}"), &[("Origin", &same)]).unwrap().unwrap();
     let r = ws.call(&json!([
-        { "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }, { "id": 81, "method": "whatif" }, { "id": 82, "method": "nodepower" },
+        { "id": 7, "method": "builds" }, { "id": 8, "method": "summary" }, { "id": 81, "method": "whatif" }, { "id": 82, "method": "nodepower", "params": { "build": "b99" } },
         { "id": 83, "method": "evaluate", "params": { "main": "frost", "preset": "mapping" } }
     ])).unwrap();
     // Phase 2: `evaluate` on the shared build (Frost Bomb, mapping preset).
@@ -695,9 +723,9 @@ fn http_auth_guards_rpc_ws_fixtures_and_report() {
     // Phase 1: `summary` is served on the shared moonlaif build.
     let player = &result(&r[1])["player"];
     assert_eq!((player["Life"].as_f64(), player["EnergyShield"].as_f64(), player["Spirit"].as_f64()), (Some(1747.0), Some(10404.0), Some(451.0)), "{player}");
-    // Later-phase methods stay `unsupported`.
-    assert_eq!(err_code(&r[2]), "unsupported");
-    assert_eq!(err_code(&r[3]), "unsupported");
+    // `whatif` and the sweeps are served (no edits ⇒ bad_args; unknown build ⇒ not_found).
+    assert_eq!(err_code(&r[2]), "bad_args");
+    assert_eq!(err_code(&r[3]), "not_found");
     // Large frame (>64 KiB, 8-byte length form) round-trips.
     let l = ws.call(&json!({ "id": 9, "method": "load", "params": { "json": moonlaif(), "name": "again" } })).unwrap();
     assert_eq!(l["result"]["build_id"], "b2");
@@ -760,7 +788,8 @@ fn unix_socket_mode_stale_in_use_and_cleanup() {
     };
     assert_eq!(call(json!({ "id": 1, "method": "capabilities" }))["result"]["transport"], "unix-socket");
     assert_eq!(call(json!({ "id": 2, "method": "load", "params": { "json": moonlaif() } }))["result"]["class"], "Witch");
-    assert_eq!(err_code(&call(json!({ "id": 3, "method": "whatif" }))), "unsupported");
+    assert_eq!(err_code(&call(json!({ "id": 3, "method": "nodepower", "params": { "build": "b99" } }))), "not_found");
+    assert_eq!(err_code(&call(json!({ "id": 4, "method": "whatif" }))), "bad_args");
 
     // SIGTERM ⇒ graceful shutdown, endpoint removed.
     let st = Command::new("kill").args(["-TERM", &s.child.id().to_string()]).status().unwrap();
@@ -856,7 +885,7 @@ fn selftest_passes_every_check() {
     let v = json_out(&out);
     assert_eq!(code, 0, "{v:#}");
     assert_eq!(v["failed"], 0);
-    assert_eq!(v["passed"], 12);
+    assert_eq!(v["passed"], 13);
     let p2 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 2:")).expect("phase 2 check");
     assert_eq!((p2["ok"].as_bool(), p2["detail"]["saved"]["CombinedDPS"].as_f64(), p2["detail"]["uber"]["CombinedDPS"].as_f64()), (Some(true), Some(575.6031666666668), Some(172.68095000000002)));
     let p3 = v["checks"].as_array().unwrap().iter().find(|c| c["name"].as_str().unwrap().starts_with("phase 3:")).expect("phase 3 check");
@@ -944,9 +973,73 @@ fn phase5_rpc_sessions_mutations_and_conflicts() {
     assert_eq!(err_code(&s.call(json!({ "id": 13, "method": "set_fulldps", "params": { "groups": [42] } }))), "not_found");
     let ex = s.call(json!({ "id": 14, "method": "export", "params": { "session": sid, "revision": 0 } }));
     assert!(result(&ex)["xml"].as_str().unwrap().contains("<PathOfBuilding2"));
+    let ex_b = s.call(json!({ "id": 17, "method": "export", "params": { "format": "build" } }));
+    let ex_b_json: Value = serde_json::from_str(result(&ex_b)["build"].as_str().unwrap()).unwrap();
+    assert_eq!(ex_b_json["ascendancy"], "Witch3");
     let bt = s.call(json!({ "id": 15, "method": "breakdown_tree", "params": { "stat": "Life" } }));
     assert_eq!(result(&bt)["value"].as_f64(), Some(1747.0));
     assert_eq!(err_code(&s.call(json!({ "id": 16, "method": "allocate", "params": { "ids": [] } }))), "bad_args");
+    assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
+    assert_eq!(s.wait(), 0);
+}
+
+// @spec CAP-02#6.2, CAP-05#6.3, CAP-09#5, CAP-09#9, CAP-11#6.2
+#[test]
+fn phase7_clipboard_items_in_whatif_upgrade_and_rpc() {
+    let build = "fixtures/moonlaif.char.json";
+    let rare_body = "crates/pob2-model/tests/fixtures/clipboard/rare_body_armour.txt";
+    let magic_charm = "crates/pob2-model/tests/fixtures/clipboard/magic_charm.txt";
+
+    // CLI whatif --replace-item with raw PoE2 Ctrl+C clipboard text (with (rune) lines) + Scorecard.
+    let (code, out, _) = run(
+        &["whatif", build, "--replace-item", &format!("Body Armour={rare_body}"), "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let w = json_out(&out);
+    assert_eq!(w["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{w}");
+    assert!(w["red_flags"].is_array(), "{w}");
+    assert!(w["delta"]["Life"].as_f64().is_some(), "{w}");
+
+    // CLI whatif --replace-item with a Magic PoE2 Ctrl+C charm (affix-wrapped base name).
+    let (code, out, _) = run(
+        &["whatif", build, "--replace-item", &format!("Charm 1={magic_charm}"), "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let wc = json_out(&out);
+    assert_eq!(wc["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{wc}");
+    assert!(wc["red_flags"].is_array(), "{wc}");
+
+    // CLI upgrade --kind item with raw PoE2 Ctrl+C clipboard text.
+    let (code, out, _) = run(
+        &["upgrade", build, "--kind", "item", "--slot", "Body Armour", "--item", rare_body, "--stat", "Life", "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let up = json_out(&out);
+    let rows = up["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{up}");
+    assert_eq!(rows[0]["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{up}");
+    assert!(rows[0]["red_flags"].is_array(), "{up}");
+
+    // RPC whatif (replace_item) with raw PoE2 Ctrl+C clipboard text.
+    let clip_text = std::fs::read_to_string(repo().join(rare_body)).unwrap();
+    let mut s = Server::start(&["serve"]);
+    Server::line(&s.out);
+    result(&s.call(json!({ "id": 1, "method": "load", "params": { "json": moonlaif() } })));
+    let wi = s.call(json!({
+        "id": 2,
+        "method": "whatif",
+        "params": {
+            "edits": [{ "kind": "replace_item", "slot": "Body Armour", "item": clip_text }],
+            "scorecard": true,
+            "fast": true
+        }
+    }));
+    let wr = result(&wi);
+    assert_eq!(wr["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{wr}");
+    assert!(wr["red_flags"].is_array(), "{wr}");
     assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
     assert_eq!(s.wait(), 0);
 }

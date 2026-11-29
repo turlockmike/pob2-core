@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub const USAGE: &str = "\
-pob2 — Path of Building 2 engine CLI (Phase 2)
+pob2 — Path of Building 2 engine CLI (Phase 6)
 
 usage:
   pob2 info BUILD | inspect BUILD | groups BUILD     one-shot queries (BUILD: file path or - for stdin)
@@ -24,7 +24,32 @@ usage:
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
   pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
-  pob2 export BUILD [--format xml|code]              re-export the build as PoB2 XML (default) or a share code
+  pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
+                                                     a GGG in-game Build Planner .build JSON (field `build`)
+  pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--replace-item SLOT=FILE]...
+                    [--config k=v]... [--stat S]... [--fulldps 4,8|all|saved|none] [--no-fulldps]
+                    [--fast] [--scorecard] [--main G] [--preset P] [--weapon-set 1|2]
+                                                     CAP-09 what-if: before / after / delta / pct of the stats
+                                                     (IDS: comma-separated node ids or names; --replace-item
+                                                     accepts PoB or PoE2 Ctrl+C clipboard item text;
+                                                     --scorecard adds the 5-Dimension Scorecard; red flags
+                                                     are always reported)
+  pob2 search [BUILD] QUERY [--in nodes|gems|uniques|bases|runes|all] [--limit N]
+                                                     search the pack (with BUILD: node hits carry alloc / dist)
+  pob2 nodepower BUILD [--stat S] [--max-depth N] [--per-point] [--allocated] [--limit N] [--threads N]
+                       [--shard I/N] [--ids A,B] [--type T,..] [--keyword K] [--fulldps 4,8|all|saved|none]
+                       [--main G] [--preset P] [--config k=v]...
+                                                     CAP-09 Node Power: one row per candidate node, ranked
+                                                     (default stat: the offence/defence pair)
+  pob2 power-report BUILD [--stat S] [--max-depth N] [--limit N] [--threads N] [--ids A,B]
+                          [--fulldps ...] [--main G] [--preset P]
+                                                     CAP-09 Power Report: Node Power plus pathValue, path and
+                                                     cumulative path_steps per target
+  pob2 upgrade BUILD --kind anoint|support|item|rune|config [--stat S] [--group G] [--slot S]
+               [--item FILE]... [--rune NAME]... [--index N] [--ids A,B] [--sample N]
+               [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
+                                                     CAP-09 upgrade sweep ranked by the delta of --stat
+                                                     (default AllDPS); also `pob2 upgrade KIND BUILD`
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -33,8 +58,9 @@ usage:
   pob2 pack list | pack which                        discovered Data Packs / the pack that would be used
   pob2 schema [TYPE|METHOD]                          JSON Schema of the wire types
   pob2 serve [--stdio] [--socket PATH] [--http 127.0.0.1:PORT] [--allow-origin ORIGIN]...
-             [--corpus DIR] [--report FILE]          persistent JSON-RPC server (stdio is the default)
-  pob2 ui [BUILD...] [--corpus DIR] [--report FILE] [--no-open] [--port N]
+             [--corpus DIR] [--report FILE] [--workers N]
+                                                     persistent JSON-RPC server (stdio is the default)
+  pob2 ui [BUILD...] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
                                                      Reference & Testing UI on a loopback port
   pob2 --selftest | --version | --help
 
@@ -42,6 +68,7 @@ global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
   --pretty                    indent JSON output
   --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
+  --workers N                 sweep worker threads (default: available cores; ping.workers)
 ";
 
 /// `--diagnostics` level.
@@ -98,6 +125,60 @@ pub struct Args {
     /// `config list` filters.
     pub section: Option<String>,
     pub keyword: Option<String>,
+    /// `whatif --add IDS` (repeatable, comma-separated).
+    pub add: Vec<String>,
+    /// `whatif --remove IDS` (repeatable, comma-separated).
+    pub remove: Vec<String>,
+    /// `whatif --anoint NODE`.
+    pub anoint: Option<String>,
+    /// `whatif --replace-item SLOT=FILE` (repeatable; accepts PoB or PoE2 Ctrl+C clipboard text).
+    pub replace_items: Vec<(String, String)>,
+    /// `whatif --stat S` (repeatable, comma-separated).
+    pub stats: Vec<String>,
+    /// `whatif --fast`.
+    pub fast: bool,
+    /// `whatif --no-fulldps`.
+    pub no_fulldps: bool,
+    /// `whatif --scorecard`.
+    pub scorecard: bool,
+    /// `search --in DOMAIN`.
+    pub domain: Option<String>,
+    /// `search` / sweep `--limit N`.
+    pub limit: Option<u32>,
+    /// `--workers N`: engine sweep thread pool (`serve`, `ui`, one-shot sweeps).
+    pub workers: Option<u32>,
+    /// Sweep `--threads N` (per request).
+    pub threads: Option<u32>,
+    /// `nodepower --max-depth N`.
+    pub max_depth: Option<u32>,
+    /// `nodepower --per-point`.
+    pub per_point: bool,
+    /// `nodepower --allocated`.
+    pub allocated: bool,
+    /// `nodepower --shard I/N`.
+    pub shard: Option<[u32; 2]>,
+    /// `--ids A,B` (node ids or names).
+    pub ids: Vec<String>,
+    /// `nodepower --type T` (repeatable, comma-separated).
+    pub node_types: Vec<String>,
+    /// `upgrade --kind K`.
+    pub kind: Option<String>,
+    /// `upgrade --group G`.
+    pub group: Option<u32>,
+    /// `upgrade --slot S`.
+    pub slot: Option<String>,
+    /// `upgrade --item FILE` (repeatable).
+    pub items: Vec<PathBuf>,
+    /// `upgrade --rune NAME` (repeatable).
+    pub runes: Vec<String>,
+    /// `upgrade --index N` (1-based rune socket).
+    pub index: Option<u32>,
+    /// `upgrade --sample N` (anoint pool sample).
+    pub sample: Option<u32>,
+    /// `upgrade --var V` (config sweep).
+    pub var: Option<String>,
+    /// `upgrade --values a,b` (config sweep values).
+    pub values: Vec<String>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -130,6 +211,33 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         format: None,
         section: None,
         keyword: None,
+        add: Vec::new(),
+        remove: Vec::new(),
+        anoint: None,
+        replace_items: Vec::new(),
+        stats: Vec::new(),
+        fast: false,
+        no_fulldps: false,
+        scorecard: false,
+        domain: None,
+        limit: None,
+        workers: None,
+        threads: None,
+        max_depth: None,
+        per_point: false,
+        allocated: false,
+        shard: None,
+        ids: Vec::new(),
+        node_types: Vec::new(),
+        kind: None,
+        group: None,
+        slot: None,
+        items: Vec::new(),
+        runes: Vec::new(),
+        index: None,
+        sample: None,
+        var: None,
+        values: Vec::new(),
         help: false,
         version: false,
         selftest: false,
@@ -198,12 +306,60 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--actor" => a.actor = Some(value("--actor")?),
             "--format" => {
                 a.format = match value("--format")?.as_str() {
-                    f @ ("xml" | "code") => Some(f.to_owned()),
-                    other => return Err(format!("--format {other}: expected xml or code")),
+                    f @ ("xml" | "code" | "build") => Some(f.to_owned()),
+                    other => return Err(format!("--format {other}: expected xml, code or build")),
                 }
             }
             "--section" => a.section = Some(value("--section")?),
             "--keyword" => a.keyword = Some(value("--keyword")?),
+            "--add" => a.add.extend(list(&value("--add")?)),
+            "--remove" => a.remove.extend(list(&value("--remove")?)),
+            "--anoint" => a.anoint = Some(value("--anoint")?),
+            "--replace-item" => {
+                let sv = value("--replace-item")?;
+                match sv.split_once('=') {
+                    Some((slot, src)) if !slot.trim().is_empty() && !src.trim().is_empty() => {
+                        a.replace_items.push((slot.trim().to_owned(), src.to_owned()));
+                    }
+                    _ => return Err(format!("--replace-item {sv}: expected SLOT=FILE")),
+                }
+            }
+            "--stat" => a.stats.extend(list(&value("--stat")?)),
+            "--fast" => a.fast = true,
+            "--no-fulldps" => a.no_fulldps = true,
+            "--scorecard" => a.scorecard = true,
+            "--in" => a.domain = Some(value("--in")?),
+            "--limit" => a.limit = Some(value("--limit")?.parse().map_err(|_| "--limit needs a non-negative number".to_owned())?),
+            "--workers" => a.workers = Some(positive(&value("--workers")?, "--workers")?),
+            "--threads" => a.threads = Some(positive(&value("--threads")?, "--threads")?),
+            "--max-depth" => a.max_depth = Some(value("--max-depth")?.parse().map_err(|_| "--max-depth needs a non-negative number".to_owned())?),
+            "--per-point" => a.per_point = true,
+            "--allocated" => a.allocated = true,
+            "--shard" => {
+                let v = value("--shard")?;
+                let parsed = v.split_once('/').and_then(|(i, n)| Some([i.trim().parse::<u32>().ok()?, n.trim().parse::<u32>().ok()?]));
+                match parsed {
+                    Some([i, n]) if n > 0 && i < n => a.shard = Some([i, n]),
+                    _ => return Err(format!("--shard {v}: expected I/N with 0 <= I < N")),
+                }
+            }
+            "--ids" => a.ids.extend(list(&value("--ids")?)),
+            "--type" => a.node_types.extend(list(&value("--type")?)),
+            "--kind" => {
+                let k = value("--kind")?;
+                if !UPGRADE_KINDS.contains(&k.as_str()) {
+                    return Err(format!("--kind {k}: expected one of {}", UPGRADE_KINDS.join(", ")));
+                }
+                a.kind = Some(k);
+            }
+            "--group" => a.group = Some(positive(&value("--group")?, "--group")?),
+            "--slot" => a.slot = Some(value("--slot")?),
+            "--item" => a.items.push(PathBuf::from(value("--item")?)),
+            "--rune" => a.runes.push(value("--rune")?),
+            "--index" => a.index = Some(positive(&value("--index")?, "--index")?),
+            "--sample" => a.sample = Some(positive(&value("--sample")?, "--sample")?),
+            "--var" => a.var = Some(value("--var")?),
+            "--values" => a.values.extend(list(&value("--values")?)),
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
@@ -212,6 +368,21 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         }
     }
     Ok(a)
+}
+
+/// A flag value that must be an integer >= 1.
+// @spec CAP-11#6.2, CAP-11#6.3
+fn positive(v: &str, name: &str) -> Result<u32, String> {
+    match v.trim().parse::<u32>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!("{name} needs an integer >= 1, got {v:?}")),
+    }
+}
+
+/// The trimmed, non-empty items of a comma-separated flag value.
+// @spec CAP-11#6.2
+fn list(v: &str) -> impl Iterator<Item = String> + '_ {
+    v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned)
 }
 
 /// Process outcome: exit code (stdout/stderr already written).
@@ -239,6 +410,11 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "summary" => summary_cmd(&args, started),
         "breakdown" => breakdown_cmd(&args, started),
         "export" => export_cmd(&args, started),
+        "whatif" => whatif_cmd(&args, started),
+        "search" => search_cmd(&args, started),
+        "nodepower" => sweep_cmd("nodepower", &args, started),
+        "power-report" => sweep_cmd("power-report", &args, started),
+        "upgrade" => upgrade_cmd(&args, started),
         "config" => config_cmd(&args, started),
         "tree-layout" => tree_layout_cmd(&args, started),
         "pack" => pack_cmd(&args, started),
@@ -468,7 +644,8 @@ fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
-/// `pob2 export BUILD [--format xml|code]`: the build re-exported (CAP-02 §7).
+/// `pob2 export BUILD [--format xml|code|build]`: the build re-exported (CAP-02 §7). `build`
+/// (GGG Build Planner `.build` JSON) needs only the pack, so it is served here, not by the engine.
 // @spec CAP-11#6.2, CAP-02#7
 fn export_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("export needs exactly one BUILD") };
@@ -477,10 +654,325 @@ fn export_cmd(args: &Args, started: Instant) -> i32 {
         Err(e) => return bad_input(&e),
     };
     let r = (|| -> Result<Value, ErrorObject> {
+        if args.format.as_deref() == Some("build") {
+            let chosen = discover(args)?;
+            let pack = &chosen.pack;
+            let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            let (out, diagnostics) = pob2_model::ggg_build::export_with_diagnostics(&doc, pack);
+            return Ok(json!({ "schema": "pob2/1", "pack_hash": pack.pack_hash(), "format": "build", "build": out, "diagnostics": diagnostics }));
+        }
         let engine = engine_for(args, started)?;
         engine.load(&text, None)?;
         let mut v = engine.call("export", json!({ "format": args.format.as_deref().unwrap_or("xml") }))?;
         strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// A node reference of a CLI value: a node id, else a name.
+// @spec CAP-11#6.2, CAP-11#5.3
+fn node_ref(s: &str) -> NodeRef {
+    s.trim().parse::<u32>().map(NodeRef::Id).unwrap_or_else(|_| NodeRef::Text(s.trim().to_owned()))
+}
+
+/// Read a replacement item source: inline multiline item text, `-` (stdin), or a file path.
+// @spec CAP-02#6.2, CAP-11#6.2
+fn read_item_source(src: &str) -> Result<String, String> {
+    if src.contains('\n') {
+        return Ok(src.to_owned());
+    }
+    read_build(src)
+}
+
+/// `whatif` params of the `whatif` command flags: `--add` / `--remove` / `--anoint` /
+/// `--replace-item` / `--config` compose into one CAP-09 overlay; `--main` / `--preset` /
+/// `--weapon-set` / `--fulldps` select the base snapshot.
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-09#4, CAP-09#5
+pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
+    let mut edits = Vec::new();
+    if !args.add.is_empty() {
+        edits.push(Edit::AddNodes { ids: args.add.iter().map(|s| node_ref(s)).collect(), mode: None });
+    }
+    if !args.remove.is_empty() {
+        edits.push(Edit::RemoveNodes { ids: args.remove.iter().map(|s| node_ref(s)).collect() });
+    }
+    if let Some(n) = &args.anoint {
+        edits.push(Edit::GrantPassive { notable: node_ref(n) });
+    }
+    for (slot, src) in &args.replace_items {
+        edits.push(Edit::ReplaceItem { slot: slot.clone(), item: read_item_source(src)? });
+    }
+    if !args.items.is_empty() {
+        let Some(slot) = args.slot.as_deref() else {
+            return Err("whatif --item needs --slot SLOT (or use --replace-item SLOT=FILE)".into());
+        };
+        for p in &args.items {
+            edits.push(Edit::ReplaceItem { slot: slot.to_owned(), item: read_item_source(&p.to_string_lossy())? });
+        }
+    }
+    let sp = summary_params(args);
+    if let Some(config) = sp.config.clone() {
+        edits.push(Edit::SetConfig { config });
+    }
+    if edits.is_empty() {
+        return Err("whatif needs at least one of --add, --remove, --anoint, --replace-item or --config".into());
+    }
+    let mut other = std::collections::BTreeMap::new();
+    let mut fulldps = !(args.no_fulldps || args.fast);
+    match args.fulldps.as_deref().map(str::trim) {
+        None | Some("saved") => {}
+        Some("none") => fulldps = false,
+        Some(_) => {
+            other.insert("fulldps_groups".to_owned(), sp.fulldps.clone().unwrap_or(Value::Null));
+        }
+    }
+    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+        if let Some(v) = v {
+            other.insert(k.to_owned(), v);
+        }
+    }
+    other.insert("scorecard".to_owned(), json!(args.scorecard));
+    Ok(WhatifParams {
+        edits: Some(edits),
+        stats: (!args.stats.is_empty()).then(|| args.stats.clone()),
+        fulldps: Some(fulldps),
+        fast: args.fast.then_some(true),
+        other,
+        ..Default::default()
+    })
+}
+
+/// `pob2 whatif BUILD …`: a CAP-09 what-if on a one-shot engine (no server).
+// @spec CAP-11#6.2, CAP-11#7.2, CAP-09#5
+fn whatif_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage("whatif needs exactly one BUILD") };
+    let p = match whatif_params(args) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+        let mut v = engine.call("whatif", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 search [BUILD] QUERY`: CAP-11 §8 search of the pack (BUILD annotates node hits).
+// @spec CAP-11#6.2, CAP-11#8
+fn search_cmd(args: &Args, started: Instant) -> i32 {
+    let (build, query) = match args.pos.as_slice() {
+        [_, q] => (None, q.clone()),
+        [_, b, q] => (Some(b.clone()), q.clone()),
+        _ => return usage("search needs [BUILD] QUERY"),
+    };
+    let text = match build.as_deref().map(read_build) {
+        Some(Err(e)) => return bad_input(&e),
+        Some(Ok(t)) => Some(t),
+        None => None,
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        let mut params = json!({ "query": query, "in": args.domain, "limit": args.limit });
+        if let Some(t) = &text {
+            let info = engine.load(t, None)?;
+            params["build"] = json!(info.identity.build_id);
+        }
+        engine.call("search", params)
+    })();
+    emit_result(r, args, started)
+}
+
+/// Base-snapshot members shared by the sweep commands: `--main`, `--preset`, `--config`,
+/// `--weapon-set`, `--threads` and `--fulldps` (groups ⇒ `fulldps_groups`). Returns the
+/// `fulldps` flag (`None` = the engine default for the stat).
+// @spec CAP-11#6.2, CAP-09#5, CAP-09#8
+fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>) -> Option<bool> {
+    let sp = summary_params(args);
+    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("config", sp.config.clone().map(|c| json!(c))), ("threads", args.threads.map(Value::from))] {
+        if let Some(v) = v {
+            other.insert(k.to_owned(), v);
+        }
+    }
+    if args.no_fulldps || args.fast {
+        return Some(false);
+    }
+    match args.fulldps.as_deref().map(str::trim) {
+        None => None,
+        Some("saved") => Some(true),
+        Some("none") => Some(false),
+        Some(_) => {
+            other.insert("fulldps_groups".to_owned(), sp.fulldps.clone().unwrap_or(Value::Null));
+            Some(true)
+        }
+    }
+}
+
+/// The single `--stat` of a sweep command.
+// @spec CAP-11#6.2
+fn single_stat(args: &Args) -> Result<Option<String>, String> {
+    match args.stats.as_slice() {
+        [] => Ok(None),
+        [s] => Ok(Some(s.clone())),
+        _ => Err("sweeps take one --stat".into()),
+    }
+}
+
+/// Node ids of `--ids` (numbers only: sweep targets are node hashes).
+// @spec CAP-11#6.2, CAP-09#7.1
+fn sweep_ids(args: &Args) -> Result<Option<Vec<u32>>, String> {
+    if args.ids.is_empty() {
+        return Ok(None);
+    }
+    args.ids.iter().map(|s| s.parse::<u32>().map_err(|_| format!("--ids {s}: sweep targets are node ids"))).collect::<Result<Vec<_>, _>>().map(Some)
+}
+
+/// `nodepower` params of the `nodepower` / `power-report` command flags.
+// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4
+pub fn nodepower_params(cmd: &str, args: &Args) -> Result<NodePowerParams, String> {
+    if args.limit == Some(0) {
+        return Err("--limit needs an integer >= 1".into());
+    }
+    let mut other = std::collections::BTreeMap::new();
+    let fulldps = sweep_base(args, &mut other);
+    let filters = (!args.node_types.is_empty() || args.keyword.is_some()).then(|| NodePowerFilters {
+        node_type: (!args.node_types.is_empty()).then(|| args.node_types.clone()),
+        keyword: args.keyword.clone(),
+        ..Default::default()
+    });
+    Ok(NodePowerParams {
+        stat: single_stat(args)?,
+        max_depth: args.max_depth,
+        per_point: args.per_point.then_some(true),
+        allocated: args.allocated.then_some(true),
+        limit: args.limit,
+        path: (cmd == "power-report").then_some(true),
+        filters,
+        ids: sweep_ids(args)?,
+        shard: args.shard,
+        fulldps,
+        other,
+        ..Default::default()
+    })
+}
+
+/// `pob2 nodepower BUILD …` / `pob2 power-report BUILD …`: a CAP-09 sweep on a one-shot engine.
+// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#8
+fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
+    let p = match nodepower_params(cmd, args) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+        let mut v = engine.call("nodepower", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `upgrade` params of the `upgrade` command flags (`kind` from `--kind` or the positional
+/// `upgrade KIND BUILD` form; `--item FILE` texts become item candidates).
+// @spec CAP-11#6.2, CAP-09#9
+pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<UpgradeParams, String> {
+    if args.limit == Some(0) {
+        return Err("--limit needs an integer >= 1".into());
+    }
+    let kind: UpgradeKind = serde_json::from_value(json!(kind)).map_err(|_| format!("upgrade kind {kind}: expected one of {}", UPGRADE_KINDS.join(", ")))?;
+    let mut other = std::collections::BTreeMap::new();
+    if let Some(f) = sweep_base(args, &mut other) {
+        other.insert("fulldps".to_owned(), json!(f));
+    }
+    other.insert("scorecard".to_owned(), json!(args.scorecard));
+    if !args.ids.is_empty() {
+        other.insert("ids".to_owned(), json!(args.ids.iter().map(|s| node_ref(s)).collect::<Vec<_>>()));
+    }
+    for (k, v) in [("sample", args.sample.map(Value::from)), ("index", args.index.map(Value::from)), ("var", args.var.clone().map(Value::from))] {
+        if let Some(v) = v {
+            other.insert(k.to_owned(), v);
+        }
+    }
+    if !args.values.is_empty() {
+        let vals: Vec<Value> = args
+            .values
+            .iter()
+            .map(|v| match crate::calc::coerce_config(v) {
+                pob2_model::ConfigValue::Bool(b) => json!(b),
+                pob2_model::ConfigValue::Number(n) => json!(n),
+                pob2_model::ConfigValue::String(s) => json!(s),
+            })
+            .collect();
+        other.insert("values".to_owned(), json!(vals));
+    }
+    let texts: Vec<UpgradeCandidateSpec> = match kind {
+        UpgradeKind::Item => items.into_iter().map(UpgradeCandidateSpec::Text).collect(),
+        UpgradeKind::Rune => args.runes.iter().cloned().map(UpgradeCandidateSpec::Text).collect(),
+        _ => Vec::new(),
+    };
+    if matches!(kind, UpgradeKind::Item | UpgradeKind::Rune) && texts.is_empty() {
+        return Err(format!("upgrade --kind {} needs {}", if kind == UpgradeKind::Item { "item" } else { "rune" }, if kind == UpgradeKind::Item { "--item FILE" } else { "--rune NAME" }));
+    }
+    Ok(UpgradeParams {
+        kind: Some(kind),
+        stat: single_stat(args)?,
+        slot: args.slot.clone(),
+        group: args.group,
+        limit: args.limit,
+        candidates: (!texts.is_empty()).then_some(texts),
+        other,
+        ..Default::default()
+    })
+}
+
+/// `pob2 upgrade BUILD --kind K …` (or `pob2 upgrade K BUILD …`): a CAP-09 upgrade sweep on a
+/// one-shot engine.
+// @spec CAP-11#6.2, CAP-09#9
+fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
+    let (kind, build) = match (args.pos.as_slice(), args.kind.as_deref()) {
+        ([_, build], Some(k)) => (k.to_owned(), build.clone()),
+        ([_, k, build], None) if UPGRADE_KINDS.contains(&k.as_str()) => (k.clone(), build.clone()),
+        _ => return usage("upgrade needs BUILD --kind anoint|support|item|rune|config"),
+    };
+    let mut items = Vec::new();
+    for f in &args.items {
+        match std::fs::read_to_string(f) {
+            Ok(t) => items.push(t),
+            Err(e) => return bad_input(&format!("cannot read --item {}: {e}", f.display())),
+        }
+    }
+    let p = match upgrade_params(&kind, args, items) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(&build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+        let mut v = engine.call("upgrade", params)?;
+        strip_identity(&mut v);
+        if let Some(rows) = v.get_mut("rows").and_then(Value::as_array_mut) {
+            rows.iter_mut().for_each(strip_identity);
+        }
         Ok(v)
     })();
     emit_result(r, args, started)
@@ -577,7 +1069,7 @@ fn selftest(args: &Args, started: Instant) -> i32 {
 // @spec CAP-11#7.1, CAP-11#10.3
 fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject> {
     let c = discover(args)?;
-    let workers = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+    let workers = args.workers.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1));
     let opts = EngineOptions { pack_path: Some(c.path.display().to_string()), pack_step: Some(c.step.to_owned()), started, workers, rules_dir: None };
     Ok(Arc::new(Engine::new(Arc::new(c.pack), opts)))
 }
@@ -748,8 +1240,59 @@ mod tests {
         assert!(b.tree && b.actor.as_deref() == Some("minion"));
         assert_eq!(p(&["export", "b.xml", "--format=code"]).unwrap().format.as_deref(), Some("code"));
         assert!(p(&["export", "b.xml", "--format", "json"]).is_err());
+        assert_eq!(p(&["export", "b.xml", "--format", "build"]).unwrap().format.as_deref(), Some("build"));
         let c = p(&["config", "list", "--section", "Enemy Stats", "--keyword=boss"]).unwrap();
         assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
+    }
+
+    // @spec CAP-11#6.2, CAP-09#4, CAP-11#8
+    #[test]
+    fn whatif_and_search_flags() {
+        let a = p(&["whatif", "b.xml", "--add", "1, 2", "--add=Heart of the Warrior", "--remove", "3", "--anoint", "Overkill", "--stat", "Life,CombinedDPS", "--stat", "Mana", "--fulldps", "4,8", "--scorecard", "--config", "x=1"]).unwrap();
+        let w = whatif_params(&a).unwrap();
+        let e = w.edits.clone().unwrap();
+        assert_eq!(e.iter().map(Edit::kind).collect::<Vec<_>>(), vec!["add_nodes", "remove_nodes", "grant_passive", "set_config"]);
+        assert_eq!(e[0], Edit::AddNodes { ids: vec![NodeRef::Id(1), NodeRef::Id(2), NodeRef::Text("Heart of the Warrior".into())], mode: None });
+        assert_eq!(w.stats, Some(vec!["Life".to_owned(), "CombinedDPS".to_owned(), "Mana".to_owned()]));
+        assert_eq!((w.fulldps, w.other["fulldps_groups"].clone(), w.other["scorecard"].clone()), (Some(true), json!([4, 8]), json!(true)));
+        let f = whatif_params(&p(&["whatif", "b.xml", "--add", "1", "--fast"]).unwrap()).unwrap();
+        assert_eq!((f.fulldps, f.fast, f.other["scorecard"].clone()), (Some(false), Some(true), json!(false)));
+        let n = whatif_params(&p(&["whatif", "b.xml", "--remove", "1", "--fulldps", "none"]).unwrap()).unwrap();
+        assert_eq!((n.fulldps, n.other.contains_key("fulldps_groups")), (Some(false), false));
+        let s = whatif_params(&p(&["whatif", "b.xml", "--remove", "1", "--fulldps", "saved"]).unwrap()).unwrap();
+        assert_eq!((s.fulldps, s.other.contains_key("fulldps_groups")), (Some(true), false));
+        assert!(whatif_params(&p(&["whatif", "b.xml"]).unwrap()).is_err());
+        let q = p(&["search", "life", "--in", "gems", "--limit", "5"]).unwrap();
+        assert_eq!((q.domain.as_deref(), q.limit), (Some("gems"), Some(5)));
+        assert!(p(&["search", "x", "--limit", "-1"]).is_err());
+    }
+
+    // @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#9, CAP-09#8
+    #[test]
+    fn sweep_and_upgrade_flags() {
+        let a = p(&["nodepower", "b.xml", "--stat", "Life", "--max-depth", "2", "--per-point", "--allocated", "--limit", "5", "--threads", "2", "--shard", "1/3", "--type", "notable", "--keyword", "minion", "--fulldps", "4,8", "--main", "4", "--workers", "3"]).unwrap();
+        let n = nodepower_params("nodepower", &a).unwrap();
+        assert_eq!((n.stat.as_deref(), n.max_depth, n.per_point, n.allocated, n.limit, n.shard, n.path), (Some("Life"), Some(2), Some(true), Some(true), Some(5), Some([1, 3]), None));
+        assert_eq!((n.fulldps, n.other["fulldps_groups"].clone(), n.other["threads"].clone(), n.other["main"].clone(), a.workers), (Some(true), json!([4, 8]), json!(2), json!(4), Some(3)));
+        let f = n.filters.unwrap();
+        assert_eq!((f.node_type, f.keyword.as_deref()), (Some(vec!["notable".to_owned()]), Some("minion")));
+        let r = nodepower_params("power-report", &p(&["power-report", "b.xml", "--ids", "1,2", "--fulldps", "none"]).unwrap()).unwrap();
+        assert_eq!((r.path, r.ids, r.fulldps), (Some(true), Some(vec![1, 2]), Some(false)));
+        assert!(nodepower_params("nodepower", &p(&["nodepower", "b", "--stat", "Life,Mana"]).unwrap()).is_err());
+        assert!(nodepower_params("nodepower", &p(&["nodepower", "b", "--ids", "Overkill"]).unwrap()).is_err());
+        for bad in [&["--shard", "3/3"][..], &["--shard", "x"], &["--threads", "0"], &["--workers", "-1"], &["--kind", "bogus"], &["--max-depth", "-1"]] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
+        let u = p(&["upgrade", "b.xml", "--kind", "item", "--slot", "Helmet", "--item", "x.txt", "--stat", "Life", "--scorecard", "--limit", "3"]).unwrap();
+        assert_eq!((u.kind.as_deref(), u.items.len()), (Some("item"), 1));
+        let up = upgrade_params("item", &u, vec!["Rarity: Rare\nX\nY".into()]).unwrap();
+        assert_eq!((up.kind, up.slot.as_deref(), up.stat.as_deref(), up.limit, up.other["scorecard"].clone()), (Some(UpgradeKind::Item), Some("Helmet"), Some("Life"), Some(3), json!(true)));
+        assert_eq!(up.candidates.map(|c| c.len()), Some(1));
+        assert!(upgrade_params("item", &p(&["upgrade", "b"]).unwrap(), Vec::new()).is_err(), "item needs --item");
+        let an = upgrade_params("anoint", &p(&["upgrade", "anoint", "b", "--sample", "4", "--ids", "Overkill"]).unwrap(), Vec::new()).unwrap();
+        assert_eq!((an.other["sample"].clone(), an.other["ids"].clone(), an.candidates), (json!(4), json!(["Overkill"]), None));
+        let cf = upgrade_params("config", &p(&["upgrade", "b", "--var", "enemyIsBoss", "--values", "None,Uber"]).unwrap(), Vec::new()).unwrap();
+        assert_eq!((cf.other["var"].clone(), cf.other["values"].clone()), (json!("enemyIsBoss"), json!(["None", "Uber"])));
     }
 
     // @spec CAP-11#6.2, CAP-11#6.3

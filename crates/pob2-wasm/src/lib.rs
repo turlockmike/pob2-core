@@ -1,0 +1,395 @@
+//! `pob2-wasm` — pure-Rust `wasm32-unknown-unknown` engine (CAP-11 §5.4, §10.1).
+//!
+//! Zero filesystem, zero network, zero OS threads, zero `wasm-bindgen`. Exposes a minimal
+//! linear-memory C ABI (`pob2_alloc`, `pob2_dealloc`, `pob2_init`, `pob2_call`,
+//! `pob2_result_ptr`, `pob2_result_len`) over the shared [`WasmEngine`].
+
+pub mod calc;
+pub mod engine;
+pub mod search;
+pub mod sessions;
+
+pub use calc::CalcData;
+pub use engine::WasmEngine;
+
+use std::alloc::{alloc, dealloc, Layout};
+use std::sync::Mutex;
+
+use pob2_sdk::{ErrorCode, ErrorObject, RpcError};
+use serde_json::json;
+
+static ENGINE: Mutex<Option<WasmEngine>> = Mutex::new(None);
+static RESULT_BUF: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// Replace the module-level result buffer with `bytes`.
+// @spec CAP-11#5.4
+fn set_result(bytes: Vec<u8>) {
+    let mut guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = bytes;
+}
+
+/// Write a serialized JSON value into the module-level result buffer.
+// @spec CAP-11#5.4
+fn set_result_json(v: &serde_json::Value) {
+    let s = serde_json::to_vec(v).unwrap_or_else(|_| b"null".to_vec());
+    set_result(s);
+}
+
+/// Safely read a host-supplied byte slice from linear memory.
+// @spec CAP-11#5.4
+unsafe fn read_slice<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], &'static str> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return Err("null pointer with non-zero length");
+    }
+    Ok(std::slice::from_raw_parts(ptr, len))
+}
+
+/// Allocate `len` bytes in linear memory for the host to write into (CAP-11 §5.4).
+/// Returns null when `len == 0` or allocation fails.
+// @spec CAP-11#5.4, CAP-11#10.1
+#[no_mangle]
+pub extern "C" fn pob2_alloc(len: usize) -> *mut u8 {
+    if len == 0 {
+        return std::ptr::null_mut();
+    }
+    let Ok(layout) = Layout::from_size_align(len, 1) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: `len > 0` and alignment 1 is a valid non-zero power-of-two layout.
+    unsafe { alloc(layout) }
+}
+
+/// Free a buffer previously returned by [`pob2_alloc`] (CAP-11 §5.4).
+// @spec CAP-11#5.4, CAP-11#10.1
+#[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn pob2_dealloc(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    if let Ok(layout) = Layout::from_size_align(len, 1) {
+        // SAFETY: `ptr` was allocated with `pob2_alloc(len)` using alignment 1.
+        unsafe { dealloc(ptr, layout) };
+    }
+}
+
+/// Initialize the WASM engine from in-memory Data Pack, `parser-rules.json` and
+/// `config-rules.json` bytes (CAP-11 §5.4). Returns `0` on success, non-zero on error; a JSON
+/// status / error object is written into the result buffer (`pob2_result_ptr` / `pob2_result_len`).
+// @spec CAP-11#5.4, CAP-11#10.1
+#[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn pob2_init(
+    pack_ptr: *const u8,
+    pack_len: usize,
+    parser_ptr: *const u8,
+    parser_len: usize,
+    config_ptr: *const u8,
+    config_len: usize,
+) -> i32 {
+    let init = || -> Result<serde_json::Value, ErrorObject> {
+        // SAFETY: host allocated or pinned these slices for the duration of `pob2_init`.
+        let pack_bytes = unsafe { read_slice(pack_ptr, pack_len) }.map_err(ErrorObject::bad_args)?.to_vec();
+        let parser_bytes = unsafe { read_slice(parser_ptr, parser_len) }.map_err(ErrorObject::bad_args)?;
+        let config_bytes = unsafe { read_slice(config_ptr, config_len) }.map_err(ErrorObject::bad_args)?;
+        let eng = WasmEngine::from_bytes(pack_bytes, parser_bytes, config_bytes)?;
+        let out = json!({
+            "ok": true,
+            "pack_hash": eng.pack().pack_hash(),
+            "tree_versions": eng.pack().header().tree_versions,
+        });
+        let mut slot = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(eng);
+        Ok(out)
+    };
+    match init() {
+        Ok(v) => {
+            set_result_json(&v);
+            0
+        }
+        Err(e) => {
+            set_result_json(&json!({ "error": e }));
+            1
+        }
+    }
+}
+
+/// Execute one JSON-RPC request (or batch array) UTF-8 JSON payload against the initialized engine
+/// (CAP-11 §5.4). Returns `0` when a JSON-RPC response envelope was written into the result buffer,
+/// `1` for malformed UTF-8 / empty request, or `2` when `pob2_init` has not been called yet.
+// @spec CAP-11#5.4, CAP-11#7.1, CAP-11#9
+#[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn pob2_call(req_ptr: *const u8, req_len: usize) -> i32 {
+    // SAFETY: host allocated or pinned the request slice for the duration of `pob2_call`.
+    let bytes = match unsafe { read_slice(req_ptr, req_len) } {
+        Ok(b) => b,
+        Err(msg) => {
+            let err = RpcError { jsonrpc: None, id: None, error: ErrorObject::bad_args(msg) };
+            set_result_json(&serde_json::to_value(err).unwrap_or(serde_json::Value::Null));
+            return 1;
+        }
+    };
+    let text = match std::str::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(e) => {
+            let err = RpcError { jsonrpc: None, id: None, error: ErrorObject::new(ErrorCode::Parse, format!("request is not valid UTF-8: {e}")) };
+            set_result_json(&serde_json::to_value(err).unwrap_or(serde_json::Value::Null));
+            return 1;
+        }
+    };
+    let guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(eng) = guard.as_ref() else {
+        let err = RpcError {
+            jsonrpc: None,
+            id: None,
+            error: ErrorObject::new(ErrorCode::Pack, "engine not initialized; call pob2_init first"),
+        };
+        set_result_json(&serde_json::to_value(err).unwrap_or(serde_json::Value::Null));
+        return 2;
+    };
+    match eng.handle_text(text) {
+        Some(v) => {
+            set_result_json(&v);
+            0
+        }
+        None => {
+            let err = RpcError { jsonrpc: None, id: None, error: ErrorObject::new(ErrorCode::Parse, "empty request") };
+            set_result_json(&serde_json::to_value(err).unwrap_or(serde_json::Value::Null));
+            1
+        }
+    }
+}
+
+/// Pointer to the UTF-8 JSON bytes produced by the most recent [`pob2_init`] or [`pob2_call`].
+// @spec CAP-11#5.4, CAP-11#10.1
+#[no_mangle]
+pub extern "C" fn pob2_result_ptr() -> *const u8 {
+    let guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ptr()
+}
+
+/// Byte length of the UTF-8 JSON bytes produced by the most recent [`pob2_init`] or [`pob2_call`].
+// @spec CAP-11#5.4, CAP-11#10.1
+#[no_mangle]
+pub extern "C" fn pob2_result_len() -> usize {
+    let guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
+    guard.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pob2_sdk::{ErrorCode, PHASE5_FEATURES, PHASE5_METHODS};
+    use serde_json::Value;
+    use std::path::PathBuf;
+
+    // @spec CAP-11#5.4
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    // @spec CAP-11#5.4
+    fn load_assets() -> (Vec<u8>, Vec<u8>, Vec<u8>, String) {
+        let root = repo_root();
+        let pack = std::fs::read(root.join("packs/poe2-0_5.pack")).expect("pack bytes");
+        let parser = std::fs::read(root.join("packs/parser-rules.json")).expect("parser-rules.json");
+        let config = std::fs::read(root.join("packs/config-rules.json")).expect("config-rules.json");
+        let moonlaif = std::fs::read_to_string(root.join("fixtures/moonlaif.char.json")).expect("moonlaif fixture");
+        (pack, parser, config, moonlaif)
+    }
+
+    // @spec CAP-11#5.4, CAP-11#10.1
+    fn read_result_json() -> Value {
+        let ptr = pob2_result_ptr();
+        let len = pob2_result_len();
+        // SAFETY: `pob2_result_ptr` and `pob2_result_len` point to valid UTF-8 JSON bytes.
+        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+        serde_json::from_slice(slice).expect("valid JSON in result buffer")
+    }
+
+    // @spec CAP-11#5.4, CAP-11#10.1, CAP-11#7.1, CAP-11#7.2
+    fn abi_call(req: &Value) -> Value {
+        let bytes = serde_json::to_vec(req).unwrap();
+        let ptr = pob2_alloc(bytes.len());
+        assert!(!ptr.is_null());
+        // SAFETY: `ptr` has `bytes.len()` writable bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
+        let rc = pob2_call(ptr, bytes.len());
+        pob2_dealloc(ptr, bytes.len());
+        assert_eq!(rc, 0, "pob2_call failed: {}", read_result_json());
+        read_result_json()
+    }
+
+    // @spec CAP-11#5.4, CAP-11#5.2, CAP-11#5.3, CAP-11#6.4, CAP-11#7.2, CAP-11#8, CAP-11#9, CAP-11#10.1, CAP-11#11
+    #[test]
+    fn wasm_engine_full_phase6_surface() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+
+        let caps = eng.call("capabilities", json!({})).unwrap();
+        assert_eq!(caps["transport"], "wasm");
+        assert_eq!(caps["protocol"], "pob2-rpc/1");
+        for f in PHASE5_FEATURES.iter().chain(engine::WASM_PHASE6_FEATURES.iter()) {
+            assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "missing feature {f}");
+        }
+        for m in PHASE5_METHODS.iter().chain(engine::WASM_PHASE6_METHODS.iter()) {
+            assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "missing method {m}");
+        }
+        assert_eq!(eng.call("subscribe", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert_eq!(eng.call("set_config", json!({})).unwrap_err().code, ErrorCode::Unsupported);
+        assert_eq!(eng.call("unknown_xyz", json!({})).unwrap_err().code, ErrorCode::NoMethod);
+        assert_eq!(eng.call("info", json!({})).unwrap_err().code, ErrorCode::NoBuild);
+
+        let st = eng.call("selftest", json!({})).unwrap();
+        assert_eq!(st["failed"], 0);
+        let sch = eng.call("schema", json!({ "type": "SummaryResult" })).unwrap();
+        assert!(sch["json_schema"].is_object());
+
+        let loaded = eng.call("load", json!({ "json": moonlaif })).unwrap();
+        assert_eq!(loaded["build_id"], "b1");
+        assert_eq!(loaded["snapshot_id"], "s1");
+
+        let info = eng.call("info", json!({})).unwrap();
+        assert_eq!(info["class"], "Witch");
+        let groups = eng.call("groups", json!({})).unwrap();
+        assert!(!groups["groups"].as_array().unwrap().is_empty());
+        let inspect = eng.call("inspect", json!({})).unwrap();
+        assert!(!inspect["items"].as_array().unwrap().is_empty());
+
+        let summary = eng.call("summary", json!({})).unwrap();
+        assert!(summary["player"]["Life"].as_f64().unwrap() > 1000.0);
+        assert!(summary["player"]["TotalEHP"].as_f64().unwrap() > 1000.0);
+        let eval = eng.call("evaluate", json!({ "preset": "uber" })).unwrap();
+        assert!(eval["player"]["Life"].as_f64().unwrap() > 1000.0);
+
+        let cs = eng.call("config_schema", json!({ "keyword": "boss" })).unwrap();
+        assert!(!cs["options"].as_array().unwrap().is_empty());
+        let cg = eng.call("config_get", json!({})).unwrap();
+        assert_eq!(cg["context_hash"], summary["config"]["context_hash"]);
+
+        let layout = eng.call("tree_layout", json!({ "tree_version": "0_5" })).unwrap();
+        assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
+        let tstate = eng.call("tree_state", json!({})).unwrap();
+        let reachable_id = tstate["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["allocated"] == false && n["dist"] == 1)
+            .and_then(|n| n["id"].as_u64())
+            .expect("distance-1 unallocated node");
+        let nd = eng.call("node_detail", json!({ "node": reachable_id })).unwrap();
+        assert_eq!(nd["id"], reachable_id);
+
+        let bd = eng.call("breakdown_tree", json!({ "stat": "Life" })).unwrap();
+        assert_eq!(bd["stat"], "Life");
+        assert!(bd["root"]["value"].as_f64().unwrap() > 1000.0);
+        let bd_flat = eng.call("breakdown", json!({ "stat": "Life" })).unwrap();
+        assert_eq!(bd_flat["value"], bd["value"]);
+
+        let hd = eng.call("hover_delta", json!({ "node": reachable_id })).unwrap();
+        assert_eq!(hd["action"], "add");
+        assert_eq!(hd["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
+        assert!(hd["red_flags"].is_array());
+
+        let wi = eng.call("whatif", json!({ "edits": [{ "kind": "add_nodes", "ids": [reachable_id] }] })).unwrap();
+        assert_eq!(wi["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
+        assert!(wi["red_flags"].is_array());
+
+        let sess = eng.call("session_open", json!({})).unwrap();
+        let sid = sess["session"].as_str().unwrap().to_owned();
+        let a1 = eng.call("session_apply", json!({ "session": sid, "base_revision": 0, "edits": [{ "kind": "add_nodes", "ids": [reachable_id] }] })).unwrap();
+        assert_eq!(a1["revision"], 1);
+        // B1: replace_rune index is 1-based in WASM session_apply too.
+        let r0 = eng.call("session_apply", json!({ "session": sid, "base_revision": 1, "edits": [{ "kind": "replace_rune", "slot": "Body Armour", "index": 0, "rune": "Desert Rune" }] })).unwrap_err();
+        assert_eq!(r0.code, pob2_sdk::ErrorCode::BadArgs);
+        let r1_rune = eng.call("session_apply", json!({ "session": sid, "base_revision": 1, "edits": [{ "kind": "replace_rune", "slot": "Body Armour", "index": 1, "rune": "Desert Rune" }] })).unwrap();
+        assert_eq!(r1_rune["revision"], 2);
+        // W6: add_support uses natural_max_level.max(1) without out-of-range warnings.
+        let sup = eng.call("session_apply", json!({ "session": sid, "base_revision": 2, "edits": [{ "kind": "add_support", "group": 4, "gem": "Rapid Attacks I" }] })).unwrap();
+        assert!(!sup["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "import.gem_level_out_of_range"));
+        let u0 = eng.call("session_undo", json!({ "session": sid })).unwrap();
+        assert_eq!(u0["revision"], 2);
+        let u0b = eng.call("session_undo", json!({ "session": sid })).unwrap();
+        assert_eq!(u0b["revision"], 1);
+        let u1 = eng.call("session_undo", json!({ "session": sid })).unwrap();
+        assert_eq!(u1["revision"], 0);
+        let r1 = eng.call("session_redo", json!({ "session": sid })).unwrap();
+        assert_eq!(r1["revision"], 1);
+        let diff = eng.call("session_diff", json!({ "session": sid, "from": 0, "to": 1 })).unwrap();
+        assert_eq!(diff["edits"].as_array().map(Vec::len), Some(1));
+        let committed = eng.call("session_commit", json!({ "session": sid })).unwrap();
+        assert_eq!(committed["build_id"], "b1");
+
+        let np = eng.call("nodepower", json!({ "stat": "Life", "max_depth": 1, "limit": 5 })).unwrap();
+        assert!(!np["rows"].as_array().unwrap().is_empty());
+        let hm = eng.call("heatmap", json!({ "stat": "Life", "max_depth": 1, "limit": 5 })).unwrap();
+        assert!(hm["scale"].is_object());
+        let up = eng.call("upgrade", json!({ "kind": "config", "var": "enemyIsBoss", "stat": "Life" })).unwrap();
+        assert!(!up["rows"].as_array().unwrap().is_empty());
+
+        let sr = eng.call("search", json!({ "query": "Life", "limit": 5, "build": "b1" })).unwrap();
+        assert_eq!(sr["results"].as_array().map(Vec::len), Some(5));
+
+        let ex = eng.call("export", json!({ "format": "xml" })).unwrap();
+        assert!(ex["xml"].as_str().unwrap().contains("<PathOfBuilding2"));
+        let ex_code = eng.call("export", json!({ "format": "code" })).unwrap();
+        assert!(!ex_code["code"].as_str().unwrap().is_empty());
+        let ex_build = eng.call("export", json!({ "format": "build" })).unwrap();
+        let ex_build_json: Value = serde_json::from_str(ex_build["build"].as_str().unwrap()).unwrap();
+        assert_eq!(ex_build_json["ascendancy"], "Witch3");
+        assert!(!ex_build_json["passives"].as_array().unwrap().is_empty());
+
+        // Phase 7 clipboard replace_item inside WASM produces the 5-Dimension Scorecard + red flags.
+        let clip_body = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pob2-model/tests/fixtures/clipboard/rare_body_armour.txt"),
+        )
+        .unwrap();
+        let wi_clip = eng
+            .call(
+                "whatif",
+                json!({ "edits": [{ "kind": "replace_item", "slot": "Body Armour", "item": clip_body }], "scorecard": true }),
+            )
+            .unwrap();
+        assert_eq!(wi_clip["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
+        assert!(wi_clip["red_flags"].is_array());
+        assert!(wi_clip["delta"]["Life"].is_number());
+
+        let fd = eng.call("set_fulldps", json!({ "groups": "all" })).unwrap();
+        assert!(!fd["groups"].as_array().unwrap().is_empty());
+        let al = eng.call("allocate", json!({ "ids": [reachable_id] })).unwrap();
+        assert_eq!(al["build_id"], "b1");
+        let de = eng.call("deallocate", json!({ "ids": [reachable_id] })).unwrap();
+        assert_eq!(de["build_id"], "b1");
+    }
+
+    // @spec CAP-11#5.4, CAP-11#10.1, CAP-11#7.1, CAP-11#5.5
+    #[test]
+    fn c_abi_roundtrip_and_batch() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let rc = pob2_init(pack.as_ptr(), pack.len(), parser.as_ptr(), parser.len(), config.as_ptr(), config.len());
+        assert_eq!(rc, 0, "pob2_init failed: {}", read_result_json());
+        let init_res = read_result_json();
+        assert_eq!(init_res["ok"], true);
+
+        let caps = abi_call(&json!({ "id": 1, "method": "capabilities", "params": {} }));
+        assert_eq!(caps["id"], 1);
+        assert_eq!(caps["result"]["transport"], "wasm");
+
+        let batch = abi_call(&json!([
+            { "id": 2, "method": "ping", "params": {} },
+            { "id": 3, "method": "load", "params": { "json": moonlaif } }
+        ]));
+        let arr = batch.as_array().expect("batch response array");
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["result"]["pong"], true);
+        assert_eq!(arr[1]["result"]["build_id"], "b1");
+
+        // Zero-length allocation and deallocation are safe no-ops.
+        assert!(pob2_alloc(0).is_null());
+        pob2_dealloc(std::ptr::null_mut(), 0);
+    }
+}

@@ -1,0 +1,11 @@
+Item Class: Jewels
+Rarity: Rare
+Keen Eye
+Diamond
+--------
+Item Level: 79
+--------
+12% increased [Critical|Critical Hit] Chance
+8% increased Attack Speed
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

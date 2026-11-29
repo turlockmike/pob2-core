@@ -1,0 +1,16 @@
+Item Class: Life Flasks
+Rarity: Magic
+Ultimate Life Flask of the Surgeon
+--------
+Quality: +20% (augmented)
+Recovers 1260 (augmented) Life over 3 Seconds
+Consumes 10 of 75 Charges on use
+Currently has 75 Charges
+--------
+Requires: Level 60
+--------
+Item Level: 82
+--------
+23% increased Charges gained
+--------
+Right click to drink. Can only hold charges while in belt. Refill at Wells or by killing monsters.

@@ -534,7 +534,13 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         game,
         tree,
         equipment,
-        player: ModDB::new(),
+        player: {
+            // The player ModDB receives the tree mods: reads through it are what a what-if
+            // snapshot records (CAP-09 §6.2).
+            let mut db = ModDB::new();
+            db.set_traced(true);
+            db
+        },
         enemy: ModDB::new(),
         output: Output::default(),
         level: doc.character.level as f64,
@@ -1517,6 +1523,24 @@ pub fn misc_buffs(env: &mut Env<'_>) {
     }
 }
 
+/// `value.mod` of a wrapper LIST payload plus its other named fields. Lua reads `value.mod`
+/// whatever else the table holds, so a payload with positional members (Blackened Heart's
+/// `{ mod = …, { type = "GlobalEffect", … } }`, kept lossless as `ListPayload::Custom`) yields
+/// its inner mod exactly like a plain `Wrapped` one.
+// @spec CAP-03#7, CAP-08#6.1
+pub(crate) fn payload_mod(v: &ModValue) -> Option<(Mod, BTreeMap<String, Lit>)> {
+    match v {
+        ModValue::List(ListPayload::Wrapped { inner, fields }) => Some(((**inner).clone(), fields.clone())),
+        ModValue::List(ListPayload::Custom(t)) => {
+            let inner = t.get("mod").and_then(Mod::from_lit)?;
+            let mut fields = t.map.clone();
+            fields.remove("mod");
+            Some((inner, fields))
+        }
+        _ => None,
+    }
+}
+
 /// "Check for extra auras" of `calcs.perform`: every player `ExtraAura` payload that is not
 /// `onlyAllies` is added scaled by `BuffEffectOnSelf` / `AuraEffectOnSelf` (counting towards
 /// `BuffOnSelf` unless `notBuff`); with a totem main skill a `Totem`-renamed copy is added too
@@ -1527,16 +1551,13 @@ fn extra_auras(env: &mut Env<'_>) {
         .player
         .tabulate(None, &env.q(), &["ExtraAura"])
         .into_iter()
-        .filter_map(|r| match &r.value {
-            ModValue::List(ListPayload::Wrapped { inner, fields }) => {
-                let truthy = |k: &str| matches!(fields.get(k), Some(l) if !matches!(l, Lit::Nil | Lit::Bool(false)));
-                let mut m = (**inner).clone();
-                if m.source_label.is_none() {
-                    m.source_label = r.modifier.source_label.clone();
-                }
-                Some((m, truthy("onlyAllies"), truthy("notBuff")))
+        .filter_map(|r| {
+            let (mut m, fields) = payload_mod(&r.value)?;
+            let truthy = |k: &str| matches!(fields.get(k), Some(l) if !matches!(l, Lit::Nil | Lit::Bool(false)));
+            if m.source_label.is_none() {
+                m.source_label = r.modifier.source_label.clone();
             }
-            _ => None,
+            Some((m, truthy("onlyAllies"), truthy("notBuff")))
         })
         .collect();
     let self_cannot_affect_allies = env.flag(&["SelfAurasCannotAffectAllies"]);

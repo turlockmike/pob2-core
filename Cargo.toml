@@ -12,6 +12,7 @@ members = [
     "crates/pob2-mods",
     "crates/pob2-tree",
     "crates/pob2-calc",
+    "crates/pob2-wasm",
 ]
 
 [workspace.package]

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EmptyParams {}
 
-/// `load`: exactly one of `xml`, `code` or `json` (string), plus optional `name`.
+/// `load`: exactly one of `xml`, `code`, `json` or `build` (string), plus optional `name`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LoadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -17,6 +17,8 @@ pub struct LoadParams {
     pub code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub json: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
@@ -27,6 +29,7 @@ pub enum LoadSource {
     Xml,
     Code,
     Json,
+    Build,
 }
 
 impl LoadSource {
@@ -37,22 +40,28 @@ impl LoadSource {
             LoadSource::Xml => "xml",
             LoadSource::Code => "code",
             LoadSource::Json => "json",
+            LoadSource::Build => "build",
         }
     }
 }
 
 impl LoadParams {
-    /// The single input and its kind; `bad_args` (v0 message) unless exactly one is given.
+    /// The single input and its kind; `bad_args` unless exactly one is given.
     // @spec CAP-11#7.2
     pub fn input(&self) -> Result<(LoadSource, &str), ErrorObject> {
-        let given: Vec<(LoadSource, &str)> = [(LoadSource::Xml, &self.xml), (LoadSource::Code, &self.code), (LoadSource::Json, &self.json)]
-            .into_iter()
-            .filter_map(|(k, v)| v.as_deref().map(|s| (k, s)))
-            .collect();
+        let given: Vec<(LoadSource, &str)> = [
+            (LoadSource::Xml, &self.xml),
+            (LoadSource::Code, &self.code),
+            (LoadSource::Json, &self.json),
+            (LoadSource::Build, &self.build),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| v.as_deref().map(|s| (k, s)))
+        .collect();
         match given[..] {
             [one] => Ok(one),
-            [] => Err(ErrorObject::bad_args("load needs xml, code or json")),
-            _ => Err(ErrorObject::bad_args("load needs exactly one of xml, code or json")),
+            [] => Err(ErrorObject::bad_args("load needs xml, code, json or build")),
+            _ => Err(ErrorObject::bad_args("load needs exactly one of xml, code, json or build")),
         }
     }
 }

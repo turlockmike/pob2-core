@@ -14,7 +14,9 @@
 //! `QueryConfig::skill_stats`; derived reservation stats are populated there by CAP-08.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::flags::{KeywordFlags, ModFlags};
@@ -286,9 +288,13 @@ enum SourceMode {
 }
 
 /// Deterministic, insertion-ordered mod store with an optional borrowed parent layer.
+///
+/// Buckets are copy-on-write (`Arc<Vec<Mod>>`): cloning a populated DB copies only the bucket
+/// pointers, and the first write to a shared bucket (`Arc::make_mut`) copies that bucket alone, so
+/// a clone stays a single flat layer that queries exactly like a freshly built DB (CAP-09 §6.2).
 #[derive(Debug, Clone)]
 pub struct ModDB<'p> {
-    mods: BTreeMap<String, Vec<Mod>>,
+    mods: BTreeMap<String, Arc<Vec<Mod>>>,
     count: usize,
     /// `ModStore.conditions`.
     pub conditions: BTreeMap<String, bool>,
@@ -299,6 +305,9 @@ pub struct ModDB<'p> {
     /// `data.highPrecisionMods` used by `More` (of the queried DB) and by scaled insertion.
     pub high_precision_mods: Arc<HighPrecisionMods>,
     parent: Option<&'p ModDB<'p>>,
+    /// This layer holds what-if-variable (tree) mods: reads through it are recorded by an open
+    /// [`ReadTrace::scope`]. `Clone` keeps the mark, so a copy of a traced DB stays traced.
+    traced: bool,
 }
 
 impl Default for ModDB<'_> {
@@ -320,6 +329,7 @@ impl<'p> ModDB<'p> {
             stats: BTreeMap::new(),
             high_precision_mods: default_high_precision(),
             parent: None,
+            traced: false,
         }
     }
 
@@ -327,6 +337,54 @@ impl<'p> ModDB<'p> {
     // @spec CAP-03#5
     pub fn with_parent(parent: &'p ModDB<'p>) -> Self {
         ModDB { high_precision_mods: Arc::clone(&parent.high_precision_mods), parent: Some(parent), ..ModDB::new() }
+    }
+
+    /// Mark this layer as holding what-if-variable mods (see [`ReadTrace`]): only queries whose
+    /// layer chain contains a traced layer, and raw / whole-layer reads of a traced layer, are
+    /// recorded. Every DB a tree mod (or a copy of one) enters must be marked.
+    // @spec CAP-09#6.2
+    pub fn set_traced(&mut self, v: bool) {
+        self.traced = v;
+    }
+
+    /// Whether this layer is traced ([`Self::set_traced`]).
+    // @spec CAP-09#6.2
+    pub fn is_traced(&self) -> bool {
+        self.traced
+    }
+
+    /// Whether a read through this DB (own layer or any parent) must be recorded.
+    // @spec CAP-09#6.2
+    #[inline]
+    fn chain_traced(&self) -> bool {
+        TRACE_ACTIVE.load(Ordering::Relaxed) != 0 && self.layers().any(|l| l.traced)
+    }
+
+    /// Record a filtered query when the layer chain is traced.
+    // @spec CAP-09#6.2
+    #[inline]
+    fn trace_q(&self, kinds: u8, cfg: &QueryConfig<'_>, stats: &[&str]) {
+        if self.chain_traced() {
+            trace_query(kinds, cfg, stats);
+        }
+    }
+
+    /// Record an unfiltered own-layer bucket read when this layer is traced.
+    // @spec CAP-09#6.2
+    #[inline]
+    fn trace_own_raw(&self, name: &str) {
+        if self.traced {
+            trace_raw(name);
+        }
+    }
+
+    /// Record a whole-layer read when this layer is traced.
+    // @spec CAP-09#6.2
+    #[inline]
+    fn trace_own_all(&self) {
+        if self.traced {
+            trace_all();
+        }
     }
 
     /// The parent layer, if any.
@@ -338,24 +396,55 @@ impl<'p> ModDB<'p> {
     /// Number of mods in this layer (parents excluded).
     // @spec CAP-03#5
     pub fn len(&self) -> usize {
+        self.trace_own_all();
         self.count
     }
 
     /// `true` when this layer holds no mods.
     // @spec CAP-03#5
     pub fn is_empty(&self) -> bool {
+        self.trace_own_all();
         self.count == 0
     }
 
     /// This layer's mods for `name`, in insertion order.
     // @spec CAP-03#5
     pub fn mods(&self, name: &str) -> &[Mod] {
-        self.mods.get(name).map(Vec::as_slice).unwrap_or(&[])
+        self.trace_own_raw(name);
+        self.bucket(name)
+    }
+
+    /// Untraced bucket access used by the query engine itself (queries record their own reads).
+    // @spec CAP-03#5
+    fn bucket(&self, name: &str) -> &[Mod] {
+        self.mods.get(name).map(|b| b.as_slice()).unwrap_or(&[])
+    }
+
+    /// This layer's bucket for `name` (same as [`Self::mods`]): the slice a snapshot splices when
+    /// it rebuilds one stat bucket with [`Self::replace_bucket`].
+    // @spec CAP-09#6.2
+    pub fn bucket_slice(&self, name: &str) -> &[Mod] {
+        self.mods(name)
+    }
+
+    /// Replace this layer's whole bucket for `name` (insertion order = `mods` order); an empty
+    /// `mods` removes the bucket. Other buckets stay shared with any CoW clone.
+    // @spec CAP-09#6.2
+    pub fn replace_bucket(&mut self, name: &str, mods: Vec<Mod>) {
+        debug_assert!(mods.iter().all(|m| m.name == name), "replace_bucket: mod name differs from bucket");
+        let old = self.mods.get(name).map_or(0, |b| b.len());
+        self.count = self.count - old + mods.len();
+        if mods.is_empty() {
+            self.mods.remove(name);
+        } else {
+            self.mods.insert(name.to_string(), Arc::new(mods));
+        }
     }
 
     /// Stat names present in this layer (sorted).
     // @spec CAP-03#5
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.trace_own_all();
         self.mods.keys().map(String::as_str)
     }
 
@@ -363,9 +452,9 @@ impl<'p> ModDB<'p> {
     // @spec CAP-03#5
     pub fn add_mod(&mut self, m: Mod) {
         match self.mods.get_mut(m.name.as_str()) {
-            Some(bucket) => bucket.push(m),
+            Some(bucket) => Arc::make_mut(bucket).push(m),
             None => {
-                self.mods.insert(m.name.clone(), vec![m]);
+                self.mods.insert(m.name.clone(), Arc::new(vec![m]));
             }
         }
         self.count += 1;
@@ -376,9 +465,11 @@ impl<'p> ModDB<'p> {
     /// and never written, so a mod matching only in a parent is added to this layer.
     // @spec CAP-03#5
     pub fn replace_mod(&mut self, m: Mod) {
+        self.trace_own_raw(&m.name);
         if let Some(bucket) = self.mods.get_mut(m.name.as_str()) {
-            if let Some(cur) = bucket.iter_mut().find(|c| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label) {
-                *cur = m;
+            let same = |c: &Mod| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label;
+            if let Some(i) = bucket.iter().position(same) {
+                Arc::make_mut(bucket)[i] = m;
                 return;
             }
         }
@@ -440,6 +531,7 @@ impl<'p> ModDB<'p> {
     /// `Sum(kind, cfg, stats…)`: matching values (tags evaluated) over own layer and parents.
     // @spec CAP-03#5
     pub fn sum(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
+        self.trace_q(kind_bit(&kind), cfg, stats);
         self.sum_layer(self, &kind, cfg, stats)
     }
 
@@ -449,7 +541,7 @@ impl<'p> ModDB<'p> {
         let mut result = 0.0;
         let mut limits: GlobalLimits<'_> = Vec::new();
         for name in stats {
-            for m in self.mods(name) {
+            for m in self.bucket(name) {
                 if m.kind == *kind && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Sum) {
                     let v = if m.tags.is_empty() {
                         m.value.as_f64()
@@ -471,6 +563,7 @@ impl<'p> ModDB<'p> {
     /// precision `p` — and the layer result multiplies the parent's.
     // @spec CAP-03#5
     pub fn more(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
+        self.trace_q(kind_bit(&ModKind::More), cfg, stats);
         self.more_layer(self, cfg, stats)
     }
 
@@ -483,7 +576,7 @@ impl<'p> ModDB<'p> {
         let mut limits: GlobalLimits<'_> = Vec::new();
         for name in stats {
             let mut mod_result = 1.0;
-            for m in self.mods(name) {
+            for m in self.bucket(name) {
                 if m.kind == ModKind::More && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix) {
                     let v = if m.tags.is_empty() {
                         m.value.as_f64()
@@ -512,10 +605,11 @@ impl<'p> ModDB<'p> {
     /// `Flag(cfg, stats…)`: any matching truthy FLAG (own layer first).
     // @spec CAP-03#5
     pub fn flag(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
+        self.trace_q(kind_bit(&ModKind::Flag), cfg, stats);
         let mode = if cfg.ignore_source_in_check_conditions { SourceMode::Ignore } else { SourceMode::Prefix };
         for db in self.layers() {
             for name in stats {
-                for m in db.mods(name) {
+                for m in db.bucket(name) {
                     if m.kind == ModKind::Flag && base_match(m, cfg) && source_ok(m, cfg, mode) {
                         let hit = if m.tags.is_empty() {
                             m.value.truthy()
@@ -535,9 +629,10 @@ impl<'p> ModDB<'p> {
     /// `Override(cfg, stats…)`: first matching truthy OVERRIDE, own layer before parents.
     // @spec CAP-03#5
     pub fn override_val(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Option<ModValue> {
+        self.trace_q(kind_bit(&ModKind::Override), cfg, stats);
         for db in self.layers() {
             for name in stats {
-                for m in db.mods(name) {
+                for m in db.bucket(name) {
                     if m.kind == ModKind::Override && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix) {
                         if m.tags.is_empty() {
                             if m.value.truthy() {
@@ -556,10 +651,11 @@ impl<'p> ModDB<'p> {
     /// `List(cfg, stats…)`: every matching truthy LIST payload, in insertion order, own layer first.
     // @spec CAP-03#5
     pub fn list(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<ModValue> {
+        self.trace_q(kind_bit(&ModKind::List), cfg, stats);
         let mut out = Vec::new();
         for db in self.layers() {
             for name in stats {
-                for m in db.mods(name) {
+                for m in db.bucket(name) {
                     if m.kind == ModKind::List && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix) {
                         if m.tags.is_empty() {
                             if m.value.truthy() {
@@ -579,11 +675,12 @@ impl<'p> ModDB<'p> {
     /// is non-zero (zero is kept for OVERRIDE); `kind = None` matches every kind.
     // @spec CAP-03#5, CAP-03#4.3
     pub fn tabulate(&self, kind: Option<ModKind>, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<TabulateRow<'_>> {
+        self.trace_q(kind.as_ref().map_or(ALL_KINDS, kind_bit), cfg, stats);
         let mut out = Vec::new();
         for db in self.layers() {
             let mut limits: GlobalLimits<'_> = Vec::new();
             for name in stats {
-                for m in db.mods(name) {
+                for m in db.bucket(name) {
                     let kind_ok = kind.as_ref().is_none_or(|k| m.kind == *k);
                     if kind_ok && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix) {
                         let v = if m.tags.is_empty() {
@@ -619,9 +716,10 @@ impl<'p> ModDB<'p> {
     /// `HasMod(kind, cfg, stats…)`: whether any mod matches flags/keywords/source (tags ignored).
     // @spec CAP-03#5
     pub fn has_mod(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
+        self.trace_q(kind_bit(&kind), cfg, stats);
         self.layers().any(|db| {
             stats.iter().any(|name| {
-                db.mods(name).iter().any(|m| m.kind == kind && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix))
+                db.bucket(name).iter().any(|m| m.kind == kind && base_match(m, cfg) && source_ok(m, cfg, SourceMode::Prefix))
             })
         })
     }
@@ -1483,4 +1581,396 @@ fn scale_mod(m: &Mod, scale: f64, round_to_nearest: bool, hp: &HighPrecisionMods
         _ => {}
     }
     out
+}
+
+// -------------------------------------------------------------------- read trace (CAP-09 §6.2)
+
+/// Number of live [`ReadTrace::scope`]s on any thread: the zero-overhead fast path is one relaxed
+/// load when no trace is recording.
+static TRACE_ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// The recorders of this thread's open scopes (innermost last); every read lands in all of them,
+    /// so an outer trace is always a superset of the traces nested in it.
+    static TRACE_STACK: RefCell<Vec<ReadTrace>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Kind mask covering every [`ModKind`] (`Tabulate(nil, …)`, raw bucket reads).
+pub const ALL_KINDS: u8 = 0xFF;
+
+/// Bit of a [`ModKind`] in [`ReadEntry::kinds_mask`]; every `Other` kind shares the top bit.
+// @spec CAP-09#6.2
+pub fn kind_bit(k: &ModKind) -> u8 {
+    match k {
+        ModKind::Base => 1,
+        ModKind::Inc => 2,
+        ModKind::More => 4,
+        ModKind::Override => 8,
+        ModKind::Flag => 16,
+        ModKind::List => 32,
+        ModKind::Max => 64,
+        ModKind::Other(_) => 128,
+    }
+}
+
+/// What the traced code asked of one stat name, over every query that named it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ReadEntry {
+    /// [`kind_bit`]s of the kinds queried.
+    pub kinds_mask: u8,
+    /// Bitwise OR of every query's `cfg.flags`.
+    pub flags_union: u64,
+    /// Bitwise OR of every query's `cfg.keyword_flags` (the `MATCH_ALL` marker excluded).
+    pub kw_union: u64,
+    /// The bucket was read without flag filtering (`mods()`, `ReplaceMod`).
+    pub any_flags: bool,
+    /// The bucket was read without keyword filtering.
+    pub any_kw: bool,
+}
+
+/// Every ModDB read made on this thread inside a [`ReadTrace::scope`], keyed by stat name.
+///
+/// Soundness: a query over stat `s` only ever looks at mods named `s` whose kind it asks for and
+/// that pass `base_match` (`cfg.flags ⊇ mod.flags`, `MatchKeywordFlags`). [`Self::mod_can_affect`]
+/// returns `false` only when no recorded query could have matched the mod, so adding or removing
+/// such a mod leaves every recorded query's answer — and therefore the traced computation, which
+/// observes mods only through these reads — bit-identical.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ReadTrace {
+    pub stats: BTreeMap<String, ReadEntry>,
+    /// A whole-DB read (`names()`, `len()`, `is_empty()`): every mod may matter.
+    pub queried_all: bool,
+}
+
+/// Closes a scope (pops its recorder, lowers the live count), also when the closure unwinds.
+struct ScopeGuard;
+
+impl Drop for ScopeGuard {
+    // @spec CAP-09#6.2
+    fn drop(&mut self) {
+        TRACE_STACK.with(|s| {
+            s.borrow_mut().pop();
+        });
+        TRACE_ACTIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+impl ReadTrace {
+    /// Run `f`, recording every ModDB read it makes on this thread.
+    // @spec CAP-09#6.2
+    pub fn scope<T>(f: impl FnOnce() -> T) -> (T, ReadTrace) {
+        TRACE_STACK.with(|s| s.borrow_mut().push(ReadTrace::default()));
+        TRACE_ACTIVE.fetch_add(1, Ordering::Relaxed);
+        let _guard = ScopeGuard;
+        let out = f();
+        let trace = TRACE_STACK.with(|s| s.borrow_mut().last_mut().map(std::mem::take)).unwrap_or_default();
+        (out, trace)
+    }
+
+    /// `true` while at least one scope records on this thread.
+    // @spec CAP-09#6.2
+    pub fn is_recording() -> bool {
+        TRACE_ACTIVE.load(Ordering::Relaxed) != 0 && TRACE_STACK.with(|s| !s.borrow().is_empty())
+    }
+
+    /// Fold `other` into `self` (the union of two traced computations).
+    // @spec CAP-09#6.2
+    pub fn merge(&mut self, other: &ReadTrace) {
+        self.queried_all |= other.queried_all;
+        for (k, e) in &other.stats {
+            let d = self.stats.entry(k.clone()).or_default();
+            d.kinds_mask |= e.kinds_mask;
+            d.flags_union |= e.flags_union;
+            d.kw_union |= e.kw_union;
+            d.any_flags |= e.any_flags;
+            d.any_kw |= e.any_kw;
+        }
+    }
+
+    /// Whether adding or removing `m` could change any recorded read (no false negatives).
+    // @spec CAP-09#6.2
+    pub fn mod_can_affect(&self, m: &Mod) -> bool {
+        if self.queried_all {
+            return true;
+        }
+        let Some(e) = self.stats.get(m.name.as_str()) else { return false };
+        if kind_bit(&m.kind) & e.kinds_mask == 0 {
+            return false;
+        }
+        // `band(cfg.flags, mod.flags) == mod.flags`: a mod bit no query ever set never matches.
+        if !e.any_flags && m.flags.0 & !e.flags_union != 0 {
+            return false;
+        }
+        if !e.any_kw {
+            let all = KeywordFlags::MATCH_ALL.0;
+            let mk = m.keyword_flags.0 & !all;
+            if m.keyword_flags.0 & all != 0 {
+                // MATCH_ALL: some query must hold every mod bit.
+                if mk & !e.kw_union != 0 {
+                    return false;
+                }
+            } else if mk != 0 && mk & e.kw_union == 0 {
+                // match-any: some query must share at least one bit.
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `true` when any mod of `mods` could change a recorded read.
+    // @spec CAP-09#6.2
+    pub fn any_can_affect<'m>(&self, mods: impl IntoIterator<Item = &'m Mod>) -> bool {
+        mods.into_iter().any(|m| self.mod_can_affect(m))
+    }
+
+    /// Record one read in this recorder.
+    // @spec CAP-09#6.2
+    fn record(&mut self, kinds: u8, flags: u64, kw: u64, raw: bool, stats: &[&str]) {
+        for name in stats {
+            let e = match self.stats.get_mut(*name) {
+                Some(e) => e,
+                None => self.stats.entry((*name).to_string()).or_default(),
+            };
+            e.kinds_mask |= kinds;
+            e.flags_union |= flags;
+            e.kw_union |= kw;
+            e.any_flags |= raw;
+            e.any_kw |= raw;
+        }
+    }
+}
+
+/// Apply `f` to every open recorder of this thread (no-op on the fast path).
+// @spec CAP-09#6.2
+#[inline]
+fn with_recorders(f: impl Fn(&mut ReadTrace)) {
+    if TRACE_ACTIVE.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    TRACE_STACK.with(|s| {
+        if let Ok(mut s) = s.try_borrow_mut() {
+            for t in s.iter_mut() {
+                f(t);
+            }
+        }
+    });
+}
+
+/// Record a filtered query (`Sum` / `More` / `Flag` / `Override` / `List` / `Tabulate` / `HasMod`).
+// @spec CAP-09#6.2
+#[inline]
+fn trace_query(kinds: u8, cfg: &QueryConfig<'_>, stats: &[&str]) {
+    with_recorders(|t| t.record(kinds, cfg.flags.0, cfg.keyword_flags.0 & !KeywordFlags::MATCH_ALL.0, false, stats));
+}
+
+/// Record an unfiltered read of one bucket (`mods()`, `ReplaceMod`).
+// @spec CAP-09#6.2
+#[inline]
+fn trace_raw(name: &str) {
+    with_recorders(|t| t.record(ALL_KINDS, 0, 0, true, &[name]));
+}
+
+/// Record a whole-DB read.
+// @spec CAP-09#6.2
+#[inline]
+fn trace_all() {
+    with_recorders(|t| t.queried_all = true);
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    /// Deterministic xorshift for the soundness sweep.
+    // @spec CAP-09#6.2
+    fn next(s: &mut u64) -> u64 {
+        *s ^= *s << 13;
+        *s ^= *s >> 7;
+        *s ^= *s << 17;
+        *s
+    }
+
+    // @spec CAP-09#6.2
+    #[test]
+    fn cow_clone_is_isolated() {
+        let mut a = ModDB::new();
+        a.add_mod(Mod::num("Life", ModKind::Base, 10.0));
+        a.add_mod(Mod::num("Mana", ModKind::Base, 5.0));
+        let mut b = a.clone();
+        b.add_mod(Mod::num("Life", ModKind::Base, 7.0));
+        b.replace_mod(Mod::num("Mana", ModKind::Base, 9.0));
+        let q = QueryConfig::new();
+        assert_eq!(a.sum(ModKind::Base, &q, &["Life"]), 10.0);
+        assert_eq!(a.sum(ModKind::Base, &q, &["Mana"]), 5.0);
+        assert_eq!(b.sum(ModKind::Base, &q, &["Life"]), 17.0);
+        assert_eq!(b.sum(ModKind::Base, &q, &["Mana"]), 9.0);
+        assert_eq!((a.len(), b.len()), (2, 3));
+    }
+
+    // @spec CAP-09#6.2
+    #[test]
+    fn replace_bucket_rebuilds_one_stat() {
+        let mut a = ModDB::new();
+        a.add_list([Mod::num("Life", ModKind::Base, 1.0), Mod::num("Life", ModKind::Inc, 2.0), Mod::num("Mana", ModKind::Base, 3.0)]);
+        let base = a.clone();
+        let mut bucket = a.bucket_slice("Life").to_vec();
+        bucket.insert(1, Mod::num("Life", ModKind::Base, 4.0));
+        a.replace_bucket("Life", bucket);
+        let mut fresh = ModDB::new();
+        fresh.add_list([Mod::num("Life", ModKind::Base, 1.0), Mod::num("Life", ModKind::Base, 4.0), Mod::num("Life", ModKind::Inc, 2.0), Mod::num("Mana", ModKind::Base, 3.0)]);
+        assert_eq!(a.mods("Life"), fresh.mods("Life"));
+        assert_eq!(a.len(), 4);
+        assert_eq!(base.len(), 3);
+        assert_eq!(base.mods("Life").len(), 2);
+        a.replace_bucket("Mana", Vec::new());
+        assert_eq!((a.len(), a.mods("Mana").len()), (3, 0));
+        assert!(a.names().all(|n| n != "Mana"));
+    }
+
+    // @spec CAP-09#6.2
+    #[test]
+    fn trace_records_kinds_flags_and_raw_reads() {
+        let mut db = ModDB::new();
+        db.set_traced(true);
+        db.add_mod(Mod::num("Damage", ModKind::Inc, 10.0));
+        let ((), t) = ReadTrace::scope(|| {
+            let q = QueryConfig::new().with_flags(ModFlags::ATTACK | ModFlags::HIT).with_keywords(KeywordFlags::FIRE);
+            db.sum(ModKind::Inc, &q, &["Damage"]);
+            db.more(&QueryConfig::new(), &["Damage"]);
+            let _ = db.mods("Raw");
+        });
+        let e = t.stats["Damage"];
+        assert_eq!(e.kinds_mask, kind_bit(&ModKind::Inc) | kind_bit(&ModKind::More));
+        assert_eq!(e.flags_union, (ModFlags::ATTACK | ModFlags::HIT).0);
+        assert_eq!(e.kw_union, KeywordFlags::FIRE.0);
+        assert!(!e.any_flags && !t.queried_all);
+        assert!(t.stats["Raw"].any_flags && t.stats["Raw"].kinds_mask == ALL_KINDS);
+        // queried-kind / flag subset mods can affect; others cannot
+        assert!(t.mod_can_affect(&Mod::num("Damage", ModKind::Inc, 1.0).with_flags(ModFlags::ATTACK)));
+        assert!(!t.mod_can_affect(&Mod::num("Damage", ModKind::Inc, 1.0).with_flags(ModFlags::SPELL)));
+        assert!(!t.mod_can_affect(&Mod::num("Damage", ModKind::Base, 1.0)));
+        assert!(!t.mod_can_affect(&Mod::num("Life", ModKind::Base, 1.0)));
+        let ((), all) = ReadTrace::scope(|| {
+            let _ = db.len();
+        });
+        assert!(all.queried_all && all.mod_can_affect(&Mod::num("Anything", ModKind::Base, 1.0)));
+        // nested scopes: the outer trace is a superset; recording stops after the scope
+        let ((_, inner), outer) = ReadTrace::scope(|| ReadTrace::scope(|| db.flag(&QueryConfig::new(), &["F"])));
+        assert!(inner.stats.contains_key("F") && outer.stats.contains_key("F"));
+        assert!(!ReadTrace::is_recording());
+    }
+
+    /// Zero false negatives: whenever a recorded query matches a mod (kind + `base_match`),
+    /// `mod_can_affect` is `true` — over random flags, keyword flags (any / MATCH_ALL) and kinds.
+    // @spec CAP-09#6.2
+    #[test]
+    fn mod_can_affect_has_no_false_negatives() {
+        let kinds = [ModKind::Base, ModKind::Inc, ModKind::More, ModKind::Override, ModKind::Flag, ModKind::List, ModKind::Max];
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut skipped = 0usize;
+        for _ in 0..400 {
+            let mut empty = ModDB::new();
+            empty.set_traced(true);
+            let mut queries = Vec::new();
+            let ((), trace) = ReadTrace::scope(|| {
+                for _ in 0..(1 + next(&mut seed) % 4) {
+                    let flags = ModFlags(next(&mut seed) & 0x3F);
+                    let kw = KeywordFlags(next(&mut seed) & 0x3F);
+                    let k = kinds[(next(&mut seed) % kinds.len() as u64) as usize].clone();
+                    let q = QueryConfig::new().with_flags(flags).with_keywords(kw);
+                    match k {
+                        ModKind::More => {
+                            empty.more(&q, &["S"]);
+                        }
+                        ModKind::Flag => {
+                            empty.flag(&q, &["S"]);
+                        }
+                        ModKind::Override => {
+                            empty.override_val(&q, &["S"]);
+                        }
+                        ModKind::List => {
+                            empty.list(&q, &["S"]);
+                        }
+                        ModKind::Max => {
+                            empty.max_val(&q, &["S"]);
+                        }
+                        ref other => {
+                            empty.sum(other.clone(), &q, &["S"]);
+                        }
+                    }
+                    queries.push((k, flags, kw));
+                }
+            });
+            for _ in 0..50 {
+                let mut m = Mod::num("S", kinds[(next(&mut seed) % kinds.len() as u64) as usize].clone(), 1.0);
+                m.flags = ModFlags(next(&mut seed) & next(&mut seed) & 0x3F);
+                let mut kw = next(&mut seed) & next(&mut seed) & 0x3F;
+                if next(&mut seed) % 3 == 0 {
+                    kw |= KeywordFlags::MATCH_ALL.0;
+                }
+                m.keyword_flags = KeywordFlags(kw);
+                let cfg_match = |(k, f, w): &(ModKind, ModFlags, KeywordFlags)| *k == m.kind && base_match(&m, &QueryConfig::new().with_flags(*f).with_keywords(*w));
+                let matched = queries.iter().any(cfg_match);
+                let can = trace.mod_can_affect(&m);
+                assert!(!matched || can, "false negative: {m:?} vs {queries:?}");
+                skipped += usize::from(!can);
+            }
+        }
+        assert!(skipped > 0, "the sweep must exercise the inert branch");
+    }
+
+    /// Only traced layers are recorded: whole-layer and raw reads of an untraced scratch DB or of
+    /// an untraced child never set `queried_all`, while a query through a child whose parent is
+    /// traced records the stat; `Clone` keeps the mark.
+    // @spec CAP-09#6.2
+    #[test]
+    fn only_traced_layers_are_recorded() {
+        let mut parent = ModDB::new();
+        parent.set_traced(true);
+        parent.add_mod(Mod::num("Damage", ModKind::Inc, 10.0));
+        assert!(parent.is_traced() && !ModDB::new().is_traced() && !ModDB::with_parent(&parent).is_traced());
+        let ((), t) = ReadTrace::scope(|| {
+            let mut scratch = ModDB::new();
+            scratch.add_mod(Mod::num("Life", ModKind::Base, 1.0));
+            assert_eq!(scratch.names().count(), 1);
+            assert_eq!((scratch.len(), scratch.is_empty()), (1, false));
+            let _ = scratch.mods("Life");
+            scratch.replace_mod(Mod::num("Life", ModKind::Base, 2.0));
+            scratch.sum(ModKind::Base, &QueryConfig::new(), &["Life"]);
+            let mut child = ModDB::with_parent(&parent);
+            child.add_mod(Mod::num("Mana", ModKind::Base, 3.0));
+            assert_eq!(child.names().count(), 1);
+            let _ = (child.len(), child.mods("Mana"));
+            assert_eq!(child.sum(ModKind::Inc, &QueryConfig::new(), &["Damage"]), 10.0);
+        });
+        assert!(!t.queried_all, "untraced whole-layer reads must not set queried_all");
+        assert!(t.stats.contains_key("Damage"), "a query through a traced parent records");
+        assert!(!t.stats.contains_key("Life") && !t.stats.contains_key("Mana"));
+        let copy = parent.clone();
+        let ((), t) = ReadTrace::scope(|| {
+            let _ = copy.names().count();
+        });
+        assert!(copy.is_traced() && t.queried_all);
+    }
+
+    /// An inert mod (by the trace) leaves every recorded query bit-identical.
+    // @spec CAP-09#6.2
+    #[test]
+    fn inert_mod_leaves_queries_identical() {
+        let mut db = ModDB::new();
+        db.set_traced(true);
+        db.add_list([Mod::num("Damage", ModKind::Inc, 10.0).with_flags(ModFlags::SPELL), Mod::num("Damage", ModKind::More, 20.0)]);
+        let run = |db: &ModDB<'_>| {
+            let q = QueryConfig::new().with_flags(ModFlags::SPELL | ModFlags::HIT);
+            (db.sum(ModKind::Inc, &q, &["Damage"]), db.more(&q, &["Damage"]))
+        };
+        let (base, trace) = ReadTrace::scope(|| run(&db));
+        let inert = Mod::num("Damage", ModKind::Inc, 50.0).with_flags(ModFlags::ATTACK);
+        assert!(!trace.mod_can_affect(&inert));
+        let mut edited = db.clone();
+        edited.add_mod(inert);
+        assert_eq!(run(&edited), base);
+        let live = Mod::num("Damage", ModKind::Inc, 50.0).with_flags(ModFlags::HIT);
+        assert!(trace.mod_can_affect(&live));
+    }
 }

@@ -22,7 +22,7 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-03**: strongly typed, interned/index
 | `kind` | `BASE`, `INC`, `MORE`, `OVERRIDE`, `FLAG`, `LIST`, `MAX`. Reduced/less are negative INC/MORE. |
 | `value` | number, boolean (FLAG) or structured payload (LIST: nested mod, skill reference, granted passive, conversion record). |
 | `flags` | Damage-mode bitset — PoB2 `ModFlag`: Attack, Spell, Hit, Dot, Cast, Thorns, Melee, Area, Projectile, Ailment, MeleeHit, Weapon, weapon types (Axe, Bow, Claw, Dagger, Mace, Staff, Sword, Wand, Unarmed, Fishing, Crossbow, Flail, Spear, Warstaff, Talisman), Weapon1H/2H/Melee/Ranged. A mod applies when `query.flags ⊇ mod.flags`. |
-| `keyword_flags` | Skill-keyword bitset — PoB2 `KeywordFlag`: Aura, Curse, Warcry, Movement, Physical/Fire/Cold/Lightning/Chaos, Vaal, Bow, Arrow, Trap, Mine, Totem, Minion, Attack, Spell, Hit, Ailment, Brand, Poison, Bleed, Ignite, per-element Dot, plus `MatchAll`. Default semantics: match **any** set bit; `MatchAll` requires all. |
+| `keyword_flags` | Skill-keyword bitset — PoB2 `KeywordFlag`: Aura, Curse, Warcry, Movement, Physical/Fire/Cold/Lightning/Chaos, Bow, Arrow, Trap *(protected & reserved for 1.0 Shadow `TrapTool`)*, Totem, Minion, Attack, Spell, Hit, Ailment, Poison, Bleed, Ignite, per-element Dot, plus `MatchAll`; legacy PoB2 flags `Vaal`, `Mine`, `Brand` are Phase 8 purge targets (0 PoE2 player gems). Default semantics: match **any** set bit; `MatchAll` requires all. |
 | `tags` | Ordered predicate/scaler list (§4.2). |
 | `source` | Compact source id (§4.3). |
 
@@ -36,10 +36,10 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-03**: strongly typed, interned/index
 | `StatThreshold` | Apply when a stat ≥ / ≤ threshold. |
 | `DistanceRamp` | Interpolate by configured distance. |
 | `Limit` | Clamp the evaluated value. |
-| `Condition` / `ActorCondition` | Boolean condition (with `neg`, `actor` = enemy/parent/player). Conditions include `WeaponSet1/2`, `LowLife`, `Moving`, `UsingCharm`, `Have<AbyssJewelType>`. |
+| `Condition` / `ActorCondition` | Boolean condition (with `neg`, `actor` = enemy/parent/player). Conditions include `WeaponSet1/2`, `LowLife`, `Moving`, `UsingCharm` *(legacy `Have<AbyssJewelType>` is a Phase 8 purge target: PoE2 has 0 Abyss Jewel bases; Abyssal Eyes are gear Augments)*. |
 | `ItemCondition` | Predicate on equipped items (rarity, base, corrupted…). |
 | `SocketedIn` | Applies only to gems socketed in a given slot/item. |
-| `SkillName` / `SkillId` / `SkillPart` / `SkillType` / `GemTag` / `BaseFlag` | Skill-scoped filters (incl. `includeTransfigured`). |
+| `SkillName` / `SkillId` / `SkillPart` / `SkillType` / `GemTag` / `BaseFlag` | Skill-scoped filters *(legacy `includeTransfigured` is a Phase 8 purge target: 0 transfigured gems in PoE2)*. |
 | `SlotName` | Restrict to an item slot (local mods). |
 | `ModFlagOr` / `KeywordFlagAnd` | Alternative flag matching modes. |
 | `MonsterTag` | Predicate on monster tags (spectres/enemy). |
@@ -87,10 +87,10 @@ Input: one normalized line (markup stripped, lower-cased for matching, numbers k
 Lines on items are classified local when PoB2 would: local defence/weapon stats (`Local*` mods, `adds … damage` on weapons, `% increased Armour` on armour, `% increased Spirit` on sceptres, attack speed/crit on weapons) carry `SlotName` scope and are consumed by CAP-05 item math, never added to the global ModDB.
 
 ## 7. Behavioural rules
-- **Conversion & gain-as:** `X% of A converted to B` and `gain X% of A as extra B` produce structured LIST records `{from, to, pct, scope(skill|global)}`; CAP-08 applies PoE2 conversion order (Physical → Lightning → Cold → Fire → Chaos) and scales over-100% conversion proportionally.
+- **Conversion & gain-as:** `X% of A converted to B` and `gain X% of A as extra B` produce structured LIST records `{from, to, pct, scope(skill|global)}`; CAP-08 applies PoE2's two-step conversion (Skill conversion first, then Global conversion and gain-as-extra simultaneously, scaling over-100% shares proportionally) with final-type-only modifier scaling (no PoE1 double-dipping).
 - **Minion/ally wrappers:** `Minions have/deal …` ⇒ `MinionModifier` LIST payload; `Allies in your Presence …` ⇒ ally-aura payload (CAP-06/07 decide which actors receive it).
-- **Bonded lines** (`Bonded: …`, Shaman-only rune mods) parse normally but carry a `Condition: CanUseBonded` gate (CAP-05).
-- **`Allocates <Notable>`** ⇒ `GrantedPassive` LIST (CAP-04). `Allocates N Sinister Jewel Sockets`, `Allocates X if you have the matching modifier on Forbidden …` follow the fork's dedicated rules.
+- **Bonded lines** (`Bonded: …`, enabled by Druid *Shaman* `CanUseBonded` or Idol bonded activation `SocketedIdolsUseBondedModifiers`) parse normally and carry their bonded activation gate (CAP-05).
+- **`Allocates <Notable>`** ⇒ `GrantedPassive` LIST (CAP-04). `Allocates N Sinister Jewel Sockets` (*Voices*) and `Can Allocate Passive Skills from the <Class>'s starting point` (*Split Personality*) follow dedicated PoE2 jewel rules *(legacy PoE1 `Allocates X if you have the matching modifier on Forbidden …` is a Phase 8 purge target: 0 Forbidden Flame/Flesh jewels in PoE2)*.
 - **Unsupported lines** listed in PoB2's `unsupportedModList` yield `status: unparsed` with `reason: known_unsupported`.
 
 ## 8. Edge cases

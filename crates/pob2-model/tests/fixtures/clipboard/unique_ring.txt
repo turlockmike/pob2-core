@@ -1,0 +1,21 @@
+Item Class: Rings
+Rarity: Unique
+Andvarius
+Gold Ring
+--------
+Requires: Level 20
+--------
+Item Level: 79
+--------
+14% increased Rarity of Items found (implicit)
+--------
+85% increased Rarity of Items found
+-20% to [Fire|Fire] [Resistances|Resistance]
+-20% to [Cold|Cold] [Resistances|Resistance]
+-20% to [Lightning|Lightning] [Resistances|Resistance]
+--------
+"Ye can't take it with ye,
+but ye can bury it for later."
+- Captain Weylam "Rot-tooth" Fairgraves
+--------
+Note: ~price 1 divine

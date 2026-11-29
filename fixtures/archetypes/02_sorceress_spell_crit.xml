@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Stormweaver" characterLevelAutoMode="false" className="Sorceress" level="90" mainSocketGroup="1" targetVersion="0_1" viewMode="TREE"/>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="1"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Tempest Wand
+Withered Wand
+Quality: 0
+LevelReq: 0
+Implicits: 1
+Grants Skill: Level 1 Chaos Bolt
+65% increased Spell Damage
++2 to Level of all Lightning Spell Skills
+Adds 12 to 65 Lightning Damage to Spells</Item>
+		<Item id="2">Rarity: RARE
+Storm Eye
+Arrayed Focus
+Quality: 20
+LevelReq: 54
+Implicits: 0
+40% increased Critical Hit Chance for Spells
++2 to Level of all Lightning Spell Skills
+60% increased Spell Damage</Item>
+		<Item id="3">Rarity: RARE
+Aether Shroud
+Hexer's Robe
+Quality: 20
+LevelReq: 11
+Implicits: 0
++85 to maximum Energy Shield
+90% increased Energy Shield
++55 to Intelligence
++30% to Fire Resistance</Item>
+		<Item id="4">Rarity: RARE
+Spark Crown
+Beaded Circlet
+Quality: 15
+LevelReq: 16
+Implicits: 0
++42 to maximum Energy Shield
+50% increased Energy Shield
++45 to Intelligence
++20 to Dexterity
++75 to maximum Mana
++30% to Cold Resistance</Item>
+		<Item id="5">Rarity: RARE
+Volt Charm
+Amber Amulet
+Quality: 0
+LevelReq: 8
+Implicits: 1
++12 to Strength
++50% to Critical Damage Bonus
+30% increased Cast Speed
+Damage Penetrates 10% Lightning Resistance</Item>
+		<Item id="6">Rarity: RARE
+Volt Loop
+Emerald Ring
+Quality: 0
+LevelReq: 26
+Implicits: 1
++140 to Accuracy Rating
+Adds 10 to 70 Lightning Damage to Spells
+30% increased Exposure Effect
++30% to Lightning Resistance</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Weapon 2"/>
+			<Slot itemId="4" name="Helmet"/>
+			<Slot itemId="3" name="Body Armour"/>
+			<Slot itemId="5" name="Amulet"/>
+			<Slot itemId="6" name="Ring 1"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Arc" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemArc" level="20" nameSpec="Arc" quality="20" skillId="ArcPlayer" variantId="Arc"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemLightningPenetration" level="1" nameSpec="Lightning Penetration" quality="0" skillId="SupportLightningPenetrationPlayer" variantId="LightningPenetrationSupport"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemLightningExposure" level="1" nameSpec="Lightning Exposure" quality="0" skillId="SupportLightningExposurePlayer" variantId="LightningExposureSupport"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemPinpointCritical" level="1" nameSpec="Pinpoint Critical" quality="0" skillId="SupportPinpointCriticalPlayer" variantId="PinpointCritical"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemArcaneTempoThree" level="1" nameSpec="Rapid Casting III" quality="0" skillId="SupportRapidCastingPlayerThree" variantId="RapidCastingSupportThree"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" level="1" nameSpec="Controlled Destruction" quality="0" skillId="SupportControlledDestructionPlayer" variantId="ControlledDestructionSupport"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Frostbolt" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemFrostbolt" level="20" nameSpec="Frostbolt" quality="0" skillId="FrostboltPlayer" variantId="FrostBolt"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemColdPenetration" level="1" nameSpec="Cold Penetration" quality="0" skillId="SupportColdPenetrationPlayer" variantId="ColdPenetrationSupport"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemColdExposure" level="1" nameSpec="Cold Exposure" quality="0" skillId="SupportColdExposurePlayer" variantId="ColdExposureSupport"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="1" ascendancyInternalId="Sorceress1" classId="7" classInternalId="7" masteryEffects="" nodes="4739,5501,8616,15618,18407,21560,22419,29502,32404,36302,39886,40721,44405,46819,47555,51184,54447,56935,57710" treeVersion="0_5">
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="8616,18407,22419,39886,46819,47555,56935,57710" strNodes=""/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

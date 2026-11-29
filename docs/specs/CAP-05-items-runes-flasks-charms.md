@@ -20,8 +20,9 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-05**: resolve every PoE2 equipment s
 ### 4.1 Slots (verified in `Modules/CalcSetup.lua` and `Classes/ItemsTab.lua`)
 | Slot | Rule |
 |---|---|
-| `Weapon 1`, `Weapon 2` | Weapon Set I. |
+| `Weapon 1`, `Weapon 2` | Weapon Set I (1.0 reserves 2H `TrapTool` weapon class from `Data/Bases/traptool.lua` alongside live weapon types). |
 | `Weapon 1 Swap`, `Weapon 2 Swap` | Weapon Set II (`slot.weaponSet = 2`). With set II active the name loses ` Swap`, so every downstream rule sees `Weapon 1`/`Weapon 2`. |
+| `Weapon 3`, `Offhand 3` | Druid / Talisman shapeshift form weapon slots (`InventorySlots.lua`). |
 | `Helmet`, `Body Armour`, `Gloves`, `Boots`, `Amulet`, `Belt`, `Ring 1`, `Ring 2` | Always active. |
 | `Ring 3` | Ignored unless the allocated-node mod list has flag `AdditionalRingSlot`; jewels socketed in it are removed with it. |
 | `Flask 1`, `Flask 2` | Life / Mana flasks; `active` comes from the BuildDoc (CAP-10 flask toggles). |
@@ -35,7 +36,7 @@ Implements [DESIGN](../DESIGN.md) §3 **CAP-05**: resolve every PoE2 equipment s
 `{ id, base, rarity, variant?, quality, crafted_quality, sections{implicit, explicit, enchant, rune, corrupted, crafted, fractured, desecrated}, runes[1..itemSocketCount], flags{corrupted, doubleCorrupted, sanctified, fractured, desecrated, mirrored}, granted_skills[], jewel_socket_count }`. Section lines carry pre-parsed mods (CAP-03); dynamic lines hit the parse cache.
 
 ### 4.3 Augment (pack `items.runes`, from `Data/ModRunes.lua`)
-Keyed by augment name → slot category (`helmet`, `boots`, `gloves`, `body armour`, `armour`, `caster`, `sceptre`, `wand`, `staff`, `bow`, …) → `{ type ∈ Rune|SoulCore|Idol|AbyssalEye|CongealedMist, limit?, limitId?, localMod, lines, bonded_lines, levelReq, canSocketInUniqueItems, canSocketInJewellery, canSocketInCorruptedSanctified }`.
+Keyed by augment name → slot category (`helmet`, `boots`, `gloves`, `body armour`, `armour`, `caster`, `sceptre`, `wand`, `staff`, `bow`, …) → `{ type ∈ Rune|SoulCore|Idol|AbyssalEye|CongealedMist, limit?, limitId?, localMod, lines, bonded_lines, levelReq, canSocketInUniqueItems, canSocketInJewellery, canSocketInCorruptedSanctified }` (includes the 63 *Aldur's Legacy Runes* introduced in 0.5).
 
 ### 4.4 ResolvedItem (derived, immutable, per slot number 1|2)
 `{ weapon_data?, armour_data?, flask_data?, charm_data?, spirit_value?, charm_limit?, requirements{str, dex, int, level}, global_mods (source-tagged), counters_delta, diagnostics }`.
@@ -73,6 +74,7 @@ A mod is **local** and consumed (removed from the item's global list) iff its na
 | Crit chance | `round((CritChanceBase + flat) × (1 + CritChance INC/100), 2)`. |
 | Range | `Range + WeaponRange + 10 × WeaponRangeMetre` (+ alternate-quality term). |
 | Armour / Evasion / ES | `round((own base + hybrid bases) × (1 + (own INC + hybrid INCs + Defences INC)/100) × (1 + Q/100))` with hybrids `ArmourAndEvasion`, `EvasionAndEnergyShield`, `ArmourAndEnergyShield`; Q term 0 under `AlternateQualityArmour`. Per-level variants are left unrounded. |
+| Runic Ward | Live 0.5 (`Runeforged`/`Runemastered` bases via Verisium Runeforging; pure bonus `≤ ilvl 55`, trades base Armour/Evasion/ES `> ilvl 55`): `round((base Ward + flat Ward) × (1 + (Ward INC + Defences INC)/100) × (1 + Q/100))`; Q term 0 under `AlternateQualityArmour`. |
 | Block | `floor((BlockChance base + flat) × (1 + INC/100))`. |
 | Spirit | `round((base.spirit + flat) × (1 + Spirit INC/100))`, emitted as player `Spirit BASE` unless `CannotGainSpiritFromEquipment`, which also strips Spirit BASE lines from the item. |
 | Requirements | `floor((req + flat) × (1 + INC/100))` per attribute; `NoAttributeRequirements` zeroes them; `AttributeRequirementsConverted*` redistributes before flooring. |
@@ -88,14 +90,14 @@ After local math, weapon `Accuracy`, `CritMultiplier`, attack `LifeOnHit`/`ManaO
 - Character rune slots apply only with `SocketRunesOnCharacter`; their mods go straight to the item mod DB.
 
 ### 6.4 Item counters, conditions and special items
-- Non-jewel, non-flask, non-charm items add `UniqueItem|RareItem|MagicItem|NormalItem` (relic counts as unique), condition `<Rarity>In<slot>`, `CorruptedItem` or `NonCorruptedItem`, and `<Type>Item` multipliers. Abyss jewels set `Have<BaseName>`, `Have<BaseName>In<parent>`, `AbyssJewelType`, `AbyssJewel`, per-rarity and per-base multipliers.
-- Item-specific logic is a registered **behavior hook** with its own test, never inline special-casing: Necromantic Talisman (node 39935: amulet mods become minion mods, CAP-07), Kalandra's Touch (copies the other ring, adjusts corrupted counters), The Iron Mass, The Dancing Dervish, Energy Blade weapon replacement, Focus (`EffectOfBonusesFromFocus`), Quiver (`EffectOfBonusesFromQuiver`), corrupted-jewel effect scaling. Unregistered hooks ⇒ `item.unsupported_hook` warning.
+- Non-jewel, non-flask, non-charm items add `UniqueItem|RareItem|MagicItem|NormalItem` (relic counts as unique), condition `<Rarity>In<slot>`, `CorruptedItem` or `NonCorruptedItem`, and `<Type>Item` multipliers. *(PoE2 has 0 Abyss Jewel bases — Abyssal Eyes are gear Augments; legacy PoE1 `AbyssJewel` / `Have<BaseName>` counters are Phase 8 purge targets.)*
+- Item-specific logic is a registered **behavior hook** with its own test, never inline special-casing: **PoE2 Mageblood** (live 0.5: 14 `Legacy of <Flask>` variants, 4 rolled slots with duplicates allowed, each distinct legacy applied once × `floor((1 + totalDuplicates × effectPerDupe/100) × base)`), Necromantic Talisman (node 39935: amulet mods become minion mods, CAP-07), Kalandra's Touch (copies the other ring, adjusts corrupted counters), Focus (`EffectOfBonusesFromFocus`), Quiver (`EffectOfBonusesFromQuiver`), corrupted-jewel effect scaling. *(PoE1-only uniques/skills `The Iron Mass`, `The Dancing Dervish`, and `Energy Blade` do not exist in PoE2 0.5 and are excluded / Phase 8 purge targets.)* Unregistered hooks ⇒ `item.unsupported_hook` warning.
 - Class-restricted items set condition `<ItemTitle>` to the restriction; `charmLimit` items add `CharmLimit BASE`.
 
 ### 6.5 Flasks
 - Flask data: `duration = round(base × (1 + Duration INC/100) / (1 + FlaskRecoveryRate INC/100) × Duration MORE, 1)`; `lifeBase|manaBase = base × (1 + Q/100) × (1 + FlaskRecovery INC/100)`, split into instant (`FlaskInstantRecovery` %) and gradual parts; `chargesMax = (base + flat) × (1 + INC/100)`; `chargesUsed = floor(base × (1 + INC/100))`; `effectInc = FlaskEffect INC + LocalEffect INC`.
 - Recovery mods (`calcFlaskRecovery`) are produced only when the flask's effect is not removed at full (`<Type>FlaskEffectNotRemoved` on the item or player): total = `base × (1 − instant/100) × (1 + Flask<Type>Recovery INC/100) × MORE × (1 + duration INC/100)`; rate = total / adjusted duration as `<Type>Recovery BASE`, rerouted by `<Type>FlaskAppliesToEnergyShield|Life` and `LifeFlaskRecoveryAppliesToWard`.
-- Effect = `1 + (FlaskEffect INC + item effectInc [+ MagicUtilityFlaskEffect for magic non-recovery flasks])/100`, applied by scaled insertion (CAP-03 §5). Buffs of flasks sharing a key do not stack: per matching mod the larger value wins (`mergeBuff`). `FlasksDoNotApplyToPlayer` diverts buffs to non-player recipients. Flasks merge only in combat mode, then keystones are re-merged.
+- Effect = `1 + (FlaskEffect INC + item effectInc)/100`, applied by scaled insertion (CAP-03 §5) *(PoE2 has 0 Utility Flasks; legacy PoE1 `MagicUtilityFlaskEffect` is quarantined solely for PoB2 compat and slated for Phase 8 purge)*. Buffs of flasks sharing a key do not stack: per matching mod the larger value wins (`mergeBuff`). `FlasksDoNotApplyToPlayer` diverts buffs to non-player recipients. Flasks merge only in combat mode, then keystones are re-merged.
 - Multipliers: `LifeFlaskRecovery` = highest life-flask total; `<subType><Slot>MaxCharges` per flask; condition `UsingFlask`.
 
 ### 6.6 Charms

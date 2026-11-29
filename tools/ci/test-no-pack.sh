@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Rust tests that run without the gitignored Data Pack (packs/poe2-0_5.pack, parser-rules.json,
+# config-rules.json). Used by .github/workflows/ci.yml on every OS; run locally the same way:
+#   bash tools/ci/test-no-pack.sh
+#
+# Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
+# skip), so CI selects the pack-free set instead of running the whole workspace:
+#   * every crate's unit tests and binaries (--lib --bins), except the 4 pob2-cli unit tests
+#     below that open the pack;
+#   * the integration test targets that use no pack (pob2-mods moddb, pob2-sdk parity_report
+#     and phase3_compat).
+# Verified 2026-11-28 by moving packs/ aside: this set passes and every other test target
+# fails on pack.not_found. Once CI can build a pack, run `cargo test --workspace` instead.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+PACK_UNIT_TESTS=(
+  engine::tests::framing_ignores_blank_lines_and_rejects_bad_input
+  engine::tests::in_process_call_uses_the_transport_dispatch
+  engine::tests::phase2_set_main_evaluate_and_config_methods
+  sessions::tests::edits_mutate_a_cloned_build_doc
+  tests::wasm_engine_full_phase6_surface
+  tests::c_abi_roundtrip_and_batch
+)
+skips=()
+for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done
+
+cargo test --workspace --release --locked --lib --bins -- "${skips[@]}"
+cargo test --release --locked -p pob2-model --test clipboard
+cargo test --release --locked -p pob2-mods --test moddb
+cargo test --release --locked -p pob2-sdk --test parity_report --test phase3_compat --test phase5_compat --test phase6_compat

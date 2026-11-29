@@ -105,6 +105,12 @@ pub struct CapabilitiesResult {
     /// `stdio`, `unix-socket`, `named-pipe`, `loopback-http`, `loopback-ws`, `in-process`.
     pub transport: String,
     pub limits: Limits,
+    /// Advertised `export` formats (e.g. `["xml", "code", "build"]`); omitted when not advertised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_formats: Option<Vec<String>>,
+    /// Advertised `load` input members (e.g. `["xml", "code", "json", "build"]`); omitted when not advertised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_formats: Option<Vec<String>>,
     #[serde(default)]
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -125,6 +131,8 @@ impl CapabilitiesResult {
             platform: Platform::current(),
             transport: transport.into(),
             limits: Limits::default(),
+            export_formats: None,
+            load_formats: None,
             diagnostics: Vec::new(),
         }
     }
