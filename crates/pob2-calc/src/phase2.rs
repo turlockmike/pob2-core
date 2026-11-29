@@ -371,36 +371,181 @@ pub(crate) struct Pass1Output {
 // @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> Pass1Output {
+    pass1_core(pack, game, cat, doc, opts, config, weapon_set, tinput, equipment, other, false).0
+}
+
+/// Pass-1 state every Full DPS pass of one weapon set shares (CAP-08 §6.6, Phase 12 P1).
+///
+/// Pass 1 depends on the main skill only through two derived fields: `popts.main_skill` (the
+/// main skill's [`MainSkillFacts`]) and `main_minion` (the index of its [`MinionSetup`]). Skill
+/// resolution, buffs, exposure, skill-type counts, minion setups / skill buffs, effects,
+/// reservations and gem requirements read the skill list, never which skill is main — except
+/// that the main group is listed even when disabled. A `SharedPass1` is resolved once with the
+/// BuildDoc's own main group, and [`Self::for_skill`] projects the pass-1 output of any group
+/// whose skill list is provably the same one (bit-identical to [`run_pass1`]).
+#[derive(Debug, Clone)]
+pub(crate) struct SharedPass1 {
+    /// Pass-1 output of the canonical (BuildDoc main group) resolution.
+    base: Pass1Output,
+    /// [`main_skill_facts`] of every skill of the final (paired-env merged) list.
+    facts: Vec<MainSkillFacts>,
+    /// Every skill of the resolved list before the paired-env merge: `(group, index in the
+    /// final list)` (`None` = replaced by the paired env's skills).
+    pre: Vec<(usize, Option<usize>)>,
+    /// Final-list index of each minion setup's summoning skill.
+    setup_skill: Vec<usize>,
+    /// The canonical resolution's main group (1-based, clamped).
+    main_group: usize,
+    /// The canonical main group is enabled in the skill plan, so every main-group choice lists
+    /// its skills (not only as main).
+    main_enabled: bool,
+    /// Full DPS skill list of the final list ([`crate::fulldps::full_dps_skills_of`]).
+    pub skills: Vec<crate::fulldps::FullDpsSkill>,
+}
+
+impl SharedPass1 {
+    /// The pass-1 output with `group` / `active_skill` as the main skill (`Phase2Options`
+    /// `main_socket_group` / `main_active_skill`), or `None` when that choice changes the skill
+    /// list (a disabled canonical main group, a group without active skills); the caller then
+    /// runs [`run_pass1`].
+    // @spec CAP-08#6.6, CAP-08#6.1, CAP-06#6.1
+    pub(crate) fn for_skill(&self, group: u32, active_skill: u32) -> Option<Pass1Output> {
+        let group = group as usize;
+        if group == 0 || (group != self.main_group && !self.main_enabled) {
+            return None;
+        }
+        let in_main: Vec<Option<usize>> = self.pre.iter().filter(|(g, _)| *g == group).map(|(_, i)| *i).collect();
+        if in_main.is_empty() {
+            return None;
+        }
+        let pick = (active_skill.max(1) as usize).min(in_main.len());
+        let main = in_main[pick - 1];
+        let mut out = self.base.clone();
+        out.popts.main_skill = main.map(|i| self.facts[i]);
+        out.main_minion = main.and_then(|i| self.setup_skill.iter().position(|&s| s == i));
+        Some(out)
+    }
+
+    /// The canonical pass-1 output (the BuildDoc main group's).
+    // @spec CAP-08#6.6
+    pub(crate) fn base(&self) -> &Pass1Output {
+        &self.base
+    }
+}
+
+/// [`SharedPass1`] of weapon set `weapon_set`: pass 1 resolved with the BuildDoc's main group
+/// (`build` with the weapon set forced, no main-group override).
+// @spec CAP-08#6.6, CAP-08#6.1, CAP-06#6.1
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_pass1_shared<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> SharedPass1 {
+    let opts = Phase2Options { build: BuildOptions { weapon_set: Some(weapon_set), ..build.clone() }, main_socket_group: None, main_active_skill: None };
+    let (base, extra) = pass1_core(pack, game, cat, doc, &opts, config, weapon_set, tinput, equipment, other, true);
+    let SharedExtra { facts, pre, setup_skill, main_group, main_enabled, skills } = extra.expect("shared pass-1 facts");
+    SharedPass1 { base, facts, pre, setup_skill, main_group, main_enabled, skills }
+}
+
+/// What [`run_pass1_shared`] keeps beyond the pass-1 output.
+struct SharedExtra {
+    facts: Vec<MainSkillFacts>,
+    pre: Vec<(usize, Option<usize>)>,
+    setup_skill: Vec<usize>,
+    main_group: usize,
+    main_enabled: bool,
+    skills: Vec<crate::fulldps::FullDpsSkill>,
+}
+
+/// `true` when the skill plan enables 1-based `group`: the BuildDoc group's `enabled` (an innate
+/// group disabled by `skill.innate_unbound` is not), item-granted groups appended past the
+/// BuildDoc's are.
+// @spec CAP-06#6.1, CAP-06#8
+fn plan_group_enabled(doc: &BuildDoc, set: &SkillSet<'_>, group: usize) -> bool {
+    let Some(g) = group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return group > 0 };
+    let loc = format!("groups[{group}]");
+    g.enabled && !set.diagnostics.iter().any(|d| d.code == "skill.innate_unbound" && d.location.as_deref() == Some(loc.as_str()))
+}
+
+/// Body of [`run_pass1`]; with `shared`, also the facts [`SharedPass1`] projects from.
+// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5
+#[allow(clippy::too_many_arguments)]
+fn pass1_core<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState), shared: bool) -> (Pass1Output, Option<SharedExtra>) {
     let cx = SkillContext { catalog: cat, game };
     let sopts = skill_options(opts, weapon_set, config);
     let mut popts: PerformOptions = opts.build.perform;
     let mut minion_diagnostics: Vec<Diagnostic> = Vec::new();
     let env0 = evaluate_env(game, doc, tinput, config, equipment, &popts);
     let set0 = resolve_skills(&cx, doc, equipment, &env0.player, &sopts);
+    let main_group = set0.main_socket_group;
+    let main_enabled = shared && plan_group_enabled(doc, &set0, main_group);
     // Paired other-set env (`env.weaponSetEnvs`): `initEnv` state, never performed.
     let other_set = 3 - weapon_set;
     let has_paired_env = set0.has_paired_env();
     let paired = has_paired_env.then(other);
     let env_o = paired.map(|(t, e)| init_env(game, doc, t, config, e, &opts.build.perform));
+    let mut pre: Vec<(usize, Option<usize>)> = Vec::new();
     let mut set0 = match (paired, &env_o) {
         (Some((_, eq_o)), Some(eo)) => {
             let so = SkillOptions { weapon_set: Some(other_set), main_socket_group: set0.other_set_groups.first().map(|g| *g as u32), main_active_skill: None, ..sopts.clone() };
             let set_o = resolve_skills(&cx, doc, eq_o, &eo.player, &so);
+            if shared {
+                pre = paired_positions(&set0, &set_o);
+            }
             set0.with_paired_env(set_o)
         }
-        _ => set0,
+        _ => {
+            if shared {
+                pre = set0.skills.iter().enumerate().map(|(i, s)| (s.group, Some(i))).collect();
+            }
+            set0
+        }
     };
+    debug_assert!(pre.iter().all(|(g, i)| i.is_none_or(|i| set0.skills[i].group == *g)), "paired_positions mirrors with_paired_env");
     let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
     popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
     popts.skill_exposure = skill_exposure_sources(&env0, &set0);
     popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
-    let (minion_setups, main_minion) = minion_setups(pack, game, cat, &env0, &set0, &mut minion_diagnostics);
+    let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, &env0, &set0, &mut minion_diagnostics);
+    let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
     let minion_buffs = minion_skill_buffs(&cx, doc, &sopts, &env0, &set0, &minion_setups);
     let mut effects = collect_effects(&env0, cat, &set0, &buffs, &minion_buffs);
     (effects.exposure, effects.frost_bomb_exposure_cap) = exposure_facts(&env0, &set0);
     let reservations = reservation_entries(cat, &set0);
     let gem_requirements = set0.requirements.clone();
-    Pass1Output { popts, effects, reservations, gem_requirements, minion_setups, main_minion, minion_diagnostics, has_paired_env }
+    let extra = shared.then(|| SharedExtra {
+        facts: set0.skills.iter().map(|s| main_skill_facts(cat, s)).collect(),
+        pre,
+        setup_skill,
+        main_group,
+        main_enabled,
+        skills: crate::fulldps::full_dps_skills_of(doc, &set0),
+    });
+    (Pass1Output { popts, effects, reservations, gem_requirements, minion_setups, main_minion, minion_diagnostics, has_paired_env }, extra)
+}
+
+/// Final-list position of every skill of `own` after [`SkillSet::with_paired_env`] with `other`
+/// (`None` = replaced by the paired env's skills of its group).
+// @spec CAP-06#6.1
+fn paired_positions(own: &SkillSet<'_>, other: &SkillSet<'_>) -> Vec<(usize, Option<usize>)> {
+    let other_set = other.weapon_set;
+    let mut replacements: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for s in &other.skills {
+        if s.using_set == other_set && s.group > 0 {
+            *replacements.entry(s.group).or_default() += 1;
+        }
+    }
+    let mut next = 0usize;
+    own.skills
+        .iter()
+        .map(|s| {
+            if s.group > 0 && s.using_set == other_set && replacements.contains_key(&s.group) {
+                if let Some(n) = replacements.remove(&s.group) {
+                    next += n;
+                }
+                return (s.group, None);
+            }
+            next += 1;
+            (s.group, Some(next - 1))
+        })
+        .collect()
 }
 
 /// Own-layer skill stats pass 2 reads from every skill of its list ([`non_damaging_ailments`]);
@@ -533,20 +678,26 @@ fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOpt
 /// (`minion.level_table_exhausted`, `minion.inheritance_unmodelled`) go to `diagnostics`.
 // @spec CAP-07#5, CAP-07#6.4, CAP-07#6.7, CAP-07#8
 pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
+    let (setups, index) = minion_setups_indexed(pack, game, cat, env, set, diagnostics);
+    let main = set.main_skill.and_then(|m| index.iter().position(|&i| i == m));
+    (setups, main)
+}
+
+/// [`minion_setups`] with the skill-list index of each setup's summoning skill.
+// @spec CAP-07#5, CAP-07#6.4, CAP-07#8
+fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
     let mut setups = Vec::new();
-    let mut main = None;
+    let mut index = Vec::new();
     for (i, s) in set.skills.iter().enumerate() {
         match build_minion_setup(pack, game, cat, env, s) {
             Some(Ok(setup)) => {
                 diagnostics.extend(setup.actor.diagnostics.iter().cloned());
-                if set.main_skill == Some(i) {
-                    main = Some(setups.len());
-                }
+                index.push(i);
                 setups.push(setup);
             }
             Some(Err(d)) => diagnostics.push(d),
             None => {}
         }
     }
-    (setups, main)
+    (setups, index)
 }

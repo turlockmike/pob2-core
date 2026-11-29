@@ -37,7 +37,7 @@ use pob2_tree::{EffectiveTree, NodeType};
 use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::equipment::{equipment_state_parsed, parse_build_items, EquipmentOptions, EquipmentState, ParsedItemTable};
-use crate::fulldps::{finish_pass, full_dps_skill_list_edited, full_dps_skill_list_inputs, merge_passes, pass_options, run_pass, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
+use crate::fulldps::{finish_pass, full_dps_skill_list_inputs, merge_passes, pass_options, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
 use crate::gem::SkillCatalog;
 use crate::phase1::{node_input, tree_input, BuildOptions, TreeData};
 use crate::phase2::{eval_weapon_set, run_pass1, run_pass2_with_pass1, run_phase2, set_tree, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options};
@@ -92,15 +92,7 @@ pub fn evaluate_build_phase2_edited(pack: &Pack, game: &GameData, parser: &ModPa
 // @spec CAP-09#6.2, CAP-08#6.6
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_full_dps_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions, edit: &TreeEdit) -> FullDpsResult {
-    let dot_cap = game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
-    if opts.selection == FullDpsSelection::None {
-        return FullDpsTotals::default().finish(dot_cap);
-    }
-    let owned = selected_doc(doc, &opts.selection);
-    let doc = owned.as_ref().unwrap_or(doc);
-    let skills: Vec<FullDpsSkill> = full_dps_skill_list_edited(pack, game, parser, tree, cat, doc, &opts.build, Some(edit)).into_iter().filter(|s| selected(s, &opts.selection)).collect();
-    let passes: Vec<(Pass, Vec<Diagnostic>)> = skills.iter().map(|s| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s, Some(edit))).collect();
-    merge_passes(&passes, dot_cap)
+    crate::fulldps::evaluate_full_dps_reference(pack, game, parser, tree, cat, doc, opts, Some(edit))
 }
 
 /// Base inputs of one weapon set.

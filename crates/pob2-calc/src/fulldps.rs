@@ -16,6 +16,7 @@
 //! passes may run on several threads (`std::thread::scope`); they always merge in active-skill
 //! list order, which makes the result bit-identical for any thread count (§6.8).
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,9 +30,9 @@ use crate::constants::GameData;
 use crate::gem::SkillCatalog;
 use crate::perform::{evaluate_env, init_env};
 use crate::phase1::{BuildOptions, TreeData};
-use crate::phase2::{run_phase2, set_inputs, skill_options, Phase2Evaluation, Phase2Options};
+use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, set_inputs, skill_options, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
 use crate::snapshot::TreeEdit;
-use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions};
+use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
 use crate::equipment::EquipmentState;
 use crate::tree::TreeInput;
 use crate::CAP08;
@@ -349,9 +350,14 @@ pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog
         }
         _ => set0,
     };
+    (full_dps_skills_of(doc, &set), has_paired_env)
+}
+
+/// The Full DPS skill list of a resolved (paired-env merged) skill set.
+// @spec CAP-08#6.6, CAP-06#6.1
+pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<FullDpsSkill> {
     let mut position: BTreeMap<usize, u32> = BTreeMap::new();
-    let skills = set
-        .skills
+    set.skills
         .iter()
         .filter(|s| s.group > 0)
         .map(|s| {
@@ -370,8 +376,7 @@ pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog
                 enabled,
             }
         })
-        .collect();
-    (skills, has_paired_env)
+        .collect()
 }
 
 /// The BuildDoc as Full DPS sees it: for `All` / `Groups` the `includeInFullDPS` flags of the
@@ -493,13 +498,55 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     }
     let owned = selected_doc(doc, &opts.selection);
     let doc = owned.as_ref().unwrap_or(doc);
-    let skills: Vec<FullDpsSkill> = full_dps_skill_list(pack, game, parser, tree, cat, doc, &opts.build).into_iter().filter(|s| selected(s, &opts.selection)).collect();
+
+    // Config, effective tree / tree input / equipment and pass 1 are the same for every pass of
+    // one weapon set (Phase 12 P1): each is built once per set, before any pass runs.
+    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let set_cells: [OnceCell<(EffectiveTree, TreeInput, EquipmentState)>; 2] = Default::default();
+    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, ws, None));
+    let shared_cells: [OnceCell<SharedPass1>; 2] = Default::default();
+    let shared = |ws: u8| {
+        shared_cells[usize::from(ws - 1)].get_or_init(|| {
+            let (_, t, e) = inputs(ws);
+            let other = || {
+                let (_, t, e) = inputs(3 - ws);
+                (t, e)
+            };
+            run_pass1_shared(pack, game, cat, doc, &opts.build, &config, ws, t, e, &other)
+        })
+    };
+    let sl_ws = skill_list_weapon_set(doc, &opts.build);
+    let skills: Vec<FullDpsSkill> = shared(sl_ws).skills.iter().filter(|s| selected(s, &opts.selection)).cloned().collect();
+    let pass_ws = |s: &FullDpsSkill| eval_weapon_set(doc, &pass_options(&opts.build, s));
+    for s in &skills {
+        let ws = pass_ws(s);
+        if shared(ws).base().has_paired_env {
+            inputs(3 - ws);
+        }
+    }
+    // Read-only views for the (possibly threaded) passes.
+    let set_refs: [Option<&(EffectiveTree, TreeInput, EquipmentState)>; 2] = [set_cells[0].get(), set_cells[1].get()];
+    let shared_refs: [Option<&SharedPass1>; 2] = [shared_cells[0].get(), shared_cells[1].get()];
+    let config = &config;
 
     #[cfg(target_arch = "wasm32")]
     let threads = 1usize;
     #[cfg(not(target_arch = "wasm32"))]
     let threads = opts.threads.max(1).min(skills.len().max(1));
-    let run = |s: &FullDpsSkill| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s, None);
+    let run = |s: &FullDpsSkill| {
+        let popts = pass_options(&opts.build, s);
+        let ws = pass_ws(s);
+        let (effective, tinput, equipment) = set_refs[usize::from(ws - 1)].expect("pass weapon set inputs");
+        let pass1 = shared_refs[usize::from(ws - 1)].and_then(|sh| sh.for_skill(s.group, s.active_skill)).unwrap_or_else(|| {
+            let other = || {
+                let (_, t, e) = set_refs[usize::from(2 - ws)].expect("paired weapon set inputs");
+                (t, e)
+            };
+            run_pass1(pack, game, cat, doc, &popts, config, ws, tinput, equipment, &other)
+        });
+        let eval = run_pass2_with_pass1(game, cat, doc, &popts, Cow::Borrowed(config), ws, &effective.diagnostics, tinput, equipment, Cow::Owned(pass1), None, Pass2Skills::All);
+        finish_pass(cat, s, &eval)
+    };
     let passes: Vec<(Pass, Vec<Diagnostic>)> = if threads <= 1 {
         skills.iter().map(run).collect()
     } else {
@@ -529,6 +576,81 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     };
 
     merge_passes(&passes, dot_cap)
+}
+
+/// Reference `calcs.calcFullDPS`: the skill list and every pass evaluated from scratch
+/// (sequential, nothing shared between passes), over the what-if tree of `edit` when given.
+/// [`evaluate_full_dps`] and the snapshot / overlay fast paths must equal it bit for bit.
+// @spec CAP-08#6.6, CAP-08#6.8, CAP-09#6.2
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_full_dps_reference(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions, edit: Option<&TreeEdit>) -> FullDpsResult {
+    let dot_cap = game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
+    if opts.selection == FullDpsSelection::None {
+        return FullDpsTotals::default().finish(dot_cap);
+    }
+    let owned = selected_doc(doc, &opts.selection);
+    let doc = owned.as_ref().unwrap_or(doc);
+    let skills: Vec<FullDpsSkill> = full_dps_skill_list_edited(pack, game, parser, tree, cat, doc, &opts.build, edit).into_iter().filter(|s| selected(s, &opts.selection)).collect();
+    let passes: Vec<(Pass, Vec<Diagnostic>)> = skills.iter().map(|s| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s, edit)).collect();
+    merge_passes(&passes, dot_cap)
+}
+
+/// Cross-check of the shared pass 1 (Phase 12 P1): for every selected pass, the projected
+/// [`SharedPass1::for_skill`] output and its read trace against a fresh [`run_pass1`] (its
+/// `Debug` rendering, which prints every `f64` exactly, and its [`pob2_mods::ReadTrace`]), plus
+/// the shared skill list against [`full_dps_skill_list`]. Returns `(mismatches, projected
+/// passes, fallback passes)`.
+// @spec CAP-08#6.6, CAP-09#6.2
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions) -> (Vec<String>, usize, usize) {
+    let owned = selected_doc(doc, &opts.selection);
+    let doc = owned.as_ref().unwrap_or(doc);
+    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let sets = [set_inputs(pack, game, parser, tree, doc, &config, 1, None), set_inputs(pack, game, parser, tree, doc, &config, 2, None)];
+    let mut bad = Vec::new();
+    let (mut projected, mut fallback) = (0, 0);
+    let shared: Vec<(SharedPass1, pob2_mods::ReadTrace)> = [1u8, 2]
+        .iter()
+        .map(|&ws| {
+            let (_, t, e) = &sets[usize::from(ws - 1)];
+            let other = || {
+                let (_, t, e) = &sets[usize::from(2 - ws)];
+                (t, e)
+            };
+            pob2_mods::ReadTrace::scope(|| run_pass1_shared(pack, game, cat, doc, &opts.build, &config, ws, t, e, &other))
+        })
+        .collect();
+    let sl_ws = skill_list_weapon_set(doc, &opts.build);
+    let list = full_dps_skill_list(pack, game, parser, tree, cat, doc, &opts.build);
+    if shared[usize::from(sl_ws - 1)].0.skills != list {
+        bad.push("skill list".to_string());
+    }
+    for s in list.iter().filter(|s| selected(s, &opts.selection)) {
+        let popts = pass_options(&opts.build, s);
+        let ws = eval_weapon_set(doc, &popts);
+        let (_, t, e) = &sets[usize::from(ws - 1)];
+        let other = || {
+            let (_, t, e) = &sets[usize::from(2 - ws)];
+            (t, e)
+        };
+        let (fresh, fresh_read) = pob2_mods::ReadTrace::scope(|| run_pass1(pack, game, cat, doc, &popts, &config, ws, t, e, &other));
+        let (sh, sh_read) = &shared[usize::from(ws - 1)];
+        match sh.for_skill(s.group, s.active_skill) {
+            Some(p) => {
+                projected += 1;
+                if format!("{p:?}") != format!("{fresh:?}") {
+                    bad.push(format!("pass1 group {} skill {} ({})", s.group, s.active_skill, s.effect_id));
+                }
+                if *sh_read != fresh_read {
+                    bad.push(format!("pass1 read trace group {} skill {} ({})", s.group, s.active_skill, s.effect_id));
+                }
+            }
+            None => fallback += 1,
+        }
+    }
+    (bad, projected, fallback)
 }
 
 /// Merge pass results strictly in active-skill list order (§6.8): totals, best ailments, Full
