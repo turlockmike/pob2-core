@@ -9,6 +9,14 @@ use pob2_calc::gem::SkillCatalog;
 use pob2_calc::{evaluate_build_phase2, BuildOptions, ConfigOverrides, Phase2Evaluation, Phase2Options};
 use pob2_model::{import, BuildDoc, ImportOptions};
 
+/// The rule parser with the PoE2 0.5.5 extensions (`pob2_mods::poe2_ext*`) enabled, as the
+/// product surfaces use it.
+// @spec CAP-03#4.2
+fn parser() -> &'static pob2_mods::ModParser {
+    static P: OnceLock<pob2_mods::ModParser> = OnceLock::new();
+    P.get_or_init(|| pob2_mods::ModParser::from_rules_json(&common::bytes("packs/parser-rules.json")).expect("parser rules load").with_poe2_extensions(true))
+}
+
 // @spec CAP-06#4.1
 fn skill_catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
@@ -47,7 +55,7 @@ fn eval(class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, ov
     );
     let doc: BuildDoc = import(&xml, Some(common::pack()), &ImportOptions::default()).expect("hand-built XML imports");
     let opts = Phase2Options { build: BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(1), main_active_skill: None };
-    evaluate_build_phase2(common::pack(), common::game(), common::parser(), common::tree_data(), skill_catalog(), &doc, &opts)
+    evaluate_build_phase2(common::pack(), common::game(), parser(), common::tree_data(), skill_catalog(), &doc, &opts)
 }
 
 const BOW: &str = "Rarity: RARE\nTest Bow\nShortbow\nAdds 100 to 200 Physical Damage";
@@ -170,4 +178,235 @@ fn combo_finisher_and_cadence_have_a_nonzero_effect() {
     assert!(out(&combo, "AverageDamage") > out(&base, "AverageDamage") * 1.2, "Combo Finisher I: 25% more damage");
     let cad = warrior(skill(BONESHATTER, &[CADENCE], ""), false, "");
     assert!((out(&cad, "Speed") / out(&base, "Speed") - 1.48).abs() < 0.01, "Cadence: 8% more speed × 6 stacks");
+}
+
+// ---- Batch 2: conditions, PoE2 stats, sibling skills, multi-instance supports ----
+
+const SPARK: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSpark", "SparkPlayer", "Spark");
+const ROLLING_SLAM: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemRollingSlam", "RollingSlamPlayer", "Rolling Slam");
+const TECTONIC: (&str, &str, &str) = ("Metadata/Items/Gems/SupportGemSlamAftershocks", "SupportSlamAftershocksPlayer", "Tectonic Slams");
+const MALADY: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemMalady", "SupportMaladyPlayer", "Malady");
+
+// @spec CAP-10#6.7
+fn cfg(pairs: &[(&str, pob2_model::ConfigValue)]) -> ConfigOverrides {
+    pairs.iter().fold(ConfigOverrides::default(), |o, (k, v)| o.set(k, v.clone()))
+}
+
+// @spec CAP-08#6.1
+fn yes() -> pob2_model::ConfigValue {
+    pob2_model::ConfigValue::Bool(true)
+}
+
+// @spec CAP-08#6.1
+fn num(v: f64) -> pob2_model::ConfigValue {
+    pob2_model::ConfigValue::Number(v)
+}
+
+/// A Warrior with a mace, custom lines and config overrides.
+// @spec CAP-02#5
+fn warrior_cfg(group: String, custom: &str, ov: ConfigOverrides) -> Phase2Evaluation {
+    eval("Warrior", &[group], &[(MACE, "Weapon 1")], &format!("+300 to Strength\n{custom}"), ov)
+}
+
+// @spec CAP-08#6.1
+#[test]
+fn archon_buff_condition_is_wired_from_config() {
+    let line = "Archon Buffs also grant +20% to all Elemental Resistances";
+    let off = warrior_cfg(skill(BONESHATTER, &[], ""), line, ConfigOverrides::default());
+    let on = warrior_cfg(skill(BONESHATTER, &[], ""), line, cfg(&[("conditionArchonBuff", yes())]));
+    assert_eq!(out(&on, "FireResist") - out(&off, "FireResist"), 20.0);
+    assert!(!on.diagnostics.iter().any(|d| d.code == "config.unknown_option" && d.message.contains("conditionArchonBuff")));
+}
+
+// @spec CAP-08#6.1
+#[test]
+fn invocation_spell_condition_is_wired_from_config() {
+    let line = "Invocation Spells have 100% increased Critical Damage Bonus";
+    let e = |ov| eval("Sorceress", &[skill(SPARK, &[], "")], &[], line, ov);
+    let (off, on) = (e(ConfigOverrides::default()), e(cfg(&[("conditionInvocationSpell", yes())])));
+    assert!(out(&on, "CritMultiplier") > out(&off, "CritMultiplier"), "{} -> {}", out(&off, "CritMultiplier"), out(&on, "CritMultiplier"));
+}
+
+// @spec CAP-08#6.1
+#[test]
+fn banner_active_and_parrying_alias_pob2_config_state() {
+    let banner = "Banners also grant 2% of life regenerated per second to affected targets";
+    let off = warrior_cfg(skill(BONESHATTER, &[], ""), banner, ConfigOverrides::default());
+    let on = warrior_cfg(skill(BONESHATTER, &[], ""), banner, cfg(&[("bannerPlanted", yes())]));
+    assert!(out(&on, "LifeRegen") > out(&off, "LifeRegen"), "BannerActive <= BannerPlanted");
+    let parry = "50% increased Stun Threshold while Parrying";
+    let off = warrior_cfg(skill(BONESHATTER, &[], ""), parry, ConfigOverrides::default());
+    let on = warrior_cfg(skill(BONESHATTER, &[], ""), parry, cfg(&[("parryActive", yes())]));
+    assert!(out(&on, "StunThreshold") > out(&off, "StunThreshold"), "Parrying <= ParryActive");
+}
+
+// @spec CAP-08#6.1
+#[test]
+fn undead_minion_and_missing_life_multipliers_are_wired() {
+    let gain = "Gain 10% of Damage as Chaos Damage per Undead Minion";
+    let off = warrior_cfg(skill(BONESHATTER, &[], ""), gain, ConfigOverrides::default());
+    let on = warrior_cfg(skill(BONESHATTER, &[], ""), gain, cfg(&[("multiplierUndeadMinion", num(3.0))]));
+    assert!(out(&on, "AverageDamage") > out(&off, "AverageDamage") * 1.2, "3 Undead Minions: +30% of damage as Chaos");
+    let rate = "10% increased Life Recovery Rate per 10% Missing Unreserved Life";
+    let full = warrior_cfg(skill(BONESHATTER, &[], ""), rate, ConfigOverrides::default());
+    let low = warrior_cfg(skill(BONESHATTER, &[], ""), rate, cfg(&[("conditionLowLife", yes())]));
+    assert_eq!(out(&full, "LifeRecoveryRateMod"), 1.0);
+    assert!((out(&low, "LifeRecoveryRateMod") - 1.6).abs() < 1e-9, "Low Life = 65% missing -> floor(65/10) x 10%");
+}
+
+// @spec CAP-08#6.5, CAP-08#6.11
+#[test]
+fn poe2_resource_stats_publish_outputs_only_when_present() {
+    let base = warrior_cfg(skill(BONESHATTER, &[], ""), "", ConfigOverrides::default());
+    for k in ["RecoupSpeedMod", "RemnantEffectMod", "AdditionalRemnantChance", "ManaOverflowCap", "MetaEnergyGainMod"] {
+        assert!(base.output(k).is_none(), "{k} only when the stat is present");
+    }
+    let lines = "50% increased speed of Recoup Effects\nRemnants you create have 30% increased effect\n10% chance to create an additional Remnant\nCan Overflow maximum Mana up to 200%\nMeta Skills gain 20% increased Energy";
+    let e = warrior_cfg(skill(BONESHATTER, &[], ""), lines, ConfigOverrides::default());
+    assert_eq!(out(&e, "RecoupSpeedMod"), 1.5);
+    assert!((out(&e, "RemnantEffectMod") - 1.3).abs() < 1e-9);
+    assert_eq!(out(&e, "AdditionalRemnantChance"), 10.0);
+    assert_eq!(out(&e, "ManaOverflowCap"), 200.0);
+    assert!((out(&e, "MetaEnergyGainMod") - 1.2).abs() < 1e-9);
+}
+
+// @spec CAP-08#6.3
+#[test]
+fn slam_aftershock_chance_and_tectonic_slams_raise_slam_dps() {
+    let base = warrior(skill(ROLLING_SLAM, &[], ""), false, "");
+    assert!(base.output("AftershockHitMultiplier").is_none());
+    let chance = warrior(skill(ROLLING_SLAM, &[], ""), false, "40% chance for Slam Skills you use yourself to cause an additional Aftershock");
+    assert!((out(&chance, "AftershockHitMultiplier") - 1.4).abs() < 1e-9);
+    assert!((out(&chance, "TotalDPS") / out(&base, "TotalDPS") - 1.4).abs() < 0.01);
+    let tect = warrior(skill(ROLLING_SLAM, &[TECTONIC], ""), false, "");
+    assert!((out(&tect, "AftershockHitMultiplier") - 1.55).abs() < 1e-9, "one Aftershock at 45% less damage");
+    let speed = out(&tect, "Speed") / out(&base, "Speed");
+    assert!(speed < 1.0, "Tectonic Slams: less attack speed");
+    let ratio = out(&tect, "TotalDPS") / out(&base, "TotalDPS");
+    assert!((ratio - speed * 1.55).abs() < 0.01, "speed x{speed} x 1.55 hits = {ratio}");
+    assert!(ratio > 1.0, "net DPS gain");
+    assert!(!tect.diagnostics.iter().any(|d| d.code == "skill.unmapped_stat" && d.message.contains("aftershock")));
+}
+
+// @spec CAP-08#6.3
+#[test]
+fn lucky_spell_crit_damage_and_bleed_aggravation_have_nonzero_effect() {
+    let crit = "+50% to Critical Hit Chance";
+    let base = eval("Sorceress", &[skill(SPARK, &[], "")], &[], crit, ConfigOverrides::default());
+    let lucky = eval("Sorceress", &[skill(SPARK, &[], "")], &[], &format!("{crit}\n100% chance for Spell Damage with Critical Hits to be Lucky"), ConfigOverrides::default());
+    assert!(out(&lucky, "AverageDamage") > out(&base, "AverageDamage"), "lucky crits");
+    let bleed = "100% chance to cause Bleeding on Hit";
+    let b = warrior(skill(BONESHATTER, &[], ""), false, bleed);
+    let agg = warrior(skill(BONESHATTER, &[], ""), false, &format!("{bleed}\n100% chance to Aggravate Bleeding on targets you Hit with Attacks"));
+    assert!((out(&agg, "BleedDPS") / out(&b, "BleedDPS") - 2.0).abs() < 0.01, "{} -> {}", out(&b, "BleedDPS"), out(&agg, "BleedDPS"));
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn malady_swaps_base_bleed_and_poison_chance() {
+    let line = "40% chance to Poison on Hit";
+    let base = warrior(skill(BONESHATTER, &[], ""), false, line);
+    let mal = warrior(skill(BONESHATTER, &[MALADY], ""), false, line);
+    assert_eq!(out(&base, "PoisonChance"), 40.0);
+    assert_eq!(base.output("BleedChance").unwrap_or(0.0), 0.0);
+    assert_eq!(mal.output("PoisonChance").unwrap_or(0.0), 0.0, "Malady moves the base Poison chance ...");
+    assert_eq!(out(&mal, "BleedChance"), 40.0, "... to Bleeding");
+    assert!(out(&mal, "BleedDPS") > 0.0);
+}
+
+/// Translates every stat set of `effect` at level 20 and returns (mods, unmapped stats).
+// @spec CAP-06#6.5
+fn translate_effect(effect: &str) -> (Vec<pob2_mods::Mod>, Vec<String>) {
+    use pob2_calc::gem::{build_instance_stats, translate_stats, InstanceInput, MergeOptions};
+    let cat = skill_catalog();
+    let eff = cat.effect(effect).unwrap_or_else(|| panic!("effect {effect}"));
+    let db = pob2_mods::ModDB::new();
+    let (mut mods, mut unmapped) = (Vec::new(), Vec::new());
+    for set in &eff.stat_sets {
+        let stats = build_instance_stats(cat, eff, set, InstanceInput { level: 20, quality: 0.0, actor_level: None, include_alt_quality: false });
+        let mut sel = std::collections::BTreeSet::new();
+        let tr = translate_stats(cat, set, &stats, &db, MergeOptions { only_globals: false, not_minion_eligible: false, all_sets: &eff.stat_sets }, &mut sel);
+        mods.extend(tr.mods);
+        unmapped.extend(tr.unmapped);
+    }
+    (mods, unmapped)
+}
+
+// @spec CAP-06#6.5
+fn more_product(mods: &[pob2_mods::Mod], name: &str) -> f64 {
+    mods.iter().filter(|m| &*m.name == name && m.kind == pob2_mods::ModKind::More && m.tags.is_empty()).map(|m| 1.0 + m.number().unwrap_or(0.0) / 100.0).product()
+}
+
+// @spec CAP-06#6.5
+fn skill_data_value(mods: &[pob2_mods::Mod], key: &str) -> Option<f64> {
+    mods.iter().find_map(|m| match &m.value {
+        pob2_mods::ModValue::List(pob2_mods::ListPayload::Custom(t)) if &*m.name == "SkillData" && t.get("key").and_then(pob2_mods::Lit::as_str) == Some(key) => t.get("value").and_then(pob2_mods::Lit::as_f64),
+        _ => None,
+    })
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn sibling_skill_stats_are_mapped_like_their_pob2_siblings() {
+    for eff in ["WeaponGrantedChaosboltPlayer", "WitherPlayer"] {
+        let (mods, unmapped) = translate_effect(eff);
+        assert!(!unmapped.iter().any(|s| s == "active_skill_withered_base_duration_ms"), "{eff}");
+        assert!(mods.iter().any(|m| &*m.name == "Condition:CanWither"), "{eff} Withers");
+    }
+    let (mods, unmapped) = translate_effect("HailstormRoundsPlayer");
+    assert!(!unmapped.iter().any(|s| s == "rain_hit_delay_ms"));
+    assert_eq!(skill_data_value(&mods, "maxHitRatePerEnemy"), Some(0.2));
+    let (mods, unmapped) = translate_effect("StampedePlayer");
+    assert!(!unmapped.iter().any(|s| s == "skill_jagged_ground_base_duration_ms"));
+    assert_eq!(skill_data_value(&mods, "duration"), Some(6.0));
+    let (mods, _) = translate_effect("WhirlingSlashPlayer");
+    assert!(mods.iter().any(|m| &*m.name == "AreaOfEffect" && m.kind == pob2_mods::ModKind::Base && m.number() == Some(3.0) && !m.tags.is_empty()), "per-stage nova radius");
+    let (mods, _) = translate_effect("WhirlwindLancePlayer");
+    assert!(mods.iter().any(|m| &*m.name == "AreaOfEffect" && m.kind == pob2_mods::ModKind::Base && m.number() == Some(3.0)), "nova radius");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn whirling_slash_nova_radius_follows_whirlwind_stages() {
+    // The 0.5 pack gives Whirling Slash no base `radius`, so no AreaOfEffectRadius output exists
+    // to move; check the mapped mod against the stage multiplier PoB2's config sets instead.
+    let (mods, _) = translate_effect("WhirlingSlashPlayer");
+    let nova: Vec<_> = mods.into_iter().filter(|m| &*m.name == "AreaOfEffect" && m.kind == pob2_mods::ModKind::Base).collect();
+    let at = |stages: f64| {
+        let mut db = pob2_mods::ModDB::new();
+        db.add_list(nova.clone());
+        db.add_mod(pob2_mods::Mod::num("Multiplier:WhirlwindStageAfterFirst", pob2_mods::ModKind::Base, stages));
+        db.sum(pob2_mods::ModKind::Base, &pob2_mods::QueryConfig::new(), &["AreaOfEffect"])
+    };
+    assert_eq!(at(0.0), 0.0);
+    assert_eq!(at(1.0), 3.0);
+    assert_eq!(at(5.0), 6.0, "limited to 2 stages after the first");
+}
+
+// @spec CAP-06#6.5
+#[test]
+fn multi_instance_supports_are_never_falsely_penalised() {
+    let cases: &[(&str, f64)] = &[
+        ("SupportSplinteringTotemPlayer", 1.0 + 0.72 + 0.72 * 0.72),
+        ("SupportSplinteringTotemPlayerTwo", 1.0 + 0.85 * 0.93 + (0.85 * 0.93f64).powi(2)),
+        ("SupportBranchingFissuresPlayer", 1.0 + 2.0 * 0.6),
+        ("SupportBranchingFissuresPlayerTwo", 1.0 + 2.0 * 0.7),
+        ("SupportEchoingCryPlayer", 3.0 * 0.6),
+        ("SupportFlukePlayer", 1.1),
+        ("SupportFlukePlayerTwo", 1.1),
+        ("SupportSpectralVolleyPlayer", 0.4 + 1.2),
+    ];
+    for (eff, want) in cases {
+        let (mods, unmapped) = translate_effect(eff);
+        let total = more_product(&mods, "DPS") * more_product(&mods, "Damage");
+        assert!((total - want).abs() < 1e-6, "{eff}: expected x{want}, got x{total}");
+        assert!(total > 1.0, "{eff} must not be a bare penalty");
+        assert!(unmapped.iter().all(|s| !s.contains("splinter") && !s.contains("branching") && !s.contains("echo") && !s.contains("randomise") && !s.contains("spectral")), "{eff}: {unmapped:?}");
+        assert!(mods.iter().all(|m| !m.name.starts_with("NativePart:")));
+    }
+    let (ix, _) = translate_effect("SupportFlukePlayerTwo");
+    assert!((more_product(&ix, "AreaOfEffect") - 1.05).abs() < 1e-9 && (more_product(&ix, "ProjectileSpeed") - 1.05).abs() < 1e-9);
+    let (mal, unmapped) = translate_effect("SupportMaladyPlayer");
+    assert!(unmapped.is_empty(), "{unmapped:?}");
+    assert_eq!(mal.iter().filter(|m| m.name.starts_with("Base") && m.name.ends_with("Chance")).count(), 2);
 }

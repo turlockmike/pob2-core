@@ -224,6 +224,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "support_spectral_arrows_base_duration_ms", gems: &["Spectral Volley"], map: acknowledged },
     NativeStat { stat: "support_spectral_arrows_delay_between_projectiles_ms", gems: &["Spectral Volley"], map: acknowledged },
     NativeStat { stat: "support_spectral_arrows_maximum_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
+    NativeStat { stat: "skill_has_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
     // Malady 0.5.5: "causing base chance to inflict Bleeding with Supported Skills to instead
     // apply to base chance to Poison, and causing base chance to Poison to instead apply to
     // Bleeding" — swapped in `ailments.rs`.

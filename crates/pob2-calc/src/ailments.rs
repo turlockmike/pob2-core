@@ -324,8 +324,8 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
         magnitude *= 2.0;
     }
     if ailment == "Bleed" {
-        // Phase 11: chance to Aggravate Bleeding (mechanics::poe2_stats).
-        magnitude *= crate::mechanics::poe2_stats::bleed_aggravation(off, &dot_cfg);
+        // Phase 11: chance to Aggravate Bleeding, read on the hit (mechanics::poe2_stats).
+        magnitude *= crate::mechanics::poe2_stats::bleed_aggravation(off, &cfg);
     }
     off.o[0].set(&format!("{ailment}MagnitudeEffect"), magnitude);
     let percent_base = off.misc(&format!("{ailment}PercentBase")) * magnitude;
