@@ -82,7 +82,7 @@ flowchart TD
 
 2. **PoE2-Native Realism & Combo/APL Mode (Layered On Top — `CAP-08 §6.10–6.11`)**
    - Never mutates Static PoB2 outputs; instead consumes an immutable `Phase2Evaluation` / `FullDps` snapshot in `< 0.5 ms` with zero RNG:
-   - **Auto-Combo & Custom APL (`combo.rs`):** Infers Producer → Consumer skill graphs (exposure, curses, offerings, broken armour, clouds/detonators, Tempest Bell, Weapon Set swaps) and evaluates deterministic priority rotations with per-skill attribution (*direct DPS* vs. *enabled DPS*).
+   - **Auto-Combo & Custom APL (`combo/`):** Infers Producer → Consumer skill graphs (exposure, curses, offerings, broken armour, clouds/detonators, Tempest Bell, Weapon Set swaps) and evaluates deterministic priority rotations with per-skill attribution (*direct DPS* vs. *enabled DPS*).
    - **Hit Geometry & Ailments (`geometry.rs`):** Explicit `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`), `HitGeometry` (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell*), cumulative 8 s **Flammability**, **Light Stun** (`min 15%`, `ratioScale 58`, `+50%` melee/phys), poise escalation cycles, and Bleed `TimeToStripES`.
    - **Cadence & Resource Economy (`resources.rs`):** Crossbow reload + `300 ms` ammo-switch, cooldown charges, channel release stages, `TimeToOOM`, `SustainableDPS`, and `0.5.5` Remnants (Mana/Life/Kalguur).
    - **4-Profile Survival Matrix (`survival.rs`):** Replaces single-scalar PoB1 `TotalEHP` with `RedFlashSlam`, `PackSwarm` (ES recharge interruption vs. uninterruptible `5%/s` Runic Ward), `SustainedDoT`, and `PinnacleBossCycle`.
@@ -122,13 +122,29 @@ pob2-core/
 ├── crates/
 │   ├── pob2-data/                     # Compiled .pack binary format & embedded rules
 │   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
-│   ├── pob2-mods/                     # Mod, ModDB, mod-text parser, poe2_ext.rs & poe2_ext_items.rs
+│   ├── pob2-mods/                     # Mod algebra, mod-text parser, poe2_ext*.rs & ModDB
+│   │   └── src/db/                    # Deterministic CoW ModDB query engine (CAP-03 §5)
+│   │       ├── mod.rs                 # ModDB struct, HighPrecisionMods, QueryConfig, ActorCtx
+│   │       ├── insert.rs              # add_mod, replace_mod, replace_bucket, ScaleAddMod
+│   │       ├── query.rs               # sum, more, flag, override_val, list, tabulate, has_mod
+│   │       ├── eval.rs                # EvalMod tag dispatch, Multiplier/PerStat/Condition scalers
+│   │       ├── tags.rs                # DistanceRamp, SocketedIn, SkillName, ItemCondition
+│   │       ├── trace.rs               # CAP-09 §6.2 zero-overhead ReadTrace scope recorder
+│   │       └── tests.rs               # CoW isolation, bucket splice & ReadTrace soundness tests
 │   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
 │   ├── pob2-calc/
 │   │   ├── src/
 │   │   │   ├── phase1.rs, phase2.rs   # Pools/defence & single-skill offence orchestration
 │   │   │   ├── offence.rs, ailments.rs, defence.rs, ehp.rs, recovery.rs
-│   │   │   ├── skills.rs, gem.rs, buffs.rs, reservation.rs, equipment.rs, item.rs, tree.rs
+│   │   │   ├── skills/                # CAP-06 socket groups, active skills & support resolution
+│   │   │   │   ├── mod.rs             # SkillContext, SkillOptions, ResolvedSkills & re-exports
+│   │   │   │   ├── resolve.rs         # resolve_skills, resolve_skills_scoped & SkillScope pruning
+│   │   │   │   ├── groups.rs          # Socket group planning, gem lookup & item-granted/innate skills
+│   │   │   │   ├── active.rs          # Active skill & minion skill ModDB construction
+│   │   │   │   ├── supports.rs        # Support eligibility, precedence & gem property mods
+│   │   │   │   ├── stat_map.rs        # Stat-map merging, crossbow ammo, costs & reservations
+│   │   │   │   └── weapon_sets.rs     # Weapon-set bindings (set1/set2) & weapon mod flags
+│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, item.rs, tree.rs
 │   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs, perform.rs
 │   │   │   ├── hooks/                 # Modular 0.5.5 skill preDamageFunc hooks
 │   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (16/16 hooks)
@@ -151,7 +167,14 @@ pob2-core/
 │   │   │   │   ├── node_power.rs      # StatPlan, node_power, node_power_multi & heatmap scale
 │   │   │   │   ├── power_report.rs    # path_target, power_report, path_power & path_steps
 │   │   │   │   └── upgrade.rs         # anoint / support / item / rune / config upgrade sweeps
-│   │   │   └── combo.rs, geometry.rs, resources.rs, survival.rs, realism.rs, optimize.rs
+│   │   │   ├── combo/                 # CAP-08 §6.10 PoE2 Auto-Combo & APL rotation engine
+│   │   │   │   ├── mod.rs             # Public combo API, types & re-exports
+│   │   │   │   ├── inventory.rs       # Active gem role inventory & per-consumer state helpers
+│   │   │   │   ├── graph.rs           # Parallel state-mask overlay eval & producer->consumer graph
+│   │   │   │   ├── apl.rs             # APL text DSL parser, formatter & rule compiler
+│   │   │   │   ├── timeline.rs        # Event-driven APL timeline walk & burst-window scanner
+│   │   │   │   └── tests.rs           # Combo cadence, APL round-trip & timeline unit tests
+│   │   │   └── geometry.rs, resources.rs, survival.rs, realism.rs, optimize.rs
 │   │   └── tests/                     # Phase 1..11 integration, coverage, & innate-slot tests
 │   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
@@ -160,10 +183,24 @@ pob2-core/
 │   ├── pob2-wasm/                     # Thin `wasm32` C-ABI wrapper over `pob2-runtime`
 │   ├── pob2-pack/                     # Offline .pack compiler
 │   ├── pob2-ggpk/                     # Direct GGG .ggpk/Bundles2/.datc64/.psg/.csd extractor
+│   │   └── src/build_pack/            # Zero-PoB direct Pack compiler (Phase 8)
+│   │       ├── mod.rs                 # BuildPackOutput, PackBuilder entry points & re-exports
+│   │       ├── tree.rs                # Passive tree section from .psg, PassiveSkills & .csd
+│   │       ├── skills.rs              # Skill gems, granted effects & per-level stats
+│   │       ├── stats.rs               # Skill stat-set JSON, cost types & skill globals
+│   │       ├── items.rs               # Item bases, runes/soul cores & liquid emotions
+│   │       ├── uniques.rs             # Unique item catalog / overlay stub assembly
+│   │       ├── world.rs               # Monsters, constants, quest rewards, config, world & hooks
+│   │       └── verify.rs              # Field-by-field parity verification against reference pack
 │   ├── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
 │   └── pob2-trace/                    # `@spec` traceability linter
 ├── sdk/ts/                            # TypeScript/JS client SDK & Node test suite
 ├── ui/                                # Reference & Testing UI (CAP-13), SDK-only
+│   ├── build.mjs                      # Zero-dep ES module bundler & static checker -> ui/dist/
+│   └── src/                           # 11 acyclic ES modules (pure helpers + DOM renderers)
+│       ├── app.js                     # Entry shell, boot, tabs & view wiring
+│       ├── format.js, tree.js, calcs.js, sweeps.js, phase10.js          # Pure zero-DOM logic
+│       └── render_core.js, render_tree.js, render_panels.js, render_sweeps.js, render_phase10.js
 ├── fixtures/                          # Character fixtures (`moonlaif`, archetypes) & oracle snapshots
 ├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
 └── tools/
