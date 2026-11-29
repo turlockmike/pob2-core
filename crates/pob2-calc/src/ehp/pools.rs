@@ -2,8 +2,22 @@
 
 use pob2_mods::ModKind;
 
-use super::{is_ele, out_bool, EhpResult, CHAOS, DMG_TYPES};
+use super::{is_ele, out_bool, EhpResult, CHAOS};
 use crate::perform::Env;
+
+const DMG_ES_BYPASS: [&str; 5] = ["PhysicalEnergyShieldBypass", "LightningEnergyShieldBypass", "ColdEnergyShieldBypass", "FireEnergyShieldBypass", "ChaosEnergyShieldBypass"];
+const DMG_MOM: [&str; 5] = ["PhysicalMindOverMatter", "LightningMindOverMatter", "ColdMindOverMatter", "FireMindOverMatter", "ChaosMindOverMatter"];
+const DMG_MOM_MOD: [&str; 5] = ["PhysicalDamageTakenFromManaBeforeLife", "LightningDamageTakenFromManaBeforeLife", "ColdDamageTakenFromManaBeforeLife", "FireDamageTakenFromManaBeforeLife", "ChaosDamageTakenFromManaBeforeLife"];
+const DMG_MANA_EFF_LIFE: [&str; 5] = ["PhysicalManaEffectiveLife", "LightningManaEffectiveLife", "ColdManaEffectiveLife", "FireManaEffectiveLife", "ChaosManaEffectiveLife"];
+const DMG_MOM_HIT_POOL: [&str; 5] = ["PhysicalMoMHitPool", "LightningMoMHitPool", "ColdMoMHitPool", "FireMoMHitPool", "ChaosMoMHitPool"];
+const DMG_GUARD_RATE: [&str; 5] = ["PhysicalGuardAbsorbRate", "LightningGuardAbsorbRate", "ColdGuardAbsorbRate", "FireGuardAbsorbRate", "ChaosGuardAbsorbRate"];
+const DMG_GUARD_LIMIT: [&str; 5] = ["PhysicalGuardAbsorbLimit", "LightningGuardAbsorbLimit", "ColdGuardAbsorbLimit", "FireGuardAbsorbLimit", "ChaosGuardAbsorbLimit"];
+const DMG_GUARD_ABSORB: [&str; 5] = ["PhysicalGuardAbsorb", "LightningGuardAbsorb", "ColdGuardAbsorb", "FireGuardAbsorb", "ChaosGuardAbsorb"];
+const DMG_AEGIS_VALUE: [&str; 5] = ["PhysicalAegisValue", "LightningAegisValue", "ColdAegisValue", "FireAegisValue", "ChaosAegisValue"];
+const DMG_AEGIS: [&str; 5] = ["PhysicalAegis", "LightningAegis", "ColdAegis", "FireAegis", "ChaosAegis"];
+const DMG_AEGIS_DISPLAY: [&str; 5] = ["PhysicalAegisDisplay", "LightningAegisDisplay", "ColdAegisDisplay", "FireAegisDisplay", "ChaosAegisDisplay"];
+const DMG_TOTAL_POOL: [&str; 5] = ["PhysicalTotalPool", "LightningTotalPool", "ColdTotalPool", "FireTotalPool", "ChaosTotalPool"];
+const DMG_TOTAL_HIT_POOL: [&str; 5] = ["PhysicalTotalHitPool", "LightningTotalHitPool", "ColdTotalHitPool", "FireTotalHitPool", "ChaosTotalHitPool"];
 
 /// `calcLifeHitPoolWithLossPrevention(life, maxLife, lifeLossPrevented, lifeLossBelowHalfPrevented)`.
 // @spec CAP-08#6.5
@@ -76,7 +90,7 @@ impl PoolCtx {
     // @spec CAP-08#6.5
     pub(super) fn of(env: &Env<'_>) -> PoolCtx {
         let o = &env.output;
-        let per = |suffix: &str| -> [f64; 5] { std::array::from_fn(|i| o.num(&format!("{}{suffix}", DMG_TYPES[i]))) };
+        let per = |keys: &[&str; 5]| -> [f64; 5] { std::array::from_fn(|i| o.num(keys[i])) };
         let mut allies = Vec::new();
         for (life, pct) in [
             ("FrostShieldLife", "FrostShieldDamageMitigation"),
@@ -104,14 +118,14 @@ impl PoolCtx {
             life_loss_below_half_prevented: env.sum(ModKind::Base, &["LifeLossBelowHalfPrevented"]),
             chaos_not_double_es: env.flag(&["ChaosNotDoubleESDamage"]),
             eternal_life: env.flag(&["EternalLife"]),
-            es_bypass: per("EnergyShieldBypass"),
-            mind_over_matter: per("MindOverMatter"),
+            es_bypass: per(&DMG_ES_BYPASS),
+            mind_over_matter: per(&DMG_MOM),
             shared_mind_over_matter: o.num("sharedMindOverMatter"),
-            guard_rate: per("GuardAbsorbRate"),
+            guard_rate: per(&DMG_GUARD_RATE),
             shared_guard_rate: o.num("sharedGuardAbsorbRate"),
-            guard_absorb: per("GuardAbsorb"),
+            guard_absorb: per(&DMG_GUARD_ABSORB),
             shared_guard_absorb: o.num("sharedGuardAbsorb"),
-            aegis: per("Aegis"),
+            aegis: per(&DMG_AEGIS),
             shared_aegis: o.num("sharedAegis"),
             shared_elemental_aegis: o.num("sharedElementalAegis"),
             allies,
@@ -325,20 +339,19 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     res.any_bypass = false;
     let mut minimum_bypass: f64 = 100.0;
     let unblocked_bypass = env.flag(&["UnblockedDamageDoesBypassES"]);
-    for dt in DMG_TYPES {
-        let k = format!("{dt}EnergyShieldBypass");
+    for k in DMG_ES_BYPASS {
         let mut v = if unblocked_bypass {
             res.any_bypass = true;
             100.0
         } else {
-            let v = env.override_num(&[&k]).unwrap_or_else(|| env.sum(ModKind::Base, &[&k]));
+            let v = env.override_num(&[k]).unwrap_or_else(|| env.sum(ModKind::Base, &[k]));
             if v != 0.0 {
                 res.any_bypass = true;
             }
             v
         };
         v = f64::max(f64::min(v, 100.0), 0.0);
-        env.out(&k, v);
+        env.out(k, v);
         minimum_bypass = f64::min(minimum_bypass, v);
     }
     env.out("MinimumBypass", minimum_bypass);
@@ -387,10 +400,10 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     };
     env.out("sharedManaEffectiveLife", shared_mel);
     env.out("sharedMoMHitPool", shared_hit);
-    for dt in DMG_TYPES {
-        let own = f64::min(env.sum(ModKind::Base, &[&format!("{dt}DamageTakenFromManaBeforeLife")]), 100.0 - shared_mom);
-        env.out(&format!("{dt}MindOverMatter"), own);
-        let bypass = o(env, &format!("{dt}EnergyShieldBypass"));
+    for i in 0..5 {
+        let own = f64::min(env.sum(ModKind::Base, &[DMG_MOM_MOD[i]]), 100.0 - shared_mom);
+        env.out(DMG_MOM[i], own);
+        let bypass = o(env, DMG_ES_BYPASS[i]);
         let (mel, hit) = if own > 0.0 || (bypass > minimum_bypass && shared_mom > 0.0) {
             let mom = own + shared_mom;
             res.section_any_specific_types = true;
@@ -412,8 +425,8 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
         } else {
             (shared_mel, shared_hit)
         };
-        env.out(&format!("{dt}ManaEffectiveLife"), mel);
-        env.out(&format!("{dt}MoMHitPool"), hit);
+        env.out(DMG_MANA_EFF_LIFE[i], mel);
+        env.out(DMG_MOM_HIT_POOL[i], hit);
     }
     out_bool(env, "OnlySharedMindOverMatter", res.only_shared_mind_over_matter);
     out_bool(env, "AnySpecificMindOverMatter", res.any_specific_mind_over_matter);
@@ -425,14 +438,14 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
         let v = env.val("GuardAbsorbLimit");
         env.out("sharedGuardAbsorb", v);
     }
-    for dt in DMG_TYPES {
-        let rate = f64::min(env.sum(ModKind::Base, &[&format!("{dt}GuardAbsorbRate")]), 100.0);
-        env.out(&format!("{dt}GuardAbsorbRate"), rate);
+    for i in 0..5 {
+        let rate = f64::min(env.sum(ModKind::Base, &[DMG_GUARD_RATE[i]]), 100.0);
+        env.out(DMG_GUARD_RATE[i], rate);
         if rate > 0.0 {
             res.section_any_specific_types = true;
             res.any_guard = true;
-            let v = env.val(&format!("{dt}GuardAbsorbLimit"));
-            env.out(&format!("{dt}GuardAbsorb"), v);
+            let v = env.val(DMG_GUARD_LIMIT[i]);
+            env.out(DMG_GUARD_ABSORB[i], v);
         }
     }
     out_bool(env, "AnyGuard", res.any_guard);
@@ -446,16 +459,16 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     if shared_ele_aegis > 0.0 {
         res.section_any_specific_types = true;
     }
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let a = env.max(&[&format!("{dt}AegisValue")]).unwrap_or(0.0);
+    for i in 0..5 {
+        let a = env.max(&[DMG_AEGIS_VALUE[i]]).unwrap_or(0.0);
         if a > 0.0 {
             res.section_any_specific_types = true;
             res.any_aegis = true;
         }
         let a = if a > 0.0 { a } else { 0.0 };
-        env.out(&format!("{dt}Aegis"), a);
+        env.out(DMG_AEGIS[i], a);
         if is_ele(i) {
-            env.out(&format!("{dt}AegisDisplay"), a + shared_ele_aegis);
+            env.out(DMG_AEGIS_DISPLAY[i], a + shared_ele_aegis);
         }
     }
     out_bool(env, "AnyAegis", res.any_aegis);
@@ -490,10 +503,10 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     let ward = if ward_bypass_zero { o(env, "Ward") } else { 0.0 };
     let chaos_not_double = env.flag(&["ChaosNotDoubleESDamage"]);
     let eternal = env.flag(&["EternalLife"]);
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let mut pool = o(env, &format!("{dt}ManaEffectiveLife"));
-        let mut hit_pool = o(env, &format!("{dt}MoMHitPool"));
-        let es_bypass = o(env, &format!("{dt}EnergyShieldBypass")) / 100.0;
+    for i in 0..5 {
+        let mut pool = o(env, DMG_MANA_EFF_LIFE[i]);
+        let mut hit_pool = o(env, DMG_MOM_HIT_POOL[i]);
+        let es_bypass = o(env, DMG_ES_BYPASS[i]) / 100.0;
         let mult = if i == CHAOS && !chaos_not_double { 2.0 } else { 1.0 };
         if eternal {
             pool += es_cap / (1.0 - es_bypass) / mult;
@@ -508,8 +521,8 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
                 hit_pool += es_cap / mult;
             }
         }
-        env.out(&format!("{dt}TotalPool"), pool + ward);
-        env.out(&format!("{dt}TotalHitPool"), hit_pool);
+        env.out(DMG_TOTAL_POOL[i], pool + ward);
+        env.out(DMG_TOTAL_HIT_POOL[i], hit_pool);
     }
 
     PoolLayerState {

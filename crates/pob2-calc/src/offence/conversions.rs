@@ -2,7 +2,8 @@
 
 use pob2_mods::{KeywordFlags, Mod, ModFlags, ModKind, ModValue, QueryConfig};
 
-use super::{Off, DMG_TYPES};
+use super::Off;
+use crate::stat_keys::{DMG_MAX, DMG_MIN};
 
 // @spec CAP-08#6.3, CAP-03#4.2
 fn converted_mod_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
@@ -27,13 +28,13 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
     if off.flag_nil(&["Battlemage"]) {
         if let Some(wd) = off.env.item("Weapon 1").and_then(|s| s.item.weapon_data.as_ref()) {
             let mult = off.max_q(&scfg, &["MainHandWeaponDamageAppliesToSpells"]).unwrap_or(100.0) / 100.0;
-            for t in DMG_TYPES {
-                let mn = libm::floor(wd.get(&format!("{t}Min")).unwrap_or(0.0) * mult);
-                let mx = libm::floor(wd.get(&format!("{t}Max")).unwrap_or(0.0) * mult);
-                let mut m_min = Mod::num(&format!("{t}Min"), ModKind::Base, mn);
+            for ti in 0..5 {
+                let mn = libm::floor(wd.get(DMG_MIN[ti]).unwrap_or(0.0) * mult);
+                let mx = libm::floor(wd.get(DMG_MAX[ti]).unwrap_or(0.0) * mult);
+                let mut m_min = Mod::num(DMG_MIN[ti], ModKind::Base, mn);
                 m_min.flags = ModFlags::SPELL;
                 off.new_mod(m_min, "Battlemage");
-                let mut m_max = Mod::num(&format!("{t}Max"), ModKind::Base, mx);
+                let mut m_max = Mod::num(DMG_MAX[ti], ModKind::Base, mx);
                 m_max.flags = ModFlags::SPELL;
                 off.new_mod(m_max, "Battlemage");
             }
@@ -267,13 +268,12 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
                 };
                 let pct = parent.sum(ModKind::Base, &pq, &["Multiplier:MainHandDamageToAllies"]);
                 let atk_st = off.cat.skill_types.id("Attack");
-                for t in DMG_TYPES {
-                    for bound in ["Min", "Max"] {
-                        let key = format!("{t}{bound}");
-                        if let Some(base_val) = wd.get(&key) {
+                for ti in 0..5 {
+                    for key in [DMG_MIN[ti], DMG_MAX[ti]] {
+                        if let Some(base_val) = wd.get(key) {
                             let added = base_val * pct / 100.0;
                             if added != 0.0 {
-                                let mut m = Mod::num(&key, ModKind::Base, added);
+                                let mut m = Mod::num(key, ModKind::Base, added);
                                 if let Some(st) = atk_st {
                                     m.tags.push(pob2_mods::Tag::new(pob2_mods::TagKind::SkillType).with("skillType", st as f64));
                                 }

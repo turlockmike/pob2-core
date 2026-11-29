@@ -11,7 +11,30 @@ use crate::config::ConfigContext;
 use crate::gem::SkillCatalog;
 use crate::perform::{Env, Output};
 use crate::skills::ActiveSkill;
+use crate::stat_keys::{dmg_type_index, with_concat, DMG_RESIST};
 use crate::CAP08;
+
+const ENEMY_CONFIG_RESIST: [&str; 5] = [
+    "enemyPhysicalResist",
+    "enemyLightningResist",
+    "enemyColdResist",
+    "enemyFireResist",
+    "enemyChaosResist",
+];
+const ENEMY_RESIST_NAMES: [&[&str]; 5] = [
+    &["PhysicalResist"],
+    &["LightningResist", "ElementalResist"],
+    &["ColdResist", "ElementalResist"],
+    &["FireResist", "ElementalResist"],
+    &["ChaosResist"],
+];
+const ENEMY_RESIST_EQ_YOURS: [&str; 5] = [
+    "EnemyPhysicalResistEqualToYours",
+    "EnemyLightningResistEqualToYours",
+    "EnemyColdResistEqualToYours",
+    "EnemyFireResistEqualToYours",
+    "EnemyChaosResistEqualToYours",
+];
 
 /// One damage pass (`passList` entry): Main Hand / Off Hand weapon or the skill itself.
 #[derive(Debug, Clone)]
@@ -303,21 +326,43 @@ impl<'r, 'a> Off<'r, 'a> {
     // @spec CAP-08#6.3
     pub fn resist_for_type(&self, t: &str, cfg: Option<&OCfg>) -> f64 {
         let enemy_max = self.misc("EnemyMaxResist");
+        if let Some(ti) = dmg_type_index(t) {
+            let max_resist = if self.eflag(None, &["DoNotChangeMaxResFromConfig"]) {
+                enemy_max
+            } else {
+                let input = self.config.number(ENEMY_CONFIG_RESIST[ti]).unwrap_or(enemy_max);
+                f64::min(f64::max(input, enemy_max), self.misc("MaxResistCap"))
+            };
+            let res_key = DMG_RESIST[ti];
+            let n = ENEMY_RESIST_NAMES[ti];
+            let resist = match self.eoverride(cfg, &[res_key]) {
+                Some(r) => r,
+                None => {
+                    if self.env.player.flag(&self.env.q(), &[ENEMY_RESIST_EQ_YOURS[ti]]) {
+                        self.env.output.num(res_key)
+                    } else {
+                        self.esum(ModKind::Base, cfg, n) * f64::max(self.ecalc_mod(cfg, n), 0.0)
+                    }
+                }
+            };
+            return f64::max(f64::min(resist, max_resist), self.misc("ResistFloor"));
+        }
         let max_resist = if self.eflag(None, &["DoNotChangeMaxResFromConfig"]) {
             enemy_max
         } else {
-            let input = self.config.number(&format!("enemy{t}Resist")).unwrap_or(enemy_max);
+            let input = with_concat(&["enemy", t, "Resist"], |k| self.config.number(k)).unwrap_or(enemy_max);
             f64::min(f64::max(input, enemy_max), self.misc("MaxResistCap"))
         };
-        let names: Vec<String> = if is_elemental(t) { vec![format!("{t}Resist"), "ElementalResist".into()] } else { vec![format!("{t}Resist")] };
-        let n: Vec<&str> = names.iter().map(String::as_str).collect();
-        let resist = match self.eoverride(cfg, &[&format!("{t}Resist")]) {
+        let res_key = format!("{t}Resist");
+        let n_arr = [res_key.as_str(), "ElementalResist"];
+        let n = if is_elemental(t) { &n_arr[..] } else { &n_arr[..1] };
+        let resist = match self.eoverride(cfg, &[res_key.as_str()]) {
             Some(r) => r,
             None => {
-                if self.env.player.flag(&self.env.q(), &[&format!("Enemy{t}ResistEqualToYours")]) {
-                    self.env.output.num(&format!("{t}Resist"))
+                if with_concat(&["Enemy", t, "ResistEqualToYours"], |k| self.env.player.flag(&self.env.q(), &[k])) {
+                    self.env.output.num(&res_key)
                 } else {
-                    self.esum(ModKind::Base, cfg, &n) * f64::max(self.ecalc_mod(cfg, &n), 0.0)
+                    self.esum(ModKind::Base, cfg, n) * f64::max(self.ecalc_mod(cfg, n), 0.0)
                 }
             }
         };

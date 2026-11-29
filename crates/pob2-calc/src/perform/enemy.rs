@@ -6,6 +6,7 @@ use super::buffs::same_params;
 use super::init::sourced;
 use super::Env;
 use crate::equipment::EquippedSlot;
+use crate::stat_keys::with_concat;
 
 // @spec CAP-08#6.1
 pub(super) fn apply_enemy_modifiers(env: &mut Env<'_>) {
@@ -42,7 +43,7 @@ pub(super) fn slot_bonus_effects(env: &mut Env<'_>) {
         if s.slot == "Amulet" {
             continue;
         }
-        let eff = env.sum(ModKind::Inc, &[&format!("EffectOfBonusesFrom{}", s.slot)]) / 100.0;
+        let eff = with_concat(&["EffectOfBonusesFrom", &s.slot], |k| env.sum(ModKind::Inc, &[k])) / 100.0;
         if eff <= 0.0 {
             continue;
         }

@@ -74,7 +74,14 @@ pub struct TreeInput {
 /// nodes); set-bound nodes without one gain `Condition: WeaponSet<allocMode>`.
 // @spec CAP-08#6.1, CAP-04#1
 pub fn apply_weapon_set_tags(alloc_mode: u8, mods: &mut [Mod]) {
-    let var = format!("WeaponSet{alloc_mode}");
+    let static_var = match alloc_mode {
+        0 => "",
+        1 => "WeaponSet1",
+        2 => "WeaponSet2",
+        _ => "",
+    };
+    let dynamic_var = if alloc_mode > 2 { Some(format!("WeaponSet{alloc_mode}")) } else { None };
+    let var = dynamic_var.as_deref().unwrap_or(static_var);
     for m in mods.iter_mut() {
         let mut added = false;
         let mut j = m.tags.len();
@@ -84,14 +91,14 @@ pub fn apply_weapon_set_tags(alloc_mode: u8, mods: &mut [Mod]) {
             if t.kind == Some(TagKind::Condition) && t.str("var").is_some_and(|v| v.starts_with("WeaponSet")) {
                 added = true;
                 if alloc_mode != 0 {
-                    m.tags[j] = t.clone().with("var", var.as_str());
+                    m.tags[j] = t.clone().with("var", var);
                 } else {
                     m.tags.remove(j);
                 }
             }
         }
         if !added && alloc_mode != 0 {
-            m.tags.push(Tag::condition(&var));
+            m.tags.push(Tag::condition(var));
         }
     }
 }
@@ -135,9 +142,20 @@ impl TreeInput {
     /// allocated nodes plus jewel mods.
     // @spec CAP-08#6.1
     pub fn mod_list(&self, include_keystone_mods: bool) -> Vec<Mod> {
-        let mut out = Vec::new();
+        let cap: usize = self.nodes.iter().map(|n| if n.kind == NodeKind::Keystone && !include_keystone_mods { 1 } else { n.mods.len() }).sum::<usize>() + self.jewel_mods.len();
+        let mut out = Vec::with_capacity(cap);
         for n in &self.nodes {
-            out.extend(Self::node_mods(n, include_keystone_mods));
+            if n.kind == NodeKind::Keystone && !include_keystone_mods {
+                let mut m = Mod::new("Keystone", ModKind::List, ModValue::Str(n.name.clone()));
+                m.source_label = Some(format!("Tree:{}", n.id));
+                let mut one = [m];
+                apply_weapon_set_tags(n.alloc_mode, &mut one);
+                out.push(one.into_iter().next().unwrap());
+            } else {
+                let start = out.len();
+                out.extend(n.mods.iter().cloned());
+                apply_weapon_set_tags(n.alloc_mode, &mut out[start..]);
+            }
         }
         out.extend(self.jewel_mods.iter().cloned());
         out

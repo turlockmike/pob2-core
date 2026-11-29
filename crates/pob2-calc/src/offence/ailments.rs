@@ -5,7 +5,14 @@ use pob2_mods::{KeywordFlags, ModFlags, ModKind};
 
 use super::speed_dps::cost_per_second;
 use super::{is_elemental, or0, Off, DMG_TYPES};
+use crate::stat_keys::{DMG_DOT, DMG_DOT_EFF_MULT, DMG_DOT_MULT, DMG_MOD_NAMES, DMG_TAKEN_DOT_NAMES};
 use crate::CAP08;
+
+const AILMENT_ROLLUP: [(&str, &str, &str, &str, &str, &str); 3] = [
+    ("bleed", "bleedCanStack", "BleedDamage", "BleedDPS", "TotalBleedDPS", "WithBleedDPS"),
+    ("poison", "poisonCanStack", "PoisonDamage", "PoisonDPS", "TotalPoisonDPS", "WithPoisonDPS"),
+    ("ignite", "igniteCanStack", "IgniteDamage", "IgniteDPS", "TotalIgniteDPS", "WithIgniteDPS"),
+];
 
 // @spec CAP-08#6.3, CAP-08#6.4, CAP-08#6.6
 pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
@@ -28,35 +35,34 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     for (ti, t) in DMG_TYPES.iter().enumerate() {
         let mut tcfg = dot.clone();
         tcfg.keyword_flags |= dot_keyword(t);
-        let base = if off.can_deal[ti] { off.sd(&format!("{t}Dot")).unwrap_or(0.0) } else { 0.0 };
-        let existing = off.o[0].get(&format!("{t}Dot")).unwrap_or(0.0);
+        let base = if off.can_deal[ti] { off.sd(DMG_DOT[ti]).unwrap_or(0.0) } else { 0.0 };
+        let existing = off.o[0].get(DMG_DOT[ti]).unwrap_or(0.0);
         if base > 0.0 || existing > 0.0 {
             off.flags.insert("dot".into());
             let mut eff = 1.0;
             if env.mode_effective {
                 let ele = is_elemental(t);
-                let taken_inc = off.esum(ModKind::Inc, Some(&taken), &["DamageTaken", "DamageTakenOverTime", &format!("{t}DamageTaken"), &format!("{t}DamageTakenOverTime")]) + if ele { off.esum(ModKind::Inc, Some(&taken), &["ElementalDamageTaken"]) } else { 0.0 };
-                let taken_more = off.emore(Some(&taken), &["DamageTaken", "DamageTakenOverTime", &format!("{t}DamageTaken"), &format!("{t}DamageTakenOverTime")]) * if ele { off.emore(Some(&taken), &["ElementalDamageTaken"]) } else { 1.0 };
-                let resist = if *t == "Physical" {
+                let taken_inc = off.esum(ModKind::Inc, Some(&taken), DMG_TAKEN_DOT_NAMES[ti]) + if ele { off.esum(ModKind::Inc, Some(&taken), &["ElementalDamageTaken"]) } else { 0.0 };
+                let taken_more = off.emore(Some(&taken), DMG_TAKEN_DOT_NAMES[ti]) * if ele { off.emore(Some(&taken), &["ElementalDamageTaken"]) } else { 1.0 };
+                let resist = if ti == 0 {
                     f64::max(0.0, f64::min(off.esum(ModKind::Base, None, &["PhysicalDamageReduction"]), off.misc("EnemyPhysicalDamageReductionCap")))
                 } else {
                     off.resist_for_type(t, Some(&tcfg))
                 };
                 eff = (1.0 - resist / 100.0) * (1.0 + taken_inc / 100.0) * taken_more;
-                off.o[0].set(&format!("{t}DotEffMult"), eff);
+                off.o[0].set(DMG_DOT_EFF_MULT[ti], eff);
             }
-            let td = format!("{t}Damage");
-            let names: Vec<&str> = if is_elemental(t) { vec!["Damage", &td, "ElementalDamage"] } else { vec!["Damage", &td] };
-            let mut inc = off.sum(ModKind::Inc, &tcfg, &names);
+            let names = DMG_MOD_NAMES[ti];
+            let mut inc = off.sum(ModKind::Inc, &tcfg, names);
             if off.flag_nil(&["dotIsHeraldOfAsh"]) {
-                inc -= off.sum(ModKind::Inc, &scfg, &names);
+                inc -= off.sum(ModKind::Inc, &scfg, names);
             }
-            let more = off.more(&tcfg, &names);
-            let mult = off.override_q(&tcfg, &["DotMultiplier"]).unwrap_or_else(|| off.sum(ModKind::Base, &tcfg, &["DotMultiplier"]) + off.sum(ModKind::Base, &tcfg, &[&format!("{t}DotMultiplier")]));
+            let more = off.more(&tcfg, names);
+            let mult = off.override_q(&tcfg, &["DotMultiplier"]).unwrap_or_else(|| off.sum(ModKind::Base, &tcfg, &["DotMultiplier"]) + off.sum(ModKind::Base, &tcfg, &[DMG_DOT_MULT[ti]]));
             let aura = if off.has_type("Aura") && !off.has_type("RemoteMined") { off.calc_mod(&tcfg, &["AuraEffect"]) * off.calc_mod(&scfg, &["Magnitude"]) } else { 1.0 };
             let total = base * (1.0 + inc / 100.0) * more * (1.0 + mult / 100.0) * aura * eff;
             if existing == 0.0 {
-                off.o[0].set(&format!("{t}Dot"), total);
+                off.o[0].set(DMG_DOT[ti], total);
                 instance = f64::min(instance + total, cap);
             } else {
                 instance = f64::min(instance + total + existing, cap);
@@ -109,28 +115,27 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
         let v = base_dps + off.o[0].num("TotalDot");
         off.o[0].set("WithDotDPS", v);
     }
-    for a in ["Bleed", "Poison", "Ignite"] {
-        let lower = a.to_lowercase();
-        if off.flag(&lower) {
-            if off.flag(&format!("{lower}CanStack")) {
+    for (lower, can_stack, dmg_key, dps_key, total_dps_key, with_dps_key) in AILMENT_ROLLUP {
+        if off.flag(lower) {
+            if off.flag(can_stack) {
                 if show_avg {
-                    let v = off.o[0].num("CombinedDPS") + off.o[0].num(&format!("{a}Damage"));
+                    let v = off.o[0].num("CombinedDPS") + off.o[0].num(dmg_key);
                     off.o[0].set("CombinedAvg", v);
                 } else {
-                    let v = base_dps + off.o[0].num(&format!("Total{a}DPS"));
-                    off.o[0].set(&format!("With{a}DPS"), v);
+                    let v = base_dps + off.o[0].num(total_dps_key);
+                    off.o[0].set(with_dps_key, v);
                 }
             } else if show_avg {
-                let d = off.o[0].num(&format!("{a}Damage"));
-                off.o[0].set(&format!("With{a}DPS"), base_dps + d);
+                let d = off.o[0].num(dmg_key);
+                off.o[0].set(with_dps_key, base_dps + d);
                 let v = off.o[0].num("CombinedAvg") + d;
                 off.o[0].set("CombinedAvg", v);
             } else {
-                let v = base_dps + off.o[0].num(&format!("{a}DPS"));
-                off.o[0].set(&format!("With{a}DPS"), v);
+                let v = base_dps + off.o[0].num(dps_key);
+                off.o[0].set(with_dps_key, v);
             }
         } else {
-            off.o[0].set(&format!("With{a}DPS"), base_dps);
+            off.o[0].set(with_dps_key, base_dps);
         }
     }
     if off.flag("impale") {

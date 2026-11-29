@@ -6,10 +6,41 @@ use pob2_mods::ModKind;
 
 use super::mitigation::{action_speed_of, enemy_damage_placeholder, enemy_input, HitMitigationState};
 use super::pools::{reduce_pools_by_damage, PoolCtx, PoolLayerState};
-use super::{is_ele, tonum, EhpResult, Misc, CHAOS, DMG_TYPES, FIRE, PHYSICAL};
+use super::{is_ele, tonum, EhpResult, Misc, CHAOS, FIRE, PHYSICAL};
 use crate::config::ConfigContext;
 use crate::perform::Env;
+use crate::stat_keys::with_concat;
 use crate::CAP08;
+
+const DMG_AVOID: [&str; 5] = ["AvoidPhysicalDamageChance", "AvoidLightningDamageChance", "AvoidColdDamageChance", "AvoidFireDamageChance", "AvoidChaosDamageChance"];
+const DMG_RECOUPABLE: [&str; 5] = ["PhysicalRecoupableDamageTaken", "LightningRecoupableDamageTaken", "ColdRecoupableDamageTaken", "FireRecoupableDamageTaken", "ChaosRecoupableDamageTaken"];
+const DMG_DEGEN: [&str; 5] = ["PhysicalDegen", "LightningDegen", "ColdDegen", "FireDegen", "ChaosDegen"];
+const DMG_BUILD_DEGEN: [&str; 5] = ["PhysicalBuildDegen", "LightningBuildDegen", "ColdBuildDegen", "FireBuildDegen", "ChaosBuildDegen"];
+const DMG_ENEMY_DEGEN: [&str; 5] = ["PhysicalEnemyDegen", "LightningEnemyDegen", "ColdEnemyDegen", "FireEnemyDegen", "ChaosEnemyDegen"];
+const DMG_ENEMY_DMG_VAR: [&str; 5] = ["enemyPhysicalDamage", "enemyLightningDamage", "enemyColdDamage", "enemyFireDamage", "enemyChaosDamage"];
+const DMG_TAKEN_DAMAGE: [&str; 5] = ["PhysicalTakenDamage", "LightningTakenDamage", "ColdTakenDamage", "FireTakenDamage", "ChaosTakenDamage"];
+const DMG_MOM: [&str; 5] = ["PhysicalMindOverMatter", "LightningMindOverMatter", "ColdMindOverMatter", "FireMindOverMatter", "ChaosMindOverMatter"];
+const DMG_ES_BYPASS: [&str; 5] = ["PhysicalEnergyShieldBypass", "LightningEnergyShieldBypass", "ColdEnergyShieldBypass", "FireEnergyShieldBypass", "ChaosEnergyShieldBypass"];
+
+const RECOUP_TYPES: [&str; 3] = ["Life", "Mana", "EnergyShield"];
+const RECOUP_4S: [&str; 3] = ["4SecondLifeRecoup", "4SecondManaRecoup", "4SecondEnergyShieldRecoup"];
+const RECOUP_BASE: [&str; 3] = ["LifeRecoup", "ManaRecoup", "EnergyShieldRecoup"];
+const RECOUP_ELE: [&str; 3] = ["ElementalLifeRecoup", "ElementalManaRecoup", "ElementalEnergyShieldRecoup"];
+const RECOUP_DMG: [[&str; 5]; 3] = [
+    ["PhysicalLifeRecoup", "LightningLifeRecoup", "ColdLifeRecoup", "FireLifeRecoup", "ChaosLifeRecoup"],
+    ["PhysicalManaRecoup", "LightningManaRecoup", "ColdManaRecoup", "FireManaRecoup", "ChaosManaRecoup"],
+    ["PhysicalEnergyShieldRecoup", "LightningEnergyShieldRecoup", "ColdEnergyShieldRecoup", "FireEnergyShieldRecoup", "ChaosEnergyShieldRecoup"],
+];
+const RECOUP_TOTAL: [&str; 3] = ["TotalLifeRecoupRecovery", "TotalManaRecoupRecovery", "TotalEnergyShieldRecoupRecovery"];
+const RECOUP_PSEUDO: [&str; 3] = ["PhysicalDamageMitigatedLifePseudoRecoup", "PhysicalDamageMitigatedManaPseudoRecoup", "PhysicalDamageMitigatedEnergyShieldPseudoRecoup"];
+const RECOUP_PSEUDO_DUR: [&str; 3] = ["PhysicalDamageMitigatedLifePseudoRecoupDuration", "PhysicalDamageMitigatedManaPseudoRecoupDuration", "PhysicalDamageMitigatedEnergyShieldPseudoRecoupDuration"];
+const RECOUP_UNAFFECTED: [&str; 3] = ["UnaffectedByLifeRegen", "UnaffectedByManaRegen", "UnaffectedByEnergyShieldRegen"];
+const RECOUP_NO_REGEN: [&str; 3] = ["NoLifeRegen", "NoManaRegen", "NoEnergyShieldRegen"];
+const RECOUP_CANNOT_GAIN: [&str; 3] = ["CannotGainLife", "CannotGainMana", "CannotGainEnergyShield"];
+const RECOUP_RATE_MOD: [&str; 3] = ["LifeRecoveryRateMod", "ManaRecoveryRateMod", "EnergyShieldRecoveryRateMod"];
+const RECOUP_TOTAL_PSEUDO: [&str; 3] = ["TotalLifePseudoRecoup", "TotalManaPseudoRecoup", "TotalEnergyShieldPseudoRecoup"];
+const RECOUP_MAX: [&str; 3] = ["LifeRecoupRecoveryMax", "ManaRecoupRecoveryMax", "EnergyShieldRecoupRecoveryMax"];
+const RECOUP_AVG: [&str; 3] = ["LifeRecoupRecoveryAvg", "ManaRecoupRecoveryAvg", "EnergyShieldRecoupRecoveryAvg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct GainWhenHit {
@@ -184,7 +215,7 @@ pub(super) fn compute_ehp_and_recoup(
         {
             let mut block = o(env, "EffectiveBlockChance") / 100.0;
             if cat != "Melee" && cat != "Untyped" {
-                block = o(env, &format!("Effective{cat}BlockChance")) / 100.0;
+                block = with_concat(&["Effective", cat, "BlockChance"], |k| o(env, k)) / 100.0;
             }
             let block_effect = 1.0 - block * o(env, "BlockEffect") / 100.0;
             let mut suppress_chance = 0.0;
@@ -232,10 +263,10 @@ pub(super) fn compute_ehp_and_recoup(
             };
             let avoid_cap = gm(env, "AvoidChanceCap", 75.0);
             let mut damage = [0.0f64; 5];
-            for (i, dt) in DMG_TYPES.iter().enumerate() {
+            for i in 0..5 {
                 let mut avoid = 0.0;
                 if specific_avoid {
-                    avoid = f64::min(o(env, &format!("Avoid{dt}DamageChance")) + extra_avoid, avoid_cap);
+                    avoid = f64::min(o(env, DMG_AVOID[i]) + extra_avoid, avoid_cap);
                     let worst_of = env.unlucky_worst_of;
                     if worst_of > 1.0 {
                         avoid = avoid / 100.0 * avoid;
@@ -265,8 +296,8 @@ pub(super) fn compute_ehp_and_recoup(
                 let n = number_of_hits_to_die(ctx, &mut din, misc.speed_up, misc.max_damage, misc.max_iterations, &mut t2);
                 track.iteration_limit_hit |= t2.iteration_limit_hit;
                 if tracked.0 {
-                    for (i, dt) in DMG_TYPES.iter().enumerate() {
-                        env.out(&format!("{dt}RecoupableDamageTaken"), t2.recoupable[i]);
+                    for (&key, &val) in DMG_RECOUPABLE.iter().zip(t2.recoupable.iter()) {
+                        env.out(key, val);
                     }
                 }
                 if tracked.1 {
@@ -348,8 +379,8 @@ pub(super) fn compute_degens(
     // Build degens.
     let mut total_degen = 0.0;
     let mut build_degen: [Option<f64>; 5] = [None; 5];
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let base = env.sum(ModKind::Base, &[&format!("{dt}Degen")]);
+    for i in 0..5 {
+        let base = env.sum(ModKind::Base, &[DMG_DEGEN[i]]);
         if base > 0.0 {
             for j in 0..5 {
                 let convert = dot_shift[i][j];
@@ -361,9 +392,9 @@ pub(super) fn compute_degens(
             }
         }
     }
-    for (j, dt) in DMG_TYPES.iter().enumerate() {
-        if let Some(v) = build_degen[j] {
-            env.out(&format!("{dt}BuildDegen"), v);
+    for (j, bd) in build_degen.iter().enumerate() {
+        if let Some(v) = bd {
+            env.out(DMG_BUILD_DEGEN[j], *v);
         }
     }
     if total_degen == 0.0 {
@@ -372,10 +403,10 @@ pub(super) fn compute_degens(
         env.out("TotalBuildDegen", total_degen);
         let (mut life_d, mut mana_d, mut es_d) = (0.0, 0.0, 0.0);
         let es_regen = o(env, "EnergyShieldRegenRecovery");
-        for (j, dt) in DMG_TYPES.iter().enumerate() {
-            let Some(bd) = build_degen[j] else { continue };
-            let from_mana = o(env, &format!("{dt}MindOverMatter")) + shared_mom;
-            let bypass = o(env, &format!("{dt}EnergyShieldBypass"));
+        for (j, bd) in build_degen.iter().enumerate() {
+            let Some(bd) = bd else { continue };
+            let from_mana = o(env, DMG_MOM[j]) + shared_mom;
+            let bypass = o(env, DMG_ES_BYPASS[j]);
             if es_regen > 0.0 {
                 if es_protects_mana {
                     life_d += bd * (1.0 - from_mana / 100.0);
@@ -420,41 +451,43 @@ struct EnemyDegenCtx {
 // @spec CAP-08#6.5
 fn self_ailment_stats(env: &Env<'_>, ailment: &str) -> (f64, f64, f64) {
     let elemental = ailment != "Poison";
+    let (immune_k, avoid_k, dur_k, exp_k, mag_k, self_cond_k, eff_k) = match ailment {
+        "Ignite" => ("IgniteImmune", "AvoidIgnite", "SelfIgniteDuration", "SelfIgniteDebuffExpirationRate", "EnemyIgniteMagnitude", "Condition:IgniteedSelf", "SelfIgniteEffect"),
+        _ => ("PoisonImmune", "AvoidPoison", "SelfPoisonDuration", "SelfPoisonDebuffExpirationRate", "EnemyPoisonMagnitude", "Condition:PoisonedSelf", "SelfPoisonEffect"),
+    };
     let avoid = if elemental {
         let shock_all = env.flag(&["ShockAvoidAppliesToElementalAilments"]) && ailment != "Shock";
-        if env.flag(&[&format!("{ailment}Immune"), "ElementalAilmentImmune"]) {
+        if env.flag(&[immune_k, "ElementalAilmentImmune"]) {
             100.0
         } else {
-            libm::floor(f64::min(env.sum(ModKind::Base, &[&format!("Avoid{ailment}"), "AvoidAilments", "AvoidElementalAilments"]) + if shock_all { env.sum(ModKind::Base, &["AvoidShock"]) } else { 0.0 }, 100.0))
+            libm::floor(f64::min(env.sum(ModKind::Base, &[avoid_k, "AvoidAilments", "AvoidElementalAilments"]) + if shock_all { env.sum(ModKind::Base, &["AvoidShock"]) } else { 0.0 }, 100.0))
         }
-    } else if env.flag(&[&format!("{ailment}Immune")]) {
+    } else if env.flag(&[immune_k]) {
         100.0
     } else {
-        libm::floor(f64::min(env.sum(ModKind::Base, &[&format!("Avoid{ailment}"), "AvoidAilments"]), 100.0))
+        libm::floor(f64::min(env.sum(ModKind::Base, &[avoid_k, "AvoidAilments"]), 100.0))
     };
     let expiration = env.sum(ModKind::Base, &["SelfDebuffExpirationRate"]);
-    let dur_name = format!("Self{ailment}Duration");
     let duration = if elemental {
         let ignite_all = env.flag(&["IgniteDurationAppliesToElementalAilments"]) && ailment != "Ignite";
-        let names = [dur_name.as_str(), "SelfAilmentDuration", "SelfElementalAilmentDuration"];
+        let names = [dur_k, "SelfAilmentDuration", "SelfElementalAilmentDuration"];
         let more = env.more(&names) * if ignite_all { env.more(&["SelfIgniteDuration"]) } else { 1.0 };
         let inc = (100.0 + env.sum(ModKind::Inc, &names) + if ignite_all { env.sum(ModKind::Inc, &["SelfIgniteDuration"]) } else { 0.0 }) * 100.0;
-        more * inc / (100.0 + expiration + env.sum(ModKind::Base, &[&format!("Self{ailment}DebuffExpirationRate")]))
+        more * inc / (100.0 + expiration + env.sum(ModKind::Base, &[exp_k]))
     } else {
-        let names = [dur_name.as_str(), "SelfAilmentDuration"];
+        let names = [dur_k, "SelfAilmentDuration"];
         let more = env.more(&names);
         let inc = (100.0 + env.sum(ModKind::Inc, &names)) * 100.0;
-        inc * more / (100.0 + expiration + env.sum(ModKind::Base, &[&format!("Self{ailment}DebuffExpirationRate")]))
+        inc * more / (100.0 + expiration + env.sum(ModKind::Base, &[exp_k]))
     };
-    let mag = format!("Enemy{ailment}Magnitude");
-    let mag_names = [mag.as_str(), "AilmentMagnitude"];
-    let magnitude = if env.flag(&[&format!("Condition:{ailment}edSelf")]) {
+    let mag_names = [mag_k, "AilmentMagnitude"];
+    let magnitude = if env.flag(&[self_cond_k]) {
         env.calc_mod(&mag_names)
     } else {
         let qe = env.qe();
         (1.0 + env.enemy.sum(ModKind::Inc, &qe, &mag_names) / 100.0) * env.enemy.more(&qe, &mag_names)
     };
-    let effect = env.calc_mod(&[&format!("Self{ailment}Effect")]) * magnitude * 100.0;
+    let effect = env.calc_mod(&[eff_k]) * magnitude * 100.0;
     (effect, avoid, duration)
 }
 
@@ -504,38 +537,47 @@ fn enemy_degen(env: &mut Env<'_>, config: &ConfigContext, c: &EnemyDegenCtx) {
         }
     };
     if c.dot {
-        for (i, dt) in DMG_TYPES.iter().enumerate() {
-            let base = enemy_input(env, config, &format!("enemy{dt}Damage")).unwrap_or(0.0);
+        for (i, &var) in DMG_ENEMY_DMG_VAR.iter().enumerate() {
+            let base = enemy_input(env, config, var).unwrap_or(0.0);
             if base > 0.0 {
                 add(i, base, &mut enemy_degen);
             }
         }
     } else {
-        // (ailment, final damage type, source damage types)
+        struct EnemyAilmentSpec {
+            pct_key: &'static str,
+            damage_type: usize,
+            self_effect: f64,
+            sources: &'static [usize],
+        }
         let all_ignites = env.enemy.flag(&qe, &["AllDamageIgnites"]);
-        let mut ailments: Vec<(&str, usize, Vec<usize>)> = Vec::new();
+        let mut ailments: [Option<EnemyAilmentSpec>; 3] = [None, None, None];
+        let mut n_ail = 0;
         if enemy_bleed_chance > 0.0 {
-            ailments.push(("Bleed", PHYSICAL, vec![PHYSICAL]));
+            ailments[n_ail] = Some(EnemyAilmentSpec { pct_key: "BleedPercentBase", damage_type: PHYSICAL, self_effect: 0.0, sources: &[PHYSICAL] });
+            n_ail += 1;
         }
         if enemy_ignite_chance > 0.0 {
-            ailments.push(("Ignite", FIRE, if all_ignites { (0..5).collect() } else { vec![FIRE] }));
+            let srcs: &[usize] = if all_ignites { &[0, 1, 2, 3, 4] } else { &[FIRE] };
+            ailments[n_ail] = Some(EnemyAilmentSpec { pct_key: "IgnitePercentBase", damage_type: FIRE, self_effect: ignite_effect, sources: srcs });
+            n_ail += 1;
         }
         if enemy_poison_chance > 0.0 {
-            ailments.push(("Poison", CHAOS, vec![PHYSICAL, CHAOS]));
+            ailments[n_ail] = Some(EnemyAilmentSpec { pct_key: "PoisonPercentBase", damage_type: CHAOS, self_effect: poison_effect, sources: &[PHYSICAL, CHAOS] });
+            n_ail += 1;
         }
         let crit_effect = o(env, "EnemyCritEffect");
-        for (source, damage_type, sources) in ailments {
-            let mut base: f64 = sources.iter().map(|&s| o(env, &format!("{}TakenDamage", DMG_TYPES[s]))).sum();
-            let self_effect = if source == "Ignite" { ignite_effect } else if source == "Poison" { poison_effect } else { 0.0 };
-            base = base * env.game.misc(&format!("{source}PercentBase")) * (crit_ailment_effect / crit_effect) * self_effect / 100.0;
+        for spec in ailments[..n_ail].iter().flatten() {
+            let mut base: f64 = spec.sources.iter().map(|&s| o(env, DMG_TAKEN_DAMAGE[s])).sum();
+            base = base * env.game.misc(spec.pct_key) * (crit_ailment_effect / crit_effect) * spec.self_effect / 100.0;
             if base > 0.0 {
-                add(damage_type, base, &mut enemy_degen);
+                add(spec.damage_type, base, &mut enemy_degen);
             }
         }
     }
-    for (j, dt) in DMG_TYPES.iter().enumerate() {
-        if let Some(v) = enemy_degen[j] {
-            env.out(&format!("{dt}EnemyDegen"), v);
+    for (j, ed) in enemy_degen.iter().enumerate() {
+        if let Some(v) = ed {
+            env.out(DMG_ENEMY_DEGEN[j], *v);
         }
     }
     if total == c.total_build_degen {
@@ -545,13 +587,13 @@ fn enemy_degen(env: &mut Env<'_>, config: &ConfigContext, c: &EnemyDegenCtx) {
     env.out("TotalDegen", total);
     let es_regen = o(env, "EnergyShieldRegenRecovery");
     let (mut life_d, mut mana_d, mut es_d) = (0.0, 0.0, 0.0);
-    for (j, dt) in DMG_TYPES.iter().enumerate() {
+    for j in 0..5 {
         let type_degen = c.build_degen[j].unwrap_or(0.0) + enemy_degen[j].unwrap_or(0.0);
         if type_degen == 0.0 {
             continue;
         }
-        let from_mana = o(env, &format!("{dt}MindOverMatter")) + c.shared_mom;
-        let bypass = o(env, &format!("{dt}EnergyShieldBypass"));
+        let from_mana = o(env, DMG_MOM[j]) + c.shared_mom;
+        let bypass = o(env, DMG_ES_BYPASS[j]);
         if es_regen > 0.0 {
             if c.es_protects_mana {
                 life_d += type_degen * (1.0 - from_mana / 100.0);
@@ -584,49 +626,52 @@ fn recoup(env: &mut Env<'_>, _res: &EhpResult) {
     let mut total = 0.0;
     let mut total_ele = 0.0;
     let phys_mitigated = o(env, "NumberOfMitigatedDamagingHits") * (o(env, "PhysicalTakenDamage") - o(env, "PhysicalTakenHit"));
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let v = o(env, &format!("{dt}RecoupableDamageTaken"));
+    for (i, &key) in DMG_RECOUPABLE.iter().enumerate() {
+        let v = o(env, key);
         total += v;
         if is_ele(i) {
             total_ele += v;
         }
     }
-    let types = ["Life", "Mana", "EnergyShield"];
     let mut extra: [Option<(f64, f64)>; 3] = [None; 3];
     let survival = o(env, "EHPSurvivalTime");
-    for (i, rt) in types.iter().enumerate() {
-        let base_time = if env.flag(&[&format!("4Second{rt}Recoup")]) || env.flag(&["4SecondRecoup"]) { 4.0 } else { 8.0 };
+    for i in 0..3 {
+        let base_time = if env.flag(&[RECOUP_4S[i]]) || env.flag(&["4SecondRecoup"]) { 4.0 } else { 8.0 };
         // Phase 11: "increased speed of Recoup effects" shortens the duration (mechanics::poe2_stats).
         let time = crate::mechanics::poe2_stats::recoup_time(base_time, crate::mechanics::poe2_stats::recoup_speed_inc(env));
-        let mut rec = o(env, &format!("{rt}Recoup")) / 100.0 * total;
-        let ele = o(env, &format!("Elemental{rt}Recoup"));
+        let mut rec = o(env, RECOUP_BASE[i]) / 100.0 * total;
+        let ele = o(env, RECOUP_ELE[i]);
         if ele > 0.0 && total_ele > 0.0 {
             rec += ele / 100.0 * total_ele;
         }
-        for dt in DMG_TYPES {
-            let r = o(env, &format!("{dt}{rt}Recoup"));
-            let taken = o(env, &format!("{dt}RecoupableDamageTaken"));
+        for d in 0..5 {
+            let r = o(env, RECOUP_DMG[i][d]);
+            let taken = o(env, DMG_RECOUPABLE[d]);
             if r > 0.0 && taken > 0.0 {
                 rec += r / 100.0 * taken;
             }
         }
-        env.out(&format!("Total{rt}RecoupRecovery"), rec);
-        let mut pseudo = o(env, &format!("PhysicalDamageMitigated{rt}PseudoRecoup")) / 100.0 * phys_mitigated;
-        let duration = env.output.get(&format!("PhysicalDamageMitigated{rt}PseudoRecoupDuration")).unwrap_or(4.0);
+        env.out(RECOUP_TOTAL[i], rec);
+        let mut pseudo = o(env, RECOUP_PSEUDO[i]) / 100.0 * phys_mitigated;
+        let duration = env.output.get(RECOUP_PSEUDO_DUR[i]).unwrap_or(4.0);
         if pseudo != 0.0 {
-            for (j, other) in types.iter().enumerate().skip(i + 1) {
-                if env.flag(&[&format!("{rt}RegenerationRecovers{other}")]) && !env.flag(&[&format!("UnaffectedBy{other}Regen")]) && !env.flag(&[&format!("No{other}Regen")]) && !env.flag(&[&format!("CannotGain{other}")]) {
-                    extra[j] = Some((pseudo * o(env, &format!("{other}RecoveryRateMod")) / o(env, &format!("{rt}RecoveryRateMod")), duration));
+            for j in (i + 1)..3 {
+                if with_concat(&[RECOUP_TYPES[i], "RegenerationRecovers", RECOUP_TYPES[j]], |k| env.flag(&[k]))
+                    && !env.flag(&[RECOUP_UNAFFECTED[j]])
+                    && !env.flag(&[RECOUP_NO_REGEN[j]])
+                    && !env.flag(&[RECOUP_CANNOT_GAIN[j]])
+                {
+                    extra[j] = Some((pseudo * o(env, RECOUP_RATE_MOD[j]) / o(env, RECOUP_RATE_MOD[i]), duration));
                 }
             }
         }
-        if env.flag(&[&format!("UnaffectedBy{rt}Regen")]) {
+        if env.flag(&[RECOUP_UNAFFECTED[i]]) {
             pseudo = 0.0;
         }
-        env.out(&format!("Total{rt}PseudoRecoup"), pseudo);
+        env.out(RECOUP_TOTAL_PSEUDO[i], pseudo);
         let ex_max = extra[i].map(|(v, d)| v / d).unwrap_or(0.0);
         let ex_avg = extra[i].map(|(v, d)| v / (survival + d)).unwrap_or(0.0);
-        env.out(&format!("{rt}RecoupRecoveryMax"), rec / time + pseudo / duration + ex_max);
-        env.out(&format!("{rt}RecoupRecoveryAvg"), rec / (survival + time) + pseudo / (survival + duration) + ex_avg);
+        env.out(RECOUP_MAX[i], rec / time + pseudo / duration + ex_max);
+        env.out(RECOUP_AVG[i], rec / (survival + time) + pseudo / (survival + duration) + ex_avg);
     }
 }

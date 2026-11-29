@@ -1,7 +1,5 @@
 //! Cooldown formula, resource costs & cost-per-second, repeats, projectiles, channeling, crossbow ammo/reload, and skill hooks.
 
-use std::collections::BTreeMap;
-
 use pob2_mods::round::{floor_to, round, round0};
 use pob2_mods::{Mod, ModFlags, ModKind, ModValue, QueryConfig};
 
@@ -31,19 +29,26 @@ pub fn skill_cooldown(override_cd: Option<f64>, base: Option<f64>, added: f64, r
 // @spec CAP-06#6.7, CAP-08#6.3
 pub(crate) fn cost_per_second(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let eb = off.pflag(None, &["EnergyShieldProtectsMana"]);
-    for &(res, _, upfront, ..) in COST_ORDER.iter() {
+    for c in COST_ORDER.iter() {
+        if !c.upfront {
+            continue;
+        }
         let o = &off.o[0];
-        let cost = o.num(&format!("{res}Cost"));
+        let cost = o.num(c.out_cost);
         let speed = o.num("Speed");
         let cooldown = o.get("Cooldown");
-        let has_per_second = o.num(&format!("{res}PerSecondHasCost")) != 0.0;
-        if !(upfront && o.num(&format!("{res}HasCost")) != 0.0 && cost > 0.0 && (speed > 0.0 || cooldown.is_some())) {
+        let has_per_second = o.num(c.per_sec_has_cost) != 0.0;
+        if !(o.num(c.out_has_cost) != 0.0 && cost > 0.0 && (speed > 0.0 || cooldown.is_some())) {
             continue;
         }
         if has_per_second && !(eb && off.sum(ModKind::Base, scfg, &["ManaCostAsEnergyShieldCost"]) != 0.0) {
             continue;
         }
-        let used = if eb && res == "Mana" { "ES" } else { res };
+        let (per_sec_key, per_sec_has_key) = if eb && c.res == "Mana" {
+            ("ESPerSecondCost", "ESPerSecondHasCost")
+        } else {
+            (c.per_sec_cost, c.per_sec_has_cost)
+        };
         let repeats = o.get("Repeats").unwrap_or(1.0);
         let cd_pos = cooldown.filter(|c| *c > 0.0);
         let use_speed = if off.flag("trap") || off.flag("mine") {
@@ -83,10 +88,9 @@ pub(crate) fn cost_per_second(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 None => speed,
             }) / repeats
         };
-        let key = format!("{used}PerSecondCost");
-        let v = off.o[0].num(&key) + cost * use_speed;
-        off.o[0].set(&format!("{used}PerSecondHasCost"), 1.0);
-        off.o[0].set(&key, v);
+        let v = off.o[0].num(per_sec_key) + cost * use_speed;
+        off.o[0].set(per_sec_has_key, 1.0);
+        off.o[0].set(per_sec_key, v);
     }
 }
 
@@ -214,12 +218,8 @@ pub(super) fn crossbow_reload_speed(off: &mut Off<'_, '_>, p: usize, speed: f64)
 }
 
 /// One entry of the `costs` table of `calcs.offence`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 struct CostVal {
-    kind: &'static str,
-    upfront: bool,
-    percent: bool,
-    unaffected: bool,
     base: f64,
     /// `baseCostRaw` (only Mana keeps it).
     raw: Option<f64>,
@@ -228,24 +228,47 @@ struct CostVal {
     final_base: f64,
 }
 
-/// `costs.order` with `(resource, type, upfront, percent, unaffectedByGenericCostMults)`.
-const COST_ORDER: [(&str, &str, bool, bool, bool); 16] = [
-    ("Mana", "Mana", true, false, false),
-    ("Life", "Life", true, false, false),
-    ("ES", "ES", true, false, false),
-    ("Ward", "Ward", true, false, false),
-    ("Soul", "Soul", true, false, true),
-    ("Rage", "Rage", true, false, false),
-    ("ManaPercent", "Mana", true, true, false),
-    ("LifePercent", "Life", true, true, false),
-    ("WardPercent", "Ward", true, true, false),
-    ("ManaPerMinute", "Mana", false, false, false),
-    ("LifePerMinute", "Life", false, false, false),
-    ("WardPerMinute", "Ward", false, false, false),
-    ("ManaPercentPerMinute", "Mana", false, true, false),
-    ("LifePercentPerMinute", "Life", false, true, false),
-    ("ESPerMinute", "ES", false, false, false),
-    ("ESPercentPerMinute", "ES", false, true, false),
+/// Static descriptor for one row of `costs.order` with precomputed stat/output keys.
+struct CostSpec {
+    res: &'static str,
+    kind: &'static str,
+    upfront: bool,
+    percent: bool,
+    unaffected: bool,
+    mana_idx: Option<usize>,
+    override_key: &'static str,
+    no_mult_key: &'static str,
+    cost_base_key: &'static str,
+    cost_mod_key: &'static str,
+    cost_mod_pair: &'static [&'static str],
+    out_has_cost: &'static str,
+    out_cost: &'static str,
+    out_cost_raw: &'static str,
+    per_sec_cost: &'static str,
+    per_sec_has_cost: &'static str,
+    kind_eff_pair: &'static [&'static str],
+    kind_cost: &'static str,
+    kind_cost_pair: &'static [&'static str],
+}
+
+/// `costs.order` with precomputed static keys (zero heap allocs in `costs` & `cost_per_second`).
+const COST_ORDER: [CostSpec; 16] = [
+    CostSpec { res: "Mana", kind: "Mana", upfront: true, percent: false, unaffected: false, mana_idx: None, override_key: "BaseManaCostOverride", no_mult_key: "ManaCostNoMult", cost_base_key: "ManaCostBase", cost_mod_key: "ManaCost", cost_mod_pair: &["ManaCost", "Cost"], out_has_cost: "ManaHasCost", out_cost: "ManaCost", out_cost_raw: "ManaCostRaw", per_sec_cost: "ManaPerSecondCost", per_sec_has_cost: "ManaPerSecondHasCost", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
+    CostSpec { res: "Life", kind: "Life", upfront: true, percent: false, unaffected: false, mana_idx: Some(0), override_key: "BaseLifeCostOverride", no_mult_key: "LifeCostNoMult", cost_base_key: "LifeCostBase", cost_mod_key: "LifeCost", cost_mod_pair: &["LifeCost", "Cost"], out_has_cost: "LifeHasCost", out_cost: "LifeCost", out_cost_raw: "LifeCostRaw", per_sec_cost: "LifePerSecondCost", per_sec_has_cost: "LifePerSecondHasCost", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
+    CostSpec { res: "ES", kind: "ES", upfront: true, percent: false, unaffected: false, mana_idx: Some(0), override_key: "BaseESCostOverride", no_mult_key: "ESCostNoMult", cost_base_key: "ESCostBase", cost_mod_key: "ESCost", cost_mod_pair: &["ESCost", "Cost"], out_has_cost: "ESHasCost", out_cost: "ESCost", out_cost_raw: "ESCostRaw", per_sec_cost: "ESPerSecondCost", per_sec_has_cost: "ESPerSecondHasCost", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
+    CostSpec { res: "Ward", kind: "Ward", upfront: true, percent: false, unaffected: false, mana_idx: None, override_key: "BaseWardCostOverride", no_mult_key: "WardCostNoMult", cost_base_key: "WardCostBase", cost_mod_key: "WardCost", cost_mod_pair: &["WardCost", "Cost"], out_has_cost: "WardHasCost", out_cost: "WardCost", out_cost_raw: "WardCostRaw", per_sec_cost: "WardPerSecondCost", per_sec_has_cost: "WardPerSecondHasCost", kind_eff_pair: &["WardCostEfficiency", "CostEfficiency"], kind_cost: "WardCost", kind_cost_pair: &["WardCost", "Cost"] },
+    CostSpec { res: "Soul", kind: "Soul", upfront: true, percent: false, unaffected: true, mana_idx: None, override_key: "BaseSoulCostOverride", no_mult_key: "SoulCostNoMult", cost_base_key: "SoulCostBase", cost_mod_key: "SoulCost", cost_mod_pair: &["SoulCost", "Cost"], out_has_cost: "SoulHasCost", out_cost: "SoulCost", out_cost_raw: "SoulCostRaw", per_sec_cost: "SoulPerSecondCost", per_sec_has_cost: "SoulPerSecondHasCost", kind_eff_pair: &["SoulCostEfficiency", "CostEfficiency"], kind_cost: "SoulCost", kind_cost_pair: &["SoulCost", "Cost"] },
+    CostSpec { res: "Rage", kind: "Rage", upfront: true, percent: false, unaffected: false, mana_idx: None, override_key: "BaseRageCostOverride", no_mult_key: "RageCostNoMult", cost_base_key: "RageCostBase", cost_mod_key: "RageCost", cost_mod_pair: &["RageCost", "Cost"], out_has_cost: "RageHasCost", out_cost: "RageCost", out_cost_raw: "RageCostRaw", per_sec_cost: "RagePerSecondCost", per_sec_has_cost: "RagePerSecondHasCost", kind_eff_pair: &["RageCostEfficiency", "CostEfficiency"], kind_cost: "RageCost", kind_cost_pair: &["RageCost", "Cost"] },
+    CostSpec { res: "ManaPercent", kind: "Mana", upfront: true, percent: true, unaffected: false, mana_idx: None, override_key: "BaseManaPercentCostOverride", no_mult_key: "ManaPercentCostNoMult", cost_base_key: "ManaPercentCostBase", cost_mod_key: "ManaPercentCost", cost_mod_pair: &["ManaPercentCost", "Cost"], out_has_cost: "ManaPercentHasCost", out_cost: "ManaPercentCost", out_cost_raw: "ManaPercentCostRaw", per_sec_cost: "ManaPercentPerSecondCost", per_sec_has_cost: "ManaPercentPerSecondHasCost", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
+    CostSpec { res: "LifePercent", kind: "Life", upfront: true, percent: true, unaffected: false, mana_idx: Some(6), override_key: "BaseLifePercentCostOverride", no_mult_key: "LifePercentCostNoMult", cost_base_key: "LifePercentCostBase", cost_mod_key: "LifePercentCost", cost_mod_pair: &["LifePercentCost", "Cost"], out_has_cost: "LifePercentHasCost", out_cost: "LifePercentCost", out_cost_raw: "LifePercentCostRaw", per_sec_cost: "LifePercentPerSecondCost", per_sec_has_cost: "LifePercentPerSecondHasCost", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
+    CostSpec { res: "WardPercent", kind: "Ward", upfront: true, percent: true, unaffected: false, mana_idx: None, override_key: "BaseWardPercentCostOverride", no_mult_key: "WardPercentCostNoMult", cost_base_key: "WardPercentCostBase", cost_mod_key: "WardPercentCost", cost_mod_pair: &["WardPercentCost", "Cost"], out_has_cost: "WardPercentHasCost", out_cost: "WardPercentCost", out_cost_raw: "WardPercentCostRaw", per_sec_cost: "WardPercentPerSecondCost", per_sec_has_cost: "WardPercentPerSecondHasCost", kind_eff_pair: &["WardCostEfficiency", "CostEfficiency"], kind_cost: "WardCost", kind_cost_pair: &["WardCost", "Cost"] },
+    CostSpec { res: "ManaPerMinute", kind: "Mana", upfront: false, percent: false, unaffected: false, mana_idx: None, override_key: "BaseManaPerMinuteCostOverride", no_mult_key: "ManaPerMinuteCostNoMult", cost_base_key: "ManaPerMinuteCostBase", cost_mod_key: "ManaPerMinuteCost", cost_mod_pair: &["ManaPerMinuteCost", "Cost"], out_has_cost: "ManaPerSecondHasCost", out_cost: "ManaPerSecondCost", out_cost_raw: "ManaPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
+    CostSpec { res: "LifePerMinute", kind: "Life", upfront: false, percent: false, unaffected: false, mana_idx: Some(9), override_key: "BaseLifePerMinuteCostOverride", no_mult_key: "LifePerMinuteCostNoMult", cost_base_key: "LifePerMinuteCostBase", cost_mod_key: "LifePerMinuteCost", cost_mod_pair: &["LifePerMinuteCost", "Cost"], out_has_cost: "LifePerSecondHasCost", out_cost: "LifePerSecondCost", out_cost_raw: "LifePerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
+    CostSpec { res: "WardPerMinute", kind: "Ward", upfront: false, percent: false, unaffected: false, mana_idx: None, override_key: "BaseWardPerMinuteCostOverride", no_mult_key: "WardPerMinuteCostNoMult", cost_base_key: "WardPerMinuteCostBase", cost_mod_key: "WardPerMinuteCost", cost_mod_pair: &["WardPerMinuteCost", "Cost"], out_has_cost: "WardPerSecondHasCost", out_cost: "WardPerSecondCost", out_cost_raw: "WardPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["WardCostEfficiency", "CostEfficiency"], kind_cost: "WardCost", kind_cost_pair: &["WardCost", "Cost"] },
+    CostSpec { res: "ManaPercentPerMinute", kind: "Mana", upfront: false, percent: true, unaffected: false, mana_idx: None, override_key: "BaseManaPercentPerMinuteCostOverride", no_mult_key: "ManaPercentPerMinuteCostNoMult", cost_base_key: "ManaPercentPerMinuteCostBase", cost_mod_key: "ManaPercentPerMinuteCost", cost_mod_pair: &["ManaPercentPerMinuteCost", "Cost"], out_has_cost: "ManaPercentPerSecondHasCost", out_cost: "ManaPercentPerSecondCost", out_cost_raw: "ManaPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ManaCostEfficiency", "CostEfficiency"], kind_cost: "ManaCost", kind_cost_pair: &["ManaCost", "Cost"] },
+    CostSpec { res: "LifePercentPerMinute", kind: "Life", upfront: false, percent: true, unaffected: false, mana_idx: Some(12), override_key: "BaseLifePercentPerMinuteCostOverride", no_mult_key: "LifePercentPerMinuteCostNoMult", cost_base_key: "LifePercentPerMinuteCostBase", cost_mod_key: "LifePercentPerMinuteCost", cost_mod_pair: &["LifePercentPerMinuteCost", "Cost"], out_has_cost: "LifePercentPerSecondHasCost", out_cost: "LifePercentPerSecondCost", out_cost_raw: "LifePercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["LifeCostEfficiency", "CostEfficiency"], kind_cost: "LifeCost", kind_cost_pair: &["LifeCost", "Cost"] },
+    CostSpec { res: "ESPerMinute", kind: "ES", upfront: false, percent: false, unaffected: false, mana_idx: Some(9), override_key: "BaseESPerMinuteCostOverride", no_mult_key: "ESPerMinuteCostNoMult", cost_base_key: "ESPerMinuteCostBase", cost_mod_key: "ESPerMinuteCost", cost_mod_pair: &["ESPerMinuteCost", "Cost"], out_has_cost: "ESPerSecondHasCost", out_cost: "ESPerSecondCost", out_cost_raw: "ESPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
+    CostSpec { res: "ESPercentPerMinute", kind: "ES", upfront: false, percent: true, unaffected: false, mana_idx: Some(12), override_key: "BaseESPercentPerMinuteCostOverride", no_mult_key: "ESPercentPerMinuteCostNoMult", cost_base_key: "ESPercentPerMinuteCostBase", cost_mod_key: "ESPercentPerMinuteCost", cost_mod_pair: &["ESPercentPerMinuteCost", "Cost"], out_has_cost: "ESPercentPerSecondHasCost", out_cost: "ESPercentPerSecondCost", out_cost_raw: "ESPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
 ];
 
 /// The cost section of `calcs.offence`: per-resource base cost (level row / Divisor, support
@@ -265,23 +288,20 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let hybrid = f64::min(off.sum(ModKind::Base, scfg, &["HybridManaAndLifeCost_Life"]), 100.0) / 100.0;
     let ward_of_life = off.sum(ModKind::Base, scfg, &["WardCostAsPercentOfLifeCost"]) / 100.0;
     let ward_of_mana = off.sum(ModKind::Base, scfg, &["WardCostAsPercentOfManaCost"]) / 100.0;
-    let mut vals: BTreeMap<&str, CostVal> = COST_ORDER
-        .iter()
-        .map(|&(r, kind, upfront, percent, unaffected)| (r, CostVal { kind, upfront, percent, unaffected, raw: (r == "Mana").then_some(0.0), ..Default::default() }))
-        .collect();
+    let mut vals = [CostVal::default(); 16];
+    vals[0].raw = Some(0.0); // Mana
     let reservation_cost = off.has_type("ReservationBecomesCost");
-    for &(res, ..) in COST_ORDER.iter() {
-        let v = vals[res].clone();
-        let level_cost = off.override_q(scfg, &[&format!("Base{res}CostOverride")]).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(res).copied()));
-        let divisor = off.cat.costs.iter().find(|c| c.resource == res).map(|c| c.divisor).unwrap_or(1.0);
+    for (ci, spec) in COST_ORDER.iter().enumerate() {
+        let level_cost = off.override_q(scfg, &[spec.override_key]).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(spec.res).copied()));
+        let divisor = off.cat.costs.iter().find(|c| c.resource == spec.res).map(|c| c.divisor).unwrap_or(1.0);
         let mut base = round(level_cost.map(|c| c / divisor).unwrap_or(0.0), 2);
-        let no_mult = off.sum(ModKind::Base, scfg, &[&format!("{res}CostNoMult")]);
+        let no_mult = off.sum(ModKind::Base, scfg, &[spec.no_mult_key]);
         let mut correction = 0.0;
-        let mut total = v.total;
-        if v.upfront {
-            base += off.sum(ModKind::Base, scfg, &[&format!("{res}CostBase")]);
-            total = off.sum(ModKind::Base, scfg, &[&format!("{res}Cost"), "Cost"]);
-            if res == "Mana" && reservation_cost && !v.percent {
+        let mut total = vals[ci].total;
+        if spec.upfront {
+            base += off.sum(ModKind::Base, scfg, &[spec.cost_base_key]);
+            total = off.sum(ModKind::Base, scfg, spec.cost_mod_pair);
+            if ci == 0 && reservation_cost && !spec.percent {
                 let lr = |k: &str| off.sd(k).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.get(k))).unwrap_or(0.0);
                 base += lr("manaReservationFlat");
                 let pct = lr("manaReservationPercent");
@@ -290,130 +310,123 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 correction = round0(pool * pct / 100.0 * mult) - libm::floor(pool * pct / 100.0 * mult);
             }
         }
-        let e = vals.get_mut(res).expect("cost row");
-        e.total = total;
-        e.base += base;
-        e.no_mult += no_mult;
-        let final_raw = e.base * mult + e.no_mult + correction;
-        e.final_base = libm::floor(final_raw);
-        e.raw = e.raw.map(|_| e.base * mult + e.no_mult + correction);
-        let e = e.clone();
-        match e.kind {
+        vals[ci].total = total;
+        vals[ci].base += base;
+        vals[ci].no_mult += no_mult;
+        let final_raw = vals[ci].base * mult + vals[ci].no_mult + correction;
+        vals[ci].final_base = libm::floor(final_raw);
+        if vals[ci].raw.is_some() {
+            vals[ci].raw = Some(final_raw);
+        }
+        match spec.kind {
             "Life" => {
-                let mana = res.replacen("Life", "Mana", 1);
-                let m = vals[mana.as_str()].clone();
+                let mi = spec.mana_idx.expect("mana idx");
+                let m = vals[mi];
                 if off.flag_q(scfg, &["CostLifeInsteadOfMana"]) {
-                    let mut life = e.clone();
+                    let mut life = vals[ci];
                     life.base += m.base;
                     life.no_mult += m.no_mult;
                     life.final_base += m.final_base;
-                    if life.upfront {
-                        let mt = off.sum(ModKind::Base, scfg, &[&format!("{mana}Cost")]);
+                    if spec.upfront {
+                        let mt = off.sum(ModKind::Base, scfg, &[COST_ORDER[mi].cost_mod_key]);
                         life.total += f64::max(0.0, mt);
-                        vals.get_mut(mana.as_str()).expect("mana").total -= mt;
+                        vals[mi].total -= mt;
                     }
-                    let mm = vals.get_mut(mana.as_str()).expect("mana");
-                    mm.base = 0.0;
-                    mm.raw = mm.raw.map(|_| 0.0);
-                    mm.final_base = 0.0;
-                    mm.no_mult = 0.0;
-                    vals.insert(res, life);
+                    vals[mi].base = 0.0;
+                    if vals[mi].raw.is_some() {
+                        vals[mi].raw = Some(0.0);
+                    }
+                    vals[mi].final_base = 0.0;
+                    vals[mi].no_mult = 0.0;
+                    vals[ci] = life;
                 } else if add_life > 0.0 || hybrid > 0.0 {
-                    let mut life = e.clone();
+                    let mut life = vals[ci];
                     life.base = m.base;
                     life.final_base = round0(final_raw + round0(m.final_base * hybrid) + libm::floor(life.base * mult) * add_life);
-                    if life.upfront && hybrid > 0.0 {
-                        life.total += round0(f64::max(0.0, off.sum(ModKind::Base, scfg, &[&format!("{mana}Cost")])) * hybrid);
+                    if spec.upfront && hybrid > 0.0 {
+                        life.total += round0(f64::max(0.0, off.sum(ModKind::Base, scfg, &[COST_ORDER[mi].cost_mod_key])) * hybrid);
                     }
-                    vals.insert(res, life);
+                    vals[ci] = life;
                 }
             }
             "ES" => {
-                let mana = res.replacen("ES", "Mana", 1);
                 if add_es > 0.0 {
-                    let m = vals[mana.as_str()].clone();
-                    let es = vals.get_mut(res).expect("es");
-                    es.base = m.base;
-                    es.final_base = round0(final_raw + round0(m.final_base * add_es));
+                    let mi = spec.mana_idx.expect("mana idx");
+                    let m = vals[mi];
+                    vals[ci].base = m.base;
+                    vals[ci].final_base = round0(final_raw + round0(m.final_base * add_es));
                 }
             }
-            "Ward" if res == "Ward" => {
+            "Ward" if ci == 3 => {
                 let mut extra = 0.0;
                 if ward_of_mana != 0.0 {
-                    extra += round0(vals["Mana"].final_base * ward_of_mana);
+                    extra += round0(vals[0].final_base * ward_of_mana);
                 }
                 if ward_of_life != 0.0 {
-                    extra += round0(vals["Life"].final_base * ward_of_life);
+                    extra += round0(vals[1].final_base * ward_of_life);
                 }
                 if extra > 0.0 {
-                    let w = vals.get_mut(res).expect("ward");
-                    w.base += extra;
-                    w.final_base += extra;
+                    vals[ci].base += extra;
+                    vals[ci].final_base += extra;
                 }
             }
             "Rage" if off.flag_q(scfg, &["CostRageInsteadOfSouls"]) => {
-                let soul = vals["Soul"].clone();
-                let r = vals.get_mut(res).expect("rage");
-                r.base = soul.base;
-                r.no_mult += soul.no_mult;
-                r.final_base = soul.base;
+                let soul = vals[4];
+                vals[ci].base = soul.base;
+                vals[ci].no_mult += soul.no_mult;
+                vals[ci].final_base = soul.base;
                 mult = 1.0;
-                let s = vals.get_mut("Soul").expect("soul");
-                s.base = 0.0;
-                s.no_mult = 0.0;
-                s.final_base = 0.0;
+                vals[4].base = 0.0;
+                vals[4].no_mult = 0.0;
+                vals[4].final_base = 0.0;
             }
             _ => {}
         }
     }
     let _ = mult;
-    for &(res, ..) in COST_ORDER.iter() {
-        let v = vals[res].clone();
-        let name = if v.upfront { res.to_string() } else { res.replace("Minute", "Second") };
+    for (ci, spec) in COST_ORDER.iter().enumerate() {
+        let v = vals[ci];
         let has = v.base > 0.0 || v.total > 0.0 || v.no_mult > 0.0 || v.final_base > 0.0;
-        off.o[0].set(&format!("{name}HasCost"), if has { 1.0 } else { 0.0 });
-        let cost = format!("{name}Cost");
-        let raw_name = format!("{cost}Raw");
-        let (ke, kt) = (format!("{}CostEfficiency", v.kind), format!("{}Cost", v.kind));
-        let eff = off.calc_mod(scfg, &[&ke, "CostEfficiency"]);
-        if !v.unaffected {
+        off.o[0].set(spec.out_has_cost, if has { 1.0 } else { 0.0 });
+        let eff = off.calc_mod(scfg, spec.kind_eff_pair);
+        if !spec.unaffected {
             let mut c = v.final_base;
-            let more_type = off.more(scfg, &[&kt]);
+            let more_type = off.more(scfg, &[spec.kind_cost]);
             let more_cost = off.more(scfg, &["Cost"]);
-            let inc = off.sum(ModKind::Inc, scfg, &[&kt, "Cost"]);
+            let inc = off.sum(ModKind::Inc, scfg, spec.kind_cost_pair);
             let mut raw = v.raw.map(|r| f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * r * more_type * more_cost / eff) + v.total));
             c = if inc < 0.0 { f64::max(0.0, libm::ceil((1.0 + inc / 100.0) * c)) } else { f64::max(0.0, libm::floor((1.0 + inc / 100.0) * c)) };
             c = if more_type < 1.0 { f64::max(0.0, libm::ceil(more_type * c)) } else { f64::max(0.0, libm::floor(more_type * c)) };
             c = if more_cost < 1.0 { f64::max(0.0, libm::ceil(more_cost * c)) } else { f64::max(0.0, libm::floor(more_cost * c)) };
             c = f64::max(0.0, c / eff);
-            if v.upfront && !v.percent {
+            if spec.upfront && !spec.percent {
                 c = round0(c);
             }
             c = f64::max(0.0, c + v.total);
-            if v.kind == "Mana" && hybrid > 0.0 {
+            if spec.kind == "Mana" && hybrid > 0.0 {
                 c = f64::max(0.0, libm::floor((1.0 - hybrid) * c));
                 raw = raw.map(|r| f64::max(0.0, (1.0 - hybrid) * r));
             }
-            off.o[0].set(&cost, c);
-            off.skill.skill_mod_db.set_stat(&cost, c);
+            off.o[0].set(spec.out_cost, c);
+            off.skill.skill_mod_db.set_stat(spec.out_cost, c);
             if let Some(r) = raw {
-                off.o[0].set(&raw_name, r);
+                off.o[0].set(spec.out_cost_raw, r);
             }
         } else {
-            let more_type = off.more(scfg, &[&kt]);
-            let inc = off.sum(ModKind::Inc, scfg, &[&kt]);
+            let more_type = off.more(scfg, &[spec.kind_cost]);
+            let inc = off.sum(ModKind::Inc, scfg, &[spec.kind_cost]);
             let mut c = libm::floor(v.base + v.no_mult);
             c = f64::max(0.0, (1.0 + inc / 100.0) * c);
             c = f64::max(0.0, more_type * c);
             c = f64::max(0.0, c / eff);
-            if v.upfront && !v.percent {
+            if spec.upfront && !spec.percent {
                 c = round0(c);
             }
             c = f64::max(0.0, c + v.total);
-            off.o[0].set(&cost, c);
-            off.skill.skill_mod_db.set_stat(&cost, c);
+            off.o[0].set(spec.out_cost, c);
+            off.skill.skill_mod_db.set_stat(spec.out_cost, c);
             if let Some(r) = v.raw {
-                off.o[0].set(&raw_name, f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * (r + v.no_mult) * more_type / eff) + v.total));
+                off.o[0].set(spec.out_cost_raw, f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * (r + v.no_mult) * more_type / eff) + v.total));
             }
         }
     }

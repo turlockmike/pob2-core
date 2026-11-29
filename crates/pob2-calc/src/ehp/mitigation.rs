@@ -4,9 +4,174 @@ use pob2_mods::round::round0;
 use pob2_mods::{KeywordFlags, ModDB, ModFlags, ModKind, QueryConfig};
 
 use super::max_hit::TakenCtx;
-use super::{is_ele, out_bool, tonum, Misc, DMG_TYPES, PHYSICAL};
+use super::{is_ele, out_bool, tonum, Misc, PHYSICAL};
 use crate::config::ConfigContext;
 use crate::perform::Env;
+use crate::stat_keys::{with_concat, DMG_DAMAGE, DMG_MAX, DMG_MIN, DMG_MOD_NAMES, DMG_RESIST, DMG_RESIST_OVER_TIME};
+
+const RECOUP_RATE_MOD: [&str; 3] = ["LifeRecoveryRateMod", "ManaRecoveryRateMod", "EnergyShieldRecoveryRateMod"];
+const RECOUP_ALL: [[&str; 6]; 3] = [
+    ["LifeRecoup", "PhysicalLifeRecoup", "LightningLifeRecoup", "ColdLifeRecoup", "FireLifeRecoup", "ChaosLifeRecoup"],
+    ["ManaRecoup", "PhysicalManaRecoup", "LightningManaRecoup", "ColdManaRecoup", "FireManaRecoup", "ChaosManaRecoup"],
+    ["EnergyShieldRecoup", "PhysicalEnergyShieldRecoup", "LightningEnergyShieldRecoup", "ColdEnergyShieldRecoup", "FireEnergyShieldRecoup", "ChaosEnergyShieldRecoup"],
+];
+const RECOUP_NO_REGEN: [&str; 3] = ["NoLifeRegen", "NoManaRegen", "NoEnergyShieldRegen"];
+const RECOUP_CANNOT_GAIN: [&str; 3] = ["CannotGainLife", "CannotGainMana", "CannotGainEnergyShield"];
+const RECOUP_PSEUDO: [&str; 3] = ["PhysicalDamageMitigatedLifePseudoRecoup", "PhysicalDamageMitigatedManaPseudoRecoup", "PhysicalDamageMitigatedEnergyShieldPseudoRecoup"];
+const RECOUP_PSEUDO_DUR: [&str; 3] = ["PhysicalDamageMitigatedLifePseudoRecoupDuration", "PhysicalDamageMitigatedManaPseudoRecoupDuration", "PhysicalDamageMitigatedEnergyShieldPseudoRecoupDuration"];
+const RECOUP_REGEN: [&str; 3] = ["LifeRegen", "ManaRegen", "EnergyShieldRegen"];
+
+const DMG_DR_MAX: [&str; 5] = ["PhysicalDamageReductionMax", "LightningDamageReductionMax", "ColdDamageReductionMax", "FireDamageReductionMax", "ChaosDamageReductionMax"];
+const DMG_BASE_DR: [&str; 5] = ["BasePhysicalDamageReduction", "BaseLightningDamageReduction", "BaseColdDamageReduction", "BaseFireDamageReduction", "BaseChaosDamageReduction"];
+const DMG_BASE_DR_WH: [&str; 5] = ["BasePhysicalDamageReductionWhenHit", "BaseLightningDamageReductionWhenHit", "BaseColdDamageReductionWhenHit", "BaseFireDamageReductionWhenHit", "BaseChaosDamageReductionWhenHit"];
+const DMG_DR_NAMES: [&[&str]; 5] = [
+    &["PhysicalDamageReduction"],
+    &["LightningDamageReduction", "ElementalDamageReduction"],
+    &["ColdDamageReduction", "ElementalDamageReduction"],
+    &["FireDamageReduction", "ElementalDamageReduction"],
+    &["ChaosDamageReduction"],
+];
+const DMG_DR_WH: [&str; 5] = ["PhysicalDamageReductionWhenHit", "LightningDamageReductionWhenHit", "ColdDamageReductionWhenHit", "FireDamageReductionWhenHit", "ChaosDamageReductionWhenHit"];
+const DMG_DR: [&str; 5] = ["PhysicalDamageReduction", "LightningDamageReduction", "ColdDamageReduction", "FireDamageReduction", "ChaosDamageReduction"];
+const DMG_AVOID: [&str; 5] = ["AvoidPhysicalDamageChance", "AvoidLightningDamageChance", "AvoidColdDamageChance", "AvoidFireDamageChance", "AvoidChaosDamageChance"];
+const ENEMY_DMG_VAR: [&str; 5] = ["enemyPhysicalDamage", "enemyLightningDamage", "enemyColdDamage", "enemyFireDamage", "enemyChaosDamage"];
+const ENEMY_PEN_VAR: [&str; 5] = ["enemyPhysicalPen", "enemyLightningPen", "enemyColdPen", "enemyFirePen", "enemyChaosPen"];
+const ENEMY_OVW_VAR: [&str; 5] = ["enemyPhysicalOverwhelm", "enemyLightningOverwhelm", "enemyColdOverwhelm", "enemyFireOverwhelm", "enemyChaosOverwhelm"];
+const ENEMY_OVW_PH: [&str; 5] = ["enemyPhysicalenemyOverwhelm", "enemyLightningenemyOverwhelm", "enemyColdenemyOverwhelm", "enemyFireenemyOverwhelm", "enemyChaosenemyOverwhelm"];
+const PHYS_SKILL_CONV_TO: [&str; 5] = ["PhysicalDamageSkillConvertToPhysical", "PhysicalDamageSkillConvertToLightning", "PhysicalDamageSkillConvertToCold", "PhysicalDamageSkillConvertToFire", "PhysicalDamageSkillConvertToChaos"];
+const PHYS_CONV_TO: [&str; 5] = ["PhysicalDamageConvertToPhysical", "PhysicalDamageConvertToLightning", "PhysicalDamageConvertToCold", "PhysicalDamageConvertToFire", "PhysicalDamageConvertToChaos"];
+const PHYS_GAIN_PAIR: [&[&str]; 5] = [
+    &["PhysicalDamageGainAsPhysical", "DamageGainAsPhysical"],
+    &["PhysicalDamageGainAsLightning", "DamageGainAsLightning"],
+    &["PhysicalDamageGainAsCold", "DamageGainAsCold"],
+    &["PhysicalDamageGainAsFire", "DamageGainAsFire"],
+    &["PhysicalDamageGainAsChaos", "DamageGainAsChaos"],
+];
+const DMG_ENEMY_PEN: [&str; 5] = ["PhysicalEnemyPen", "LightningEnemyPen", "ColdEnemyPen", "FireEnemyPen", "ChaosEnemyPen"];
+const DMG_ENEMY_MULT: [&str; 5] = ["PhysicalEnemyDamageMult", "LightningEnemyDamageMult", "ColdEnemyDamageMult", "FireEnemyDamageMult", "ChaosEnemyDamageMult"];
+const DMG_ENEMY_OVW: [&str; 5] = ["PhysicalEnemyOverwhelm", "LightningEnemyOverwhelm", "ColdEnemyOverwhelm", "FireEnemyOverwhelm", "ChaosEnemyOverwhelm"];
+const DMG_ENEMY_DMG: [&str; 5] = ["PhysicalEnemyDamage", "LightningEnemyDamage", "ColdEnemyDamage", "FireEnemyDamage", "ChaosEnemyDamage"];
+const DMG_TAKEN_DAMAGE: [&str; 5] = ["PhysicalTakenDamage", "LightningTakenDamage", "ColdTakenDamage", "FireTakenDamage", "ChaosTakenDamage"];
+const DMG_TAKEN_AS: [[&[&str]; 5]; 5] = [
+    [&["PhysicalDamageTakenAsPhysical"], &["PhysicalDamageTakenAsLightning"], &["PhysicalDamageTakenAsCold"], &["PhysicalDamageTakenAsFire"], &["PhysicalDamageTakenAsChaos"]],
+    [&["LightningDamageTakenAsPhysical", "ElementalDamageTakenAsPhysical"], &["LightningDamageTakenAsLightning", "ElementalDamageTakenAsLightning"], &["LightningDamageTakenAsCold", "ElementalDamageTakenAsCold"], &["LightningDamageTakenAsFire", "ElementalDamageTakenAsFire"], &["LightningDamageTakenAsChaos", "ElementalDamageTakenAsChaos"]],
+    [&["ColdDamageTakenAsPhysical", "ElementalDamageTakenAsPhysical"], &["ColdDamageTakenAsLightning", "ElementalDamageTakenAsLightning"], &["ColdDamageTakenAsCold", "ElementalDamageTakenAsCold"], &["ColdDamageTakenAsFire", "ElementalDamageTakenAsFire"], &["ColdDamageTakenAsChaos", "ElementalDamageTakenAsChaos"]],
+    [&["FireDamageTakenAsPhysical", "ElementalDamageTakenAsPhysical"], &["FireDamageTakenAsLightning", "ElementalDamageTakenAsLightning"], &["FireDamageTakenAsCold", "ElementalDamageTakenAsCold"], &["FireDamageTakenAsFire", "ElementalDamageTakenAsFire"], &["FireDamageTakenAsChaos", "ElementalDamageTakenAsChaos"]],
+    [&["ChaosDamageTakenAsPhysical"], &["ChaosDamageTakenAsLightning"], &["ChaosDamageTakenAsCold"], &["ChaosDamageTakenAsFire"], &["ChaosDamageTakenAsChaos"]],
+];
+const DMG_FROM_HITS_TAKEN_AS: [[&[&str]; 5]; 5] = [
+    [&["PhysicalDamageFromHitsTakenAsPhysical"], &["PhysicalDamageFromHitsTakenAsLightning"], &["PhysicalDamageFromHitsTakenAsCold"], &["PhysicalDamageFromHitsTakenAsFire"], &["PhysicalDamageFromHitsTakenAsChaos"]],
+    [&["LightningDamageFromHitsTakenAsPhysical", "ElementalDamageFromHitsTakenAsPhysical"], &["LightningDamageFromHitsTakenAsLightning", "ElementalDamageFromHitsTakenAsLightning"], &["LightningDamageFromHitsTakenAsCold", "ElementalDamageFromHitsTakenAsCold"], &["LightningDamageFromHitsTakenAsFire", "ElementalDamageFromHitsTakenAsFire"], &["LightningDamageFromHitsTakenAsChaos", "ElementalDamageFromHitsTakenAsChaos"]],
+    [&["ColdDamageFromHitsTakenAsPhysical", "ElementalDamageFromHitsTakenAsPhysical"], &["ColdDamageFromHitsTakenAsLightning", "ElementalDamageFromHitsTakenAsLightning"], &["ColdDamageFromHitsTakenAsCold", "ElementalDamageFromHitsTakenAsCold"], &["ColdDamageFromHitsTakenAsFire", "ElementalDamageFromHitsTakenAsFire"], &["ColdDamageFromHitsTakenAsChaos", "ElementalDamageFromHitsTakenAsChaos"]],
+    [&["FireDamageFromHitsTakenAsPhysical", "ElementalDamageFromHitsTakenAsPhysical"], &["FireDamageFromHitsTakenAsLightning", "ElementalDamageFromHitsTakenAsLightning"], &["FireDamageFromHitsTakenAsCold", "ElementalDamageFromHitsTakenAsCold"], &["FireDamageFromHitsTakenAsFire", "ElementalDamageFromHitsTakenAsFire"], &["FireDamageFromHitsTakenAsChaos", "ElementalDamageFromHitsTakenAsChaos"]],
+    [&["ChaosDamageFromHitsTakenAsPhysical"], &["ChaosDamageFromHitsTakenAsLightning"], &["ChaosDamageFromHitsTakenAsCold"], &["ChaosDamageFromHitsTakenAsFire"], &["ChaosDamageFromHitsTakenAsChaos"]],
+];
+const DMG_TAKEN_PAIR: [&[&str]; 5] = [
+    &["DamageTaken", "PhysicalDamageTaken"],
+    &["DamageTaken", "LightningDamageTaken"],
+    &["DamageTaken", "ColdDamageTaken"],
+    &["DamageTaken", "FireDamageTaken"],
+    &["DamageTaken", "ChaosDamageTaken"],
+];
+const DMG_TAKEN_WH_PAIR: [&[&str]; 5] = [
+    &["DamageTakenWhenHit", "PhysicalDamageTakenWhenHit"],
+    &["DamageTakenWhenHit", "LightningDamageTakenWhenHit"],
+    &["DamageTakenWhenHit", "ColdDamageTakenWhenHit"],
+    &["DamageTakenWhenHit", "FireDamageTakenWhenHit"],
+    &["DamageTakenWhenHit", "ChaosDamageTakenWhenHit"],
+];
+const DMG_REFLECT_PAIR: [&[&str]; 5] = [
+    &["ReflectedDamageTaken", "PhysicalReflectedDamageTaken"],
+    &["ReflectedDamageTaken", "LightningReflectedDamageTaken"],
+    &["ReflectedDamageTaken", "ColdReflectedDamageTaken"],
+    &["ReflectedDamageTaken", "FireReflectedDamageTaken"],
+    &["ReflectedDamageTaken", "ChaosReflectedDamageTaken"],
+];
+const DMG_OT_PAIR: [&[&str]; 5] = [
+    &["DamageTakenOverTime", "PhysicalDamageTakenOverTime"],
+    &["DamageTakenOverTime", "LightningDamageTakenOverTime"],
+    &["DamageTakenOverTime", "ColdDamageTakenOverTime"],
+    &["DamageTakenOverTime", "FireDamageTakenOverTime"],
+    &["DamageTakenOverTime", "ChaosDamageTakenOverTime"],
+];
+const DMG_TAKEN_FLAT_QUAD: [&[&str]; 5] = [
+    &["DamageTaken", "PhysicalDamageTaken", "DamageTakenWhenHit", "PhysicalDamageTakenWhenHit"],
+    &["DamageTaken", "LightningDamageTaken", "DamageTakenWhenHit", "LightningDamageTakenWhenHit"],
+    &["DamageTaken", "ColdDamageTaken", "DamageTakenWhenHit", "ColdDamageTakenWhenHit"],
+    &["DamageTaken", "FireDamageTaken", "DamageTakenWhenHit", "FireDamageTakenWhenHit"],
+    &["DamageTaken", "ChaosDamageTaken", "DamageTakenWhenHit", "ChaosDamageTakenWhenHit"],
+];
+const DMG_TAKEN_HIT_MULT: [&str; 5] = ["PhysicalTakenHitMult", "LightningTakenHitMult", "ColdTakenHitMult", "FireTakenHitMult", "ChaosTakenHitMult"];
+const DMG_ATK_TAKEN_HIT_MULT: [&str; 5] = ["PhysicalAttackTakenHitMult", "LightningAttackTakenHitMult", "ColdAttackTakenHitMult", "FireAttackTakenHitMult", "ChaosAttackTakenHitMult"];
+const DMG_SPL_TAKEN_HIT_MULT: [&str; 5] = ["PhysicalSpellTakenHitMult", "LightningSpellTakenHitMult", "ColdSpellTakenHitMult", "FireSpellTakenHitMult", "ChaosSpellTakenHitMult"];
+const DMG_TAKEN_REFLECT: [&str; 5] = ["PhysicalTakenReflect", "LightningTakenReflect", "ColdTakenReflect", "FireTakenReflect", "ChaosTakenReflect"];
+const DMG_TAKEN_DOT_MULT: [&str; 5] = ["PhysicalTakenDotMult", "LightningTakenDotMult", "ColdTakenDotMult", "FireTakenDotMult", "ChaosTakenDotMult"];
+const DMG_SELF_IGN_RES: [&str; 5] = ["SelfIgnorePhysicalResistance", "SelfIgnoreLightningResistance", "SelfIgnoreColdResistance", "SelfIgnoreFireResistance", "SelfIgnoreChaosResistance"];
+const DMG_SELF_IGN_BASE_DR: [&str; 5] = ["SelfIgnoreBasePhysicalDamageReduction", "SelfIgnoreBaseLightningDamageReduction", "SelfIgnoreBaseColdDamageReduction", "SelfIgnoreBaseFireDamageReduction", "SelfIgnoreBaseChaosDamageReduction"];
+const DMG_SELF_IGN_DR: [&str; 5] = ["SelfIgnorePhysicalDamageReduction", "SelfIgnoreLightningDamageReduction", "SelfIgnoreColdDamageReduction", "SelfIgnoreFireDamageReduction", "SelfIgnoreChaosDamageReduction"];
+const DMG_PEN_IGNORE_PAIR: [&[&str]; 5] = [
+    &["SelfIgnorePhysicalResistance", "EnemyCannotPenPhysicalResistance"],
+    &["SelfIgnoreLightningResistance", "EnemyCannotPenLightningResistance"],
+    &["SelfIgnoreColdResistance", "EnemyCannotPenColdResistance"],
+    &["SelfIgnoreFireResistance", "EnemyCannotPenFireResistance"],
+    &["SelfIgnoreChaosResistance", "EnemyCannotPenChaosResistance"],
+];
+const DMG_RES_WHEN_HIT: [&str; 5] = ["PhysicalResistWhenHit", "LightningResistWhenHit", "ColdResistWhenHit", "FireResistWhenHit", "ChaosResistWhenHit"];
+const DMG_ARMOUR_NO: [&str; 5] = ["ArmourDoesNotApplyToPhysicalDamageTaken", "ArmourDoesNotApplyToLightningDamageTaken", "ArmourDoesNotApplyToColdDamageTaken", "ArmourDoesNotApplyToFireDamageTaken", "ArmourDoesNotApplyToChaosDamageTaken"];
+const DMG_ARMOUR_YES: [&str; 5] = ["ArmourAppliesToPhysicalDamageTaken", "ArmourAppliesToLightningDamageTaken", "ArmourAppliesToColdDamageTaken", "ArmourAppliesToFireDamageTaken", "ArmourAppliesToChaosDamageTaken"];
+const DMG_EV_NO: [&str; 5] = ["EvasionDoesNotApplyToPhysicalDamageTaken", "EvasionDoesNotApplyToLightningDamageTaken", "EvasionDoesNotApplyToColdDamageTaken", "EvasionDoesNotApplyToFireDamageTaken", "EvasionDoesNotApplyToChaosDamageTaken"];
+const DMG_EV_YES: [&str; 5] = ["EvasionAppliesToPhysicalDamageTaken", "EvasionAppliesToLightningDamageTaken", "EvasionAppliesToColdDamageTaken", "EvasionAppliesToFireDamageTaken", "EvasionAppliesToChaosDamageTaken"];
+const DMG_ES_NO: [&str; 5] = ["EnergyShieldDoesNotApplyToPhysicalDamageTaken", "EnergyShieldDoesNotApplyToLightningDamageTaken", "EnergyShieldDoesNotApplyToColdDamageTaken", "EnergyShieldDoesNotApplyToFireDamageTaken", "EnergyShieldDoesNotApplyToChaosDamageTaken"];
+const DMG_ES_YES: [&str; 5] = ["EnergyShieldAppliesToPhysicalDamageTaken", "EnergyShieldAppliesToLightningDamageTaken", "EnergyShieldAppliesToColdDamageTaken", "EnergyShieldAppliesToFireDamageTaken", "EnergyShieldAppliesToChaosDamageTaken"];
+const DMG_FROM_ATK_PAIR: [&[&str]; 5] = [
+    &["DamageTakenFromAttacks", "PhysicalDamageTakenFromAttacks"],
+    &["DamageTakenFromAttacks", "LightningDamageTakenFromAttacks"],
+    &["DamageTakenFromAttacks", "ColdDamageTakenFromAttacks"],
+    &["DamageTakenFromAttacks", "FireDamageTakenFromAttacks"],
+    &["DamageTakenFromAttacks", "ChaosDamageTakenFromAttacks"],
+];
+const DMG_FROM_MELEE_TRIPLE: [&[&str]; 5] = [
+    &["DamageTakenFromAttacks", "PhysicalDamageTakenFromAttacks", "PhysicalDamageTakenFromMeleeAttacks"],
+    &["DamageTakenFromAttacks", "LightningDamageTakenFromAttacks", "LightningDamageTakenFromMeleeAttacks"],
+    &["DamageTakenFromAttacks", "ColdDamageTakenFromAttacks", "ColdDamageTakenFromMeleeAttacks"],
+    &["DamageTakenFromAttacks", "FireDamageTakenFromAttacks", "FireDamageTakenFromMeleeAttacks"],
+    &["DamageTakenFromAttacks", "ChaosDamageTakenFromAttacks", "ChaosDamageTakenFromMeleeAttacks"],
+];
+const DMG_FROM_PROJ_TRIPLE: [&[&str]; 5] = [
+    &["DamageTakenFromAttacks", "PhysicalDamageTakenFromAttacks", "PhysicalDamageTakenFromProjectileAttacks"],
+    &["DamageTakenFromAttacks", "LightningDamageTakenFromAttacks", "LightningDamageTakenFromProjectileAttacks"],
+    &["DamageTakenFromAttacks", "ColdDamageTakenFromAttacks", "ColdDamageTakenFromProjectileAttacks"],
+    &["DamageTakenFromAttacks", "FireDamageTakenFromAttacks", "FireDamageTakenFromProjectileAttacks"],
+    &["DamageTakenFromAttacks", "ChaosDamageTakenFromAttacks", "ChaosDamageTakenFromProjectileAttacks"],
+];
+const DMG_FROM_PROJ_ATK: [&str; 5] = ["PhysicalDamageTakenFromProjectileAttacks", "LightningDamageTakenFromProjectileAttacks", "ColdDamageTakenFromProjectileAttacks", "FireDamageTakenFromProjectileAttacks", "ChaosDamageTakenFromProjectileAttacks"];
+const DMG_FROM_SPL_PAIR: [&[&str]; 5] = [
+    &["DamageTakenFromSpells", "PhysicalDamageTakenFromSpells"],
+    &["DamageTakenFromSpells", "LightningDamageTakenFromSpells"],
+    &["DamageTakenFromSpells", "ColdDamageTakenFromSpells"],
+    &["DamageTakenFromSpells", "FireDamageTakenFromSpells"],
+    &["DamageTakenFromSpells", "ChaosDamageTakenFromSpells"],
+];
+const DMG_FROM_SPL_TRIPLE: [&[&str]; 5] = [
+    &["DamageTakenFromSpells", "PhysicalDamageTakenFromSpells", "PhysicalDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpells", "LightningDamageTakenFromSpells", "LightningDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpells", "ColdDamageTakenFromSpells", "ColdDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpells", "FireDamageTakenFromSpells", "FireDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpells", "ChaosDamageTakenFromSpells", "ChaosDamageTakenFromSpellProjectiles"],
+];
+const DMG_FROM_SPL_PROJ_PAIR: [&[&str]; 5] = [
+    &["DamageTakenFromSpellProjectiles", "PhysicalDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpellProjectiles", "LightningDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpellProjectiles", "ColdDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpellProjectiles", "FireDamageTakenFromSpellProjectiles"],
+    &["DamageTakenFromSpellProjectiles", "ChaosDamageTakenFromSpellProjectiles"],
+];
+const DMG_TAKEN_FLAT: [&str; 5] = ["PhysicaltakenFlat", "LightningtakenFlat", "ColdtakenFlat", "FiretakenFlat", "ChaostakenFlat"];
+const DMG_EFF_APPLIED_ARMOUR: [&str; 5] = ["PhysicalEffectiveAppliedArmour", "LightningEffectiveAppliedArmour", "ColdEffectiveAppliedArmour", "FireEffectiveAppliedArmour", "ChaosEffectiveAppliedArmour"];
+const DMG_RESIST_TAKEN_MULT: [&str; 5] = ["PhysicalResistTakenHitMulti", "LightningResistTakenHitMulti", "ColdResistTakenHitMulti", "FireResistTakenHitMulti", "ChaosResistTakenHitMulti"];
+const DMG_AFTER_REDUCT_MULT: [&str; 5] = ["PhysicalAfterReductionTakenHitMulti", "LightningAfterReductionTakenHitMulti", "ColdAfterReductionTakenHitMulti", "FireAfterReductionTakenHitMulti", "ChaosAfterReductionTakenHitMulti"];
+const DMG_BASE_TAKEN_MULT: [&str; 5] = ["PhysicalBaseTakenHitMult", "LightningBaseTakenHitMult", "ColdBaseTakenHitMult", "FireBaseTakenHitMult", "ChaosBaseTakenHitMult"];
+const DMG_TAKEN_HIT: [&str; 5] = ["PhysicalTakenHit", "LightningTakenHit", "ColdTakenHit", "FireTakenHit", "ChaosTakenHit"];
 
 /// `calcs.armourReductionF(armour, raw)`.
 // @spec CAP-08#6.5
@@ -158,29 +323,29 @@ pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
     // Recoup.
     if env.output.get("anyRecoup").is_none() {
         let mut any = 0.0;
-        for rt in ["Life", "Mana", "EnergyShield"] {
-            let rate = env.output.get(&format!("{rt}RecoveryRateMod")).unwrap_or(1.0);
-            for dt in std::iter::once("").chain(DMG_TYPES) {
-                let recoup = env.sum(ModKind::Base, &[&format!("{dt}{rt}Recoup")]);
+        for ri in 0..3 {
+            let rate = env.output.get(RECOUP_RATE_MOD[ri]).unwrap_or(1.0);
+            for key in RECOUP_ALL[ri] {
+                let recoup = env.sum(ModKind::Base, &[key]);
                 let v = recoup * rate;
-                env.out(&format!("{dt}{rt}Recoup"), v);
+                env.out(key, v);
                 any += v;
             }
         }
-        for rt in ["Life", "Mana", "EnergyShield"] {
-            if env.flag(&[&format!("No{rt}Regen")]) || env.flag(&[&format!("CannotGain{rt}")]) {
+        for ri in 0..3 {
+            if env.flag(&[RECOUP_NO_REGEN[ri]]) || env.flag(&[RECOUP_CANNOT_GAIN[ri]]) {
                 continue;
             }
-            let base = env.sum(ModKind::Base, &[&format!("PhysicalDamageMitigated{rt}PseudoRecoup")]);
+            let base = env.sum(ModKind::Base, &[RECOUP_PSEUDO[ri]]);
             if base > 0.0 {
-                let mut dur = env.sum(ModKind::Base, &[&format!("PhysicalDamageMitigated{rt}PseudoRecoupDuration")]);
+                let mut dur = env.sum(ModKind::Base, &[RECOUP_PSEUDO_DUR[ri]]);
                 if dur == 0.0 {
                     dur = 4.0;
                 }
-                env.out(&format!("PhysicalDamageMitigated{rt}PseudoRecoupDuration"), dur);
-                let regen = format!("{rt}Regen");
-                let v = base * (1.0 + env.sum(ModKind::Inc, &[&regen]) / 100.0) * env.more(&[&regen]) * env.output.get(&format!("{rt}RecoveryRateMod")).unwrap_or(1.0);
-                env.out(&format!("PhysicalDamageMitigated{rt}PseudoRecoup"), v);
+                env.out(RECOUP_PSEUDO_DUR[ri], dur);
+                let regen = RECOUP_REGEN[ri];
+                let v = base * (1.0 + env.sum(ModKind::Inc, &[regen]) / 100.0) * env.more(&[regen]) * env.output.get(RECOUP_RATE_MOD[ri]).unwrap_or(1.0);
+                env.out(RECOUP_PSEUDO[ri], v);
                 any += v;
             }
         }
@@ -191,21 +356,20 @@ pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
     let cap = misc(env, "DamageReductionCap", 90.0);
     let global_max = env.max(&["DamageReductionMax"]).unwrap_or(cap);
     set_missing(env, "DamageReductionMax", global_max);
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let key_max = format!("{dt}DamageReductionMax");
-        if env.output.get(&key_max).is_none() {
-            let type_max = f64::min(env.max(&[&key_max]).unwrap_or(cap), global_max);
-            env.out(&key_max, type_max);
+    for i in 0..5 {
+        let key_max = DMG_DR_MAX[i];
+        if env.output.get(key_max).is_none() {
+            let type_max = f64::min(env.max(&[key_max]).unwrap_or(cap), global_max);
+            env.out(key_max, type_max);
         }
-        let type_max = env.output.num(&key_max);
-        let key_base = format!("Base{dt}DamageReduction");
-        if env.output.get(&key_base).is_none() {
-            let own = format!("{dt}DamageReduction");
-            let base = if is_ele(i) { env.sum(ModKind::Base, &[&own, "ElementalDamageReduction"]) } else { env.sum(ModKind::Base, &[&own]) };
+        let type_max = env.output.num(key_max);
+        let key_base = DMG_BASE_DR[i];
+        if env.output.get(key_base).is_none() {
+            let base = env.sum(ModKind::Base, DMG_DR_NAMES[i]);
             let g = f64::min(f64::min(f64::max(0.0, base), type_max), type_max);
-            env.out(&key_base, g);
-            let when_hit = g + env.sum(ModKind::Base, &[&format!("{dt}DamageReductionWhenHit")]);
-            env.out(&format!("Base{dt}DamageReductionWhenHit"), f64::min(f64::min(when_hit, type_max), type_max));
+            env.out(key_base, g);
+            let when_hit = g + env.sum(ModKind::Base, &[DMG_DR_WH[i]]);
+            env.out(DMG_BASE_DR_WH[i], f64::min(f64::min(when_hit, type_max), type_max));
         }
     }
 
@@ -225,13 +389,12 @@ pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
     // Avoidances.
     let avoid_cap = misc(env, "AvoidChanceCap", 75.0);
     let mut specific = false;
-    for dt in DMG_TYPES {
-        let k = format!("Avoid{dt}DamageChance");
-        if env.output.get(&k).is_none() {
-            let v = f64::min(env.sum(ModKind::Base, &[&k]), avoid_cap);
-            env.out(&k, v);
+    for k in DMG_AVOID {
+        if env.output.get(k).is_none() {
+            let v = f64::min(env.sum(ModKind::Base, &[k]), avoid_cap);
+            env.out(k, v);
         }
-        if env.output.num(&k) > 0.0 {
+        if env.output.num(k) > 0.0 {
             specific = true;
         }
     }
@@ -300,8 +463,8 @@ pub(super) fn compute_hit_mitigation(
         env.out("AverageNotHitChance", (melee + proj + spell + spell_proj) / 4.0);
         let avg_evade = (o(env, "MeleeEvadeChance") + o(env, "ProjectileEvadeChance") + spell + spell_proj) / 4.0;
         env.out("AverageEvadeChance", avg_evade);
-        let mut not_hit = o(env, &format!("{cat}NotHitChance"));
-        let mut evade = env.output.get(&format!("{cat}EvadeChance")).unwrap_or(0.0);
+        let mut not_hit = with_concat(&[cat, "NotHitChance"], |k| o(env, k));
+        let mut evade = with_concat(&[cat, "EvadeChance"], |k| env.output.get(k)).unwrap_or(0.0);
         if worst_of > 1.0 {
             not_hit = not_hit / 100.0 * not_hit;
             evade = evade / 100.0 * evade;
@@ -327,9 +490,8 @@ pub(super) fn compute_hit_mitigation(
     let mut crit_chance_out = None;
     let mut crit_effect_out = None;
     if dot {
-        for (i, dt) in DMG_TYPES.iter().enumerate() {
-            let own = format!("{dt}Damage");
-            enemy_damage_mult[i] = if is_ele(i) { enemy_mod(&["Damage", &own, "ElementalDamage"]) } else { enemy_mod(&["Damage", &own]) };
+        for i in 0..5 {
+            enemy_damage_mult[i] = enemy_mod(DMG_MOD_NAMES[i]);
         }
     } else {
         let never = env.enemy.flag(&qe, &["NeverCrit"]);
@@ -354,25 +516,24 @@ pub(super) fn compute_hit_mitigation(
         crit_effect_out = Some(crit_effect);
         let enemy_cfg = QueryConfig { keyword_flags: KeywordFlags(!KeywordFlags::MATCH_ALL.0), ..qe };
         let mut conversion: [[Option<f64>; 5]; 5] = [[None; 5]; 5]; // [to][from]
-        for (i, dt) in DMG_TYPES.iter().enumerate() {
-            let own = format!("{dt}Damage");
-            let mult = if is_ele(i) { enemy_mod(&["Damage", &own, "ElementalDamage"]) } else { enemy_mod(&["Damage", &own]) };
-            let var_d = format!("enemy{dt}Damage");
-            let var_p = format!("enemy{dt}Pen");
-            let var_o = format!("enemy{dt}Overwhelm");
-            let mut damage = tonum(config.input.get(&var_d)).or_else(|| enemy_damage_placeholder(env, config, &var_d)).unwrap_or(0.0);
-            let pen = tonum(config.input.get(&var_p)).or_else(|| enemy_damage_placeholder(env, config, &var_p)).unwrap_or(0.0);
+        for i in 0..5 {
+            let mult = enemy_mod(DMG_MOD_NAMES[i]);
+            let var_d = ENEMY_DMG_VAR[i];
+            let var_p = ENEMY_PEN_VAR[i];
+            let var_o = ENEMY_OVW_VAR[i];
+            let mut damage = tonum(config.input.get(var_d)).or_else(|| enemy_damage_placeholder(env, config, var_d)).unwrap_or(0.0);
+            let pen = tonum(config.input.get(var_p)).or_else(|| enemy_damage_placeholder(env, config, var_p)).unwrap_or(0.0);
             // PoB reads the placeholder under the misspelt key `enemy<Type>enemyOverwhelm`.
-            let mut overwhelm = tonum(config.input.get(&var_o)).or_else(|| tonum(config.placeholder.get(&format!("enemy{dt}enemyOverwhelm")))).unwrap_or(0.0);
-            damage += (env.enemy.sum(ModKind::Base, &enemy_cfg, &[&format!("{dt}Min")]) + env.enemy.sum(ModKind::Base, &enemy_cfg, &[&format!("{dt}Max")])) / 2.0;
+            let mut overwhelm = tonum(config.input.get(var_o)).or_else(|| tonum(config.placeholder.get(ENEMY_OVW_PH[i]))).unwrap_or(0.0);
+            damage += (env.enemy.sum(ModKind::Base, &enemy_cfg, &[DMG_MIN[i]]) + env.enemy.sum(ModKind::Base, &enemy_cfg, &[DMG_MAX[i]])) / 2.0;
             let mut conversion_total = 0.0;
             if i == PHYSICAL {
                 let mut skill = [0.0f64; 5];
                 let mut conv = [0.0f64; 5];
                 let (mut total, mut total_skill) = (0.0, 0.0);
-                for (j, to) in DMG_TYPES.iter().enumerate() {
-                    skill[j] = env.enemy.sum(ModKind::Base, &enemy_cfg, &[&format!("{dt}DamageSkillConvertTo{to}")]);
-                    conv[j] = env.enemy.sum(ModKind::Base, &enemy_cfg, &[&format!("{dt}DamageConvertTo{to}")]);
+                for j in 0..5 {
+                    skill[j] = env.enemy.sum(ModKind::Base, &enemy_cfg, &[PHYS_SKILL_CONV_TO[j]]);
+                    conv[j] = env.enemy.sum(ModKind::Base, &enemy_cfg, &[PHYS_CONV_TO[j]]);
                     total_skill += skill[j];
                     total += conv[j];
                 }
@@ -392,8 +553,8 @@ pub(super) fn compute_hit_mitigation(
                     }
                 }
                 conversion_total = total + total_skill;
-                for (j, to) in DMG_TYPES.iter().enumerate() {
-                    let gain = (env.enemy.sum(ModKind::Base, &enemy_cfg, &[&format!("{dt}DamageGainAs{to}"), &format!("DamageGainAs{to}")]) + skill[j] + conv[j]) / 100.0;
+                for j in 0..5 {
+                    let gain = (env.enemy.sum(ModKind::Base, &enemy_cfg, PHYS_GAIN_PAIR[j]) + skill[j] + conv[j]) / 100.0;
                     if gain > 0.0 {
                         conversion[j][i] = Some(damage * gain);
                     }
@@ -407,16 +568,17 @@ pub(super) fn compute_hit_mitigation(
             let mut out = damage * (1.0 - conversion_total / 100.0) * mult * crit_effect;
             for (from, d) in conversion[i].iter().enumerate() {
                 if let Some(d) = d {
-                    let from_dt = DMG_TYPES[from];
-                    let mut names: Vec<String> = vec!["Damage".into(), own.clone(), format!("{from_dt}Damage")];
+                    let mut buf = ["Damage", DMG_DAMAGE[i], DMG_DAMAGE[from], "ElementalDamage", "ElementalDamage"];
+                    let mut len = 3;
                     if is_ele(i) {
-                        names.push("ElementalDamage".into());
+                        buf[len] = "ElementalDamage";
+                        len += 1;
                     }
                     if is_ele(from) {
-                        names.push("ElementalDamage".into());
+                        buf[len] = "ElementalDamage";
+                        len += 1;
                     }
-                    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                    out += d * enemy_mod(&refs) * crit_effect;
+                    out += d * enemy_mod(&buf[..len]) * crit_effect;
                 }
             }
             enemy_damage[i] = out;
@@ -427,11 +589,11 @@ pub(super) fn compute_hit_mitigation(
         env.out("EnemyCritChance", c);
         env.out("EnemyCritEffect", e);
     }
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        env.out(&format!("{dt}EnemyPen"), enemy_pen[i]);
-        env.out(&format!("{dt}EnemyDamageMult"), enemy_damage_mult[i]);
-        env.out(&format!("{dt}EnemyOverwhelm"), enemy_overwhelm[i]);
-        env.out(&format!("{dt}EnemyDamage"), enemy_damage[i]);
+    for i in 0..5 {
+        env.out(DMG_ENEMY_PEN[i], enemy_pen[i]);
+        env.out(DMG_ENEMY_MULT[i], enemy_damage_mult[i]);
+        env.out(DMG_ENEMY_OVW[i], enemy_overwhelm[i]);
+        env.out(DMG_ENEMY_DMG[i], enemy_damage[i]);
     }
     env.out("totalEnemyDamage", total_enemy_damage);
     env.out("totalEnemyDamageIn", total_enemy_damage_in);
@@ -439,18 +601,16 @@ pub(super) fn compute_hit_mitigation(
     // Damage taken as.
     let mut shift = [[0.0f64; 5]; 5];
     let mut dot_shift = [[0.0f64; 5]; 5];
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
+    for i in 0..5 {
         let (mut dest_total, mut dot_total) = (0.0, 0.0);
-        for (j, dest) in DMG_TYPES.iter().enumerate() {
+        for j in 0..5 {
             if j == i {
                 continue;
             }
-            let own = format!("{dt}DamageTakenAs{dest}");
-            let d = if is_ele(i) { env.sum(ModKind::Base, &[&own, &format!("ElementalDamageTakenAs{dest}")]) } else { env.sum(ModKind::Base, &[&own]) };
+            let d = env.sum(ModKind::Base, DMG_TAKEN_AS[i][j]);
             dot_shift[i][j] = d;
             dot_total += d;
-            let own_hit = format!("{dt}DamageFromHitsTakenAs{dest}");
-            let h = if is_ele(i) { env.sum(ModKind::Base, &[&own_hit, &format!("ElementalDamageFromHitsTakenAs{dest}")]) } else { env.sum(ModKind::Base, &[&own_hit]) };
+            let h = env.sum(ModKind::Base, DMG_FROM_HITS_TAKEN_AS[i][j]);
             shift[i][j] = d + h;
             dest_total += shift[i][j];
         }
@@ -469,9 +629,9 @@ pub(super) fn compute_hit_mitigation(
         }
     }
     let mut total_taken = 0.0;
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        env.out(&format!("{dt}TakenDamage"), taken_damage[i]);
-        total_taken += taken_damage[i];
+    for (i, td) in taken_damage.iter().enumerate() {
+        env.out(DMG_TAKEN_DAMAGE[i], *td);
+        total_taken += *td;
     }
     env.out("totalTakenDamage", total_taken);
 
@@ -480,53 +640,51 @@ pub(super) fn compute_hit_mitigation(
     out_bool(env, "AnyTakenReflect", false);
     let mut taken_reflect = [0.0f64; 5];
     let mut taken_dot_mult = [0.0f64; 5];
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let dmg_taken = format!("{dt}DamageTaken");
-        let mut base_inc = env.sum(ModKind::Inc, &["DamageTaken", &dmg_taken]);
-        let mut base_more = env.more(&["DamageTaken", &dmg_taken]);
+    for i in 0..5 {
+        let mut base_inc = env.sum(ModKind::Inc, DMG_TAKEN_PAIR[i]);
+        let mut base_more = env.more(DMG_TAKEN_PAIR[i]);
         if is_ele(i) {
             base_inc += env.sum(ModKind::Inc, &["ElementalDamageTaken"]);
             base_more *= env.more(&["ElementalDamageTaken"]);
         }
         {
-            let wh = format!("{dt}DamageTakenWhenHit");
-            let mut inc = base_inc + env.sum(ModKind::Inc, &["DamageTakenWhenHit", &wh]);
-            let mut more = base_more * env.more(&["DamageTakenWhenHit", &wh]);
+            let mut inc = base_inc + env.sum(ModKind::Inc, DMG_TAKEN_WH_PAIR[i]);
+            let mut more = base_more * env.more(DMG_TAKEN_WH_PAIR[i]);
             if is_ele(i) {
                 inc += env.sum(ModKind::Inc, &["ElementalDamageTakenWhenHit"]);
                 more *= env.more(&["ElementalDamageTakenWhenHit"]);
             }
-            env.out(&format!("{dt}TakenHitMult"), f64::max((1.0 + inc / 100.0) * more, 0.0));
-            for hit in ["Attack", "Spell"] {
-                let k = format!("{hit}DamageTaken");
-                let ti = inc + env.sum(ModKind::Inc, &[&k]);
-                let tm = more * env.more(&[&k]);
+            env.out(DMG_TAKEN_HIT_MULT[i], f64::max((1.0 + inc / 100.0) * more, 0.0));
+            for (k, out_hit, out_dt) in [
+                ("AttackDamageTaken", "AttackTakenHitMult", DMG_ATK_TAKEN_HIT_MULT[i]),
+                ("SpellDamageTaken", "SpellTakenHitMult", DMG_SPL_TAKEN_HIT_MULT[i]),
+            ] {
+                let ti = inc + env.sum(ModKind::Inc, &[k]);
+                let tm = more * env.more(&[k]);
                 let v = f64::max((1.0 + ti / 100.0) * tm, 0.0);
-                env.out(&format!("{hit}TakenHitMult"), v);
-                env.out(&format!("{dt}{hit}TakenHitMult"), v);
+                env.out(out_hit, v);
+                env.out(out_dt, v);
             }
-            let rk = format!("{dt}ReflectedDamageTaken");
-            inc += env.sum(ModKind::Inc, &["ReflectedDamageTaken", &rk]);
-            more *= env.more(&["ReflectedDamageTaken", &rk]);
+            inc += env.sum(ModKind::Inc, DMG_REFLECT_PAIR[i]);
+            more *= env.more(DMG_REFLECT_PAIR[i]);
             if is_ele(i) {
                 inc += env.sum(ModKind::Inc, &["ElementalReflectedDamageTaken"]);
                 more *= env.more(&["ElementalReflectedDamageTaken"]);
             }
             taken_reflect[i] = f64::max((1.0 + inc / 100.0) * more, 0.0);
-            env.out(&format!("{dt}TakenReflect"), taken_reflect[i]);
+            env.out(DMG_TAKEN_REFLECT[i], taken_reflect[i]);
         }
         {
-            let ot = format!("{dt}DamageTakenOverTime");
-            let mut inc = base_inc + env.sum(ModKind::Inc, &["DamageTakenOverTime", &ot]);
-            let mut more = base_more * env.more(&["DamageTakenOverTime", &ot]);
+            let mut inc = base_inc + env.sum(ModKind::Inc, DMG_OT_PAIR[i]);
+            let mut more = base_more * env.more(DMG_OT_PAIR[i]);
             if is_ele(i) {
                 inc += env.sum(ModKind::Inc, &["ElementalDamageTakenOverTime"]);
                 more *= env.more(&["ElementalDamageTakenOverTime"]);
             }
-            let resist = if env.flag(&[&format!("SelfIgnore{dt}Resistance")]) { 0.0 } else { env.output.get(&format!("{dt}ResistOverTime")).unwrap_or_else(|| env.output.num(&format!("{dt}Resist"))) };
-            let reduction = if env.flag(&[&format!("SelfIgnoreBase{dt}DamageReduction")]) { 0.0 } else { env.output.num(&format!("Base{dt}DamageReduction")) };
+            let resist = if env.flag(&[DMG_SELF_IGN_RES[i]]) { 0.0 } else { env.output.get(DMG_RESIST_OVER_TIME[i]).unwrap_or_else(|| env.output.num(DMG_RESIST[i])) };
+            let reduction = if env.flag(&[DMG_SELF_IGN_BASE_DR[i]]) { 0.0 } else { env.output.num(DMG_BASE_DR[i]) };
             taken_dot_mult[i] = f64::max((1.0 - resist / 100.0) * (1.0 - reduction / 100.0) * (1.0 + inc / 100.0) * more, 0.0);
-            env.out(&format!("{dt}TakenDotMult"), taken_dot_mult[i]);
+            env.out(DMG_TAKEN_DOT_MULT[i], taken_dot_mult[i]);
         }
     }
 
@@ -544,30 +702,30 @@ pub(super) fn compute_hit_mitigation(
     let armour_defense = o(env, "ArmourDefense");
     let evasion = o(env, "Evasion");
     let energy_shield = o(env, "EnergyShield");
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let resist = if env.flag(&[&format!("SelfIgnore{dt}Resistance")]) { 0.0 } else { env.output.get(&format!("{dt}ResistWhenHit")).unwrap_or_else(|| env.output.num(&format!("{dt}Resist"))) };
-        let reduction = if env.flag(&[&format!("SelfIgnoreBase{dt}DamageReduction")]) {
+    for i in 0..5 {
+        let resist = if env.flag(&[DMG_SELF_IGN_RES[i]]) { 0.0 } else { env.output.get(DMG_RES_WHEN_HIT[i]).unwrap_or_else(|| env.output.num(DMG_RESIST[i])) };
+        let reduction = if env.flag(&[DMG_SELF_IGN_BASE_DR[i]]) {
             0.0
         } else {
-            env.output.get(&format!("Base{dt}DamageReductionWhenHit")).unwrap_or_else(|| env.output.num(&format!("Base{dt}DamageReduction")))
+            env.output.get(DMG_BASE_DR_WH[i]).unwrap_or_else(|| env.output.num(DMG_BASE_DR[i]))
         };
-        let pen = if env.flag(&[&format!("SelfIgnore{dt}Resistance"), &format!("EnemyCannotPen{dt}Resistance")]) { 0.0 } else { enemy_pen[i] };
-        let overwhelm = if env.flag(&[&format!("SelfIgnore{dt}DamageReduction")]) { 0.0 } else { enemy_overwhelm[i] };
+        let pen = if env.flag(DMG_PEN_IGNORE_PAIR[i]) { 0.0 } else { enemy_pen[i] };
+        let overwhelm = if env.flag(&[DMG_SELF_IGN_DR[i]]) { 0.0 } else { enemy_overwhelm[i] };
         let damage = taken_damage[i];
         let mut impale = if enemy_impale_chance > 0.0 && i == PHYSICAL { damage * gm(env, "ImpaleStoredDamageBase", 0.1) } else { 0.0 };
         let mut armour_reduct = 0.0;
         let mut impale_armour_reduct = 0.0;
         let mut pct_armour = 0.0;
-        if !env.flag(&[&format!("ArmourDoesNotApplyTo{dt}DamageTaken")]) {
+        if !env.flag(&[DMG_ARMOUR_NO[i]]) {
             // `calcs.defence` adds `ArmourAppliesToPhysicalDamageTaken BASE 100`.
-            pct_armour = env.sum(ModKind::Base, &[&format!("ArmourAppliesTo{dt}DamageTaken")]) + if i == PHYSICAL { 100.0 } else { 0.0 };
+            pct_armour = env.sum(ModKind::Base, &[DMG_ARMOUR_YES[i]]) + if i == PHYSICAL { 100.0 } else { 0.0 };
         }
         if is_ele(i) && !env.flag(&["ArmourDoesNotApplyToElementalDamageTaken"]) {
             pct_armour += env.sum(ModKind::Base, &["ArmourAppliesToElementalDamageTaken"]);
         }
         let mut applied = (armour * pct_armour / 100.0) * (1.0 + armour_defense);
-        let pct_evasion = if !env.flag(&[&format!("EvasionDoesNotApplyTo{dt}DamageTaken")]) { env.sum(ModKind::Base, &[&format!("EvasionAppliesTo{dt}DamageTaken")]) } else { 0.0 };
-        let pct_es = if !env.flag(&[&format!("EnergyShieldDoesNotApplyTo{dt}DamageTaken")]) { env.sum(ModKind::Base, &[&format!("EnergyShieldAppliesTo{dt}DamageTaken")]) } else { 0.0 };
+        let pct_evasion = if !env.flag(&[DMG_EV_NO[i]]) { env.sum(ModKind::Base, &[DMG_EV_YES[i]]) } else { 0.0 };
+        let pct_es = if !env.flag(&[DMG_ES_NO[i]]) { env.sum(ModKind::Base, &[DMG_ES_YES[i]]) } else { 0.0 };
         if pct_evasion > 0.0 {
             applied += f64::max(evasion * pct_evasion / 100.0, 0.0);
         }
@@ -575,20 +733,21 @@ pub(super) fn compute_hit_mitigation(
             applied += f64::max(energy_shield * pct_es / 100.0, 0.0);
         }
         let res_mult = 1.0 - (if resist > 0.0 { f64::max(resist - pen, 0.0) } else { resist }) / 100.0;
-        let mut flat = env.sum(ModKind::Base, &["DamageTaken", &format!("{dt}DamageTaken"), "DamageTakenWhenHit", &format!("{dt}DamageTakenWhenHit")]);
+        let mut flat = env.sum(ModKind::Base, DMG_TAKEN_FLAT_QUAD[i]);
         match cat {
-            "Melee" | "Projectile" => flat += env.sum(ModKind::Base, &["DamageTakenFromAttacks", &format!("{dt}DamageTakenFromAttacks"), &format!("{dt}DamageTakenFrom{cat}Attacks")]),
-            "Spell" | "SpellProjectile" => flat += env.sum(ModKind::Base, &["DamageTakenFromSpells", &format!("{dt}DamageTakenFromSpells"), &format!("{dt}DamageTakenFromSpellProjectiles")]),
+            "Melee" => flat += env.sum(ModKind::Base, DMG_FROM_MELEE_TRIPLE[i]),
+            "Projectile" => flat += env.sum(ModKind::Base, DMG_FROM_PROJ_TRIPLE[i]),
+            "Spell" | "SpellProjectile" => flat += env.sum(ModKind::Base, DMG_FROM_SPL_TRIPLE[i]),
             "Average" => {
-                flat += env.sum(ModKind::Base, &["DamageTakenFromAttacks", &format!("{dt}DamageTakenFromAttacks")]) / 2.0
-                    + env.sum(ModKind::Base, &[&format!("{dt}DamageTakenFromProjectileAttacks")]) / 4.0
-                    + env.sum(ModKind::Base, &["DamageTakenFromSpells", &format!("{dt}DamageTakenFromSpells")]) / 2.0
-                    + env.sum(ModKind::Base, &["DamageTakenFromSpellProjectiles", &format!("{dt}DamageTakenFromSpellProjectiles")]) / 4.0
+                flat += env.sum(ModKind::Base, DMG_FROM_ATK_PAIR[i]) / 2.0
+                    + env.sum(ModKind::Base, &[DMG_FROM_PROJ_ATK[i]]) / 4.0
+                    + env.sum(ModKind::Base, DMG_FROM_SPL_PAIR[i]) / 2.0
+                    + env.sum(ModKind::Base, DMG_FROM_SPL_PROJ_PAIR[i]) / 4.0
             }
             _ => {}
         }
-        env.out(&format!("{dt}takenFlat"), flat);
-        let dr_max = o(env, &format!("{dt}DamageReductionMax"));
+        env.out(DMG_TAKEN_FLAT[i], flat);
+        let dr_max = o(env, DMG_DR_MAX[i]);
         if applied > 0.0 {
             armour_reduct = f64::min(dr_max, armour_reduction(applied, damage, misc.armour_ratio));
             if impale > 0.0 {
@@ -597,7 +756,7 @@ pub(super) fn compute_hit_mitigation(
         }
         let total_reduct = f64::min(dr_max, armour_reduct + reduction);
         let reduct_mult = 1.0 - f64::max(f64::min(dr_max, total_reduct - overwhelm), 0.0) / 100.0;
-        env.out(&format!("{dt}DamageReduction"), 100.0 - reduct_mult * 100.0);
+        env.out(DMG_DR[i], 100.0 - reduct_mult * 100.0);
         if impale > 0.0 {
             impale = impale * res_mult * (1.0 - f64::max(f64::min(dr_max, f64::min(dr_max, impale_armour_reduct + reduction) - overwhelm), 0.0) / 100.0);
             impale = impale * enemy_impale_chance / 100.0 * 5.0 * taken_reflect[i];
@@ -605,21 +764,21 @@ pub(super) fn compute_hit_mitigation(
         let supp_chance = o(env, "EffectiveSpellSuppressionChance");
         let supp_effect = o(env, "SpellSuppressionEffect");
         let (taken_mult, supp_mult) = match cat {
-            "Melee" | "Projectile" => (o(env, &format!("{dt}AttackTakenHitMult")), 1.0),
-            "Spell" | "SpellProjectile" => (o(env, &format!("{dt}SpellTakenHitMult")), if supp_chance == 100.0 { 1.0 - supp_effect / 100.0 } else { 1.0 }),
-            "Average" => ((o(env, &format!("{dt}SpellTakenHitMult")) + o(env, &format!("{dt}AttackTakenHitMult"))) / 2.0, if supp_chance == 100.0 { 1.0 - supp_effect / 100.0 / 2.0 } else { 1.0 }),
-            _ => (o(env, &format!("{dt}TakenHitMult")), 1.0),
+            "Melee" | "Projectile" => (o(env, DMG_ATK_TAKEN_HIT_MULT[i]), 1.0),
+            "Spell" | "SpellProjectile" => (o(env, DMG_SPL_TAKEN_HIT_MULT[i]), if supp_chance == 100.0 { 1.0 - supp_effect / 100.0 } else { 1.0 }),
+            "Average" => ((o(env, DMG_SPL_TAKEN_HIT_MULT[i]) + o(env, DMG_ATK_TAKEN_HIT_MULT[i])) / 2.0, if supp_chance == 100.0 { 1.0 - supp_effect / 100.0 / 2.0 } else { 1.0 }),
+            _ => (o(env, DMG_TAKEN_HIT_MULT[i]), 1.0),
         };
         let deflect_multi = if o(env, "DeflectChance") == 100.0 { 1.0 - o(env, "DeflectEffect") / 100.0 } else { 1.0 };
-        env.out(&format!("{dt}EffectiveAppliedArmour"), applied);
-        env.out(&format!("{dt}ResistTakenHitMulti"), res_mult);
+        env.out(DMG_EFF_APPLIED_ARMOUR[i], applied);
+        env.out(DMG_RESIST_TAKEN_MULT[i], res_mult);
         let after = taken_mult * supp_mult * deflect_multi;
-        env.out(&format!("{dt}AfterReductionTakenHitMulti"), after);
+        env.out(DMG_AFTER_REDUCT_MULT[i], after);
         let base_mult = res_mult * reduct_mult;
-        env.out(&format!("{dt}BaseTakenHitMult"), base_mult * after);
+        env.out(DMG_BASE_TAKEN_MULT[i], base_mult * after);
         taken_hit[i] = f64::max(damage * base_mult + flat, 0.0) * after + impale;
-        env.out(&format!("{dt}TakenHit"), taken_hit[i]);
-        env.out(&format!("{dt}TakenHitMult"), if damage > 0.0 { taken_hit[i] / damage } else { 0.0 });
+        env.out(DMG_TAKEN_HIT[i], taken_hit[i]);
+        env.out(DMG_TAKEN_HIT_MULT[i], if damage > 0.0 { taken_hit[i] / damage } else { 0.0 });
         total_taken_hit += taken_hit[i];
         tc.taken_flat[i] = flat;
         tc.effective_applied_armour[i] = applied;

@@ -129,7 +129,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
     let q0 = QueryConfig::new();
     let attr = |n: &str| round0(player.val(&q0, n)).max(0.0);
     let attrs = Attributes { str: attr("Str"), dex: attr("Dex"), int: attr("Int") };
-    let groups = plan_groups(cat, doc, eq, &mut diags);
+    let mut groups = plan_groups(cat, doc, eq, &mut diags);
     let n = groups.len();
     let main_group = (opts.main_socket_group.unwrap_or(doc.selection.main_socket_group) as usize).clamp(1, n.max(1));
 
@@ -143,7 +143,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
 
     // Skill slots and lineage counts (`UpdateGlobalGemCountAssignments`).
     let mut group_count = 0u32;
-    let mut gem_counts: BTreeMap<String, (u32, bool, Vec<usize>)> = BTreeMap::new();
+    let mut lineage_counts: BTreeMap<&str, (u32, Vec<usize>)> = BTreeMap::new();
     for g in groups.iter().filter(|g| g.enabled) {
         let mut counted: Option<bool> = None;
         for gp in &g.gems {
@@ -153,10 +153,11 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
                 }
             }
             if let (Some(gem), true) = (gp.gem, gp.enabled) {
-                let lineage = cat.effect(&gem.granted_effect_id).is_some_and(|e| e.support && e.is_lineage);
-                let e = gem_counts.entry(gem.name.clone()).or_insert((0, lineage, Vec::new()));
-                e.0 += 1;
-                e.2.push(g.index);
+                if cat.effect(&gem.granted_effect_id).is_some_and(|e| e.support && e.is_lineage) {
+                    let e = lineage_counts.entry(gem.name.as_str()).or_insert((0, Vec::new()));
+                    e.0 += 1;
+                    e.1.push(g.index);
+                }
             }
         }
         if counted == Some(true) {
@@ -167,13 +168,15 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
     if group_count as f64 > slots {
         diags.push(Diagnostic::warning("skill.skill_slots_exceeded", CAP06, "skills", format!("{group_count} gem groups exceed {slots} skill slots")));
     }
-    let max_lineage = player.sum(ModKind::Base, &q0, &["MaxLineageCount"]);
-    for (name, (count, lineage, gs)) in &gem_counts {
-        if *lineage && *count as f64 > max_lineage {
-            diags.push(
-                Diagnostic::warning("skill.lineage_limit", CAP06, name, format!("lineage support {name} is socketed {count} times (limit {max_lineage})"))
-                    .with_data(serde_json::json!({"count": count, "limit": max_lineage, "groups": gs})),
-            );
+    if !lineage_counts.is_empty() {
+        let max_lineage = player.sum(ModKind::Base, &q0, &["MaxLineageCount"]);
+        for (name, (count, gs)) in &lineage_counts {
+            if *count as f64 > max_lineage {
+                diags.push(
+                    Diagnostic::warning("skill.lineage_limit", CAP06, *name, format!("lineage support {name} is socketed {count} times (limit {max_lineage})"))
+                        .with_data(serde_json::json!({"count": count, "limit": max_lineage, "groups": gs})),
+                );
+            }
         }
     }
 
@@ -181,15 +184,14 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
     let mut drafts: Vec<Draft<'a>> = Vec::new();
     let mut requirements = Vec::new();
     let mut support_sockets = [0.0_f64; 3];
-    for g in &groups {
+    for g in &mut groups {
         if !(g.index == main_group || g.enabled) {
             continue;
         }
         let using_set = g.binding.using_set(item_set_second);
-        let slot_name = g.slot.as_deref().map(|s| s.trim_end_matches(" Swap").to_string());
-        let props = gem_property_list(player, slot_name.as_deref(), "GemProperty");
-        let mut gems = g.gems.clone();
-        if let Some(f) = gems.first_mut() {
+        let slot_name = g.slot.as_deref().map(|s| s.trim_end_matches(" Swap"));
+        let props = gem_property_list(player, slot_name, "GemProperty");
+        if let Some(f) = g.gems.first_mut() {
             if let (true, Some(sl), Some(gem), Some(e)) = (f.from_item, f.source_level, f.gem, f.primary(cat)) {
                 if using_set == env_set {
                     f.level = granted_skill_level(e, gem, sl, char_level, Some(attrs));
@@ -200,7 +202,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
         let mut superseded: Vec<SupportInstance> = Vec::new();
         if g.source_item.is_none() {
             let mut cfg = QueryConfig::new();
-            cfg.slot_name = slot_name.as_deref();
+            cfg.slot_name = slot_name;
             for v in player.list(&cfg, &["ExtraSupport"]) {
                 let ModValue::List(ListPayload::Custom(t)) = &v else { continue };
                 let Some(id) = t.get("skillId").and_then(Lit::as_str) else { continue };
@@ -223,7 +225,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
                 }
             }
         }
-        for (k, gp) in gems.iter().enumerate() {
+        for (k, gp) in g.gems.iter().enumerate() {
             if !gp.enabled {
                 continue;
             }
@@ -261,7 +263,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
             }
         }
         let mut produced = false;
-        for (k, gp) in gems.iter().enumerate() {
+        for (k, gp) in g.gems.iter().enumerate() {
             if !gp.enabled || gp.effects.is_empty() {
                 continue;
             }
@@ -324,8 +326,8 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
                     melee: gem.tags.iter().any(|t| t == "melee"),
                     support_gems: false,
                 };
-                let unmet: Vec<&str> = [("Str", row.str, attrs.str), ("Dex", row.dex, attrs.dex), ("Int", row.int, attrs.int)].iter().filter(|(_, need, have)| need > have).map(|(n, _, _)| *n).collect();
-                if !unmet.is_empty() || req > char_level {
+                if row.str > attrs.str || row.dex > attrs.dex || row.int > attrs.int || req > char_level {
+                    let unmet: Vec<&str> = [("Str", row.str, attrs.str), ("Dex", row.dex, attrs.dex), ("Int", row.int, attrs.int)].iter().filter(|(_, need, have)| need > have).map(|(n, _, _)| *n).collect();
                     diags.push(
                         Diagnostic::warning("skill.gem_requirement_unmet", CAP06, &gem.name, format!("requirements not met (level {req}, Str {}, Dex {}, Int {})", row.str, row.dex, row.int))
                             .with_data(serde_json::json!({"group": g.index, "gem": k + 1, "unmet": unmet, "level": req})),

@@ -7,6 +7,7 @@ use pob2_mods::{Lit, Mod, ModKind};
 use super::init::{mult, sourced};
 use super::{ActorWeapons, Env};
 use crate::constants::GameData;
+use crate::stat_keys::with_concat;
 use crate::CAP08;
 
 // @spec CAP-08#6.2, CAP-08#6.9
@@ -38,22 +39,20 @@ pub fn calculate_attributes(env: &mut Env<'_>) {
 
 /// `calcBuffRadius(actor, key)` for `Presence` / `Surrounded`.
 // @spec CAP-08#6.2
-fn calc_buff_radius(env: &mut Env<'_>, key: &str) {
-    let radius_key = format!("{key}Radius");
-    let area_key = format!("{key}Area");
-    let base = env.sum(ModKind::Base, &[&radius_key]);
-    let inc = env.sum(ModKind::Inc, &[&radius_key]);
-    let more = env.more(&[&radius_key]);
-    let scaled_radius = env.override_num(&[&radius_key]).unwrap_or(base * (1.0 + inc / 100.0) * more);
+fn calc_buff_radius(env: &mut Env<'_>, radius_key: &str, area_key: &str, metres_key: &str, mod_key: &str) {
+    let base = env.sum(ModKind::Base, &[radius_key]);
+    let inc = env.sum(ModKind::Inc, &[radius_key]);
+    let more = env.more(&[radius_key]);
+    let scaled_radius = env.override_num(&[radius_key]).unwrap_or(base * (1.0 + inc / 100.0) * more);
     let base_area = std::f64::consts::PI * (scaled_radius * scaled_radius);
-    let inc_area = env.sum(ModKind::Inc, &[&area_key]);
-    let more_area = env.more(&[&area_key]);
-    let scaled_area = env.override_num(&[&area_key]).unwrap_or(base_area * (1.0 + inc_area / 100.0) * more_area);
+    let inc_area = env.sum(ModKind::Inc, &[area_key]);
+    let more_area = env.more(&[area_key]);
+    let scaled_area = env.override_num(&[area_key]).unwrap_or(base_area * (1.0 + inc_area / 100.0) * more_area);
     let final_radius = libm::floor(libm::sqrt(scaled_area / std::f64::consts::PI));
-    env.out(&radius_key, final_radius);
-    env.out(&format!("{radius_key}Metres"), final_radius / 10.0);
+    env.out(radius_key, final_radius);
+    env.out(metres_key, final_radius / 10.0);
     if scaled_radius / base != 1.0 {
-        env.out(&format!("{key}Mod"), scaled_radius / base);
+        env.out(mod_key, scaled_radius / base);
     }
 }
 
@@ -148,9 +147,14 @@ fn item_weapon_conditions(env: &Env<'_>) -> (Vec<(&'static str, bool)>, Vec<Stri
             set.push(("UsingMartialWeapon", true));
         }
     }
-    for slot in ["Helmet", "Body Armour", "Gloves", "Boots"] {
+    for (slot, cond) in [
+        ("Helmet", "UsingHelmet"),
+        ("Body Armour", "UsingBody Armour"),
+        ("Gloves", "UsingGloves"),
+        ("Boots", "UsingBoots"),
+    ] {
         if env.item(slot).is_some() {
-            owned.push(format!("Using{slot}"));
+            set.push((cond, true));
         }
     }
     let wd2 = w2.and_then(|s| s.item.weapon_data.as_ref());
@@ -209,8 +213,8 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
             if ms.bear {
                 c.set_condition("Shapeshifted", true);
                 c.set_condition("BearForm", true);
-                for t in ["Fire", "Cold", "Lightning"] {
-                    c.add_mod(sourced(Mod::num(&format!("ArmourAppliesTo{t}DamageTaken"), ModKind::Base, 30.0), "Bear Form"));
+                for stat in ["ArmourAppliesToFireDamageTaken", "ArmourAppliesToColdDamageTaken", "ArmourAppliesToLightningDamageTaken"] {
+                    c.add_mod(sourced(Mod::num(stat, ModKind::Base, 30.0), "Bear Form"));
                 }
                 c.add_mod(sourced(Mod::num("Armour", ModKind::Base, 10.0).tag(mult("Level", &[("base", Lit::Num(10.0))])), "Bear Form"));
             }
@@ -285,12 +289,15 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
         }
     }
     if env.mode_effective {
-        for (i, elem) in ["Fire", "Cold", "Lightning"].into_iter().enumerate() {
-            let chance = format!("{elem}ExposureChance");
-            if env.sum(ModKind::Base, &[&chance]) > 0.0 || env.player.has_mod(ModKind::Flag, &env.q(), &["InflictExposure"]) || env.skill_exposure[i] {
-                let c = format!("CanApply{elem}Exposure");
-                env.player.set_condition(&c, true);
-                env.new_mod(Mod::flag(&format!("Condition:{c}")), "Exposure");
+        const EXPOSURE_KEYS: [(&str, &str, &str); 3] = [
+            ("FireExposureChance", "CanApplyFireExposure", "Condition:CanApplyFireExposure"),
+            ("ColdExposureChance", "CanApplyColdExposure", "Condition:CanApplyColdExposure"),
+            ("LightningExposureChance", "CanApplyLightningExposure", "Condition:CanApplyLightningExposure"),
+        ];
+        for (i, (chance, cond_name, cond_mod)) in EXPOSURE_KEYS.into_iter().enumerate() {
+            if env.sum(ModKind::Base, &[chance]) > 0.0 || env.player.has_mod(ModKind::Flag, &env.q(), &["InflictExposure"]) || env.skill_exposure[i] {
+                env.player.set_condition(cond_name, true);
+                env.new_mod(Mod::flag(cond_mod), "Exposure");
             }
         }
     }
@@ -318,8 +325,8 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
             env.new_mod(Mod::num("Mana", ModKind::Base, i * 2.0 * m), "Intelligence");
         }
     }
-    calc_buff_radius(env, "Presence");
-    calc_buff_radius(env, "Surrounded");
+    calc_buff_radius(env, "PresenceRadius", "PresenceArea", "PresenceRadiusMetres", "PresenceMod");
+    calc_buff_radius(env, "SurroundedRadius", "SurroundedArea", "SurroundedRadiusMetres", "SurroundedMod");
     let distance = f64::max(env.sum(ModKind::Base, &["Multiplier:enemyDistance"]), 0.0);
     let minimum = f64::max(env.sum(ModKind::Base, &["SurroundedMinimum"]), 1.0);
     let in_presence = env.output.num("PresenceRadius") >= distance;
@@ -347,7 +354,7 @@ pub fn requirements(env: &mut Env<'_>) {
     let str_melee = env.flag(&["StrengthSatisfiesMeleeWeaponsAndSkills"]);
     let rows = env.equipment.requirements.clone();
     let gem_rows = env.skill_requirements.clone();
-    for attr in ["Str", "Dex", "Int"] {
+    for (attr, req_key) in [("Str", "ReqStr"), ("Dex", "ReqDex"), ("Int", "ReqInt")] {
         let pick = |s: f64, d: f64, i: f64| match attr {
             "Str" => s,
             "Dex" => d,
@@ -363,7 +370,7 @@ pub fn requirements(env: &mut Env<'_>) {
             let slot = env.item(&r.slot);
             let is_weapon = slot.is_some_and(|s| s.item.is_weapon());
             let req = libm::floor(raw * if is_weapon { weapon_mult } else { item_mult });
-            env.out(&format!("{attr}RequirementsOn{}", r.slot), req);
+            with_concat(&[attr, "RequirementsOn", &r.slot], |k| env.out(k, req));
             let melee = is_weapon && slot.and_then(|s| s.item.weapon_data.as_ref()).and_then(|w| env.game.weapon_types.get(&w.weapon_type)).is_some_and(|i| i.melee);
             let cmp = if str_melee && melee && attr != "Str" { f64::max(best, env.output.num("Str")) } else { best };
             if req > cmp {
@@ -388,9 +395,8 @@ pub fn requirements(env: &mut Env<'_>) {
         if ignore {
             best = 0.0;
         }
-        let key = format!("Req{attr}");
-        if best > env.output.num(&key) {
-            env.out(&key, best);
+        if best > env.output.num(req_key) {
+            env.out(req_key, best);
             let have = if highest_flag && best_source.as_deref().is_some_and(|n| gem_rows.iter().any(|r| !r.support_gems && r.name == n)) { highest } else { env.output.num(attr) };
             if best > have {
                 let source = best_source.unwrap_or_default();

@@ -118,11 +118,15 @@ pub(super) fn flask_outputs(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["FlaskEffect"]);
     let gen = env.sum(ModKind::Base, &["FlaskChargesGenerated"]);
-    let per_type: Vec<(String, f64)> = ["Life", "Mana", "Utility"].iter().map(|t| (format!("{t}FlaskChargeGen"), gen + env.sum(ModKind::Base, &[&format!("{t}FlaskChargesGenerated")]))).collect();
+    let per_type: [(&str, f64); 3] = [
+        ("LifeFlaskChargeGen", gen + env.sum(ModKind::Base, &["LifeFlaskChargesGenerated"])),
+        ("ManaFlaskChargeGen", gen + env.sum(ModKind::Base, &["ManaFlaskChargesGenerated"])),
+        ("UtilityFlaskChargeGen", gen + env.sum(ModKind::Base, &["UtilityFlaskChargesGenerated"])),
+    ];
     env.out("FlaskEffect", effect_inc);
     env.out("FlaskChargeGen", gen);
     for (k, v) in per_type {
-        env.out(&k, v);
+        env.out(k, v);
     }
 }
 
@@ -223,18 +227,18 @@ pub fn charges(env: &mut Env<'_>) {
     let pos = |v: f64| f64::max(v, 0.0);
     let sum = |env: &Env<'_>, n: &str| env.sum(ModKind::Base, &[n]);
     let charge_duration = sum(env, "ChargeDuration");
-    let duration = |env: &Env<'_>, kind: &str| libm::floor(charge_duration * env.calc_mod(&[&format!("{kind}ChargesDuration"), "ChargeDuration"]));
+    let duration = |env: &Env<'_>, dur_key: &str| libm::floor(charge_duration * env.calc_mod(&[dur_key, "ChargeDuration"]));
     let mut power_min = pos(sum(env, "PowerChargesMin"));
     let power_max = env.override_num(&["PowerChargesMax"]).unwrap_or_else(|| pos(sum(env, "PowerChargesMax")));
-    let power_duration = duration(env, "Power");
+    let power_duration = duration(env, "PowerChargesDuration");
     let frenzy_link = env.flag(&["MaximumFrenzyChargesIsMaximumPowerCharges"]);
     let mut frenzy_min = pos(sum(env, "FrenzyChargesMin"));
     let frenzy_max = env.override_num(&["FrenzyChargesMax"]).unwrap_or_else(|| pos(if frenzy_link { power_max } else { sum(env, "FrenzyChargesMax") }));
-    let frenzy_duration = duration(env, "Frenzy");
+    let frenzy_duration = duration(env, "FrenzyChargesDuration");
     let endurance_link = env.flag(&["MaximumEnduranceChargesIsMaximumFrenzyCharges"]);
     let mut endurance_min = pos(sum(env, "EnduranceChargesMin"));
     let endurance_max = pos(env.override_num(&["EnduranceChargesMax"]).unwrap_or_else(|| if endurance_link { frenzy_max } else { sum(env, "EnduranceChargesMax") }));
-    let endurance_duration = duration(env, "Endurance");
+    let endurance_duration = duration(env, "EnduranceChargesDuration");
     let f = |env: &Env<'_>, n: &str| env.flag(&[n]);
     let brutal_min = pos(if f(env, "MinimumEnduranceChargesEqualsMinimumBrutalCharges") { if f(env, "MinimumEnduranceChargesIsMaximumEnduranceCharges") { endurance_max } else { endurance_min } } else { 0.0 });
     let brutal_max = pos(if f(env, "MaximumEnduranceChargesEqualsMaximumBrutalCharges") { endurance_max } else { 0.0 });
@@ -242,8 +246,12 @@ pub fn charges(env: &mut Env<'_>) {
     let absorption_max = pos(if f(env, "MaximumPowerChargesEqualsMaximumAbsorptionCharges") { power_max } else { 0.0 });
     let affliction_min = pos(if f(env, "MinimumFrenzyChargesEqualsMinimumAfflictionCharges") { if f(env, "MinimumFrenzyChargesIsMaximumFrenzyCharges") { frenzy_max } else { frenzy_min } } else { 0.0 });
     let affliction_max = pos(if f(env, "MaximumFrenzyChargesEqualsMaximumAfflictionCharges") { frenzy_max } else { 0.0 });
-    let alt_max: Vec<(&str, f64)> = ["Siphoning", "Challenger", "Blitz", "Inspiration", "Blood", "Spirit"].iter().map(|k| (*k, pos(sum(env, &format!("{k}ChargesMax"))))).collect();
-    let alt = |k: &str| alt_max.iter().find(|(n, _)| *n == k).map_or(0.0, |x| x.1);
+    let siphoning_max = pos(sum(env, "SiphoningChargesMax"));
+    let challenger_max = pos(sum(env, "ChallengerChargesMax"));
+    let blitz_max = pos(sum(env, "BlitzChargesMax"));
+    let inspiration_max = pos(sum(env, "InspirationChargesMax"));
+    let blood_max = pos(sum(env, "BloodChargesMax"));
+    let spirit_max = pos(sum(env, "SpiritChargesMax"));
     let crab_max = pos(sum(env, "CrabBarriersMax"));
     if f(env, "MinimumFrenzyChargesIsMaximumFrenzyCharges") {
         frenzy_min = frenzy_max;
@@ -255,8 +263,8 @@ pub fn charges(env: &mut Env<'_>) {
         power_min = power_max;
     }
     // Active counts.
-    let used = |env: &Env<'_>, kind: &str, max: f64| if env.flag(&[&format!("Condition:Use{kind}Charges")]) { env.override_num(&[&format!("{kind}Charges")]).unwrap_or(max) } else { 0.0 };
-    let (mut power, mut absorption) = (used(env, "Power", power_max), 0.0);
+    let used = |env: &Env<'_>, cond_key: &str, count_key: &str, max: f64| if env.flag(&[cond_key]) { env.override_num(&[count_key]).unwrap_or(max) } else { 0.0 };
+    let (mut power, mut absorption) = (used(env, "Condition:UsePowerCharges", "PowerCharges", power_max), 0.0);
     if f(env, "PowerChargesConvertToAbsorptionCharges") {
         absorption = f64::max(power, f64::min(absorption_max, absorption_min));
         power = 0.0;
@@ -266,7 +274,7 @@ pub fn charges(env: &mut Env<'_>) {
     let removable_power = pos(power - power_min);
     let extra_consumable = if removable_power > 0.0 { sum(env, "Multiplier:ExtraConsumablePowerCharges") } else { 0.0 };
     let removable_power = removable_power + extra_consumable;
-    let (mut frenzy, mut affliction) = (used(env, "Frenzy", frenzy_max), 0.0);
+    let (mut frenzy, mut affliction) = (used(env, "Condition:UseFrenzyCharges", "FrenzyCharges", frenzy_max), 0.0);
     if f(env, "FrenzyChargesConvertToAfflictionCharges") {
         affliction = f64::max(frenzy, f64::min(affliction_max, affliction_min));
         frenzy = 0.0;
@@ -274,7 +282,7 @@ pub fn charges(env: &mut Env<'_>) {
         frenzy = f64::max(frenzy, f64::min(frenzy_max, frenzy_min));
     }
     let removable_frenzy = pos(frenzy - frenzy_min);
-    let (mut endurance, mut brutal) = (used(env, "Endurance", endurance_max), 0.0);
+    let (mut endurance, mut brutal) = (used(env, "Condition:UseEnduranceCharges", "EnduranceCharges", endurance_max), 0.0);
     if f(env, "EnduranceChargesConvertToBrutalCharges") {
         brutal = f64::max(endurance, f64::min(brutal_max, brutal_min));
         endurance = 0.0;
@@ -283,14 +291,14 @@ pub fn charges(env: &mut Env<'_>) {
     }
     let removable_endurance = pos(endurance - endurance_min);
     let flagged = |env: &Env<'_>, flag: &str, kind: &str, max: f64| if env.flag(&[flag]) { env.override_num(&[kind]).unwrap_or(max) } else { 0.0 };
-    let siphoning = flagged(env, "UseSiphoningCharges", "SiphoningCharges", alt("Siphoning"));
-    let challenger = flagged(env, "UseChallengerCharges", "ChallengerCharges", alt("Challenger"));
-    let blitz = flagged(env, "UseBlitzCharges", "BlitzCharges", alt("Blitz"));
+    let siphoning = flagged(env, "UseSiphoningCharges", "SiphoningCharges", siphoning_max);
+    let challenger = flagged(env, "UseChallengerCharges", "ChallengerCharges", challenger_max);
+    let blitz = flagged(env, "UseBlitzCharges", "BlitzCharges", blitz_max);
     // `if actor == env.player`: a minion env (whose parent is the player) keeps 0.
-    let inspiration = if env.parent.is_none() { env.override_num(&["InspirationCharges"]).unwrap_or(alt("Inspiration")) } else { 0.0 };
+    let inspiration = if env.parent.is_none() { env.override_num(&["InspirationCharges"]).unwrap_or(inspiration_max) } else { 0.0 };
     let ghost = flagged(env, "UseGhostShrouds", "GhostShrouds", 3.0);
-    let blood = f64::min(env.override_num(&["BloodCharges"]).unwrap_or(alt("Blood")), alt("Blood"));
-    let spirit = f64::min(env.override_num(&["SpiritCharges"]).unwrap_or(0.0), alt("Spirit"));
+    let blood = f64::min(env.override_num(&["BloodCharges"]).unwrap_or(blood_max), blood_max);
+    let spirit = f64::min(env.override_num(&["SpiritCharges"]).unwrap_or(0.0), spirit_max);
     let crab = f64::min(env.override_num(&["CrabBarriers"]).unwrap_or(crab_max), crab_max);
     if f(env, "HaveMaximumPowerCharges") {
         power = power_max;
@@ -313,10 +321,10 @@ pub fn charges(env: &mut Env<'_>) {
         ("EnduranceChargesMin", endurance_min),
         ("EnduranceChargesMax", endurance_max),
         ("EnduranceChargesDuration", endurance_duration),
-        ("SiphoningChargesMax", alt("Siphoning")),
-        ("ChallengerChargesMax", alt("Challenger")),
-        ("BlitzChargesMax", alt("Blitz")),
-        ("InspirationChargesMax", alt("Inspiration")),
+        ("SiphoningChargesMax", siphoning_max),
+        ("ChallengerChargesMax", challenger_max),
+        ("BlitzChargesMax", blitz_max),
+        ("InspirationChargesMax", inspiration_max),
         ("CrabBarriersMax", crab_max),
         ("BrutalChargesMin", brutal_min),
         ("BrutalChargesMax", brutal_max),
@@ -324,8 +332,8 @@ pub fn charges(env: &mut Env<'_>) {
         ("AbsorptionChargesMax", absorption_max),
         ("AfflictionChargesMin", affliction_min),
         ("AfflictionChargesMax", affliction_max),
-        ("BloodChargesMax", alt("Blood")),
-        ("SpiritChargesMax", alt("Spirit")),
+        ("BloodChargesMax", blood_max),
+        ("SpiritChargesMax", spirit_max),
         ("PowerCharges", power),
         ("FrenzyCharges", frenzy),
         ("EnduranceCharges", endurance),

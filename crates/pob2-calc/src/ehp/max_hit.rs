@@ -4,8 +4,26 @@ use pob2_mods::round::round0;
 
 use super::mitigation::{armour_reduction_f, HitMitigationState};
 use super::pools::{reduce_pools_by_damage, PoolCtx, PoolLayerState};
-use super::{is_ele, Misc, DMG_TYPES};
+use super::{is_ele, Misc};
 use crate::perform::Env;
+
+const DMG_TOTAL_HIT_POOL: [&str; 5] = ["PhysicalTotalHitPool", "LightningTotalHitPool", "ColdTotalHitPool", "FireTotalHitPool", "ChaosTotalHitPool"];
+const DMG_TOTAL_POOL: [&str; 5] = ["PhysicalTotalPool", "LightningTotalPool", "ColdTotalPool", "FireTotalPool", "ChaosTotalPool"];
+const DMG_AEGIS: [&str; 5] = ["PhysicalAegis", "LightningAegis", "ColdAegis", "FireAegis", "ChaosAegis"];
+const DMG_AEGIS_DISPLAY: [&str; 5] = ["PhysicalAegisDisplay", "LightningAegisDisplay", "ColdAegisDisplay", "FireAegisDisplay", "ChaosAegisDisplay"];
+const DMG_TAKEN_FLAT: [&str; 5] = ["PhysicaltakenFlat", "LightningtakenFlat", "ColdtakenFlat", "FiretakenFlat", "ChaostakenFlat"];
+const DMG_EFF_APPLIED_ARMOUR: [&str; 5] = ["PhysicalEffectiveAppliedArmour", "LightningEffectiveAppliedArmour", "ColdEffectiveAppliedArmour", "FireEffectiveAppliedArmour", "ChaosEffectiveAppliedArmour"];
+const DMG_AFTER_REDUCT_MULT: [&str; 5] = ["PhysicalAfterReductionTakenHitMulti", "LightningAfterReductionTakenHitMulti", "ColdAfterReductionTakenHitMulti", "FireAfterReductionTakenHitMulti", "ChaosAfterReductionTakenHitMulti"];
+const DMG_RESIST_TAKEN_MULT: [&str; 5] = ["PhysicalResistTakenHitMulti", "LightningResistTakenHitMulti", "ColdResistTakenHitMulti", "FireResistTakenHitMulti", "ChaosResistTakenHitMulti"];
+const DMG_DR: [&str; 5] = ["PhysicalDamageReduction", "LightningDamageReduction", "ColdDamageReduction", "FireDamageReduction", "ChaosDamageReduction"];
+const DMG_DR_MAX: [&str; 5] = ["PhysicalDamageReductionMax", "LightningDamageReductionMax", "ColdDamageReductionMax", "FireDamageReductionMax", "ChaosDamageReductionMax"];
+const DMG_BASE_DR: [&str; 5] = ["BasePhysicalDamageReduction", "BaseLightningDamageReduction", "BaseColdDamageReduction", "BaseFireDamageReduction", "BaseChaosDamageReduction"];
+const DMG_BASE_DR_WHEN_HIT: [&str; 5] = ["BasePhysicalDamageReductionWhenHit", "BaseLightningDamageReductionWhenHit", "BaseColdDamageReductionWhenHit", "BaseFireDamageReductionWhenHit", "BaseChaosDamageReductionWhenHit"];
+const DMG_SELF_IGN_BASE_DR: [&str; 5] = ["SelfIgnoreBasePhysicalDamageReduction", "SelfIgnoreBaseLightningDamageReduction", "SelfIgnoreBaseColdDamageReduction", "SelfIgnoreBaseFireDamageReduction", "SelfIgnoreBaseChaosDamageReduction"];
+const DMG_SELF_IGN_DR: [&str; 5] = ["SelfIgnorePhysicalDamageReduction", "SelfIgnoreLightningDamageReduction", "SelfIgnoreColdDamageReduction", "SelfIgnoreFireDamageReduction", "SelfIgnoreChaosDamageReduction"];
+const DMG_ENEMY_OVERWHELM: [&str; 5] = ["PhysicalEnemyOverwhelm", "LightningEnemyOverwhelm", "ColdEnemyOverwhelm", "FireEnemyOverwhelm", "ChaosEnemyOverwhelm"];
+const DMG_MAX_HIT: [&str; 5] = ["PhysicalMaximumHitTaken", "LightningMaximumHitTaken", "ColdMaximumHitTaken", "FireMaximumHitTaken", "ChaosMaximumHitTaken"];
+const DMG_DOT_EHP: [&str; 5] = ["PhysicalDotEHP", "LightningDotEHP", "ColdDotEHP", "FireDotEHP", "ChaosDotEHP"];
 
 /// Per-type facts `calcs.takenHitFromDamage` reads.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -67,13 +85,13 @@ pub(super) fn compute_max_hit_taken(
     let tc = &mut hit.tc;
 
     // Maximum hit taken.
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let key = format!("{dt}TotalHitPool");
-        let mut pool = o(env, &key);
+    for i in 0..5 {
+        let key = DMG_TOTAL_HIT_POOL[i];
+        let mut pool = o(env, key);
         if ward_bypass_zero {
             pool += o(env, "Ward");
         }
-        pool += f64::max(f64::max(o(env, &format!("{dt}Aegis")), shared_aegis), if is_ele(i) { o(env, &format!("{dt}AegisDisplay")) } else { 0.0 });
+        pool += f64::max(f64::max(o(env, DMG_AEGIS[i]), shared_aegis), if is_ele(i) { o(env, DMG_AEGIS_DISPLAY[i]) } else { 0.0 });
         // `output.sharedGuardAbsorbRate or 0 + …` parses as `sharedGuardAbsorbRate or (…)`.
         let guard_rate = shared_guard_rate;
         if guard_rate > 0.0 {
@@ -112,23 +130,23 @@ pub(super) fn compute_max_hit_taken(
         if env.output.get("AlliedEnergyShield").is_some_and(|v| v > 0.0) {
             pool = share(pool, o(env, "AlliedEnergyShield"), o(env, "SoulLinkMitigation"));
         }
-        env.out(&key, pool);
+        env.out(key, pool);
     }
     tc.vaal_arctic = o(env, "VaalArcticArmourMitigation");
     let mut max_hits = [0.0f64; 5];
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
+    for i in 0..5 {
         let mut part_min = f64::INFINITY;
         let mut smoothing = false;
-        for (j, cdt) in DMG_TYPES.iter().enumerate() {
+        for j in 0..5 {
             let convert = shift[i][j];
-            let flat = o(env, &format!("{cdt}takenFlat"));
+            let flat = o(env, DMG_TAKEN_FLAT[j]);
             if !(convert > 0.0 || flat != 0.0) {
                 continue;
             }
-            let applied = o(env, &format!("{cdt}EffectiveAppliedArmour"));
+            let applied = o(env, DMG_EFF_APPLIED_ARMOUR[j]);
             let dcm = convert / 100.0;
-            let total_hit_pool = o(env, &format!("{cdt}TotalHitPool"));
-            let total_taken_multi = o(env, &format!("{cdt}AfterReductionTakenHitMulti")) * (1.0 - o(env, "VaalArcticArmourMitigation"));
+            let total_hit_pool = o(env, DMG_TOTAL_HIT_POOL[j]);
+            let total_taken_multi = o(env, DMG_AFTER_REDUCT_MULT[j]) * (1.0 - tc.vaal_arctic);
             let hit_taken = if dcm <= 0.0 {
                 let without = f64::max(flat, 0.0) * total_taken_multi;
                 if without >= total_hit_pool {
@@ -137,16 +155,16 @@ pub(super) fn compute_max_hit_taken(
                     f64::INFINITY
                 }
             } else if applied == 0.0 && convert == 100.0 {
-                let dr_multi = o(env, &format!("{cdt}ResistTakenHitMulti")) * (1.0 - o(env, &format!("{cdt}DamageReduction")) / 100.0);
+                let dr_multi = o(env, DMG_RESIST_TAKEN_MULT[j]) * (1.0 - o(env, DMG_DR[j]) / 100.0);
                 f64::max(total_hit_pool / dcm / dr_multi - flat, 0.0) / total_taken_multi
             } else {
-                let trm = o(env, &format!("{cdt}ResistTakenHitMulti"));
-                let reduction = if env.flag(&[&format!("SelfIgnoreBase{cdt}DamageReduction")]) {
+                let trm = o(env, DMG_RESIST_TAKEN_MULT[j]);
+                let reduction = if env.flag(&[DMG_SELF_IGN_BASE_DR[j]]) {
                     0.0
                 } else {
-                    env.output.get(&format!("Base{cdt}DamageReductionWhenHit")).unwrap_or_else(|| o(env, &format!("Base{cdt}DamageReduction")))
+                    env.output.get(DMG_BASE_DR_WHEN_HIT[j]).unwrap_or_else(|| o(env, DMG_BASE_DR[j]))
                 };
-                let overwhelm = if env.flag(&[&format!("SelfIgnore{cdt}DamageReduction")]) { 0.0 } else { o(env, &format!("{cdt}EnemyOverwhelm")) };
+                let overwhelm = if env.flag(&[DMG_SELF_IGN_DR[j]]) { 0.0 } else { o(env, DMG_ENEMY_OVERWHELM[j]) };
                 let flat_dr = reduction / 100.0;
                 let omf = 1.0 - flat_dr + overwhelm / 100.0;
                 let hp = (total_hit_pool / total_taken_multi - flat) / (dcm * trm);
@@ -155,7 +173,7 @@ pub(super) fn compute_max_hit_taken(
                 let c = -hp * applied;
                 let raw = if a != 0.0 { (f64::sqrt(f64::max(b * b - 4.0 * a * c, 0.0)) - b) / (2.0 * a) } else { f64::INFINITY };
                 let no_dr = total_hit_pool / dcm / trm / total_taken_multi * (1.0 - flat * total_taken_multi / total_hit_pool);
-                let max_dr = no_dr / (1.0 - (o(env, &format!("{dt}DamageReductionMax")) - overwhelm) / 100.0);
+                let max_dr = no_dr / (1.0 - (o(env, DMG_DR_MAX[i]) - overwhelm) / 100.0);
                 smoothing = smoothing || convert != 100.0;
                 libm::floor(f64::max(f64::min(raw, max_dr), no_dr))
             };
@@ -174,7 +192,7 @@ pub(super) fn compute_max_hit_taken(
                 let mut ratio: f64 = 0.0;
                 for (k, p) in parts.iter().enumerate() {
                     if p.is_some() {
-                        let part_pool = o(env, &format!("{}TotalHitPool", DMG_TYPES[k]));
+                        let part_pool = o(env, DMG_TOTAL_HIT_POOL[k]);
                         if part_pool > 0.0 {
                             ratio = f64::max(ratio, (overkill + part_pool) / part_pool);
                         }
@@ -207,7 +225,7 @@ pub(super) fn compute_max_hit_taken(
             round0(part_min / enemy_mult)
         };
         max_hits[i] = final_max_hit;
-        env.out(&format!("{dt}MaximumHitTaken"), final_max_hit);
+        env.out(DMG_MAX_HIT[i], final_max_hit);
     }
     let (mut minimum, mut second) = (f64::INFINITY, f64::INFINITY);
     for v in max_hits {
@@ -221,8 +239,8 @@ pub(super) fn compute_max_hit_taken(
     env.out("SecondMinimalMaximumHitTaken", second);
 
     // Effective health pool vs DoTs.
-    for (i, dt) in DMG_TYPES.iter().enumerate() {
-        let v = o(env, &format!("{dt}TotalPool")) / taken_dot_mult[i];
-        env.out(&format!("{dt}DotEHP"), v);
+    for i in 0..5 {
+        let v = o(env, DMG_TOTAL_POOL[i]) / taken_dot_mult[i];
+        env.out(DMG_DOT_EHP[i], v);
     }
 }
