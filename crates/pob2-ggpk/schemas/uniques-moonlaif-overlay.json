@@ -1,0 +1,123 @@
+[
+  {
+    "name": "From Nothing",
+    "base": "Diamond",
+    "meta": [
+      ["Radius", "Small"]
+    ],
+    "implicits": 0,
+    "lines": [
+      "Passives in Radius of Ritual Cadence can be Allocated without being connected to your tree"
+    ]
+  },
+  {
+    "name": "Megalomaniac",
+    "base": "Diamond",
+    "meta": [],
+    "implicits": 0,
+    "lines": []
+  },
+  {
+    "name": "Heart of the Well",
+    "base": "Diamond",
+    "meta": [],
+    "implicits": 0,
+    "lines": []
+  },
+  {
+    "name": "Prism of Belief",
+    "base": "Diamond",
+    "meta": [],
+    "implicits": 0,
+    "lines": []
+  },
+  {
+    "name": "Kalandra's Touch",
+    "base": "Ring",
+    "meta": [],
+    "implicits": 0,
+    "lines": [
+      "Reflects opposite Ring"
+    ]
+  },
+  {
+    "name": "Ventor's Gamble",
+    "base": "Gold Ring",
+    "meta": [],
+    "implicits": 1,
+    "lines": [
+      "15% increased Rarity of Items found",
+      "+36 to maximum Life",
+      "+11 to Spirit",
+      "15% increased Rarity of Items found",
+      "+43% to Fire Resistance",
+      "+28% to Cold Resistance",
+      "+48% to Lightning Resistance"
+    ]
+  },
+  {
+    "name": "The Vertex",
+    "base": "Tribal Mask",
+    "meta": [],
+    "implicits": 0,
+    "lines": [
+      "Has no Attribute Requirements",
+      "113% increased Evasion and Energy Shield",
+      "+19% to Chaos Resistance",
+      "Equipment has no Attribute Requirements",
+      "+4 to Level of all Skills"
+    ]
+  },
+  {
+    "name": "Bones of Ullr",
+    "base": "Lattice Sandals",
+    "meta": [],
+    "implicits": 0,
+    "lines": [
+      "14% increased Movement Speed",
+      "35% increased Energy Shield",
+      "+24 to maximum Life",
+      "+39 to maximum Mana",
+      "34% increased Reservation Efficiency of Skills which create Undead Minions"
+    ]
+  },
+  {
+    "name": "Ingenuity",
+    "base": "Utility Belt",
+    "meta": [],
+    "implicits": 0,
+    "lines": []
+  },
+  {
+    "name": "Lavianga's Spirits",
+    "base": "Gargantuan Mana Flask",
+    "meta": [],
+    "implicits": 0,
+    "lines": [
+      "This Flask cannot be Used but applies its Effect constantly",
+      "70% reduced Amount Recovered"
+    ]
+  },
+  {
+    "name": "Nascent Hope",
+    "base": "Thawing Charm",
+    "meta": [],
+    "implicits": 1,
+    "lines": [
+      "Used when you become Frozen",
+      "25% Chance to gain a Charge when you kill an enemy",
+      "Energy Shield Recharge starts on use"
+    ]
+  },
+  {
+    "name": "Sanguis Heroum",
+    "base": "Staunching Charm",
+    "meta": [],
+    "implicits": 1,
+    "lines": [
+      "Used when you start Bleeding",
+      "Gains 0.15 Charges per Second",
+      "Creates Consecrated Ground on use"
+    ]
+  }
+]

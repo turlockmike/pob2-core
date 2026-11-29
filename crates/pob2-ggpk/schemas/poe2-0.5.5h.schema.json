@@ -1,0 +1,6247 @@
+{
+  "schema_version": 1,
+  "game_version": "0.5.5h",
+  "steam_build_id": "26744644",
+  "sentinel_hex": "bbbbbbbbbbbbbbbb",
+  "tables": {
+    "ActiveSkillType": {
+      "path": "data/balance/activeskilltype.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "FlagStat",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "ActiveSkillWeaponRequirement": {
+      "path": "data/balance/activeskillweaponrequirement.datc64",
+      "row_size": 60,
+      "columns": [
+        {
+          "name": "Name",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "WeaponClass",
+          "offset": 8,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "WieldableClasses"
+        },
+        {
+          "name": "String",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings"
+        },
+        {
+          "name": "Stat",
+          "offset": 44,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "ActiveSkills": {
+      "path": "data/balance/activeskills.datc64",
+      "row_size": 338,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "DisplayName",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Description",
+          "offset": 16,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ActionType",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ActionTypes"
+        },
+        {
+          "name": "Icon",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "TargetTypes",
+          "offset": 48,
+          "kind": "Enum",
+          "list": true,
+          "ref_to": "ActiveSkillTargetTypes"
+        },
+        {
+          "name": "SkillTypes",
+          "offset": 64,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "WebsiteDescription",
+          "offset": 80,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "WebsiteImage",
+          "offset": 88,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "HideOnWebsite",
+          "offset": 96,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "GrantedEffect",
+          "offset": 97,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SkillTotem",
+          "offset": 106,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ManuallyCast",
+          "offset": 110,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "SkillSpecificStat",
+          "offset": 111,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "GenericStat",
+          "offset": 127,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinionSkillTypes",
+          "offset": 143,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "isGem",
+          "offset": 160,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "SecondarySkillSpecificStat",
+          "offset": 161,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "SkillMine",
+          "offset": 177,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "TargetingBehaviours",
+          "offset": 181,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AlternateSkillTargetingBehaviours"
+        },
+        {
+          "name": "TotemAI",
+          "offset": 198,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "StatContextFlags",
+          "offset": 206,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "VirtualStatContextFlags"
+        },
+        {
+          "name": "ShapeShiftForm",
+          "offset": 225,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ShapeShiftForms"
+        },
+        {
+          "name": "Video",
+          "offset": 241,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Audio",
+          "offset": 249,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "CharacterAudioEvents"
+        },
+        {
+          "name": "CompanionAIScript",
+          "offset": 265,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SecondaryAudio",
+          "offset": 273,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "CharacterAudioEvents"
+        },
+        {
+          "name": "ShortDescription",
+          "offset": 290,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "StatDescriptionType",
+          "offset": 298,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "StatDescription",
+          "offset": 302,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "WeaponRestrictions",
+          "offset": 310,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ActiveSkillWeaponRequirement"
+        },
+        {
+          "name": "Targeting",
+          "offset": 326,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "AlternatePassiveAdditions": {
+      "path": "data/balance/alternatepassiveadditions.datc64",
+      "row_size": 88,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AlternateTreeVersionsKey",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AlternateTreeVersions"
+        },
+        {
+          "name": "SpawnWeight",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "StatsKeys",
+          "offset": 28,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat1",
+          "offset": 44,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat2",
+          "offset": 52,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat3",
+          "offset": 60,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "PassiveType",
+          "offset": 68,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "SpawnWeight",
+          "offset": 84,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "AlternatePassiveSkills": {
+      "path": "data/balance/alternatepassiveskills.datc64",
+      "row_size": 168,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AlternateTreeVersionsKey",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AlternateTreeVersions"
+        },
+        {
+          "name": "Name",
+          "offset": 24,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PassiveType",
+          "offset": 32,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "StatsKeys",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat1",
+          "offset": 64,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat2",
+          "offset": 72,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat3",
+          "offset": 80,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat4",
+          "offset": 88,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat5",
+          "offset": 96,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat6",
+          "offset": 104,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "SpawnWeight",
+          "offset": 112,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ConquerorIndex",
+          "offset": 116,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Random",
+          "offset": 120,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "FlavourText",
+          "offset": 128,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "DDSIcon",
+          "offset": 136,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AchievementItemsKeys",
+          "offset": 144,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "ConquerorVersion",
+          "offset": 160,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ConquerorSpawnWeight",
+          "offset": 164,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "ArmourTypes": {
+      "path": "data/balance/armourtypes.datc64",
+      "row_size": 40,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Armour",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Evasion",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "EnergyShield",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MovementPenalty",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Ward",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "Ascendancy": {
+      "path": "data/balance/ascendancy.datc64",
+      "row_size": 165,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Index",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Class",
+          "offset": 12,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Characters"
+        },
+        {
+          "name": "FlavourRect",
+          "offset": 28,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "FlavourColour",
+          "offset": 36,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 44,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Flavour",
+          "offset": 52,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Audio",
+          "offset": 60,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PassiveTreeImage",
+          "offset": 68,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "distanceTree",
+          "offset": 76,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "TreeRegionAngle",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BackgroundImage",
+          "offset": 84,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "isDisabled",
+          "offset": 92,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Replace",
+          "offset": 93,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "Ascendancy"
+        },
+        {
+          "name": "UIArt",
+          "offset": 101,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillTreeUIArt"
+        },
+        {
+          "name": "SelectSound",
+          "offset": 117,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "ConfirmDownSound",
+          "offset": 133,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "ConfirmUpSound",
+          "offset": 149,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        }
+      ]
+    },
+    "AscendancyPassiveSkillOverrides": {
+      "path": "data/balance/ascendancypassiveskilloverrides.datc64",
+      "row_size": 48,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Ascendancy"
+        },
+        {
+          "name": "OriginalNode",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        },
+        {
+          "name": "SwitchedNode",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "AttackSkillDamageScalingValues": {
+      "path": "data/balance/attackskilldamagescalingvalues.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AttackSkillDamageScalingType"
+        },
+        {
+          "name": "Level",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Multiplier",
+          "offset": 20,
+          "kind": "Float",
+          "list": false
+        }
+      ]
+    },
+    "AttributeRequirements": {
+      "path": "data/balance/attributerequirements.datc64",
+      "row_size": 28,
+      "columns": [
+        {
+          "name": "BaseType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "ReqStr",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ReqInt",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ReqDex",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "BaseItemTypes": {
+      "path": "data/balance/baseitemtypes.datc64",
+      "row_size": 360,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ItemClass",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "Width",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Height",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 32,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BaseType",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "DropLevel",
+          "offset": 48,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "FlavourTextKey",
+          "offset": 52,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "FlavourText"
+        },
+        {
+          "name": "ImplicitMods",
+          "offset": 68,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "SizeOnGround",
+          "offset": 84,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SoundEffect",
+          "offset": 88,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "Tags",
+          "offset": 104,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "ModDomain",
+          "offset": 120,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "ModDomains"
+        },
+        {
+          "name": "ItemVisualIdentityKey",
+          "offset": 124,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "HASH32",
+          "offset": 140,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "VendorRecipeAchievement",
+          "offset": 144,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "Inflection",
+          "offset": 160,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "EquipAchievement",
+          "offset": 168,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "IsCorrupted",
+          "offset": 184,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "IdentifyAchievement",
+          "offset": 185,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "IdentifyMagicAchievement",
+          "offset": 201,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "FragmentBaseItemTypesKey",
+          "offset": 217,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "UncutGemSoundEffect",
+          "offset": 226,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "Unmodifiable",
+          "offset": 259,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Achievement",
+          "offset": 260,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "ShopTag",
+          "offset": 276,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ShopTag"
+        }
+      ]
+    },
+    "BlightCraftingItems": {
+      "path": "data/balance/blightcraftingitems.datc64",
+      "row_size": 64,
+      "columns": [
+        {
+          "name": "Oil",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Tier",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Achievements",
+          "offset": 20,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "UseType",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "NameShort",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "MapMod",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        }
+      ]
+    },
+    "BlightCraftingRecipes": {
+      "path": "data/balance/blightcraftingrecipes.datc64",
+      "row_size": 40,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BlightCraftingResultsKey",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BlightCraftingResults"
+        },
+        {
+          "name": "Recipe",
+          "offset": 24,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "BlightCraftingItems"
+        }
+      ]
+    },
+    "BlightCraftingResults": {
+      "path": "data/balance/blightcraftingresults.datc64",
+      "row_size": 40,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ModsKey",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "PassiveSkillsKey",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "BuffDefinitions": {
+      "path": "data/balance/buffdefinitions.datc64",
+      "row_size": 351,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Description",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Invisible",
+          "offset": 16,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Removable",
+          "offset": 17,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 18,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 26,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "CancelOnDeath",
+          "offset": 42,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MergeMode",
+          "offset": 43,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "BuffMergeModes"
+        },
+        {
+          "name": "ShowCount",
+          "offset": 47,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MaxStat",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "CurrentStat",
+          "offset": 64,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Visual",
+          "offset": 85,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffVisuals"
+        },
+        {
+          "name": "BuffCategory",
+          "offset": 103,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Limit",
+          "offset": 111,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Implementation",
+          "offset": 116,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "isRecovery",
+          "offset": 124,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MinStat",
+          "offset": 126,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "UIStackMode",
+          "offset": 143,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "IsSkillBuff",
+          "offset": 148,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MultiPartAchievement",
+          "offset": 171,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MultiPartAchievements"
+        },
+        {
+          "name": "Stats2",
+          "offset": 188,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "GrantedFlags",
+          "offset": 204,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "GrantedStats",
+          "offset": 220,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ConditionStats",
+          "offset": 236,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stats3",
+          "offset": 296,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "PreloadGroup",
+          "offset": 332,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "PreloadGroups"
+        }
+      ]
+    },
+    "BuffTemplates": {
+      "path": "data/balance/bufftemplates.datc64",
+      "row_size": 139,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BuffDefinition",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffDefinitions"
+        },
+        {
+          "name": "StatValues",
+          "offset": 24,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AuraRadius",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Visual",
+          "offset": 76,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffVisuals"
+        },
+        {
+          "name": "Duration",
+          "offset": 92,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 97,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "BuildPlannerInventories": {
+      "path": "data/balance/buildplannerinventories.datc64",
+      "row_size": 16,
+      "columns": [
+        {
+          "name": "Inventory",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Inventories"
+        }
+      ]
+    },
+    "BuildPlannerSkillTrees": {
+      "path": "data/balance/buildplannerskilltrees.datc64",
+      "row_size": 16,
+      "columns": [
+        {
+          "name": "PassiveSkillTree",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillTrees"
+        }
+      ]
+    },
+    "CharacterShapeshiftBasicSkills": {
+      "path": "data/balance/charactershapeshiftbasicskills.datc64",
+      "row_size": 32,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ShapeShiftForms"
+        },
+        {
+          "name": "SkillGem",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SkillGems"
+        }
+      ]
+    },
+    "Characters": {
+      "path": "data/balance/characters.datc64",
+      "row_size": 640,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AnimatedObject",
+          "offset": 16,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ActorFile",
+          "offset": 24,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BaseMaxLife",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseMaxMana",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "WeaponSpeed",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinDamage",
+          "offset": 44,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaxDamage",
+          "offset": 48,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaxAttackDistance",
+          "offset": 52,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Icon",
+          "offset": 56,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "IntegerId",
+          "offset": 64,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseStrength",
+          "offset": 68,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseDexterity",
+          "offset": 72,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseIntelligence",
+          "offset": 76,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "StartingSkill",
+          "offset": 80,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffectsPerLevel"
+        },
+        {
+          "name": "Description",
+          "offset": 96,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "StartSkillGem",
+          "offset": 104,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "CharacterSize",
+          "offset": 144,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "IntroSoundFile",
+          "offset": 160,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "StartWeapons",
+          "offset": 168,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Gender",
+          "offset": 184,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "TraitDescription",
+          "offset": 192,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "LevelUpEffect",
+          "offset": 248,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MiscEffectPacks"
+        },
+        {
+          "name": "PassiveTreeImage",
+          "offset": 268,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AttrsAsId",
+          "offset": 284,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "LoginScreen",
+          "offset": 292,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PlayerCritter",
+          "offset": 300,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PlayerEffect",
+          "offset": 308,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AfterImage",
+          "offset": 316,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Mirage",
+          "offset": 324,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "CloneImmobile",
+          "offset": 340,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "ReplicateClone",
+          "offset": 356,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "LightningClone",
+          "offset": 372,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "SkillTreeBackground",
+          "offset": 396,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Clone",
+          "offset": 404,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "MirageWarrior",
+          "offset": 436,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "DoubleTwo",
+          "offset": 452,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "DarkExile",
+          "offset": 468,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "Attr",
+          "offset": 484,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AttrLowercase",
+          "offset": 492,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Script",
+          "offset": 500,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "GhostArmMtx",
+          "offset": 508,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MiscEffectPacks"
+        },
+        {
+          "name": "BaseClass",
+          "offset": 540,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "StartingPassive",
+          "offset": 548,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "StartingPassiveSkills"
+        },
+        {
+          "name": "BaseClass",
+          "offset": 564,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "CreationIcons",
+          "offset": 580,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "CharacterCreationIcons"
+        },
+        {
+          "name": "GemCuttingIcon",
+          "offset": 600,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Portrait",
+          "offset": 608,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "NPCPortraits"
+        }
+      ]
+    },
+    "ClassPassiveSkillOverrides": {
+      "path": "data/balance/classpassiveskilloverrides.datc64",
+      "row_size": 48,
+      "columns": [
+        {
+          "name": "Character",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Characters"
+        },
+        {
+          "name": "OriginalNode",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        },
+        {
+          "name": "SwitchedNode",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "ComponentCharges": {
+      "path": "data/balance/componentcharges.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "String",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Max",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PerUse",
+          "offset": 12,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaxCharges2",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PerCharge2",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "CostTypes": {
+      "path": "data/balance/costtypes.datc64",
+      "row_size": 37,
+      "columns": [
+        {
+          "name": "Resource",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stat",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ResourceString",
+          "offset": 24,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Divisor",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PerMinute",
+          "offset": 36,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "DefaultMonsterStats": {
+      "path": "data/balance/defaultmonsterstats.datc64",
+      "row_size": 88,
+      "columns": [
+        {
+          "name": "Level",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Damage",
+          "offset": 8,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "Evasion",
+          "offset": 12,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Accuracy",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MonsterLife",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "XP",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinionLife",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Armour",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ResistancePart",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinionDamage",
+          "offset": 40,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "EvasiveEvasion",
+          "offset": 44,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AilmentThreshold",
+          "offset": 48,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PoiseThreshold",
+          "offset": 52,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AltLife2",
+          "offset": 56,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "LeechResistance",
+          "offset": 60,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MoreElementalDamage",
+          "offset": 64,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MoreChaosDamage",
+          "offset": 68,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RareUniqueLeechResistance",
+          "offset": 72,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "UniqueMonsterDamageTakenFromMinions",
+          "offset": 76,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MoreDamageAgainstNonUnique",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "EffectivenessCostConstants": {
+      "path": "data/balance/effectivenesscostconstants.datc64",
+      "row_size": 12,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Value",
+          "offset": 8,
+          "kind": "Float",
+          "list": false
+        }
+      ]
+    },
+    "EssenceMods": {
+      "path": "data/balance/essencemods.datc64",
+      "row_size": 104,
+      "columns": [
+        {
+          "name": "Essence",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Essences"
+        },
+        {
+          "name": "TargetItemCategory",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "EssenceTargetItemCategories"
+        },
+        {
+          "name": "Mod1",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "Mod2",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "Text",
+          "offset": 64,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "OutcomeMods",
+          "offset": 72,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "OutcomeModWeights",
+          "offset": 88,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "Essences": {
+      "path": "data/balance/essences.datc64",
+      "row_size": 161,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "HASH32",
+          "offset": 16,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "DropLevel",
+          "offset": 20,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MonsterMod1",
+          "offset": 36,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "Weighting",
+          "offset": 52,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MonsterMod2",
+          "offset": 68,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "IsPerfect",
+          "offset": 84,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "GreaterVariant",
+          "offset": 85,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "Essences"
+        },
+        {
+          "name": "EssenceTier",
+          "offset": 93,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MapMod",
+          "offset": 97,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ReplacementType",
+          "offset": 145,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "EssenceReplacementType"
+        }
+      ]
+    },
+    "Expedition2Runes": {
+      "path": "data/balance/expedition2runes.datc64",
+      "row_size": 104,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ArchnemesisMod",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ArchnemesisMods"
+        },
+        {
+          "name": "ArchnemesisModPower",
+          "offset": 40,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ArchnemesisMods"
+        },
+        {
+          "name": "TomeArt",
+          "offset": 60,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "RemnantArt",
+          "offset": 68,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "HitEffect",
+          "offset": 76,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "EnemyArt",
+          "offset": 92,
+          "kind": "String",
+          "list": false
+        }
+      ],
+      "drift_note": "PoE2 0.5.5h shrank row_size 108->104 (-4 B across 34 rows); Id@0 unchanged."
+    },
+    "Flasks": {
+      "path": "data/balance/flasks.datc64",
+      "row_size": 80,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Name",
+          "offset": 16,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Type",
+          "offset": 24,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "FlaskType"
+        },
+        {
+          "name": "LifePerUse",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ManaPerUse",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RecoveryTime",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RecoveryTime2",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Buff",
+          "offset": 44,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffDefinitions"
+        },
+        {
+          "name": "UtilityBuffs",
+          "offset": 64,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "UtilityFlaskBuffs"
+        }
+      ]
+    },
+    "FlatPhysicalDamageValues": {
+      "path": "data/balance/flatphysicaldamagevalues.datc64",
+      "row_size": 28,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AttackSkillDamageScalingType"
+        },
+        {
+          "name": "Level",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinPhys",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaxPhys",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "GameConstants": {
+      "path": "data/balance/gameconstants.datc64",
+      "row_size": 16,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Value",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Divisor",
+          "offset": 12,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "GemEffects": {
+      "path": "data/balance/gemeffects.datc64",
+      "row_size": 142,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "GrantedEffect",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "Description",
+          "offset": 32,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SecondarySupportName",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Tags",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GemTags"
+        },
+        {
+          "name": "HungryLoopMod",
+          "offset": 64,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "ItemColor",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AdditionalGrantedEffects",
+          "offset": 100,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "SpiritGem",
+          "offset": 116,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "GrantedEffectDisplayOrder",
+          "offset": 118,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "GemTags": {
+      "path": "data/balance/gemtags.datc64",
+      "row_size": 64,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "LocalLevelStat",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "LocalQualityStat",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "GlobalSpellLevelStat",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "GenericBuffAuras": {
+      "path": "data/balance/genericbuffauras.datc64",
+      "row_size": 8,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "GrantedEffectQualityStats": {
+      "path": "data/balance/grantedeffectqualitystats.datc64",
+      "row_size": 144,
+      "columns": [
+        {
+          "name": "GrantedEffect",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "GrantedStats",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValues",
+          "offset": 32,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AddTypes",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "AddMinionTypes",
+          "offset": 64,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "StatSetIndex",
+          "offset": 80,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AltStats",
+          "offset": 96,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "AltStatValues",
+          "offset": 112,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AltStatSetIndex",
+          "offset": 128,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "GrantedEffectStatSets": {
+      "path": "data/balance/grantedeffectstatsets.datc64",
+      "row_size": 101,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "LabelType",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffectLabels"
+        },
+        {
+          "name": "ImplicitStats",
+          "offset": 24,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ConstantStats",
+          "offset": 40,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ConstantStatsValues",
+          "offset": 56,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "BaseEffectiveness",
+          "offset": 72,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "IncrementalEffectiveness",
+          "offset": 76,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "DamageIncrementalEffectiveness",
+          "offset": 80,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "RemoveStats",
+          "offset": 84,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "UseSetAttackMulti",
+          "offset": 100,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "GrantedEffectStatSetsPerLevel": {
+      "path": "data/balance/grantedeffectstatsetsperlevel.datc64",
+      "row_size": 185,
+      "columns": [
+        {
+          "name": "GrantedEffectStatSets",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffectStatSets"
+        },
+        {
+          "name": "GemLevel",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AttackCritChance",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "OffhandCritChance",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseResolvedValues",
+          "offset": 28,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "AdditionalStatsValues",
+          "offset": 44,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "GrantedEffect",
+          "offset": 60,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "AdditionalBooleanStats",
+          "offset": 81,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "FloatStats",
+          "offset": 97,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "InterpolationBases",
+          "offset": 113,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "EffectivenessCostConstants"
+        },
+        {
+          "name": "AdditionalStats",
+          "offset": 129,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatInterpolations",
+          "offset": 145,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "FloatStatsValues",
+          "offset": 161,
+          "kind": "Float",
+          "list": true
+        },
+        {
+          "name": "ActorLevel",
+          "offset": 177,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "BaseMultiplier",
+          "offset": 181,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "GrantedEffects": {
+      "path": "data/balance/grantedeffects.datc64",
+      "row_size": 297,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "IsSupport",
+          "offset": 8,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "SupportTypes",
+          "offset": 9,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "SupportGemLetter",
+          "offset": 25,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AddTypes",
+          "offset": 33,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "ExcludeTypes",
+          "offset": 49,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "SupportGemsOnly",
+          "offset": 65,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Hash32",
+          "offset": 66,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "CannotBeSupported",
+          "offset": 70,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "LifeLeech?",
+          "offset": 71,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CastTime",
+          "offset": 75,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ActiveSkill",
+          "offset": 79,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ActiveSkills"
+        },
+        {
+          "name": "IgnoreMinionTypes",
+          "offset": 95,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CooldownNotRecoverDuringActive",
+          "offset": 96,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "AddMinionTypes",
+          "offset": 97,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ActiveSkillType"
+        },
+        {
+          "name": "Animation",
+          "offset": 113,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Animation"
+        },
+        {
+          "name": "MultiPartAchievement",
+          "offset": 129,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MultiPartAchievements"
+        },
+        {
+          "name": "RegularVariant",
+          "offset": 146,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "SkillId",
+          "offset": 155,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "GrantedEffectStatSets",
+          "offset": 168,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffectStatSets"
+        },
+        {
+          "name": "AdditionalStatSets",
+          "offset": 184,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffectStatSets"
+        },
+        {
+          "name": "Audio",
+          "offset": 200,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "CostType",
+          "offset": 208,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "CostTypes"
+        },
+        {
+          "name": "WeaponRestrictions",
+          "offset": 245,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "HitAudio",
+          "offset": 261,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "MinionType",
+          "offset": 269,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MinionType"
+        },
+        {
+          "name": "CostBaseEffectiveness",
+          "offset": 285,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "CostIncrementalEffectiveness",
+          "offset": 289,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "MaxInheritedLevel",
+          "offset": 293,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "GrantedEffectsPerLevel": {
+      "path": "data/balance/grantedeffectsperlevel.datc64",
+      "row_size": 116,
+      "columns": [
+        {
+          "name": "GrantedEffect",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "Level",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CostMultiplier",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "StoredUses",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Cooldown",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CooldownBypassType",
+          "offset": 32,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "CooldownBypassTypes"
+        },
+        {
+          "name": "VaalSouls",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "VaalStoredUses",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CooldownGroup",
+          "offset": 44,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PvPDamageMultiplier",
+          "offset": 48,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SoulGainPreventionDuration",
+          "offset": 52,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AttackSpeedMultiplier",
+          "offset": 56,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AttackTime",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SpiritReservation",
+          "offset": 84,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CostAmounts",
+          "offset": 92,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "ActorLevel",
+          "offset": 108,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "ReservationMultiplier",
+          "offset": 112,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "Incursion2Crafting": {
+      "path": "data/balance/incursion2crafting.datc64",
+      "row_size": 86,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BaseItemType",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Icon_DDSFile",
+          "offset": 32,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 40,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Description",
+          "offset": 48,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "GlowIcon_DDSFile",
+          "offset": 61,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SoundEffect",
+          "offset": 69,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "CanTakeCurrency",
+          "offset": 85,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "Incursion2MutatedUniqueModsClient": {
+      "path": "data/balance/incursion2mutateduniquemodsclient.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Mods",
+          "offset": 8,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        }
+      ]
+    },
+    "Inventories": {
+      "path": "data/balance/inventories.datc64",
+      "row_size": 59,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "InventoryIdKey",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "InventoryTypeKey",
+          "offset": 12,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "InventoryType"
+        },
+        {
+          "name": "EffectPack",
+          "offset": 43,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MiscEffectPacks"
+        }
+      ]
+    },
+    "ItemClasses": {
+      "path": "data/balance/itemclasses.datc64",
+      "row_size": 150,
+      "drift_note": "PoE2 0.5.5h added +1 Bool byte vs spec.lua 149 (row_size 149->150 across 118 rows); Id@0, Name@8 unaffected.",
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ItemClassCategory",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemClassCategories"
+        },
+        {
+          "name": "RemovedIfLeavesArea",
+          "offset": 32,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Achievements",
+          "offset": 49,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "AllocateToMapOwner",
+          "offset": 65,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "AlwaysAllocate",
+          "offset": 66,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanHaveVeiledMods",
+          "offset": 67,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "PickedUpQuest",
+          "offset": 68,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestFlags"
+        },
+        {
+          "name": "AlwaysShow",
+          "offset": 88,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanBeCorrupted",
+          "offset": 89,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanHaveIncubators",
+          "offset": 90,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanHaveInfluence",
+          "offset": 91,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanBeDoubleCorrupted",
+          "offset": 92,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanHaveAspects",
+          "offset": 93,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ItemStance",
+          "offset": 94,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemStances"
+        },
+        {
+          "name": "CanScourge",
+          "offset": 110,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanUpgradeRarity",
+          "offset": 111,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Flags",
+          "offset": 112,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "Unmodifiable",
+          "offset": 128,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanBeFractured",
+          "offset": 129,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "EquipAchievements",
+          "offset": 130,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "UsedInMapDevice",
+          "offset": 146,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "ItemExperiencePerLevel": {
+      "path": "data/balance/itemexperienceperlevel.datc64",
+      "row_size": 28,
+      "columns": [
+        {
+          "name": "ItemExperienceType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemExperienceTypes"
+        },
+        {
+          "name": "Level",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Experience",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PlayerLevel",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "ItemInherentSkills": {
+      "path": "data/balance/iteminherentskills.datc64",
+      "row_size": 33,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Skill",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "NoReservation",
+          "offset": 32,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "ItemSpirit": {
+      "path": "data/balance/itemspirit.datc64",
+      "row_size": 20,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Value",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "LiquidEmotionOutcomes": {
+      "path": "data/balance/liquidemotionoutcomes.datc64",
+      "row_size": 152,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "RadiusJewel",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RubyPrefix",
+          "offset": 20,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "RubySuffix",
+          "offset": 36,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "EmeraldPrefix",
+          "offset": 52,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "EmeraldSuffix",
+          "offset": 68,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "SapphirePrefix",
+          "offset": 84,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "SapphireSuffix",
+          "offset": 100,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "DiamondPrefix",
+          "offset": 116,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "DiamondSuffix",
+          "offset": 132,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "HASH32",
+          "offset": 148,
+          "kind": "UInt",
+          "list": false
+        }
+      ]
+    },
+    "MinionGemLevelScaling": {
+      "path": "data/balance/miniongemlevelscaling.datc64",
+      "row_size": 8,
+      "columns": [
+        {
+          "name": "GemLevel",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinionLevel",
+          "offset": 4,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "MinionStats": {
+      "path": "data/balance/minionstats.datc64",
+      "row_size": 66,
+      "columns": [
+        {
+          "name": "MinionStat",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "PlayerStat",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinionType",
+          "offset": 32,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MinionType"
+        },
+        {
+          "name": "MinionType2",
+          "offset": 48,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MinionType"
+        },
+        {
+          "name": "CompanionStat",
+          "offset": 65,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "Mods": {
+      "path": "data/balance/mods.datc64",
+      "row_size": 693,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Hash",
+          "offset": 8,
+          "kind": "UInt16",
+          "list": false
+        },
+        {
+          "name": "Type",
+          "offset": 10,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ModType"
+        },
+        {
+          "name": "Level",
+          "offset": 26,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat1",
+          "offset": 30,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat2",
+          "offset": 46,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat3",
+          "offset": 62,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat4",
+          "offset": 78,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Domain",
+          "offset": 94,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "ModDomains"
+        },
+        {
+          "name": "Name",
+          "offset": 98,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "GenerationType",
+          "offset": 106,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "ModGenerationTypes"
+        },
+        {
+          "name": "Family",
+          "offset": 110,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ModFamily"
+        },
+        {
+          "name": "Stat1Value",
+          "offset": 126,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat2Value",
+          "offset": 134,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat3Value",
+          "offset": 142,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat4Value",
+          "offset": 150,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "SpawnTags",
+          "offset": 158,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "Tags",
+          "offset": 190,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "GrantedEffect",
+          "offset": 206,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffectsPerLevel"
+        },
+        {
+          "name": "AuraFlags",
+          "offset": 222,
+          "kind": "Enum",
+          "list": true,
+          "ref_to": "ModAuraFlags"
+        },
+        {
+          "name": "Daemon",
+          "offset": 254,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "MonsterKillAchievements",
+          "offset": 262,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "ArchnemesisType",
+          "offset": 278,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ModType"
+        },
+        {
+          "name": "Stat5Value",
+          "offset": 294,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat5",
+          "offset": 302,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "FullClear",
+          "offset": 318,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "AchievementItemsKey",
+          "offset": 334,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "GenerationWeightTags",
+          "offset": 350,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "GenerationWeightValues",
+          "offset": 366,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "ModifyMapsAchievements",
+          "offset": 382,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "Stat6Value",
+          "offset": 398,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "Stat6",
+          "offset": 406,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxLevel",
+          "offset": 422,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "CraftingClassRestrictions",
+          "offset": 427,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "MonsterOnDeath",
+          "offset": 443,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "HeistAchievements",
+          "offset": 455,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "Heist_SubStatValue1",
+          "offset": 471,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Heist_SubStatValue2",
+          "offset": 475,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Heist_StatsKey0",
+          "offset": 479,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Heist_StatsKey1",
+          "offset": 495,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Heist_AddStatValue1",
+          "offset": 511,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Heist_AddStatValue2",
+          "offset": 515,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "InfluenceTypes",
+          "offset": 519,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ImplicitTags",
+          "offset": 523,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "UnknownStat1",
+          "offset": 540,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat2",
+          "offset": 548,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat3",
+          "offset": 556,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat4",
+          "offset": 564,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat5",
+          "offset": 572,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat6",
+          "offset": 580,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat7",
+          "offset": 588,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "UnknownStat8",
+          "offset": 596,
+          "kind": "Interval",
+          "list": false
+        },
+        {
+          "name": "BuffTemplate",
+          "offset": 604,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffTemplates"
+        },
+        {
+          "name": "ArchnemesisMinionMod",
+          "offset": 620,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "HASH32",
+          "offset": 628,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "BuffTemplate2",
+          "offset": 632,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "BuffTemplates"
+        },
+        {
+          "name": "NodeType",
+          "offset": 668,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "PassiveNodeTypes"
+        },
+        {
+          "name": "IsUnscalable",
+          "offset": 672,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "SpawnLevel_Override",
+          "offset": 673,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SpawnWeight",
+          "offset": 677,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "MonsterMapBossDifficulty": {
+      "path": "data/balance/monstermapbossdifficulty.datc64",
+      "row_size": 104,
+      "columns": [
+        {
+          "name": "AreaLevel",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BossLifePercentIncrease",
+          "offset": 4,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BossDamagePercentIncrease",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat1",
+          "offset": 12,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat2",
+          "offset": 28,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat3",
+          "offset": 44,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "BossIncItemQuantity",
+          "offset": 60,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat4",
+          "offset": 64,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "BossIncItemRarity",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat5",
+          "offset": 84,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "BossAilmentPercentDecrease",
+          "offset": 100,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "MonsterMapDifficulty": {
+      "path": "data/balance/monstermapdifficulty.datc64",
+      "row_size": 84,
+      "columns": [
+        {
+          "name": "AreaLevel",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "LifePercentIncrease",
+          "offset": 4,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "DamagePercentIncrease",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat1",
+          "offset": 12,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat2",
+          "offset": 28,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat3",
+          "offset": 44,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat3Value",
+          "offset": 60,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat4",
+          "offset": 64,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat4Value",
+          "offset": 80,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "MonsterResistances": {
+      "path": "data/balance/monsterresistances.datc64",
+      "row_size": 520,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "NormalFire",
+          "offset": 8,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalFireLevel",
+          "offset": 24,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicFire",
+          "offset": 40,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicFireLevel",
+          "offset": 56,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareFire",
+          "offset": 72,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareFireLevel",
+          "offset": 88,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueFire",
+          "offset": 104,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueFireLevel",
+          "offset": 120,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalCold",
+          "offset": 136,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalColdLevel",
+          "offset": 152,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicCold",
+          "offset": 168,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicColdLevel",
+          "offset": 184,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareCold",
+          "offset": 200,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareColdLevel",
+          "offset": 216,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueCold",
+          "offset": 232,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueColdLevel",
+          "offset": 248,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalLightning",
+          "offset": 264,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalLightningLevel",
+          "offset": 280,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicLightning",
+          "offset": 296,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicLightningLevel",
+          "offset": 312,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareLightning",
+          "offset": 328,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareLightningLevel",
+          "offset": 344,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueLightning",
+          "offset": 360,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueLightningLevel",
+          "offset": 376,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalChaos",
+          "offset": 392,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "NormalChaosLevel",
+          "offset": 408,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicChaos",
+          "offset": 424,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "MagicChaosLevel",
+          "offset": 440,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareChaos",
+          "offset": 456,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "RareChaosLevel",
+          "offset": 472,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueChaos",
+          "offset": 488,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UniqueChaosLevel",
+          "offset": 504,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "MonsterTypes": {
+      "path": "data/balance/monstertypes.datc64",
+      "row_size": 50,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "IsPlayerMinion",
+          "offset": 12,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Armour",
+          "offset": 13,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Evasion",
+          "offset": 17,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "EnergyShield",
+          "offset": 21,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "DamageSpread",
+          "offset": 25,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Resistances",
+          "offset": 29,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MonsterResistances"
+        },
+        {
+          "name": "BaseDamageIgnoresAttackSpeed",
+          "offset": 45,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "TargetingBehaviour",
+          "offset": 46,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "MonsterVarieties": {
+      "path": "data/balance/monstervarieties.datc64",
+      "row_size": 1030,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Type",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterTypes"
+        },
+        {
+          "name": "MovementSpeed",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ObjectSize",
+          "offset": 28,
+          "kind": "Enum",
+          "list": false
+        },
+        {
+          "name": "MinimumAttackRange",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaximumAttackRange",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Actor",
+          "offset": 40,
+          "kind": "String",
+          "list": true
+        },
+        {
+          "name": "AnimatedObject",
+          "offset": 56,
+          "kind": "String",
+          "list": true
+        },
+        {
+          "name": "ObjectType",
+          "offset": 72,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Mods",
+          "offset": 80,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "ModelSizeMultiplier",
+          "offset": 116,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "WeaponSoundType",
+          "offset": 128,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "WeaponSoundTypes"
+        },
+        {
+          "name": "Tags",
+          "offset": 152,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "ExperienceMultiplier",
+          "offset": 168,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinAgroRange",
+          "offset": 188,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MaxAgroRange",
+          "offset": 192,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SpotlightColour1",
+          "offset": 196,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SpotlightColour2",
+          "offset": 200,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SpotlightColour3",
+          "offset": 204,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "GrantedEffects",
+          "offset": 208,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "AIScript",
+          "offset": 224,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ModsKeys2",
+          "offset": 232,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "Stance",
+          "offset": 248,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BloodType",
+          "offset": 256,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BloodTypes"
+        },
+        {
+          "name": "Name",
+          "offset": 272,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "DamageMultiplier",
+          "offset": 280,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "LifeMultiplier",
+          "offset": 284,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AttackDuration",
+          "offset": 288,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MainHandItem",
+          "offset": 292,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "OffHandItem",
+          "offset": 308,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "BackItem",
+          "offset": 324,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "MainHandItemClass",
+          "offset": 340,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "OffHandItemClass",
+          "offset": 356,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "HelmetItem",
+          "offset": 372,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "KillSpecificMonsterCount",
+          "offset": 392,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "SpecialMods",
+          "offset": 408,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "KillRare",
+          "offset": 424,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "Hash",
+          "offset": 465,
+          "kind": "UInt16",
+          "list": false
+        },
+        {
+          "name": "AchievementFlashback",
+          "offset": 476,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "MonsterSegments",
+          "offset": 492,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterSegments"
+        },
+        {
+          "name": "MonsterArmours",
+          "offset": 508,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterArmours"
+        },
+        {
+          "name": "AchievementTalisman",
+          "offset": 524,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "ModsPart1",
+          "offset": 540,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "ModsPart2",
+          "offset": 556,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "ModsEndgame",
+          "offset": 572,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Mods"
+        },
+        {
+          "name": "MultiPartAchievements",
+          "offset": 628,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MultiPartAchievements"
+        },
+        {
+          "name": "SinkAnimation",
+          "offset": 648,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "NotSummoned",
+          "offset": 674,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "NotSpectre",
+          "offset": 675,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "SinkEffect",
+          "offset": 688,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SinkEffect",
+          "offset": 692,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MonsterConditionalEffectPack",
+          "offset": 696,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MonsterConditionalEffectPack",
+          "offset": 700,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterConditionalEffectPacks"
+        },
+        {
+          "name": "InheritsFrom",
+          "offset": 747,
+          "kind": "String",
+          "list": true
+        },
+        {
+          "name": "BossHealthBar",
+          "offset": 767,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BossHealthBar",
+          "offset": 771,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "TauntGrantedEffect",
+          "offset": 772,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "GrantedEffects"
+        },
+        {
+          "name": "Questflag",
+          "offset": 810,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestFlags"
+        },
+        {
+          "name": "PoiseThreshold",
+          "offset": 871,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "AttackCrit",
+          "offset": 875,
+          "kind": "Float",
+          "list": false
+        },
+        {
+          "name": "MonsterCategory",
+          "offset": 905,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterCategories"
+        },
+        {
+          "name": "AggroAudio",
+          "offset": 921,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterAggroAudio"
+        }
+      ]
+    },
+    "PassiveJewelRadii": {
+      "path": "data/balance/passivejewelradii.datc64",
+      "row_size": 20,
+      "columns": [
+        {
+          "name": "Name",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "RingOuter",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RingInner",
+          "offset": 12,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Radius",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "PassiveJewelSlots": {
+      "path": "data/balance/passivejewelslots.datc64",
+      "row_size": 81,
+      "columns": [
+        {
+          "name": "Passive",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        },
+        {
+          "name": "ClusterSize",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveTreeExpansionJewelSizes"
+        },
+        {
+          "name": "ClusterIndex",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Parent",
+          "offset": 36,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "PassiveJewelSlots"
+        },
+        {
+          "name": "Proxy",
+          "offset": 44,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkills"
+        },
+        {
+          "name": "StartIndices",
+          "offset": 60,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "UIArtOverride",
+          "offset": 80,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "PassiveSkillTrees": {
+      "path": "data/balance/passiveskilltrees.datc64",
+      "row_size": 120,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PassiveSkillGraph",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ClientStrings",
+          "offset": 43,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings"
+        },
+        {
+          "name": "UIArt",
+          "offset": 59,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillTreeUIArt"
+        }
+      ]
+    },
+    "PassiveSkills": {
+      "path": "data/balance/passiveskills.datc64",
+      "row_size": 487,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Icon",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Stat1",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat2",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat3",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat4",
+          "offset": 44,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PassiveSkillNodeId",
+          "offset": 48,
+          "kind": "UInt16",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 50,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ClassStart",
+          "offset": 58,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Characters"
+        },
+        {
+          "name": "Keystone",
+          "offset": 74,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Notable",
+          "offset": 75,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "FlavourText",
+          "offset": 76,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "IsOnlyImage",
+          "offset": 84,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Achievement",
+          "offset": 85,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AchievementItems"
+        },
+        {
+          "name": "JewelSocket",
+          "offset": 101,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Ascendancy",
+          "offset": 102,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Ascendancy"
+        },
+        {
+          "name": "AscendancyStart",
+          "offset": 118,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ReminderTexts",
+          "offset": 119,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ReminderText"
+        },
+        {
+          "name": "PassivePointsGranted",
+          "offset": 135,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MultipleChoice",
+          "offset": 139,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MultipleChoiceOption",
+          "offset": 140,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Stat5",
+          "offset": 141,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "PassiveSkillBuffs",
+          "offset": 145,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "BuffTemplates"
+        },
+        {
+          "name": "AnointOnly",
+          "offset": 161,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ClusterNode",
+          "offset": 166,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Proxy",
+          "offset": 167,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MasteryGroup",
+          "offset": 172,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillMasteryGroups"
+        },
+        {
+          "name": "AtlasMastery_rid",
+          "offset": 188,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AtlasPassiveSkillTreeGroupType"
+        },
+        {
+          "name": "SoundEffect",
+          "offset": 204,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoundEffects"
+        },
+        {
+          "name": "AtlasnodeGroup",
+          "offset": 220,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AudioEvent",
+          "offset": 286,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "CharacterAudioEvents"
+        },
+        {
+          "name": "Attribute",
+          "offset": 303,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "AtlasSubTree",
+          "offset": 304,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "AtlasPassiveSkillSubTrees"
+        },
+        {
+          "name": "IsRootOfAtlas",
+          "offset": 320,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "GrantedSkill",
+          "offset": 321,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "WeaponPointsGranted",
+          "offset": 337,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "FreeAllocate",
+          "offset": 341,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ApplyToArmour?",
+          "offset": 342,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ConstraintNode",
+          "offset": 343,
+          "kind": "ShortKey",
+          "list": true,
+          "ref_to": "PassiveSkills"
+        },
+        {
+          "name": "AscendancyUnlock",
+          "offset": 359,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Ascendancy"
+        },
+        {
+          "name": "RequiresQuest",
+          "offset": 375,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "FrameArt",
+          "offset": 376,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillTreeNodeFrameArt"
+        },
+        {
+          "name": "BrequelTree",
+          "offset": 398,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BrequelPassiveSubTrees"
+        },
+        {
+          "name": "Stat6",
+          "offset": 419,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stat7",
+          "offset": 423,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "QuestFlag",
+          "offset": 455,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestFlags"
+        },
+        {
+          "name": "Requirement",
+          "offset": 471,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings"
+        }
+      ],
+      "drift_note": "PoE2 0.5.5h added +4 bytes before spec offset 168 (row_size 483->487); Id@0, PassiveSkillNodeId@48, Name@50 unchanged; AtlasnodeGroup 216->220, Attribute 299->303, GrantedSkill 317->321, ConstraintNode 339->343."
+    },
+    "PlayerMinionIntrinsicStats": {
+      "path": "data/balance/playerminionintrinsicstats.datc64",
+      "row_size": 20,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Value",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "Quest": {
+      "path": "data/balance/quest.datc64",
+      "row_size": 119,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Act",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 12,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Icon",
+          "offset": 20,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "QuestId",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Type",
+          "offset": 33,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestType"
+        },
+        {
+          "name": "TrackerGroup",
+          "offset": 69,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestTrackerGroup"
+        },
+        {
+          "name": "NormalReward",
+          "offset": 87,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "QuestRewardType"
+        },
+        {
+          "name": "QuestFlag",
+          "offset": 103,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "QuestFlags"
+        }
+      ]
+    },
+    "QuestFlags": {
+      "path": "data/balance/questflags.datc64",
+      "row_size": 12,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Hash32",
+          "offset": 8,
+          "kind": "UInt",
+          "list": false
+        }
+      ]
+    },
+    "QuestRewards": {
+      "path": "data/balance/questrewards.datc64",
+      "row_size": 191,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestRewardOffers"
+        },
+        {
+          "name": "QuestPart",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "BaseItemType",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RewardItemLevel",
+          "offset": 28,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "QuestType",
+          "offset": 32,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Reward",
+          "offset": 36,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "RewardLevel",
+          "offset": 52,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "RewardRarity",
+          "offset": 56,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Rarity"
+        },
+        {
+          "name": "RewardStack",
+          "offset": 100,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "QuestStaticRewards": {
+      "path": "data/balance/queststaticrewards.datc64",
+      "row_size": 109,
+      "columns": [
+        {
+          "name": "QuestFlag",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestFlags"
+        },
+        {
+          "name": "WeaponPassives",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 20,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValues",
+          "offset": 36,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "Quest",
+          "offset": 52,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Quest"
+        },
+        {
+          "name": "AscendancyPointsRewarded",
+          "offset": 68,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ClientString",
+          "offset": 72,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings"
+        },
+        {
+          "name": "WeaponSetPointsRewarded",
+          "offset": 88,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Achievement",
+          "offset": 93,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "QuestAchievements"
+        }
+      ]
+    },
+    "ResistancePenaltyPerAreaLevel": {
+      "path": "data/balance/resistancepenaltyperarealevel.datc64",
+      "row_size": 8,
+      "columns": [
+        {
+          "name": "Level",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Penalty",
+          "offset": 4,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "ShapeShiftForms": {
+      "path": "data/balance/shapeshiftforms.datc64",
+      "row_size": 185,
+      "columns": [
+        {
+          "name": "Name",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "AnimatedObject",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stat",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValues",
+          "offset": 32,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "WeaponSound",
+          "offset": 48,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "WeaponSoundTypes"
+        },
+        {
+          "name": "Stat2",
+          "offset": 92,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "TransformedState",
+          "offset": 113,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stat3",
+          "offset": 135,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ArtVariationStat",
+          "offset": 161,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Name",
+          "offset": 177,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "ShieldTypes": {
+      "path": "data/balance/shieldtypes.datc64",
+      "row_size": 20,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Block",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        }
+      ],
+      "drift_note": "PoE2 0.5.5h removed trailing 4B column after Block@16 (row_size 24->20 across 203 rows); BaseItemType@0 and Block@16 unchanged."
+    },
+    "SkillGems": {
+      "path": "data/balance/skillgems.datc64",
+      "row_size": 250,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Str",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Dex",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Int",
+          "offset": 24,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "VaalGem",
+          "offset": 28,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "IsVaalGem",
+          "offset": 44,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "MinionGlobalSkillLevelStat",
+          "offset": 45,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "IsSupport",
+          "offset": 61,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "AwakenedVariant",
+          "offset": 67,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "RegularVariant",
+          "offset": 75,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "GemColour",
+          "offset": 83,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MinLevelReq",
+          "offset": 87,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "GemLevelProgression",
+          "offset": 91,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemExperienceTypes"
+        },
+        {
+          "name": "CraftingTypes",
+          "offset": 107,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "SkillCraftingData"
+        },
+        {
+          "name": "MtxSlotType",
+          "offset": 123,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "MicrotransactionSkillGemEffectSlotTypes"
+        },
+        {
+          "name": "GemEffects",
+          "offset": 140,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "GemEffects"
+        },
+        {
+          "name": "TutorialVideo",
+          "offset": 157,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "HoverImage",
+          "offset": 165,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Tier",
+          "offset": 177,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "SearchTerms",
+          "offset": 187,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "SkillGemSearchTerms"
+        },
+        {
+          "name": "SupportTier",
+          "offset": 203,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "GroundEffect",
+          "offset": 207,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "BaseSkillGem",
+          "offset": 239,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "SkillGems"
+        }
+      ]
+    },
+    "SoulCoreLimits": {
+      "path": "data/balance/soulcorelimits.datc64",
+      "row_size": 21,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Limit",
+          "offset": 8,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Description",
+          "offset": 12,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "SoulCoreStatCategories": {
+      "path": "data/balance/soulcorestatcategories.datc64",
+      "row_size": 36,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "ItemClass",
+          "offset": 8,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "Text",
+          "offset": 24,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "SoulCoreStats": {
+      "path": "data/balance/soulcorestats.datc64",
+      "row_size": 96,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoulCores"
+        },
+        {
+          "name": "Category",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoulCoreStatCategories"
+        },
+        {
+          "name": "Stats",
+          "offset": 32,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValue",
+          "offset": 48,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "BondedStats",
+          "offset": 64,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "BondedValues",
+          "offset": 80,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "SoulCoreTypes": {
+      "path": "data/balance/soulcoretypes.datc64",
+      "row_size": 48,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "EffectStat",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Name",
+          "offset": 24,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "CountStat",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        }
+      ]
+    },
+    "SoulCores": {
+      "path": "data/balance/soulcores.datc64",
+      "row_size": 98,
+      "columns": [
+        {
+          "name": "BaseItemTypes",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "LevelReq",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Limit",
+          "offset": 20,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoulCoreLimits"
+        },
+        {
+          "name": "Description",
+          "offset": 36,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings2"
+        },
+        {
+          "name": "Type",
+          "offset": 52,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SoulCoreTypes"
+        },
+        {
+          "name": "TierHigher",
+          "offset": 68,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "SoulCores"
+        },
+        {
+          "name": "IsSocketBound",
+          "offset": 76,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanSocketInChakraSlots",
+          "offset": 77,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanSocketInUniqueItems",
+          "offset": 78,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "CanSocketInJewellery",
+          "offset": 79,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ExtraDescription",
+          "offset": 80,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ClientStrings2"
+        },
+        {
+          "name": "CanSocketInCorruptedSanctified",
+          "offset": 97,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "SpectreOverrides": {
+      "path": "data/balance/spectreoverrides.datc64",
+      "row_size": 48,
+      "columns": [
+        {
+          "name": "Monster",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "Spectre",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        }
+      ]
+    },
+    "StartingPassiveSkills": {
+      "path": "data/balance/startingpassiveskills.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "PassiveSkills",
+          "offset": 8,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "Stats": {
+      "path": "data/balance/stats.datc64",
+      "row_size": 106,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Local",
+          "offset": 9,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "WeaponLocal",
+          "offset": 10,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Semantic",
+          "offset": 11,
+          "kind": "Enum",
+          "list": false,
+          "ref_to": "StatSemantics"
+        },
+        {
+          "name": "Virtual",
+          "offset": 16,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Main Hand Stat",
+          "offset": 17,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Off Hand Stat",
+          "offset": 25,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Hash",
+          "offset": 34,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "Skills",
+          "offset": 38,
+          "kind": "String",
+          "list": true
+        },
+        {
+          "name": "PassiveCategory",
+          "offset": 54,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "PassiveSkillStatCategories"
+        },
+        {
+          "name": "CannotGrantToMinion",
+          "offset": 70,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "IsScalable",
+          "offset": 72,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ContextFlags",
+          "offset": 73,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "VirtualStatContextFlags"
+        },
+        {
+          "name": "DotFlag",
+          "offset": 89,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "VirtualStatContextFlags"
+        },
+        {
+          "name": "WeaponHandCheck",
+          "offset": 105,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "SummonedSpecificMonsters": {
+      "path": "data/balance/summonedspecificmonsters.datc64",
+      "row_size": 106,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MonsterVarietiesKey",
+          "offset": 4,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        },
+        {
+          "name": "SummonEffect",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MiscAnimated"
+        },
+        {
+          "name": "ModFamily",
+          "offset": 51,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ModFamily"
+        }
+      ]
+    },
+    "SupportGemFamily": {
+      "path": "data/balance/supportgemfamily.datc64",
+      "row_size": 16,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Name",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    },
+    "SupportGems": {
+      "path": "data/balance/supportgems.datc64",
+      "row_size": 94,
+      "columns": [
+        {
+          "name": "SkillGem",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "DDS",
+          "offset": 20,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Family",
+          "offset": 28,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "SupportGemFamily"
+        },
+        {
+          "name": "Lineage",
+          "offset": 44,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "FlavourText",
+          "offset": 45,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "FlavourText"
+        },
+        {
+          "name": "SocketVisual",
+          "offset": 77,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SupportGemSocketedVisualIdentity"
+        }
+      ]
+    },
+    "TrapTools": {
+      "path": "data/balance/traptools.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "DetonationType",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ThrowTime",
+          "offset": 20,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "UniqueMagesLegacy": {
+      "path": "data/balance/uniquemageslegacy.datc64",
+      "row_size": 48,
+      "columns": [
+        {
+          "name": "Name",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "DisplayText",
+          "offset": 8,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Stats",
+          "offset": 16,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "StatValues",
+          "offset": 32,
+          "kind": "Int",
+          "list": true
+        }
+      ]
+    },
+    "UniqueStashLayout": {
+      "path": "data/balance/uniquestashlayout.datc64",
+      "row_size": 83,
+      "columns": [
+        {
+          "name": "WordsKey",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Words"
+        },
+        {
+          "name": "ItemVisualIdentity",
+          "offset": 16,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemVisualIdentity"
+        },
+        {
+          "name": "UniqueStashTypes",
+          "offset": 32,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "UniqueStashTypes"
+        },
+        {
+          "name": "OverrideWidth",
+          "offset": 56,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "OverrideHeight",
+          "offset": 60,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ShowIfEmptyChallengeLeague",
+          "offset": 64,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "ShowIfEmptyStandard",
+          "offset": 65,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "RenamedVersion",
+          "offset": 66,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "UniqueStashLayout"
+        },
+        {
+          "name": "BaseVersion",
+          "offset": 74,
+          "kind": "ShortKey",
+          "list": false,
+          "ref_to": "UniqueStashLayout"
+        },
+        {
+          "name": "IsAlternateArt",
+          "offset": 82,
+          "kind": "Bool",
+          "list": false
+        }
+      ]
+    },
+    "WeaponTypes": {
+      "path": "data/balance/weapontypes.datc64",
+      "row_size": 56,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "CritChance",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "WeaponClass",
+          "offset": 20,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "WeaponClasses"
+        },
+        {
+          "name": "Speed",
+          "offset": 36,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "DamageMin",
+          "offset": 40,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "DamageMax",
+          "offset": 44,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Range",
+          "offset": 48,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "ReloadTime",
+          "offset": 52,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
+    "WieldableClasses": {
+      "path": "data/balance/wieldableclasses.datc64",
+      "row_size": 406,
+      "columns": [
+        {
+          "name": "ItemClass",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "ItemClasses"
+        },
+        {
+          "name": "2WeaponSlots",
+          "offset": 16,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "Damage",
+          "offset": 18,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "CritChance",
+          "offset": 34,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinPhys",
+          "offset": 50,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxPhys",
+          "offset": 66,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinFire",
+          "offset": 82,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxFire",
+          "offset": 98,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinCold",
+          "offset": 114,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxCold",
+          "offset": 130,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinLightning",
+          "offset": 146,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxLightning",
+          "offset": 162,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MinChaos",
+          "offset": 178,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MaxChaos",
+          "offset": 194,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "CritMulti",
+          "offset": 210,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "PhysDamage",
+          "offset": 226,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "FireDamage",
+          "offset": 242,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ColdDamage",
+          "offset": 258,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Knockback",
+          "offset": 274,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "CritKnockback",
+          "offset": 290,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Accuracy",
+          "offset": 306,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "AccuracyInc",
+          "offset": 322,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "AttackSpeed",
+          "offset": 338,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "MeleeRange",
+          "offset": 354,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "ElementalDamage",
+          "offset": 370,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Stats"
+        },
+        {
+          "name": "Tag",
+          "offset": 386,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Tags"
+        }
+      ]
+    },
+    "Words": {
+      "path": "data/balance/words.datc64",
+      "row_size": 64,
+      "columns": [
+        {
+          "name": "Wordlist",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Text",
+          "offset": 4,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "SpawnWeight_Tags",
+          "offset": 12,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "Tags"
+        },
+        {
+          "name": "SpawnWeight_Values",
+          "offset": 28,
+          "kind": "Int",
+          "list": true
+        },
+        {
+          "name": "HASH32",
+          "offset": 44,
+          "kind": "UInt",
+          "list": false
+        },
+        {
+          "name": "Text2",
+          "offset": 48,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Inflection",
+          "offset": 56,
+          "kind": "String",
+          "list": false
+        }
+      ]
+    }
+  }
+}

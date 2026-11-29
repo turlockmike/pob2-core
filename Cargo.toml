@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/pob2-data",
+    "crates/pob2-ggpk",
     "crates/pob2-pack",
     "crates/pob2-model",
     "crates/pob2-sdk",
@@ -39,6 +40,7 @@ schemars = "1"
 quick-xml = "0.37"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 base64 = "0.22"
+oozextract = "0.5"
 # pob2-cli loopback server: OS randomness for session tokens, SHA-1 for the WebSocket handshake
 # (RFC 6455), libc for SIGINT/SIGTERM on Unix. All pure Rust: no C toolchain, no OpenSSL.
 getrandom = "0.3"
