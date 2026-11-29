@@ -13,7 +13,7 @@ export const PARITY_SCHEMA = 'pob2-parity/1';
 /** Optional features a server may advertise in `capabilities.features` (CAP-11 §5.2). */
 export const KNOWN_FEATURES = Object.freeze([
   'breakdown', 'tree_layout', 'edit_session', 'hover_delta', 'heatmap',
-  'nodepower', 'upgrade', 'subscribe', 'export',
+  'nodepower', 'upgrade', 'subscribe', 'export', 'combo', 'optimize',
 ]);
 
 /** Method → feature that must be advertised before the SDK will send it. */
@@ -35,6 +35,8 @@ export const METHOD_FEATURES = Object.freeze({
   session_redo: 'edit_session',
   session_diff: 'edit_session',
   session_commit: 'edit_session',
+  combo: 'combo',
+  optimize: 'optimize',
 });
 
 /** Methods whose response publishes a new build Snapshot or session revision (CAP-11 §7.3). */

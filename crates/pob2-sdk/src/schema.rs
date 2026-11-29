@@ -7,6 +7,7 @@
 use crate::params::*;
 use crate::parity::*;
 use crate::phase1::*;
+use crate::phase10::*;
 use crate::phase2::*;
 use crate::phase5::*;
 use crate::phase6::*;
@@ -59,6 +60,7 @@ const TYPES: &[TypeEntry] = types! {
         SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
         SessionApplyParams, SessionStepParams, SessionDiffParams,
         WhatifParams, HoverDeltaParams, NodePowerParams, UpgradeParams, SearchParams, SubscribeParams,
+        ComboParams, OptimizeParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
@@ -67,6 +69,7 @@ const TYPES: &[TypeEntry] = types! {
         ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
         SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
         DeltaResult, HoverDeltaResult, SweepResult, HeatmapResult, UpgradeResult, SearchResult, SubscribeResult,
+        ComboResult, OptimizeResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -80,7 +83,8 @@ const TYPES: &[TypeEntry] = types! {
         BreakdownBuckets, BreakdownInput, BreakdownTreeNode, ExportFormat, Edit, SummaryDelta, BuildDiffEntry, StatDelta,
         ScorecardMetric, ScorecardEntry, Scorecard, RedFlag, AscendancyFilter, NodePowerFilters, PowerReportPathStep, AscRef,
         SweepRow, HeatmapScale, UpgradeKind, UpgradeCandidate, UpgradeCandidateSpec, UpgradeRow, MatchSpan, SearchHit,
-        CancelledData,
+        CancelledData, AplRule, AplSpec, ComboSkill, ComboState, ComboNode, ComboEdge, ComboGraph, ComboEvent, ComboMemo, ComboReport,
+        ComboWhatif, LinkCandidate, LinksReport, RespecNode, RespecReport,
     ],
 };
 
@@ -125,6 +129,8 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("upgrade", "UpgradeParams", "UpgradeResult"),
     ("search", "SearchParams", "SearchResult"),
     ("subscribe", "SubscribeParams", "SubscribeResult"),
+    ("combo", "ComboParams", "ComboResult"),
+    ("optimize", "OptimizeParams", "OptimizeResult"),
 ];
 
 /// Notification method → params type.
