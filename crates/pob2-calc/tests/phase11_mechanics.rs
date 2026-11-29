@@ -468,8 +468,7 @@ Adds 100 to 200 Physical Damage";
 const SPEAR: &str = "Rarity: RARE\nTest Spear\nHunting Spear\nAdds 100 to 200 Physical Damage";
 const BUCKLER: &str = "Rarity: NORMAL\nWooden Buckler";
 const INT: &str = "+300 to Intelligence";
-const DRUID: &str = "+300 to Strength
-+300 to Intelligence";
+const DRUID: &str = "+300 to Strength\n+300 to Intelligence";
 const STR: &str = "+300 to Strength\n+300 to Dexterity";
 
 /// `group` with its `n`-th active skill as the main one.
