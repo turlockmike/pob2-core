@@ -836,6 +836,52 @@ export class Pob2Client {
     }
     return this.encyclopedia({ check_trap: text }, opts);
   }
+  /**
+   * `realism` (Phase 10, CAP-08 §6.11): 4-Profile Survival Matrix, TimeToOOM / SustainableDPS / 0.5.5 Remnants,
+   * HitGeometry / Flammability / Light Stun, and Realism Red Flags.
+   */
+  // @spec CAP-11#7.2, CAP-08#6.11
+  realism(build, params, opts) {
+    const a = buildArgs(build, params, opts);
+    if (a.params.scenario !== undefined && a.params.scenario !== null && !REALISM_SCENARIOS.includes(a.params.scenario)) {
+      return Promise.reject(new Pob2Error('bad_args', `realism: scenario must be one of ${REALISM_SCENARIOS.join(', ')}, got ${JSON.stringify(a.params.scenario)}`, { method: 'realism', data: { scenario: a.params.scenario } }));
+    }
+    if (a.params.slam_interval !== undefined && a.params.slam_interval !== null && !(typeof a.params.slam_interval === 'number' && Number.isFinite(a.params.slam_interval) && a.params.slam_interval > 0)) {
+      return Promise.reject(new Pob2Error('bad_args', `realism: slam_interval must be a positive number, got ${JSON.stringify(a.params.slam_interval)}`, { method: 'realism', data: { slam_interval: a.params.slam_interval } }));
+    }
+    return this.call('realism', a.params, a.opts);
+  }
+  /**
+   * `combo` (Phase 10): Auto-Combo Producer → Consumer graph and custom APL rotation evaluation
+   * returning sustained / burst DPS and per-skill Direct vs Enabled DPS attribution.
+   */
+  // @spec CAP-11#7.2
+  combo(build, params, opts) {
+    const a = buildArgs(build, params, opts);
+    if (a.params.apl !== undefined && a.params.apl !== null && typeof a.params.apl !== 'string') {
+      return Promise.reject(new Pob2Error('bad_args', 'combo: apl must be a string', { method: 'combo', data: { apl: a.params.apl } }));
+    }
+    return this.call('combo', a.params, a.opts);
+  }
+  /**
+   * `optimize` (Phase 10): 5-Link support optimizer (`kind: "five_link"`) or K-point passive respec
+   * optimizer (`kind: "respec"`), returning ranked candidates with CAP-09 edits, deltas, and red flags.
+   */
+  // @spec CAP-11#7.2
+  optimize(params = {}, opts) {
+    if (!isPlainObject(params)) {
+      return Promise.reject(new Pob2Error('bad_args', 'optimize needs a params object', { method: 'optimize', data: { params } }));
+    }
+    const p = {};
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) p[k] = v;
+    if (p.budget !== undefined && !(Number.isInteger(p.budget) && p.budget >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `optimize: budget must be an integer >= 1, got ${JSON.stringify(p.budget)}`, { method: 'optimize', data: { budget: p.budget } }));
+    }
+    if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit >= 1)) {
+      return Promise.reject(new Pob2Error('bad_args', `optimize: limit must be an integer >= 1, got ${JSON.stringify(p.limit)}`, { method: 'optimize', data: { limit: p.limit } }));
+    }
+    return this.call('optimize', p, opts);
+  }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
   /**
@@ -1367,6 +1413,9 @@ export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
 /** `encyclopedia` `status` filters the server accepts (case-insensitive; `coming` / `poe1` are aliases). */
 // (compared case-insensitively ignoring punctuation, like the server's `Status::from_str`.)
 export const ENCYCLOPEDIA_STATUSES = Object.freeze(['live', 'redesigned', 'redesign', '1.0', 'coming', 'coming1_0', 'poe1-only', 'poe1', 'unconfirmed']);
+
+/** `realism` combat scenarios (CAP-08 §6.11). */
+export const REALISM_SCENARIOS = Object.freeze(['single-boss', 'boss-adds', 'pack-clear']);
 
 export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
 

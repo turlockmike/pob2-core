@@ -71,3 +71,10 @@ tr.power-row{cursor:pointer}tr.power-row.selected{background:color-mix(in srgb,v
 .transport-bar{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}.chip.transport select{padding:0 4px;margin-left:4px}.chip.wasm{font-size:12px}
 .corpus-controls label,.clip-hint{display:inline-flex;gap:4px;align-items:center}.chip.tag{font-size:12px;margin:1px;cursor:pointer}.chip.tag.active{border-color:var(--accent);color:var(--accent)}.small{font-size:12px}
 table.roundtrip td.num{white-space:nowrap}table.corpus td{vertical-align:top}
+.realism-grid,.authoring-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.realism-grid .card,.authoring-grid .card{margin:0}
+.realism-controls .preset.active{border-color:var(--accent);outline:1px solid var(--accent);font-weight:600}
+.enc-controls input[type="search"],.enc-trap input[type="text"]{flex:1;min-width:260px}
+.enc-list{display:flex;flex-direction:column;gap:8px}.enc-entry{margin:0}.enc-detail{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.authoring-card h2{margin:0 0 8px;font-size:15px}.opt-controls label{display:inline-flex;gap:4px;align-items:center}
+@media (max-width:1280px){.realism-grid,.authoring-grid{grid-template-columns:1fr}}

@@ -509,6 +509,8 @@ export type Edit =
   | { kind: 'replace_rune'; slot: string; /** 1-based rune socket index (default 1; values < 1 are rejected with `bad_args`). */ index?: number; rune: string }
   | { kind: 'grant_passive'; notable: string }
   | { kind: 'add_support'; group?: number; gem: string }
+  | { kind: 'set_gem'; group?: number; index?: number; gem?: string; level?: number; quality?: number; enabled?: boolean }
+  | { kind: 'add_custom_mod'; text: string }
   | { kind: string; [key: string]: unknown };
 
 /** `session_open` result. */
@@ -785,6 +787,223 @@ export interface EncyclopediaResult extends ResultBase {
   results?: EncyclopediaHit[]; total?: number; entry?: EncyclopediaEntry; traps?: TrapWarning[]; ok?: boolean;
 }
 export declare const ENCYCLOPEDIA_STATUSES: readonly string[];
+export declare const REALISM_SCENARIOS: readonly ['single-boss', 'boss-adds', 'pack-clear'];
+
+// ---- Phase 10: PoE2 Realism (CAP-08 §6.11), Combo / APL & Optimizers ----
+
+export type RealismScenario = 'single-boss' | 'boss-adds' | 'pack-clear';
+
+export interface RealismParams extends ReadTarget {
+  main?: number | string;
+  preset?: ContextPreset | (string & {});
+  config?: Record<string, unknown>;
+  weapon_set?: 1 | 2;
+  scenario?: RealismScenario;
+  pack_size?: number;
+  slam_interval?: number;
+  slam_raw?: number;
+  [key: string]: unknown;
+}
+
+export interface RealismDamageTypes {
+  physical: number;
+  fire: number;
+  cold: number;
+  lightning: number;
+  chaos: number;
+}
+
+export interface RealismDotChannel {
+  effective_pool: number;
+  active_recovery_per_sec: number;
+  taken_multiplier: number;
+  max_survivable_raw_dps: number;
+  benchmark_raw_dps: number;
+  benchmark_taken_dps: number;
+  time_to_die_s: number | null;
+}
+
+export interface RealismResult extends ResultBase, BuildIdentity {
+  scenario: RealismScenario;
+  slam_interval_s: number;
+  survival: {
+    red_flash_slam: {
+      guaranteed_max_hit: RealismDamageTypes;
+      deflected_max_hit: RealismDamageTypes;
+      weakest_type: string;
+      weakest_guaranteed_max_hit: number;
+      benchmark_slam_raw: number;
+      red_flash_margin: number;
+      one_shot_risk: boolean;
+    };
+    pack_swarm: {
+      landed_hits_per_sec: number;
+      dt_damaging_hit_s: number;
+      es_recharge_active_in_swarm: boolean;
+      es_recharge_effective_per_sec: number;
+      ward_recovery_per_sec: number;
+      swarm_incoming_dps: number;
+      swarm_active_recovery: number;
+      swarm_net_sustain: number;
+      swarm_time_to_die_s: number | null;
+      spike_1s_damage: number;
+      swarm_roller_coaster_risk: boolean;
+    };
+    sustained_dot: {
+      ele_ground: RealismDotChannel;
+      non_poison_chaos: RealismDotChannel;
+      poison: RealismDotChannel;
+      bleed_standard: RealismDotChannel;
+      bleed_aggravated: RealismDotChannel;
+      weakest_channel: string;
+      weakest_time_to_die_s: number | null;
+    };
+    pinnacle_boss_cycle: {
+      slam_interval_s: number;
+      slam_raw_damage: number;
+      boss_cycle_stable: boolean;
+      slam_recovery_time_s: number | null;
+      survivable_slams_in_row: number;
+      life_before_slam2_pct: number;
+      es_before_slam2_pct: number;
+      ward_before_slam2_pct: number;
+      es_recharge_interrupted_by_boss: boolean;
+    };
+  };
+  resources: {
+    mana_cost_per_sec: number;
+    mana_recovery_per_sec: number;
+    net_mana_rate: number;
+    life_cost_per_sec: number;
+    life_recovery_per_sec: number;
+    net_life_rate: number;
+    mana_flask_sustained_per_sec: number;
+    life_flask_sustained_per_sec: number;
+    boss_mana_flask_reserve: number;
+    boss_life_flask_reserve: number;
+    time_to_oom_no_flask_s: number | null;
+    time_to_oom_with_boss_flasks_s: number | null;
+    mana_duty_cycle: number;
+    life_duty_cycle: number;
+    peak_dps: number;
+    sustainable_dps: number;
+    unusable_skill: boolean;
+    remnants: {
+      pickup_efficiency: number;
+      potency_multiplier: number;
+      mana_remnants_active: boolean;
+      mana_remnants_globes_per_sec: number;
+      mana_remnants_recovery_per_sec: number;
+      life_remnants_active: boolean;
+      life_remnants_globes_per_sec: number;
+      life_remnants_recovery_per_sec: number;
+      kalguur_ward_remnants_active: boolean;
+      kalguur_globes_per_sec: number;
+      kalguur_ward_recovery_per_sec: number;
+      meditate_es_overflow_active: boolean;
+      mana_overflow_cap: number;
+      life_overflow_cap: number;
+      ward_overflow_cap: number;
+      es_overflow_cap: number;
+    };
+  };
+  geometry: {
+    scenario: RealismScenario;
+    geometry: Record<string, unknown>;
+    hits_per_use_single_boss: number;
+    hits_per_use_pack_clear: number;
+    hits_per_use_scenario: number;
+    base_combined_dps: number;
+    single_boss_dps: number;
+    pack_clear_dps: number;
+    scenario_dps: number;
+    flammability: {
+      per_hit_flammability_pct: number;
+      rolling_window_s: number;
+      hits_in_window: number;
+      steady_state_flammability_pct: number;
+      expected_hits_to_ignite: number | null;
+      time_to_ignite_s: number | null;
+      fight_window_ignite_uptime: number;
+      nonhit_ignite_time_s: number | null;
+    };
+    light_stun: {
+      raw_chance_pct: number;
+      effective_chance_pct: number;
+      melee_bonus_applied: boolean;
+      physical_bonus_applied: boolean;
+      duration_ms: number;
+    };
+    [key: string]: unknown;
+  };
+  red_flags: RedFlag[];
+}
+
+export interface ComboParams extends ReadTarget {
+  apl?: string;
+  scenario?: RealismScenario;
+  duration_s?: number;
+  [key: string]: unknown;
+}
+
+export interface ComboEdge {
+  producer: string;
+  consumer: string;
+  resource: string;
+  effect?: string;
+  uptime_pct?: number | null;
+}
+
+export interface ComboSkillAttribution {
+  skill: string;
+  role?: 'producer' | 'consumer' | 'buff' | 'trigger' | (string & {});
+  direct_dps: number | null;
+  enabled_dps: number | null;
+  total_contribution_dps?: number | null;
+  action_share_pct: number | null;
+  casts_per_sec?: number | null;
+}
+
+export interface ComboResult extends ResultBase, BuildIdentity {
+  mode?: 'auto' | 'apl' | (string & {});
+  apl?: string;
+  sustained_dps: number | null;
+  burst_dps?: number | null;
+  duration_s?: number | null;
+  edges: ComboEdge[];
+  attribution: ComboSkillAttribution[];
+}
+
+export interface OptimizeParams extends ReadTarget {
+  kind: 'five_link' | 'respec' | (string & {});
+  stat?: string;
+  group?: number;
+  budget?: number;
+  limit?: number;
+  [key: string]: unknown;
+}
+
+export interface OptimizeRow {
+  rank?: number;
+  id?: string;
+  label: string;
+  summary?: string;
+  value: number | null;
+  pct?: number | null;
+  points_changed?: number | null;
+  edits: Edit[];
+  red_flags?: RedFlag[];
+}
+
+export interface OptimizeResult extends ResultBase, BuildIdentity {
+  kind: string;
+  stat?: string;
+  budget?: number | null;
+  candidates?: number;
+  evals?: number;
+  rows: OptimizeRow[];
+}
+
 export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
 
 /** `subscribe` target. */
@@ -864,6 +1083,14 @@ export declare class Pob2Client {
   encyclopedia(query: string | EncyclopediaParams, opts?: CallOptions): Promise<EncyclopediaResult>;
   /** `encyclopedia` `check_trap`: `ok` false plus `traps` when `text` relies on PoE1 rules or a known false claim. */
   checkTrap(text: string, opts?: CallOptions): Promise<EncyclopediaResult>;
+  /** Phase 10 PoE2 Realism (CAP-08 §6.11): 4-Profile Survival Matrix, TimeToOOM / Remnants, HitGeometry, Red Flags. */
+  realism(build?: string | null, params?: RealismParams, opts?: CallOptions): Promise<RealismResult>;
+  realism(params: RealismParams, opts?: CallOptions): Promise<RealismResult>;
+  /** Phase 10 Combo / APL: Auto-Combo producer→consumer graph, custom APL rotation, and per-skill attribution. */
+  combo(build?: string | null, params?: ComboParams, opts?: CallOptions): Promise<ComboResult>;
+  combo(params: ComboParams, opts?: CallOptions): Promise<ComboResult>;
+  /** Phase 10 Optimizer: 5-link support optimizer or K-point passive respec optimizer. */
+  optimize(params: OptimizeParams, opts?: CallOptions): Promise<OptimizeResult>;
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;

@@ -220,6 +220,15 @@ export const PANELS = [
     blurb: 'Revision list, undo/redo (Ctrl+Z / Ctrl+Y), diff and commit through CAP-11 edit sessions; canvas clicks allocate/deallocate as session edits.' },
   { id: 'export', title: 'Export & round-trip', feature: 'export', methods: ['export'], milestone: 'M2', needsServer: true,
     blurb: 'PoB2 XML, share code or (when advertised) GGG JSON / .build of the committed build or any edit-session revision, with copy, download and an M4 round-trip check (re-import via load, compare summaries).' },
+  { id: 'realism', title: 'PoE2 Realism', feature: null, methods: ['realism'], milestone: 'P10', needsServer: true,
+    blurb: '4-Profile Survival Matrix (Red-Flash Slam, Pack Swarm, Sustained DoT, Pinnacle Boss Cycle), TimeToOOM / SustainableDPS / 0.5.5 Remnants, HitGeometry / Flammability / Light Stun, and Realism Red Flags.' },
+  { id: 'encyclopedia', title: 'PoE2 Encyclopedia', feature: null, methods: ['encyclopedia'], milestone: 'P10', needsServer: true,
+    blurb: 'Offline PoE2 0.5.5 mechanics search, status / category filters (live, redesigned, 1.0, poe1-only), and PoE1 Trap Checker with [PoE2 0.5.5] citations and engine stat links.' },
+  { id: 'authoring', title: 'Build authoring', feature: 'edit_session', methods: SESSION_METHODS, milestone: 'P10', needsServer: true,
+    blurb: 'Interactive CAP-11 edit-session authoring: add / replace items (clipboard auto-detect), manage gems & supports, add custom modifiers, set config options, undo / redo / commit, and export .build / share code.' },
+  { id: 'combo', title: 'Combo / APL & Optimizer', feature: null, milestone: 'P10', needsServer: true,
+    anyOf: [{ methods: ['combo'] }, { methods: ['optimize'] }],
+    blurb: 'Auto-Combo Producer → Consumer graph, custom APL evaluator with per-skill Direct vs Enabled DPS attribution, and 5-Link / K-Point Respec Optimizers (gracefully capability-gated).' },
 ];
 
 /**
@@ -1717,6 +1726,443 @@ export function transportStatus(caps, transport, env = {}) {
     transport: transport ?? 'http', server: caps?.transport ?? '', pack_hash: caps?.pack_hash ?? '',
     tree_versions: Array.isArray(caps?.tree_versions) ? caps.tree_versions.map(String) : [], wasm,
     label: transport === 'wasm' ? 'wasm · in-page engine' : transport === 'ws' ? 'loopback-ws' : 'loopback-http',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 10 · pure helpers (PoE2 Realism, Encyclopedia, Build Authoring, Combo/APL & Optimizer; zero game math)
+// ---------------------------------------------------------------------------
+
+export const REALISM_SCENARIOS_UI = Object.freeze([
+  ['single-boss', 'Single Boss'],
+  ['boss-adds', 'Boss + Adds'],
+  ['pack-clear', 'Pack Clear'],
+]);
+export const REALISM_SLAM_INTERVALS = Object.freeze([4, 6]);
+export const REALISM_RED_FLAG_LABELS = Object.freeze({
+  resource_deficit: 'resource deficit',
+  oneshot_vulnerable: 'one-shot vulnerable',
+  es_recharge_interrupted: 'ES recharge interrupted',
+  dot_collapse: 'DoT collapse',
+});
+export const ENCYCLOPEDIA_STATUS_FILTERS = Object.freeze([
+  ['', 'all'],
+  ['live', 'live'],
+  ['redesigned', 'redesigned'],
+  ['1.0', '1.0'],
+  ['poe1-only', 'poe1-only'],
+]);
+export const ENCYCLOPEDIA_CATEGORIES = Object.freeze(['', 'defences', 'ailments', 'resources', 'items', 'skills', 'damage', 'mechanics']);
+export const AUTHORING_SLOTS = Object.freeze([
+  'Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Belt', 'Amulet', 'Ring 1', 'Ring 2', 'Flask 1', 'Flask 2', 'Charm 1',
+]);
+export const OPTIMIZER_STATS = Object.freeze(['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield']);
+
+/** Wire params for `client.realism(...)` from panel controls and active build / edit session. */
+// @spec CAP-13#5, CAP-08#6.11
+export function realismParams(ctl, build, sess) {
+  const scenario = REALISM_SCENARIOS_UI.some(([k]) => k === ctl?.scenario) ? ctl.scenario : 'single-boss';
+  const slam = REALISM_SLAM_INTERVALS.includes(ctl?.slam_interval) ? ctl.slam_interval : 4;
+  return { ...sessionReadParams(build, sess), scenario, slam_interval: slam };
+}
+
+/** Format a single Realism engine field verbatim with `bindValue` (zero arithmetic). */
+// @spec CAP-13#6.2, CAP-08#6.11
+function bindRealism(field, v, prec = 2) {
+  return bindValue(field, v === undefined ? null : v, prec);
+}
+
+/**
+ * Presentation model for the 4-Profile Survival Matrix (CAP-08 §6.11).
+ * Every displayed number is an SDK response leaf bound verbatim via `bindValue`.
+ */
+// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
+export function realismSurvivalView(res) {
+  const sv = res?.survival ?? {};
+  const rf = sv.red_flash_slam ?? {};
+  const ps = sv.pack_swarm ?? {};
+  const sd = sv.sustained_dot ?? {};
+  const pb = sv.pinnacle_boss_cycle ?? {};
+  const dmgTypes = ['physical', 'fire', 'cold', 'lightning', 'chaos'];
+  const dotChannels = [
+    ['ele_ground', 'Ele Ground (1x)'],
+    ['non_poison_chaos', 'Non-Poison Chaos (2x ES)'],
+    ['poison', 'Poison (100% ES Bypass)'],
+    ['bleed_standard', 'Bleed Standard (1x)'],
+    ['bleed_aggravated', 'Bleed Aggravated (2x)'],
+  ];
+  const hasWard = typeof ps.ward_recovery_per_sec === 'number' && ps.ward_recovery_per_sec > 0;
+  return {
+    redFlashSlam: {
+      oneShotRisk: rf.one_shot_risk === true,
+      weakestType: String(rf.weakest_type ?? ''),
+      weakestGuaranteed: bindRealism('survival.red_flash_slam.weakest_guaranteed_max_hit', rf.weakest_guaranteed_max_hit, 1),
+      benchmarkSlam: bindRealism('survival.red_flash_slam.benchmark_slam_raw', rf.benchmark_slam_raw, 1),
+      margin: bindRealism('survival.red_flash_slam.red_flash_margin', rf.red_flash_margin, 2),
+      types: dmgTypes.map((t) => ({
+        type: t,
+        weakest: String(rf.weakest_type ?? '').toLowerCase() === t,
+        guaranteed: bindRealism(`survival.red_flash_slam.guaranteed_max_hit.${t}`, rf.guaranteed_max_hit?.[t], 1),
+        deflected: bindRealism(`survival.red_flash_slam.deflected_max_hit.${t}`, rf.deflected_max_hit?.[t], 1),
+      })),
+    },
+    packSwarm: {
+      esRechargeActive: ps.es_recharge_active_in_swarm === true,
+      esStatus: ps.es_recharge_active_in_swarm === true
+        ? { text: 'ES Recharge Active', kind: 'ok' }
+        : { text: 'ES Recharge Interrupted', kind: 'warn' },
+      wardBadge: hasWard
+        ? { text: 'Runic Ward Active', kind: 'ok' }
+        : { text: 'No Runic Ward', kind: 'info' },
+      rollerCoasterRisk: ps.swarm_roller_coaster_risk === true,
+      landedHitsPerSec: bindRealism('survival.pack_swarm.landed_hits_per_sec', ps.landed_hits_per_sec, 2),
+      dtDamagingHit: bindRealism('survival.pack_swarm.dt_damaging_hit_s', ps.dt_damaging_hit_s, 2),
+      esRechargeEffective: bindRealism('survival.pack_swarm.es_recharge_effective_per_sec', ps.es_recharge_effective_per_sec, 1),
+      wardRecovery: bindRealism('survival.pack_swarm.ward_recovery_per_sec', ps.ward_recovery_per_sec, 1),
+      incomingDps: bindRealism('survival.pack_swarm.swarm_incoming_dps', ps.swarm_incoming_dps, 1),
+      activeRecovery: bindRealism('survival.pack_swarm.swarm_active_recovery', ps.swarm_active_recovery, 1),
+      netSustain: bindRealism('survival.pack_swarm.swarm_net_sustain', ps.swarm_net_sustain, 1),
+      timeToDie: bindRealism('survival.pack_swarm.swarm_time_to_die_s', ps.swarm_time_to_die_s, 2),
+      spike1s: bindRealism('survival.pack_swarm.spike_1s_damage', ps.spike_1s_damage, 1),
+    },
+    sustainedDot: {
+      weakestChannel: String(sd.weakest_channel ?? ''),
+      weakestTimeToDie: bindRealism('survival.sustained_dot.weakest_time_to_die_s', sd.weakest_time_to_die_s, 2),
+      channels: dotChannels.map(([key, label]) => {
+        const ch = sd[key] ?? {};
+        return {
+          key, label, weakest: String(sd.weakest_channel ?? '') === key,
+          effectivePool: bindRealism(`survival.sustained_dot.${key}.effective_pool`, ch.effective_pool, 1),
+          activeRecovery: bindRealism(`survival.sustained_dot.${key}.active_recovery_per_sec`, ch.active_recovery_per_sec, 1),
+          takenMultiplier: bindRealism(`survival.sustained_dot.${key}.taken_multiplier`, ch.taken_multiplier, 2),
+          maxSurvivableRaw: bindRealism(`survival.sustained_dot.${key}.max_survivable_raw_dps`, ch.max_survivable_raw_dps, 1),
+          benchmarkTaken: bindRealism(`survival.sustained_dot.${key}.benchmark_taken_dps`, ch.benchmark_taken_dps, 1),
+          timeToDie: bindRealism(`survival.sustained_dot.${key}.time_to_die_s`, ch.time_to_die_s, 2),
+        };
+      }),
+    },
+    pinnacleBossCycle: {
+      stable: pb.boss_cycle_stable === true,
+      esInterrupted: pb.es_recharge_interrupted_by_boss === true,
+      slamInterval: bindRealism('survival.pinnacle_boss_cycle.slam_interval_s', pb.slam_interval_s, 1),
+      slamRaw: bindRealism('survival.pinnacle_boss_cycle.slam_raw_damage', pb.slam_raw_damage, 1),
+      recoveryTime: bindRealism('survival.pinnacle_boss_cycle.slam_recovery_time_s', pb.slam_recovery_time_s, 2),
+      survivableSlams: bindRealism('survival.pinnacle_boss_cycle.survivable_slams_in_row', pb.survivable_slams_in_row, 0),
+      lifeBeforeSlam2: bindRealism('survival.pinnacle_boss_cycle.life_before_slam2_pct', pb.life_before_slam2_pct, 1),
+      esBeforeSlam2: bindRealism('survival.pinnacle_boss_cycle.es_before_slam2_pct', pb.es_before_slam2_pct, 1),
+      wardBeforeSlam2: bindRealism('survival.pinnacle_boss_cycle.ward_before_slam2_pct', pb.ward_before_slam2_pct, 1),
+    },
+  };
+}
+
+/** Presentation model for TimeToOOM, SustainableDPS, and PoE2 0.5.5 Remnants (zero game math). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
+export function realismResourcesView(res) {
+  const r = res?.resources ?? {};
+  const rem = r.remnants ?? {};
+  const noFlask = bindRealism('resources.time_to_oom_no_flask_s', r.time_to_oom_no_flask_s, 2);
+  const withFlask = bindRealism('resources.time_to_oom_with_boss_flasks_s', r.time_to_oom_with_boss_flasks_s, 2);
+  const oomBadge = r.unusable_skill === true
+    ? { text: 'Skill unusable (cost > pool)', kind: 'bad' }
+    : r.time_to_oom_no_flask_s === null || r.time_to_oom_no_flask_s === undefined
+      ? { text: 'Sustainable (no OOM)', kind: 'ok' }
+      : { text: `OOM in ${noFlask.text}s (no flask)`, kind: 'warn' };
+  return {
+    unusableSkill: r.unusable_skill === true,
+    oomBadge,
+    timeToOomNoFlask: noFlask,
+    timeToOomWithFlasks: withFlask,
+    peakDps: bindRealism('resources.peak_dps', r.peak_dps, 1),
+    sustainableDps: bindRealism('resources.sustainable_dps', r.sustainable_dps, 1),
+    manaDutyCycle: bindRealism('resources.mana_duty_cycle', r.mana_duty_cycle, 2),
+    lifeDutyCycle: bindRealism('resources.life_duty_cycle', r.life_duty_cycle, 2),
+    manaCost: bindRealism('resources.mana_cost_per_sec', r.mana_cost_per_sec, 2),
+    manaRecovery: bindRealism('resources.mana_recovery_per_sec', r.mana_recovery_per_sec, 2),
+    netManaRate: bindRealism('resources.net_mana_rate', r.net_mana_rate, 2),
+    lifeCost: bindRealism('resources.life_cost_per_sec', r.life_cost_per_sec, 2),
+    lifeRecovery: bindRealism('resources.life_recovery_per_sec', r.life_recovery_per_sec, 2),
+    netLifeRate: bindRealism('resources.net_life_rate', r.net_life_rate, 2),
+    manaFlaskSustained: bindRealism('resources.mana_flask_sustained_per_sec', r.mana_flask_sustained_per_sec, 1),
+    lifeFlaskSustained: bindRealism('resources.life_flask_sustained_per_sec', r.life_flask_sustained_per_sec, 1),
+    bossManaReserve: bindRealism('resources.boss_mana_flask_reserve', r.boss_mana_flask_reserve, 1),
+    bossLifeReserve: bindRealism('resources.boss_life_flask_reserve', r.boss_life_flask_reserve, 1),
+    remnants: {
+      pickupEfficiency: bindRealism('resources.remnants.pickup_efficiency', rem.pickup_efficiency, 2),
+      potencyMultiplier: bindRealism('resources.remnants.potency_multiplier', rem.potency_multiplier, 2),
+      manaActive: rem.mana_remnants_active === true,
+      manaGlobes: bindRealism('resources.remnants.mana_remnants_globes_per_sec', rem.mana_remnants_globes_per_sec, 2),
+      manaRecovery: bindRealism('resources.remnants.mana_remnants_recovery_per_sec', rem.mana_remnants_recovery_per_sec, 1),
+      lifeActive: rem.life_remnants_active === true,
+      lifeGlobes: bindRealism('resources.remnants.life_remnants_globes_per_sec', rem.life_remnants_globes_per_sec, 2),
+      lifeRecovery: bindRealism('resources.remnants.life_remnants_recovery_per_sec', rem.life_remnants_recovery_per_sec, 1),
+      wardActive: rem.kalguur_ward_remnants_active === true,
+      wardGlobes: bindRealism('resources.remnants.kalguur_globes_per_sec', rem.kalguur_globes_per_sec, 2),
+      wardRecovery: bindRealism('resources.remnants.kalguur_ward_recovery_per_sec', rem.kalguur_ward_recovery_per_sec, 1),
+      meditateActive: rem.meditate_es_overflow_active === true,
+      manaOverflow: bindRealism('resources.remnants.mana_overflow_cap', rem.mana_overflow_cap, 1),
+      lifeOverflow: bindRealism('resources.remnants.life_overflow_cap', rem.life_overflow_cap, 1),
+      wardOverflow: bindRealism('resources.remnants.ward_overflow_cap', rem.ward_overflow_cap, 1),
+      esOverflow: bindRealism('resources.remnants.es_overflow_cap', rem.es_overflow_cap, 1),
+    },
+  };
+}
+
+/** Presentation model for HitGeometry, Flammability, Light Stun & Poise Escalation (zero game math). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
+export function realismGeometryView(res) {
+  const g = res?.geometry ?? {};
+  const desc = g.geometry ?? {};
+  const fl = g.flammability ?? {};
+  const ls = g.light_stun ?? {};
+  return {
+    scenario: String(g.scenario ?? res?.scenario ?? ''),
+    shotgunMode: String(desc.shotgun_mode ?? ''),
+    projCount: bindRealism('geometry.geometry.proj_count', desc.proj_count, 0),
+    splitCount: bindRealism('geometry.geometry.split_count', desc.split_count, 0),
+    forkCount: bindRealism('geometry.geometry.fork_count', desc.fork_count, 0),
+    chainCount: bindRealism('geometry.geometry.chain_count', desc.chain_count, 0),
+    aoeRadius: bindRealism('geometry.geometry.aoe_radius_m', desc.aoe_radius_m, 2),
+    flameWallPassThrough: desc.flame_wall_pass_through === true,
+    bellEchoActive: desc.bell_echo_active === true,
+    hitsSingleBoss: bindRealism('geometry.hits_per_use_single_boss', g.hits_per_use_single_boss, 2),
+    hitsPackClear: bindRealism('geometry.hits_per_use_pack_clear', g.hits_per_use_pack_clear, 2),
+    hitsScenario: bindRealism('geometry.hits_per_use_scenario', g.hits_per_use_scenario, 2),
+    baseCombinedDps: bindRealism('geometry.base_combined_dps', g.base_combined_dps, 1),
+    singleBossDps: bindRealism('geometry.single_boss_dps', g.single_boss_dps, 1),
+    packClearDps: bindRealism('geometry.pack_clear_dps', g.pack_clear_dps, 1),
+    scenarioDps: bindRealism('geometry.scenario_dps', g.scenario_dps, 1),
+    flammability: {
+      perHit: bindRealism('geometry.flammability.per_hit_flammability_pct', fl.per_hit_flammability_pct, 2),
+      window: bindRealism('geometry.flammability.rolling_window_s', fl.rolling_window_s, 1),
+      hitsInWindow: bindRealism('geometry.flammability.hits_in_window', fl.hits_in_window, 1),
+      steadyState: bindRealism('geometry.flammability.steady_state_flammability_pct', fl.steady_state_flammability_pct, 2),
+      expectedHits: bindRealism('geometry.flammability.expected_hits_to_ignite', fl.expected_hits_to_ignite, 2),
+      timeToIgnite: bindRealism('geometry.flammability.time_to_ignite_s', fl.time_to_ignite_s, 2),
+      uptime: bindRealism('geometry.flammability.fight_window_ignite_uptime', fl.fight_window_ignite_uptime, 2),
+      nonhitTime: bindRealism('geometry.flammability.nonhit_ignite_time_s', fl.nonhit_ignite_time_s, 2),
+    },
+    lightStun: {
+      rawChance: bindRealism('geometry.light_stun.raw_chance_pct', ls.raw_chance_pct, 2),
+      effectiveChance: bindRealism('geometry.light_stun.effective_chance_pct', ls.effective_chance_pct, 2),
+      meleeBonus: ls.melee_bonus_applied === true,
+      physicalBonus: ls.physical_bonus_applied === true,
+      durationMs: bindRealism('geometry.light_stun.duration_ms', ls.duration_ms, 0),
+    },
+    poiseEscalation: bindRealism('geometry.poise_escalation_stacks', g.poise_escalation_stacks, 0),
+    chillSlow: bindRealism('geometry.applied_chill_slow_pct', g.applied_chill_slow_pct, 1),
+    shockMag: bindRealism('geometry.shock_magnitude_pct', g.shock_magnitude_pct, 1),
+    shockUptime: bindRealism('geometry.shock_steady_uptime', g.shock_steady_uptime, 2),
+    poisonTimeToMax: bindRealism('geometry.poison_time_to_max_stacks_s', g.poison_time_to_max_stacks_s, 2),
+    bleedStripEs: bindRealism('geometry.bleed_time_to_strip_es_s', g.bleed_time_to_strip_es_s, 2),
+  };
+}
+
+/** Realism Red Flags view reusing CAP-09 `redFlagsView` with Phase 10 labels. */
+// @spec CAP-13#6.2, CAP-13#6.5, CAP-08#6.11
+export function realismRedFlagsView(res) {
+  return redFlagView(res?.red_flags).map((f) => ({
+    ...f,
+    label: REALISM_RED_FLAG_LABELS[f.code] ?? RED_FLAG_LABELS[f.code] ?? f.code,
+  }));
+}
+
+/** Build params for `client.encyclopedia(...)` from the Encyclopedia panel filters. */
+// @spec CAP-13#5, CAP-11#7.2
+export function encyclopediaQueryParams(f = {}) {
+  const p = {};
+  const q = String(f.query ?? '').trim();
+  const status = String(f.status ?? '').trim();
+  const category = String(f.category ?? '').trim();
+  if (q) p.query = q;
+  if (status) p.status = status;
+  if (category) p.category = category;
+  if (!q && !status && !category) p.status = 'live';
+  if (Number.isInteger(f.limit) && f.limit >= 0) p.limit = f.limit;
+  return p;
+}
+
+/** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `Coming1_0`, `PoE1Only`, `Unconfirmed`). */
+// @spec CAP-13#5
+export function encyclopediaStatusBadge(status) {
+  const s = String(status ?? '');
+  if (s === 'Live') return { text: 'Live', kind: 'ok' };
+  if (s === 'Redesigned') return { text: 'Redesigned', kind: 'info' };
+  if (s === 'Coming1_0') return { text: '1.0', kind: 'warn' };
+  if (s === 'PoE1Only') return { text: 'PoE1-Only', kind: 'bad' };
+  return { text: s || 'Unconfirmed', kind: 'warn' };
+}
+
+/** Normalize an `encyclopedia` search response for rendering (verbatim fields & citations). */
+// @spec CAP-13#5, CAP-11#7.2
+export function encyclopediaHitsView(res) {
+  const hits = Array.isArray(res?.results) ? res.results : [];
+  return {
+    patch: String(res?.patch ?? '0.5.5'),
+    total: typeof res?.total === 'number' ? res.total : hits.length,
+    rows: hits.map((e) => ({
+      id: String(e?.id ?? ''),
+      title: String(e?.title ?? e?.id ?? ''),
+      category: String(e?.category ?? ''),
+      status: String(e?.status ?? ''),
+      badge: encyclopediaStatusBadge(e?.status),
+      patch: String(e?.patch ?? res?.patch ?? '0.5.5'),
+      matchKind: String(e?.match_kind ?? ''),
+      summary: String(e?.summary ?? ''),
+      engineStats: Array.isArray(e?.engine_stats) ? e.engine_stats.map(String) : [],
+      citations: Array.isArray(e?.citations) ? e.citations.map(String) : [`[PoE2 ${String(e?.patch ?? res?.patch ?? '0.5.5')}]`],
+    })),
+  };
+}
+
+/** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 0.5.5]` citations). */
+// @spec CAP-13#5, CAP-11#7.2
+export function trapCheckView(res) {
+  const traps = Array.isArray(res?.traps) ? res.traps : [];
+  return {
+    ok: res?.ok === true && traps.length === 0,
+    patch: String(res?.patch ?? '0.5.5'),
+    query: String(res?.query ?? ''),
+    traps: traps.map((t) => ({
+      id: String(t?.id ?? ''),
+      title: String(t?.title ?? t?.term ?? ''),
+      term: String(t?.term ?? ''),
+      status: String(t?.status ?? ''),
+      badge: encyclopediaStatusBadge(t?.status),
+      matched: String(t?.matched ?? ''),
+      claim: t?.claim ? String(t.claim) : '',
+      correction: String(t?.correction ?? t?.message ?? ''),
+      engineStats: Array.isArray(t?.engine_stats) ? t.engine_stats.map(String) : [],
+      citations: Array.isArray(t?.citations) && t.citations.length ? t.citations.map(String) : [`[PoE2 ${String(t?.patch ?? res?.patch ?? '0.5.5')}]`],
+    })),
+  };
+}
+
+/** Parse a config value string typed in the Build Authoring panel (`true`/`false`, finite number, or string). */
+// @spec CAP-13#5
+export function parseAuthoringConfigValue(raw) {
+  if (typeof raw !== 'string') return raw;
+  const s = raw.trim();
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  return s;
+}
+
+/**
+ * Build one CAP-09 `Edit` object for the interactive Build Authoring panel.
+ * Returns null when required input is empty or invalid.
+ */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+export function buildAuthoringEdit(kind, input = {}) {
+  if (kind === 'item') {
+    const item = String(input.item ?? '').trim();
+    if (!item) return null;
+    const detected = parseClipboardItem(item).slot;
+    const slot = String((input.slotManual ? input.slot : detected || input.slot) ?? 'Helmet').trim() || 'Helmet';
+    return makeEdit('replace_item', { slot, item });
+  }
+  if (kind === 'add_support') {
+    const gem = String(input.gem ?? '').trim();
+    if (!gem) return null;
+    const group = Number(input.group);
+    return makeEdit('add_support', Number.isInteger(group) && group >= 1 ? { group, gem } : { gem });
+  }
+  if (kind === 'set_gem') {
+    const group = Number(input.group);
+    if (!Number.isInteger(group) || group < 1) return null;
+    const fields = { group };
+    if (input.index !== undefined && input.index !== '' && Number.isInteger(Number(input.index)) && Number(input.index) >= 1) fields.index = Number(input.index);
+    if (typeof input.gem === 'string' && input.gem.trim()) fields.gem = input.gem.trim();
+    if (input.level !== undefined && input.level !== '' && Number.isInteger(Number(input.level))) fields.level = Number(input.level);
+    if (input.quality !== undefined && input.quality !== '' && Number.isInteger(Number(input.quality))) fields.quality = Number(input.quality);
+    if (typeof input.enabled === 'boolean') fields.enabled = input.enabled;
+    return makeEdit('set_gem', fields);
+  }
+  if (kind === 'set_main') {
+    const group = Number(input.group);
+    if (!Number.isInteger(group) || group < 1) return null;
+    return makeEdit('set_main', { group });
+  }
+  if (kind === 'custom_mod') {
+    const text = String(input.text ?? '').trim();
+    if (!text) return null;
+    return makeEdit('add_custom_mod', { text });
+  }
+  if (kind === 'config') {
+    const key = String(input.key ?? '').trim();
+    if (!key) return null;
+    return makeEdit('set_config', { [key]: parseAuthoringConfigValue(input.value) });
+  }
+  return null;
+}
+
+/** One-click export formats offered in the Build Authoring panel (`build`, `code`, `xml`) filtered by capabilities. */
+// @spec CAP-13#6.4, CAP-13#6.7
+export function authoringExportFormats(caps) {
+  const adv = advertisedExportFormats(caps);
+  const preferred = ['build', 'code', 'xml'];
+  return preferred.filter((f) => adv.includes(f));
+}
+
+/** Sub-capability gates for the Combo / APL & Optimizer panel (`combo` and `optimize` independently). */
+// @spec CAP-13#6.7
+export function comboMethodState(caps) { return panelState({ id: 'combo', feature: null, methods: ['combo'] }, caps); }
+// @spec CAP-13#6.7
+export function optimizeMethodState(caps) { return panelState({ id: 'optimize', feature: null, methods: ['optimize'] }, caps); }
+
+/** Presentation model for `combo` results: Producer → Consumer graph & per-skill attribution verbatim (zero math). */
+// @spec CAP-13#5, CAP-13#6.2
+export function comboView(res) {
+  if (!res || typeof res !== 'object') return null;
+  const edges = (Array.isArray(res.edges) ? res.edges : []).map((e, i) => ({
+    producer: String(e?.producer ?? ''),
+    consumer: String(e?.consumer ?? ''),
+    resource: String(e?.resource ?? ''),
+    effect: String(e?.effect ?? ''),
+    uptime: bindRealism(`edges.${i}.uptime_pct`, e?.uptime_pct, 1),
+  }));
+  const attribution = (Array.isArray(res.attribution) ? res.attribution : []).map((a, i) => ({
+    skill: String(a?.skill ?? ''),
+    role: String(a?.role ?? ''),
+    directDps: bindRealism(`attribution.${i}.direct_dps`, a?.direct_dps, 1),
+    enabledDps: bindRealism(`attribution.${i}.enabled_dps`, a?.enabled_dps, 1),
+    totalContribution: bindRealism(`attribution.${i}.total_contribution_dps`, a?.total_contribution_dps, 1),
+    actionShare: bindRealism(`attribution.${i}.action_share_pct`, a?.action_share_pct, 1),
+    castsPerSec: bindRealism(`attribution.${i}.casts_per_sec`, a?.casts_per_sec, 2),
+  }));
+  return {
+    mode: String(res.mode ?? 'auto'),
+    apl: String(res.apl ?? ''),
+    sustainedDps: bindRealism('sustained_dps', res.sustained_dps, 1),
+    burstDps: bindRealism('burst_dps', res.burst_dps, 1),
+    duration: bindRealism('duration_s', res.duration_s, 1),
+    edges,
+    attribution,
+  };
+}
+
+/** Presentation model for `optimize` (`five_link` / `respec`) ranked rows verbatim (zero game math). */
+// @spec CAP-13#5, CAP-13#6.2
+export function optimizerView(res) {
+  if (!res || typeof res !== 'object') return null;
+  const rows = (Array.isArray(res.rows) ? res.rows : []).map((r, i) => ({
+    rank: bindRealism(`rows.${i}.rank`, r?.rank ?? null, 0),
+    id: String(r?.id ?? `opt-${i}`),
+    label: String(r?.label ?? ''),
+    summary: String(r?.summary ?? ''),
+    value: bindRealism(`rows.${i}.value`, r?.value, 2),
+    pct: bindRealism(`rows.${i}.pct`, r?.pct, 2),
+    pointsChanged: bindRealism(`rows.${i}.points_changed`, r?.points_changed, 0),
+    edits: Array.isArray(r?.edits) ? r.edits : [],
+    flags: redFlagView(r?.red_flags),
+  }));
+  return {
+    kind: String(res.kind ?? ''),
+    stat: String(res.stat ?? ''),
+    budget: bindRealism('budget', res.budget, 0),
+    candidates: bindRealism('candidates', res.candidates, 0),
+    evals: bindRealism('evals', res.evals, 0),
+    rows,
   };
 }
 
@@ -3376,6 +3822,8 @@ async function afterRevisionChange(tab) {
   tab.evals = null;
   tab.summaryLoading = true;
   if (tab.bd) tab.bd.result = undefined;
+  if (tab.realism) { tab.realism.result = undefined; tab.realism.tried = ''; }
+  if (tab.combo) { tab.combo.result = undefined; tab.combo.tried = ''; tab.combo.optResult = undefined; }
   try {
     const g = await S.client.groups(sessionReadParams(tab.build_id, tab.session));
     tab.groups = g;
@@ -4414,7 +4862,660 @@ function transportBar() {
   ];
 }
 
-const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export', 'heatmap', 'upgrade'];
+// ---------------------------------------------------------------------------
+// Phase 10 · PoE2 Realism, Encyclopedia, Build Authoring, Combo / APL & Optimizer views (SDK calls only)
+// ---------------------------------------------------------------------------
+
+/** Bind a single number cell with full 17-digit tooltip. */
+// @spec CAP-13#6.2
+function p10NumCell(b, unit = '') {
+  return h('td', { class: 'num', 'data-field': b.field, title: b.title || null }, b.text, unit && b.text !== '—' ? h('span', { class: 'unit' }, unit) : null);
+}
+
+/** Bind a single metric row (`label`, bound value, optional unit). */
+// @spec CAP-13#6.2
+function p10MetricRow(label, b, unit = '') {
+  return h('tr', null, h('th', null, label), p10NumCell(b, unit));
+}
+
+// @spec CAP-13#5, CAP-08#6.11
+function realismVS(tab) {
+  if (!tab.realism) tab.realism = { scenario: 'single-boss', slam_interval: 4, result: undefined, tried: '', loading: false, error: null };
+  return tab.realism;
+}
+
+/** Load `realism` for the active build / session revision and current scenario / slam interval. */
+// @spec CAP-13#5, CAP-08#6.11
+async function loadRealism(tab) {
+  const rv = realismVS(tab);
+  const params = realismParams(rv, tab.build_id, tab.session);
+  rv.loading = true;
+  rv.tried = `${currentSnapshot(tab)}|${params.scenario}|${params.slam_interval}`;
+  try {
+    const r = await S.client.realism(params);
+    rv.result = r;
+    rv.error = null;
+    record(tab, 'realism', r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      rv.result = null;
+      rv.error = e;
+      uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:realism`, e?.message ?? String(e), e?.data);
+    }
+  } finally {
+    rv.loading = false;
+    render();
+  }
+}
+
+/** Panel 1: 4-Profile Survival Matrix, TimeToOOM / Remnants, HitGeometry / Flammability / Light Stun, Red Flags. */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-08#6.11
+function viewRealism() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('PoE2 Realism', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const rv = realismVS(tab);
+  const ready = S.conn === 'ready';
+  const key = `${currentSnapshot(tab)}|${rv.scenario}|${rv.slam_interval}`;
+  const fresh = rv.result && isCurrentResult(rv.result, currentSnapshot(tab)) ? rv.result : null;
+  if (!fresh && !rv.loading && rv.tried !== key && ready) {
+    rv.loading = true;
+    queueMicrotask(() => loadRealism(tab));
+  }
+  const controls = h('div', { class: 'row realism-controls' },
+    h('span', { class: 'muted' }, 'Scenario:'),
+    REALISM_SCENARIOS_UI.map(([id, label]) => h('button', {
+      class: `preset${rv.scenario === id ? ' active' : ''}`, 'data-scenario': id,
+      onclick: () => { rv.scenario = id; rv.tried = ''; render(); },
+    }, label)),
+    h('span', { class: 'muted' }, 'Slam interval:'),
+    REALISM_SLAM_INTERVALS.map((sec) => h('button', {
+      class: `preset${rv.slam_interval === sec ? ' active' : ''}`, 'data-slam': String(sec),
+      onclick: () => { rv.slam_interval = sec; rv.tried = ''; render(); },
+    }, `${sec}s`)),
+    h('button', { disabled: !ready || rv.loading, onclick: () => loadRealism(tab) }, 'Refresh'),
+    tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
+
+  const out = [section(`PoE2 Realism — ${tab.label}`, controls,
+    h('p', { class: 'muted' }, 'CAP-08 §6.11 4-Profile Survival Matrix, Resource Economy & 0.5.5 Remnants, HitGeometry & Flammability. Every figure is an engine response field verbatim.'))];
+
+  if (!fresh) {
+    out.push(section('Realism evaluation', rv.error
+      ? h('p', null, badge(`rpc.${rv.error.code ?? 'error'}`, 'bad'), ' ', rv.error.message)
+      : h('p', { class: 'muted' }, ready ? 'Evaluating PoE2 Realism…' : `Not loaded (${S.conn}).`)));
+    return out;
+  }
+
+  const sv = realismSurvivalView(fresh);
+  const rs = realismResourcesView(fresh);
+  const gm = realismGeometryView(fresh);
+  const flags = realismRedFlagsView(fresh);
+
+  out.push(section('Realism Red Flags', flags.length
+    ? h('div', { class: 'row flags' }, flags.map((f) => h('span', { class: `badge flag ${redFlagClass(f)}`, 'data-flag': f.code, title: f.message || null },
+      `${f.label}: ${f.subject} `, h('span', { class: 'num', title: f.value.title || null }, f.value.text),
+      ' / ', h('span', { class: 'num', title: f.limit.title || null }, f.limit.text))))
+    : h('div', { class: 'row flags' }, badge('no realism red flags', 'ok'))));
+
+  const cardSlam = h('section', { class: `card realism-card${sv.redFlashSlam.oneShotRisk ? ' untrusted' : ''}` },
+    h('h2', null, '1. Red-Flash Slam ', badge(sv.redFlashSlam.oneShotRisk ? 'One-Shot Risk' : 'Survives Slam', sv.redFlashSlam.oneShotRisk ? 'bad' : 'ok')),
+    h('div', { class: 'row' },
+      sv.redFlashSlam.weakestType ? badge(`weakest: ${sv.redFlashSlam.weakestType}`, 'warn') : null,
+      h('span', { class: 'chip' }, 'Benchmark ', h('strong', { class: 'num', title: sv.redFlashSlam.benchmarkSlam.title || null }, sv.redFlashSlam.benchmarkSlam.text)),
+      h('span', { class: 'chip' }, 'Margin ', h('strong', { class: 'num', title: sv.redFlashSlam.margin.title || null }, sv.redFlashSlam.margin.text), '×')),
+    h('table', { class: 'grid stats' },
+      h('thead', null, h('tr', null, ['damage type', 'guaranteed max hit', 'deflected max hit'].map((c) => h('th', null, c)))),
+      h('tbody', null, sv.redFlashSlam.types.map((t) => h('tr', { class: t.weakest ? 'weakest' : null },
+        h('td', null, t.type, t.weakest ? [' ', badge('weakest', 'bad')] : null),
+        p10NumCell(t.guaranteed), p10NumCell(t.deflected))))));
+
+  const cardSwarm = h('section', { class: `card realism-card${sv.packSwarm.rollerCoasterRisk ? ' untrusted' : ''}` },
+    h('h2', null, '2. Pack Swarm ', badge(sv.packSwarm.esStatus.text, sv.packSwarm.esStatus.kind), ' ', badge(sv.packSwarm.wardBadge.text, sv.packSwarm.wardBadge.kind)),
+    h('div', { class: 'row' },
+      sv.packSwarm.rollerCoasterRisk ? badge('1s Spike Roller-Coaster Risk', 'bad') : badge('1s Spike Stable', 'ok')),
+    h('table', { class: 'kv stats' }, h('tbody', null,
+      p10MetricRow('Landed hits / sec', sv.packSwarm.landedHitsPerSec, '/s'),
+      p10MetricRow('Time between hits (dt)', sv.packSwarm.dtDamagingHit, 's'),
+      p10MetricRow('ES recharge effective', sv.packSwarm.esRechargeEffective, '/s'),
+      p10MetricRow('Runic Ward recovery', sv.packSwarm.wardRecovery, '/s'),
+      p10MetricRow('Swarm incoming DPS', sv.packSwarm.incomingDps, '/s'),
+      p10MetricRow('Swarm active recovery', sv.packSwarm.activeRecovery, '/s'),
+      p10MetricRow('Swarm net sustain', sv.packSwarm.netSustain, '/s'),
+      p10MetricRow('1s spike damage', sv.packSwarm.spike1s),
+      p10MetricRow('Swarm time to die', sv.packSwarm.timeToDie, 's'))));
+
+  const cardDot = h('section', { class: 'card realism-card' },
+    h('h2', null, '3. Sustained DoT (4 Channels) ', sv.sustainedDot.weakestChannel ? badge(`weakest: ${sv.sustainedDot.weakestChannel}`, 'warn') : null),
+    h('table', { class: 'grid stats' },
+      h('thead', null, h('tr', null, ['channel', 'mult', 'pool', 'rec/s', 'taken/s', 'TTD (s)'].map((c) => h('th', null, c)))),
+      h('tbody', null, sv.sustainedDot.channels.map((ch) => h('tr', { class: ch.weakest ? 'weakest' : null },
+        h('td', null, ch.label), p10NumCell(ch.takenMultiplier, '×'), p10NumCell(ch.effectivePool),
+        p10NumCell(ch.activeRecovery), p10NumCell(ch.benchmarkTaken), p10NumCell(ch.timeToDie, 's'))))));
+
+  const cardBoss = h('section', { class: `card realism-card${!sv.pinnacleBossCycle.stable ? ' untrusted' : ''}` },
+    h('h2', null, '4. Pinnacle Boss Cycle ', badge(sv.pinnacleBossCycle.stable ? '2-Slam Stable' : '2-Slam Unstable', sv.pinnacleBossCycle.stable ? 'ok' : 'bad')),
+    h('div', { class: 'row' },
+      badge(sv.pinnacleBossCycle.esInterrupted ? 'ES Interrupted by Boss' : 'ES Recharges Between Slams', sv.pinnacleBossCycle.esInterrupted ? 'warn' : 'ok')),
+    h('table', { class: 'kv stats' }, h('tbody', null,
+      p10MetricRow('Slam interval', sv.pinnacleBossCycle.slamInterval, 's'),
+      p10MetricRow('Slam raw damage', sv.pinnacleBossCycle.slamRaw),
+      p10MetricRow('Recovery time to full', sv.pinnacleBossCycle.recoveryTime, 's'),
+      p10MetricRow('Survivable slams in a row', sv.pinnacleBossCycle.survivableSlams),
+      p10MetricRow('Life before Slam #2', sv.pinnacleBossCycle.lifeBeforeSlam2, '%'),
+      p10MetricRow('ES before Slam #2', sv.pinnacleBossCycle.esBeforeSlam2, '%'),
+      p10MetricRow('Ward before Slam #2', sv.pinnacleBossCycle.wardBeforeSlam2, '%'))));
+
+  out.push(h('div', { class: 'realism-grid' }, cardSlam, cardSwarm, cardDot, cardBoss));
+
+  const rem = rs.remnants;
+  const cardRes = section('Resource Economy — TimeToOOM, SustainableDPS & 0.5.5 Remnants',
+    h('div', { class: 'row' },
+      badge(rs.oomBadge.text, rs.oomBadge.kind),
+      rem.manaActive ? badge('Mana Remnants', 'ok') : null,
+      rem.lifeActive ? badge('Life Remnants', 'ok') : null,
+      rem.wardActive ? badge('Kalguuran Ward Remnants', 'ok') : null,
+      rem.meditateActive ? badge('Meditate ES Overflow', 'info') : null),
+    h('div', { class: 'split' },
+      h('table', { class: 'kv stats' }, h('tbody', null,
+        p10MetricRow('Peak DPS', rs.peakDps),
+        p10MetricRow('Sustainable DPS', rs.sustainableDps),
+        p10MetricRow('Time to OOM (no flask)', rs.timeToOomNoFlask, 's'),
+        p10MetricRow('Time to OOM (boss flasks)', rs.timeToOomWithFlasks, 's'),
+        p10MetricRow('Mana duty cycle', rs.manaDutyCycle),
+        p10MetricRow('Mana cost / recovery', rs.manaCost, '/s'),
+        p10MetricRow('Mana recovery / sec', rs.manaRecovery, '/s'),
+        p10MetricRow('Net Mana rate', rs.netManaRate, '/s'),
+        p10MetricRow('Boss Mana flask reserve', rs.bossManaReserve))),
+      h('table', { class: 'kv stats' }, h('tbody', null,
+        p10MetricRow('Remnant pickup efficiency', rem.pickupEfficiency),
+        p10MetricRow('Remnant potency multiplier', rem.potencyMultiplier, '×'),
+        p10MetricRow('Mana Remnants recovery', rem.manaRecovery, '/s'),
+        p10MetricRow('Life Remnants recovery', rem.lifeRecovery, '/s'),
+        p10MetricRow('Kalguuran Ward recovery', rem.wardRecovery, '/s'),
+        p10MetricRow('Mana overflow cap', rem.manaOverflow),
+        p10MetricRow('Ward overflow cap', rem.wardOverflow),
+        p10MetricRow('ES overflow cap', rem.esOverflow)))));
+
+  const cardGeo = section('HitGeometry, Flammability & Light Stun / Poise',
+    h('div', { class: 'row' },
+      gm.shotgunMode ? badge(`shotgun: ${gm.shotgunMode}`, 'info') : null,
+      gm.flameWallPassThrough ? badge('Flame Wall pass-through', 'ok') : null,
+      gm.bellEchoActive ? badge('Tempest Bell echo', 'ok') : null,
+      gm.lightStun.meleeBonus ? badge('Melee Stun Bonus', 'info') : null,
+      gm.lightStun.physicalBonus ? badge('Physical Stun Bonus', 'info') : null),
+    h('div', { class: 'split' },
+      h('table', { class: 'kv stats' }, h('tbody', null,
+        p10MetricRow('Hits / use (Single Boss)', gm.hitsSingleBoss),
+        p10MetricRow('Hits / use (Pack Clear)', gm.hitsPackClear),
+        p10MetricRow('Hits / use (Scenario)', gm.hitsScenario),
+        p10MetricRow('Single Boss DPS', gm.singleBossDps),
+        p10MetricRow('Pack Clear DPS', gm.packClearDps),
+        p10MetricRow('Scenario DPS', gm.scenarioDps),
+        p10MetricRow('Projectiles / Fork / Chain', gm.projCount),
+        p10MetricRow('AoE radius', gm.aoeRadius, 'm'))),
+      h('table', { class: 'kv stats' }, h('tbody', null,
+        p10MetricRow('Per-hit Flammability', gm.flammability.perHit, '%'),
+        p10MetricRow('Rolling window', gm.flammability.window, 's'),
+        p10MetricRow('Steady Flammability', gm.flammability.steadyState, '%'),
+        p10MetricRow('Time to Ignite', gm.flammability.timeToIgnite, 's'),
+        p10MetricRow('Ignite uptime', gm.flammability.uptime),
+        p10MetricRow('Light Stun chance (effective)', gm.lightStun.effectiveChance, '%'),
+        p10MetricRow('Light Stun duration', gm.lightStun.durationMs, 'ms'),
+        p10MetricRow('Poise escalation stacks', gm.poiseEscalation)))));
+
+  out.push(cardRes, cardGeo);
+  return out;
+}
+
+// @spec CAP-13#5
+function encVS() {
+  if (!S.enc) S.enc = { query: '', status: '', category: '', result: null, loading: false, error: null, trapText: '', trapResult: null, trapLoading: false, topics: new Map(), openTopic: '' };
+  return S.enc;
+}
+
+/** Query the offline PoE2 Encyclopedia through the SDK. */
+// @spec CAP-13#5, CAP-11#7.2
+async function runEncyclopediaSearch() {
+  const ev = encVS();
+  ev.loading = true;
+  ev.error = null;
+  render();
+  try {
+    ev.result = await S.client.encyclopedia(encyclopediaQueryParams(ev));
+  } catch (e) {
+    if (e?.code === 'transport') onLost(e.message);
+    ev.error = e;
+    uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', 'encyclopedia', e?.message ?? String(e), e?.data);
+  } finally {
+    ev.loading = false;
+    render();
+  }
+}
+
+/** Load a full Encyclopedia topic card (with `poe2_formula`, `poe1_difference`, `sources`). */
+// @spec CAP-13#5, CAP-11#7.2
+async function loadEncyclopediaTopic(id) {
+  const ev = encVS();
+  ev.openTopic = ev.openTopic === id ? '' : id;
+  if (ev.openTopic && !ev.topics.has(id)) {
+    try {
+      const r = await S.client.encyclopedia({ topic: id });
+      if (r?.entry) ev.topics.set(id, r.entry);
+    } catch (e) {
+      uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `encyclopedia:${id}`, e?.message ?? String(e));
+    }
+  }
+  render();
+}
+
+/** Run the PoE1 Trap Checker (`client.checkTrap`). */
+// @spec CAP-13#5, CAP-11#7.2
+async function runTrapCheck() {
+  const ev = encVS();
+  const text = ev.trapText.trim();
+  if (!text) return;
+  ev.trapLoading = true;
+  render();
+  try {
+    ev.trapResult = await S.client.checkTrap(text);
+  } catch (e) {
+    if (e?.code === 'transport') onLost(e.message);
+    uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', 'encyclopedia:check_trap', e?.message ?? String(e), e?.data);
+  } finally {
+    ev.trapLoading = false;
+    render();
+  }
+}
+
+/** Jump from an Encyclopedia engine stat chip straight to the Provenance Breakdown panel when available. */
+// @spec CAP-13#5
+function openEngineStat(stat) {
+  const tab = S.tabs[S.active];
+  if (!tab || panelState(PANELS.find((p) => p.id === 'breakdown'), S.caps).state !== 'ready') return;
+  const bd = bdState(tab);
+  bd.choice = stat;
+  bd.tried = '';
+  S.panel = 'breakdown';
+  render();
+}
+
+/** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
+// @spec CAP-13#5, CAP-13#6.7, CAP-11#7.2
+function viewEncyclopedia() {
+  const ev = encVS();
+  const ready = S.conn === 'ready';
+  if (!ev.result && !ev.loading && !ev.error && ready) {
+    ev.loading = true;
+    queueMicrotask(() => runEncyclopediaSearch());
+  }
+  const bdReady = !!S.tabs[S.active] && panelState(PANELS.find((p) => p.id === 'breakdown'), S.caps).state === 'ready';
+  const statChips = (stats) => stats.map((st) => (bdReady
+    ? h('button', { class: 'src-link', title: `inspect ${st} in Provenance breakdown`, onclick: () => openEngineStat(st) }, st)
+    : badge(st, 'info')));
+
+  const searchBar = h('div', { class: 'row enc-controls' },
+    h('input', { type: 'search', placeholder: 'Search PoE2 0.5.5 mechanics (e.g. ward, flammability, chaos, remnants)…', value: ev.query,
+      oninput: (e) => { ev.query = e.target.value; },
+      onkeydown: (e) => { if (e.key === 'Enter') runEncyclopediaSearch(); } }),
+    h('label', null, 'category ', h('select', { onchange: (e) => { ev.category = e.target.value; runEncyclopediaSearch(); } },
+      ENCYCLOPEDIA_CATEGORIES.map((c) => h('option', { value: c, selected: ev.category === c }, c || 'all')))),
+    h('button', { disabled: !ready || ev.loading, onclick: () => runEncyclopediaSearch() }, ev.loading ? 'Searching…' : 'Search'));
+
+  const statusChips = h('div', { class: 'row' },
+    h('span', { class: 'muted' }, 'Status:'),
+    ENCYCLOPEDIA_STATUS_FILTERS.map(([val, label]) => h('button', {
+      class: `chip tag${ev.status === val ? ' active' : ''}`, 'data-status': val || 'all',
+      onclick: () => { ev.status = val; runEncyclopediaSearch(); },
+    }, label)));
+
+  const trapBar = section('Check PoE1 Trap',
+    h('div', { class: 'row enc-trap' },
+      h('input', { type: 'text', placeholder: 'Paste a PoE1 assumption (e.g. "Cap 100% Spell Suppression" or "All chaos damage bypasses Energy Shield")…', value: ev.trapText,
+        oninput: (e) => { ev.trapText = e.target.value; },
+        onkeydown: (e) => { if (e.key === 'Enter') runTrapCheck(); } }),
+      h('button', { disabled: !ready || ev.trapLoading || !ev.trapText.trim(), onclick: () => runTrapCheck() }, ev.trapLoading ? 'Checking…' : 'Check Trap')),
+    ev.trapResult ? (() => {
+      const tv = trapCheckView(ev.trapResult);
+      if (tv.ok) return h('p', null, badge(`OK · No PoE1 traps detected [PoE2 ${tv.patch}]`, 'ok'));
+      return h('div', { class: 'enc-traps' }, tv.traps.map((t) => h('div', { class: 'card untrusted' },
+        h('div', { class: 'row' }, badge(t.badge.text, t.badge.kind), h('strong', null, t.title), badge(`matched: ${t.matched}`, 'warn')),
+        t.claim ? h('p', { class: 'muted' }, 'False claim: ', h('code', null, t.claim)) : null,
+        h('p', null, t.correction),
+        h('div', { class: 'row' }, t.citations.map((c) => badge(c, 'info')), statChips(t.engineStats)))));
+    })() : h('p', { class: 'muted' }, 'Checks claims and mechanic names against PoE2 0.5.5 rules and flags PoE1-only traps with patch-stamped citations.'));
+
+  const hv = encyclopediaHitsView(ev.result);
+  const results = section(`Mechanics entries (${hv.rows.length} of ${hv.total} · PoE2 ${hv.patch})`,
+    ev.error ? h('p', null, badge(`rpc.${ev.error.code ?? 'error'}`, 'bad'), ' ', ev.error.message) : null,
+    hv.rows.length ? h('div', { class: 'enc-list' }, hv.rows.map((r) => {
+      const detail = ev.openTopic === r.id ? ev.topics.get(r.id) : null;
+      return h('article', { class: 'card enc-entry', 'data-topic': r.id },
+        h('div', { class: 'row' },
+          h('strong', null, r.title),
+          badge(r.badge.text, r.badge.kind),
+          r.category ? badge(r.category, 'info') : null,
+          badge(`[PoE2 ${r.patch}]`, 'info'),
+          h('button', { class: 'src-link', onclick: () => loadEncyclopediaTopic(r.id) }, ev.openTopic === r.id ? 'Hide details' : 'Formula & PoE1 diff')),
+        h('p', null, r.summary),
+        h('div', { class: 'row' },
+          r.citations.map((c) => h('span', { class: 'muted small' }, c)),
+          statChips(r.engineStats)),
+        detail ? h('div', { class: 'enc-detail' },
+          detail.poe2_formula ? h('p', null, h('strong', null, 'PoE2 formula: '), h('code', null, detail.poe2_formula)) : null,
+          detail.poe1_difference ? h('p', null, h('strong', null, 'vs PoE1: '), detail.poe1_difference) : null,
+          Array.isArray(detail.sources) && detail.sources.length ? h('p', { class: 'muted small' }, detail.sources.map((s) => `[PoE2 ${detail.patch ?? r.patch}] ${s}`).join(' · ')) : null) : null);
+    })) : h('p', { class: 'muted' }, ev.loading ? 'Loading encyclopedia…' : 'No matching mechanics entries.'));
+
+  return [section('PoE2 Encyclopedia', searchBar, statusChips), trapBar, results];
+}
+
+// @spec CAP-13#5
+function authVS(tab) {
+  if (!tab.auth) {
+    const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
+    tab.auth = {
+      slot: 'Helmet', slotManual: false, itemText: '',
+      group: main ?? 1, supportGem: '', gemName: '', gemLevel: '20', gemQuality: '20', gemEnabled: true,
+      customMod: '', configKey: '', configVal: 'true',
+      exportOut: null, exportCopied: false,
+    };
+  }
+  return tab.auth;
+}
+
+/** One-click export from the Build Authoring panel (`.build`, share code, or XML) for the active session revision. */
+// @spec CAP-13#5, CAP-13#6.4
+async function authoringExport(tab, format) {
+  const au = authVS(tab);
+  await guarded(`export ${format}`, async () => {
+    const p = exportParams(format, tab.build_id, tab.session, tab.session?.revision);
+    const r = await S.client.exportBuild(p);
+    record(tab, 'export', r);
+    const text = exportPayload(r);
+    const name = exportFileName(tab.label, format, tab.session?.revision ?? null);
+    au.exportOut = { format, text, name, revision: tab.session?.revision ?? null };
+    au.exportCopied = false;
+  });
+}
+
+/** Panel 3: Interactive Build Authoring Drawer / Panel over CAP-11 Edit Sessions. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
+function viewAuthoring() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Build authoring', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const au = authVS(tab);
+  const ready = S.conn === 'ready';
+  const sess = tab.session;
+  const committed = !!(sess?.committed && sess.committed.revision === sess.revision);
+  const groups = Array.isArray(tab.groups?.groups) ? tab.groups.groups : [];
+  const expFormats = authoringExportFormats(S.caps);
+
+  const toolbar = h('div', { class: 'row authoring-bar' },
+    sess ? [badge(`session ${sess.id}`, 'info'), h('span', { class: 'chip rev' }, 'revision ', h('strong', null, fmtNum(sess.revision)))]
+      : badge('no active session (opens on first edit)', 'info'),
+    h('button', { disabled: !ready || !canUndo(sess), title: 'Ctrl+Z', onclick: () => sessionStep(tab, 'undo') }, 'Undo'),
+    h('button', { disabled: !ready || !canRedo(sess), title: 'Ctrl+Y', onclick: () => sessionStep(tab, 'redo') }, 'Redo'),
+    h('button', { disabled: !ready || !sess || committed, onclick: () => sessionCommitFor(tab) }, 'Commit'),
+    expFormats.map((fmt) => h('button', { disabled: !ready, 'data-export': fmt, onclick: () => authoringExport(tab, fmt) },
+      fmt === 'build' ? 'Export .build' : fmt === 'code' ? 'Export share code' : 'Export XML')));
+
+  const clipInfo = au.itemText.trim() ? parseClipboardItem(au.itemText) : null;
+  const itemCard = h('section', { class: 'card authoring-card' },
+    h('h2', null, 'Items (replace_item)'),
+    h('div', { class: 'row' },
+      h('label', null, 'Slot ', h('select', { onchange: (e) => { au.slot = e.target.value; au.slotManual = true; render(); } },
+        AUTHORING_SLOTS.map((sl) => h('option', { value: sl, selected: au.slot === sl }, sl)))),
+      h('button', { disabled: !ready, onclick: async () => {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text.trim()) {
+            au.itemText = text;
+            const det = parseClipboardItem(text).slot;
+            if (det && !au.slotManual) au.slot = det;
+            render();
+          }
+        } catch (e) { uiDiag('ui.clipboard_unavailable', 'info', `${tab.label}:authoring`, `clipboard read refused (${e?.message ?? e})`); render(); }
+      } }, 'Paste clipboard'),
+      clipInfo?.slot ? badge(`detected: ${clipInfo.slot}`, 'ok') : null),
+    h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'Paste PoE2 Ctrl+C / Ctrl+Alt+C item text or plain item mods…',
+      oninput: (e) => { au.itemText = e.target.value; },
+      onpaste: (e) => { const el = e.target; setTimeout(() => { au.itemText = el.value; const det = parseClipboardItem(el.value).slot; if (det && !au.slotManual) au.slot = det; render(); }, 0); } }, au.itemText),
+    h('div', { class: 'row' },
+      h('button', { disabled: !ready || !au.itemText.trim(), onclick: async () => {
+        const edit = buildAuthoringEdit('item', { slot: au.slot, slotManual: au.slotManual, item: au.itemText });
+        if (edit) await sessionEdit(tab, [edit], `replace_item ${edit.slot}`);
+      } }, 'Apply item')));
+
+  const gemCard = h('section', { class: 'card authoring-card' },
+    h('h2', null, 'Gems & Supports'),
+    h('div', { class: 'row' },
+      h('label', null, 'Group ', h('select', { onchange: (e) => { au.group = Number(e.target.value); render(); } },
+        (groups.length ? groups : [{ index: 1, label: 'Group 1' }]).map((g) => h('option', { value: String(g.index), selected: au.group === g.index }, `#${g.index} ${g.label ?? ''}`)))),
+      h('button', { disabled: !ready, onclick: async () => {
+        const edit = buildAuthoringEdit('set_main', { group: au.group });
+        if (edit) await sessionEdit(tab, [edit], `set_main #${au.group}`);
+      } }, 'Set main group')),
+    h('div', { class: 'row' },
+      h('input', { type: 'text', placeholder: 'Support gem name (e.g. Elemental Focus)', value: au.supportGem, oninput: (e) => { au.supportGem = e.target.value; } }),
+      h('button', { disabled: !ready || !au.supportGem.trim(), onclick: async () => {
+        const edit = buildAuthoringEdit('add_support', { group: au.group, gem: au.supportGem });
+        if (edit) { await sessionEdit(tab, [edit], `add_support ${edit.gem}`); au.supportGem = ''; render(); }
+      } }, 'Add support')),
+    h('div', { class: 'row' },
+      h('input', { type: 'text', placeholder: 'Gem name (optional)', value: au.gemName, size: 14, oninput: (e) => { au.gemName = e.target.value; } }),
+      h('label', null, 'Lvl ', h('input', { type: 'number', min: '1', max: '40', value: au.gemLevel, size: 3, oninput: (e) => { au.gemLevel = e.target.value; } })),
+      h('label', null, 'Qual ', h('input', { type: 'number', min: '0', max: '30', value: au.gemQuality, size: 3, oninput: (e) => { au.gemQuality = e.target.value; } })),
+      h('label', null, h('input', { type: 'checkbox', checked: au.gemEnabled, onchange: (e) => { au.gemEnabled = e.target.checked; } }), ' enabled'),
+      h('button', { disabled: !ready, onclick: async () => {
+        const edit = buildAuthoringEdit('set_gem', { group: au.group, gem: au.gemName, level: au.gemLevel, quality: au.gemQuality, enabled: au.gemEnabled });
+        if (edit) await sessionEdit(tab, [edit], `set_gem #${au.group}`);
+      } }, 'Apply gem')));
+
+  const customCard = h('section', { class: 'card authoring-card' },
+    h('h2', null, 'Custom Modifiers (add_custom_mod)'),
+    h('div', { class: 'row' },
+      h('input', { type: 'text', placeholder: 'e.g. +50 to maximum Life or 20% increased Spell Damage', value: au.customMod, oninput: (e) => { au.customMod = e.target.value; } }),
+      h('button', { disabled: !ready || !au.customMod.trim(), onclick: async () => {
+        const edit = buildAuthoringEdit('custom_mod', { text: au.customMod });
+        if (edit) { await sessionEdit(tab, [edit], `add_custom_mod`); au.customMod = ''; render(); }
+      } }, 'Add custom mod')),
+    h('p', { class: 'muted small' }, 'Applies a custom modifier line to the active edit session so DPS / EHP / Realism re-evaluate immediately.'));
+
+  const schemaOpts = Array.isArray(S.configSchema?.options) ? S.configSchema.options : [];
+  const configCard = h('section', { class: 'card authoring-card' },
+    h('h2', null, 'Config Options (set_config)'),
+    h('div', { class: 'row' },
+      schemaOpts.length ? h('select', { onchange: (e) => { if (e.target.value) { au.configKey = e.target.value; render(); } } },
+        h('option', { value: '' }, 'pick schema option…'),
+        schemaOpts.map((o) => h('option', { value: o.var, selected: au.configKey === o.var }, `${o.var}${o.label ? ` — ${o.label}` : ''}`))) : null,
+      h('input', { type: 'text', placeholder: 'config var (e.g. enemyIsBoss)', value: au.configKey, oninput: (e) => { au.configKey = e.target.value; } }),
+      h('input', { type: 'text', placeholder: 'value (true / false / number / text)', value: au.configVal, size: 14, oninput: (e) => { au.configVal = e.target.value; } }),
+      h('button', { disabled: !ready || !au.configKey.trim(), onclick: async () => {
+        const edit = buildAuthoringEdit('config', { key: au.configKey, value: au.configVal });
+        if (edit) await sessionEdit(tab, [edit], `set_config ${au.configKey}`);
+      } }, 'Apply config')));
+
+  const expTa = au.exportOut ? h('textarea', { class: 'export-text', rows: 6, readonly: true }, au.exportOut.text) : null;
+  const exportCard = au.exportOut ? section(`Exported ${au.exportOut.format} (${au.exportOut.name})`,
+    h('div', { class: 'row' },
+      h('button', { onclick: async () => { au.exportCopied = await copyText(au.exportOut.text, expTa); render(); } }, 'Copy'),
+      h('button', { onclick: () => downloadText(au.exportOut.text, au.exportOut.name, au.exportOut.format) }, `Download ${au.exportOut.name}`),
+      au.exportCopied ? badge('copied', 'ok') : null,
+      badge(`${au.exportOut.text.length} chars`, 'info')),
+    expTa) : null;
+
+  const recent = sess ? section(`Session history (${sess.history.length} revisions)`,
+    h('table', { class: 'grid history' },
+      h('thead', null, h('tr', null, ['rev', 'edits', 'summary_delta'].map((c) => h('th', null, c)))),
+      h('tbody', null, historyRows(sess).map((r) => h('tr', { class: r.current ? 'current' : null },
+        h('td', null, fmtNum(r.revision), r.current ? [' ', badge('current', 'ok')] : null),
+        h('td', null, r.edits.length ? r.edits.map((e) => h('div', null, h('code', null, e))) : h('span', { class: 'muted' }, 'session opened')),
+        h('td', null, deltaList(r.deltas))))))) : null;
+
+  return [
+    section(`Build authoring — ${tab.label}`, toolbar,
+      h('p', { class: 'muted' }, 'All authoring edits run through CAP-11 edit sessions (Undo / Redo / Commit) and never mutate the committed build until Commit.')),
+    h('div', { class: 'authoring-grid' }, itemCard, gemCard, customCard, configCard),
+    exportCard,
+    recent,
+  ];
+}
+
+// @spec CAP-13#5
+function comboVS(tab) {
+  if (!tab.combo) {
+    const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
+    tab.combo = {
+      apl: '', result: undefined, tried: '', loading: false, error: null,
+      optStat: 'CombinedDPS', optGroup: main ?? 1, optBudget: 3, optResult: undefined, optLoading: false, optError: null,
+    };
+  }
+  return tab.combo;
+}
+
+/** Run Auto-Combo or custom APL evaluation through `client.combo`. */
+// @spec CAP-13#5, CAP-11#7.2
+async function runComboEval(tab, useApl) {
+  const cv = comboVS(tab);
+  cv.loading = true;
+  cv.error = null;
+  cv.tried = `${currentSnapshot(tab)}|${useApl ? cv.apl : 'auto'}`;
+  render();
+  try {
+    const params = { ...sessionReadParams(tab.build_id, tab.session), ...(useApl && cv.apl.trim() ? { apl: cv.apl.trim() } : {}) };
+    const r = await S.client.combo(params);
+    cv.result = r;
+    if (!cv.apl && typeof r?.apl === 'string') cv.apl = r.apl;
+    record(tab, 'combo', r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      cv.error = e;
+      uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:combo`, e?.message ?? String(e), e?.data);
+    }
+  } finally {
+    cv.loading = false;
+    render();
+  }
+}
+
+/** Run 5-Link support optimizer or K-Point passive respec optimizer through `client.optimize`. */
+// @spec CAP-13#5, CAP-11#7.2
+async function runOptimizer(tab, kind) {
+  const cv = comboVS(tab);
+  cv.optLoading = true;
+  cv.optError = null;
+  render();
+  try {
+    const params = {
+      ...sessionReadParams(tab.build_id, tab.session),
+      kind,
+      stat: cv.optStat,
+      ...(kind === 'five_link' ? { group: cv.optGroup } : { budget: cv.optBudget }),
+    };
+    const r = await S.client.optimize(params);
+    cv.optResult = r;
+    record(tab, 'optimize', r);
+  } catch (e) {
+    if (!e?.stale) {
+      if (e?.code === 'transport') onLost(e.message);
+      cv.optError = e;
+      uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:optimize`, e?.message ?? String(e), e?.data);
+    }
+  } finally {
+    cv.optLoading = false;
+    render();
+  }
+}
+
+/** Panel 4: Combo / APL & Optimizer (gracefully capability-gated on `combo` and `optimize`). */
+// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
+function viewCombo() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Combo / APL & Optimizer', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const cv = comboVS(tab);
+  const ready = S.conn === 'ready';
+  const comboSt = comboMethodState(S.caps);
+  const optSt = optimizeMethodState(S.caps);
+  const canApply = ready && editSessionState(S.caps).state === 'ready';
+  const groups = Array.isArray(tab.groups?.groups) ? tab.groups.groups : [];
+  const out = [];
+
+  if (comboSt.state !== 'ready') {
+    out.push(section('Auto-Combo & APL', badge(unavailableLabel(comboSt), 'warn'),
+      h('p', { class: 'muted' }, 'Combo / APL evaluation lights up automatically when the server advertises the "combo" method.')));
+  } else {
+    const fresh = cv.result && isCurrentResult(cv.result, currentSnapshot(tab)) ? comboView(cv.result) : null;
+    out.push(section(`Auto-Combo & APL — ${tab.label}`,
+      h('div', { class: 'row' },
+        h('button', { disabled: !ready || cv.loading, onclick: () => runComboEval(tab, false) }, cv.loading ? 'Evaluating…' : 'Run Auto-Combo'),
+        h('button', { disabled: !ready || cv.loading || !cv.apl.trim(), onclick: () => runComboEval(tab, true) }, 'Run custom APL'),
+        tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info')),
+      h('textarea', { rows: 4, spellcheck: 'false', placeholder: 'Custom APL (one action per line, e.g. "cast Flame Wall if !buff.flame_wall")…',
+        oninput: (e) => { cv.apl = e.target.value; } }, cv.apl),
+      cv.error ? h('p', null, badge(`rpc.${cv.error.code ?? 'error'}`, 'bad'), ' ', cv.error.message) : null,
+      fresh ? [
+        h('div', { class: 'row' },
+          badge(`mode: ${fresh.mode}`, 'info'),
+          h('span', { class: 'chip' }, 'Sustained DPS ', h('strong', { class: 'num', title: fresh.sustainedDps.title || null }, fresh.sustainedDps.text)),
+          h('span', { class: 'chip' }, 'Burst DPS ', h('strong', { class: 'num', title: fresh.burstDps.title || null }, fresh.burstDps.text)),
+          h('span', { class: 'chip' }, 'Window ', h('strong', { class: 'num', title: fresh.duration.title || null }, fresh.duration.text), 's')),
+        h('h3', null, 'Producer → Consumer Interaction Graph'),
+        fresh.edges.length ? h('table', { class: 'grid combo-graph' },
+          h('thead', null, h('tr', null, ['producer', 'consumer', 'resource', 'effect', 'uptime'].map((c) => h('th', null, c)))),
+          h('tbody', null, fresh.edges.map((e) => h('tr', null,
+            h('td', null, h('strong', null, e.producer)), h('td', null, h('strong', null, e.consumer)),
+            h('td', null, badge(e.resource, 'info')), h('td', null, e.effect), p10NumCell(e.uptime, '%')))))
+          : h('p', { class: 'muted' }, 'No producer → consumer edges detected.'),
+        h('h3', null, 'Per-Skill Combo Attribution'),
+        fresh.attribution.length ? h('table', { class: 'grid combo-attr' },
+          h('thead', null, h('tr', null, ['skill', 'role', 'direct DPS', 'enabled DPS', 'total contribution', 'action share', 'casts/s'].map((c) => h('th', null, c)))),
+          h('tbody', null, fresh.attribution.map((a) => h('tr', null,
+            h('td', null, h('strong', null, a.skill)), h('td', null, a.role ? badge(a.role, a.role === 'consumer' ? 'ok' : 'info') : '—'),
+            p10NumCell(a.directDps), p10NumCell(a.enabledDps), p10NumCell(a.totalContribution), p10NumCell(a.actionShare, '%'), p10NumCell(a.castsPerSec)))))
+          : h('p', { class: 'muted' }, 'No skill attribution rows.'),
+      ] : h('p', { class: 'muted' }, 'Click "Run Auto-Combo" to discover Producer → Consumer synergies, or enter a custom APL and click "Run custom APL".')));
+  }
+
+  if (optSt.state !== 'ready') {
+    out.push(section('5-Link & K-Point Respec Optimizer', badge(unavailableLabel(optSt), 'warn'),
+      h('p', { class: 'muted' }, 'Optimizer actions light up automatically when the server advertises the "optimize" method.')));
+  } else {
+    const ov = cv.optResult && isCurrentResult(cv.optResult, currentSnapshot(tab)) ? optimizerView(cv.optResult) : null;
+    out.push(section('5-Link & K-Point Respec Optimizer',
+      h('div', { class: 'row opt-controls' },
+        h('label', null, 'stat ', h('select', { onchange: (e) => { cv.optStat = e.target.value; } },
+          OPTIMIZER_STATS.map((st) => h('option', { value: st, selected: cv.optStat === st }, st)))),
+        h('label', null, 'group ', h('select', { onchange: (e) => { cv.optGroup = Number(e.target.value); } },
+          (groups.length ? groups : [{ index: 1, label: 'Group 1' }]).map((g) => h('option', { value: String(g.index), selected: cv.optGroup === g.index }, `#${g.index} ${g.label ?? ''}`)))),
+        h('label', null, 'respec budget ', h('input', { type: 'number', min: '1', max: '20', step: '1', value: String(cv.optBudget),
+          onchange: (e) => { const n = Number(e.target.value); cv.optBudget = Number.isInteger(n) && n >= 1 ? n : 3; } })),
+        h('button', { disabled: !ready || cv.optLoading, onclick: () => runOptimizer(tab, 'five_link') }, 'Optimize 5-Link'),
+        h('button', { disabled: !ready || cv.optLoading, onclick: () => runOptimizer(tab, 'respec') }, 'Optimize K-Point Respec')),
+      cv.optError ? h('p', null, badge(`rpc.${cv.optError.code ?? 'error'}`, 'bad'), ' ', cv.optError.message) : null,
+      ov ? [
+        h('div', { class: 'row' },
+          badge(`kind: ${ov.kind}`, 'info'),
+          ov.stat ? badge(`stat: ${ov.stat}`, 'info') : null,
+          h('span', { class: 'chip' }, 'candidates ', h('strong', { class: 'num' }, ov.candidates.text)),
+          h('span', { class: 'chip' }, 'evals ', h('strong', { class: 'num' }, ov.evals.text))),
+        ov.rows.length ? h('table', { class: 'grid optimizer' },
+          h('thead', null, h('tr', null, ['rank', 'recommendation', 'delta', '%', 'points', 'red flags', ''].map((c) => h('th', null, c)))),
+          h('tbody', null, ov.rows.map((r) => h('tr', { 'data-opt': r.id },
+            p10NumCell(r.rank),
+            h('td', null, h('strong', null, r.label), r.summary ? h('div', { class: 'muted small' }, r.summary) : null),
+            p10NumCell(r.value), p10NumCell(r.pct, '%'), p10NumCell(r.pointsChanged),
+            h('td', null, redFlagBadges(r.flags)),
+            h('td', null, h('button', { disabled: !canApply || !r.edits.length, title: canApply ? 'apply edits to edit session' : unavailableLabel(editSessionState(S.caps)),
+              onclick: () => sessionEdit(tab, r.edits, `optimize ${r.label}`) }, 'Apply to Session'))))))
+          : h('p', { class: 'muted' }, 'No optimizer recommendations.'),
+      ] : h('p', { class: 'muted' }, 'Run the 5-Link support optimizer or K-Point passive respec optimizer and apply any ranked result straight to your edit session.')));
+  }
+
+  return out;
+}
+
+const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export', 'heatmap', 'upgrade', 'realism', 'authoring', 'combo'];
 
 const CONN_TEXT = {
   connecting: ['connecting…', 'info'], ready: ['connected', 'ok'], incompatible: ['ui.sdk_incompatible', 'bad'],
@@ -4472,7 +5573,9 @@ function render() {
       : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
         : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : panel.id === 'skills' ? viewSkills()
           : panel.id === 'config' ? viewConfig() : panel.id === 'breakdown' ? viewBreakdown() : panel.id === 'history' ? viewHistory()
-            : panel.id === 'export' ? viewExport() : panel.id === 'heatmap' ? viewHeatmap() : panel.id === 'upgrade' ? viewUpgrade() : viewFuture(panel);
+            : panel.id === 'export' ? viewExport() : panel.id === 'heatmap' ? viewHeatmap() : panel.id === 'upgrade' ? viewUpgrade()
+              : panel.id === 'realism' ? viewRealism() : panel.id === 'encyclopedia' ? viewEncyclopedia()
+                : panel.id === 'authoring' ? viewAuthoring() : panel.id === 'combo' ? viewCombo() : viewFuture(panel);
     const eb = TAB_PANELS.includes(panel.id) ? elsewhereSection(S.tabs[S.active]) : null;
     if (eb) body = [eb, ...body];
   }
