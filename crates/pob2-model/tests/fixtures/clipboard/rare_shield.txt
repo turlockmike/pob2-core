@@ -1,0 +1,24 @@
+Item Class: Shields
+Rarity: Rare
+Storm Ward
+Fortress Tower Shield
+--------
+Block chance: 26% (augmented)
+Armour: 412 (augmented)
+--------
+Requirements:
+Level: 70
+Str: 151
+--------
+Sockets: S
+--------
+Item Level: 80
+--------
++30% to [Lightning|Lightning] [Resistances|Resistance] (rune)
+--------
+Grants Skill: Raise Shield
+--------
++88 to maximum [Life|Life]
+62% increased [Armour|Armour]
++22% to [Block|Block chance]
++35% to [Fire|Fire] [Resistances|Resistance]

@@ -1,0 +1,14 @@
+Item Class: Jewels
+Rarity: Rare
+Vengeful Shard
+Time-Lost Diamond
+--------
+Radius: Medium
+Limited to: 1
+--------
+Item Level: 84
+--------
+Notable Passive Skills in Radius also grant 4% increased [Energy Shield|Energy Shield]
+Small Passive Skills in Radius also grant 2% increased [Spell|Spell] Damage
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

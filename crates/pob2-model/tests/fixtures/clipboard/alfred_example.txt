@@ -1,0 +1,24 @@
+Item Class: Body Armours
+Rarity: Rare
+Dread Shell
+Expert Hexer's Robe
+--------
+Quality: +20% (augmented)
+Energy Shield: 542 (augmented)
+--------
+Requirements:
+Level: 78
+Int: 157 (unmet)
+--------
+Sockets: S S
+--------
+Item Level: 82
+--------
++18% to Cold Resistance (rune)
+--------
++124 to maximum Energy Shield
+85% increased Energy Shield
++32 to Intelligence (fractured)
++41% to Fire Resistance (desecrated)
+--------
+Corrupted

@@ -1,6 +1,7 @@
 //! PoB item text (CAP-02 §6.2): parse to structured [`Item`] fields following PoB2
 //! `Item:ParseRaw` (rarity, name/base lines, headers, `Implicits: N`, `{tag}` prefixes,
 //! trailing `Corrupted`/`Sanctified`/`Mirrored`), and build text following `Item:BuildRaw`.
+//! PoE2 in-game clipboard text is converted to PoB text first ([`crate::clipboard`], §6.2).
 
 use crate::doc::{Item, ItemFlags, ModLine, ModSection, Rarity, RuneRef};
 use pob2_data::strip_markup;
@@ -64,7 +65,7 @@ fn header(line: &str) -> Option<(&str, &str)> {
 }
 
 // @spec CAP-02#6.2
-fn leading_u32(s: &str) -> Option<u32> {
+pub(crate) fn leading_u32(s: &str) -> Option<u32> {
     let digits: String = s.trim_start_matches('+').chars().take_while(|c| c.is_ascii_digit()).collect();
     digits.parse().ok()
 }
@@ -110,11 +111,12 @@ pub fn parse_mod_line(line: &str, implicit_zone: bool) -> ModLine {
     ModLine { section, bonded: text.starts_with("Bonded:"), mutated, prefixes, text }
 }
 
-/// Parse PoB item text. `id` is the XML item id. Base resolution (longest base-name match for
-/// magic/normal items) is done later against the pack.
+/// Parse PoB item text, or PoE2 in-game `Ctrl+C` clipboard text (converted to PoB text first,
+/// so `raw` always holds PoB text). `id` is the XML item id. Base resolution (longest base-name
+/// match for magic/normal items) is done later against the pack.
 // @spec CAP-02#6.2
 pub fn parse(id: u32, raw: &str) -> Item {
-    let norm = normalise(raw);
+    let norm = if crate::clipboard::is_clipboard(raw) { crate::clipboard::to_pob(raw) } else { normalise(raw) };
     let lines: Vec<&str> = norm.lines().collect();
     let mut i = 0;
     let mut rarity = Rarity::Normal;

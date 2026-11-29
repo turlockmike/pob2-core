@@ -1,6 +1,7 @@
 //! pob2-model — canonical BuildDoc, format sniffing, GGG Character JSON / PoB2 XML / share-code
 //! import and export (CAP-02). Pure Rust: no GUI, network or filesystem access.
 
+pub mod clipboard;
 pub mod code;
 pub mod doc;
 pub mod error;
