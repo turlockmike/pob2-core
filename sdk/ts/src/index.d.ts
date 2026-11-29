@@ -12,7 +12,7 @@ export declare const METHOD_FEATURES: Readonly<Record<string, Feature>>;
 /** Optional capabilities (CAP-11 §5.2); open enum. */
 export type Feature =
   | 'breakdown' | 'tree_layout' | 'edit_session' | 'hover_delta' | 'heatmap'
-  | 'nodepower' | 'upgrade' | 'subscribe' | 'export' | (string & {});
+  | 'nodepower' | 'upgrade' | 'subscribe' | 'export' | 'combo' | 'optimize' | (string & {});
 
 /** CAP-11 §9 error codes plus SDK-side `transport` and `stale`. */
 export type ErrorCode =
@@ -546,6 +546,17 @@ export declare function makeEdit<K extends string>(kind: K, fields?: Record<stri
 /** Wire params that read the committed build or an edit-session revision. */
 export interface ReadTarget { build?: string; session?: string; revision?: number }
 
+/** One APL rule (structured form); exactly one of `cast` / `swap` / `wait`. */
+export interface AplRule { cast?: string; swap?: 1 | 2; wait?: number; if?: string; gain?: Record<string, number>; spend?: Record<string, number>; }
+/** `combo` params (CAP-08 §6.10). `apl`: DSL text or structured rules. */
+export interface ComboParams { build?: string; session?: string; revision?: number; apl?: string | AplRule[]; window?: number; burst_window?: number; prebuff?: boolean; ammo_switch?: boolean; edits?: Edit[]; timeline?: boolean; [k: string]: unknown; }
+/** `combo` result: SustainedRotationDPS (`sustained_dps`), BurstWindowDPS (`burst_dps`), skills, states, graph, APL, timeline. */
+export interface ComboResult extends ResultBase { window: number; burst_window: number; sustained_dps: number; burst_dps: number; burst_start: number; static_full_dps: number; continuous_dps: number; skills: Array<Record<string, unknown>>; states: Array<Record<string, unknown>>; graph: { nodes: Array<Record<string, unknown>>; edges: Array<{ from: string; to: string; kind: string; dps: number }> }; apl_source: 'auto' | 'custom'; apl: AplRule[]; apl_text: string; timeline: Array<{ t: number; action: string; skill?: string; duration: number }>; memo: Record<string, unknown>; whatif?: { edits: Edit[]; after: Record<string, unknown>; delta_sustained: number; delta_burst: number; delta_static: number }; }
+/** `optimize` params (CAP-09 §14). */
+export interface OptimizeParams { kind: 'links' | 'respec'; build?: string; session?: string; revision?: number; group?: number; points?: number; stat?: string; beam?: number; top?: number; gate?: boolean; [k: string]: unknown; }
+/** `optimize` result. */
+export interface OptimizeResult extends ResultBase { kind: 'links' | 'respec'; stat: string; before: number; after: number; delta: number; improved: boolean; edits: Edit[]; red_flags: RedFlag[]; evaluated: number; links?: Record<string, unknown>; respec?: Record<string, unknown>; }
+
 /** `whatif` params (CAP-11 §7.2; CAP-09 `whatif(snapshot, overlay, stats, opts)`). */
 export interface WhatifParams extends ReadTarget {
   /** CAP-09 Edit overlay (Rust); the v0 `add` / `remove` node lists are accepted too. */
@@ -848,6 +859,10 @@ export declare class Pob2Client {
   /** Feature `upgrade`: rank candidate overlays (item / rune / anoint / support / config); `onProgress` streams. */
   upgrade(candidates: Array<UpgradeCandidate | string> | null | undefined, spec?: Omit<UpgradeParams, 'candidates'>, opts?: CallOptions): Promise<UpgradeResult>;
   upgrade(params: UpgradeParams, opts?: CallOptions): Promise<UpgradeResult>;
+  /** Feature `combo` (CAP-08 §6.10): Auto-Combo graph, default / custom APL timeline, sustained & burst DPS. */
+  combo(params?: ComboParams, opts?: CallOptions): Promise<ComboResult>;
+  /** Feature `optimize` (CAP-09 §14): support-gem links or K-point respec. */
+  optimize(params: OptimizeParams, opts?: CallOptions): Promise<OptimizeResult>;
   cancel(id: number, opts?: CallOptions): Promise<ResultBase>;
   schema(type?: string, opts?: CallOptions): Promise<ResultBase>;
   /** Cached by `(pack_hash, tree_version)` → `layout_hash`; `refresh: true` bypasses the cache. */

@@ -26,6 +26,8 @@
 //! Formula helpers (`docs/POE2-BEYOND-POB-AUDIT.md` §2) are pure functions: cooldown-limited
 //! rate, Crossbow reload / ammo switch, channel release stage, Unleash seals, combo spenders.
 
+#![allow(clippy::result_large_err)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::Diagnostic;
@@ -1036,7 +1038,7 @@ pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[Overla
     if !(opts.window > 0.0 && opts.window <= MAX_WINDOW_S) {
         return Err(Diagnostic::error("combo.bad_window", CAP08, "window", format!("window must be in (0, {MAX_WINDOW_S}] s, got {}", opts.window)));
     }
-    if !(opts.burst_window > 0.0) {
+    if opts.burst_window.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Diagnostic::error("combo.bad_window", CAP08, "burst_window", format!("burst_window must be > 0 s, got {}", opts.burst_window)));
     }
     let t_cold = clock_start();

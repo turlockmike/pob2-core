@@ -16,6 +16,8 @@
 //! Both are fully deterministic: candidates are evaluated with the fixed-order parallel runner
 //! and ties break on name / node hash.
 
+#![allow(clippy::result_large_err)]
+
 use std::collections::BTreeSet;
 
 use pob2_data::{Diagnostic, Severity};

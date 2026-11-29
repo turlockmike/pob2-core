@@ -933,6 +933,20 @@ export class Pob2Client {
     const bad = checkUpgrade(candidates, s);
     return bad ? Promise.reject(bad) : this._sweep('upgrade', { ...s, ...(Array.isArray(candidates) ? { candidates: [...candidates] } : {}) }, opts ?? {});
   }
+  /**
+   * `combo` (feature `combo`, CAP-08 §6.10): Auto-Combo graph + APL timeline. `params`: `{apl?: string | AplRule[],
+   * window?, burst_window?, prebuff?, ammo_switch?, edits?, timeline?, build?, session?, revision?, main?, ...}`.
+   */
+  // @spec CAP-08#6.10, CAP-11#7.2
+  combo(params = {}, opts) { return this.call('combo', { ...params }, opts); }
+  /** `optimize` (feature `optimize`, CAP-09 §14): `{kind: 'links' | 'respec', group?, points?, stat?, gate?, ...}`. */
+  // @spec CAP-09#14, CAP-11#7.2
+  optimize(params, opts) {
+    if (!isPlainObject(params) || !['links', 'respec'].includes(params.kind)) {
+      return Promise.reject(new Pob2Error('bad_args', "optimize needs {kind: 'links' | 'respec'}", { method: 'optimize' }));
+    }
+    return this.call('optimize', { ...params }, opts);
+  }
   // @spec CAP-11#7.2
   cancel(id, opts) { return this.call('cancel', { id }, opts); }
   // @spec CAP-11#7.2

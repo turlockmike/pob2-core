@@ -1146,17 +1146,10 @@ fn diff_bits(a: &BTreeMap<String, Option<u64>>, b: &BTreeMap<String, Option<u64>
     keys.into_iter().filter(|k| a.get(*k).copied().flatten() != b.get(*k).copied().flatten()).cloned().collect()
 }
 
-/// CAP-09 §5 `whatif(snapshot, overlay, stats, opts)`.
-///
-/// Errors (`Err`) are request-level: an invalid edit (`overlay.invalid_edit`,
-/// `overlay.unknown_item`, `sweep.unknown_node`), an unknown selector (`sweep.unknown_stat`) or
-/// a Full DPS selector without Full DPS (`sweep.stat_needs_fulldps`).
-// @spec CAP-09#4, CAP-09#5, CAP-09#6.1, CAP-09#6.2, CAP-09#10, CAP-09#11
-#[allow(clippy::result_large_err)]
-
 /// The BuildDoc an overlay produces (every non-tree edit applied; tree edits stay overlays),
 /// for callers that inspect the edited socket groups (CAP-08 §6.10 combo inventory).
 // @spec CAP-09#4, CAP-08#6.10
+#[allow(clippy::result_large_err)]
 pub fn overlay_doc(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<BuildDoc, Diagnostic> {
     if edits.is_empty() {
         return Ok(snap.doc.clone());
@@ -1168,6 +1161,7 @@ pub fn overlay_doc(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit])
 /// [`whatif`] reports) after an overlay, through the general overlay path. `None` when the
 /// snapshot was built without Full DPS.
 // @spec CAP-09#4, CAP-09#6.3, CAP-08#6.10
+#[allow(clippy::result_large_err)]
 pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Option<FullDpsResult>, Diagnostic> {
     let Some(base) = snap.fulldps.as_ref() else {
         return Ok(None);
@@ -1195,6 +1189,7 @@ pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayE
 /// The main-skill evaluation after an overlay (EHP stage off) through the general overlay path
 /// (a `set_main` edit reads any group's outputs, CAP-08 §6.10 cadence).
 // @spec CAP-09#4, CAP-08#6.10
+#[allow(clippy::result_large_err)]
 pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Phase2Evaluation, Diagnostic> {
     if edits.is_empty() {
         return Ok((*snap.main_no_ehp_eval).clone());
@@ -1216,6 +1211,13 @@ pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[Overlay
     Ok(e)
 }
 
+/// CAP-09 §5 `whatif(snapshot, overlay, stats, opts)`.
+///
+/// Errors (`Err`) are request-level: an invalid edit (`overlay.invalid_edit`,
+/// `overlay.unknown_item`, `sweep.unknown_node`), an unknown selector (`sweep.unknown_stat`) or
+/// a Full DPS selector without Full DPS (`sweep.stat_needs_fulldps`).
+// @spec CAP-09#4, CAP-09#5, CAP-09#6.1, CAP-09#6.2, CAP-09#10, CAP-09#11
+#[allow(clippy::result_large_err)]
 pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts: &WhatifOptions) -> Result<WhatifResult, Diagnostic> {
     let names: Vec<String> = if opts.stats.is_empty() { DEFAULT_STATS.iter().map(|s| s.to_string()).collect() } else { opts.stats.clone() };
     let sels: Vec<StatSelector> = names.iter().map(|s| StatSelector::parse(s)).collect();
