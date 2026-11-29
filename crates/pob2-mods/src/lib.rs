@@ -14,6 +14,7 @@ pub mod model;
 pub mod native;
 pub mod parser;
 pub mod poe2_ext;
+mod poe2_ext_items;
 pub mod round;
 pub mod rules;
 pub mod template;

@@ -160,6 +160,22 @@ fn is_non_combat_line(line: &str) -> bool {
         || l.starts_with("when socketed into a unique ") && l.contains("destroys the item")
         || l.starts_with("transforms all ") && l.contains("modifiers on the item into equivalent")
         || l.starts_with("when socketed, transforms all ") && l.contains("modifiers to equivalent")
+        // Item meta / loot / crafting-only lines: no in-combat stat effect.
+        || l.starts_with("crafted: ")
+        || l.starts_with("you can only socket ") && l.ends_with(" in this item")
+        || l.contains("quantity of gold dropped")
+        || l.contains("experience gain")
+        || l.contains("rarity of items dropped")
+        || l.contains("rarity of items found")
+        || l.contains("fish caught")
+        || l.contains("fishing ")
+        || l.contains("character size")
+        || l == "gore footprints"
+        || l.starts_with("area contains ")
+        || l.starts_with("can roll ") && l.ends_with(" modifiers")
+        || l == "catalysts can be applied to this item"
+        || l.starts_with("when used in the synthesiser")
+        || l.starts_with("bears the mark of ")
 }
 
 #[derive(Default)]
@@ -470,6 +486,18 @@ fn phase10_pack_wide_coverage_audit() {
 
     if let Ok(path) = std::env::var("POB2_COV_DUMP") {
         dump_gaps(&path, &[("tree", &ext_tree), ("unique", &ext_uniques), ("rune", &ext_runes), ("base", &ext_bases)]);
+        let mut raw = String::new();
+        for u in &pack.items().uniques {
+            for l in &u.lines {
+                raw.push_str(&format!("unique:{}\t{}\n", pack.str(u.name), pack.str(*l).replace('\n', " | ")));
+            }
+        }
+        for r in &pack.items().runes {
+            for l in r.lines.iter().chain(r.bonded_lines.iter()) {
+                raw.push_str(&format!("rune:{}:{}\t{}\n", pack.str(r.name), pack.str(r.slot), pack.str(*l).replace('\n', " | ")));
+            }
+        }
+        std::fs::write(format!("{path}.raw"), raw).expect("write raw item dump");
     }
 
     // Regression gates locking in Batch #1 gains
