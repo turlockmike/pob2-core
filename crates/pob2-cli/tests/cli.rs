@@ -95,6 +95,29 @@ fn version_and_help() {
     assert!(out.contains("pob2 serve"));
 }
 
+// @spec CAP-11#6.2, CAP-02#6.3, CAP-02#7, CAP-02#11.8
+#[test]
+fn ggg_build_planner_import_and_export() {
+    let path = "fixtures/ggg-build/moon_blaster.poe-ninja.build";
+    let (code, out, _) = run(&["info", path], None);
+    assert_eq!(code, 0, "{out}");
+    let v = json_out(&out);
+    assert_eq!((v["source"].as_str(), v["class"].as_str(), v["ascendancy"].as_str()), (Some("build"), Some("Mercenary"), Some("Gemling Legionnaire")), "{v}");
+    // 156 .build passives; PoB's count leaves out the ascendancy start node.
+    assert_eq!(v["allocatedNodes"], 155);
+    let (code, out, _) = run(&["export", path, "--format", "build"], None);
+    assert_eq!(code, 0, "{out}");
+    let x = json_out(&out);
+    assert_eq!(x["format"], "build");
+    let b: Value = serde_json::from_str(x["build"].as_str().unwrap()).unwrap();
+    assert_eq!((b["ascendancy"].as_str(), b["passives"].as_array().map(Vec::len), b["skills"].as_array().map(Vec::len)), (Some("Mercenary3"), Some(156), Some(12)));
+    // The character JSON exports to .build too, and the result imports back.
+    let (code, out, _) = run(&["export", "fixtures/moonlaif.char.json", "--format", "build"], None);
+    assert_eq!(code, 0, "{out}");
+    let (_, out, _) = run(&["info", "-"], Some(json_out(&out)["build"].as_str().unwrap()));
+    assert_eq!(json_out(&out)["ascendancy"], "Lich");
+}
+
 // @spec CAP-11#6.2, CAP-11#6.3, CAP-11#15.2
 #[test]
 fn info_groups_inspect_match_the_oracle() {
