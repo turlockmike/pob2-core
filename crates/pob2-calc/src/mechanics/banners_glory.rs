@@ -29,13 +29,13 @@ pub const STATS: &[NativeStat] = &[
         gems: &["War Banner"],
         map: |v| vec![banner_aura(Mod::num("Speed", ModKind::Inc, v).with_flags(ModFlags::ATTACK))],
     },
-    // Dread Banner 0.5.5: "Aura grants +2% to all Maximum Elemental Resistances".
+    // Dread Banner 0.5.5: "Aura grants +N% to all Maximum Elemental Resistances" (N = 4 at every level).
     NativeStat {
         stat: "base_skill_buff_additional_maximum_all_elemental_resistances_%_to_apply",
         gems: &["Dread Banner"],
         map: |v| vec![banner_aura(Mod::num("ElementalResistMax", ModKind::Base, v))],
     },
-    // Dread Banner 0.5.5: "Aura grants 30% more Elemental Ailment Threshold".
+    // Dread Banner 0.5.5: "Aura grants N% more Elemental Ailment Threshold" (N = 60 at every level).
     NativeStat {
         stat: "base_skill_buff_ailment_threshold_+%_final_to_apply",
         gems: &["Dread Banner"],

@@ -649,3 +649,42 @@ fn native_stat_consumption_never_drops() {
 const NATIVE_STAT_FLOOR: usize = 88;
 
 
+
+// ---- batch 4 exploration (temporary) ----
+const ZOMBIE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemRaiseZombie", "RaiseZombiePlayer", "Raise Zombie");
+const ARCTIC_HOWL: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemWolfArcticHowl", "WolfArcticHowlPlayer", "Arctic Howl");
+const BONE_OFFERING: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemBoneOffering", "BoneOfferingPlayer", "Bone Offering");
+const INCINERATE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemIncinerate", "IncineratePlayer", "Incinerate");
+fn sup(id: &str, eff: &str, name: &str) -> (String, String, String) { (format!("Metadata/Items/Gems/{id}"), eff.to_string(), name.to_string()) }
+fn mo(e: &Phase2Evaluation, k: &str) -> Option<f64> { e.minion.as_ref().and_then(|m| m.output.get(k)) }
+
+#[test]
+fn zz_explore_batch4() {
+    let z = |groups: Vec<String>, ov| eval("Druid", &groups, &[(TALISMAN, "Weapon 1")], DRUID, ov);
+    let base = z(vec![skill(ZOMBIE, &[], "")], ConfigOverrides::default());
+    let m = base.minion.as_ref().expect("minion");
+    let mut keys: Vec<_> = m.output.iter().map(|(k, v)| format!("{k}={v}")).collect(); keys.sort();
+    println!("MINION KEYS: {}", keys.join(" "));
+    for (lbl, groups, ov) in [
+        ("howl frozen p20", vec![skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")], cfg(&[("conditionEnemyFrozen", yes()), ("multiplierWarcryPower", num(20.0))])),
+        ("howl frozen p50", vec![skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")], cfg(&[("conditionEnemyFrozen", yes()), ("multiplierWarcryPower", num(50.0))])),
+        ("howl frozen p100", vec![skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")], cfg(&[("conditionEnemyFrozen", yes()), ("multiplierWarcryPower", num(100.0))])),
+        ("howl notfrozen", vec![skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")], cfg(&[("multiplierWarcryPower", num(50.0))])),
+        ("bone offering", vec![skill(ZOMBIE, &[], ""), skill(BONE_OFFERING, &[], "")], ConfigOverrides::default()),
+    ] {
+        let e = z(groups, ov);
+        println!("{lbl}: main {:?} minion AverageHit {:?} TotalDPS {:?} TotalEHP {:?} PhysicalMaximumHitTaken {:?}", e.main_skill.as_ref().map(|m| m.effect_id.clone()), mo(&e,"AverageHit"), mo(&e,"TotalDPS"), mo(&e,"TotalEHP"), mo(&e,"PhysicalMaximumHitTaken"));
+    }
+    let e = z(vec![skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")], cfg(&[("conditionEnemyFrozen", yes()), ("multiplierWarcryPower", num(50.0))]));
+    let m = e.minion.as_ref().unwrap();
+    for n in ["ColdMin", "ColdMax", "DamageTakenWhenHit", "DamageTaken"] { println!("MINIONDB {n}: {:?}", m.mod_db.mods(n)); }
+    for d in &e.diagnostics { let t=format!("{d:?}"); if !t.contains("config.") { println!("DIAG {}", &t[..t.len().min(300)]); } }
+    let e = z(vec![skill(ZOMBIE, &[], ""), skill(BONE_OFFERING, &[], "")], ConfigOverrides::default());
+    let m = e.minion.as_ref().unwrap();
+    for n in ["DamageTakenWhenHit", "DamageTaken"] { println!("BONEDB {n}: {:?}", m.mod_db.mods(n)); }
+    // Dread banner ailment threshold
+    let groups = vec![skill(ROLLING_SLAM, &[], ""), skill(DREAD_BANNER, &[], "")];
+    let d0 = eval("Warrior", &groups, &[(MACE, "Weapon 1")], STR, ConfigOverrides::default());
+    let d1 = eval("Warrior", &groups, &[(MACE, "Weapon 1")], STR, cfg(&[("bannerPlanted", yes())]));
+    println!("dread AilmentThreshold {:?} -> {:?}; StunThreshold {:?} -> {:?}", d0.output("AilmentThreshold"), d1.output("AilmentThreshold"), d0.output("StunThreshold"), d1.output("StunThreshold"));
+}
