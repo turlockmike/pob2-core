@@ -13,6 +13,7 @@ use super::supports::{gem_property, support_passes, GemProperty, IneligibleReaso
 use super::weapon_sets::weapon_flags;
 use super::{ActiveSkill, SkillCfg, SkillContext, SkillOptions};
 use crate::gem::{build_instance_stats, validate_gem_level, GrantedEffect, InstanceInput, LevelRow, StatTable};
+use crate::stat_keys::with_concat;
 use crate::CAP06;
 
 /// The summoning side of a minion's skill (`calcs.createActiveSkill(activeEffect,
@@ -46,7 +47,7 @@ pub struct MinionSkillCtx<'s> {
 pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     let cat = cx.catalog;
     let eff = d.effect;
-    let subject = format!("group {} {}", d.group, eff.id);
+    let subject = || format!("group {} {}", d.group, eff.id);
     let has = |types: &BTreeSet<u32>, n: &str| cat.skill_types.has(types, n);
     let mut trusted = true;
 
@@ -54,7 +55,7 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     let n_sets = eff.stat_sets.len();
     let mut ss = d.stat_set_index.unwrap_or(1);
     if n_sets > 0 && (ss == 0 || ss > n_sets) {
-        diags.push(Diagnostic::warning("skill.invalid_stat_set", CAP06, &subject, format!("stat set {ss} of {} does not exist ({n_sets} sets); using 1", eff.id)));
+        diags.push(Diagnostic::warning("skill.invalid_stat_set", CAP06, subject(), format!("stat set {ss} of {} does not exist ({n_sets} sets); using 1", eff.id)));
         ss = 1;
     }
     let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
@@ -63,9 +64,15 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
         flags.insert("hit".into());
     }
 
-    // Eligibility passes (§6.3) over the group's support list.
-    let sup_effects: Vec<(&GrantedEffect, bool)> = d.supports.iter().filter_map(|s| cat.effect(&s.effect_id).map(|e| (e, s.from_item))).collect();
-    let sup_insts: Vec<&SupportInstance> = d.supports.iter().filter(|s| cat.effect(&s.effect_id).is_some()).collect();
+    // Eligibility passes (§6.3) over the group's support list (single catalog lookup per support).
+    let mut sup_effects: Vec<(&GrantedEffect, bool)> = Vec::with_capacity(d.supports.len());
+    let mut sup_insts: Vec<&SupportInstance> = Vec::with_capacity(d.supports.len());
+    for s in &d.supports {
+        if let Some(e) = cat.effect(&s.effect_id) {
+            sup_effects.push((e, s.from_item));
+            sup_insts.push(s);
+        }
+    }
     let target = SupportTarget {
         effect: eff,
         has_gem: d.gem.is_some(),
@@ -77,11 +84,12 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     };
     let el = support_passes(cat, &sup_effects, &target);
     let skill_types = el.skill_types.clone();
+    let applied_effects: Vec<&GrantedEffect> = el.applied.iter().map(|&i| sup_effects[i].0).collect();
     let applied: Vec<SupportInstance> = el.applied.iter().map(|&i| sup_insts[i].clone()).collect();
     let rejected: Vec<(SupportInstance, IneligibleReason)> = el.rejected.iter().map(|&(i, r)| (sup_insts[i].clone(), r)).collect();
     for (s, r) in &rejected {
         diags.push(
-            Diagnostic::info("skill.support_ineligible", CAP06, &subject, format!("{} cannot support {} (step {}: {})", s.effect_id, eff.id, r.step(), r.code()))
+            Diagnostic::info("skill.support_ineligible", CAP06, subject(), format!("{} cannot support {} (step {}: {})", s.effect_id, eff.id, r.step(), r.code()))
                 .with_data(serde_json::json!({"support": s.effect_id, "reason": r.code(), "step": r.step()})),
         );
     }
@@ -165,12 +173,20 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     }
 
     // Stat-map skill flags (`statMap[stat].skillFlag` with a non-zero value).
-    let inp0 = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
+    // Only build the preview stat table when at least one stat of this set/effect maps to a skillFlag.
     if let Some(set) = stat_set {
-        for (stat, v) in &build_instance_stats(cat, eff, set, inp0).entries {
-            if *v != 0.0 {
-                if let Some(f) = cat.global_stat_map.get(stat).and_then(|m| m.skill_flag.clone()) {
-                    flags.insert(f);
+        let has_skill_flag = |s: &String| cat.global_stat_map.get(s).is_some_and(|m| m.skill_flag.is_some());
+        let may_have_flag = set.stats.iter().any(has_skill_flag)
+            || set.constant_stats.iter().any(|(s, _)| has_skill_flag(s))
+            || (d.quality > 0.0 && eff.quality_stats.iter().any(|(s, _)| has_skill_flag(s)))
+            || (d.quality > 0.0 && env.opts.include_alt_quality && eff.alt_quality_stats.iter().any(|(s, _)| has_skill_flag(s)));
+        if may_have_flag {
+            let inp0 = InstanceInput { level: d.level.max(0) as u32, quality: d.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality };
+            for (stat, v) in &build_instance_stats(cat, eff, set, inp0).entries {
+                if *v != 0.0 {
+                    if let Some(f) = cat.global_stat_map.get(stat).and_then(|m| m.skill_flag.clone()) {
+                        flags.insert(f);
+                    }
                 }
             }
         }
@@ -288,29 +304,29 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     let mut triggered_by: Option<String> = None;
     if disabled.is_none() {
         // Support mods (all their stat sets) and level-row extras.
-        for s in &applied {
-            let Some(se) = cat.effect(&s.effect_id) else { continue };
-            let src = format!("Skill:{}", se.id);
-            merge_instance_mods(cat, &mut db, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, &[], &mut unmapped, &mut hooks);
+        for (s, &se) in applied.iter().zip(applied_effects.iter()) {
+            let mut src: Option<String> = None;
+            let mut src_str = || src.get_or_insert_with(|| format!("Skill:{}", se.id)).clone();
+            merge_instance_mods(cat, &mut db, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, None, &[], &mut unmapped, &mut hooks);
             hooks.extend(se.hooks.iter().cloned());
             if let Some(row) = se.level(s.level) {
                 if let Some(v) = row.get("manaMultiplier") {
-                    db.add_mod(smod("SupportManaMultiplier", ModKind::More, v, &src));
+                    db.add_mod(smod("SupportManaMultiplier", ModKind::More, v, &src_str()));
                 }
                 if let Some(v) = row.get("reservationMultiplier") {
-                    db.add_mod(smod("ReservationMultiplier", ModKind::More, v, &src));
+                    db.add_mod(smod("ReservationMultiplier", ModKind::More, v, &src_str()));
                 }
                 if let Some(v) = row.get("manaReservationPercent") {
                     skill_data.insert("manaReservationPercent".into(), v);
                 }
                 if let Some(v) = row.get("spiritReservationFlat") {
-                    db.add_mod(smod("ExtraSpirit", ModKind::Base, v, &src));
+                    db.add_mod(smod("ExtraSpirit", ModKind::Base, v, &src_str()));
                 }
                 if let Some(v) = row.get("cooldown") {
-                    db.add_mod(smod("CooldownRecovery", ModKind::Base, v, &src));
+                    db.add_mod(smod("CooldownRecovery", ModKind::Base, v, &src_str()));
                 }
                 if let Some(v) = row.get("PvPDamageMultiplier") {
-                    db.add_mod(smod("PvpDamageMultiplier", ModKind::More, v, &src));
+                    db.add_mod(smod("PvpDamageMultiplier", ModKind::More, v, &src_str()));
                 }
                 if let Some(v) = row.get("storedUses") {
                     skill_data.insert("storedUses".into(), v);
@@ -338,38 +354,54 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
         }
 
         // `SupportedGemProperty` from the supports applied to this gem (and the actor).
+        // Skip rebuilding the temporary support ModDB when neither the merged supports nor any
+        // ancestor player layer contains any `SupportedGemProperty` mod at all.
         if let Some(gem) = d.gem.filter(|g| !g.has_tag("support")) {
-            let mut tmp = skill_layer(player);
-            let mut sc = 0.0;
-            for s in &applied {
-                if let Some(se) = cat.effect(&s.effect_id) {
+            let has_supported_prop = {
+                let mut found = !db.mods("SupportedGemProperty").is_empty();
+                if !found {
+                    let mut cur = player;
+                    while let Some(p) = cur {
+                        if !p.mods("SupportedGemProperty").is_empty() {
+                            found = true;
+                            break;
+                        }
+                        cur = p.parent();
+                    }
+                }
+                found
+            };
+            if has_supported_prop {
+                let mut tmp = skill_layer(player);
+                let mut sc = 0.0;
+                for (s, &se) in applied.iter().zip(applied_effects.iter()) {
                     let (mut u, mut h) = (Vec::new(), Vec::new());
-                    merge_instance_mods(cat, &mut tmp, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, &[], &mut u, &mut h);
+                    merge_instance_mods(cat, &mut tmp, se, InstanceInput { level: s.level, quality: s.quality, actor_level: None, include_alt_quality: env.opts.include_alt_quality }, None, None, &[], &mut u, &mut h);
                     if !se.hidden {
                         sc += 1.0;
                     }
                 }
-            }
-            tmp.add_mod(smod("Multiplier:SupportCount", ModKind::Base, sc, "Support Count"));
-            let tags: Vec<&str> = gem.tags.iter().map(String::as_str).collect();
-            let gi = GemInfo { name: &gem.name, tags: &tags, corrupted: d.corrupted, base_flags: None };
-            let mut q = QueryConfig::new();
-            q.skill_name = Some(&gem.name);
-            q.gem_game_ids = Some(&cat.gem_game_ids);
-            q.skill_gem = Some(&gi);
-            q.slot_name = cfg.slot_name.as_deref();
-            let props: Vec<GemProperty> = tmp.tabulate(Some(ModKind::List), &q, &["SupportedGemProperty"]).iter().filter_map(|r| gem_property(&r.value, r.modifier)).collect();
-            for p in props.iter().filter(|p| p.keywords.first().map(String::as_str) == Some("grants_active_skill")) {
-                match p.key.as_str() {
-                    "level" => level += p.value as i64,
-                    "quality" => quality += p.value,
-                    _ => {}
+                tmp.add_mod(smod("Multiplier:SupportCount", ModKind::Base, sc, "Support Count"));
+                let tags: Vec<&str> = gem.tags.iter().map(String::as_str).collect();
+                let gi = GemInfo { name: &gem.name, tags: &tags, corrupted: d.corrupted, base_flags: None };
+                let mut q = QueryConfig::new();
+                q.skill_name = Some(&gem.name);
+                q.gem_game_ids = Some(&cat.gem_game_ids);
+                q.skill_gem = Some(&gi);
+                q.slot_name = cfg.slot_name.as_deref();
+                let props: Vec<GemProperty> = tmp.tabulate(Some(ModKind::List), &q, &["SupportedGemProperty"]).iter().filter_map(|r| gem_property(&r.value, r.modifier)).collect();
+                for p in props.iter().filter(|p| p.keywords.first().map(String::as_str) == Some("grants_active_skill")) {
+                    match p.key.as_str() {
+                        "level" => level += p.value as i64,
+                        "quality" => quality += p.value,
+                        _ => {}
+                    }
+                    let mut m = smod(&format!("GemSupport{}", upper_first(&p.key)), ModKind::Base, p.value, p.source.as_deref().unwrap_or(""));
+                    if let Some(t) = p.tag.clone().filter(|t| t.kind == Some(pob2_mods::TagKind::GemTag)) {
+                        m = m.tag(t);
+                    }
+                    db.add_mod(m);
                 }
-                let mut m = smod(&format!("GemSupport{}", upper_first(&p.key)), ModKind::Base, p.value, p.source.as_deref().unwrap_or(""));
-                if let Some(t) = p.tag.clone().filter(|t| t.kind == Some(pob2_mods::TagKind::GemTag)) {
-                    m = m.tag(t);
-                }
-                db.add_mod(m);
             }
         }
         for p in &d.gem_properties {
@@ -389,12 +421,12 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     if eff.level(level_u).is_none() {
         trusted = false;
         diags.push(
-            Diagnostic::error("skill.level_out_of_table", CAP06, &subject, format!("{} has no level {level_u} row ({} rows defined); skill is untrustworthy", eff.id, eff.levels.len()))
+            Diagnostic::error("skill.level_out_of_table", CAP06, subject(), format!("{} has no level {level_u} row ({} rows defined); skill is untrustworthy", eff.id, eff.levels.len()))
                 .with_data(serde_json::json!({"level": level_u, "levels": eff.levels.len()})),
         );
     } else if level_u != raw_level {
         diags.push(
-            Diagnostic::info("skill.level_out_of_table", CAP06, &subject, format!("level {raw_level} has no row; the oracle evaluates level {level_u} (validateGemLevel)"))
+            Diagnostic::info("skill.level_out_of_table", CAP06, subject(), format!("level {raw_level} has no row; the oracle evaluates level {level_u} (validateGemLevel)"))
                 .with_data(serde_json::json!({"level": raw_level, "evaluated_level": level_u, "levels": eff.levels.len()})),
         );
     }
@@ -407,7 +439,7 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
         if let Some(set) = stat_set {
             instance_stats = build_instance_stats(cat, eff, set, inp);
         }
-        merge_instance_mods(cat, &mut db, eff, inp, stat_set.map(|_| ss - 1), &extra, &mut unmapped, &mut hooks);
+        merge_instance_mods(cat, &mut db, eff, inp, stat_set.map(|_| ss - 1), stat_set.map(|_| &instance_stats), &extra, &mut unmapped, &mut hooks);
     }
     let mut row = eff.level(level_u).cloned();
     if let (Some(r), Some(set)) = (row.as_mut(), stat_set) {
@@ -446,14 +478,14 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
         db.add_list(extra_mods);
         // Stages (`Multiplier:<Name>MaxStages`).
         let key: String = eff.name.split_whitespace().collect();
-        let limit = cfg.with(|q| db.sum(ModKind::Base, q, &[&format!("Multiplier:{key}MaxStages")]));
+        let limit = with_concat(&["Multiplier:", &key, "MaxStages"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
         if limit > 0.0 {
             flags.insert("multiStage".into());
-            let min_stage = cfg.with(|q| db.sum(ModKind::Base, q, &[&format!("Multiplier:{key}MinimumStage")]));
+            let min_stage = with_concat(&["Multiplier:", &key, "MinimumStage"], |k| cfg.with(|q| db.sum(ModKind::Base, q, &[k])));
             let count = (d.stage_count.unwrap_or(1) as f64).max(1.0 + min_stage);
             if count > 0.0 {
-                db.add_mod(smod(&format!("Multiplier:{key}Stage"), ModKind::Base, limit.min(count), "Base"));
-                db.add_mod(smod(&format!("Multiplier:{key}StageAfterFirst"), ModKind::Base, (limit - 1.0).min(count - 1.0), "Base"));
+                with_concat(&["Multiplier:", &key, "Stage"], |k| db.add_mod(smod(k, ModKind::Base, limit.min(count), "Base")));
+                with_concat(&["Multiplier:", &key, "StageAfterFirst"], |k| db.add_mod(smod(k, ModKind::Base, (limit - 1.0).min(count - 1.0), "Base")));
             }
         }
         // SkillData (a minion skill's parent is empty: the player's `env.modDB` list first).
@@ -498,16 +530,16 @@ pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Optio
     hooks.dedup();
     for h in &hooks {
         if !cat.hook_implemented(h) {
-            diags.push(Diagnostic::warning("skill.unsupported_hook", CAP06, &subject, format!("behavior hook {h} is not implemented natively")).with_data(serde_json::json!({"hook": h, "group": d.group, "skill": eff.id})));
+            diags.push(Diagnostic::warning("skill.unsupported_hook", CAP06, subject(), format!("behavior hook {h} is not implemented natively")).with_data(serde_json::json!({"hook": h, "group": d.group, "skill": eff.id})));
         }
     }
     unmapped.sort();
     unmapped.dedup();
     if !unmapped.is_empty() {
-        diags.push(Diagnostic::info("skill.unmapped_stat", CAP06, &subject, format!("{} stat id(s) have no stat map entry (ignored, as in PoB2)", unmapped.len())).with_data(serde_json::json!({"stats": unmapped})));
+        diags.push(Diagnostic::info("skill.unmapped_stat", CAP06, subject(), format!("{} stat id(s) have no stat map entry (ignored, as in PoB2)", unmapped.len())).with_data(serde_json::json!({"stats": unmapped})));
     }
     if msk.is_none() && !env.opts.player_triggers && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
-        diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, &subject, "player trigger rates are not modelled (oracle parity: player triggers off)"));
+        diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, subject(), "player trigger rates are not modelled (oracle parity: player triggers off)"));
     }
 
     let using_set = d.using_set;

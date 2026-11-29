@@ -5,6 +5,43 @@ use pob2_mods::{Mod, ModFlags, ModKind};
 
 use super::mitigation::{mitigation, seal_repeat_penalty};
 use super::{is_elemental, weapon_source, OCfg, Off, DMG_TYPES};
+use crate::stat_keys::{
+    DMG_ADDED_NAMES, DMG_BONUS_MAX, DMG_BONUS_MIN, DMG_EFFECTIVE_EXPLODE_PCT, DMG_GAIN_NAMES,
+    DMG_MAX, DMG_MAX_BASE, DMG_MIN, DMG_MIN_BASE, DMG_MOD_NAMES, DMG_MORE_MAX, DMG_MORE_MIN,
+    DMG_SELF_MAX, DMG_SELF_MIN, DMG_SKILL_GAIN_NAMES, DMG_STORED_COMBINED_AVG, DMG_SUMMED_MAX_BASE,
+    DMG_SUMMED_MIN_BASE,
+};
+
+const DMG_LUCKY_NAMES: [&[&str]; 5] = [
+    &["PhysicalLuckyHitsChance", "LuckyHitsChance"],
+    &["LightningLuckyHitsChance", "LuckyHitsChance"],
+    &["ColdLuckyHitsChance", "LuckyHitsChance"],
+    &["FireLuckyHitsChance", "LuckyHitsChance"],
+    &["ChaosLuckyHitsChance", "LuckyHitsChance"],
+];
+const DMG_STORED_CRIT_AVG: [&str; 5] = ["PhysicalStoredCritAvg", "LightningStoredCritAvg", "ColdStoredCritAvg", "FireStoredCritAvg", "ChaosStoredCritAvg"];
+const DMG_STORED_CRIT_MIN: [&str; 5] = ["PhysicalStoredCritMin", "LightningStoredCritMin", "ColdStoredCritMin", "FireStoredCritMin", "ChaosStoredCritMin"];
+const DMG_STORED_CRIT_MAX: [&str; 5] = ["PhysicalStoredCritMax", "LightningStoredCritMax", "ColdStoredCritMax", "FireStoredCritMax", "ChaosStoredCritMax"];
+const DMG_STORED_HIT_AVG: [&str; 5] = ["PhysicalStoredHitAvg", "LightningStoredHitAvg", "ColdStoredHitAvg", "FireStoredHitAvg", "ChaosStoredHitAvg"];
+const DMG_STORED_HIT_MIN: [&str; 5] = ["PhysicalStoredHitMin", "LightningStoredHitMin", "ColdStoredHitMin", "FireStoredHitMin", "ChaosStoredHitMin"];
+const DMG_STORED_HIT_MAX: [&str; 5] = ["PhysicalStoredHitMax", "LightningStoredHitMax", "ColdStoredHitMax", "FireStoredHitMax", "ChaosStoredHitMax"];
+const DMG_EFF_MULT: [&str; 5] = ["PhysicalEffMult", "LightningEffMult", "ColdEffMult", "FireEffMult", "ChaosEffMult"];
+const DMG_CRIT_AVG: [&str; 5] = ["PhysicalCritAverage", "LightningCritAverage", "ColdCritAverage", "FireCritAverage", "ChaosCritAverage"];
+const DMG_HIT_AVG: [&str; 5] = ["PhysicalHitAverage", "LightningHitAverage", "ColdHitAverage", "FireHitAverage", "ChaosHitAverage"];
+const DMG_COND_HAS_DAMAGE: [&str; 5] = [
+    "Condition:PhysicalHasDamage",
+    "Condition:LightningHasDamage",
+    "Condition:ColdHasDamage",
+    "Condition:FireHasDamage",
+    "Condition:ChaosHasDamage",
+];
+const DMG_COND_IS_HIGHEST: [&str; 5] = [
+    "Condition:PhysicalIsHighestDamageType",
+    "Condition:LightningIsHighestDamageType",
+    "Condition:ColdIsHighestDamageType",
+    "Condition:FireIsHighestDamageType",
+    "Condition:ChaosIsHighestDamageType",
+];
 
 /// `processDamageConversion`: per destination share (0..1) and the total percent, scaled to
 /// 100 % when over.
@@ -45,7 +82,13 @@ pub fn conversion_table(skill: &[[f64; 5]; 5], global: &[[f64; 5]; 5]) -> Conver
         t.conv[from] = c;
         t.mult[from] = 1.0 - f64::min(total / 100.0, 1.0);
     }
-    let globals: Vec<([f64; 5], f64)> = (0..5).map(|i| scale_conversion(global[i])).collect();
+    let globals = [
+        scale_conversion(global[0]),
+        scale_conversion(global[1]),
+        scale_conversion(global[2]),
+        scale_conversion(global[3]),
+        scale_conversion(global[4]),
+    ];
     for from in 0..5 {
         // tempConversions[type] = (is_self, base_or_mult, conv)
         let mut temp: Vec<(usize, f64, [f64; 5])> = Vec::new();
@@ -104,11 +147,11 @@ pub(super) fn corpse_explosion(off: &mut Off<'_, '_>) {
     }
     let monster_life = corpse_life.unwrap_or_else(|| off.env.game.combat.monster_life.get((level as usize).wrapping_sub(1)).copied().unwrap_or(100.0));
     if is_monster_explode {
-        for t in DMG_TYPES {
-            let pct = off.sd(&format!("{t}EffectiveExplodePercentage")).unwrap_or(0.0);
+        for ti in 0..5 {
+            let pct = off.sd(DMG_EFFECTIVE_EXPLODE_PCT[ti]).unwrap_or(0.0);
             let base = pct * monster_life / 100.0;
-            off.data.insert(format!("{t}Min"), base);
-            off.data.insert(format!("{t}Max"), base);
+            off.data.insert(DMG_MIN[ti].to_string(), base);
+            off.data.insert(DMG_MAX[ti].to_string(), base);
         }
     }
     let Some(mult) = off.sd("corpseExplosionLifeMultiplier").or_else(|| off.sd("selfFireExplosionLifeMultiplier")) else {
@@ -121,18 +164,17 @@ pub(super) fn corpse_explosion(off: &mut Off<'_, '_>) {
 }
 
 // @spec CAP-08#6.3, CAP-08#6.9
-fn calc_damage(off: &Off<'_, '_>, cfg: &OCfg, p: usize, t: &str) -> (f64, f64) {
-    let smin = off.o[p].num(&format!("{t}SummedMinBase"));
-    let smax = off.o[p].num(&format!("{t}SummedMaxBase"));
+fn calc_damage(off: &Off<'_, '_>, cfg: &OCfg, p: usize, ti: usize) -> (f64, f64) {
+    let smin = off.o[p].num(DMG_SUMMED_MIN_BASE[ti]);
+    let smax = off.o[p].num(DMG_SUMMED_MAX_BASE[ti]);
     if smin == 0.0 && smax == 0.0 {
         return (0.0, 0.0);
     }
-    let td = format!("{t}Damage");
-    let names: Vec<&str> = if is_elemental(t) { vec!["Damage", &td, "ElementalDamage"] } else { vec!["Damage", &td] };
-    let inc = 1.0 + off.sum(ModKind::Inc, cfg, &names) / 100.0;
-    let more = off.more(cfg, &names);
-    let more_min = off.more(cfg, &[&format!("Min{t}Damage")]);
-    let more_max = off.more(cfg, &[&format!("Max{t}Damage")]);
+    let names = DMG_MOD_NAMES[ti];
+    let inc = 1.0 + off.sum(ModKind::Inc, cfg, names) / 100.0;
+    let more = off.more(cfg, names);
+    let more_min = off.more(cfg, &[DMG_MORE_MIN[ti]]);
+    let more_max = off.more(cfg, &[DMG_MORE_MAX[ti]]);
     (round0(smin * inc * more * more_min), round0(smax * inc * more * more_max))
 }
 
@@ -354,14 +396,14 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         let speed_g = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
         let hit_rate = off.o[p].num("HitChance") / 100.0 * speed_g * dps_mult;
         // Culling.
-        let rarity = if off.eflag(None, &["Condition:Unique"]) {
-            "Unique"
+        let threshold_key = if off.eflag(None, &["Condition:Unique"]) {
+            "CullingStrikeUniqueThreshold"
         } else if off.eflag(None, &["Condition:RareOrUnique"]) {
-            "Rare"
+            "CullingStrikeRareThreshold"
         } else {
-            "Normal"
+            "CullingStrikeNormalThreshold"
         };
-        let threshold = off.gc(&format!("CullingStrike{rarity}Threshold"));
+        let threshold = off.gc(threshold_key);
         let mut critical_cull = off.override_q(&cfg, &["CriticalCullPercent"]).unwrap_or(if off.flag_q(&cfg, &["CritCanCull"]) { threshold } else { 0.0 });
         if critical_cull > 0.0 {
             critical_cull = f64::min(critical_cull, critical_cull * (1.0 - libm::pow(1.0 - crit_chance / 100.0, hit_rate)));
@@ -375,30 +417,12 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         off.o[0].set("ReservationDpsMultiplier", 100.0 / (100.0 - lrp));
         // Gain table.
         let only_cold = off.flag_q(&scfg, &["DamageGainIsOnlyCold"]);
-        for (f, from) in DMG_TYPES.iter().enumerate() {
+        for f in 0..5 {
             off.gain[f] = [0.0; 5];
-            for (t, to) in DMG_TYPES.iter().enumerate() {
-                let mut gn = vec![format!("DamageAs{to}"), format!("DamageGainAs{to}"), format!("{from}DamageAs{to}"), format!("{from}DamageGainAs{to}")];
-                if is_elemental(from) {
-                    gn.push(format!("ElementalDamageAs{to}"));
-                    gn.push(format!("ElementalDamageGainAs{to}"));
-                }
-                if *from != "Chaos" {
-                    gn.push(format!("NonChaosDamageAs{to}"));
-                    gn.push(format!("NonChaosDamageGainAs{to}"));
-                }
-                let n: Vec<&str> = gn.iter().map(String::as_str).collect();
-                let global = f64::max(off.sum(ModKind::Base, &scfg, &n), 0.0);
-                let mut sn = vec![format!("SkillDamageGainAs{to}"), format!("Skill{from}DamageGainAs{to}")];
-                if is_elemental(from) {
-                    sn.push(format!("SkillElementalDamageGainAs{to}"));
-                }
-                if *from != "Chaos" {
-                    sn.push(format!("SkillNonChaosDamageGainAs{to}"));
-                }
-                let n: Vec<&str> = sn.iter().map(String::as_str).collect();
-                let skill = f64::max(off.sum(ModKind::Base, &scfg, &n), 0.0);
-                if only_cold && *to != "Cold" {
+            for t in 0..5 {
+                let global = f64::max(off.sum(ModKind::Base, &scfg, DMG_GAIN_NAMES[f][t]), 0.0);
+                let skill = f64::max(off.sum(ModKind::Base, &scfg, DMG_SKILL_GAIN_NAMES[f][t]), 0.0);
+                if only_cold && t != 2 {
                     off.gain[f][2] += (global + skill) / 100.0;
                 } else {
                     off.gain[f][t] += (global + skill) / 100.0;
@@ -407,26 +431,26 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         }
         // Base hit damage.
         let base_mult = off.skill.level_row.as_ref().and_then(|r| r.get("baseMultiplier")).or(off.sd("baseMultiplier")).unwrap_or(1.0);
-        for t in DMG_TYPES {
-            let (tmin, tmax) = (format!("{t}Min"), format!("{t}Max"));
-            let added_min = off.sum(ModKind::Base, &cfg, &[&tmin]) + off.esum(ModKind::Base, Some(&cfg), &[&format!("Self{tmin}")]);
-            let added_max = off.sum(ModKind::Base, &cfg, &[&tmax]) + off.esum(ModKind::Base, Some(&cfg), &[&format!("Self{tmax}")]);
-            let added_mult = off.calc_mod(&cfg, &[&format!("Added{t}Damage"), "AddedDamage"]);
+        for ti in 0..5 {
+            let (tmin, tmax) = (DMG_MIN[ti], DMG_MAX[ti]);
+            let added_min = off.sum(ModKind::Base, &cfg, &[tmin]) + off.esum(ModKind::Base, Some(&cfg), &[DMG_SELF_MIN[ti]]);
+            let added_max = off.sum(ModKind::Base, &cfg, &[tmax]) + off.esum(ModKind::Base, Some(&cfg), &[DMG_SELF_MAX[ti]]);
+            let added_mult = off.calc_mod(&cfg, DMG_ADDED_NAMES[ti]);
             let g = |k: &str| source.get(k).copied().unwrap_or(0.0);
-            let bmin = (g(&tmin) + g(&format!("{t}BonusMin")) + added_min * added_mult) * base_mult;
-            let bmax = (g(&tmax) + g(&format!("{t}BonusMax")) + added_max * added_mult) * base_mult;
-            off.o[p].set(&format!("{tmin}Base"), bmin);
-            off.o[p].set(&format!("{tmax}Base"), bmax);
+            let bmin = (g(tmin) + g(DMG_BONUS_MIN[ti]) + added_min * added_mult) * base_mult;
+            let bmax = (g(tmax) + g(DMG_BONUS_MAX[ti]) + added_max * added_mult) * base_mult;
+            off.o[p].set(DMG_MIN_BASE[ti], bmin);
+            off.o[p].set(DMG_MAX_BASE[ti], bmax);
         }
-        for (ti, t) in DMG_TYPES.iter().enumerate() {
+        for ti in 0..5 {
             let (cmin, cmax) = converted(off, p, ti);
             let (gmin, gmax) = gained(off, p, ti);
-            let bmin = off.o[p].num(&format!("{t}MinBase"));
-            let bmax = off.o[p].num(&format!("{t}MaxBase"));
+            let bmin = off.o[p].num(DMG_MIN_BASE[ti]);
+            let bmax = off.o[p].num(DMG_MAX_BASE[ti]);
             let m = off.conv.mult[ti];
-            off.o[p].set(&format!("{t}SummedMinBase"), bmin * m + cmin + gmin);
-            off.o[p].set(&format!("{t}SummedMaxBase"), bmax * m + cmax + gmax);
-            off.o[p].set(&format!("{t}StoredCombinedAvg"), 0.0);
+            off.o[p].set(DMG_SUMMED_MIN_BASE[ti], bmin * m + cmin + gmin);
+            off.o[p].set(DMG_SUMMED_MAX_BASE[ti], bmax * m + cmax + gmax);
+            off.o[p].set(DMG_STORED_COMBINED_AVG[ti], 0.0);
         }
         // Hit damage per type.
         let (mut hit_min, mut hit_max, mut hit_avg) = (0.0, 0.0, 0.0);
@@ -437,7 +461,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             for (ti, t) in DMG_TYPES.iter().enumerate() {
                 let (mut dmin, mut dmax, mut davg) = (0.0, 0.0, 0.0);
                 if hit_flag && off.can_deal[ti] {
-                    let (a, b) = calc_damage(off, &cfg, p, t);
+                    let (a, b) = calc_damage(off, &cfg, p, ti);
                     dmin = a;
                     dmax = b;
                     let mut all = off.o[p].num("ScaledDamageEffect")
@@ -458,7 +482,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     {
                         1.0
                     } else {
-                        let base = f64::min(off.sum(ModKind::Base, &scfg, &[&format!("{t}LuckyHitsChance"), "LuckyHitsChance"]), 100.0) / 100.0;
+                        let base = f64::min(off.sum(ModKind::Base, &scfg, DMG_LUCKY_NAMES[ti]), 100.0) / 100.0;
                         // Phase 11: lucky spell crit damage (mechanics::poe2_stats).
                         if pass_n == 1 { f64::min(base + crate::mechanics::poe2_stats::lucky_spell_crit_chance(off, &scfg), 1.0) } else { base }
                     };
@@ -467,35 +491,35 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     davg = not_lucky * (1.0 - lucky) + lucky_avg * lucky;
                     let cc = off.o[p].num("CritChance");
                     if pass_n == 1 {
-                        let v = off.o[p].num(&format!("{t}StoredCombinedAvg")) + davg * (cc / 100.0);
-                        off.o[p].set(&format!("{t}StoredCombinedAvg"), v);
-                        off.o[p].set(&format!("{t}StoredCritAvg"), davg);
-                        off.o[p].set(&format!("{t}StoredCritMin"), dmin);
-                        off.o[p].set(&format!("{t}StoredCritMax"), dmax);
+                        let v = off.o[p].num(DMG_STORED_COMBINED_AVG[ti]) + davg * (cc / 100.0);
+                        off.o[p].set(DMG_STORED_COMBINED_AVG[ti], v);
+                        off.o[p].set(DMG_STORED_CRIT_AVG[ti], davg);
+                        off.o[p].set(DMG_STORED_CRIT_MIN[ti], dmin);
+                        off.o[p].set(DMG_STORED_CRIT_MAX[ti], dmax);
                     } else {
-                        let v = off.o[p].num(&format!("{t}StoredCombinedAvg")) + davg * (1.0 - cc / 100.0);
-                        off.o[p].set(&format!("{t}StoredCombinedAvg"), v);
-                        off.o[p].set(&format!("{t}StoredHitAvg"), davg);
-                        off.o[p].set(&format!("{t}StoredHitMin"), dmin);
-                        off.o[p].set(&format!("{t}StoredHitMax"), dmax);
+                        let v = off.o[p].num(DMG_STORED_COMBINED_AVG[ti]) + davg * (1.0 - cc / 100.0);
+                        off.o[p].set(DMG_STORED_COMBINED_AVG[ti], v);
+                        off.o[p].set(DMG_STORED_HIT_AVG[ti], davg);
+                        off.o[p].set(DMG_STORED_HIT_MIN[ti], dmin);
+                        off.o[p].set(DMG_STORED_HIT_MAX[ti], dmax);
                     }
                     if (dmin != 0.0 || dmax != 0.0) && env.mode_effective {
                         let eff = mitigation(off, &cfg, t, davg);
                         dmin *= eff;
                         dmax *= eff;
                         davg *= eff;
-                        off.o[p].set(&format!("{t}EffMult"), eff);
+                        off.o[p].set(DMG_EFF_MULT[ti], eff);
                     }
                 }
                 if pass_n == 1 {
-                    off.o[p].set(&format!("{t}CritAverage"), davg);
+                    off.o[p].set(DMG_CRIT_AVG[ti], davg);
                     crit_avg += davg;
                     crit_min += dmin;
                     crit_max += dmax;
                 } else {
-                    off.o[p].set(&format!("{t}Min"), dmin);
-                    off.o[p].set(&format!("{t}Max"), dmax);
-                    off.o[p].set(&format!("{t}HitAverage"), davg);
+                    off.o[p].set(DMG_MIN[ti], dmin);
+                    off.o[p].set(DMG_MAX[ti], dmax);
+                    off.o[p].set(DMG_HIT_AVG[ti], davg);
                     hit_avg += davg;
                     hit_min += dmin;
                     hit_max += dmax;
@@ -510,17 +534,17 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         off.o[p].set("TotalMax", hit_max);
         let _ = crit_min + crit_max;
         let mut highest = 0usize;
-        for (ti, t) in DMG_TYPES.iter().enumerate() {
-            let v = off.o[p].num(&format!("{t}HitAverage"));
+        for ti in 0..5 {
+            let v = off.o[p].num(DMG_HIT_AVG[ti]);
             if v > 0.0 {
-                off.new_mod(Mod::flag(&format!("Condition:{t}HasDamage")), "Config");
-                if v > off.o[p].num(&format!("{}HitAverage", DMG_TYPES[highest])) {
+                off.new_mod(Mod::flag(DMG_COND_HAS_DAMAGE[ti]), "Config");
+                if v > off.o[p].num(DMG_HIT_AVG[highest]) {
                     highest = ti;
                 }
             }
         }
         if !off.flag_nil(&["IsHighestDamageTypeOVERRIDE"]) {
-            off.new_mod(Mod::flag(&format!("Condition:{}IsHighestDamageType", DMG_TYPES[highest])), "Config");
+            off.new_mod(Mod::flag(DMG_COND_IS_HIGHEST[highest]), "Config");
         }
         // Gain on hit / leech outputs are not part of the parity surface; enemy regeneration rate
         // (CalcOffence.lua:4558-4561).
@@ -557,8 +581,8 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         ] {
             off.combine(s, m, None);
         }
-        for t in DMG_TYPES {
-            off.combine(&format!("{t}StoredCombinedAvg"), "DPS", None);
+        for k in DMG_STORED_COMBINED_AVG {
+            off.combine(k, "DPS", None);
         }
         if off.has_type("CrossbowSkill") && !off.has_type("Grenade") {
             for s in ["FiringRate", "ReloadTime", "EffectiveReloadTime", "ReloadRate", "BoltCount", "EffectiveBoltCount", "TotalFiringTime", "ChanceToNotConsumeAmmo", "ChanceToReloadInstantly"] {
@@ -576,11 +600,11 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
 // @spec CAP-08#6.3
 fn converted(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
     let (mut mn, mut mx) = (0.0, 0.0);
-    for (f, from) in DMG_TYPES.iter().enumerate() {
+    for f in 0..5 {
         let c = off.conv.conv[f][to];
         if c > 0.0 {
-            mn += off.o[p].get(&format!("{from}MinBase")).unwrap_or(0.0) * c;
-            mx += off.o[p].get(&format!("{from}MaxBase")).unwrap_or(0.0) * c;
+            mn += off.o[p].get(DMG_MIN_BASE[f]).unwrap_or(0.0) * c;
+            mx += off.o[p].get(DMG_MAX_BASE[f]).unwrap_or(0.0) * c;
         }
     }
     (mn, mx)
@@ -590,11 +614,11 @@ fn converted(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
 // @spec CAP-08#6.3
 fn gained(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
     let (mut mn, mut mx) = (0.0, 0.0);
-    for (f, from) in DMG_TYPES.iter().enumerate() {
-        let bmin = off.o[p].num(&format!("{from}MinBase")) * off.conv.mult[f];
-        let bmax = off.o[p].num(&format!("{from}MaxBase")) * off.conv.mult[f];
+    for f in 0..5 {
         let g = off.gain[f][to];
         if g > 0.0 {
+            let bmin = off.o[p].num(DMG_MIN_BASE[f]) * off.conv.mult[f];
+            let bmax = off.o[p].num(DMG_MAX_BASE[f]) * off.conv.mult[f];
             let (cmin, cmax) = converted(off, p, f);
             mn += (bmin + cmin) * g;
             mx += (bmax + cmax) * g;

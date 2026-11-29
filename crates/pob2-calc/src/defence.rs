@@ -10,6 +10,44 @@ use pob2_mods::round::{round, round0, trunc};
 use pob2_mods::{Mod, ModKind, QueryConfig};
 
 use crate::perform::{sourced, Env};
+use crate::stat_keys::{
+    DEF_CANNOT_CONVERT, DEF_CONVERT_TO, DEF_EXTRA, DEF_GAIN_AS, DEF_TOTAL, POOLS, POOL_CONV_NAMES,
+    POOL_EXTRA, POOL_HAS_OVERRIDE, POOL_TOTAL, RES_CONVERT_TO, RES_KEY, RES_MAX_CONVERT_TO,
+    RES_MAX_KEY, RES_MAX_NAMES, RES_MISSING_KEY, RES_NAMES, RES_OVER75_KEY, RES_OVERCAP_KEY,
+    RES_OVER_TIME_KEY, RES_TOTEM_KEY, RES_TOTEM_MAX_KEY, RES_TOTEM_MAX_NAMES,
+    RES_TOTEM_MISSING_KEY, RES_TOTEM_NAMES, RES_TOTEM_OVERCAP_KEY, RES_TOTEM_TOTAL_KEY,
+    RES_TOTAL_KEY,
+};
+
+const BLOCK_KEYS: [(&str, &str, &str, &str); 4] = [
+    ("BlockChance", "BlockChanceIsLucky", "BlockChanceIsUnlucky", "EffectiveBlockChance"),
+    ("ProjectileBlockChance", "ProjectileBlockChanceIsLucky", "ProjectileBlockChanceIsUnlucky", "EffectiveProjectileBlockChance"),
+    ("SpellBlockChance", "SpellBlockChanceIsLucky", "SpellBlockChanceIsUnlucky", "EffectiveSpellBlockChance"),
+    ("SpellProjectileBlockChance", "SpellProjectileBlockChanceIsLucky", "SpellProjectileBlockChanceIsUnlucky", "EffectiveSpellProjectileBlockChance"),
+];
+
+const ARMOUR_ON_ALL: [&str; 4] = [
+    "WardOnAllArmourItems",
+    "EnergyShieldOnAllArmourItems",
+    "ArmourOnAllArmourItems",
+    "EvasionOnAllArmourItems",
+];
+
+const ARMOUR_ON_SLOT: [[&str; 6]; 4] = [
+    ["WardOnHelmet", "WardOnGloves", "WardOnBoots", "WardOnBody Armour", "WardOnWeapon 2", "WardOnWeapon 3"],
+    ["EnergyShieldOnHelmet", "EnergyShieldOnGloves", "EnergyShieldOnBoots", "EnergyShieldOnBody Armour", "EnergyShieldOnWeapon 2", "EnergyShieldOnWeapon 3"],
+    ["ArmourOnHelmet", "ArmourOnGloves", "ArmourOnBoots", "ArmourOnBody Armour", "ArmourOnWeapon 2", "ArmourOnWeapon 3"],
+    ["EvasionOnHelmet", "EvasionOnGloves", "EvasionOnBoots", "EvasionOnBody Armour", "EvasionOnWeapon 2", "EvasionOnWeapon 3"],
+];
+
+const LOWEST_AR_EV_ON_SLOT: [&str; 6] = [
+    "LowestOfArmourAndEvasionOnHelmet",
+    "LowestOfArmourAndEvasionOnGloves",
+    "LowestOfArmourAndEvasionOnBoots",
+    "LowestOfArmourAndEvasionOnBody Armour",
+    "LowestOfArmourAndEvasionOnWeapon 2",
+    "LowestOfArmourAndEvasionOnWeapon 3",
+];
 
 /// Resistance types in PoB's order (`resistTypeList`).
 pub const RESIST_TYPES: [&str; 4] = ["Fire", "Cold", "Lightning", "Chaos"];
@@ -88,15 +126,15 @@ pub fn life_mana_spirit(env: &mut Env<'_>) {
     env.out("FullLifePercentage", 100.0 * if full > 0.0 { full } else { 1.0 });
     let ci = env.flag(&["ChaosInoculation"]);
     env.out("ChaosInoculation", if ci { 1.0 } else { 0.0 });
-    for res in ["Life", "Mana", "Spirit"] {
+    for (pi, res) in POOLS.iter().enumerate() {
         let base = env.sum(ModKind::Base, &[res]);
-        let extra = env.sum(ModKind::Base, &[&format!("Extra{res}")]);
-        let total = env.sum(ModKind::Base, &[&format!("{res}Total")]);
+        let extra = env.sum(ModKind::Base, &[POOL_EXTRA[pi]]);
+        let total = env.sum(ModKind::Base, &[POOL_TOTAL[pi]]);
         let inc = env.sum(ModKind::Inc, &[res]);
         let more = env.more(&[res]);
-        let conv = f64::min(env.sum(ModKind::Base, &[&format!("{res}ConvertToEnergyShield"), &format!("{res}ConvertToArmour"), &format!("{res}ConvertToEvasion")]), 100.0);
+        let conv = f64::min(env.sum(ModKind::Base, POOL_CONV_NAMES[pi]), 100.0);
         let ov = env.override_num(&[res]);
-        env.out(&format!("{res}HasOverride"), if ov.is_some() { 1.0 } else { 0.0 });
+        env.out(POOL_HAS_OVERRIDE[pi], if ov.is_some() { 1.0 } else { 0.0 });
         let v = ov.unwrap_or_else(|| f64::max(round0((base * (1.0 - conv / 100.0) + extra) * (1.0 + inc / 100.0) * more + total), 1.0));
         env.out(res, v);
     }
@@ -123,39 +161,39 @@ fn resist_conversions(env: &mut Env<'_>) {
         let q = env.q();
         env.player.tabulate(Some(ModKind::Base), &q, &[stat]).iter().filter(|r| r.modifier.source_label.as_deref() != Some("Base")).filter_map(|r| r.value.as_f64()).sum::<f64>()
     };
-    for from in RESIST_TYPES {
+    for (fi, from) in RESIST_TYPES.iter().enumerate() {
         let mut max_res: Option<f64> = None;
-        for to in RESIST_TYPES {
-            let rate = env.sum(ModKind::Base, &[&format!("{from}MaxResConvertTo{to}")]) / 100.0;
+        for (ti, to) in RESIST_TYPES.iter().enumerate() {
+            let rate = env.sum(ModKind::Base, &[RES_MAX_CONVERT_TO[fi][ti]]) / 100.0;
             if rate != 0.0 {
-                let m = *max_res.get_or_insert_with(|| non_base_sum(env, &format!("{from}ResistMax")));
+                let m = *max_res.get_or_insert_with(|| non_base_sum(env, RES_MAX_KEY[fi]));
                 if m != 0.0 {
-                    env.new_mod(Mod::num(&format!("{to}ResistMax"), ModKind::Base, m * rate), &format!("{from} To {to} Max Resistance Conversion"));
+                    env.new_mod(Mod::num(RES_MAX_KEY[ti], ModKind::Base, m * rate), &format!("{from} To {to} Max Resistance Conversion"));
                 }
             }
         }
     }
-    for from in RESIST_TYPES {
+    for (fi, from) in RESIST_TYPES.iter().enumerate() {
         let mut res: Option<f64> = None;
-        for to in RESIST_TYPES {
-            let rate = env.sum(ModKind::Base, &[&format!("{from}ResConvertTo{to}")]) / 100.0;
+        for (ti, to) in RESIST_TYPES.iter().enumerate() {
+            let rate = env.sum(ModKind::Base, &[RES_CONVERT_TO[fi][ti]]) / 100.0;
             if rate == 0.0 {
                 continue;
             }
-            let r = *res.get_or_insert_with(|| non_base_sum(env, &format!("{from}Resist")));
+            let r = *res.get_or_insert_with(|| non_base_sum(env, RES_KEY[fi]));
             if r != 0.0 {
-                env.new_mod(Mod::num(&format!("{to}Resist"), ModKind::Base, r * rate), &format!("{from} To {to} Resistance Conversion"));
+                env.new_mod(Mod::num(RES_KEY[ti], ModKind::Base, r * rate), &format!("{from} To {to} Resistance Conversion"));
             }
             let q = env.q();
             let rows: Vec<(ModKind, f64, Option<String>)> = env
                 .player
-                .tabulate(Some(ModKind::Inc), &q, &[&format!("{from}Resist")])
+                .tabulate(Some(ModKind::Inc), &q, &[RES_KEY[fi]])
                 .iter()
-                .chain(env.player.tabulate(Some(ModKind::More), &q, &[&format!("{from}Resist")]).iter())
+                .chain(env.player.tabulate(Some(ModKind::More), &q, &[RES_KEY[fi]]).iter())
                 .map(|r| (r.modifier.kind.clone(), r.value.as_f64().unwrap_or(0.0), r.modifier.source_label.clone()))
                 .collect();
             for (kind, v, src) in rows {
-                let m = Mod::num(&format!("{to}Resist"), kind, v * rate);
+                let m = Mod::num(RES_KEY[ti], kind, v * rate);
                 env.player.add_mod(match src {
                     Some(s) => sourced(m, &s),
                     None => m,
@@ -176,60 +214,54 @@ pub fn resistances(env: &mut Env<'_>) {
     if env.flag(&["ElementalResistMaxIsHighestResistMax"]) {
         let mut highest = 0.0;
         let mut highest_type = "";
-        for elem in RESIST_TYPES {
-            let max_key = format!("{elem}ResistMax");
-            let names: Vec<&str> = if is_elemental(elem) { vec![&max_key, "ElementalResistMax"] } else { vec![&max_key] };
-            let rm = env.override_num(&[&max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, &names)));
+        for (ei, elem) in RESIST_TYPES.iter().enumerate() {
+            let rm = env.override_num(&[RES_MAX_KEY[ei]]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, RES_MAX_NAMES[ei])));
             if rm > highest && is_elemental(elem) {
                 highest = rm;
                 highest_type = elem;
             }
         }
         let label = format!("{highest_type} Melding of the Flesh");
-        for elem in RESIST_TYPES.iter().filter(|e| is_elemental(e)) {
-            env.new_mod(Mod::num(&format!("{elem}ResistMax"), ModKind::Override, highest), &label);
+        for (ei, elem) in RESIST_TYPES.iter().enumerate() {
+            if is_elemental(elem) {
+                env.new_mod(Mod::num(RES_MAX_KEY[ei], ModKind::Override, highest), &label);
+            }
         }
     }
     let floor = env.game.misc("ResistFloor");
-    for elem in RESIST_TYPES {
-        let res_key = format!("{elem}Resist");
-        let max_key = format!("{elem}ResistMax");
-        let totem_key = format!("Totem{elem}Resist");
-        let totem_max_key = format!("Totem{elem}ResistMax");
-        let elemental = is_elemental(elem);
-        let with_elem = |a: &str, b: &'static str| -> Vec<String> { if elemental { vec![a.to_string(), b.to_string()] } else { vec![a.to_string()] } };
-        let res_names = with_elem(&res_key, "ElementalResist");
-        let res_names: Vec<&str> = res_names.iter().map(String::as_str).collect();
-        let max_names = with_elem(&max_key, "ElementalResistMax");
-        let max_names: Vec<&str> = max_names.iter().map(String::as_str).collect();
-        let totem_names = with_elem(&totem_key, "TotemElementalResist");
-        let totem_names: Vec<&str> = totem_names.iter().map(String::as_str).collect();
-        let totem_max_names = with_elem(&totem_max_key, "TotemElementalResistMax");
-        let totem_max_names: Vec<&str> = totem_max_names.iter().map(String::as_str).collect();
+    for ei in 0..RESIST_TYPES.len() {
+        let res_key = RES_KEY[ei];
+        let max_key = RES_MAX_KEY[ei];
+        let totem_key = RES_TOTEM_KEY[ei];
+        let totem_max_key = RES_TOTEM_MAX_KEY[ei];
+        let res_names = RES_NAMES[ei];
+        let max_names = RES_MAX_NAMES[ei];
+        let totem_names = RES_TOTEM_NAMES[ei];
+        let totem_max_names = RES_TOTEM_MAX_NAMES[ei];
 
-        let mut total = env.override_num(&[&res_key]);
-        let totem_max = env.override_num(&[&totem_max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, &totem_max_names)));
-        let mut totem_total = env.override_num(&[&totem_key]);
+        let mut total = env.override_num(&[res_key]);
+        let totem_max = env.override_num(&[totem_max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, totem_max_names)));
+        let mut totem_total = env.override_num(&[totem_key]);
         let mut dot_total = None;
         if total.is_none() {
-            let base = env.sum(ModKind::Base, &res_names);
-            let inc = f64::max(env.calc_mod(&res_names), 0.0);
+            let base = env.sum(ModKind::Base, res_names);
+            let inc = f64::max(env.calc_mod(res_names), 0.0);
             total = Some(base * inc);
             let q = QueryConfig { flags: pob2_mods::ModFlags::DOT, ..env.q() };
-            let dot_base = env.player.sum(ModKind::Base, &q, &res_names);
+            let dot_base = env.player.sum(ModKind::Base, &q, res_names);
             dot_total = Some(dot_base * inc);
         }
         if totem_total.is_none() {
-            let base = env.sum(ModKind::Base, &totem_names);
-            totem_total = Some(base * f64::max(env.calc_mod(&totem_names), 0.0));
+            let base = env.sum(ModKind::Base, totem_names);
+            totem_total = Some(base * f64::max(env.calc_mod(totem_names), 0.0));
         }
         let total = trunc(total.unwrap_or(0.0));
-        env.out(&format!("{elem}ResistTotal"), total);
+        env.out(RES_TOTAL_KEY[ei], total);
         let max = if env.flag(&["MaxBlockChanceModsApplyMaxResist"]) {
             let block_bonus = if env.override_num(&["BlockChanceMax"]).is_some() { 0.0 } else { env.sum(ModKind::Base, &["BlockChanceMax"]) };
-            env.override_num(&[&max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, &max_names) + block_bonus))
+            env.override_num(&[max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, max_names) + block_bonus))
         } else {
-            env.override_num(&[&max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, &max_names)))
+            env.override_num(&[max_key]).unwrap_or_else(|| f64::min(cap, env.sum(ModKind::Base, max_names)))
         };
         let dot_total = dot_total.map(trunc).unwrap_or(total);
         let totem_total = trunc(totem_total.unwrap_or(0.0));
@@ -239,15 +271,15 @@ pub fn resistances(env: &mut Env<'_>) {
         let fin = f64::max(f64::min(total, max), min);
         let dot_fin = f64::max(f64::min(dot_total, max), min);
         let totem_fin = f64::max(f64::min(totem_total, totem_max), min);
-        env.out(&res_key, fin);
-        env.out(&format!("{elem}ResistOverCap"), f64::max(0.0, total - max));
-        env.out(&format!("{elem}ResistOver75"), f64::max(0.0, fin - 75.0));
-        env.out(&format!("Missing{elem}Resist"), f64::max(0.0, max - fin));
-        env.out(&format!("{elem}ResistOverTime"), dot_fin);
-        env.out(&totem_key, totem_fin);
-        env.out(&format!("Totem{elem}ResistTotal"), totem_total);
-        env.out(&format!("Totem{elem}ResistOverCap"), f64::max(0.0, totem_total - totem_max));
-        env.out(&format!("MissingTotem{elem}Resist"), f64::max(0.0, totem_max - totem_fin));
+        env.out(res_key, fin);
+        env.out(RES_OVERCAP_KEY[ei], f64::max(0.0, total - max));
+        env.out(RES_OVER75_KEY[ei], f64::max(0.0, fin - 75.0));
+        env.out(RES_MISSING_KEY[ei], f64::max(0.0, max - fin));
+        env.out(RES_OVER_TIME_KEY[ei], dot_fin);
+        env.out(totem_key, totem_fin);
+        env.out(RES_TOTEM_TOTAL_KEY[ei], totem_total);
+        env.out(RES_TOTEM_OVERCAP_KEY[ei], f64::max(0.0, totem_total - totem_max));
+        env.out(RES_TOTEM_MISSING_KEY[ei], f64::max(0.0, totem_max - totem_fin));
     }
 }
 
@@ -316,11 +348,11 @@ pub fn block(env: &mut Env<'_>) {
         env.out("SpellProjectileBlockChance", 0.0);
     }
     let reduce = env.enemy.sum(ModKind::Base, &env.qe(), &["reduceEnemyBlock"]);
-    for bt in ["BlockChance", "ProjectileBlockChance", "SpellBlockChance", "SpellProjectileBlockChance"] {
+    for (bt, lucky_key, unlucky_key, eff_key) in BLOCK_KEYS {
         let mut eff = if env.mode_effective { f64::max(env.output.num(bt) - reduce, 0.0) } else { env.output.num(bt) };
         let mut luck = 1.0;
         if env.mode_effective {
-            luck = luck * (if env.flag(&[&format!("{bt}IsLucky")]) { 2.0 } else { 1.0 }) / (if env.flag(&[&format!("{bt}IsUnlucky")]) { 2.0 } else { 1.0 });
+            luck = luck * (if env.flag(&[lucky_key]) { 2.0 } else { 1.0 }) / (if env.flag(&[unlucky_key]) { 2.0 } else { 1.0 });
         }
         luck /= env.unlucky_worst_of;
         let mut guard = 0;
@@ -334,7 +366,7 @@ pub fn block(env: &mut Env<'_>) {
                 eff = eff / 100.0 * eff;
             }
         }
-        env.out(&format!("Effective{bt}"), eff);
+        env.out(eff_key, eff);
     }
     let avg = (env.output.num("EffectiveBlockChance") + env.output.num("EffectiveProjectileBlockChance") + env.output.num("EffectiveSpellBlockChance") + env.output.num("EffectiveSpellProjectileBlockChance")) / 4.0;
     env.out("EffectiveAverageBlockChance", avg);
@@ -376,11 +408,11 @@ pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bo
         Resource { name: "Mana", mods: &["Mana"], total: "ManaTotal", inc_extra: None, defence: false, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
         Resource { name: "Ward", mods: &["Ward", "Defences"], total: "WardTotal", inc_extra: if es_to_ward { Some("EnergyShield") } else { None }, defence: true, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
     ];
-    let names: Vec<&'static str> = res.iter().map(|r| r.name).collect();
-    for r in res.iter_mut() {
+    for (ri, r) in res.iter_mut().enumerate() {
         let mut total_conv = 0.0;
-        for (ti, target) in names.iter().enumerate() {
-            let rate = if env.flag(&[&format!("{}CannotBeConverted", r.name)]) { 0.0 } else { env.sum(ModKind::Base, &[&format!("{}ConvertTo{}", r.name, target)]) };
+        let cannot_convert = env.flag(&[DEF_CANNOT_CONVERT[ri]]);
+        for (ti, &conv_key) in DEF_CONVERT_TO[ri].iter().enumerate() {
+            let rate = if cannot_convert { 0.0 } else { env.sum(ModKind::Base, &[conv_key]) };
             r.rates[ti] = f64::min(rate, 100.0);
             total_conv += r.rates[ti];
         }
@@ -411,7 +443,7 @@ pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bo
             if si == ti {
                 continue;
             }
-            let gain = env.sum(ModKind::Base, &[&format!("{}GainAs{}", res[si].name, res[ti].name)]);
+            let gain = env.sum(ModKind::Base, &[DEF_GAIN_AS[si][ti]]);
             let rate = res[si].rates[ti] + gain;
             if rate <= 0.0 {
                 continue;
@@ -522,8 +554,8 @@ pub fn primary_defences(env: &mut Env<'_>) {
             v += r.global_base * inc * more + r.total_base;
             values[ri] = v;
         } else {
-            env.new_mod(Mod::num(&format!("Extra{}", r.name), ModKind::Base, r.global_base), "Conversion");
-            env.new_mod(Mod::num(&format!("{}Total", r.name), ModKind::Base, r.total_base), "Conversion");
+            env.new_mod(Mod::num(DEF_EXTRA[ri], ModKind::Base, r.global_base), "Conversion");
+            env.new_mod(Mod::num(DEF_TOTAL[ri], ModKind::Base, r.total_base), "Conversion");
         }
     }
     let max_es = env.override_num(&["EnergyShield"]).unwrap_or_else(|| f64::max(round0(values[2]), 0.0));
@@ -656,20 +688,20 @@ pub fn defence(env: &mut Env<'_>) {
     let double_body = env.flag(&["DoubleBodyArmourDefence"]);
     let unbreakable = env.flag(&["Unbreakable"]);
     let iron_reflexes = env.flag(&["IronReflexes"]);
-    for slot in ARMOUR_SLOTS {
+    for (slot_i, slot) in ARMOUR_SLOTS.iter().enumerate() {
         let Some(s) = env.item(slot) else { continue };
         if s.item.armour_data.is_none() {
             continue;
         }
         let it = &s.item;
-        let body = slot == "Body Armour";
+        let body = *slot == "Body Armour";
         let mut parts = [0.0f64; 4];
         for (i, name) in ["Ward", "EnergyShield", "Armour", "Evasion"].iter().enumerate() {
             let mut v = it.armour_value(name, level);
             if v > 0.0 {
-                let all = format!("{name}OnAllArmourItems");
-                let prev = env.output.num(&all);
-                env.out(&all, prev + v);
+                let all = ARMOUR_ON_ALL[i];
+                let prev = env.output.num(all);
+                env.out(all, prev + v);
                 if body && double_body {
                     v *= 2.0;
                 }
@@ -679,11 +711,11 @@ pub fn defence(env: &mut Env<'_>) {
                 if body && *name == "Evasion" && unbreakable && iron_reflexes {
                     v *= 2.0;
                 }
-                env.out(&format!("{name}On{slot}"), v);
+                env.out(ARMOUR_ON_SLOT[i][slot_i], v);
             }
             parts[i] = v;
         }
-        env.out(&format!("LowestOfArmourAndEvasionOn{slot}"), f64::min(parts[2], parts[3]));
+        env.out(LOWEST_AR_EV_ON_SLOT[slot_i], f64::min(parts[2], parts[3]));
     }
     resistances(env);
     life_mana_spirit(env);

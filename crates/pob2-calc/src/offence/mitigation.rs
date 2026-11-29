@@ -4,6 +4,43 @@ use pob2_mods::round::{round, round0};
 use pob2_mods::{Mod, ModKind, ModValue, QueryConfig};
 
 use super::{is_elemental, OCfg, Off};
+use crate::stat_keys::dmg_type_index;
+
+const DMG_TAKEN_PAIR: [&[&str]; 5] = [
+    &["DamageTaken", "PhysicalDamageTaken"],
+    &["DamageTaken", "LightningDamageTaken"],
+    &["DamageTaken", "ColdDamageTaken"],
+    &["DamageTaken", "FireDamageTaken"],
+    &["DamageTaken", "ChaosDamageTaken"],
+];
+const DMG_IGNORE_RES: [&[&str]; 5] = [
+    &["IgnorePhysicalResistance"],
+    &["IgnoreLightningResistance", "IgnoreElementalResistances"],
+    &["IgnoreColdResistance", "IgnoreElementalResistances"],
+    &["IgnoreFireResistance", "IgnoreElementalResistances"],
+    &["IgnoreChaosResistance"],
+];
+const DMG_SELF_IGNORE_RES: [&str; 5] = [
+    "SelfIgnorePhysicalResistance",
+    "SelfIgnoreLightningResistance",
+    "SelfIgnoreColdResistance",
+    "SelfIgnoreFireResistance",
+    "SelfIgnoreChaosResistance",
+];
+const DMG_PEN_NAMES: [&[&str]; 5] = [
+    &[],
+    &["LightningPenetration", "ElementalPenetration"],
+    &["ColdPenetration", "ElementalPenetration"],
+    &["FirePenetration", "ElementalPenetration"],
+    &["ChaosPenetration"],
+];
+const DMG_PEN_MIN_NAMES: [&[&str]; 5] = [
+    &[],
+    &["LightningPenetrationMinimum", "ElementalPenetrationMinimum"],
+    &["ColdPenetrationMinimum", "ElementalPenetrationMinimum"],
+    &["FirePenetrationMinimum", "ElementalPenetrationMinimum"],
+    &[],
+];
 
 /// `calcs.armourReductionF(armour, raw)` (negative armour mirrored).
 // @spec CAP-08#6.3
@@ -249,11 +286,12 @@ pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
 pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let tick = off.misc("ServerTickRate");
     let mine = off.sd_true("mineDurationAppliesToSkill");
-    let mut names = vec!["Duration", "PrimaryDuration", "DamagingAilmentDuration"];
-    if mine {
-        names.push("MineDuration");
-    }
-    let dm = f64::max(off.calc_mod(scfg, &names), 0.0);
+    let names: &[&str] = if mine {
+        &["Duration", "PrimaryDuration", "DamagingAilmentDuration", "MineDuration"]
+    } else {
+        &["Duration", "PrimaryDuration", "DamagingAilmentDuration"]
+    };
+    let dm = f64::max(off.calc_mod(scfg, names), 0.0);
     off.o[0].set("DurationMod", dm);
     let base = off.sd("duration").unwrap_or(0.0) + off.sum(ModKind::Base, scfg, &["Duration", "PrimaryDuration"]);
     if base > 0.0 {
@@ -265,11 +303,12 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
     let base2 = off.sd("durationSecondary").unwrap_or(0.0) + off.sum(ModKind::Base, scfg, &["Duration", "SecondaryDuration"]);
     if base2 > 0.0 {
-        let mut n2 = vec!["Duration", "SecondaryDuration", "DamagingAilmentDuration"];
-        if mine {
-            n2.push("MineDuration");
-        }
-        let mut d = base2 * f64::max(off.calc_mod(scfg, &n2), 0.0);
+        let n2: &[&str] = if mine {
+            &["Duration", "SecondaryDuration", "DamagingAilmentDuration", "MineDuration"]
+        } else {
+            &["Duration", "SecondaryDuration", "DamagingAilmentDuration"]
+        };
+        let mut d = base2 * f64::max(off.calc_mod(scfg, n2), 0.0);
         if off.sd_true("debuffSecondary") {
             d *= off.debuff_duration_mult;
         }
@@ -310,12 +349,13 @@ pub(super) fn cooldown(off: &mut Off<'_, '_>, scfg: &OCfg) {
 
 // @spec CAP-08#6.3
 pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
+    let ti = dmg_type_index(t).unwrap_or(0);
     let mut resist;
     let mut pen = 0.0;
     let mut min_pen = 0.0;
-    let mut taken_inc = off.esum(ModKind::Inc, Some(cfg), &["DamageTaken", &format!("{t}DamageTaken")]);
-    let taken_more = off.emore(Some(cfg), &["DamageTaken", &format!("{t}DamageTaken")]);
-    if t == "Physical" {
+    let mut taken_inc = off.esum(ModKind::Inc, Some(cfg), DMG_TAKEN_PAIR[ti]);
+    let taken_more = off.emore(Some(cfg), DMG_TAKEN_PAIR[ti]);
+    if ti == 0 {
         let mut armour_min = 0.0;
         if off.env.player.get_condition("CanArmourBreakBelowZero", &off.env.q()) {
             armour_min = -off.env.enemy.sum(ModKind::Base, &QueryConfig::new().with_source("Config"), &["Armour"]);
@@ -349,37 +389,38 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
         }
     } else {
         resist = off.resist_for_type(t, Some(cfg));
-        let chaos_highest = t == "Chaos" && off.flag_q(cfg, &["ChaosDamageUsesHighestResistance"]);
-        let chaos_lowest = t == "Chaos" && off.flag_q(cfg, &["ChaosDamageUsesLowestResistance"]);
-        if chaos_lowest || chaos_highest || (is_elemental(t) && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"])) {
-            let mut element_used = t;
-            if is_elemental(t) {
+        let chaos_highest = ti == 4 && off.flag_q(cfg, &["ChaosDamageUsesHighestResistance"]);
+        let chaos_lowest = ti == 4 && off.flag_q(cfg, &["ChaosDamageUsesLowestResistance"]);
+        let ele_flag = is_elemental(t);
+        if chaos_lowest || chaos_highest || (ele_flag && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"])) {
+            let mut used_i = ti;
+            if ele_flag {
                 taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
             }
-            for ele in ["Lightning", "Cold", "Fire"] {
-                if ele != t
-                    && !off.flag_q(cfg, &[&format!("Ignore{ele}Resistance"), "IgnoreElementalResistances"])
-                    && !off.eflag(None, &[&format!("SelfIgnore{ele}Resistance")])
+            for (ei, ele) in [(1usize, "Lightning"), (2, "Cold"), (3, "Fire")] {
+                if ei != ti
+                    && !off.flag_q(cfg, DMG_IGNORE_RES[ei])
+                    && !off.eflag(None, &[DMG_SELF_IGNORE_RES[ei]])
                 {
                     let cur = off.resist_for_type(ele, Some(cfg));
                     let replace = if chaos_highest { resist < cur } else { resist > cur };
                     if replace {
                         resist = cur;
-                        element_used = ele;
+                        used_i = ei;
                     }
                 }
             }
-            if is_elemental(element_used) {
-                pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}Penetration"), "ElementalPenetration"]);
-                min_pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
-            } else if element_used == "Chaos" {
+            if matches!(used_i, 1..=3) {
+                pen = off.sum(ModKind::Base, cfg, DMG_PEN_NAMES[used_i]);
+                min_pen = off.sum(ModKind::Base, cfg, DMG_PEN_MIN_NAMES[used_i]);
+            } else if used_i == 4 {
                 pen = off.sum(ModKind::Base, cfg, &["ChaosPenetration"]);
             }
-        } else if is_elemental(t) {
-            pen = off.sum(ModKind::Base, cfg, &[&format!("{t}Penetration"), "ElementalPenetration"]);
-            min_pen = off.sum(ModKind::Base, cfg, &[&format!("{t}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
+        } else if ele_flag {
+            pen = off.sum(ModKind::Base, cfg, DMG_PEN_NAMES[ti]);
+            min_pen = off.sum(ModKind::Base, cfg, DMG_PEN_MIN_NAMES[ti]);
             taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
-        } else if t == "Chaos" {
+        } else if ti == 4 {
             pen = off.sum(ModKind::Base, cfg, &["ChaosPenetration"]);
         }
     }
@@ -393,12 +434,7 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
         taken_inc += off.esum(ModKind::Inc, None, &["TrapMineDamageTaken"]);
     }
     let mut eff = (1.0 + taken_inc / 100.0) * taken_more;
-    let mut ign = vec![format!("Ignore{t}Resistance")];
-    if is_elemental(t) {
-        ign.push("IgnoreElementalResistances".into());
-    }
-    let n: Vec<&str> = ign.iter().map(String::as_str).collect();
-    let use_res = !off.flag_q(cfg, &n) && !off.eflag(None, &[&format!("SelfIgnore{t}Resistance")]);
+    let use_res = !off.flag_q(cfg, DMG_IGNORE_RES[ti]) && !off.eflag(None, &[DMG_SELF_IGNORE_RES[ti]]);
     let cannot_pen = is_elemental(t) && off.flag_q(cfg, &["CannotElePenIgnore"]);
     let ignore_nn = is_elemental(t) && off.pflag(Some(cfg), &["IgnoreNonNegativeEleRes"]);
     let normal = calc_hit_resist(resist, min_pen, pen, cannot_pen, ignore_nn);

@@ -9,6 +9,33 @@ use pob2_mods::round::round;
 use pob2_mods::{Mod, ModKind};
 
 use crate::perform::{merge_buff, Env};
+use crate::stat_keys::with_concat;
+
+struct RegenKeys {
+    r: &'static str,
+    regen: &'static str,
+    regen_pair: &'static [&'static str],
+    rate_mod: &'static str,
+    no_cannot_pair: &'static [&'static str],
+    regen_pct: &'static str,
+    regen_inc: &'static str,
+    degen: &'static str,
+    degen_pct: &'static str,
+    recovery: &'static str,
+    overflow: &'static str,
+    unaffected: &'static str,
+    regen_recovery: &'static str,
+    cond_can_gain: &'static str,
+    cond_src: &'static str,
+}
+
+const REGEN_KEYS: [RegenKeys; 5] = [
+    RegenKeys { r: "Mana", regen: "ManaRegen", regen_pair: &["ManaRegen", "ManaRecoveryRate"], rate_mod: "ManaRecoveryRateMod", no_cannot_pair: &["NoManaRegen", "CannotGainMana"], regen_pct: "ManaRegenPercent", regen_inc: "ManaRegenInc", degen: "ManaDegen", degen_pct: "ManaDegenPercent", recovery: "ManaRecovery", overflow: "OverflowManaRecovery", unaffected: "UnaffectedByManaRegen", regen_recovery: "ManaRegenRecovery", cond_can_gain: "Condition:CanGainMana", cond_src: "ManaRegen" },
+    RegenKeys { r: "Life", regen: "LifeRegen", regen_pair: &["LifeRegen", "LifeRecoveryRate"], rate_mod: "LifeRecoveryRateMod", no_cannot_pair: &["NoLifeRegen", "CannotGainLife"], regen_pct: "LifeRegenPercent", regen_inc: "LifeRegenInc", degen: "LifeDegen", degen_pct: "LifeDegenPercent", recovery: "LifeRecovery", overflow: "OverflowLifeRecovery", unaffected: "UnaffectedByLifeRegen", regen_recovery: "LifeRegenRecovery", cond_can_gain: "Condition:CanGainLife", cond_src: "LifeRegen" },
+    RegenKeys { r: "EnergyShield", regen: "EnergyShieldRegen", regen_pair: &["EnergyShieldRegen", "EnergyShieldRecoveryRate"], rate_mod: "EnergyShieldRecoveryRateMod", no_cannot_pair: &["NoEnergyShieldRegen", "CannotGainEnergyShield"], regen_pct: "EnergyShieldRegenPercent", regen_inc: "EnergyShieldRegenInc", degen: "EnergyShieldDegen", degen_pct: "EnergyShieldDegenPercent", recovery: "EnergyShieldRecovery", overflow: "OverflowEnergyShieldRecovery", unaffected: "UnaffectedByEnergyShieldRegen", regen_recovery: "EnergyShieldRegenRecovery", cond_can_gain: "Condition:CanGainEnergyShield", cond_src: "Energy ShieldRegen" },
+    RegenKeys { r: "Rage", regen: "RageRegen", regen_pair: &["RageRegen", "RageRecoveryRate"], rate_mod: "RageRecoveryRateMod", no_cannot_pair: &["NoRageRegen", "CannotGainRage"], regen_pct: "RageRegenPercent", regen_inc: "RageRegenInc", degen: "RageDegen", degen_pct: "RageDegenPercent", recovery: "RageRecovery", overflow: "OverflowRageRecovery", unaffected: "UnaffectedByRageRegen", regen_recovery: "RageRegenRecovery", cond_can_gain: "Condition:CanGainRage", cond_src: "RageRegen" },
+    RegenKeys { r: "Ward", regen: "WardRegen", regen_pair: &["WardRegen", "WardRecoveryRate"], rate_mod: "WardRecoveryRateMod", no_cannot_pair: &["NoWardRegen", "CannotGainWard"], regen_pct: "WardRegenPercent", regen_inc: "WardRegenInc", degen: "WardDegen", degen_pct: "WardDegenPercent", recovery: "WardRecovery", overflow: "OverflowWardRecovery", unaffected: "UnaffectedByWardRegen", regen_recovery: "WardRegenRecovery", cond_can_gain: "Condition:CanGainWard", cond_src: "WardRegen" },
+];
 
 /// Regeneration resources in PoB's order (`resources` of `calcs.defence`).
 pub const REGEN_RESOURCES: [&str; 5] = ["Mana", "Life", "Energy Shield", "Rage", "Ward"];
@@ -60,30 +87,33 @@ pub fn merge_flask_recovery(env: &mut Env<'_>) {
     for slot in &flasks {
         let it = &slot.item;
         let (Some(fd), Some(base)) = (it.flask_data.as_ref(), slot.parsed.base.flask.as_ref()) else { continue };
-        for (ty, present, dest) in [("Life", base.life.is_some() && !no_life, &mut life_buff), ("Mana", base.mana.is_some(), &mut mana_buff)] {
+        for (is_life, present, dest) in [(true, base.life.is_some() && !no_life, &mut life_buff), (false, base.mana.is_some(), &mut mana_buff)] {
             if !present {
                 continue;
             }
-            let (b, not_removed) = if ty == "Life" { (fd.life_base, fd.life_effect_not_removed) } else { (fd.mana_base, fd.mana_effect_not_removed) };
-            if !(not_removed || env.flag(&[&format!("{ty}FlaskEffectNotRemoved")])) {
+            let (b, not_removed, k_not_rem, k_rec, k_rate, k_no_app, k_rec_stat, k_to_es, k_to_life) = if is_life {
+                (fd.life_base, fd.life_effect_not_removed, "LifeFlaskEffectNotRemoved", "FlaskLifeRecovery", "FlaskLifeRecoveryRate", "LifeFlaskDoesNotApply", "LifeRecovery", "LifeFlaskAppliesToEnergyShield", "LifeFlaskAppliesToLife")
+            } else {
+                (fd.mana_base, fd.mana_effect_not_removed, "ManaFlaskEffectNotRemoved", "FlaskManaRecovery", "FlaskManaRecoveryRate", "ManaFlaskDoesNotApply", "ManaRecovery", "ManaFlaskAppliesToEnergyShield", "ManaFlaskAppliesToLife")
+            };
+            if !(not_removed || env.flag(&[k_not_rem])) {
                 continue;
             }
             let input = FlaskRecoveryIn { base: b.unwrap_or(0.0), duration: fd.duration, instant_perc: fd.instant_perc };
-            let rec = format!("Flask{ty}Recovery");
-            let rate = flask_recovery_rate(input, env.sum(ModKind::Inc, &[&rec]), env.more(&[&rec]), env.sum(ModKind::Inc, &[&format!("Flask{ty}RecoveryRate")]), dur_inc, total_rate_inc, env.more(&["FlaskLifeRecoveryLowLife"]), effect_inc, ty == "Life");
+            let rate = flask_recovery_rate(input, env.sum(ModKind::Inc, &[k_rec]), env.more(&[k_rec]), env.sum(ModKind::Inc, &[k_rate]), dur_inc, total_rate_inc, env.more(&["FlaskLifeRecoveryLowLife"]), effect_inc, is_life);
             let name = it.title.clone().unwrap_or_else(|| it.name.clone());
             let mut out: Vec<Mod> = Vec::new();
             let m = |stat: &str, v: f64| crate::perform::sourced(Mod::num(stat, ModKind::Base, v), &name);
-            if !env.flag(&[&format!("{ty}FlaskDoesNotApply")]) {
-                out.push(m(&format!("{ty}Recovery"), rate));
+            if !env.flag(&[k_no_app]) {
+                out.push(m(k_rec_stat, rate));
             }
-            if env.flag(&[&format!("{ty}FlaskAppliesToEnergyShield")]) {
+            if env.flag(&[k_to_es]) {
                 out.push(m("EnergyShieldRecovery", rate));
             }
-            if env.flag(&[&format!("{ty}FlaskAppliesToLife")]) {
+            if env.flag(&[k_to_life]) {
                 out.push(m("LifeRecovery", rate));
             }
-            let ward = if ty == "Life" { env.sum(ModKind::Base, &["LifeFlaskRecoveryAppliesToWard"]) } else { 0.0 };
+            let ward = if is_life { env.sum(ModKind::Base, &["LifeFlaskRecoveryAppliesToWard"]) } else { 0.0 };
             if ward > 0.0 {
                 out.push(m("WardRecovery", rate * ward / 100.0));
             }
@@ -170,57 +200,55 @@ fn recovery_rates_and_leech(env: &mut Env<'_>) {
 // @spec CAP-08#6.5, CAP-05#6.5
 pub fn regeneration(env: &mut Env<'_>) {
     for (i, resource_name) in REGEN_RESOURCES.iter().enumerate() {
-        let r: String = resource_name.replace(' ', "");
-        let pool = env.output.get(&r).unwrap_or(0.0);
-        let names = [format!("{r}Regen"), format!("{r}RecoveryRate")];
-        let n: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut inc = env.sum(ModKind::Inc, &n);
-        let more = env.more(&n);
+        let rk = &REGEN_KEYS[i];
+        let pool = env.output.get(rk.r).unwrap_or(0.0);
+        let mut inc = env.sum(ModKind::Inc, rk.regen_pair);
+        let more = env.more(rk.regen_pair);
         let mut regen_rate = 0.0;
-        let rate_mod = env.output.get(&format!("{r}RecoveryRateMod")).unwrap_or(1.0);
-        if env.flag(&[&format!("No{r}Regen"), &format!("CannotGain{r}")]) {
-            env.out(&format!("{r}Regen"), 0.0);
+        let rate_mod = env.output.get(rk.rate_mod).unwrap_or(1.0);
+        if env.flag(rk.no_cannot_pair) {
+            env.out(rk.regen, 0.0);
         } else {
             if inc != 0.0 {
-                for next in &REGEN_RESOURCES[i + 1..] {
-                    let nn = next.replace(' ', "");
-                    if env.flag(&[&format!("{r}RegenTo{nn}Regen")]) {
-                        env.new_mod(Mod::num(&format!("{nn}Regen"), ModKind::Inc, inc), &format!("{resource_name} instead applies to {next}"));
+                for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
+                    let nk = &REGEN_KEYS[j];
+                    if with_concat(&[rk.r, "RegenTo", nk.r, "Regen"], |k| env.flag(&[k])) {
+                        env.new_mod(Mod::num(nk.regen, ModKind::Inc, inc), &format!("{resource_name} instead applies to {next}"));
                         inc = 0.0;
                     }
                 }
             }
-            let base_regen = env.sum(ModKind::Base, &[&format!("{r}Regen")]) + pool * env.sum(ModKind::Base, &[&format!("{r}RegenPercent")]) / 100.0;
+            let base_regen = env.sum(ModKind::Base, &[rk.regen]) + pool * env.sum(ModKind::Base, &[rk.regen_pct]) / 100.0;
             let regen = base_regen * (1.0 + inc / 100.0) * more;
             if regen != 0.0 {
-                for next in &REGEN_RESOURCES[i + 1..] {
-                    let nn = next.replace(' ', "");
-                    if env.flag(&[&format!("{r}RegenerationRecovers{nn}")]) {
-                        env.new_mod(Mod::num(&format!("{nn}Recovery"), ModKind::Base, regen), &format!("{resource_name} Regeneration Recovers {next}"));
+                for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
+                    let nk = &REGEN_KEYS[j];
+                    if with_concat(&[rk.r, "RegenerationRecovers", nk.r], |k| env.flag(&[k])) {
+                        env.new_mod(Mod::num(nk.recovery, ModKind::Base, regen), &format!("{resource_name} Regeneration Recovers {next}"));
                     }
                 }
             }
             regen_rate = round(regen, 1);
-            env.out(&format!("{r}Regen"), regen_rate);
+            env.out(rk.regen, regen_rate);
         }
-        env.out(&format!("{r}RegenInc"), inc);
-        let base_degen = env.sum(ModKind::Base, &[&format!("{r}Degen")]) + pool * env.sum(ModKind::Base, &[&format!("{r}DegenPercent")]) / 100.0;
-        let degen = if base_degen > 0.0 { base_degen * env.calc_mod(&[&format!("{r}Degen")]) } else { 0.0 };
-        env.out(&format!("{r}Degen"), degen);
-        let recovery = env.sum(ModKind::Base, &[&format!("{r}Recovery")]) * rate_mod;
-        env.out(&format!("{r}Recovery"), recovery);
-        let overflow = env.sum(ModKind::Base, &[&format!("Overflow{r}Recovery")]);
-        let unaffected = env.flag(&[&format!("UnaffectedBy{r}Regen")]);
+        env.out(rk.regen_inc, inc);
+        let base_degen = env.sum(ModKind::Base, &[rk.degen]) + pool * env.sum(ModKind::Base, &[rk.degen_pct]) / 100.0;
+        let degen = if base_degen > 0.0 { base_degen * env.calc_mod(&[rk.degen]) } else { 0.0 };
+        env.out(rk.degen, degen);
+        let recovery = env.sum(ModKind::Base, &[rk.recovery]) * rate_mod;
+        env.out(rk.recovery, recovery);
+        let overflow = env.sum(ModKind::Base, &[rk.overflow]);
+        let unaffected = env.flag(&[rk.unaffected]);
         let mut total = if unaffected { 0.0 } else { regen_rate } - degen + recovery + overflow;
-        if r == "Life" && env.flag(&["ZealotsOath"]) && total > 0.0 {
+        if i == 1 && env.flag(&["ZealotsOath"]) && total > 0.0 {
             env.new_mod(Mod::num("OverflowEnergyShieldRecovery", ModKind::Base, total - recovery), "Zealot's Oath");
             total = 0.0;
         }
-        env.out(&format!("{r}RegenRecovery"), total);
+        env.out(rk.regen_recovery, total);
         if total > 0.0 {
-            env.new_mod(Mod::flag(&format!("Condition:CanGain{r}")), &format!("{resource_name}Regen"));
+            env.new_mod(Mod::flag(rk.cond_can_gain), rk.cond_src);
         }
-        env.out(&format!("{r}RegenPercent"), if pool > 0.0 { round(total / pool * 100.0, 1) } else { 0.0 });
+        env.out(rk.regen_pct, if pool > 0.0 { round(total / pool * 100.0, 1) } else { 0.0 });
     }
 }
 

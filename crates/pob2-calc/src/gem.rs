@@ -938,7 +938,8 @@ pub struct InstanceInput {
 /// `calcLib.buildSkillInstanceStats` for one stat set.
 // @spec CAP-06#6.5
 pub fn build_instance_stats(cat: &SkillCatalog, effect: &GrantedEffect, set: &StatSet, inp: InstanceInput) -> StatTable {
-    let mut stats = StatTable::default();
+    let cap = set.stats.len() + set.constant_stats.len() + if inp.quality > 0.0 { effect.quality_stats.len() } else { 0 };
+    let mut stats = StatTable { entries: Vec::with_capacity(cap) };
     if inp.quality > 0.0 {
         for (stat, per) in &effect.quality_stats {
             stats.add(stat, pob2_mods::round::trunc(per * inp.quality));
@@ -950,23 +951,22 @@ pub fn build_instance_stats(cat: &SkillCatalog, effect: &GrantedEffect, set: &St
         }
     }
     let ge_level = effect.level(inp.level);
-    let empty = StatSetLevel::default();
-    let row = set.levels.get(&inp.level).or_else(|| set.levels.get(&1)).unwrap_or(&empty);
+    let row = set.levels.get(&inp.level).or_else(|| set.levels.get(&1));
     let mut actor_level = inp.actor_level.or(ge_level.map(|l| l.level_requirement)).unwrap_or(1.0);
     let mut effectiveness: Option<f64> = None;
     for (i, stat) in set.stats.iter().enumerate() {
         let idx = i + 1;
-        let mut value = row.values.get(&idx).copied().unwrap_or(1.0);
-        match row.interpolation.get(i).copied() {
+        let mut value = row.and_then(|r| r.values.get(&idx).copied()).unwrap_or(1.0);
+        match row.and_then(|r| r.interpolation.get(i).copied()) {
             Some(3) => {
                 let eff = *effectiveness.get_or_insert_with(|| {
-                    actor_level = if set.levels.len() < 5 { inp.actor_level.unwrap_or(actor_level) } else { row.actor_level.unwrap_or(actor_level) };
+                    actor_level = if set.levels.len() < 5 { inp.actor_level.unwrap_or(actor_level) } else { row.and_then(|r| r.actor_level).unwrap_or(actor_level) };
                     cat.base_effectiveness
                         * set.base_effectiveness.unwrap_or(1.0)
                         * (1.0 + set.incremental_effectiveness * (actor_level - 1.0))
                         * libm::pow(1.0 + set.damage_incremental_effectiveness, actor_level - 1.0)
                 });
-                value = pob2_mods::round::round0(eff * row.values.get(&idx).copied().unwrap_or(0.0));
+                value = pob2_mods::round::round0(eff * row.and_then(|r| r.values.get(&idx).copied()).unwrap_or(0.0));
             }
             Some(2) => value = interpolate_linear(effect, set, inp.level, idx, actor_level),
             _ => {}
@@ -1016,7 +1016,7 @@ pub fn with_level_value(m: &Mod, value: f64) -> Mod {
 // @spec CAP-06#6.5
 pub fn scalar_multiplier(m: &Mod, db: &ModDB<'_>) -> f64 {
     match m.tags.iter().find_map(|t| t.str("scalar")) {
-        Some(s) => 1.0 + db.sum(ModKind::Base, &QueryConfig::new(), &[&format!("Multiplier:{s}")]) / 100.0,
+        Some(s) => 1.0 + crate::stat_keys::with_concat(&["Multiplier:", s], |k| db.sum(ModKind::Base, &QueryConfig::new(), &[k])) / 100.0,
         None => 1.0,
     }
 }

@@ -24,7 +24,8 @@ pub use init::{init_env, init_mod_db};
 pub(crate) use init::{lua_coerce, lua_num, sourced};
 pub use pools::{actor_weapon_conditions, attribs_conditions, calculate_attributes, requirements};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use pob2_data::Diagnostic;
 use pob2_model::BuildDoc;
@@ -106,41 +107,228 @@ pub struct SkillTypeCounts {
     pub grenade_types: f64,
 }
 
+/// Deterministic FxHash over UTF-8 bytes for `Output` open-addressed lookup.
+// @spec CAP-08#5
+#[inline]
+fn fx_hash_output(s: &str) -> u64 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let bytes = s.as_bytes();
+    let mut hash = 0u64;
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+        let word = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+    }
+    let rem = chunks.remainder();
+    if !rem.is_empty() {
+        let mut word = 0u64;
+        for (i, &b) in rem.iter().enumerate() {
+            word |= (b as u64) << (i * 8);
+        }
+        hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+    }
+    hash ^ (bytes.len() as u64)
+}
+
+#[derive(Clone)]
+struct OutputInner {
+    entries: Vec<Option<(u64, String, f64)>>,
+    len: usize,
+}
+
+impl OutputInner {
+    // @spec CAP-08#5
+    fn with_capacity(cap: usize) -> Self {
+        let cap = cap.next_power_of_two().max(64);
+        Self { entries: vec![None; cap], len: 0 }
+    }
+
+    // @spec CAP-08#5
+    #[inline]
+    fn get_with_hash(&self, hash: u64, key: &str) -> Option<f64> {
+        let mask = self.entries.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        loop {
+            match &self.entries[idx] {
+                Some((h, k, v)) => {
+                    if *h == hash && k == key {
+                        return Some(*v);
+                    }
+                }
+                None => return None,
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    // @spec CAP-08#5
+    fn grow(&mut self) {
+        let new_cap = (self.entries.len() * 2).max(128);
+        let mut new_entries: Vec<Option<(u64, String, f64)>> = vec![None; new_cap];
+        let mask = new_cap - 1;
+        for (h, k, v) in self.entries.drain(..).flatten() {
+            let mut idx = (h as usize) & mask;
+            while new_entries[idx].is_some() {
+                idx = (idx + 1) & mask;
+            }
+            new_entries[idx] = Some((h, k, v));
+        }
+        self.entries = new_entries;
+    }
+
+    // @spec CAP-08#5
+    #[inline]
+    fn set_with_hash(&mut self, hash: u64, key: &str, v: f64) {
+        if (self.len + 1) * 10 >= self.entries.len() * 7 {
+            self.grow();
+        }
+        let mask = self.entries.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        loop {
+            match &mut self.entries[idx] {
+                Some((h, k, val)) => {
+                    if *h == hash && k == key {
+                        *val = v;
+                        return;
+                    }
+                }
+                slot @ None => {
+                    *slot = Some((hash, key.to_string(), v));
+                    self.len += 1;
+                    return;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    // @spec CAP-08#5
+    fn remove_with_hash(&mut self, hash: u64, key: &str) {
+        let mask = self.entries.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        let found = loop {
+            match &self.entries[idx] {
+                Some((h, k, _)) => {
+                    if *h == hash && k == key {
+                        break idx;
+                    }
+                }
+                None => return,
+            }
+            idx = (idx + 1) & mask;
+        };
+        self.entries[found] = None;
+        self.len -= 1;
+        // Backward-shift subsequent entries in the probe cluster so lookups stay valid.
+        let mut hole = found;
+        let mut cur = (found + 1) & mask;
+        while let Some((h, _, _)) = &self.entries[cur] {
+            let ideal = (*h as usize) & mask;
+            let dist_cur = cur.wrapping_sub(ideal) & mask;
+            let dist_hole = hole.wrapping_sub(ideal) & mask;
+            if dist_hole < dist_cur {
+                self.entries[hole] = self.entries[cur].take();
+                hole = cur;
+            }
+            cur = (cur + 1) & mask;
+        }
+    }
+}
+
 /// Player output keys (`env.player.output`, oracle names).
-#[derive(Debug, Clone, Default, PartialEq)]
+///
+/// Backed by a copy-on-write open-addressed flat table (`O(1)` lookup, zero-alloc overwrite,
+/// `Arc::clone` on `Clone`) with deterministic name-ordered [`Output::iter`].
+#[derive(Clone, Default)]
 pub struct Output {
-    values: BTreeMap<String, f64>,
+    inner: Option<Arc<OutputInner>>,
+}
+
+impl std::fmt::Debug for Output {
+    // @spec CAP-08#5
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map().entries(self.iter()).finish()
+    }
+}
+
+impl PartialEq for Output {
+    // @spec CAP-08#5
+    fn eq(&self, other: &Self) -> bool {
+        let len_a = self.inner.as_ref().map_or(0, |i| i.len);
+        let len_b = other.inner.as_ref().map_or(0, |i| i.len);
+        if len_a != len_b {
+            return false;
+        }
+        let Some(a) = &self.inner else {
+            return true;
+        };
+        for (h, k, v) in a.entries.iter().flatten() {
+            let Some(b) = &other.inner else {
+                return false;
+            };
+            if b.get_with_hash(*h, k) != Some(*v) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 impl Output {
     /// Output value, if produced.
     // @spec CAP-08#5
+    #[inline]
     pub fn get(&self, key: &str) -> Option<f64> {
-        self.values.get(key).copied()
+        let inner = self.inner.as_ref()?;
+        inner.get_with_hash(fx_hash_output(key), key)
     }
 
     /// Output value or 0 (`output[key] or 0`).
     // @spec CAP-08#5
+    #[inline]
     pub fn num(&self, key: &str) -> f64 {
         self.get(key).unwrap_or(0.0)
     }
 
     /// Write one output key.
     // @spec CAP-08#5
+    #[inline]
     pub fn set(&mut self, key: &str, v: f64) {
-        self.values.insert(key.to_string(), v);
+        let hash = fx_hash_output(key);
+        if let Some(inner) = &self.inner {
+            if let Some(old) = inner.get_with_hash(hash, key) {
+                if old.to_bits() == v.to_bits() {
+                    return;
+                }
+            }
+        }
+        let inner = Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(OutputInner::with_capacity(128))));
+        inner.set_with_hash(hash, key, v);
     }
 
     /// Delete one output key (`output[key] = nil`).
     // @spec CAP-08#5
+    #[inline]
     pub fn remove(&mut self, key: &str) {
-        self.values.remove(key);
+        let hash = fx_hash_output(key);
+        let Some(inner) = &self.inner else {
+            return;
+        };
+        if inner.get_with_hash(hash, key).is_none() {
+            return;
+        }
+        Arc::make_mut(self.inner.as_mut().unwrap()).remove_with_hash(hash, key);
     }
 
     /// All keys in name order.
     // @spec CAP-08#5
     pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> {
-        self.values.iter().map(|(k, v)| (k.as_str(), *v))
+        let mut pairs: Vec<(&str, f64)> = match &self.inner {
+            Some(inner) => inner.entries.iter().filter_map(|s| s.as_ref().map(|(_, k, v)| (k.as_str(), *v))).collect(),
+            None => Vec::new(),
+        };
+        pairs.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        pairs.into_iter()
     }
 }
 

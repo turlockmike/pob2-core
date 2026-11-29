@@ -68,6 +68,9 @@ pub(super) struct GroupPlan<'c> {
 /// by `calcs.initEnv` (only these per-effect entries are).
 // @spec CAP-06#4.2, CAP-06#6.5
 fn gem_stat_sets(doc: &BuildDoc, set_pos: usize, gi: usize, k: usize) -> BTreeMap<String, usize> {
+    if doc.passthrough.elements.is_empty() {
+        return BTreeMap::new();
+    }
     let path = format!("Skills/SkillSet[{set_pos}]/Skill[{}]/Gem[{}]", gi + 1, k + 1);
     doc.passthrough
         .children_of(&path)

@@ -7,7 +7,8 @@ use pob2_mods::round::{floor_to, round, round0};
 use pob2_mods::{KeywordFlags, ListPayload, Mod, ModDB, ModFlags, ModKind, ModValue, QueryConfig};
 
 use super::ActiveSkill;
-use crate::gem::{build_instance_stats, translate_stats, GrantedEffect, InstanceInput, MergeOptions, SkillCatalog};
+use crate::gem::{build_instance_stats, translate_stats, GrantedEffect, InstanceInput, MergeOptions, SkillCatalog, StatTable};
+use crate::stat_keys::with_concat;
 
 /// What a crossbow bolt skill takes from its parent ammo skill (`calcCrossbowAmmoStats`).
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -120,16 +121,23 @@ pub(super) fn smod(name: &str, kind: ModKind, v: f64, source: &str) -> Mod {
 
 /// `mergeSkillInstanceMods`: all stat sets (supports) or the selected one plus the global
 /// effects of the others (active effect), with `baseMods`. Returns unmapped stats and hooks.
+/// When `precomputed_selected` is provided for `selected_set`, avoids rebuilding that set's
+/// [`StatTable`] a second time.
 // @spec CAP-06#6.5
 #[allow(clippy::too_many_arguments)]
-pub(super) fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &GrantedEffect, inp: InstanceInput, selected_set: Option<usize>, extra: &[(String, f64)], unmapped: &mut Vec<String>, hooks: &mut Vec<String>) {
+pub(super) fn merge_instance_mods(
+    cat: &SkillCatalog,
+    db: &mut ModDB<'_>,
+    eff: &GrantedEffect,
+    inp: InstanceInput,
+    selected_set: Option<usize>,
+    precomputed_selected: Option<&StatTable>,
+    extra: &[(String, f64)],
+    unmapped: &mut Vec<String>,
+    hooks: &mut Vec<String>,
+) {
     let not_minion_eligible = eff.support || cat.skill_types.has(&eff.skill_types, "Buff");
     let mut selected = std::collections::BTreeSet::new();
-    let primary: Vec<usize> = match selected_set {
-        Some(i) if i < eff.stat_sets.len() => vec![i],
-        Some(_) => Vec::new(),
-        None => (0..eff.stat_sets.len()).collect(),
-    };
     let stats_of = |set_idx: usize| {
         let mut st = build_instance_stats(cat, eff, &eff.stat_sets[set_idx], inp);
         for (k, v) in extra {
@@ -137,13 +145,34 @@ pub(super) fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &
         }
         st
     };
-    for &i in &primary {
+    let primary_range = match selected_set {
+        Some(i) if i < eff.stat_sets.len() => i..(i + 1),
+        Some(_) => 0..0,
+        None => 0..eff.stat_sets.len(),
+    };
+    for i in primary_range {
         let set = &eff.stat_sets[i];
-        let st = stats_of(i);
-        let tr = translate_stats(cat, set, &st, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected);
+        let mut tr = if let (Some(sel), Some(pre)) = (selected_set, precomputed_selected) {
+            if i == sel && extra.is_empty() {
+                translate_stats(cat, set, pre, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected)
+            } else if i == sel {
+                let mut st = pre.clone();
+                for (k, v) in extra {
+                    st.add(k, *v);
+                }
+                translate_stats(cat, set, &st, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected)
+            } else {
+                let st = stats_of(i);
+                translate_stats(cat, set, &st, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected)
+            }
+        } else {
+            let st = stats_of(i);
+            translate_stats(cat, set, &st, db, MergeOptions { only_globals: false, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected)
+        };
         unmapped.extend(tr.unmapped);
         hooks.extend(tr.hooks);
-        db.add_list(relabel_global_stat_map(tr.mods, &eff.id));
+        relabel_global_stat_map(&mut tr.mods, &eff.id);
+        db.add_list(tr.mods);
         db.add_list(set.base_mods.iter().cloned());
     }
     if let Some(sel) = selected_set {
@@ -152,9 +181,10 @@ pub(super) fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &
                 continue;
             }
             let st = stats_of(j);
-            let tr = translate_stats(cat, set, &st, db, MergeOptions { only_globals: true, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected);
+            let mut tr = translate_stats(cat, set, &st, db, MergeOptions { only_globals: true, not_minion_eligible, all_sets: &eff.stat_sets }, &mut selected);
             hooks.extend(tr.hooks);
-            db.add_list(relabel_global_stat_map(tr.mods, &eff.id));
+            relabel_global_stat_map(&mut tr.mods, &eff.id);
+            db.add_list(tr.mods);
             db.add_list(set.base_mods.iter().filter(|m| crate::gem::is_global_mod(m)).cloned());
         }
     }
@@ -164,22 +194,21 @@ pub(super) fn merge_instance_mods(cat: &SkillCatalog, db: &mut ModDB<'_>, eff: &
 /// (`mergeStatSet` adds every translated mod with the effect's source), on the outer mod and
 /// on a wrapped `{ mod = … }` payload.
 // @spec CAP-06#6.5
-fn relabel_global_stat_map(mods: Vec<Mod>, effect_id: &str) -> Vec<Mod> {
+fn relabel_global_stat_map(mods: &mut [Mod], effect_id: &str) {
     const GLOBAL: &str = "Skill:SkillStatMap";
-    let src = format!("Skill:{effect_id}");
-    mods.into_iter()
-        .map(|mut m| {
-            if m.source_label.as_deref() == Some(GLOBAL) {
-                m.source_label = Some(src.clone());
+    let mut src: Option<String> = None;
+    for m in mods.iter_mut() {
+        if m.source_label.as_deref() == Some(GLOBAL) {
+            let s = src.get_or_insert_with(|| format!("Skill:{effect_id}"));
+            m.source_label = Some(s.clone());
+        }
+        if let ModValue::List(ListPayload::Wrapped { inner, .. }) = &mut m.value {
+            if inner.source_label.as_deref() == Some(GLOBAL) {
+                let s = src.get_or_insert_with(|| format!("Skill:{effect_id}"));
+                inner.source_label = Some(s.clone());
             }
-            if let ModValue::List(ListPayload::Wrapped { inner, .. }) = &mut m.value {
-                if inner.source_label.as_deref() == Some(GLOBAL) {
-                    inner.source_label = Some(src.clone());
-                }
-            }
-            m
-        })
-        .collect()
+        }
+    }
 }
 
 /// Numeric value of a `SkillData` / `ExtraSkillStat` payload field.
@@ -244,13 +273,15 @@ pub fn skill_costs(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Vec<SkillCost> {
             let upfront = !res.ends_with("PerMinute");
             let percent = res.contains("Percent");
             let kind = ["Mana", "Life", "ES", "Ward", "Soul", "Rage"].into_iter().find(|k| res.starts_with(k)).unwrap_or(res);
-            let level_cost = db.override_val(q, &[&format!("Base{res}CostOverride")]).and_then(|v| v.as_f64()).or_else(|| s.level_row.as_ref().and_then(|r| r.cost.get(res).copied()));
+            let level_cost = with_concat(&["Base", res, "CostOverride"], |k| db.override_val(q, &[k]))
+                .and_then(|v| v.as_f64())
+                .or_else(|| s.level_row.as_ref().and_then(|r| r.cost.get(res).copied()));
             let mut base = round(level_cost.map(|v| v / c.divisor).unwrap_or(0.0), 2);
-            let no_mult = db.sum(ModKind::Base, q, &[&format!("{res}CostNoMult")]);
+            let no_mult = with_concat(&[res, "CostNoMult"], |k| db.sum(ModKind::Base, q, &[k]));
             let mut total_flat = 0.0;
             if upfront {
-                base += db.sum(ModKind::Base, q, &[&format!("{res}CostBase")]);
-                total_flat = db.sum(ModKind::Base, q, &[&format!("{res}Cost"), "Cost"]);
+                base += with_concat(&[res, "CostBase"], |k| db.sum(ModKind::Base, q, &[k]));
+                total_flat = with_concat(&[res, "Cost"], |k| db.sum(ModKind::Base, q, &[k, "Cost"]));
                 if res == "Mana" && cat.skill_types.has(&s.skill_types, "ReservationBecomesCost") {
                     base += s.skill_data.get("manaReservationFlat").copied().or_else(|| s.level_row.as_ref().and_then(|r| r.get("manaReservationFlat"))).unwrap_or(0.0);
                 }
@@ -263,17 +294,15 @@ pub fn skill_costs(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Vec<SkillCost> {
             let eff = cost_efficiency(db, q, kind);
             let mut total;
             if !unaffected {
-                let more_type = db.more(q, &[&format!("{kind}Cost")]);
+                let (more_type, inc) = with_concat(&[kind, "Cost"], |kc| (db.more(q, &[kc]), db.sum(ModKind::Inc, q, &[kc, "Cost"])));
                 let more_cost = db.more(q, &["Cost"]);
-                let inc = db.sum(ModKind::Inc, q, &[&format!("{kind}Cost"), "Cost"]);
                 total = final_base;
                 total = if inc < 0.0 { (libm::ceil((1.0 + inc / 100.0) * total)).max(0.0) } else { (libm::floor((1.0 + inc / 100.0) * total)).max(0.0) };
                 total = if more_type < 1.0 { libm::ceil(more_type * total).max(0.0) } else { libm::floor(more_type * total).max(0.0) };
                 total = if more_cost < 1.0 { libm::ceil(more_cost * total).max(0.0) } else { libm::floor(more_cost * total).max(0.0) };
                 total = (total / eff).max(0.0);
             } else {
-                let more_type = db.more(q, &[&format!("{kind}Cost")]);
-                let inc = db.sum(ModKind::Inc, q, &[&format!("{kind}Cost")]);
+                let (more_type, inc) = with_concat(&[kind, "Cost"], |kc| (db.more(q, &[kc]), db.sum(ModKind::Inc, q, &[kc])));
                 total = libm::floor(base + no_mult);
                 total = ((1.0 + inc / 100.0) * total).max(0.0);
                 total = (more_type * total).max(0.0);
@@ -292,9 +321,10 @@ pub fn skill_costs(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Vec<SkillCost> {
 /// `calcLib.mod(skillModList, cfg, "<Kind>CostEfficiency", "CostEfficiency")`.
 // @spec CAP-06#6.7
 fn cost_efficiency(db: &ModDB<'_>, q: &QueryConfig<'_>, kind: &str) -> f64 {
-    let names = [format!("{kind}CostEfficiency"), "CostEfficiency".to_string()];
-    let n: Vec<&str> = names.iter().map(String::as_str).collect();
-    (1.0 + db.sum(ModKind::Inc, q, &n) / 100.0) * db.more(q, &n)
+    with_concat(&[kind, "CostEfficiency"], |ke| {
+        let n = [ke, "CostEfficiency"];
+        (1.0 + db.sum(ModKind::Inc, q, &n) / 100.0) * db.more(q, &n)
+    })
 }
 
 /// One pool of `doActorLifeManaSpiritReservation` (§6.6):
@@ -332,8 +362,8 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
     if !(((has("HasReservation") || s.skill_data.contains_key("SupportedByAutoexertion")) && !has("ReservationBecomesCost")) || totem_ab) {
         return Reservation::default();
     }
-    let row = s.level_row.clone().unwrap_or_default();
-    let get = |k: &str| s.skill_data.get(k).copied().or_else(|| row.get(k)).unwrap_or(0.0);
+    let row = s.level_row.as_ref();
+    let get = |k: &str| s.skill_data.get(k).copied().or_else(|| row.and_then(|r| r.get(k))).unwrap_or(0.0);
     s.cfg.with(|q| {
         let mult = floor_to(db.more(q, &["ReservationMultiplier"]), 4);
         let mut spirit_flat = get("spiritReservationFlat");
@@ -346,33 +376,34 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
             }
         }
         spirit_flat += db.sum(ModKind::Base, q, &["ExtraSpirit"]);
-        if db.flag(q, &["ManaCostGainAsReservation"]) && !row.cost.is_empty() {
-            spirit_flat = db.sum(ModKind::Base, q, &["ManaCostBase"]) + row.cost.get("Mana").copied().unwrap_or(0.0);
+        if let Some(r) = row.filter(|r| !r.cost.is_empty()) {
+            if db.flag(q, &["ManaCostGainAsReservation"]) {
+                spirit_flat = db.sum(ModKind::Base, q, &["ManaCostBase"]) + r.cost.get("Mana").copied().unwrap_or(0.0);
+            }
         }
         let mut mana = (get("manaReservationFlat"), get("manaReservationPercent"));
         let mut life = (get("lifeReservationFlat"), get("lifeReservationPercent"));
-        if db.flag(q, &["LifeCostGainAsReservation"]) && !row.cost.is_empty() {
-            life.0 = db.sum(ModKind::Base, q, &["LifeCostBase"]) + row.cost.get("Life").copied().unwrap_or(0.0);
+        if let Some(r) = row.filter(|r| !r.cost.is_empty()) {
+            if db.flag(q, &["LifeCostGainAsReservation"]) {
+                life.0 = db.sum(ModKind::Base, q, &["LifeCostBase"]) + r.cost.get("Life").copied().unwrap_or(0.0);
+            }
         }
         if has("IsBlasphemy") && blasphemy_instances > 0.0 {
             spirit_flat += s.skill_data.get("blasphemyReservationFlatSpirit").copied().unwrap_or(0.0) * blasphemy_instances;
             mana.0 += s.skill_data.get("blasphemyReservationFlatMana").copied().unwrap_or(0.0) * blasphemy_instances;
             life.0 += s.skill_data.get("blasphemyReservationFlatLife").copied().unwrap_or(0.0) * blasphemy_instances;
         }
-        let mut forced: BTreeMap<String, f64> = ["Spirit", "Mana", "Life"]
-            .iter()
-            .flat_map(|p| [format!("{p}ReservationFlatForced"), format!("{p}ReservationPercentForced")])
-            .filter_map(|k| s.skill_data.get(&k).map(|v| (k, *v)))
-            .collect();
+        // Forced overrides indexed by [Spirit=0, Mana=1, Life=2] x (flat, percent).
+        let mut forced = [
+            (s.skill_data.get("SpiritReservationFlatForced").copied(), s.skill_data.get("SpiritReservationPercentForced").copied()),
+            (s.skill_data.get("ManaReservationFlatForced").copied(), s.skill_data.get("ManaReservationPercentForced").copied()),
+            (s.skill_data.get("LifeReservationFlatForced").copied(), s.skill_data.get("LifeReservationPercentForced").copied()),
+        ];
         if db.flag(q, &["BloodMagicReserved"]) {
             life = (life.0 + mana.0, life.1 + mana.1);
             mana = (0.0, 0.0);
-            for kind in ["Flat", "Percent"] {
-                match forced.remove(&format!("ManaReservation{kind}Forced")) {
-                    Some(v) => forced.insert(format!("LifeReservation{kind}Forced"), v),
-                    None => forced.remove(&format!("LifeReservation{kind}Forced")),
-                };
-            }
+            forced[2] = forced[1];
+            forced[1] = (None, None);
         }
         let per_spirit = db.sum(ModKind::Base, q, &["LifeReservePercentPerSpirit"]);
         if per_spirit > 0.0 {
@@ -382,17 +413,13 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
         }
         let mines = s.skill_data.get("activeMineCount").copied();
         let blood_sacrament = (s.cfg.skill_name == "Blood Sacrament").then(|| s.stage_count.map(f64::from)).flatten();
-        let pool = |name: &str, base: (f64, f64)| {
-            let names = [format!("{name}Reserved"), "Reserved".to_string()];
-            let n: Vec<&str> = names.iter().map(String::as_str).collect();
-            let en = [format!("{name}ReservationEfficiency"), "ReservationEfficiency".to_string()];
-            let e: Vec<&str> = en.iter().map(String::as_str).collect();
-            let more = db.more(q, &n);
-            let inc = db.sum(ModKind::Inc, q, &n);
-            let eff = db.sum(ModKind::Inc, q, &e).max(-100.0);
-            let eff_more = db.more(q, &e);
-            let mut flat = forced.get(&format!("{name}ReservationFlatForced")).copied().unwrap_or_else(|| reserve(base.0, mult, inc, more, eff, eff_more, 0));
-            let mut percent = forced.get(&format!("{name}ReservationPercentForced")).copied().unwrap_or_else(|| reserve(base.1, mult, inc, more, eff, eff_more, 2));
+        let pool = |n: &[&str], e: &[&str], f_ov: (Option<f64>, Option<f64>), base: (f64, f64)| {
+            let more = db.more(q, n);
+            let inc = db.sum(ModKind::Inc, q, n);
+            let eff = db.sum(ModKind::Inc, q, e).max(-100.0);
+            let eff_more = db.more(q, e);
+            let mut flat = f_ov.0.unwrap_or_else(|| reserve(base.0, mult, inc, more, eff, eff_more, 0));
+            let mut percent = f_ov.1.unwrap_or_else(|| reserve(base.1, mult, inc, more, eff, eff_more, 2));
             if let Some(m) = mines {
                 flat *= m;
                 percent *= m;
@@ -410,9 +437,9 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
             PoolReservation { flat, percent, base_flat: base.0, base_percent: base.1, inc, more, efficiency: eff, efficiency_more: eff_more, count }
         };
         Reservation {
-            spirit: pool("Spirit", (spirit_flat, spirit_pct)),
-            mana: pool("Mana", mana),
-            life: pool("Life", life),
+            spirit: pool(&["SpiritReserved", "Reserved"], &["SpiritReservationEfficiency", "ReservationEfficiency"], forced[0], (spirit_flat, spirit_pct)),
+            mana: pool(&["ManaReserved", "Reserved"], &["ManaReservationEfficiency", "ReservationEfficiency"], forced[1], mana),
+            life: pool(&["LifeReserved", "Reserved"], &["LifeReservationEfficiency", "ReservationEfficiency"], forced[2], life),
             applies: true,
             multiplier: mult,
             uncancellable: db.flag(q, &["HasUncancellableReservation"]),
