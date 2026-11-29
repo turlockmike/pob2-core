@@ -60,6 +60,14 @@ usage:
                                                      ranked search, one topic, or a PoE1-trap check of a term or
                                                      statement (exit 3 when a trap is found); text output unless
                                                      --json (the `encyclopedia` RPC result)
+  pob2 combo BUILD [--apl FILE] [--window 30] [--main G] [--preset P] [--fulldps 4,8|all|saved]
+                                                     CAP-08 §6.10 Auto-Combo graph + APL timeline:
+                                                     SustainedRotationDPS, BurstWindowDPS, per-skill uptime
+                                                     and direct vs enabled DPS (--apl: DSL text file)
+  pob2 optimize BUILD --kind links|respec [--group N] [--points K] [--stat S] [--no-gate]
+                                                     CAP-09 §14 optimizers: best support links of group N
+                                                     (Lineage / Spirit / Mana legal) or a K-point respec
+                                                     (connected); default stat FullDPS
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -207,6 +215,14 @@ pub struct Args {
     pub slam_interval: Option<f64>,
     /// `realism --slam-raw N`.
     pub slam_raw: Option<f64>,
+    /// `combo --apl FILE` (APL DSL text).
+    pub apl: Option<PathBuf>,
+    /// `combo --window S` (fight window, seconds).
+    pub window: Option<f64>,
+    /// `optimize --points K` (respec).
+    pub points: Option<u32>,
+    /// `optimize --no-gate` (allow results that raise a Red Flag).
+    pub no_gate: bool,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -275,6 +291,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         pack_size: None,
         slam_interval: None,
         slam_raw: None,
+        apl: None,
+        window: None,
+        points: None,
+        no_gate: false,
         help: false,
         version: false,
         selftest: false,
@@ -384,13 +404,20 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--type" => a.node_types.extend(list(&value("--type")?)),
             "--kind" => {
                 let k = value("--kind")?;
-                if !UPGRADE_KINDS.contains(&k.as_str()) {
-                    return Err(format!("--kind {k}: expected one of {}", UPGRADE_KINDS.join(", ")));
+                if !UPGRADE_KINDS.contains(&k.as_str()) && !OPTIMIZE_KINDS.contains(&k.as_str()) {
+                    return Err(format!("--kind {k}: expected one of {}, {}", UPGRADE_KINDS.join(", "), OPTIMIZE_KINDS.join(", ")));
                 }
                 a.kind = Some(k);
             }
             "--group" => a.group = Some(positive(&value("--group")?, "--group")?),
             "--slot" => a.slot = Some(value("--slot")?),
+            "--apl" => a.apl = Some(PathBuf::from(value("--apl")?)),
+            "--window" => {
+                let v = value("--window")?;
+                a.window = Some(v.trim().parse::<f64>().ok().filter(|w| *w > 0.0).ok_or_else(|| format!("--window needs a positive number of seconds, got {v:?}"))?);
+            }
+            "--points" => a.points = Some(positive(&value("--points")?, "--points")?),
+            "--no-gate" => a.no_gate = true,
             "--item" => a.items.push(PathBuf::from(value("--item")?)),
             "--rune" => a.runes.push(value("--rune")?),
             "--index" => a.index = Some(positive(&value("--index")?, "--index")?),
@@ -477,6 +504,8 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "nodepower" => sweep_cmd("nodepower", &args, started),
         "power-report" => sweep_cmd("power-report", &args, started),
         "upgrade" => upgrade_cmd(&args, started),
+        "combo" => phase10_cmd("combo", &args, started),
+        "optimize" => phase10_cmd("optimize", &args, started),
         "config" => config_cmd(&args, started),
         "tree-layout" => tree_layout_cmd(&args, started),
         "pack" => pack_cmd(&args, started),
@@ -851,6 +880,70 @@ fn whatif_cmd(args: &Args, started: Instant) -> i32 {
         engine.load(&text, None)?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("whatif", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `combo` / `optimize` params of the command flags.
+// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
+pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
+    let sp = summary_params(args);
+    let mut v = json!({});
+    for (k, x) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+        if let Some(x) = x {
+            v[k] = x;
+        }
+    }
+    if let Some(c) = sp.config.clone() {
+        v["config"] = json!(c);
+    }
+    if let Some(f) = args.fulldps.as_deref().map(str::trim).filter(|f| *f != "saved") {
+        v["fulldps_groups"] = sp.fulldps.clone().unwrap_or_else(|| json!(f));
+    }
+    if method == "combo" {
+        if let Some(path) = &args.apl {
+            v["apl"] = json!(std::fs::read_to_string(path).map_err(|e| format!("--apl {}: {e}", path.display()))?);
+        }
+        if let Some(w) = args.window {
+            v["window"] = json!(w);
+        }
+    } else {
+        let kind = args.kind.as_deref().filter(|k| OPTIMIZE_KINDS.contains(k)).ok_or("optimize needs --kind links|respec")?;
+        v["kind"] = json!(kind);
+        if let Some(g) = args.group {
+            v["group"] = json!(g);
+        }
+        if let Some(k) = args.points {
+            v["points"] = json!(k);
+        }
+        if let Some(s) = args.stats.first() {
+            v["stat"] = json!(s);
+        }
+        if args.no_gate {
+            v["gate"] = json!(false);
+        }
+    }
+    Ok(v)
+}
+
+/// `pob2 combo BUILD …` / `pob2 optimize BUILD …` on a one-shot engine.
+// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
+fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage(&format!("{method} needs exactly one BUILD")) };
+    let params = match phase10_params(method, args) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut v = engine.call(method, params)?;
         strip_identity(&mut v);
         Ok(v)
     })();
@@ -1448,6 +1541,20 @@ mod tests {
     }
 
     // @spec CAP-11#6.2, CAP-09#4, CAP-11#8
+    #[test]
+    fn phase10_flags_build_params() {
+        let a = p(&["combo", "b.xml", "--window", "20", "--main", "4"]).unwrap();
+        let v = phase10_params("combo", &a).unwrap();
+        assert_eq!((v["window"].as_f64(), v["main"].clone()), (Some(20.0), json!(4)));
+        let o = p(&["optimize", "b.xml", "--kind", "respec", "--points", "3", "--stat", "Life", "--no-gate"]).unwrap();
+        let v = phase10_params("optimize", &o).unwrap();
+        assert_eq!(v, json!({ "kind": "respec", "points": 3, "stat": "Life", "gate": false }));
+        assert!(phase10_params("optimize", &p(&["optimize", "b.xml"]).unwrap()).is_err());
+        assert!(p(&["combo", "b.xml", "--window", "0"]).is_err());
+        assert!(p(&["optimize", "b.xml", "--points", "0"]).is_err());
+    }
+
+    // @spec CAP-11#6.2, CAP-09#5
     #[test]
     fn whatif_and_search_flags() {
         let a = p(&["whatif", "b.xml", "--add", "1, 2", "--add=Heart of the Warrior", "--remove", "3", "--anoint", "Overkill", "--stat", "Life,CombinedDPS", "--stat", "Mana", "--fulldps", "4,8", "--scorecard", "--config", "x=1"]).unwrap();

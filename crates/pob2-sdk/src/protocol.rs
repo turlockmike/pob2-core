@@ -16,11 +16,11 @@ pub const PARITY_SCHEMA: &str = "pob2-parity/1";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Optional features a server may advertise in `capabilities.features` (open set).
-pub const KNOWN_FEATURES: [&str; 9] =
-    ["breakdown", "tree_layout", "edit_session", "hover_delta", "heatmap", "nodepower", "upgrade", "subscribe", "export"];
+pub const KNOWN_FEATURES: [&str; 11] =
+    ["breakdown", "tree_layout", "edit_session", "hover_delta", "heatmap", "nodepower", "upgrade", "subscribe", "export", "combo", "optimize"];
 
 /// Method → feature that must be advertised before a client may call it.
-pub const METHOD_FEATURES: [(&str, &str); 17] = [
+pub const METHOD_FEATURES: [(&str, &str); 19] = [
     ("breakdown", "breakdown"),
     ("breakdown_tree", "breakdown"),
     ("tree_layout", "tree_layout"),
@@ -38,6 +38,8 @@ pub const METHOD_FEATURES: [(&str, &str); 17] = [
     ("session_redo", "edit_session"),
     ("session_diff", "edit_session"),
     ("session_commit", "edit_session"),
+    ("combo", "combo"),
+    ("optimize", "optimize"),
 ];
 
 /// Methods a Phase 0 server implements (`capabilities.methods`).

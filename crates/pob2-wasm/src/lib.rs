@@ -184,7 +184,7 @@ pub extern "C" fn pob2_result_len() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pob2_sdk::{ErrorCode, PHASE10_METHODS, PHASE5_FEATURES, PHASE5_METHODS};
+    use pob2_sdk::{ErrorCode, PHASE10_FEATURES, PHASE10_METHODS, PHASE5_FEATURES, PHASE5_METHODS, PHASE9_METHODS, REALISM_METHODS};
     use serde_json::Value;
     use std::path::PathBuf;
 
@@ -254,6 +254,36 @@ mod tests {
         assert_eq!(v["result"]["traps"][0]["id"], "runic-ward");
     }
 
+    // @spec CAP-08#6.10, CAP-09#14.2, CAP-11#5.4, CAP-11#7.2
+    #[test]
+    fn wasm_engine_phase10_combo_and_optimize() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let caps = eng.call("capabilities", json!({})).unwrap();
+        use pob2_sdk::{ComboResult, OptimizeResult, PHASE10_METHODS};
+        for m in PHASE10_METHODS {
+            assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "missing method {m}");
+            assert!(caps["features"].as_array().unwrap().iter().any(|x| x == m), "missing feature {m}");
+        }
+        eng.call("load", json!({ "json": moonlaif })).unwrap();
+        let q = json!({ "main": 4, "fulldps_groups": [4, 8], "config": { "enemyIsBoss": "Pinnacle" }, "timeline": false });
+        let a: ComboResult = serde_json::from_value(eng.call("combo", q.clone()).unwrap()).unwrap();
+        let exp = a.report.states.iter().find(|s| s.id == "exposure").expect("exposure");
+        assert_eq!(exp.group, 5);
+        assert!(exp.enabled_dps_static > 50_000.0);
+        // wasm32 has no wall clock: the memo timings are 0 there; natively strip them to compare.
+        let strip = |mut r: ComboResult| {
+            r.report.memo.cold_ms = 0.0;
+            r.report.memo.timeline_ms = 0.0;
+            serde_json::to_string(&r).unwrap()
+        };
+        let b: ComboResult = serde_json::from_value(eng.call("combo", q).unwrap()).unwrap();
+        assert_eq!(strip(a), strip(b));
+        let o: OptimizeResult = serde_json::from_value(eng.call("optimize", json!({ "kind": "respec", "points": 2, "stat": "Life", "main": 4, "fulldps_groups": [4, 8], "config": { "enemyIsBoss": "Pinnacle" } })).unwrap()).unwrap();
+        let r = o.respec.unwrap();
+        assert!(o.improved && r.connected && r.points_before == r.points_after);
+    }
+
     // @spec CAP-11#5.4, CAP-11#5.2, CAP-11#5.3, CAP-11#6.4, CAP-11#7.2, CAP-11#8, CAP-11#9, CAP-11#10.1, CAP-11#11
     #[test]
     fn wasm_engine_full_phase6_surface() {
@@ -263,12 +293,14 @@ mod tests {
         let caps = eng.call("capabilities", json!({})).unwrap();
         assert_eq!(caps["transport"], "wasm");
         assert_eq!(caps["protocol"], "pob2-rpc/1");
-        for f in PHASE5_FEATURES.iter().chain(engine::WASM_PHASE6_FEATURES.iter()) {
+        for f in PHASE5_FEATURES.iter().chain(engine::WASM_PHASE6_FEATURES.iter()).chain(PHASE10_FEATURES.iter()) {
             assert!(caps["features"].as_array().unwrap().iter().any(|x| x == f), "missing feature {f}");
         }
         for m in PHASE5_METHODS
             .iter()
             .chain(engine::WASM_PHASE6_METHODS.iter())
+            .chain(PHASE9_METHODS.iter())
+            .chain(REALISM_METHODS.iter())
             .chain(PHASE10_METHODS.iter())
         {
             assert!(caps["methods"].as_array().unwrap().iter().any(|x| x == m), "missing method {m}");

@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// Phase 10 methods advertised by engines implementing the PoE2 Realism Layer.
-pub const PHASE10_METHODS: [&str; 1] = ["realism"];
+/// Phase 10 PoE2 Realism Layer methods advertised by engines implementing it.
+pub const REALISM_METHODS: [&str; 1] = ["realism"];
 
 /// Request params for the `realism` RPC method (`CAP-08 §6.11`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

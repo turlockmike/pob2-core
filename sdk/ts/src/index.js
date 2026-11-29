@@ -13,7 +13,7 @@ export const PARITY_SCHEMA = 'pob2-parity/1';
 /** Optional features a server may advertise in `capabilities.features` (CAP-11 §5.2). */
 export const KNOWN_FEATURES = Object.freeze([
   'breakdown', 'tree_layout', 'edit_session', 'hover_delta', 'heatmap',
-  'nodepower', 'upgrade', 'subscribe', 'export',
+  'nodepower', 'upgrade', 'subscribe', 'export', 'combo', 'optimize',
 ]);
 
 /** Method → feature that must be advertised before the SDK will send it. */
@@ -35,6 +35,8 @@ export const METHOD_FEATURES = Object.freeze({
   session_redo: 'edit_session',
   session_diff: 'edit_session',
   session_commit: 'edit_session',
+  combo: 'combo',
+  optimize: 'optimize',
 });
 
 /** Methods whose response publishes a new build Snapshot or session revision (CAP-11 §7.3). */
@@ -987,6 +989,20 @@ export class Pob2Client {
     const s = spec ?? {};
     const bad = checkUpgrade(candidates, s);
     return bad ? Promise.reject(bad) : this._sweep('upgrade', { ...s, ...(Array.isArray(candidates) ? { candidates: [...candidates] } : {}) }, opts ?? {});
+  }
+  /**
+   * `combo` (feature `combo`, CAP-08 §6.10): Auto-Combo graph + APL timeline. `params`: `{apl?: string | AplRule[],
+   * window?, burst_window?, prebuff?, ammo_switch?, edits?, timeline?, build?, session?, revision?, main?, ...}`.
+   */
+  // @spec CAP-08#6.10, CAP-11#7.2
+  combo(params = {}, opts) { return this.call('combo', { ...params }, opts); }
+  /** `optimize` (feature `optimize`, CAP-09 §14): `{kind: 'links' | 'respec', group?, points?, stat?, gate?, ...}`. */
+  // @spec CAP-09#14, CAP-11#7.2
+  optimize(params, opts) {
+    if (!isPlainObject(params) || !['links', 'respec'].includes(params.kind)) {
+      return Promise.reject(new Pob2Error('bad_args', "optimize needs {kind: 'links' | 'respec'}", { method: 'optimize' }));
+    }
+    return this.call('optimize', { ...params }, opts);
   }
   // @spec CAP-11#7.2
   cancel(id, opts) { return this.call('cancel', { id }, opts); }

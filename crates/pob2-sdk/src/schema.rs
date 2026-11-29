@@ -7,6 +7,7 @@
 use crate::params::*;
 use crate::parity::*;
 use crate::phase1::*;
+use crate::phase10::*;
 use crate::phase2::*;
 use crate::phase5::*;
 use crate::phase6::*;
@@ -61,7 +62,7 @@ const TYPES: &[TypeEntry] = types! {
         SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
         SessionApplyParams, SessionStepParams, SessionDiffParams,
         WhatifParams, HoverDeltaParams, NodePowerParams, UpgradeParams, SearchParams, SubscribeParams,
-        EncyclopediaParams, RealismParams,
+        EncyclopediaParams, RealismParams, ComboParams, OptimizeParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
@@ -70,7 +71,7 @@ const TYPES: &[TypeEntry] = types! {
         ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
         SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
         DeltaResult, HoverDeltaResult, SweepResult, HeatmapResult, UpgradeResult, SearchResult, SubscribeResult,
-        EncyclopediaResult, RealismResult,
+        EncyclopediaResult, RealismResult, ComboResult, OptimizeResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -86,6 +87,8 @@ const TYPES: &[TypeEntry] = types! {
         SweepRow, HeatmapScale, UpgradeKind, UpgradeCandidate, UpgradeCandidateSpec, UpgradeRow, MatchSpan, SearchHit,
         CancelledData, EncyclopediaHit, pob2_encyclopedia::EncyclopediaEntry, pob2_encyclopedia::TrapClaim,
         pob2_encyclopedia::TrapWarning, pob2_encyclopedia::TrapMatch, pob2_encyclopedia::Status, pob2_encyclopedia::MatchKind,
+        AplRule, AplSpec, ComboSkill, ComboState, ComboNode, ComboEdge, ComboGraph, ComboEvent, ComboMemo, ComboReport,
+        ComboWhatif, LinkCandidate, LinksReport, RespecNode, RespecReport,
     ],
 };
 
@@ -132,6 +135,8 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("subscribe", "SubscribeParams", "SubscribeResult"),
     ("encyclopedia", "EncyclopediaParams", "EncyclopediaResult"),
     ("realism", "RealismParams", "RealismResult"),
+    ("combo", "ComboParams", "ComboResult"),
+    ("optimize", "OptimizeParams", "OptimizeResult"),
 ];
 
 /// Notification method → params type.

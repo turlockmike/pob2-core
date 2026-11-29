@@ -141,3 +141,22 @@ All reuse §6 layer reuse and §8 parallelism; rows keep the DeltaResult shape p
 6. **Incremental = fresh:** debug-verify mode recomputes every overlay from scratch and asserts bit equality, over the full moonlaif candidate set for `AllDPS`, `IL`, `TotalEHP` and the offence/defence pair (zero `cache.reuse_mismatch`).
 7. **Oracle sweep parity:** Rust `node_power` on moonlaif (main group 4, Full DPS {4}, and main group 8, Full DPS {8}) matches the oracle's `nodepower` row-for-row: same candidate set (3,270), same unique-key count (1,439), values within `float` (`iterative` for EHP-based selectors).
 8. **Performance (N150, 4 threads, moonlaif, IL main skill + Full DPS):** single-node what-if p50 < 0.5 ms; full sweep < 500 ms (stretch < 200 ms) versus v0 17–20 s; bounded sweep `max_depth ≤ 5` < 50 ms versus v0 1–4 s. Measured by CAP-12's bench suite.
+
+## 14. Multi-slot optimizers (Phase 10)
+Both optimizers search over CAP-09 overlays on one immutable `BaseSnapshot`, so the static PoB2 evaluation (and every parity output) is untouched. Candidates are scored with the fixed-order parallel runner (§8) and ties break on name / node hash, so results are bit-identical across runs and thread counts. Neither returns a change unless it is strictly better than the current build (`improved = false` otherwise, with no edits). Exposed as `optimize_links` / `optimize_respec` in `pob2-calc`, the `optimize` RPC method (CAP-11 §7.2) and `pob2 optimize <BUILD> --kind links|respec`.
+
+### 14.1 Support-gem links solver
+For socket group `g`, the solver works over K slots, one per enabled support gem in the group. Candidates are the group's current supports plus the `top` best new eligible supports. Eligibility is CAP-06 `can_support`, via `support_pool`, and new supports are ranked by their marginal value when added to the current links.
+
+A deterministic beam search of width `beam` then fills the K slots, scoring each partial set as an overlay. In that overlay, kept supports stay in their slots and new ones take the freed slots at their natural maximum level with quality 0; slots not yet filled are disabled.
+
+Constraints:
+- A Lineage support is used once per character, so a Lineage support enabled in another group is never offered (`lineage_elsewhere`).
+- No two supports in the set may share a gem family.
+- With `gate`, finalists are tried best-first and the first legal one wins. A finalist is rejected (with an `optimize.gated` info diagnostic) if it raises a Red Flag absent from the base build (`spirit_over_reserved`, `attribute_unmet`, `resist_uncapped`), or if its main-skill `ManaCost` exceeds the unreserved Mana.
+
+### 14.2 K-point tree respec
+1. **Refund.** K times, refund the allocated leaf with the least loss. A leaf is a node whose `orphans_if_removed` set is only itself, so connectivity is preserved by construction. Refunds never touch ascendancy nodes, class starts, granted nodes, weapon-set-specific nodes, or sockets holding a jewel. The effective tree is rebuilt with `pob2-tree` after every step.
+2. **Allocate.** Allocate as many frontier nodes as were refunded, best gain first. A frontier node is unallocated, at `path_dist = 1`, has stats, and is not an attribute or ascendancy node. Refunded nodes are excluded.
+3. **Gate (optional).** With `gate`, any step that raises a new Red Flag is skipped.
+4. **Verify.** The final allocation is rebuilt from scratch and must keep every intended node (`connected`) with an unchanged point count (`points_before = points_after`). If it does not, the solver returns the no-op with an `optimize.disconnected` warning.

@@ -22,6 +22,7 @@ PACK_UNIT_TESTS=(
   sessions::tests::edits_mutate_a_cloned_build_doc
   tests::wasm_encyclopedia_is_byte_identical_to_native
   tests::wasm_engine_full_phase6_surface
+  tests::wasm_engine_phase10_combo_and_optimize
   tests::c_abi_roundtrip_and_batch
   tests::wasm_engine_single_file_pack_uses_embedded_rules
   tests::wasm_engine_realism_rpc_surface

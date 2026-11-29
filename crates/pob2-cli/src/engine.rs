@@ -620,6 +620,14 @@ impl Engine {
                 let p: EncyclopediaParams = req.params_as()?;
                 to_value(&encyclopedia(&p)?)
             }
+            "combo" => {
+                let p: ComboParams = req.params_as()?;
+                to_value(&self.combo(&p, &ctx.token)?)
+            }
+            "optimize" => {
+                let p: OptimizeParams = req.params_as()?;
+                to_value(&self.optimize(&p, &ctx.token)?)
+            }
             "search" => {
                 let p: SearchParams = req.params_as()?;
                 to_value(&self.search(&p)?)
@@ -675,7 +683,7 @@ impl Engine {
     // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::phase2(&self.pack, transport);
-        for f in PHASE5_FEATURES.iter().chain(SERVED_PHASE6_FEATURES.iter()) {
+        for f in PHASE5_FEATURES.iter().chain(SERVED_PHASE6_FEATURES.iter()).chain(PHASE10_FEATURES.iter()) {
             if !caps.features.iter().any(|x| x == f) {
                 caps.features.push((*f).to_owned());
             }
@@ -684,6 +692,7 @@ impl Engine {
             .iter()
             .chain(SERVED_PHASE6_METHODS.iter())
             .chain(PHASE9_METHODS.iter())
+            .chain(REALISM_METHODS.iter())
             .chain(PHASE10_METHODS.iter())
             .chain(EXTRA_METHODS.iter())
         {
