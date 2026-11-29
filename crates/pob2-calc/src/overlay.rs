@@ -579,6 +579,17 @@ pub enum WhatifPath {
     General,
 }
 
+/// The innate item-skill notices of an item swap (CAP-06 §8), from the evaluation diagnostics
+/// before and after it: every `skill.innate_*` (group re-bound to the new item's skill, or disabled
+/// because the item grants none) plus the `skill.support_ineligible` notices that are new — the
+/// kept supports that cannot support the re-bound skill. Shared by `whatif` and the session
+/// `replace_item` edit.
+// @spec CAP-06#8, CAP-09#4
+pub fn innate_swap_diagnostics(before: &[Diagnostic], after: &[Diagnostic]) -> Vec<Diagnostic> {
+    let seen: BTreeSet<(&str, &str)> = before.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect();
+    after.iter().filter(|d| d.code.starts_with("skill.innate_") || (d.code == "skill.support_ineligible" && !seen.contains(&(d.code.as_str(), d.message.as_str())))).cloned().collect()
+}
+
 /// CAP-09 DeltaResult of one overlay: per selector `before` / `after` / `delta` / `pct`
 /// (absent → value 0 plus a `sweep.stat_absent` info; `pct = None` when `before = 0`), the
 /// scorecard, the Red Flags of the edited build and the diagnostics.
@@ -1336,9 +1347,7 @@ pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts
         // Innate item-skill notices of a `replace_item` swap (CAP-06 §8): the group re-bound to the
         // new item's skill or disabled, plus supports newly ineligible for the re-bound skill.
         if edits.iter().any(|e| matches!(e, OverlayEdit::ReplaceItem { .. })) {
-            let seen: BTreeSet<(&str, &str)> = before_eval.diagnostics.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect();
-            let innate = |d: &&Diagnostic| d.code.starts_with("skill.innate_") || (d.code == "skill.support_ineligible" && !seen.contains(&(d.code.as_str(), d.message.as_str())));
-            res.diagnostics.extend(a.diagnostics.iter().filter(innate).cloned());
+            res.diagnostics.extend(innate_swap_diagnostics(&before_eval.diagnostics, &a.diagnostics));
         }
     }
 

@@ -807,6 +807,19 @@ impl Engine {
         Ok(r.stats.get_or_init(|| stats).clone())
     }
 
+    /// The innate item-skill notices (CAP-06 §8) of a `replace_item` session edit: the group bound
+    /// to the swapped item's granted skill re-bound (supports kept, ineligible ones reported) or
+    /// disabled. Empty when the calc rules are unavailable (`summary_delta` reports that).
+    // @spec CAP-06#8, CAP-09#4, CAP-11#5.3
+    fn innate_swap_diagnostics(&self, before: &BuildDoc, after: &BuildDoc) -> Vec<pob2_data::Diagnostic> {
+        let Ok(c) = self.calc() else { return Vec::new() };
+        let eval = |d: &BuildDoc| c.evaluate_phase2(&self.pack, d, &Phase2Options::default()).map(|e| e.diagnostics);
+        match (eval(before), eval(after)) {
+            (Ok(b), Ok(a)) => pob2_calc::overlay::innate_swap_diagnostics(&b, &a),
+            _ => Vec::new(),
+        }
+    }
+
     /// `session_open`: a new edit session whose revision 0 is `build`'s committed Snapshot.
     // @spec CAP-11#5.3, CAP-11#7.3
     pub fn session_open(&self, build: Option<&str>) -> Result<SessionOpenResult, ErrorObject> {
@@ -838,6 +851,9 @@ impl Engine {
         };
         let mut doc = (*cur.doc).clone();
         let mut diagnostics = sessions::apply_edits(&mut doc, &self.pack, &p.edits)?;
+        if p.edits.iter().any(|e| matches!(e, Edit::ReplaceItem { .. })) {
+            diagnostics.extend(self.innate_swap_diagnostics(&cur.doc, &doc));
+        }
         let next = {
             let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
             let s = st.sessions.get_mut(&p.session)?;
