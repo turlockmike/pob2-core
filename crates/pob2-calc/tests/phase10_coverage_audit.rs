@@ -160,6 +160,52 @@ fn is_non_combat_line(line: &str) -> bool {
         || l.starts_with("when socketed into a unique ") && l.contains("destroys the item")
         || l.starts_with("transforms all ") && l.contains("modifiers on the item into equivalent")
         || l.starts_with("when socketed, transforms all ") && l.contains("modifiers to equivalent")
+        // Item meta / loot / crafting-only lines: no in-combat stat effect.
+        || l.starts_with("crafted: ")
+        || l.starts_with("you can only socket ") && l.ends_with(" in this item")
+        || l.contains("quantity of gold dropped")
+        || l.contains("experience gain")
+        || l.contains("rarity of items dropped")
+        || l.contains("rarity of items found")
+        || l.contains("fish caught")
+        || l.contains("fishing ")
+        || l.contains("character size")
+        || l == "gore footprints"
+        || l.starts_with("area contains ")
+        || l.starts_with("can roll ") && l.ends_with(" modifiers")
+        || l == "catalysts can be applied to this item"
+        || l.starts_with("when used in the synthesiser")
+        || l.starts_with("bears the mark of ")
+        || l == "destroys all augment sockets on the item to create a jewel socket"
+        || l == "karui stone hook"
+        || l == "rhoa feather lure"
+        || l.starts_with("on corruption, item gains ")
+        // Legacy Exclusive-pool lines: lore / commemoration text, cosmetics, loot quantity / rarity /
+        // experience, Heist / Rogue / Bestiary area content and socket-colour meta. None alter combat.
+        || ["bathed in the blood of ", "carved to glorify ", "commanded leadership over ", "commissioned ", "denoted service of "]
+            .iter()
+            .any(|p| l.starts_with(p))
+        || l.ends_with(" footprints") || l.ends_with(" hoofprints")
+        || l == "emits a golden glow" || l == "golden radiance"
+        || l == "siren worm bait" || l == "thaumaturgical lure"
+        || l.starts_with("glows while in an area containing a unique fish")
+        || l.contains("quantity of items")
+        || l.contains("item quantity")
+        || l.contains("item rarity")
+        || l.contains("increased experience")
+        || l.contains("scroll of wisdom")
+        || l.contains("heist") || l.contains("rogue") || l.contains("lockdown")
+        || l == "areas contain beasts to hunt"
+        || l == "item drops on death"
+        || l == "found magic items drop identified"
+        || l == "desecration makes this item unstable"
+        || l == "has one socket of each colour"
+        || l.starts_with("has consumed ") && l.ends_with(" gem")
+        || l == "gems can be socketed in this item ignoring socket colour"
+        || l.starts_with("dnt obliterated #")
+        // Stat with no description in the PoB2 export (e.g. Vivisection's random-keystone table index
+        // `(1-33)`): the real item displays the rolled keystone name, which the keystone rules parse.
+        || l.bytes().all(|c| c.is_ascii_digit() || b"().-+ ".contains(&c))
 }
 
 #[derive(Default)]
@@ -236,6 +282,49 @@ impl DomainCounts {
     }
 }
 
+/// Write every remaining combat-gap pattern (`POB2_COV_DUMP=path`) as TSV:
+/// `domain, kind, count, template, example, owner, remainder`.
+// @spec CAP-03#6.1
+fn dump_gaps(path: &str, domains: &[(&str, &DomainCounts)]) {
+    let mut out = String::new();
+    for (name, d) in domains {
+        for (tpl, (c, ex, ow)) in &d.unparsed_patterns {
+            out.push_str(&format!("{name}	U	{c}	{tpl}	{ex}	{ow}	
+"));
+        }
+        for (tpl, (c, ex, rem, ow)) in &d.partial_patterns {
+            out.push_str(&format!("{name}	P	{c}	{tpl}	{ex}	{ow}	{rem}
+"));
+        }
+    }
+    std::fs::write(path, out).expect("write coverage dump");
+}
+
+/// Scan every base item implicit and every affix mod line in the pack (all pools: `Item`,
+/// `Exclusive`, `Jewel`, `Flask`, `Charm`, `Corruption`, `Desecrated`, `IncursionLimb`).
+// @spec CAP-03#6.1, CAP-03#6.3
+fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
+    let items = pack.items();
+    let mut counts = DomainCounts::default();
+    for b in &items.bases {
+        if let Some(imp) = b.implicit {
+            let owner = format!("base:{}", pack.str(b.name));
+            let lines: Vec<String> = pack.str(imp).split('\n').map(|l| roll_ranges_midpoint(strip_pob_prefixes(l))).filter(|l| !l.is_empty()).collect();
+            for (line, st, ex, _) in parse_joined_lines(parser, &lines, 2) {
+                counts.record(&owner, &line, &st, ex.as_deref());
+            }
+        }
+    }
+    for a in &items.affixes {
+        let owner = format!("affix:{}:{}", pack.str(a.pool), pack.str(a.id));
+        let lines: Vec<String> = a.lines.iter().map(|s| roll_ranges_midpoint(strip_pob_prefixes(pack.str(*s)))).filter(|s| !s.is_empty()).collect();
+        for (line, st, ex, _) in parse_joined_lines(parser, &lines, 2) {
+            counts.record(&owner, &line, &st, ex.as_deref());
+        }
+    }
+    counts
+}
+
 /// Run the full pack scan with `parser`, returning `(tree, uniques, runes)` counts.
 // @spec CAP-03#6.1, CAP-03#6.3
 fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCounts, DomainCounts, DomainCounts) {
@@ -310,6 +399,8 @@ fn phase10_pack_wide_coverage_audit() {
 
     let (base_tree, base_uniques, base_runes) = scan_pack_domains(pack, &base_parser);
     let (ext_tree, ext_uniques, ext_runes) = scan_pack_domains(pack, &ext_parser);
+    let base_bases = scan_base_items(pack, &base_parser);
+    let ext_bases = scan_base_items(pack, &ext_parser);
 
     // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed produces
     // identical mods in PoE2-Native extended mode!
@@ -383,6 +474,20 @@ fn phase10_pack_wide_coverage_audit() {
         ext_runes.parsed as isize - base_runes.parsed as isize,
         base_runes.combat_gap as isize - ext_runes.combat_gap as isize,
     );
+    eprintln!(
+        "BASES+AFFIXES:       base parsed={}/{} ({:.2}%, combat_gap={}, non_combat={})  ->  ext parsed={}/{} ({:.2}%, combat_gap={})  [delta: +{} parsed, -{} combat_gap]",
+        base_bases.parsed,
+        base_bases.total,
+        100.0 * base_bases.parsed as f64 / base_bases.total as f64,
+        base_bases.combat_gap,
+        base_bases.non_combat_gap,
+        ext_bases.parsed,
+        ext_bases.total,
+        100.0 * ext_bases.parsed as f64 / ext_bases.total as f64,
+        ext_bases.combat_gap,
+        ext_bases.parsed as isize - base_bases.parsed as isize,
+        base_bases.combat_gap as isize - ext_bases.combat_gap as isize,
+    );
     eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} newly_parsed_in_ext={mc_newly_parsed}");
     // Full skill & hook inventory across all pack hooks and active/support skills.
     let mut hooks_by_kind: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -435,13 +540,37 @@ fn phase10_pack_wide_coverage_audit() {
         eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
     }
 
-    // Regression gates locking in 100% Track 1 coverage blitz
+    if let Ok(path) = std::env::var("POB2_COV_DUMP") {
+        dump_gaps(&path, &[("tree", &ext_tree), ("unique", &ext_uniques), ("rune", &ext_runes), ("base", &ext_bases)]);
+        let mut raw = String::new();
+        for u in &pack.items().uniques {
+            for l in &u.lines {
+                raw.push_str(&format!("unique:{}\t{}\n", pack.str(u.name), pack.str(*l).replace('\n', " | ")));
+            }
+        }
+        for r in &pack.items().runes {
+            for l in r.lines.iter().chain(r.bonded_lines.iter()) {
+                raw.push_str(&format!("rune:{}:{}\t{}\n", pack.str(r.name), pack.str(r.slot), pack.str(*l).replace('\n', " | ")));
+            }
+        }
+        std::fs::write(format!("{path}.raw"), raw).expect("write raw item dump");
+    }
+
+    eprintln!(
+        "FULL-CATALOG GAPS:   passive_combat_gaps={} unique_combat_gaps={} rune_combat_gaps={} base_item_combat_gaps={}",
+        ext_tree.combat_gap, ext_uniques.combat_gap, ext_runes.combat_gap, ext_bases.combat_gap
+    );
+
+    // Regression gates locking in 100% pack-wide Phase 10 coverage blitz
     assert_eq!(ext_tree.combat_gap, 0, "100.00% combat coverage across all 4,914 passive tree nodes (0 combat gaps)");
     assert_eq!(ext_tree.parsed, ext_tree.total, "every passive tree stat line parsed cleanly in PoE2-native mode");
-    assert!(ext_uniques.combat_gap + 50 <= base_uniques.combat_gap, "expected >=50 unique combat lines burned down");
-    assert!(ext_runes.combat_gap + 35 <= base_runes.combat_gap, "expected >=35 rune/core/idol combat lines burned down");
+    assert_eq!(ext_uniques.combat_gap, 0, "unique_combat_gaps must be 0 (every unique combat line parses)");
+    assert_eq!(ext_runes.combat_gap, 0, "rune_combat_gaps must be 0 (runes / soul cores / idols / abyssal eyes)");
+    assert_eq!(ext_bases.combat_gap, 0, "base_item_combat_gaps must be 0 (base implicits, flask / charm, all affix pools)");
     assert_eq!(pre_damage_impl, 16, "16/16 preDamageFunc hooks natively ported");
+    assert_eq!(effects_with_unimpl_hook, 0, "0 skill effects with unimplemented hooks");
     assert_eq!(UNMODELLED_FLAGS.len(), 3, "0 PoE2-active UNMODELLED_FLAGS remain (only 3 PoE1-only/party-only)");
+    assert_eq!(mc_parsed_identical, 7798, "ModCache 7,798/7,798 0 regressions");
 }
 
 // @spec CAP-06#4.1

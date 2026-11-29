@@ -26,6 +26,7 @@ pub fn try_parse(line: &str) -> Option<Vec<Mod>> {
         .or_else(|| parse_charges_combo_parry_recoup(s))
         .or_else(|| parse_unique_and_rune_combat(s))
         .or_else(|| crate::poe2_ext_tree::try_parse(s))
+        .or_else(|| crate::poe2_ext_items::try_parse(s))
 }
 
 // ----------------------------------------------------------------------------- parsing primitives
