@@ -1094,6 +1094,7 @@ pub fn translate_stats(cat: &SkillCatalog, set: &StatSet, stats: &StatTable, db:
             }
         }
     }
+    crate::mechanics::supports::combine_native(&mut out.mods);
     out
 }
 

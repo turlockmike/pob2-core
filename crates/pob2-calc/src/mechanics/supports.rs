@@ -5,17 +5,30 @@
 //! simulate (stacks, charge, direction).
 //!
 //! PoB2's own `statMap` always wins: this table is only consulted for stats without one.
-//! Registered in `docs/divergences.json` as `beyond_pob.native_support_stat_map` and
-//! `beyond_pob.distance_more_damage`.
+//! Supports whose effect needs several stats at once (extra instances × per-instance modifier)
+//! map to intermediate `NativePart:` values that [`combine_native`] folds once per stat set.
+//! Registered in `docs/divergences.json` as `beyond_pob.native_support_stat_map`,
+//! `beyond_pob.distance_more_damage`, `beyond_pob.sibling_skill_stats` and
+//! `beyond_pob.multi_instance_supports`.
 
-use pob2_mods::{Mod, ModFlags, ModKind, Tag, TagKind};
+use pob2_mods::{ListPayload, Lit, LitTable, Mod, ModFlags, ModKind, ModValue, Tag, TagKind};
 
 /// Cadence's maximum Measured Speed stacks at 0.5.5 (`support_measured_speed_max_stacks`).
 pub const CADENCE_MAX_STACKS: f64 = 6.0;
 /// Volt's maximum Static Charge at 0.5.5 (`support_static_charge_maximum_charge`).
 pub const VOLT_MAX_CHARGE: f64 = 30.0;
+/// Malady flag: base Bleed chance applies to Poison instead.
+pub const MALADY_BLEED_TO_POISON: &str = "BaseBleedChanceIsPoisonChance";
+/// Malady flag: base Poison chance applies to Bleeding instead.
+pub const MALADY_POISON_TO_BLEED: &str = "BasePoisonChanceIsBleedChance";
+/// Tectonic Slams: guaranteed additional Aftershocks per Slam.
+pub const AFTERSHOCK_COUNT: &str = "AdditionalAftershockCount";
+/// Tectonic Slams: MORE modifier on Aftershock hits only.
+pub const AFTERSHOCK_DAMAGE: &str = "AftershockDamage";
 /// Profanity II's corpse cap at 0.5.5 ("up to 10 Corpses").
 pub const PROFANITY_MAX_CORPSES: f64 = 10.0;
+/// Prefix of the intermediate BASE values [`combine_native`] folds into the final mods.
+pub const PART_PREFIX: &str = "NativePart:";
 
 /// One native entry: the stat id, the 0.5.5 gem(s) carrying it, and its mapping.
 pub struct NativeStat {
@@ -30,6 +43,29 @@ pub struct NativeStat {
 // @spec CAP-06#6.5
 fn damage_more(v: f64) -> Vec<Mod> {
     vec![Mod::num("Damage", ModKind::More, v)]
+}
+
+/// A stat the calculator recognises but deliberately does not model (cosmetic timing, totem
+/// life, area penalties on secondary instances): kept out of `unmapped_stat`.
+// @spec CAP-06#6.5
+pub(crate) fn acknowledged(_: f64) -> Vec<Mod> {
+    Vec::new()
+}
+
+/// An intermediate value for [`combine_native`].
+// @spec CAP-06#6.5
+fn part(name: &str, v: f64) -> Vec<Mod> {
+    vec![Mod::num(&format!("{PART_PREFIX}{name}"), ModKind::Base, v)]
+}
+
+/// A `skill(key, nil)` stat-map entry: the LIST `SkillData` mod `{key, value}` PoB2's `statMap`
+/// builds (collected by `skills.rs` into `skillData`).
+// @spec CAP-06#6.5
+pub fn skill_data(key: &str, value: f64) -> Mod {
+    let mut t = LitTable::new();
+    t.set("key", Lit::Str(key.to_string()));
+    t.set("value", Lit::Num(value));
+    Mod::new("SkillData", ModKind::List, ModValue::List(ListPayload::Custom(t)))
 }
 
 /// The native stat table, in gem order.
@@ -101,13 +137,21 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         gems: &["Alignment III"],
         map: |v| vec![Mod::num("ProjectileCount", ModKind::Base, v)],
     },
-    // Tectonic Slams 0.5.5: "Supported Slams have 15% less Attack speed" (the extra Aftershock's
-    // damage is not modelled).
+    // Tectonic Slams 0.5.5: "Supported Slams have 15% less Attack speed".
     NativeStat {
         stat: "support_dual_cascade_aftershocks_attack_speed_+%_final",
         gems: &["Tectonic Slams"],
         map: |v| vec![Mod::num("Speed", ModKind::More, v).with_flags(ModFlags::ATTACK)],
     },
+    // Tectonic Slams 0.5.5: "create simultaneous Aftershocks behind the Slam, but lowering
+    // Aftershock damage" — folded into `poe2_stats::slam_aftershocks`.
+    NativeStat { stat: "number_of_dual_cascade_aftershocks", gems: &["Tectonic Slams"], map: |v| vec![Mod::num(AFTERSHOCK_COUNT, ModKind::Base, v)] },
+    NativeStat {
+        stat: "aftershock_damage_+%_final_from_support_dual_cascade_aftershocks",
+        gems: &["Tectonic Slams"],
+        map: |v| vec![Mod::num(AFTERSHOCK_DAMAGE, ModKind::More, v)],
+    },
+    NativeStat { stat: "aftershock_area_of_effect_+%_final_from_support_dual_cascade_aftershocks", gems: &["Tectonic Slams"], map: acknowledged },
     // Fist of Kalguur 0.5.5: "Runic-boosted Attacks gain 20% of damage as extra Physical damage."
     NativeStat {
         stat: "runic_boosted_attack_damage_%_gained_as_physical",
@@ -121,12 +165,131 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         gems: &["Cirel's Cultivation"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::PerStat).with("stat", "TotemsSummoned").with("limit", 5.0))],
     },
+    // Chaos Bolt / Wither 0.5.5: both Wither enemies; the Withered duration stat was their only
+    // Wither stat and was unmapped (sibling bug). Enables PoB2's `CanWither`.
+    NativeStat { stat: "active_skill_withered_base_duration_ms", gems: &["Chaos Bolt", "Wither"], map: |_| vec![Mod::flag("Condition:CanWither")] },
+    // Hailstorm Rounds 0.5.5: bolts rain one hit per 0.2 s per target; PoB2 maps the Rain of
+    // Arrows sibling stat `rain_hit_delay_ms` to `skill("maxHitRatePerEnemy")`, div 1000.
+    NativeStat { stat: "rain_hit_delay_ms", gems: &["Hailstorm Rounds"], map: |v| vec![skill_data("maxHitRatePerEnemy", v / 1000.0)] },
+    NativeStat { stat: "siege_cascade_fall_time_ms", gems: &["Hailstorm Rounds"], map: acknowledged },
+    // Stampede 0.5.5: Jagged Ground lasts 6 s; Earthquake's sibling stat maps to
+    // `skill("duration")`, div 1000.
+    NativeStat { stat: "skill_jagged_ground_base_duration_ms", gems: &["Stampede"], map: |v| vec![skill_data("duration", v / 1000.0)] },
+    // Whirling Slash 0.5.5: the collapse nova gains +0.3 m radius per Whirlwind stage after the
+    // first (up to 2), like PoB2's `sandstorm_swipe_storm_radius_+_per_stage`.
+    NativeStat {
+        stat: "sandstorm_swipe_nova_radius_+_per_stage",
+        gems: &["Whirling Slash"],
+        map: |v| vec![Mod::num("AreaOfEffect", ModKind::Base, v).tag(Tag::new(TagKind::Multiplier).with("var", "WhirlwindStageAfterFirst").with("limit", 2.0))],
+    },
+    // Whirlwind Lance 0.5.5: the collapse nova has +0.3 m radius.
+    NativeStat { stat: "sandstorm_swipe_nova_radius_+", gems: &["Whirlwind Lance"], map: |v| vec![Mod::num("AreaOfEffect", ModKind::Base, v)] },
+    // Splinter Totem I/II 0.5.5: "causing that Totem to splinter into smaller versions of itself
+    // after it uses an Attack or Spell, with each Totem becoming less effective ... up to a
+    // maximum." Folded by `combine_native`.
+    NativeStat { stat: "support_splinter_totem_X_times", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterTimes", v) },
+    NativeStat { stat: "support_splinter_totem_damage_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterDamage", v) },
+    NativeStat { stat: "support_splinter_totem_skill_speed_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: |v| part("SplinterSpeed", v) },
+    NativeStat { stat: "support_splinter_totem_maximum_life_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
+    NativeStat { stat: "support_splinter_totem_area_of_effect_+%_final_each_splinter", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
+    NativeStat { stat: "support_splinter_totem_splinter_after_X_actions", gems: &["Splinter Totem I", "Splinter Totem II"], map: acknowledged },
+    // "preventing having more than one active Totem": the splinters are the only extra totems.
+    NativeStat { stat: "number_of_totems_allowed_is_1", gems: &["Splinter Totem I", "Splinter Totem II"], map: |_| vec![Mod::num("ActiveTotemLimit", ModKind::Override, 1.0)] },
+    // Branching Fissures I/II 0.5.5: "create additional secondary Fissures which branch off from
+    // the primary fissure, with lowered area of effect and Damage" (penalty on branches only).
+    NativeStat { stat: "number_of_branching_fissures", gems: &["Branching Fissures I", "Branching Fissures II"], map: |v| part("BranchCount", v) },
+    NativeStat { stat: "branching_fissure_damage_+%_final", gems: &["Branching Fissures I", "Branching Fissures II"], map: |v| part("BranchDamage", v) },
+    NativeStat { stat: "branching_fissure_area_of_effect_+%_final", gems: &["Branching Fissures I", "Branching Fissures II"], map: acknowledged },
+    // Echoing Cry 0.5.5: "Supported Skills Echo twice ... but are less effective" — the original
+    // cast and both echoes take the damage penalty: (1 + X) × (1 + d).
+    NativeStat { stat: "base_warcry_echo_X_times", gems: &["Echoing Cry"], map: |v| vec![Mod::num("DPS", ModKind::More, v * 100.0)] },
+    NativeStat { stat: "support_echoing_cry_damage_+%_final", gems: &["Echoing Cry"], map: damage_more },
+    NativeStat { stat: "support_echoing_cry_area_of_effect_+%_final", gems: &["Echoing Cry"], map: acknowledged },
+    NativeStat { stat: "support_echoing_cry_warcry_monster_power_+%_final", gems: &["Echoing Cry"], map: acknowledged },
+    NativeStat { stat: "warcry_echo_area_of_effect_+%_final_per_repeat", gems: &["Echoing Cry"], map: acknowledged },
+    NativeStat { stat: "warcry_echo_delay_ms_from_support", gems: &["Echoing Cry"], map: acknowledged },
+    // Fluke / Ixchel's Torment 0.5.5: "Damage[, Area of Effect, and Projectile Speed] randomly
+    // raised or lowered when Triggered" — modelled at the 50/50 expectation.
+    NativeStat { stat: "support_randomise_higher_damage_+%_final", gems: &["Fluke", "Ixchel's Torment"], map: |v| part("RandomDamage", v) },
+    NativeStat { stat: "support_randomise_lower_damage_+%_final", gems: &["Fluke", "Ixchel's Torment"], map: |v| part("RandomDamage", v) },
+    NativeStat { stat: "support_randomise_higher_aoe_+%_final", gems: &["Ixchel's Torment"], map: |v| part("RandomArea", v) },
+    NativeStat { stat: "support_randomise_lower_aoe_+%_final", gems: &["Ixchel's Torment"], map: |v| part("RandomArea", v) },
+    NativeStat { stat: "support_randomise_higher_projectile_speed_+%_final", gems: &["Ixchel's Torment"], map: |v| part("RandomProjectileSpeed", v) },
+    NativeStat { stat: "support_randomise_lower_projectile_speed_+%_final", gems: &["Ixchel's Torment"], map: |v| part("RandomProjectileSpeed", v) },
+    NativeStat { stat: "support_randomise_higher_recover_%_cost_on_use", gems: &["Fluke", "Ixchel's Torment"], map: acknowledged },
+    NativeStat { stat: "support_randomise_lower_recover_%_cost_on_use", gems: &["Fluke", "Ixchel's Torment"], map: acknowledged },
+    // Spectral Volley 0.5.5: "deal lower damage initially, but generate Spectral Projectiles,
+    // which deal more damage when they fire" — each projectile hits once at (1+i) and once more
+    // as a Spectral Projectile at (1+f).
+    NativeStat { stat: "support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles", gems: &["Spectral Volley"], map: |v| part("SpectralInitial", v) },
+    NativeStat { stat: "support_spectral_arrows_damage_+%_final_with_spectral_projectiles", gems: &["Spectral Volley"], map: |v| part("SpectralFired", v) },
+    NativeStat { stat: "support_spectral_arrows_base_duration_ms", gems: &["Spectral Volley"], map: acknowledged },
+    NativeStat { stat: "support_spectral_arrows_delay_between_projectiles_ms", gems: &["Spectral Volley"], map: acknowledged },
+    NativeStat { stat: "support_spectral_arrows_maximum_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
+    NativeStat { stat: "skill_has_spectral_arrows", gems: &["Spectral Volley"], map: acknowledged },
+    // Malady 0.5.5: "causing base chance to inflict Bleeding with Supported Skills to instead
+    // apply to base chance to Poison, and causing base chance to Poison to instead apply to
+    // Bleeding" — swapped in `ailments.rs`.
+    NativeStat { stat: "base_bleed_chance_is_poison_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_BLEED_TO_POISON)] },
+    NativeStat { stat: "base_poison_chance_is_bleed_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_POISON_TO_BLEED)] },
 ];
 
 /// The native mapping of `stat` at `value`, when PoB2 has none.
 // @spec CAP-06#6.5
 pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
-    NATIVE_STATS.iter().find(|n| n.stat == stat).map(|n| (n.map)(value))
+    super::native_stat_mods(stat, value)
+}
+
+/// Folds one stat set's intermediate [`PART_PREFIX`] values into final mods, so supports whose
+/// effect depends on several stats scale by both the extra instances and the per-instance
+/// modifier (never a bare penalty):
+///
+/// - Splinter Totem: splinter generation `k = 1..X` deals `((1+d)(1+s))^k` of the original
+///   totem (one splinter per generation, assumed) ⇒ `DPS` MORE `Σ ((1+d)(1+s))^k`;
+/// - Branching Fissures: `n` branches at `(1+d)` each ⇒ `DPS` MORE `n (1+d)`;
+/// - Fluke / Ixchel's: the 50/50 mean of raised and lowered `Damage` / `AreaOfEffect` /
+///   `ProjectileSpeed` MORE;
+/// - Spectral Volley: each projectile hits at `(1+i)` and again as a Spectral Projectile at
+///   `(1+f)`; per-hit `Damage` MORE is the stronger hit (it carries the highest-only ailments)
+///   and `DPS` MORE scales the hit rate so hit DPS is `(1+i) + (1+f)`.
+// @spec CAP-06#6.5
+pub fn combine_native(mods: &mut Vec<Mod>) {
+    if !mods.iter().any(|m| m.name.starts_with(PART_PREFIX)) {
+        return;
+    }
+    let mut parts = std::collections::BTreeMap::<String, (f64, usize)>::new();
+    mods.retain(|m| match m.name.strip_prefix(PART_PREFIX) {
+        Some(k) => {
+            let e = parts.entry(k.to_string()).or_default();
+            e.0 += m.number().unwrap_or(0.0);
+            e.1 += 1;
+            false
+        }
+        None => true,
+    });
+    let get = |k: &str| parts.get(k).map(|e| e.0);
+    let mean = |k: &str| parts.get(k).map(|e| e.0 / e.1.max(1) as f64);
+    if let Some(x) = get("SplinterTimes") {
+        let per = ((1.0 + get("SplinterDamage").unwrap_or(0.0) / 100.0) * (1.0 + get("SplinterSpeed").unwrap_or(0.0) / 100.0)).max(0.0);
+        let extra: f64 = (1..=x.max(0.0) as i32).map(|k| per.powi(k)).sum();
+        mods.push(Mod::num("DPS", ModKind::More, extra * 100.0));
+    }
+    if let Some(n) = get("BranchCount") {
+        let per = (1.0 + get("BranchDamage").unwrap_or(0.0) / 100.0).max(0.0);
+        mods.push(Mod::num("DPS", ModKind::More, n.max(0.0) * per * 100.0));
+    }
+    for (k, name) in [("RandomDamage", "Damage"), ("RandomArea", "AreaOfEffect"), ("RandomProjectileSpeed", "ProjectileSpeed")] {
+        if let Some(v) = mean(k) {
+            mods.push(Mod::num(name, ModKind::More, v));
+        }
+    }
+    if let Some(i) = get("SpectralInitial") {
+        let f = get("SpectralFired").unwrap_or(0.0);
+        let strongest = i.max(f);
+        let both = (1.0 + i / 100.0).max(0.0) + (1.0 + f / 100.0).max(0.0);
+        mods.push(Mod::num("Damage", ModKind::More, strongest));
+        mods.push(Mod::num("DPS", ModKind::More, (both / (1.0 + strongest / 100.0).max(0.01) - 1.0) * 100.0));
+    }
 }
 
 #[cfg(test)]
@@ -140,10 +303,50 @@ mod tests {
         for n in NATIVE_STATS {
             assert!(seen.insert(n.stat), "duplicate native stat {}", n.stat);
             assert!(!n.gems.is_empty());
-            assert!(!(n.map)(10.0).is_empty());
         }
         assert!(native_stat_mods("not_a_stat", 1.0).is_none());
         let cadence = native_stat_mods("support_measured_speed_attack_speed_+%_final_per_stack", 8.0).unwrap();
         assert_eq!(&*cadence[0].name, "Speed");
+    }
+
+    // @spec CAP-06#6.5
+    fn total(mods: &[Mod], name: &str) -> f64 {
+        mods.iter().filter(|m| &*m.name == name).map(|m| 1.0 + m.number().unwrap_or(0.0) / 100.0).product()
+    }
+
+    // @spec CAP-06#6.5
+    fn translate(stats: &[(&str, f64)]) -> Vec<Mod> {
+        let mut mods: Vec<Mod> = stats.iter().flat_map(|(s, v)| native_stat_mods(s, *v).unwrap()).collect();
+        combine_native(&mut mods);
+        assert!(mods.iter().all(|m| !m.name.starts_with(PART_PREFIX)));
+        mods
+    }
+
+    // @spec CAP-06#6.5
+    #[test]
+    fn multi_instance_supports_scale_by_instances_and_per_hit_modifier() {
+        let splinter = translate(&[("support_splinter_totem_X_times", 2.0), ("support_splinter_totem_damage_+%_final_each_splinter", -20.0), ("support_splinter_totem_skill_speed_+%_final_each_splinter", -10.0)]);
+        assert!((total(&splinter, "DPS") - (1.0 + 0.72 + 0.72 * 0.72)).abs() < 1e-9);
+        let branch = translate(&[("number_of_branching_fissures", 2.0), ("branching_fissure_damage_+%_final", -40.0)]);
+        assert!((total(&branch, "DPS") - 2.2).abs() < 1e-9);
+        let echo = translate(&[("base_warcry_echo_X_times", 2.0), ("support_echoing_cry_damage_+%_final", -40.0)]);
+        assert!((total(&echo, "DPS") * total(&echo, "Damage") - 1.8).abs() < 1e-9);
+        let fluke = translate(&[("support_randomise_higher_damage_+%_final", 60.0), ("support_randomise_lower_damage_+%_final", -40.0)]);
+        assert!((total(&fluke, "Damage") - 1.1).abs() < 1e-9);
+        let volley = translate(&[("support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles", -60.0), ("support_spectral_arrows_damage_+%_final_with_spectral_projectiles", 20.0)]);
+        assert!((total(&volley, "Damage") - 1.2).abs() < 1e-9, "per-hit: the stronger Spectral hit");
+        assert!((total(&volley, "Damage") * total(&volley, "DPS") - 1.6).abs() < 1e-9, "both hits");
+        for m in [&splinter, &branch, &echo, &fluke, &volley] {
+            assert!(total(m, "DPS") * total(m, "Damage") > 1.0, "never a bare penalty");
+        }
+    }
+
+    // @spec CAP-06#6.5
+    #[test]
+    fn skill_data_mods_carry_key_and_value() {
+        let m = skill_data("duration", 6.0);
+        let ModValue::List(ListPayload::Custom(t)) = &m.value else { panic!("not a SkillData payload") };
+        assert_eq!(t.get("key").and_then(Lit::as_str), Some("duration"));
+        assert_eq!(t.get("value").and_then(Lit::as_f64), Some(6.0));
     }
 }

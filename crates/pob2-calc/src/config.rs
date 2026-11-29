@@ -716,7 +716,7 @@ impl ConfigContext {
         }
         if let Some(set) = set {
             for (var, v) in &set.inputs {
-                if schema.option(var).is_none() && !set.unresolved_vars.contains(var) && var != "customMods" {
+                if schema.option(var).is_none() && !set.unresolved_vars.contains(var) && var != "customMods" && !crate::mechanics::is_native_config_var(var) {
                     cx.diagnostics.push(Diagnostic::warning("config.unknown_option", CAP10, var, "config var not in the pack config schema; retained, no effect"));
                 }
                 cx.input.insert(var.clone(), v.clone());
@@ -749,7 +749,7 @@ impl ConfigContext {
             match v {
                 Some(v) => {
                     // `customMods` is not a schema option but is applied (`custom_mods_text`).
-                    if schema.option(var).is_none() && var != "customMods" {
+                    if schema.option(var).is_none() && var != "customMods" && !crate::mechanics::is_native_config_var(var) {
                         cx.diagnostics.push(Diagnostic::warning("config.unknown_option", CAP10, var, "override var not in the pack config schema; no effect"));
                     }
                     cx.input.insert(var.clone(), v.clone());

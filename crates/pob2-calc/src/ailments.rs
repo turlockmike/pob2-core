@@ -323,6 +323,10 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
     if ailment == "Ignite" && off.eflag(None, &["Condition:IgniteAggravated"]) {
         magnitude *= 2.0;
     }
+    if ailment == "Bleed" {
+        // Phase 11: chance to Aggravate Bleeding, read on the hit (mechanics::poe2_stats).
+        magnitude *= crate::mechanics::poe2_stats::bleed_aggravation(off, &cfg);
+    }
     off.o[0].set(&format!("{ailment}MagnitudeEffect"), magnitude);
     let percent_base = off.misc(&format!("{ailment}PercentBase")) * magnitude;
     let _base_min = calc_ailment_damage(off, pc, ailment, ailment_crit, hmin, 0.0) * percent_base;
@@ -452,7 +456,18 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
             let mut c = cfg.clone();
             c.skill_cond.insert("CriticalStrike".into(), crit);
             let n = format!("{a}Chance");
-            let base = off.sum(ModKind::Base, &c, &[&n, "AilmentChance"]) + off.esum(ModKind::Base, None, &[&format!("Self{a}Chance")]);
+            let mut base = off.sum(ModKind::Base, &c, &[&n, "AilmentChance"]) + off.esum(ModKind::Base, None, &[&format!("Self{a}Chance")]);
+            // Phase 11: Malady swaps the base Bleed / Poison chances (mechanics::supports).
+            {
+                use crate::mechanics::supports::{MALADY_BLEED_TO_POISON as B2P, MALADY_POISON_TO_BLEED as P2B};
+                let (give, take, other) = if a == "Bleed" { (B2P, P2B, "PoisonChance") } else { (P2B, B2P, "BleedChance") };
+                if off.flag_q(&c, &[give]) {
+                    base -= off.sum(ModKind::Base, &c, &[&n]);
+                }
+                if off.flag_q(&c, &[take]) {
+                    base += off.sum(ModKind::Base, &c, &[other]);
+                }
+            }
             let inc = off.sum(ModKind::Inc, &c, &[&n, "AilmentChance"]);
             let more = off.more(&c, &[&n, "AilmentChance"]);
             let chance = f64::min(100.0, off.override_q(&c, &[&n]).unwrap_or(base * (1.0 + inc / 100.0) * more));
