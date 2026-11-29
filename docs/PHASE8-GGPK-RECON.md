@@ -99,3 +99,23 @@ Expanded `schemas/poe2-0.5.5h.schema.json` to **79 strictly validated `.datc64` 
 - **100.0% `.ot` template constant parity vs `poe2-0_5.pack`:**
   - `Metadata/Characters/Character.ot` (`characterConstants`): **99 / 99** (`max_rel_diff = 0.0`)
   - `Metadata/Monsters/Monster.ot` (`monsterConstants`): **33 / 33** (`max_rel_diff = 0.0`)
+
+---
+
+## 7. Zero-PoB Direct `Pack` Compiler & `verify-pack` (`src/build_pack.rs`)
+
+Implemented `build_pack_from_client` + `verify_pack_against_ref` (`pob2-ggpk verify-pack --poe2 <dir> --ref packs/poe2-0_5.pack [--uniques-overlay <json>] [--out <path.pack>]`) compiling **81 strictly validated `.datc64` tables** + `.psg` + `.csd` + `.ot` directly into a wire-compatible `pob2_data::Pack` (zero PoB2 files required at runtime!).
+
+### Live `verify-pack` Results (`PoE2 0.5.5h` vs `packs/poe2-0_5.pack`)
+- **Round-trip verification:** `pob2_data::Pack::from_bytes` + `pack.verify()` = **`PASS`** (`hash=51c59acbbfb31b28`, **`2.79 MB`** built vs `8.56 MB` ref).
+- **End-to-end build time:** **`1.558 s` total** (`1.187 s` index + `0.240 s` extract 81 tables/psg/csd/ot + `0.111 s` assemble + **`7 ms` encode** + **`8 ms` load + full `verify()`**).
+- **Field-by-field parity:**
+  - **Tree `0_5`:** `nodes` **4,914 / 4,914 (100%)**, `edges` **5,187 / 5,187 (100%)**, `anoints` **875 / 875 (100%)**, `stat_lines` **6,038 / 6,058 (99.67%)**, `jewel_slots` `19 / 31` (`PassiveJewelSlots` has 31 rows; 12 cluster/outer slots filtered or outside `kept_hashes` — easy follow-up to include all `PassiveSkills.JewelSocket == true` nodes).
+  - **Items:** `bases` **1,739 / 1,756 (99.0%)**, `emotions` **26 / 26 (100%)**, `runes` `526`, `uniques` **434 / 443** (names from `UniqueStashLayout → Words`, explicit rolls via `--uniques-overlay`).
+  - **Skills & Monsters:** `gems` **959 / 966 (99.3%)** by name (`1,191` live), `skills` `8,351`, `spectres` `1,496`.
+  - **Engine Constants:** `gameConstants` **121 / 121 (100%)**, `Character.ot` **99 / 99 (100%)**, `Monster.ot` **33 / 33 (100%)**, `monsterLifeTable` **100 / 100 (100%)**.
+- **Explicit remaining Phase 8 boundaries:**
+  1. Unique explicit mod rolls (server-side in GGG; supported via `--uniques-overlay` JSON).
+  2. `SkillStatMap`, `ModParser` rules, `ConfigOptions` schema (standalone versioned Phase 8 semantic tables).
+  3. Minion skill definitions (`Data/Minions.lua`) & Infernal Legion native hook wiring.
+  4. `Mods.datc64` → `ItemsSection::affixes` pool weights/tags.

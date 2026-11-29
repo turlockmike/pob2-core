@@ -2,6 +2,7 @@
 //! schema-validated `.datc64` decoder, `.psg` passive graph parser, `.csd` stat description
 //! renderer, `.it`/`.ot` template reader, Slice #1–#5 decoders, and `poe2-0_5.pack` diff tool.
 
+pub mod build_pack;
 pub mod bundle;
 pub mod csd;
 pub mod datc64;

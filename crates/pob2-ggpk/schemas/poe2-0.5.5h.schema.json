@@ -2873,6 +2873,25 @@
         }
       ]
     },
+    "ItemSpirit": {
+      "path": "data/balance/itemspirit.datc64",
+      "row_size": 20,
+      "columns": [
+        {
+          "name": "BaseItemType",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Value",
+          "offset": 16,
+          "kind": "Int",
+          "list": false
+        }
+      ]
+    },
     "LiquidEmotionOutcomes": {
       "path": "data/balance/liquidemotionoutcomes.datc64",
       "row_size": 152,
@@ -5540,6 +5559,52 @@
           "offset": 8,
           "kind": "String",
           "list": false
+        }
+      ]
+    },
+    "SupportGems": {
+      "path": "data/balance/supportgems.datc64",
+      "row_size": 94,
+      "columns": [
+        {
+          "name": "SkillGem",
+          "offset": 0,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SkillGems"
+        },
+        {
+          "name": "DDS",
+          "offset": 20,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "Family",
+          "offset": 28,
+          "kind": "Key",
+          "list": true,
+          "ref_to": "SupportGemFamily"
+        },
+        {
+          "name": "Lineage",
+          "offset": 44,
+          "kind": "Bool",
+          "list": false
+        },
+        {
+          "name": "FlavourText",
+          "offset": 45,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "FlavourText"
+        },
+        {
+          "name": "SocketVisual",
+          "offset": 77,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "SupportGemSocketedVisualIdentity"
         }
       ]
     },

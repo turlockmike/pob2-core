@@ -2,6 +2,7 @@
 //! run Slice #1–#5 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
 
 use pob2_data::Pack;
+use pob2_ggpk::build_pack::{build_pack_from_client, verify_pack_against_ref};
 use pob2_ggpk::bundle::BundleIndex;
 use pob2_ggpk::csd::{CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
@@ -24,9 +25,12 @@ use std::time::Instant;
 
 #[derive(Debug, Default)]
 struct CliArgs {
+    verify_pack: bool,
     poe2_path: PathBuf,
     schema_path: PathBuf,
     pack_path: PathBuf,
+    uniques_overlay: Option<PathBuf>,
+    pack_out: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
     report_out: Option<PathBuf>,
     audit_schema: bool,
@@ -44,9 +48,12 @@ struct ExtendedReport {
 // @spec CAP-01#4, CAP-01#5
 fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> {
     let mut a = CliArgs {
+        verify_pack: false,
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
         schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
+        uniques_overlay: None,
+        pack_out: None,
         gem_map_out: None,
         report_out: None,
         audit_schema: false,
@@ -54,9 +61,14 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
     let mut it = argv.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "verify-pack" => a.verify_pack = true,
             "--poe2" => a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into(),
             "--schema" => a.schema_path = it.next().ok_or("--schema requires a path")?.into(),
-            "--pack" => a.pack_path = it.next().ok_or("--pack requires a path")?.into(),
+            "--pack" | "--ref" => a.pack_path = it.next().ok_or("--ref requires a path")?.into(),
+            "--uniques-overlay" => {
+                a.uniques_overlay = Some(it.next().ok_or("--uniques-overlay requires a path")?.into())
+            }
+            "--out" => a.pack_out = Some(it.next().ok_or("--out requires a path")?.into()),
             "--gem-map-out" => {
                 a.gem_map_out = Some(it.next().ok_or("--gem-map-out requires a path")?.into())
             }
@@ -165,9 +177,98 @@ fn run_csd_passive_parity(
     })
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10, CAP-01#12.1, CAP-01#12.2
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
+    if args.verify_pack {
+        let built = build_pack_from_client(
+            &args.poe2_path,
+            &args.schema_path,
+            args.uniques_overlay.as_deref(),
+        )?;
+        if let Some(outp) = &args.pack_out {
+            fs::write(outp, &built.pack_bytes)?;
+            println!("wrote zero-PoB pack -> {} ({} bytes)", outp.display(), built.pack_bytes.len());
+        }
+        let rep = verify_pack_against_ref(&built, &args.pack_path)?;
+        println!(
+            "=== pob2-ggpk verify-pack (zero-PoB 0.5.5h -> pob2_data::Pack::from_bytes + verify()) ==="
+        );
+        println!(
+            "  Pack bytes: {:.2} MB (built={} vs ref={:.2} MB) | verify_ok={} | hash={}",
+            rep.built_pack_bytes as f64 / 1_048_576.0,
+            rep.built_pack_bytes,
+            rep.ref_pack_bytes as f64 / 1_048_576.0,
+            rep.verify_ok,
+            &rep.built_pack_hash[..16]
+        );
+        println!(
+            "  Timing: total={:.3}s (index={:.3}s, extract={:.3}s, assemble={:.3}s, encode={:.3}s, verify={:.3}s)",
+            rep.timing.total_s,
+            rep.timing.index_s,
+            rep.timing.extract_s,
+            rep.timing.assemble_s,
+            rep.timing.encode_s,
+            rep.timing.verify_s
+        );
+        println!(
+            "  Tree 0_5: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} stat_lines={}/{}",
+            rep.tree_nodes_overlap,
+            rep.tree_nodes_ref,
+            rep.tree_nodes_built,
+            rep.tree_edges_overlap,
+            rep.tree_edges_ref,
+            rep.tree_anoint_recipes_built,
+            rep.tree_anoint_recipes_ref,
+            rep.tree_jewel_slots_built,
+            rep.tree_jewel_slots_ref,
+            rep.tree_node_stats_exact_lines,
+            rep.tree_node_stats_ref_lines
+        );
+        println!(
+            "  Items: bases={}/{} (built={}) runes={}/{} emotions={}/{} uniques={}/{} (built={})",
+            rep.bases_overlap,
+            rep.bases_ref,
+            rep.bases_built,
+            rep.runes_built,
+            rep.runes_ref,
+            rep.emotions_built,
+            rep.emotions_ref,
+            rep.uniques_overlap,
+            rep.uniques_ref,
+            rep.uniques_built
+        );
+        println!(
+            "  Skills & Monsters: gems_name={}/{} (built={}) skills={}/{} spectres={}/{}",
+            rep.gems_name_overlap,
+            rep.gems_ref,
+            rep.gems_built,
+            rep.skills_built,
+            rep.skills_ref,
+            rep.spectres_built,
+            rep.spectres_ref
+        );
+        println!(
+            "  Constants: gameConstants={}/{} Character.ot={}/{} Monster.ot={}/{} monsterLife={}/{}",
+            rep.constants_game_exact,
+            rep.constants_game_ref,
+            rep.constants_char_ot_exact,
+            rep.constants_char_ot_ref,
+            rep.constants_monster_ot_exact,
+            rep.constants_monster_ot_ref,
+            rep.constants_monster_life_exact,
+            rep.constants_monster_life_ref
+        );
+        println!("  Remaining gaps ({}):", rep.remaining_gaps.len());
+        for g in &rep.remaining_gaps {
+            println!("    - {g}");
+        }
+        if let Some(p) = &args.report_out {
+            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+            println!("wrote verify-pack report -> {}", p.display());
+        }
+        return Ok(());
+    }
     let schema = SchemaFile::load(&args.schema_path)?;
 
     let t0 = Instant::now();
@@ -453,12 +554,26 @@ mod tests {
     #[test]
     fn parses_cli_flags() {
         let a = parse_cli(
-            ["--poe2", "D:/PoE2", "--gem-map-out", "map.json", "--audit-schema"]
-                .into_iter()
-                .map(String::from),
+            [
+                "verify-pack",
+                "--poe2",
+                "D:/PoE2",
+                "--ref",
+                "ref.pack",
+                "--out",
+                "out.pack",
+                "--gem-map-out",
+                "map.json",
+                "--audit-schema",
+            ]
+            .into_iter()
+            .map(String::from),
         )
         .expect("parse");
+        assert!(a.verify_pack);
         assert_eq!(a.poe2_path, PathBuf::from("D:/PoE2"));
+        assert_eq!(a.pack_path, PathBuf::from("ref.pack"));
+        assert_eq!(a.pack_out, Some(PathBuf::from("out.pack")));
         assert_eq!(a.gem_map_out, Some(PathBuf::from("map.json")));
         assert!(a.audit_schema);
         assert!(parse_cli(["--nope".to_string()]).is_err());
