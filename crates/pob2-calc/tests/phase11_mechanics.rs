@@ -591,10 +591,14 @@ fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_po
     let tg = |ov| eval("Ranger", &[skill(TOXIC_GROWTH, &[], "")], &[(BOW, "Weapon 1")], STR, ov);
     let t = ratio(&tg(cfg(&[("multiplierStoredPoisonPercent", num(100.0))])), &tg(ConfigOverrides::default()), "AverageDamage");
     println!("toxic growth full x{t}");
-    // The 300% more is applied in full at 100% stored Poison. The measured ratio is above x4 (x5.54)
-    // because something else in the Toxic Growth evaluation also grows with stored Poison; not yet
-    // explained, see the batch 3 caveats.
-    assert!(t >= 4.0 - 1e-9, "at least the full 300% more burst damage, got x{t}");
+    let ctl = eval("Ranger", &[skill(TOXIC_GROWTH, &[], "")], &[(BOW, "Weapon 1")], &format!("{STR}
+300% more Damage"), ConfigOverrides::default());
+    let c = ratio(&ctl, &tg(ConfigOverrides::default()), "AverageDamage");
+    println!("toxic growth control (custom 300% more) x{c}");
+    // Control: the same skill with a custom "300% more Damage" line gives the identical ratio, so
+    // the stored-Poison mapping applies exactly 300% more once; the ratio is above x4 because
+    // Toxic Growth's AverageDamage is not linear in a generic Damage MORE (same for the control).
+    assert!((t - c).abs() < 1e-9, "100% stored Poison == custom 300% more, got x{t} vs x{c}");
     let half = ratio(&tg(cfg(&[("multiplierStoredPoisonPercent", num(50.0))])), &tg(ConfigOverrides::default()), "AverageDamage");
     assert!(half >= 2.5 - 1e-9 && half < t, "monotonic in stored Poison, got x{half}");
 }

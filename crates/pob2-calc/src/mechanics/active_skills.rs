@@ -97,6 +97,9 @@ pub const STATS: &[NativeStat] = &[
     },
     NativeStat { stat: "volcano_maximum_number_of_stages", gems: &["Volcano"], map: |v| vec![skill_data("volcanoMaxStages", v)] },
     // Spell Totem 0.5.5: "Socketed Skills deal 10% more damage per Power Charge Consumed".
+    // KNOWN GAP: the 0.5 pack puts this stat on the totem skill (`SummonMetaTotemSpellTotemPlayer`),
+    // not on its support half, so the mod lands on a skill that deals no damage and does not yet
+    // reach the socketed Spells (no numeric effect today; needs cross-skill propagation).
     NativeStat {
         stat: "spell_totem_damage_+%_final_per_power_charge_consumed",
         gems: &["Spell Totem"],
@@ -150,7 +153,15 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 /// Only set when non-zero / present, so other builds are unchanged.
 // @spec CAP-06#6.5
 pub fn pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
-    let pierced = off.sum(ModKind::Base, scfg, &["PiercedCount"]);
+    // PoB2 CalcOffence: `PiercedCount = min(PierceCount, Sum PiercedCount)`, 0 if CannotPierce.
+    let pierce_count = if off.flag_q(scfg, &["CannotPierce"]) {
+        0.0
+    } else if off.flag_q(scfg, &["PierceAllTargets"]) {
+        100.0
+    } else {
+        off.sum(ModKind::Base, scfg, &["PierceCount"]) + off.sum(ModKind::Base, scfg, &["PierceChance"]) / 100.0
+    };
+    let pierced = off.sum(ModKind::Base, scfg, &["PiercedCount"]).min(pierce_count);
     if pierced > 0.0 {
         off.o[0].set("PiercedCount", pierced);
         off.skill.skill_mod_db.set_stat("PiercedCount", pierced);
