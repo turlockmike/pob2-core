@@ -1,0 +1,287 @@
+//! Phase 10 combo/optimize, pack search, nodepower/anoint/support sweeps, and upgrade sweep commands.
+
+use std::time::Instant;
+
+use pob2_sdk::*;
+use serde_json::{json, Value};
+
+use super::args::Args;
+use super::inspect::{node_ref, strip_identity, summary_params};
+use super::io_cmd::engine_for;
+use super::{bad_input, emit_result, read_build, usage};
+
+/// `combo` / `optimize` params of the command flags.
+// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
+pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
+    let sp = summary_params(args);
+    let mut v = json!({});
+    for (k, x) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+        if let Some(x) = x {
+            v[k] = x;
+        }
+    }
+    if let Some(c) = sp.config.clone() {
+        v["config"] = json!(c);
+    }
+    if let Some(f) = args.fulldps.as_deref().map(str::trim).filter(|f| *f != "saved") {
+        v["fulldps_groups"] = sp.fulldps.clone().unwrap_or_else(|| json!(f));
+    }
+    if method == "combo" {
+        if let Some(path) = &args.apl {
+            v["apl"] = json!(std::fs::read_to_string(path).map_err(|e| format!("--apl {}: {e}", path.display()))?);
+        }
+        if let Some(w) = args.window {
+            v["window"] = json!(w);
+        }
+    } else {
+        let kind = args.kind.as_deref().filter(|k| OPTIMIZE_KINDS.contains(k)).ok_or("optimize needs --kind links|respec")?;
+        v["kind"] = json!(kind);
+        if let Some(g) = args.group {
+            v["group"] = json!(g);
+        }
+        if let Some(k) = args.points {
+            v["points"] = json!(k);
+        }
+        if let Some(s) = args.stats.first() {
+            v["stat"] = json!(s);
+        }
+        if args.no_gate {
+            v["gate"] = json!(false);
+        }
+    }
+    Ok(v)
+}
+
+/// `pob2 combo BUILD …` / `pob2 optimize BUILD …` on a one-shot engine.
+// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
+pub(super) fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage(&format!("{method} needs exactly one BUILD")) };
+    let params = match phase10_params(method, args) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut v = engine.call(method, params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 search [BUILD] QUERY`: CAP-11 §8 search of the pack (BUILD annotates node hits).
+// @spec CAP-11#6.2, CAP-11#8
+pub(super) fn search_cmd(args: &Args, started: Instant) -> i32 {
+    let (build, query) = match args.pos.as_slice() {
+        [_, q] => (None, q.clone()),
+        [_, b, q] => (Some(b.clone()), q.clone()),
+        _ => return usage("search needs [BUILD] QUERY"),
+    };
+    let text = match build.as_deref().map(read_build) {
+        Some(Err(e)) => return bad_input(&e),
+        Some(Ok(t)) => Some(t),
+        None => None,
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        let mut params = json!({ "query": query, "in": args.domain, "limit": args.limit });
+        if let Some(t) = &text {
+            let info = engine.load(t, None)?;
+            params["build"] = json!(info.identity.build_id);
+        }
+        engine.call("search", params)
+    })();
+    emit_result(r, args, started)
+}
+
+/// Base-snapshot members shared by the sweep commands: `--main`, `--preset`, `--config`,
+/// `--weapon-set`, `--threads` and `--fulldps` (groups ⇒ `fulldps_groups`). Returns the
+/// `fulldps` flag (`None` = the engine default for the stat).
+// @spec CAP-11#6.2, CAP-09#5, CAP-09#8
+fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>) -> Option<bool> {
+    let sp = summary_params(args);
+    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("config", sp.config.clone().map(|c| json!(c))), ("threads", args.threads.map(Value::from))] {
+        if let Some(v) = v {
+            other.insert(k.to_owned(), v);
+        }
+    }
+    if args.no_fulldps || args.fast {
+        return Some(false);
+    }
+    match args.fulldps.as_deref().map(str::trim) {
+        None => None,
+        Some("saved") => Some(true),
+        Some("none") => Some(false),
+        Some(_) => {
+            other.insert("fulldps_groups".to_owned(), sp.fulldps.clone().unwrap_or(Value::Null));
+            Some(true)
+        }
+    }
+}
+
+/// The single `--stat` of a sweep command.
+// @spec CAP-11#6.2
+fn single_stat(args: &Args) -> Result<Option<String>, String> {
+    match args.stats.as_slice() {
+        [] => Ok(None),
+        [s] => Ok(Some(s.clone())),
+        _ => Err("sweeps take one --stat".into()),
+    }
+}
+
+/// Node ids of `--ids` (numbers only: sweep targets are node hashes).
+// @spec CAP-11#6.2, CAP-09#7.1
+fn sweep_ids(args: &Args) -> Result<Option<Vec<u32>>, String> {
+    if args.ids.is_empty() {
+        return Ok(None);
+    }
+    args.ids.iter().map(|s| s.parse::<u32>().map_err(|_| format!("--ids {s}: sweep targets are node ids"))).collect::<Result<Vec<_>, _>>().map(Some)
+}
+
+/// `nodepower` params of the `nodepower` / `power-report` command flags.
+// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4
+pub fn nodepower_params(cmd: &str, args: &Args) -> Result<NodePowerParams, String> {
+    if args.limit == Some(0) {
+        return Err("--limit needs an integer >= 1".into());
+    }
+    let mut other = std::collections::BTreeMap::new();
+    let fulldps = sweep_base(args, &mut other);
+    let filters = (!args.node_types.is_empty() || args.keyword.is_some()).then(|| NodePowerFilters {
+        node_type: (!args.node_types.is_empty()).then(|| args.node_types.clone()),
+        keyword: args.keyword.clone(),
+        ..Default::default()
+    });
+    Ok(NodePowerParams {
+        stat: single_stat(args)?,
+        max_depth: args.max_depth,
+        per_point: args.per_point.then_some(true),
+        allocated: args.allocated.then_some(true),
+        limit: args.limit,
+        path: (cmd == "power-report").then_some(true),
+        filters,
+        ids: sweep_ids(args)?,
+        shard: args.shard,
+        fulldps,
+        other,
+        ..Default::default()
+    })
+}
+
+/// `pob2 nodepower BUILD …` / `pob2 power-report BUILD …`: a CAP-09 sweep on a one-shot engine.
+// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#8
+pub(super) fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
+    let p = match nodepower_params(cmd, args) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+        let mut v = engine.call("nodepower", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `upgrade` params of the `upgrade` command flags (`kind` from `--kind` or the positional
+/// `upgrade KIND BUILD` form; `--item FILE` texts become item candidates).
+// @spec CAP-11#6.2, CAP-09#9
+pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<UpgradeParams, String> {
+    if args.limit == Some(0) {
+        return Err("--limit needs an integer >= 1".into());
+    }
+    let kind: UpgradeKind = serde_json::from_value(json!(kind)).map_err(|_| format!("upgrade kind {kind}: expected one of {}", UPGRADE_KINDS.join(", ")))?;
+    let mut other = std::collections::BTreeMap::new();
+    if let Some(f) = sweep_base(args, &mut other) {
+        other.insert("fulldps".to_owned(), json!(f));
+    }
+    other.insert("scorecard".to_owned(), json!(args.scorecard));
+    if !args.ids.is_empty() {
+        other.insert("ids".to_owned(), json!(args.ids.iter().map(|s| node_ref(s)).collect::<Vec<_>>()));
+    }
+    for (k, v) in [("sample", args.sample.map(Value::from)), ("index", args.index.map(Value::from)), ("var", args.var.clone().map(Value::from))] {
+        if let Some(v) = v {
+            other.insert(k.to_owned(), v);
+        }
+    }
+    if !args.values.is_empty() {
+        let vals: Vec<Value> = args
+            .values
+            .iter()
+            .map(|v| match crate::calc::coerce_config(v) {
+                pob2_model::ConfigValue::Bool(b) => json!(b),
+                pob2_model::ConfigValue::Number(n) => json!(n),
+                pob2_model::ConfigValue::String(s) => json!(s),
+            })
+            .collect();
+        other.insert("values".to_owned(), json!(vals));
+    }
+    let texts: Vec<UpgradeCandidateSpec> = match kind {
+        UpgradeKind::Item => items.into_iter().map(UpgradeCandidateSpec::Text).collect(),
+        UpgradeKind::Rune => args.runes.iter().cloned().map(UpgradeCandidateSpec::Text).collect(),
+        _ => Vec::new(),
+    };
+    if matches!(kind, UpgradeKind::Item | UpgradeKind::Rune) && texts.is_empty() {
+        return Err(format!("upgrade --kind {} needs {}", if kind == UpgradeKind::Item { "item" } else { "rune" }, if kind == UpgradeKind::Item { "--item FILE" } else { "--rune NAME" }));
+    }
+    Ok(UpgradeParams {
+        kind: Some(kind),
+        stat: single_stat(args)?,
+        slot: args.slot.clone(),
+        group: args.group,
+        limit: args.limit,
+        candidates: (!texts.is_empty()).then_some(texts),
+        other,
+        ..Default::default()
+    })
+}
+
+/// `pob2 upgrade BUILD --kind K …` (or `pob2 upgrade K BUILD …`): a CAP-09 upgrade sweep on a
+/// one-shot engine.
+// @spec CAP-11#6.2, CAP-09#9
+pub(super) fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
+    let (kind, build) = match (args.pos.as_slice(), args.kind.as_deref()) {
+        ([_, build], Some(k)) => (k.to_owned(), build.clone()),
+        ([_, k, build], None) if UPGRADE_KINDS.contains(&k.as_str()) => (k.clone(), build.clone()),
+        _ => return usage("upgrade needs BUILD --kind anoint|support|item|rune|config"),
+    };
+    let mut items = Vec::new();
+    for f in &args.items {
+        match std::fs::read_to_string(f) {
+            Ok(t) => items.push(t),
+            Err(e) => return bad_input(&format!("cannot read --item {}: {e}", f.display())),
+        }
+    }
+    let p = match upgrade_params(&kind, args, items) {
+        Ok(p) => p,
+        Err(e) => return usage(&e),
+    };
+    let text = match read_build(&build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+        let mut v = engine.call("upgrade", params)?;
+        strip_identity(&mut v);
+        if let Some(rows) = v.get_mut("rows").and_then(Value::as_array_mut) {
+            rows.iter_mut().for_each(strip_identity);
+        }
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}

@@ -1,0 +1,173 @@
+//! `pob2` argument parsing and one-shot commands (CAP-11 §6). Output: one UTF-8 JSON object per
+//! invocation on stdout (`--pretty` to indent) with `wall_ms`; exit 0 success, 1 structured error
+//! (`{"error": {...}}` on stdout), 2 usage error (message on stderr).
+
+mod args;
+mod inspect;
+mod io_cmd;
+mod sweeps;
+#[cfg(test)]
+mod tests;
+
+pub use args::{parse_args, Args, DiagLevel, USAGE};
+pub use inspect::{summary_params, whatif_params};
+pub use io_cmd::{encyclopedia_params, render_encyclopedia, EXIT_TRAP_FOUND};
+pub use sweeps::{nodepower_params, phase10_params, upgrade_params};
+
+use std::io::{Read, Write};
+use std::time::Instant;
+
+use pob2_data::Diagnostic;
+use pob2_sdk::*;
+use serde_json::{json, Value};
+
+use crate::discovery::{self, Chosen};
+use inspect::{breakdown_cmd, config_cmd, export_cmd, realism_cmd, summary_cmd, whatif_cmd};
+use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve_cmd, tree_layout_cmd, ui_cmd};
+use sweeps::{phase10_cmd, search_cmd, sweep_cmd, upgrade_cmd};
+
+/// Process outcome: exit code (stdout/stderr already written).
+// @spec CAP-11#6.2, CAP-11#6.3
+pub fn run(argv: &[String], started: Instant) -> i32 {
+    let args = match parse_args(argv) {
+        Ok(a) => a,
+        Err(e) => return usage(&e),
+    };
+    if args.help {
+        print!("{USAGE}");
+        return exit::SUCCESS;
+    }
+    if args.version {
+        let d = discovery::discover(args.pack.as_deref());
+        let v = VersionInfo::current(d.chosen.as_ref().map(|c| c.pack.pack_hash().to_owned()));
+        return emit(&serde_json::to_value(v).unwrap_or_default(), &args, exit::SUCCESS);
+    }
+    if args.selftest {
+        return selftest(&args, started);
+    }
+    let Some(cmd) = args.pos.first().cloned() else { return usage("missing command") };
+    match cmd.as_str() {
+        "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
+        "summary" => summary_cmd(&args, started),
+        "realism" => realism_cmd(&args, started),
+        "breakdown" => breakdown_cmd(&args, started),
+        "export" => export_cmd(&args, started),
+        "whatif" => whatif_cmd(&args, started),
+        "search" => search_cmd(&args, started),
+        "encyclopedia" | "encyc" => encyclopedia_cmd(&args, started),
+        "nodepower" => sweep_cmd("nodepower", &args, started),
+        "power-report" => sweep_cmd("power-report", &args, started),
+        "upgrade" => upgrade_cmd(&args, started),
+        "combo" => phase10_cmd("combo", &args, started),
+        "optimize" => phase10_cmd("optimize", &args, started),
+        "config" => config_cmd(&args, started),
+        "tree-layout" => tree_layout_cmd(&args, started),
+        "pack" => pack_cmd(&args, started),
+        "schema" => schema_cmd(&args, started),
+        "serve" => serve_cmd(&args, started),
+        "ui" => ui_cmd(&args, started),
+        "help" => {
+            print!("{USAGE}");
+            exit::SUCCESS
+        }
+        other => usage(&format!("unknown command {other}")),
+    }
+}
+
+// @spec CAP-11#6.3
+pub(super) fn usage(msg: &str) -> i32 {
+    eprintln!("pob2: {msg}\n\n{USAGE}");
+    exit::USAGE
+}
+
+/// Usage error about an argument's value (no usage dump).
+// @spec CAP-11#6.3
+pub(super) fn bad_input(msg: &str) -> i32 {
+    eprintln!("pob2: {msg}");
+    exit::USAGE
+}
+
+// @spec CAP-11#6.3
+pub(super) fn wall_ms(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1000.0
+}
+
+/// Apply `--diagnostics` to the top-level `diagnostics` list of a result object.
+// @spec CAP-11#6.3
+pub fn filter_diagnostics(v: &mut Value, level: DiagLevel) {
+    if let Some(Value::Array(list)) = v.get_mut("diagnostics") {
+        list.retain(|d| serde_json::from_value::<Diagnostic>(d.clone()).map(|d| level.keeps(d.severity)).unwrap_or(true));
+    }
+}
+
+// @spec CAP-11#6.3
+pub(super) fn emit(v: &Value, args: &Args, code: i32) -> i32 {
+    let mut v = v.clone();
+    filter_diagnostics(&mut v, args.diagnostics);
+    let mut s = if args.pretty { serde_json::to_string_pretty(&v).unwrap_or_default() } else { serde_json::to_string(&v).unwrap_or_default() };
+    s.push('\n');
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(s.as_bytes());
+    let _ = out.flush();
+    code
+}
+
+// @spec CAP-11#6.3
+pub(super) fn emit_result<T: serde::Serialize>(r: Result<T, ErrorObject>, args: &Args, started: Instant) -> i32 {
+    let code = cli_exit_code(&r);
+    emit(&cli_envelope(&r, wall_ms(started)), args, code)
+}
+
+// @spec CAP-11#10.3
+pub(super) fn discover(args: &Args) -> Result<Chosen, ErrorObject> {
+    let mut d = discovery::discover(args.pack.as_deref());
+    d.chosen.take().ok_or_else(|| d.not_found_error())
+}
+
+// @spec CAP-11#6.1
+pub(super) fn read_build(path: &str) -> Result<String, String> {
+    if path == "." {
+        return Err("BUILD '.' needs a running server (--socket forwarding is not implemented in this build)".into());
+    }
+    if path == "-" {
+        let mut s = String::new();
+        std::io::stdin().read_to_string(&mut s).map_err(|e| format!("cannot read stdin: {e}"))?;
+        return Ok(s);
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read BUILD file {path}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("BUILD file {path} is not UTF-8"))
+}
+
+// @spec CAP-11#6.2
+fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        if cmd == "inspect" {
+            // Through the engine: item lines, parse status and computed values need the rules.
+            let engine = engine_for(args, started)?;
+            engine.load(&text, None)?;
+            let mut v = engine.call("inspect", json!({}))?;
+            if let Value::Object(m) = &mut v {
+                m.remove("build_id");
+                m.remove("snapshot_id");
+            }
+            return Ok(v);
+        }
+        let chosen = discover(args)?;
+        let pack = &chosen.pack;
+        let t0 = Instant::now();
+        let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+        let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let hash = Some(pack.pack_hash());
+        let v = match cmd {
+            "info" => serde_json::to_value(build::info_in(&doc, Identity::default(), load_ms, pack)),
+            _ => serde_json::to_value(build::groups(&doc, Identity::default(), hash)),
+        };
+        v.map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))
+    })();
+    emit_result(r, args, started)
+}

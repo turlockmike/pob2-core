@@ -1,0 +1,144 @@
+//! Unit tests for CLI argument parsing, diagnostics filtering, params builders, and encyclopedia rendering.
+
+use std::path::PathBuf;
+use super::*;
+
+// @spec CAP-11#6.2
+fn p(a: &[&str]) -> Result<Args, String> {
+    parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+}
+
+// @spec CAP-11#6.2, CAP-11#6.3
+#[test]
+fn parses_flags_anywhere_and_inline_values() {
+    let a = p(&["info", "--pretty", "x.json", "--pack=foo.pack", "--diagnostics", "full"]).unwrap();
+    assert_eq!(a.pos, vec!["info", "x.json"]);
+    assert!(a.pretty);
+    assert_eq!(a.pack, Some(PathBuf::from("foo.pack")));
+
+    let r = p(&["realism", "build.xml", "--scenario", "pack-clear", "--slam-interval", "6", "--pack-size", "15"]).unwrap();
+    assert_eq!(r.pos, vec!["realism", "build.xml"]);
+    assert_eq!(r.scenario.as_deref(), Some("pack-clear"));
+    assert_eq!(r.slam_interval, Some(6.0));
+    assert_eq!(r.pack_size, Some(15));
+    assert_eq!(a.diagnostics, DiagLevel::Full);
+    let a = p(&["ui", "-", "--no-open", "--port", "0", "--allow-origin", "http://localhost:5173/"]).unwrap();
+    assert_eq!(a.pos, vec!["ui", "-"]);
+    assert_eq!(a.port, Some(0));
+    assert_eq!(a.allow_origin, vec!["http://localhost:5173"]);
+}
+
+// @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
+#[test]
+fn summary_flags_become_summary_params() {
+    let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--fields", "Life, Mana"]).unwrap();
+    let s = summary_params(&a);
+    let c = s.config.unwrap();
+    assert_eq!((c["enemyIsBoss"].clone(), c["resistancePenalty"].clone(), c["x"].clone()), (json!("Pinnacle"), json!(0.0), json!(true)));
+    assert_eq!((s.preset.as_deref(), s.weapon_set), (Some("boss"), Some(2)));
+    assert_eq!(s.fields, Some(vec!["Life".to_owned(), "Mana".to_owned()]));
+    assert!(p(&["--config", "novalue"]).is_err());
+    assert!(p(&["--weapon-set", "3"]).is_err());
+    assert_eq!((s.main.clone(), s.fulldps.clone()), (None, None));
+    let m = summary_params(&p(&["summary", "b.xml", "--main", "5", "--fulldps", "4, 8"]).unwrap());
+    assert_eq!((m.main, m.fulldps), (Some(json!(5)), Some(json!([4, 8]))));
+    let m = summary_params(&p(&["summary", "b.xml", "--main=Frost Bomb", "--fulldps", "all"]).unwrap());
+    assert_eq!((m.main, m.fulldps), (Some(json!("Frost Bomb")), Some(json!("all"))));
+    let b = p(&["breakdown", "b.xml", "Life", "--tree", "--actor", "minion"]).unwrap();
+    assert!(b.tree && b.actor.as_deref() == Some("minion"));
+    assert_eq!(p(&["export", "b.xml", "--format=code"]).unwrap().format.as_deref(), Some("code"));
+    assert!(p(&["export", "b.xml", "--format", "json"]).is_err());
+    assert_eq!(p(&["export", "b.xml", "--format", "build"]).unwrap().format.as_deref(), Some("build"));
+    let c = p(&["config", "list", "--section", "Enemy Stats", "--keyword=boss"]).unwrap();
+    assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
+}
+
+// @spec CAP-11#6.2, CAP-09#4, CAP-11#8
+#[test]
+fn phase10_flags_build_params() {
+    let a = p(&["combo", "b.xml", "--window", "20", "--main", "4"]).unwrap();
+    let v = phase10_params("combo", &a).unwrap();
+    assert_eq!((v["window"].as_f64(), v["main"].clone()), (Some(20.0), json!(4)));
+    let o = p(&["optimize", "b.xml", "--kind", "respec", "--points", "3", "--stat", "Life", "--no-gate"]).unwrap();
+    let v = phase10_params("optimize", &o).unwrap();
+    assert_eq!(v, json!({ "kind": "respec", "points": 3, "stat": "Life", "gate": false }));
+    assert!(phase10_params("optimize", &p(&["optimize", "b.xml"]).unwrap()).is_err());
+    assert!(p(&["combo", "b.xml", "--window", "0"]).is_err());
+    assert!(p(&["optimize", "b.xml", "--points", "0"]).is_err());
+}
+
+// @spec CAP-11#6.2, CAP-09#5
+#[test]
+fn whatif_and_search_flags() {
+    let a = p(&["whatif", "b.xml", "--add", "1, 2", "--add=Heart of the Warrior", "--remove", "3", "--anoint", "Overkill", "--stat", "Life,CombinedDPS", "--stat", "Mana", "--fulldps", "4,8", "--scorecard", "--config", "x=1"]).unwrap();
+    let w = whatif_params(&a).unwrap();
+    let e = w.edits.clone().unwrap();
+    assert_eq!(e.iter().map(Edit::kind).collect::<Vec<_>>(), vec!["add_nodes", "remove_nodes", "grant_passive", "set_config"]);
+    assert_eq!(e[0], Edit::AddNodes { ids: vec![NodeRef::Id(1), NodeRef::Id(2), NodeRef::Text("Heart of the Warrior".into())], mode: None });
+    assert_eq!(w.stats, Some(vec!["Life".to_owned(), "CombinedDPS".to_owned(), "Mana".to_owned()]));
+    assert_eq!((w.fulldps, w.other["fulldps_groups"].clone(), w.other["scorecard"].clone()), (Some(true), json!([4, 8]), json!(true)));
+    let f = whatif_params(&p(&["whatif", "b.xml", "--add", "1", "--fast"]).unwrap()).unwrap();
+    assert_eq!((f.fulldps, f.fast, f.other["scorecard"].clone()), (Some(false), Some(true), json!(false)));
+    let n = whatif_params(&p(&["whatif", "b.xml", "--remove", "1", "--fulldps", "none"]).unwrap()).unwrap();
+    assert_eq!((n.fulldps, n.other.contains_key("fulldps_groups")), (Some(false), false));
+    let s = whatif_params(&p(&["whatif", "b.xml", "--remove", "1", "--fulldps", "saved"]).unwrap()).unwrap();
+    assert_eq!((s.fulldps, s.other.contains_key("fulldps_groups")), (Some(true), false));
+    assert!(whatif_params(&p(&["whatif", "b.xml"]).unwrap()).is_err());
+    let q = p(&["search", "life", "--in", "gems", "--limit", "5"]).unwrap();
+    assert_eq!((q.domain.as_deref(), q.limit), (Some("gems"), Some(5)));
+    assert!(p(&["search", "x", "--limit", "-1"]).is_err());
+}
+
+// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#9, CAP-09#8
+#[test]
+fn sweep_and_upgrade_flags() {
+    let a = p(&["nodepower", "b.xml", "--stat", "Life", "--max-depth", "2", "--per-point", "--allocated", "--limit", "5", "--threads", "2", "--shard", "1/3", "--type", "notable", "--keyword", "minion", "--fulldps", "4,8", "--main", "4", "--workers", "3"]).unwrap();
+    let n = nodepower_params("nodepower", &a).unwrap();
+    assert_eq!((n.stat.as_deref(), n.max_depth, n.per_point, n.allocated, n.limit, n.shard, n.path), (Some("Life"), Some(2), Some(true), Some(true), Some(5), Some([1, 3]), None));
+    assert_eq!((n.fulldps, n.other["fulldps_groups"].clone(), n.other["threads"].clone(), n.other["main"].clone(), a.workers), (Some(true), json!([4, 8]), json!(2), json!(4), Some(3)));
+    let f = n.filters.unwrap();
+    assert_eq!((f.node_type, f.keyword.as_deref()), (Some(vec!["notable".to_owned()]), Some("minion")));
+    let r = nodepower_params("power-report", &p(&["power-report", "b.xml", "--ids", "1,2", "--fulldps", "none"]).unwrap()).unwrap();
+    assert_eq!((r.path, r.ids, r.fulldps), (Some(true), Some(vec![1, 2]), Some(false)));
+    assert!(nodepower_params("nodepower", &p(&["nodepower", "b", "--stat", "Life,Mana"]).unwrap()).is_err());
+    assert!(nodepower_params("nodepower", &p(&["nodepower", "b", "--ids", "Overkill"]).unwrap()).is_err());
+    for bad in [&["--shard", "3/3"][..], &["--shard", "x"], &["--threads", "0"], &["--workers", "-1"], &["--kind", "bogus"], &["--max-depth", "-1"]] {
+        assert!(p(bad).is_err(), "{bad:?}");
+    }
+    let u = p(&["upgrade", "b.xml", "--kind", "item", "--slot", "Helmet", "--item", "x.txt", "--stat", "Life", "--scorecard", "--limit", "3"]).unwrap();
+    assert_eq!((u.kind.as_deref(), u.items.len()), (Some("item"), 1));
+    let up = upgrade_params("item", &u, vec!["Rarity: Rare\nX\nY".into()]).unwrap();
+    assert_eq!((up.kind, up.slot.as_deref(), up.stat.as_deref(), up.limit, up.other["scorecard"].clone()), (Some(UpgradeKind::Item), Some("Helmet"), Some("Life"), Some(3), json!(true)));
+    assert_eq!(up.candidates.map(|c| c.len()), Some(1));
+    assert!(upgrade_params("item", &p(&["upgrade", "b"]).unwrap(), Vec::new()).is_err(), "item needs --item");
+    let an = upgrade_params("anoint", &p(&["upgrade", "anoint", "b", "--sample", "4", "--ids", "Overkill"]).unwrap(), Vec::new()).unwrap();
+    assert_eq!((an.other["sample"].clone(), an.other["ids"].clone(), an.candidates), (json!(4), json!(["Overkill"]), None));
+    let cf = upgrade_params("config", &p(&["upgrade", "b", "--var", "enemyIsBoss", "--values", "None,Uber"]).unwrap(), Vec::new()).unwrap();
+    assert_eq!((cf.other["var"].clone(), cf.other["values"].clone()), (json!("enemyIsBoss"), json!(["None", "Uber"])));
+}
+
+// @spec CAP-11#6.2, CAP-11#6.3
+#[test]
+fn rejects_bad_flags() {
+    assert!(p(&["--bogus"]).is_err());
+    assert!(p(&["--pack"]).is_err());
+    assert!(p(&["--diagnostics", "loud"]).is_err());
+    assert!(p(&["--port", "70000"]).is_err());
+    assert!(p(&["--allow-origin", "*"]).is_err());
+}
+
+// @spec CAP-11#6.3
+#[test]
+fn diagnostics_filter_levels() {
+    let mk = |sev: &str| json!({ "code": "x", "severity": sev, "cap": "CAP-02", "subject": "s", "message": "m" });
+    let base = json!({ "diagnostics": [mk("error"), mk("warning"), mk("info")] });
+    let count = |lvl| {
+        let mut v = base.clone();
+        filter_diagnostics(&mut v, lvl);
+        v["diagnostics"].as_array().unwrap().len()
+    };
+    assert_eq!(count(DiagLevel::None), 0);
+    assert_eq!(count(DiagLevel::Errors), 1);
+    assert_eq!(count(DiagLevel::Warnings), 2);
+    assert_eq!(count(DiagLevel::Full), 3);
+}
