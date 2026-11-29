@@ -1,0 +1,465 @@
+//! CLI usage string, `DiagLevel`, `Args`, and argument parser (`parse_args`).
+
+use std::path::PathBuf;
+
+use pob2_data::Severity;
+use pob2_sdk::{OPTIMIZE_KINDS, UPGRADE_KINDS};
+
+pub const USAGE: &str = "\
+pob2 — Path of Building 2 engine CLI (Phase 6)
+
+usage:
+  pob2 info BUILD | inspect BUILD | groups BUILD     one-shot queries (BUILD: file path or - for stdin)
+  pob2 summary BUILD [--main G] [--config k=v]... [--preset mapping|boss|pinnacle|uber] [--weapon-set 1|2]
+                     [--fulldps 4,8|all|none] [--fields a,b]
+                                                     main skill offence / ailments, pools, attributes, defences
+                                                     and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 realism BUILD [--scenario single-boss|boss-adds|pack-clear] [--slam-interval S] [--slam-raw N]
+                     [--pack-size N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
+                                                     Phase 10 PoE2 Realism Layer (CAP-08 §6.11): 4-Profile Survival
+                                                     Matrix, Resource Economy / 0.5.5 Remnants, HitGeometry & Ailments
+  pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
+                                                     CAP-08 breakdown of one output (--tree: the full formula tree)
+  pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
+                                                     a GGG in-game Build Planner .build JSON (field `build`)
+  pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--replace-item SLOT=FILE]...
+                    [--config k=v]... [--stat S]... [--fulldps 4,8|all|saved|none] [--no-fulldps]
+                    [--fast] [--scorecard] [--main G] [--preset P] [--weapon-set 1|2]
+                                                     CAP-09 what-if: before / after / delta / pct of the stats
+                                                     (IDS: comma-separated node ids or names; --replace-item
+                                                     accepts PoB or PoE2 Ctrl+C clipboard item text;
+                                                     --scorecard adds the 5-Dimension Scorecard; red flags
+                                                     are always reported)
+  pob2 search [BUILD] QUERY [--in nodes|gems|uniques|bases|runes|all] [--limit N]
+                                                     search the pack (with BUILD: node hits carry alloc / dist)
+  pob2 nodepower BUILD [--stat S] [--max-depth N] [--per-point] [--allocated] [--limit N] [--threads N]
+                       [--shard I/N] [--ids A,B] [--type T,..] [--keyword K] [--fulldps 4,8|all|saved|none]
+                       [--main G] [--preset P] [--config k=v]...
+                                                     CAP-09 Node Power: one row per candidate node, ranked
+                                                     (default stat: the offence/defence pair)
+  pob2 power-report BUILD [--stat S] [--max-depth N] [--limit N] [--threads N] [--ids A,B]
+                          [--fulldps ...] [--main G] [--preset P]
+                                                     CAP-09 Power Report: Node Power plus pathValue, path and
+                                                     cumulative path_steps per target
+  pob2 upgrade BUILD --kind anoint|support|item|rune|config [--stat S] [--group G] [--slot S]
+               [--item FILE]... [--rune NAME]... [--index N] [--ids A,B] [--sample N]
+               [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
+                                                     CAP-09 upgrade sweep ranked by the delta of --stat
+                                                     (default AllDPS); also `pob2 upgrade KIND BUILD`
+  pob2 encyclopedia [QUERY...] [--topic ID] [--check-trap TEXT] [--status live|redesigned|1.0|poe1-only]
+                    [--category C] [--limit N] [--json]
+                                                     offline PoE2 0.5.5 mechanics encyclopedia (no pack needed):
+                                                     ranked search, one topic, or a PoE1-trap check of a term or
+                                                     statement (exit 3 when a trap is found); text output unless
+                                                     --json (the `encyclopedia` RPC result)
+  pob2 combo BUILD [--apl FILE] [--window 30] [--main G] [--preset P] [--fulldps 4,8|all|saved]
+                                                     CAP-08 §6.10 Auto-Combo graph + APL timeline:
+                                                     SustainedRotationDPS, BurstWindowDPS, per-skill uptime
+                                                     and direct vs enabled DPS (--apl: DSL text file)
+  pob2 optimize BUILD --kind links|respec [--group N] [--points K] [--stat S] [--no-gate]
+                                                     CAP-09 §14 optimizers: best support links of group N
+                                                     (Lineage / Spirit / Mana legal) or a K-point respec
+                                                     (connected); default stat FullDPS
+  pob2 config list [BUILD] [--section S] [--keyword K]
+                                                     ConfigSchema options (with BUILD: relevant to that build)
+  pob2 config get BUILD [--preset P] [--config k=v]...
+                                                     current config values with input/default status and gate
+  pob2 tree-layout [VERSION]                         passive tree geometry (default: the pack's latest tree)
+  pob2 pack list | pack which                        discovered Data Packs / the pack that would be used
+  pob2 schema [TYPE|METHOD]                          JSON Schema of the wire types
+  pob2 serve [--stdio] [--socket PATH] [--http 127.0.0.1:PORT] [--allow-origin ORIGIN]...
+             [--corpus DIR] [--report FILE] [--workers N]
+                                                     persistent JSON-RPC server (stdio is the default)
+  pob2 ui [BUILD...] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
+                                                     Reference & Testing UI on a loopback port
+  pob2 --selftest | --version | --help
+
+global flags:
+  --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
+  --pretty                    indent JSON output
+  --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
+  --workers N                 sweep worker threads (default: available cores; ping.workers)
+";
+
+/// `--diagnostics` level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagLevel {
+    None,
+    Errors,
+    Warnings,
+    Full,
+}
+
+impl DiagLevel {
+    // @spec CAP-11#6.3
+    pub(super) fn keeps(self, s: Severity) -> bool {
+        match self {
+            DiagLevel::None => false,
+            DiagLevel::Errors => s == Severity::Error,
+            DiagLevel::Warnings => s != Severity::Info,
+            DiagLevel::Full => true,
+        }
+    }
+}
+
+/// Parsed command line.
+#[derive(Debug, Clone)]
+pub struct Args {
+    pub pos: Vec<String>,
+    pub pack: Option<PathBuf>,
+    pub pretty: bool,
+    pub diagnostics: DiagLevel,
+    pub stdio: bool,
+    pub socket: Option<PathBuf>,
+    pub http: Option<String>,
+    pub allow_origin: Vec<String>,
+    pub corpus: Option<PathBuf>,
+    pub report: Option<PathBuf>,
+    pub no_open: bool,
+    pub port: Option<u16>,
+    /// `--config k=v` (repeatable), in order.
+    pub config: Vec<(String, String)>,
+    pub preset: Option<String>,
+    pub weapon_set: Option<u8>,
+    pub fields: Option<Vec<String>>,
+    /// `--main G`: 1-based socket group index or gem / label substring.
+    pub main: Option<String>,
+    /// `--fulldps 4,8|all|none`: Full DPS groups of `summary`.
+    pub fulldps: Option<String>,
+    /// `breakdown --tree`.
+    pub tree: bool,
+    /// `breakdown --actor player|minion`.
+    pub actor: Option<String>,
+    /// `export --format xml|code`.
+    pub format: Option<String>,
+    /// `config list` filters.
+    pub section: Option<String>,
+    pub keyword: Option<String>,
+    /// `whatif --add IDS` (repeatable, comma-separated).
+    pub add: Vec<String>,
+    /// `whatif --remove IDS` (repeatable, comma-separated).
+    pub remove: Vec<String>,
+    /// `whatif --anoint NODE`.
+    pub anoint: Option<String>,
+    /// `whatif --replace-item SLOT=FILE` (repeatable; accepts PoB or PoE2 Ctrl+C clipboard text).
+    pub replace_items: Vec<(String, String)>,
+    /// `whatif --stat S` (repeatable, comma-separated).
+    pub stats: Vec<String>,
+    /// `whatif --fast`.
+    pub fast: bool,
+    /// `whatif --no-fulldps`.
+    pub no_fulldps: bool,
+    /// `whatif --scorecard`.
+    pub scorecard: bool,
+    /// `search --in DOMAIN`.
+    pub domain: Option<String>,
+    /// `search` / sweep `--limit N`.
+    pub limit: Option<u32>,
+    /// `--workers N`: engine sweep thread pool (`serve`, `ui`, one-shot sweeps).
+    pub workers: Option<u32>,
+    /// Sweep `--threads N` (per request).
+    pub threads: Option<u32>,
+    /// `nodepower --max-depth N`.
+    pub max_depth: Option<u32>,
+    /// `nodepower --per-point`.
+    pub per_point: bool,
+    /// `nodepower --allocated`.
+    pub allocated: bool,
+    /// `nodepower --shard I/N`.
+    pub shard: Option<[u32; 2]>,
+    /// `--ids A,B` (node ids or names).
+    pub ids: Vec<String>,
+    /// `nodepower --type T` (repeatable, comma-separated).
+    pub node_types: Vec<String>,
+    /// `upgrade --kind K`.
+    pub kind: Option<String>,
+    /// `upgrade --group G`.
+    pub group: Option<u32>,
+    /// `upgrade --slot S`.
+    pub slot: Option<String>,
+    /// `upgrade --item FILE` (repeatable).
+    pub items: Vec<PathBuf>,
+    /// `upgrade --rune NAME` (repeatable).
+    pub runes: Vec<String>,
+    /// `upgrade --index N` (1-based rune socket).
+    pub index: Option<u32>,
+    /// `upgrade --sample N` (anoint pool sample).
+    pub sample: Option<u32>,
+    /// `upgrade --var V` (config sweep).
+    pub var: Option<String>,
+    /// `upgrade --values a,b` (config sweep values).
+    pub values: Vec<String>,
+    /// `encyclopedia --topic ID`.
+    pub topic: Option<String>,
+    /// `encyclopedia --check-trap TEXT`.
+    pub check_trap: Option<String>,
+    /// `encyclopedia --status S`.
+    pub status: Option<String>,
+    /// `encyclopedia --category C`.
+    pub category: Option<String>,
+    /// `encyclopedia --json`: the RPC result instead of text.
+    pub json: bool,
+    /// `realism --scenario single-boss|boss-adds|pack-clear`.
+    pub scenario: Option<String>,
+    /// `realism --pack-size N`.
+    pub pack_size: Option<u32>,
+    /// `realism --slam-interval S`.
+    pub slam_interval: Option<f64>,
+    /// `realism --slam-raw N`.
+    pub slam_raw: Option<f64>,
+    /// `combo --apl FILE` (APL DSL text).
+    pub apl: Option<PathBuf>,
+    /// `combo --window S` (fight window, seconds).
+    pub window: Option<f64>,
+    /// `optimize --points K` (respec).
+    pub points: Option<u32>,
+    /// `optimize --no-gate` (allow results that raise a Red Flag).
+    pub no_gate: bool,
+    pub help: bool,
+    pub version: bool,
+    pub selftest: bool,
+}
+
+/// Parse arguments (without argv\[0\]).
+// @spec CAP-11#6.2, CAP-11#6.3
+pub fn parse_args(argv: &[String]) -> Result<Args, String> {
+    let mut a = Args {
+        pos: Vec::new(),
+        pack: None,
+        pretty: false,
+        diagnostics: DiagLevel::Warnings,
+        stdio: false,
+        socket: None,
+        http: None,
+        allow_origin: Vec::new(),
+        corpus: None,
+        report: None,
+        no_open: false,
+        port: None,
+        config: Vec::new(),
+        preset: None,
+        weapon_set: None,
+        fields: None,
+        main: None,
+        fulldps: None,
+        tree: false,
+        actor: None,
+        format: None,
+        section: None,
+        keyword: None,
+        add: Vec::new(),
+        remove: Vec::new(),
+        anoint: None,
+        replace_items: Vec::new(),
+        stats: Vec::new(),
+        fast: false,
+        no_fulldps: false,
+        scorecard: false,
+        domain: None,
+        limit: None,
+        workers: None,
+        threads: None,
+        max_depth: None,
+        per_point: false,
+        allocated: false,
+        shard: None,
+        ids: Vec::new(),
+        node_types: Vec::new(),
+        kind: None,
+        group: None,
+        slot: None,
+        items: Vec::new(),
+        runes: Vec::new(),
+        index: None,
+        sample: None,
+        var: None,
+        values: Vec::new(),
+        topic: None,
+        check_trap: None,
+        status: None,
+        category: None,
+        json: false,
+        scenario: None,
+        pack_size: None,
+        slam_interval: None,
+        slam_raw: None,
+        apl: None,
+        window: None,
+        points: None,
+        no_gate: false,
+        help: false,
+        version: false,
+        selftest: false,
+    };
+    let mut it = argv.iter().cloned();
+    while let Some(arg) = it.next() {
+        if arg == "--" {
+            a.pos.extend(it.by_ref());
+            break;
+        }
+        if arg == "-" || !arg.starts_with('-') {
+            a.pos.push(arg);
+            continue;
+        }
+        let (flag, inline) = match arg.split_once('=') {
+            Some((f, v)) if f.starts_with("--") => (f.to_owned(), Some(v.to_owned())),
+            _ => (arg.clone(), None),
+        };
+        let mut value = |name: &str| -> Result<String, String> {
+            inline.clone().or_else(|| it.next()).ok_or_else(|| format!("{name} needs a value"))
+        };
+        match flag.as_str() {
+            "--pack" => a.pack = Some(PathBuf::from(value("--pack")?)),
+            "--pretty" => a.pretty = true,
+            "--diagnostics" => {
+                a.diagnostics = match value("--diagnostics")?.as_str() {
+                    "none" => DiagLevel::None,
+                    "errors" => DiagLevel::Errors,
+                    "warnings" => DiagLevel::Warnings,
+                    "full" => DiagLevel::Full,
+                    other => return Err(format!("--diagnostics {other}: expected none, errors, warnings or full")),
+                }
+            }
+            "--stdio" => a.stdio = true,
+            "--socket" => a.socket = Some(PathBuf::from(value("--socket")?)),
+            "--http" => a.http = Some(value("--http")?),
+            "--allow-origin" => {
+                let o = value("--allow-origin")?;
+                if o == "*" || o.contains('*') {
+                    return Err("--allow-origin takes an exact origin; wildcards are not allowed".into());
+                }
+                a.allow_origin.push(o.trim_end_matches('/').to_owned());
+            }
+            "--corpus" => a.corpus = Some(PathBuf::from(value("--corpus")?)),
+            "--report" => a.report = Some(PathBuf::from(value("--report")?)),
+            "--no-open" => a.no_open = true,
+            "--port" => a.port = Some(value("--port")?.parse().map_err(|_| "--port needs a number 0-65535".to_owned())?),
+            "--config" => {
+                let kv = value("--config")?;
+                match kv.split_once('=') {
+                    Some((k, v)) if !k.is_empty() => a.config.push((k.to_owned(), v.to_owned())),
+                    _ => return Err(format!("--config {kv}: expected k=v")),
+                }
+            }
+            "--preset" => a.preset = Some(value("--preset")?),
+            "--weapon-set" => {
+                a.weapon_set = match value("--weapon-set")?.as_str() {
+                    "1" => Some(1),
+                    "2" => Some(2),
+                    other => return Err(format!("--weapon-set {other}: expected 1 or 2")),
+                }
+            }
+            "--main" => a.main = Some(value("--main")?),
+            "--fulldps" => a.fulldps = Some(value("--fulldps")?),
+            "--tree" => a.tree = true,
+            "--actor" => a.actor = Some(value("--actor")?),
+            "--format" => {
+                a.format = match value("--format")?.as_str() {
+                    f @ ("xml" | "code" | "build") => Some(f.to_owned()),
+                    other => return Err(format!("--format {other}: expected xml, code or build")),
+                }
+            }
+            "--section" => a.section = Some(value("--section")?),
+            "--keyword" => a.keyword = Some(value("--keyword")?),
+            "--add" => a.add.extend(list(&value("--add")?)),
+            "--remove" => a.remove.extend(list(&value("--remove")?)),
+            "--anoint" => a.anoint = Some(value("--anoint")?),
+            "--replace-item" => {
+                let sv = value("--replace-item")?;
+                match sv.split_once('=') {
+                    Some((slot, src)) if !slot.trim().is_empty() && !src.trim().is_empty() => {
+                        a.replace_items.push((slot.trim().to_owned(), src.to_owned()));
+                    }
+                    _ => return Err(format!("--replace-item {sv}: expected SLOT=FILE")),
+                }
+            }
+            "--stat" => a.stats.extend(list(&value("--stat")?)),
+            "--fast" => a.fast = true,
+            "--no-fulldps" => a.no_fulldps = true,
+            "--scorecard" => a.scorecard = true,
+            "--in" => a.domain = Some(value("--in")?),
+            "--limit" => a.limit = Some(value("--limit")?.parse().map_err(|_| "--limit needs a non-negative number".to_owned())?),
+            "--workers" => a.workers = Some(positive(&value("--workers")?, "--workers")?),
+            "--threads" => a.threads = Some(positive(&value("--threads")?, "--threads")?),
+            "--max-depth" => a.max_depth = Some(value("--max-depth")?.parse().map_err(|_| "--max-depth needs a non-negative number".to_owned())?),
+            "--per-point" => a.per_point = true,
+            "--allocated" => a.allocated = true,
+            "--shard" => {
+                let v = value("--shard")?;
+                let parsed = v.split_once('/').and_then(|(i, n)| Some([i.trim().parse::<u32>().ok()?, n.trim().parse::<u32>().ok()?]));
+                match parsed {
+                    Some([i, n]) if n > 0 && i < n => a.shard = Some([i, n]),
+                    _ => return Err(format!("--shard {v}: expected I/N with 0 <= I < N")),
+                }
+            }
+            "--ids" => a.ids.extend(list(&value("--ids")?)),
+            "--type" => a.node_types.extend(list(&value("--type")?)),
+            "--kind" => {
+                let k = value("--kind")?;
+                if !UPGRADE_KINDS.contains(&k.as_str()) && !OPTIMIZE_KINDS.contains(&k.as_str()) {
+                    return Err(format!("--kind {k}: expected one of {}, {}", UPGRADE_KINDS.join(", "), OPTIMIZE_KINDS.join(", ")));
+                }
+                a.kind = Some(k);
+            }
+            "--group" => a.group = Some(positive(&value("--group")?, "--group")?),
+            "--slot" => a.slot = Some(value("--slot")?),
+            "--apl" => a.apl = Some(PathBuf::from(value("--apl")?)),
+            "--window" => {
+                let v = value("--window")?;
+                a.window = Some(v.trim().parse::<f64>().ok().filter(|w| *w > 0.0).ok_or_else(|| format!("--window needs a positive number of seconds, got {v:?}"))?);
+            }
+            "--points" => a.points = Some(positive(&value("--points")?, "--points")?),
+            "--no-gate" => a.no_gate = true,
+            "--item" => a.items.push(PathBuf::from(value("--item")?)),
+            "--rune" => a.runes.push(value("--rune")?),
+            "--index" => a.index = Some(positive(&value("--index")?, "--index")?),
+            "--sample" => a.sample = Some(positive(&value("--sample")?, "--sample")?),
+            "--var" => a.var = Some(value("--var")?),
+            "--values" => a.values.extend(list(&value("--values")?)),
+            "--topic" => a.topic = Some(value("--topic")?),
+            "--check-trap" | "--check" => a.check_trap = Some(value("--check-trap")?),
+            "--status" => a.status = Some(value("--status")?),
+            "--category" => a.category = Some(value("--category")?),
+            "--json" => a.json = true,
+            "--scenario" => a.scenario = Some(value("--scenario")?),
+            "--pack-size" => a.pack_size = Some(positive(&value("--pack-size")?, "--pack-size")?),
+            "--slam-interval" => {
+                let s = value("--slam-interval")?;
+                let n: f64 = s.parse().map_err(|_| format!("--slam-interval {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--slam-interval {s}: expected positive number"));
+                }
+                a.slam_interval = Some(n);
+            }
+            "--slam-raw" => {
+                let s = value("--slam-raw")?;
+                let n: f64 = s.parse().map_err(|_| format!("--slam-raw {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--slam-raw {s}: expected positive number"));
+                }
+                a.slam_raw = Some(n);
+            }
+            "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
+            "--help" | "-h" => a.help = true,
+            "--version" | "-V" => a.version = true,
+            "--selftest" => a.selftest = true,
+            other => return Err(format!("unknown flag {other}")),
+        }
+    }
+    Ok(a)
+}
+
+/// A flag value that must be an integer >= 1.
+// @spec CAP-11#6.2, CAP-11#6.3
+fn positive(v: &str, name: &str) -> Result<u32, String> {
+    match v.trim().parse::<u32>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!("{name} needs an integer >= 1, got {v:?}")),
+    }
+}
+
+/// The trimmed, non-empty items of a comma-separated flag value.
+// @spec CAP-11#6.2
+fn list(v: &str) -> impl Iterator<Item = String> + '_ {
+    v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned)
+}
