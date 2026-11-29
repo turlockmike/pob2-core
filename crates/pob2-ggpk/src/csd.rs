@@ -313,7 +313,11 @@ impl CsdDatabase {
             if let Some(rule) = matched {
                 let rendered = render_rule(rule, &raw_vals);
                 for line in rendered.split("\\n") {
-                    let clean = strip_ggg_markup(line).trim().to_string();
+                    let clean = strip_ggg_markup(line)
+                        .trim()
+                        .trim_start_matches('\u{2022}')
+                        .trim()
+                        .to_string();
                     if !clean.is_empty() {
                         out.push(clean);
                     }
@@ -322,6 +326,41 @@ impl CsdDatabase {
         }
         out
     }
+
+    /// Render a list of `(stat_id, min, max)` mod tuples (e.g. from `Mods.datc64`) into
+    /// canonical English PoE2 mod text lines using this `.csd` database.
+    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
+    pub fn describe_mod_stats(&self, stat_pairs: &[(String, i64, i64)]) -> Vec<String> {
+        let mut smap: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+        for (sid, mn, mx) in stat_pairs {
+            if *mn == 0 && *mx == 0 {
+                continue;
+            }
+            smap.entry(sid.clone())
+                .and_modify(|e| {
+                    e.0 += *mn;
+                    e.1 += *mx;
+                })
+                .or_insert((*mn, *mx));
+        }
+        self.describe_stats(&smap)
+    }
+}
+
+/// Render passive/weapon skill point grant lines from `PassiveSkills.datc64` columns
+/// (`PassivePointsGranted` and `WeaponPointsGranted`).
+// @spec CAP-01#4, CAP-01#5.3
+pub fn describe_passive_points(passive_points_granted: i32, weapon_points_granted: i32) -> Vec<String> {
+    let mut out = Vec::new();
+    if passive_points_granted > 0 {
+        out.push(format!("Grants {passive_points_granted} Passive Skill Point"));
+    }
+    if weapon_points_granted > 0 {
+        out.push(format!(
+            "{weapon_points_granted} Passive Skill Points become Weapon Set Skill Points"
+        ));
+    }
+    out
 }
 
 // @spec CAP-01#4
@@ -572,6 +611,51 @@ description
                 "+42 to maximum Life",
                 "Regenerate 2.5 Life per second",
                 "8% reduced Attack Speed",
+            ]
+        );
+    }
+
+    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
+    #[test]
+    fn csd_strips_bullets_renders_mod_ranges_and_passive_points() {
+        let sample = "\
+description
+\t1 keystone_multiline
+\t1
+\t\t# \"Storm Spells:\\n\u{2022} deal {0}%% more damage\\n\u{2022}cost 50%% less\"
+description
+\t2 local_minimum_added_physical_damage local_maximum_added_physical_damage
+\t1
+\t\t# # \"Adds {0} to {1} Physical Damage\"
+description
+\t1 base_maximum_life
+\t1
+\t\t# \"{0:+d} to maximum Life\"
+";
+        let mut db = CsdDatabase::default();
+        db.parse_text(sample);
+
+        let lines = db.describe_mod_stats(&[
+            ("keystone_multiline".into(), 50, 50),
+            ("local_minimum_added_physical_damage".into(), 10, 14),
+            ("local_maximum_added_physical_damage".into(), 22, 30),
+            ("base_maximum_life".into(), 60, 80),
+        ]);
+        assert_eq!(
+            lines,
+            vec![
+                "Storm Spells:",
+                "deal 50% more damage",
+                "cost 50% less",
+                "Adds (10-14) to (22-30) Physical Damage",
+                "+(60-80) to maximum Life",
+            ]
+        );
+        assert_eq!(
+            describe_passive_points(4, 100),
+            vec![
+                "Grants 4 Passive Skill Point",
+                "100 Passive Skill Points become Weapon Set Skill Points",
             ]
         );
     }

@@ -2,9 +2,9 @@
 //! run Slice #1–#5 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
 
 use pob2_data::Pack;
-use pob2_ggpk::build_pack::{build_pack_from_client, verify_pack_against_ref};
+use pob2_ggpk::build_pack::{build_pack_from_client_with_overlays, verify_pack_against_ref};
 use pob2_ggpk::bundle::BundleIndex;
-use pob2_ggpk::csd::{CsdDatabase, CsdPassiveParityReport};
+use pob2_ggpk::csd::{describe_passive_points, CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
     decode_ascendancy, decode_base_item_types, decode_granted_effects,
     decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems,
@@ -18,9 +18,12 @@ use pob2_ggpk::slice1::{decode_slice1, diff_slice1_against_pack, Slice1Tables};
 use pob2_ggpk::slice3::{decode_slice3, Slice3Tables};
 use pob2_ggpk::slice4::{decode_slice4, Slice4Tables};
 use pob2_ggpk::slice5::{decode_slice5, Slice5Tables};
-use pob2_ggpk::smoke_calc::{format_smoke_report, run_smoke_calc};
+use pob2_ggpk::smoke_calc::{
+    format_corpus_report, format_smoke_report, run_corpus_parity, run_smoke_calc,
+};
+use pob2_ggpk::uniques::export_unique_catalog_from_pack;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -29,14 +32,18 @@ use std::time::Instant;
 struct CliArgs {
     verify_pack: bool,
     smoke_calc: bool,
+    verify_corpus: bool,
     export_semantics: bool,
+    export_uniques: bool,
     poe2_path: PathBuf,
     schema_path: PathBuf,
     pack_path: PathBuf,
     build_path: PathBuf,
+    corpus_path: PathBuf,
     rules_dir: Option<PathBuf>,
-    uniques_overlay: Option<PathBuf>,
+    uniques_catalog: Option<PathBuf>,
     semantics_path: Option<PathBuf>,
+    overlays: Vec<PathBuf>,
     pack_out: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
     report_out: Option<PathBuf>,
@@ -57,14 +64,18 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
     let mut a = CliArgs {
         verify_pack: false,
         smoke_calc: false,
+        verify_corpus: false,
         export_semantics: false,
+        export_uniques: false,
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
         schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
         build_path: PathBuf::from("fixtures/moonlaif.char.json"),
+        corpus_path: PathBuf::from("fixtures/archetypes/corpus.json"),
         rules_dir: None,
-        uniques_overlay: None,
+        uniques_catalog: None,
         semantics_path: None,
+        overlays: Vec::new(),
         pack_out: None,
         gem_map_out: None,
         report_out: None,
@@ -75,18 +86,26 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
         match arg.as_str() {
             "verify-pack" => a.verify_pack = true,
             "smoke-calc" => a.smoke_calc = true,
+            "verify-corpus" => a.verify_corpus = true,
             "export-semantics" => a.export_semantics = true,
+            "export-uniques" => a.export_uniques = true,
             "--poe2" => a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into(),
             "--schema" => a.schema_path = it.next().ok_or("--schema requires a path")?.into(),
             "--pack" | "--ref" | "--ref-pack" => {
                 a.pack_path = it.next().ok_or("--ref-pack requires a path")?.into()
             }
             "--build" => a.build_path = it.next().ok_or("--build requires a path")?.into(),
+            "--corpus" => a.corpus_path = it.next().ok_or("--corpus requires a path")?.into(),
             "--rules-dir" => {
                 a.rules_dir = Some(it.next().ok_or("--rules-dir requires a path")?.into())
             }
-            "--uniques-overlay" => {
-                a.uniques_overlay = Some(it.next().ok_or("--uniques-overlay requires a path")?.into())
+            "--uniques-catalog" | "--uniques-overlay" => {
+                a.uniques_catalog =
+                    Some(it.next().ok_or("--uniques-catalog requires a path")?.into())
+            }
+            "--overlay" => {
+                a.overlays
+                    .push(it.next().ok_or("--overlay requires a path")?.into());
             }
             "--semantics" => {
                 a.semantics_path = Some(it.next().ok_or("--semantics requires a path")?.into())
@@ -154,6 +173,10 @@ fn run_csd_passive_parity(
             }
         }
         let mut live_lines = csd.describe_stats(&smap);
+        live_lines.extend(describe_passive_points(
+            pr.passive_points_granted,
+            pr.weapon_points_granted,
+        ));
         // Resolve PassiveSkills.GrantedSkill FK -> SkillGems -> BaseItemTypes.Name ("Grants Skill: <Name>")
         if let Some(sg_row) = pr.granted_skill {
             if let Some(sg) = gem_rows.get(sg_row) {
@@ -242,6 +265,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if args.export_uniques {
+        let ref_bytes = fs::read(&args.pack_path)?;
+        let ref_pack = Pack::from_bytes(ref_bytes)?;
+        let mut client_names: BTreeSet<String> = BTreeSet::new();
+        let mut game_version = "0.5.5h".to_string();
+        if args.poe2_path.exists() && args.schema_path.exists() {
+            let schema = SchemaFile::load(&args.schema_path)?;
+            game_version = schema.game_version.clone();
+            let idx = BundleIndex::open(&args.poe2_path)?;
+            let mut codecs = BTreeMap::new();
+            let usl_schema = &schema.tables["UniqueStashLayout"];
+            let words_schema = &schema.tables["Words"];
+            let usl_tbl = Dat64Table::parse(
+                "UniqueStashLayout",
+                idx.extract(&usl_schema.path, &mut codecs)?,
+                usl_schema,
+            )
+            .map_err(|e| e.to_string())?;
+            let words_tbl = Dat64Table::parse(
+                "Words",
+                idx.extract(&words_schema.path, &mut codecs)?,
+                words_schema,
+            )
+            .map_err(|e| e.to_string())?;
+            for r in 0..usl_tbl.row_count {
+                if let Some(wr) = usl_tbl.get_key(r, "WordsKey") {
+                    if wr < words_tbl.row_count {
+                        let nm = strip_ggg_markup(&words_tbl.get_str(wr, "Text"));
+                        if !nm.is_empty() && !nm.starts_with("[DNT") {
+                            client_names.insert(nm);
+                        }
+                    }
+                }
+            }
+        }
+        let cat = export_unique_catalog_from_pack(&ref_pack, &client_names, &game_version);
+        let out_path = args
+            .pack_out
+            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas/uniques-0.5.5h.json"));
+        let txt = serde_json::to_string_pretty(&cat)? + "\n";
+        fs::write(&out_path, &txt)?;
+        println!(
+            "wrote unique catalog -> {} ({:.1} KB | entries={} client_datc64_names={} matched={})",
+            out_path.display(),
+            txt.len() as f64 / 1024.0,
+            cat.uniques.len(),
+            cat.provenance.client_datc64_names,
+            cat.provenance.matched_client_names,
+        );
+        return Ok(());
+    }
+    if args.verify_corpus {
+        let rep = run_corpus_parity(
+            &args.poe2_path,
+            &args.schema_path,
+            &args.build_path,
+            &args.corpus_path,
+            &args.pack_path,
+            args.rules_dir.as_deref(),
+            args.uniques_catalog.as_deref(),
+            args.semantics_path.as_deref(),
+            &args.overlays,
+        )?;
+        print!("{}", format_corpus_report(&rep));
+        if let Some(p) = &args.report_out {
+            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+            println!("  wrote verify-corpus report -> {}", p.display());
+        }
+        return Ok(());
+    }
     if args.smoke_calc {
         let rep = run_smoke_calc(
             &args.poe2_path,
@@ -249,8 +342,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &args.build_path,
             &args.pack_path,
             args.rules_dir.as_deref(),
-            args.uniques_overlay.as_deref(),
+            args.uniques_catalog.as_deref(),
             args.semantics_path.as_deref(),
+            &args.overlays,
         )?;
         print!("{}", format_smoke_report(&rep));
         if let Some(p) = &args.report_out {
@@ -260,11 +354,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.verify_pack {
-        let built = build_pack_from_client(
+        let built = build_pack_from_client_with_overlays(
             &args.poe2_path,
             &args.schema_path,
-            args.uniques_overlay.as_deref(),
+            args.uniques_catalog.as_deref(),
             args.semantics_path.as_deref(),
+            &args.overlays,
         )?;
         if let Some(outp) = &args.pack_out {
             fs::write(outp, &built.pack_bytes)?;
@@ -680,6 +775,32 @@ mod tests {
         assert_eq!(b.build_path, PathBuf::from("fixtures/moonlaif.char.json"));
         assert_eq!(b.pack_path, PathBuf::from("packs/poe2-0_5.pack"));
         assert_eq!(b.rules_dir, Some(PathBuf::from("packs")));
+
+        let c = parse_cli(
+            [
+                "verify-corpus",
+                "--corpus",
+                "fixtures/archetypes/corpus.json",
+                "--uniques-catalog",
+                "uniques.json",
+                "--overlay",
+                "a.json",
+                "--overlay",
+                "b.json",
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .expect("parse verify-corpus");
+        assert!(c.verify_corpus);
+        assert_eq!(c.uniques_catalog, Some(PathBuf::from("uniques.json")));
+        assert_eq!(
+            c.overlays,
+            vec![PathBuf::from("a.json"), PathBuf::from("b.json")]
+        );
+
+        let d = parse_cli(["export-uniques".to_string()]).expect("parse export-uniques");
+        assert!(d.export_uniques);
         assert!(parse_cli(["--nope".to_string()]).is_err());
     }
 }

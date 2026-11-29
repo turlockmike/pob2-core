@@ -1,14 +1,14 @@
 //! Live end-to-end `pob2_calc` smoke comparison: zero-PoB `Pack` (compiled straight from GGG
 //! client data) vs reference `poe2-0_5.pack` on a real character build (e.g. `moonlaif.char.json`).
 
-use crate::build_pack::{build_pack_from_client, BuildPackTiming};
+use crate::build_pack::{build_pack_from_client_with_overlays, BuildPackTiming};
 use pob2_calc::{
     evaluate_build_phase1, evaluate_build_phase2, evaluate_full_dps, BuildOptions, FullDpsOptions,
     FullDpsSelection, GameData, Phase2Options, SkillCatalog, TreeData,
 };
 use pob2_data::Pack;
 use pob2_mods::{ModParser, ParseStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -303,6 +303,304 @@ pub fn evaluate_pack_on_build(
     m
 }
 
+/// Ordered list of side-by-side metrics reported for Phase 7 archetype builds in `verify-corpus`.
+pub const ARCHETYPE_METRICS: &[&str] = &[
+    "Str",
+    "Dex",
+    "Int",
+    "Life",
+    "Mana",
+    "EnergyShield",
+    "Spirit",
+    "Ward",
+    "Armour",
+    "Evasion",
+    "EffectiveBlockChance",
+    "DeflectChance",
+    "FireResist",
+    "ColdResist",
+    "LightningResist",
+    "ChaosResist",
+    "CombinedDPS",
+    "TotalDotDPS",
+    "FullDPS",
+    "TotalEHP",
+    "PhysicalMaximumHitTaken",
+    "MinionLife",
+    "MinionDPS",
+    "InfernalLegion_IgniteDPS",
+];
+
+#[derive(Debug, Deserialize)]
+struct CorpusFile {
+    entries: Vec<CorpusEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpusEntry {
+    id: String,
+    input: CorpusInput,
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpusInput {
+    path: String,
+}
+
+/// Per-build parity summary inside `CorpusParityReport`.
+#[derive(Debug, Clone, Serialize)]
+pub struct CorpusBuildReport {
+    pub id: String,
+    pub path: String,
+    pub class: String,
+    pub ascendancy: Option<String>,
+    pub level: u32,
+    pub exact_metrics: usize,
+    pub total_metrics: usize,
+    pub zero_pob_eval: EvalMetrics,
+    pub ref_pack_eval: EvalMetrics,
+    pub diffs: Vec<MetricDiff>,
+}
+
+/// End-to-end multi-build parity report (`moonlaif` + all 8 Phase 7 archetypes) comparing ONE
+/// zero-PoB `0.5.5h` Pack against the reference Pack.
+#[derive(Debug, Clone, Serialize)]
+pub struct CorpusParityReport {
+    pub corpus_path: String,
+    pub moonlaif_path: String,
+    pub ref_pack_path: String,
+    pub build_pack_timing: BuildPackTiming,
+    pub zero_pob_pack_bytes: usize,
+    pub ref_pack_bytes: usize,
+    pub total_builds: usize,
+    pub exact_builds: usize,
+    pub total_metrics: usize,
+    pub exact_metrics: usize,
+    pub builds: Vec<CorpusBuildReport>,
+}
+
+/// Build side-by-side metric diffs from two `EvalMetrics` maps for an explicit metric list.
+// @spec CAP-01#5, CAP-01#12.2
+pub fn compute_metric_diffs_for(
+    metrics: &[&str],
+    zero: &EvalMetrics,
+    refm: &EvalMetrics,
+) -> Vec<MetricDiff> {
+    metrics
+        .iter()
+        .filter_map(|&name| {
+            let z = zero.values.get(name).copied();
+            let r = refm.values.get(name).copied();
+            if z.is_none() && r.is_none() {
+                return None;
+            }
+            let (abs_diff, pct_diff, exact_match) = match (z, r) {
+                (Some(zv), Some(rv)) => {
+                    let ad = zv - rv;
+                    let pd = if rv.abs() > 1e-12 {
+                        Some((ad / rv.abs()) * 100.0)
+                    } else if ad.abs() <= 1e-9 {
+                        Some(0.0)
+                    } else {
+                        None
+                    };
+                    let eq = ad.abs() <= 1e-9 * rv.abs().max(1.0);
+                    (Some(ad), pd, eq)
+                }
+                _ => (None, None, false),
+            };
+            Some(MetricDiff {
+                metric: name.to_string(),
+                zero_pob: z,
+                ref_pack: r,
+                abs_diff,
+                pct_diff,
+                exact_match,
+            })
+        })
+        .collect()
+}
+
+/// Evaluate a general PoE2 build (XML or JSON) against one `Pack` across Phase 1, Phase 2 (using
+/// the build's own active main socket group, plus minion stats if present), and Phase 5 `FullDPS`.
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.2
+pub fn evaluate_pack_on_archetype(
+    pack: &Pack,
+    build_text: &str,
+    parser: &ModParser,
+    config_rules_bytes: &[u8],
+) -> EvalMetrics {
+    let t0 = Instant::now();
+    let mut m = EvalMetrics::default();
+
+    let doc = match pob2_model::import(build_text, Some(pack), &Default::default()) {
+        Ok(d) => d,
+        Err(e) => {
+            m.stage_errors.push(format!("import failed: {e}"));
+            m.eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return m;
+        }
+    };
+
+    m.class = doc.character.class.clone();
+    m.ascendancy = doc.character.ascendancy.clone();
+    m.level = doc.character.level;
+    m.tree_version = doc.tree_version.clone();
+    m.allocated_nodes = doc.passives.nodes.len();
+    m.socket_groups = doc.groups().len();
+    m.equipped_items = doc
+        .active_item_set()
+        .map(|s| s.slots.len())
+        .unwrap_or(0);
+    for d in &doc.diagnostics {
+        if d.is_error() {
+            m.import_errors += 1;
+        } else {
+            m.import_warnings += 1;
+        }
+        if m.sample_diagnostics.len() < 12 {
+            m.sample_diagnostics
+                .push(format!("[import:{}] {} ({})", d.code, d.message, d.subject));
+        }
+    }
+
+    let game = match GameData::from_pack(pack).and_then(|g| g.with_config_rules(config_rules_bytes))
+    {
+        Ok(g) => g,
+        Err(e) => {
+            m.stage_errors.push(format!("GameData::from_pack: {e}"));
+            m.eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return m;
+        }
+    };
+    let tree = match TreeData::new(pack, &doc.tree_version, parser) {
+        Ok(t) => t,
+        Err(d) => {
+            m.stage_errors
+                .push(format!("TreeData::new({}): {}", doc.tree_version, d.message));
+            m.eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return m;
+        }
+    };
+
+    let e1 = evaluate_build_phase1(pack, &game, parser, &tree, &doc, &BuildOptions::default());
+    m.active_tree_nodes = e1.tree.active.len();
+    m.unparsed_tree_lines = e1
+        .tree
+        .active
+        .keys()
+        .map(|&i| {
+            e1.tree
+                .stats(i)
+                .parse
+                .iter()
+                .filter(|p| p.status != ParseStatus::Parsed)
+                .count()
+        })
+        .sum();
+    for d in e1.diagnostics() {
+        m.eval_diagnostics += 1;
+        if m.sample_diagnostics.len() < 12 {
+            m.sample_diagnostics
+                .push(format!("[p1:{}] {} ({})", d.code, d.message, d.subject));
+        }
+    }
+    for k in [
+        "Str",
+        "Dex",
+        "Int",
+        "Life",
+        "Mana",
+        "EnergyShield",
+        "Spirit",
+        "Ward",
+        "Armour",
+        "Evasion",
+        "FireResist",
+        "ColdResist",
+        "LightningResist",
+        "ChaosResist",
+    ] {
+        if let Some(v) = e1.output(k).filter(|v| v.is_finite()) {
+            m.values.insert(k.to_string(), v);
+        }
+    }
+
+    let catalog = match SkillCatalog::from_pack(pack) {
+        Ok(c) => c,
+        Err(e) => {
+            m.stage_errors.push(format!("SkillCatalog::from_pack: {e}"));
+            m.eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            return m;
+        }
+    };
+
+    let e2 = evaluate_build_phase2(
+        pack,
+        &game,
+        parser,
+        &tree,
+        &catalog,
+        &doc,
+        &Phase2Options::default(),
+    );
+    for k in [
+        "EffectiveBlockChance",
+        "DeflectChance",
+        "CombinedDPS",
+        "TotalDotDPS",
+        "TotalEHP",
+        "PhysicalMaximumHitTaken",
+    ] {
+        if let Some(v) = e2.output(k).filter(|v| v.is_finite()) {
+            m.values.insert(k.to_string(), v);
+        }
+    }
+    if let Some(min) = &e2.minion {
+        if let Some(v) = min.get("Life").filter(|v| v.is_finite()) {
+            m.values.insert("MinionLife".to_string(), v);
+        }
+        if let Some(v) = min.get("CombinedDPS").filter(|v| v.is_finite()) {
+            m.values.insert("MinionDPS".to_string(), v);
+        }
+        if let Some(il) = min
+            .derived
+            .iter()
+            .find(|a| a.skill_id == "InfernalLegion")
+            .and_then(|a| a.outputs.get("IgniteDPS"))
+            .filter(|v| v.is_finite())
+        {
+            m.values.insert("InfernalLegion_IgniteDPS".to_string(), il);
+        }
+    }
+    for d in &e2.diagnostics {
+        m.eval_diagnostics += 1;
+        if m.sample_diagnostics.len() < 12 {
+            m.sample_diagnostics
+                .push(format!("[p2:{}] {} ({})", d.code, d.message, d.subject));
+        }
+    }
+
+    let full = evaluate_full_dps(
+        pack,
+        &game,
+        parser,
+        &tree,
+        &catalog,
+        &doc,
+        &FullDpsOptions {
+            threads: 2,
+            ..Default::default()
+        },
+    );
+    if full.full_dps.is_finite() {
+        m.values.insert("FullDPS".to_string(), full.full_dps);
+    }
+
+    m.eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    m
+}
+
 /// Build side-by-side metric diffs from two `EvalMetrics` maps.
 // @spec CAP-01#5, CAP-01#12.2
 pub fn compute_metric_diffs(zero: &EvalMetrics, refm: &EvalMetrics) -> Vec<MetricDiff> {
@@ -453,8 +751,9 @@ pub fn run_smoke_calc(
     build_path: &Path,
     ref_pack_path: &Path,
     rules_dir_opt: Option<&Path>,
-    uniques_overlay: Option<&Path>,
+    uniques_catalog: Option<&Path>,
     semantics_path: Option<&Path>,
+    overlays: &[PathBuf],
 ) -> Result<SmokeCalcReport, String> {
     let rules_dir = resolve_rules_dir(rules_dir_opt, ref_pack_path)?;
     let parser_bytes = fs::read(rules_dir.join("parser-rules.json"))
@@ -467,7 +766,13 @@ pub fn run_smoke_calc(
     let build_text = fs::read_to_string(build_path)
         .map_err(|e| format!("read build {}: {e}", build_path.display()))?;
 
-    let built = build_pack_from_client(poe2_dir, schema_path, uniques_overlay, semantics_path)?;
+    let built = build_pack_from_client_with_overlays(
+        poe2_dir,
+        schema_path,
+        uniques_catalog,
+        semantics_path,
+        overlays,
+    )?;
     let zero_pack_bytes = built.pack_bytes.len();
     let zero_pack = Pack::from_bytes(built.pack_bytes)
         .map_err(|e| format!("open zero-PoB pack: {e}"))?;
@@ -585,6 +890,178 @@ pub fn format_smoke_report(rep: &SmokeCalcReport) -> String {
     out.push_str("\n  Top remaining gaps to 100% calc parity:\n");
     for (idx, g) in rep.top_remaining_gaps.iter().enumerate() {
         out.push_str(&format!("    {}. {g}\n", idx + 1));
+    }
+    out
+}
+
+/// Run end-to-end zero-PoB parity across `moonlaif` + all Phase 7 corpus archetypes against ONE
+/// freshly compiled zero-PoB `0.5.5h` `Pack` vs `--ref-pack`.
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1, CAP-01#12.2
+#[allow(clippy::too_many_arguments)]
+pub fn run_corpus_parity(
+    poe2_dir: &Path,
+    schema_path: &Path,
+    moonlaif_path: &Path,
+    corpus_path: &Path,
+    ref_pack_path: &Path,
+    rules_dir_opt: Option<&Path>,
+    uniques_catalog: Option<&Path>,
+    semantics_path: Option<&Path>,
+    overlays: &[PathBuf],
+) -> Result<CorpusParityReport, String> {
+    let rules_dir = resolve_rules_dir(rules_dir_opt, ref_pack_path)?;
+    let parser_bytes = fs::read(rules_dir.join("parser-rules.json"))
+        .map_err(|e| format!("read parser-rules.json: {e}"))?;
+    let config_bytes = fs::read(rules_dir.join("config-rules.json"))
+        .map_err(|e| format!("read config-rules.json: {e}"))?;
+    let parser = ModParser::from_rules_json(&parser_bytes)
+        .map_err(|e| format!("parse parser-rules.json: {e:?}"))?;
+
+    let built = build_pack_from_client_with_overlays(
+        poe2_dir,
+        schema_path,
+        uniques_catalog,
+        semantics_path,
+        overlays,
+    )?;
+    let zero_pack_bytes = built.pack_bytes.len();
+    let zero_pack = Pack::from_bytes(built.pack_bytes)
+        .map_err(|e| format!("open zero-PoB pack: {e}"))?;
+    zero_pack
+        .verify()
+        .map_err(|e| format!("verify zero-PoB pack: {e}"))?;
+
+    let ref_bytes = fs::read(ref_pack_path)
+        .map_err(|e| format!("read ref pack {}: {e}", ref_pack_path.display()))?;
+    let ref_pack_bytes = ref_bytes.len();
+    let ref_pack =
+        Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
+
+    let mut builds = Vec::new();
+
+    // 1. Primary moonlaif benchmark (25 metrics)
+    let moon_txt = fs::read_to_string(moonlaif_path)
+        .map_err(|e| format!("read moonlaif {}: {e}", moonlaif_path.display()))?;
+    let mz = evaluate_pack_on_build(&zero_pack, &moon_txt, &parser, &config_bytes);
+    let mr = evaluate_pack_on_build(&ref_pack, &moon_txt, &parser, &config_bytes);
+    let mdiffs = compute_metric_diffs(&mz, &mr);
+    let mexact = mdiffs.iter().filter(|d| d.exact_match).count();
+    builds.push(CorpusBuildReport {
+        id: "moonlaif".into(),
+        path: moonlaif_path.display().to_string(),
+        class: mr.class.clone(),
+        ascendancy: mr.ascendancy.clone(),
+        level: mr.level,
+        exact_metrics: mexact,
+        total_metrics: mdiffs.len(),
+        zero_pob_eval: mz,
+        ref_pack_eval: mr,
+        diffs: mdiffs,
+    });
+
+    // 2. All Phase 7 corpus archetypes
+    let corpus_txt = fs::read_to_string(corpus_path)
+        .map_err(|e| format!("read corpus {}: {e}", corpus_path.display()))?;
+    let corpus: CorpusFile = serde_json::from_str(&corpus_txt)
+        .map_err(|e| format!("parse corpus {}: {e}", corpus_path.display()))?;
+    for entry in &corpus.entries {
+        let p = Path::new(&entry.input.path);
+        let txt = fs::read_to_string(p)
+            .map_err(|e| format!("read archetype {} ({}): {e}", entry.id, p.display()))?;
+        let az = evaluate_pack_on_archetype(&zero_pack, &txt, &parser, &config_bytes);
+        let ar = evaluate_pack_on_archetype(&ref_pack, &txt, &parser, &config_bytes);
+        let diffs = compute_metric_diffs_for(ARCHETYPE_METRICS, &az, &ar);
+        let exact = diffs.iter().filter(|d| d.exact_match).count();
+        builds.push(CorpusBuildReport {
+            id: entry.id.clone(),
+            path: entry.input.path.clone(),
+            class: ar.class.clone(),
+            ascendancy: ar.ascendancy.clone(),
+            level: ar.level,
+            exact_metrics: exact,
+            total_metrics: diffs.len(),
+            zero_pob_eval: az,
+            ref_pack_eval: ar,
+            diffs,
+        });
+    }
+
+    let total_builds = builds.len();
+    let exact_builds = builds
+        .iter()
+        .filter(|b| b.exact_metrics == b.total_metrics && b.total_metrics > 0)
+        .count();
+    let total_metrics: usize = builds.iter().map(|b| b.total_metrics).sum();
+    let exact_metrics: usize = builds.iter().map(|b| b.exact_metrics).sum();
+
+    Ok(CorpusParityReport {
+        corpus_path: corpus_path.display().to_string(),
+        moonlaif_path: moonlaif_path.display().to_string(),
+        ref_pack_path: ref_pack_path.display().to_string(),
+        build_pack_timing: built.timing,
+        zero_pob_pack_bytes: zero_pack_bytes,
+        ref_pack_bytes,
+        total_builds,
+        exact_builds,
+        total_metrics,
+        exact_metrics,
+        builds,
+    })
+}
+
+/// Format a compact multi-build parity report table for stdout.
+// @spec CAP-01#5, CAP-01#12.2
+pub fn format_corpus_report(rep: &CorpusParityReport) -> String {
+    let mut out = String::new();
+    out.push_str("=== pob2-ggpk verify-corpus (zero-PoB 0.5.5h Pack vs reference Pack) ===\n");
+    out.push_str(&format!(
+        "  Zero-PoB pack: {:.2} MB (built in {:.3}s) vs Ref pack: {:.2} MB | Exact builds: {}/{} | Exact metrics: {}/{}\n\n",
+        rep.zero_pob_pack_bytes as f64 / 1_048_576.0,
+        rep.build_pack_timing.total_s,
+        rep.ref_pack_bytes as f64 / 1_048_576.0,
+        rep.exact_builds,
+        rep.total_builds,
+        rep.exact_metrics,
+        rep.total_metrics,
+    ));
+    out.push_str(&format!(
+        "  {:<36} {:<24} {:>8} {:>12} {:>12}\n",
+        "Build", "Class/Ascendancy", "Exact", "CombinedDPS", "TotalEHP"
+    ));
+    out.push_str(&format!("  {}\n", "-".repeat(96)));
+    for b in &rep.builds {
+        let cls = match &b.ascendancy {
+            Some(a) => format!("{}/{}", b.class, a),
+            None => b.class.clone(),
+        };
+        let dps = b
+            .zero_pob_eval
+            .values
+            .get("FullDPS_4_8")
+            .or_else(|| b.zero_pob_eval.values.get("CombinedDPS"))
+            .map(|v| format!("{v:.1}"))
+            .unwrap_or_else(|| "-".into());
+        let ehp = b
+            .zero_pob_eval
+            .values
+            .get("TotalEHP")
+            .map(|v| format!("{v:.1}"))
+            .unwrap_or_else(|| "-".into());
+        let status = if b.exact_metrics == b.total_metrics {
+            "OK"
+        } else {
+            "DELTA"
+        };
+        out.push_str(&format!(
+            "  {:<36} {:<24} {:>3}/{:<3} {:>12} {:>12}  {status}\n",
+            b.id, cls, b.exact_metrics, b.total_metrics, dps, ehp
+        ));
+        for d in b.diffs.iter().filter(|d| !d.exact_match) {
+            out.push_str(&format!(
+                "      DELTA {}: zero={:?} vs ref={:?} (diff={:?}, pct={:?})\n",
+                d.metric, d.zero_pob, d.ref_pack, d.abs_diff, d.pct_diff
+            ));
+        }
     }
     out
 }

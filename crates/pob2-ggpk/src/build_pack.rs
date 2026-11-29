@@ -11,11 +11,13 @@ use crate::datc64::{
     PassiveSkillRow, SchemaFile,
 };
 use crate::diff::strip_ggg_markup;
+use crate::overlay::{apply_overlays, load_overlay, LoadedOverlay, OverlayApplySummary};
 use crate::psg::PsgGraph;
 use crate::semantics::{apply_skill_overlay, merge_spectre_skills, SemanticBundle};
 use crate::slice1::{compare_map_f64, compare_vec_f64, decode_slice1, Slice1Tables};
 use crate::slice5::{decode_slice5, Slice5Tables};
 use crate::templates::GggTemplate;
+use crate::uniques::{load_unique_catalog, LoadedUniqueCatalog};
 use pob2_data::model::*;
 use pob2_data::{fold_key, HeaderMeta, Interner, Pack, PackContents, Sym, Value};
 use serde::{Deserialize, Serialize};
@@ -60,6 +62,7 @@ pub struct BuildPackOutput {
     pub pack_hash: String,
     pub timing: BuildPackTiming,
     pub tables_loaded: usize,
+    pub overlay_summary: OverlayApplySummary,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -151,19 +154,22 @@ fn canonical_item_type(ic_name: &str) -> &str {
         "Foci" => "Focus",
         "Sceptres" => "Sceptre",
         "Wands" => "Wand",
-        "Staves" | "Quarterstaves" => "Staff",
+        "Staves" => "Staff",
+        "Quarterstaves" => "Warstaff",
         "Body Armours" => "Body Armour",
         "Helmets" => "Helmet",
         "Gloves" => "Gloves",
         "Boots" => "Boots",
         "Shields" | "Bucklers" => "Shield",
         "Life Flasks" | "Mana Flasks" | "Hybrid Flasks" | "Utility Flasks" => "Flask",
-        "One Hand Axes" => "One Handed Axe",
-        "Two Hand Axes" => "Two Handed Axe",
-        "One Hand Maces" => "One Handed Mace",
-        "Two Hand Maces" => "Two Handed Mace",
-        "One Hand Swords" => "One Handed Sword",
-        "Two Hand Swords" => "Two Handed Sword",
+        "One Hand Axes" => "One Hand Axe",
+        "Two Hand Axes" => "Two Hand Axe",
+        "One Hand Maces" => "One Hand Mace",
+        "Two Hand Maces" => "Two Hand Mace",
+        "One Hand Swords" => "One Hand Sword",
+        "Two Hand Swords" => "Two Hand Sword",
+        "Thrusting One Hand Swords" => "Thrusting One Hand Sword",
+        "Fishing Rods" => "Fishing Rod",
         "Bows" => "Bow",
         "Crossbows" => "Crossbow",
         "Daggers" => "Dagger",
@@ -391,7 +397,7 @@ fn build_quest_rewards_and_options(
             }
             (list_sym, Value::from_json(&json!({ "list": list_vals, "defaultIndex": 1 }), i))
         } else {
-            (check_sym, Value::Null)
+            (check_sym, Value::from_json(&json!({ "defaultState": true }), i))
         };
         options.push(ConfigOption {
             index: idx as u32,
@@ -409,7 +415,7 @@ fn build_quest_rewards_and_options(
 }
 
 // @spec CAP-01#5, CAP-01#6
-fn build_indexes(
+pub(crate) fn build_indexes(
     i: &mut Interner,
     trees: &[Tree],
     gems: &[Gem],
@@ -500,8 +506,27 @@ fn build_indexes(
 pub fn build_pack_from_client(
     poe2_dir: &Path,
     schema_path: &Path,
-    uniques_overlay_path: Option<&Path>,
+    uniques_catalog_path: Option<&Path>,
     semantics_path: Option<&Path>,
+) -> Result<BuildPackOutput, String> {
+    build_pack_from_client_with_overlays(
+        poe2_dir,
+        schema_path,
+        uniques_catalog_path,
+        semantics_path,
+        &[],
+    )
+}
+
+/// Compile a full `pob2_data::Pack` directly from a live PoE2 install plus an optional standalone
+/// unique roll catalog (`pob2-uniques/1`) and repeatable custom JSON overlays (`pob2-overlay/1`).
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
+pub fn build_pack_from_client_with_overlays(
+    poe2_dir: &Path,
+    schema_path: &Path,
+    uniques_catalog_path: Option<&Path>,
+    semantics_path: Option<&Path>,
+    overlay_paths: &[std::path::PathBuf],
 ) -> Result<BuildPackOutput, String> {
     let t_start = Instant::now();
     let schema = SchemaFile::load(schema_path)?;
@@ -509,6 +534,14 @@ pub fn build_pack_from_client(
         Some(p) => Some(SemanticBundle::load(p)?),
         None => None,
     };
+    let loaded_uniques: Option<LoadedUniqueCatalog> = match uniques_catalog_path {
+        Some(p) => Some(load_unique_catalog(p)?),
+        None => None,
+    };
+    let mut loaded_overlays: Vec<LoadedOverlay> = Vec::with_capacity(overlay_paths.len());
+    for p in overlay_paths {
+        loaded_overlays.push(load_overlay(p)?);
+    }
 
     let t0 = Instant::now();
     let idx = BundleIndex::open(poe2_dir)?;
@@ -531,16 +564,8 @@ pub fn build_pack_from_client(
     let mon_ot = GggTemplate::parse(&idx.extract("metadata/monsters/monster.ot", &mut codecs)?);
     let extract_s = t1.elapsed().as_secs_f64();
 
-    let uniques_overlay: Vec<UniqueOverlayEntry> = match uniques_overlay_path {
-        Some(p) => {
-            let txt = fs::read_to_string(p).map_err(|e| format!("read uniques overlay: {e}"))?;
-            serde_json::from_str(&txt).map_err(|e| format!("parse uniques overlay: {e}"))?
-        }
-        None => Vec::new(),
-    };
-
     let t2 = Instant::now();
-    let (contents, meta) = assemble_pack_contents(
+    let (contents, meta, overlay_summary) = assemble_pack_contents(
         &schema.game_version,
         &tables,
         &psg,
@@ -548,8 +573,9 @@ pub fn build_pack_from_client(
         &csd_general,
         &char_ot,
         &mon_ot,
-        &uniques_overlay,
+        loaded_uniques.as_ref(),
         semantics.as_ref(),
+        &loaded_overlays,
     )?;
     let assemble_s = t2.elapsed().as_secs_f64();
 
@@ -579,6 +605,7 @@ pub fn build_pack_from_client(
             total_s,
         },
         tables_loaded: tables.len(),
+        overlay_summary,
     })
 }
 
@@ -592,9 +619,10 @@ fn assemble_pack_contents(
     csd_general: &CsdDatabase,
     char_ot: &GggTemplate,
     mon_ot: &GggTemplate,
-    uniques_overlay: &[UniqueOverlayEntry],
+    loaded_uniques: Option<&LoadedUniqueCatalog>,
     semantics: Option<&SemanticBundle>,
-) -> Result<(PackContents, HeaderMeta), String> {
+    overlays: &[LoadedOverlay],
+) -> Result<(PackContents, HeaderMeta, OverlayApplySummary), String> {
     let mut i = Interner::new();
     let passive_rows = decode_passive_skills(&tables["PassiveSkills"]);
     let asc_rows = decode_ascendancy(&tables["Ascendancy"]);
@@ -1133,13 +1161,14 @@ fn assemble_pack_contents(
     for r in 0..wt.row_count {
         if let Some(br) = wt.get_key(r, "BaseItemType") {
             let speed_ms = wt.get_i32(r, "Speed").max(1);
+            let atk_rate = ((1000.0 / f64::from(speed_ms)) * 100.0).round() / 100.0;
             wep_by_bit.insert(
                 br,
                 json!({
                     "PhysicalMin": wt.get_i32(r, "DamageMin"),
                     "PhysicalMax": wt.get_i32(r, "DamageMax"),
                     "CritChanceBase": f64::from(wt.get_i32(r, "CritChance")) / 100.0,
-                    "AttackRateBase": 1000.0 / f64::from(speed_ms),
+                    "AttackRateBase": atk_rate,
                 }),
             );
         }
@@ -1309,11 +1338,17 @@ fn assemble_pack_contents(
         if name.is_empty() {
             continue;
         }
-        let slot = scs_tbl
+        let raw_slot = scs_tbl
             .get_key(r, "Category")
             .filter(|&c| c < scc_tbl.row_count)
             .map(|c| scc_tbl.get_str(c, "Id").to_ascii_lowercase())
             .unwrap_or_else(|| "default".into());
+        let expanded_slots: Vec<String> = match raw_slot.as_str() {
+            "martial weapon" => vec!["weapon".into()],
+            "wand or staff" => vec!["wand".into(), "staff".into()],
+            "wand, staff, or sceptre" => vec!["wand".into(), "staff".into(), "sceptre".into()],
+            other => vec![other.to_string()],
+        };
         let kind = sc_tbl
             .get_key(sc_row, "Type")
             .filter(|&t| t < sct_tbl.row_count)
@@ -1353,19 +1388,21 @@ fn assemble_pack_contents(
         .iter()
         .map(|s| i.intern(s))
         .collect();
-        runes.push(RuneEntry {
-            name: i.intern(&name),
-            slot: i.intern(&slot),
-            kind: i.intern(&kind),
-            level_req: f64::from(sc_tbl.get_i32(sc_row, "LevelReq")),
-            local_mod: false,
-            lines,
-            bonded_lines,
-            stat_order: Vec::new(),
-            limit,
-            limit_id,
-            extra: Value::Null,
-        });
+        for slot in expanded_slots {
+            runes.push(RuneEntry {
+                name: i.intern(&name),
+                slot: i.intern(&slot),
+                kind: i.intern(&kind),
+                level_req: f64::from(sc_tbl.get_i32(sc_row, "LevelReq")),
+                local_mod: false,
+                lines: lines.clone(),
+                bonded_lines: bonded_lines.clone(),
+                stat_order: Vec::new(),
+                limit,
+                limit_id,
+                extra: Value::Null,
+            });
+        }
     }
     runes.sort_by(|a, b| (i.get(a.name), i.get(a.slot)).cmp(&(i.get(b.name), i.get(b.slot))));
 
@@ -1390,16 +1427,19 @@ fn assemble_pack_contents(
     }
     emotions.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
 
-    // Uniques: from optional standalone overlay, else name stubs from `UniqueStashLayout -> Words`
+    // Uniques: from standalone versioned catalog (`pob2-uniques/1`), else name stubs from `UniqueStashLayout -> Words`
+    let uniques_slice: &[UniqueOverlayEntry] = loaded_uniques
+        .map(|lu| lu.catalog.uniques.as_slice())
+        .unwrap_or(&[]);
     let mut uniques: Vec<Unique> = Vec::new();
-    if !uniques_overlay.is_empty() {
-        let overlay_file = i.intern("overlay");
-        for (ord, u) in uniques_overlay.iter().enumerate() {
+    if !uniques_slice.is_empty() {
+        let catalog_file = i.intern("catalog");
+        for (ord, u) in uniques_slice.iter().enumerate() {
             uniques.push(Unique {
                 name: i.intern(&u.name),
                 base: i.intern(&u.base),
                 base_resolved: base_name_set.contains(&u.base),
-                file: overlay_file,
+                file: catalog_file,
                 ordinal: ord as u32,
                 variants: u.variants.iter().map(|s| i.intern(s)).collect(),
                 meta: u
@@ -2460,10 +2500,22 @@ fn assemble_pack_contents(
         &monsters_section.minions,
         &config_section.options,
     );
+    let unique_catalog_prov = loaded_uniques.map(|lu| {
+        json!({
+            "schema": lu.catalog.schema,
+            "game_version": lu.catalog.game_version,
+            "path": lu.path,
+            "sha256": lu.sha256,
+            "entries": lu.catalog.uniques.len(),
+            "source": lu.catalog.provenance.source,
+        })
+    });
     let coverage_json = serde_json::to_string_pretty(&json!({
         "source": "pob2-ggpk-zero-pob",
         "game_version": game_version,
-        "uniques_overlay_used": !uniques_overlay.is_empty(),
+        "uniques_overlay_used": loaded_uniques.is_some(),
+        "unique_catalog": unique_catalog_prov,
+        "overlays": [],
         "counts": {
             "tree_nodes": trees_section.trees[0].nodes.len(),
             "tree_edges": trees_section.trees[0].edges.len(),
@@ -2478,8 +2530,8 @@ fn assemble_pack_contents(
     }))
     .unwrap_or_else(|_| "{}".into());
 
-    let contents = PackContents {
-        symbols: i.finish(),
+    let mut contents = PackContents {
+        symbols: pob2_data::SymbolTable::default(),
         trees: trees_section,
         items: items_section,
         items_extra: ItemsExtraSection::default(),
@@ -2494,6 +2546,8 @@ fn assemble_pack_contents(
         indexes,
         coverage_json,
     };
+    let overlay_summary = apply_overlays(&mut contents, &mut i, overlays)?;
+    contents.symbols = i.finish();
     let meta = HeaderMeta {
         game_version: game_version.to_string(),
         fork_commit: "zero-pob-ggpk".into(),
@@ -2502,7 +2556,7 @@ fn assemble_pack_contents(
         tree_versions: vec!["0_5".into()],
         latest_tree_version: "0_5".into(),
     };
-    Ok((contents, meta))
+    Ok((contents, meta, overlay_summary))
 }
 
 /// Compare a freshly built zero-PoB `Pack` against a reference `poe2-0_5.pack` field-by-field.
@@ -2615,15 +2669,21 @@ pub fn verify_pack_against_ref(
         &jvec(rm.get("monsterLifeTable")),
     );
 
-    let mut remaining_gaps = vec![
-        "Unique explicit mod lines: server-side in GGG (supply via --uniques-overlay JSON)".into(),
-        "SkillStatMap semantic mappings, ModParser rules, and ConfigOptions schema: standalone versioned Phase 8 semantic tables".into(),
-        "Minion skill definitions (Data/Minions.lua) & Infernal Legion custom hook wiring: standalone Phase 8 table".into(),
-        "Affix pool weights/tags (`Mods.datc64` -> `ItemsSection::affixes`): wire into PackContents in Phase 8 final compiler".into(),
-    ];
+    let mut remaining_gaps = Vec::new();
+    if uniques_overlap < r_uniqs.len() {
+        remaining_gaps.push(format!(
+            "Unique explicit mod catalog coverage: {}/{} (supply full catalog via --uniques-catalog)",
+            uniques_overlap,
+            r_uniqs.len()
+        ));
+    }
+    remaining_gaps.push(
+        "Affix pool weights/tags (`Mods.datc64` -> `ItemsSection::affixes`): wire into PackContents for rare crafting UI"
+            .into(),
+    );
     if stat_exact < stat_ref_total {
         remaining_gaps.push(format!(
-            "Passive .csd stat line delta: {}/{stat_ref_total} exact ({} remaining lines, e.g. keystone reminders)",
+            "Passive .csd stat line delta: {}/{stat_ref_total} exact ({} remaining lines)",
             stat_exact,
             stat_ref_total - stat_exact
         ));
@@ -2691,6 +2751,9 @@ mod tests {
         assert_eq!(canonical_item_type("Sceptres"), "Sceptre");
         assert_eq!(canonical_item_type("Foci"), "Focus");
         assert_eq!(canonical_item_type("Life Flasks"), "Flask");
+        assert_eq!(canonical_item_type("Two Hand Maces"), "Two Hand Mace");
+        assert_eq!(canonical_item_type("One Hand Maces"), "One Hand Mace");
+        assert_eq!(canonical_item_type("Quarterstaves"), "Warstaff");
 
         let angles16 = calc_orbit_angles(16);
         assert_eq!(angles16.len(), 16);
