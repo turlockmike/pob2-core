@@ -808,6 +808,10 @@ impl Ctx<'_> {
                 group_count: None,
                 slot,
                 source: None,
+                innate_slot: match &origin {
+                    GroupOrigin::Item { slot } => Some(slot.clone()),
+                    GroupOrigin::Gem => None,
+                },
                 origin,
                 set1: true,
                 set2: true,

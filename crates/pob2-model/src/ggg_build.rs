@@ -383,6 +383,7 @@ fn group(gems: Vec<GemInstance>) -> SocketGroup {
         slot: None,
         source: None,
         origin: GroupOrigin::Gem,
+        innate_slot: None,
         set1: true,
         set2: true,
         main_active_skill: 1,
