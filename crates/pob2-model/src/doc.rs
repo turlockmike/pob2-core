@@ -460,6 +460,12 @@ pub struct SocketGroup {
     /// PoB `Skill@source`.
     pub source: Option<String>,
     pub origin: GroupOrigin,
+    /// Equipment slot (`"Weapon 1"`, `"Body Armour"`, ...) whose item grants this group's innate
+    /// active skill (Rattling Sceptre's Skeletal Warrior, Gelid Staff's Freezing Shards, ...); the
+    /// player's supports stay bound to the slot when the item in it is swapped. `None` for gem
+    /// groups. Format-neutral: PoB2's `source="Item:…"` string stays inside `pob_xml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub innate_slot: Option<String>,
     /// Weapon set bindings.
     pub set1: bool,
     pub set2: bool,
@@ -468,6 +474,18 @@ pub struct SocketGroup {
     pub main_active_skill_calcs: u32,
     pub gems: Vec<GemInstance>,
     pub xml_extra: XmlAttrs,
+}
+
+impl SocketGroup {
+    /// Slot whose item grants this group's innate skill: [`SocketGroup::innate_slot`], else the
+    /// slot of an [`GroupOrigin::Item`] origin.
+    // @spec CAP-02#6.2, CAP-06#8
+    pub fn innate(&self) -> Option<&str> {
+        self.innate_slot.as_deref().or(match &self.origin {
+            GroupOrigin::Item { slot } => Some(slot.as_str()),
+            GroupOrigin::Gem => None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

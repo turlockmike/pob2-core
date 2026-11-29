@@ -254,6 +254,53 @@ mod tests {
         assert_eq!(v["result"]["traps"][0]["id"], "runic-ward");
     }
 
+    /// Phase 8 innate item skills over the WASM session API (mirrors `pob2-cli`
+    /// `tests/phase8_innate.rs`): `replace_item` on Weapon 1 keeps group 1 and its supports,
+    /// reports re-bind / disable notices, and undo restores the imported build.
+    // @spec CAP-06#8, CAP-11#5.3, CAP-11#5.4, CAP-09#4
+    #[test]
+    fn wasm_session_replace_item_keeps_innate_group() {
+        let (pack, parser, config, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        eng.call("load", json!({ "json": moonlaif })).unwrap();
+        let sid = eng.call("session_open", json!({})).unwrap()["session"].as_str().unwrap().to_owned();
+        let group1 = |rev: u64| {
+            let g = eng.call("groups", json!({ "session": sid, "revision": rev })).unwrap();
+            (g["groups"][0]["slot"].clone(), g["groups"][0]["enabled"].clone(), g["groups"][0]["gems"].as_array().unwrap().len())
+        };
+        let codes = |r: &Value| -> Vec<String> { r["diagnostics"].as_array().unwrap().iter().filter_map(|d| d["code"].as_str()).filter(|c| c.starts_with("skill.")).map(str::to_owned).collect() };
+        let base = group1(0);
+        assert_eq!(base, (json!("Weapon 1"), json!(true), 5));
+        let swaps = [
+            ("Rarity: NORMAL
+Rattling Sceptre
+Implicits: 1
+Grants Skill: Level 19 Skeletal Warrior Minion", None),
+            ("Rarity: NORMAL
+Ashen Staff
+Implicits: 1
+Grants Skill: Level 19 Firebolt", Some("skill.innate_rebound")),
+            ("Rarity: NORMAL
+Wooden Club", Some("skill.innate_unbound")),
+        ];
+        for (rev, (item, notice)) in swaps.iter().enumerate() {
+            let r = eng.call("session_apply", json!({ "session": sid, "base_revision": rev, "edits": [{ "kind": "replace_item", "slot": "Weapon 1", "item": item }] })).unwrap();
+            let c = codes(&r);
+            match notice {
+                None => assert!(!c.iter().any(|x| x.starts_with("skill.innate_")), "{r}"),
+                Some(n) => assert!(c.iter().any(|x| x == n), "{r}"),
+            }
+            if rev == 1 {
+                assert!(c.iter().any(|x| x == "skill.support_ineligible"), "incompatible supports reported: {r}");
+            }
+            assert_eq!(group1(rev as u64 + 1), base, "doc group and supports untouched");
+        }
+        for want in [2, 1, 0] {
+            assert_eq!(eng.call("session_undo", json!({ "session": sid })).unwrap()["revision"], want);
+        }
+        assert_eq!(group1(0), base);
+    }
+
     // @spec CAP-08#6.10, CAP-09#14.2, CAP-11#5.4, CAP-11#7.2
     #[test]
     fn wasm_engine_phase10_combo_and_optimize() {

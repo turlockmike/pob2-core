@@ -491,6 +491,9 @@ struct GroupPlan<'c> {
     include_full_dps: bool,
     slot: Option<String>,
     source_item: Option<String>,
+    /// The BuildDoc group is an innate item-skill group bound to `source_item`
+    /// ([`pob2_model::SocketGroup::innate`]).
+    innate: bool,
     binding: WeaponSetBinding,
     /// `socketGroup.groupCount` (overrides per-gem counts in `getActiveSkillCount`).
     group_count: Option<u32>,
@@ -575,13 +578,14 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
         }
         let item_slot = match &g.origin {
             GroupOrigin::Item { slot } => Some(slot.clone()),
-            GroupOrigin::Gem => None,
+            GroupOrigin::Gem => g.innate_slot.clone(),
         };
         out.push(GroupPlan {
             index: gi + 1,
             enabled: g.enabled,
             include_full_dps: g.include_in_full_dps,
             slot: g.slot.clone().or_else(|| item_slot.clone()),
+            innate: g.innate().is_some(),
             source_item: item_slot,
             binding: WeaponSetBinding::from_flags(g.set1, g.set2),
             group_count: g.group_count,
@@ -595,8 +599,21 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
         let first_is = |p: &GroupPlan<'_>| p.gems.first().is_some_and(|f| f.primary(cat).is_some_and(|e| e.id == gs.skill_id));
         let exact = out.iter().position(|p| !merged.contains(&p.index) && first_is(p) && p.slot.as_deref() == Some(slot.as_str()));
         let legacy = || out.iter().position(|p| !merged.contains(&p.index) && first_is(p) && p.source_item.is_none() && p.gems[0].level == level);
-        let idx = match exact.or_else(legacy) {
-            Some(i) => i,
+        // Innate slot group whose item now grants a different skill: re-bind its active gem to the
+        // new skill and keep the player's supports (ineligible ones report `skill.support_ineligible`).
+        let rebind = || out.iter().position(|p| !merged.contains(&p.index) && p.innate && p.source_item.as_deref() == Some(slot.as_str()) && !p.gems.is_empty());
+        let idx = match exact.or_else(legacy).or_else(rebind) {
+            Some(i) => {
+                if !first_is(&out[i]) {
+                    let p = &mut out[i];
+                    diags.push(
+                        Diagnostic::info("skill.innate_rebound", CAP06, slot.as_str(), format!("{slot} now grants {}; group {} re-bound from {} with its {} support(s) kept", effect.name, p.index, p.gems[0].name_spec, p.gems.len() - 1))
+                            .at(format!("groups[{}]", p.index)),
+                    );
+                    p.gems[0] = granted_gem(cat, effect, level);
+                }
+                i
+            }
             None => {
                 out.push(GroupPlan {
                     index: out.len() + 1,
@@ -604,27 +621,10 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
                     include_full_dps: false,
                     slot: Some(slot.clone()),
                     source_item: Some(slot.clone()),
+                    innate: false,
                     binding: WeaponSetBinding::Both,
                     group_count: None,
-                    gems: vec![GemPlan {
-                        name_spec: effect.name.clone(),
-                        gem: cat.gem_for_effect(&effect.id),
-                        effects: vec![effect],
-                        level,
-                        quality: 0.0,
-                        enabled: true,
-                        enable_global: [true, true],
-                        corrupted: false,
-                        corrupt_level: Some(0),
-                        count: 1,
-                        from_item: true,
-                        source_level: Some(level),
-                        stat_sets: BTreeMap::new(),
-                        skill_part: None,
-                        stage_count: None,
-                        minion: None,
-                        minion_skill: None,
-                    }],
+                    gems: vec![granted_gem(cat, effect, level)],
                 });
                 out.len() - 1
             }
@@ -647,7 +647,45 @@ fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, d
         f.corrupt_level = Some(0);
         f.enable_global = [true, true];
     }
+    // Innate slot groups whose slot no longer grants any skill (item swapped for one without an
+    // innate skill, or removed) are disabled for this evaluation only: the BuildDoc group and its
+    // supports are untouched, so swapping back or undoing restores them.
+    for p in out.iter_mut().filter(|p| p.innate && p.enabled && !merged.contains(&p.index)) {
+        let Some(slot) = p.source_item.as_deref() else { continue };
+        if eq.granted_skills.iter().any(|(s, _)| s == slot) {
+            continue;
+        }
+        p.enabled = false;
+        diags.push(
+            Diagnostic::info("skill.innate_unbound", CAP06, slot, format!("{slot} grants no skill; innate group {} is disabled (supports kept)", p.index))
+                .at(format!("groups[{}]", p.index)),
+        );
+    }
     out
+}
+
+/// Active gem of an item-granted skill (`activeGemInstance` of CalcSetup's granted-skill update).
+// @spec CAP-06#8
+fn granted_gem<'c>(cat: &'c SkillCatalog, effect: &'c GrantedEffect, level: u32) -> GemPlan<'c> {
+    GemPlan {
+        name_spec: effect.name.clone(),
+        gem: cat.gem_for_effect(&effect.id),
+        effects: vec![effect],
+        level,
+        quality: 0.0,
+        enabled: true,
+        enable_global: [true, true],
+        corrupted: false,
+        corrupt_level: Some(0),
+        count: 1,
+        from_item: true,
+        source_level: Some(level),
+        stat_sets: BTreeMap::new(),
+        skill_part: None,
+        stage_count: None,
+        minion: None,
+        minion_skill: None,
+    }
 }
 
 // ---------------------------------------------------------------------------

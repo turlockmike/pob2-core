@@ -397,6 +397,7 @@ impl XCtx {
             slot: a.take("slot"),
             source: a.take("source"),
             origin: GroupOrigin::Gem,
+            innate_slot: None,
             set1: a.take_bool("set1", true),
             set2: a.take_bool("set2", true),
             main_active_skill: a.take_u32("mainActiveSkill").unwrap_or(1),
@@ -407,6 +408,7 @@ impl XCtx {
         if g.source.as_deref().is_some_and(|s| s.starts_with("Item")) {
             if let Some(slot) = &g.slot {
                 g.origin = GroupOrigin::Item { slot: slot.clone() };
+                g.innate_slot = Some(slot.clone());
             }
         }
         g.xml_extra = a.rest(&["removed", "removedSource", "removedSlot", "removedSkillId"], &path, &mut self.diags);
@@ -753,6 +755,22 @@ fn export_items(w: &mut W, doc: &BuildDoc) {
     w.close(1, "Items");
 }
 
+/// PoB2 `Skill@source` of a group. An innate (item-granted) group whose stored `Item:<id>:<name>`
+/// string no longer names the item equipped in its [`SocketGroup::innate_slot`] (after a
+/// `replace_item` swap, or a GGG import that never had one) is re-pointed at the current item, so
+/// PoB2 keeps the group and its supports on load. Consistent strings round-trip unchanged.
+// @spec CAP-02#7, CAP-02#6.2
+fn innate_source(doc: &BuildDoc, g: &SocketGroup) -> Option<String> {
+    let Some(slot) = g.innate() else { return g.source.clone() };
+    let equipped = doc.active_item_set().and_then(|set| set.slots.iter().find(|s| s.name == slot)).and_then(|s| doc.items.get(&s.item_id).map(|it| (s.item_id, it)));
+    let Some((id, item)) = equipped else { return g.source.clone() };
+    let stored_id = g.source.as_deref().and_then(|s| s.strip_prefix("Item:")).and_then(|r| r.split(':').next()).and_then(|n| n.trim().parse::<u32>().ok());
+    if stored_id == Some(id) {
+        return g.source.clone();
+    }
+    Some(format!("Item:{id}:{}", item.display_name()))
+}
+
 // @spec CAP-02#7
 fn export_skills(w: &mut W, doc: &BuildDoc) {
     w.open(1, "Skills", &[("activeSkillSet", doc.selection.active_skill_set.to_string())], section_extra(doc, "Skills"), false);
@@ -769,7 +787,7 @@ fn export_skills(w: &mut W, doc: &BuildDoc) {
             attrs.extend(opt_n("groupCount", g.group_count));
             attrs.push(("label", g.label.clone()));
             attrs.extend(opt("slot", &g.slot));
-            attrs.extend(opt("source", &g.source));
+            attrs.extend(opt("source", &innate_source(doc, g)));
             attrs.push(("set1", g.set1.to_string()));
             attrs.push(("set2", g.set2.to_string()));
             attrs.push(("mainActiveSkill", g.main_active_skill.to_string()));
