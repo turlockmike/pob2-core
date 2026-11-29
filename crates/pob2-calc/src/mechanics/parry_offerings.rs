@@ -11,9 +11,9 @@
 //!   `DamageTakenWhenHit` MORE Buff (the stat is `_final`) (the shield is assumed up while the Offering is active, like
 //!   PoB2's other Offering buffs).
 
-use std::collections::BTreeMap;
-
-use pob2_mods::{ListPayload, Mod, ModKind, ModValue, Tag, TagKind};
+use pob2_mods::{Mod, ModKind, Tag, TagKind};
+#[cfg(test)]
+use pob2_mods::{ListPayload, ModValue};
 
 use super::supports::{acknowledged, NativeStat};
 
@@ -23,7 +23,7 @@ pub const PARRY_MAGNITUDE_KEY: &str = "parryDebuffBaseMagnitude";
 /// A minion modifier granted as a Buff by the skill.
 // @spec CAP-06#6.5
 pub fn minion_buff(inner: Mod) -> Mod {
-    Mod::new("MinionModifier", ModKind::List, ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: BTreeMap::new() }))
+    super::supports::minion_modifier(inner)
         .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff"))
 }
 

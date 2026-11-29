@@ -12,6 +12,8 @@ use crate::offence::Off;
 
 /// Skill data key carrying the Glory cost.
 pub const GLORY_KEY: &str = "gloryRequired";
+/// Skill data key carrying Daresso's Passion's "% more Glory required" (negative = less).
+pub const GLORY_MORE_KEY: &str = "gloryRequiredMorePct";
 
 /// A Banner Aura mod (PoB2's War / Dread Banner `statMap` pattern).
 // @spec CAP-06#6.5
@@ -48,6 +50,9 @@ pub const STATS: &[NativeStat] = &[
         ],
         map: |v| vec![skill_data(GLORY_KEY, v)],
     },
+    // Daresso's Passion 0.5.5 (support): "Supported Skills require 50% less Glory to use"
+    // (`support_glory_required_+%_final` = -50). Scales `GloryRequired` of the supported skill.
+    NativeStat { stat: "support_glory_required_+%_final", gems: &["Daresso's Passion"], map: |v| vec![skill_data(GLORY_MORE_KEY, v)] },
     // Glory generation itself ("Attack Hits generate 1 Glory") is runtime state.
     NativeStat { stat: "active_skill_generates_mp_%_glory_per_attack_hit", gems: &["War Banner", "Dread Banner", "Defiance Banner"], map: acknowledged },
     NativeStat {
@@ -57,12 +62,19 @@ pub const STATS: &[NativeStat] = &[
     },
 ];
 
-/// `GloryRequired` when the main skill is a Glory skill.
+/// `GloryRequired` when the main skill is a Glory skill (× Daresso's Passion's more / less).
 // @spec CAP-06#6.5
 pub fn outputs(off: &mut Off<'_, '_>) {
     if let Some(g) = off.sd(GLORY_KEY) {
-        off.o[0].set("GloryRequired", g);
+        let more = 1.0 + off.sd(GLORY_MORE_KEY).unwrap_or(0.0) / 100.0;
+        off.o[0].set("GloryRequired", glory_required(g, more));
     }
+}
+
+/// Glory cost after a MORE multiplier (never negative).
+// @spec CAP-06#6.5
+pub fn glory_required(base: f64, more: f64) -> f64 {
+    (base * more).max(0.0)
 }
 
 #[cfg(test)]
@@ -72,6 +84,7 @@ mod tests {
     // @spec CAP-06#6.5
     #[test]
     fn banner_aura_stats_are_gated_on_the_planted_banner() {
+        assert_eq!(glory_required(20.0, 0.5), 10.0, "Daresso's Passion halves the Glory cost");
         for n in &STATS[..3] {
             let m = &(n.map)(10.0)[0];
             assert_eq!(m.tags[0].str("var"), Some("BannerPlanted"), "{}", n.stat);

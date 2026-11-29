@@ -35,8 +35,20 @@ pub const CONFIG_VARS: &[&str] = &[CFG_HEAT, CFG_EMPOWERED, CFG_VOLCANO_STAGES, 
 
 /// Spell Totem consumes 3 charges at 0.5.5 (`active_skill_requires_X_power_or_endurance_charges`).
 pub const SPELL_TOTEM_CHARGES: f64 = 3.0;
-/// Volcano's maximum Stages at 0.5.5 (`volcano_maximum_number_of_stages`).
-pub const VOLCANO_MAX_STAGES: f64 = 4.0;
+/// Multiplier holding Volcano's Stages past the first, capped by [`VOLCANO_STAGE_CAP`].
+pub const VOLCANO_STAGES: &str = "VolcanoStageAfterFirst";
+/// Multiplier read as the cap: `volcano_maximum_number_of_stages` − 1, from the gem itself.
+pub const VOLCANO_STAGE_CAP: &str = "VolcanoStageAfterFirstMax";
+/// Arctic Howl 0.5.5 `warcry_empowers_per_X_monster_power_mp_cap` (Warcry Power counted up to 50)
+/// and `warcry_empowers_per_X_monster_power` (per 5): the "up to cap" of its buff stats. PoB2 maps
+/// the cap stat to `WarcryPowerCap` BASE (its own `statMap` wins), so the buff tag carries the
+/// resulting block cap 50 / 5 = 10.
+pub const ARCTIC_HOWL_POWER_CAP: f64 = 50.0;
+/// Warcry Power per block of Arctic Howl's buff.
+pub const ARCTIC_HOWL_POWER_PER: f64 = 5.0;
+/// Buff name of Arctic Howl's ally buff (separate from the skill's own buffs so `applyNotPlayer`
+/// only affects it).
+pub const ARCTIC_HOWL_ALLY_BUFF: &str = "Arctic Howl Ally Buff";
 /// Skill data key for Blood Hunt's explosion.
 pub const BLOOD_HUNT_KEY: &str = "bloodHuntLifeLossPctOfBloodLoss";
 
@@ -45,13 +57,28 @@ fn multiplier(var: &str, limit: f64) -> Tag {
     Tag::new(TagKind::Multiplier).with("var", var).with("limit", limit)
 }
 
+/// Arctic Howl's ally buff: added Cold damage to Attacks per 5 of the player's (`parent`)
+/// Warcry Power up to the cap, while the enemy is Frozen, granted to Allies (minions) only:
+/// `applyNotPlayer` keeps it off the player, `applyMinions` sends it to the minions.
 // @spec CAP-06#6.5
 fn arctic_howl(name: &str, v: f64) -> Vec<Mod> {
     vec![Mod::num(name, ModKind::Base, v)
         .with_keywords(KeywordFlags::ATTACK)
-        .tag(Tag::new(TagKind::PerStat).with("stat", "WarcryPower").with("div", 5.0))
+        .tag(
+            Tag::new(TagKind::Multiplier)
+                .with("actor", "parent")
+                .with("var", "WarcryPower")
+                .with("div", ARCTIC_HOWL_POWER_PER)
+                .with("limit", ARCTIC_HOWL_POWER_CAP / ARCTIC_HOWL_POWER_PER),
+        )
         .tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Frozen"))
-        .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff"))]
+        .tag(
+            Tag::new(TagKind::GlobalEffect)
+                .with("effectType", "Buff")
+                .with("effectName", ARCTIC_HOWL_ALLY_BUFF)
+                .with("applyNotPlayer", true)
+                .with("applyMinions", true),
+        )]
 }
 
 /// Active-skill stats.
@@ -89,13 +116,18 @@ pub const STATS: &[NativeStat] = &[
     },
     // Volcano 0.5.5: "150% more Eruption damage per additional Stage", "Channelling ends when
     // reaching 4 Stages". The initial Eruption is the skill's hit; stages past the first come from
-    // the `volcanoStages` config (limit max − 1).
+    // the `volcanoStages` config, capped by the gem's own `volcano_maximum_number_of_stages` − 1
+    // (`limitVar`, read from the skill, not hardcoded).
     NativeStat {
         stat: "volcano_initial_explosion_damage_+%_final_per_additional_stage",
         gems: &["Volcano"],
-        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(multiplier("VolcanoStageAfterFirst", VOLCANO_MAX_STAGES - 1.0))],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::Multiplier).with("var", VOLCANO_STAGES).with("limitVar", VOLCANO_STAGE_CAP))],
     },
-    NativeStat { stat: "volcano_maximum_number_of_stages", gems: &["Volcano"], map: |v| vec![skill_data("volcanoMaxStages", v)] },
+    NativeStat {
+        stat: "volcano_maximum_number_of_stages",
+        gems: &["Volcano"],
+        map: |v| vec![skill_data("volcanoMaxStages", v), Mod::num(&format!("Multiplier:{VOLCANO_STAGE_CAP}"), ModKind::Base, (v - 1.0).max(0.0))],
+    },
     // Spell Totem 0.5.5: "Socketed Skills deal 10% more damage per Power Charge Consumed".
     // KNOWN GAP: the 0.5 pack puts this stat on the totem skill (`SummonMetaTotemSpellTotemPlayer`),
     // not on its support half, so the mod lands on a skill that deals no damage and does not yet
@@ -112,7 +144,7 @@ pub const STATS: &[NativeStat] = &[
         map: |v| vec![Mod::num("DamageGainAsLightning", ModKind::Base, v).tag(Tag::condition("SkillEmpowered"))],
     },
     // Arctic Howl 0.5.5: "Buff grants Allies (min) to (max) added Cold damage to Attacks" per 5
-    // Warcry Power, while the enemy is Frozen (the buff's trigger).
+    // Warcry Power up to the cap, while the enemy is Frozen (the buff's trigger). Allies only.
     NativeStat { stat: "wolf_warcry_buff_cold_damage_min_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMin", v) },
     NativeStat { stat: "wolf_warcry_buff_cold_damage_max_per_5_power_up_to_cap", gems: &["Arctic Howl"], map: |v| arctic_howl("ColdMax", v) },
     // Toxic Growth / Toxic Domain 0.5.5: Pustule bursts deal up to 300% more damage from stored
@@ -137,7 +169,7 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
         }
     }
     for (name, v) in [
-        ("VolcanoStageAfterFirst", config.number(CFG_VOLCANO_STAGES).map_or(0.0, |s| s - 1.0)),
+        (VOLCANO_STAGES, config.number(CFG_VOLCANO_STAGES).map_or(0.0, |s| s - 1.0)),
         ("SpellTotemPowerChargeConsumed", config.number(CFG_TOTEM_POWER).unwrap_or(0.0)),
         ("StoredPoisonPercent", config.number(CFG_STORED_POISON).unwrap_or(0.0).min(100.0)),
     ] {

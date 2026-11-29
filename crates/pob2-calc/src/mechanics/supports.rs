@@ -68,6 +68,23 @@ pub fn skill_data(key: &str, value: f64) -> Mod {
     Mod::new("SkillData", ModKind::List, ModValue::List(ListPayload::Custom(t)))
 }
 
+/// A PoB2 `mod("MinionModifier", "LIST", { mod = inner })`.
+// @spec CAP-06#6.5
+pub fn minion_modifier(inner: Mod) -> Mod {
+    wrapped("MinionModifier", inner)
+}
+
+/// A PoB2 `mod("EnemyModifier", "LIST", { mod = inner })`.
+// @spec CAP-06#6.5
+pub fn enemy_modifier(inner: Mod) -> Mod {
+    wrapped("EnemyModifier", inner)
+}
+
+// @spec CAP-06#6.5
+fn wrapped(name: &str, inner: Mod) -> Mod {
+    Mod::new(name, ModKind::List, ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: std::collections::BTreeMap::new() }))
+}
+
 /// The native stat table, in gem order.
 pub const NATIVE_STATS: &[NativeStat] = &[
     // Shield Charge / Rake 0.5.5: "Deals up to 100% more damage based on distance travelled."
