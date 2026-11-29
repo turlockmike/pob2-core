@@ -8,7 +8,7 @@
 //!   `Condition:EnemyParried` to the same state.
 //! - **Bone Offering**: "Minions take 30% reduced damage from Hits while shielded". PoB2 leaves
 //!   `bone_offering_damage_taken_+%_final` unmapped; Rust maps it to a `MinionModifier`
-//!   `DamageTakenWhenHit` INC Buff (the shield is assumed up while the Offering is active, like
+//!   `DamageTakenWhenHit` MORE Buff (the stat is `_final`) (the shield is assumed up while the Offering is active, like
 //!   PoB2's other Offering buffs).
 
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ pub const STATS: &[NativeStat] = &[
     NativeStat {
         stat: "bone_offering_damage_taken_+%_final",
         gems: &["Bone Offering"],
-        map: |v| vec![minion_buff(Mod::num("DamageTakenWhenHit", ModKind::Inc, v))],
+        map: |v| vec![minion_buff(Mod::num("DamageTakenWhenHit", ModKind::More, v))],
     },
     // "Absorbs the first Hit dealing over 25% of the Minion's maximum Life": a one-off absorb, not
     // a sustained modifier.
