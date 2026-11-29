@@ -168,7 +168,7 @@ impl HitGeometry {
         let mut geom = Self::default();
         let proj = eval.output("ProjectileCount").unwrap_or(1.0).max(1.0);
         geom.proj_count = proj;
-        let aoe = eval.output("AreaOfEffectRadius").unwrap_or(1.5).max(0.5);
+        let aoe = eval.output("AreaOfEffectRadiusMetres").unwrap_or(1.5).max(0.5);
         geom.aoe_radius_m = aoe;
 
         let main_id = eval
