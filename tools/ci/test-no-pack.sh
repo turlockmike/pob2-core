@@ -20,6 +20,7 @@ PACK_UNIT_TESTS=(
   engine::tests::phase2_set_main_evaluate_and_config_methods
   sessions::tests::edits_mutate_a_cloned_build_doc
   tests::wasm_engine_full_phase6_surface
+  tests::wasm_engine_phase10_combo_and_optimize
   tests::c_abi_roundtrip_and_batch
   tests::wasm_engine_single_file_pack_uses_embedded_rules
 )
