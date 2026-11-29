@@ -539,3 +539,18 @@ test('zero game math: app.js applies no arithmetic to offence, ailment or summar
   const hits = bad.flatMap((re) => [...src.matchAll(re)].map((m) => m[0]));
   assert.deepEqual(hits, [], `arithmetic on engine values: ${hits.join(' | ')}`);
 });
+
+// @spec CAP-13#6.1, CAP-13#10.1
+test('modular ui/src/app.js exports match bundled ui/dist/app.js verbatim with zero drift', async () => {
+  const srcApp = await import('../src/app.js');
+  const srcKeys = Object.keys(srcApp).sort();
+  const distKeys = Object.keys(app).sort();
+  assert.deepEqual(distKeys, srcKeys, 'dist/app.js and src/app.js must export the exact same symbols');
+  for (const k of srcKeys) {
+    assert.equal(typeof app[k], typeof srcApp[k], `export type mismatch for ${k}`);
+    if (typeof srcApp[k] !== 'function') assert.deepEqual(app[k], srcApp[k], `constant export mismatch for ${k}`);
+  }
+  const { bundleApp } = await import('../build.mjs');
+  const built = fs.readFileSync(path.join(dist, 'app.js'), 'utf8');
+  assert.equal(built, bundleApp(), 'ui/dist/app.js must match bundleApp() output from ui/src/*.js');
+});
