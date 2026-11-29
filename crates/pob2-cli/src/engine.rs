@@ -746,14 +746,18 @@ impl Engine {
         }
     }
 
-    /// `export` of `b` as PoB2 XML or a share code.
+    /// `export` of `b` as PoB2 XML, a share code, or a GGG Build Planner `.build` JSON.
     // @spec CAP-11#6.2, CAP-11#7.2, CAP-02#7
     fn export(&self, b: &BuildRef, format: ExportFormat) -> ExportResult {
-        let (xml, code) = match format {
-            ExportFormat::Xml => (Some(pob2_model::export_xml(&b.doc)), None),
-            ExportFormat::Code => (None, Some(pob2_model::export_code(&b.doc))),
+        let (xml, code, build, diagnostics) = match format {
+            ExportFormat::Xml => (Some(pob2_model::export_xml(&b.doc)), None, None, Vec::new()),
+            ExportFormat::Code => (None, Some(pob2_model::export_code(&b.doc)), None, Vec::new()),
+            ExportFormat::Build => {
+                let (out, diags) = pob2_model::ggg_build::export_with_diagnostics(&b.doc, &self.pack);
+                (None, None, Some(out), diags)
+            }
         };
-        ExportResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), identity: b.identity(), format: Some(format), xml, code, diagnostics: Vec::new() }
+        ExportResult { schema: SCHEMA.to_owned(), pack_hash: Some(self.pack.pack_hash().to_owned()), identity: b.identity(), format: Some(format), xml, code, build, diagnostics }
     }
 
     /// [`sessions::DELTA_STATS`] of a session revision (saved config, the revision's own main

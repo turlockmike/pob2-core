@@ -43,8 +43,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: pob2-trace (0 traceability violations)
         run: cargo run --release --locked -p pob2-trace -- --root .
-      - name: wasm32 build check
-        run: cargo check --locked --target wasm32-unknown-unknown -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-sdk
+      - name: wasm32 build check (including pob2-wasm)
+        run: |
+          cargo check --locked --target wasm32-unknown-unknown -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-sdk -p pob2-wasm
+          cargo build --release --locked --target wasm32-unknown-unknown -p pob2-wasm
 
   clippy-windows:
     # Informational until Phase 6 lands: pob2-cli's Unix-only serve::register_cleanup is dead
@@ -83,8 +85,8 @@ jobs:
         run: |
           cargo build --release --locked -p pob2-cli --bin pob2
           ./target/release/pob2 --version
-      - name: Node SDK tests
-        run: node --test sdk/ts/test/*.test.js
+      - name: Node SDK tests (pack-free set; wasm.test.js requires packs/)
+        run: node --test sdk/ts/test/client.test.js sdk/ts/test/m2full.test.js sdk/ts/test/m3.test.js
       - name: Node UI tests
         run: node --test ui/test/*.test.js
       - name: UI static checks

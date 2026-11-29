@@ -466,10 +466,10 @@ export interface BreakdownResult extends ResultBase, BuildIdentity {
 }
 
 /** `export` params: committed build, or an edit-session revision (exported without committing). */
-export interface ExportParams { format?: 'xml' | 'code'; build?: string; session?: string; revision?: number }
+export interface ExportParams { format?: 'xml' | 'code' | 'build'; build?: string; session?: string; revision?: number }
 
-/** `export` result: `xml` (v0) or `code` (share code) for the requested format. */
-export interface ExportResult extends ResultBase, BuildIdentity { format?: 'xml' | 'code'; xml?: string; code?: string }
+/** `export` result: `xml` (v0), `code` (share code), or `build` (GGG Build Planner `.build` JSON) for the requested format. */
+export interface ExportResult extends ResultBase, BuildIdentity { format?: 'xml' | 'code' | 'build'; xml?: string; code?: string; build?: string }
 
 /** One CAP-09 Edit as sent to `session_apply` / `hover_delta` / `whatif` (see `makeEdit`). */
 export type Edit =

@@ -648,6 +648,30 @@ fn slot_item<'d>(doc: &'d BuildDoc, slot: &str) -> Option<(u32, &'d Item)> {
     doc.items.get(&id).map(|it| (id, it))
 }
 
+/// Parse raw PoB or PoE2 Ctrl+C clipboard item text for a `replace_item` edit, resolving magic
+/// / normal affix-wrapped base names against `game.bases` (CAP-02 §6.2, §8).
+// @spec CAP-02#6.2, CAP-02#8, CAP-09#4
+fn parse_replacement_item(game: &GameData, id: u32, raw: &str) -> Item {
+    let mut item = pob2_model::itemtext::parse(id, raw);
+    if game.base(&item.base_name).is_none() && !item.rarity.has_title() {
+        let full = item.display_name();
+        let best = game
+            .bases
+            .keys()
+            .filter(|bn| !bn.is_empty() && bn.len() <= full.len())
+            .filter_map(|bn| full.find(bn.as_str()).map(|pos| (bn.as_str(), pos)))
+            .max_by_key(|(bn, _)| bn.len());
+        if let Some((bn, pos)) = best {
+            let p = &full[..pos];
+            let s = &full[pos + bn.len()..];
+            item.name_prefix = (!p.is_empty()).then(|| p.to_owned());
+            item.name_suffix = (!s.is_empty()).then(|| s.to_owned());
+            item.base_name = bn.to_owned();
+        }
+    }
+    item
+}
+
 /// Validate `edits` against the snapshot and build the [`Plan`].
 // @spec CAP-09#4, CAP-09#11
 fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [OverlayEdit]) -> Result<Plan<'e>, Diagnostic> {
@@ -707,7 +731,7 @@ fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [OverlayEdit]) -> 
             OverlayEdit::ReplaceItem { slot, raw } => {
                 replacements += 1;
                 p.has_item = true;
-                let item = pob2_model::itemtext::parse(p.next_id, raw);
+                let item = parse_replacement_item(eng.game, p.next_id, raw);
                 if eng.game.base(&item.base_name).is_none() {
                     return Err(Diagnostic::error("overlay.unknown_item", CAP09, slot.clone(), "unknown item base in replacement item"));
                 }
@@ -881,7 +905,7 @@ impl Plan<'_> {
         for e in self.edits {
             match e {
                 OverlayEdit::ReplaceItem { slot, raw } => {
-                    let item = pob2_model::itemtext::parse(next, raw);
+                    let item = parse_replacement_item(eng.game, next, raw);
                     next += 1;
                     let drops = offhand_drops(eng, snap, slot, &item);
                     put(&mut doc, slot, item);

@@ -19,10 +19,13 @@ PACK_UNIT_TESTS=(
   engine::tests::in_process_call_uses_the_transport_dispatch
   engine::tests::phase2_set_main_evaluate_and_config_methods
   sessions::tests::edits_mutate_a_cloned_build_doc
+  tests::wasm_engine_full_phase6_surface
+  tests::c_abi_roundtrip_and_batch
 )
 skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done
 
 cargo test --workspace --release --locked --lib --bins -- "${skips[@]}"
+cargo test --release --locked -p pob2-model --test clipboard
 cargo test --release --locked -p pob2-mods --test moddb
-cargo test --release --locked -p pob2-sdk --test parity_report --test phase3_compat
+cargo test --release --locked -p pob2-sdk --test parity_report --test phase3_compat --test phase5_compat --test phase6_compat

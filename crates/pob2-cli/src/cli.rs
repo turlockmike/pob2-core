@@ -26,12 +26,14 @@ usage:
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
   pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
                                                      a GGG in-game Build Planner .build JSON (field `build`)
-  pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--config k=v]... [--stat S]...
-                    [--fulldps 4,8|all|saved|none] [--no-fulldps] [--fast] [--scorecard]
-                    [--main G] [--preset P] [--weapon-set 1|2]
+  pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--replace-item SLOT=FILE]...
+                    [--config k=v]... [--stat S]... [--fulldps 4,8|all|saved|none] [--no-fulldps]
+                    [--fast] [--scorecard] [--main G] [--preset P] [--weapon-set 1|2]
                                                      CAP-09 what-if: before / after / delta / pct of the stats
-                                                     (IDS: comma-separated node ids or names; --scorecard adds
-                                                     the 5-Dimension Scorecard; red flags are always reported)
+                                                     (IDS: comma-separated node ids or names; --replace-item
+                                                     accepts PoB or PoE2 Ctrl+C clipboard item text;
+                                                     --scorecard adds the 5-Dimension Scorecard; red flags
+                                                     are always reported)
   pob2 search [BUILD] QUERY [--in nodes|gems|uniques|bases|runes|all] [--limit N]
                                                      search the pack (with BUILD: node hits carry alloc / dist)
   pob2 nodepower BUILD [--stat S] [--max-depth N] [--per-point] [--allocated] [--limit N] [--threads N]
@@ -129,6 +131,8 @@ pub struct Args {
     pub remove: Vec<String>,
     /// `whatif --anoint NODE`.
     pub anoint: Option<String>,
+    /// `whatif --replace-item SLOT=FILE` (repeatable; accepts PoB or PoE2 Ctrl+C clipboard text).
+    pub replace_items: Vec<(String, String)>,
     /// `whatif --stat S` (repeatable, comma-separated).
     pub stats: Vec<String>,
     /// `whatif --fast`.
@@ -210,6 +214,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         add: Vec::new(),
         remove: Vec::new(),
         anoint: None,
+        replace_items: Vec::new(),
         stats: Vec::new(),
         fast: false,
         no_fulldps: false,
@@ -310,6 +315,15 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--add" => a.add.extend(list(&value("--add")?)),
             "--remove" => a.remove.extend(list(&value("--remove")?)),
             "--anoint" => a.anoint = Some(value("--anoint")?),
+            "--replace-item" => {
+                let sv = value("--replace-item")?;
+                match sv.split_once('=') {
+                    Some((slot, src)) if !slot.trim().is_empty() && !src.trim().is_empty() => {
+                        a.replace_items.push((slot.trim().to_owned(), src.to_owned()));
+                    }
+                    _ => return Err(format!("--replace-item {sv}: expected SLOT=FILE")),
+                }
+            }
             "--stat" => a.stats.extend(list(&value("--stat")?)),
             "--fast" => a.fast = true,
             "--no-fulldps" => a.no_fulldps = true,
@@ -662,9 +676,18 @@ fn node_ref(s: &str) -> NodeRef {
     s.trim().parse::<u32>().map(NodeRef::Id).unwrap_or_else(|_| NodeRef::Text(s.trim().to_owned()))
 }
 
+/// Read a replacement item source: inline multiline item text, `-` (stdin), or a file path.
+// @spec CAP-02#6.2, CAP-11#6.2
+fn read_item_source(src: &str) -> Result<String, String> {
+    if src.contains('\n') {
+        return Ok(src.to_owned());
+    }
+    read_build(src)
+}
+
 /// `whatif` params of the `whatif` command flags: `--add` / `--remove` / `--anoint` /
-/// `--config` compose into one CAP-09 overlay; `--main` / `--preset` / `--weapon-set` /
-/// `--fulldps` select the base snapshot.
+/// `--replace-item` / `--config` compose into one CAP-09 overlay; `--main` / `--preset` /
+/// `--weapon-set` / `--fulldps` select the base snapshot.
 // @spec CAP-11#6.2, CAP-11#7.2, CAP-09#4, CAP-09#5
 pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
     let mut edits = Vec::new();
@@ -677,12 +700,23 @@ pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
     if let Some(n) = &args.anoint {
         edits.push(Edit::GrantPassive { notable: node_ref(n) });
     }
+    for (slot, src) in &args.replace_items {
+        edits.push(Edit::ReplaceItem { slot: slot.clone(), item: read_item_source(src)? });
+    }
+    if !args.items.is_empty() {
+        let Some(slot) = args.slot.as_deref() else {
+            return Err("whatif --item needs --slot SLOT (or use --replace-item SLOT=FILE)".into());
+        };
+        for p in &args.items {
+            edits.push(Edit::ReplaceItem { slot: slot.to_owned(), item: read_item_source(&p.to_string_lossy())? });
+        }
+    }
     let sp = summary_params(args);
     if let Some(config) = sp.config.clone() {
         edits.push(Edit::SetConfig { config });
     }
     if edits.is_empty() {
-        return Err("whatif needs at least one of --add, --remove, --anoint or --config".into());
+        return Err("whatif needs at least one of --add, --remove, --anoint, --replace-item or --config".into());
     }
     let mut other = std::collections::BTreeMap::new();
     let mut fulldps = !(args.no_fulldps || args.fast);

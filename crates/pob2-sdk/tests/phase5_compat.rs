@@ -302,7 +302,7 @@ fn breakdown_round_trips_with_the_mock_shapes() {
 // @spec CAP-11#6.2, CAP-11#7.2
 #[test]
 fn export_round_trips() {
-    for p in [json!({}), json!({ "format": "xml", "build": "b1" }), json!({ "format": "code", "session": "x1", "revision": 2 })] {
+    for p in [json!({}), json!({ "format": "xml", "build": "b1" }), json!({ "format": "code", "session": "x1", "revision": 2 }), json!({ "format": "build", "build": "b1" })] {
         round_trip::<ExportParams>("ExportParams", &p);
     }
     assert!(serde_json::from_value::<ExportParams>(json!({ "format": "json" })).is_err());
@@ -316,6 +316,12 @@ fn export_round_trips() {
         &json!({ "schema": "pob2/1", "build_id": "b1", "snapshot_id": "x1r2", "session": "x1", "revision": 2, "format": "code", "code": "PFBhdGhPZkJ1aWxkMj4" }),
     );
     assert_eq!((c.format, c.identity.revision), (Some(ExportFormat::Code), Some(2)));
+    let b: ExportResult = round_trip(
+        "ExportResult",
+        &json!({ "schema": "pob2/1", "build_id": "b1", "snapshot_id": "s1", "format": "build", "build": "{\"ascendancy\":\"Witch3\",\"passives\":[],\"skills\":[]}", "diagnostics": [] }),
+    );
+    assert_eq!(b.format, Some(ExportFormat::Build));
+    assert!(b.build.as_deref().unwrap().contains("\"Witch3\""));
     assert_eq!(ExportFormat::default(), ExportFormat::Xml, "v0 default");
 }
 

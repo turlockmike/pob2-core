@@ -338,6 +338,25 @@ mod tests {
         assert!(ex["xml"].as_str().unwrap().contains("<PathOfBuilding2"));
         let ex_code = eng.call("export", json!({ "format": "code" })).unwrap();
         assert!(!ex_code["code"].as_str().unwrap().is_empty());
+        let ex_build = eng.call("export", json!({ "format": "build" })).unwrap();
+        let ex_build_json: Value = serde_json::from_str(ex_build["build"].as_str().unwrap()).unwrap();
+        assert_eq!(ex_build_json["ascendancy"], "Witch3");
+        assert!(!ex_build_json["passives"].as_array().unwrap().is_empty());
+
+        // Phase 7 clipboard replace_item inside WASM produces the 5-Dimension Scorecard + red flags.
+        let clip_body = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pob2-model/tests/fixtures/clipboard/rare_body_armour.txt"),
+        )
+        .unwrap();
+        let wi_clip = eng
+            .call(
+                "whatif",
+                json!({ "edits": [{ "kind": "replace_item", "slot": "Body Armour", "item": clip_body }], "scorecard": true }),
+            )
+            .unwrap();
+        assert_eq!(wi_clip["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5));
+        assert!(wi_clip["red_flags"].is_array());
+        assert!(wi_clip["delta"]["Life"].is_number());
 
         let fd = eng.call("set_fulldps", json!({ "groups": "all" })).unwrap();
         assert!(!fd["groups"].as_array().unwrap().is_empty());

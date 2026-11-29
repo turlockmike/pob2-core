@@ -489,7 +489,17 @@ fn apply_one(doc: &mut BuildDoc, pack: &Pack, e: &Edit) -> Result<(), ErrorObjec
                 return Err(ErrorObject::bad_args("replace_item needs the PoB item text"));
             }
             let id = doc.items.keys().next_back().copied().unwrap_or(0) + 1;
-            let parsed = pob2_model::itemtext::parse(id, item);
+            let mut parsed = pob2_model::itemtext::parse(id, item);
+            if pack.base(&parsed.base_name).is_none() && !parsed.rarity.has_title() {
+                let full = parsed.display_name();
+                if let Some((bn, pos)) = pob2_model::resolve::longest_base_in(pack, &full) {
+                    let p = &full[..pos];
+                    let s = &full[pos + bn.len()..];
+                    parsed.name_prefix = (!p.is_empty()).then(|| p.to_owned());
+                    parsed.name_suffix = (!s.is_empty()).then(|| s.to_owned());
+                    parsed.base_name = bn.to_owned();
+                }
+            }
             doc.items.insert(id, parsed);
             let si = item_set_index(doc);
             let set = &mut doc.item_sets[si];

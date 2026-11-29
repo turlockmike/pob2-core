@@ -973,9 +973,73 @@ fn phase5_rpc_sessions_mutations_and_conflicts() {
     assert_eq!(err_code(&s.call(json!({ "id": 13, "method": "set_fulldps", "params": { "groups": [42] } }))), "not_found");
     let ex = s.call(json!({ "id": 14, "method": "export", "params": { "session": sid, "revision": 0 } }));
     assert!(result(&ex)["xml"].as_str().unwrap().contains("<PathOfBuilding2"));
+    let ex_b = s.call(json!({ "id": 17, "method": "export", "params": { "format": "build" } }));
+    let ex_b_json: Value = serde_json::from_str(result(&ex_b)["build"].as_str().unwrap()).unwrap();
+    assert_eq!(ex_b_json["ascendancy"], "Witch3");
     let bt = s.call(json!({ "id": 15, "method": "breakdown_tree", "params": { "stat": "Life" } }));
     assert_eq!(result(&bt)["value"].as_f64(), Some(1747.0));
     assert_eq!(err_code(&s.call(json!({ "id": 16, "method": "allocate", "params": { "ids": [] } }))), "bad_args");
+    assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
+    assert_eq!(s.wait(), 0);
+}
+
+// @spec CAP-02#6.2, CAP-05#6.3, CAP-09#5, CAP-09#9, CAP-11#6.2
+#[test]
+fn phase7_clipboard_items_in_whatif_upgrade_and_rpc() {
+    let build = "fixtures/moonlaif.char.json";
+    let rare_body = "crates/pob2-model/tests/fixtures/clipboard/rare_body_armour.txt";
+    let magic_charm = "crates/pob2-model/tests/fixtures/clipboard/magic_charm.txt";
+
+    // CLI whatif --replace-item with raw PoE2 Ctrl+C clipboard text (with (rune) lines) + Scorecard.
+    let (code, out, _) = run(
+        &["whatif", build, "--replace-item", &format!("Body Armour={rare_body}"), "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let w = json_out(&out);
+    assert_eq!(w["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{w}");
+    assert!(w["red_flags"].is_array(), "{w}");
+    assert!(w["delta"]["Life"].as_f64().is_some(), "{w}");
+
+    // CLI whatif --replace-item with a Magic PoE2 Ctrl+C charm (affix-wrapped base name).
+    let (code, out, _) = run(
+        &["whatif", build, "--replace-item", &format!("Charm 1={magic_charm}"), "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let wc = json_out(&out);
+    assert_eq!(wc["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{wc}");
+    assert!(wc["red_flags"].is_array(), "{wc}");
+
+    // CLI upgrade --kind item with raw PoE2 Ctrl+C clipboard text.
+    let (code, out, _) = run(
+        &["upgrade", build, "--kind", "item", "--slot", "Body Armour", "--item", rare_body, "--stat", "Life", "--scorecard", "--fast"],
+        None,
+    );
+    assert_eq!(code, 0, "{out}");
+    let up = json_out(&out);
+    let rows = up["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{up}");
+    assert_eq!(rows[0]["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{up}");
+    assert!(rows[0]["red_flags"].is_array(), "{up}");
+
+    // RPC whatif (replace_item) with raw PoE2 Ctrl+C clipboard text.
+    let clip_text = std::fs::read_to_string(repo().join(rare_body)).unwrap();
+    let mut s = Server::start(&["serve"]);
+    Server::line(&s.out);
+    result(&s.call(json!({ "id": 1, "method": "load", "params": { "json": moonlaif() } })));
+    let wi = s.call(json!({
+        "id": 2,
+        "method": "whatif",
+        "params": {
+            "edits": [{ "kind": "replace_item", "slot": "Body Armour", "item": clip_text }],
+            "scorecard": true,
+            "fast": true
+        }
+    }));
+    let wr = result(&wi);
+    assert_eq!(wr["scorecard"]["dimensions"].as_array().map(Vec::len), Some(5), "{wr}");
+    assert!(wr["red_flags"].is_array(), "{wr}");
     assert_eq!(result(&s.call(json!({ "id": 99, "method": "shutdown" })))["bye"], true);
     assert_eq!(s.wait(), 0);
 }
