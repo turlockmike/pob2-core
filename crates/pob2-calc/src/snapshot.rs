@@ -1,7 +1,7 @@
 //! Immutable base snapshot for fast what-if tree evaluation (CAP-09 §6.2).
 //!
-//! [`BaseSnapshot::build`] evaluates a build once, single-threaded, inside
-//! [`ReadTrace::scope`]s: the per-weapon-set equipment setup, pass 1 and pass 2 of the main
+//! [`BaseSnapshot::build`] evaluates a build once inside [`ReadTrace::scope`]s (each Full DPS
+//! pass wholly on one worker thread, traces being thread-local; wasm32 runs sequentially): the per-weapon-set equipment setup, pass 1 and pass 2 of the main
 //! Phase 2 evaluation (with and without EHP), the Full DPS skill list and pass 1 / pass 2 of every
 //! Full DPS pass each keep the exact set of ModDB reads they made. A tree edit ([`TreeEdit`]:
 //! PoB's `override.addNodes` / `removeNodes`, attribute switches, granted passives) changes the
@@ -37,10 +37,10 @@ use pob2_tree::{EffectiveTree, NodeType};
 use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::equipment::{equipment_state_parsed, parse_build_items, EquipmentOptions, EquipmentState, ParsedItemTable};
-use crate::fulldps::{finish_pass, full_dps_skill_list_edited, full_dps_skill_list_inputs, merge_passes, pass_options, run_pass, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
+use crate::fulldps::{finish_pass, full_dps_skill_list_inputs, merge_passes, pass_options, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
 use crate::gem::SkillCatalog;
 use crate::phase1::{node_input, tree_input, BuildOptions, TreeData};
-use crate::phase2::{eval_weapon_set, run_pass1, run_pass2_with_pass1, run_phase2, set_tree, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options};
+use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, set_tree, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
 use crate::tree::{NodeInput, NodeKind, TreeInput};
 
 /// Node id of "Necromantic Talisman", read by name/id in the equipment setup.
@@ -92,15 +92,7 @@ pub fn evaluate_build_phase2_edited(pack: &Pack, game: &GameData, parser: &ModPa
 // @spec CAP-09#6.2, CAP-08#6.6
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_full_dps_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions, edit: &TreeEdit) -> FullDpsResult {
-    let dot_cap = game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
-    if opts.selection == FullDpsSelection::None {
-        return FullDpsTotals::default().finish(dot_cap);
-    }
-    let owned = selected_doc(doc, &opts.selection);
-    let doc = owned.as_ref().unwrap_or(doc);
-    let skills: Vec<FullDpsSkill> = full_dps_skill_list_edited(pack, game, parser, tree, cat, doc, &opts.build, Some(edit)).into_iter().filter(|s| selected(s, &opts.selection)).collect();
-    let passes: Vec<(Pass, Vec<Diagnostic>)> = skills.iter().map(|s| run_pass(pack, game, parser, tree, cat, doc, &opts.build, s, Some(edit))).collect();
-    merge_passes(&passes, dot_cap)
+    crate::fulldps::evaluate_full_dps_reference(pack, game, parser, tree, cat, doc, opts, Some(edit))
 }
 
 /// Base inputs of one weapon set.
@@ -344,8 +336,9 @@ impl<'s> DeltaCtx<'s> {
 }
 
 impl BaseSnapshot {
-    /// Evaluate `doc` once and keep every stage with its read trace (single-threaded so each
-    /// trace sees its stage's reads only).
+    /// Evaluate `doc` once and keep every stage with its read trace (every stage runs on one
+    /// thread so its thread-local trace sees that stage's reads only; Full DPS passes run in
+    /// parallel and are kept in pass index order).
     // @spec CAP-09#6.2
     #[allow(clippy::too_many_arguments)]
     pub fn build(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, fulldps_sel: FullDpsSelection) -> Arc<BaseSnapshot> {
@@ -393,17 +386,28 @@ impl BaseSnapshot {
             let other = || inputs(3 - sl_ws);
             let ((all, paired_env), skills_read) = ReadTrace::scope(|| full_dps_skill_list_inputs(game, cat, &fdoc, &options.build, &config, sl_ws, tin, eq, &other));
             let skills: Vec<FullDpsSkill> = all.into_iter().filter(|s| selected(s, &fulldps_sel)).collect();
-            let passes: Vec<PassSnapshot> = skills
-                .iter()
-                .map(|s| {
-                    let popts = pass_options(&options.build, s);
-                    let (eval, p1, mut read) = stage(&fdoc, &popts, None);
-                    let ((pass, diagnostics), fin_read) = ReadTrace::scope(|| finish_pass(cat, s, &eval));
-                    read.merge(&fin_read);
-                    let pass1 = p1.expect("pass 1");
-                    PassSnapshot { skill: s.clone(), pass, diagnostics, pass1, read }
+            // Pass 1 once per weapon set, projected per pass (P1); the projection's reads equal a
+            // fresh pass 1's (tests/phase12_pipeline.rs), else a fresh pass 1 runs.
+            let pass_ws: Vec<u8> = skills.iter().map(|s| eval_weapon_set(&fdoc, &pass_options(&options.build, s))).collect();
+            let shared: [Option<(SharedPass1, ReadTrace)>; 2] = [1u8, 2].map(|ws| {
+                pass_ws.contains(&ws).then(|| {
+                    let (tin, eq) = inputs(ws);
+                    let other = || inputs(3 - ws);
+                    ReadTrace::scope(|| run_pass1_shared(pack, game, cat, &fdoc, &options.build, &config, ws, tin, eq, &other))
                 })
-                .collect();
+            });
+            // Passes are independent (P7): each runs wholly on one worker (read traces are
+            // thread-local) and the results are kept in pass index order.
+            let passes: Vec<PassSnapshot> = par_ordered(&skills, |s| {
+                let popts = pass_options(&options.build, s);
+                let (sh, sh_read) = shared[usize::from(eval_weapon_set(&fdoc, &popts) - 1)].as_ref().expect("shared pass 1");
+                let projected = sh.for_skill(s.group, s.active_skill).map(|output| Pass1Snapshot { output, read: sh_read.clone() });
+                let (eval, p1, mut read) = stage(&fdoc, &popts, projected.as_ref());
+                let ((pass, diagnostics), fin_read) = ReadTrace::scope(|| finish_pass(cat, s, &eval));
+                read.merge(&fin_read);
+                let pass1 = p1.or(projected).expect("pass 1");
+                PassSnapshot { skill: s.clone(), pass, diagnostics, pass1, read }
+            });
             let dot_cap = game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
             let rows: Vec<(Pass, Vec<Diagnostic>)> = passes.iter().map(|p| (p.pass.clone(), p.diagnostics.clone())).collect();
             let result = Arc::new(merge_passes(&rows, dot_cap));
@@ -637,8 +641,22 @@ impl BaseSnapshot {
         let cx = DeltaCtx { snap: self, game, parser, edit, structural, diffs, cells: Default::default() };
         let mut pass1_reused = 0;
 
-        // Re-run one stage over the edited inputs, reusing its pass 1 when inert.
-        let mut run = |doc: &BuildDoc, opts: &Phase2Options, cached: Option<&Pass1Snapshot>| -> Phase2Evaluation {
+        // Full DPS pass 1 over the edited inputs, once per weapon set (P1), projected per pass.
+        let shared_cells: [OnceCell<SharedPass1>; 2] = [OnceCell::new(), OnceCell::new()];
+        let shared = |f: &FullDpsSnapshot, ws: u8| -> &SharedPass1 {
+            shared_cells[usize::from(ws - 1)].get_or_init(|| {
+                let cur = cx.set(ws);
+                let other = || {
+                    let o = cx.set(3 - ws);
+                    (&*o.tree_input, &*o.equipment)
+                };
+                run_pass1_shared(pack, game, cat, &f.doc, &f.options.build, &self.config, ws, &cur.tree_input, &cur.equipment, &other)
+            })
+        };
+
+        // Re-run one stage over the edited inputs, reusing its pass 1 when inert; a Full DPS
+        // pass (`pass` = its snapshot and skill) projects the shared pass 1 when it can.
+        let mut run = |doc: &BuildDoc, opts: &Phase2Options, cached: Option<&Pass1Snapshot>, pass: Option<(&FullDpsSnapshot, &FullDpsSkill)>| -> Phase2Evaluation {
             let ws = eval_weapon_set(doc, opts);
             let cur = cx.set(ws);
             let other = || {
@@ -650,7 +668,10 @@ impl BaseSnapshot {
                     pass1_reused += 1;
                     Cow::Borrowed(&p.output)
                 }
-                None => Cow::Owned(run_pass1(pack, game, cat, doc, opts, &self.config, ws, &cur.tree_input, &cur.equipment, &other)),
+                None => match pass.and_then(|(f, s)| shared(f, ws).for_skill(s.group, s.active_skill)) {
+                    Some(p) => Cow::Owned(p),
+                    None => Cow::Owned(run_pass1(pack, game, cat, doc, opts, &self.config, ws, &cur.tree_input, &cur.equipment, &other)),
+                },
             };
             run_pass2_with_pass1(game, cat, doc, opts, Cow::Borrowed(&self.config), ws, &cur.tree_diagnostics, &cur.tree_input, &cur.equipment, pass1, None, Pass2Skills::Needed)
         };
@@ -664,7 +685,7 @@ impl BaseSnapshot {
                 (&self.main_no_ehp_eval, &self.main_no_ehp_read, Cow::Owned(Phase2Options { build: BuildOptions { skip_ehp: true, ..self.opts.build.clone() }, ..self.opts.clone() }))
             };
             if cx.affects(read) {
-                (Some(Arc::new(run(&self.doc, &opts, Some(&self.main_pass1)))), false)
+                (Some(Arc::new(run(&self.doc, &opts, Some(&self.main_pass1), None))), false)
             } else {
                 (Some(Arc::clone(base)), true)
             }
@@ -674,13 +695,8 @@ impl BaseSnapshot {
         let fulldps = match (&self.fulldps, req.need_fulldps) {
             (Some(f), true) => {
                 let skills: Cow<'_, [FullDpsSkill]> = if cx.affects(&f.skills_read) {
-                    let cur = cx.set(f.weapon_set);
-                    let other = || {
-                        let o = cx.set(3 - f.weapon_set);
-                        (&*o.tree_input, &*o.equipment)
-                    };
-                    let (all, _) = full_dps_skill_list_inputs(game, cat, &f.doc, &f.options.build, &self.config, f.weapon_set, &cur.tree_input, &cur.equipment, &other);
-                    Cow::Owned(all.into_iter().filter(|s| selected(s, &f.options.selection)).collect())
+                    // The shared pass 1 lists the skills exactly as `full_dps_skill_list_inputs`.
+                    Cow::Owned(shared(f, f.weapon_set).skills.iter().filter(|s| selected(s, &f.options.selection)).cloned().collect())
                 } else {
                     Cow::Borrowed(&f.skills)
                 };
@@ -698,7 +714,7 @@ impl BaseSnapshot {
                             }
                             _ => {
                                 changed = true;
-                                let eval = run(&f.doc, &pass_options(&f.options.build, s), cached.map(|p| &p.pass1));
+                                let eval = run(&f.doc, &pass_options(&f.options.build, s), cached.map(|p| &p.pass1), Some((f, s)));
                                 finish_pass(cat, s, &eval)
                             }
                         }
@@ -726,4 +742,32 @@ impl BaseSnapshot {
     pub fn fulldps_inert(&self, diffs: &[TreeDiff]) -> bool {
         self.fulldps.as_ref().is_none_or(|f| Self::stage_inert(diffs, &f.skills_read) && f.passes.iter().all(|p| Self::stage_inert(diffs, &p.read)))
     }
+}
+
+/// `items.iter().map(f)` on up to `available_parallelism` scoped workers (interleaved), results
+/// in item order; sequential on `wasm32` or with one item / one core.
+// @spec CAP-09#6.2, CAP-08#10.6
+fn par_ordered<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    #[cfg(target_arch = "wasm32")]
+    let threads = 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len());
+    if threads <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let mut slots: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|w| {
+                let f = &f;
+                scope.spawn(move || items.iter().enumerate().skip(w).step_by(threads).map(|(i, x)| (i, f(x))).collect::<Vec<_>>())
+            })
+            .collect();
+        for w in workers {
+            for (i, r) in w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
+                slots[i] = Some(r);
+            }
+        }
+    });
+    slots.into_iter().map(|r| r.expect("every item ran")).collect()
 }
