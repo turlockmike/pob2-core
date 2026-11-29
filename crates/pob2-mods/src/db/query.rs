@@ -31,6 +31,8 @@ impl<'p> ModDB<'p> {
     /// `Sum(kind, cfg, stats…)`: matching values (tags evaluated) over own layer and parents.
     // @spec CAP-03#5
     pub fn sum(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_SUM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&kind), cfg, stats);
         self.sum_layer(self, &kind, cfg, stats)
     }
@@ -63,6 +65,8 @@ impl<'p> ModDB<'p> {
     /// precision `p` — and the layer result multiplies the parent's.
     // @spec CAP-03#5
     pub fn more(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_MORE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&ModKind::More), cfg, stats);
         self.more_layer(self, cfg, stats)
     }
@@ -105,6 +109,8 @@ impl<'p> ModDB<'p> {
     /// `Flag(cfg, stats…)`: any matching truthy FLAG (own layer first).
     // @spec CAP-03#5
     pub fn flag(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_FLAG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&ModKind::Flag), cfg, stats);
         let mode = if cfg.ignore_source_in_check_conditions { SourceMode::Ignore } else { SourceMode::Prefix };
         for db in self.layers() {
@@ -129,6 +135,8 @@ impl<'p> ModDB<'p> {
     /// `Override(cfg, stats…)`: first matching truthy OVERRIDE, own layer before parents.
     // @spec CAP-03#5
     pub fn override_val(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Option<ModValue> {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_OVERRIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&ModKind::Override), cfg, stats);
         for db in self.layers() {
             for name in stats {
@@ -151,6 +159,8 @@ impl<'p> ModDB<'p> {
     /// `List(cfg, stats…)`: every matching truthy LIST payload, in insertion order, own layer first.
     // @spec CAP-03#5
     pub fn list(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<ModValue> {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_LIST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&ModKind::List), cfg, stats);
         let mut out = Vec::new();
         for db in self.layers() {
@@ -175,6 +185,8 @@ impl<'p> ModDB<'p> {
     /// is non-zero (zero is kept for OVERRIDE); `kind = None` matches every kind.
     // @spec CAP-03#5, CAP-03#4.3
     pub fn tabulate(&self, kind: Option<ModKind>, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<TabulateRow<'_>> {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_TABULATE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind.as_ref().map_or(ALL_KINDS, kind_bit), cfg, stats);
         let mut out = Vec::new();
         for db in self.layers() {
@@ -216,6 +228,8 @@ impl<'p> ModDB<'p> {
     /// `HasMod(kind, cfg, stats…)`: whether any mod matches flags/keywords/source (tags ignored).
     // @spec CAP-03#5
     pub fn has_mod(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_HAS_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.trace_q(kind_bit(&kind), cfg, stats);
         self.layers().any(|db| {
             stats.iter().any(|name| {

@@ -15,6 +15,8 @@
 
 mod eval;
 mod insert;
+#[cfg(feature = "profile-counters")]
+mod profile;
 mod query;
 mod tags;
 mod trace;
@@ -22,6 +24,8 @@ mod trace;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "profile-counters")]
+pub use profile::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use query::source_prefix;
 pub use trace::{kind_bit, ReadEntry, ReadTrace, ALL_KINDS};
 
@@ -285,7 +289,8 @@ pub struct TabulateRow<'m> {
 /// Buckets are copy-on-write (`Arc<Vec<Mod>>`): cloning a populated DB copies only the bucket
 /// pointers, and the first write to a shared bucket (`Arc::make_mut`) copies that bucket alone, so
 /// a clone stays a single flat layer that queries exactly like a freshly built DB (CAP-09 §6.2).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+#[cfg_attr(not(feature = "profile-counters"), derive(Clone))]
 pub struct ModDB<'p> {
     mods: BTreeMap<String, Arc<Vec<Mod>>>,
     count: usize,
@@ -303,6 +308,24 @@ pub struct ModDB<'p> {
     traced: bool,
 }
 
+#[cfg(feature = "profile-counters")]
+impl<'p> Clone for ModDB<'p> {
+    // @spec CAP-03#5
+    fn clone(&self) -> Self {
+        profile::CNT_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ModDB {
+            mods: self.mods.clone(),
+            count: self.count,
+            conditions: self.conditions.clone(),
+            multipliers: self.multipliers.clone(),
+            stats: self.stats.clone(),
+            high_precision_mods: Arc::clone(&self.high_precision_mods),
+            parent: self.parent,
+            traced: self.traced,
+        }
+    }
+}
+
 impl Default for ModDB<'_> {
     // @spec CAP-03#5
     fn default() -> Self {
@@ -314,6 +337,8 @@ impl<'p> ModDB<'p> {
     /// Empty root DB with PoB2's default `highPrecisionMods`.
     // @spec CAP-03#5
     pub fn new() -> Self {
+        #[cfg(feature = "profile-counters")]
+        profile::CNT_NEW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ModDB {
             mods: BTreeMap::new(),
             count: 0,
@@ -362,7 +387,23 @@ impl<'p> ModDB<'p> {
     /// Untraced bucket access used by the query engine itself (queries record their own reads).
     // @spec CAP-03#5
     pub(super) fn bucket(&self, name: &str) -> &[Mod] {
-        self.mods.get(name).map(|b| b.as_slice()).unwrap_or(&[])
+        #[cfg(feature = "profile-counters")]
+        profile::CNT_BUCKET_LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match self.mods.get(name) {
+            Some(b) => {
+                #[cfg(feature = "profile-counters")]
+                {
+                    profile::CNT_BUCKET_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    profile::CNT_MODS_SCANNED.fetch_add(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                }
+                b.as_slice()
+            }
+            None => {
+                #[cfg(feature = "profile-counters")]
+                profile::CNT_BUCKET_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                &[]
+            }
+        }
     }
 
     /// This layer's bucket for `name` (same as [`Self::mods`]): the slice a snapshot splices when
