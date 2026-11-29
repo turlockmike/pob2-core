@@ -22,6 +22,10 @@ usage:
                      [--fulldps 4,8|all|none] [--fields a,b]
                                                      main skill offence / ailments, pools, attributes, defences
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 realism BUILD [--scenario single-boss|boss-adds|pack-clear] [--slam-interval S] [--slam-raw N]
+                     [--pack-size N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
+                                                     Phase 10 PoE2 Realism Layer (CAP-08 §6.11): 4-Profile Survival
+                                                     Matrix, Resource Economy / 0.5.5 Remnants, HitGeometry & Ailments
   pob2 breakdown BUILD STAT [--tree] [--actor player|minion] [--main G] [--preset P] [--config k=v]...
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
   pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
@@ -195,6 +199,14 @@ pub struct Args {
     pub category: Option<String>,
     /// `encyclopedia --json`: the RPC result instead of text.
     pub json: bool,
+    /// `realism --scenario single-boss|boss-adds|pack-clear`.
+    pub scenario: Option<String>,
+    /// `realism --pack-size N`.
+    pub pack_size: Option<u32>,
+    /// `realism --slam-interval S`.
+    pub slam_interval: Option<f64>,
+    /// `realism --slam-raw N`.
+    pub slam_raw: Option<f64>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -259,6 +271,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         status: None,
         category: None,
         json: false,
+        scenario: None,
+        pack_size: None,
+        slam_interval: None,
+        slam_raw: None,
         help: false,
         version: false,
         selftest: false,
@@ -386,6 +402,24 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--status" => a.status = Some(value("--status")?),
             "--category" => a.category = Some(value("--category")?),
             "--json" => a.json = true,
+            "--scenario" => a.scenario = Some(value("--scenario")?),
+            "--pack-size" => a.pack_size = Some(positive(&value("--pack-size")?, "--pack-size")?),
+            "--slam-interval" => {
+                let s = value("--slam-interval")?;
+                let n: f64 = s.parse().map_err(|_| format!("--slam-interval {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--slam-interval {s}: expected positive number"));
+                }
+                a.slam_interval = Some(n);
+            }
+            "--slam-raw" => {
+                let s = value("--slam-raw")?;
+                let n: f64 = s.parse().map_err(|_| format!("--slam-raw {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--slam-raw {s}: expected positive number"));
+                }
+                a.slam_raw = Some(n);
+            }
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
@@ -434,6 +468,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
         "summary" => summary_cmd(&args, started),
+        "realism" => realism_cmd(&args, started),
         "breakdown" => breakdown_cmd(&args, started),
         "export" => export_cmd(&args, started),
         "whatif" => whatif_cmd(&args, started),
@@ -637,6 +672,35 @@ fn summary_cmd(args: &Args, started: Instant) -> i32 {
         let mut s = engine.summary_of(None, &summary_params(args))?;
         s.identity = Identity::default();
         Ok(s)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 realism BUILD`: Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`).
+// @spec CAP-08#6.11, CAP-11#6.2
+fn realism_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else { return usage("realism needs exactly one BUILD") };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let sp = summary_params(args);
+        let params = json!({
+            "main": sp.main,
+            "preset": sp.preset,
+            "config": sp.config,
+            "weapon_set": sp.weapon_set,
+            "scenario": args.scenario,
+            "pack_size": args.pack_size,
+            "slam_interval": args.slam_interval,
+            "slam_raw": args.slam_raw,
+        });
+        let mut v = engine.call("realism", params)?;
+        strip_identity(&mut v);
+        Ok(v)
     })();
     emit_result(r, args, started)
 }
@@ -1345,6 +1409,12 @@ mod tests {
         assert_eq!(a.pos, vec!["info", "x.json"]);
         assert!(a.pretty);
         assert_eq!(a.pack, Some(PathBuf::from("foo.pack")));
+
+        let r = p(&["realism", "build.xml", "--scenario", "pack-clear", "--slam-interval", "6", "--pack-size", "15"]).unwrap();
+        assert_eq!(r.pos, vec!["realism", "build.xml"]);
+        assert_eq!(r.scenario.as_deref(), Some("pack-clear"));
+        assert_eq!(r.slam_interval, Some(6.0));
+        assert_eq!(r.pack_size, Some(15));
         assert_eq!(a.diagnostics, DiagLevel::Full);
         let a = p(&["ui", "-", "--no-open", "--port", "0", "--allow-origin", "http://localhost:5173/"]).unwrap();
         assert_eq!(a.pos, vec!["ui", "-"]);

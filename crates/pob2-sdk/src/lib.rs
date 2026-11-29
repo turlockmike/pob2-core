@@ -30,6 +30,7 @@ pub mod phase5;
 pub mod phase6;
 pub mod phase9;
 pub mod protocol;
+pub mod realism;
 pub mod results;
 pub mod schema;
 
@@ -43,6 +44,7 @@ pub use phase5::*;
 pub use phase6::*;
 pub use phase9::*;
 pub use protocol::*;
+pub use realism::*;
 pub use results::*;
 pub use schema::{generate_schema, schema_names};
 

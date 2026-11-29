@@ -38,6 +38,7 @@ pub mod ehp;
 pub mod equipment;
 pub mod fulldps;
 pub mod gem;
+pub mod geometry;
 pub mod hooks;
 pub mod infernal_legion;
 pub mod inspect;
@@ -49,10 +50,13 @@ pub mod overlay;
 pub mod perform;
 pub mod phase1;
 pub mod phase2;
+pub mod realism;
 pub mod recovery;
 pub mod reservation;
+pub mod resources;
 pub mod skills;
 pub mod snapshot;
+pub mod survival;
 pub mod sweep;
 pub mod tree;
 
@@ -68,6 +72,22 @@ pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requi
 pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result, SkillTypeCounts};
 pub use fulldps::{evaluate_full_dps, BestAilment, FullDpsOptions, FullDpsResult, FullDpsSelection, SkillDpsRow};
 pub use phase2::{evaluate_build_phase2, MainSkillSummary, Phase2Evaluation, Phase2Options};
+pub use realism::{evaluate_realism, evaluate_realism_from_eval, RealismOptions, RealismReport};
+pub use geometry::{
+    effective_hits_per_use, evaluate_flammability, evaluate_geometry_and_ailments,
+    evaluate_light_stun, evaluate_poise_cycle, FlammabilityReport, GeometryAilmentsReport,
+    HitGeometry, LightStunReport, PoiseCycleReport, ShotgunMode, TargetScenario,
+};
+pub use resources::{
+    evaluate_resource_economy, RemnantBreakdown, RemnantSources, ResourceEconomyReport,
+    ResourceInputs, ResourceScenario,
+};
+pub use survival::{
+    deplete_hit_pools, evaluate_pack_swarm, evaluate_pinnacle_boss_cycle, evaluate_red_flash_slam,
+    evaluate_survival_matrix, evaluate_sustained_dot, DotChannelReport, PackSwarmReport,
+    PerTypeMaxHit, PinnacleBossCycleReport, PoolSnapshot, RedFlashSlamReport, SurvivalConfig,
+    SurvivalInputs, SurvivalMatrix, SustainedDoTReport,
+};
 pub use overlay::{whatif, Engine, OverlayEdit, RedFlag, Scorecard, ScorecardEntry, ScorecardMetric, StatSelector, WhatifOptions, WhatifResult};
 pub use sweep::{compute_heatmap_scale, node_power, power_report, select_candidates, upgrade_sweep, CandidateSet, HeatmapScale, SweepControl, SweepResult, SweepRow, SweepSpec, UpgradeResult, UpgradeRow};
 pub use snapshot::{evaluate_build_phase2_edited, evaluate_full_dps_edited, BaseSnapshot, FastEvalResult, TreeEdit};

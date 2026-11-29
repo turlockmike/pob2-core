@@ -12,6 +12,7 @@ use crate::phase5::*;
 use crate::phase6::*;
 use crate::phase9::*;
 use crate::protocol::*;
+use crate::realism::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::{JsonSchema, Schema};
@@ -60,7 +61,7 @@ const TYPES: &[TypeEntry] = types! {
         SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
         SessionApplyParams, SessionStepParams, SessionDiffParams,
         WhatifParams, HoverDeltaParams, NodePowerParams, UpgradeParams, SearchParams, SubscribeParams,
-        EncyclopediaParams,
+        EncyclopediaParams, RealismParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
@@ -69,7 +70,7 @@ const TYPES: &[TypeEntry] = types! {
         ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
         SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
         DeltaResult, HoverDeltaResult, SweepResult, HeatmapResult, UpgradeResult, SearchResult, SubscribeResult,
-        EncyclopediaResult,
+        EncyclopediaResult, RealismResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -130,6 +131,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("search", "SearchParams", "SearchResult"),
     ("subscribe", "SubscribeParams", "SubscribeResult"),
     ("encyclopedia", "EncyclopediaParams", "EncyclopediaResult"),
+    ("realism", "RealismParams", "RealismResult"),
 ];
 
 /// Notification method → params type.

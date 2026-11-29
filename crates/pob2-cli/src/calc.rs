@@ -803,6 +803,105 @@ pub fn enrich_inspect(r: &mut InspectResult, details: &[ItemDetail]) {
     }
 }
 
+/// Evaluate the Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`, `CAP-11 §7.2`).
+// @spec CAP-08#6.11, CAP-11#7.2
+pub fn realism(
+    data: &CalcData,
+    pack: &Pack,
+    doc: &BuildDoc,
+    p: &RealismParams,
+    identity: Identity,
+) -> Result<RealismResult, ErrorObject> {
+    let sp = SummaryParams {
+        main: p.main.clone(),
+        preset: p.preset.clone(),
+        config: p.config.clone(),
+        weapon_set: p.weapon_set,
+        ..Default::default()
+    };
+    let overrides = summary_overrides(&sp)?;
+    let main = summary_main(doc, &sp)?;
+    let tree = data.tree(pack, &doc.tree_version)?;
+    let catalog = data.catalog(pack)?;
+
+    let scenario_label = p
+        .scenario
+        .as_deref()
+        .unwrap_or("single-boss")
+        .trim()
+        .to_ascii_lowercase();
+    let scenario = match scenario_label.as_str() {
+        "single-boss" | "single_boss" | "boss" => pob2_calc::TargetScenario::single_boss(),
+        "boss-adds" | "boss_adds" | "boss_plus_adds" => pob2_calc::TargetScenario::boss_plus_adds(),
+        "pack-clear" | "pack_clear" | "pack" | "mapping" => {
+            pob2_calc::TargetScenario::pack_clear(p.pack_size.unwrap_or(12))
+        }
+        other => {
+            return Err(ErrorObject::bad_args(format!(
+                "unknown realism scenario {other:?} (expected single-boss | boss-adds | pack-clear)"
+            )));
+        }
+    };
+    let slam_interval = p.slam_interval.unwrap_or(4.0);
+    if !slam_interval.is_finite() || slam_interval <= 0.0 {
+        return Err(ErrorObject::bad_args("slam_interval must be a positive finite number"));
+    }
+    let mut survival_cfg = pob2_calc::SurvivalConfig {
+        slam_interval_s: slam_interval,
+        ..Default::default()
+    };
+    if let Some(raw) = p.slam_raw {
+        if !raw.is_finite() || raw <= 0.0 {
+            return Err(ErrorObject::bad_args("slam_raw must be a positive finite number"));
+        }
+        survival_cfg.slam_raw_override = Some(raw);
+    }
+
+    let opts = pob2_calc::RealismOptions {
+        phase2: pob2_calc::Phase2Options {
+            build: pob2_calc::BuildOptions {
+                weapon_set: p.weapon_set,
+                overrides,
+                ..Default::default()
+            },
+            main_socket_group: Some(main),
+            main_active_skill: None,
+        },
+        scenario,
+        survival: survival_cfg,
+        geometry_override: None,
+    };
+
+    let (e2, rep) =
+        pob2_calc::evaluate_realism(pack, &data.game, &data.parser, &tree, &catalog, doc, &opts);
+    let red_flags = rep
+        .red_flags
+        .iter()
+        .map(|f| RedFlag {
+            code: f.code.clone(),
+            severity: f.severity,
+            message: f.message.clone(),
+            subject: f.subject.clone(),
+            stat: f.stat.clone(),
+            value: f.value,
+            limit: f.limit,
+        })
+        .collect();
+
+    Ok(RealismResult {
+        schema: SCHEMA.to_owned(),
+        identity,
+        pack_hash: Some(pack.pack_hash().to_owned()),
+        scenario: scenario_label,
+        slam_interval_s: slam_interval,
+        survival: serde_json::to_value(&rep.survival).unwrap_or(Value::Null),
+        resources: serde_json::to_value(&rep.resources).unwrap_or(Value::Null),
+        geometry: serde_json::to_value(&rep.geometry).unwrap_or(Value::Null),
+        red_flags,
+        diagnostics: e2.diagnostics,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

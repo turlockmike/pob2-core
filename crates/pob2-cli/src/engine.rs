@@ -640,6 +640,15 @@ impl Engine {
                 let p: SubscribeParams = req.params_as()?;
                 to_value(&self.subscribe(&p, ctx)?)
             }
+            "realism" => {
+                let p: RealismParams = req.params_as()?;
+                let b = self.target(
+                    p.build.as_deref(),
+                    &Target { session: p.session.clone(), revision: p.revision },
+                )?;
+                let c = self.calc()?;
+                to_value(&calc::realism(&c, &self.pack, &b.doc, &p, b.identity())?)
+            }
             "cancel" => {
                 // Trips the token of a queued or running request of this connection; `ok: false`
                 // when none is in flight (or without a connection).
@@ -671,7 +680,13 @@ impl Engine {
                 caps.features.push((*f).to_owned());
             }
         }
-        for m in PHASE5_METHODS.iter().chain(SERVED_PHASE6_METHODS.iter()).chain(EXTRA_METHODS.iter()).chain(PHASE9_METHODS.iter()) {
+        for m in PHASE5_METHODS
+            .iter()
+            .chain(SERVED_PHASE6_METHODS.iter())
+            .chain(PHASE9_METHODS.iter())
+            .chain(PHASE10_METHODS.iter())
+            .chain(EXTRA_METHODS.iter())
+        {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
             }
