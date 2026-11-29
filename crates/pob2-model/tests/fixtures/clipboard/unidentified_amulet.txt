@@ -1,0 +1,11 @@
+Item Class: Amulets
+Rarity: Rare
+Lapis Amulet
+--------
+Requires: Level 30
+--------
+Item Level: 70
+--------
++12 to [Intelligence|Intelligence] (implicit)
+--------
+Unidentified

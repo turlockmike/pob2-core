@@ -569,6 +569,164 @@ fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories: &(Option<&
         .collect()
 }
 
+/// `getRuneLineParts`: a rune line with every Lua `(%d%.?%d*)` number replaced by `#`, plus the
+/// numbers (`[1]` when the line has none).
+// @spec CAP-05#6.3
+fn rune_line_parts(line: &str) -> (String, Vec<f64>) {
+    let b = line.as_bytes();
+    let mut stripped = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_digit() {
+            i += 1;
+            if i < b.len() && b[i] == b'.' {
+                i += 1;
+            }
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            stripped.push('#');
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or(' ');
+        stripped.push(ch);
+        i += ch.len_utf8();
+    }
+    let mut values = scan_numbers(line);
+    if values.is_empty() {
+        values.push(1.0);
+    }
+    (stripped, values)
+}
+
+/// One augment's summed values for one stripped rune line (`statGroupedRunes[line][i]`).
+struct RuneCandidate<'k> {
+    name: &'k str,
+    values: Vec<f64>,
+}
+
+/// `addRuneValueSets`.
+// @spec CAP-05#6.3
+fn add_values(a: &[f64], b: &[f64]) -> Vec<f64> {
+    (0..a.len().max(b.len())).map(|i| a.get(i).copied().unwrap_or(0.0) + b.get(i).copied().unwrap_or(0.0)).collect()
+}
+
+/// `runeValueSetsEqual` (`eq`) / `runeValueSetExceeds` (`!eq`), 1e-9 tolerance like the oracle.
+// @spec CAP-05#6.3
+fn values_cmp(a: &[f64], b: &[f64], eq: bool) -> bool {
+    let n = a.len().max(b.len());
+    let at = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
+    if eq {
+        (0..n).all(|i| (at(a, i) - at(b, i)).abs() <= 1e-9)
+    } else {
+        (0..n).any(|i| at(a, i) > at(b, i) + 1e-9)
+    }
+}
+
+/// `findRuneCombination`: the fewest augments (at most `max_runes`, repeats allowed) whose
+/// summed values equal `target` exactly; per-candidate counts, or `None`.
+// @spec CAP-05#6.3
+fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64], max_runes: usize) -> Option<Vec<usize>> {
+    struct Search<'a, 'k> {
+        group: &'a [RuneCandidate<'k>],
+        target: &'a [f64],
+        max_runes: usize,
+        counts: Vec<usize>,
+        best: Option<(usize, Vec<usize>)>,
+    }
+    impl Search<'_, '_> {
+        // @spec CAP-05#6.3
+        fn run(&mut self, start: usize, count: usize, sum: &[f64]) {
+            if values_cmp(sum, self.target, true) {
+                if self.best.as_ref().is_none_or(|(c, _)| count < *c) {
+                    self.best = Some((count, self.counts.clone()));
+                }
+                return;
+            }
+            if count >= self.max_runes || self.best.as_ref().is_some_and(|(c, _)| count >= *c) {
+                return;
+            }
+            for i in start..self.group.len() {
+                let next = add_values(sum, &self.group[i].values);
+                if !values_cmp(&next, self.target, false) {
+                    self.counts[i] += 1;
+                    self.run(i, count + 1, &next);
+                    self.counts[i] -= 1;
+                }
+            }
+        }
+    }
+    let mut s = Search { group, target, max_runes, counts: vec![0; group.len()], best: None };
+    s.run(0, 0, &[]);
+    s.best.map(|(_, c)| c)
+}
+
+/// `Item:ParseRaw` rune reverse lookup (PoB2's GAME-mode import): in-game item text shows the
+/// socketed augments only as their combined `(rune)` stat lines, so the augment names are
+/// inferred by finding, per line, the fewest augments for this slot category whose lines sum to
+/// the shown values, within the item's socket count. Returns the inferred names in line order
+/// (empty when nothing matches).
+///
+/// Ties between augments with identical values for a line resolve by augment name (the oracle's
+/// `pairs` order is unspecified). Not ported: rescaling candidates by the item's own "increased
+/// effect of Socketed …" mods (needs `itemLib.applyRange` scalability data) and soul-core slot
+/// overrides; those lines find no match and stay as pasted text (see [`parse_item`]).
+// @spec CAP-05#6.3, CAP-02#6.2
+pub fn infer_runes(game: &GameData, categories: &(Option<&'static str>, String), rune_texts: &[&str], socket_count: usize) -> Vec<String> {
+    let (base_type, specific) = (categories.0, categories.1.as_str());
+    let mut grouped: BTreeMap<String, Vec<RuneCandidate<'_>>> = BTreeMap::new();
+    for (name, entries) in &game.runes {
+        for (slot, e) in entries {
+            if Some(slot.as_str()) != base_type && slot != specific {
+                continue;
+            }
+            let bonded = e.bonded_lines.iter().map(|l| format!("Bonded: {l}"));
+            for line in e.lines.iter().cloned().chain(bonded) {
+                let (stripped, values) = rune_line_parts(&line);
+                let group = grouped.entry(stripped).or_default();
+                match group.iter_mut().find(|c| c.name == name.as_str()) {
+                    Some(c) => c.values = add_values(&c.values, &values),
+                    None => group.push(RuneCandidate { name, values }),
+                }
+            }
+        }
+    }
+    // `compareRuneValueSets`: larger value sets first (stable, so ties stay in name order).
+    for group in grouped.values_mut() {
+        group.sort_by(|a, b| {
+            let n = a.values.len().max(b.values.len());
+            (0..n)
+                .map(|i| b.values.get(i).copied().unwrap_or(0.0).total_cmp(&a.values.get(i).copied().unwrap_or(0.0)))
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    let mut remaining = socket_count;
+    let mut inferred: Vec<String> = Vec::new();
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for text in rune_texts.iter().filter(|t| !t.starts_with("Bonded:")) {
+        let (stripped, target) = rune_line_parts(text);
+        let Some(group) = grouped.get(&stripped) else { continue };
+        let Some(result) = find_rune_combination(group, &target, socket_count) else { continue };
+        let added: usize = group.iter().zip(&result).map(|(c, n)| n.saturating_sub(counts.get(c.name).copied().unwrap_or(0))).sum();
+        if added > remaining {
+            continue;
+        }
+        remaining -= added;
+        for (c, &n) in group.iter().zip(&result) {
+            if n == 0 {
+                continue;
+            }
+            let have = counts.get(c.name).copied().unwrap_or(0);
+            for _ in have..n {
+                inferred.push(c.name.to_string());
+            }
+            counts.insert(c.name, have.max(n));
+        }
+    }
+    inferred
+}
+
 // ------------------------------------------------------------------------------- parsing
 
 /// Augment placement / level legality (`ItemsTab` rune filter), reported as warnings only.
@@ -602,7 +760,12 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
     let mod_source = format!("Item:{}:{}", item.id, name);
     let quality = if base.quality.is_some() { Some(item.quality.unwrap_or(0) as f64) } else { item.quality.map(f64::from) };
     let socket_count = item.rune_sockets as usize;
-    let runes: Vec<String> = item.runes.iter().map(|r| r.name.clone()).collect();
+    let categories = augment_categories(&base);
+    // `ParseRaw`: an item with rune lines but no `Rune:` names (in-game clipboard text) gets its
+    // augments inferred from those lines; with no match the pasted lines apply as written.
+    let rune_texts: Vec<&str> = item.mods.iter().filter(|m| m.section == ModSection::Rune).map(|m| m.text.as_str()).collect();
+    let infer = item.runes.is_empty() && !rune_texts.is_empty();
+    let runes: Vec<String> = if infer { infer_runes(game, &categories, &rune_texts, socket_count) } else { item.runes.iter().map(|r| r.name.clone()).collect() };
 
     // Line parsing per section (PoB joins an unparsed line with the next one).
     let mut lines = Vec::new();
@@ -623,10 +786,15 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
         }
     };
     section_lines(LineSection::Enchant, &[ModSection::Enchant], &mut lines, &mut diags);
-    let categories = augment_categories(&base);
     let mut rune_diags = Vec::new();
     lines.extend(rune_lines(game, parser, &categories, &runes, socket_count, &subject, &mut rune_diags));
     diags.extend(rune_diags);
+    if infer && runes.is_empty() {
+        // No augment matched: the pasted lines stay (`Bonded:` display lines are skipped).
+        section_lines(LineSection::Rune, &[ModSection::Rune], &mut lines, &mut diags);
+        lines.retain(|l| !(l.section == LineSection::Rune && l.result.line.starts_with("Bonded:")));
+        diags.push(Diagnostic::info("item.rune_inference_failed", CAP05, &subject, "no socketed augment matches the item's rune lines; they are applied as written"));
+    }
     augment_placement(game, item, &base, &categories, character_level, &subject, &mut diags);
     section_lines(LineSection::Implicit, &[ModSection::Implicit, ModSection::Corrupted], &mut lines, &mut diags);
     section_lines(LineSection::Explicit, &[ModSection::Explicit, ModSection::Crafted, ModSection::Fractured, ModSection::Desecrated], &mut lines, &mut diags);
@@ -696,7 +864,7 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
     }
     // Requirements (`BuildModList` tail).
     let mut req = Requirements { str_base: base.req_str, dex_base: base.req_dex, int_base: base.req_int, ..Default::default() };
-    req.rune_level = item.runes.iter().filter_map(|r| game.rune(&r.name)).flat_map(|m| m.values().map(|e| e.level_req)).fold(0.0, f64::max);
+    req.rune_level = runes.iter().filter_map(|r| game.rune(r)).flat_map(|m| m.values().map(|e| e.level_req)).fold(0.0, f64::max);
     let natural = item.level_req.map(f64::from).or(base.req_level).unwrap_or(0.0);
     req.level = natural.max(req.rune_level);
     if calc_local_flag(&mut base_list, "NoAttributeRequirements") {
@@ -1315,6 +1483,28 @@ mod tests {
         assert_eq!(split.calc("Speed", ModKind::Inc, ModFlags::ATTACK.0), calc_local(&mut whole, "Speed", ModKind::Inc, ModFlags::ATTACK.0));
         assert_eq!(split.global_mods().count(), 4);
         assert_eq!(split.into_vec(), whole);
+    }
+
+    #[test]
+    // @spec CAP-05#6.3
+    fn rune_reverse_lookup_finds_the_fewest_exact_runes() {
+        assert_eq!(rune_line_parts("+18% to Cold Resistance"), ("+#% to Cold Resistance".to_string(), vec![18.0]));
+        assert_eq!(rune_line_parts("Adds 9 to 15 Cold Damage"), ("Adds # to # Cold Damage".to_string(), vec![9.0, 15.0]));
+        assert_eq!(rune_line_parts("Onslaught"), ("Onslaught".to_string(), vec![1.0]));
+        let group = [
+            RuneCandidate { name: "Perfect", values: vec![20.0] },
+            RuneCandidate { name: "Greater", values: vec![18.0] },
+            RuneCandidate { name: "Plain", values: vec![16.0] },
+        ];
+        assert_eq!(find_rune_combination(&group, &[38.0], 2), Some(vec![1, 1, 0]));
+        assert_eq!(find_rune_combination(&group, &[40.0], 2), Some(vec![2, 0, 0]));
+        assert_eq!(find_rune_combination(&group, &[18.0], 3), Some(vec![0, 1, 0]));
+        // Equal-size combinations: the first found in value order wins (20 + 16 over 18 + 18).
+        assert_eq!(find_rune_combination(&group, &[36.0], 2), Some(vec![1, 0, 1]));
+        assert_eq!(find_rune_combination(&group, &[54.0], 2), None, "needs 3 sockets");
+        assert_eq!(find_rune_combination(&group, &[54.0], 3), Some(vec![1, 1, 1]));
+        assert_eq!(find_rune_combination(&group, &[17.0], 3), None);
+        assert_eq!(find_rune_combination(&group, &[0.0], 0), Some(vec![0, 0, 0]));
     }
 
     // @spec CAP-05#6.3

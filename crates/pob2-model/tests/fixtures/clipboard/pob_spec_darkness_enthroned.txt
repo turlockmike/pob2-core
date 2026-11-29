@@ -1,0 +1,33 @@
+Item Class: Belts
+Rarity: Unique
+Darkness Enthroned
+Fine Belt
+--------
+Requires: Level 62
+--------
+Sockets: S S
+--------
+Item Level: 83
+--------
+28% increased Armour, Evasion and Energy Shield (rune)
+12% increased Skill Effect Duration (rune)
+12% increased Cooldown Recovery Rate (rune)
+--------
+{ Implicit Modifier }
+Flasks gain 0.17 charges per Second
+{ Implicit Modifier — Charm }
+Has 1(1-3) Charm Slot
+--------
+{ Unique Modifier }
+This item gains bonuses from Socketed Items as though it was a Helmet — Unscalable Value
+{ Unique Modifier }
+61(50-100)% increased effect of Socketed Augment Items — Unscalable Value
+--------
+Kulemak sat triumphant, raising the crown.
+Darkness coiled the world in eternal night.
+Victory, a mere moment, came crashing down.
+No conqueror, no conquered, only searing Light.
+--------
+Corrupted
+--------
+Note: ~b/o 40 exalted

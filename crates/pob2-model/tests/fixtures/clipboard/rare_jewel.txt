@@ -1,0 +1,12 @@
+Item Class: Jewels
+Rarity: Rare
+Grim Spark
+Sapphire
+--------
+Item Level: 81
+--------
+14% increased [Spell|Spell] Damage
+8% increased Cast Speed
++12% to [Chaos|Chaos] [Resistances|Resistance] (fractured)
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

@@ -1,0 +1,27 @@
+Item Class: Crossbows
+Rarity: Rare
+Doom Bolt
+Siege Crossbow
+--------
+Crossbow
+Quality: +20% (augmented)
+[Physical|Physical] Damage: 98-392 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.65
+Reload Time: 0.75
+--------
+Requires: Level 79, 89 (unmet) Str, 89 Dex
+--------
+Sockets: S S
+--------
+Item Level: 81
+--------
+38% increased [Physical|Physical] Damage (rune)
+--------
+Grenade Skills have +1 Cooldown Use (implicit)
+--------
+120% increased [Physical|Physical] Damage
+Adds 21 to 38 [Physical|Physical] Damage
++3 to Level of all Projectile Skills
+15% increased [Attack|Attack] Speed (crafted)
++80 to Accuracy Rating
