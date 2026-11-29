@@ -1,0 +1,590 @@
+//! Zero-PoB direct `pob2_data::Pack` compiler (Phase 8).
+//! Assembles a wire-compatible, verified `pob2_data::Pack` directly from live GGG `.datc64`,
+//! `.psg`, `.csd`, `.it`, and `.ot` client data (plus an optional standalone uniques JSON overlay),
+//! with zero PoB2 files required at runtime.
+
+mod items;
+mod skills;
+mod stats;
+mod tree;
+mod uniques;
+mod verify;
+mod world;
+
+pub use verify::verify_pack_against_ref;
+
+use crate::bundle::BundleIndex;
+use crate::csd::CsdDatabase;
+use crate::datc64::{
+    decode_ascendancy, decode_base_item_types, decode_granted_effects,
+    decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems, Dat64Table,
+    SchemaFile,
+};
+use crate::overlay::{apply_overlays, load_overlay, LoadedOverlay, OverlayApplySummary};
+use crate::psg::PsgGraph;
+use crate::semantics::SemanticBundle;
+use crate::slice1::{decode_slice1, Slice1Tables};
+use crate::slice5::{decode_slice5, Slice5Tables};
+use crate::templates::GggTemplate;
+use crate::uniques::{load_unique_catalog, LoadedUniqueCatalog};
+use pob2_data::model::*;
+use pob2_data::{fold_key, HeaderMeta, Interner, Pack, PackContents, Sym};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::time::Instant;
+
+/// Optional standalone uniques JSON overlay entry (since GGG keeps unique explicit rolls server-side).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct UniqueOverlayEntry {
+    pub name: String,
+    pub base: String,
+    #[serde(default)]
+    pub variants: Vec<String>,
+    #[serde(default)]
+    pub meta: Vec<(String, String)>,
+    #[serde(default)]
+    pub implicits: u32,
+    #[serde(default)]
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BuildPackTiming {
+    pub index_s: f64,
+    pub extract_s: f64,
+    pub assemble_s: f64,
+    pub encode_s: f64,
+    pub verify_s: f64,
+    pub total_s: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BuildPackOutput {
+    pub pack_bytes: Vec<u8>,
+    pub pack_hash: String,
+    pub timing: BuildPackTiming,
+    pub tables_loaded: usize,
+    pub overlay_summary: OverlayApplySummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VerifyPackReport {
+    pub built_pack_bytes: usize,
+    pub ref_pack_bytes: usize,
+    pub built_pack_hash: String,
+    pub ref_pack_hash: String,
+    pub verify_ok: bool,
+    pub timing: BuildPackTiming,
+    pub tree_nodes_built: usize,
+    pub tree_nodes_ref: usize,
+    pub tree_nodes_overlap: usize,
+    pub tree_edges_overlap: usize,
+    pub tree_edges_ref: usize,
+    pub tree_anoint_recipes_built: usize,
+    pub tree_anoint_recipes_ref: usize,
+    pub tree_jewel_slots_built: usize,
+    pub tree_jewel_slots_ref: usize,
+    pub tree_jewel_slots_exact: usize,
+    pub tree_classes_built: usize,
+    pub tree_classes_ref: usize,
+    pub tree_node_stats_exact_lines: usize,
+    pub tree_node_stats_ref_lines: usize,
+    pub bases_built: usize,
+    pub bases_ref: usize,
+    pub bases_overlap: usize,
+    pub runes_built: usize,
+    pub runes_ref: usize,
+    pub emotions_built: usize,
+    pub emotions_ref: usize,
+    pub uniques_built: usize,
+    pub uniques_ref: usize,
+    pub uniques_overlap: usize,
+    pub gems_built: usize,
+    pub gems_ref: usize,
+    pub gems_name_overlap: usize,
+    pub skills_built: usize,
+    pub skills_ref: usize,
+    pub spectres_built: usize,
+    pub spectres_ref: usize,
+    pub constants_game_exact: usize,
+    pub constants_game_ref: usize,
+    pub constants_char_ot_exact: usize,
+    pub constants_char_ot_ref: usize,
+    pub constants_monster_ot_exact: usize,
+    pub constants_monster_ot_ref: usize,
+    pub constants_monster_life_exact: usize,
+    pub constants_monster_life_ref: usize,
+    pub remaining_gaps: Vec<String>,
+}
+
+// @spec CAP-01#5.4
+fn sorted_index(interner: &Interner, mut v: Vec<(Sym, u32)>) -> NameIndex {
+    v.sort_by(|a, b| (interner.get(a.0), a.1).cmp(&(interner.get(b.0), b.1)));
+    v.dedup();
+    v
+}
+
+// @spec CAP-01#5, CAP-01#6
+pub(crate) fn build_indexes(
+    i: &mut Interner,
+    trees: &[Tree],
+    gems: &[Gem],
+    uniques: &[Unique],
+    spectres: &[Monster],
+    minions: &[Monster],
+    options: &[ConfigOption],
+) -> IndexesSection {
+    let mut ix = IndexesSection::default();
+    for t in trees {
+        let mut v = Vec::new();
+        for (idx, n) in t.nodes.iter().enumerate() {
+            let k = fold_key(i.get(n.name));
+            if !k.is_empty() {
+                v.push((i.intern(&k), idx as u32));
+            }
+        }
+        ix.trees.push(TreeIndex {
+            node_by_name: sorted_index(i, v),
+        });
+    }
+    let (mut by_name, mut by_variant, mut by_skill, mut by_base) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (idx, g) in gems.iter().enumerate() {
+        let idx = idx as u32;
+        let name = i.get(g.name).to_owned();
+        by_name.push((i.intern(&fold_key(&name)), idx));
+        by_variant.push((g.variant_id, idx));
+        by_skill.push((g.granted_effect_id, idx));
+        let mut base = name.clone();
+        if g.support && i.get(g.granted_effect_id) != "SupportBarrage" {
+            base.push_str(" Support");
+        }
+        by_base.push((i.intern(&fold_key(&base)), idx));
+        if let Some(btn) = g.base_type_name {
+            let btn = i.get(btn).to_owned();
+            if btn != base {
+                by_base.push((i.intern(&fold_key(&btn)), idx));
+            }
+        }
+    }
+    ix.gem_by_name = sorted_index(i, by_name);
+    ix.gem_by_variant = sorted_index(i, by_variant);
+    ix.gem_by_skill = sorted_index(i, by_skill);
+    ix.gem_by_base_name = sorted_index(i, by_base);
+
+    let v: Vec<(Sym, u32)> = uniques
+        .iter()
+        .enumerate()
+        .map(|(idx, u)| {
+            let k = fold_key(i.get(u.name));
+            (i.intern(&k), idx as u32)
+        })
+        .collect();
+    ix.unique_by_name = sorted_index(i, v);
+
+    let v: Vec<(Sym, u32)> = spectres
+        .iter()
+        .enumerate()
+        .map(|(idx, m)| {
+            let k = fold_key(i.get(m.name));
+            (i.intern(&k), idx as u32)
+        })
+        .collect();
+    ix.spectre_by_name = sorted_index(i, v);
+
+    let v: Vec<(Sym, u32)> = minions
+        .iter()
+        .enumerate()
+        .map(|(idx, m)| {
+            let k = fold_key(i.get(m.name));
+            (i.intern(&k), idx as u32)
+        })
+        .collect();
+    ix.minion_by_name = sorted_index(i, v);
+
+    let v: Vec<(Sym, u32)> = options
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, o)| o.var.map(|v| (v, idx as u32)))
+        .collect();
+    ix.config_by_var = sorted_index(i, v);
+    ix
+}
+
+/// Compile a full `pob2_data::Pack` directly from a live PoE2 install (zero PoB2 files required).
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
+pub fn build_pack_from_client(
+    poe2_dir: &Path,
+    schema_path: &Path,
+    uniques_catalog_path: Option<&Path>,
+    semantics_path: Option<&Path>,
+) -> Result<BuildPackOutput, String> {
+    build_pack_from_client_with_overlays(
+        poe2_dir,
+        schema_path,
+        uniques_catalog_path,
+        semantics_path,
+        &[],
+    )
+}
+
+/// Compile a full `pob2_data::Pack` directly from a live PoE2 install plus an optional standalone
+/// unique roll catalog (`pob2-uniques/1`) and repeatable custom JSON overlays (`pob2-overlay/1`).
+// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
+pub fn build_pack_from_client_with_overlays(
+    poe2_dir: &Path,
+    schema_path: &Path,
+    uniques_catalog_path: Option<&Path>,
+    semantics_path: Option<&Path>,
+    overlay_paths: &[std::path::PathBuf],
+) -> Result<BuildPackOutput, String> {
+    let t_start = Instant::now();
+    let schema = SchemaFile::load(schema_path)?;
+    let semantics = match semantics_path {
+        Some(p) => Some(SemanticBundle::load(p)?),
+        None => None,
+    };
+    let loaded_uniques: Option<LoadedUniqueCatalog> = match uniques_catalog_path {
+        Some(p) => Some(load_unique_catalog(p)?),
+        None => None,
+    };
+    let mut loaded_overlays: Vec<LoadedOverlay> = Vec::with_capacity(overlay_paths.len());
+    for p in overlay_paths {
+        loaded_overlays.push(load_overlay(p)?);
+    }
+
+    let t0 = Instant::now();
+    let idx = BundleIndex::open(poe2_dir)?;
+    let index_s = t0.elapsed().as_secs_f64();
+
+    let t1 = Instant::now();
+    let mut codecs = BTreeMap::new();
+    let mut tables: HashMap<String, Dat64Table> = HashMap::new();
+    for (tname, tschema) in &schema.tables {
+        let raw = idx.extract(&tschema.path, &mut codecs)?;
+        let parsed = Dat64Table::parse(tname, raw, tschema).map_err(|e| e.to_string())?;
+        tables.insert(tname.clone(), parsed);
+    }
+    let psg_raw = idx.extract("metadata/passiveskillgraph.psg", &mut codecs)?;
+    let psg = PsgGraph::parse(&psg_raw)?;
+    let csd_passive =
+        CsdDatabase::load_from_bundle(&idx, "passive_skill_stat_descriptions.csd", &mut codecs)?;
+    let csd_general = CsdDatabase::load_from_bundle(&idx, "stat_descriptions.csd", &mut codecs)?;
+    let char_ot = GggTemplate::parse(&idx.extract("metadata/characters/character.ot", &mut codecs)?);
+    let mon_ot = GggTemplate::parse(&idx.extract("metadata/monsters/monster.ot", &mut codecs)?);
+    let extract_s = t1.elapsed().as_secs_f64();
+
+    let t2 = Instant::now();
+    let (contents, meta, overlay_summary) = assemble_pack_contents(
+        &schema.game_version,
+        &tables,
+        &psg,
+        &csd_passive,
+        &csd_general,
+        &char_ot,
+        &mon_ot,
+        loaded_uniques.as_ref(),
+        semantics.as_ref(),
+        &loaded_overlays,
+    )?;
+    let assemble_s = t2.elapsed().as_secs_f64();
+
+    let t3 = Instant::now();
+    let (pack_bytes, hash_arr) = contents
+        .encode(&meta)
+        .map_err(|e| format!("PackContents::encode: {e}"))?;
+    let encode_s = t3.elapsed().as_secs_f64();
+
+    let t4 = Instant::now();
+    let loaded = Pack::from_bytes(pack_bytes.clone()).map_err(|e| format!("Pack::from_bytes: {e}"))?;
+    loaded.verify().map_err(|e| format!("Pack::verify: {e}"))?;
+    let verify_s = t4.elapsed().as_secs_f64();
+
+    let pack_hash = hash_arr.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let total_s = t_start.elapsed().as_secs_f64();
+
+    Ok(BuildPackOutput {
+        pack_bytes,
+        pack_hash,
+        timing: BuildPackTiming {
+            index_s,
+            extract_s,
+            assemble_s,
+            encode_s,
+            verify_s,
+            total_s,
+        },
+        tables_loaded: tables.len(),
+        overlay_summary,
+    })
+}
+
+// @spec CAP-01#4, CAP-01#5, CAP-01#6
+#[allow(clippy::too_many_arguments)]
+fn assemble_pack_contents(
+    game_version: &str,
+    tables: &HashMap<String, Dat64Table>,
+    psg: &PsgGraph,
+    csd_passive: &CsdDatabase,
+    csd_general: &CsdDatabase,
+    char_ot: &GggTemplate,
+    mon_ot: &GggTemplate,
+    loaded_uniques: Option<&LoadedUniqueCatalog>,
+    semantics: Option<&SemanticBundle>,
+    overlays: &[LoadedOverlay],
+) -> Result<(PackContents, HeaderMeta, OverlayApplySummary), String> {
+    let mut i = Interner::new();
+    let passive_rows = decode_passive_skills(&tables["PassiveSkills"]);
+    let asc_rows = decode_ascendancy(&tables["Ascendancy"]);
+    let base_rows = decode_base_item_types(&tables["BaseItemTypes"]);
+    let gem_rows = decode_skill_gems(&tables["SkillGems"]);
+    let ge_rows = decode_granted_effects(&tables["GrantedEffects"]);
+    let gepl_rows = decode_granted_effects_per_level(&tables["GrantedEffectsPerLevel"]);
+    let stats_tbl = &tables["Stats"];
+    let chars_tbl = &tables["Characters"];
+
+    let s1 = decode_slice1(&Slice1Tables {
+        game_constants: &tables["GameConstants"],
+        default_monster_stats: &tables["DefaultMonsterStats"],
+        monster_map_diff: &tables["MonsterMapDifficulty"],
+        monster_map_boss_diff: &tables["MonsterMapBossDifficulty"],
+        res_penalty: &tables["ResistancePenaltyPerAreaLevel"],
+        attack_scaling: &tables["AttackSkillDamageScalingValues"],
+        flat_phys: &tables["FlatPhysicalDamageValues"],
+        eff_cost: &tables["EffectivenessCostConstants"],
+        minion_gem_lvl: &tables["MinionGemLevelScaling"],
+        player_minion_intrinsic: &tables["PlayerMinionIntrinsicStats"],
+        stats: stats_tbl,
+    });
+    let s5 = decode_slice5(&Slice5Tables {
+        bp_inv: &tables["BuildPlannerInventories"],
+        bp_trees: &tables["BuildPlannerSkillTrees"],
+        inventories: &tables["Inventories"],
+        passive_skill_trees: &tables["PassiveSkillTrees"],
+        characters: chars_tbl,
+        ascendancy: &tables["Ascendancy"],
+        starting_passives: &tables["StartingPassiveSkills"],
+        class_overrides: &tables["ClassPassiveSkillOverrides"],
+        asc_overrides: &tables["AscendancyPassiveSkillOverrides"],
+        jewel_radii: &tables["PassiveJewelRadii"],
+        jewel_slots: &tables["PassiveJewelSlots"],
+        alt_passives: &tables["AlternatePassiveSkills"],
+        alt_additions: &tables["AlternatePassiveAdditions"],
+        quest_static_rewards: &tables["QuestStaticRewards"],
+        quest_rewards: &tables["QuestRewards"],
+        quest: &tables["Quest"],
+        quest_flags: &tables["QuestFlags"],
+        stats: stats_tbl,
+        passive_rows: &passive_rows,
+    });
+
+    let trees_section = tree::build_trees_section(
+        tables,
+        psg,
+        csd_passive,
+        &passive_rows,
+        &asc_rows,
+        &base_rows,
+        &gem_rows,
+        &s5,
+        &mut i,
+    );
+    let items_section = items::build_items_section(
+        tables,
+        csd_general,
+        &base_rows,
+        loaded_uniques,
+        &mut i,
+    );
+    let (skills_section, skill_details, costs_json_arr) = skills::build_skills_and_details(
+        tables,
+        &base_rows,
+        &gem_rows,
+        &ge_rows,
+        &gepl_rows,
+        semantics,
+        &mut i,
+    );
+    let monsters_section = world::build_monsters_section(tables, &ge_rows, semantics, &mut i);
+    let (constants, config_section, world_section, hooks_section) =
+        world::build_constants_config_world_hooks(
+            &s1,
+            &s5,
+            char_ot,
+            mon_ot,
+            csd_general,
+            costs_json_arr,
+            semantics,
+            &mut i,
+        );
+
+    // -------------------------------------------------------------------------
+    // 6. Indexes + Coverage JSON + PackContents
+    // -------------------------------------------------------------------------
+    let indexes = build_indexes(
+        &mut i,
+        &trees_section.trees,
+        &skills_section.gems,
+        &items_section.uniques,
+        &monsters_section.spectres,
+        &monsters_section.minions,
+        &config_section.options,
+    );
+    let unique_catalog_prov = loaded_uniques.map(|lu| {
+        json!({
+            "schema": lu.catalog.schema,
+            "game_version": lu.catalog.game_version,
+            "path": lu.path,
+            "sha256": lu.sha256,
+            "entries": lu.catalog.uniques.len(),
+            "source": lu.catalog.provenance.source,
+        })
+    });
+    let coverage_json = serde_json::to_string_pretty(&json!({
+        "source": "pob2-ggpk-zero-pob",
+        "game_version": game_version,
+        "uniques_overlay_used": loaded_uniques.is_some(),
+        "unique_catalog": unique_catalog_prov,
+        "overlays": [],
+        "counts": {
+            "tree_nodes": trees_section.trees[0].nodes.len(),
+            "tree_edges": trees_section.trees[0].edges.len(),
+            "bases": items_section.bases.len(),
+            "runes": items_section.runes.len(),
+            "emotions": items_section.emotions.len(),
+            "uniques": items_section.uniques.len(),
+            "gems": skills_section.gems.len(),
+            "skills": skills_section.skills.len(),
+            "spectres": monsters_section.spectres.len(),
+        }
+    }))
+    .unwrap_or_else(|_| "{}".into());
+
+    let mut contents = PackContents {
+        symbols: pob2_data::SymbolTable::default(),
+        trees: trees_section,
+        items: items_section,
+        items_extra: ItemsExtraSection::default(),
+        skills: skills_section,
+        skill_details,
+        monsters: monsters_section,
+        world: world_section,
+        constants,
+        config: config_section,
+        modcache: ModCacheSection::default(),
+        hooks: hooks_section,
+        indexes,
+        coverage_json,
+    };
+    let overlay_summary = apply_overlays(&mut contents, &mut i, overlays)?;
+    contents.symbols = i.finish();
+    let meta = HeaderMeta {
+        game_version: game_version.to_string(),
+        fork_commit: "zero-pob-ggpk".into(),
+        exporter_version: "pob2-ggpk/0.1.0".into(),
+        ir_schema: 1,
+        tree_versions: vec!["0_5".into()],
+        latest_tree_version: "0_5".into(),
+    };
+    Ok((contents, meta, overlay_summary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::items::canonical_item_type;
+    use super::tree::{calc_orbit_angles, ORBIT_RADII, SKILLS_PER_ORBIT};
+    use pob2_data::Value;
+    use std::f64::consts::PI;
+
+    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#5.4, CAP-01#6, CAP-01#12.1, CAP-01#12.2
+    #[test]
+    fn encodes_and_verifies_minimal_zero_pob_pack_offline() {
+        assert_eq!(canonical_item_type("Jewels"), "Jewel");
+        assert_eq!(canonical_item_type("Body Armours"), "Body Armour");
+        assert_eq!(canonical_item_type("Sceptres"), "Sceptre");
+        assert_eq!(canonical_item_type("Foci"), "Focus");
+        assert_eq!(canonical_item_type("Life Flasks"), "Flask");
+        assert_eq!(canonical_item_type("Two Hand Maces"), "Two Hand Mace");
+        assert_eq!(canonical_item_type("One Hand Maces"), "One Hand Mace");
+        assert_eq!(canonical_item_type("Quarterstaves"), "Warstaff");
+
+        let angles16 = calc_orbit_angles(16);
+        assert_eq!(angles16.len(), 16);
+        assert!((angles16[1] - PI / 6.0).abs() < 1e-9);
+
+        let mut interner = Interner::new();
+        let ver = interner.intern("0_5");
+        let nname = interner.intern("All Attributes");
+        let tree = Tree {
+            version: ver,
+            nodes: vec![Node {
+                hash: 364,
+                name: nname,
+                kind: NodeKind::Normal,
+                flags: 0,
+                stats: vec![interner.intern("+5 to all Attributes")],
+                ascendancy: None,
+                group: Some(1),
+                orbit: 1,
+                orbit_index: 0,
+                x: 0.0,
+                y: -82.0,
+                angle: 0.0,
+                icon: None,
+                string_id: Some(interner.intern("attributes107")),
+                recipe: Vec::new(),
+                classes_start: Vec::new(),
+                options: Vec::new(),
+                connections: Vec::new(),
+                flavour_text: Vec::new(),
+                extra: Value::Null,
+            }],
+            groups: vec![Group {
+                id: 1,
+                x: 0.0,
+                y: 0.0,
+                orbits: vec![1],
+                nodes: vec![364],
+                extra: Value::Null,
+            }],
+            edges: Vec::new(),
+            jewel_slots: Vec::new(),
+            classes: Vec::new(),
+            radii: Vec::new(),
+            constants: TreeConstants {
+                orbit_radii: ORBIT_RADII.to_vec(),
+                skills_per_orbit: SKILLS_PER_ORBIT.to_vec(),
+                orbit_angles: vec![vec![0.0]],
+                pss_centre_inner_radius: 130.0,
+                extra: Value::Null,
+            },
+            bounds: Bounds { min_x: 0.0, min_y: -82.0, max_x: 0.0, max_y: 0.0 },
+            extra: Value::Null,
+        };
+        let trees = TreesSection { trees: vec![tree], latest: Some(ver) };
+        let indexes = build_indexes(&mut interner, &trees.trees, &[], &[], &[], &[], &[]);
+        let contents = PackContents {
+            symbols: interner.finish(),
+            trees,
+            indexes,
+            coverage_json: "{}".into(),
+            ..PackContents::default()
+        };
+        let meta = HeaderMeta {
+            game_version: "0.5.5h".into(),
+            fork_commit: "zero-pob-test".into(),
+            exporter_version: "pob2-ggpk/0.1.0".into(),
+            ir_schema: 1,
+            tree_versions: vec!["0_5".into()],
+            latest_tree_version: "0_5".into(),
+        };
+        let (bytes, _hash) = contents.encode(&meta).expect("encode");
+        let pack = Pack::from_bytes(bytes).expect("from_bytes");
+        pack.verify().expect("verify");
+        assert_eq!(pack.trees()[0].nodes.len(), 1);
+        assert_eq!(pack.trees()[0].nodes[0].hash, 364);
+    }
+}
