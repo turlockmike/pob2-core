@@ -125,14 +125,16 @@ pob2-core/
 │   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
 │   ├── pob2-mods/                     # Mod algebra, mod-text parser, poe2_ext*.rs & ModDB
 │   │   └── src/db/                    # Deterministic CoW ModDB query engine (CAP-03 §5)
-│   │       ├── mod.rs                 # ModDB struct, HighPrecisionMods, QueryConfig, ActorCtx
+│   │       ├── mod.rs                 # ModDB struct, PresenceBloom, BucketMap, QueryConfig, ActorCtx
+│   │       ├── stat_id.rs             # StatId(u32) global/L1 interner & pure-ALU fx_hash_str
+│   │       ├── flat_map.rs            # CoW CowFlatMap<V> for conditions/multipliers/stats
 │   │       ├── insert.rs              # add_mod, replace_mod, replace_bucket, ScaleAddMod
 │   │       ├── query.rs               # sum, more, flag, override_val, list, tabulate, has_mod
 │   │       ├── eval.rs                # EvalMod tag dispatch, Multiplier/PerStat/Condition scalers
 │   │       ├── tags.rs                # DistanceRamp, SocketedIn, SkillName, ItemCondition
 │   │       ├── trace.rs               # CAP-09 §6.2 zero-overhead ReadTrace scope recorder
-│   │       ├── profile.rs             # Optional `perf-profile` ModDB query counters & histograms
-│   │       └── tests.rs               # CoW isolation, bucket splice & ReadTrace soundness tests
+│   │       ├── profile.rs             # Optional `profile-counters` ModDB query counters & histograms
+│   │       └── tests.rs               # CoW isolation, bucket splice, StatId & ReadTrace soundness tests
 │   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
 │   ├── pob2-calc/
 │   │   ├── src/
@@ -175,7 +177,7 @@ pob2-core/
 │   │   │   │   ├── weapon.rs          # calcLocal consumption, weapon/armour/flask/charm resolution
 │   │   │   │   ├── runes.rs           # Rune/Soul Core stacking, augments & reverse-lookup inference
 │   │   │   │   └── tests.rs           # Local mods, scaling, rune inference & item edit tests
-│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, tree.rs
+│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, tree.rs, stat_keys.rs
 │   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs
 │   │   │   ├── hooks/                 # Modular 0.5.5 skill preDamageFunc hooks
 │   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (16/16 hooks)
@@ -219,7 +221,8 @@ pob2-core/
 │   │   │   │   ├── profiles.rs        # RedFlashSlam, PackSwarm, SustainedDoT & PinnacleBossCycle
 │   │   │   │   └── tests.rs           # 4-profile survival, ES interruption & Runic Ward unit tests
 │   │   │   └── geometry.rs, resources.rs, realism.rs, optimize.rs
-│   │   └── tests/                     # Phase 1..11 integration, coverage, & innate-slot tests
+│   │   ├── examples/phase12_profile.rs # Reproducible `--release` stage & sweep micro-profiler
+│   │   └── tests/                     # Phase 1..12 integration, coverage, & innate-slot tests
 │   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
 │   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine, calc, sessions, search, server & clock

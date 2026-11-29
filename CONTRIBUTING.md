@@ -111,3 +111,79 @@ Before opening a PR or pushing, all of the following must pass with **0 warnings
   - Concrete `evidence` (upstream Lua location, Rust file/symbol, Rust test name),
   - `allowed` policy, `parity_impact`, `introduced_in`, and `review_by`.
 - Unregistered diffs fail the CAP-12 parity gate by design.
+
+## 5. Feature Recipes ("How Do I Add X?")
+
+### Recipe A: `// @spec` & `pob2-trace` in 60 Seconds
+
+Every function, helper, and `#[test]` in Rust (and exported/top-level helper in `ui/src/*.js`) must carry a `// @spec` tag right above its signature, pointing at an existing heading/anchor in `docs/specs/CAP-NN.md`:
+
+```rust
+// @spec CAP-08#6.3
+pub fn calc_my_mechanic(db: &ModDB) -> f64 { ... }
+
+#[test]
+// @spec CAP-08#6.3
+fn my_mechanic_scales_linearly() { ... }
+```
+
+- Browse valid anchors in `docs/specs/CAP-01.md`..`CAP-13.md` (or check `./target/release/pob2-trace --root .`, which prints the exact file/line/rule for any `R1`–`R5` violation).
+- Rule **R5**: every anchor cited by production code must also be cited by at least one `#[test]`.
+
+### Recipe B: Add a New Config Toggle or Condition
+
+1. Whitelist the config key in `crates/pob2-calc/src/config.rs` (so it never triggers a spurious `config.unsupported_option` diagnostic).
+2. Wire its condition/multiplier mapping in `crates/pob2-calc/src/mechanics/conditions.rs` (or `perform/buffs.rs` / `perform/enemy.rs` for core PoB2 options).
+3. Add a `@spec`-tagged test in `crates/pob2-calc/tests/phase11_mechanics.rs` asserting both the toggle's numeric effect and that default-off leaves existing builds bit-identical.
+
+### Recipe C: Add a New RPC / SDK Method End-to-End
+
+Because `pob2-cli`, `pob2-wasm`, and `pob-redux` all share `pob2-runtime`, adding one method ships everywhere at once:
+
+1. **Wire contract (`crates/pob2-sdk/`):** Add request/response structs (deriving `Serialize`/`Deserialize` + `JsonSchema` where applicable) and register the method name/capability.
+2. **Engine handler (`crates/pob2-runtime/src/`):** Implement the handler in the matching submodule (`calc.rs`, `sessions.rs`, `search.rs`, `phase6.rs`, or `engine.rs`) and add its arm to the central RPC dispatcher in `crates/pob2-runtime/src/engine.rs`. Keep it `wasm32`-clean (no `std::fs`, use `crate::clock` instead of `std::time::Instant`).
+3. **TypeScript SDK (`sdk/ts/src/index.js`):** Add the thin typed client method forwarding to `this.call('<method>', params)` and add a test in `sdk/ts/test/`.
+4. **CLI subcommand (optional, `crates/pob2-cli/src/cli/`):** Wire CLI flags in `args.rs` and dispatch in `inspect.rs`, `sweeps.rs`, or `io_cmd.rs`.
+5. **Verify:** Run `cargo test --release -p pob2-sdk -p pob2-runtime -p pob2-wasm`, `cargo build --release --target wasm32-unknown-unknown -p pob2-wasm`, and `node --test sdk/ts/test/*.test.js`.
+
+### Recipe D: Add a New Panel to the Reference UI (`ui/`)
+
+1. Put pure zero-DOM logic/formatting helpers in the appropriate pure module (`ui/src/format.js`, `tree.js`, `calcs.js`, `sweeps.js`, or `phase10.js`) and re-export them from `ui/src/app.js`.
+2. Put DOM rendering in `ui/src/render_*.js` (or add a new `ui/src/render_<feature>.js`), register any cross-panel hooks via the late-bound `UI` object in `ui/src/render_core.js` to keep imports strictly acyclic, and add any new filename to `PUBLIC_MODULES` or `INTERNAL_MODULES` in `ui/build.mjs`.
+3. Rebuild and verify: `node ui/build.mjs` (enforces the 4-file `ui/dist/` + strict CSP + `./sdk.js`-only import invariant) and `node --test ui/test/*.test.js`.
+
+### Recipe E: Add a PoE2 Encyclopedia Entry or PoE1-Trap Rule
+
+1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_0_5_5.json` with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
+2. Run `cargo test --release -p pob2-encyclopedia` — it automatically verifies JSON schema, trap regex matches/false-positive safety, and that every `engine_stats` name exists in `pob2-calc`.
+
+### Recipe F: Refresh `.pack` for a New PoE2 Patch (e.g., `0.6.0`) Directly from Steam `.ggpk`
+
+No PoB2 Lua installation is required. On a machine with Steam PoE2 installed:
+
+```bash
+# 1. Build the direct zero-PoB pack compiler
+cargo build --release -p pob2-ggpk
+
+# 2. Extract & compile a fresh .pack directly from Steam Content.ggpk + optional JSON overlays
+./target/release/pob2-ggpk verify-pack \
+  --poe2 "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2" \
+  --schema crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json \
+  --semantics packs/skill-stat-map-0.5.5h.json \
+  --uniques-catalog packs/uniques-0.5.5h.json \
+  --out packs/poe2-new.pack
+  # (repeat --overlay <custom.json> for patch-day hotfixes; see docs/OVERLAY-FORMAT.md)
+
+# 3. Verify corpus calc parity against the previous pack
+./target/release/pob2-ggpk verify-corpus --pack packs/poe2-new.pack
+```
+
+If GGG changes a `.datc64` table layout in a major patch, run with `--audit-schema` to pinpoint the changed column offsets and drop an updated `crates/pob2-ggpk/schemas/poe2-<ver>.schema.json`.
+
+## 6. Hot-Path Performance Hygiene (Phase 12 Rules)
+
+To preserve our Phase 12 speedups (3–4× faster sweeps and `15–40 ms` `whatif` / `BaseSnapshot::build`):
+
+- **Zero `format!()` in hot calc loops:** Use the `const` lookup tables and stack-concat helper in `crates/pob2-calc/src/stat_keys.rs` for damage types, resistances, pools, and ailments.
+- **No `HashMap` order leaks:** `ModDB` (`db/mod.rs`, `db/flat_map.rs`) and `Output` (`perform/mod.rs`) use pure-ALU FxHash flat tables internally for `O(1)` lookup, but **every externally visible or `f64`-accumulating iteration must remain sorted or insertion-ordered**.
+- **Measure before & after:** Run `cargo run --release -p pob2-calc --example phase12_profile` (and optional `--features profile-counters`) and verify `f64::to_bits` bit-identity via `cargo test --release -p pob2-calc --test phase12_pipeline` and `cargo test --release -p pob2-parity --test phase5`.
