@@ -15,7 +15,7 @@ use std::time::Instant;
 use common::*;
 use pob2_calc::fulldps::FullDpsSelection;
 use pob2_calc::model::{import, BuildDoc, ConfigValue, ImportOptions};
-use pob2_calc::overlay::{edits_from_json, WhatifPath};
+use pob2_calc::overlay::{edits_from_json, overlay_full_dps, WhatifPath};
 use pob2_calc::{whatif, BaseSnapshot, BuildOptions, Engine, OverlayEdit, Phase2Options, SkillCatalog, WhatifOptions, WhatifResult};
 use serde_json::Value as J;
 
@@ -165,6 +165,13 @@ fn run_rows(label: &str, snap: &BaseSnapshot, rows: &[J]) -> (usize, Vec<String>
         let edits = row_edits(row);
         let opts = WhatifOptions { stats: row_stats(row), debug_verify: true, ..Default::default() };
         let r = whatif(&eng, snap, &edits, &opts).unwrap_or_else(|d| panic!("{tag}: whatif failed: {} {}", d.code, d.message));
+        if let Ok(dir) = std::env::var("P12_SNAP_DUMP") {
+            // Phase 12 golden dumps: the general-path Full DPS, every field (diagnostics too).
+            use std::io::Write;
+            let f = overlay_full_dps(&eng, snap, &edits).map(|f| format!("{f:?}")).unwrap_or_else(|d| format!("err {}", d.code));
+            let mut out = std::fs::OpenOptions::new().create(true).append(true).open(format!("{dir}/overlay_{}.txt", label.replace(['/', '.'], "_"))).expect("dump");
+            writeln!(out, "{tag}: {f}").expect("dump");
+        }
         diffs.extend(compare_row(&tag, &r, row));
         mism.extend(reuse_mismatches(&r).into_iter().map(|m| format!("{tag} [{:?}]: {m}", r.path)));
     }

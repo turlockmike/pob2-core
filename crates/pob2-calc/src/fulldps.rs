@@ -627,6 +627,18 @@ pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser,
     if shared[usize::from(sl_ws - 1)].0.skills != list {
         bad.push("skill list".to_string());
     }
+    {
+        let (_, t, e) = &sets[usize::from(sl_ws - 1)];
+        let other = || {
+            let (_, t, e) = &sets[usize::from(2 - sl_ws)];
+            (t, e)
+        };
+        let (_, paired) = full_dps_skill_list_inputs(game, cat, doc, &opts.build, &config, sl_ws, t, e, &other);
+        let sh = &shared[usize::from(sl_ws - 1)].0;
+        if paired != sh.base().has_paired_env {
+            bad.push("skill list paired env".to_string());
+        }
+    }
     for s in list.iter().filter(|s| selected(s, &opts.selection)) {
         let popts = pass_options(&opts.build, s);
         let ws = eval_weapon_set(doc, &popts);

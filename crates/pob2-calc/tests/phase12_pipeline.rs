@@ -9,11 +9,14 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use common::*;
 use pob2_calc::fulldps::{evaluate_full_dps, evaluate_full_dps_reference, shared_pass1_mismatches, FullDpsOptions, FullDpsResult, FullDpsSelection};
 use pob2_calc::phase1::BuildOptions;
+use pob2_calc::phase2::Phase2Options;
+use pob2_calc::snapshot::{evaluate_full_dps_edited, BaseSnapshot, DeltaRequest, TreeEdit};
 use pob2_calc::SkillCatalog;
 use pob2_model::{import, BuildDoc, ImportOptions};
 
@@ -131,4 +134,101 @@ fn moonlaif_full_dps_is_bit_identical_to_the_baseline() {
     let want = fd_ref(doc, &opts).full_dps;
     assert_eq!(got.to_bits(), want.to_bits());
     assert!((got - 350_997.653_728_480_33).abs() < 1e-6, "FullDPS {got}");
+}
+
+/// P1/P7: the Full DPS of `BaseSnapshot::build` (shared pass 1, cached inputs) equals the
+/// from-scratch reference over the corpus.
+// @spec CAP-09#6.2, CAP-08#6.6
+#[test]
+fn snapshot_full_dps_equals_the_reference_on_the_corpus() {
+    let mut docs: Vec<(String, BuildDoc)> = corpus().clone();
+    docs.push(("moonlaif-main-disabled".into(), moonlaif_main_disabled()));
+    let mut bad = Vec::new();
+    for (name, doc) in &docs {
+        for (oname, opts) in option_sets() {
+            let popts = Phase2Options { build: opts.build.clone(), ..Default::default() };
+            let snap = BaseSnapshot::build(pack(), game(), parser(), tree_data(), cat(), doc, &popts, opts.selection.clone());
+            let fd_snap = snap.fulldps.as_ref().expect("fulldps");
+            if let Ok(dir) = std::env::var("P12_SNAP_DUMP") {
+                let passes: Vec<String> = fd_snap.passes.iter().map(|p| format!("{:?}|{:?}|{:?}", p.pass, p.diagnostics, p.read)).collect();
+                let key = format!("{name}-{oname}").replace(['/', '.'], "_");
+                std::fs::write(format!("{dir}/{key}.txt"), format!("{:?}\n{:?}\n{:?}\n{}", fd_snap.result, fd_snap.skills, fd_snap.skills_read, passes.join("\n"))).expect("dump");
+            }
+            // The snapshot runs pass 2 with `Pass2Skills::Needed`, so only its diagnostics may
+            // differ from the reference (`Pass2Skills::All`).
+            let strip = |r: &FullDpsResult| format!("{:?}", FullDpsResult { diagnostics: Vec::new(), ..r.clone() });
+            let (got, want) = (strip(&fd_snap.result), strip(&fd_ref(doc, &opts)));
+            if got != want {
+                bad.push(format!("{name} [{oname}]"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "snapshot Full DPS differs from the reference:\n{}", bad.join("\n"));
+}
+
+/// Run `f` over `items` on `threads` workers (interleaved), results in item order.
+// @spec CAP-09#6.2
+fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let mut slots: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|w| {
+                let f = &f;
+                scope.spawn(move || items.iter().enumerate().skip(w).step_by(threads).map(|(i, x)| (i, f(x))).collect::<Vec<_>>())
+            })
+            .collect();
+        for w in workers {
+            for (i, r) in w.join().expect("worker panicked") {
+                slots[i] = Some(r);
+            }
+        }
+    });
+    slots.into_iter().map(|r| r.expect("every item ran")).collect()
+}
+
+/// One add-edit per unique Patch-0002 cache key of the moonlaif what-if oracle (1,453).
+// @spec CAP-09#6.2
+fn moonlaif_key_edits() -> Vec<TreeEdit> {
+    let o = json("fixtures/snapshots/moonlaif.phase6.oracle.json");
+    let rows = o["units"]["g4_whatif"]["results"]["candidates"]["rows"].as_array().unwrap().clone();
+    let mut seen = BTreeSet::new();
+    let edits: Vec<TreeEdit> = rows
+        .iter()
+        .filter(|r| seen.insert(format!("{}{}", r["modKey"].as_str().unwrap(), r["key_suffix"].as_str().unwrap())))
+        .map(|r| TreeEdit { add: vec![r["id"].as_u64().unwrap() as u32], ..Default::default() })
+        .collect();
+    assert_eq!(edits.len(), 1453);
+    edits
+}
+
+/// P1/P3: `evaluate_tree_delta_req` Full DPS (all 7 moonlaif passes) over the 1,453 cache keys
+/// equals the from-scratch reference of the edited build (diagnostics aside: the delta runs
+/// `Pass2Skills::Needed`), and is identical on 1 and N threads.
+// @spec CAP-09#6.2, CAP-08#6.6
+#[test]
+fn delta_full_dps_equals_the_reference_on_1453_keys() {
+    let doc = &corpus()[0].1;
+    let popts = Phase2Options { main_socket_group: Some(4), ..Default::default() };
+    let snap = BaseSnapshot::build(pack(), game(), parser(), tree_data(), cat(), doc, &popts, FullDpsSelection::All);
+    let fopts = FullDpsOptions { selection: FullDpsSelection::All, threads: 1, ..Default::default() };
+    let edits = moonlaif_key_edits();
+    let req = DeltaRequest { need_main: false, need_ehp: false, need_fulldps: true };
+    let th = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+    let strip = |r: &FullDpsResult| format!("{:?}", FullDpsResult { diagnostics: Vec::new(), ..r.clone() });
+    let deltas = |threads: usize| par_map(&edits, threads, |e| format!("{:?}", snap.evaluate_tree_delta_req(pack(), game(), parser(), tree_data(), cat(), e, req).fulldps.expect("fulldps")));
+    let one = deltas(1);
+    assert_eq!(one, deltas(th), "1-thread and {th}-thread deltas differ");
+    if let Ok(dir) = std::env::var("P12_SNAP_DUMP") {
+        std::fs::write(format!("{dir}/delta_1453.txt"), one.join("\n")).expect("dump");
+    }
+    let bad: Vec<usize> = par_map(&edits, th, |e| {
+        let d = snap.evaluate_tree_delta_req(pack(), game(), parser(), tree_data(), cat(), e, req).fulldps.expect("fulldps");
+        strip(&d) == strip(&evaluate_full_dps_edited(pack(), game(), parser(), tree_data(), cat(), doc, &fopts, e))
+    })
+    .iter()
+    .enumerate()
+    .filter(|(_, ok)| !**ok)
+    .map(|(i, _)| i)
+    .collect();
+    assert!(bad.is_empty(), "{} of 1453 deltas differ from the reference: {:?}", bad.len(), &bad[..bad.len().min(20)]);
 }

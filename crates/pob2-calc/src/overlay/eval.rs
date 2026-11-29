@@ -14,10 +14,10 @@ use super::scorecard::{offence_defence, red_flags, scorecard, RedFlag, Scorecard
 use crate::config::ConfigContext;
 use crate::constants::GameData;
 use crate::equipment::{equipment_state_parsed, EquipOverrides, EquipmentOptions, EquipmentState};
-use crate::fulldps::{finish_pass, full_dps_skill_list_inputs, merge_passes, pass_options, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
+use crate::fulldps::{finish_pass, merge_passes, pass_options, selected, selected_doc, skill_list_weapon_set, FullDpsOptions, FullDpsResult, FullDpsSelection, FullDpsSkill, FullDpsTotals, Pass, DOT_DPS_CAP};
 use crate::gem::SkillCatalog;
 use crate::phase1::{BuildOptions, TreeData};
-use crate::phase2::{eval_weapon_set, run_pass1, run_pass2_with_pass1, set_tree, Pass2Skills, Phase2Evaluation, Phase2Options};
+use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, set_tree, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
 use crate::snapshot::{evaluate_build_phase2_edited, evaluate_full_dps_edited, BaseSnapshot, DeltaRequest, TreeEdit};
 use crate::tree::TreeInput;
 use crate::CAP09;
@@ -142,13 +142,19 @@ impl<'s> OverlayEval<'s> {
     /// One Phase 2 evaluation (pass 1 + pass 2) over the overlay inputs.
     // @spec CAP-09#6.1, CAP-08#5
     fn stage(&self, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
+        self.stage_with(doc, opts, None)
+    }
+
+    /// [`Self::stage`] with an already computed pass 1 (`None`: run it).
+    // @spec CAP-09#6.1, CAP-08#5
+    fn stage_with(&self, doc: &BuildDoc, opts: &Phase2Options, pass1: Option<Pass1Output>) -> Phase2Evaluation {
         let ws = eval_weapon_set(doc, opts);
         let cur = self.set(ws);
         let other = || {
             let o = self.set(3 - ws);
             (&*o.tin, &*o.eq)
         };
-        let pass1 = run_pass1(self.eng.pack, self.eng.game, self.eng.cat, doc, opts, &self.config, ws, &cur.tin, &cur.eq, &other);
+        let pass1 = pass1.unwrap_or_else(|| run_pass1(self.eng.pack, self.eng.game, self.eng.cat, doc, opts, &self.config, ws, &cur.tin, &cur.eq, &other));
         run_pass2_with_pass1(self.eng.game, self.eng.cat, doc, opts, Cow::Borrowed(&*self.config), ws, &cur.diags, &cur.tin, &cur.eq, Cow::Owned(pass1), None, Pass2Skills::Needed)
     }
 
@@ -161,15 +167,27 @@ impl<'s> OverlayEval<'s> {
         }
         let owned = selected_doc(self.doc, sel);
         let fdoc = owned.as_ref().unwrap_or(self.doc);
-        let ws = skill_list_weapon_set(fdoc, build);
-        let cur = self.set(ws);
-        let other = || {
-            let o = self.set(3 - ws);
-            (&*o.tin, &*o.eq)
+        // Pass 1 once per weapon set (P1): it lists the skills and projects per pass.
+        let shared_cells: [OnceCell<SharedPass1>; 2] = [OnceCell::new(), OnceCell::new()];
+        let shared = |ws: u8| {
+            shared_cells[usize::from(ws - 1)].get_or_init(|| {
+                let cur = self.set(ws);
+                let other = || {
+                    let o = self.set(3 - ws);
+                    (&*o.tin, &*o.eq)
+                };
+                run_pass1_shared(self.eng.pack, self.eng.game, self.eng.cat, fdoc, build, &self.config, ws, &cur.tin, &cur.eq, &other)
+            })
         };
-        let (all, _) = full_dps_skill_list_inputs(self.eng.game, self.eng.cat, fdoc, build, &self.config, ws, &cur.tin, &cur.eq, &other);
-        let skills: Vec<FullDpsSkill> = all.into_iter().filter(|s| selected(s, sel)).collect();
-        let rows: Vec<(Pass, Vec<Diagnostic>)> = skills.iter().map(|s| finish_pass(self.eng.cat, s, &self.stage(fdoc, &pass_options(build, s)))).collect();
+        let skills: Vec<FullDpsSkill> = shared(skill_list_weapon_set(fdoc, build)).skills.iter().filter(|s| selected(s, sel)).cloned().collect();
+        let rows: Vec<(Pass, Vec<Diagnostic>)> = skills
+            .iter()
+            .map(|s| {
+                let popts = pass_options(build, s);
+                let pass1 = shared(eval_weapon_set(fdoc, &popts)).for_skill(s.group, s.active_skill);
+                finish_pass(self.eng.cat, s, &self.stage_with(fdoc, &popts, pass1))
+            })
+            .collect();
         merge_passes(&rows, dot_cap)
     }
 }
