@@ -12,7 +12,7 @@
 // unavailable(…) cards for everything the server does not advertise.
 
 import {
-  Pob2Client, validateParityReport, reportVerdict, makeEdit, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION, exportPayload,
+  KNOWN_FEATURES, Pob2Client, SDK_PROTOCOL, SDK_SCHEMA, SDK_VERSION, exportPayload, makeEdit, reportVerdict, validateParityReport,
 } from './sdk.js';
 
 // ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ export function groupByCode(list) {
 }
 
 // @spec CAP-13#5, CAP-12#12
-function entryRef(e, i) {
+export function entryRef(e, i) {
   const input = e.input ?? e;
   const query = input.query ?? e.query;
   return {
@@ -256,6 +256,8 @@ export function panelState(panel, caps) {
 export function unavailableLabel(st) {
   return st.state === 'unavailable' ? `unavailable(${st.feature ?? st.method})` : st.state;
 }
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M1 · passive tree: geometry and styling (presentation only — no game math)
@@ -517,6 +519,8 @@ export function makeLayoutStore(storage, prefix = 'pob2.ui.layout.') {
     },
   };
 }
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M1 · summary bindings (every displayed number is one SDK field, CAP-13 §6.2 / §10.2)
@@ -1107,6 +1111,9 @@ export function diffView(diff) {
   };
 }
 
+/** Export formats with labels; GGG JSON / `.build` only when the server advertises them (`capabilities.export_formats`). */
+export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code'], ['json', 'GGG JSON'], ['build', 'GGG .build']];
+
 /** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed); unknown formats fall back to xml. */
 // @spec CAP-13#6.4, CAP-11#7.2
 export function exportParams(format, build, sess, revision) {
@@ -1135,6 +1142,8 @@ export async function runExport(client, format, build, sess, revision) {
   const r = await client.exportBuild(exportParams(format, build, sess, revision));
   return { format: r?.format ?? format, text: exportText(r), revision: r?.revision ?? null, session: r?.session ?? null, result: r };
 }
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M3 · live what-if, Node Power heatmap, swap tester / upgrade ranking, snapshot_changed (pure; zero game math)
@@ -1606,9 +1615,6 @@ export function gateBadge(st) {
   return { text: 'no parity report', kind: 'info' };
 }
 
-/** Export formats with labels; GGG JSON / `.build` only when the server advertises them (`capabilities.export_formats`). */
-export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code'], ['json', 'GGG JSON'], ['build', 'GGG .build']];
-
 /** Export formats advertised by `caps` (mirrors `Pob2Client#exportFormats`): `export_formats`, else xml + code with feature `export`. */
 // @spec CAP-13#6.7, CAP-11#5.2
 export function advertisedExportFormats(caps) {
@@ -1728,6 +1734,8 @@ export function transportStatus(caps, transport, env = {}) {
     label: transport === 'wasm' ? 'wasm · in-page engine' : transport === 'ws' ? 'loopback-ws' : 'loopback-http',
   };
 }
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Phase 10 · pure helpers (PoE2 Realism, Encyclopedia, Build Authoring, Combo/APL & Optimizer; zero game math)
@@ -2269,6 +2277,8 @@ export function optimizerView(res) {
 }
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // DOM helpers
 // ---------------------------------------------------------------------------
 
@@ -2343,6 +2353,9 @@ function section(title, ...body) {
 // App state
 // ---------------------------------------------------------------------------
 
+/** Late-bound UI hooks registered by higher modules so module imports stay strictly acyclic. */
+const UI = {};
+
 const S = {
   client: null,
   caps: null,
@@ -2412,13 +2425,13 @@ function record(tab, method, result) {
 
 // @spec CAP-13#6.5, CAP-11#5.5
 async function guarded(label, fn) {
-  S.busy = label; render();
+  S.busy = label; UI.render();
   try { return await fn(); } catch (e) {
     if (e?.stale) return undefined; // SDK already logged sdk.stale_response
     if (e?.code === 'transport') onLost(e.message);
     uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', label, e?.message ?? String(e), e?.data);
     return undefined;
-  } finally { S.busy = ''; render(); }
+  } finally { S.busy = ''; UI.render(); }
 }
 
 // @spec CAP-13#5
@@ -2478,7 +2491,7 @@ async function closeTab(i) {
   S.tabs.splice(i, 1);
   S.active = Math.min(S.active, S.tabs.length - 1);
   await refreshServerBuilds();
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#5
@@ -2493,12 +2506,12 @@ function onLost(detail) {
   S.connDetail = detail;
   uiDiag('ui.connection_lost', 'error', 'connection', `server connection lost: ${detail}. Results below are kept read-only and marked stale.`);
   uiDiag('ui.stale_view', 'info', 'connection', 'results kept from a lost connection');
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#7, CAP-13#6.7, CAP-11#5.2
 async function connect() {
-  S.conn = 'connecting'; render();
+  S.conn = 'connecting'; UI.render();
   const c = S.client;
   try {
     S.caps = await c.connect();
@@ -2515,7 +2528,7 @@ async function connect() {
           : `panel "${p.title}" needs method "${st.method}", which is not in capabilities.methods`);
       }
     }
-    await startSubscription();
+    await UI.startSubscription();
     await refreshServerBuilds();
     for (const b of S.serverBuilds) {
       if (!S.tabs.some((t) => t.build_id === b.build_id)) {
@@ -2542,7 +2555,7 @@ async function connect() {
       uiDiag('ui.connection_lost', 'error', 'handshake', S.connDetail);
     }
   }
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#5
@@ -2587,7 +2600,7 @@ function setParityReport(report, source) {
     const mismatch = packMismatch(report);
     if (mismatch) uiDiag('ui.report_pack_mismatch', 'warning', source, mismatch);
   }
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#7
@@ -2607,95 +2620,10 @@ function readFile(file) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Views
-// ---------------------------------------------------------------------------
-
-// @spec CAP-13#5
-function viewImport() {
-  const ready = S.conn === 'ready';
-  const fileInput = h('input', { type: 'file', multiple: true, accept: '.xml,.json,.txt,.pob', disabled: !ready,
-    onchange: async (ev) => { for (const f of ev.target.files) await loadBuild(await readFile(f), 'auto', f.name); } });
-  const drop = h('div', { class: 'dropzone', tabindex: 0 }, 'Drop PoB2 XML, GGG character JSON or share-code files here, or ', fileInput);
-  drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', async (ev) => {
-    ev.preventDefault(); drop.classList.remove('over');
-    if (!ready) return;
-    for (const f of ev.dataTransfer.files) await loadBuild(await readFile(f), 'auto', f.name);
-  });
-
-  const ta = h('textarea', { rows: 6, placeholder: 'Paste PoB2 XML, GGG character JSON or a share code', spellcheck: 'false' });
-  const fmt = h('select', null, ['auto', 'xml', 'json', 'code'].map((f) => h('option', { value: f }, f)));
-  const name = h('input', { type: 'text', placeholder: 'tab name (optional)' });
-  const paste = h('div', { class: 'paste' }, ta, h('div', { class: 'row' }, 'format ', fmt, name,
-    h('button', { disabled: !ready, onclick: () => { if (ta.value.trim()) loadBuild(ta.value, fmt.value, name.value.trim()); } }, 'Load')));
-
-  const fixtures = S.fixtures
-    ? (S.fixtures.length ? h('ul', { class: 'list' }, S.fixtures.map((e) => h('li', null,
-      h('button', { disabled: !ready, onclick: () => loadFixture(e) }, 'Load'), ' ', e.label ?? e.id ?? e.path, e.format ? badge(e.format) : null)))
-      : h('p', { class: 'muted' }, 'Corpus is empty.'))
-    : h('p', { class: 'muted' }, 'No corpus served (start with `pob2 ui --corpus DIR`).');
-
-  const builds = S.serverBuilds.length
-    ? rowsTable(S.serverBuilds.map((b) => ({ build_id: b.build_id, name: b.name ?? '', snapshot_id: b.snapshot_id ?? '' })), { columns: ['build_id', 'name', 'snapshot_id'] })
-    : h('p', { class: 'muted' }, 'No builds loaded on the server.');
-  const openButtons = S.serverBuilds.filter((b) => !S.tabs.some((t) => t.build_id === b.build_id)).map((b) =>
-    h('button', { onclick: () => guarded(`open ${b.build_id}`, async () => { const t = openTab(b.build_id, b.name ?? b.build_id); await refreshTab(t); S.panel = 'info'; }) }, `Open ${b.name ?? b.build_id}`));
-
-  const imp = S.lastImport;
-  const importDiags = imp ? section(`Import diagnostics — ${imp.name} (${imp.format})`,
-    imp.diagnostics.length ? groupByCode(imp.diagnostics).map(([code, list]) => h('details', { open: true, class: 'group' },
-      h('summary', null, h('code', null, code), ` × ${list.length}`),
-      diagTable(list, false))) : h('p', { class: 'muted' }, 'No import diagnostics.')) : null;
-
-  return [
-    section('Import a build', drop, paste),
-    section('Corpus fixtures', fixtures),
-    section('Builds on the server', builds, h('div', { class: 'row' }, openButtons,
-      h('button', { disabled: !ready, onclick: () => guarded('builds', async () => { await refreshServerBuilds(); }) }, 'Refresh'))),
-    importDiags,
-  ];
-}
-
 // @spec CAP-13#6.5
 function trustBadge(tab) {
   const errs = tabDiags(tab).filter((d) => d.severity === 'error');
   return errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok');
-}
-
-const INFO_KEYS = ['class', 'ascendancy', 'level', 'treeVersion', 'allocatedNodes', 'mainSocketGroup', 'mainSkill', 'source', 'load_ms', 'name', 'build_id', 'snapshot_id', 'pack_hash', 'schema'];
-const META_KEYS = new Set(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision']);
-
-// @spec CAP-13#5, CAP-13#6.5
-function viewInfo() {
-  const tab = S.tabs[S.active];
-  if (!tab) return [section('Info & inspect', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
-  const subjects = untrustworthySubjects(tabDiags(tab));
-  const info = tab.info ?? {};
-  const out = [section(`Build — ${tab.label}`, h('div', { class: 'row' }, trustBadge(tab),
-    h('button', { disabled: S.conn !== 'ready', onclick: () => guarded(`refresh ${tab.label}`, () => refreshTab(tab)) }, 'Refresh')),
-  kvTable(info, [...INFO_KEYS, ...Object.keys(info).filter((k) => !INFO_KEYS.includes(k) && k !== 'diagnostics')]))];
-
-  const groups = tab.groups?.groups;
-  out.push(section('Socket groups', Array.isArray(groups) && groups.length
-    ? rowsTable(groups, { columns: ['index', 'label', 'slot', 'enabled', 'includeInFullDPS', 'main', 'gems'], subjects })
-    : h('p', { class: 'muted' }, tab.errors.groups ? `groups failed: ${tab.errors.groups.message}` : 'No socket groups.')));
-
-  const ins = tab.inspect;
-  if (!ins) {
-    out.push(section('Inspect', h('p', { class: 'muted' }, tab.errors.inspect ? `inspect failed: ${tab.errors.inspect.message}` : 'Not loaded.')));
-  } else {
-    for (const [k, v] of Object.entries(ins)) {
-      if (META_KEYS.has(k)) continue;
-      let body;
-      if (Array.isArray(v)) body = v.length ? rowsTable(v, { subjects }) : h('p', { class: 'muted' }, 'none');
-      else if (v && typeof v === 'object') body = kvTable(v);
-      else body = h('p', null, cell(v, k));
-      out.push(section(`Inspect · ${k}`, body));
-    }
-  }
-  return out;
 }
 
 // @spec CAP-13#6.5
@@ -2713,192 +2641,211 @@ function diagTable(list, withOrigin = true) {
       withOrigin ? h('td', { class: 'muted' }, d.origin ?? '') : null))));
 }
 
-// @spec CAP-13#6.5
-function viewDiagnostics() {
-  const f = S.diagF;
-  const all = allDiags();
-  const caps = [...new Set(all.map((d) => d.cap))].sort();
-  const shown = filterDiagnostics(all, f);
-  const counts = SEVERITIES.map((s) => `${all.filter((d) => d.severity === s).length} ${s}`).join(' · ');
-  const controls = h('div', { class: 'row filters' },
-    SEVERITIES.map((s) => h('label', null, h('input', { type: 'checkbox', checked: f.severities.has(s),
-      onchange: (ev) => { if (ev.target.checked) f.severities.add(s); else f.severities.delete(s); render(); } }), ` ${s}`)),
-    h('input', { type: 'search', placeholder: 'code contains…', value: f.code, onchange: (ev) => { f.code = ev.target.value; render(); } }),
-    h('select', { onchange: (ev) => { f.cap = ev.target.value; render(); } },
-      h('option', { value: '' }, 'all caps'), caps.map((c) => h('option', { value: c, selected: f.cap === c }, c))),
-    h('input', { type: 'search', placeholder: 'subject / message…', value: f.text, onchange: (ev) => { f.text = ev.target.value; render(); } }),
-    h('select', { onchange: (ev) => { f.scope = ev.target.value; render(); } },
-      h('option', { value: 'all', selected: f.scope === 'all' }, 'all tabs'), h('option', { value: 'active', selected: f.scope === 'active' }, 'active tab')));
-  return [section('Diagnostics', h('p', { class: 'muted' }, `${all.length} total (${counts}); showing ${shown.length}. Verbatim from every response.`),
-    controls, shown.length ? diagTable(shown) : h('p', { class: 'muted' }, 'No diagnostics match.'))];
-}
-
-// @spec CAP-13#5, CAP-13#7
-function viewParity() {
-  const P = S.parity;
-  const fileInput = h('input', { type: 'file', accept: '.json,application/json',
-    onchange: async (ev) => {
-      const file = ev.target.files[0];
-      if (!file) return;
-      let parsed;
-      try { parsed = JSON.parse(await readFile(file)); } catch (e) {
-        P.report = null; P.errors = [{ path: '$', message: `not JSON: ${e.message}` }]; P.source = file.name;
-        uiDiag('ui.report_invalid', 'error', file.name, `parity report is not valid JSON: ${e.message}`);
-        render(); return;
-      }
-      setParityReport(parsed, file.name);
-    } });
-  const out = [section('Parity report (CAP-12 pob2-parity/1)', h('div', { class: 'row' }, 'Open report JSON ', fileInput,
-    P.source ? h('span', { class: 'muted' }, ` source: ${P.source}`) : null))];
-  if (P.errors) {
-    out.push(section('ui.report_invalid', h('p', null, badge('invalid', 'bad'), ' Report rejected; nothing rendered.'),
-      rowsTable(P.errors, { columns: ['path', 'message'] })));
-    return out;
-  }
-  const r = P.report;
-  if (!r) { out.push(h('p', { class: 'muted' }, 'No report loaded. Launch with `pob2 ui --report FILE` or open one above.')); return out; }
-
-  const verdict = reportVerdict(r.verdict);
-  const vobj = typeof r.verdict === 'object' ? r.verdict : {};
-  const counts = vobj.counts ?? vobj;
-  const mismatch = packMismatch(r);
-  out.push(section('Header & verdict',
-    h('div', { class: 'row' }, badge(verdict, verdict === 'green' ? 'ok big' : 'bad big'),
-      ['pass', 'fail', 'divergence', 'oracle_error'].map((k) => (counts[k] !== undefined ? h('span', { class: 'count' }, `${k}: `, num(counts[k])) : null)),
-      mismatch ? badge('pack mismatch', 'warn') : null),
-    Array.isArray(vobj.failing_codes) && vobj.failing_codes.length ? h('p', null, 'failing codes: ', vobj.failing_codes.map((c) => [h('code', null, c), ' '])) : null,
-    kvTable(r.header)));
-
-  if (r.worst && typeof r.worst === 'object') {
-    out.push(section('Worst errors per class', rowsTable(Object.entries(r.worst).map(([cls, w]) => ({ class: cls, rel_err: w?.rel_err, path: w?.path, entry: w?.entry })), { columns: ['class', 'rel_err', 'path', 'entry'] })));
-  }
-
-  const rows = flattenParity(r);
-  const f = P.f;
-  const opt = (vals, cur) => [...new Set(vals)].filter((x) => x !== '').sort().map((v) => h('option', { value: v, selected: cur === v }, v));
-  const sel = (key, label, vals) => h('select', { onchange: (ev) => { f[key] = ev.target.value; render(); } }, h('option', { value: '' }, label), opt(vals, f[key]));
-  const shown = filterParityRows(rows, f);
-  const explainState = (row) => {
-    if (!row.explain) return null;
-    if (mismatch) return { disabled: true, why: 'ui.report_pack_mismatch' };
-    if (!S.client?.hasFeature('breakdown')) return { disabled: true, why: 'unavailable(breakdown)' };
-    return { disabled: false };
-  };
-  out.push(section(`Metrics (${shown.length} of ${rows.length})`,
-    h('div', { class: 'row filters' }, sel('verdict', 'any verdict', rows.map((x) => x.verdict)), sel('class', 'any class', rows.map((x) => x.class)),
-      sel('entry', 'any entry', rows.map((x) => x.entry)),
-      h('input', { type: 'search', placeholder: 'metric path contains…', value: f.path, onchange: (ev) => { f.path = ev.target.value; render(); } })),
-    h('table', { class: 'grid metrics' },
-      h('thead', null, h('tr', null, ['entry', 'variant', 'query', 'path', 'class', 'rust', 'oracle', 'abs_err', 'rel_err', 'verdict', 'divergence_id', 'explain'].map((c) => h('th', null, c)))),
-      h('tbody', null, shown.map((row) => {
-        const ex = explainState(row);
-        return h('tr', { class: `v-${row.verdict}` },
-          h('td', null, row.entry), h('td', null, row.variant), h('td', null, h('code', null, row.query)), h('td', null, h('code', null, row.path)),
-          h('td', null, row.class), h('td', { class: 'num' }, exactNum(row.rust)), h('td', { class: 'num' }, exactNum(row.oracle)),
-          h('td', { class: 'num' }, exactNum(row.abs_err)), h('td', { class: 'num' }, exactNum(row.rel_err)),
-          h('td', null, badge(row.verdict, row.verdict === 'pass' ? 'ok' : row.verdict === 'divergence' ? 'warn' : 'bad')),
-          h('td', null, row.divergence_id), h('td', null, ex ? h('button', { disabled: ex.disabled, title: ex.why ?? 'open breakdown_tree',
-            onclick: () => explain(row) }, ex.why ?? 'Explain') : ''));
-      })))));
-
-  const lanes = Array.isArray(r.platforms) ? r.platforms : [];
-  const laneRows = lanes.filter((l) => !f.lane || l.target === f.lane);
-  out.push(section(`Platform lanes (${lanes.length})`,
-    lanes.length ? [h('div', { class: 'row filters' }, sel('lane', 'all lanes', lanes.map((l) => l.target))),
-      h('table', { class: 'grid' }, h('thead', null, h('tr', null, ['target', 'runner', 'verdict', 'output hashes', 'first_mismatch'].map((c) => h('th', null, c)))),
-        h('tbody', null, laneRows.map((l) => {
-          const hashes = Array.isArray(l.hashes) ? l.hashes.map((x) => [`${x.entry ?? ''} ${x.variant ?? ''} ${typeof x.query === 'string' ? x.query : JSON.stringify(x.query ?? '')}`.trim(), x.hash])
-            : Object.entries(l.hashes ?? l.output_hashes ?? {});
-          return h('tr', { class: l.verdict && l.verdict !== 'green' && l.verdict !== 'pass' ? 'untrusted' : null },
-            h('td', null, l.target), h('td', null, l.runner_kind ?? l.runner ?? ''),
-            h('td', null, l.verdict ? badge(l.verdict, l.verdict === 'green' || l.verdict === 'pass' ? 'ok' : 'bad') : ''),
-            h('td', null, hashes.length ? h('details', null, h('summary', null, `${hashes.length} hashes`),
-              h('table', { class: 'kv' }, h('tbody', null, hashes.map(([k, v]) => h('tr', null, h('th', null, k), h('td', null, h('code', null, v))))))) : '—'),
-            h('td', null, l.first_mismatch ? [h('code', null, l.first_mismatch.path ?? ''), l.first_mismatch.values ? kvTable(l.first_mismatch.values) : null] : '—'));
-        })))] : h('p', { class: 'muted' }, 'No platform lanes in this report.')));
-
-  const code = f.code.toLowerCase();
-  const diagEntries = (r.entries ?? []).map((e, i) => ({ ref: entryRef(e, i), rust: e.rust_diagnostics ?? [], oracle: e.oracle_diagnostics ?? [] }))
-    .filter((x) => (!f.entry || x.ref.entry === f.entry) && (x.rust.length || x.oracle.length));
-  const byCode = (list) => list.filter((d) => !code || String(d.code).toLowerCase().includes(code));
-  out.push(section('Rust vs oracle diagnostics',
-    h('div', { class: 'row filters' }, h('input', { type: 'search', placeholder: 'diagnostic code contains…', value: f.code, onchange: (ev) => { f.code = ev.target.value; render(); } })),
-    diagEntries.length ? diagEntries.map((x) => h('details', { class: 'group' }, h('summary', null, `${x.ref.entry} ${x.ref.variant} ${x.ref.query}`),
-      h('div', { class: 'split' }, h('div', null, h('h3', null, `Rust (${byCode(x.rust).length})`), diagTable(byCode(x.rust), false)),
-        h('div', null, h('h3', null, `Oracle (${byCode(x.oracle).length})`), diagTable(byCode(x.oracle), false)))))
-      : h('p', { class: 'muted' }, 'No entry diagnostics.')));
-
-  if (r.coverage && typeof r.coverage === 'object') {
-    const cov = Object.entries(r.coverage).filter(([k]) => k !== 'delta').map(([k, v]) => ({ item: k, count: coverageCount(v), delta: coverageCount(r.coverage.delta?.[k]) }));
-    out.push(section('Coverage', rowsTable(cov, { columns: ['item', 'count', 'delta'] })));
-  }
-  if (r.divergences && typeof r.divergences === 'object') {
-    const used = Array.isArray(r.divergences.used) ? r.divergences.used : [];
-    const stale = Array.isArray(r.divergences.stale) ? r.divergences.stale : [];
-    out.push(section('Divergence registry', used.length ? rowsTable(used, { columns: ['id', 'kind', 'scope'] }) : h('p', { class: 'muted' }, 'No registered divergences used.'),
-      stale.length ? h('p', null, badge(`${stale.length} stale`, 'bad'), ' ', stale.join(', ')) : null));
-  }
-  return out;
-}
-
 // @spec CAP-13#5
-async function explain(row) {
-  await guarded(`explain ${row.path}`, async () => {
-    const r = await S.client.breakdownTree(row.explain);
-    S.parity.explained = { row, result: r };
-    const tab = S.tabs[S.active];
-    if (tab && isCurrentResult(r, currentSnapshot(tab))) {
-      const bd = bdState(tab);
-      bd.choice = String(r?.stat ?? row.path);
-      bd.actor = String(r?.actor ?? 'player');
-      bd.result = r;
-      bd.tried = `${currentSnapshot(tab)}|${parseStatChoice(bd.choice, bd.actor).stat}|${parseStatChoice(bd.choice, bd.actor).actor}`;
-      const v = breakdownView(r);
-      bd.open = new Set(v?.root ? [v.root.node_id] : []);
-      S.panel = 'breakdown';
-    }
-    uiDiag('ui.explain', 'info', row.path, 'breakdown_tree loaded into the provenance breakdown panel', r);
+function wsBadge(ws) {
+  return ws === 1 ? badge('Weapon Set I', 'ws1') : ws === 2 ? badge('Weapon Set II', 'ws2') : null;
+}
+
+/** The tab's committed Snapshot: the SDK's latest observation for the build, else the last info. */
+// @spec CAP-13#4, CAP-11#5.5
+function committedSnapshot(tab) {
+  return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
+}
+
+/** The Snapshot the tab shows: the open edit session's current revision, else the committed Snapshot (CAP-13 §4). */
+// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.5
+function currentSnapshot(tab) {
+  return tab.session ? tab.session.snapshot_id : committedSnapshot(tab);
+}
+
+/** `{session, revision}` of the tab's open edit session (empty without one): added to every read. */
+// @spec CAP-13#6.4, CAP-11#7.3
+function sessionPart(tab) {
+  return tab.session ? { session: tab.session.id, revision: tab.session.revision } : {};
+}
+
+// @spec CAP-13#6.7
+function unavailableChip(st) {
+  return st.state === 'unavailable' ? badge(unavailableLabel(st), 'warn') : null;
+}
+
+/** Re-read everything the tab shows for its current revision (session) or committed Snapshot. */
+// @spec CAP-13#4, CAP-13#6.3, CAP-13#6.4
+async function afterRevisionChange(tab) {
+  tab.summary = undefined;
+  tab.evals = null;
+  tab.summaryLoading = true;
+  if (tab.bd) tab.bd.result = undefined;
+  if (tab.realism) { tab.realism.result = undefined; tab.realism.tried = ''; }
+  if (tab.combo) { tab.combo.result = undefined; tab.combo.tried = ''; tab.combo.optResult = undefined; }
+  try {
+    const g = await S.client.groups(sessionReadParams(tab.build_id, tab.session));
+    tab.groups = g;
+    record(tab, 'groups', g);
+  } catch (e) {
+    if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:groups`, e?.message ?? String(e));
+  }
+  if (tab.tree?.data) await UI.reloadTreeState(tab);
+  await UI.loadSummary(tab);
+}
+
+/** Apply CAP-09 `edits` in the tab's edit session (opened on first use), then re-read the new revision. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function sessionEdit(tab, edits, label) {
+  await guarded(label, async () => {
+    if (!tab.session) tab.session = await openEditSession(S.client, tab.build_id);
+    const r = await applySessionEdits(S.client, tab.session, edits);
+    record(tab, 'session_apply', r);
+    tab.diff = null;
+    await afterRevisionChange(tab);
   });
 }
 
+/** Open an edit session explicitly (History panel). */
+// @spec CAP-13#6.4, CAP-11#5.3
+async function openSessionFor(tab) {
+  await guarded(`session_open ${tab.label}`, async () => {
+    tab.session = await openEditSession(S.client, tab.build_id);
+    tab.diff = null;
+    await afterRevisionChange(tab);
+  });
+}
+
+/** Undo / redo one revision (buttons and Ctrl+Z / Ctrl+Y). */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function sessionStep(tab, dir) {
+  if (!tab.session || (dir === 'undo' ? !canUndo(tab.session) : !canRedo(tab.session))) return;
+  await guarded(`session_${dir}`, async () => {
+    const r = await stepSession(S.client, tab.session, dir);
+    record(tab, `session_${dir}`, r);
+    await afterRevisionChange(tab);
+  });
+}
+
+/** Commit the current revision to the server build (CAP-13 §6.4: the only way the committed build changes). */
+// @spec CAP-13#6.4, CAP-11#5.3
+async function sessionCommitFor(tab) {
+  await guarded(`session_commit ${tab.label}`, async () => {
+    const r = await commitEditSession(S.client, tab.session);
+    ownSnapshot(r);
+    tab.elsewhere = null;
+    record(tab, 'session_commit', r);
+    try { tab.info = await S.client.info(tab.build_id); record(tab, 'info', tab.info); } catch (e) { if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:info`, e?.message ?? String(e)); }
+    await refreshServerBuilds();
+  });
+}
+
+/** Forget the session locally and return the tab to the committed build. */
+// @spec CAP-13#6.4
+async function closeSession(tab) {
+  tab.session = null;
+  tab.diff = null;
+  await guarded(`close session ${tab.label}`, () => afterRevisionChange(tab));
+}
+
+/** Diff two revisions of the open session. */
+// @spec CAP-13#5, CAP-11#5.3
+async function sessionDiffFor(tab, from, to) {
+  await guarded(`session_diff ${from}→${to}`, async () => {
+    tab.diff = { from, to, result: await S.client.sessionDiff(tab.session.id, from, to) };
+  });
+}
+
+/** Skills panel Full DPS checkbox: session edit or `set_fulldps` along fullDpsRoute. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
+async function toggleFullDps(tab, rows, index, on) {
+  const groups = fullDpsSelection(rows, index, on);
+  await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
+    const r = await sendFullDps(S.client, tab.build_id, tab.session, groups);
+    if (r.via === 'set_fulldps') ownSnapshot(r.result);
+    record(tab, r.via === 'session' ? 'session_apply' : 'set_fulldps', r.result);
+    if (r.via === 'session') { tab.session = r.session; tab.diff = null; await afterRevisionChange(tab); } else {
+      await refreshTab(tab);
+      tab.summaryLoading = false;
+    }
+  });
+}
+
+/** True when a plain canvas click edits allocation (edit sessions advertised and the toolbar toggle on). */
+// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
+function clickEditsOn(tab) {
+  return S.conn === 'ready' && tab.tree?.clickEdits !== false && editSessionState(S.caps).state === 'ready';
+}
+
+/** Canvas click: allocate the path to an unallocated node / deallocate a node with its orphans as a session edit. */
+// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
+async function treeClickEdit(tab, id) {
+  UI.pinNode(tab, id);
+  const tv = tab.tree;
+  const d = await UI.requestDetail(tab, id, false);
+  const st = tv.data.stateIdx.get(id);
+  const edit = clickEdit(id, st, d, tv.data.mode);
+  if (!edit) {
+    const why = !st ? 'is not in tree_state' : st.allocated ? `is ${st.source} (not user-allocated)` : st.reachable === false ? 'is unreachable' : 'has no node_detail';
+    uiDiag('ui.click_no_edit', 'info', `${tab.label}:node ${id}`, `node ${id} ${why}; the click changes nothing`);
+    UI.render();
+    return;
+  }
+  await sessionEdit(tab, [edit], `${edit.kind} ${edit.ids.join(',')}`);
+}
+
+/** Follow a breakdown `source.ref`: select the node on the canvas, the item or the gem, or the config var. */
 // @spec CAP-13#5
-function viewAbout() {
-  const caps = S.caps ?? S.rejectedCaps;
-  const sdk = { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL, transport: S.client?.transport ?? '' };
-  const out = [section('SDK (this bundle)', kvTable(sdk))];
-  if (!caps) { out.push(section('Server', h('p', { class: 'muted' }, S.connDetail || 'Not connected.'))); return out; }
-  out.push(section(S.conn === 'incompatible' ? 'Server (rejected: incompatible)' : 'Server capabilities', kvTable({
-    version: caps.version, protocol: caps.protocol, schemas: caps.schemas, pack_hash: caps.pack_hash, tree_versions: caps.tree_versions,
-    platform: caps.platform ? `${caps.platform.os} / ${caps.platform.arch}${caps.platform.target ? ` (${caps.platform.target})` : ''}` : undefined,
-    transport: caps.transport, limits: caps.limits,
-  })));
-  const feats = [...new Set([...KNOWN_FEATURES, ...(caps.features ?? [])])];
-  out.push(section('Features', rowsTable(feats.map((f) => ({ feature: f, status: (caps.features ?? []).includes(f) ? 'enabled' : 'unavailable',
-    panels: PANELS.filter((p) => p.feature === f).map((p) => p.title).join(', ') })), { columns: ['feature', 'status', 'panels'] })));
-  out.push(section(`Methods (${(caps.methods ?? []).length})`, h('p', { class: 'methods' }, (caps.methods ?? []).map((m) => [h('code', null, m), ' ']))));
-  const st = S.selftest;
-  out.push(section('Self-test', h('div', { class: 'row' }, h('button', { disabled: S.conn !== 'ready' || !S.client?.supports('selftest'), onclick: runSelftest }, 'Run selftest'),
-    st ? [badge(`${st.passed} passed`, 'ok'), badge(`${st.failed} failed`, st.failed ? 'bad' : 'ok')] : null),
-  st ? [st.platform ? kvTable(st.platform) : null, rowsTable((st.checks ?? []).map((c) => ({ name: c.name, status: c.ok ? 'ok' : 'error', detail: c.detail }))
-    , { columns: ['name', 'status', 'detail'] })] : null));
-  return out;
+function focusSource(tab, target) {
+  if (!tab || !target) return;
+  if (target.panel === 'tree') {
+    const tv = UI.treeVS(tab);
+    tv.pinned = target.node;
+    tv.pendingFocus = target.node;
+  } else {
+    tab.focus = target;
+    S.scrollFocus = true;
+  }
+  S.panel = target.panel;
+  UI.render();
 }
 
-// @spec CAP-13#6.7
-function viewUnavailable(p, st) {
-  const why = st.feature
-    ? `It is enabled when the server advertises the "${st.feature}" feature in capabilities.features.`
-    : `It is enabled when the server lists "${st.method}" in capabilities.methods.`;
-  return [h('section', { class: 'card unavailable' }, h('h2', null, p.title), h('p', null, badge(unavailableLabel(st), 'warn')),
-    h('p', null, `This panel lands with ${p.milestone ?? 'a later milestone'}. ${why}`),
-    p.blurb ? h('p', { class: 'muted' }, p.blurb) : null)];
+/** True when `target` (from focusSource) names this item / group / gem / config row. */
+// @spec CAP-13#5
+function isFocused(tab, kind, a, b) {
+  const f = tab?.focus;
+  if (!f || f.panel !== kind) return false;
+  if (kind === 'items') return f.slot === String(a);
+  if (kind === 'skills') return f.group === a && (b === undefined || f.index === b);
+  if (kind === 'config') return f.var === a;
+  return false;
 }
 
-// @spec CAP-13#6.7
-function viewFuture(p) {
-  return [h('section', { class: 'card' }, h('h2', null, p.title), h('p', null, badge(`feature ${p.feature} advertised`, 'ok')),
-    h('p', null, `This bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
+// @spec CAP-13#5, CAP-11#5.3
+function bdState(tab) {
+  if (!tab.bd) tab.bd = { choice: 'Life', actor: 'player', result: undefined, open: new Set(), tried: '', loading: false };
+  return tab.bd;
 }
+
+// @spec CAP-13#5, CAP-13#6.2
+function deltaList(cells) {
+  return cells.length ? cells.map((c) => h('span', { class: 'chip delta', 'data-stat': c.stat }, `${c.stat} `,
+    h('strong', { class: 'num', title: c.delta.title || null }, c.delta.text), ' ', h('span', { class: 'muted', title: c.pct.title || null }, `(${c.pct.text}%)`))) : '';
+}
+
+// @spec CAP-13#5
+async function copyText(text, ta) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    try { ta?.select(); return document.execCommand('copy'); } catch { return false; }
+  }
+}
+
+// @spec CAP-13#5
+function downloadText(text, name, format) {
+  const url = URL.createObjectURL(new Blob([text], { type: format === 'code' || format === 'build' ? 'text/plain' : format === 'json' ? 'application/json' : 'application/xml' }));
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M1 views: passive tree canvas
@@ -2994,9 +2941,9 @@ function treeHighlights(tab) {
   const d = focus === null || focus === undefined ? null : tv.details.get(detailKey(tab, focus));
   const st = focus === null || focus === undefined ? null : tv.data.stateIdx.get(focus);
   const ok = !!d && !d.error;
-  const hv = focus === null || focus === undefined || !hoverDeltaOn(tab) ? null : tv.hovers?.get(detailKey(tab, focus));
+  const hv = focus === null || focus === undefined || !UI.hoverDeltaOn(tab) ? null : tv.hovers?.get(detailKey(tab, focus));
   const live = hoverHighlightSets(hv?.view);
-  const power = tab.heat?.path && freshHeat(tab) ? tab.heat.path : [];
+  const power = tab.heat?.path && UI.freshHeat(tab) ? tab.heat.path : [];
   return {
     hits: tv.hits ?? new Set(),
     preview: new Set([...(ok && !st?.allocated ? d.path ?? [] : []), ...live.preview, ...power]),
@@ -3065,7 +3012,7 @@ function paintTree() {
   const { layout, index, stateIdx } = tab.tree.data;
   const filter = tab.tree.filter;
   const hi = treeHighlights(tab);
-  const ov = heatOverlay(tab);
+  const ov = UI.heatOverlay(tab);
   const onScreen = (x0, y0, x1, y1, m) => Math.max(x0, x1) >= -m && Math.min(x0, x1) <= view.width + m && Math.max(y0, y1) >= -m && Math.min(y0, y1) <= view.height + m;
 
   const edgeBuckets = new Map();
@@ -3265,8 +3212,8 @@ function setHover(tab, id, p) {
     requestDetail(tab, id, true).then(() => {
       if (tv.hover === id) { showTip(tab, id); scheduleTreePaint(); }
     });
-    if (hoverDeltaOn(tab)) {
-      requestHoverDelta(tab, id).then(() => {
+    if (UI.hoverDeltaOn(tab)) {
+      UI.requestHoverDelta(tab, id).then(() => {
         if (tv.hover === id) { showTip(tab, id); scheduleTreePaint(); }
       });
     }
@@ -3311,11 +3258,6 @@ async function requestDetail(tab, id, hover) {
 }
 
 // @spec CAP-13#5
-function wsBadge(ws) {
-  return ws === 1 ? badge('Weapon Set I', 'ws1') : ws === 2 ? badge('Weapon Set II', 'ws2') : null;
-}
-
-// @spec CAP-13#5
 function stateBadges(st) {
   if (!st) return [badge('not in tree_state', 'info')];
   if (!st.allocated) return [badge('unallocated'), st.reachable === false ? badge('unreachable', 'warn') : null];
@@ -3339,7 +3281,7 @@ function nodeDetailView(tab, id, compact) {
   const out = [h('div', { class: 'nd-head' }, h('strong', null, d?.name ?? ln?.name ?? `node ${id}`), ' ',
     badge(String(d?.type ?? ln?.type ?? kind)), ln?.ascendancy ? badge(ln.ascendancy, 'info') : null, ' ', stateBadges(st))];
   if (st && !st.allocated && st.reachable === false) out.push(h('p', { class: 'muted' }, 'unreachable (tree_state.reachable = false)'));
-  if (hoverDeltaOn(tab)) out.push(hoverSection(tab, id, compact));
+  if (UI.hoverDeltaOn(tab)) out.push(UI.hoverSection(tab, id, compact));
   if (!d) { out.push(h('p', { class: 'muted' }, 'loading node_detail…')); return out; }
   if (d.error) { out.push(h('p', null, badge(`rpc.${d.error.code}`, 'bad'), ' ', d.error.message)); return out; }
   const stats = Array.isArray(d.stats) ? d.stats : [];
@@ -3424,7 +3366,7 @@ async function loadTree(tab) {
     }
   } finally {
     tv.loading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -3443,14 +3385,14 @@ async function reloadTreeState(tab) {
   } catch (e) {
     if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:tree_state`, e?.message ?? String(e));
   }
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#5
 async function runTreeSearch(tab, query) {
   const tv = tab.tree;
   tv.search = query;
-  if (!query.trim()) { tv.hits = new Set(); tv.searchSource = ''; render(); return; }
+  if (!query.trim()) { tv.hits = new Set(); tv.searchSource = ''; UI.render(); return; }
   if (S.client.supports('search')) {
     try {
       tv.hits = searchResultIds(await S.client.search({ build: tab.build_id, query, in: 'nodes', limit: 200 }));
@@ -3466,7 +3408,7 @@ async function runTreeSearch(tab, query) {
     tv.searchSource = 'layout names';
   }
   fitTo(tab, boundsOf([...tv.hits].map((id) => tv.data.index.get(id)).filter(Boolean)));
-  render();
+  UI.render();
 }
 
 // @spec CAP-13#5
@@ -3484,7 +3426,7 @@ function viewTree() {
   const tv = treeVS(tab);
   if (!tv.data && !tv.loading && !tv.error && S.conn === 'ready') { tv.loading = true; queueMicrotask(() => loadTree(tab)); }
   if (!tv.data) {
-    const msg = tv.error ? h('p', null, badge('error', 'bad'), ' ', tv.error, ' ', h('button', { onclick: () => { tv.error = null; render(); } }, 'Retry'))
+    const msg = tv.error ? h('p', null, badge('error', 'bad'), ' ', tv.error, ' ', h('button', { onclick: () => { tv.error = null; UI.render(); } }, 'Retry'))
       : h('p', { class: 'muted' }, S.conn === 'ready' ? 'Loading tree_layout and tree_state…' : `Not loaded (${S.conn}).`);
     return [section(`Passive tree — ${tab.label}`, msg)];
   }
@@ -3503,19 +3445,19 @@ function viewTree() {
     search, tv.search ? h('span', { class: 'muted' }, `${tv.hits.size} hit${tv.hits.size === 1 ? '' : 's'} (${tv.searchSource})`) : null,
     h('button', { disabled: S.conn !== 'ready', onclick: () => reloadTreeState(tab) }, 'Refresh state'),
     hoverDeltaState(S.caps).state === 'ready'
-      ? h('label', null, h('input', { type: 'checkbox', checked: tv.liveDelta !== false, onchange: (ev) => { tv.liveDelta = ev.target.checked; render(); } }), ' live hover delta')
+      ? h('label', null, h('input', { type: 'checkbox', checked: tv.liveDelta !== false, onchange: (ev) => { tv.liveDelta = ev.target.checked; UI.render(); } }), ' live hover delta')
       : unavailableChip(hoverDeltaState(S.caps)),
-    tab.heat?.overlay && freshHeat(tab) ? h('button', { onclick: () => { S.panel = 'heatmap'; render(); } }, 'Heatmap overlay on') : null,
+    tab.heat?.overlay && UI.freshHeat(tab) ? h('button', { onclick: () => { S.panel = 'heatmap'; UI.render(); } }, 'Heatmap overlay on') : null,
     errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : null);
   const es = editSessionState(S.caps);
   const sess = tab.session;
   const editBar = h('div', { class: 'row tree-edit' },
     es.state === 'ready' ? [
-      h('label', null, h('input', { type: 'checkbox', checked: tv.clickEdits !== false, onchange: (ev) => { tv.clickEdits = ev.target.checked; render(); } }), ' click allocates / deallocates (edit session)'),
+      h('label', null, h('input', { type: 'checkbox', checked: tv.clickEdits !== false, onchange: (ev) => { tv.clickEdits = ev.target.checked; UI.render(); } }), ' click allocates / deallocates (edit session)'),
       sess ? [h('span', { class: 'chip rev', 'data-revision': String(sess.revision) }, `session ${sess.id} · revision `, h('strong', null, fmtNum(sess.revision))),
         h('button', { disabled: S.conn !== 'ready' || !canUndo(sess), title: 'Ctrl+Z', onclick: () => sessionStep(tab, 'undo') }, 'Undo'),
         h('button', { disabled: S.conn !== 'ready' || !canRedo(sess), title: 'Ctrl+Y', onclick: () => sessionStep(tab, 'redo') }, 'Redo'),
-        h('button', { onclick: () => { S.panel = 'history'; render(); } }, 'History / commit…')] : h('span', { class: 'muted' }, 'no session yet; the first click opens one'),
+        h('button', { onclick: () => { S.panel = 'history'; UI.render(); } }, 'History / commit…')] : h('span', { class: 'muted' }, 'no session yet; the first click opens one'),
     ] : unavailableChip(es));
   const points = h('div', { class: 'row points' }, pointsRows(tv.data.state.points).map((r) =>
     h('span', { class: `point ${r.key}` }, `${r.label}: `, h('strong', { class: 'num', title: typeof r.value === 'number' ? fullNum(r.value) : null }, r.text))));
@@ -3532,6 +3474,10 @@ function viewTree() {
     imbalance.map((d) => h('p', null, badge(d.code, 'warn'), ' ', d.message, ' — the filter changes highlighting only, never allocation.')),
     treeLegend()), T.root];
 }
+
+Object.assign(UI, { pinNode, reloadTreeState, requestDetail, treeVS });
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M1 views: pools & defences summary, items & runes
@@ -3552,7 +3498,7 @@ async function loadSummary(tab) {
     }
   } finally {
     tab.summaryLoading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -3602,9 +3548,9 @@ function viewSummary() {
   const evalKey = `${currentSnapshot(tab)}|${preset}`;
   if (preset !== 'saved' && !shown && tab.summary && tab.evalTried !== evalKey && S.conn === 'ready' && S.client?.supports('evaluate')) {
     tab.evalTried = evalKey; // once per (snapshot, preset): a failing evaluate never loops
-    queueMicrotask(async () => { await loadEvaluation(tab, preset); render(); });
+    queueMicrotask(async () => { await loadEvaluation(tab, preset); UI.render(); });
   }
-  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.summaryLoading, onclick: () => { tab.summaryLoading = true; tab.evals = null; loadSummary(tab); render(); } }, 'Refresh');
+  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.summaryLoading, onclick: () => { tab.summaryLoading = true; tab.evals = null; loadSummary(tab); UI.render(); } }, 'Refresh');
   if (!s) {
     return [section(`DPS & defence summary — ${tab.label}`, tab.errors.summary
       ? h('p', null, badge(`rpc.${tab.errors.summary.code ?? 'error'}`, 'bad'), ' ', tab.errors.summary.message, ' ', refresh)
@@ -3691,24 +3637,6 @@ function viewItems() {
 // M2 · preset evaluation, main group, config (SDK calls; every number is an SDK field)
 // ---------------------------------------------------------------------------
 
-/** The tab's committed Snapshot: the SDK's latest observation for the build, else the last info. */
-// @spec CAP-13#4, CAP-11#5.5
-function committedSnapshot(tab) {
-  return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
-}
-
-/** The Snapshot the tab shows: the open edit session's current revision, else the committed Snapshot (CAP-13 §4). */
-// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.5
-function currentSnapshot(tab) {
-  return tab.session ? tab.session.snapshot_id : committedSnapshot(tab);
-}
-
-/** `{session, revision}` of the tab's open edit session (empty without one): added to every read. */
-// @spec CAP-13#6.4, CAP-11#7.3
-function sessionPart(tab) {
-  return tab.session ? { session: tab.session.id, revision: tab.session.revision } : {};
-}
-
 /** Evaluate `preset` for the tab without mutating the build (CAP-10 §6.7); stale answers are dropped. */
 // @spec CAP-13#5, CAP-13#6.3, CAP-10#6.7, CAP-11#7.2
 async function loadEvaluation(tab, preset) {
@@ -3737,21 +3665,21 @@ async function selectPreset(tab, preset) {
   tab.preset = preset;
   const have = presetSummary(tab.summary, tab.evals?.by, preset, currentSnapshot(tab));
   if (!have && preset !== 'saved') {
-    S.busy = `evaluate ${preset}`; render();
+    S.busy = `evaluate ${preset}`; UI.render();
     await loadEvaluation(tab, preset);
     S.busy = '';
   }
-  render();
+  UI.render();
 }
 
 /** Evaluate every preset for the side-by-side comparison. */
 // @spec CAP-13#5, CAP-10#6.7
 async function compareAllPresets(tab) {
-  S.busy = 'evaluate presets'; render();
+  S.busy = 'evaluate presets'; UI.render();
   for (const [id] of PRESET_BAR) {
     if (id !== 'saved' && !presetSummary(tab.summary, tab.evals?.by, id, currentSnapshot(tab))) await loadEvaluation(tab, id);
   }
-  S.busy = ''; render();
+  S.busy = ''; UI.render();
 }
 
 /** Make `index` the main socket group (a `set_main` session edit when a session is open, else `set_main`); then re-read. */
@@ -3784,13 +3712,8 @@ async function loadConfig(tab) {
     }
   } finally {
     tab.configLoading = false;
-    render();
+    UI.render();
   }
-}
-
-// @spec CAP-13#6.7
-function unavailableChip(st) {
-  return st.state === 'unavailable' ? badge(unavailableLabel(st), 'warn') : null;
 }
 
 /** Preset bar + side-by-side comparison for the summary panel. */
@@ -3883,7 +3806,7 @@ function viewConfig() {
     tab.configLoading = true;
     queueMicrotask(() => loadConfig(tab));
   }
-  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.configLoading, onclick: () => { tab.configLoading = true; loadConfig(tab); render(); } }, 'Refresh');
+  const refresh = h('button', { disabled: S.conn !== 'ready' || tab.configLoading, onclick: () => { tab.configLoading = true; loadConfig(tab); UI.render(); } }, 'Refresh');
   const cur = tab.configCur;
   if (!cur || !isCurrentResult(cur, committedSnapshot(tab))) {
     return [section(`Config inspector — ${tab.label}`, tab.errors.config
@@ -3917,159 +3840,6 @@ function viewConfig() {
 // M2 completion · edit sessions, Full DPS, breakdown, export (SDK calls; every number is an SDK field)
 // ---------------------------------------------------------------------------
 
-/** Re-read everything the tab shows for its current revision (session) or committed Snapshot. */
-// @spec CAP-13#4, CAP-13#6.3, CAP-13#6.4
-async function afterRevisionChange(tab) {
-  tab.summary = undefined;
-  tab.evals = null;
-  tab.summaryLoading = true;
-  if (tab.bd) tab.bd.result = undefined;
-  if (tab.realism) { tab.realism.result = undefined; tab.realism.tried = ''; }
-  if (tab.combo) { tab.combo.result = undefined; tab.combo.tried = ''; tab.combo.optResult = undefined; }
-  try {
-    const g = await S.client.groups(sessionReadParams(tab.build_id, tab.session));
-    tab.groups = g;
-    record(tab, 'groups', g);
-  } catch (e) {
-    if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:groups`, e?.message ?? String(e));
-  }
-  if (tab.tree?.data) await reloadTreeState(tab);
-  await loadSummary(tab);
-}
-
-/** Apply CAP-09 `edits` in the tab's edit session (opened on first use), then re-read the new revision. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
-async function sessionEdit(tab, edits, label) {
-  await guarded(label, async () => {
-    if (!tab.session) tab.session = await openEditSession(S.client, tab.build_id);
-    const r = await applySessionEdits(S.client, tab.session, edits);
-    record(tab, 'session_apply', r);
-    tab.diff = null;
-    await afterRevisionChange(tab);
-  });
-}
-
-/** Open an edit session explicitly (History panel). */
-// @spec CAP-13#6.4, CAP-11#5.3
-async function openSessionFor(tab) {
-  await guarded(`session_open ${tab.label}`, async () => {
-    tab.session = await openEditSession(S.client, tab.build_id);
-    tab.diff = null;
-    await afterRevisionChange(tab);
-  });
-}
-
-/** Undo / redo one revision (buttons and Ctrl+Z / Ctrl+Y). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
-async function sessionStep(tab, dir) {
-  if (!tab.session || (dir === 'undo' ? !canUndo(tab.session) : !canRedo(tab.session))) return;
-  await guarded(`session_${dir}`, async () => {
-    const r = await stepSession(S.client, tab.session, dir);
-    record(tab, `session_${dir}`, r);
-    await afterRevisionChange(tab);
-  });
-}
-
-/** Commit the current revision to the server build (CAP-13 §6.4: the only way the committed build changes). */
-// @spec CAP-13#6.4, CAP-11#5.3
-async function sessionCommitFor(tab) {
-  await guarded(`session_commit ${tab.label}`, async () => {
-    const r = await commitEditSession(S.client, tab.session);
-    ownSnapshot(r);
-    tab.elsewhere = null;
-    record(tab, 'session_commit', r);
-    try { tab.info = await S.client.info(tab.build_id); record(tab, 'info', tab.info); } catch (e) { if (!e?.stale) uiDiag(`rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:info`, e?.message ?? String(e)); }
-    await refreshServerBuilds();
-  });
-}
-
-/** Forget the session locally and return the tab to the committed build. */
-// @spec CAP-13#6.4
-async function closeSession(tab) {
-  tab.session = null;
-  tab.diff = null;
-  await guarded(`close session ${tab.label}`, () => afterRevisionChange(tab));
-}
-
-/** Diff two revisions of the open session. */
-// @spec CAP-13#5, CAP-11#5.3
-async function sessionDiffFor(tab, from, to) {
-  await guarded(`session_diff ${from}→${to}`, async () => {
-    tab.diff = { from, to, result: await S.client.sessionDiff(tab.session.id, from, to) };
-  });
-}
-
-/** Skills panel Full DPS checkbox: session edit or `set_fulldps` along fullDpsRoute. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
-async function toggleFullDps(tab, rows, index, on) {
-  const groups = fullDpsSelection(rows, index, on);
-  await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
-    const r = await sendFullDps(S.client, tab.build_id, tab.session, groups);
-    if (r.via === 'set_fulldps') ownSnapshot(r.result);
-    record(tab, r.via === 'session' ? 'session_apply' : 'set_fulldps', r.result);
-    if (r.via === 'session') { tab.session = r.session; tab.diff = null; await afterRevisionChange(tab); } else {
-      await refreshTab(tab);
-      tab.summaryLoading = false;
-    }
-  });
-}
-
-/** True when a plain canvas click edits allocation (edit sessions advertised and the toolbar toggle on). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
-function clickEditsOn(tab) {
-  return S.conn === 'ready' && tab.tree?.clickEdits !== false && editSessionState(S.caps).state === 'ready';
-}
-
-/** Canvas click: allocate the path to an unallocated node / deallocate a node with its orphans as a session edit. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
-async function treeClickEdit(tab, id) {
-  pinNode(tab, id);
-  const tv = tab.tree;
-  const d = await requestDetail(tab, id, false);
-  const st = tv.data.stateIdx.get(id);
-  const edit = clickEdit(id, st, d, tv.data.mode);
-  if (!edit) {
-    const why = !st ? 'is not in tree_state' : st.allocated ? `is ${st.source} (not user-allocated)` : st.reachable === false ? 'is unreachable' : 'has no node_detail';
-    uiDiag('ui.click_no_edit', 'info', `${tab.label}:node ${id}`, `node ${id} ${why}; the click changes nothing`);
-    render();
-    return;
-  }
-  await sessionEdit(tab, [edit], `${edit.kind} ${edit.ids.join(',')}`);
-}
-
-/** Follow a breakdown `source.ref`: select the node on the canvas, the item or the gem, or the config var. */
-// @spec CAP-13#5
-function focusSource(tab, target) {
-  if (!tab || !target) return;
-  if (target.panel === 'tree') {
-    const tv = treeVS(tab);
-    tv.pinned = target.node;
-    tv.pendingFocus = target.node;
-  } else {
-    tab.focus = target;
-    S.scrollFocus = true;
-  }
-  S.panel = target.panel;
-  render();
-}
-
-/** True when `target` (from focusSource) names this item / group / gem / config row. */
-// @spec CAP-13#5
-function isFocused(tab, kind, a, b) {
-  const f = tab?.focus;
-  if (!f || f.panel !== kind) return false;
-  if (kind === 'items') return f.slot === String(a);
-  if (kind === 'skills') return f.group === a && (b === undefined || f.index === b);
-  if (kind === 'config') return f.var === a;
-  return false;
-}
-
-// @spec CAP-13#5, CAP-11#5.3
-function bdState(tab) {
-  if (!tab.bd) tab.bd = { choice: 'Life', actor: 'player', result: undefined, open: new Set(), tried: '', loading: false };
-  return tab.bd;
-}
-
 /** Load `breakdown_tree` for the picker's stat/actor on the tab's current revision. */
 // @spec CAP-13#5, CAP-11#5.3
 async function loadBreakdown(tab) {
@@ -4094,7 +3864,7 @@ async function loadBreakdown(tab) {
     }
   } finally {
     bd.loading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -4137,10 +3907,10 @@ function viewBreakdown() {
   if (!fresh && !bd.loading && bd.tried !== key && S.conn === 'ready') { bd.loading = true; queueMicrotask(() => loadBreakdown(tab)); }
   const choices = BREAKDOWN_STATS.includes(bd.choice) ? BREAKDOWN_STATS : [bd.choice, ...BREAKDOWN_STATS];
   const picker = h('div', { class: 'row bd-picker' },
-    h('label', null, 'stat ', h('select', { onchange: (ev) => { bd.choice = ev.target.value; if (/^minion\./i.test(bd.choice)) bd.actor = 'minion'; bd.tried = ''; render(); } },
+    h('label', null, 'stat ', h('select', { onchange: (ev) => { bd.choice = ev.target.value; if (/^minion\./i.test(bd.choice)) bd.actor = 'minion'; bd.tried = ''; UI.render(); } },
       choices.map((c) => h('option', { value: c, selected: c === bd.choice }, c)))),
-    h('input', { type: 'text', placeholder: 'or type a stat…', value: '', onchange: (ev) => { const v = ev.target.value.trim(); if (v) { bd.choice = v; bd.tried = ''; render(); } } }),
-    h('label', null, 'actor ', h('select', { disabled: /^minion\./i.test(bd.choice), onchange: (ev) => { bd.actor = ev.target.value; bd.tried = ''; render(); } },
+    h('input', { type: 'text', placeholder: 'or type a stat…', value: '', onchange: (ev) => { const v = ev.target.value.trim(); if (v) { bd.choice = v; bd.tried = ''; UI.render(); } } }),
+    h('label', null, 'actor ', h('select', { disabled: /^minion\./i.test(bd.choice), onchange: (ev) => { bd.actor = ev.target.value; bd.tried = ''; UI.render(); } },
       BREAKDOWN_ACTORS.map((a) => h('option', { value: a, selected: a === actor }, a)))),
     h('button', { disabled: S.conn !== 'ready' || bd.loading, onclick: () => loadBreakdown(tab) }, 'Load'),
     tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
@@ -4157,8 +3927,8 @@ function viewBreakdown() {
   out.push(section(`${v.actor}.${v.stat}`,
     h('div', { class: 'row' }, h('span', { class: 'num big', 'data-field': 'value', title: v.value.title || null }, v.value.text),
       errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok'),
-      h('button', { onclick: () => { bd.open = new Set(all.map((n) => n.node_id)); render(); } }, 'Expand all'),
-      h('button', { onclick: () => { bd.open = new Set(v.root ? [v.root.node_id] : []); render(); } }, 'Collapse')),
+      h('button', { onclick: () => { bd.open = new Set(all.map((n) => n.node_id)); UI.render(); } }, 'Expand all'),
+      h('button', { onclick: () => { bd.open = new Set(v.root ? [v.root.node_id] : []); UI.render(); } }, 'Collapse')),
     v.root ? h('div', { class: 'bd-tree' }, bdNodeView(tab, v.root)) : h('p', { class: 'muted' }, 'The engine returned no breakdown tree.'),
     Array.isArray(fresh.diagnostics) && fresh.diagnostics.length ? diagTable(fresh.diagnostics, false) : null));
   return out;
@@ -4182,12 +3952,6 @@ function fullDpsSection(s) {
     h('p', { class: 'muted' }, 'Choose the groups counted in Full DPS with the checkboxes in Skills & socket groups.'));
 }
 
-// @spec CAP-13#5, CAP-13#6.2
-function deltaList(cells) {
-  return cells.length ? cells.map((c) => h('span', { class: 'chip delta', 'data-stat': c.stat }, `${c.stat} `,
-    h('strong', { class: 'num', title: c.delta.title || null }, c.delta.text), ' ', h('span', { class: 'muted', title: c.pct.title || null }, `(${c.pct.text}%)`))) : '';
-}
-
 // @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
 function viewHistory() {
   const tab = S.tabs[S.active];
@@ -4207,7 +3971,7 @@ function viewHistory() {
     h('button', { disabled: !ready || !canUndo(sess), title: 'Ctrl+Z', onclick: () => sessionStep(tab, 'undo') }, 'Undo'),
     h('button', { disabled: !ready || !canRedo(sess), title: 'Ctrl+Y / Ctrl+Shift+Z', onclick: () => sessionStep(tab, 'redo') }, 'Redo'),
     h('button', { disabled: !ready || committed, onclick: () => sessionCommitFor(tab) }, 'Commit'),
-    h('button', { disabled: !exportReady, title: exportReady ? 'export this revision' : 'unavailable(export)', onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; render(); } }, 'Export…'),
+    h('button', { disabled: !exportReady, title: exportReady ? 'export this revision' : 'unavailable(export)', onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; UI.render(); } }, 'Export…'),
     h('button', { onclick: () => closeSession(tab) }, 'Close session'));
   const rows = historyRows(sess);
   const list = h('table', { class: 'grid history' },
@@ -4256,23 +4020,6 @@ async function doExport(tab) {
   });
 }
 
-// @spec CAP-13#5
-async function copyText(text, ta) {
-  try { await navigator.clipboard.writeText(text); return true; } catch {
-    try { ta?.select(); return document.execCommand('copy'); } catch { return false; }
-  }
-}
-
-// @spec CAP-13#5
-function downloadText(text, name, format) {
-  const url = URL.createObjectURL(new Blob([text], { type: format === 'code' || format === 'build' ? 'text/plain' : format === 'json' ? 'application/json' : 'application/xml' }));
-  const a = h('a', { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 // @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
 function viewExport() {
   const tab = S.tabs[S.active];
@@ -4288,22 +4035,26 @@ function viewExport() {
   const canRoundTrip = ready && ['load', 'summary', 'drop'].every((m) => S.client?.supports(m));
   return [section(`Export & round-trip — ${tab.label}`,
     h('div', { class: 'row' },
-      h('label', null, 'format ', h('select', { onchange: (ev) => { ex.format = ev.target.value; render(); } },
+      h('label', null, 'format ', h('select', { onchange: (ev) => { ex.format = ev.target.value; UI.render(); } },
         fmts.map((f) => h('option', { value: f.format, selected: ex.format === f.format, disabled: !f.available }, f.available ? f.label : `${f.label} (not advertised)`)))),
-      h('label', null, 'from ', h('select', { onchange: (ev) => { ex.source = ev.target.value; render(); } },
+      h('label', null, 'from ', h('select', { onchange: (ev) => { ex.source = ev.target.value; UI.render(); } },
         sources.map(([v, l]) => h('option', { value: v, selected: ex.source === v }, l)))),
       h('button', { disabled: !ready, onclick: () => doExport(tab) }, 'Export'),
-      h('button', { disabled: !canRoundTrip, title: 'export, re-import via load as a temporary build, and compare both summaries', onclick: () => doRoundTrip(tab) }, 'Round-trip check'),
+      h('button', { disabled: !canRoundTrip, title: 'export, re-import via load as a temporary build, and compare both summaries', onclick: () => UI.doRoundTrip(tab) }, 'Round-trip check'),
       h('label', { title: 'keep the re-imported build on the server instead of dropping it' }, h('input', { type: 'checkbox', checked: !!ex.keep, onchange: (ev) => { ex.keep = ev.target.checked; } }), ' keep re-imported build')),
     h('p', { class: 'muted' }, 'Export works from the committed build or any edit-session revision without committing (CAP-13 §6.4). GGG JSON / .build appear when the server advertises them in capabilities.export_formats.')),
-  roundTripSection(tab),
+  UI.roundTripSection(tab),
   ex.out ? section(`${EXPORT_FORMATS.find(([f]) => f === ex.out.format)?.[1] ?? ex.out.format} — ${ex.out.from}`,
     h('div', { class: 'row' },
-      h('button', { onclick: async () => { ex.copied = await copyText(ex.out.text, ta); render(); } }, 'Copy'),
+      h('button', { onclick: async () => { ex.copied = await copyText(ex.out.text, ta); UI.render(); } }, 'Copy'),
       h('button', { onclick: () => downloadText(ex.out.text, ex.out.name, ex.out.format) }, `Download ${ex.out.name}`),
       ex.copied ? badge('copied', 'ok') : null, badge(`${ex.out.text.length} chars`, 'info')),
     ta) : null];
 }
+
+Object.assign(UI, { loadSummary });
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // M3 · live hover delta, Node Power heatmap + Power Report, swap tester / upgrade ranker, changed-elsewhere banner
@@ -4426,11 +4177,11 @@ async function runHeat(tab) {
   hs.ctl?.abort();
   const ctl = new AbortController();
   Object.assign(hs, { ctl, progress: null, partial: [], error: null, status: 'running', method });
-  render();
+  UI.render();
   try {
     const out = await runSweep(S.client, method, sweepSpec(hs, tab.build_id, tab.session), {
       signal: ctl.signal,
-      onUpdate: ({ rows, progress }) => { if (hs.ctl !== ctl) return; hs.partial = rows; hs.progress = progress; render(); scheduleTreePaint(); },
+      onUpdate: ({ rows, progress }) => { if (hs.ctl !== ctl) return; hs.partial = rows; hs.progress = progress; UI.render(); scheduleTreePaint(); },
     });
     if (hs.ctl !== ctl) return;
     hs.status = out.status;
@@ -4452,7 +4203,7 @@ async function runHeat(tab) {
     uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:${method}`, e?.message ?? String(e), e?.data);
   } finally {
     if (hs.ctl === ctl) hs.ctl = null;
-    render();
+    UI.render();
     scheduleTreePaint();
   }
 }
@@ -4465,7 +4216,7 @@ function selectPowerRow(tab, row) {
   hs.selected = row.id;
   hs.path = new Set(ids);
   if (tab.tree?.data) fitTo(tab, boundsOf(ids.map((id) => tab.tree.data.index.get(id)).filter(Boolean)));
-  render();
+  UI.render();
 }
 
 /** Streaming progress: a native `<progress>` bound to `done` / `total` plus the `done / total` text. */
@@ -4497,7 +4248,7 @@ function powerTable(tab, rows, live) {
       h('tr', { class: `power-row${hs.selected === r.id ? ' selected' : ''}`, 'data-node': String(r.id), title: 'highlight this path on the canvas', onclick: () => selectPowerRow(tab, r) },
         cellOf(r.rank), h('td', null, r.name || String(r.id), r.alloc ? [' ', badge('allocated', 'ok')] : null), cellOf(r.dist), cellOf(r.value), cellOf(r.perPoint), cellOf(r.pathValue),
         extra ? [cellOf(r.offence), cellOf(r.defence)] : null,
-        h('td', null, h('button', { onclick: (ev) => { ev.stopPropagation(); if (hs.open.has(r.id)) hs.open.delete(r.id); else hs.open.add(r.id); render(); } },
+        h('td', null, h('button', { onclick: (ev) => { ev.stopPropagation(); if (hs.open.has(r.id)) hs.open.delete(r.id); else hs.open.add(r.id); UI.render(); } },
           `${hs.open.has(r.id) ? '▾' : '▸'} ${r.steps.length || r.path.length} steps`))),
       hs.open.has(r.id) ? h('tr', { class: 'steps-row' }, h('td', { colspan: cols.length }, stepsTable(r.steps))) : null,
     ])));
@@ -4515,14 +4266,14 @@ function viewHeatmap() {
   if (!tv.data && !tv.loading && !tv.error && S.conn === 'ready') { tv.loading = true; queueMicrotask(() => loadTree(tab)); }
   const fresh = freshHeat(tab);
   const controls = h('div', { class: 'row heat-controls' },
-    h('label', null, 'stat ', h('select', { 'data-control': 'stat', onchange: (ev) => { hs.stat = ev.target.value; render(); } },
+    h('label', null, 'stat ', h('select', { 'data-control': 'stat', onchange: (ev) => { hs.stat = ev.target.value; UI.render(); } },
       HEAT_STATS.map((x) => h('option', { value: x, selected: hs.stat === x }, x)))),
     h('label', null, 'max depth ', h('input', { type: 'number', min: '0', step: '1', 'data-control': 'max_depth', placeholder: 'any', value: Number.isInteger(hs.max_depth) ? String(hs.max_depth) : '',
       onchange: (ev) => { const v = ev.target.value.trim(); hs.max_depth = v === '' ? null : Number(v); } })),
-    h('label', null, h('input', { type: 'checkbox', 'data-control': 'per_point', checked: hs.per_point, onchange: (ev) => { hs.per_point = ev.target.checked; render(); } }), ' per point'),
-    h('label', null, h('input', { type: 'checkbox', 'data-control': 'allocated', checked: hs.allocated, onchange: (ev) => { hs.allocated = ev.target.checked; render(); } }), ' allocated (removal value)'),
-    h('label', null, h('input', { type: 'checkbox', checked: hs.clampP95, onchange: (ev) => { hs.clampP95 = ev.target.checked; render(); scheduleTreePaint(); } }), ' clamp colours at p95'),
-    h('label', null, h('input', { type: 'checkbox', checked: hs.overlay, onchange: (ev) => { hs.overlay = ev.target.checked; render(); scheduleTreePaint(); } }), ' overlay on canvas'),
+    h('label', null, h('input', { type: 'checkbox', 'data-control': 'per_point', checked: hs.per_point, onchange: (ev) => { hs.per_point = ev.target.checked; UI.render(); } }), ' per point'),
+    h('label', null, h('input', { type: 'checkbox', 'data-control': 'allocated', checked: hs.allocated, onchange: (ev) => { hs.allocated = ev.target.checked; UI.render(); } }), ' allocated (removal value)'),
+    h('label', null, h('input', { type: 'checkbox', checked: hs.clampP95, onchange: (ev) => { hs.clampP95 = ev.target.checked; UI.render(); scheduleTreePaint(); } }), ' clamp colours at p95'),
+    h('label', null, h('input', { type: 'checkbox', checked: hs.overlay, onchange: (ev) => { hs.overlay = ev.target.checked; UI.render(); scheduleTreePaint(); } }), ' overlay on canvas'),
     h('button', { disabled: !ready || running, onclick: () => runHeat(tab) }, method ? `Run ${method}` : 'Run'),
     h('button', { disabled: !running, onclick: () => hs.ctl?.abort() }, 'Cancel'),
     progressBar(hs.progress, running),
@@ -4573,7 +4324,7 @@ function upVS(tab) {
 async function runSwapPreview(tab) {
   const up = upVS(tab);
   const cand = parseCandidates(up.kind, up.text)[0];
-  if (!cand) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'paste a candidate first'); render(); return; }
+  if (!cand) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'paste a candidate first'); UI.render(); return; }
   const edits = swapEdits(up.kind, cand, up);
   await guarded(`hover_delta ${up.kind}`, async () => {
     const out = await previewSwap(S.client, { build: tab.build_id, session: tab.session }, edits);
@@ -4590,12 +4341,12 @@ async function runUpgradeRank(tab) {
   up.ctl?.abort();
   const ctl = new AbortController();
   Object.assign(up, { ctl, progress: null, partial: [], error: null, status: 'running' });
-  render();
+  UI.render();
   try {
     const list = parseCandidates(up.kind, up.text);
     const out = await runUpgrade(S.client, upgradeCandidates(up.kind, list, up), upgradeSpec(up.kind, up, tab.build_id, tab.session), {
       signal: ctl.signal,
-      onUpdate: ({ rows, progress }) => { if (up.ctl !== ctl) return; up.partial = rows; up.progress = progress; render(); },
+      onUpdate: ({ rows, progress }) => { if (up.ctl !== ctl) return; up.partial = rows; up.progress = progress; UI.render(); },
     });
     if (up.ctl !== ctl) return;
     up.status = out.status;
@@ -4608,7 +4359,7 @@ async function runUpgradeRank(tab) {
     uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `${tab.label}:upgrade`, e?.message ?? String(e), e?.data);
   } finally {
     if (up.ctl === ctl) up.ctl = null;
-    render();
+    UI.render();
   }
 }
 
@@ -4633,7 +4384,7 @@ function upgradeTable(tab, rows, live) {
         h('td', { class: 'num' }, r.rank.text), h('td', null, r.label, r.requirementsFailed.length ? [' ', badge(`requirements: ${r.requirementsFailed.join(', ')}`, 'bad')] : null),
         h('td', { class: 'num', title: r.value.title || null }, r.value.text), h('td', null, deltaList(r.deltas)), h('td', null, redFlagBadges(r.flags)),
         h('td', null,
-          h('button', { onclick: () => { if (up.open.has(r.id)) up.open.delete(r.id); else up.open.add(r.id); render(); } }, up.open.has(r.id) ? 'Hide scorecard' : 'Scorecard'),
+          h('button', { onclick: () => { if (up.open.has(r.id)) up.open.delete(r.id); else up.open.add(r.id); UI.render(); } }, up.open.has(r.id) ? 'Hide scorecard' : 'Scorecard'),
           live ? null : h('button', { disabled: !canApply || !r.edits.length, title: canApply ? 'apply as an edit-session edit' : unavailableLabel(editSessionState(S.caps)), onclick: () => applySwap(tab, r.edits, r.label) }, 'Apply to Session'))),
       up.open.has(r.id) ? h('tr', null, h('td', { colspan: 6 }, scorecardTable(r.scorecard, false))) : null,
     ])));
@@ -4652,8 +4403,8 @@ function viewUpgrade() {
   const placeholder = { item: 'Paste PoE2 item text (in game: Ctrl+C or Ctrl+Alt+C on the item); several items are split on "Item Class:" or blank lines', rune: 'One rune or soul core per line (e.g. Greater Storm Rune)',
     anoint: 'One notable per line; leave empty to rank the server’s anoint list', support: 'One support gem per line; leave empty to rank the server’s support list' }[up.kind];
   const controls = h('div', { class: 'row swap-controls' },
-    h('label', null, 'kind ', h('select', { onchange: (ev) => { up.kind = ev.target.value; up.preview = null; render(); } }, SWAP_KINDS.map(([k, l]) => h('option', { value: k, selected: up.kind === k }, l)))),
-    up.kind === 'item' || up.kind === 'rune' ? h('label', null, 'slot ', h('input', { type: 'text', value: up.slot, size: 10, onchange: (ev) => { up.slot = ev.target.value.trim() || 'Helmet'; up.slotManual = true; render(); } })) : null,
+    h('label', null, 'kind ', h('select', { onchange: (ev) => { up.kind = ev.target.value; up.preview = null; UI.render(); } }, SWAP_KINDS.map(([k, l]) => h('option', { value: k, selected: up.kind === k }, l)))),
+    up.kind === 'item' || up.kind === 'rune' ? h('label', null, 'slot ', h('input', { type: 'text', value: up.slot, size: 10, onchange: (ev) => { up.slot = ev.target.value.trim() || 'Helmet'; up.slotManual = true; UI.render(); } })) : null,
     up.kind === 'rune' ? h('label', null, 'socket ', h('input', { type: 'number', min: '1', step: '1', value: String(up.index), onchange: (ev) => { const v = Number(ev.target.value); up.index = Number.isInteger(v) && v >= 1 ? v : 1; } })) : null,
     up.kind === 'support' ? h('label', null, 'group ', h('select', { onchange: (ev) => { up.group = Number(ev.target.value); } },
       groups.map((g) => h('option', { value: String(g.index), selected: up.group === g.index }, `#${g.index} ${g.label ?? ''}`)))) : null,
@@ -4719,7 +4470,7 @@ function onSnapshotChanged(n) {
     hit = true;
     uiDiag('ui.stale_view', 'info', tab.label, `build changed elsewhere (${n.cause ?? 'snapshot_changed'} → ${n.snapshot_id})${tab.session ? `; session ${tab.session.id} is kept unchanged` : ''}`);
   }
-  if (hit) render();
+  if (hit) UI.render();
 }
 
 /** Banner action: start a new edit session on the latest committed Snapshot (the old session stays on the server). */
@@ -4748,15 +4499,10 @@ function elsewhereSection(tab) {
     h('div', { class: 'row' },
       h('button', { disabled: S.conn !== 'ready', onclick: () => (b.session ? openLatestSession(tab) : (() => { tab.elsewhere = null; return guarded(`refresh ${tab.label}`, async () => { await refreshTab(tab); await afterRevisionChange(tab); }); })()) }, b.action),
       b.session && panelState(PANELS.find((p) => p.id === 'export'), S.caps).state === 'ready'
-        ? h('button', { onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; render(); } }, 'Export my revision first') : null,
-      h('button', { onclick: () => { tab.elsewhere = null; render(); } }, 'Dismiss')));
+        ? h('button', { onclick: () => { tab.exp = { ...(tab.exp ?? {}), source: 'current' }; S.panel = 'export'; UI.render(); } }, 'Export my revision first') : null,
+      h('button', { onclick: () => { tab.elsewhere = null; UI.render(); } }, 'Dismiss')));
 }
 
-// ---------------------------------------------------------------------------
-// Render
-// ---------------------------------------------------------------------------
-
-/** Panels that show the active tab (kept when switching tabs). */
 // ---------------------------------------------------------------------------
 // M4 · corpus browser, export round-trip check, clipboard swap paste, transport / WASM status (SDK calls only)
 // ---------------------------------------------------------------------------
@@ -4775,7 +4521,7 @@ async function pickManifest(file) {
   try { m = JSON.parse(await readFile(file)); } catch (e) {
     cv.errors = [{ path: '$', message: `not JSON: ${e?.message ?? e}` }];
     uiDiag('ui.report_invalid', 'error', file.name, `corpus manifest is not JSON: ${e?.message ?? e}`);
-    render();
+    UI.render();
     return;
   }
   const v = validateManifest(m);
@@ -4784,7 +4530,7 @@ async function pickManifest(file) {
     cv.manifest = null; cv.errors = v.errors;
     uiDiag('ui.report_invalid', 'error', file.name, `corpus manifest failed ${CORPUS_SCHEMA} validation at ${v.errors[0].path}: ${v.errors[0].message}`, v.errors);
   } else { cv.manifest = m; cv.errors = null; }
-  render();
+  UI.render();
 }
 
 /** Corpus browser: server fixtures + optional manifest, archetype / phase / gate filters, gate status, one-click load. */
@@ -4797,14 +4543,14 @@ function viewCorpus() {
   const shown = filterCorpus(rows, cv.f, report);
   const tags = corpusArchetypes(rows);
   const phases = [...new Set(rows.map((r) => r.gating_phase).filter((p) => p !== null))].sort((a, b) => a - b);
-  const sel = (key, opts, label) => h('label', null, `${label} `, h('select', { onchange: (ev) => { cv.f[key] = ev.target.value; render(); } },
+  const sel = (key, opts, label) => h('label', null, `${label} `, h('select', { onchange: (ev) => { cv.f[key] = ev.target.value; UI.render(); } },
     opts.map(([v, l]) => h('option', { value: v, selected: String(cv.f[key]) === String(v) }, l))));
   const manifestInput = h('input', { type: 'file', accept: '.json', onchange: async (ev) => { const f = ev.target.files?.[0]; if (f) await pickManifest(f); } });
   const controls = h('div', { class: 'row corpus-controls' },
     sel('tag', [['', 'all'], ...tags.map((t) => [t, t])], 'archetype'),
     sel('phase', [['', 'all'], ...phases.map((p) => [String(p), `Phase ${p}`])], 'gating phase'),
     sel('gate', [['', 'all'], ['pass', 'gate pass'], ['fail', 'gate fail'], ['not_in_report', 'not in report'], ['no_report', 'no report']], 'gate'),
-    h('input', { type: 'search', placeholder: 'filter id / label', value: cv.f.text, oninput: (ev) => { cv.f.text = ev.target.value; render(); } }),
+    h('input', { type: 'search', placeholder: 'filter id / label', value: cv.f.text, oninput: (ev) => { cv.f.text = ev.target.value; UI.render(); } }),
     h('button', { disabled: !ready, onclick: () => guarded('fixtures', async () => { await loadFixtures(); }) }, 'Refresh'));
   const head = h('div', { class: 'row' },
     h('span', { class: 'chip' }, 'entries ', h('strong', null, String(rows.length))),
@@ -4824,11 +4570,11 @@ function viewCorpus() {
           r.coverage_reason ? h('div', { class: 'muted small' }, r.coverage_reason) : null),
         h('td', null, r.format ? badge(r.format) : '—'),
         h('td', { class: 'num' }, r.gating_phase === null ? '—' : String(r.gating_phase)),
-        h('td', null, r.archetype_tags.length ? r.archetype_tags.map((t) => h('button', { class: `chip tag ${cv.f.tag === t ? 'active' : ''}`, onclick: () => { cv.f.tag = cv.f.tag === t ? '' : t; render(); } }, t)) : '—'),
+        h('td', null, r.archetype_tags.length ? r.archetype_tags.map((t) => h('button', { class: `chip tag ${cv.f.tag === t ? 'active' : ''}`, onclick: () => { cv.f.tag = cv.f.tag === t ? '' : t; UI.render(); } }, t)) : '—'),
         h('td', null, ex ? [ex.class, ex.ascendancy].filter(Boolean).join(' / ') + (ex.level !== undefined ? ` ${ex.level}` : '') : '—',
           ex && ex.socket_groups !== undefined ? h('div', { class: 'muted' }, `${ex.socket_groups} socket groups`) : null),
         h('td', null, h('span', { class: `badge ${gb.kind}`, title: st.failing.length ? `failing: ${st.failing.join(', ')}` : null }, gb.text),
-          st.state === 'fail' || st.state === 'pass' ? h('button', { class: 'src-link', onclick: () => { S.parity.f.entry = r.id; S.panel = 'parity'; render(); } }, 'metrics') : null),
+          st.state === 'fail' || st.state === 'pass' ? h('button', { class: 'src-link', onclick: () => { S.parity.f.entry = r.id; S.panel = 'parity'; UI.render(); } }, 'metrics') : null),
         h('td', null, h('button', { disabled: !ready || !r.loadable, title: r.loadable ? 'load into a new tab' : 'listed in the manifest but not served by this server', onclick: () => loadFixture(r.entry) }, 'Load into tab')));
     }))) : h('p', { class: 'muted' }, S.fixtures === null && !cv.manifest ? 'No corpus served (start with `pob2 ui --corpus DIR`) and no manifest picked.' : 'No entries match the filters.');
   return [
@@ -4880,12 +4626,12 @@ function roundTripSection(tab) {
 async function onSwapPaste(tab, text) {
   const up = upVS(tab);
   up.text = text;
-  if (up.kind !== 'item') { render(); return; }
+  if (up.kind !== 'item') { UI.render(); return; }
   const first = splitItemCandidates(text)[0] ?? '';
   const info = parseClipboardItem(first);
   if (info.clipboard && info.slot && !up.slotManual) up.slot = info.slot;
   up.preview = null;
-  render();
+  UI.render();
   if (up.instant && first && S.conn === 'ready' && hoverDeltaState(S.caps).state === 'ready') await runSwapPreview(tab);
 }
 
@@ -4895,10 +4641,10 @@ async function pasteFromClipboard(tab) {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch (e) {
     uiDiag('ui.clipboard_unavailable', 'info', `${tab.label}:swap`, `clipboard read was refused (${e?.message ?? e}); paste into the text box with Ctrl+V instead`);
-    render();
+    UI.render();
     return;
   }
-  if (!text.trim()) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'the clipboard is empty; copy an item in game with Ctrl+C (or Ctrl+Alt+C)'); render(); return; }
+  if (!text.trim()) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'the clipboard is empty; copy an item in game with Ctrl+C (or Ctrl+Alt+C)'); UI.render(); return; }
   await onSwapPaste(tab, text);
 }
 
@@ -4937,7 +4683,7 @@ async function switchTransport(t) {
   const st = currentTransportStatus();
   if (t === 'wasm' && st.wasm.state !== 'ready') {
     uiDiag('ui.feature_unavailable', 'info', 'WASM mode', `WASM transport unavailable: ${st.wasm.reason}`);
-    render();
+    UI.render();
     return;
   }
   try { S.subscription?.unsubscribe?.(); } catch { /* ignore */ }
@@ -4945,7 +4691,7 @@ async function switchTransport(t) {
   S.client?.close();
   S.tabs = []; S.active = -1; S.serverBuilds = []; S.fixtures = null; S.caps = null;
   S.transport = t;
-  S.client = makeClient(t);
+  S.client = UI.makeClient(t);
   await connect();
 }
 
@@ -4963,6 +4709,10 @@ function transportBar() {
     st.pack_hash ? h('span', { class: 'chip', title: `tree versions: ${st.tree_versions.join(', ')}` }, `pack ${st.pack_hash.slice(0, 12)}`) : null,
   ];
 }
+
+Object.assign(UI, { doRoundTrip, freshHeat, heatOverlay, hoverDeltaOn, hoverSection, requestHoverDelta, roundTripSection, startSubscription });
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Phase 10 · PoE2 Realism, Encyclopedia, Build Authoring, Combo / APL & Optimizer views (SDK calls only)
@@ -5007,7 +4757,7 @@ async function loadRealism(tab) {
     }
   } finally {
     rv.loading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -5028,12 +4778,12 @@ function viewRealism() {
     h('span', { class: 'muted' }, 'Scenario:'),
     REALISM_SCENARIOS_UI.map(([id, label]) => h('button', {
       class: `preset${rv.scenario === id ? ' active' : ''}`, 'data-scenario': id,
-      onclick: () => { rv.scenario = id; rv.tried = ''; render(); },
+      onclick: () => { rv.scenario = id; rv.tried = ''; UI.render(); },
     }, label)),
     h('span', { class: 'muted' }, 'Slam interval:'),
     REALISM_SLAM_INTERVALS.map((sec) => h('button', {
       class: `preset${rv.slam_interval === sec ? ' active' : ''}`, 'data-slam': String(sec),
-      onclick: () => { rv.slam_interval = sec; rv.tried = ''; render(); },
+      onclick: () => { rv.slam_interval = sec; rv.tried = ''; UI.render(); },
     }, `${sec}s`)),
     h('button', { disabled: !ready || rv.loading, onclick: () => loadRealism(tab) }, 'Refresh'),
     tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
@@ -5189,7 +4939,7 @@ async function runEncyclopediaSearch() {
   const ev = encVS();
   ev.loading = true;
   ev.error = null;
-  render();
+  UI.render();
   try {
     ev.result = await S.client.encyclopedia(encyclopediaQueryParams(ev));
   } catch (e) {
@@ -5198,7 +4948,7 @@ async function runEncyclopediaSearch() {
     uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', 'encyclopedia', e?.message ?? String(e), e?.data);
   } finally {
     ev.loading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -5215,7 +4965,7 @@ async function loadEncyclopediaTopic(id) {
       uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', `encyclopedia:${id}`, e?.message ?? String(e));
     }
   }
-  render();
+  UI.render();
 }
 
 /** Run the PoE1 Trap Checker (`client.checkTrap`). */
@@ -5225,7 +4975,7 @@ async function runTrapCheck() {
   const text = ev.trapText.trim();
   if (!text) return;
   ev.trapLoading = true;
-  render();
+  UI.render();
   try {
     ev.trapResult = await S.client.checkTrap(text);
   } catch (e) {
@@ -5233,7 +4983,7 @@ async function runTrapCheck() {
     uiDiag(e?.diagnostic?.code ?? `rpc.${e?.code ?? 'error'}`, 'error', 'encyclopedia:check_trap', e?.message ?? String(e), e?.data);
   } finally {
     ev.trapLoading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -5246,7 +4996,7 @@ function openEngineStat(stat) {
   bd.choice = stat;
   bd.tried = '';
   S.panel = 'breakdown';
-  render();
+  UI.render();
 }
 
 /** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
@@ -5373,7 +5123,7 @@ function viewAuthoring() {
   const itemCard = h('section', { class: 'card authoring-card' },
     h('h2', null, 'Items (replace_item)'),
     h('div', { class: 'row' },
-      h('label', null, 'Slot ', h('select', { onchange: (e) => { au.slot = e.target.value; au.slotManual = true; render(); } },
+      h('label', null, 'Slot ', h('select', { onchange: (e) => { au.slot = e.target.value; au.slotManual = true; UI.render(); } },
         AUTHORING_SLOTS.map((sl) => h('option', { value: sl, selected: au.slot === sl }, sl)))),
       h('button', { disabled: !ready, onclick: async () => {
         try {
@@ -5382,14 +5132,14 @@ function viewAuthoring() {
             au.itemText = text;
             const det = parseClipboardItem(text).slot;
             if (det && !au.slotManual) au.slot = det;
-            render();
+            UI.render();
           }
-        } catch (e) { uiDiag('ui.clipboard_unavailable', 'info', `${tab.label}:authoring`, `clipboard read refused (${e?.message ?? e})`); render(); }
+        } catch (e) { uiDiag('ui.clipboard_unavailable', 'info', `${tab.label}:authoring`, `clipboard read refused (${e?.message ?? e})`); UI.render(); }
       } }, 'Paste clipboard'),
       clipInfo?.slot ? badge(`detected: ${clipInfo.slot}`, 'ok') : null),
     h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'Paste PoE2 Ctrl+C / Ctrl+Alt+C item text or plain item mods…',
       oninput: (e) => { au.itemText = e.target.value; },
-      onpaste: (e) => { const el = e.target; setTimeout(() => { au.itemText = el.value; const det = parseClipboardItem(el.value).slot; if (det && !au.slotManual) au.slot = det; render(); }, 0); } }, au.itemText),
+      onpaste: (e) => { const el = e.target; setTimeout(() => { au.itemText = el.value; const det = parseClipboardItem(el.value).slot; if (det && !au.slotManual) au.slot = det; UI.render(); }, 0); } }, au.itemText),
     h('div', { class: 'row' },
       h('button', { disabled: !ready || !au.itemText.trim(), onclick: async () => {
         const edit = buildAuthoringEdit('item', { slot: au.slot, slotManual: au.slotManual, item: au.itemText });
@@ -5399,7 +5149,7 @@ function viewAuthoring() {
   const gemCard = h('section', { class: 'card authoring-card' },
     h('h2', null, 'Gems & Supports'),
     h('div', { class: 'row' },
-      h('label', null, 'Group ', h('select', { onchange: (e) => { au.group = Number(e.target.value); render(); } },
+      h('label', null, 'Group ', h('select', { onchange: (e) => { au.group = Number(e.target.value); UI.render(); } },
         (groups.length ? groups : [{ index: 1, label: 'Group 1' }]).map((g) => h('option', { value: String(g.index), selected: au.group === g.index }, `#${g.index} ${g.label ?? ''}`)))),
       h('button', { disabled: !ready, onclick: async () => {
         const edit = buildAuthoringEdit('set_main', { group: au.group });
@@ -5409,7 +5159,7 @@ function viewAuthoring() {
       h('input', { type: 'text', placeholder: 'Support gem name (e.g. Elemental Focus)', value: au.supportGem, oninput: (e) => { au.supportGem = e.target.value; } }),
       h('button', { disabled: !ready || !au.supportGem.trim(), onclick: async () => {
         const edit = buildAuthoringEdit('add_support', { group: au.group, gem: au.supportGem });
-        if (edit) { await sessionEdit(tab, [edit], `add_support ${edit.gem}`); au.supportGem = ''; render(); }
+        if (edit) { await sessionEdit(tab, [edit], `add_support ${edit.gem}`); au.supportGem = ''; UI.render(); }
       } }, 'Add support')),
     h('div', { class: 'row' },
       h('input', { type: 'text', placeholder: 'Gem name (optional)', value: au.gemName, size: 14, oninput: (e) => { au.gemName = e.target.value; } }),
@@ -5427,7 +5177,7 @@ function viewAuthoring() {
       h('input', { type: 'text', placeholder: 'e.g. +50 to maximum Life or 20% increased Spell Damage', value: au.customMod, oninput: (e) => { au.customMod = e.target.value; } }),
       h('button', { disabled: !ready || !au.customMod.trim(), onclick: async () => {
         const edit = buildAuthoringEdit('custom_mod', { text: au.customMod });
-        if (edit) { await sessionEdit(tab, [edit], `add_custom_mod`); au.customMod = ''; render(); }
+        if (edit) { await sessionEdit(tab, [edit], `add_custom_mod`); au.customMod = ''; UI.render(); }
       } }, 'Add custom mod')),
     h('p', { class: 'muted small' }, 'Applies a custom modifier line to the active edit session so DPS / EHP / Realism re-evaluate immediately.'));
 
@@ -5435,7 +5185,7 @@ function viewAuthoring() {
   const configCard = h('section', { class: 'card authoring-card' },
     h('h2', null, 'Config Options (set_config)'),
     h('div', { class: 'row' },
-      schemaOpts.length ? h('select', { onchange: (e) => { if (e.target.value) { au.configKey = e.target.value; render(); } } },
+      schemaOpts.length ? h('select', { onchange: (e) => { if (e.target.value) { au.configKey = e.target.value; UI.render(); } } },
         h('option', { value: '' }, 'pick schema option…'),
         schemaOpts.map((o) => h('option', { value: o.var, selected: au.configKey === o.var }, `${o.var}${o.label ? ` — ${o.label}` : ''}`))) : null,
       h('input', { type: 'text', placeholder: 'config var (e.g. enemyIsBoss)', value: au.configKey, oninput: (e) => { au.configKey = e.target.value; } }),
@@ -5448,7 +5198,7 @@ function viewAuthoring() {
   const expTa = au.exportOut ? h('textarea', { class: 'export-text', rows: 6, readonly: true }, au.exportOut.text) : null;
   const exportCard = au.exportOut ? section(`Exported ${au.exportOut.format} (${au.exportOut.name})`,
     h('div', { class: 'row' },
-      h('button', { onclick: async () => { au.exportCopied = await copyText(au.exportOut.text, expTa); render(); } }, 'Copy'),
+      h('button', { onclick: async () => { au.exportCopied = await copyText(au.exportOut.text, expTa); UI.render(); } }, 'Copy'),
       h('button', { onclick: () => downloadText(au.exportOut.text, au.exportOut.name, au.exportOut.format) }, `Download ${au.exportOut.name}`),
       au.exportCopied ? badge('copied', 'ok') : null,
       badge(`${au.exportOut.text.length} chars`, 'info')),
@@ -5490,7 +5240,7 @@ async function runComboEval(tab, useApl) {
   cv.loading = true;
   cv.error = null;
   cv.tried = `${currentSnapshot(tab)}|${useApl ? cv.apl : 'auto'}`;
-  render();
+  UI.render();
   try {
     const params = { ...sessionReadParams(tab.build_id, tab.session), ...(useApl && cv.apl.trim() ? { apl: cv.apl.trim() } : {}) };
     const r = await S.client.combo(params);
@@ -5506,7 +5256,7 @@ async function runComboEval(tab, useApl) {
     }
   } finally {
     cv.loading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -5516,7 +5266,7 @@ async function runOptimizer(tab, kind) {
   const cv = comboVS(tab);
   cv.optLoading = true;
   cv.optError = null;
-  render();
+  UI.render();
   try {
     const params = {
       ...sessionReadParams(tab.build_id, tab.session),
@@ -5535,7 +5285,7 @@ async function runOptimizer(tab, kind) {
     }
   } finally {
     cv.optLoading = false;
-    render();
+    UI.render();
   }
 }
 
@@ -5625,6 +5375,287 @@ function viewCombo() {
 
   return out;
 }
+
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+
+// @spec CAP-13#5
+function viewImport() {
+  const ready = S.conn === 'ready';
+  const fileInput = h('input', { type: 'file', multiple: true, accept: '.xml,.json,.txt,.pob', disabled: !ready,
+    onchange: async (ev) => { for (const f of ev.target.files) await loadBuild(await readFile(f), 'auto', f.name); } });
+  const drop = h('div', { class: 'dropzone', tabindex: 0 }, 'Drop PoB2 XML, GGG character JSON or share-code files here, or ', fileInput);
+  drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', async (ev) => {
+    ev.preventDefault(); drop.classList.remove('over');
+    if (!ready) return;
+    for (const f of ev.dataTransfer.files) await loadBuild(await readFile(f), 'auto', f.name);
+  });
+
+  const ta = h('textarea', { rows: 6, placeholder: 'Paste PoB2 XML, GGG character JSON or a share code', spellcheck: 'false' });
+  const fmt = h('select', null, ['auto', 'xml', 'json', 'code'].map((f) => h('option', { value: f }, f)));
+  const name = h('input', { type: 'text', placeholder: 'tab name (optional)' });
+  const paste = h('div', { class: 'paste' }, ta, h('div', { class: 'row' }, 'format ', fmt, name,
+    h('button', { disabled: !ready, onclick: () => { if (ta.value.trim()) loadBuild(ta.value, fmt.value, name.value.trim()); } }, 'Load')));
+
+  const fixtures = S.fixtures
+    ? (S.fixtures.length ? h('ul', { class: 'list' }, S.fixtures.map((e) => h('li', null,
+      h('button', { disabled: !ready, onclick: () => loadFixture(e) }, 'Load'), ' ', e.label ?? e.id ?? e.path, e.format ? badge(e.format) : null)))
+      : h('p', { class: 'muted' }, 'Corpus is empty.'))
+    : h('p', { class: 'muted' }, 'No corpus served (start with `pob2 ui --corpus DIR`).');
+
+  const builds = S.serverBuilds.length
+    ? rowsTable(S.serverBuilds.map((b) => ({ build_id: b.build_id, name: b.name ?? '', snapshot_id: b.snapshot_id ?? '' })), { columns: ['build_id', 'name', 'snapshot_id'] })
+    : h('p', { class: 'muted' }, 'No builds loaded on the server.');
+  const openButtons = S.serverBuilds.filter((b) => !S.tabs.some((t) => t.build_id === b.build_id)).map((b) =>
+    h('button', { onclick: () => guarded(`open ${b.build_id}`, async () => { const t = openTab(b.build_id, b.name ?? b.build_id); await refreshTab(t); S.panel = 'info'; }) }, `Open ${b.name ?? b.build_id}`));
+
+  const imp = S.lastImport;
+  const importDiags = imp ? section(`Import diagnostics — ${imp.name} (${imp.format})`,
+    imp.diagnostics.length ? groupByCode(imp.diagnostics).map(([code, list]) => h('details', { open: true, class: 'group' },
+      h('summary', null, h('code', null, code), ` × ${list.length}`),
+      diagTable(list, false))) : h('p', { class: 'muted' }, 'No import diagnostics.')) : null;
+
+  return [
+    section('Import a build', drop, paste),
+    section('Corpus fixtures', fixtures),
+    section('Builds on the server', builds, h('div', { class: 'row' }, openButtons,
+      h('button', { disabled: !ready, onclick: () => guarded('builds', async () => { await refreshServerBuilds(); }) }, 'Refresh'))),
+    importDiags,
+  ];
+}
+
+
+const INFO_KEYS = ['class', 'ascendancy', 'level', 'treeVersion', 'allocatedNodes', 'mainSocketGroup', 'mainSkill', 'source', 'load_ms', 'name', 'build_id', 'snapshot_id', 'pack_hash', 'schema'];
+const META_KEYS = new Set(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision']);
+
+// @spec CAP-13#5, CAP-13#6.5
+function viewInfo() {
+  const tab = S.tabs[S.active];
+  if (!tab) return [section('Info & inspect', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
+  const subjects = untrustworthySubjects(tabDiags(tab));
+  const info = tab.info ?? {};
+  const out = [section(`Build — ${tab.label}`, h('div', { class: 'row' }, trustBadge(tab),
+    h('button', { disabled: S.conn !== 'ready', onclick: () => guarded(`refresh ${tab.label}`, () => refreshTab(tab)) }, 'Refresh')),
+  kvTable(info, [...INFO_KEYS, ...Object.keys(info).filter((k) => !INFO_KEYS.includes(k) && k !== 'diagnostics')]))];
+
+  const groups = tab.groups?.groups;
+  out.push(section('Socket groups', Array.isArray(groups) && groups.length
+    ? rowsTable(groups, { columns: ['index', 'label', 'slot', 'enabled', 'includeInFullDPS', 'main', 'gems'], subjects })
+    : h('p', { class: 'muted' }, tab.errors.groups ? `groups failed: ${tab.errors.groups.message}` : 'No socket groups.')));
+
+  const ins = tab.inspect;
+  if (!ins) {
+    out.push(section('Inspect', h('p', { class: 'muted' }, tab.errors.inspect ? `inspect failed: ${tab.errors.inspect.message}` : 'Not loaded.')));
+  } else {
+    for (const [k, v] of Object.entries(ins)) {
+      if (META_KEYS.has(k)) continue;
+      let body;
+      if (Array.isArray(v)) body = v.length ? rowsTable(v, { subjects }) : h('p', { class: 'muted' }, 'none');
+      else if (v && typeof v === 'object') body = kvTable(v);
+      else body = h('p', null, cell(v, k));
+      out.push(section(`Inspect · ${k}`, body));
+    }
+  }
+  return out;
+}
+
+// @spec CAP-13#6.5
+function viewDiagnostics() {
+  const f = S.diagF;
+  const all = allDiags();
+  const caps = [...new Set(all.map((d) => d.cap))].sort();
+  const shown = filterDiagnostics(all, f);
+  const counts = SEVERITIES.map((s) => `${all.filter((d) => d.severity === s).length} ${s}`).join(' · ');
+  const controls = h('div', { class: 'row filters' },
+    SEVERITIES.map((s) => h('label', null, h('input', { type: 'checkbox', checked: f.severities.has(s),
+      onchange: (ev) => { if (ev.target.checked) f.severities.add(s); else f.severities.delete(s); render(); } }), ` ${s}`)),
+    h('input', { type: 'search', placeholder: 'code contains…', value: f.code, onchange: (ev) => { f.code = ev.target.value; render(); } }),
+    h('select', { onchange: (ev) => { f.cap = ev.target.value; render(); } },
+      h('option', { value: '' }, 'all caps'), caps.map((c) => h('option', { value: c, selected: f.cap === c }, c))),
+    h('input', { type: 'search', placeholder: 'subject / message…', value: f.text, onchange: (ev) => { f.text = ev.target.value; render(); } }),
+    h('select', { onchange: (ev) => { f.scope = ev.target.value; render(); } },
+      h('option', { value: 'all', selected: f.scope === 'all' }, 'all tabs'), h('option', { value: 'active', selected: f.scope === 'active' }, 'active tab')));
+  return [section('Diagnostics', h('p', { class: 'muted' }, `${all.length} total (${counts}); showing ${shown.length}. Verbatim from every response.`),
+    controls, shown.length ? diagTable(shown) : h('p', { class: 'muted' }, 'No diagnostics match.'))];
+}
+
+// @spec CAP-13#5, CAP-13#7
+function viewParity() {
+  const P = S.parity;
+  const fileInput = h('input', { type: 'file', accept: '.json,application/json',
+    onchange: async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      let parsed;
+      try { parsed = JSON.parse(await readFile(file)); } catch (e) {
+        P.report = null; P.errors = [{ path: '$', message: `not JSON: ${e.message}` }]; P.source = file.name;
+        uiDiag('ui.report_invalid', 'error', file.name, `parity report is not valid JSON: ${e.message}`);
+        render(); return;
+      }
+      setParityReport(parsed, file.name);
+    } });
+  const out = [section('Parity report (CAP-12 pob2-parity/1)', h('div', { class: 'row' }, 'Open report JSON ', fileInput,
+    P.source ? h('span', { class: 'muted' }, ` source: ${P.source}`) : null))];
+  if (P.errors) {
+    out.push(section('ui.report_invalid', h('p', null, badge('invalid', 'bad'), ' Report rejected; nothing rendered.'),
+      rowsTable(P.errors, { columns: ['path', 'message'] })));
+    return out;
+  }
+  const r = P.report;
+  if (!r) { out.push(h('p', { class: 'muted' }, 'No report loaded. Launch with `pob2 ui --report FILE` or open one above.')); return out; }
+
+  const verdict = reportVerdict(r.verdict);
+  const vobj = typeof r.verdict === 'object' ? r.verdict : {};
+  const counts = vobj.counts ?? vobj;
+  const mismatch = packMismatch(r);
+  out.push(section('Header & verdict',
+    h('div', { class: 'row' }, badge(verdict, verdict === 'green' ? 'ok big' : 'bad big'),
+      ['pass', 'fail', 'divergence', 'oracle_error'].map((k) => (counts[k] !== undefined ? h('span', { class: 'count' }, `${k}: `, num(counts[k])) : null)),
+      mismatch ? badge('pack mismatch', 'warn') : null),
+    Array.isArray(vobj.failing_codes) && vobj.failing_codes.length ? h('p', null, 'failing codes: ', vobj.failing_codes.map((c) => [h('code', null, c), ' '])) : null,
+    kvTable(r.header)));
+
+  if (r.worst && typeof r.worst === 'object') {
+    out.push(section('Worst errors per class', rowsTable(Object.entries(r.worst).map(([cls, w]) => ({ class: cls, rel_err: w?.rel_err, path: w?.path, entry: w?.entry })), { columns: ['class', 'rel_err', 'path', 'entry'] })));
+  }
+
+  const rows = flattenParity(r);
+  const f = P.f;
+  const opt = (vals, cur) => [...new Set(vals)].filter((x) => x !== '').sort().map((v) => h('option', { value: v, selected: cur === v }, v));
+  const sel = (key, label, vals) => h('select', { onchange: (ev) => { f[key] = ev.target.value; render(); } }, h('option', { value: '' }, label), opt(vals, f[key]));
+  const shown = filterParityRows(rows, f);
+  const explainState = (row) => {
+    if (!row.explain) return null;
+    if (mismatch) return { disabled: true, why: 'ui.report_pack_mismatch' };
+    if (!S.client?.hasFeature('breakdown')) return { disabled: true, why: 'unavailable(breakdown)' };
+    return { disabled: false };
+  };
+  out.push(section(`Metrics (${shown.length} of ${rows.length})`,
+    h('div', { class: 'row filters' }, sel('verdict', 'any verdict', rows.map((x) => x.verdict)), sel('class', 'any class', rows.map((x) => x.class)),
+      sel('entry', 'any entry', rows.map((x) => x.entry)),
+      h('input', { type: 'search', placeholder: 'metric path contains…', value: f.path, onchange: (ev) => { f.path = ev.target.value; render(); } })),
+    h('table', { class: 'grid metrics' },
+      h('thead', null, h('tr', null, ['entry', 'variant', 'query', 'path', 'class', 'rust', 'oracle', 'abs_err', 'rel_err', 'verdict', 'divergence_id', 'explain'].map((c) => h('th', null, c)))),
+      h('tbody', null, shown.map((row) => {
+        const ex = explainState(row);
+        return h('tr', { class: `v-${row.verdict}` },
+          h('td', null, row.entry), h('td', null, row.variant), h('td', null, h('code', null, row.query)), h('td', null, h('code', null, row.path)),
+          h('td', null, row.class), h('td', { class: 'num' }, exactNum(row.rust)), h('td', { class: 'num' }, exactNum(row.oracle)),
+          h('td', { class: 'num' }, exactNum(row.abs_err)), h('td', { class: 'num' }, exactNum(row.rel_err)),
+          h('td', null, badge(row.verdict, row.verdict === 'pass' ? 'ok' : row.verdict === 'divergence' ? 'warn' : 'bad')),
+          h('td', null, row.divergence_id), h('td', null, ex ? h('button', { disabled: ex.disabled, title: ex.why ?? 'open breakdown_tree',
+            onclick: () => explain(row) }, ex.why ?? 'Explain') : ''));
+      })))));
+
+  const lanes = Array.isArray(r.platforms) ? r.platforms : [];
+  const laneRows = lanes.filter((l) => !f.lane || l.target === f.lane);
+  out.push(section(`Platform lanes (${lanes.length})`,
+    lanes.length ? [h('div', { class: 'row filters' }, sel('lane', 'all lanes', lanes.map((l) => l.target))),
+      h('table', { class: 'grid' }, h('thead', null, h('tr', null, ['target', 'runner', 'verdict', 'output hashes', 'first_mismatch'].map((c) => h('th', null, c)))),
+        h('tbody', null, laneRows.map((l) => {
+          const hashes = Array.isArray(l.hashes) ? l.hashes.map((x) => [`${x.entry ?? ''} ${x.variant ?? ''} ${typeof x.query === 'string' ? x.query : JSON.stringify(x.query ?? '')}`.trim(), x.hash])
+            : Object.entries(l.hashes ?? l.output_hashes ?? {});
+          return h('tr', { class: l.verdict && l.verdict !== 'green' && l.verdict !== 'pass' ? 'untrusted' : null },
+            h('td', null, l.target), h('td', null, l.runner_kind ?? l.runner ?? ''),
+            h('td', null, l.verdict ? badge(l.verdict, l.verdict === 'green' || l.verdict === 'pass' ? 'ok' : 'bad') : ''),
+            h('td', null, hashes.length ? h('details', null, h('summary', null, `${hashes.length} hashes`),
+              h('table', { class: 'kv' }, h('tbody', null, hashes.map(([k, v]) => h('tr', null, h('th', null, k), h('td', null, h('code', null, v))))))) : '—'),
+            h('td', null, l.first_mismatch ? [h('code', null, l.first_mismatch.path ?? ''), l.first_mismatch.values ? kvTable(l.first_mismatch.values) : null] : '—'));
+        })))] : h('p', { class: 'muted' }, 'No platform lanes in this report.')));
+
+  const code = f.code.toLowerCase();
+  const diagEntries = (r.entries ?? []).map((e, i) => ({ ref: entryRef(e, i), rust: e.rust_diagnostics ?? [], oracle: e.oracle_diagnostics ?? [] }))
+    .filter((x) => (!f.entry || x.ref.entry === f.entry) && (x.rust.length || x.oracle.length));
+  const byCode = (list) => list.filter((d) => !code || String(d.code).toLowerCase().includes(code));
+  out.push(section('Rust vs oracle diagnostics',
+    h('div', { class: 'row filters' }, h('input', { type: 'search', placeholder: 'diagnostic code contains…', value: f.code, onchange: (ev) => { f.code = ev.target.value; render(); } })),
+    diagEntries.length ? diagEntries.map((x) => h('details', { class: 'group' }, h('summary', null, `${x.ref.entry} ${x.ref.variant} ${x.ref.query}`),
+      h('div', { class: 'split' }, h('div', null, h('h3', null, `Rust (${byCode(x.rust).length})`), diagTable(byCode(x.rust), false)),
+        h('div', null, h('h3', null, `Oracle (${byCode(x.oracle).length})`), diagTable(byCode(x.oracle), false)))))
+      : h('p', { class: 'muted' }, 'No entry diagnostics.')));
+
+  if (r.coverage && typeof r.coverage === 'object') {
+    const cov = Object.entries(r.coverage).filter(([k]) => k !== 'delta').map(([k, v]) => ({ item: k, count: coverageCount(v), delta: coverageCount(r.coverage.delta?.[k]) }));
+    out.push(section('Coverage', rowsTable(cov, { columns: ['item', 'count', 'delta'] })));
+  }
+  if (r.divergences && typeof r.divergences === 'object') {
+    const used = Array.isArray(r.divergences.used) ? r.divergences.used : [];
+    const stale = Array.isArray(r.divergences.stale) ? r.divergences.stale : [];
+    out.push(section('Divergence registry', used.length ? rowsTable(used, { columns: ['id', 'kind', 'scope'] }) : h('p', { class: 'muted' }, 'No registered divergences used.'),
+      stale.length ? h('p', null, badge(`${stale.length} stale`, 'bad'), ' ', stale.join(', ')) : null));
+  }
+  return out;
+}
+
+// @spec CAP-13#5
+async function explain(row) {
+  await guarded(`explain ${row.path}`, async () => {
+    const r = await S.client.breakdownTree(row.explain);
+    S.parity.explained = { row, result: r };
+    const tab = S.tabs[S.active];
+    if (tab && isCurrentResult(r, currentSnapshot(tab))) {
+      const bd = bdState(tab);
+      bd.choice = String(r?.stat ?? row.path);
+      bd.actor = String(r?.actor ?? 'player');
+      bd.result = r;
+      bd.tried = `${currentSnapshot(tab)}|${parseStatChoice(bd.choice, bd.actor).stat}|${parseStatChoice(bd.choice, bd.actor).actor}`;
+      const v = breakdownView(r);
+      bd.open = new Set(v?.root ? [v.root.node_id] : []);
+      S.panel = 'breakdown';
+    }
+    uiDiag('ui.explain', 'info', row.path, 'breakdown_tree loaded into the provenance breakdown panel', r);
+  });
+}
+
+// @spec CAP-13#5
+function viewAbout() {
+  const caps = S.caps ?? S.rejectedCaps;
+  const sdk = { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL, transport: S.client?.transport ?? '' };
+  const out = [section('SDK (this bundle)', kvTable(sdk))];
+  if (!caps) { out.push(section('Server', h('p', { class: 'muted' }, S.connDetail || 'Not connected.'))); return out; }
+  out.push(section(S.conn === 'incompatible' ? 'Server (rejected: incompatible)' : 'Server capabilities', kvTable({
+    version: caps.version, protocol: caps.protocol, schemas: caps.schemas, pack_hash: caps.pack_hash, tree_versions: caps.tree_versions,
+    platform: caps.platform ? `${caps.platform.os} / ${caps.platform.arch}${caps.platform.target ? ` (${caps.platform.target})` : ''}` : undefined,
+    transport: caps.transport, limits: caps.limits,
+  })));
+  const feats = [...new Set([...KNOWN_FEATURES, ...(caps.features ?? [])])];
+  out.push(section('Features', rowsTable(feats.map((f) => ({ feature: f, status: (caps.features ?? []).includes(f) ? 'enabled' : 'unavailable',
+    panels: PANELS.filter((p) => p.feature === f).map((p) => p.title).join(', ') })), { columns: ['feature', 'status', 'panels'] })));
+  out.push(section(`Methods (${(caps.methods ?? []).length})`, h('p', { class: 'methods' }, (caps.methods ?? []).map((m) => [h('code', null, m), ' ']))));
+  const st = S.selftest;
+  out.push(section('Self-test', h('div', { class: 'row' }, h('button', { disabled: S.conn !== 'ready' || !S.client?.supports('selftest'), onclick: runSelftest }, 'Run selftest'),
+    st ? [badge(`${st.passed} passed`, 'ok'), badge(`${st.failed} failed`, st.failed ? 'bad' : 'ok')] : null),
+  st ? [st.platform ? kvTable(st.platform) : null, rowsTable((st.checks ?? []).map((c) => ({ name: c.name, status: c.ok ? 'ok' : 'error', detail: c.detail }))
+    , { columns: ['name', 'status', 'detail'] })] : null));
+  return out;
+}
+
+// @spec CAP-13#6.7
+function viewUnavailable(p, st) {
+  const why = st.feature
+    ? `It is enabled when the server advertises the "${st.feature}" feature in capabilities.features.`
+    : `It is enabled when the server lists "${st.method}" in capabilities.methods.`;
+  return [h('section', { class: 'card unavailable' }, h('h2', null, p.title), h('p', null, badge(unavailableLabel(st), 'warn')),
+    h('p', null, `This panel lands with ${p.milestone ?? 'a later milestone'}. ${why}`),
+    p.blurb ? h('p', { class: 'muted' }, p.blurb) : null)];
+}
+
+// @spec CAP-13#6.7
+function viewFuture(p) {
+  return [h('section', { class: 'card' }, h('h2', null, p.title), h('p', null, badge(`feature ${p.feature} advertised`, 'ok')),
+    h('p', null, `This bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
+}
+
+// ---------------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------------
+
+/** Panels that show the active tab (kept when switching tabs). */
 
 const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export', 'heatmap', 'upgrade', 'realism', 'authoring', 'combo'];
 
@@ -5746,5 +5777,7 @@ function main() {
   render();
   connect();
 }
+
+Object.assign(UI, { makeClient, render });
 
 if (typeof document !== 'undefined' && typeof location !== 'undefined') main();
