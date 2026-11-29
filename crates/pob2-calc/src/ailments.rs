@@ -323,6 +323,10 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
     if ailment == "Ignite" && off.eflag(None, &["Condition:IgniteAggravated"]) {
         magnitude *= 2.0;
     }
+    if ailment == "Bleed" {
+        // Phase 11: chance to Aggravate Bleeding (mechanics::poe2_stats).
+        magnitude *= crate::mechanics::poe2_stats::bleed_aggravation(off, &dot_cfg);
+    }
     off.o[0].set(&format!("{ailment}MagnitudeEffect"), magnitude);
     let percent_base = off.misc(&format!("{ailment}PercentBase")) * magnitude;
     let _base_min = calc_ailment_damage(off, pc, ailment, ailment_crit, hmin, 0.0) * percent_base;

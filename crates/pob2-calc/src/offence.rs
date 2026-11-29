@@ -791,6 +791,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     projectile_count(off, &scfg);
     crate::mechanics::chains_and_area::chains(off, &scfg);
     crate::mechanics::chains_and_area::area_of_effect(off, &scfg);
+    crate::mechanics::poe2_stats::slam_aftershocks(off, &scfg);
     run_hooks(off, "preDamageFunc");
     corpse_explosion(off);
 
@@ -2868,7 +2869,9 @@ fn damage(off: &mut Off<'_, '_>) {
                     {
                         1.0
                     } else {
-                        f64::min(off.sum(ModKind::Base, &scfg, &[&format!("{t}LuckyHitsChance"), "LuckyHitsChance"]), 100.0) / 100.0
+                        let base = f64::min(off.sum(ModKind::Base, &scfg, &[&format!("{t}LuckyHitsChance"), "LuckyHitsChance"]), 100.0) / 100.0;
+                        // Phase 11: lucky spell crit damage (mechanics::poe2_stats).
+                        if pass_n == 1 { f64::min(base + crate::mechanics::poe2_stats::lucky_spell_crit_chance(off, &scfg), 1.0) } else { base }
                     };
                     let not_lucky = dmin / 2.0 + dmax / 2.0;
                     let lucky_avg = dmin / 3.0 + 2.0 * dmax / 3.0;

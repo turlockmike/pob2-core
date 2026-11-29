@@ -57,6 +57,15 @@ pub struct RemnantSources {
     pub potency_bonus: f64,
     /// True when Harmonic Remnants / Magnetic Remnants improve pickup range & cadence.
     pub enhanced_pickup: bool,
+    /// "Remnants you create have N% increased effect" (fraction; Phase 11 `RemnantEffect`).
+    #[serde(default)]
+    pub effect_inc: f64,
+    /// "N% chance to create an additional Remnant" (Phase 11 `AdditionalRemnantChance`).
+    #[serde(default)]
+    pub additional_chance: f64,
+    /// "Can Overflow maximum <Pool> up to N%" caps (Life, Mana, EnergyShield, Ward).
+    #[serde(default)]
+    pub overflow_cap_pct: [Option<f64>; 4],
 }
 
 impl RemnantSources {
@@ -284,7 +293,15 @@ impl ResourceInputs {
             boss_life_flask_reserve,
             life_flask_per_use,
             life_flask_charges_used,
-            remnants: RemnantSources::detect(doc),
+            remnants: {
+                let mut r = RemnantSources::detect(doc);
+                r.effect_inc = eval.output("RemnantEffectMod").map_or(0.0, |m| m - 1.0);
+                r.additional_chance = g("AdditionalRemnantChance");
+                for (i, pool) in crate::mechanics::poe2_stats::OVERFLOW_POOLS.iter().enumerate() {
+                    r.overflow_cap_pct[i] = eval.output(&format!("{pool}OverflowCap"));
+                }
+                r
+            },
         }
     }
 }
@@ -357,7 +374,7 @@ pub fn evaluate_resource_economy(
             }
         })
         .clamp(0.0, 1.0);
-    let potency_mult = 1.0 + inp.remnants.potency_bonus.max(0.0);
+    let potency_mult = (1.0 + inp.remnants.potency_bonus.max(0.0)) * crate::mechanics::poe2_stats::remnant_mult(1.0 + inp.remnants.effect_inc, inp.remnants.additional_chance);
 
     // 2. Verified 0.5.5 Remnant generation rates & recovery/s
     // Mana Remnants: 281 Mana (+2/qual), 2.0s crit ICD vs ele-ailment enemy, +25% on kill, 2x overflow
@@ -419,10 +436,12 @@ pub fn evaluate_resource_economy(
     let net_life = life_rec - inp.life_cost_per_sec;
 
     // Overflow starting caps
-    let mana_overflow_cap = if inp.remnants.mana_remnants { inp.mana_max * 2.0 } else { inp.mana_max };
-    let life_overflow_cap = if inp.remnants.life_remnants { inp.life_max * 1.5 } else { inp.life_max };
-    let ward_overflow_cap = if inp.remnants.remnants_of_kalguur { inp.ward_max * 2.0 } else { inp.ward_max };
-    let es_overflow_cap = if inp.remnants.meditate_es_overflow { inp.es_max * 2.0 } else { inp.es_max };
+    use crate::mechanics::poe2_stats::overflow_cap;
+    let caps = inp.remnants.overflow_cap_pct;
+    let mana_overflow_cap = overflow_cap(inp.mana_max, if inp.remnants.mana_remnants { 2.0 } else { 1.0 }, caps[1]);
+    let life_overflow_cap = overflow_cap(inp.life_max, if inp.remnants.life_remnants { 1.5 } else { 1.0 }, caps[0]);
+    let ward_overflow_cap = overflow_cap(inp.ward_max, if inp.remnants.remnants_of_kalguur { 2.0 } else { 1.0 }, caps[3]);
+    let es_overflow_cap = overflow_cap(inp.es_max, if inp.remnants.meditate_es_overflow { 2.0 } else { 1.0 }, caps[2]);
 
     // Starting Mana pool for TimeToOOM (overflow buffer if remnant surplus in pack clear)
     let start_mana = if inp.remnants.mana_remnants && scenario.kills_per_sec > 0.0 && net_mana > 0.0 {

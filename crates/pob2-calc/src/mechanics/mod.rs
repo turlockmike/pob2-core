@@ -4,6 +4,8 @@
 //!
 //! - [`chains_and_area`]: `ChainMax` / `ChainRemaining` and `AreaOfEffectRadius`;
 //! - [`conditions`]: PoE2 `Condition:` / `Multiplier:` vars no PoB2 module sets;
+//! - [`poe2_stats`]: Layer-C math for parsed PoE2 stats (recoup speed, aggravation, aftershocks,
+//!   lucky spell crits, overflow caps, Remnants, Meta energy);
 //! - [`supports`]: native stat-map entries for gem stats PoB2 has no `statMap` entry for (supports
 //!   and skills such as Shield Charge's distance bonus), consulted by
 //!   [`crate::gem::translate_stats`] through [`native_stat_mods`].
@@ -13,6 +15,7 @@
 
 pub mod chains_and_area;
 pub mod conditions;
+pub mod poe2_stats;
 pub mod supports;
 
 pub use supports::native_stat_mods;

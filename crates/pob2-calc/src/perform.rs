@@ -1790,6 +1790,7 @@ pub fn perform(env: &mut Env<'_>) {
     }
     env.skill_effects = effects;
     crate::minions::perform_defence(env);
+    crate::mechanics::poe2_stats::player_outputs(env);
 }
 
 /// `init_env` + `perform`, keeping the env: its player ModDB is the parent layer of every

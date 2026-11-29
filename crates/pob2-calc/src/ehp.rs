@@ -2008,7 +2008,9 @@ fn recoup(env: &mut Env<'_>, _res: &EhpResult) {
     let mut extra: [Option<(f64, f64)>; 3] = [None; 3];
     let survival = o(env, "EHPSurvivalTime");
     for (i, rt) in types.iter().enumerate() {
-        let time = if env.flag(&[&format!("4Second{rt}Recoup")]) || env.flag(&["4SecondRecoup"]) { 4.0 } else { 8.0 };
+        let base_time = if env.flag(&[&format!("4Second{rt}Recoup")]) || env.flag(&["4SecondRecoup"]) { 4.0 } else { 8.0 };
+        // Phase 11: "increased speed of Recoup effects" shortens the duration (mechanics::poe2_stats).
+        let time = crate::mechanics::poe2_stats::recoup_time(base_time, crate::mechanics::poe2_stats::recoup_speed_inc(env));
         let mut rec = o(env, &format!("{rt}Recoup")) / 100.0 * total;
         let ele = o(env, &format!("Elemental{rt}Recoup"));
         if ele > 0.0 && total_ele > 0.0 {

@@ -119,4 +119,45 @@ mod tests {
         assert_eq!(mods.len(), CONDITION_ALIASES.len());
         assert!(mods.iter().all(|m| m.name.starts_with("Condition:") && m.tags.len() == 1));
     }
+
+    // @spec CAP-08#6.1, CAP-03#4.2
+    #[test]
+    fn aliases_follow_the_modelled_state_and_config_sets_multipliers() {
+        use pob2_mods::{ActorCtx, ModDB, QueryConfig};
+        let mut enemy = ModDB::new();
+        for c in ["Bleeding", "Ignited", "Shocked", "ArmourFullyBroken"] {
+            enemy.add_mod(Mod::flag(&format!("Condition:{c}")));
+        }
+        let mut cx = ConfigContext::default();
+        cx.input.insert(CFG_ARCHON_BUFF.into(), pob2_model::ConfigValue::Bool(true));
+        cx.input.insert(CFG_VOLATILITY.into(), pob2_model::ConfigValue::Number(7.0));
+        cx.input.insert(CFG_UNDEAD_MINION.into(), pob2_model::ConfigValue::Number(3.0));
+        cx.input.insert("multiplierCurrentManaPercentage".into(), pob2_model::ConfigValue::Number(40.0));
+        cx.input.insert("conditionLowLife".into(), pob2_model::ConfigValue::Bool(true));
+        let mut player = ModDB::new();
+        player.add_list(alias_mods());
+        player.add_list(config_mods(&cx));
+        let off = ModDB::new();
+        let q = QueryConfig { actors: ActorCtx { enemy: Some(&enemy), player: Some(&off), ..Default::default() }, ..QueryConfig::new() };
+        for a in ["EnemyBleeding", "EnemyIsBleeding", "EnemyIgnited", "EnemyIsIgnited", "EnemyShocked", "EnemyIsShocked", "EnemyArmourFullyBroken", "ArchonBuff"] {
+            assert!(player.get_condition(a, &q), "{a}");
+        }
+        for a in ["BannerActive", "Parrying", "EnemyParried", "InvocationSpell"] {
+            assert!(!player.get_condition(a, &q), "{a} is off by default");
+        }
+        player.add_mod(Mod::flag("Condition:BannerPlanted"));
+        player.add_mod(Mod::flag("Condition:ParryActive"));
+        player.add_mod(Mod::flag("Condition:ParriedRecently"));
+        for a in ["BannerActive", "Parrying", "EnemyParried"] {
+            assert!(player.get_condition(a, &q), "{a}");
+        }
+        assert_eq!(player.get_multiplier("MissingManaPercent", &q), 60.0);
+        assert_eq!(player.get_multiplier("MissingUnreservedLifePercent", &q), 65.0);
+        assert_eq!(player.get_multiplier("Volatility", &q), 7.0);
+        assert_eq!(player.get_multiplier("UndeadMinion", &q), 3.0);
+        // Without the enemy state nothing fires.
+        let calm = ModDB::new();
+        let q2 = QueryConfig { actors: ActorCtx { enemy: Some(&calm), player: Some(&off), ..Default::default() }, ..QueryConfig::new() };
+        assert!(!player.get_condition("EnemyIsShocked", &q2));
+    }
 }
