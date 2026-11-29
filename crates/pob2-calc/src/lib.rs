@@ -46,6 +46,7 @@ pub mod item;
 pub mod minions;
 pub mod modjson;
 pub mod offence;
+pub mod optimize;
 pub mod overlay;
 pub mod perform;
 pub mod phase1;
@@ -70,6 +71,7 @@ pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, En
 pub use fulldps::{evaluate_full_dps, BestAilment, FullDpsOptions, FullDpsResult, FullDpsSelection, SkillDpsRow};
 pub use phase2::{evaluate_build_phase2, MainSkillSummary, Phase2Evaluation, Phase2Options};
 pub use combo::{combo_whatif, evaluate_combo, parse_apl, AplAction, AplRule, ComboOptions, ComboResult, ComboWhatif};
+pub use optimize::{optimize_links, optimize_respec, LinkCandidate, LinkOptions, LinkResult, RespecNode, RespecOptions, RespecResult};
 pub use overlay::{overlay_doc, overlay_full_dps, whatif, Engine, OverlayEdit, RedFlag, Scorecard, ScorecardEntry, ScorecardMetric, StatSelector, WhatifOptions, WhatifResult};
 pub use sweep::{compute_heatmap_scale, node_power, power_report, select_candidates, upgrade_sweep, CandidateSet, HeatmapScale, SweepControl, SweepResult, SweepRow, SweepSpec, UpgradeResult, UpgradeRow};
 pub use snapshot::{evaluate_build_phase2_edited, evaluate_full_dps_edited, BaseSnapshot, FastEvalResult, TreeEdit};

@@ -709,7 +709,7 @@ pub fn slug(name: &str) -> String {
 
 /// The catalog gem and granted effect of a socketed gem.
 // @spec CAP-08#6.10, CAP-06#4.1
-fn gem_effect<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance) -> (Option<&'c GemData>, Option<&'c GrantedEffect>) {
+pub(crate) fn gem_effect<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance) -> (Option<&'c GemData>, Option<&'c GrantedEffect>) {
     let gem = g.resolved_gem.as_deref().and_then(|k| cat.gem(k)).or_else(|| g.gem_id.as_deref().and_then(|k| cat.gem_by_game_id(k))).or_else(|| cat.gem_for_display_name(&g.name_spec));
     let eff = g.skill_id.as_deref().and_then(|id| cat.effect(id)).or_else(|| gem.and_then(|x| cat.effect(&x.granted_effect_id)));
     (gem, eff)
@@ -1353,7 +1353,7 @@ pub fn default_apl(skills: &[ComboSkill], states: &[ComboState]) -> Vec<AplRule>
     for st in prod {
         let Some(sk) = skills.iter().find(|s| s.group == st.group && s.index == st.index) else { continue };
         let lead = sk.action_time + st.delay;
-        rules.push(AplRule { action: AplAction::Cast(sk.name.clone()), cond: Some(format!("{}.remaining < {}", st.id, fmt_num(lead.max(0.0)))), gain: BTreeMap::new(), spend: BTreeMap::new() });
+        rules.push(AplRule { action: AplAction::Cast(sk.name.clone()), cond: Some(format!("{}.remaining <= {}", st.id, fmt_num(lead.max(0.0)))), gain: BTreeMap::new(), spend: BTreeMap::new() });
     }
     let mut pay: Vec<&ComboSkill> = skills.iter().filter(|s| !s.persistent && s.state.is_none() && s.damage_per_use > 0.0).collect();
     pay.sort_by(|a, b| {
@@ -1697,7 +1697,8 @@ fn run_timeline(opts: &ComboOptions, skills: &[ComboSkill], states: &[ComboState
                             let applies = end + st.delay;
                             let expires = applies + st.duration;
                             let (a, e) = walk.windows[si];
-                            walk.windows[si] = if walk.state_active(si, applies) || (a <= applies && e >= applies) { (a, e.max(expires)) } else { (applies, expires) };
+                            // Refreshing before (or within the threshold step of) expiry keeps it up continuously.
+                            walk.windows[si] = if a <= applies && e >= applies - 10.0 * THRESHOLD_S { (a, e.max(expires)) } else { (applies, expires) };
                         }
                     }
                     let raw = &raws[k];
@@ -1737,16 +1738,20 @@ fn run_timeline(opts: &ComboOptions, skills: &[ComboSkill], states: &[ComboState
                 consider(e);
                 for r in rules {
                     for c in &r.consts {
-                        consider(e - c + THRESHOLD_S);
-                        consider(a - c + THRESHOLD_S);
+                        for x in [e - c, a - c] {
+                            consider(x);
+                            consider(x + THRESHOLD_S);
+                        }
                     }
                 }
             }
             for r in rules {
                 for c in &r.consts {
+                    consider(*c);
                     consider(*c + THRESHOLD_S);
                     for u in &walk.uses {
                         for x in u {
+                            consider(x - c);
                             consider(x - c + THRESHOLD_S);
                         }
                     }
@@ -1885,7 +1890,7 @@ mod tests {
     fn timeline_refreshes_states_and_weighs_attribution() {
         // One producer (4 s state, 1 s cast, 3 s cooldown) and a constant 100 / 300 DPS actor.
         let skills = vec![ComboSkill { group: 1, index: 1, name: "Bomb".into(), slug: "bomb".into(), action_time: 1.0, cooldown: 3.0, uses: 1, state: Some("exposure".into()), ..Default::default() }];
-        let states = vec![ComboState { id: "exposure".into(), kind: "exposure".into(), group: 1, index: 1, producer: "Bomb".into(), duration: 4.0, bit: Some(0), ..Default::default() }];
+        let states = vec![ComboState { id: "exposure".into(), kind: "exposure".into(), group: 1, index: 1, producer: "Bomb".into(), duration: 4.0, bit: Some(0), enabled_dps_static: 200.0, ..Default::default() }];
         let raws: Vec<Raw> = skills.iter().map(|s| Raw { skill: s.clone(), main_of_group: true, cat_cast_time: 1.0, cat_uses: 1.0, state_kind: Some("exposure".into()), detonation: 0.0, secondary_duration: 0.0, base_duration: 4.0, curse_delay: 0.0, counters_gain: BTreeMap::new(), counters_spend: BTreeMap::new() }).collect();
         let cont = |m: u64| if m & 1 != 0 { 300.0 } else { 100.0 };
         let opts = ComboOptions { window: 10.0, ..Default::default() };
