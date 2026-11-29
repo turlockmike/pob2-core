@@ -262,6 +262,7 @@ name = "pob2-sdk"
 version = "0.1.0"
 dependencies = [
  "pob2-data",
+ "pob2-encyclopedia",
  "pob2-model",
  "pob2-mods",
  "pob2-tree",

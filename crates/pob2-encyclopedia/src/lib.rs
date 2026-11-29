@@ -101,6 +101,29 @@ pub struct EncyclopediaEntry {
     pub engine_stats: Vec<String>,
     pub aliases: Vec<String>,
     pub sources: Vec<String>,
+    /// Known false claims about this mechanic (PoE1 rules, outdated PoE2 guides) that
+    /// [`Encyclopedia::check_poe1_traps`] recognises in free text.
+    #[serde(default)]
+    pub traps: Vec<TrapClaim>,
+}
+
+/// A false statement the trap checker recognises in free text, with the verified correction.
+///
+/// `match_all` is an AND of groups; each group is an OR of `|`-separated phrases. Phrase words of
+/// 1-3 characters must equal a text word; longer ones match a word prefix (`bypass` matches
+/// `bypasses`). A phrase matches consecutive text words. Any `unless` phrase vetoes the claim, and
+/// so does a negation in the text (`not`, `never`, `no`, `can't`, `unlike`, ...): a sentence that
+/// denies the claim is the correct answer, not a trap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrapClaim {
+    /// The false statement as agents tend to write it.
+    pub claim: String,
+    pub match_all: Vec<String>,
+    #[serde(default)]
+    pub unless: Vec<String>,
+    /// The verified PoE2 rule that replaces the claim.
+    pub correction: String,
 }
 
 /// The on-disk catalog shape.
@@ -139,7 +162,20 @@ pub struct SearchHit<'a> {
     pub match_kind: MatchKind,
 }
 
-/// Anti-hallucination warning for a term that is PoE1-only or works differently in PoE2.
+/// How a [`TrapWarning`] was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrapMatch {
+    /// The text states a known false claim ([`TrapClaim`]).
+    Claim,
+    /// The whole text names a PoE1-only or redesigned mechanic.
+    Name,
+    /// The text mentions a PoE1-only mechanic by name.
+    Poe1Term,
+}
+
+/// Anti-hallucination warning: the text relies on a PoE1-only mechanic, a redesigned mechanic, or
+/// a known false claim. `correction` is the verified PoE2 rule; `citations` are patch-stamped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TrapWarning {
     pub term: String,
@@ -147,7 +183,15 @@ pub struct TrapWarning {
     pub title: String,
     pub status: Status,
     pub patch: String,
+    pub matched: TrapMatch,
+    /// The recognised false claim (`matched == claim`).
+    pub claim: Option<String>,
+    pub correction: String,
     pub message: String,
+    /// `pob2-calc` stat keys of the mechanic, to check the claim against a build.
+    pub engine_stats: Vec<String>,
+    /// `"[PoE2 <patch>] <source>"` for every source of the entry.
+    pub citations: Vec<String>,
 }
 
 /// Catalog load/validation error.
@@ -177,6 +221,74 @@ struct Indexed {
     names: Vec<String>,
     name_words: BTreeSet<String>,
     text: String,
+    claims: Vec<CompiledClaim>,
+}
+
+/// Normalized words of one phrase.
+type Phrase = Vec<String>;
+
+/// A [`TrapClaim`] with its phrases normalized into words.
+#[derive(Debug, Clone)]
+struct CompiledClaim {
+    groups: Vec<Vec<Phrase>>,
+    unless: Vec<Phrase>,
+}
+
+/// Words that turn a sentence into a denial of a claim (`can't` normalizes to `can t`).
+const NEGATIONS: [&str; 17] =
+    ["not", "never", "no", "nor", "cannot", "doesn", "don", "isn", "aren", "won", "didn", "wasn", "shouldn", "unlike", "instead", "myth", "false"];
+
+/// Split `|`-separated phrases into normalized words; `Err` on an empty phrase.
+// @spec CAP-11#5
+fn phrases(group: &str) -> Result<Vec<Phrase>, String> {
+    group
+        .split('|')
+        .map(|p| {
+            let n = normalize(p);
+            if n.is_empty() {
+                Err(format!("empty phrase in `{group}`"))
+            } else {
+                Ok(n.split(' ').map(str::to_string).collect())
+            }
+        })
+        .collect()
+}
+
+/// Phrase word `p` matches text word `w`: equal for 1-3 chars, else a prefix.
+// @spec CAP-11#5
+fn word_matches(w: &str, p: &str) -> bool {
+    if p.chars().count() <= 3 {
+        w == p
+    } else {
+        w.starts_with(p)
+    }
+}
+
+/// `phrase` occurs as consecutive words of `words`.
+// @spec CAP-11#5
+fn phrase_in(words: &[&str], phrase: &[String]) -> bool {
+    !phrase.is_empty() && words.windows(phrase.len()).any(|win| win.iter().zip(phrase).all(|(w, p)| word_matches(w, p)))
+}
+
+/// Normalized entry name `name` occurs as consecutive, exactly equal words of `words`.
+// @spec CAP-11#5
+fn name_in(words: &[&str], name: &str) -> bool {
+    let n: Vec<&str> = name.split(' ').collect();
+    words.windows(n.len()).any(|win| win == n.as_slice())
+}
+
+/// A name specific enough to flag inside free text: two or more words, or one word of 8+ chars
+/// (`dodge`, `bench`, `oak` are ordinary PoE2 words; `spell dodge`, `masteries` are not).
+// @spec CAP-11#5
+fn distinctive(name: &str) -> bool {
+    name.contains(' ') || name.chars().count() >= 8
+}
+
+/// The text denies something (see [`NEGATIONS`]).
+// @spec CAP-11#5
+fn negated(words: &[&str]) -> bool {
+    words.iter().any(|w| NEGATIONS.contains(w))
+        || words.windows(2).any(|p| p[1] == "t" && matches!(p[0], "can" | "couldn" | "wouldn" | "haven" | "hasn"))
 }
 
 /// The loaded, validated, indexed encyclopedia.
@@ -242,7 +354,20 @@ impl Encyclopedia {
             text.extend(e.poe2_formula.clone());
             text.extend(e.poe1_difference.clone());
             text.extend(e.engine_stats.iter().cloned());
-            indexed.push(Indexed { names, name_words, text: normalize(&text.join(" ")) });
+            let mut claims = Vec::with_capacity(e.traps.len());
+            for t in &e.traps {
+                let bad = |m: String| Error(format!("entry `{}` trap `{}`: {m}", e.id, t.claim));
+                if t.claim.trim().is_empty() || t.correction.trim().is_empty() {
+                    return Err(bad("empty claim or correction".into()));
+                }
+                if t.match_all.is_empty() {
+                    return Err(bad("empty match_all".into()));
+                }
+                let groups = t.match_all.iter().map(|g| phrases(g)).collect::<Result<Vec<_>, _>>().map_err(bad)?;
+                let unless = t.unless.iter().map(|g| phrases(g)).collect::<Result<Vec<_>, _>>().map_err(bad)?.into_iter().flatten().collect();
+                claims.push(CompiledClaim { groups, unless });
+            }
+            indexed.push(Indexed { names, name_words, text: normalize(&text.join(" ")), claims });
         }
         Ok(Encyclopedia { catalog, indexed, by_name })
     }
@@ -325,29 +450,97 @@ impl Encyclopedia {
         })
     }
 
-    /// Anti-hallucination check: `Some(warning)` when `term` names a PoE1-only mechanic or one
-    /// that PoE2 redesigned; `None` for live/unknown terms.
+    /// Anti-hallucination check of a term: the first of [`Encyclopedia::check_poe1_traps`];
+    /// `None` for live/unknown terms and correct statements.
     // @spec CAP-11#5
     pub fn check_poe1_trap(&self, term: &str) -> Option<TrapWarning> {
-        let e = self.resolve(term)?;
-        let message = match e.status {
-            Status::PoE1Only => format!(
-                "PoE1-ONLY: `{term}` ({}) does not exist in PoE2 {}. {}{}",
-                e.title,
-                e.patch,
-                e.summary,
-                e.poe1_difference.as_ref().map(|d| format!(" (PoE1: {d})")).unwrap_or_default()
-            ),
-            Status::Redesigned => format!(
-                "REDESIGNED: `{term}` ({}) works differently in PoE2 {}. {}{}",
-                e.title,
-                e.patch,
-                e.summary,
-                e.poe1_difference.as_ref().map(|d| format!(" Do not use PoE1 rules: {d}")).unwrap_or_default()
-            ),
-            _ => return None,
+        self.check_poe1_traps(term).into_iter().next()
+    }
+
+    /// Anti-hallucination check of a term or free-text statement. One warning per entry, sorted by
+    /// how it matched (claim, name, PoE1 term) then `id`:
+    /// - `claim`: the text states a known false claim ([`TrapClaim`]) and does not deny it;
+    /// - `name`: the whole text names a PoE1-only or redesigned mechanic;
+    /// - `poe1_term`: the text mentions a PoE1-only mechanic by name (not in a denial).
+    // @spec CAP-11#5
+    pub fn check_poe1_traps(&self, text: &str) -> Vec<TrapWarning> {
+        let norm = normalize(text);
+        let words: Vec<&str> = norm.split(' ').filter(|w| !w.is_empty()).collect();
+        let mut found: BTreeMap<usize, (TrapMatch, Option<usize>)> = BTreeMap::new();
+        let mut put = |i: usize, m: TrapMatch, claim: Option<usize>| {
+            let slot = found.entry(i).or_insert((m, claim));
+            if m < slot.0 {
+                *slot = (m, claim);
+            }
         };
-        Some(TrapWarning { term: term.to_string(), id: e.id.clone(), title: e.title.clone(), status: e.status, patch: e.patch.clone(), message })
+        if let Some(e) = self.resolve(text).filter(|e| matches!(e.status, Status::PoE1Only | Status::Redesigned)) {
+            put(self.by_name[&normalize(&e.id)], TrapMatch::Name, None);
+        }
+        if !negated(&words) {
+            for (i, ix) in self.indexed.iter().enumerate() {
+                let hit = ix.claims.iter().position(|c| {
+                    c.groups.iter().all(|g| g.iter().any(|p| phrase_in(&words, p))) && !c.unless.iter().any(|p| phrase_in(&words, p))
+                });
+                if let Some(k) = hit {
+                    put(i, TrapMatch::Claim, Some(k));
+                }
+                if self.catalog.entries[i].status == Status::PoE1Only && ix.names.iter().any(|n| distinctive(n) && name_in(&words, n)) {
+                    put(i, TrapMatch::Poe1Term, None);
+                }
+            }
+        }
+        let mut out: Vec<TrapWarning> = found.into_iter().map(|(i, (m, k))| self.warning(text, &self.catalog.entries[i], m, k)).collect();
+        out.sort_by(|a, b| a.matched.cmp(&b.matched).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+
+    /// The warning for entry `e` matched by `m` (claim index `k`).
+    // @spec CAP-11#5
+    fn warning(&self, term: &str, e: &EncyclopediaEntry, m: TrapMatch, k: Option<usize>) -> TrapWarning {
+        let claim = k.map(|k| &e.traps[k]);
+        let summary = match &e.poe2_formula {
+            Some(f) => format!("{} Formula: {f}", e.summary),
+            None => e.summary.clone(),
+        };
+        let (correction, message) = match (m, claim) {
+            (TrapMatch::Claim, Some(c)) => {
+                (c.correction.clone(), format!("WRONG FOR PoE2 {}: \"{}\" ({}). Correct: {}", e.patch, c.claim, e.title, c.correction))
+            }
+            _ if e.status == Status::PoE1Only => (
+                summary,
+                format!(
+                    "PoE1-ONLY: `{}` ({}) does not exist in PoE2 {}. {}{}",
+                    if m == TrapMatch::Name { term } else { e.title.as_str() },
+                    e.title,
+                    e.patch,
+                    e.summary,
+                    e.poe1_difference.as_ref().map(|d| format!(" (PoE1: {d})")).unwrap_or_default()
+                ),
+            ),
+            _ => (
+                summary,
+                format!(
+                    "REDESIGNED: `{term}` ({}) works differently in PoE2 {}. {}{}",
+                    e.title,
+                    e.patch,
+                    e.summary,
+                    e.poe1_difference.as_ref().map(|d| format!(" Do not use PoE1 rules: {d}")).unwrap_or_default()
+                ),
+            ),
+        };
+        TrapWarning {
+            term: term.to_string(),
+            id: e.id.clone(),
+            title: e.title.clone(),
+            status: e.status,
+            patch: e.patch.clone(),
+            matched: m,
+            claim: claim.map(|c| c.claim.clone()),
+            correction,
+            message,
+            engine_stats: e.engine_stats.clone(),
+            citations: e.sources.iter().map(|s| format!("[PoE2 {}] {s}", e.patch)).collect(),
+        }
     }
 
     /// Every PoE1-only and redesigned entry, sorted by `id`.
@@ -571,5 +764,125 @@ mod tests {
         }
         let per = t.elapsed() / n;
         assert!(per.as_micros() < 1000, "query round took {per:?}");
+    }
+
+    /// The agent-eval trap corpus: (false statement an agent might write, entry id that must
+    /// catch it, a word the correction must contain, an engine stat key it must link).
+    const TRAP_CORPUS: &[(&str, &str, &str, Option<&str>)] = &[
+        ("Chaos bypasses ES", "chaos-vs-es", "double", Some("EnergyShield")),
+        ("chaos damage bypasses energy shield, so stack life", "chaos-vs-es", "2x", Some("EnergyShield")),
+        ("Spell Block cap is 75%", "spell-block", "50%", Some("SpellBlockChanceMax")),
+        ("Get spell block to the 75% max", "spell-block", "Turtle Charm", Some("SpellBlockChance")),
+        ("Acrobatics dodges spells", "acrobatics", "every hit", Some("EvadeChance")),
+        ("Grim Feast gives ES remnants", "grim-feast", "Minion Revival", Some("Spirit")),
+        ("Use Grim Feast for energy shield overflow", "grim-feast", "Meditate", Some("Spirit")),
+        ("Ward breaks on hit", "runic-ward", "never breaks", Some("Ward")),
+        ("Runic Ward regen gets interrupted when you take a hit", "runic-ward", "never interrupted", Some("Ward")),
+        ("Impale stores 10% of the hit for 5 hits", "impale", "30%", Some("ImpaleStacksMax")),
+        ("Old 10% Impale", "impale", "60 stacks", Some("ImpaleDPS")),
+        ("Energy shield keeps recharging while you take hits", "es-recharge", "4 s", Some("EnergyShieldRechargeDelay")),
+        ("Ignite chance is a flat per-hit chance", "flammability", "cumulative", Some("IgniteDPS")),
+        ("Light stun needs 10% chance like in PoE1", "stun", "15%", Some("StunThreshold")),
+        ("Stack evasion to evade the red-flash slam", "red-flash-slams", "unevadable", Some("PhysicalMaximumHitTaken")),
+        ("You can block boss slams with a shield", "red-flash-slams", "unblockable", Some("BlockChance")),
+        ("Remnants of Kalguur restore life", "remnants-of-kalguur", "Runic Ward", Some("Ward")),
+        ("Mana Remnants drop on every crit", "mana-remnants", "2 s", Some("Mana")),
+        ("Life Remnants is a support gem any class can use", "life-remnants", "Blood Mage", Some("Life")),
+        ("Meditate stops at max ES", "meditate", "overflow", Some("EnergyShield")),
+    ];
+
+    // @spec CAP-11#5, CAP-12#8
+    #[test]
+    fn agent_eval_common_poe1_traps_are_caught_and_corrected() {
+        let enc = Encyclopedia::builtin();
+        for &(text, id, fix, stat) in TRAP_CORPUS {
+            let all = enc.check_poe1_traps(text);
+            let w = all.iter().find(|w| w.id == id).unwrap_or_else(|| panic!("{text:?}: no `{id}` warning in {all:?}"));
+            assert_eq!(all[0].id, id, "{text:?}: `{id}` must rank first: {all:?}");
+            assert_eq!(w.matched, TrapMatch::Claim, "{text:?}");
+            assert!(w.claim.is_some(), "{text:?}");
+            assert!(w.correction.contains(fix), "{text:?}: correction {:?} lacks {fix:?}", w.correction);
+            assert!(w.message.starts_with("WRONG FOR PoE2 0.5.5"), "{}", w.message);
+            assert_eq!(w.patch, "0.5.5");
+            assert!(!w.citations.is_empty() && w.citations.iter().all(|c| c.starts_with("[PoE2 0.5.5] ")), "{text:?}: {:?}", w.citations);
+            if let Some(stat) = stat {
+                assert!(w.engine_stats.iter().any(|s| s == stat), "{text:?}: {stat} not in {:?}", w.engine_stats);
+            }
+        }
+    }
+
+    /// Refusal accuracy: correct PoE2 statements (including denials of the traps) and ordinary
+    /// PoE2 vocabulary raise no warning.
+    // @spec CAP-11#5, CAP-12#8
+    #[test]
+    fn agent_eval_correct_statements_raise_no_warning() {
+        let enc = Encyclopedia::builtin();
+        for text in [
+            "Chaos damage removes energy shield at double rate",
+            "Chaos does not bypass ES in PoE2",
+            "Poison bypasses energy shield and hits life directly",
+            "Runic Ward never breaks on hit",
+            "Ward regenerates 5% per second and is never interrupted",
+            "Block chance is capped at 50%, 75% with Turtle Charm",
+            "Grim Feast stores minion life for Grim Resurrection",
+            "Grim Feast doesn't give energy shield",
+            "Impale stores 30% per stack up to 60 stacks",
+            "Energy shield recharge restarts after every hit",
+            "Flammability accumulates over 8 seconds",
+            "Light stun has a 15% minimum chance",
+            "Red-flash slams can't be evaded or blocked",
+            "Use dodge roll to avoid the slam",
+            "Remnants of Kalguur restore Runic Ward",
+            "Mana Remnants have a 2 s cooldown against bosses",
+            "Deflect turns part of a hit into reduced damage",
+            "Spirit reserves auras",
+            "Hit the bench in your hideout",
+        ] {
+            assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
+        }
+    }
+
+    // @spec CAP-11#5
+    #[test]
+    fn poe1_terms_inside_free_text_are_flagged() {
+        let enc = Encyclopedia::builtin();
+        let w = enc.check_poe1_traps("Should I allocate cluster jewels and spell suppression on my Witch?");
+        let ids: Vec<&str> = w.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["cluster-jewels", "spell-suppression"]);
+        assert!(w.iter().all(|w| w.matched == TrapMatch::Poe1Term && w.message.starts_with("PoE1-ONLY")));
+        // A whole-term name still matches by name, and a redesigned term is not flagged inside prose.
+        assert_eq!(enc.check_poe1_trap("Grim Feast").unwrap().matched, TrapMatch::Name);
+        assert!(enc.check_poe1_traps("my block chance is 40%").is_empty());
+        // Deterministic: same text, same warnings.
+        assert_eq!(enc.check_poe1_traps("Chaos bypasses ES"), Encyclopedia::from_json(BUILTIN_JSON).unwrap().check_poe1_traps("Chaos bypasses ES"));
+    }
+
+    // @spec CAP-01#4
+    #[test]
+    fn audit_sync_entries_are_present() {
+        let enc = Encyclopedia::builtin();
+        for id in ["grim-feast", "mana-remnants", "life-remnants", "remnants-of-kalguur", "meditate", "red-flash-slams"] {
+            let e = enc.lookup(id).unwrap_or_else(|| panic!("{id}"));
+            assert!(!e.traps.is_empty(), "{id} has no trap claims");
+            assert!(e.sources.iter().any(|s| s.contains("POE2-BEYOND-POB-AUDIT")), "{id} not cited to the audit");
+        }
+        assert_eq!(enc.lookup("Grim Resurrection").unwrap().id, "grim-feast");
+        assert!(enc.lookup("stun").unwrap().poe2_formula.as_deref().unwrap().contains("15%"));
+        assert!(enc.lookup("ratio").is_none());
+        assert!(enc.lookup("flammability").unwrap().summary.contains("8 s"));
+        assert!(enc.lookup("es recharge interruption").unwrap().summary.contains("4 s"));
+        assert!(enc.lookup("runic ward").unwrap().summary.contains("never interrupt"));
+    }
+
+    // @spec CAP-01#4
+    #[test]
+    fn validation_rejects_bad_trap_claims() {
+        let base: Catalog = serde_json::from_str(BUILTIN_JSON).unwrap();
+        let mut c = base.clone();
+        c.entries[0].traps.push(TrapClaim { claim: "x".into(), match_all: vec![], unless: vec![], correction: "y".into() });
+        assert!(Encyclopedia::from_catalog(c).unwrap_err().0.contains("empty match_all"));
+        let mut c = base;
+        c.entries[0].traps.push(TrapClaim { claim: "x".into(), match_all: vec!["a||b".into()], unless: vec![], correction: "y".into() });
+        assert!(Encyclopedia::from_catalog(c).unwrap_err().0.contains("empty phrase"));
     }
 }

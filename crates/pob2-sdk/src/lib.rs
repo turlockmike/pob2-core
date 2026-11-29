@@ -15,6 +15,7 @@
 //! - [`phase4`]: `summary.minion` keys (minion / spectre actor) beside `infernalLegionIgniteDPS`.
 //! - [`phase5`]: EHP / max-hit / Full DPS keys, `set_fulldps`, `allocate`, `breakdown(_tree)`, `export`, edit sessions.
 //! - [`phase6`]: `whatif`, `hover_delta`, `nodepower`, `heatmap`, `upgrade`, `search`, `subscribe`, Scorecard and Red Flags.
+//! - [`phase9`]: `encyclopedia` (offline PoE2 mechanics lookup and PoE1-trap checks, pack-free).
 //! - [`parity`]: typed `pob2-parity/1` reports and the validator the TS SDK mirrors.
 //! - [`schema`]: JSON Schema generation.
 
@@ -27,6 +28,7 @@ pub mod phase3;
 pub mod phase4;
 pub mod phase5;
 pub mod phase6;
+pub mod phase9;
 pub mod protocol;
 pub mod results;
 pub mod schema;
@@ -39,6 +41,7 @@ pub use phase3::*;
 pub use phase4::*;
 pub use phase5::*;
 pub use phase6::*;
+pub use phase9::*;
 pub use protocol::*;
 pub use results::*;
 pub use schema::{generate_schema, schema_names};

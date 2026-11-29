@@ -5,20 +5,22 @@
 #
 # Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
 # skip), so CI selects the pack-free set instead of running the whole workspace:
-#   * every crate's unit tests and binaries (--lib --bins), except the 4 pob2-cli unit tests
+#   * every crate's unit tests and binaries (--lib --bins), except the pob2-cli / pob2-wasm unit tests
 #     below that open the pack;
 #   * the integration test targets that use no pack (pob2-mods moddb, pob2-sdk parity_report
-#     and phase3_compat).
+#     and phase3_compat, pob2-cli encyclopedia) and the pob2-encyclopedia doctest.
 # Verified 2026-11-28 by moving packs/ aside: this set passes and every other test target
 # fails on pack.not_found. Once CI can build a pack, run `cargo test --workspace` instead.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 PACK_UNIT_TESTS=(
+  engine::tests::encyclopedia_rpc_matches_the_sdk_handler
   engine::tests::framing_ignores_blank_lines_and_rejects_bad_input
   engine::tests::in_process_call_uses_the_transport_dispatch
   engine::tests::phase2_set_main_evaluate_and_config_methods
   sessions::tests::edits_mutate_a_cloned_build_doc
+  tests::wasm_encyclopedia_is_byte_identical_to_native
   tests::wasm_engine_full_phase6_surface
   tests::c_abi_roundtrip_and_batch
 )
@@ -29,3 +31,7 @@ cargo test --workspace --release --locked --lib --bins -- "${skips[@]}"
 cargo test --release --locked -p pob2-model --test clipboard
 cargo test --release --locked -p pob2-mods --test moddb
 cargo test --release --locked -p pob2-sdk --test parity_report --test phase3_compat --test phase5_compat --test phase6_compat
+# Phase 9 encyclopedia: pack-free by design (embedded catalog), incl. its doctest, and the
+# `pob2 encyclopedia` CLI agent-eval run from an empty directory.
+cargo test --release --locked -p pob2-encyclopedia
+cargo test --release --locked -p pob2-cli --test encyclopedia

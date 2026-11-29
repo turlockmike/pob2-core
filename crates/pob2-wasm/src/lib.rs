@@ -224,6 +224,32 @@ mod tests {
         read_result_json()
     }
 
+    /// Phase 9: the WASM engine advertises `encyclopedia` and its results are byte-identical to
+    /// the shared SDK handler the native server calls (`pob2-cli`
+    /// `engine::tests::encyclopedia_rpc_matches_the_sdk_handler` checks the native side).
+    // @spec CAP-11#7.2, CAP-11#5.4
+    #[test]
+    fn wasm_encyclopedia_is_byte_identical_to_native() {
+        let (pack, parser, config, _) = load_assets();
+        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let caps = eng.call("capabilities", json!({})).unwrap();
+        assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "encyclopedia"));
+        for params in [
+            json!({ "query": "energy shield", "limit": 5 }),
+            json!({ "topic": "Runic Ward" }),
+            json!({ "check_trap": "Acrobatics dodges spells" }),
+            json!({ "check_trap": "Spell Block cap" }),
+            json!({ "status": "1.0" }),
+        ] {
+            let got = serde_json::to_string(&eng.call("encyclopedia", params.clone()).unwrap()).unwrap();
+            let p: pob2_sdk::EncyclopediaParams = serde_json::from_value(params.clone()).unwrap();
+            assert_eq!(got, serde_json::to_value(pob2_sdk::encyclopedia(&p).unwrap()).unwrap().to_string(), "{params}");
+        }
+        assert_eq!(eng.call("encyclopedia", json!({ "querry": "x" })).unwrap_err().code, ErrorCode::BadArgs);
+        let v = eng.handle_value(json!({ "id": 1, "method": "encyclopedia", "params": { "check_trap": "Ward breaks on hit" } }));
+        assert_eq!(v["result"]["traps"][0]["id"], "runic-ward");
+    }
+
     // @spec CAP-11#5.4, CAP-11#5.2, CAP-11#5.3, CAP-11#6.4, CAP-11#7.2, CAP-11#8, CAP-11#9, CAP-11#10.1, CAP-11#11
     #[test]
     fn wasm_engine_full_phase6_surface() {

@@ -111,7 +111,7 @@ All three expose the same method names, params and result types as the server (�
 | `schema [TYPE]` | new | JSON Schema of every request, result and notification type; the SDK code-generation source |
 | `pack list\|which` | new | discovered packs with path, hash, tree versions; `which` prints the pack that would be chosen and why (§10.3) |
 | `ui` | new | launches the CAP-13 Reference & Testing UI (contract in CAP-13) |
-| `encyclopedia QUERY` | new | Phase 9: offline, patch-versioned PoE2 Mechanics Encyclopedia lookup (`pob2 encyclopedia <query\|topic>`), PoE1-vs-PoE2 status, exact formulas & linked engine stat keys |
+| `encyclopedia QUERY` | new | Phase 9: offline, patch-versioned PoE2 Mechanics Encyclopedia lookup (`pob2 encyclopedia <query>`, `--topic ID`, `--check-trap TEXT`, `--status live\|redesigned\|1.0\|poe1-only`, `--category C`, `--limit N`, `--json`), PoE1-vs-PoE2 status, exact formulas & linked engine stat keys. Pack-free (catalog embedded in the binary); `--json` prints the `encyclopedia` RPC result; exit 3 when `--check-trap` finds a PoE1 rule or known false claim |
 | `--selftest` | yes | §11 |
 | `--version` | new | `{version, schema, protocol, target, pack_hash?}` |
 

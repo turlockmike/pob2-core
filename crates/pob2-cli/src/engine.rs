@@ -612,6 +612,10 @@ impl Engine {
                 let p: HoverDeltaParams = req.params_as()?;
                 to_value(&self.hover_delta(&p, &ctx.token)?)
             }
+            "encyclopedia" => {
+                let p: EncyclopediaParams = req.params_as()?;
+                to_value(&encyclopedia(&p)?)
+            }
             "search" => {
                 let p: SearchParams = req.params_as()?;
                 to_value(&self.search(&p)?)
@@ -663,7 +667,7 @@ impl Engine {
                 caps.features.push((*f).to_owned());
             }
         }
-        for m in PHASE5_METHODS.iter().chain(SERVED_PHASE6_METHODS.iter()).chain(EXTRA_METHODS.iter()) {
+        for m in PHASE5_METHODS.iter().chain(SERVED_PHASE6_METHODS.iter()).chain(EXTRA_METHODS.iter()).chain(PHASE9_METHODS.iter()) {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
             }
@@ -1104,6 +1108,45 @@ mod tests {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack");
         let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
         Engine::new(Arc::new(pack), EngineOptions::default())
+    }
+
+    /// Phase 9: the `encyclopedia` RPC is advertised, schema-validated, byte-identical to the
+    /// shared SDK handler (which the WASM engine also calls), and answers in under 5 ms.
+    // @spec CAP-11#7.2, CAP-11#5
+    #[test]
+    fn encyclopedia_rpc_matches_the_sdk_handler() {
+        let e = engine();
+        let caps = e.call("capabilities", json!({})).unwrap();
+        assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "encyclopedia"));
+        let cases = [
+            json!({ "query": "energy shield", "limit": 5 }),
+            json!({ "topic": "Runic Ward" }),
+            json!({ "check_trap": "Old 10% Impale" }),
+            json!({ "check_trap": "Grim Feast gives ES remnants" }),
+            json!({ "status": "poe1-only", "limit": 0 }),
+        ];
+        for params in &cases {
+            let got = serde_json::to_string(&e.call("encyclopedia", params.clone()).unwrap()).unwrap();
+            let p: EncyclopediaParams = serde_json::from_value(params.clone()).unwrap();
+            assert_eq!(got, serde_json::to_value(encyclopedia(&p).unwrap()).unwrap().to_string(), "{params}");
+        }
+        for bad in [json!({ "querry": "x" }), json!({ "query": 3 }), json!({ "query": "a", "check_trap": "b" }), json!({})] {
+            assert_eq!(e.call("encyclopedia", bad.clone()).unwrap_err().code, ErrorCode::BadArgs, "{bad}");
+        }
+        assert_eq!(e.call("encyclopedia", json!({ "topic": "nope-nothing" })).unwrap_err().code, ErrorCode::NotFound);
+        // Over the wire too (framing + envelope).
+        let line = r#"{"id":7,"method":"encyclopedia","params":{"check_trap":"Chaos bypasses ES"}}"#;
+        let out = e.handle_text(line, "stdio").expect("response");
+        let v = out.response;
+        assert_eq!((v["id"].as_i64(), v["result"]["ok"].as_bool(), v["result"]["traps"][0]["id"].as_str()), (Some(7), Some(false), Some("chaos-vs-es")));
+
+        let started = std::time::Instant::now();
+        let n = 200u32;
+        for i in 0..n {
+            e.call("encyclopedia", cases[i as usize % cases.len()].clone()).unwrap();
+        }
+        let per = started.elapsed() / n;
+        assert!(per.as_micros() < 5000, "encyclopedia RPC took {per:?} per call");
     }
 
     // @spec CAP-11#4, CAP-11#7.2, CAP-11#9, CAP-11#5.2

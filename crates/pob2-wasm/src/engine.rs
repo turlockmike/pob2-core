@@ -628,6 +628,10 @@ impl WasmEngine {
                 let p: HoverDeltaParams = req.params_as()?;
                 to_value(&self.hover_delta(&p)?)
             }
+            "encyclopedia" => {
+                let p: EncyclopediaParams = req.params_as()?;
+                to_value(&encyclopedia(&p)?)
+            }
             "search" => {
                 let p: SearchParams = req.params_as()?;
                 to_value(&self.search(&p)?)
@@ -666,7 +670,7 @@ impl WasmEngine {
                 caps.features.push((*f).to_owned());
             }
         }
-        for m in PHASE5_METHODS.iter().chain(WASM_PHASE6_METHODS.iter()) {
+        for m in PHASE5_METHODS.iter().chain(WASM_PHASE6_METHODS.iter()).chain(PHASE9_METHODS.iter()) {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
             }

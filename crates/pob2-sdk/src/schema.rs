@@ -1,4 +1,4 @@
-//! JSON Schema of every Phase 0-6 request, result, notification and envelope type plus the
+//! JSON Schema of every Phase 0-6 and 9 request, result, notification and envelope type plus the
 //! `pob2-parity/1` ParityReport (CAP-11 §5.1: the SDK code-generation source; CAP-12 §12).
 //!
 //! The document is deterministic: serde_json maps are ordered (`BTreeMap`) and the type and
@@ -10,6 +10,7 @@ use crate::phase1::*;
 use crate::phase2::*;
 use crate::phase5::*;
 use crate::phase6::*;
+use crate::phase9::*;
 use crate::protocol::*;
 use crate::results::*;
 use schemars::generate::{SchemaGenerator, SchemaSettings};
@@ -59,6 +60,7 @@ const TYPES: &[TypeEntry] = types! {
         SetFullDpsParams, AllocateParams, DeallocateParams, BreakdownParams, ExportParams, SessionOpenParams,
         SessionApplyParams, SessionStepParams, SessionDiffParams,
         WhatifParams, HoverDeltaParams, NodePowerParams, UpgradeParams, SearchParams, SubscribeParams,
+        EncyclopediaParams,
     ],
     "result" => [
         CapabilitiesResult, PingResult, InfoResult, InspectResult, GroupsResult, BuildsResult, DropResult,
@@ -67,6 +69,7 @@ const TYPES: &[TypeEntry] = types! {
         ConfigGetResult, SetFullDpsResult, BreakdownResult, BreakdownTreeResult, ExportResult, SessionOpenResult,
         SessionApplyResult, SessionRevisionResult, SessionDiffResult, SessionCommitResult,
         DeltaResult, HoverDeltaResult, SweepResult, HeatmapResult, UpgradeResult, SearchResult, SubscribeResult,
+        EncyclopediaResult,
     ],
     "notification" => [ProgressParams, SnapshotChanged],
     "report" => [ParityReport, ValidationError],
@@ -80,7 +83,8 @@ const TYPES: &[TypeEntry] = types! {
         BreakdownBuckets, BreakdownInput, BreakdownTreeNode, ExportFormat, Edit, SummaryDelta, BuildDiffEntry, StatDelta,
         ScorecardMetric, ScorecardEntry, Scorecard, RedFlag, AscendancyFilter, NodePowerFilters, PowerReportPathStep, AscRef,
         SweepRow, HeatmapScale, UpgradeKind, UpgradeCandidate, UpgradeCandidateSpec, UpgradeRow, MatchSpan, SearchHit,
-        CancelledData,
+        CancelledData, EncyclopediaHit, pob2_encyclopedia::EncyclopediaEntry, pob2_encyclopedia::TrapClaim,
+        pob2_encyclopedia::TrapWarning, pob2_encyclopedia::TrapMatch, pob2_encyclopedia::Status, pob2_encyclopedia::MatchKind,
     ],
 };
 
@@ -125,6 +129,7 @@ const METHODS: &[(&str, &str, &str)] = &[
     ("upgrade", "UpgradeParams", "UpgradeResult"),
     ("search", "SearchParams", "SearchResult"),
     ("subscribe", "SubscribeParams", "SubscribeResult"),
+    ("encyclopedia", "EncyclopediaParams", "EncyclopediaResult"),
 ];
 
 /// Notification method → params type.
