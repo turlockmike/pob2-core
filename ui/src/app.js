@@ -4390,7 +4390,8 @@ async function switchTransport(t) {
     render();
     return;
   }
-  S.subscription?.close?.(); S.subscription = null;
+  try { S.subscription?.unsubscribe?.(); } catch { /* ignore */ }
+  S.subscription = null;
   S.client?.close();
   S.tabs = []; S.active = -1; S.serverBuilds = []; S.fixtures = null; S.caps = null;
   S.transport = t;

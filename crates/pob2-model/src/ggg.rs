@@ -207,11 +207,12 @@ pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc,
         rune_slots,
         xml_extra: BTreeMap::new(),
     });
+    let quest_cfg = crate::quest::map_quest_rewards(pack, &doc.config.quest_stats);
     doc.config.sets.push(ConfigSet {
         id: 1,
         title: None,
-        inputs: BTreeMap::new(),
-        placeholders: BTreeMap::new(),
+        inputs: quest_cfg.inputs,
+        placeholders: quest_cfg.placeholders,
         custom_mods: Vec::new(),
         unresolved_vars: Vec::new(),
         xml_extra: BTreeMap::new(),

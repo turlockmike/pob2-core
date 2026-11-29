@@ -29,6 +29,7 @@ import zlib
 
 USER_AGENT = "pob2-fetch/0.1 (+offline pob2 companion)"
 MAX_BYTES = 8 * 1024 * 1024
+MAX_INFLATED_BYTES = 64 * 1024 * 1024
 TIMEOUT_S = 20
 
 # (label, link regex with one id group, raw download URL template). Order matters: first match.
@@ -68,7 +69,14 @@ def decode_code(code):
     text = text.replace("-", "+").replace("_", "/")
     text += "=" * (-len(text) % 4)
     try:
-        return zlib.decompress(base64.b64decode(text, validate=True)).decode("utf-8")
+        dec = zlib.decompressobj()
+        raw = dec.decompress(base64.b64decode(text, validate=True), MAX_INFLATED_BYTES + 1)
+        if len(raw) > MAX_INFLATED_BYTES or dec.unconsumed_tail:
+            raise FetchError("inflated share code exceeds %d bytes" % MAX_INFLATED_BYTES)
+        raw += dec.flush()
+        if len(raw) > MAX_INFLATED_BYTES:
+            raise FetchError("inflated share code exceeds %d bytes" % MAX_INFLATED_BYTES)
+        return raw.decode("utf-8")
     except (ValueError, zlib.error, UnicodeDecodeError) as e:
         raise FetchError("body is not a valid share code (%s)" % e)
 
@@ -164,6 +172,10 @@ def selftest():
     check("HTML page rejected", raises(validate, "<!DOCTYPE html><html><body>404</body></html>"))
     check("garbage rejected", raises(validate, "not a code!"))
     check("non-PoB2 XML code rejected", raises(validate, encode_code("<PathOfBuilding/>")))
+    # Zip-bomb guard: a tiny compressed payload that inflates past MAX_INFLATED_BYTES is rejected.
+    bomb_raw = base64.b64encode(zlib.compress(b"A" * (MAX_INFLATED_BYTES + 1024), 9)).decode("ascii")
+    bomb_code = bomb_raw.replace("+", "-").replace("/", "_").rstrip("=")
+    check("zip bomb share code rejected", raises(decode_code, bomb_code))
     check("bare code passes through fetch", fetch(code) == code)
     check("non-http raw URL rejected", raises(fetch_raw, "file:///etc/passwd"))
 

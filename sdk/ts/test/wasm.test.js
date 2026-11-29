@@ -301,8 +301,17 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
     const nativeBuildExp = await native.call('export', { format: 'build' });
     assertByteIdentical('export(build)', wasmBuildExp, nativeBuildExp);
 
-    // SDK roundTrip() against real WASM engine on a PoB2 XML build (XML and share code must match leaf-for-leaf).
-    const xmlLoaded = await client.load({ xml: (await client.exportBuild({ format: 'xml', build: 'b1' })).xml, name: 'moonlaif_xml' });
+    // SDK roundTrip() directly on moonlaif.char.json (GGG JSON -> XML and -> share code must match leaf-for-leaf,
+    // including quest rewards such as Venom Draught ManaRegenRecovery and Qimah EffectiveMovementSpeedMod).
+    const rtJsonXml = await client.roundTrip({ format: 'xml', build: 'b1' });
+    assert.equal(rtJsonXml.ok, true, `moonlaif json->xml roundTrip diffs: ${JSON.stringify(rtJsonXml.comparison.rows.filter((r) => !r.match))}`);
+    assert.equal(rtJsonXml.member, 'xml');
+    const rtJsonCode = await client.roundTrip({ format: 'code', build: 'b1' });
+    assert.equal(rtJsonCode.ok, true, `moonlaif json->code roundTrip diffs: ${JSON.stringify(rtJsonCode.comparison.rows.filter((r) => !r.match))}`);
+    assert.equal(rtJsonCode.member, 'code');
+
+    // Fixed-point XML -> XML and XML -> share code on the exported PoB2 XML.
+    const xmlLoaded = await client.load({ xml: rtJsonXml.text, name: 'moonlaif_xml' });
     const rtXml = await client.roundTrip({ format: 'xml', build: xmlLoaded.build_id });
     assert.equal(rtXml.ok, true, `xml roundTrip diffs: ${JSON.stringify(rtXml.comparison.rows.filter((r) => !r.match))}`);
     assert.equal(rtXml.member, 'xml');

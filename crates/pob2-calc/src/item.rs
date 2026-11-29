@@ -624,19 +624,27 @@ fn values_cmp(a: &[f64], b: &[f64], eq: bool) -> bool {
 }
 
 /// `findRuneCombination`: the fewest augments (at most `max_runes`, repeats allowed) whose
-/// summed values equal `target` exactly; per-candidate counts, or `None`.
+/// summed values equal `target` exactly; per-candidate counts, or `None`. Bounded in depth and
+/// recursive visits so adversarial clipboard items with dozens of sockets cannot stall search.
 // @spec CAP-05#6.3
 fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64], max_runes: usize) -> Option<Vec<usize>> {
+    const MAX_RUNE_SEARCH_DEPTH: usize = 8;
+    const MAX_RUNE_SEARCH_NODES: usize = 10_000;
     struct Search<'a, 'k> {
         group: &'a [RuneCandidate<'k>],
         target: &'a [f64],
         max_runes: usize,
+        remaining_nodes: usize,
         counts: Vec<usize>,
         best: Option<(usize, Vec<usize>)>,
     }
     impl Search<'_, '_> {
         // @spec CAP-05#6.3
         fn run(&mut self, start: usize, count: usize, sum: &[f64]) {
+            if self.remaining_nodes == 0 {
+                return;
+            }
+            self.remaining_nodes -= 1;
             if values_cmp(sum, self.target, true) {
                 if self.best.as_ref().is_none_or(|(c, _)| count < *c) {
                     self.best = Some((count, self.counts.clone()));
@@ -647,6 +655,12 @@ fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64], max_runes:
                 return;
             }
             for i in start..self.group.len() {
+                if self.remaining_nodes == 0 {
+                    break;
+                }
+                if self.group[i].values.iter().all(|v| *v <= 1e-9) {
+                    continue;
+                }
                 let next = add_values(sum, &self.group[i].values);
                 if !values_cmp(&next, self.target, false) {
                     self.counts[i] += 1;
@@ -656,7 +670,14 @@ fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64], max_runes:
             }
         }
     }
-    let mut s = Search { group, target, max_runes, counts: vec![0; group.len()], best: None };
+    let mut s = Search {
+        group,
+        target,
+        max_runes: max_runes.min(MAX_RUNE_SEARCH_DEPTH),
+        remaining_nodes: MAX_RUNE_SEARCH_NODES,
+        counts: vec![0; group.len()],
+        best: None,
+    };
     s.run(0, 0, &[]);
     s.best.map(|(_, c)| c)
 }

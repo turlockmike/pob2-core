@@ -25,6 +25,8 @@ const ROUNDTRIP_FIELDS: &[&str] = &[
     "Ward",
     "Armour",
     "Evasion",
+    "ManaRegenRecovery",
+    "EffectiveMovementSpeedMod",
     "EffectiveBlockChance",
     "DeflectChance",
     "CombinedDPS",

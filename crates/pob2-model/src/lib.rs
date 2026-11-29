@@ -10,6 +10,7 @@ pub mod ggg;
 pub mod ggg_build;
 pub mod itemtext;
 pub mod pob_xml;
+pub mod quest;
 pub mod resolve;
 pub mod sniff;
 pub mod xmltree;

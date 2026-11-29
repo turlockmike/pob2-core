@@ -104,7 +104,8 @@ fn xml_round_trip_moonlaif() {
     assert_eq!(x1, x2, "export is a fixed point");
     assert_eq!(d1.error_count(), 0, "{:#?}", d1.diagnostics);
 
-    // The XML carries everything the GGG import modelled (quest stats live in GGG JSON only).
+    // The XML carries everything the GGG import modelled, including native PoB2 quest reward
+    // `<Config>` inputs and `configBossFaceBroken` placeholder (CAP-02 §6.1 / §7, CAP-10 §6.6).
     let d0 = import(&moonlaif_json(), Some(pack()), &opts()).unwrap();
     assert_eq!(d1.source, SourceFormat::Xml);
     assert_eq!(d1.character.class, d0.character.class);
@@ -125,6 +126,22 @@ fn xml_round_trip_moonlaif() {
     }
     assert_eq!(d1.active_item_set().unwrap().slots.len(), 15);
     assert_eq!(d1.spectres, d0.spectres);
+    assert_eq!(d1.config.sets, d0.config.sets, "quest reward config inputs/placeholders must survive XML export");
+    let cfg = d1.active_config_set().unwrap();
+    assert_eq!(
+        cfg.inputs.get("questAct 3Venom CryptsVenom Draught"),
+        Some(&ConfigValue::String("25% increased Mana Regeneration Rate".into()))
+    );
+    assert_eq!(
+        cfg.inputs.get("questInterlude 2QimahSeven Pillars"),
+        Some(&ConfigValue::String("3% increased Movement Speed".into()))
+    );
+    assert_eq!(
+        cfg.inputs.get("questAct 2Valley of the TitansMedallion"),
+        Some(&ConfigValue::String("30% increased Charm Charges Gained\n\t+1 Charm Slot".into()))
+    );
+    assert_eq!(cfg.placeholders.get("configBossFaceBroken"), Some(&ConfigValue::Number(59.0)));
+    assert!(cfg.unresolved_vars.is_empty(), "quest config vars must resolve in pack: {:?}", cfg.unresolved_vars);
 }
 
 #[test]

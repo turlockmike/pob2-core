@@ -137,3 +137,25 @@ fn unmatched_clipboard_rune_lines_apply_as_written() {
     assert_eq!(lines, ["28% increased Armour, Evasion and Energy Shield", "12% increased Skill Effect Duration", "12% increased Cooldown Recovery Rate"]);
     assert!(p.base_list.iter().any(|m| m.name == "CooldownRecovery" && m.value == ModValue::Number(12.0)));
 }
+
+/// Adversarial clipboard text with dozens of rune sockets and an unreachable rune total must
+/// terminate immediately (bounded DFS) and fall back to applying the pasted rune line as written.
+// @spec CAP-02#6.2, CAP-05#6.3
+#[test]
+fn adversarial_many_sockets_rune_inference_is_bounded() {
+    let sockets = vec!["S"; 64].join(" ");
+    let raw = format!(
+        "Item Class: Body Armours\nRarity: Rare\nDoom Shell\nVile Robe\n--------\nSockets: {sockets}\n--------\nItem Level: 80\n--------\n+999% to Fire Resistance (rune)\n+50 to maximum Energy Shield\n"
+    );
+    let mut item = pob2_model::itemtext::parse(1, &raw);
+    if game().base(&item.base_name).is_none() && !item.rarity.has_title() {
+        let full = item.display_name();
+        if let Some((bn, pos)) = pob2_model::resolve::longest_base_in(pack(), &full) {
+            item.base_name = bn.to_owned();
+            item.name_prefix = (pos > 0).then(|| full[..pos].to_owned());
+        }
+    }
+    let p = pob2_calc::item::parse_item(game(), parser(), &item, 97).expect("adversarial item parses without hanging");
+    assert!(p.runes.is_empty());
+    assert!(p.diagnostics.iter().any(|d| d.code == "item.rune_inference_failed"));
+}
