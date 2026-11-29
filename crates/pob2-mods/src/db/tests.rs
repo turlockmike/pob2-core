@@ -4,7 +4,7 @@ use crate::flags::{KeywordFlags, ModFlags};
 use crate::model::{Mod, ModKind};
 
 use super::query::base_match;
-use super::{kind_bit, ModDB, QueryConfig, ReadTrace, ALL_KINDS};
+use super::{kind_bit, ModDB, QueryConfig, ReadTrace, StatId, ALL_KINDS};
 
 /// Deterministic xorshift for the soundness sweep.
 // @spec CAP-09#6.2
@@ -197,4 +197,64 @@ fn inert_mod_leaves_queries_identical() {
     assert_eq!(run(&edited), base);
     let live = Mod::num("Damage", ModKind::Inc, 50.0).with_flags(ModFlags::HIT);
     assert!(trace.mod_can_affect(&live));
+}
+
+/// `StatId` lookup negative-caches misses, invalidates cleanly on cross-thread intern, promotes
+/// `BucketMap` past `Small` into `Large`, keeps `names()` sorted, and matches `*_ids` bit-for-bit.
+// @spec CAP-03#5, CAP-09#6.2
+#[test]
+fn stat_id_intern_lookup_promotion_and_id_queries() {
+    let unique_stat = "Phase12_StatId_CrossThread_Unique_Test_Stat";
+    assert_eq!(StatId::lookup(unique_stat), None);
+    // Second lookup hits the thread-local negative cache.
+    assert_eq!(StatId::lookup(unique_stat), None);
+    let interned_elsewhere = std::thread::spawn(move || StatId::intern(unique_stat)).join().unwrap();
+    assert_eq!(StatId::lookup(unique_stat), Some(interned_elsewhere));
+    assert_eq!(interned_elsewhere.as_str(), unique_stat);
+
+    // Promote BucketMap from Small (>20 distinct stats) to Large and verify sorted names + removal.
+    let mut db = ModDB::new();
+    db.set_traced(true);
+    let mut expected_names: Vec<String> = Vec::new();
+    for i in (0..32).rev() {
+        let name = format!("P12TestStat_{i:02}");
+        db.add_mod(Mod::num(&name, ModKind::Base, f64::from(i + 1)));
+        expected_names.push(name);
+    }
+    expected_names.sort();
+    let got_names: Vec<&str> = db.names().collect();
+    assert_eq!(got_names, expected_names.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(db.len(), 32);
+
+    // Removing a bucket via replace_bucket keeps bloom + count accurate.
+    db.replace_bucket("P12TestStat_05", Vec::new());
+    assert_eq!(db.len(), 31);
+    assert_eq!(db.sum(ModKind::Base, &QueryConfig::new(), &["P12TestStat_05"]), 0.0);
+    assert_eq!(db.sum(ModKind::Base, &QueryConfig::new(), &["P12TestStat_06"]), 7.0);
+
+    // Pre-interned `*_ids` queries match `&str` bit-for-bit and record into ReadTrace.
+    db.add_mod(Mod::num("P12TestStat_06", ModKind::More, 25.0));
+    db.add_mod(Mod::flag("P12TestFlag"));
+    db.add_mod(Mod::num("P12TestOvr", ModKind::Override, 42.0));
+    let id6 = StatId::intern("P12TestStat_06");
+    let idf = StatId::intern("P12TestFlag");
+    let ido = StatId::intern("P12TestOvr");
+    let q = QueryConfig::new();
+    let ((s_id, m_id, f_id, o_id, h_id), trace_id) = ReadTrace::scope(|| {
+        (
+            db.sum_ids(ModKind::Base, &q, &[id6]),
+            db.more_ids(&q, &[id6]),
+            db.flag_ids(&q, &[idf]),
+            db.override_val_ids(&q, &[ido]),
+            db.has_mod_ids(ModKind::Base, &q, &[id6]),
+        )
+    });
+    assert_eq!(s_id.to_bits(), db.sum(ModKind::Base, &q, &["P12TestStat_06"]).to_bits());
+    assert_eq!(m_id.to_bits(), db.more(&q, &["P12TestStat_06"]).to_bits());
+    assert_eq!(f_id, db.flag(&q, &["P12TestFlag"]));
+    assert_eq!(o_id, db.override_val(&q, &["P12TestOvr"]));
+    assert_eq!(h_id, db.has_mod(ModKind::Base, &q, &["P12TestStat_06"]));
+    assert!(trace_id.stats.contains_key("P12TestStat_06"));
+    assert!(trace_id.stats.contains_key("P12TestFlag"));
+    assert!(trace_id.stats.contains_key("P12TestOvr"));
 }

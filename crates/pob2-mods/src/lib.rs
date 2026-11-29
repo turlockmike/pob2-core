@@ -20,7 +20,7 @@ pub mod round;
 pub mod rules;
 pub mod template;
 
-pub use db::{kind_bit, source_prefix, ActorCtx, GemInfo, HighPrecisionMods, ItemInfo, ModDB, QueryConfig, ReadEntry, ReadTrace, TabulateRow};
+pub use db::{kind_bit, source_prefix, ActorCtx, GemInfo, HighPrecisionMods, ItemInfo, ModDB, QueryConfig, ReadEntry, ReadTrace, StatId, TabulateRow};
 #[cfg(feature = "profile-counters")]
 pub use db::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use flags::{KeywordFlags, ModFlags};

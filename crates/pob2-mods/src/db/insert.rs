@@ -6,6 +6,7 @@ use crate::lit::Lit;
 use crate::model::{ListPayload, Mod, ModKind, ModValue, SourceId};
 use crate::round;
 
+use super::stat_id::fx_hash_str;
 use super::{HighPrecisionMods, ModDB};
 
 impl<'p> ModDB<'p> {
@@ -14,13 +15,10 @@ impl<'p> ModDB<'p> {
     // @spec CAP-09#6.2
     pub fn replace_bucket(&mut self, name: &str, mods: Vec<Mod>) {
         debug_assert!(mods.iter().all(|m| m.name == name), "replace_bucket: mod name differs from bucket");
-        let old = self.mods.get(name).map_or(0, |b| b.len());
-        self.count = self.count - old + mods.len();
-        if mods.is_empty() {
-            self.mods.remove(name);
-        } else {
-            self.mods.insert(name.to_string(), Arc::new(mods));
-        }
+        let h = fx_hash_str(name);
+        let new_len = mods.len();
+        let old = self.mods.replace(&mut self.present, name, h, mods);
+        self.count = self.count - old + new_len;
     }
 
     /// `AddMod`.
@@ -28,12 +26,8 @@ impl<'p> ModDB<'p> {
     pub fn add_mod(&mut self, m: Mod) {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_ADD_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        match self.mods.get_mut(m.name.as_str()) {
-            Some(bucket) => Arc::make_mut(bucket).push(m),
-            None => {
-                self.mods.insert(m.name.clone(), Arc::new(vec![m]));
-            }
-        }
+        let h = fx_hash_str(&m.name);
+        self.mods.add(&mut self.present, h, m);
         self.count += 1;
     }
 
@@ -43,14 +37,20 @@ impl<'p> ModDB<'p> {
     // @spec CAP-03#5
     pub fn replace_mod(&mut self, m: Mod) {
         self.trace_own_raw(&m.name);
-        if let Some(bucket) = self.mods.get_mut(m.name.as_str()) {
-            let same = |c: &Mod| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label;
-            if let Some(i) = bucket.iter().position(same) {
-                Arc::make_mut(bucket)[i] = m;
-                return;
+        let h = fx_hash_str(&m.name);
+        if self.present.may_contain(h) {
+            if let Some(bucket) = self.mods.get_mut(&m.name, h) {
+                let same = |c: &Mod| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label;
+                if let Some(i) = bucket.iter().position(same) {
+                    Arc::make_mut(bucket)[i] = m;
+                    return;
+                }
             }
         }
-        self.add_mod(m);
+        #[cfg(feature = "profile-counters")]
+        super::profile::CNT_ADD_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.mods.add(&mut self.present, h, m);
+        self.count += 1;
     }
 
     /// `AddList`.
