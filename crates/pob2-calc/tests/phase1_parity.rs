@@ -86,3 +86,22 @@ fn adversarial_named_values() {
     assert_eq!(get("adv10_moddb_more_rounding", "saved", "Armour"), 236.0);
     assert_eq!(get("adv11_local_global_trap", "ws1", "EnergyShield"), 203.0);
 }
+
+// @spec CAP-02#6.2, CAP-08#10.1, CAP-10#6.1
+#[test]
+fn adv09_crlf_xml_matches_lf_charms_and_resists() {
+    let lf_xml = std::fs::read_to_string(repo().join("fixtures/adversarial/adv09_flasks_charms_limits.xml")).unwrap();
+    let crlf_xml = lf_xml.replace("\r\n", "\n").replace('\n', "\r\n");
+    let doc_lf = pob2_model::import(&lf_xml, Some(pack()), &pob2_model::ImportOptions::default()).unwrap();
+    let doc_crlf = pob2_model::import(&crlf_xml, Some(pack()), &pob2_model::ImportOptions::default()).unwrap();
+    assert_eq!(doc_crlf, doc_lf, "CRLF BuildDoc must match LF BuildDoc");
+    let tree = pob2_calc::TreeData::new(pack(), &doc_crlf.tree_version, parser()).unwrap();
+    let eval = pob2_calc::evaluate_build_phase1(pack(), game(), parser(), &tree, &doc_crlf, &pob2_calc::BuildOptions::default());
+    let o = |k: &str| eval.result.output.get(k).unwrap_or(f64::NAN);
+    assert_eq!(o("CharmLimit"), 2.0, "Valley of the Titans quest reward (+1 Charm Slot) survives CRLF");
+    assert_eq!(o("FireResist"), -25.0);
+    assert_eq!(o("ColdResist"), -25.0);
+    assert_eq!(o("LightningResist"), -50.0);
+    assert!(eval.result.diagnostics.iter().any(|d| d.code == "calc.charm_over_limit" && d.subject == "Charm 3"));
+    assert!(!eval.result.diagnostics.iter().any(|d| d.code == "config.invalid_value"));
+}

@@ -65,8 +65,8 @@ export async function createWasmEngine(opts) {
   }
 
   const packBytes = toBytes(pack, 'pack');
-  const parserBytes = toBytes(parserRules, 'parserRules');
-  const configBytes = toBytes(configRules, 'configRules');
+  const parserBytes = parserRules == null ? new Uint8Array(0) : toBytes(parserRules, 'parserRules');
+  const configBytes = configRules == null ? new Uint8Array(0) : toBytes(configRules, 'configRules');
 
   let packBuf = null;
   let parserBuf = null;

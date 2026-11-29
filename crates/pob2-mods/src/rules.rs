@@ -3,15 +3,21 @@
 //! the filesystem, so the parser runs unchanged under WASM.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as J;
 
 use crate::lit::Lit;
 use crate::luapat::Compiled;
 use crate::template::{self, Tpl};
 
+/// Magic + format version prefix for binary postcard-encoded [`RuleSet`] bytes embedded in a
+/// schema 2 single-file Data Pack (CAP-01 §6, CAP-03 §6.1).
+pub const POSTCARD_MAGIC: &[u8; 5] = b"P2PR\x01";
+
 /// The ModParser tables, in the order `parseMod` consults them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ListId {
     JewelFunc,
     Unsupported,
@@ -91,10 +97,38 @@ impl ListId {
 }
 
 /// Stable id of one rule: `(table, index in pattern-sorted order)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RuleId {
     pub list: ListId,
     pub index: u32,
+}
+
+/// Lazily decoded compiled template backed by [`RuleSet::tpl_blob`]: avoids eagerly decoding
+/// megabytes of large switch templates that a typical build never matches; decoded once on first
+/// hit via `OnceLock`.
+#[derive(Debug)]
+pub struct LazyTpl {
+    offset: u32,
+    len: u32,
+    decoded: OnceLock<Result<Tpl, String>>,
+}
+
+impl Clone for LazyTpl {
+    // @spec CAP-03#6.2
+    fn clone(&self) -> Self {
+        let decoded = OnceLock::new();
+        if let Some(v) = self.decoded.get() {
+            let _ = decoded.set(v.clone());
+        }
+        LazyTpl { offset: self.offset, len: self.len, decoded }
+    }
+}
+
+impl PartialEq for LazyTpl {
+    // @spec CAP-03#6.2
+    fn eq(&self, other: &Self) -> bool {
+        self.offset == other.offset && self.len == other.len
+    }
 }
 
 /// Value attached to a pattern.
@@ -102,8 +136,10 @@ pub struct RuleId {
 pub enum RuleVal {
     /// Plain Lua value (string, mod table, flag/tag table, …).
     Static(Lit),
-    /// Compiled function rule.
+    /// Compiled function rule (eagerly decoded, e.g. from JSON).
     Tpl(Tpl),
+    /// Compiled function rule decoded lazily from [`RuleSet::tpl_blob`] (binary postcard load).
+    LazyTpl(Box<LazyTpl>),
     /// Function rule the extractor could not reproduce (reason); natively handled or unparsed.
     Unported(String),
 }
@@ -162,6 +198,8 @@ impl std::error::Error for RulesError {}
 #[derive(Debug, Clone)]
 pub struct RuleSet {
     lists: Vec<RuleList>,
+    /// Contiguous postcard-encoded [`Tpl`] bytes referenced by [`RuleVal::LazyTpl`].
+    tpl_blob: Vec<u8>,
     pub tables: HashMap<String, Lit>,
     /// `data.highPrecisionMods[name][type]` → decimals.
     pub high_precision: BTreeMap<(String, String), u32>,
@@ -176,7 +214,172 @@ pub struct RuleSet {
     pub stats: (u64, u64),
 }
 
+/// Wire form of [`RuleVal`]: `Tpl` entries live in `WireRuleSet::tpl_blob` as `(offset, len)`
+/// slices so cold startup skips eagerly decoding megabytes of unused switch trees.
+#[derive(Serialize, Deserialize)]
+enum WireRuleVal {
+    Static(Lit),
+    LazyTpl { offset: u32, len: u32 },
+    Unported(String),
+}
+
+/// Deterministic postcard wire representation of one rule entry (avoids duplicating the pattern
+/// bytes in `Compiled` / `plain_compiled` and skips the derived `by_key` map).
+#[derive(Serialize, Deserialize)]
+struct WireEntry {
+    pattern: String,
+    plain: bool,
+    first: Option<[u64; 4]>,
+    val: WireRuleVal,
+}
+
+/// Deterministic postcard wire representation of [`RuleSet`]: sorted maps and sorted `gem_names`
+/// ensure byte-identical output across runs (C2).
+#[derive(Serialize, Deserialize)]
+struct WireRuleSet {
+    lists: Vec<Vec<WireEntry>>,
+    tpl_blob: Vec<u8>,
+    tables: BTreeMap<String, Lit>,
+    high_precision: BTreeMap<(String, String), u32>,
+    default_high_precision: u32,
+    skill_type_banner: Option<f64>,
+    gem_names: Vec<String>,
+    schema: String,
+    stats: (u64, u64),
+}
+
 impl RuleSet {
+    /// Resolve a [`LazyTpl`] entry's template, decoding from [`Self::tpl_blob`] once on first use.
+    // @spec CAP-03#6.2
+    pub fn resolve_lazy_tpl<'a>(&'a self, lazy: &'a LazyTpl) -> Result<&'a Tpl, &'a str> {
+        let res = lazy.decoded.get_or_init(|| {
+            let start = lazy.offset as usize;
+            let end = start.saturating_add(lazy.len as usize);
+            let slice = self.tpl_blob.get(start..end).ok_or_else(|| "lazy template slice out of bounds".to_string())?;
+            postcard::from_bytes(slice).map_err(|e| format!("lazy template decode: {e}"))
+        });
+        res.as_ref().map_err(String::as_str)
+    }
+
+    /// Serialize the compiled rule tables to deterministic binary `postcard` bytes prefixed with
+    /// [`POSTCARD_MAGIC`] (CAP-01 §6, CAP-03 §6.1).
+    // @spec CAP-03#6.1, CAP-01#6
+    pub fn to_postcard(&self) -> Result<Vec<u8>, RulesError> {
+        let mut tpl_blob = Vec::new();
+        let mut lists = Vec::with_capacity(self.lists.len());
+        for rl in &self.lists {
+            let mut wentries = Vec::with_capacity(rl.entries.len());
+            for e in &rl.entries {
+                let (plain, first) = e.compiled.parts();
+                let val = match &e.val {
+                    RuleVal::Static(l) => WireRuleVal::Static(l.clone()),
+                    RuleVal::Unported(r) => WireRuleVal::Unported(r.clone()),
+                    RuleVal::Tpl(t) => {
+                        let offset = u32::try_from(tpl_blob.len()).map_err(|_| RulesError("tpl_blob exceeds 4 GiB".into()))?;
+                        let encoded = postcard::to_stdvec(t).map_err(|err| RulesError(format!("postcard encode tpl: {err}")))?;
+                        let len = u32::try_from(encoded.len()).map_err(|_| RulesError("tpl exceeds 4 GiB".into()))?;
+                        tpl_blob.extend_from_slice(&encoded);
+                        WireRuleVal::LazyTpl { offset, len }
+                    }
+                    RuleVal::LazyTpl(lazy) => {
+                        let start = lazy.offset as usize;
+                        let end = start.saturating_add(lazy.len as usize);
+                        let slice = self.tpl_blob.get(start..end).ok_or_else(|| RulesError("lazy tpl out of bounds".into()))?;
+                        let offset = u32::try_from(tpl_blob.len()).map_err(|_| RulesError("tpl_blob exceeds 4 GiB".into()))?;
+                        let len = u32::try_from(slice.len()).map_err(|_| RulesError("tpl exceeds 4 GiB".into()))?;
+                        tpl_blob.extend_from_slice(slice);
+                        WireRuleVal::LazyTpl { offset, len }
+                    }
+                };
+                wentries.push(WireEntry { pattern: e.pattern.clone(), plain, first, val });
+            }
+            lists.push(wentries);
+        }
+        let tables: BTreeMap<String, Lit> = self.tables.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let mut gem_names: Vec<String> = self.gem_names.iter().cloned().collect();
+        gem_names.sort();
+        let wire = WireRuleSet {
+            lists,
+            tpl_blob,
+            tables,
+            high_precision: self.high_precision.clone(),
+            default_high_precision: self.default_high_precision,
+            skill_type_banner: self.skill_type_banner,
+            gem_names,
+            schema: self.schema.clone(),
+            stats: self.stats,
+        };
+        let mut out = Vec::with_capacity(POSTCARD_MAGIC.len() + 256 * 1024);
+        out.extend_from_slice(POSTCARD_MAGIC);
+        let body = postcard::to_stdvec(&wire).map_err(|e| RulesError(format!("postcard encode: {e}")))?;
+        out.extend_from_slice(&body);
+        Ok(out)
+    }
+
+    /// Decode binary `postcard` bytes produced by [`RuleSet::to_postcard`].
+    // @spec CAP-03#6.1, CAP-03#6.2, CAP-01#6
+    pub fn from_postcard(bytes: &[u8]) -> Result<RuleSet, RulesError> {
+        let Some(body) = bytes.strip_prefix(POSTCARD_MAGIC) else {
+            return Err(RulesError("invalid binary parser rules header (bad magic or version)".into()));
+        };
+        let wire: WireRuleSet = postcard::from_bytes(body).map_err(|e| RulesError(format!("invalid binary parser rules: {e}")))?;
+        if !wire.schema.starts_with("pob2-mods-rules/") {
+            return Err(RulesError(format!("unexpected schema {:?}", wire.schema)));
+        }
+        if wire.lists.len() != ListId::ALL.len() {
+            return Err(RulesError(format!("expected {} rule lists, got {}", ListId::ALL.len(), wire.lists.len())));
+        }
+        let blob_len = wire.tpl_blob.len();
+        let mut lists = Vec::with_capacity(wire.lists.len());
+        for wlist in wire.lists {
+            let mut entries = Vec::with_capacity(wlist.len());
+            let mut by_key = HashMap::with_capacity(wlist.len());
+            for (idx, we) in wlist.into_iter().enumerate() {
+                let val = match we.val {
+                    WireRuleVal::Static(l) => RuleVal::Static(l),
+                    WireRuleVal::Unported(r) => RuleVal::Unported(r),
+                    WireRuleVal::LazyTpl { offset, len } => {
+                        let end = (offset as usize).checked_add(len as usize).ok_or_else(|| RulesError("lazy template offset overflow".into()))?;
+                        if end > blob_len {
+                            return Err(RulesError("lazy template slice exceeds tpl_blob".into()));
+                        }
+                        RuleVal::LazyTpl(Box::new(LazyTpl { offset, len, decoded: OnceLock::new() }))
+                    }
+                };
+                let pat_bytes = we.pattern.as_bytes();
+                let compiled = Compiled::from_parts(pat_bytes.to_vec(), we.plain, we.first);
+                let plain_compiled = Compiled::new(pat_bytes, true);
+                by_key.insert(we.pattern.clone(), idx);
+                entries.push(Entry { pattern: we.pattern, compiled, plain_compiled, val });
+            }
+            lists.push(RuleList { entries, by_key });
+        }
+        let tables: HashMap<String, Lit> = wire.tables.into_iter().collect();
+        let gem_names: HashSet<String> = wire.gem_names.into_iter().collect();
+        Ok(RuleSet {
+            lists,
+            tpl_blob: wire.tpl_blob,
+            tables,
+            high_precision: wire.high_precision,
+            default_high_precision: wire.default_high_precision,
+            skill_type_banner: wire.skill_type_banner,
+            gem_names,
+            schema: wire.schema,
+            stats: wire.stats,
+        })
+    }
+
+    /// Decode either binary `postcard` rules (prefixed with `P2PR`) or JSON `parser-rules.json`
+    /// bytes.
+    // @spec CAP-03#6.1, CAP-03#6.2, CAP-01#6
+    pub fn from_bytes(bytes: &[u8]) -> Result<RuleSet, RulesError> {
+        if bytes.starts_with(b"P2PR") {
+            RuleSet::from_postcard(bytes)
+        } else {
+            RuleSet::from_json(bytes)
+        }
+    }
+
     /// Decode `parser-rules.json` bytes.
     // @spec CAP-03#6.1, CAP-03#6.2
     pub fn from_json(bytes: &[u8]) -> Result<RuleSet, RulesError> {
@@ -236,7 +439,7 @@ impl RuleSet {
             doc.pointer("/stats/ported").and_then(J::as_u64).unwrap_or(0),
             doc.pointer("/stats/unported").and_then(J::as_u64).unwrap_or(0),
         );
-        Ok(RuleSet { lists, tables, high_precision, default_high_precision, skill_type_banner, gem_names, schema, stats })
+        Ok(RuleSet { lists, tpl_blob: Vec::new(), tables, high_precision, default_high_precision, skill_type_banner, gem_names, schema, stats })
     }
 
     /// One rule table.
@@ -316,5 +519,31 @@ mod tests {
         assert_eq!(ListId::Special.json_name(), "specialModList");
         assert!(RuleSet::from_json(b"{}").is_err());
         assert!(RuleSet::from_json(b"not json").unwrap_err().to_string().contains("invalid JSON"));
+
+        // Binary postcard round-trip is lossless, deterministic, and auto-detected by `from_bytes`.
+        let bin1 = rs.to_postcard().unwrap();
+        let bin2 = rs.to_postcard().unwrap();
+        assert_eq!(bin1, bin2, "postcard encoding must be byte-deterministic");
+        assert!(bin1.starts_with(POSTCARD_MAGIC));
+        let rs2 = RuleSet::from_postcard(&bin1).unwrap();
+        assert_eq!(rs2.list(ListId::Form).len(), 1);
+        assert_eq!(rs2.list(ListId::DmgTypes).get("fire").unwrap().1.val, RuleVal::Static(Lit::Str("Fire".into())));
+        assert_eq!(rs2.precision("CritChance", "BASE"), Some(2));
+        assert_eq!(rs2.default_high_precision, 1);
+        assert_eq!(rs2.skill_type_banner, Some(99.0));
+        assert!(rs2.is_gem_name("raise zombie") && !rs2.is_gem_name("minion"));
+        assert_eq!(rs2.unported(), vec![(ListId::Special, "^x (%d+)$", "verification mismatch")]);
+        assert_eq!(rs2.stats, (1, 1));
+        assert_eq!(rs2.tables, rs.tables);
+        assert_eq!(rs2.to_postcard().unwrap(), bin1, "re-encoding a postcard-loaded RuleSet is byte-identical");
+        if let RuleVal::LazyTpl(lazy) = &rs2.entry(RuleId { list: ListId::Special, index: 1 }).unwrap().val {
+            assert_eq!(rs2.resolve_lazy_tpl(lazy).unwrap(), &Tpl::Lit(Lit::Nil));
+        } else {
+            panic!("expected LazyTpl for postcard-loaded template rule");
+        }
+        assert_eq!(RuleSet::from_bytes(&bin1).unwrap().stats, (1, 1));
+        assert_eq!(RuleSet::from_bytes(doc.to_string().as_bytes()).unwrap().stats, (1, 1));
+        assert!(RuleSet::from_postcard(b"P2PR\x99").is_err());
+        assert!(RuleSet::from_postcard(b"P2PR\x01\xff\xff").is_err());
     }
 }

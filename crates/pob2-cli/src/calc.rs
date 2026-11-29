@@ -98,29 +98,42 @@ pub fn rules_error(msg: String, dir: Option<&Path>) -> ErrorObject {
 type Cache = Mutex<BTreeMap<(PathBuf, String), Arc<CalcData>>>;
 
 impl CalcData {
-    /// Load `parser-rules.json` and `config-rules.json` for `pack`: from the pack itself when it
-    /// embeds them (schema 2 single-file pack), else from `dir` (older packs).
+    /// Load parser and config rules for `pack`: binary `postcard` (or JSON) rules embedded in the
+    /// pack itself (schema 2 single-file pack), else external JSON files from `dir` (older packs).
     // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6
     pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
         let t0 = Instant::now();
         let embedded = pack.has_embedded_rules();
-        let read = |name: &str, section: Result<Option<&[u8]>, pob2_data::PackError>| -> Result<Vec<u8>, ErrorObject> {
-            if embedded {
-                return match section {
-                    Ok(Some(b)) => Ok(b.to_vec()),
-                    Ok(None) => Err(rules_error(format!("{name} section missing from the pack"), None)),
-                    Err(e) => Err(rules_error(format!("embedded {name}: {e}"), None)),
-                };
-            }
-            let dir = dir.ok_or_else(|| rules_error(format!("{name} not embedded in the pack and no rules directory given"), None))?;
-            std::fs::read(dir.join(name)).map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(name).display()), Some(dir)))
-        };
         let dir = if embedded { None } else { dir };
-        let parser_bytes = read(PARSER_RULES, if embedded { pack.embedded_parser_rules() } else { Ok(None) })?;
-        let parser = ModParser::from_rules_json(&parser_bytes).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), dir))?;
-        drop(parser_bytes);
-        let config_bytes = read(CONFIG_RULES, if embedded { pack.embedded_config_rules() } else { Ok(None) })?;
-        let game = GameData::from_pack(pack).and_then(|g| g.with_config_rules(&config_bytes)).map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), dir))?;
+        let (parser, game) = if embedded {
+            let pb = match pack.embedded_parser_rules() {
+                Ok(Some(b)) => b,
+                Ok(None) => return Err(rules_error(format!("{PARSER_RULES} section missing from the pack"), None)),
+                Err(e) => return Err(rules_error(format!("embedded {PARSER_RULES}: {e}"), None)),
+            };
+            let parser = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?;
+            let cb = match pack.embedded_config_rules() {
+                Ok(Some(b)) => b,
+                Ok(None) => return Err(rules_error(format!("{CONFIG_RULES} section missing from the pack"), None)),
+                Err(e) => return Err(rules_error(format!("embedded {CONFIG_RULES}: {e}"), None)),
+            };
+            let game = GameData::from_pack(pack)
+                .and_then(|g| g.with_config_rules_bytes(cb))
+                .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), None))?;
+            (parser, game)
+        } else {
+            let dir = dir.ok_or_else(|| rules_error(format!("{PARSER_RULES} not embedded in the pack and no rules directory given"), None))?;
+            let parser_bytes = std::fs::read(dir.join(PARSER_RULES))
+                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(PARSER_RULES).display()), Some(dir)))?;
+            let parser = ModParser::from_rules_bytes(&parser_bytes).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), Some(dir)))?;
+            drop(parser_bytes);
+            let config_bytes = std::fs::read(dir.join(CONFIG_RULES))
+                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(CONFIG_RULES).display()), Some(dir)))?;
+            let game = GameData::from_pack(pack)
+                .and_then(|g| g.with_config_rules_bytes(&config_bytes))
+                .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), Some(dir)))?;
+            (parser, game)
+        };
         Ok(CalcData {
             parser,
             game,

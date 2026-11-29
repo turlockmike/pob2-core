@@ -9,8 +9,9 @@
 //! ```
 //!
 //! Schema 1 packs carry exactly the [`SECTION_NAMES`]. Schema 2 packs (Phase 8 single-file
-//! pack) append an ordered subset of [`OPTIONAL_SECTION_NAMES`] after them: the mod parser
-//! rules and config template rules as raw-deflate compressed JSON. A pack without optional
+//! pack) append an ordered subset of [`OPTIONAL_SECTION_NAMES`] after them: the compiled mod
+//! parser rules (`P2PR`) and config template rules (`P2CR`) as raw-deflate compressed binary
+//! `postcard` payloads (readers also accept legacy JSON payloads). A pack without optional
 //! sections is always written as schema 1, byte-identical to earlier compilers; a
 //! schema-1-only reader rejects a schema 2 pack with `pack.schema_mismatch`.
 //!
@@ -54,7 +55,7 @@ pub const SECTION_NAMES: [&str; 14] = [
 ];
 
 /// Optional sections, in file order, after [`SECTION_NAMES`] (schema 2 only). Bodies are raw
-/// deflate streams of the JSON files the engine otherwise reads beside the pack.
+/// deflate streams of the compiled binary `postcard` (or JSON) rule tables.
 pub const OPTIONAL_SECTION_NAMES: [&str; 2] = ["parser_rules", "config_rules"];
 
 /// Deflate level of the embedded rule sections (fixed, so packs stay byte-deterministic).

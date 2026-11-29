@@ -8,12 +8,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as J;
 
 use crate::lit::{Lit, LitTable};
 
 /// Numeric template operator (`extract_rules.lua` `eval_num`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NumOp {
     /// `(Σ cᵢ·xᵢ + Σ cᵢⱼ·(xᵢ·xⱼ) + b) / d [/ x_div]`
     Rat,
@@ -26,7 +27,7 @@ pub enum NumOp {
 }
 
 /// Capture-string transform (PoB's `firstToUpper`, `combineToUpper`, title case, …).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StrTr {
     Id,
     Upper,
@@ -38,21 +39,21 @@ pub enum StrTr {
 }
 
 /// One part of a string template.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum StrPart {
     Lit(String),
     Cap { cap: usize, tr: StrTr },
 }
 
 /// Table key of a template field: array index (1-based) or string key.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Key {
     Index(usize),
     Name(String),
 }
 
 /// A compiled rule template.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Tpl {
     Lit(Lit),
     /// Numeric form: linear terms `c`, product terms `c2` (`(i, j, cᵢⱼ)`, e.g. `num*var/100`),

@@ -35,11 +35,27 @@ pub fn build_from_ir_dir(dir: &Path) -> Result<Built, String> {
     Ok(Built { bytes, pack_hash, coverage, diagnostics: out.diagnostics })
 }
 
-/// Fold `parser-rules.json` / `config-rules.json` bytes into a built pack (schema 2 single-file
-/// pack); the coverage report's `pack_hash` / `pack_bytes` follow the new bytes.
+/// Compile `parser-rules.json` and `config-rules.json` (or already-compiled postcard bytes) into
+/// deterministic binary `postcard` payloads (`P2PR\x01` / `P2CR\x01`) for embedding in a schema 2
+/// single-file Data Pack.
+// @spec CAP-01#6, CAP-03#6.1, CAP-10#6.2
+pub fn compile_rules(parser_rules: &[u8], config_rules: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let p_bin = pob2_mods::rules::RuleSet::from_bytes(parser_rules)
+        .and_then(|r| r.to_postcard())
+        .map_err(|e| format!("compile parser rules: {e}"))?;
+    let c_bin = pob2_calc::config::ConfigRules::from_bytes(config_rules)
+        .and_then(|r| r.to_postcard())
+        .map_err(|e| format!("compile config rules: {e}"))?;
+    Ok((p_bin, c_bin))
+}
+
+/// Compile and fold `parser-rules.json` / `config-rules.json` bytes into a built pack (schema 2
+/// single-file pack, binary `postcard` + deflate); the coverage report's `pack_hash` /
+/// `pack_bytes` follow the new bytes.
 // @spec CAP-01#6, CAP-01#12.1
 pub fn embed_rules(built: Built, parser_rules: &[u8], config_rules: &[u8]) -> Result<Built, String> {
-    let (bytes, hash) = pob2_data::format::with_optional_sections(&built.bytes, &[("parser_rules", parser_rules), ("config_rules", config_rules)]).map_err(|e| e.to_string())?;
+    let (p_bin, c_bin) = compile_rules(parser_rules, config_rules)?;
+    let (bytes, hash) = pob2_data::format::with_optional_sections(&built.bytes, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).map_err(|e| e.to_string())?;
     let pack_hash = pob2_data::format::hex(&hash);
     let mut coverage = built.coverage;
     if let J::Object(m) = &mut coverage {

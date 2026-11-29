@@ -366,14 +366,14 @@ pub fn find(src: &[u8], pat: &[u8], init: usize) -> Result<Option<Found>, Patter
 
 /// Lua's `str_find_aux` loop; `first` (when known) skips offsets whose byte cannot start a match.
 // @spec CAP-03#6.2
-fn find_impl(src: &[u8], pat: &[u8], init: usize, first: Option<&[bool; 256]>) -> Result<Option<Found>, PatternError> {
+fn find_impl(src: &[u8], pat: &[u8], init: usize, first: Option<&[u64; 4]>) -> Result<Option<Found>, PatternError> {
     let anchor = pat.first() == Some(&b'^');
     let p0 = usize::from(anchor);
     let mut st = State { src, pat, caps: Vec::new(), depth: 0 };
     let mut s1 = init;
     loop {
         let viable = match first {
-            Some(fs) => s1 < src.len() && fs[src[s1] as usize],
+            Some(fs) => s1 < src.len() && byte_set_has(fs, src[s1]),
             None => true,
         };
         if viable {
@@ -398,14 +398,14 @@ fn find_impl(src: &[u8], pat: &[u8], init: usize, first: Option<&[bool; 256]>) -
     }
 }
 
-/// A pattern prepared for repeated `find` calls: plain/anchored flags plus the set of bytes the
-/// first (mandatory, single-char) pattern item can match, so impossible start offsets are skipped
-/// without entering the matcher. Results are identical to [`find`].
-#[derive(Debug, Clone)]
+/// A pattern prepared for repeated `find` calls: plain/anchored flags plus the 256-bit set of
+/// bytes the first (mandatory, single-char) pattern item can match, so impossible start offsets
+/// are skipped without entering the matcher. Results are identical to [`find`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compiled {
     pub src: Vec<u8>,
     plain: bool,
-    first: Option<Box<[bool; 256]>>,
+    first: Option<[u64; 4]>,
 }
 
 impl Compiled {
@@ -414,8 +414,20 @@ impl Compiled {
     pub fn new(pat: &[u8], force_plain: bool) -> Compiled {
         let plain = force_plain || is_plain(pat);
         let anchored = !plain && pat.first() == Some(&b'^');
-        let first = if plain { pat.first().map(|&c| byte_set(|b| b == c)) } else { first_set(pat, usize::from(anchored)) };
+        let first = if plain { pat.first().map(|&c| single_byte_set(c)) } else { first_set(pat, usize::from(anchored)) };
         Compiled { src: pat.to_vec(), plain, first }
+    }
+
+    /// Reconstruct a prepared pattern from precomputed `(plain, first)` parts (binary rule load).
+    // @spec CAP-03#6.2
+    pub fn from_parts(src: Vec<u8>, plain: bool, first: Option<[u64; 4]>) -> Compiled {
+        Compiled { src, plain, first }
+    }
+
+    /// Precomputed `(plain, first)` parts for binary rule serialization.
+    // @spec CAP-03#6.2
+    pub fn parts(&self) -> (bool, Option<[u64; 4]>) {
+        (self.plain, self.first)
     }
 
     /// `string.find(src, pat, 1[, plain])`.
@@ -424,16 +436,34 @@ impl Compiled {
         if self.plain {
             return Ok(find_plain(src, &self.src, 0).map(|s| Found { start: s, end: s + self.src.len(), caps: Vec::new() }));
         }
-        find_impl(src, &self.src, 0, self.first.as_deref())
+        find_impl(src, &self.src, 0, self.first.as_ref())
     }
 }
 
-/// 256-entry byte predicate table.
+/// Test membership in a 256-bit byte set.
 // @spec CAP-03#6.2
-fn byte_set(f: impl Fn(u8) -> bool) -> Box<[bool; 256]> {
-    let mut t = Box::new([false; 256]);
-    for (b, slot) in t.iter_mut().enumerate() {
-        *slot = f(b as u8);
+#[inline]
+fn byte_set_has(bits: &[u64; 4], b: u8) -> bool {
+    (bits[(b >> 6) as usize] & (1u64 << (b & 63))) != 0
+}
+
+/// 256-bit byte set with a single byte set.
+// @spec CAP-03#6.2
+#[inline]
+fn single_byte_set(c: u8) -> [u64; 4] {
+    let mut t = [0u64; 4];
+    t[(c >> 6) as usize] = 1u64 << (c & 63);
+    t
+}
+
+/// 256-bit byte predicate table.
+// @spec CAP-03#6.2
+fn byte_set(f: impl Fn(u8) -> bool) -> [u64; 4] {
+    let mut t = [0u64; 4];
+    for b in 0u8..=255 {
+        if f(b) {
+            t[(b >> 6) as usize] |= 1u64 << (b & 63);
+        }
     }
     t
 }
@@ -441,7 +471,7 @@ fn byte_set(f: impl Fn(u8) -> bool) -> Box<[bool; 256]> {
 /// First-item byte set when the pattern's first item (after skipping capture openers) is a
 /// mandatory single-character class; `None` when no safe prefilter exists.
 // @spec CAP-03#6.2
-fn first_set(pat: &[u8], mut p: usize) -> Option<Box<[bool; 256]>> {
+fn first_set(pat: &[u8], mut p: usize) -> Option<[u64; 4]> {
     while pat.get(p) == Some(&b'(') {
         p += if pat.get(p + 1) == Some(&b')') { 2 } else { 1 };
     }

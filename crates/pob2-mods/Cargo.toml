@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 pob2-data.workspace = true
+postcard.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libm.workspace = true

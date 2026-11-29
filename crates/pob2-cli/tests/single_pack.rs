@@ -16,21 +16,29 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-/// Write the repo pack with both rule files embedded into a fresh directory that holds nothing
-/// else; returns `(dir, pack path)`.
+/// Write a schema 2 single-file pack (with binary `postcard` + deflate rules) and a schema 1
+/// rules-free pack into fresh temporary directories; returns `(dir, single_pack, schema1_pack)`.
 // @spec CAP-01#6
-fn single_file_pack(tag: &str) -> (PathBuf, PathBuf) {
+fn test_packs(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let packs = repo().join("packs");
     let bytes = std::fs::read(packs.join("poe2-0_5.pack")).unwrap();
-    let parser = std::fs::read(packs.join(calc::PARSER_RULES)).unwrap();
-    let config = std::fs::read(packs.join(calc::CONFIG_RULES)).unwrap();
-    let (single, _) = pob2_data::format::with_optional_sections(&bytes, &[("parser_rules", &parser), ("config_rules", &config)]).unwrap();
+    let parser_json = std::fs::read(packs.join(calc::PARSER_RULES)).unwrap();
+    let config_json = std::fs::read(packs.join(calc::CONFIG_RULES)).unwrap();
+    let p_bin = pob2_mods::rules::RuleSet::from_json(&parser_json).unwrap().to_postcard().unwrap();
+    let c_bin = pob2_calc::config::ConfigRules::from_json(&config_json).unwrap().to_postcard().unwrap();
+    let (single, _) = pob2_data::format::with_optional_sections(&bytes, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).unwrap();
+    let (schema1, _) = pob2_data::format::with_optional_sections(&bytes, &[]).unwrap();
     let dir = std::env::temp_dir().join(format!("pob2-single-pack-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("poe2-0_5.pack");
-    std::fs::write(&path, single).unwrap();
-    (dir, path)
+    let single_dir = dir.join("single");
+    let s1_dir = dir.join("schema1");
+    std::fs::create_dir_all(&single_dir).unwrap();
+    std::fs::create_dir_all(&s1_dir).unwrap();
+    let single_path = single_dir.join("poe2-0_5.pack");
+    let s1_path = s1_dir.join("poe2-0_5.pack");
+    std::fs::write(&single_path, single).unwrap();
+    std::fs::write(&s1_path, schema1).unwrap();
+    (dir, single_path, s1_path)
 }
 
 /// Drop volatile keys (`ms`, `*_ms`, `pack_hash`) so results from two packs compare.
@@ -64,11 +72,14 @@ fn median(mut v: Vec<f64>) -> f64 {
 #[test]
 // @spec CAP-01#6, CAP-11#10.3, CAP-03#6.1, CAP-10#9
 fn single_file_pack_loads_embedded_rules_with_identical_results() {
-    let (dir, path) = single_file_pack("eq");
-    assert!(!dir.join(calc::PARSER_RULES).exists() && !dir.join(calc::CONFIG_RULES).exists(), "no rule files beside the pack");
+    let (dir, path, old_path) = test_packs("eq");
+    let single_dir = path.parent().unwrap();
+    assert!(!single_dir.join(calc::PARSER_RULES).exists() && !single_dir.join(calc::CONFIG_RULES).exists(), "no rule files beside the pack");
     let single = Pack::open(&path).unwrap();
     assert_eq!(single.schema(), 2);
     assert!(single.has_embedded_rules());
+    assert!(single.embedded_parser_rules().unwrap().unwrap().starts_with(pob2_mods::rules::POSTCARD_MAGIC));
+    assert!(single.embedded_config_rules().unwrap().unwrap().starts_with(pob2_calc::config::CONFIG_RULES_POSTCARD_MAGIC));
     single.verify().unwrap();
     assert_eq!(calc::resolve_rules(&single, Some(&path), None), Ok(None), "embedded rules win");
 
@@ -77,16 +88,15 @@ fn single_file_pack_loads_embedded_rules_with_identical_results() {
     assert_eq!(c.rules_dir, None);
     assert_eq!(c.rules_source(), "embedded");
 
-    let old_path = repo().join("packs/poe2-0_5.pack");
     let old = Pack::open(&old_path).unwrap();
     assert_eq!(old.schema(), 1);
     assert!(!old.has_embedded_rules());
-    assert_eq!(calc::resolve_rules(&old, Some(&old_path), None), Ok(Some(repo().join("packs"))), "schema 1 falls back to the files beside it");
+    assert_eq!(calc::resolve_rules(&old, Some(&old_path), Some(&repo().join("packs"))), Ok(Some(repo().join("packs"))), "schema 1 falls back to external JSON");
     let external = Engine::new(Arc::new(old), EngineOptions { pack_path: Some(old_path.display().to_string()), rules_dir: Some(repo().join("packs")), ..EngineOptions::default() });
     assert!(external.calc().unwrap().rules_dir.is_some());
 
     let (a, b) = (summary_of(&embedded), summary_of(&external));
-    assert_eq!(a, b, "embedded and external rules give the same summary");
+    assert_eq!(a, b, "embedded postcard and external JSON rules give the same summary");
     assert_eq!(a["player"]["Life"], 1747.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -94,14 +104,12 @@ fn single_file_pack_loads_embedded_rules_with_identical_results() {
 #[test]
 // @spec CAP-01#6, CAP-11#9, CAP-11#10.3
 fn schema1_pack_without_rule_files_is_a_rules_missing_error() {
-    let dir = std::env::temp_dir().join(format!("pob2-schema1-norules-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("poe2-0_5.pack");
-    std::fs::copy(repo().join("packs/poe2-0_5.pack"), &path).unwrap();
+    let (dir, _, path) = test_packs("norules");
+    let s1_dir = path.parent().unwrap().to_path_buf();
     let pack = Pack::open(&path).unwrap();
+    assert_eq!(pack.schema(), 1);
     assert!(CalcData::load(&pack, None).is_err());
-    let e = Engine::new(Arc::new(pack), EngineOptions { pack_path: Some(path.display().to_string()), rules_dir: Some(dir.clone()), ..EngineOptions::default() });
+    let e = Engine::new(Arc::new(pack), EngineOptions { pack_path: Some(path.display().to_string()), rules_dir: Some(s1_dir), ..EngineOptions::default() });
     let err = e.calc().err().expect("no rules anywhere");
     assert_eq!(err.data.as_ref().unwrap()["diagnostic"]["code"], "pack.rules_missing");
     let _ = std::fs::remove_dir_all(&dir);
@@ -110,8 +118,7 @@ fn schema1_pack_without_rule_files_is_a_rules_missing_error() {
 #[test]
 // @spec CAP-01#6, CAP-12#10.1
 fn cold_open_and_rules_load_timing() {
-    let (dir, path) = single_file_pack("time");
-    let old_path = repo().join("packs/poe2-0_5.pack");
+    let (dir, path, old_path) = test_packs("time");
     let rules = repo().join("packs");
     let (mut emb, mut ext, mut open_s, mut inflate_s, mut open_o) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for _ in 0..5 {
@@ -136,14 +143,17 @@ fn cold_open_and_rules_load_timing() {
     }
     let single_bytes = std::fs::metadata(&path).unwrap().len();
     let old_total = [old_path.clone(), rules.join(calc::PARSER_RULES), rules.join(calc::CONFIG_RULES)].iter().map(|p| std::fs::metadata(p).unwrap().len()).sum::<u64>();
+    let emb_ms = median(emb);
+    let ext_ms = median(ext);
     println!(
         "{}",
         json!({
             "single_file_pack_bytes": single_bytes, "old_pack_plus_rules_bytes": old_total,
-            "single_open_ms": median(open_s), "single_inflate_rules_ms": median(inflate_s), "single_open_plus_rules_load_ms": median(emb),
-            "old_open_ms": median(open_o), "old_open_plus_rules_load_ms": median(ext), "runs": 5, "file_cache": "warm",
+            "single_open_ms": median(open_s), "single_inflate_rules_ms": median(inflate_s), "single_open_plus_rules_load_ms": emb_ms,
+            "old_open_ms": median(open_o), "old_open_plus_rules_load_ms": ext_ms, "runs": 5, "file_cache": "warm",
         })
     );
     assert!(single_bytes < old_total);
+    assert!(emb_ms < ext_ms, "binary postcard rules ({emb_ms:.1} ms) should load faster than JSON ({ext_ms:.1} ms)");
     let _ = std::fs::remove_dir_all(&dir);
 }

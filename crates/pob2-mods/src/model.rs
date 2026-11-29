@@ -7,11 +7,13 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::flags::{KeywordFlags, ModFlags};
 use crate::lit::{Lit, LitTable};
 
 /// Mod kind (`mod.type`). Reduced/less are negative `Inc`/`More`.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ModKind {
     Base,
     Inc,
@@ -114,7 +116,7 @@ pub struct Conversion {
 
 /// Tag kind (`tag.type`), exhaustive over `Classes/ModStore.lua:EvalMod` plus the marker tags the
 /// parser emits (`GlobalEffect`, `Global`, `SlotNumber`, `InSlot`, `DisablesItem`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TagKind {
     Multiplier,
     MultiplierThreshold,
@@ -217,7 +219,7 @@ impl TagKind {
 
 /// One tag: its kind plus its parameters (`var`, `div`, `limit`, `actor`, `neg`, …) in a sorted
 /// map, exactly as PoB stores them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tag {
     /// `None` only for PoB tag tables without a `type` field (kept for fidelity).
     pub kind: Option<TagKind>,

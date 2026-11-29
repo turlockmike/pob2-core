@@ -229,6 +229,19 @@ impl ModParser {
         Ok(ModParser { rules: RuleSet::from_json(bytes)?, cache: RwLock::new(HashMap::new()) })
     }
 
+    /// Build a parser from in-memory binary `postcard` rule bytes produced by
+    /// [`RuleSet::to_postcard`] (no filesystem access).
+    // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
+    pub fn from_rules_postcard(bytes: &[u8]) -> Result<ModParser, RulesError> {
+        Ok(ModParser { rules: RuleSet::from_postcard(bytes)?, cache: RwLock::new(HashMap::new()) })
+    }
+
+    /// Build a parser from in-memory binary `postcard` (`P2PR`) or JSON `parser-rules.json` bytes.
+    // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
+    pub fn from_rules_bytes(bytes: &[u8]) -> Result<ModParser, RulesError> {
+        Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()) })
+    }
+
     /// The loaded rule tables.
     // @spec CAP-03#6.2
     pub fn rules(&self) -> &RuleSet {
@@ -278,6 +291,15 @@ impl ModParser {
                 Err(EvalError::BadNumber(i)) => Err(Abort::Error(format!("arithmetic on capture {i}"))),
                 Err(EvalError::Malformed(m)) => Err(Abort::Error(m)),
             },
+            RuleVal::LazyTpl(lazy) => {
+                let t = self.rules.resolve_lazy_tpl(lazy).map_err(|err| Abort::Error(err.to_string()))?;
+                match template::eval(t, &Ctx { caps: &hit.caps, tables: &self.rules.tables }) {
+                    Ok(v) => Ok(v),
+                    Err(EvalError::Fail) => Err(Abort::Error(format!("rule {} fails for these captures", e.pattern))),
+                    Err(EvalError::BadNumber(i)) => Err(Abort::Error(format!("arithmetic on capture {i}"))),
+                    Err(EvalError::Malformed(m)) => Err(Abort::Error(m)),
+                }
+            }
             RuleVal::Unported(reason) => match crate::native::handle(hit.rule.list, &e.pattern, &hit.caps, &self.rules) {
                 Some(v) => Ok(v),
                 None => Err(Abort::Unported(hit.rule, reason.clone())),

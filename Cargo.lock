@@ -169,6 +169,8 @@ dependencies = [
  "pob2-model",
  "pob2-mods",
  "pob2-tree",
+ "postcard",
+ "serde",
  "serde_json",
 ]
 
@@ -221,6 +223,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "pob2-data",
+ "postcard",
  "serde",
  "serde_json",
 ]
@@ -230,7 +233,9 @@ name = "pob2-pack"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "pob2-calc",
  "pob2-data",
+ "pob2-mods",
  "serde",
  "serde_json",
 ]

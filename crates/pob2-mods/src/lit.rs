@@ -8,8 +8,10 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 /// One Lua value.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub enum Lit {
     #[default]
     Nil,
@@ -20,7 +22,7 @@ pub enum Lit {
 }
 
 /// A Lua table: array part `seq` (indices 1..=n) plus a sorted hash part `map`.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct LitTable {
     pub seq: Vec<Lit>,
     pub map: BTreeMap<String, Lit>,

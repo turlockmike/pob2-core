@@ -52,9 +52,9 @@ impl CalcData {
         };
         let parser_rules = pick(parser_rules, "parser-rules.json", if parser_rules.is_empty() { pack.embedded_parser_rules() } else { Ok(None) })?;
         let config_rules = pick(config_rules, "config-rules.json", if config_rules.is_empty() { pack.embedded_config_rules() } else { Ok(None) })?;
-        let parser = ModParser::from_rules_json(parser_rules).map_err(|e| rules_error(format!("parser-rules.json: {e:?}")))?;
+        let parser = ModParser::from_rules_bytes(parser_rules).map_err(|e| rules_error(format!("parser-rules.json: {e:?}")))?;
         let game = GameData::from_pack(pack)
-            .and_then(|g| g.with_config_rules(config_rules))
+            .and_then(|g| g.with_config_rules_bytes(config_rules))
             .map_err(|e| rules_error(format!("game data / config-rules.json: {e}")))?;
         Ok(CalcData { parser, game, trees: Mutex::new(BTreeMap::new()), catalog: OnceLock::new() })
     }

@@ -21,6 +21,7 @@ PACK_UNIT_TESTS=(
   sessions::tests::edits_mutate_a_cloned_build_doc
   tests::wasm_engine_full_phase6_surface
   tests::c_abi_roundtrip_and_batch
+  tests::wasm_engine_single_file_pack_uses_embedded_rules
 )
 skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done

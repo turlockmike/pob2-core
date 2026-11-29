@@ -16,10 +16,15 @@ use pob2_model::{ConfigSet, ConfigValue};
 use pob2_mods::lit::{Lit, LitTable};
 use pob2_mods::round::round;
 use pob2_mods::{ListPayload, Mod, ModKind, ModParser, ModValue, Tag};
+use serde::{Deserialize, Serialize};
 use serde_json::Value as J;
 
 use crate::constants::{jseq, jstr, value_json};
 use crate::CAP10;
+
+/// Magic + format version prefix for binary postcard-encoded [`ConfigRules`] embedded in a
+/// schema 2 single-file Data Pack (CAP-01 §6, CAP-10 §6.2).
+pub const CONFIG_RULES_POSTCARD_MAGIC: &[u8; 5] = b"P2CR\x01";
 
 /// A config value as stored in a BuildDoc / override (`Input number|string|boolean`).
 pub type ConfigValueIn = ConfigValue;
@@ -107,7 +112,7 @@ impl QuestReward {
 }
 
 /// Value expression of a template rule.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum RuleValue {
     True,
     Val { mul: f64, div: f64 },
@@ -144,7 +149,7 @@ impl RuleValue {
 }
 
 /// One `NewMod` of a template rule.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct RuleMod {
     enemy: bool,
     name: String,
@@ -262,6 +267,63 @@ fn load_rules(bytes: &[u8]) -> Result<BTreeMap<String, Vec<RuleMod>>, String> {
     Ok(out)
 }
 
+/// Compiled config template rules (`config-rules.json`), serializable as deterministic binary
+/// `postcard` bytes for schema 2 single-file Data Packs (CAP-01 §6, CAP-10 §6.2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConfigRules {
+    rules: BTreeMap<String, Vec<RuleMod>>,
+}
+
+impl ConfigRules {
+    /// Decode `config-rules.json` bytes.
+    // @spec CAP-10#6, CAP-10#6.2
+    pub fn from_json(bytes: &[u8]) -> Result<ConfigRules, String> {
+        Ok(ConfigRules { rules: load_rules(bytes)? })
+    }
+
+    /// Serialize to deterministic binary `postcard` bytes prefixed with
+    /// [`CONFIG_RULES_POSTCARD_MAGIC`].
+    // @spec CAP-10#6.2, CAP-01#6
+    pub fn to_postcard(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity(CONFIG_RULES_POSTCARD_MAGIC.len() + 16 * 1024);
+        out.extend_from_slice(CONFIG_RULES_POSTCARD_MAGIC);
+        let body = postcard::to_stdvec(self).map_err(|e| format!("config rules postcard encode: {e}"))?;
+        out.extend_from_slice(&body);
+        Ok(out)
+    }
+
+    /// Decode binary `postcard` bytes produced by [`ConfigRules::to_postcard`].
+    // @spec CAP-10#6.2, CAP-01#6
+    pub fn from_postcard(bytes: &[u8]) -> Result<ConfigRules, String> {
+        let Some(body) = bytes.strip_prefix(CONFIG_RULES_POSTCARD_MAGIC) else {
+            return Err("config rules: invalid binary header (bad magic or version)".into());
+        };
+        postcard::from_bytes(body).map_err(|e| format!("config rules postcard decode: {e}"))
+    }
+
+    /// Decode either binary `postcard` (`P2CR`) or JSON `config-rules.json` bytes.
+    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
+    pub fn from_bytes(bytes: &[u8]) -> Result<ConfigRules, String> {
+        if bytes.starts_with(b"P2CR") {
+            ConfigRules::from_postcard(bytes)
+        } else {
+            ConfigRules::from_json(bytes)
+        }
+    }
+
+    /// Number of config options covered by template rules.
+    // @spec CAP-10#6.2
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    /// `true` when no template rules are present.
+    // @spec CAP-10#6.2
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+}
+
 impl ConfigSchema {
     /// Decode the pack's config section (schema order preserved).
     // @spec CAP-10#4, CAP-10#5
@@ -325,6 +387,21 @@ impl ConfigSchema {
     // @spec CAP-10#6, CAP-10#6.2
     pub fn with_rules_json(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
         self.rules = load_rules(bytes)?;
+        Ok(self)
+    }
+
+    /// Attach the template rules from binary `postcard` bytes produced by
+    /// [`ConfigRules::to_postcard`].
+    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
+    pub fn with_rules_postcard(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
+        self.rules = ConfigRules::from_postcard(bytes)?.rules;
+        Ok(self)
+    }
+
+    /// Attach the template rules from either binary `postcard` (`P2CR`) or JSON bytes.
+    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
+    pub fn with_rules_bytes(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
+        self.rules = ConfigRules::from_bytes(bytes)?.rules;
         Ok(self)
     }
 
@@ -1041,5 +1118,22 @@ mod tests {
         assert_eq!(s.rules["x"][0].value, RuleValue::Val { mul: 2.0, div: 1.0 });
         assert!(ConfigSchema::new(vec![], vec![]).with_rules_json(b"{}").is_err());
         assert!(ConfigSchema::new(vec![], vec![]).with_rules_json(b"not json").is_err());
+
+        // Binary postcard round-trip is lossless and byte-deterministic.
+        let cr = ConfigRules::from_json(rules).unwrap();
+        assert_eq!(cr.len(), 2);
+        assert!(!cr.is_empty());
+        let b1 = cr.to_postcard().unwrap();
+        let b2 = cr.to_postcard().unwrap();
+        assert_eq!(b1, b2);
+        assert!(b1.starts_with(CONFIG_RULES_POSTCARD_MAGIC));
+        assert_eq!(ConfigRules::from_postcard(&b1).unwrap(), cr);
+        assert_eq!(ConfigRules::from_bytes(&b1).unwrap(), cr);
+        assert_eq!(ConfigRules::from_bytes(rules).unwrap(), cr);
+        let s2 = ConfigSchema::new(vec![], vec![]).with_rules_postcard(&b1).unwrap();
+        assert_eq!(s2.rules, s.rules);
+        assert_eq!(ConfigSchema::new(vec![], vec![]).with_rules_bytes(&b1).unwrap().rules, s.rules);
+        assert!(ConfigRules::from_postcard(b"P2CR\x99").is_err());
+        assert!(ConfigRules::from_postcard(b"P2CR\x01\xff\xff").is_err());
     }
 }

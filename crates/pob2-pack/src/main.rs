@@ -219,10 +219,17 @@ fn embed(args: &[String]) -> Res {
     };
     let bytes = read_file(&input)?;
     let (p, c) = (read_file(&parser)?, read_file(&config)?);
-    let (packed, hash) = pob2_data::format::with_optional_sections(&bytes, &[("parser_rules", &p), ("config_rules", &c)]).map_err(|e| (1, e.to_string()))?;
-    // Never write something that does not open and verify.
+    let (p_bin, c_bin) = pob2_pack::compile_rules(&p, &c).map_err(|e| (1, e))?;
+    let (packed, hash) = pob2_data::format::with_optional_sections(&bytes, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).map_err(|e| (1, e.to_string()))?;
+    // Never write something that does not open, verify, and decode its binary rules.
     let pack = Pack::from_bytes(packed.clone()).map_err(|e| (1, e.to_string()))?;
     pack.verify().map_err(|e| (1, e.to_string()))?;
+    if let Some(pb) = pack.embedded_parser_rules().map_err(|e| (1, e.to_string()))? {
+        pob2_mods::rules::RuleSet::from_postcard(pb).map_err(|e| (1, e.to_string()))?;
+    }
+    if let Some(cb) = pack.embedded_config_rules().map_err(|e| (1, e.to_string()))? {
+        pob2_calc::config::ConfigRules::from_postcard(cb).map_err(|e| (1, e))?;
+    }
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| (1, format!("{}: {e}", parent.display())))?;
     }
@@ -232,7 +239,15 @@ fn embed(args: &[String]) -> Res {
         "pack_hash": pob2_data::format::hex(&hash),
         "pack_bytes": packed.len(),
         "input_bytes": bytes.len(),
-        "rules": {"parser": parser.display().to_string(), "parser_bytes": p.len(), "config": config.display().to_string(), "config_bytes": c.len()},
+        "rules": {
+            "format": "postcard+deflate",
+            "parser": parser.display().to_string(),
+            "parser_json_bytes": p.len(),
+            "parser_postcard_bytes": p_bin.len(),
+            "config": config.display().to_string(),
+            "config_json_bytes": c.len(),
+            "config_postcard_bytes": c_bin.len(),
+        },
         "schema": pack.schema(),
         "embed_ms": (t0.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
     });
@@ -305,10 +320,19 @@ fn selftest_embed(dir: &Path) -> bool {
     if pob2_pack::testkit::write_synthetic_ir(dir).is_err() {
         return false;
     }
+    let parser_json = br#"{"schema":"pob2-mods-rules/1","lists":{"formList":[{"p":"^(%d+)%% increased","v":"INC"}]}}"#;
+    let config_json = br#"{"rules":{"testOpt":{"mods":[{"name":"Life","type":"BASE","value":{"kind":"num","num":10}}]}}}"#;
     let Ok(a) = pob2_pack::build_from_ir_dir(dir) else { return false };
-    let Ok(b) = pob2_pack::embed_rules(a, b"{\"p\":1}", b"{\"c\":2}") else { return false };
+    let Ok(b) = pob2_pack::embed_rules(a, parser_json, config_json) else { return false };
     let Ok(pack) = Pack::from_bytes(b.bytes) else { return false };
-    pack.schema() == 2 && pack.embedded_parser_rules().ok().flatten() == Some(&b"{\"p\":1}"[..]) && pack.embedded_config_rules().ok().flatten() == Some(&b"{\"c\":2}"[..]) && pack.verify().is_ok()
+    let Ok(Some(pb)) = pack.embedded_parser_rules() else { return false };
+    let Ok(Some(cb)) = pack.embedded_config_rules() else { return false };
+    pack.schema() == 2
+        && pb.starts_with(pob2_mods::rules::POSTCARD_MAGIC)
+        && cb.starts_with(pob2_calc::config::CONFIG_RULES_POSTCARD_MAGIC)
+        && pob2_mods::rules::RuleSet::from_postcard(pb).is_ok()
+        && pob2_calc::config::ConfigRules::from_postcard(cb).is_ok()
+        && pack.verify().is_ok()
 }
 
 // @spec CAP-01#12.1

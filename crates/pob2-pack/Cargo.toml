@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 pob2-data.workspace = true
+pob2-mods.workspace = true
+pob2-calc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libm.workspace = true

@@ -6,9 +6,33 @@ use crate::doc::{XmlElement, XmlNode};
 use crate::error::ImportError;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
+use std::borrow::Cow;
 
 /// Deeper nesting is rejected (no PoB save comes close; protects recursion in Drop/write).
 pub const MAX_DEPTH: usize = 256;
+
+/// XML 1.0 §2.11 End-of-Line Handling: translate literal `\r\n` and standalone `\r` to `\n`
+/// before parsing so CRLF files (e.g. Windows git checkouts or Windows-saved PoB2 builds with
+/// multiline quest-reward attributes) produce the exact same values as LF files, while explicit
+/// `&#13;` character references remain intact. Zero-copy when no `\r` is present.
+// @spec CAP-02#6.2
+fn normalize_eol(text: &str) -> Cow<'_, str> {
+    if !text.contains('\r') {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('\r') {
+        out.push_str(&rest[..i]);
+        out.push('\n');
+        rest = &rest[i + 1..];
+        if let Some(after_lf) = rest.strip_prefix('\n') {
+            rest = after_lf;
+        }
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
 
 // @spec CAP-02#6.2
 fn malformed(msg: impl Into<String>, pos: u64) -> ImportError {
@@ -31,7 +55,8 @@ fn element_from(start: &BytesStart<'_>, pos: u64) -> Result<XmlElement, ImportEr
 /// Parse a complete document and return its single root element.
 // @spec CAP-02#6.2
 pub fn parse(text: &str) -> Result<XmlElement, ImportError> {
-    let mut reader = Reader::from_str(text);
+    let text = normalize_eol(text);
+    let mut reader = Reader::from_str(&text);
     reader.config_mut().trim_text(false);
     let mut stack: Vec<XmlElement> = Vec::new();
     let mut root: Option<XmlElement> = None;
@@ -104,7 +129,8 @@ fn push_text(stack: &mut [XmlElement], s: &str, after_root: bool, pos: u64) -> R
 /// Name of the first element in `text` (skipping declaration, comments, doctype), if the prefix parses.
 // @spec CAP-02#6.2
 pub fn root_name(text: &str) -> Result<Option<String>, ImportError> {
-    let mut reader = Reader::from_str(text);
+    let text = normalize_eol(text);
+    let mut reader = Reader::from_str(&text);
     loop {
         let pos = reader.buffer_position();
         match reader.read_event().map_err(|e| malformed(format!("{e}"), pos))? {
@@ -243,5 +269,21 @@ mod tests {
         }
         let deep = "<a>".repeat(MAX_DEPTH + 10);
         assert_eq!(parse(&deep).unwrap_err().code, "import.xml_malformed");
+    }
+
+    #[test]
+    // @spec CAP-02#6.2, CAP-02#7, CAP-02#11.2
+    fn crlf_and_cr_normalize_identically_to_lf() {
+        let lf = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<PathOfBuilding2>\n\t<Config>\n\t\t<Input name=\"questAct 2Valley of the TitansMedallion\" string=\"30% increased Charm Charges Gained\n\t+1 Charm Slot\" raw_cr=\"a&#13;b\"/>\n\t</Config>\n\t<Notes>line1\nline2</Notes>\n</PathOfBuilding2>\n";
+        let crlf = lf.replace('\n', "\r\n");
+        let cr = lf.replace('\n', "\r");
+        let parsed_lf = parse(lf).unwrap();
+        let parsed_crlf = parse(&crlf).unwrap();
+        let parsed_cr = parse(&cr).unwrap();
+        assert_eq!(parsed_crlf, parsed_lf, "CRLF XML must parse identically to LF XML");
+        assert_eq!(parsed_cr, parsed_lf, "CR XML must parse identically to LF XML");
+        let input = parsed_crlf.elements().next().unwrap().elements().next().unwrap();
+        assert_eq!(input.attr("string"), Some("30% increased Charm Charges Gained\n\t+1 Charm Slot"));
+        assert_eq!(input.attr("raw_cr"), Some("a\rb"), "explicit &#13; character reference is preserved");
     }
 }

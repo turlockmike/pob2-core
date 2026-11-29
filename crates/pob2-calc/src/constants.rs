@@ -483,6 +483,20 @@ impl GameData {
         Ok(self)
     }
 
+    /// Attach binary `postcard` config template rules (`P2CR`) to the schema.
+    // @spec CAP-10#6, CAP-10#9, CAP-01#6
+    pub fn with_config_rules_postcard(mut self, bytes: &[u8]) -> Result<GameData, String> {
+        self.config = std::mem::take(&mut self.config).with_rules_postcard(bytes)?;
+        Ok(self)
+    }
+
+    /// Attach config template rules from either binary `postcard` (`P2CR`) or JSON bytes.
+    // @spec CAP-10#6, CAP-10#9, CAP-01#6
+    pub fn with_config_rules_bytes(mut self, bytes: &[u8]) -> Result<GameData, String> {
+        self.config = std::mem::take(&mut self.config).with_rules_bytes(bytes)?;
+        Ok(self)
+    }
+
     /// Base attributes of `class` in tree `version` (any version as a fallback).
     // @spec CAP-08#6.2
     pub fn class_base(&self, version: &str, class: &str) -> Option<ClassBase> {

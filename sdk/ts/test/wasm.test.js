@@ -133,10 +133,17 @@ test('WASM transport validation, capabilities handshake, batching and error hand
 
   const wasmBytes = fs.readFileSync(resolveWasmPath());
   const packBytes = fs.readFileSync(path.join(ROOT, 'packs/poe2-0_5.pack'));
-  const parserRules = fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json'));
-  const configRules = fs.readFileSync(path.join(ROOT, 'packs/config-rules.json'));
+  const packSchema = new DataView(packBytes.buffer, packBytes.byteOffset, packBytes.byteLength).getUint32(8, true);
+  const wasmOpts = packSchema >= 2
+    ? { wasm: wasmBytes, pack: packBytes }
+    : {
+        wasm: wasmBytes,
+        pack: packBytes,
+        parserRules: fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json')),
+        configRules: fs.readFileSync(path.join(ROOT, 'packs/config-rules.json')),
+      };
 
-  const wasm = await createWasmEngine({ wasm: wasmBytes, pack: packBytes, parserRules, configRules });
+  const wasm = await createWasmEngine(wasmOpts);
   const client = new Pob2Client({ transport: 'wasm', wasm });
   const caps = await client.connect();
 
@@ -178,11 +185,18 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
   const packPath = path.join(ROOT, 'packs/poe2-0_5.pack');
   const wasmBytes = fs.readFileSync(resolveWasmPath());
   const packBytes = fs.readFileSync(packPath);
-  const parserRules = fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json'));
-  const configRules = fs.readFileSync(path.join(ROOT, 'packs/config-rules.json'));
+  const packSchema = new DataView(packBytes.buffer, packBytes.byteOffset, packBytes.byteLength).getUint32(8, true);
+  const wasmOpts = packSchema >= 2
+    ? { wasm: wasmBytes, pack: packBytes }
+    : {
+        wasm: wasmBytes,
+        pack: packBytes,
+        parserRules: fs.readFileSync(path.join(ROOT, 'packs/parser-rules.json')),
+        configRules: fs.readFileSync(path.join(ROOT, 'packs/config-rules.json')),
+      };
   const moonlaifJson = fs.readFileSync(path.join(ROOT, 'fixtures/moonlaif.char.json'), 'utf8');
 
-  const wasm = await createWasmEngine({ wasm: wasmBytes, pack: packBytes, parserRules, configRules });
+  const wasm = await createWasmEngine(wasmOpts);
   const client = new Pob2Client({ transport: 'wasm', wasm });
   const native = startNativeServer(packPath);
 

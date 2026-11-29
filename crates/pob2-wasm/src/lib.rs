@@ -415,11 +415,14 @@ mod tests {
     #[test]
     fn wasm_engine_single_file_pack_uses_embedded_rules() {
         let (pack, parser, config, moonlaif) = load_assets();
-        let single = pob2_data::format::with_optional_sections(&pack, &[("parser_rules", &parser), ("config_rules", &config)]).expect("embed rules").0;
-        // Zero-length rule slices: the engine reads the rules from the pack itself.
+        let p_bin = pob2_mods::rules::RuleSet::from_json(&parser).unwrap().to_postcard().unwrap();
+        let c_bin = pob2_calc::config::ConfigRules::from_json(&config).unwrap().to_postcard().unwrap();
+        let single = pob2_data::format::with_optional_sections(&pack, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).expect("embed rules").0;
+        let schema1 = pob2_data::format::with_optional_sections(&pack, &[]).expect("strip optional sections").0;
+        // Zero-length rule slices: the engine reads the binary postcard rules from the pack itself.
         let a = WasmEngine::from_bytes(single.clone(), &[], &[]).expect("single-file init");
         assert_eq!(a.pack().schema(), 2);
-        let b = WasmEngine::from_bytes(pack.clone(), &parser, &config).expect("external-rules init");
+        let b = WasmEngine::from_bytes(schema1.clone(), &parser, &config).expect("external-rules init");
         let mut sums = Vec::new();
         for eng in [&a, &b] {
             eng.call("load", json!({ "json": moonlaif })).unwrap();
@@ -430,7 +433,7 @@ mod tests {
         assert_eq!(sums[0], sums[1], "embedded and external rules give the same summary");
         assert_eq!(sums[0]["player"]["Life"], 1747.0);
         // A schema 1 pack with no rule bytes is a clean `pack` error, not a panic.
-        let err = WasmEngine::from_bytes(pack, &[], &[]).err().expect("rules required");
+        let err = WasmEngine::from_bytes(schema1, &[], &[]).err().expect("rules required");
         assert_eq!(err.code, ErrorCode::Pack);
         // Through the C ABI as well: zero-length rule slices with the single-file pack.
         let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
