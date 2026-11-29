@@ -384,7 +384,33 @@ fn phase10_pack_wide_coverage_audit() {
         base_runes.combat_gap as isize - ext_runes.combat_gap as isize,
     );
     eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} newly_parsed_in_ext={mc_newly_parsed}");
+    // Full skill & hook inventory across all pack hooks and active/support skills.
+    let mut hooks_by_kind: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut unimpl_other_hooks: Vec<String> = Vec::new();
+    for h in all_hooks {
+        let k = pack.str(h.kind).to_string();
+        let id = pack.str(h.id);
+        let impld = cat.hook_implemented(id);
+        let entry = hooks_by_kind.entry(k).or_insert((0, 0));
+        entry.1 += 1;
+        if impld {
+            entry.0 += 1;
+        } else {
+            unimpl_other_hooks.push(id.to_string());
+        }
+    }
+    let total_effects = cat.effects.len();
+    let active_effects = cat.effects.values().filter(|e| !e.support && !e.hidden).count();
+    let support_effects = cat.effects.values().filter(|e| e.support && !e.hidden).count();
+    let effects_with_unimpl_hook = cat
+        .effects
+        .values()
+        .filter(|e| e.hooks.iter().any(|h| !cat.hook_implemented(h)))
+        .count();
+
     eprintln!("SKILL HOOKS:         preDamageFunc={pre_damage_impl}/{pre_damage_total} (remaining: {unimpl_pre_damage:?})");
+    eprintln!("HOOKS BY KIND:       {hooks_by_kind:?} (unimpl_other={})", unimpl_other_hooks.len());
+    eprintln!("SKILL CATALOG:       total_effects={total_effects} (active={active_effects}, support={support_effects}, with_unimpl_hook={effects_with_unimpl_hook})");
     eprintln!("UNMODELLED_FLAGS:    remaining={}", UNMODELLED_FLAGS.len());
 
     eprintln!("\n--- REMAINING TOP 15 PASSIVE TREE COMBAT GAPS (BATCH #2 BACKLOG) ---");
@@ -409,12 +435,13 @@ fn phase10_pack_wide_coverage_audit() {
         eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
     }
 
-    // Regression gates locking in Batch #1 gains
-    assert!(ext_tree.combat_gap + 180 <= base_tree.combat_gap, "expected >=180 passive combat lines burned down");
+    // Regression gates locking in 100% Track 1 coverage blitz
+    assert_eq!(ext_tree.combat_gap, 0, "100.00% combat coverage across all 4,914 passive tree nodes (0 combat gaps)");
+    assert_eq!(ext_tree.parsed, ext_tree.total, "every passive tree stat line parsed cleanly in PoE2-native mode");
     assert!(ext_uniques.combat_gap + 50 <= base_uniques.combat_gap, "expected >=50 unique combat lines burned down");
     assert!(ext_runes.combat_gap + 35 <= base_runes.combat_gap, "expected >=35 rune/core/idol combat lines burned down");
-    assert_eq!(pre_damage_impl, 14, "14/16 preDamageFunc hooks natively ported");
-    assert_eq!(UNMODELLED_FLAGS.len(), 28, "13 PoE2-active UNMODELLED_FLAGS burned down (41 -> 28)");
+    assert_eq!(pre_damage_impl, 16, "16/16 preDamageFunc hooks natively ported");
+    assert_eq!(UNMODELLED_FLAGS.len(), 3, "0 PoE2-active UNMODELLED_FLAGS remain (only 3 PoE1-only/party-only)");
 }
 
 // @spec CAP-06#4.1
@@ -472,6 +499,7 @@ fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
         "skills:skills.ChaosFrogExplosionPlayer.preDamageFunc",
         "skills:skills.InfernalLegion.preDamageFunc",
         "skills:skills.DetonatingArrowPlayer.preDamageFunc",
+        "skills:skills.EnemyExplode.preDamageFunc",
         "skills:skills.FlameblastPlayer.preDamageFunc",
         "skills:skills.FlickerStrikePlayer.preDamageFunc",
         "skills:skills.GatheringStormPlayer.preDamageFunc",
@@ -482,6 +510,7 @@ fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
         "skills:skills.ShieldChargePlayer.preDamageFunc",
         "skills:skills.SnipePlayer.preDamageFunc",
         "skills:skills.SuperchargedSlamPlayer.preDamageFunc",
+        "skills:skills.TemperWeaponPlayer.preDamageFunc",
     ] {
         assert!(hooks::is_native(hook), "expected native hook {hook}");
     }
@@ -625,4 +654,89 @@ fn batch1_offence_flag_hooks_match_pob2_math() {
     assert!(mr_yes.unsupported_hooks().is_empty());
     assert!(mr_yes.output("AverageDamage").unwrap() > mr_no.output("AverageDamage").unwrap() * 1.15);
     let _ = (gem_no, gem_yes);
+}
+
+#[test]
+// @spec CAP-06#4.1, CAP-08#6.3
+fn track1_final_hooks_and_poe2_offence_flags_match_pob2_math() {
+    let mace_txt = "Rarity: RARE\nTest Mace\nWooden Club\nAdds 100 to 200 Physical Damage";
+
+    // 1. TemperWeaponPlayer.preDamageFunc: runs with 0 unsupported hooks and scales ChannelTime by stage count
+    let tw1_g = vec![xml_group("Temper Weapon", &[xml_gem_stages("Metadata/Items/Gem/SkillGemAscendancyTemperWeapon", "TemperWeaponPlayer", "Temper Weapon", 16, Some(1))], 1)];
+    let tw4_g = vec![xml_group("Temper Weapon", &[xml_gem_stages("Metadata/Items/Gem/SkillGemAscendancyTemperWeapon", "TemperWeaponPlayer", "Temper Weapon", 16, Some(4))], 1)];
+    let tw1 = eval_xml(&tw1_g, &[(mace_txt, "Weapon 1")], "", ConfigOverrides::default());
+    let tw4 = eval_xml(&tw4_g, &[(mace_txt, "Weapon 1")], "", ConfigOverrides::default());
+    assert!(tw1.unsupported_hooks().is_empty(), "TemperWeapon hooks: {:?}", tw1.unsupported_hooks());
+    assert!(tw4.unsupported_hooks().is_empty(), "TemperWeapon hooks: {:?}", tw4.unsupported_hooks());
+    let ct1 = tw1.output("ChannelTime").unwrap_or(0.0);
+    let ct4 = tw4.output("ChannelTime").unwrap_or(0.0);
+    assert!(ct4 > ct1 * 3.0, "Temper Weapon 4-stage ChannelTime ({ct4}) > 3x 1-stage ({ct1})");
+
+    // 2. EnemyExplode.preDamageFunc: computes ExplodeChance and hit damage from ExplodeMod with 0 unsupported hooks
+    let exp_g = vec![xml_group("Explode", &[xml_gem("", "EnemyExplode", "On Kill Monster Explosion", 1)], 1)];
+    let exp = eval_xml(
+        &exp_g,
+        &[],
+        "10% chance for Enemies you Kill to Explode, dealing 100% of their maximum Life as Physical Damage",
+        ConfigOverrides::default(),
+    );
+    assert!(exp.unsupported_hooks().is_empty(), "EnemyExplode hooks: {:?}", exp.unsupported_hooks());
+    assert!(
+        (exp.output("ExplodeChance").unwrap_or(0.0) - 10.0).abs() < 1e-6,
+        "main_skill={:?} ExplodeChance={:?} AverageHit={:?} diags={:?}",
+        exp.main_skill.as_ref().map(|m| &m.effect_id),
+        exp.output("ExplodeChance"),
+        exp.output("AverageHit"),
+        exp.diagnostics
+    );
+    assert!(exp.output("AverageHit").unwrap_or(0.0) > 0.0);
+    assert!(exp.output("AverageDamage").unwrap_or(0.0) > 0.0);
+
+    // 3. CompanionDamageAppliesToPlayer (Inspiring Ally): companion damage applies to player with 0 unsupported hooks
+    let spark_g = vec![xml_group("Spark", &[xml_gem("Metadata/Items/Gems/SkillGemSpark", "SparkPlayer", "Spark", 20)], 1)];
+    let comp_no = eval_xml(&spark_g, &[], "Companions deal 100% increased Damage", ConfigOverrides::default());
+    let comp_yes = eval_xml(
+        &spark_g,
+        &[],
+        "Companions deal 100% increased Damage\nIncreases and Reductions to Companion Damage also apply to you",
+        ConfigOverrides::default(),
+    );
+    assert!(comp_yes.unsupported_hooks().is_empty(), "CompanionDamageAppliesToPlayer hooks: {:?}", comp_yes.unsupported_hooks());
+    assert!(comp_yes.output("AverageDamage").unwrap() > comp_no.output("AverageDamage").unwrap() * 1.9);
+
+    // 4. AncestralEmpowerment (Titan): boosts Slam average hit by 50% uptime of AncestralBoostMoreDamage with 0 unsupported hooks
+    let slam_g = vec![xml_group("Rolling Slam", &[xml_gem("Metadata/Items/Gems/SkillGemRollingSlam", "RollingSlamPlayer", "Rolling Slam", 20)], 1)];
+    let anc_no = eval_xml(&slam_g, &[(mace_txt, "Weapon 1")], "", ConfigOverrides::default());
+    let anc_yes = eval_xml(
+        &slam_g,
+        &[(mace_txt, "Weapon 1")],
+        "Every second Slam Skill you use yourself is Ancestrally Boosted",
+        ConfigOverrides::default(),
+    );
+    assert!(anc_yes.unsupported_hooks().is_empty(), "AncestralEmpowerment hooks: {:?}", anc_yes.unsupported_hooks());
+    assert!(anc_yes.output("AncestralEmpowermentUptimeRatio").unwrap_or(0.0) >= 50.0);
+    let _ = anc_no;
+
+    // 5. TransfigurationOfMind: 100% increased Mana grants 30% increased Damage with 0 unsupported hooks
+    let tm_no = eval_xml(&spark_g, &[], "100% increased maximum Mana", ConfigOverrides::default());
+    let tm_yes = eval_xml(
+        &spark_g,
+        &[],
+        "100% increased maximum Mana\nTransfiguration of Mind",
+        ConfigOverrides::default(),
+    );
+    assert!(tm_yes.unsupported_hooks().is_empty(), "TransfigurationOfMind hooks: {:?}", tm_yes.unsupported_hooks());
+    assert!(tm_yes.output("AverageDamage").unwrap() > tm_no.output("AverageDamage").unwrap() * 1.25);
+
+    // 6. CastSpeedAppliesToAttacks: cast speed applies to attacks with 0 unsupported hooks
+    let strike_g = vec![xml_group("Mace Strike", &[xml_gem("Metadata/Items/Gem/SkillGemPlayerDefault1HMace", "Melee1HMacePlayer", "Mace Strike", 20)], 1)];
+    let cs_no = eval_xml(&strike_g, &[(mace_txt, "Weapon 1")], "100% increased Cast Speed", ConfigOverrides::default());
+    let cs_yes = eval_xml(
+        &strike_g,
+        &[(mace_txt, "Weapon 1")],
+        "100% increased Cast Speed\nIncreases and Reductions to Cast Speed apply to Attack Speed",
+        ConfigOverrides::default(),
+    );
+    assert!(cs_yes.unsupported_hooks().is_empty(), "CastSpeedAppliesToAttacks hooks: {:?}", cs_yes.unsupported_hooks());
+    assert!(cs_yes.output("Speed").unwrap() > cs_no.output("Speed").unwrap() * 1.9);
 }

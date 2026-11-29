@@ -25,13 +25,14 @@ pub fn try_parse(line: &str) -> Option<Vec<Mod>> {
         .or_else(|| parse_archon_and_infusion(s))
         .or_else(|| parse_charges_combo_parry_recoup(s))
         .or_else(|| parse_unique_and_rune_combat(s))
+        .or_else(|| crate::poe2_ext_tree::try_parse(s))
 }
 
 // ----------------------------------------------------------------------------- parsing primitives
 
 /// Parse a leading number (`+15`, `-20`, `3.5`, `50`) and return `(value, remainder)`.
 // @spec CAP-03#6.2
-fn take_num(s: &str) -> Option<(f64, &str)> {
+pub(crate) fn take_num(s: &str) -> Option<(f64, &str)> {
     let b = s.as_bytes();
     if b.is_empty() {
         return None;
@@ -59,7 +60,7 @@ fn take_num(s: &str) -> Option<(f64, &str)> {
 
 /// Parse a leading percentage (`15%`, `+20%`, `3.5%`) and return `(value, remainder)`.
 // @spec CAP-03#6.2
-fn take_pct(s: &str) -> Option<(f64, &str)> {
+pub(crate) fn take_pct(s: &str) -> Option<(f64, &str)> {
     let (n, rest) = take_num(s)?;
     let rest = rest.strip_prefix('%')?;
     Some((n, rest))
@@ -68,7 +69,7 @@ fn take_pct(s: &str) -> Option<(f64, &str)> {
 /// Parse a leading polarity word (`increased` / `reduced` or `more` / `less` or `faster` / `slower`),
 /// returning `(sign, remainder)`.
 // @spec CAP-03#6.2
-fn take_inc_red(s: &str) -> Option<(f64, &str)> {
+pub(crate) fn take_inc_red(s: &str) -> Option<(f64, &str)> {
     if let Some(r) = s.strip_prefix("increased") {
         Some((1.0, r))
     } else if let Some(r) = s.strip_prefix("reduced") {
@@ -80,7 +81,7 @@ fn take_inc_red(s: &str) -> Option<(f64, &str)> {
 
 /// Parse leading `more` (`+1.0`) or `less` (`-1.0`).
 // @spec CAP-03#6.2
-fn take_more_less(s: &str) -> Option<(f64, &str)> {
+pub(crate) fn take_more_less(s: &str) -> Option<(f64, &str)> {
     if let Some(r) = s.strip_prefix("more") {
         Some((1.0, r))
     } else if let Some(r) = s.strip_prefix("less") {
@@ -93,7 +94,7 @@ fn take_more_less(s: &str) -> Option<(f64, &str)> {
 /// Canonical resource pool name (`life` -> `Life`, `mana` -> `Mana`, `energy shield` -> `EnergyShield`,
 /// `runic ward` / `ward` -> `Ward`).
 // @spec CAP-03#6.2
-fn take_pool(s: &str) -> Option<(&'static str, &str)> {
+pub(crate) fn take_pool(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [
         ("energy shield", "EnergyShield"),
         ("runic ward", "Ward"),
@@ -112,7 +113,7 @@ fn take_pool(s: &str) -> Option<(&'static str, &str)> {
 
 /// Canonical charge name (`endurance` / `frenzy` / `power`).
 // @spec CAP-03#6.2
-fn take_charge(s: &str) -> Option<(&'static str, &str)> {
+pub(crate) fn take_charge(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [("endurance", "Endurance"), ("frenzy", "Frenzy"), ("power", "Power")] {
         if let Some(rest) = s.strip_prefix(pat) {
             if rest.is_empty() || !rest.as_bytes()[0].is_ascii_alphabetic() {
@@ -125,7 +126,7 @@ fn take_charge(s: &str) -> Option<(&'static str, &str)> {
 
 /// Canonical damage type name (`physical` / `fire` / `cold` / `lightning` / `chaos`).
 // @spec CAP-03#6.2
-fn take_dmg_type(s: &str) -> Option<(&'static str, &str)> {
+pub(crate) fn take_dmg_type(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [
         ("physical", "Physical"),
         ("lightning", "Lightning"),
@@ -144,7 +145,7 @@ fn take_dmg_type(s: &str) -> Option<(&'static str, &str)> {
 
 /// Keyword flag corresponding to a canonical damage type.
 // @spec CAP-03#6.2
-fn dmg_keyword(ty: &str) -> KeywordFlags {
+pub(crate) fn dmg_keyword(ty: &str) -> KeywordFlags {
     match ty {
         "Physical" => KeywordFlags::PHYSICAL,
         "Fire" => KeywordFlags::FIRE,
@@ -157,7 +158,7 @@ fn dmg_keyword(ty: &str) -> KeywordFlags {
 
 /// Strip `"second"` or `"seconds"`.
 // @spec CAP-03#6.2
-fn strip_seconds(s: &str) -> Option<&str> {
+pub(crate) fn strip_seconds(s: &str) -> Option<&str> {
     s.strip_prefix("seconds").or_else(|| s.strip_prefix("second"))
 }
 
