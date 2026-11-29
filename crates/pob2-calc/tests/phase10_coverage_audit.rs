@@ -236,6 +236,49 @@ impl DomainCounts {
     }
 }
 
+/// Write every remaining combat-gap pattern (`POB2_COV_DUMP=path`) as TSV:
+/// `domain, kind, count, template, example, owner, remainder`.
+// @spec CAP-03#6.1
+fn dump_gaps(path: &str, domains: &[(&str, &DomainCounts)]) {
+    let mut out = String::new();
+    for (name, d) in domains {
+        for (tpl, (c, ex, ow)) in &d.unparsed_patterns {
+            out.push_str(&format!("{name}	U	{c}	{tpl}	{ex}	{ow}	
+"));
+        }
+        for (tpl, (c, ex, rem, ow)) in &d.partial_patterns {
+            out.push_str(&format!("{name}	P	{c}	{tpl}	{ex}	{ow}	{rem}
+"));
+        }
+    }
+    std::fs::write(path, out).expect("write coverage dump");
+}
+
+/// Scan every base item implicit and every affix mod line in the pack (all pools: `Item`,
+/// `Exclusive`, `Jewel`, `Flask`, `Charm`, `Corruption`, `Desecrated`, `IncursionLimb`).
+// @spec CAP-03#6.1, CAP-03#6.3
+fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
+    let items = pack.items();
+    let mut counts = DomainCounts::default();
+    for b in &items.bases {
+        if let Some(imp) = b.implicit {
+            let owner = format!("base:{}", pack.str(b.name));
+            let lines: Vec<String> = vec![roll_ranges_midpoint(strip_pob_prefixes(pack.str(imp)))];
+            for (line, st, ex, _) in parse_joined_lines(parser, &lines, 2) {
+                counts.record(&owner, &line, &st, ex.as_deref());
+            }
+        }
+    }
+    for a in &items.affixes {
+        let owner = format!("affix:{}:{}", pack.str(a.pool), pack.str(a.id));
+        let lines: Vec<String> = a.lines.iter().map(|s| roll_ranges_midpoint(strip_pob_prefixes(pack.str(*s)))).filter(|s| !s.is_empty()).collect();
+        for (line, st, ex, _) in parse_joined_lines(parser, &lines, 2) {
+            counts.record(&owner, &line, &st, ex.as_deref());
+        }
+    }
+    counts
+}
+
 /// Run the full pack scan with `parser`, returning `(tree, uniques, runes)` counts.
 // @spec CAP-03#6.1, CAP-03#6.3
 fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCounts, DomainCounts, DomainCounts) {
@@ -310,6 +353,8 @@ fn phase10_pack_wide_coverage_audit() {
 
     let (base_tree, base_uniques, base_runes) = scan_pack_domains(pack, &base_parser);
     let (ext_tree, ext_uniques, ext_runes) = scan_pack_domains(pack, &ext_parser);
+    let base_bases = scan_base_items(pack, &base_parser);
+    let ext_bases = scan_base_items(pack, &ext_parser);
 
     // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed produces
     // identical mods in PoE2-Native extended mode!
@@ -383,6 +428,20 @@ fn phase10_pack_wide_coverage_audit() {
         ext_runes.parsed as isize - base_runes.parsed as isize,
         base_runes.combat_gap as isize - ext_runes.combat_gap as isize,
     );
+    eprintln!(
+        "BASES+AFFIXES:       base parsed={}/{} ({:.2}%, combat_gap={}, non_combat={})  ->  ext parsed={}/{} ({:.2}%, combat_gap={})  [delta: +{} parsed, -{} combat_gap]",
+        base_bases.parsed,
+        base_bases.total,
+        100.0 * base_bases.parsed as f64 / base_bases.total as f64,
+        base_bases.combat_gap,
+        base_bases.non_combat_gap,
+        ext_bases.parsed,
+        ext_bases.total,
+        100.0 * ext_bases.parsed as f64 / ext_bases.total as f64,
+        ext_bases.combat_gap,
+        ext_bases.parsed as isize - base_bases.parsed as isize,
+        base_bases.combat_gap as isize - ext_bases.combat_gap as isize,
+    );
     eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} newly_parsed_in_ext={mc_newly_parsed}");
     eprintln!("SKILL HOOKS:         preDamageFunc={pre_damage_impl}/{pre_damage_total} (remaining: {unimpl_pre_damage:?})");
     eprintln!("UNMODELLED_FLAGS:    remaining={}", UNMODELLED_FLAGS.len());
@@ -407,6 +466,10 @@ fn phase10_pack_wide_coverage_audit() {
     }
     for (i, (tpl, cnt, ex, rem, ow)) in ext_runes.top_partial(10).iter().enumerate() {
         eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
+    }
+
+    if let Ok(path) = std::env::var("POB2_COV_DUMP") {
+        dump_gaps(&path, &[("tree", &ext_tree), ("unique", &ext_uniques), ("rune", &ext_runes), ("base", &ext_bases)]);
     }
 
     // Regression gates locking in Batch #1 gains
