@@ -1,6 +1,6 @@
 // Tiny zero-dependency mock of the pob2 loopback HTTP + WebSocket server (CAP-11 §7.1) for SDK/UI tests.
 // Usage: const srv = await startMockServer({ features: [], handlers: {...} }); ... await srv.close();
-// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2] [--m2full] [--m3]
+// Run standalone (serves ui/dist for manual/headless checks): node test/mock-server.js [--static DIR] [--port N] [--m1] [--m2] [--m2full] [--m3] [--m4]
 
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -802,7 +802,7 @@ function emptyExt() { return { items: {}, runes: {}, anoints: [], supports: [], 
 export function parseItemGains(text) {
   const g = {}; const req = {};
   const add = (k, v) => { g[k] = (g[k] ?? 0) + v; };
-  for (const line of String(text ?? '').split('\n')) {
+  for (const line of stripClipboardAnnotations(text).split('\n')) {
     let m;
     if ((m = /^([+-]?\d+(?:\.\d+)?)% to (Fire|Cold|Lightning|Chaos) Resistance$/i.exec(line))) add(`${m[2]}Resist`, Number(m[1]));
     else if ((m = /^([+-]?\d+) to maximum (Life|Mana|Energy Shield|Spirit)$/i.exec(line))) add(m[2].replace(/ /g, ''), Number(m[1]));
@@ -1185,6 +1185,89 @@ export const M3_HANDLERS = {
   },
 };
 
+// ---- Phase 7 / CAP-13 M4 fixtures (opt in with startMockServer({ m4: true })) ---------------------
+
+/** Export formats an M4 mock advertises in `capabilities.export_formats` (GGG JSON alongside PoB2 XML and share code). */
+export const M4_EXPORT_FORMATS = ['xml', 'code', 'json'];
+
+/** Corpus entries an M4 test serves at /fixtures: the CAP-12 manifest subset the Rust server lists, plus manifest-only fields. */
+export const M4_FIXTURES = [
+  { id: 'moonlaif', label: 'moonlaif (Witch/Lich 97)', format: 'json', content: '{"character":{"name":"moonlaif"}}' },
+  { id: 'phase2_attack', label: 'phase2_attack (Warrior/Titan 90)', format: 'xml', content: '<PathOfBuilding2><Build level="90"/></PathOfBuilding2>' },
+  { id: 'phase2_dot', label: 'phase2_dot (Witch/Blood Mage 92)', format: 'xml', content: '<PathOfBuilding2><Build level="92"/></PathOfBuilding2>' },
+];
+
+/** A `pob2-corpus/1` manifest for the M4 fixtures (archetype tags, gating phase, expected facts). */
+export const M4_MANIFEST = {
+  schema: 'pob2-corpus/1',
+  fork: { commit: 'forkmock' },
+  entries: [
+    { id: 'moonlaif', format: 'ggg_json', gating_phase: 0, archetype_tags: ['minion', 'spectre', 'infernal_legion'], expected: { class: 'Witch', ascendancy: 'Lich', level: 97, allocated_nodes: 128, socket_groups: 10 } },
+    { id: 'phase2_attack', format: 'pob_xml', gating_phase: 2, archetype_tags: ['attack', 'crit'], expected: { class: 'Warrior', ascendancy: 'Titan', level: 90 } },
+    { id: 'phase2_dot', format: 'pob_xml', gating_phase: 2, archetype_tags: ['dot', 'spell'], expected: { class: 'Witch', ascendancy: 'Blood Mage', level: 92 } },
+  ],
+};
+
+/** A pob2-parity/1 report over the M4 corpus: moonlaif green, phase2_dot with one failing metric. */
+export const M4_REPORT = {
+  header: { schema: 'pob2-parity/1', pack_hash: 'packmock0001', phase: 6, mode: 'snapshot' },
+  verdict: 'red',
+  entries: [
+    { input: { corpus_id: 'moonlaif', variant: 'saved' }, metrics: [{ path: 'player.Life', class: 'exact', rust: 1503, oracle: 1503, verdict: 'pass' }, { path: 'player.CombinedDPS', class: 'float', rust: 575.6, oracle: 575.6, verdict: 'pass' }] },
+    { input: { corpus_id: 'phase2_dot', variant: 'saved' }, metrics: [{ path: 'player.TotalDotDPS', class: 'float', rust: 10, oracle: 11, abs_err: 1, rel_err: 0.09, verdict: 'fail' }, { path: 'player.Life', class: 'exact', rust: 900, oracle: 900, verdict: 'pass' }] },
+  ],
+};
+
+/** PoE2 in-game Ctrl+C and Ctrl+Alt+C item texts (the advanced copy adds `{ … }` modifier headers and `(implicit)` tags). */
+export const M4_CLIPBOARD_ITEMS = [
+  'Item Class: Helmets\nRarity: Rare\nGale Crown\nHubris Circlet\n--------\nEnergy Shield: 140\n--------\nRequirements:\nLevel: 65\nInt: 120\n--------\nItem Level: 81\n--------\n+95 to maximum Life\n+140 to maximum Energy Shield\n20% increased Spell Damage',
+  'Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\nItem Level: 79\n--------\n{ Implicit Modifier }\n+12% to Fire Resistance (implicit)\n--------\n{ Prefix Modifier "Virile" (Tier: 3) — Life }\n+60 to maximum Life\n{ Suffix Modifier "of the Kiln" (Tier: 2) — Elemental, Fire, Resistance }\n+38% to Fire Resistance',
+];
+
+/** Strip in-game annotations (`{ … }` header lines, trailing `(implicit)` / `(rune)` / `(crafted)` tags) before the mock parses gains. */
+// @spec CAP-02#7, CAP-09#4
+export function stripClipboardAnnotations(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((l) => !/^\s*\{.*\}\s*$/.test(l))
+    .map((l) => l.replace(/\s+\((implicit|rune|crafted|enchant|desecrated|fractured)\)\s*$/i, '')).join('\n');
+}
+
+/** M4 overrides: `export` adds GGG JSON and records a round-trippable doc per exported text; `load` restores it. */
+export const M4_HANDLERS = {
+  export: (p, ctx) => {
+    const t = target(p, ctx);
+    if (t.error) return t;
+    const format = p.format ?? 'xml';
+    if (!M4_EXPORT_FORMATS.includes(format)) return { error: { code: 'bad_args', message: `unknown export format ${format}` } };
+    const base = M2_FULL_HANDLERS.export({ ...p, format: format === 'json' ? 'xml' : format }, ctx);
+    if (base.error) return base;
+    if (!ctx.state.exports) ctx.state.exports = new Map();
+    const tag = `rt${ctx.state.exports.size + 1}`;
+    let out;
+    if (format === 'json') {
+      const json = JSON.stringify({ character: { class: 'Witch', ascendancy: 'Lich', level: 97, passives: { hashes: allocatedIds(t.doc) }, mock: tag } });
+      out = { ...t.ident, format, json };
+    } else if (format === 'xml') out = { ...base, xml: base.xml.replace('<PathOfBuilding2>', `<PathOfBuilding2 mock="${tag}">`) };
+    else out = { ...base, code: `${base.code}.${tag}` };
+    const text = out[format];
+    ctx.state.exports.set(text, { doc: cloneDoc(t.doc), format });
+    return out;
+  },
+  load: (p, ctx) => {
+    const r = M3_HANDLERS.load(p, ctx);
+    if (r.error) return r;
+    const text = ['xml', 'code', 'json'].map((k) => p[k]).find((v) => typeof v === 'string');
+    const hit = ctx.state.exports?.get(text);
+    if (hit) {
+      const b = ctx.state.builds.get(r.build_id);
+      const doc = cloneDoc(hit.doc);
+      if ((ctx.opts.lossy ?? []).includes(hit.format)) doc.ext.items = {};
+      b.alloc = [...doc.alloc]; b.fulldps = [...doc.fulldps]; b.main = doc.main; b.ext = doc.ext; b.m3 = true;
+      return { ...buildInfo(b), diagnostics: [] };
+    }
+    return r;
+  },
+};
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
 
 /**
@@ -1194,6 +1277,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
  * Full DPS, allocate, breakdown_tree, export and edit sessions with the `breakdown` / `edit_session` / `export` features),
  * m3 (m2full plus whatif / hover_delta / nodepower / heatmap / upgrade / search / subscribe with the M3 features, streamed
  * `progress`, `cancel` and `snapshot_changed` broadcast to subscribers; `delays: {method: ms | (params) => ms}` slows handlers),
+ * m4 (m3 plus `capabilities.export_formats` = xml / code / json and round-trippable `export` → `load`; `lossy: [format]`
+ * drops the swapped items when that format is re-imported),
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
@@ -1201,6 +1286,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
+  if (opts.m4) opts = { ...opts, m3: true, capabilities: { export_formats: M4_EXPORT_FORMATS, ...(opts.capabilities ?? {}) } };
   if (opts.m3) { opts = { ...opts, m2full: true }; state.subs = []; state.cancelled = new Map(); state.cancels = []; }
   if (opts.m2full) opts = { ...opts, m2: true };
   if (opts.m1 || opts.m2) {
@@ -1208,7 +1294,7 @@ export async function startMockServer(opts = {}) {
     opts = { ...opts, extraMethods: extra, features: opts.features ?? (opts.m3 ? M3_FEATURES : opts.m2full ? M2_FULL_FEATURES : M1_FEATURES) };
   }
   const handlers = { ...DEFAULT_HANDLERS, ...(opts.m1 || opts.m2 ? M1_HANDLERS : {}), ...(opts.m2 ? M2_HANDLERS : {}),
-    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.handlers ?? {}) };
+    ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.m4 ? M4_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
   // @spec CAP-11#5.2, CAP-11#9
@@ -1340,8 +1426,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     m2: process.argv.includes('--m2'),
     m2full: process.argv.includes('--m2full'),
     m3: process.argv.includes('--m3'),
-    report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : undefined,
-    fixtures,
+    m4: process.argv.includes('--m4'),
+    report: reportPath ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : process.argv.includes('--m4') ? M4_REPORT : undefined,
+    fixtures: fixtures ?? (process.argv.includes('--m4') ? M4_FIXTURES : undefined),
   });
   process.stderr.write(JSON.stringify({ ready: true, transport: 'loopback-http', token: srv.token, url: `${srv.url}/#token=${srv.token}` }) + '\n');
 }

@@ -68,3 +68,6 @@ table.compare td.num{white-space:nowrap}table.compare th:first-child{width:220px
 tr.power-row{cursor:pointer}tr.power-row.selected{background:color-mix(in srgb,var(--tree-path) 16%,transparent)}table.partial{opacity:.8}
 .whatif{margin-top:6px}.scorecard.compact .sc-dim{margin:2px 0;font-size:12px}.sc-metric{font-size:11px;margin-left:2px}.sc-metric.weakest,tr.weakest{border-color:var(--bad)}
 .badge.flag{font-weight:600}.card.elsewhere{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card))}.sweep-progress{width:160px}
+.transport-bar{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}.chip.transport select{padding:0 4px;margin-left:4px}.chip.wasm{font-size:12px}
+.corpus-controls label,.clip-hint{display:inline-flex;gap:4px;align-items:center}.chip.tag{font-size:12px;margin:1px;cursor:pointer}.chip.tag.active{border-color:var(--accent);color:var(--accent)}.small{font-size:12px}
+table.roundtrip td.num{white-space:nowrap}table.corpus td{vertical-align:top}

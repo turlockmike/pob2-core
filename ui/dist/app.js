@@ -5,11 +5,14 @@
 // per-query combat preset bar (evaluate), skills & socket groups with main-group selector (set_main), config
 // inspector (config_schema / config_get); M2 completion: Full DPS rows and group toggles (set_fulldps as a session
 // edit), EHP & max-hit card, provenance breakdown drill-down (breakdown_tree), edit-session history with canvas click
-// allocate/deallocate, undo/redo/diff/commit, and XML / share-code export; unavailable(…) cards for everything the
-// server does not advertise.
+// allocate/deallocate, undo/redo/diff/commit, and XML / share-code export; M3 live what-if, Node Power heatmap and
+// swap tester; M4 corpus browser (archetype / phase-gate filters, one-click load), export round-trip check (export →
+// load → compare summaries via the SDK; GGG JSON / .build when advertised), PoE2 Ctrl+C / Ctrl+Alt+C clipboard item
+// paste with slot detection in the swap tester, and transport / WASM readiness in the connection bar;
+// unavailable(…) cards for everything the server does not advertise.
 
 import {
-  Pob2Client, validateParityReport, reportVerdict, makeEdit, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION,
+  Pob2Client, validateParityReport, reportVerdict, makeEdit, KNOWN_FEATURES, SDK_SCHEMA, SDK_PROTOCOL, SDK_VERSION, exportPayload,
 } from './sdk.js';
 
 // ---------------------------------------------------------------------------
@@ -189,6 +192,8 @@ export const SESSION_METHODS = ['session_open', 'session_apply', 'session_undo',
 
 export const PANELS = [
   { id: 'import', title: 'Build import & fixtures', feature: null, needsServer: true },
+  { id: 'corpus', title: 'Corpus browser', feature: null, milestone: 'M4', needsServer: true,
+    blurb: 'Corpus entries across archetypes with gating phase, expected facts and phase-gate status from the loaded ParityReport; one-click load into a tab.' },
   { id: 'info', title: 'Info & inspect', feature: null, needsServer: true },
   { id: 'tree', title: 'Passive tree canvas', feature: 'tree_layout', methods: ['tree_layout', 'tree_state', 'node_detail'], milestone: 'M1', needsServer: true,
     blurb: 'Nodes and edges at layout coordinates, allocation, Weapon Set I/II highlighting, node tooltips with parse status.' },
@@ -213,8 +218,8 @@ export const PANELS = [
     blurb: 'Expandable breakdown_tree with formula inputs, BASE/INC/MORE/override buckets and sources linked to the tree, items and gems.' },
   { id: 'history', title: 'Edit history', feature: 'edit_session', methods: SESSION_METHODS, milestone: 'M2', needsServer: true,
     blurb: 'Revision list, undo/redo (Ctrl+Z / Ctrl+Y), diff and commit through CAP-11 edit sessions; canvas clicks allocate/deallocate as session edits.' },
-  { id: 'export', title: 'Export', feature: 'export', methods: ['export'], milestone: 'M2', needsServer: true,
-    blurb: 'PoB2 XML or share code of the committed build or of any edit-session revision, with copy and download.' },
+  { id: 'export', title: 'Export & round-trip', feature: 'export', methods: ['export'], milestone: 'M2', needsServer: true,
+    blurb: 'PoB2 XML, share code or (when advertised) GGG JSON / .build of the committed build or any edit-session revision, with copy, download and an M4 round-trip check (re-import via load, compare summaries).' },
 ];
 
 /**
@@ -1093,29 +1098,26 @@ export function diffView(diff) {
   };
 }
 
-export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code']];
-
-/** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed). */
+/** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed); unknown formats fall back to xml. */
 // @spec CAP-13#6.4, CAP-11#7.2
 export function exportParams(format, build, sess, revision) {
-  const p = { format: format === 'code' ? 'code' : 'xml', build };
+  const p = { format: EXPORT_FORMATS.some(([f]) => f === format) ? format : 'xml', build };
   if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
   return p;
 }
 
-/** The exported text of an `export` response (`xml` or `code`). */
+/** The exported text of an `export` response (`xml`, `code`, or GGG `json` / `build` when advertised). */
 // @spec CAP-13#5, CAP-11#7.2
 export function exportText(r) {
-  if (!r || typeof r !== 'object') return '';
-  return String((r.format === 'code' ? r.code : r.xml) ?? r.xml ?? r.code ?? '');
+  return exportPayload(r);
 }
 
-/** Download file name: `<label>[-rN].xml` or `.txt` (share code), filesystem-safe. */
+/** Download file name: `<label>[-rN].xml`, `.txt` (share code), `.json` (GGG JSON) or `.build`, filesystem-safe. */
 // @spec CAP-13#5
 export function exportFileName(label, format, revision) {
   const base = String(label ?? 'build').replace(/\.(xml|txt|json|pob)$/i, '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'build';
   const rev = revision === null || revision === undefined ? '' : `-r${revision}`;
-  return `${base}${rev}.${format === 'code' ? 'txt' : 'xml'}`;
+  return `${base}${rev}.${format === 'code' ? 'txt' : format === 'json' ? 'json' : format === 'build' ? 'build' : 'xml'}`;
 }
 
 /** Run `export` through the SDK → `{format, text, revision, result}`. */
@@ -1401,11 +1403,11 @@ export const SWAP_KINDS = [['item', 'Item (paste rare / unique text)'], ['rune',
 /** Stats the upgrade ranker can rank by (CAP-09 selectors). */
 export const UPGRADE_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield', 'IL', 'AllDPS'];
 
-/** Candidates from the paste box: item texts separated by blank lines; other kinds one name per line. */
+/** Candidates from the paste box: item texts split on PoE2 `Item Class:` headers or blank lines; other kinds one name per line. */
 // @spec CAP-13#5
 export function parseCandidates(kind, text) {
   const t = String(text ?? '').replace(/\r\n?/g, '\n');
-  return (kind === 'item' ? t.split(/\n[ \t]*\n/) : t.split('\n')).map((x) => x.trim()).filter(Boolean);
+  return kind === 'item' ? splitItemCandidates(t) : t.split('\n').map((x) => x.trim()).filter(Boolean);
 }
 
 /** CAP-09 edits that swap in one candidate: `replace_item` / `replace_rune` / `grant_passive` / `add_support`. */
@@ -1505,6 +1507,220 @@ export function elsewhereBanner(tab) {
 }
 
 // ---------------------------------------------------------------------------
+// M4 · corpus browser, export round-trip, PoE2 clipboard items, transport / WASM status (pure; zero game math)
+// ---------------------------------------------------------------------------
+
+/** CAP-12 §6.1 corpus manifest schema the browser accepts. */
+export const CORPUS_SCHEMA = 'pob2-corpus/1';
+
+/** Validate a picked `corpus.json`: `{ok, errors}`; only the schema major and an `entries` array are required. */
+// @spec CAP-13#5, CAP-12#6.1
+export function validateManifest(m) {
+  const errors = [];
+  if (!m || typeof m !== 'object' || Array.isArray(m)) errors.push({ path: '$', message: 'manifest must be a JSON object' });
+  else {
+    if (!/^pob2-corpus\/1(\.\d+)*$/.test(String(m.schema ?? ''))) {
+      errors.push({ path: '$.schema', message: `expected ${CORPUS_SCHEMA}, got ${JSON.stringify(m.schema ?? null)}` });
+    }
+    if (!Array.isArray(m.entries)) errors.push({ path: '$.entries', message: 'missing entries array' });
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Corpus rows: server fixtures (`GET /fixtures`, loadable) merged by id with a picked manifest's entries (archetype tags,
+ * gating phase, expected facts, coverage reason). Manifest-only entries are listed but not loadable. Order: server
+ * order, then manifest-only entries in manifest order.
+ */
+// @spec CAP-13#5, CAP-13#6.7, CAP-12#6.1
+export function mergeCorpus(fixtures, manifest) {
+  const man = new Map((Array.isArray(manifest?.entries) ? manifest.entries : []).filter((e) => e && typeof e.id === 'string').map((e) => [e.id, e]));
+  const row = (f, m) => {
+    const src = { ...(m ?? {}), ...(f ?? {}) };
+    const id = String(src.id ?? src.path ?? '');
+    const tags = Array.isArray(src.archetype_tags) ? src.archetype_tags.map(String) : [];
+    const gp = src.gating_phase ?? m?.gating_phase;
+    return {
+      id, label: String(f?.label ?? m?.label ?? id), format: String(f?.format ?? m?.format ?? m?.input?.format ?? ''),
+      gating_phase: Number.isInteger(gp) ? gp : null, archetype_tags: tags, expected: src.expected && typeof src.expected === 'object' ? src.expected : null,
+      coverage_reason: typeof src.coverage_reason === 'string' ? src.coverage_reason : '', tree_version: String(src.tree_version ?? src.expected?.tree_version ?? ''),
+      loadable: !!f, entry: f ?? null,
+    };
+  };
+  const out = (Array.isArray(fixtures) ? fixtures : []).filter((f) => f && typeof f === 'object').map((f) => row(f, man.get(f.id)));
+  const seen = new Set(out.map((r) => r.id));
+  for (const [id, m] of man) if (!seen.has(id)) out.push(row(null, m));
+  return out;
+}
+
+/** Sorted unique archetype tags across corpus rows (for the archetype filter). */
+// @spec CAP-13#6.7
+export function corpusArchetypes(rows) {
+  return [...new Set((rows ?? []).flatMap((r) => r.archetype_tags ?? []))].sort();
+}
+
+/** Filter corpus rows by `{tag, phase, text, gate}`: archetype tag, gating phase, id/label substring, gate state. */
+// @spec CAP-13#6.7
+export function filterCorpus(rows, f = {}, report = null) {
+  const text = String(f.text ?? '').toLowerCase();
+  return (rows ?? []).filter((r) => (!f.tag || r.archetype_tags.includes(f.tag))
+    && (f.phase === undefined || f.phase === null || f.phase === '' || String(r.gating_phase) === String(f.phase))
+    && (!text || r.id.toLowerCase().includes(text) || r.label.toLowerCase().includes(text))
+    && (!f.gate || corpusGateStatus(report, r.id).state === f.gate));
+}
+
+/**
+ * Phase-gate status of corpus entry `id` from a loaded ParityReport: `no_report`, `not_in_report`, `pass` (every metric
+ * verdict passes) or `fail`, with verdict counts, the report phase and the failing metric paths. Counting only.
+ */
+// @spec CAP-13#5, CAP-13#6.7, CAP-12#12
+export function corpusGateStatus(report, id) {
+  if (!report || !Array.isArray(report.entries)) return { state: 'no_report', pass: 0, fail: 0, total: 0, phase: null, failing: [] };
+  const phase = report.header?.phase ?? null;
+  const entries = report.entries.filter((e, i) => entryRef(e, i).entry === id);
+  if (!entries.length) return { state: 'not_in_report', pass: 0, fail: 0, total: 0, phase, failing: [] };
+  const metrics = entries.flatMap((e) => (Array.isArray(e.metrics) ? e.metrics : []));
+  const failing = metrics.filter((m) => !PASS_VERDICTS.has(String(m.verdict))).map((m) => String(m.path));
+  const passing = metrics.filter((m) => PASS_VERDICTS.has(String(m.verdict))).length;
+  return { state: failing.length ? 'fail' : 'pass', pass: passing, fail: failing.length, total: metrics.length, phase, failing };
+}
+
+/** Metric verdicts that count as passing in a ParityReport (anything else fails the gate, CAP-12 §8). */
+export const PASS_VERDICTS = new Set(['pass', 'ok', 'green', 'registered', 'known_divergence']);
+
+/** Gate-status badge model: `{text, kind}`. */
+// @spec CAP-13#6.7
+export function gateBadge(st) {
+  if (st.state === 'pass') return { text: `gate pass · ${st.pass}/${st.total} metrics`, kind: 'ok' };
+  if (st.state === 'fail') return { text: `gate FAIL · ${st.fail} of ${st.total} metrics`, kind: 'bad' };
+  if (st.state === 'not_in_report') return { text: 'not in report', kind: 'warn' };
+  return { text: 'no parity report', kind: 'info' };
+}
+
+/** Export formats with labels; GGG JSON / `.build` only when the server advertises them (`capabilities.export_formats`). */
+export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code'], ['json', 'GGG JSON'], ['build', 'GGG .build']];
+
+/** Export formats advertised by `caps` (mirrors `Pob2Client#exportFormats`): `export_formats`, else xml + code with feature `export`. */
+// @spec CAP-13#6.7, CAP-11#5.2
+export function advertisedExportFormats(caps) {
+  const f = caps?.export_formats;
+  if (Array.isArray(f) && f.length) return f.filter((x) => typeof x === 'string');
+  return Array.isArray(caps?.features) && caps.features.includes('export') ? ['xml', 'code'] : [];
+}
+
+/** Format selector rows `{format, label, available}`: every known format, unadvertised ones shown disabled. */
+// @spec CAP-13#6.7
+export function exportFormatOptions(caps) {
+  const adv = advertisedExportFormats(caps);
+  const known = EXPORT_FORMATS.map(([format, label]) => ({ format, label, available: adv.includes(format) }));
+  for (const f of adv) if (!known.some((k) => k.format === f)) known.push({ format: f, label: f, available: true });
+  return known;
+}
+
+/**
+ * Round-trip result view: verdict, counts and the comparison rows (mismatches first, then matches in engine order);
+ * each value is the raw SDK field, formatted by fmtNum only (no differences are computed).
+ */
+// @spec CAP-13#6.2, CAP-13#6.7, CAP-13#10.4
+export function roundTripView(rt) {
+  const cmp = rt?.comparison ?? { ok: false, total: 0, matched: 0, rows: [] };
+  const cellOf = (v) => (v === undefined ? { text: 'absent', title: '' } : typeof v === 'number' ? { text: fmtNum(v, 2), title: fullNum(v) } : { text: v === null ? '—' : String(v), title: '' });
+  const rows = cmp.rows.map((r) => ({ path: r.path, match: r.match, missing: r.missing ?? '', original: cellOf(r.original), reimported: cellOf(r.reimported), rawOriginal: r.original, rawReimported: r.reimported }));
+  return {
+    ok: !!cmp.ok, total: cmp.total, matched: cmp.matched, mismatched: rows.filter((r) => !r.match),
+    rows: [...rows.filter((r) => !r.match), ...rows.filter((r) => r.match)],
+    format: rt?.format ?? '', member: rt?.member ?? '', loaded: rt?.loaded?.build_id ?? '', kept: !!rt?.kept,
+  };
+}
+
+/** `roundTrip` through the SDK for the committed build (`revision` null) or a session revision. */
+// @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
+export function runRoundTrip(client, format, build, sess, revision, o = {}) {
+  const p = { format, build, keep: !!o.keep };
+  if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
+  return client.roundTrip(p);
+}
+
+/** PoE2 `Item Class:` → equipment slot hint for `replace_item` (the user can always override it). */
+export const CLIPBOARD_SLOTS = Object.freeze({
+  helmets: 'Helmet', 'body armours': 'Body Armour', gloves: 'Gloves', boots: 'Boots', belts: 'Belt', amulets: 'Amulet', rings: 'Ring 1',
+  shields: 'Weapon 2', foci: 'Weapon 2', quivers: 'Weapon 2', bucklers: 'Weapon 2',
+  wands: 'Weapon 1', staves: 'Weapon 1', 'quarterstaves': 'Weapon 1', sceptres: 'Weapon 1', bows: 'Weapon 1', crossbows: 'Weapon 1',
+  'one hand maces': 'Weapon 1', 'two hand maces': 'Weapon 1', spears: 'Weapon 1', flails: 'Weapon 1', daggers: 'Weapon 1', claws: 'Weapon 1',
+  'one hand swords': 'Weapon 1', 'two hand swords': 'Weapon 1', 'one hand axes': 'Weapon 1', 'two hand axes': 'Weapon 1', talismans: 'Weapon 1',
+  'life flasks': 'Flask 1', 'mana flasks': 'Flask 2', charms: 'Charm 1',
+});
+
+/**
+ * Read the header of a pasted PoE2 in-game item (Ctrl+C or Ctrl+Alt+C): `{clipboard, advanced, itemClass, rarity, name,
+ * base, slot, lines}`. `slot` is a hint from `Item Class:` (null when unknown). The text itself is sent to the engine
+ * unchanged; this only labels it.
+ */
+// @spec CAP-13#5, CAP-02#7
+export function parseClipboardItem(text) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
+  const cls = /^Item Class:\s*(.+)$/i.exec(lines[0] ?? '');
+  const ri = lines.findIndex((l) => /^Rarity:\s*/i.test(l));
+  const rarity = ri >= 0 ? lines[ri].replace(/^Rarity:\s*/i, '') : null;
+  const head = ri >= 0 ? lines.slice(ri + 1) : lines;
+  const block = head.slice(0, head.indexOf('--------') >= 0 ? head.indexOf('--------') : head.length).filter(Boolean);
+  const itemClass = cls ? cls[1].trim() : null;
+  return {
+    clipboard: !!cls || ri >= 0, advanced: lines.some((l) => /^\{.*\}$/.test(l)), itemClass, rarity,
+    name: block[0] ?? null, base: block.length > 1 ? block[block.length - 1] : (block[0] ?? null),
+    slot: itemClass ? CLIPBOARD_SLOTS[itemClass.toLowerCase()] ?? null : null, lines: lines.filter(Boolean).length,
+  };
+}
+
+/**
+ * Split pasted item text into candidates: on each `Item Class:` header when the paste holds PoE2 clipboard items (they
+ * contain no blank lines), else on blank lines as before. Each candidate text is kept verbatim (trimmed).
+ */
+// @spec CAP-13#5, CAP-02#7
+export function splitItemCandidates(text) {
+  const t = String(text ?? '').replace(/\r\n?/g, '\n');
+  const heads = [...t.matchAll(/^Item Class:/gim)].map((m) => m.index);
+  if (heads.length > 1 || (heads.length === 1 && heads[0] === t.search(/\S/))) {
+    return heads.map((s, i) => t.slice(s, heads[i + 1] ?? t.length).trim()).filter(Boolean);
+  }
+  return t.split(/\n[ \t]*\n/).map((x) => x.trim()).filter(Boolean);
+}
+
+/** Display label of a pasted item: its name line (after `Rarity:` for clipboard text, else the second line). */
+// @spec CAP-13#5
+export function itemCandidateLabel(text) {
+  const info = parseClipboardItem(text);
+  if (info.clipboard && info.name) return info.name;
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines[1] ?? lines[0] ?? '';
+}
+
+/** Launch transport from fragment params: `transport=ws` / `transport=wasm`, else `http`. */
+// @spec CAP-13#5, CAP-13#6.6
+export function launchTransport(params) {
+  const t = params?.get?.('transport');
+  return t === 'ws' || t === 'wasm' ? t : 'http';
+}
+
+/**
+ * Connection-bar transport model: active transport, the server-reported transport, pack hash and tree versions from
+ * `capabilities`, and WASM readiness `{state: 'ready' | 'unavailable', reason, threads}` from the environment
+ * (`hasWasm`: WebAssembly present, `engine`: an in-page engine handle with `call()`, `isolated`: crossOriginIsolated).
+ */
+// @spec CAP-13#4, CAP-13#6.6, CAP-11#5.4
+export function transportStatus(caps, transport, env = {}) {
+  const wasm = !env.hasWasm ? { state: 'unavailable', reason: 'WebAssembly is not available in this browser' }
+    : !(env.engine && typeof env.engine.call === 'function') ? { state: 'unavailable', reason: 'no in-page engine loaded (start with `pob2 ui --wasm`)' }
+      : { state: 'ready', reason: '' };
+  wasm.threads = env.isolated ? 'multi-threaded (cross-origin isolated)' : 'single-threaded (page is not cross-origin isolated)';
+  return {
+    transport: transport ?? 'http', server: caps?.transport ?? '', pack_hash: caps?.pack_hash ?? '',
+    tree_versions: Array.isArray(caps?.tree_versions) ? caps.tree_versions.map(String) : [], wasm,
+    label: transport === 'wasm' ? 'wasm · in-page engine' : transport === 'ws' ? 'loopback-ws' : 'loopback-http',
+  };
+}
+
+// ---------------------------------------------------------------------------
 // DOM helpers
 // ---------------------------------------------------------------------------
 
@@ -1599,6 +1815,9 @@ const S = {
   busy: '',
   own: new Set(), // Snapshots this UI published itself (never a "changed elsewhere" banner)
   subscription: null,
+  corpus: null,
+  transport: 'http',
+  token: '',
 };
 
 /** Remember a Snapshot this UI published (commit, set_main, set_fulldps) so its own snapshot_changed is not "elsewhere". */
@@ -1737,6 +1956,9 @@ async function connect() {
     S.caps = await c.connect();
     S.conn = 'ready';
     S.connDetail = '';
+    if (c.transport === 'wasm' && globalThis.crossOriginIsolated !== true) {
+      uiDiag('platform.feature_unavailable', 'info', 'WASM mode', 'the page is not cross-origin isolated; the in-page engine runs single-threaded (CAP-13 §6.6)');
+    }
     for (const p of PANELS) {
       const st = panelState(p, S.caps);
       if (st.state === 'unavailable') {
@@ -1777,15 +1999,13 @@ async function connect() {
 
 // @spec CAP-13#5
 async function loadFixtures() {
-  try {
-    const f = await S.client.getJson('/fixtures');
-    const entries = Array.isArray(f) ? f : f?.entries;
-    S.fixtures = Array.isArray(entries) ? entries : null;
-  } catch { S.fixtures = null; }
+  if (S.client?.transport === 'wasm') { S.fixtures = null; return; }
+  try { S.fixtures = (await S.client.fixtures())?.entries ?? null; } catch { S.fixtures = null; }
 }
 
 // @spec CAP-13#5, CAP-13#7
 async function loadServerReport() {
+  if (S.client?.transport === 'wasm') return;
   try {
     const r = await S.client.getJson('/report.json');
     if (r !== null) setParityReport(r, '/report.json (pob2 ui --report)');
@@ -1798,7 +2018,7 @@ async function loadServerReport() {
 async function loadFixture(entry) {
   const id = entry.id ?? entry.path ?? entry.file;
   await guarded(`fixture ${id}`, async () => {
-    const text = await S.client.getText(`/fixtures/${encodeURIComponent(id)}`);
+    const text = await S.client.fixtureText(String(id));
     if (text === null) throw new Error(`fixture ${id} not found`);
     S.busy = '';
     await loadBuild(text, entry.format ?? 'auto', entry.label ?? id);
@@ -3495,7 +3715,7 @@ async function copyText(text, ta) {
 
 // @spec CAP-13#5
 function downloadText(text, name, format) {
-  const url = URL.createObjectURL(new Blob([text], { type: format === 'code' ? 'text/plain' : 'application/xml' }));
+  const url = URL.createObjectURL(new Blob([text], { type: format === 'code' || format === 'build' ? 'text/plain' : format === 'json' ? 'application/json' : 'application/xml' }));
   const a = h('a', { href: url, download: name });
   document.body.append(a);
   a.click();
@@ -3507,22 +3727,27 @@ function downloadText(text, name, format) {
 function viewExport() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Export', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
-  const ex = tab.exp ?? (tab.exp = { format: 'xml', source: 'committed', out: null });
-  if (!ex.format) ex.format = 'xml';
+  const ex = tab.exp ?? (tab.exp = { format: 'xml', source: 'committed', out: null, rt: null, keep: false });
+  const fmts = exportFormatOptions(S.caps);
+  if (!ex.format || !fmts.some((f) => f.format === ex.format && f.available)) ex.format = 'xml';
   if (!ex.source || (ex.source !== 'committed' && !tab.session)) ex.source = 'committed';
   const ready = S.conn === 'ready';
   const sources = [['committed', 'committed build'], ...(tab.session ? [['current', `session revision ${fmtNum(tab.session.revision)} (current)`],
     ...tab.session.history.filter((x) => x.revision !== tab.session.revision).map((x) => [String(x.revision), `session revision ${fmtNum(x.revision)}`])] : [])];
   const ta = ex.out ? h('textarea', { rows: 12, readonly: true, spellcheck: 'false', class: 'export-text' }, ex.out.text) : null;
-  return [section(`Export — ${tab.label}`,
+  const canRoundTrip = ready && ['load', 'summary', 'drop'].every((m) => S.client?.supports(m));
+  return [section(`Export & round-trip — ${tab.label}`,
     h('div', { class: 'row' },
       h('label', null, 'format ', h('select', { onchange: (ev) => { ex.format = ev.target.value; render(); } },
-        EXPORT_FORMATS.map(([v, l]) => h('option', { value: v, selected: ex.format === v }, l)))),
+        fmts.map((f) => h('option', { value: f.format, selected: ex.format === f.format, disabled: !f.available }, f.available ? f.label : `${f.label} (not advertised)`)))),
       h('label', null, 'from ', h('select', { onchange: (ev) => { ex.source = ev.target.value; render(); } },
         sources.map(([v, l]) => h('option', { value: v, selected: ex.source === v }, l)))),
-      h('button', { disabled: !ready, onclick: () => doExport(tab) }, 'Export')),
-    h('p', { class: 'muted' }, 'Export works from the committed build or any edit-session revision without committing (CAP-13 §6.4).')),
-  ex.out ? section(`${ex.out.format === 'code' ? 'Share code' : 'PoB2 XML'} — ${ex.out.from}`,
+      h('button', { disabled: !ready, onclick: () => doExport(tab) }, 'Export'),
+      h('button', { disabled: !canRoundTrip, title: 'export, re-import via load as a temporary build, and compare both summaries', onclick: () => doRoundTrip(tab) }, 'Round-trip check'),
+      h('label', { title: 'keep the re-imported build on the server instead of dropping it' }, h('input', { type: 'checkbox', checked: !!ex.keep, onchange: (ev) => { ex.keep = ev.target.checked; } }), ' keep re-imported build')),
+    h('p', { class: 'muted' }, 'Export works from the committed build or any edit-session revision without committing (CAP-13 §6.4). GGG JSON / .build appear when the server advertises them in capabilities.export_formats.')),
+  roundTripSection(tab),
+  ex.out ? section(`${EXPORT_FORMATS.find(([f]) => f === ex.out.format)?.[1] ?? ex.out.format} — ${ex.out.from}`,
     h('div', { class: 'row' },
       h('button', { onclick: async () => { ex.copied = await copyText(ex.out.text, ta); render(); } }, 'Copy'),
       h('button', { onclick: () => downloadText(ex.out.text, ex.out.name, ex.out.format) }, `Download ${ex.out.name}`),
@@ -3788,7 +4013,7 @@ function viewHeatmap() {
 function upVS(tab) {
   if (!tab.up) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : undefined;
-    tab.up = { kind: 'item', slot: 'Helmet', index: 1, group: main ?? null, stat: 'CombinedDPS', text: '', preview: null, ctl: null, progress: null, partial: [], result: null, status: '', error: null, open: new Set() };
+    tab.up = { kind: 'item', slot: 'Helmet', slotManual: false, instant: true, index: 1, group: main ?? null, stat: 'CombinedDPS', text: '', preview: null, ctl: null, progress: null, partial: [], result: null, status: '', error: null, open: new Set() };
   }
   return tab.up;
 }
@@ -3803,7 +4028,7 @@ async function runSwapPreview(tab) {
   await guarded(`hover_delta ${up.kind}`, async () => {
     const out = await previewSwap(S.client, { build: tab.build_id, session: tab.session }, edits);
     if (out.status !== 'ok') return;
-    up.preview = { ...out, edits, label: up.kind === 'item' ? cand.split('\n')[1] ?? cand.split('\n')[0] : cand };
+    up.preview = { ...out, edits, label: up.kind === 'item' ? itemCandidateLabel(cand) : cand };
     record(tab, 'hover_delta', out.result);
   });
 }
@@ -3874,16 +4099,21 @@ function viewUpgrade() {
   const ready = S.conn === 'ready';
   const running = !!up.ctl;
   const groups = Array.isArray(tab.groups?.groups) ? tab.groups.groups : [];
-  const placeholder = { item: 'Paste one or more rare / unique item texts; separate candidates with a blank line', rune: 'One rune or soul core per line (e.g. Greater Storm Rune)',
+  const placeholder = { item: 'Paste PoE2 item text (in game: Ctrl+C or Ctrl+Alt+C on the item); several items are split on "Item Class:" or blank lines', rune: 'One rune or soul core per line (e.g. Greater Storm Rune)',
     anoint: 'One notable per line; leave empty to rank the server’s anoint list', support: 'One support gem per line; leave empty to rank the server’s support list' }[up.kind];
   const controls = h('div', { class: 'row swap-controls' },
     h('label', null, 'kind ', h('select', { onchange: (ev) => { up.kind = ev.target.value; up.preview = null; render(); } }, SWAP_KINDS.map(([k, l]) => h('option', { value: k, selected: up.kind === k }, l)))),
-    up.kind === 'item' || up.kind === 'rune' ? h('label', null, 'slot ', h('input', { type: 'text', value: up.slot, size: 10, onchange: (ev) => { up.slot = ev.target.value.trim() || 'Helmet'; } })) : null,
+    up.kind === 'item' || up.kind === 'rune' ? h('label', null, 'slot ', h('input', { type: 'text', value: up.slot, size: 10, onchange: (ev) => { up.slot = ev.target.value.trim() || 'Helmet'; up.slotManual = true; render(); } })) : null,
     up.kind === 'rune' ? h('label', null, 'socket ', h('input', { type: 'number', min: '1', step: '1', value: String(up.index), onchange: (ev) => { const v = Number(ev.target.value); up.index = Number.isInteger(v) && v >= 1 ? v : 1; } })) : null,
     up.kind === 'support' ? h('label', null, 'group ', h('select', { onchange: (ev) => { up.group = Number(ev.target.value); } },
       groups.map((g) => h('option', { value: String(g.index), selected: up.group === g.index }, `#${g.index} ${g.label ?? ''}`)))) : null,
     h('label', null, 'rank by ', h('select', { onchange: (ev) => { up.stat = ev.target.value; } }, UPGRADE_STATS.map((x) => h('option', { value: x, selected: up.stat === x }, x)))));
-  const ta = h('textarea', { rows: up.kind === 'item' ? 8 : 4, spellcheck: 'false', placeholder, oninput: (ev) => { up.text = ev.target.value; } }, up.text);
+  const ta = h('textarea', { rows: up.kind === 'item' ? 8 : 4, spellcheck: 'false', placeholder, oninput: (ev) => { up.text = ev.target.value; },
+    onpaste: (ev) => { const el = ev.target; setTimeout(() => onSwapPaste(tab, el.value), 0); } }, up.text);
+  const clipRow = up.kind === 'item' ? h('div', { class: 'row' },
+    h('button', { disabled: !ready, title: 'read PoE2 item text from the system clipboard', onclick: () => pasteFromClipboard(tab) }, 'Paste from clipboard'),
+    h('label', { title: 'preview the first pasted item immediately (hover_delta)' }, h('input', { type: 'checkbox', checked: !!up.instant, onchange: (ev) => { up.instant = ev.target.checked; } }), ' instant preview'),
+    up.slotManual ? h('button', { class: 'src-link', onclick: () => { up.slotManual = false; onSwapPaste(tab, up.text); } }, 'use detected slot') : null) : null;
   const actions = h('div', { class: 'row' },
     h('button', { disabled: !ready || hd.state !== 'ready', title: hd.state === 'ready' ? 'hover_delta of the first candidate' : unavailableLabel(hd), onclick: () => runSwapPreview(tab) }, 'Preview first candidate'),
     unavailableChip(hd),
@@ -3891,7 +4121,7 @@ function viewUpgrade() {
     h('button', { disabled: !running, onclick: () => up.ctl?.abort() }, 'Cancel'),
     unavailableChip(ug), progressBar(up.progress, running),
     tab.session ? badge(`session ${tab.session.id} · revision ${fmtNum(tab.session.revision)}`, 'info') : badge('committed build', 'info'));
-  const out = [section(`Swap tester & upgrades — ${tab.label}`, controls, ta, actions,
+  const out = [section(`Swap tester & upgrades — ${tab.label}`, controls, clipRow, ta, clipboardHint(up), actions,
     h('p', { class: 'muted' }, 'Previews and rankings are engine answers for this revision only; nothing changes until Apply to Session (then Commit in Edit history). Scorecard and Red Flags are shown verbatim.'),
     up.status === 'cancelled' ? h('p', null, badge('cancelled', 'warn'), ` partial rows kept: ${up.partial.length}`) : null,
     up.error ? h('p', null, badge(`rpc.${up.error.code ?? 'error'}`, 'bad'), ' ', up.error.message) : null)];
@@ -3977,6 +4207,212 @@ function elsewhereSection(tab) {
 // ---------------------------------------------------------------------------
 
 /** Panels that show the active tab (kept when switching tabs). */
+// ---------------------------------------------------------------------------
+// M4 · corpus browser, export round-trip check, clipboard swap paste, transport / WASM status (SDK calls only)
+// ---------------------------------------------------------------------------
+
+// @spec CAP-13#5, CAP-12#6.1
+function corpusVS() {
+  if (!S.corpus) S.corpus = { manifest: null, source: '', errors: null, f: { tag: '', phase: '', text: '', gate: '' } };
+  return S.corpus;
+}
+
+/** Read a picked corpus.json and merge it into the browser (tags, gating phase, expected facts). */
+// @spec CAP-13#5, CAP-12#6.1
+async function pickManifest(file) {
+  const cv = corpusVS();
+  let m;
+  try { m = JSON.parse(await readFile(file)); } catch (e) {
+    cv.errors = [{ path: '$', message: `not JSON: ${e?.message ?? e}` }];
+    uiDiag('ui.report_invalid', 'error', file.name, `corpus manifest is not JSON: ${e?.message ?? e}`);
+    render();
+    return;
+  }
+  const v = validateManifest(m);
+  cv.source = file.name;
+  if (!v.ok) {
+    cv.manifest = null; cv.errors = v.errors;
+    uiDiag('ui.report_invalid', 'error', file.name, `corpus manifest failed ${CORPUS_SCHEMA} validation at ${v.errors[0].path}: ${v.errors[0].message}`, v.errors);
+  } else { cv.manifest = m; cv.errors = null; }
+  render();
+}
+
+/** Corpus browser: server fixtures + optional manifest, archetype / phase / gate filters, gate status, one-click load. */
+// @spec CAP-13#5, CAP-13#6.7, CAP-12#6.1, CAP-12#12
+function viewCorpus() {
+  const cv = corpusVS();
+  const ready = S.conn === 'ready';
+  const report = S.parity.report;
+  const rows = mergeCorpus(S.fixtures, cv.manifest);
+  const shown = filterCorpus(rows, cv.f, report);
+  const tags = corpusArchetypes(rows);
+  const phases = [...new Set(rows.map((r) => r.gating_phase).filter((p) => p !== null))].sort((a, b) => a - b);
+  const sel = (key, opts, label) => h('label', null, `${label} `, h('select', { onchange: (ev) => { cv.f[key] = ev.target.value; render(); } },
+    opts.map(([v, l]) => h('option', { value: v, selected: String(cv.f[key]) === String(v) }, l))));
+  const manifestInput = h('input', { type: 'file', accept: '.json', onchange: async (ev) => { const f = ev.target.files?.[0]; if (f) await pickManifest(f); } });
+  const controls = h('div', { class: 'row corpus-controls' },
+    sel('tag', [['', 'all'], ...tags.map((t) => [t, t])], 'archetype'),
+    sel('phase', [['', 'all'], ...phases.map((p) => [String(p), `Phase ${p}`])], 'gating phase'),
+    sel('gate', [['', 'all'], ['pass', 'gate pass'], ['fail', 'gate fail'], ['not_in_report', 'not in report'], ['no_report', 'no report']], 'gate'),
+    h('input', { type: 'search', placeholder: 'filter id / label', value: cv.f.text, oninput: (ev) => { cv.f.text = ev.target.value; render(); } }),
+    h('button', { disabled: !ready, onclick: () => guarded('fixtures', async () => { await loadFixtures(); }) }, 'Refresh'));
+  const head = h('div', { class: 'row' },
+    h('span', { class: 'chip' }, 'entries ', h('strong', null, String(rows.length))),
+    h('span', { class: 'chip' }, 'loadable ', h('strong', null, String(rows.filter((r) => r.loadable).length))),
+    h('span', { class: 'chip' }, 'shown ', h('strong', null, String(shown.length))),
+    report ? badge(`parity report: ${reportVerdict(report.verdict)}${report.header?.phase !== undefined ? ` · phase ${report.header.phase}` : ''}`, reportVerdict(report.verdict) === 'green' ? 'ok' : 'bad')
+      : badge('no parity report loaded (Parity diff panel or `pob2 ui --report`)', 'info'),
+    cv.manifest ? badge(`manifest: ${cv.source} (${cv.manifest.entries.length})`, 'ok') : null);
+  const table = shown.length ? h('table', { class: 'grid corpus' },
+    h('thead', null, h('tr', null, ['entry', 'format', 'gating phase', 'archetypes', 'expected', 'phase gate', ''].map((c) => h('th', null, c)))),
+    h('tbody', null, shown.map((r) => {
+      const st = corpusGateStatus(report, r.id);
+      const gb = gateBadge(st);
+      const ex = r.expected;
+      return h('tr', { 'data-corpus': r.id, class: st.state === 'fail' ? 'untrusted' : null },
+        h('td', null, h('strong', null, r.id), r.label !== r.id ? h('div', { class: 'muted' }, r.label) : null,
+          r.coverage_reason ? h('div', { class: 'muted small' }, r.coverage_reason) : null),
+        h('td', null, r.format ? badge(r.format) : '—'),
+        h('td', { class: 'num' }, r.gating_phase === null ? '—' : String(r.gating_phase)),
+        h('td', null, r.archetype_tags.length ? r.archetype_tags.map((t) => h('button', { class: `chip tag ${cv.f.tag === t ? 'active' : ''}`, onclick: () => { cv.f.tag = cv.f.tag === t ? '' : t; render(); } }, t)) : '—'),
+        h('td', null, ex ? [ex.class, ex.ascendancy].filter(Boolean).join(' / ') + (ex.level !== undefined ? ` ${ex.level}` : '') : '—',
+          ex && ex.socket_groups !== undefined ? h('div', { class: 'muted' }, `${ex.socket_groups} socket groups`) : null),
+        h('td', null, h('span', { class: `badge ${gb.kind}`, title: st.failing.length ? `failing: ${st.failing.join(', ')}` : null }, gb.text),
+          st.state === 'fail' || st.state === 'pass' ? h('button', { class: 'src-link', onclick: () => { S.parity.f.entry = r.id; S.panel = 'parity'; render(); } }, 'metrics') : null),
+        h('td', null, h('button', { disabled: !ready || !r.loadable, title: r.loadable ? 'load into a new tab' : 'listed in the manifest but not served by this server', onclick: () => loadFixture(r.entry) }, 'Load into tab')));
+    }))) : h('p', { class: 'muted' }, S.fixtures === null && !cv.manifest ? 'No corpus served (start with `pob2 ui --corpus DIR`) and no manifest picked.' : 'No entries match the filters.');
+  return [
+    section('Corpus browser', head, controls,
+      h('div', { class: 'row' }, 'corpus manifest (corpus.json, optional: archetype tags, gating phase, expected facts) ', manifestInput),
+      cv.errors ? h('p', null, badge('ui.report_invalid', 'bad'), ` ${cv.errors[0].path}: ${cv.errors[0].message}`) : null,
+      h('p', { class: 'muted' }, 'Gate status counts metric verdicts of the loaded ParityReport for each corpus id; values are never recomputed. Load opens the fixture in a new tab through the SDK.')),
+    section(`Entries (${shown.length})`, table),
+  ];
+}
+
+/** Round-trip check of the export panel's format and source: export → load → compare summaries via the SDK. */
+// @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
+async function doRoundTrip(tab) {
+  const ex = tab.exp;
+  const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
+  await guarded(`round-trip ${ex.format}`, async () => {
+    const rt = await runRoundTrip(S.client, ex.format, tab.build_id, tab.session, revision, { keep: ex.keep });
+    ex.rt = { ...rt, from: revision === null || revision === undefined ? 'committed build' : `session ${tab.session.id} revision ${revision}` };
+    record(tab, 'export', rt.export);
+    if (rt.kept) await refreshServerBuilds();
+    if (!rt.ok) uiDiag('ui.round_trip_mismatch', 'warning', `${tab.label}:export`, `${ex.format} round trip: ${roundTripView(rt).mismatched.length} of ${rt.comparison.total} summary fields differ after re-import`);
+  });
+}
+
+/** Round-trip result section: verdict, counts, mismatching rows first (raw original / re-imported values). */
+// @spec CAP-13#6.2, CAP-13#10.4
+function roundTripSection(tab) {
+  const ex = tab.exp;
+  if (!ex.rt) return null;
+  const v = roundTripView(ex.rt);
+  const table = (rows) => h('table', { class: 'grid roundtrip' },
+    h('thead', null, h('tr', null, ['summary field', 'original', 're-imported', ''].map((c) => h('th', null, c)))),
+    h('tbody', null, rows.map((r) => h('tr', { class: r.match ? null : 'untrusted', 'data-path': r.path },
+      h('td', null, h('code', null, r.path)), h('td', { class: 'num', title: r.original.title || null }, r.original.text),
+      h('td', { class: 'num', title: r.reimported.title || null }, r.reimported.text),
+      h('td', null, r.match ? badge('identical', 'ok') : badge(r.missing ? `missing in ${r.missing}` : 'differs', 'bad'))))));
+  return section(`Round trip — ${EXPORT_FORMATS.find(([f]) => f === v.format)?.[1] ?? v.format} of the ${ex.rt.from}`,
+    h('div', { class: 'row' },
+      badge(v.ok ? `round trip OK · ${v.matched}/${v.total} summary fields identical` : `round trip MISMATCH · ${v.mismatched.length} of ${v.total} fields differ`, v.ok ? 'ok big' : 'bad big'),
+      badge(`re-imported as load {${v.member}}`, 'info'), v.kept ? badge(`kept as ${v.loaded}`, 'warn') : badge('temporary build dropped', 'info')),
+    v.mismatched.length ? table(v.mismatched) : null,
+    h('details', null, h('summary', null, `All ${v.total} compared fields`), table(v.rows)),
+    h('p', { class: 'muted' }, 'Both summaries are engine responses; fields are compared for exact identity (no tolerance, no arithmetic). Identity fields (build / snapshot ids, names, diagnostics) are skipped.'));
+}
+
+/** Swap tester: apply the pasted clipboard item's slot hint (unless the user chose a slot) and preview instantly. */
+// @spec CAP-13#5, CAP-13#6.3, CAP-02#7
+async function onSwapPaste(tab, text) {
+  const up = upVS(tab);
+  up.text = text;
+  if (up.kind !== 'item') { render(); return; }
+  const first = splitItemCandidates(text)[0] ?? '';
+  const info = parseClipboardItem(first);
+  if (info.clipboard && info.slot && !up.slotManual) up.slot = info.slot;
+  up.preview = null;
+  render();
+  if (up.instant && first && S.conn === 'ready' && hoverDeltaState(S.caps).state === 'ready') await runSwapPreview(tab);
+}
+
+/** "Paste from clipboard": read the system clipboard (PoE2 Ctrl+C / Ctrl+Alt+C text) into the swap tester. */
+// @spec CAP-13#5, CAP-02#7
+async function pasteFromClipboard(tab) {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch (e) {
+    uiDiag('ui.clipboard_unavailable', 'info', `${tab.label}:swap`, `clipboard read was refused (${e?.message ?? e}); paste into the text box with Ctrl+V instead`);
+    render();
+    return;
+  }
+  if (!text.trim()) { uiDiag('ui.swap_empty', 'info', `${tab.label}:swap`, 'the clipboard is empty; copy an item in game with Ctrl+C (or Ctrl+Alt+C)'); render(); return; }
+  await onSwapPaste(tab, text);
+}
+
+/** Clipboard detection hint row under the swap tester text box. */
+// @spec CAP-13#5, CAP-02#7
+function clipboardHint(up) {
+  if (up.kind !== 'item' || !up.text.trim()) return h('p', { class: 'muted' }, 'Copy an item in game with Ctrl+C (or Ctrl+Alt+C for the advanced view) and press Paste from clipboard, or paste with Ctrl+V. The slot is detected from "Item Class:".');
+  const cands = splitItemCandidates(up.text);
+  const info = parseClipboardItem(cands[0]);
+  return h('div', { class: 'row clip-hint' },
+    info.clipboard ? badge(info.advanced ? 'PoE2 item (Ctrl+Alt+C advanced)' : 'PoE2 item (Ctrl+C)', 'ok') : badge('plain item text', 'info'),
+    info.rarity ? badge(info.rarity, 'info') : null, info.name ? h('strong', null, info.name) : null,
+    info.base && info.base !== info.name ? h('span', { class: 'muted' }, info.base) : null,
+    info.itemClass ? (info.slot ? badge(`${info.itemClass} → slot ${info.slot}${up.slotManual && up.slot !== info.slot ? ` (you chose ${up.slot})` : ''}`, up.slotManual && up.slot !== info.slot ? 'warn' : 'ok')
+      : badge(`${info.itemClass}: no slot hint, choose one`, 'warn')) : null,
+    cands.length > 1 ? badge(`${cands.length} candidates`, 'info') : null);
+}
+
+/** In-page engine handle for WASM mode (provided by the `pob2 ui --wasm` page), or null. */
+// @spec CAP-13#5, CAP-11#5.4
+function wasmEngine() {
+  const e = globalThis.pob2Engine;
+  return e && typeof e.call === 'function' ? e : null;
+}
+
+// @spec CAP-13#6.6
+function currentTransportStatus() {
+  return transportStatus(S.caps, S.client?.transport ?? S.transport,
+    { hasWasm: typeof WebAssembly === 'object', engine: wasmEngine(), isolated: globalThis.crossOriginIsolated === true });
+}
+
+/** Switch transport in place (the launch token stays in memory; tabs reopen from the new engine's builds). */
+// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
+async function switchTransport(t) {
+  if (t === (S.client?.transport ?? S.transport)) return;
+  const st = currentTransportStatus();
+  if (t === 'wasm' && st.wasm.state !== 'ready') {
+    uiDiag('ui.feature_unavailable', 'info', 'WASM mode', `WASM transport unavailable: ${st.wasm.reason}`);
+    render();
+    return;
+  }
+  S.subscription?.close?.(); S.subscription = null;
+  S.client?.close();
+  S.tabs = []; S.active = -1; S.serverBuilds = []; S.fixtures = null; S.caps = null;
+  S.transport = t;
+  S.client = makeClient(t);
+  await connect();
+}
+
+/** Connection bar: transport selector, WASM readiness chip, pack hash and tree versions from capabilities. */
+// @spec CAP-13#4, CAP-13#6.6
+function transportBar() {
+  const st = currentTransportStatus();
+  const cur = S.client?.transport ?? S.transport ?? 'http';
+  return [
+    h('label', { class: 'chip transport', title: 'transport (CAP-11 §5.4)' }, 'transport ',
+      h('select', { onchange: (ev) => switchTransport(ev.target.value) },
+        [['http', 'loopback-http'], ['ws', 'loopback-ws'], ['wasm', 'wasm (in-page)']].map(([v, l]) => h('option', { value: v, selected: cur === v, disabled: v === 'wasm' && st.wasm.state !== 'ready' && cur !== 'wasm' }, l)))),
+    h('span', { class: `chip wasm ${st.wasm.state === 'ready' ? 'ok' : ''}`, title: `${st.wasm.reason || 'in-page engine loaded'}; ${st.wasm.threads}` },
+      st.wasm.state === 'ready' ? `wasm ready · ${cur === 'wasm' ? st.wasm.threads.split(' ')[0] : 'available'}` : 'wasm unavailable'),
+    st.pack_hash ? h('span', { class: 'chip', title: `tree versions: ${st.tree_versions.join(', ')}` }, `pack ${st.pack_hash.slice(0, 12)}`) : null,
+  ];
+}
+
 const TAB_PANELS = ['info', 'diagnostics', 'tree', 'summary', 'items', 'skills', 'config', 'breakdown', 'history', 'export', 'heatmap', 'upgrade'];
 
 const CONN_TEXT = {
@@ -3991,6 +4427,7 @@ function render() {
   const conn = document.getElementById('conn');
   conn.className = `chip ${kind}`;
   conn.textContent = S.busy ? `${text} · ${S.busy}…` : (S.caps ? `${text} · ${S.caps.transport ?? S.client.transport}` : text);
+  document.getElementById('transport')?.replaceChildren(...transportBar().filter(Boolean));
 
   const tabs = document.getElementById('tabs');
   tabs.replaceChildren(...S.tabs.map((t, i) => h('span', { class: `tab ${i === S.active ? 'active' : ''}` },
@@ -4030,7 +4467,7 @@ function render() {
   } else if (pst.state === 'unavailable') {
     body = viewUnavailable(panel, pst);
   } else {
-    body = panel.id === 'import' ? viewImport() : panel.id === 'info' ? viewInfo() : panel.id === 'diagnostics' ? viewDiagnostics()
+    body = panel.id === 'import' ? viewImport() : panel.id === 'corpus' ? viewCorpus() : panel.id === 'info' ? viewInfo() : panel.id === 'diagnostics' ? viewDiagnostics()
       : panel.id === 'parity' ? viewParity() : panel.id === 'about' ? viewAbout() : panel.id === 'tree' ? viewTree()
         : panel.id === 'summary' ? viewSummary() : panel.id === 'items' ? viewItems() : panel.id === 'skills' ? viewSkills()
           : panel.id === 'config' ? viewConfig() : panel.id === 'breakdown' ? viewBreakdown() : panel.id === 'history' ? viewHistory()
@@ -4061,6 +4498,17 @@ function onGlobalKey(ev) {
 // Boot
 // ---------------------------------------------------------------------------
 
+/** SDK client for `transport` (`http` / `ws` against this origin with the launch token, or `wasm` on the in-page engine). */
+// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
+function makeClient(transport) {
+  const c = transport === 'wasm'
+    ? new Pob2Client({ transport: 'wasm', wasm: wasmEngine(), layoutStore: makeLayoutStore(S.storage) })
+    : new Pob2Client({ url: location.origin, token: S.token, transport, layoutStore: makeLayoutStore(S.storage) });
+  c.on('diagnostic', (d) => { if (d) { S.uiDiags.push({ ...d, origin: 'sdk' }); render(); } });
+  c.on('close', () => { if (S.client === c) onLost('WebSocket closed'); });
+  return c;
+}
+
 // @spec CAP-13#6.6
 function main() {
   const { token, params, rest } = parseFragment(location.hash);
@@ -4071,9 +4519,14 @@ function main() {
   if (want && PANELS.some((p) => p.id === want)) { S.panel = want; S.initialPanel = want; }
   let storage = null;
   try { storage = globalThis.localStorage ?? null; } catch { storage = null; }
-  S.client = new Pob2Client({ url: location.origin, token, transport: params.get('transport') === 'ws' ? 'ws' : 'http', layoutStore: makeLayoutStore(storage) });
-  S.client.on('diagnostic', (d) => { if (d) { S.uiDiags.push({ ...d, origin: 'sdk' }); render(); } });
-  S.client.on('close', () => onLost('WebSocket closed'));
+  S.token = token;
+  S.storage = storage;
+  S.transport = launchTransport(params);
+  if (S.transport === 'wasm' && !wasmEngine()) {
+    uiDiag('ui.feature_unavailable', 'info', 'WASM mode', `#transport=wasm requested but ${currentTransportStatus().wasm.reason}; using loopback-http`);
+    S.transport = 'http';
+  }
+  S.client = makeClient(S.transport);
   document.addEventListener('keydown', onGlobalKey);
   render();
   connect();

@@ -663,9 +663,10 @@ export class Pob2Client {
   /** Import a build: exactly one of `xml`, `code` or `json` (string), plus optional `name`. */
   // @spec CAP-11#7.2
   load(input, opts) {
-    const keys = ['xml', 'code', 'json'].filter((k) => input?.[k] !== undefined && input[k] !== null);
+    const members = ['xml', 'code', 'json', ...(this.loadFormats().includes('build') ? ['build'] : [])];
+    const keys = members.filter((k) => input?.[k] !== undefined && input[k] !== null);
     if (keys.length !== 1) {
-      return Promise.reject(new Pob2Error('bad_args', 'load needs exactly one of xml, code or json'));
+      return Promise.reject(new Pob2Error('bad_args', members.length > 3 ? `load needs exactly one of ${members.join(', ')}` : 'load needs exactly one of xml, code or json'));
     }
     const params = { [keys[0]]: input[keys[0]] };
     if (input.name !== undefined) params.name = input.name;
@@ -811,13 +812,81 @@ export class Pob2Client {
   exportBuild(params = {}, opts) {
     const p = {};
     for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
-    if (p.format !== undefined && p.format !== 'xml' && p.format !== 'code') {
-      return Promise.reject(new Pob2Error('bad_args', `export format must be "xml" or "code", got ${JSON.stringify(p.format)}`, { method: 'export', data: { format: p.format } }));
+    const formats = this.exportFormats();
+    const allowed = formats.length ? formats : ['xml', 'code'];
+    if (p.format !== undefined && !allowed.includes(p.format)) {
+      return Promise.reject(new Pob2Error('bad_args', `export format must be one of ${allowed.map((f) => JSON.stringify(f)).join(', ')}, got ${JSON.stringify(p.format)}`, { method: 'export', data: { format: p.format, formats: allowed } }));
     }
     if (p.revision !== undefined && p.session === undefined) {
       return Promise.reject(new Pob2Error('bad_args', 'export: revision needs a session', { method: 'export', data: { revision: p.revision } }));
     }
     return this.call('export', p, opts);
+  }
+  /**
+   * Export formats the server advertises: `capabilities.export_formats` when present (e.g. `["xml", "code", "json",
+   * "build"]` once GGG JSON / `.build` export lands), otherwise `["xml", "code"]` when feature `export` is advertised.
+   */
+  // @spec CAP-13#6.7, CAP-11#5.2, CAP-11#7.2
+  exportFormats() {
+    const f = this.caps?.export_formats;
+    if (Array.isArray(f) && f.length) return f.filter((x) => typeof x === 'string');
+    return this.hasFeature('export') ? ['xml', 'code'] : [];
+  }
+  /** `load` input members the server advertises in `capabilities.load_formats` (default xml / code / json; e.g. plus `build`). */
+  // @spec CAP-13#5, CAP-11#7.2
+  loadFormats() {
+    const f = this.caps?.load_formats;
+    return Array.isArray(f) && f.length ? f.filter((x) => typeof x === 'string') : ['xml', 'code', 'json'];
+  }
+  /**
+   * Export round-trip check (CAP-13 §6.7 M4, §10 item 4): `export` the committed build or a session revision, read its
+   * `summary`, re-import the exported text with `load` as a temporary build, read that build's `summary`, drop it
+   * (unless `keep`), and compare both summaries leaf by leaf with {@link compareSummaries}. Every read names its build
+   * or session explicitly, so the temporary build becoming the server's "last build" never leaks into a read.
+   * Resolves `{format, text, member, export, original, reimported, loaded, comparison, ok, kept}`.
+   */
+  // @spec CAP-13#6.7, CAP-13#10.4, CAP-11#7.2
+  async roundTrip(params = {}, opts) {
+    const { format = 'xml', build, session, revision, keep = false, ignore, name } = params ?? {};
+    if ((build === undefined || build === null) && (session === undefined || session === null)) {
+      throw new Pob2Error('bad_args', 'roundTrip needs an explicit build (or session)', { method: 'export' });
+    }
+    const exp = await this.exportBuild({ format, build, session, revision }, opts);
+    const fmt = exp?.format ?? format;
+    const text = exportPayload(exp);
+    if (!text) throw new Pob2Error('engine', `export returned no ${fmt} payload`, { method: 'export', data: { format: fmt } });
+    const read = session !== undefined && session !== null ? { session } : { build: exp?.build_id ?? build };
+    const rev = exp?.revision ?? revision;
+    if (read.session !== undefined && rev !== undefined && rev !== null) read.revision = rev;
+    const original = await this.summary(read, opts);
+    const member = loadMemberFor(fmt, this.loadFormats());
+    const loaded = await this.load({ [member]: text, name: name ?? `round-trip ${fmt}` }, opts);
+    let reimported;
+    try {
+      reimported = await this.summary({ build: loaded.build_id }, opts);
+    } finally {
+      if (!keep) { try { await this.drop(loaded.build_id); } catch { /* already gone */ } }
+    }
+    const comparison = compareSummaries(original, reimported, ignore === undefined ? undefined : { ignore });
+    return { format: fmt, text, member, export: exp, original, reimported, loaded, comparison, ok: comparison.ok, kept: !!keep };
+  }
+  /**
+   * Corpus fixtures served by `pob2 ui --corpus DIR` (`GET /fixtures`): `{entries: [{id, label, format, …}]}` with any
+   * extra manifest fields kept verbatim, or null when no corpus is mounted. Not an RPC method; carries no game data.
+   */
+  // @spec CAP-13#5, CAP-12#6.1
+  async fixtures(opts) {
+    const f = await this.getJson('/fixtures', opts);
+    if (f === null) return null;
+    const entries = Array.isArray(f) ? f : f?.entries;
+    if (!Array.isArray(entries)) throw new Pob2Error('parse', '/fixtures has no entries array');
+    return { entries: entries.filter((e) => e && typeof e === 'object' && (typeof e.id === 'string' || typeof e.path === 'string')) };
+  }
+  /** Raw text of corpus fixture `id` (`GET /fixtures/<id>`), or null when it is not served. */
+  // @spec CAP-13#5
+  fixtureText(id, opts) {
+    if (typeof id !== 'string' || !id) return Promise.reject(new Pob2Error('bad_args', 'fixtureText needs a fixture id'));
+    return this.getText(`/fixtures/${encodeURIComponent(id)}`, opts);
   }
   /**
    * `breakdown` (feature `breakdown`) of output `stat` (e.g. `Life`, `CombinedDPS`). `params`: `{actor?, build?,
@@ -1198,6 +1267,69 @@ function checkSweepSpec(spec, method) {
 }
 
 /** CAP-09 §5 / §9 upgrade sweep kinds. */
+/** The payload text of an `export` response: the member named by `format` (`xml`, `code`, `json`, `build`), stringified when an object. */
+// @spec CAP-13#6.7, CAP-11#7.2
+export function exportPayload(r) {
+  if (!r || typeof r !== 'object') return '';
+  const own = r.format && r[r.format] !== undefined && r[r.format] !== null ? r[r.format] : undefined;
+  const pick = own ?? r.xml ?? r.code ?? r.json ?? r.build ?? r.text;
+  if (pick === undefined || pick === null) return '';
+  return typeof pick === 'string' ? pick : JSON.stringify(pick);
+}
+
+/** The `load` member that re-imports an export format: xml → `xml`, code → `code`, `build` when loadable, otherwise `json`. */
+// @spec CAP-13#6.7, CAP-11#7.2
+export function loadMemberFor(format, loadFormats = ['xml', 'code', 'json']) {
+  if (format === 'xml' || format === 'pob_xml') return 'xml';
+  if (format === 'code' || format === 'share_code') return 'code';
+  if (format === 'build' && loadFormats.includes('build')) return 'build';
+  return 'json';
+}
+
+/** Identity / bookkeeping paths a round-trip comparison skips (they differ by construction between two builds). */
+export const ROUND_TRIP_IGNORE = Object.freeze(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision', 'ms',
+  'build.name', 'build.source', 'build.load_ms', 'build.build_id', 'build.snapshot_id']);
+
+/**
+ * Compare two summaries leaf by leaf (dotted paths; array indices are segments). A leaf matches when both values are
+ * identical under `Object.is` (so `null` matches `null`); no arithmetic is applied. Returns `{ok, total, matched, rows}`
+ * with one row `{path, original, reimported, match, missing?}` per leaf; `missing` names the side lacking the path.
+ */
+// @spec CAP-13#6.2, CAP-13#6.7, CAP-13#10.4
+export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
+  const skip = new Set(ignore);
+  const rows = new Map();
+  const ABSENT = Symbol('absent');
+  const put = (path, side, v) => {
+    const r = rows.get(path) ?? { path, original: ABSENT, reimported: ABSENT };
+    r[side] = v;
+    rows.set(path, r);
+  };
+  const walk = (v, path, side) => {
+    if (path && skip.has(path)) return;
+    if (v !== null && typeof v === 'object') {
+      const keys = Array.isArray(v) ? v.map((_x, i) => String(i)) : Object.keys(v);
+      if (!keys.length) { put(path, side, Array.isArray(v) ? '[]' : '{}'); return; }
+      for (const k of keys) walk(v[k], path ? `${path}.${k}` : k, side);
+      return;
+    }
+    put(path, side, v === undefined ? null : v);
+  };
+  walk(a ?? {}, '', 'original');
+  walk(b ?? {}, '', 'reimported');
+  const out = [...rows.values()].map((r) => {
+    const missing = r.original === ABSENT ? 'original' : r.reimported === ABSENT ? 'reimported' : undefined;
+    const row = {
+      path: r.path, original: r.original === ABSENT ? undefined : r.original, reimported: r.reimported === ABSENT ? undefined : r.reimported,
+      match: !missing && Object.is(r.original, r.reimported),
+    };
+    if (missing) row.missing = missing;
+    return row;
+  });
+  const matched = out.filter((r) => r.match).length;
+  return { ok: matched === out.length, total: out.length, matched, rows: out };
+}
+
 export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
 
 /** `upgrade` checks: candidates a list of overlays (`{edits}` objects) or item-text strings; `item` / `rune` need candidates. */
