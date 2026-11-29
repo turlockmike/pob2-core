@@ -440,6 +440,7 @@ dependencies = [
  "pob2-data",
  "pob2-model",
  "pob2-mods",
+ "pob2-runtime",
  "pob2-sdk",
  "pob2-tree",
  "serde",
@@ -534,6 +535,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pob2-runtime"
+version = "0.1.0"
+dependencies = [
+ "pob2-calc",
+ "pob2-data",
+ "pob2-encyclopedia",
+ "pob2-model",
+ "pob2-mods",
+ "pob2-sdk",
+ "pob2-tree",
+ "serde",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
 name = "pob2-sdk"
 version = "0.1.0"
 dependencies = [
@@ -573,11 +590,9 @@ version = "0.1.0"
 dependencies = [
  "pob2-calc",
  "pob2-data",
- "pob2-model",
  "pob2-mods",
+ "pob2-runtime",
  "pob2-sdk",
- "pob2-tree",
- "serde",
  "serde_json",
 ]
 

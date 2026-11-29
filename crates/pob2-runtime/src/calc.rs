@@ -15,7 +15,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+
+use crate::clock::Timer;
 
 use pob2_calc::breakdown as bd;
 use pob2_calc::config::{import_quest_rewards, ConfigContext, ConfigOption, ConfigOverrides, OptionType};
@@ -36,6 +37,7 @@ pub const CONFIG_RULES: &str = "config-rules.json";
 /// Directories searched for the rule files, in order: the pack's directory, `./packs`, then the
 /// executable's `packs/` and own directory.
 // @spec CAP-11#10.3
+#[cfg(not(target_arch = "wasm32"))]
 pub fn rules_candidates(pack_path: Option<&Path>) -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(p) = pack_path {
@@ -52,6 +54,7 @@ pub fn rules_candidates(pack_path: Option<&Path>) -> Vec<PathBuf> {
 
 /// First candidate directory holding `parser-rules.json`.
 // @spec CAP-11#10.3
+#[cfg(not(target_arch = "wasm32"))]
 pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
     rules_candidates(pack_path).into_iter().find(|d| d.join(PARSER_RULES).is_file())
 }
@@ -60,6 +63,7 @@ pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
 /// preferred), else the first directory beside the pack holding the JSON files; `Err` with the
 /// searched directories when neither exists.
 // @spec CAP-11#10.3, CAP-01#6
+#[cfg(not(target_arch = "wasm32"))]
 pub fn resolve_rules(pack: &Pack, pack_path: Option<&Path>, explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
     if pack.has_embedded_rules() {
         return Ok(None);
@@ -95,58 +99,89 @@ pub fn rules_error(msg: String, dir: Option<&Path>) -> ErrorObject {
     }))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 type Cache = Mutex<BTreeMap<(PathBuf, String), Arc<CalcData>>>;
 
 impl CalcData {
-    /// Load parser and config rules for `pack`: binary `postcard` (or JSON) rules embedded in the
-    /// pack itself (schema 2 single-file pack), else external JSON files from `dir` (older packs).
-    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6
-    pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
-        let t0 = Instant::now();
-        let embedded = pack.has_embedded_rules();
-        let dir = if embedded { None } else { dir };
-        let (parser, game) = if embedded {
+    /// Load parser and config rules strictly from in-memory bytes (zero filesystem, `wasm32`-safe).
+    /// When `parser_bytes` and `config_bytes` are both empty, reads the embedded rules from a
+    /// schema 2 single-file Data Pack (CAP-11 §5.4, CAP-01 §6).
+    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6, CAP-11#5.4
+    pub fn from_bytes(pack: &Pack, parser_bytes: &[u8], config_bytes: &[u8]) -> Result<CalcData, ErrorObject> {
+        let t0 = Timer::now();
+        let (pb, cb) = if parser_bytes.is_empty() && config_bytes.is_empty() {
+            if !pack.has_embedded_rules() {
+                return Err(rules_error(
+                    format!("{PARSER_RULES} / {CONFIG_RULES} not embedded in the pack and no rule bytes were supplied"),
+                    None,
+                ));
+            }
             let pb = match pack.embedded_parser_rules() {
                 Ok(Some(b)) => b,
                 Ok(None) => return Err(rules_error(format!("{PARSER_RULES} section missing from the pack"), None)),
                 Err(e) => return Err(rules_error(format!("embedded {PARSER_RULES}: {e}"), None)),
             };
-            let parser = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?;
             let cb = match pack.embedded_config_rules() {
                 Ok(Some(b)) => b,
                 Ok(None) => return Err(rules_error(format!("{CONFIG_RULES} section missing from the pack"), None)),
                 Err(e) => return Err(rules_error(format!("embedded {CONFIG_RULES}: {e}"), None)),
             };
-            let game = GameData::from_pack(pack)
-                .and_then(|g| g.with_config_rules_bytes(cb))
-                .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), None))?;
-            (parser, game)
+            (pb, cb)
         } else {
-            let dir = dir.ok_or_else(|| rules_error(format!("{PARSER_RULES} not embedded in the pack and no rules directory given"), None))?;
-            let parser_bytes = std::fs::read(dir.join(PARSER_RULES))
-                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(PARSER_RULES).display()), Some(dir)))?;
-            let parser = ModParser::from_rules_bytes(&parser_bytes).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), Some(dir)))?;
-            drop(parser_bytes);
-            let config_bytes = std::fs::read(dir.join(CONFIG_RULES))
-                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(CONFIG_RULES).display()), Some(dir)))?;
-            let game = GameData::from_pack(pack)
-                .and_then(|g| g.with_config_rules_bytes(&config_bytes))
-                .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), Some(dir)))?;
-            (parser, game)
+            if parser_bytes.is_empty() {
+                return Err(rules_error(format!("{PARSER_RULES} bytes are empty"), None));
+            }
+            if config_bytes.is_empty() {
+                return Err(rules_error(format!("{CONFIG_RULES} bytes are empty"), None));
+            }
+            (parser_bytes, config_bytes)
         };
+        let parser = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?;
+        let game = GameData::from_pack(pack)
+            .and_then(|g| g.with_config_rules_bytes(cb))
+            .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), None))?;
         Ok(CalcData {
             parser,
             game,
-            rules_dir: dir.map(Path::to_path_buf),
-            load_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            rules_dir: None,
+            load_ms: t0.elapsed_ms(),
             trees: Mutex::new(BTreeMap::new()),
             catalog: OnceLock::new(),
         })
     }
 
+    /// Load parser and config rules for `pack`: binary `postcard` (or JSON) rules embedded in the
+    /// pack itself (schema 2 single-file pack), else external JSON files from `dir` (older packs).
+    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
+        let t0 = Timer::now();
+        let embedded = pack.has_embedded_rules();
+        let dir = if embedded { None } else { dir };
+        let mut data = if embedded {
+            Self::from_bytes(pack, &[], &[])?
+        } else {
+            let dir = dir.ok_or_else(|| rules_error(format!("{PARSER_RULES} not embedded in the pack and no rules directory given"), None))?;
+            let parser_bytes = std::fs::read(dir.join(PARSER_RULES))
+                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(PARSER_RULES).display()), Some(dir)))?;
+            let config_bytes = std::fs::read(dir.join(CONFIG_RULES))
+                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(CONFIG_RULES).display()), Some(dir)))?;
+            Self::from_bytes(pack, &parser_bytes, &config_bytes).map_err(|mut err| {
+                if let Some(d) = err.data.as_mut().and_then(Value::as_object_mut) {
+                    d.insert("dir".to_owned(), json!(dir.display().to_string()));
+                }
+                err
+            })?
+        };
+        data.rules_dir = dir.map(Path::to_path_buf);
+        data.load_ms = t0.elapsed_ms();
+        Ok(data)
+    }
+
     /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use (`dir` is ignored
     /// when the pack embeds its rules).
     // @spec CAP-11#7.3, CAP-08#7
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn shared(pack: &Pack, dir: Option<&Path>) -> Result<Arc<CalcData>, ErrorObject> {
         static CACHE: OnceLock<Cache> = OnceLock::new();
         let dir = if pack.has_embedded_rules() { None } else { dir };
@@ -939,7 +974,7 @@ mod tests {
         assert_eq!(gate_status(&opt(vec![]), &doc), Some("active"));
         assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!("Demon Form"))]), &doc), Some("inactive"));
         assert_eq!(gate_status(&opt(vec![("ifCond".into(), json!("X"))]), &doc), None);
-        doc = pob2_model::import(crate::selftest::MICRO_XML, None, &Default::default()).unwrap();
+        doc = pob2_model::import(crate::MICRO_XML, None, &Default::default()).unwrap();
         assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!(["Raise Zombie", "Other"]))]), &doc), Some("active"));
     }
 

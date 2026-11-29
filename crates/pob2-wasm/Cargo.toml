@@ -12,11 +12,11 @@ crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 [dependencies]
-pob2-data.workspace = true
-pob2-model.workspace = true
-pob2-mods.workspace = true
-pob2-tree.workspace = true
-pob2-calc.workspace = true
+pob2-runtime.workspace = true
 pob2-sdk.workspace = true
-serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+pob2-data.workspace = true
+pob2-mods.workspace = true
+pob2-calc.workspace = true

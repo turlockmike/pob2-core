@@ -2,21 +2,49 @@
 //!
 //! Zero filesystem, zero network, zero OS threads, zero `wasm-bindgen`. Exposes a minimal
 //! linear-memory C ABI (`pob2_alloc`, `pob2_dealloc`, `pob2_init`, `pob2_call`,
-//! `pob2_result_ptr`, `pob2_result_len`) over the shared [`WasmEngine`].
+//! `pob2_result_ptr`, `pob2_result_len`) over the shared [`pob2_runtime::Engine`].
 
-pub mod calc;
-pub mod engine;
-pub mod search;
-pub mod sessions;
-
-pub use calc::CalcData;
-pub use engine::WasmEngine;
+pub use pob2_runtime::{calc, engine, search, sessions, CalcData};
 
 use std::alloc::{alloc, dealloc, Layout};
+use std::ops::Deref;
 use std::sync::Mutex;
 
+use pob2_runtime::Engine;
 use pob2_sdk::{ErrorCode, ErrorObject, RpcError};
-use serde_json::json;
+use serde_json::{json, Value};
+
+/// Thin WASM-mode wrapper over [`pob2_runtime::Engine`].
+pub struct WasmEngine(Engine);
+
+impl WasmEngine {
+    /// Initialize from in-memory Data Pack and rule bytes (CAP-11 §5.4).
+    // @spec CAP-11#5.4, CAP-01#6
+    pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Self, ErrorObject> {
+        Engine::from_bytes(pack_bytes, parser_rules, config_rules).map(Self)
+    }
+
+    /// Handle one UTF-8 JSON-RPC request or batch payload on the `"wasm"` transport.
+    // @spec CAP-11#5.4, CAP-11#7.1
+    pub fn handle_text(&self, text: &str) -> Option<Value> {
+        self.0.handle_text(text, "wasm").map(|o| o.response)
+    }
+
+    /// Handle one parsed JSON-RPC request object or batch array on the `"wasm"` transport.
+    // @spec CAP-11#5.4, CAP-11#7.1
+    pub fn handle_value(&self, v: Value) -> Value {
+        self.0.handle_value(v, "wasm").response
+    }
+}
+
+impl Deref for WasmEngine {
+    type Target = Engine;
+
+    // @spec CAP-11#5.4
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
 
 static ENGINE: Mutex<Option<WasmEngine>> = Mutex::new(None);
 static RESULT_BUF: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -185,7 +213,6 @@ pub extern "C" fn pob2_result_len() -> usize {
 mod tests {
     use super::*;
     use pob2_sdk::{ErrorCode, PHASE10_FEATURES, PHASE10_METHODS, PHASE5_FEATURES, PHASE5_METHODS, PHASE9_METHODS, REALISM_METHODS};
-    use serde_json::Value;
     use std::path::PathBuf;
 
     /// Serializes the tests that drive the process-global C ABI state (engine + result buffer).
