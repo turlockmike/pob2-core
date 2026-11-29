@@ -40,12 +40,16 @@ pub(super) fn tag_distance_ramp(tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Co
     Some(())
 }
 
-/// `calcLib.gemIsType(gem, type)` (without transfigured matching).
+/// `calcLib.gemIsType(gem, type)` (without transfigured matching), zero heap allocations.
 // @spec CAP-03#4.2
 fn gem_is_type(gem: &GemInfo<'_>, ty: &str) -> bool {
     let has = |t: &str| gem.tags.iter().any(|x| x.eq_ignore_ascii_case(t));
-    let name = gem.name.to_ascii_lowercase();
     let active = matches!(ty, "active skill" | "grants_active_skill" | "skill");
+    let stripped_name = if gem.name.len() >= 5 && gem.name.as_bytes()[..5].eq_ignore_ascii_case(b"vaal ") {
+        &gem.name[5..]
+    } else {
+        gem.name
+    };
     ty == "all"
         || (ty == "corrupted" && gem.corrupted)
         || (ty == "elemental" && (has("fire") || has("cold") || has("lightning")))
@@ -53,8 +57,8 @@ fn gem_is_type(gem: &GemInfo<'_>, ty: &str) -> bool {
         || (ty == "trap or mine" && (has("trap") || has("mine")))
         || (active && has("grants_active_skill") && !has("support"))
         || (ty == "non-vaal" && !has("vaal"))
-        || ty == name
-        || ty == name.strip_prefix("vaal ").unwrap_or(&name)
+        || ty.eq_ignore_ascii_case(gem.name)
+        || ty.eq_ignore_ascii_case(stripped_name)
         || (!active && has(ty))
 }
 
@@ -162,9 +166,39 @@ fn title_slot(s: &str) -> String {
 // @spec CAP-03#4.2
 fn find_modifier_substring(item: &ItemInfo<'_>, substring: &str) -> bool {
     let explicit = substring.contains("explicit ");
-    let sub = substring.replace("explicit ", "");
-    let with_mod = format!("{sub} modifier");
-    let check = |l: &&str| contains_ci(l, &sub) && !contains_ci(l, &with_mod);
+    let sub_owned;
+    let sub: &str = if !explicit {
+        substring
+    } else if let Some(rest) = substring.strip_prefix("explicit ") {
+        if rest.contains("explicit ") {
+            sub_owned = substring.replace("explicit ", "");
+            &sub_owned
+        } else {
+            rest
+        }
+    } else {
+        sub_owned = substring.replace("explicit ", "");
+        &sub_owned
+    };
+    const SUFFIX: &str = " modifier";
+    let mut stack = [0u8; 128];
+    let n = sub.len() + SUFFIX.len();
+    let with_mod_owned;
+    let with_mod: &str = if n <= stack.len() {
+        stack[..sub.len()].copy_from_slice(sub.as_bytes());
+        stack[sub.len()..n].copy_from_slice(SUFFIX.as_bytes());
+        match std::str::from_utf8(&stack[..n]) {
+            Ok(s) => s,
+            Err(_) => {
+                with_mod_owned = format!("{sub}{SUFFIX}");
+                &with_mod_owned
+            }
+        }
+    } else {
+        with_mod_owned = format!("{sub}{SUFFIX}");
+        &with_mod_owned
+    };
+    let check = |l: &&str| contains_ci(l, sub) && !contains_ci(l, with_mod);
     item.explicit_lines.iter().any(check) || (!explicit && item.other_lines.iter().any(check))
 }
 

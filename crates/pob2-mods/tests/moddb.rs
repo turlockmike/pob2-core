@@ -699,7 +699,7 @@ fn slot_name_tag_and_marker_tags_ignored_by_eval() {
     for marker in [TagKind::SlotNumber, TagKind::GlobalEffect, TagKind::Global, TagKind::InSlot, TagKind::DisablesItem, TagKind::Other("New".into())] {
         assert!(passes(&db, Tag::new(marker.clone()).with("num", 2.0), &cfg()), "{marker:?} is not an EvalMod predicate");
     }
-    let untyped = Tag { kind: None, params: BTreeMap::new() };
+    let untyped = Tag { kind: None, params: pob2_mods::TagParams::new() };
     assert!(passes(&db, untyped, &cfg()));
 }
 

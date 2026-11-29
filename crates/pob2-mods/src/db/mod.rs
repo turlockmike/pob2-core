@@ -14,19 +14,23 @@
 //! `QueryConfig::skill_stats`; derived reservation stats are populated there by CAP-08.
 
 mod eval;
+mod flat_map;
 mod insert;
 #[cfg(feature = "profile-counters")]
 mod profile;
 mod query;
+mod stat_id;
 mod tags;
 mod trace;
 
 #[cfg(test)]
 mod tests;
 
+pub use flat_map::{CowFlatMap, ExactEq};
 #[cfg(feature = "profile-counters")]
 pub use profile::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use query::source_prefix;
+pub use stat_id::StatId;
 pub use trace::{kind_bit, ReadEntry, ReadTrace, ALL_KINDS};
 
 use std::collections::BTreeMap;
@@ -35,11 +39,14 @@ use std::sync::{Arc, OnceLock};
 use crate::flags::{KeywordFlags, ModFlags};
 use crate::model::{Mod, ModKind, ModValue, SourceId};
 
+use stat_id::{fx_hash_str, fx_map, FxHashMap, PresenceBloom};
+
 /// `data.highPrecisionMods` (`[name][type]` → decimals) plus `data.defaultHighPrecision`.
 /// Keyed by stat *and* kind exactly as PoB (`CritChance` BASE is high precision, its MORE is not).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HighPrecisionMods {
-    by_stat: BTreeMap<String, Vec<(ModKind, u32)>>,
+    present: PresenceBloom,
+    by_stat: FxHashMap<String, Vec<(ModKind, u32)>>,
     /// `data.defaultHighPrecision`: decimals kept when scaling a non-integer value.
     pub default_precision: u32,
 }
@@ -92,7 +99,7 @@ impl HighPrecisionMods {
     /// Empty table (no high-precision stats) with `defaultHighPrecision = 1`.
     // @spec CAP-03#5
     pub fn empty() -> Self {
-        HighPrecisionMods { by_stat: BTreeMap::new(), default_precision: 1 }
+        HighPrecisionMods { present: PresenceBloom::default(), by_stat: fx_map(), default_precision: 1 }
     }
 
     /// PoB2's built-in table (`Modules/Data.lua`).
@@ -104,7 +111,7 @@ impl HighPrecisionMods {
     /// Build from `(name, type string, decimals)` rows, e.g. `RuleSet::high_precision`.
     // @spec CAP-03#5
     pub fn from_pairs<N: AsRef<str>, K: AsRef<str>>(rows: impl IntoIterator<Item = (N, K, u32)>, default_precision: u32) -> Self {
-        let mut t = HighPrecisionMods { by_stat: BTreeMap::new(), default_precision };
+        let mut t = HighPrecisionMods { present: PresenceBloom::default(), by_stat: fx_map(), default_precision };
         for (n, k, p) in rows {
             t.insert(n.as_ref(), ModKind::parse(k.as_ref()), p);
         }
@@ -114,6 +121,7 @@ impl HighPrecisionMods {
     /// Set the precision of `name`/`kind`.
     // @spec CAP-03#5
     pub fn insert(&mut self, name: &str, kind: ModKind, decimals: u32) {
+        self.present.set(fx_hash_str(name));
         let row = self.by_stat.entry(name.to_string()).or_default();
         match row.iter_mut().find(|(k, _)| *k == kind) {
             Some(slot) => slot.1 = decimals,
@@ -124,6 +132,16 @@ impl HighPrecisionMods {
     /// `data.highPrecisionMods[name][type]`.
     // @spec CAP-03#5
     pub fn get(&self, name: &str, kind: &ModKind) -> Option<u32> {
+        self.get_hash(fx_hash_str(name), name, kind)
+    }
+
+    /// `data.highPrecisionMods[name][type]` with precomputed hash + bloom fast-reject (1 ns).
+    // @spec CAP-03#5
+    #[inline]
+    pub(super) fn get_hash(&self, h: u64, name: &str, kind: &ModKind) -> Option<u32> {
+        if !self.present.may_contain(h) {
+            return None;
+        }
         self.by_stat.get(name)?.iter().find(|(k, _)| k == kind).map(|(_, p)| *p)
     }
 }
@@ -284,22 +302,291 @@ pub struct TabulateRow<'m> {
     pub source: SourceId,
 }
 
+/// Maximum distinct buckets held inline in a contiguous `Vec` before promoting to [`FlatTable`].
+/// Skill ModDBs typically hold 6–19 buckets (`main_skill` = 17 on `moonlaif`, 19 on `arch02`),
+/// avoiding hash table allocations on ~90% of `ModDB::new()` instances.
+const SMALL_BUCKET_CAP: usize = 20;
+
+/// One 16-byte slot in [`FlatTable`]: `hash == 0` marks an empty slot (`fx_hash_str` is always
+/// `>= 1`), and `mods[0].name` holds the exact stat name with zero extra `String` allocation.
+#[derive(Debug, Clone)]
+struct BucketSlot {
+    hash: u64,
+    mods: Option<Arc<Vec<Mod>>>,
+}
+
+impl BucketSlot {
+    // @spec CAP-03#5
+    #[inline(always)]
+    fn empty() -> Self {
+        BucketSlot { hash: 0, mods: None }
+    }
+}
+
+/// Compact power-of-two open-addressed linear-probing table (16 bytes/slot, <=50% load factor).
+/// Fits an entire `player` ModDB (211 buckets in 512 slots = 8 KB) inside L1D cache with zero
+/// `String` key copies and a single contiguous allocation.
+#[derive(Debug, Clone)]
+struct FlatTable {
+    slots: Vec<BucketSlot>,
+    len: usize,
+}
+
+impl FlatTable {
+    // @spec CAP-03#5
+    fn with_capacity(pow2: usize) -> Self {
+        debug_assert!(pow2.is_power_of_two() && pow2 >= 8);
+        FlatTable { slots: vec![BucketSlot::empty(); pow2], len: 0 }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
+        let mask = self.slots.len() - 1;
+        let mut i = (h as usize) & mask;
+        loop {
+            let s = &self.slots[i];
+            if s.hash == 0 {
+                return None;
+            }
+            if s.hash == h {
+                if let Some(b) = &s.mods {
+                    if b[0].name == name {
+                        return Some(b.as_slice());
+                    }
+                }
+            }
+            i = (i + 1) & mask;
+        }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Arc<Vec<Mod>>> {
+        let mask = self.slots.len() - 1;
+        let mut i = (h as usize) & mask;
+        loop {
+            let s = &self.slots[i];
+            if s.hash == 0 {
+                return None;
+            }
+            if s.hash == h && s.mods.as_ref().is_some_and(|b| b[0].name == name) {
+                return self.slots[i].mods.as_mut();
+            }
+            i = (i + 1) & mask;
+        }
+    }
+
+    // @spec CAP-03#5
+    #[cold]
+    fn grow(&mut self) {
+        let new_cap = self.slots.len() * 2;
+        let mask = new_cap - 1;
+        let mut next = vec![BucketSlot::empty(); new_cap];
+        for slot in self.slots.drain(..) {
+            if slot.hash != 0 {
+                let mut i = (slot.hash as usize) & mask;
+                while next[i].hash != 0 {
+                    i = (i + 1) & mask;
+                }
+                next[i] = slot;
+            }
+        }
+        self.slots = next;
+    }
+
+    /// Insert a bucket known not to exist yet.
+    // @spec CAP-03#5
+    #[inline]
+    fn insert_new(&mut self, h: u64, bucket: Arc<Vec<Mod>>) {
+        if self.len * 2 >= self.slots.len() {
+            self.grow();
+        }
+        let mask = self.slots.len() - 1;
+        let mut i = (h as usize) & mask;
+        while self.slots[i].hash != 0 {
+            i = (i + 1) & mask;
+        }
+        self.slots[i] = BucketSlot { hash: h, mods: Some(bucket) };
+        self.len += 1;
+    }
+
+    /// Backward-shift removal (no tombstones).
+    // @spec CAP-09#6.2
+    fn remove(&mut self, name: &str, h: u64) -> usize {
+        let mask = self.slots.len() - 1;
+        let mut i = (h as usize) & mask;
+        loop {
+            let s = &self.slots[i];
+            if s.hash == 0 {
+                return 0;
+            }
+            if s.hash == h && s.mods.as_ref().is_some_and(|b| b[0].name == name) {
+                break;
+            }
+            i = (i + 1) & mask;
+        }
+        let old = self.slots[i].mods.take().map_or(0, |b| b.len());
+        self.slots[i].hash = 0;
+        self.len -= 1;
+        let mut hole = i;
+        let mut j = (hole + 1) & mask;
+        while self.slots[j].hash != 0 {
+            let natural = (self.slots[j].hash as usize) & mask;
+            // Move slot `j` into `hole` if `hole` lies cyclically in `[natural, j)`.
+            let dist_j = j.wrapping_sub(natural) & mask;
+            let dist_hole = hole.wrapping_sub(natural) & mask;
+            if dist_hole < dist_j {
+                self.slots.swap(hole, j);
+                hole = j;
+            }
+            j = (j + 1) & mask;
+        }
+        old
+    }
+}
+
+/// Compact bucket storage: contiguous 16-byte-per-entry `Vec` for tiny DBs (`<= 20` buckets),
+/// open-addressed [`FlatTable`] for larger DBs (`player`, `enemy`). Never iterated in
+/// floating-point-sensitive code.
+#[derive(Debug, Clone)]
+enum BucketMap {
+    Small(Vec<(u64, Arc<Vec<Mod>>)>),
+    Large(FlatTable),
+}
+
+impl BucketMap {
+    // @spec CAP-03#5
+    #[inline]
+    fn new() -> Self {
+        BucketMap::Small(Vec::new())
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
+        match self {
+            BucketMap::Small(v) => v.iter().find(|(k, b)| *k == h && b[0].name == name).map(|(_, b)| b.as_slice()),
+            BucketMap::Large(t) => t.get(name, h),
+        }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Arc<Vec<Mod>>> {
+        match self {
+            BucketMap::Small(v) => v.iter_mut().find(|(k, b)| *k == h && b[0].name == name).map(|(_, b)| b),
+            BucketMap::Large(t) => t.get_mut(name, h),
+        }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn push_new(&mut self, h: u64, bucket: Arc<Vec<Mod>>) {
+        match self {
+            BucketMap::Small(v) => {
+                if v.len() < SMALL_BUCKET_CAP {
+                    v.push((h, bucket));
+                } else {
+                    let mut tbl = FlatTable::with_capacity(64);
+                    for (k, b) in v.drain(..) {
+                        tbl.insert_new(k, b);
+                    }
+                    tbl.insert_new(h, bucket);
+                    *self = BucketMap::Large(tbl);
+                }
+            }
+            BucketMap::Large(t) => t.insert_new(h, bucket),
+        }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn add(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) {
+        if !bloom.may_contain(h) {
+            bloom.set(h);
+            self.push_new(h, Arc::new(vec![m]));
+            return;
+        }
+        if let Some(bucket) = self.get_mut(&m.name, h) {
+            Arc::make_mut(bucket).push(m);
+        } else {
+            self.push_new(h, Arc::new(vec![m]));
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn replace(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>) -> usize {
+        if mods.is_empty() {
+            let old = match self {
+                BucketMap::Small(v) => match v.iter().position(|(k, b)| *k == h && b[0].name == name) {
+                    Some(i) => v.swap_remove(i).1.len(),
+                    None => 0,
+                },
+                BucketMap::Large(t) => t.remove(name, h),
+            };
+            if old > 0 {
+                let mut rebuilt = PresenceBloom::default();
+                match self {
+                    BucketMap::Small(v) => {
+                        for &(k, _) in v.iter() {
+                            rebuilt.set(k);
+                        }
+                    }
+                    BucketMap::Large(t) => {
+                        for s in &t.slots {
+                            if s.hash != 0 {
+                                rebuilt.set(s.hash);
+                            }
+                        }
+                    }
+                }
+                *bloom = rebuilt;
+            }
+            return old;
+        }
+        bloom.set(h);
+        let new_arc = Arc::new(mods);
+        if let Some(slot) = self.get_mut(name, h) {
+            let old = slot.len();
+            *slot = new_arc;
+            old
+        } else {
+            self.push_new(h, new_arc);
+            0
+        }
+    }
+
+    /// Deterministically sorted stat names (C2: never exposes hash table order).
+    // @spec CAP-03#5
+    fn sorted_names(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = match self {
+            BucketMap::Small(v) => v.iter().map(|(_, b)| b[0].name.as_str()).collect(),
+            BucketMap::Large(t) => t.slots.iter().filter_map(|s| s.mods.as_ref().map(|b| b[0].name.as_str())).collect(),
+        };
+        out.sort_unstable();
+        out
+    }
+}
+
 /// Deterministic, insertion-ordered mod store with an optional borrowed parent layer.
 ///
-/// Buckets are copy-on-write (`Arc<Vec<Mod>>`): cloning a populated DB copies only the bucket
-/// pointers, and the first write to a shared bucket (`Arc::make_mut`) copies that bucket alone, so
-/// a clone stays a single flat layer that queries exactly like a freshly built DB (CAP-09 §6.2).
+/// Buckets are copy-on-write (`Arc<Vec<Mod>>`) keyed by interned [`StatId`] behind a 512-bit
+/// 2-hash presence bloom filter: cloning a populated DB copies only the bucket pointers, and the
+/// first write to a shared bucket (`Arc::make_mut`) copies that bucket alone, so a clone stays a
+/// single flat layer that queries exactly like a freshly built DB (CAP-09 §6.2).
 #[derive(Debug)]
 #[cfg_attr(not(feature = "profile-counters"), derive(Clone))]
 pub struct ModDB<'p> {
-    mods: BTreeMap<String, Arc<Vec<Mod>>>,
+    present: PresenceBloom,
+    mods: BucketMap,
     count: usize,
     /// `ModStore.conditions`.
-    pub conditions: BTreeMap<String, bool>,
+    pub conditions: CowFlatMap<bool>,
     /// `ModStore.multipliers`.
-    pub multipliers: BTreeMap<String, f64>,
+    pub multipliers: CowFlatMap<f64>,
     /// Actor output stats read by `StatThreshold` / `PerStat` / `PercentStat` (`actor.output`).
-    pub stats: BTreeMap<String, f64>,
+    pub stats: CowFlatMap<f64>,
     /// `data.highPrecisionMods` used by `More` (of the queried DB) and by scaled insertion.
     pub high_precision_mods: Arc<HighPrecisionMods>,
     parent: Option<&'p ModDB<'p>>,
@@ -314,6 +601,7 @@ impl<'p> Clone for ModDB<'p> {
     fn clone(&self) -> Self {
         profile::CNT_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ModDB {
+            present: self.present,
             mods: self.mods.clone(),
             count: self.count,
             conditions: self.conditions.clone(),
@@ -340,11 +628,12 @@ impl<'p> ModDB<'p> {
         #[cfg(feature = "profile-counters")]
         profile::CNT_NEW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ModDB {
-            mods: BTreeMap::new(),
+            present: PresenceBloom::default(),
+            mods: BucketMap::new(),
             count: 0,
-            conditions: BTreeMap::new(),
-            multipliers: BTreeMap::new(),
-            stats: BTreeMap::new(),
+            conditions: CowFlatMap::new(),
+            multipliers: CowFlatMap::new(),
+            stats: CowFlatMap::new(),
             high_precision_mods: default_high_precision(),
             parent: None,
             traced: false,
@@ -384,19 +673,26 @@ impl<'p> ModDB<'p> {
         self.bucket(name)
     }
 
-    /// Untraced bucket access used by the query engine itself (queries record their own reads).
+    /// Untraced bucket access by precomputed `(name, hash)`, guarded by the 512-bit presence bloom.
     // @spec CAP-03#5
-    pub(super) fn bucket(&self, name: &str) -> &[Mod] {
+    #[inline]
+    #[allow(clippy::manual_unwrap_or_default)]
+    pub(super) fn bucket_hash(&self, name: &str, h: u64) -> &[Mod] {
         #[cfg(feature = "profile-counters")]
         profile::CNT_BUCKET_LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        match self.mods.get(name) {
+        if !self.present.may_contain(h) {
+            #[cfg(feature = "profile-counters")]
+            profile::CNT_BUCKET_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return &[];
+        }
+        match self.mods.get(name, h) {
             Some(b) => {
                 #[cfg(feature = "profile-counters")]
                 {
                     profile::CNT_BUCKET_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     profile::CNT_MODS_SCANNED.fetch_add(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
                 }
-                b.as_slice()
+                b
             }
             None => {
                 #[cfg(feature = "profile-counters")]
@@ -404,6 +700,13 @@ impl<'p> ModDB<'p> {
                 &[]
             }
         }
+    }
+
+    /// Untraced bucket access by stat name (queries hash once across layers).
+    // @spec CAP-03#5
+    #[inline]
+    pub(super) fn bucket(&self, name: &str) -> &[Mod] {
+        self.bucket_hash(name, fx_hash_str(name))
     }
 
     /// This layer's bucket for `name` (same as [`Self::mods`]): the slice a snapshot splices when
@@ -417,7 +720,7 @@ impl<'p> ModDB<'p> {
     // @spec CAP-03#5
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.trace_own_all();
-        self.mods.keys().map(String::as_str)
+        self.mods.sorted_names().into_iter()
     }
 
     /// Own layer then parents.

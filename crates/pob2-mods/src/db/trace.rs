@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::flags::KeywordFlags;
 use crate::model::{Mod, ModKind};
 
-use super::{ModDB, QueryConfig};
+use super::{ModDB, QueryConfig, StatId};
 
 impl<'p> ModDB<'p> {
     /// Mark this layer as holding what-if-variable mods (see [`ReadTrace`]): only queries whose
@@ -38,6 +38,16 @@ impl<'p> ModDB<'p> {
     pub(super) fn trace_q(&self, kinds: u8, cfg: &QueryConfig<'_>, stats: &[&str]) {
         if self.chain_traced() {
             trace_query(kinds, cfg, stats);
+        }
+    }
+
+    /// Record a filtered query by [`StatId`] when the layer chain is traced.
+    // @spec CAP-09#6.2
+    #[inline]
+    pub(super) fn trace_q_ids(&self, kinds: u8, cfg: &QueryConfig<'_>, stats: &[StatId]) {
+        if self.chain_traced() {
+            let names: Vec<&'static str> = stats.iter().map(|id| id.as_str()).collect();
+            trace_query(kinds, cfg, &names);
         }
     }
 

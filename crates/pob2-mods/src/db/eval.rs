@@ -23,7 +23,12 @@ impl<'p> ModDB<'p> {
     // @spec CAP-03#4.2
     pub(super) fn eval_inner<'m>(&self, m: &'m Mod, cfg: &QueryConfig<'_>, limits: Option<&mut GlobalLimits<'m>>) -> Option<Cow<'m, ModValue>> {
         let mut value: Cow<'m, ModValue> = Cow::Borrowed(&m.value);
+        let check_limits = limits.is_some();
+        let mut has_global_limit = false;
         for tag in &m.tags {
+            if check_limits && tag.params.len() >= 2 && tag.get("globalLimit").is_some() {
+                has_global_limit = true;
+            }
             let Some(kind) = &tag.kind else { continue };
             match kind {
                 TagKind::Multiplier => self.tag_multiplier(tag, cfg, &mut value)?,
@@ -120,26 +125,28 @@ impl<'p> ModDB<'p> {
                 | TagKind::Other(_) => {}
             }
         }
-        if let Some(limits) = limits {
-            for tag in &m.tags {
-                let (Some(cap), Some(key)) = (tag.num("globalLimit"), tag.str("globalLimitKey")) else { continue };
-                if !value.truthy() {
-                    value = Cow::Owned(ModValue::Number(0.0));
-                }
-                let Some(mut v) = value.as_f64() else { continue };
-                let idx = match limits.iter().position(|(k, _)| *k == key) {
-                    Some(i) => i,
-                    None => {
-                        limits.push((key, 0.0));
-                        limits.len() - 1
+        if has_global_limit {
+            if let Some(limits) = limits {
+                for tag in &m.tags {
+                    let (Some(cap), Some(key)) = (tag.num("globalLimit"), tag.str("globalLimitKey")) else { continue };
+                    if !value.truthy() {
+                        value = Cow::Owned(ModValue::Number(0.0));
                     }
-                };
-                let used = limits[idx].1;
-                if used + v > cap {
-                    v = cap - used;
+                    let Some(mut v) = value.as_f64() else { continue };
+                    let idx = match limits.iter().position(|(k, _)| *k == key) {
+                        Some(i) => i,
+                        None => {
+                            limits.push((key, 0.0));
+                            limits.len() - 1
+                        }
+                    };
+                    let used = limits[idx].1;
+                    if used + v > cap {
+                        v = cap - used;
+                    }
+                    limits[idx].1 = used + v;
+                    value = Cow::Owned(ModValue::Number(v));
                 }
-                limits[idx].1 = used + v;
-                value = Cow::Owned(ModValue::Number(v));
             }
         }
         Some(value)
@@ -343,7 +350,7 @@ impl<'p> ModDB<'p> {
                 _ => matched = var.is_some_and(holds),
             }
         }
-        negate_check(tag, matched)
+        (matched != neg).then_some(())
     }
 
     /// `ActorCondition` tag: a condition on another actor, or `cfg.actor == actor`.
