@@ -1153,6 +1153,69 @@ fn diff_bits(a: &BTreeMap<String, Option<u64>>, b: &BTreeMap<String, Option<u64>
 /// a Full DPS selector without Full DPS (`sweep.stat_needs_fulldps`).
 // @spec CAP-09#4, CAP-09#5, CAP-09#6.1, CAP-09#6.2, CAP-09#10, CAP-09#11
 #[allow(clippy::result_large_err)]
+
+/// The BuildDoc an overlay produces (every non-tree edit applied; tree edits stay overlays),
+/// for callers that inspect the edited socket groups (CAP-08 §6.10 combo inventory).
+// @spec CAP-09#4, CAP-08#6.10
+pub fn overlay_doc(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<BuildDoc, Diagnostic> {
+    if edits.is_empty() {
+        return Ok(snap.doc.clone());
+    }
+    Ok(plan(eng, snap, edits)?.edited_doc(eng, snap))
+}
+
+/// The full Full DPS result (per-actor rows and best ailments, not just the scalar selectors
+/// [`whatif`] reports) after an overlay, through the general overlay path. `None` when the
+/// snapshot was built without Full DPS.
+// @spec CAP-09#4, CAP-09#6.3, CAP-08#6.10
+pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Option<FullDpsResult>, Diagnostic> {
+    let Some(base) = snap.fulldps.as_ref() else {
+        return Ok(None);
+    };
+    if edits.is_empty() {
+        return Ok(Some((*base.result).clone()));
+    }
+    let p = plan(eng, snap, edits)?;
+    let (eopts, esel) = p.options(snap);
+    let doc = p.edited_doc(eng, snap);
+    let config = if p.config_changed {
+        Cow::Owned(ConfigContext::resolve(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level))
+    } else {
+        Cow::Borrowed(&snap.config)
+    };
+    let tree_same = p.tree_edit.is_empty() && !p.item_tree_change && config.flag("ignoreJewelLimits") == snap.config.flag("ignoreJewelLimits");
+    let no_items = !p.has_item && !edits.iter().any(|e| matches!(e, OverlayEdit::GrantPassive { .. }));
+    let empty = EquipOverrides::default();
+    let ev = OverlayEval { eng: *eng, snap, doc: &doc, config, reuse_tree: tree_same, reuse_eq: tree_same && no_items && !p.config_changed, tree_edit: Some(&p.tree_edit), overrides: &empty, sets: Default::default() };
+    let f = ev.fulldps(&eopts.build, &esel);
+    drop(ev);
+    Ok(Some(f))
+}
+
+/// The main-skill evaluation after an overlay (EHP stage off) through the general overlay path
+/// (a `set_main` edit reads any group's outputs, CAP-08 §6.10 cadence).
+// @spec CAP-09#4, CAP-08#6.10
+pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Phase2Evaluation, Diagnostic> {
+    if edits.is_empty() {
+        return Ok((*snap.main_no_ehp_eval).clone());
+    }
+    let p = plan(eng, snap, edits)?;
+    let (eopts, _) = p.options(snap);
+    let doc = p.edited_doc(eng, snap);
+    let config = if p.config_changed {
+        Cow::Owned(ConfigContext::resolve(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level))
+    } else {
+        Cow::Borrowed(&snap.config)
+    };
+    let tree_same = p.tree_edit.is_empty() && !p.item_tree_change && config.flag("ignoreJewelLimits") == snap.config.flag("ignoreJewelLimits");
+    let no_items = !p.has_item && !edits.iter().any(|e| matches!(e, OverlayEdit::GrantPassive { .. }));
+    let empty = EquipOverrides::default();
+    let ev = OverlayEval { eng: *eng, snap, doc: &doc, config, reuse_tree: tree_same, reuse_eq: tree_same && no_items && !p.config_changed, tree_edit: Some(&p.tree_edit), overrides: &empty, sets: Default::default() };
+    let e = ev.stage(&doc, &with_ehp(&eopts, false));
+    drop(ev);
+    Ok(e)
+}
+
 pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts: &WhatifOptions) -> Result<WhatifResult, Diagnostic> {
     let names: Vec<String> = if opts.stats.is_empty() { DEFAULT_STATS.iter().map(|s| s.to_string()).collect() } else { opts.stats.clone() };
     let sels: Vec<StatSelector> = names.iter().map(|s| StatSelector::parse(s)).collect();

@@ -94,7 +94,7 @@ impl SweepControl<'_> {
 
 /// Start a wall-clock timer (`None` on `wasm32`, where `std::time::Instant::now` is unavailable).
 // @spec CAP-09#5
-fn clock_start() -> Option<Instant> {
+pub(crate) fn clock_start() -> Option<Instant> {
     #[cfg(target_arch = "wasm32")]
     {
         None
@@ -107,7 +107,7 @@ fn clock_start() -> Option<Instant> {
 
 /// Elapsed milliseconds since [`clock_start`] (`0.0` on `wasm32`).
 // @spec CAP-09#5
-fn clock_elapsed_ms(t0: Option<Instant>) -> f64 {
+pub(crate) fn clock_elapsed_ms(t0: Option<Instant>) -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = t0;
@@ -142,7 +142,7 @@ fn thread_count(threads: usize) -> usize {
 /// so the output order never depends on scheduling. Returns the slots (`None` = not run because
 /// the sweep was stopped).
 // @spec CAP-09#8, CAP-09#5
-fn par_run<R: Send>(n: usize, threads: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
+pub(crate) fn par_run<R: Send>(n: usize, threads: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let worker = || {
