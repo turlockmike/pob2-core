@@ -420,19 +420,6 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
     d.eq(ctx, "main_skill", m.main_skill_id.as_deref(), want["main_skill"].as_str());
     // Pipeline outputs of the swept minion.
     for (k, v) in want["output"].as_object().into_iter().flatten() {
-        // Registered divergence `beyond_pob.infusion_and_skill_stats` (docs/divergences.json):
-        // `CorpseBeetleExplode` ("Sandblast") carries `active_skill_damage_+%_final_vs_unique_enemies = 40`,
-        // which PoB2 left unmapped. Against the Pinnacle Boss sweep host (`enemy.Condition:Unique`),
-        // Rust's physical hit/DPS is strictly > 1.40x (and < 1.96x with boss armour penetration) of the
-        // legacy oracle; pin that actively so the divergence can never silently regress or go stale.
-        if m.main_skill_id.as_deref() == Some("CorpseBeetleExplode") && matches!(k.as_str(), "AverageHit" | "TotalDPS") {
-            d.compared += 1;
-            match (m.get(k), v.as_f64()) {
-                (Some(got), Some(oracle)) if got > oracle * 1.40 && got < oracle * 1.96 => {}
-                (got, oracle) => d.out.push(format!("{ctx}: output.{k} (beyond_pob.infusion_and_skill_stats): got {got:?}, expected > 1.40x oracle {oracle:?}")),
-            }
-            continue;
-        }
         d.json(ctx, &format!("output.{k}"), m.get(k), v);
     }
     let exhausted = r.diagnostics.iter().any(|x| x.code == "minion.level_table_exhausted" && x.subject.contains(&format!("group {} ", m.group)));

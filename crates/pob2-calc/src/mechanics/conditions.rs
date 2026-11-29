@@ -33,6 +33,8 @@ pub const CFG_VOLATILITY: &str = "multiplierVolatility";
 pub const CFG_UNDEAD_MINION: &str = "multiplierUndeadMinion";
 /// PoE2-native config var: missing unreserved Life % override.
 pub const CFG_MISSING_UNRESERVED_LIFE: &str = "multiplierMissingUnreservedLifePercent";
+/// PoB2 config var "Is enemy Armour Broken?".
+pub const CFG_ENEMY_ARMOUR_BROKEN: &str = "conditionEnemyArmourBroken";
 /// Low Life threshold at 0.5.5 ("Low Life: 35% or less of maximum Life").
 pub const LOW_LIFE_PERCENT: f64 = 35.0;
 
@@ -79,6 +81,7 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
             out.push(sourced(Mod::flag(&format!("Condition:{cond}"))));
         }
     }
+    out.extend(armour_break_mods(config));
     let missing_mana = missing_percent(config.number("multiplierCurrentManaPercentage"));
     let missing_life = config.number(CFG_MISSING_UNRESERVED_LIFE).unwrap_or(if config.flag("conditionLowLife") { 100.0 - LOW_LIFE_PERCENT } else { 0.0 });
     for (name, v) in [
@@ -92,6 +95,29 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
         }
     }
     out
+}
+
+/// PoB2's "Is enemy Armour Broken?" / "# of Broken Armour" closures (ConfigOptions.lua
+/// `conditionEnemyArmourBroken`, `multiplierArmourBreak`), whose `ArmourBreak` source keeps
+/// them out of the generated Config rules. They write the enemy ModDB, so they are carried as
+/// player `EnemyModifier` payloads (`applyEnemyModifiers`).
+// @spec CAP-08#6.1, CAP-10#6.7
+pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
+    if !config.flag(CFG_ENEMY_ARMOUR_BROKEN) {
+        return Vec::new();
+    }
+    let count = config.number("multiplierArmourBreak").unwrap_or(0.0);
+    let eff = || Tag::condition("Effective");
+    let below_zero = |neg: bool| Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "CanArmourBreakBelowZero").with("neg", neg);
+    let mut enemy = vec![Mod::flag("Condition:ArmourBrokenBelowZeroMax").tag(eff()).tag(below_zero(false))];
+    if count < 1.0 {
+        enemy.push(Mod::flag("Condition:ArmourFullyBroken").tag(eff()));
+        enemy.push(Mod::num("Armour", ModKind::Override, 0.0).tag(Tag::condition("ArmourFullyBroken")).tag(below_zero(true)));
+    }
+    if count > 0.0 {
+        enemy.push(Mod::flag("Condition:ArmourBroken").tag(eff()));
+    }
+    enemy.into_iter().map(|m| label(super::supports::wrap_list("EnemyModifier", label(m, "ArmourBreak")), "ArmourBreak")).collect()
 }
 
 /// `100 − current %`, clamped to 0..100 (no configured value = full pool).
