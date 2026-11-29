@@ -815,21 +815,31 @@ export interface RealismParams extends ReadTarget {
 }
 
 export interface RealismDamageTypes {
-  physical: number;
-  fire: number;
-  cold: number;
-  lightning: number;
-  chaos: number;
+  physical: number | null;
+  fire: number | null;
+  cold: number | null;
+  lightning: number | null;
+  chaos: number | null;
 }
 
 export interface RealismDotChannel {
-  effective_pool: number;
+  effective_pool: number | null;
   active_recovery_per_sec: number;
   taken_multiplier: number;
-  max_survivable_raw_dps: number;
+  max_survivable_raw_dps: number | null;
   benchmark_raw_dps: number;
   benchmark_taken_dps: number;
   time_to_die_s: number | null;
+}
+
+export interface RealismPoiseCycle {
+  per_hit_buildup_pct: number;
+  base_duration_s: number;
+  escalation_window_s: number;
+  first_proc_hits: number | null;
+  first_proc_time_s: number | null;
+  repeat_cycle_time_s: number | null;
+  steady_state_uptime: number;
 }
 
 /** `realism` RPC result (`CAP-08 §6.11`, `CAP-11 §7.2`). */
@@ -841,14 +851,14 @@ export interface RealismResult extends ResultBase, BuildIdentity {
       guaranteed_max_hit: RealismDamageTypes;
       deflected_max_hit: RealismDamageTypes;
       weakest_type: string;
-      weakest_guaranteed_max_hit: number;
+      weakest_guaranteed_max_hit: number | null;
       benchmark_slam_raw: number;
-      red_flash_margin: number;
-      one_shot_risk: boolean;
+      red_flash_margin: number | null;
+      one_shot_risk: number | boolean;
     };
     pack_swarm: {
       landed_hits_per_sec: number;
-      dt_damaging_hit_s: number;
+      dt_damaging_hit_s: number | null;
       es_recharge_active_in_swarm: boolean;
       es_recharge_effective_per_sec: number;
       ward_recovery_per_sec: number;
@@ -857,7 +867,7 @@ export interface RealismResult extends ResultBase, BuildIdentity {
       swarm_net_sustain: number;
       swarm_time_to_die_s: number | null;
       spike_1s_damage: number;
-      swarm_roller_coaster_risk: boolean;
+      swarm_roller_coaster_risk: number | boolean;
     };
     sustained_dot: {
       ele_ground: RealismDotChannel;
@@ -944,6 +954,10 @@ export interface RealismResult extends ResultBase, BuildIdentity {
       physical_bonus_applied: boolean;
       duration_ms: number;
     };
+    freeze_cycle?: RealismPoiseCycle;
+    electrocute_cycle?: RealismPoiseCycle;
+    pin_cycle?: RealismPoiseCycle;
+    heavy_stun_cycle?: RealismPoiseCycle;
     [key: string]: unknown;
   };
   red_flags: RedFlag[];

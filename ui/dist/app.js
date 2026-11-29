@@ -1792,9 +1792,16 @@ export function realismSurvivalView(res) {
     ['bleed_aggravated', 'Bleed Aggravated (2x)'],
   ];
   const hasWard = typeof ps.ward_recovery_per_sec === 'number' && ps.ward_recovery_per_sec > 0;
+  const oneShotRisk = typeof rf.one_shot_risk === 'number'
+    ? rf.one_shot_risk > 0
+    : Boolean(rf.one_shot_risk) && rf.one_shot_risk !== 0;
+  const rollerCoasterRisk = typeof ps.swarm_roller_coaster_risk === 'number'
+    ? ps.swarm_roller_coaster_risk >= 1.0
+    : ps.swarm_roller_coaster_risk === true;
   return {
     redFlashSlam: {
-      oneShotRisk: rf.one_shot_risk === true,
+      oneShotRisk,
+      oneShotRiskProb: bindRealism('survival.red_flash_slam.one_shot_risk', typeof rf.one_shot_risk === 'number' ? rf.one_shot_risk : null, 2),
       weakestType: String(rf.weakest_type ?? ''),
       weakestGuaranteed: bindRealism('survival.red_flash_slam.weakest_guaranteed_max_hit', rf.weakest_guaranteed_max_hit, 1),
       benchmarkSlam: bindRealism('survival.red_flash_slam.benchmark_slam_raw', rf.benchmark_slam_raw, 1),
@@ -1814,7 +1821,8 @@ export function realismSurvivalView(res) {
       wardBadge: hasWard
         ? { text: 'Runic Ward Active', kind: 'ok' }
         : { text: 'No Runic Ward', kind: 'info' },
-      rollerCoasterRisk: ps.swarm_roller_coaster_risk === true,
+      rollerCoasterRisk,
+      rollerCoasterRatio: bindRealism('survival.pack_swarm.swarm_roller_coaster_risk', typeof ps.swarm_roller_coaster_risk === 'number' ? ps.swarm_roller_coaster_risk : null, 2),
       landedHitsPerSec: bindRealism('survival.pack_swarm.landed_hits_per_sec', ps.landed_hits_per_sec, 2),
       dtDamagingHit: bindRealism('survival.pack_swarm.dt_damaging_hit_s', ps.dt_damaging_hit_s, 2),
       esRechargeEffective: bindRealism('survival.pack_swarm.es_recharge_effective_per_sec', ps.es_recharge_effective_per_sec, 1),
@@ -1914,9 +1922,29 @@ export function realismGeometryView(res) {
   const desc = g.geometry ?? {};
   const fl = g.flammability ?? {};
   const ls = g.light_stun ?? {};
+  const shotgunMode = typeof desc.shotgun_mode === 'object' && desc.shotgun_mode
+    ? String(desc.shotgun_mode.mode ?? JSON.stringify(desc.shotgun_mode))
+    : String(desc.shotgun_mode ?? '');
+  const poiseCycles = [
+    ['freeze_cycle', 'Freeze'],
+    ['electrocute_cycle', 'Electrocute'],
+    ['pin_cycle', 'Pin'],
+    ['heavy_stun_cycle', 'Heavy Stun'],
+  ].map(([key, label]) => {
+    const cyc = g[key] ?? {};
+    return {
+      key,
+      label,
+      perHit: bindRealism(`geometry.${key}.per_hit_buildup_pct`, cyc.per_hit_buildup_pct, 1),
+      firstProcHits: bindRealism(`geometry.${key}.first_proc_hits`, cyc.first_proc_hits, 0),
+      firstProcTime: bindRealism(`geometry.${key}.first_proc_time_s`, cyc.first_proc_time_s, 2),
+      repeatCycleTime: bindRealism(`geometry.${key}.repeat_cycle_time_s`, cyc.repeat_cycle_time_s, 2),
+      uptime: bindRealism(`geometry.${key}.steady_state_uptime`, cyc.steady_state_uptime, 2),
+    };
+  });
   return {
-    scenario: String(g.scenario ?? res?.scenario ?? ''),
-    shotgunMode: String(desc.shotgun_mode ?? ''),
+    scenario: typeof g.scenario === 'object' && g.scenario ? String(g.scenario.kind ?? res?.scenario ?? '') : String(g.scenario ?? res?.scenario ?? ''),
+    shotgunMode,
     projCount: bindRealism('geometry.geometry.proj_count', desc.proj_count, 0),
     splitCount: bindRealism('geometry.geometry.split_count', desc.split_count, 0),
     forkCount: bindRealism('geometry.geometry.fork_count', desc.fork_count, 0),
@@ -1948,7 +1976,7 @@ export function realismGeometryView(res) {
       physicalBonus: ls.physical_bonus_applied === true,
       durationMs: bindRealism('geometry.light_stun.duration_ms', ls.duration_ms, 0),
     },
-    poiseEscalation: bindRealism('geometry.poise_escalation_stacks', g.poise_escalation_stacks, 0),
+    poiseCycles,
     chillSlow: bindRealism('geometry.applied_chill_slow_pct', g.applied_chill_slow_pct, 1),
     shockMag: bindRealism('geometry.shock_magnitude_pct', g.shock_magnitude_pct, 1),
     shockUptime: bindRealism('geometry.shock_steady_uptime', g.shock_steady_uptime, 2),
@@ -5031,8 +5059,10 @@ function viewRealism() {
       ' / ', h('span', { class: 'num', title: f.limit.title || null }, f.limit.text))))
     : h('div', { class: 'row flags' }, badge('no realism red flags', 'ok'))));
 
+  const oneShotKind = !sv.redFlashSlam.oneShotRisk ? 'ok'
+    : (sv.redFlashSlam.oneShotRiskProb.raw !== null && sv.redFlashSlam.oneShotRiskProb.raw < 1 ? 'warn' : 'bad');
   const cardSlam = h('section', { class: `card realism-card${sv.redFlashSlam.oneShotRisk ? ' untrusted' : ''}` },
-    h('h2', null, '1. Red-Flash Slam ', badge(sv.redFlashSlam.oneShotRisk ? 'One-Shot Risk' : 'Survives Slam', sv.redFlashSlam.oneShotRisk ? 'bad' : 'ok')),
+    h('h2', null, '1. Red-Flash Slam ', badge(sv.redFlashSlam.oneShotRisk ? 'One-Shot Risk' : 'Survives Slam', oneShotKind)),
     h('div', { class: 'row' },
       sv.redFlashSlam.weakestType ? badge(`weakest: ${sv.redFlashSlam.weakestType}`, 'warn') : null,
       h('span', { class: 'chip' }, 'Benchmark ', h('strong', { class: 'num', title: sv.redFlashSlam.benchmarkSlam.title || null }, sv.redFlashSlam.benchmarkSlam.text)),
@@ -5135,7 +5165,13 @@ function viewRealism() {
         p10MetricRow('Ignite uptime', gm.flammability.uptime),
         p10MetricRow('Light Stun chance (effective)', gm.lightStun.effectiveChance, '%'),
         p10MetricRow('Light Stun duration', gm.lightStun.durationMs, 'ms'),
-        p10MetricRow('Poise escalation stacks', gm.poiseEscalation)))));
+        p10MetricRow('Applied Chill slow', gm.chillSlow, '%'),
+        p10MetricRow('Shock magnitude / uptime', gm.shockMag, '%')))),
+    h('table', { class: 'grid stats' },
+      h('thead', null, h('tr', null, ['poise cycle', 'buildup / hit', '1st proc', 'repeat cycle', 'uptime'].map((c) => h('th', null, c)))),
+      h('tbody', null, gm.poiseCycles.map((cyc) => h('tr', null,
+        h('td', null, cyc.label), p10NumCell(cyc.perHit, '%'), p10NumCell(cyc.firstProcTime, 's'),
+        p10NumCell(cyc.repeatCycleTime, 's'), p10NumCell(cyc.uptime))))));
 
   out.push(cardRes, cardGeo);
   return out;

@@ -681,14 +681,14 @@ pub fn evaluate_geometry_and_ailments(
     };
 
     let boss_es = scenario.boss_es_pool();
-    let bleed_time_to_strip_es_s = if boss_es > 0.0 && g("BleedChance") > 0.0 {
-        if single_boss_dps > 1e-6 {
-            Some(boss_es / single_boss_dps)
-        } else {
-            None
-        }
-    } else {
+    let bleed_time_to_strip_es_s = if g("BleedChance") <= 0.0 {
+        None
+    } else if boss_es <= 0.0 {
         Some(0.0)
+    } else if single_boss_dps > 1e-6 {
+        Some(boss_es / single_boss_dps)
+    } else {
+        None
     };
 
     GeometryAilmentsReport {

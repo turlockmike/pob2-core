@@ -1142,7 +1142,11 @@ pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[Overla
             ..Default::default()
         });
     }
-    let timed: Vec<usize> = states.iter().enumerate().filter(|(_, s)| !s.persistent).map(|(i, _)| i).collect();
+    let mut timed: Vec<usize> = states.iter().enumerate().filter(|(_, s)| !s.persistent).map(|(i, _)| i).collect();
+    if timed.len() > 63 {
+        diagnostics.push(Diagnostic::warning("combo.state_bitmask_cap", CAP08, "states", format!("{} timed states capped to 63 bitmask slots", timed.len())));
+        timed.truncate(63);
+    }
     for (b, &i) in timed.iter().enumerate() {
         states[i].bit = Some(b as u32);
     }
@@ -1152,13 +1156,13 @@ pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[Overla
         diagnostics.push(Diagnostic::warning("combo.state_additive", CAP08, "states", format!("{n} timed states > {MAX_EXACT_STATES}: combined states use additive single-off deltas")));
     }
     let payoff_groups: BTreeSet<u32> = raws.iter().filter(|r| !r.skill.persistent && r.skill.damage_per_use > 0.0).map(|r| r.skill.group).collect();
-    let full = (1u64 << n) - 1;
+    let full = 1u64.checked_shl(n as u32).map_or(u64::MAX, |v| v - 1);
     // Masks to evaluate: all (exact) or all-on + single-off; plus persistent producers off.
-    let masks: Vec<u64> = if exact { (0..=full).rev().collect() } else { std::iter::once(full).chain((0..n).map(|b| full & !(1 << b))).collect() };
+    let masks: Vec<u64> = if exact { (0..=full).rev().collect() } else { std::iter::once(full).chain((0..n).map(|b| full & !(1u64 << b))).collect() };
     let persist: Vec<usize> = states.iter().enumerate().filter(|(_, s)| s.persistent).map(|(i, _)| i).collect();
     let jobs: Vec<Vec<OverlayEdit>> = masks
         .iter()
-        .map(|m| with_base(timed.iter().enumerate().filter(|(b, _)| m & (1 << b) == 0).map(|(_, &i)| disable(&states[i])).collect()))
+        .map(|m| with_base(timed.iter().enumerate().filter(|(b, _)| m & (1u64 << b) == 0).map(|(_, &i)| disable(&states[i])).collect()))
         .chain(persist.iter().map(|&i| with_base(vec![disable(&states[i])])))
         .collect();
     let evals: Vec<Option<Result<Option<FullDpsResult>, Diagnostic>>> = par_run(jobs.len(), opts.threads, ctl, |i| overlay_full_dps(eng, snap, &jobs[i]));
@@ -1176,9 +1180,9 @@ pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[Overla
     let mut memo: BTreeMap<u64, StateEval> = masks.iter().copied().zip(results).collect();
     let all_on = memo.get(&full).cloned().unwrap_or_default();
     if !exact {
-        // Additive model: D(S) = D(all) - Σ_{k ∉ S} Δ_k.
-        let deltas: Vec<f64> = (0..n).map(|b| all_on.continuous() - memo.get(&(full & !(1 << b))).map_or(0.0, StateEval::continuous)).collect();
-        let lookup = move |m: u64| all_on.continuous() - (0..n).filter(|b| m & (1 << b) == 0).map(|b| deltas[b]).sum::<f64>();
+        // Additive model: D(S) = max(0, D(all) - Σ_{k ∉ S} Δ_k).
+        let deltas: Vec<f64> = (0..n).map(|b| all_on.continuous() - memo.get(&(full & !(1u64 << b))).map_or(0.0, StateEval::continuous)).collect();
+        let lookup = move |m: u64| (all_on.continuous() - (0..n).filter(|b| m & (1u64 << b) == 0).map(|b| deltas[b]).sum::<f64>()).max(0.0);
         let _ = &lookup;
         memo.retain(|k, _| *k == full || (full & !k).count_ones() == 1);
         // Materialize lazily in the timeline via `continuous_of`.
@@ -1218,7 +1222,7 @@ fn finish(
     mut diagnostics: Vec<Diagnostic>,
     _groups: usize,
 ) -> Result<ComboResult, Diagnostic> {
-    let full: u64 = (1u64 << n) - 1;
+    let full: u64 = 1u64.checked_shl(n as u32).map_or(u64::MAX, |v| v - 1);
     let all_on = memo.get(&full).cloned().unwrap_or_default();
     let continuous_of = |m: u64| -> f64 {
         match memo.get(&m) {

@@ -6,9 +6,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use pob2_calc::{
-    evaluate_realism, evaluate_realism_from_eval, evaluate_resource_economy, BuildOptions,
-    GameData, HitGeometry, Phase2Options, RealismOptions, RemnantSources, ResourceInputs,
-    ResourceScenario, ShotgunMode, SkillCatalog, SurvivalConfig, TargetScenario, TreeData,
+    evaluate_realism, evaluate_realism_from_eval, evaluate_resource_economy,
+    evaluate_survival_matrix, BuildOptions, GameData, HitGeometry, Phase2Options, RealismOptions,
+    RealismReport, RemnantSources, ResourceInputs, ResourceScenario, ShotgunMode, SkillCatalog,
+    SurvivalConfig, SurvivalInputs, SurvivalMatrix, TargetScenario, TreeData,
 };
 use pob2_data::{Pack, Severity};
 use pob2_mods::ModParser;
@@ -94,11 +95,10 @@ fn moonlaif_and_all_8_archetypes_evaluate_4_profile_survival_deterministically()
 
         // RedFlashSlam: guaranteed <= deflected across every damage type
         let rf = &r1.survival.red_flash_slam;
-        assert!(rf.guaranteed_max_hit.physical > 0.0, "{name}: positive phys max hit");
-        assert!(
-            rf.guaranteed_max_hit.physical <= rf.deflected_max_hit.physical + 1e-6,
-            "{name}: guaranteed <= deflected"
-        );
+        let g_phys = rf.guaranteed_max_hit.physical.expect("finite phys max hit");
+        let d_phys = rf.deflected_max_hit.physical.expect("finite deflected phys max hit");
+        assert!(g_phys > 0.0, "{name}: positive phys max hit");
+        assert!(g_phys <= d_phys + 1e-6, "{name}: guaranteed <= deflected");
         assert!((0.0..=1.0).contains(&rf.one_shot_risk), "{name}: valid one_shot_risk");
 
         // PackSwarm: ES recharge interrupted on ES builds vs uninterruptible Runic Ward on 07
@@ -121,13 +121,13 @@ fn moonlaif_and_all_8_archetypes_evaluate_4_profile_survival_deterministically()
         // SustainedDoT: Poison bypasses ES, Chaos deals 2x ES (on ES builds without CI)
         if name == "moonlaif" {
             assert!(
-                r1.survival.sustained_dot.non_poison_chaos.effective_pool
-                    < r1.survival.sustained_dot.ele_ground.effective_pool,
+                r1.survival.sustained_dot.non_poison_chaos.effective_pool.unwrap()
+                    < r1.survival.sustained_dot.ele_ground.effective_pool.unwrap(),
                 "moonlaif: Chaos 2x ES shrinks pool vs Ele Ground"
             );
             assert!(
-                r1.survival.sustained_dot.poison.effective_pool
-                    < r1.survival.sustained_dot.non_poison_chaos.effective_pool,
+                r1.survival.sustained_dot.poison.effective_pool.unwrap()
+                    < r1.survival.sustained_dot.non_poison_chaos.effective_pool.unwrap(),
                 "moonlaif: Poison 100% ES bypass shrinks pool vs Non-Poison Chaos"
             );
         }
@@ -147,8 +147,8 @@ fn red_flash_slam_ignores_evasion_and_block_on_tri_defence_titan_and_deadeye() {
     // Titan has >30% block and >0 deflect; RedFlashSlam MUST NOT average Block or Deflect into guaranteed max hit
     assert!(e2.output("EffectiveBlockChance").unwrap_or(0.0) > 10.0);
     assert!(
-        rep.survival.red_flash_slam.deflected_max_hit.physical
-            > rep.survival.red_flash_slam.guaranteed_max_hit.physical * 1.4,
+        rep.survival.red_flash_slam.deflected_max_hit.physical.unwrap()
+            > rep.survival.red_flash_slam.guaranteed_max_hit.physical.unwrap() * 1.4,
         "DeflectedMaxHit must exceed GuaranteedMaxHit via dual-bound solver"
     );
 
@@ -158,11 +158,10 @@ fn red_flash_slam_ignores_evasion_and_block_on_tri_defence_titan_and_deadeye() {
     assert!(e2_d.output("Evasion").unwrap_or(0.0) > 500.0);
     // Undeflected phys max hit on a low-armour pure-evasion Deadeye stays near raw Life
     let life_d = e2_d.output("Life").unwrap_or(0.0);
+    let phys_d = rep_d.survival.red_flash_slam.guaranteed_max_hit.physical.unwrap();
     assert!(
-        rep_d.survival.red_flash_slam.guaranteed_max_hit.physical < life_d * 2.0,
-        "RedFlashSlam must force Evasion=0% (got {} vs life {})",
-        rep_d.survival.red_flash_slam.guaranteed_max_hit.physical,
-        life_d
+        phys_d < life_d * 2.0,
+        "RedFlashSlam must force Evasion=0% (got {phys_d} vs life {life_d})"
     );
 }
 
@@ -282,4 +281,54 @@ fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes(
     assert!(pf_rep.geometry.flammability.rolling_window_s == 8.0);
     assert!(pf_rep.geometry.flammability.time_to_ignite_s.is_some());
     assert!(pf_rep.geometry.flammability.fight_window_ignite_uptime > 0.0);
+}
+
+// @spec CAP-08#6.11
+#[test]
+fn chaos_inoculation_survival_matrix_and_realism_report_serde_roundtrip() {
+    let (pack, game, parser, tree, catalog) = load_engine_assets();
+    let sorc = load_doc(&pack, "fixtures/archetypes/02_sorceress_spell_crit.xml");
+    let (e2, rep) = evaluate_realism(&pack, &game, &parser, &tree, &catalog, &sorc, &RealismOptions::default());
+
+    // Round-trip full RealismReport on a real build
+    let rep_json = serde_json::to_string(&rep).expect("serialize RealismReport");
+    let rep_back: RealismReport = serde_json::from_str(&rep_json).expect("deserialize RealismReport");
+    assert_eq!(rep, rep_back);
+    // Non-bleed spell build must emit None for bleed_time_to_strip_es_s
+    if e2.output("BleedChance").unwrap_or(0.0) <= 0.0 {
+        assert!(rep.geometry.bleed_time_to_strip_es_s.is_none());
+    }
+
+    // Chaos Inoculation + zero swarm hits + zero slam override => immune/unbounded fields serialize as null & round-trip!
+    let mut ci_inp = SurvivalInputs::from_eval(&e2, &game, &SurvivalConfig::default());
+    ci_inp.life = 1.0;
+    ci_inp.es = 6000.0;
+    ci_inp.chaos_inoculation = true;
+    ci_inp.resists[4] = 1.0;
+    ci_inp.dot_taken_mult[4] = 0.0;
+    let ci_cfg = SurvivalConfig {
+        slam_raw_override: Some(0.0),
+        swarm_hits_per_sec: 0.0,
+        ..Default::default()
+    };
+    let ci_mat = evaluate_survival_matrix(&ci_inp, &ci_cfg);
+    assert!(ci_mat.red_flash_slam.guaranteed_max_hit.chaos.is_none());
+    assert!(ci_mat.red_flash_slam.deflected_max_hit.chaos.is_none());
+    assert!(ci_mat.red_flash_slam.red_flash_margin.is_none());
+    assert!(ci_mat.pack_swarm.dt_damaging_hit_s.is_none());
+    assert!(ci_mat.sustained_dot.non_poison_chaos.effective_pool.is_none());
+    assert!(ci_mat.sustained_dot.poison.effective_pool.is_none());
+    assert!(ci_mat.sustained_dot.bleed_standard.effective_pool.is_none());
+    assert!(ci_mat.sustained_dot.bleed_aggravated.effective_pool.is_none());
+
+    let ci_json = serde_json::to_string(&ci_mat).expect("serialize CI SurvivalMatrix");
+    let ci_back: SurvivalMatrix = serde_json::from_str(&ci_json).expect("deserialize CI SurvivalMatrix");
+    assert_eq!(ci_mat, ci_back);
+
+    // Subnormal negative mana deficit must never produce Some(INFINITY)
+    let mut res_inp = ResourceInputs::from_eval(&e2, &sorc, &game);
+    res_inp.mana_cost_per_sec = res_inp.mana_regen + 1e-320;
+    let (res_rep, _) = evaluate_resource_economy(&res_inp, &ResourceScenario::default());
+    assert!(res_rep.time_to_oom_no_flask_s.is_none());
+    assert!(res_rep.time_to_oom_with_boss_flasks_s.is_none());
 }

@@ -130,6 +130,91 @@ for (const transport of ['http', 'ws']) {
   });
 }
 
+// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
+test('realism views handle exact Rust wire shapes (numeric probabilities/ratios, CI nulls, tagged shotgun_mode, poise cycles)', () => {
+  const rustWire = {
+    scenario: 'single-boss',
+    slam_interval_s: 4,
+    survival: {
+      red_flash_slam: {
+        guaranteed_max_hit: { physical: 2400, fire: 6000, cold: 6000, lightning: 6000, chaos: null },
+        deflected_max_hit: { physical: 4000, fire: 10000, cold: 10000, lightning: 10000, chaos: null },
+        weakest_type: 'Physical',
+        weakest_guaranteed_max_hit: 2400,
+        benchmark_slam_raw: 3000,
+        red_flash_margin: 0.8,
+        one_shot_risk: 0.25,
+      },
+      pack_swarm: {
+        landed_hits_per_sec: 12.0,
+        dt_damaging_hit_s: null,
+        es_recharge_active_in_swarm: true,
+        es_recharge_effective_per_sec: 450,
+        ward_recovery_per_sec: 0,
+        swarm_incoming_dps: 600,
+        swarm_active_recovery: 450,
+        swarm_net_sustain: -150,
+        swarm_time_to_die_s: 16,
+        spike_1s_damage: 3200,
+        swarm_roller_coaster_risk: 1.15,
+      },
+      sustained_dot: {
+        ele_ground: { effective_pool: 5200, active_recovery_per_sec: 200, taken_multiplier: 0.25, max_survivable_raw_dps: 800, benchmark_raw_dps: 1000, benchmark_taken_dps: 250, time_to_die_s: 104 },
+        non_poison_chaos: { effective_pool: null, active_recovery_per_sec: 200, taken_multiplier: 0, max_survivable_raw_dps: null, benchmark_raw_dps: 500, benchmark_taken_dps: 0, time_to_die_s: null },
+        poison: { effective_pool: null, active_recovery_per_sec: 200, taken_multiplier: 0, max_survivable_raw_dps: null, benchmark_raw_dps: 500, benchmark_taken_dps: 0, time_to_die_s: null },
+        bleed_standard: { effective_pool: null, active_recovery_per_sec: 200, taken_multiplier: 0, max_survivable_raw_dps: null, benchmark_raw_dps: 500, benchmark_taken_dps: 0, time_to_die_s: null },
+        bleed_aggravated: { effective_pool: null, active_recovery_per_sec: 200, taken_multiplier: 0, max_survivable_raw_dps: null, benchmark_raw_dps: 500, benchmark_taken_dps: 0, time_to_die_s: null },
+        weakest_channel: 'ele_ground',
+        weakest_time_to_die_s: 104,
+      },
+      pinnacle_boss_cycle: {
+        slam_interval_s: 4, slam_raw_damage: 3000, boss_cycle_stable: false, slam_recovery_time_s: 5.5,
+        survivable_slams_in_row: 1, life_before_slam2_pct: 100, es_before_slam2_pct: 40, ward_before_slam2_pct: 0,
+        es_recharge_interrupted_by_boss: true,
+      },
+    },
+    geometry: {
+      scenario: { kind: 'single_boss', boss_radius_m: 1.2, arena_wall_factor: 0.25, boss_has_es: false, boss_es_pool: 0, kills_per_sec: 0 },
+      geometry: { shotgun_mode: { mode: 'aoe_overlap', radius_m: 2.4 }, proj_count: 5, split_count: 0, fork_count: 1, chain_count: 2, aoe_radius_m: 2.4, flame_wall_pass_through: false, bell_echo_active: false },
+      hits_per_use_single_boss: 2.1, hits_per_use_pack_clear: 6.0, hits_per_use_scenario: 2.1,
+      base_combined_dps: 100000, single_boss_dps: 210000, pack_clear_dps: 600000, scenario_dps: 210000,
+      flammability: { per_hit_flammability_pct: 20, rolling_window_s: 8, hits_in_window: 10, steady_state_flammability_pct: 100, expected_hits_to_ignite: 3.1, time_to_ignite_s: 1.2, fight_window_ignite_uptime: 0.9, nonhit_ignite_time_s: null },
+      light_stun: { raw_chance_pct: 18, effective_chance_pct: 18, melee_bonus_applied: true, physical_bonus_applied: true, duration_ms: 500 },
+      freeze_cycle: { per_hit_buildup_pct: 25, base_duration_s: 4, escalation_window_s: 14, first_proc_hits: 4, first_proc_time_s: 1.0, repeat_cycle_time_s: 15.0, steady_state_uptime: 0.21 },
+      electrocute_cycle: { per_hit_buildup_pct: 0, base_duration_s: 5, escalation_window_s: 15, first_proc_hits: null, first_proc_time_s: null, repeat_cycle_time_s: null, steady_state_uptime: 0 },
+      pin_cycle: { per_hit_buildup_pct: 10, base_duration_s: 3, escalation_window_s: 13, first_proc_hits: 10, first_proc_time_s: 2.5, repeat_cycle_time_s: 16.0, steady_state_uptime: 0.16 },
+      heavy_stun_cycle: { per_hit_buildup_pct: 20, base_duration_s: 3, escalation_window_s: 16.5, first_proc_hits: 5, first_proc_time_s: 1.25, repeat_cycle_time_s: 17.5, steady_state_uptime: 0.15 },
+      applied_chill_slow_pct: 22, shock_magnitude_pct: 20, shock_steady_uptime: 0.95, poison_time_to_max_stacks_s: null, bleed_time_to_strip_es_s: null,
+    },
+  };
+  const sv = app.realismSurvivalView(rustWire);
+  assert.equal(sv.redFlashSlam.oneShotRisk, true, 'numeric one_shot_risk > 0 flags risk');
+  assert.equal(sv.redFlashSlam.oneShotRiskProb.raw, 0.25);
+  assert.equal(sv.redFlashSlam.types.find((t) => t.type === 'chaos').guaranteed.raw, null);
+  assert.equal(sv.packSwarm.rollerCoasterRisk, true, 'numeric swarm_roller_coaster_risk >= 1.0 flags risk');
+  assert.equal(sv.packSwarm.rollerCoasterRatio.raw, 1.15);
+  assert.equal(sv.packSwarm.dtDamagingHit.raw, null);
+  assert.equal(sv.sustainedDot.channels.find((c) => c.key === 'poison').effectivePool.raw, null);
+
+  // Zero numeric risk must NOT flag
+  const safeWire = structuredClone(rustWire);
+  safeWire.survival.red_flash_slam.one_shot_risk = 0.0;
+  safeWire.survival.pack_swarm.swarm_roller_coaster_risk = 0.42;
+  const svSafe = app.realismSurvivalView(safeWire);
+  assert.equal(svSafe.redFlashSlam.oneShotRisk, false);
+  assert.equal(svSafe.packSwarm.rollerCoasterRisk, false);
+
+  const gm = app.realismGeometryView(rustWire);
+  assert.equal(gm.shotgunMode, 'aoe_overlap', 'tagged ShotgunMode enum never renders [object Object]');
+  assert.equal(gm.scenario, 'single_boss');
+  assert.equal(gm.poiseCycles.length, 4);
+  assert.equal(gm.poiseCycles[0].key, 'freeze_cycle');
+  assert.equal(gm.poiseCycles[0].perHit.raw, 25);
+  assert.equal(gm.poiseCycles[0].firstProcTime.raw, 1.0);
+  assert.equal(gm.poiseCycles[3].key, 'heavy_stun_cycle');
+  assert.equal(gm.poiseCycles[3].uptime.raw, 0.15);
+});
+
 // ---- Panel 2: PoE2 Encyclopedia ----------------------------------------------------------------------
 
 // @spec CAP-13#5, CAP-11#7.2

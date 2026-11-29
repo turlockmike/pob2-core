@@ -57,6 +57,9 @@ pub struct RealismResult {
     pub scenario: String,
     pub slam_interval_s: f64,
     /// 4-Profile PoE2 Survival Matrix (`red_flash_slam`, `pack_swarm`, `sustained_dot`, `pinnacle_boss_cycle`).
+    /// Unbounded / immune scalar fields (`guaranteed_max_hit.*`, `deflected_max_hit.*`,
+    /// `weakest_guaranteed_max_hit`, `red_flash_margin`, `dt_damaging_hit_s`, `effective_pool`)
+    /// serialize as JSON `null` (`Option<f64>`) rather than non-finite floats.
     pub survival: Value,
     /// Resource Economy & verified `0.5.5` Remnants (`net_mana_rate`, `time_to_oom_*`, `sustainable_dps`, `remnants`).
     pub resources: Value,

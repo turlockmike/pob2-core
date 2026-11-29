@@ -30,6 +30,14 @@ const COLD: usize = 2;
 const FIRE: usize = 3;
 const CHAOS: usize = 4;
 
+/// Sanitize a floating-point value for JSON wire safety: non-finite values (`inf`, `-inf`, `NaN`)
+/// become `None` (immune / unbounded) so `serde_json` round-trips never fail deserializing `null`.
+// @spec CAP-08#6.11
+#[inline]
+fn finite_opt(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
+}
+
 /// Configurable parameters for the 4-Profile PoE2 Survival Matrix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SurvivalConfig {
@@ -142,7 +150,8 @@ impl SurvivalInputs {
     // @spec CAP-08#6.11, CAP-08#6.5
     pub fn from_eval(eval: &Phase2Evaluation, game: &GameData, cfg: &SurvivalConfig) -> Self {
         let g = |k: &str| eval.output(k).unwrap_or(0.0);
-        let life = g("LifeUnreserved").max(g("Life")).max(0.0);
+        let life_max = g("Life").max(0.0);
+        let life = eval.output("LifeUnreserved").unwrap_or(life_max).max(0.0);
         let es = g("EnergyShield").max(0.0);
         let mana_unreserved = g("ManaUnreserved").max(0.0);
         let runic_ward = g("Ward").max(0.0);
@@ -430,14 +439,15 @@ pub fn mitigate_hit_raw(
 }
 
 /// Deterministic bisection solver for the exact largest raw single hit survived (`life > 0`).
+/// Returns `None` when immune (e.g. Chaos Inoculation vs Chaos) or non-finite.
 // @spec CAP-08#6.11
-fn solve_max_hit(dmg_idx: usize, inp: &SurvivalInputs, deflected: bool) -> f64 {
+fn solve_max_hit(dmg_idx: usize, inp: &SurvivalInputs, deflected: bool) -> Option<f64> {
     if dmg_idx == CHAOS && inp.chaos_inoculation {
-        return f64::INFINITY;
+        return None;
     }
     let full = PoolSnapshot::full(inp);
     if full.life <= 0.0 {
-        return 0.0;
+        return Some(0.0);
     }
     let survives = |raw: f64| -> bool {
         let post = mitigate_hit_raw(dmg_idx, raw, inp, true, deflected);
@@ -451,7 +461,7 @@ fn solve_max_hit(dmg_idx: usize, inp: &SurvivalInputs, deflected: bool) -> f64 {
         hi *= 2.0;
     }
     if hi >= 1e8 && survives(hi) {
-        return 1e8;
+        return Some(1e8);
     }
     for _ in 0..56 {
         let mid = 0.5 * (lo + hi);
@@ -461,22 +471,23 @@ fn solve_max_hit(dmg_idx: usize, inp: &SurvivalInputs, deflected: bool) -> f64 {
             hi = mid;
         }
     }
-    lo
+    finite_opt(lo)
 }
 
 /// Per-damage-type dual-bound max hit for Profile 1 (`RedFlashSlam`).
+/// `None` denotes immunity / infinite max hit (e.g. Chaos Inoculation vs Chaos).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PerTypeMaxHit {
-    pub physical: f64,
-    pub fire: f64,
-    pub cold: f64,
-    pub lightning: f64,
-    pub chaos: f64,
+    pub physical: Option<f64>,
+    pub fire: Option<f64>,
+    pub cold: Option<f64>,
+    pub lightning: Option<f64>,
+    pub chaos: Option<f64>,
 }
 
 impl PerTypeMaxHit {
     // @spec CAP-08#6.11
-    pub fn weakest(&self) -> (&'static str, f64) {
+    pub fn weakest(&self) -> (&'static str, Option<f64>) {
         let pairs = [
             ("Physical", self.physical),
             ("Fire", self.fire),
@@ -486,8 +497,11 @@ impl PerTypeMaxHit {
         ];
         pairs
             .into_iter()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .unwrap_or(("Physical", 0.0))
+            .min_by(|a, b| {
+                a.1.unwrap_or(f64::INFINITY)
+                    .total_cmp(&b.1.unwrap_or(f64::INFINITY))
+            })
+            .unwrap_or(("Physical", Some(0.0)))
     }
 }
 
@@ -500,11 +514,12 @@ pub struct RedFlashSlamReport {
     pub deflected_max_hit: PerTypeMaxHit,
     /// Weakest damage type under guaranteed (undeflected) Red-Flash slam.
     pub weakest_type: String,
-    pub weakest_guaranteed_max_hit: f64,
+    /// Weakest guaranteed max hit (`None` if immune to all types).
+    pub weakest_guaranteed_max_hit: Option<f64>,
     /// Benchmark raw Red-Flash slam damage used for margin and one-shot risk.
     pub benchmark_slam_raw: f64,
-    /// `weakest_guaranteed_max_hit / benchmark_slam_raw` (`>= 1.0` means 0% one-shot risk).
-    pub red_flash_margin: f64,
+    /// `weakest_guaranteed_max_hit / benchmark_slam_raw` (`>= 1.0` means 0% one-shot risk; `None` if unbounded/immune).
+    pub red_flash_margin: Option<f64>,
     /// One-shot probability `[0.0, 1.0]` (`0.0` if guaranteed, `1 - deflect_chance` if deflect-gated, `1.0` if fatal even deflected).
     pub one_shot_risk: f64,
 }
@@ -539,13 +554,18 @@ pub fn evaluate_red_flash_slam(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> Re
     let bench = cfg
         .slam_raw_override
         .unwrap_or(inp.monster_damage_base * cfg.slam_damage_mult);
-    let margin = if bench > 0.0 { weak_g / bench } else { f64::INFINITY };
-    let one_shot_risk = if bench <= weak_g {
-        0.0
-    } else if bench <= weak_d {
-        (1.0 - inp.deflect_chance).clamp(0.0, 1.0)
-    } else {
-        1.0
+    let margin = match weak_g {
+        Some(wg) if bench > 0.0 => finite_opt(wg / bench),
+        _ => None,
+    };
+    let one_shot_risk = match weak_g {
+        None => 0.0,
+        Some(wg) if bench <= wg => 0.0,
+        Some(_) => match weak_d {
+            None => (1.0 - inp.deflect_chance).clamp(0.0, 1.0),
+            Some(wd) if bench <= wd => (1.0 - inp.deflect_chance).clamp(0.0, 1.0),
+            Some(_) => 1.0,
+        },
     };
 
     RedFlashSlamReport {
@@ -560,27 +580,33 @@ pub fn evaluate_red_flash_slam(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> Re
 }
 
 /// Closed-form deterministic binomial inverse CDF: smallest `k in 0..=n` with `P(X <= k) >= target_cdf`.
+/// Computed in log-space so large `n` and `p >= 0.97` never underflow `q^n`.
 // @spec CAP-08#6.11
 fn binomial_quantile(n: u32, p: f64, target_cdf: f64) -> u32 {
     let p = p.clamp(0.0, 1.0);
-    if n == 0 || p <= 0.0 {
+    if n == 0 || p <= 0.0 || target_cdf <= 0.0 {
         return 0;
     }
-    if p >= 1.0 {
+    if p >= 1.0 || target_cdf >= 1.0 {
         return n;
     }
     let q = 1.0 - p;
-    let mut pmf = q.powi(n as i32);
-    let mut cdf = pmf;
-    if cdf >= target_cdf {
-        return 0;
+    let ln_p = p.ln();
+    let ln_q = q.ln();
+    let n_us = n as usize;
+    let mut ln_fact = vec![0.0_f64; n_us + 1];
+    for i in 1..=n_us {
+        ln_fact[i] = ln_fact[i - 1] + (i as f64).ln();
     }
-    let ratio = p / q;
-    for k in 1..=n {
-        pmf *= f64::from(n - k + 1) / f64::from(k) * ratio;
-        cdf += pmf;
+    let ln_n_fact = ln_fact[n_us];
+    let mut cdf = 0.0_f64;
+    for k in 0..=n_us {
+        let ln_pmf = ln_n_fact - ln_fact[k] - ln_fact[n_us - k]
+            + (k as f64) * ln_p
+            + ((n_us - k) as f64) * ln_q;
+        cdf += ln_pmf.exp();
         if cdf >= target_cdf {
-            return k;
+            return k as u32;
         }
     }
     n
@@ -591,8 +617,8 @@ fn binomial_quantile(n: u32, p: f64, target_cdf: f64) -> u32 {
 pub struct PackSwarmReport {
     /// Post-evasion entropy hit arrival rate (hits/s).
     pub landed_hits_per_sec: f64,
-    /// Mean time between hits that deal >0 damage (`inf` if 0 damaging hits/s).
-    pub dt_damaging_hit_s: f64,
+    /// Mean time between hits that deal >0 damage (`None` if 0 damaging hits/s).
+    pub dt_damaging_hit_s: Option<f64>,
     /// Whether ES Recharge can activate during swarm pressure (`false` whenever `dt_damaging_hit_s < delay`).
     pub es_recharge_active_in_swarm: bool,
     /// Effective ES Recharge/s during swarm (`0.0` when interrupted).
@@ -641,18 +667,18 @@ pub fn evaluate_pack_swarm(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> PackSw
 
     // Exact ES Recharge Interruption Criterion
     let lambda_dmg = lambda_ev * (1.0 - b_full);
-    let dt_hit_dmg = if lambda_dmg > 1e-9 { 1.0 / lambda_dmg } else { f64::INFINITY };
+    let dt_hit_dmg = if lambda_dmg > 1e-9 { finite_opt(1.0 / lambda_dmg) } else { None };
     let t_delay = inp.es_recharge_delay_s.max(0.01);
     let es_recharge_effective = if inp.es_recharge_rate <= 0.0 {
         0.0
     } else if inp.es_recharge_uninterruptible {
         inp.es_recharge_rate
-    } else if dt_hit_dmg < t_delay {
-        0.0
-    } else if !dt_hit_dmg.is_finite() {
-        inp.es_recharge_rate
     } else {
-        inp.es_recharge_rate * ((dt_hit_dmg - t_delay) / dt_hit_dmg).clamp(0.0, 1.0)
+        match dt_hit_dmg {
+            None => inp.es_recharge_rate,
+            Some(dt) if dt < t_delay => 0.0,
+            Some(dt) => inp.es_recharge_rate * ((dt - t_delay) / dt).clamp(0.0, 1.0),
+        }
     };
     let es_recharge_active = es_recharge_effective > 0.0;
 
@@ -672,10 +698,10 @@ pub fn evaluate_pack_swarm(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> PackSw
 
     let net_sustain = active_recovery - swarm_incoming_dps;
     let total_pool = inp.total_hit_pool().max(1.0);
-    let ttd = if net_sustain >= 0.0 {
+    let ttd = if net_sustain >= -1e-9 {
         None
     } else {
-        Some(total_pool / (-net_sustain))
+        finite_opt(total_pool / (-net_sustain))
     };
 
     // Deterministic 99th-percentile 1-second burst spike (closed-form Binomial quantile)
@@ -710,7 +736,8 @@ pub fn evaluate_pack_swarm(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> PackSw
 /// Metrics for one individual DoT channel in Profile 3 (`SustainedDoT`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DotChannelReport {
-    pub effective_pool: f64,
+    /// Effective pool absorbing this DoT channel (`None` = immune / infinite).
+    pub effective_pool: Option<f64>,
     pub active_recovery_per_sec: f64,
     pub taken_multiplier: f64,
     /// Maximum raw DoT DPS sustainable indefinitely (`None` / infinite if immune).
@@ -748,7 +775,7 @@ fn eval_dot_channel(
 ) -> DotChannelReport {
     if immune || taken_mult <= 1e-12 {
         return DotChannelReport {
-            effective_pool: if immune { f64::INFINITY } else { pool },
+            effective_pool: if immune { None } else { finite_opt(pool) },
             active_recovery_per_sec: recovery,
             taken_multiplier: 0.0,
             max_survivable_raw_dps: None,
@@ -758,18 +785,18 @@ fn eval_dot_channel(
         };
     }
     let taken_dps = bench_raw * taken_mult;
-    let max_raw = recovery / taken_mult;
+    let max_raw = finite_opt(recovery / taken_mult);
     let net_loss = taken_dps - recovery;
-    let ttd = if net_loss <= 0.0 {
+    let ttd = if net_loss <= 1e-9 {
         None
     } else {
-        Some(pool / net_loss)
+        finite_opt(pool / net_loss)
     };
     DotChannelReport {
-        effective_pool: pool,
+        effective_pool: finite_opt(pool),
         active_recovery_per_sec: recovery,
         taken_multiplier: taken_mult,
-        max_survivable_raw_dps: Some(max_raw),
+        max_survivable_raw_dps: max_raw,
         benchmark_raw_dps: bench_raw,
         benchmark_taken_dps: taken_dps,
         time_to_die_s: ttd,
@@ -1136,11 +1163,23 @@ mod tests {
 
         let r = evaluate_red_flash_slam(&inp, &cfg);
         // Evasion & Block forced to 0%: undeflected max phys hit = 2000 (not boosted by evasion/block!)
-        assert!((r.guaranteed_max_hit.physical - 2000.0).abs() < 1.0);
+        assert!((r.guaranteed_max_hit.physical.unwrap() - 2000.0).abs() < 1.0);
         // Deflected (40% DR -> 0.6x taken) max phys hit = 2000 / 0.6 = 3333.33
-        assert!((r.deflected_max_hit.physical - 3333.33).abs() < 1.0);
+        assert!((r.deflected_max_hit.physical.unwrap() - 3333.33).abs() < 1.0);
         // 2500 raw slam lies between guaranteed (2000) and deflected (3333) -> 5% one-shot risk (1 - 0.95)!
         assert!((r.one_shot_risk - 0.05).abs() < 1e-9);
+    }
+
+    // @spec CAP-08#6.11
+    #[test]
+    fn binomial_quantile_is_underflow_safe_for_large_n_and_high_p() {
+        // q = 0.01 -> q^200 = 1e-400 underflows f64, yet median of Bin(200, 0.99) is 198!
+        let q50 = binomial_quantile(200, 0.99, 0.50);
+        assert!((197..=199).contains(&q50), "expected median ~198, got {q50}");
+        let q99 = binomial_quantile(200, 0.99, 0.99);
+        assert!((199..=200).contains(&q99), "expected p99 ~200, got {q99}");
+        let q01 = binomial_quantile(200, 0.99, 0.01);
+        assert!((193..=196).contains(&q01), "expected p01 ~194-195, got {q01}");
     }
 
     // @spec CAP-08#6.11
@@ -1181,18 +1220,21 @@ mod tests {
         let cfg = SurvivalConfig::default();
         let rep = evaluate_sustained_dot(&es_build, &cfg);
         // Ele ground sees 1x ES: 4000 + 1200 = 5200
-        assert!((rep.ele_ground.effective_pool - 5200.0).abs() < 1e-6);
+        assert!((rep.ele_ground.effective_pool.unwrap() - 5200.0).abs() < 1e-6);
         // Non-poison Chaos sees 2x ES: 4000/2 + 1200 = 3200
-        assert!((rep.non_poison_chaos.effective_pool - 3200.0).abs() < 1e-6);
+        assert!((rep.non_poison_chaos.effective_pool.unwrap() - 3200.0).abs() < 1e-6);
         // Poison bypasses ES completely: 1200 Life only!
-        assert!((rep.poison.effective_pool - 1200.0).abs() < 1e-6);
+        assert!((rep.poison.effective_pool.unwrap() - 1200.0).abs() < 1e-6);
         // Aggravated bleed deals 2x player standard bleed
         assert!((rep.bleed_aggravated.taken_multiplier - 2.0 * rep.bleed_standard.taken_multiplier).abs() < 1e-9);
 
-        // Chaos Inoculation grants immunity to Chaos, Poison, and Bleed
+        // Chaos Inoculation grants immunity to Chaos, Poison, and Bleed (`None` effective_pool)
         es_build.chaos_inoculation = true;
         let ci_rep = evaluate_sustained_dot(&es_build, &cfg);
+        assert!(ci_rep.non_poison_chaos.effective_pool.is_none());
+        assert!(ci_rep.poison.effective_pool.is_none());
         assert!(ci_rep.poison.time_to_die_s.is_none());
+        assert!(ci_rep.bleed_aggravated.effective_pool.is_none());
         assert!(ci_rep.bleed_aggravated.time_to_die_s.is_none());
     }
 

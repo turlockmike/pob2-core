@@ -84,38 +84,44 @@ pub fn evaluate_realism_from_eval(
     let survival = evaluate_survival_matrix(&surv_inputs, &surv_cfg);
 
     // 4. Survival Red Flags (`oneshot_vulnerable`, `dot_collapse`)
-    if survival.red_flash_slam.red_flash_margin < 1.0 {
+    if survival.red_flash_slam.red_flash_margin.is_some_and(|m| m < 1.0) {
         let sev = if survival.red_flash_slam.one_shot_risk >= 0.5 {
             Severity::Error
         } else {
             Severity::Warning
         };
+        let weak_str = survival
+            .red_flash_slam
+            .weakest_guaranteed_max_hit
+            .map_or_else(|| "inf".into(), |v| format!("{v:.0}"));
         red_flags.push(RedFlag {
             code: "oneshot_vulnerable".into(),
             severity: sev,
             message: format!(
-                "Red-Flash Slam one-shot risk {:.0}% on {} (GuaranteedMaxHit {:.0} vs benchmark {:.0})",
+                "Red-Flash Slam one-shot risk {:.0}% on {} (GuaranteedMaxHit {weak_str} vs benchmark {:.0})",
                 survival.red_flash_slam.one_shot_risk * 100.0,
                 survival.red_flash_slam.weakest_type,
-                survival.red_flash_slam.weakest_guaranteed_max_hit,
                 survival.red_flash_slam.benchmark_slam_raw,
             ),
             subject: Some(survival.red_flash_slam.weakest_type.clone()),
             stat: Some("RedFlashWeakestMaxHit".into()),
-            value: Some(Some(survival.red_flash_slam.weakest_guaranteed_max_hit)),
+            value: Some(survival.red_flash_slam.weakest_guaranteed_max_hit),
             limit: Some(Some(survival.red_flash_slam.benchmark_slam_raw)),
         });
     }
     if !survival.pack_swarm.es_recharge_active_in_swarm && survival.pack_swarm.swarm_net_sustain < 0.0
         && surv_inputs.es_recharge_rate > 0.0
     {
+        let dt_str = survival
+            .pack_swarm
+            .dt_damaging_hit_s
+            .map_or_else(|| "inf".into(), |dt| format!("{dt:.2}s"));
         red_flags.push(RedFlag {
             code: "es_recharge_interrupted".into(),
             severity: Severity::Warning,
             message: format!(
-                "PackSwarm suppresses ES Recharge ({:.0}/s -> 0/s; dt_hit={:.2}s < delay {:.1}s)",
+                "PackSwarm suppresses ES Recharge ({:.0}/s -> 0/s; dt_hit={dt_str} < delay {:.1}s)",
                 surv_inputs.es_recharge_rate,
-                survival.pack_swarm.dt_damaging_hit_s,
                 surv_inputs.es_recharge_delay_s,
             ),
             subject: Some("EnergyShieldRecharge".into()),

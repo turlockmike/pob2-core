@@ -444,7 +444,7 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
         let (alloc, _) = tree.deallocate(&[h]);
         tree = rebuild(eng, base_tree, &items, alloc);
     }
-    // 2. Allocate as many frontier nodes as were refunded (best gain first).
+    // 2. Allocate up to `removed.len()` frontier nodes (best gain first).
     let banned: BTreeSet<u32> = removed.iter().map(|n| n.id).collect();
     for _ in 0..removed.len() {
         let cands: Vec<u32> = (0..g.len() as u32).filter(|&i| frontier(&tree, i, &banned)).map(|i| g.hash(i)).collect();
@@ -458,26 +458,51 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
         alloc.nodes.insert(h, 0);
         tree = rebuild(eng, base_tree, &items, alloc);
     }
-    // 3. Verify: every intended node survives a fresh pob2-tree build (connected) and the point
-    //    count is unchanged; otherwise, or when not strictly better, return the no-op.
-    let want: BTreeSet<u32> = tree.alloc.nodes.keys().copied().collect();
-    let got: BTreeSet<u32> = tree.allocated().into_iter().map(|i| g.hash(i)).collect();
-    let connected = want.iter().all(|h| got.contains(h)) && added.len() == removed.len();
-    let edits = edits_of(&removed, &added);
-    let (after, flags) = if edits.is_empty() { (before, Vec::new()) } else { value(eng, snap, &opts.stat, &edits, true)? };
-    evaluated += 1;
+    // 3. Keep the shortest equal-point prefix `1..=max_m` that strictly achieves the peak target
+    //    stat (never padding with trailing 0-gain arbitrary-hash swaps once no remaining step
+    //    strictly improves the stat, while still allowing multi-hop bridging to a better notable).
+    let max_m = removed.len().min(added.len());
+    let mut best_m = 0usize;
+    let mut best_after = before;
+    let mut best_flags: Vec<RedFlag> = Vec::new();
+    for m in 1..=max_m {
+        let edits_m = edits_of(&removed[..m], &added[..m]);
+        let (v, flags_m) = value(eng, snap, &opts.stat, &edits_m, true)?;
+        evaluated += 1;
+        let gated_m = opts.gate && !new_flags(&base_flags, &flags_m).is_empty();
+        if !gated_m && v > best_after + 1e-9 {
+            best_after = v;
+            best_m = m;
+            best_flags = flags_m;
+        }
+    }
     let mut res = RespecResult { stat: opts.stat.clone(), points: opts.points, before, after: before, points_before: base_tree.points.allocated, points_after: base_tree.points.allocated, connected: true, evaluated, ..Default::default() };
-    let gated = opts.gate && !new_flags(&base_flags, &flags).is_empty();
-    if connected && !gated && after > before + 1e-9 {
-        res.after = after;
-        res.improved = true;
-        res.removed = removed;
-        res.added = added;
-        res.edits = edits;
-        res.points_after = tree.points.allocated;
-        res.red_flags = flags;
-    } else if !connected {
-        diagnostics.push(Diagnostic::warning("optimize.disconnected", CAP09, "respec", "the respec left a node disconnected; returning the current tree"));
+    if best_m > 0 {
+        removed.truncate(best_m);
+        added.truncate(best_m);
+        let mut alloc = base_tree.alloc.clone();
+        for n in &removed {
+            alloc.nodes.remove(&n.id);
+        }
+        for n in &added {
+            alloc.nodes.insert(n.id, 0);
+        }
+        tree = rebuild(eng, base_tree, &items, alloc);
+        // Verify every intended node survives a fresh pob2-tree build (connected) and point count is unchanged.
+        let want: BTreeSet<u32> = tree.alloc.nodes.keys().copied().collect();
+        let got: BTreeSet<u32> = tree.allocated().into_iter().map(|i| g.hash(i)).collect();
+        let connected = want.iter().all(|h| got.contains(h)) && added.len() == removed.len();
+        if connected {
+            res.after = best_after;
+            res.improved = true;
+            res.edits = edits_of(&removed, &added);
+            res.removed = removed;
+            res.added = added;
+            res.points_after = tree.points.allocated;
+            res.red_flags = best_flags;
+        } else {
+            diagnostics.push(Diagnostic::warning("optimize.disconnected", CAP09, "respec", "the respec left a node disconnected; returning the current tree"));
+        }
     }
     res.delta = res.after - res.before;
     res.diagnostics = diagnostics;

@@ -177,7 +177,7 @@ fn respec_solver_is_strictly_better_connected_and_deterministic() {
     let eng = engine(&cat);
     let snap = moonlaif(&cat);
     let ctl = SweepControl::default();
-    let opts = RespecOptions { points: 2, stat: "Life".into(), threads: 4, ..Default::default() };
+    let opts = RespecOptions { points: 2, stat: "EnergyShield".into(), threads: 4, ..Default::default() };
     let r = optimize_respec(&eng, &snap, &opts, &ctl).unwrap();
     assert!(r.improved && r.after > r.before, "{} -> {}", r.before, r.after);
     assert_eq!(r.removed.len(), 2);
@@ -201,9 +201,19 @@ fn respec_solver_is_strictly_better_connected_and_deterministic() {
     let got: BTreeSet<u32> = t.allocated().into_iter().map(|i| g.hash(i)).collect();
     assert!(alloc.nodes.keys().all(|h| got.contains(h)));
     assert_eq!(t.points.allocated, base.points.allocated);
-    let w = whatif(&eng, &snap, &r.edits, &WhatifOptions { stats: vec!["Life".into()], ..Default::default() }).unwrap();
-    assert_eq!(w.after["Life"].unwrap().to_bits(), r.after.to_bits());
+    let w = whatif(&eng, &snap, &r.edits, &WhatifOptions { stats: vec!["EnergyShield".into()], ..Default::default() }).unwrap();
+    assert_eq!(w.after["EnergyShield"].unwrap().to_bits(), r.after.to_bits());
     let r1 = optimize_respec(&eng, &snap, &RespecOptions { threads: 1, ..opts }, &ctl).unwrap();
     assert_eq!(r1, r);
+
+    // K=2 Life respec on moonlaif: only the 1st swap strictly improves Life (+92 from refunding
+    // Enhanced Barrier); the solver must keep the strictly-improving 1-point prefix instead of
+    // padding with a 2nd 0-gain arbitrary-hash swap.
+    let life_opts = RespecOptions { points: 2, stat: "Life".into(), threads: 4, ..Default::default() };
+    let r_life = optimize_respec(&eng, &snap, &life_opts, &ctl).unwrap();
+    assert!(r_life.improved && r_life.after > r_life.before, "{} -> {}", r_life.before, r_life.after);
+    assert_eq!(r_life.removed.len(), 1, "must not pad with 0-gain 2nd swap: {:?}", r_life.removed);
+    assert_eq!(r_life.added.len(), 1, "must not pad with 0-gain 2nd swap: {:?}", r_life.added);
+    assert!(r_life.connected && r_life.points_before == r_life.points_after);
     assert!(optimize_respec(&eng, &snap, &RespecOptions { points: 0, ..Default::default() }, &ctl).is_err());
 }

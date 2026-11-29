@@ -179,11 +179,14 @@ fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
     }
 
     // Determinism: 2 serial + 4 concurrent runs, plus the 1- vs 4-thread Full DPS hash.
+    // Note: `ParityReport::normalize` sorts metrics alphabetically by path.
     let det = entries_of(a, "phase5.determinism").next().expect("phase5 determinism");
     assert_eq!(det.metrics.len(), 3);
     assert!(det.metrics.iter().all(|m| m.verdict == MetricVerdict::Pass && m.kind.as_deref() == Some("hash")), "{:?}", det.metrics);
-    assert_eq!(det.metrics[0].oracle, Some(p5["facts_sha256"].clone()));
-    assert_eq!(det.metrics[2].oracle, Some(p5["fulldps_sha256"].clone()));
+    let by_path = |p: &str| det.metrics.iter().find(|m| m.path == p).unwrap_or_else(|| panic!("missing determinism metric {p}"));
+    assert_eq!(by_path("determinism.phase5.serial_run2_sha256").oracle, Some(p5["facts_sha256"].clone()));
+    assert_eq!(by_path("determinism.phase5.threads_4_sha256").oracle, Some(p5["facts_sha256"].clone()));
+    assert_eq!(by_path("determinism.phase5.fulldps_threads_1_vs_4_sha256").oracle, Some(p5["fulldps_sha256"].clone()));
     assert_eq!(a.json["platforms"][0]["verdict"], "green");
 }
 

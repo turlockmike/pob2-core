@@ -1,0 +1,3 @@
+# Ensure cross-OS SHA-256 fixture hash integrity (LF line endings for pinned fixtures)
+fixtures/** text eol=lf
+*.pack binary

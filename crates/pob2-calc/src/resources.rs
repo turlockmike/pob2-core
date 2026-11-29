@@ -153,13 +153,13 @@ impl ResourceInputs {
         let mana_max = g("Mana").max(0.0);
         let mana_unreserved = g("ManaUnreserved").max(0.0);
         let life_max = g("Life").max(0.0);
-        let life_unreserved = g("LifeUnreserved").max(life_max).max(0.0);
+        let life_unreserved = eval.output("LifeUnreserved").unwrap_or(life_max).max(0.0);
         let es_max = g("EnergyShield").max(0.0);
         let ward_max = g("Ward").max(0.0);
 
         let speed = g("Speed").max(0.0);
-        let hit_chance = (g("HitChance") / 100.0).clamp(0.0, 1.0);
-        let hit_rate = eval.output("HitSpeed").unwrap_or(speed) * hit_chance.max(if speed > 0.0 { 1.0 } else { 0.0 });
+        let hit_chance = eval.output("HitChance").map_or(1.0, |h| (h / 100.0).clamp(0.0, 1.0));
+        let hit_rate = eval.output("HitSpeed").unwrap_or(speed) * hit_chance;
         let crit_chance_frac = (g("CritChance") / 100.0).clamp(0.0, 1.0);
 
         let mana_cost_per_use = g("ManaCost").max(0.0);
@@ -431,14 +431,17 @@ pub fn evaluate_resource_economy(
         inp.mana_unreserved
     };
 
-    // 5. Time-to-OOM (no-flask and with-boss-flasks)
-    let (oom_no_flask, oom_with_flask) = if inp.mana_cost_per_sec <= 1e-9 || net_mana >= 0.0 {
+    // 5. Time-to-OOM (no-flask and with-boss-flasks); guard tiny negative subnormals
+    let (oom_no_flask, oom_with_flask) = if inp.mana_cost_per_sec <= 1e-9 || net_mana >= -1e-9 {
         (None, None)
     } else {
         let deficit = -net_mana;
         let t_no = start_mana / deficit;
         let t_with = (start_mana + inp.boss_mana_flask_reserve) / deficit;
-        (Some(t_no), Some(t_with))
+        (
+            t_no.is_finite().then_some(t_no),
+            t_with.is_finite().then_some(t_with),
+        )
     };
 
     // 6. Duty cycles & SustainableDPS
