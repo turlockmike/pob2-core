@@ -180,6 +180,32 @@ fn is_non_combat_line(line: &str) -> bool {
         || l == "karui stone hook"
         || l == "rhoa feather lure"
         || l.starts_with("on corruption, item gains ")
+        // Legacy Exclusive-pool lines: lore / commemoration text, cosmetics, loot quantity / rarity /
+        // experience, Heist / Rogue / Bestiary area content and socket-colour meta. None alter combat.
+        || ["bathed in the blood of ", "carved to glorify ", "commanded leadership over ", "commissioned ", "denoted service of "]
+            .iter()
+            .any(|p| l.starts_with(p))
+        || l.ends_with(" footprints") || l.ends_with(" hoofprints")
+        || l == "emits a golden glow" || l == "golden radiance"
+        || l == "siren worm bait" || l == "thaumaturgical lure"
+        || l.starts_with("glows while in an area containing a unique fish")
+        || l.contains("quantity of items")
+        || l.contains("item quantity")
+        || l.contains("item rarity")
+        || l.contains("increased experience")
+        || l.contains("scroll of wisdom")
+        || l.contains("heist") || l.contains("rogue") || l.contains("lockdown")
+        || l == "areas contain beasts to hunt"
+        || l == "item drops on death"
+        || l == "found magic items drop identified"
+        || l == "desecration makes this item unstable"
+        || l == "has one socket of each colour"
+        || l.starts_with("has consumed ") && l.ends_with(" gem")
+        || l == "gems can be socketed in this item ignoring socket colour"
+        || l.starts_with("dnt obliterated #")
+        // Stat with no description in the PoB2 export (e.g. Vivisection's random-keystone table index
+        // `(1-33)`): the real item displays the rolled keystone name, which the keystone rules parse.
+        || l.bytes().all(|c| c.is_ascii_digit() || b"().-+ ".contains(&c))
 }
 
 #[derive(Default)]
