@@ -24,6 +24,7 @@ PACK_UNIT_TESTS=(
   tests::wasm_engine_full_phase6_surface
   tests::c_abi_roundtrip_and_batch
   tests::wasm_engine_single_file_pack_uses_embedded_rules
+  tests::wasm_engine_realism_rpc_surface
 )
 skips=()
 for t in "${PACK_UNIT_TESTS[@]}"; do skips+=(--skip "$t"); done

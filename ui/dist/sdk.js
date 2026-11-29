@@ -836,6 +836,29 @@ export class Pob2Client {
     }
     return this.encyclopedia({ check_trap: text }, opts);
   }
+  /**
+   * `realism` (Phase 10, CAP-08 §6.11): deterministic PoE2-Native Realism Layer — 4-Profile Survival Matrix,
+   * Sustained Resource Economy & verified 0.5.5 Remnants, Hit Geometry & Cumulative Ailments, and Realism Red Flags.
+   * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
+   */
+  // @spec CAP-08#6.11, CAP-11#7.2
+  realism(params, opts, extraOpts) {
+    const a = typeof params === 'string'
+      ? buildArgs(params, opts, extraOpts)
+      : buildArgs(undefined, params, opts);
+    const p = a.params;
+    const fail = (message, data) => Promise.reject(new Pob2Error('bad_args', message, { method: 'realism', data }));
+    if (p.pack_size !== undefined && !(Number.isInteger(p.pack_size) && p.pack_size >= 1)) {
+      return fail(`realism: pack_size must be an integer >= 1, got ${JSON.stringify(p.pack_size)}`, { pack_size: p.pack_size });
+    }
+    if (p.slam_interval !== undefined && !(typeof p.slam_interval === 'number' && Number.isFinite(p.slam_interval) && p.slam_interval > 0)) {
+      return fail(`realism: slam_interval must be a positive finite number, got ${JSON.stringify(p.slam_interval)}`, { slam_interval: p.slam_interval });
+    }
+    if (p.slam_raw !== undefined && !(typeof p.slam_raw === 'number' && Number.isFinite(p.slam_raw) && p.slam_raw > 0)) {
+      return fail(`realism: slam_raw must be a positive finite number, got ${JSON.stringify(p.slam_raw)}`, { slam_raw: p.slam_raw });
+    }
+    return this.call('realism', p, a.opts);
+  }
   // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
   /**

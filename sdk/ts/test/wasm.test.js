@@ -220,7 +220,7 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
     const nativeLoad = await native.call('load', { json: moonlaifJson });
     assertByteIdentical('load', wasmLoad, nativeLoad);
 
-    // 3. info, groups, inspect, summary, evaluate, config_schema, config_get
+    // 3. info, groups, inspect, summary, evaluate, config_schema, config_get, realism
     assertByteIdentical('info', await client.info(), await native.call('info', {}));
     assertByteIdentical('groups', await client.groups(), await native.call('groups', {}));
     assertByteIdentical('inspect', await client.inspect(), await native.call('inspect', {}));
@@ -228,6 +228,32 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
     assertByteIdentical('evaluate(uber)', await client.evaluate({ preset: 'uber' }), await native.call('evaluate', { preset: 'uber' }));
     assertByteIdentical('config_schema', await client.configSchema({ keyword: 'boss' }), await native.call('config_schema', { keyword: 'boss' }));
     assertByteIdentical('config_get', await client.configGet(), await native.call('config_get', {}));
+
+    // 3b. Phase 10 PoE2-Native Realism Layer (single-boss default + pack-clear custom + boss-adds)
+    assert.ok(wasmCaps.methods.includes('realism'), 'WASM capabilities must advertise realism');
+    assert.ok(nativeCaps.methods.includes('realism'), 'native capabilities must advertise realism');
+    const wasmRealismDefault = await client.realism();
+    const nativeRealismDefault = await native.call('realism', {});
+    assert.equal(wasmRealismDefault.scenario, 'single-boss');
+    assert.equal(wasmRealismDefault.slam_interval_s, 4.0);
+    assert.ok(wasmRealismDefault.survival?.red_flash_slam?.guaranteed_max_hit?.physical > 0);
+    assert.ok(Array.isArray(wasmRealismDefault.red_flags));
+    assertByteIdentical('realism(default)', wasmRealismDefault, nativeRealismDefault);
+
+    const realismPackParams = { main: 5, scenario: 'pack-clear', pack_size: 16, slam_interval: 6.0 };
+    const wasmRealismPack = await client.realism(realismPackParams);
+    const nativeRealismPack = await native.call('realism', realismPackParams);
+    assert.equal(wasmRealismPack.scenario, 'pack-clear');
+    assert.equal(wasmRealismPack.slam_interval_s, 6.0);
+    assertByteIdentical('realism(pack-clear)', wasmRealismPack, nativeRealismPack);
+
+    const realismBossAddsParams = { scenario: 'boss-adds', preset: 'uber' };
+    assertByteIdentical('realism(boss-adds)', await client.realism(realismBossAddsParams), await native.call('realism', realismBossAddsParams));
+
+    await assert.rejects(
+      () => client.realism({ scenario: 'bogus' }),
+      (err) => err instanceof Pob2Error && err.code === 'bad_args',
+    );
 
     // 4. tree_layout & tree_state
     const wasmLayout = await client.treeLayout('0_5');

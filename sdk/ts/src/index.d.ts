@@ -580,7 +580,10 @@ export interface ScorecardEntry {
 export interface Scorecard { dimensions: ScorecardEntry[] }
 
 /** Red-Flag constraint gate codes (open enum). */
-export type RedFlagCode = 'resist_uncapped' | 'attribute_unmet' | 'spirit_over_reserved' | (string & {});
+export type RedFlagCode =
+  | 'resist_uncapped' | 'attribute_unmet' | 'spirit_over_reserved'
+  | 'resource_deficit' | 'oneshot_vulnerable' | 'es_recharge_interrupted' | 'dot_collapse'
+  | (string & {});
 
 /** One constraint the overlay breaks (uncapped resistance, unmet attribute requirement, over-reserved Spirit). */
 export interface RedFlag {
@@ -785,6 +788,41 @@ export interface EncyclopediaResult extends ResultBase {
   results?: EncyclopediaHit[]; total?: number; entry?: EncyclopediaEntry; traps?: TrapWarning[]; ok?: boolean;
 }
 export declare const ENCYCLOPEDIA_STATUSES: readonly string[];
+
+/** Phase 10 PoE2-Native Realism Layer target topology (`CAP-08 §6.11`). */
+export type RealismScenario = 'single-boss' | 'boss-adds' | 'pack-clear' | (string & {});
+
+/** `realism` RPC params (`CAP-08 §6.11`, `CAP-11 §7.2`). */
+export interface RealismParams extends ReadTarget {
+  main?: number | string;
+  preset?: ContextPreset | (string & {});
+  config?: Record<string, unknown>;
+  weapon_set?: 1 | 2;
+  /** Combat target topology: `"single-boss"` (default), `"boss-adds"`, or `"pack-clear"`. */
+  scenario?: RealismScenario;
+  /** Pack size for `"pack-clear"` scenario (default 12). */
+  pack_size?: number;
+  /** Pinnacle boss Red-Flash slam interval in seconds (default 4.0). */
+  slam_interval?: number;
+  /** Optional explicit raw Red-Flash slam damage override. */
+  slam_raw?: number;
+  [key: string]: unknown;
+}
+
+/** `realism` RPC result (`CAP-08 §6.11`, `CAP-11 §7.2`). */
+export interface RealismResult extends ResultBase, BuildIdentity {
+  scenario: string;
+  slam_interval_s: number;
+  /** 4-Profile PoE2 Survival Matrix (`red_flash_slam`, `pack_swarm`, `sustained_dot`, `pinnacle_boss_cycle`). */
+  survival: Record<string, unknown>;
+  /** Resource Economy & verified 0.5.5 Remnants (`net_mana_rate`, `time_to_oom_*`, `sustainable_dps`, `remnants`). */
+  resources: Record<string, unknown>;
+  /** Hit Geometry & Cumulative Ailments (`flammability`, `light_stun`, poise escalation cycles, `bleed_time_to_strip_es_s`). */
+  geometry: Record<string, unknown>;
+  /** Realism-layer Red Flags (`resource_deficit`, `oneshot_vulnerable`, `es_recharge_interrupted`, `dot_collapse`). */
+  red_flags: RedFlag[];
+}
+
 export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
 
 /** `subscribe` target. */
@@ -864,6 +902,9 @@ export declare class Pob2Client {
   encyclopedia(query: string | EncyclopediaParams, opts?: CallOptions): Promise<EncyclopediaResult>;
   /** `encyclopedia` `check_trap`: `ok` false plus `traps` when `text` relies on PoE1 rules or a known false claim. */
   checkTrap(text: string, opts?: CallOptions): Promise<EncyclopediaResult>;
+  /** Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`): 4-Profile Survival Matrix, Resource Economy/Remnants, HitGeometry & Ailments. */
+  realism(params?: RealismParams, opts?: CallOptions): Promise<RealismResult>;
+  realism(build: string, params?: Omit<RealismParams, 'build'>, opts?: CallOptions): Promise<RealismResult>;
   export(params?: P, opts?: CallOptions): Promise<ExportResult>;
   /** XML or share code of the committed build or of a session revision (feature `export`). */
   exportBuild(params?: ExportParams, opts?: CallOptions): Promise<ExportResult>;
