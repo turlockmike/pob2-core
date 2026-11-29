@@ -77,9 +77,10 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 const BONESTORM_HOOK: &str = "skills:skills.BonestormPlayer.preDamageFunc";
-const UNPORTED_HOOK: &str = "skills:skills.TemperWeaponPlayer.preDamageFunc";
+const TEMPER_WEAPON_HOOK: &str = "skills:skills.TemperWeaponPlayer.preDamageFunc";
+const UNPORTED_HOOK: &str = "skills:test.SyntheticUnported.preDamageFunc";
 
-/// Witch with Essence Drain (group 1), Bonestorm (group 2) and Temper Weapon (group 3, unported hook).
+/// Witch with Essence Drain (group 1), Bonestorm (group 2) and Temper Weapon (group 3).
 // @spec CAP-02#5, CAP-12#4
 fn witch() -> BuildDoc {
     doc(&build_xml(
@@ -101,6 +102,8 @@ fn witch() -> BuildDoc {
 fn bonestorm_hook_is_registered_natively() {
     assert!(pob2_calc::hooks::is_native(BONESTORM_HOOK));
     assert!(catalog().hook_implemented(BONESTORM_HOOK));
+    assert!(pob2_calc::hooks::is_native(TEMPER_WEAPON_HOOK));
+    assert!(catalog().hook_implemented(TEMPER_WEAPON_HOOK));
     assert!(!pob2_calc::hooks::is_native(UNPORTED_HOOK) && !catalog().hook_implemented(UNPORTED_HOOK));
     assert_eq!(pob2_calc::hooks::kind(BONESTORM_HOOK), "preDamageFunc");
     assert!(pob2_calc::hooks::native("skills:skills.BonestormPlayer.initialFunc").is_none());
@@ -131,18 +134,27 @@ fn bonestorm_pre_damage_sets_stage_hit_and_channel_times() {
 #[test]
 fn unsupported_hooks_attach_only_to_their_own_main_skill() {
     let doc = witch();
+    // Inject a synthetic unregistered hook onto TemperWeaponPlayer in an isolated catalog copy so
+    // the diagnostic attribution contract stays strictly tested even though all 16/16 pack hooks are native.
+    let mut synthetic_cat = catalog().clone();
+    synthetic_cat.effects.get_mut("TemperWeaponPlayer").expect("TemperWeaponPlayer effect").hooks.push(UNPORTED_HOOK.to_string());
+    let eval_syn = |main_group: u32| {
+        let opts = Phase2Options { build: BuildOptions::default(), main_socket_group: Some(main_group), main_active_skill: None };
+        evaluate_build_phase2(common::pack(), common::game(), common::parser(), common::tree_data(), &synthetic_cat, &doc, &opts)
+    };
     let has = |e: &Phase2Evaluation, h: &str| e.unsupported_hooks().iter().any(|d| d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(h) || d.subject.contains(h));
-    // Essence Drain main: Temper Weapon's unported hook (group 3) stays a group-3 diagnostic.
-    let ed = eval(&doc, 1, ConfigOverrides::default());
+    // Essence Drain main: Temper Weapon's synthetic unported hook (group 3) stays a group-3 diagnostic.
+    let ed = eval_syn(1);
     assert!(!has(&ed, UNPORTED_HOOK));
     let tw_diag = ed.diagnostics.iter().find(|d| d.code == "skill.unsupported_hook" && d.data.as_ref().and_then(|v| v["hook"].as_str()) == Some(UNPORTED_HOOK)).expect("group-3 hook diagnostic kept");
     assert_eq!(tw_diag.subject, "group 3 TemperWeaponPlayer");
     assert_eq!(tw_diag.data.as_ref().map(|v| (v["group"].as_u64(), v["skill"].as_str().map(str::to_string))), Some((Some(3), Some("TemperWeaponPlayer".into()))));
-    // Temper Weapon main: its hook is attributed (skill + offence).
-    let tw = eval(&doc, 3, ConfigOverrides::default());
+    // Temper Weapon main: its synthetic hook is attributed (skill + offence).
+    let tw = eval_syn(3);
     assert!(has(&tw, UNPORTED_HOOK));
     assert!(tw.unsupported_hooks().iter().any(|d| d.code == "calc.unsupported_hook"));
-    // Bonestorm main: native, so nothing is attributed for it.
+    // Real Temper Weapon (without synthetic hook) and Bonestorm are both native: zero warnings.
+    assert!(!has(&eval(&doc, 3, ConfigOverrides::default()), TEMPER_WEAPON_HOOK));
     assert!(!has(&eval(&doc, 2, ConfigOverrides::default()), BONESTORM_HOOK));
 }
 

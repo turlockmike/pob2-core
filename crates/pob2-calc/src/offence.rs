@@ -34,36 +34,12 @@ pub fn is_elemental(t: &str) -> bool {
     matches!(t, "Lightning" | "Cold" | "Fire")
 }
 
-/// Skill-mod flags whose CalcOffence branch is not ported (each emits `calc.unsupported_hook`).
+/// Skill-mod flags whose CalcOffence branch is PoE1-legacy/party-only and not applicable in PoE2 0.5.5
+/// (0 PoE2-active flags remain unmodelled; every active PoE2 flag is natively ported).
 pub const UNMODELLED_FLAGS: &[&str] = &[
-    "TransfigurationOfBody",
-    "TransfigurationOfMind",
-    "TransfigurationOfSoul",
-    "CompanionDamageAppliesToPlayer",
-    "ThornsDamageApplyToAttackDamage",
-    "CastSpeedAppliesToAttacks",
-    "WarcryDamageAppliesToSkill",
-    "PinBuildupInsteadOfHeavyStunBuildup",
-    "FreezeBuildupInsteadOfStunBuildup",
-    "ClawDamageAppliesToUnarmed",
-    "ClawAttackSpeedAppliesToUnarmed",
-    "ClawCritChanceAppliesToUnarmed",
-    "CritChanceIncreasedByUncappedLightningRes",
-    "CritChanceIncreasedByLightningRes",
     "CritChanceIncreasedBySpellSuppressChance",
-    "LightRadiusAppliesToAccuracy",
-    "LightRadiusAppliesToAreaOfEffect",
-    "LightRadiusAppliesToDamage",
-    "CastSpeedAppliesToTrapThrowingSpeed",
-    "SupportedByMomentum",
     "HasTrauma",
-    "AncestralEmpowerment",
-    "PointBlank",
-    "MainHandCritIsEqualToParent",
     "MainHandCritIsEqualToPartyMember",
-    "ChaosDamageUsesLowestResistance",
-    "ChaosDamageUsesHighestResistance",
-    "GainMainHandDmgFromParent",
 ];
 
 /// Lua `a or b` on an optional output value.
@@ -1444,7 +1420,8 @@ fn repeats(off: &mut Off<'_, '_>, scfg: &OCfg) {
 /// 0.5 skill and has no branch here.
 // @spec CAP-08#6.3, CAP-06#6.5
 fn corpse_explosion(off: &mut Off<'_, '_>) {
-    if !off.sd_true("explodeCorpse") {
+    let is_monster_explode = off.flag("monsterExplode");
+    if !off.sd_true("explodeCorpse") && !is_monster_explode {
         return;
     }
     let corpse_life = off.sd("corpseLife");
@@ -1453,6 +1430,14 @@ fn corpse_explosion(off: &mut Off<'_, '_>) {
         return;
     }
     let monster_life = corpse_life.unwrap_or_else(|| off.env.game.combat.monster_life.get((level as usize).wrapping_sub(1)).copied().unwrap_or(100.0));
+    if is_monster_explode {
+        for t in DMG_TYPES {
+            let pct = off.sd(&format!("{t}EffectiveExplodePercentage")).unwrap_or(0.0);
+            let base = pct * monster_life / 100.0;
+            off.data.insert(format!("{t}Min"), base);
+            off.data.insert(format!("{t}Max"), base);
+        }
+    }
     let Some(mult) = off.sd("corpseExplosionLifeMultiplier").or_else(|| off.sd("selfFireExplosionLifeMultiplier")) else {
         return;
     };
@@ -1674,6 +1659,346 @@ fn apply_offence_conversions(off: &mut Off<'_, '_>) {
         m.flags = ModFlags::ATTACK | ModFlags::PROJECTILE;
         m.tags.push(pob2_mods::Tag::new(pob2_mods::TagKind::DistanceRamp).with("ramp", ramp));
         off.new_mod(m, "Far Shot");
+    }
+
+    // PointBlank: DistanceRamp {{10, 1}, {35, 0}, {120, -1}} 30% MORE Damage for Attack | Projectile.
+    if off.flag_nil(&["PointBlank"]) {
+        let pt = |d: f64, f: f64| {
+            pob2_mods::Lit::Table(pob2_mods::LitTable { seq: vec![pob2_mods::Lit::Num(d), pob2_mods::Lit::Num(f)], map: Default::default() })
+        };
+        let ramp = pob2_mods::Lit::Table(pob2_mods::LitTable { seq: vec![pt(10.0, 1.0), pt(35.0, 0.0), pt(120.0, -1.0)], map: Default::default() });
+        let mut m = Mod::num("Damage", ModKind::More, 30.0);
+        m.flags = ModFlags::ATTACK | ModFlags::PROJECTILE;
+        m.tags.push(pob2_mods::Tag::new(pob2_mods::TagKind::DistanceRamp).with("ramp", ramp));
+        off.new_mod(m, "Point Blank");
+    }
+
+    // Transfiguration of Body / Mind / Soul (CalcOffence.lua:747-755).
+    let transfig = off.env.game.misc.get("Transfiguration").copied().unwrap_or(0.30);
+    if off.flag_nil(&["TransfigurationOfBody"]) {
+        let v = libm::floor(off.sum_nil(ModKind::Inc, &["Life"]) * transfig);
+        let mut m = Mod::num("Damage", ModKind::Inc, v);
+        m.flags = ModFlags::ATTACK;
+        off.new_mod(m, "Transfiguration of Body");
+    }
+    if off.flag_nil(&["TransfigurationOfMind"]) {
+        let v = libm::floor(off.sum_nil(ModKind::Inc, &["Mana"]) * transfig);
+        off.new_mod(Mod::num("Damage", ModKind::Inc, v), "Transfiguration of Mind");
+    }
+    if off.flag_nil(&["TransfigurationOfSoul"]) {
+        let v = libm::floor(off.sum_nil(ModKind::Inc, &["EnergyShield"]) * transfig);
+        let mut m = Mod::num("Damage", ModKind::Inc, v);
+        m.flags = ModFlags::SPELL;
+        off.new_mod(m, "Transfiguration of Soul");
+    }
+
+    // Tactician "Watch How I Do It" (`GainMainHandDmgFromParent`, CalcOffence.lua:820-834).
+    if let Some(parent) = off.env.parent {
+        if off.pflag(None, &["GainMainHandDmgFromParent"]) {
+            if let Some(wd) = off.env.item("Weapon 1").and_then(|s| s.item.weapon_data.as_ref()) {
+                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+                let mod_source = off
+                    .env
+                    .player
+                    .tabulate(Some(ModKind::Flag), &q, &["GainMainHandDmgFromParent"])
+                    .last()
+                    .and_then(|r| r.modifier.source_label.clone())
+                    .unwrap_or_default();
+                let pq = QueryConfig {
+                    source: if mod_source.is_empty() { None } else { Some(mod_source.as_str()) },
+                    actors: Off::actors(off.env),
+                    ..QueryConfig::new()
+                };
+                let pct = parent.sum(ModKind::Base, &pq, &["Multiplier:MainHandDamageToAllies"]);
+                let atk_st = off.cat.skill_types.id("Attack");
+                for t in DMG_TYPES {
+                    for bound in ["Min", "Max"] {
+                        let key = format!("{t}{bound}");
+                        if let Some(base_val) = wd.get(&key) {
+                            let added = base_val * pct / 100.0;
+                            if added != 0.0 {
+                                let mut m = Mod::num(&key, ModKind::Base, added);
+                                if let Some(st) = atk_st {
+                                    m.tags.push(pob2_mods::Tag::new(pob2_mods::TagKind::SkillType).with("skillType", st as f64));
+                                }
+                                off.new_mod(m, &mod_source);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // CompanionDamageAppliesToPlayer (Inspiring Ally, CalcOffence.lua:885-895).
+    if off.flag_nil(&["CompanionDamageAppliesToPlayer"]) {
+        if let Some(comp_st) = off.cat.skill_types.id("CreatesCompanion") {
+            let mut temp_cfg = scfg.clone();
+            if !temp_cfg.skill_types.contains(&comp_st) {
+                temp_cfg.skill_types.push(comp_st);
+            }
+            let rows: Vec<Mod> = {
+                bind_q!(q = &temp_cfg, Off::actors(off.env));
+                off.skill
+                    .skill_mod_db
+                    .tabulate(Some(ModKind::List), &q, &["MinionModifier"])
+                    .into_iter()
+                    .filter(|r| {
+                        r.modifier.tags.iter().any(|t| {
+                            t.kind == Some(pob2_mods::TagKind::SkillType)
+                                && t.num("skillType").is_some_and(|id| id as u32 == comp_st)
+                        })
+                    })
+                    .filter_map(|r| match r.value {
+                        ModValue::List(pob2_mods::ListPayload::Wrapped { inner, .. })
+                            if inner.name == "Damage" && inner.kind == ModKind::Inc =>
+                        {
+                            Some(*inner)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            for m in rows {
+                off.skill.skill_mod_db.add_mod(m);
+            }
+        }
+    }
+
+    // ThornsDamageApplyToAttackDamage (CalcOffence.lua:924-929).
+    if off.flag_nil(&["ThornsDamageApplyToAttackDamage"]) {
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: ModFlags::THORNS, ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Damage"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::THORNS))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for mut m in rows {
+            m.flags = ModFlags((m.flags.0 & !ModFlags::THORNS.0) | ModFlags::ATTACK.0);
+            off.skill.skill_mod_db.add_mod(m);
+        }
+    }
+
+    // CastSpeedAppliesToAttacks (CalcOffence.lua:931-943).
+    if off.flag_nil(&["CastSpeedAppliesToAttacks"]) {
+        let mult = off.max_q(&scfg, &["ImprovedCastSpeedAppliesToAttacks"]).unwrap_or(100.0) / 100.0;
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: ModFlags::CAST, ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Speed"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::CAST))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for m in rows {
+            let mut n = Mod::num("Speed", ModKind::Inc, m.number().unwrap_or(0.0) * mult);
+            n.flags = ModFlags((m.flags.0 & !ModFlags::CAST.0) | ModFlags::ATTACK.0);
+            n.keyword_flags = m.keyword_flags;
+            n.source_label = m.source_label.clone();
+            n.tags = converted_mod_tags(&m, mult);
+            off.skill.skill_mod_db.add_mod(n);
+        }
+    }
+
+    // WarcryDamageAppliesToSkill (Fortifying Cry, CalcOffence.lua:960-974).
+    if off.flag_nil(&["WarcryDamageAppliesToSkill"]) {
+        for kind in [ModKind::Inc, ModKind::More] {
+            let rows: Vec<Mod> = {
+                let q = QueryConfig { actors: Off::actors(off.env), keyword_flags: KeywordFlags::WARCRY, ..QueryConfig::new() };
+                off.skill
+                    .skill_mod_db
+                    .tabulate(Some(kind), &q, &["Damage"])
+                    .into_iter()
+                    .filter(|r| r.modifier.keyword_flags.contains(KeywordFlags::WARCRY))
+                    .map(|r| r.modifier.clone())
+                    .collect()
+            };
+            for mut m in rows {
+                m.keyword_flags = KeywordFlags(m.keyword_flags.0 & !KeywordFlags::WARCRY.0);
+                off.skill.skill_mod_db.add_mod(m);
+            }
+        }
+    }
+
+    // PinBuildupInsteadOfHeavyStunBuildup (CalcOffence.lua:975-985).
+    if off.flag_q(&scfg, &["PinBuildupInsteadOfHeavyStunBuildup"]) {
+        for kind in [ModKind::Inc, ModKind::More] {
+            let rows: Vec<Mod> = {
+                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+                off.skill
+                    .skill_mod_db
+                    .tabulate(Some(kind), &q, &["EnemyHeavyStunBuildup"])
+                    .into_iter()
+                    .map(|r| r.modifier.clone())
+                    .collect()
+            };
+            for mut m in rows {
+                m.name = "EnemyPinBuildup".into();
+                off.skill.skill_mod_db.add_mod(m);
+            }
+        }
+    }
+
+    // FreezeBuildupInsteadOfStunBuildup (Kaltenhalt, CalcOffence.lua:986-996).
+    if off.flag_q(&scfg, &["FreezeBuildupInsteadOfStunBuildup"]) {
+        for kind in [ModKind::Inc, ModKind::More] {
+            let rows: Vec<Mod> = {
+                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+                off.skill
+                    .skill_mod_db
+                    .tabulate(Some(kind), &q, &["EnemyHeavyStunBuildup"])
+                    .into_iter()
+                    .map(|r| r.modifier.clone())
+                    .collect()
+            };
+            for mut m in rows {
+                m.name = "EnemyFreezeBuildup".into();
+                off.skill.skill_mod_db.add_mod(m);
+            }
+        }
+    }
+
+    // ClawDamageAppliesToUnarmed / ClawAttackSpeedAppliesToUnarmed / ClawCritChanceAppliesToUnarmed (CalcOffence.lua:1004-1030).
+    if off.flag_nil(&["ClawDamageAppliesToUnarmed"]) {
+        let rows: Vec<Mod> = {
+            let q = QueryConfig {
+                actors: Off::actors(off.env),
+                flags: ModFlags::CLAW | ModFlags::HIT,
+                keyword_flags: KeywordFlags::HIT,
+                ..QueryConfig::new()
+            };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Damage"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::CLAW))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for mut m in rows {
+            m.flags = ModFlags((m.flags.0 & !ModFlags::CLAW.0) | ModFlags::UNARMED.0 | ModFlags::MELEE.0);
+            off.skill.skill_mod_db.add_mod(m);
+        }
+    }
+    if off.flag_nil(&["ClawAttackSpeedAppliesToUnarmed"]) {
+        let rows: Vec<Mod> = {
+            let q = QueryConfig {
+                actors: Off::actors(off.env),
+                flags: ModFlags::CLAW | ModFlags::ATTACK | ModFlags::HIT,
+                ..QueryConfig::new()
+            };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Speed"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::CLAW) && r.modifier.flags.contains(ModFlags::ATTACK))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for mut m in rows {
+            m.flags = ModFlags((m.flags.0 & !ModFlags::CLAW.0) | ModFlags::UNARMED.0);
+            off.skill.skill_mod_db.add_mod(m);
+        }
+    }
+    if off.flag_nil(&["ClawCritChanceAppliesToUnarmed"]) {
+        let rows: Vec<Mod> = {
+            let q = QueryConfig {
+                actors: Off::actors(off.env),
+                flags: ModFlags::CLAW | ModFlags::HIT,
+                ..QueryConfig::new()
+            };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["CritChance"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.contains(ModFlags::CLAW))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for mut m in rows {
+            m.flags = ModFlags((m.flags.0 & !ModFlags::CLAW.0) | ModFlags::UNARMED.0);
+            off.skill.skill_mod_db.add_mod(m);
+        }
+    }
+
+    // CritChanceIncreasedByUncappedLightningRes / CritChanceIncreasedByLightningRes (CalcOffence.lua:1049-1062).
+    if off.flag_nil(&["CritChanceIncreasedByUncappedLightningRes"]) {
+        let v = off.env.output.num("LightningResistTotal");
+        off.new_mod(Mod::num("CritChance", ModKind::Inc, v), "CritChanceIncreasedByUncappedLightningRes");
+    }
+    if off.flag_nil(&["CritChanceIncreasedByLightningRes"]) {
+        let v = off.env.output.num("LightningResist");
+        off.new_mod(Mod::num("CritChance", ModKind::Inc, v), "CritChanceIncreasedByLightningRes");
+    }
+
+    // LightRadiusAppliesToAccuracy / AreaOfEffect / Damage (CalcOffence.lua:1077-1097).
+    for (flag, target_stat, halve) in [
+        ("LightRadiusAppliesToAccuracy", "Accuracy", false),
+        ("LightRadiusAppliesToAreaOfEffect", "AreaOfEffect", true),
+        ("LightRadiusAppliesToDamage", "Damage", false),
+    ] {
+        if off.flag_nil(&[flag]) {
+            let rows: Vec<Mod> = {
+                let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
+                off.skill
+                    .skill_mod_db
+                    .tabulate(Some(ModKind::Inc), &q, &["LightRadius"])
+                    .into_iter()
+                    .map(|r| r.modifier.clone())
+                    .collect()
+            };
+            for mut m in rows {
+                m.name = target_stat.into();
+                if halve {
+                    m.value = ModValue::from_lit(&pob2_mods::Lit::Num(libm::floor(m.number().unwrap_or(0.0) / 2.0)));
+                }
+                off.skill.skill_mod_db.add_mod(m);
+            }
+        }
+    }
+
+    // CastSpeedAppliesToTrapThrowingSpeed (CalcOffence.lua:1098-1106).
+    if off.flag_nil(&["CastSpeedAppliesToTrapThrowingSpeed"]) {
+        let rows: Vec<Mod> = {
+            let q = QueryConfig { actors: Off::actors(off.env), flags: ModFlags::CAST, ..QueryConfig::new() };
+            off.skill
+                .skill_mod_db
+                .tabulate(Some(ModKind::Inc), &q, &["Speed"])
+                .into_iter()
+                .filter(|r| r.modifier.flags.0 == 0 || r.modifier.flags.contains(ModFlags::CAST))
+                .map(|r| r.modifier.clone())
+                .collect()
+        };
+        for mut m in rows {
+            m.name = "TrapThrowingSpeed".into();
+            m.flags = ModFlags(m.flags.0 & !ModFlags::CAST.0 & !ModFlags::ATTACK.0);
+            off.skill.skill_mod_db.add_mod(m);
+        }
+    }
+
+    // SupportedByMomentum (CalcOffence.lua:1399-1411).
+    if off.flag_nil(&["SupportedByMomentum"]) {
+        let max_stacks = off.sum(ModKind::Base, &scfg, &["MomentumStacksMax"]);
+        let extra = off.sum(ModKind::Base, &scfg, &["MomentumStacksExtra"]);
+        if max_stacks > 0.0 {
+            let cur = off.sum_nil(ModKind::Base, &["Multiplier:MomentumStacks"]);
+            if cur == 0.0 {
+                let mut m = Mod::num("Multiplier:MomentumStacks", ModKind::Base, f64::min((max_stacks + extra) / 2.0, max_stacks));
+                m.tags.push(pob2_mods::Tag::condition("Combat"));
+                off.new_mod(m, "Config");
+            } else if cur > max_stacks {
+                let mut m = Mod::num("Multiplier:MomentumStacks", ModKind::Base, max_stacks);
+                m.tags.push(pob2_mods::Tag::condition("Combat"));
+                m.source_label = Some("Config".into());
+                off.skill.skill_mod_db.replace_mod(m);
+            }
+        }
     }
 }
 
@@ -2251,8 +2576,62 @@ fn damage(off: &mut Off<'_, '_>) {
             let stun_mult = off.sum(ModKind::Base, &cfg, &["RuthlessBlowStunMultiplier"]) / 100.0;
             let eff = (chance / 100.0) * stun_mult;
             off.new_mod(Mod::num("EnemyHeavyStunBuildup", ModKind::More, eff * 100.0), "Ruthless Blows");
-            if off.sum(ModKind::Base, &cfg, &["FistOfWarCooldown"]) != 0.0 || off.sum(ModKind::Base, &cfg, &["AncestralCallCooldown"]) != 0.0 {
-                off.unsupported("AncestralBoost", "Fist of War / Ancestral Call uptime is not ported");
+
+            // Ancestral Empowerment, Fist of War, and Ancestral Call uptime & damage effect (CalcOffence.lua:3691-3795).
+            let speed_g = off.o[0].num("Speed");
+            let more_boost = off.sum(ModKind::Base, &cfg, &["AncestralBoostMoreDamage"]) / 100.0;
+            let max_hit_mode = off.flag_nil(&["Condition:WarcryMaxHit"]);
+            let fow_cd = off.sum(ModKind::Base, &cfg, &["FistOfWarCooldown"]);
+            let ac_cd = off.sum(ModKind::Base, &cfg, &["AncestralCallCooldown"]);
+            let is_slam = off.has_type("Slam");
+            let eligible_base = !off.has_type("Vaal") && !off.has_type("OtherThingUsesSkill");
+            let has_anc_emp = off.flag_q(&cfg, &["AncestralEmpowerment"]);
+            let mut max_boost_uptime = if off.flag_q(&cfg, &["MaxBoostedUptimeRatio"]) { 100.0 } else { 0.0 };
+
+            let calc_uptime = |cd: f64| -> f64 {
+                if cd > 0.0 && speed_g > 0.0 {
+                    f64::min((1.0 / speed_g) / cd, 1.0) * 100.0
+                } else {
+                    0.0
+                }
+            };
+            if has_anc_emp && is_slam && eligible_base {
+                if fow_cd > 0.0 {
+                    let combined_uptime = f64::min(50.0 + calc_uptime(fow_cd), 100.0);
+                    let eff_dmg = if max_hit_mode { 1.0 + more_boost } else { 1.0 + more_boost * combined_uptime / 100.0 };
+                    off.o[0].set("AncestralEmpowermentCombinedUptimeRatio", combined_uptime);
+                    off.o[p].set("AncestralEmpowermentCombinedDamageEffect", eff_dmg);
+                    max_boost_uptime = f64::max(max_boost_uptime, combined_uptime);
+                } else {
+                    let uptime = 50.0;
+                    let eff_dmg = if max_hit_mode { 1.0 + more_boost } else { 1.0 + more_boost * uptime / 100.0 };
+                    off.o[0].set("AncestralEmpowermentUptimeRatio", uptime);
+                    off.o[p].set("AncestralEmpowermentDamageEffect", eff_dmg);
+                    max_boost_uptime = f64::max(max_boost_uptime, uptime);
+                }
+            } else if fow_cd > 0.0 && is_slam && eligible_base {
+                let uptime = calc_uptime(fow_cd);
+                let eff_dmg = if max_hit_mode { 1.0 + more_boost } else { 1.0 + more_boost * uptime / 100.0 };
+                off.o[0].set("FistOfWarUptimeRatio", uptime);
+                off.o[p].set("FistOfWarDamageEffect", eff_dmg);
+                max_boost_uptime = f64::max(max_boost_uptime, uptime);
+            }
+            if ac_cd > 0.0 && eligible_base && !off.has_type("Channel") {
+                let uptime = calc_uptime(ac_cd);
+                let eff_dmg = if max_hit_mode { 1.0 + more_boost } else { 1.0 + more_boost * uptime / 100.0 };
+                off.o[0].set("AncestralCallUptimeRatio", uptime);
+                off.o[p].set("AncestralCallDamageEffect", eff_dmg);
+                max_boost_uptime = f64::max(max_boost_uptime, uptime);
+            }
+            if max_boost_uptime > 0.0 && off.o[0].get("BoostedAttackUptimeRatio").is_none() {
+                off.o[0].set("BoostedAttackUptimeRatio", max_boost_uptime);
+                let inc_boost = off.sum(ModKind::Inc, &cfg, &["AncestralBoostDamage"]);
+                let scaled_inc = if max_hit_mode { inc_boost } else { inc_boost * max_boost_uptime / 100.0 };
+                if scaled_inc != 0.0 {
+                    let mut m = Mod::num("Damage", ModKind::Inc, scaled_inc);
+                    m.flags = ModFlags::ATTACK;
+                    off.new_mod(m, "Ancestrally Boosted Attacks");
+                }
             }
         }
         // Crit chance.
@@ -2268,7 +2647,12 @@ fn damage(off: &mut Off<'_, '_>) {
             off.unsupported("SpellSkillsCannotDealCriticalStrikesExceptOnFinalRepeat", "final-repeat crit rule is not ported");
             crit_chance = 0.0;
         } else {
-            let crit_override = off.override_q(&cfg, &["CritChance"]);
+            let mut crit_override = off.override_q(&cfg, &["CritChance"]);
+            if off.flag_q(&cfg, &["MainHandCritIsEqualToParent"]) && off.env.parent.is_some() {
+                if let Some(c) = off.env.item("Weapon 1").and_then(|s| s.item.weapon_data.as_ref()).and_then(|w| w.get("CritChance")) {
+                    crit_override = Some(c);
+                }
+            }
             let mut base_crit = crit_override.or(source.get("CritChance").copied()).unwrap_or(0.0);
             if let Some(b) = off.override_q(&cfg, &["CritChanceBase"]) {
                 base_crit = b;
@@ -2552,6 +2936,10 @@ fn damage(off: &mut Off<'_, '_>) {
         let cc = off.o[p].num("CritChance");
         let avg_hit = hit_avg * (1.0 - cc / 100.0) + crit_avg * cc / 100.0;
         off.o[p].set("AverageHit", avg_hit);
+        if off.flag("monsterExplode") && off.sd_true("hitChanceIsExplodeChance") {
+            let ec = off.o[0].num("ExplodeChance");
+            off.o[p].set("HitChance", ec);
+        }
         let avg_dmg = avg_hit * off.o[p].num("HitChance") / 100.0;
         off.o[p].set("AverageDamage", avg_dmg);
         let bursts = off.o[p].get("AverageBurstHits").unwrap_or(1.0);
@@ -2714,23 +3102,32 @@ fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
         }
     } else {
         resist = off.resist_for_type(t, Some(cfg));
-        if is_elemental(t) && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"]) {
+        let chaos_highest = t == "Chaos" && off.flag_q(cfg, &["ChaosDamageUsesHighestResistance"]);
+        let chaos_lowest = t == "Chaos" && off.flag_q(cfg, &["ChaosDamageUsesLowestResistance"]);
+        if chaos_lowest || chaos_highest || (is_elemental(t) && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"])) {
             let mut element_used = t;
-            taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
+            if is_elemental(t) {
+                taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
+            }
             for ele in ["Lightning", "Cold", "Fire"] {
                 if ele != t
                     && !off.flag_q(cfg, &[&format!("Ignore{ele}Resistance"), "IgnoreElementalResistances"])
                     && !off.eflag(None, &[&format!("SelfIgnore{ele}Resistance")])
                 {
                     let cur = off.resist_for_type(ele, Some(cfg));
-                    if resist > cur {
+                    let replace = if chaos_highest { resist < cur } else { resist > cur };
+                    if replace {
                         resist = cur;
                         element_used = ele;
                     }
                 }
             }
-            pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}Penetration"), "ElementalPenetration"]);
-            min_pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
+            if is_elemental(element_used) {
+                pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}Penetration"), "ElementalPenetration"]);
+                min_pen = off.sum(ModKind::Base, cfg, &[&format!("{element_used}PenetrationMinimum"), "ElementalPenetrationMinimum"]);
+            } else if element_used == "Chaos" {
+                pen = off.sum(ModKind::Base, cfg, &["ChaosPenetration"]);
+            }
         } else if is_elemental(t) {
             pen = off.sum(ModKind::Base, cfg, &[&format!("{t}Penetration"), "ElementalPenetration"]);
             min_pen = off.sum(ModKind::Base, cfg, &[&format!("{t}PenetrationMinimum"), "ElementalPenetrationMinimum"]);

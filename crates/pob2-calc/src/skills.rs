@@ -840,6 +840,9 @@ pub struct ActiveSkill<'a> {
     /// Parent-ammo facts of a crossbow bolt skill (`calcCrossbowAmmoStats`), filled by
     /// [`resolve_skills`] for `CrossbowSkill` skills that are neither grenades nor ammo skills.
     pub crossbow_ammo: Option<CrossbowAmmo>,
+    /// Source label (`modSource` or `"Tree:<id>"`) for generated `EnemyExplode` skills
+    /// (`activeSkill.activeEffect.srcInstance.explodeSource`).
+    pub explode_source: Option<String>,
 }
 
 impl ActiveSkill<'_> {
@@ -1704,6 +1707,7 @@ fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB
         hooks,
         trusted,
         crossbow_ammo: None,
+        explode_source: None,
     };
     if let Some(m) = msk {
         // `createMinionSkills`: minion flags and the summoning skill's damage effectiveness.
