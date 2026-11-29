@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Pathfinder" characterLevelAutoMode="false" className="Ranger" level="90" mainSocketGroup="1" targetVersion="0_1" viewMode="TREE"/>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="1"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Venom Reach
+Heavy Bow
+Quality: 15
+LevelReq: 65
+Implicits: 0
+55% increased Physical Damage
+Adds 12 to 24 Physical Damage
+Adds 8 to 16 Chaos Damage
+30% chance to Poison on Hit
+25% chance to inflict Bleeding on Hit
+10% increased Attack Speed</Item>
+		<Item id="2">Rarity: RARE
+Sting Hoard
+Broadhead Quiver
+Quality: 0
+LevelReq: 0
+Implicits: 1
+Adds 1 to 3 Physical Damage to Attacks
+Adds 4 to 8 Physical Damage to Attacks
+40% increased Magnitude of Poison you inflict</Item>
+		<Item id="3">Rarity: RARE
+Rot Grip
+Engraved Bracers
+Quality: 0
+LevelReq: 65
+Implicits: 0
+Poisons you inflict deal Damage 20% faster
+Bleeding you inflict deals Damage 20% faster
++65 to maximum Life</Item>
+		<Item id="4">Rarity: RARE
+Fester Coat
+Hunting Coat
+Quality: 10
+LevelReq: 48
+Implicits: 0
++120 to Dexterity
++145 to Intelligence
++15 to Strength
++80 to maximum Life</Item>
+		<Item id="5">Rarity: RARE
+Ember Loop
+Emerald Ring
+Quality: 0
+LevelReq: 26
+Implicits: 1
++140 to Accuracy Rating
+80% increased Magnitude of Ignite
+100% increased chance to Ignite
++2 to Level of all Fire Spell Skills</Item>
+		<Item id="6">Rarity: RARE
+Fester Charm
+Amber Amulet
+Quality: 0
+LevelReq: 8
+Implicits: 1
++12 to Strength
++30% to Damage over Time Multiplier
+50% increased Ignite Duration on Enemies
+25% increased Poison Duration</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Weapon 2"/>
+			<Slot itemId="4" name="Body Armour"/>
+			<Slot itemId="3" name="Gloves"/>
+			<Slot itemId="6" name="Amulet"/>
+			<Slot itemId="5" name="Ring 1"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Fireball" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemFireball" level="20" nameSpec="Fireball" quality="20" skillId="FireballPlayer" variantId="Fireball"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemIgnitionThree" level="1" nameSpec="Ignite III" quality="0" skillId="SupportIgnitePlayerThree" variantId="IgniteSupportThree"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemSearingFlameTwo" level="1" nameSpec="Searing Flame II" quality="0" skillId="SupportDeadlyIgnitesPlayerTwo" variantId="DeadlyIgnitesSupportTwo"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemFirePenetrationTwo" level="1" nameSpec="Fire Penetration II" quality="0" skillId="SupportFirePenetrationPlayerTwo" variantId="FirePenetrationSupportTwo"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemSwiftAfflictionTwo" level="1" nameSpec="Swift Affliction II" quality="0" skillId="SupportSwiftAfflictionPlayerTwo" variantId="SwiftAfflictionSupportTwo"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Poisonburst Arrow" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemPoisonburstArrow" level="20" nameSpec="Poisonburst Arrow" quality="20" skillId="PoisonburstArrowPlayer" variantId="PoisonburstArrow"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemEnvenomThree" level="1" nameSpec="Poison III" quality="0" skillId="SupportPoisonPlayerThree" variantId="PoisonSupportThree"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemDeadlyPoisonTwo" level="1" nameSpec="Deadly Poison II" quality="0" skillId="SupportDeadlyPoisonPlayerTwo" variantId="DeadlyPoisonSupportTwo"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemLacerateThree" level="1" nameSpec="Bleed III" quality="0" skillId="SupportBleedPlayerThree" variantId="BleedSupportThree"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemChaosAttunement" level="1" nameSpec="Chaos Attunement" quality="0" skillId="SupportAddedChaosDamagePlayer" variantId="AddedChaosDamageSupport"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Contagion" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemContagion" level="20" nameSpec="Contagion" quality="0" skillId="ContagionPlayer" variantId="Contagion"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemSwiftAffliction" level="1" nameSpec="Swift Affliction I" quality="0" skillId="SupportSwiftAfflictionPlayer" variantId="SwiftAfflictionSupport"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemChaosMastery" level="1" nameSpec="Chaos Mastery" quality="0" skillId="SupportChaosMasteryPlayer" variantId="ChaosMasterySupport"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="2" ascendancyInternalId="Ranger2" classId="2" classInternalId="2" masteryEffects="" nodes="3458,4313,5704,6772,6789,9275,15030,16460,18831,28050,28992,35234,35901,39569,39658,46990,50459,56651,60505,63888" treeVersion="0_5">
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="6772,16460,28050,35901" intNodes="60505,63888" strNodes=""/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Titan" characterLevelAutoMode="false" className="Warrior" level="90" mainSocketGroup="1" targetVersion="0_1" viewMode="TREE"/>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="1"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Impaling Crusher
+Giant Maul
+Quality: 20
+Sockets: S
+Rune: Greater Iron Rune
+LevelReq: 65
+Implicits: 1
+{enchant}{rune}18% increased Physical Damage
+75% increased Physical Damage
+Adds 18 to 34 Physical Damage
+25% chance to Impale Enemies on Hit
+30% increased Magnitude of Impales inflicted
+10% increased Attack Speed</Item>
+		<Item id="2">Rarity: RARE
+Runic Visage
+Warded Helm
+Quality: 20
+Sockets: S
+Rune: Ward Rune
+LevelReq: 52
+Implicits: 0
++120 to maximum Runic Ward
+40% increased Runic Ward
++75 to maximum Life
++30% to Fire Resistance</Item>
+		<Item id="3">Rarity: RARE
+Runic Plate
+Iron Cuirass
+Quality: 20
+Sockets: S
+Rune: Ward Rune
+LevelReq: 11
+Implicits: 0
++85 to maximum Runic Ward
+20% increased Restoration of Ward
++100 to Armour
++85 to maximum Life</Item>
+		<Item id="4">Rarity: RARE
+Warding Grip
+Riveted Mitts
+Quality: 10
+LevelReq: 11
+Implicits: 0
++300 to Deflection Rating
++35 to Armour
++30% to Cold Resistance</Item>
+		<Item id="5">Rarity: RARE
+Spike Charm
+Amber Amulet
+Quality: 0
+LevelReq: 8
+Implicits: 1
++12 to Strength
++90 to Strength
++50 to Dexterity
++65 to maximum Life
++30% to Lightning Resistance</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="1" name="Weapon 1"/>
+			<Slot itemId="2" name="Helmet"/>
+			<Slot itemId="3" name="Body Armour"/>
+			<Slot itemId="4" name="Gloves"/>
+			<Slot itemId="5" name="Amulet"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Boneshatter Impale" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemBoneshatter" level="20" nameSpec="Boneshatter" quality="20" skillId="BoneshatterPlayer" variantId="Boneshatter"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemImpaleSupport" level="1" nameSpec="Impale" quality="0" skillId="SupportImpalePlayer" variantId="ImpaleSupport"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemBrutalityTwo" level="1" nameSpec="Brutality II" quality="0" skillId="SupportBrutalityPlayerTwo" variantId="BrutalitySupportTwo"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemHeavySwing" level="1" nameSpec="Heavy Swing" quality="0" skillId="SupportMeleePhysicalDamagePlayer" variantId="MeleePhysicalDamageSupport"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1207,3936,5800,13397,16725,22928,22975,26725,27373,32534,33556,34210,38323,46325,47175,54811,57703,64939" treeVersion="0_5">
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="" strNodes="1207,13397,16725,22928,22975,27373,38323,54811,57703"/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

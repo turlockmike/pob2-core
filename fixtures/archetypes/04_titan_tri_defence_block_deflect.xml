@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build ascendClassName="Titan" characterLevelAutoMode="false" className="Warrior" level="90" mainSocketGroup="1" targetVersion="0_1" viewMode="TREE"/>
+	<Calcs>
+		<Input name="misc_buffMode" string="EFFECTIVE"/>
+		<Input name="skill_number" number="1"/>
+	</Calcs>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default">
+			<Input name="enemyLevel" number="82"/>
+			<CustomModifierBlock enabled="true" title="Default">+2% to all Maximum Elemental Resistances</CustomModifierBlock>
+		</ConfigSet>
+	</Config>
+	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+		<Item id="1">Rarity: RARE
+Red Bulwark
+Iron Cuirass
+Quality: 20
+LevelReq: 11
+Implicits: 0
++140 to Armour
+85% increased Armour
++100 to maximum Life
++35% to Fire Resistance</Item>
+		<Item id="2">Rarity: RARE
+Oak Striker
+Wooden Club
+Quality: 20
+LevelReq: 0
+Implicits: 0
+70% increased Physical Damage
+Adds 12 to 22 Physical Damage
+10% increased Attack Speed</Item>
+		<Item id="3">Rarity: RARE
+Aegis Wall
+Splintered Tower Shield
+Quality: 20
+LevelReq: 0
+Implicits: 0
++90 to Armour
+65% increased Armour
+75% increased Block chance
++35% to Cold Resistance</Item>
+		<Item id="4">Rarity: RARE
+Swift Stride
+Laced Boots
+Quality: 20
+LevelReq: 11
+Implicits: 0
+25% increased Movement Speed
++90 to Evasion Rating
+55% increased Evasion Rating
++35% to Lightning Resistance</Item>
+		<Item id="5">Rarity: RARE
+Deflecting Grip
+Riveted Mitts
+Quality: 10
+LevelReq: 11
+Implicits: 0
++450 to Deflection Rating
++40 to Armour
++35% to Lightning Resistance</Item>
+		<Item id="6">Rarity: RARE
+Aether Crown
+Beaded Circlet
+Quality: 20
+LevelReq: 16
+Implicits: 0
++65 to maximum Energy Shield
+75% increased Energy Shield
++25% to Chaos Resistance
++75 to maximum Life</Item>
+		<Item id="7">Rarity: RARE
+Prism Band
+Amethyst Ring
+Quality: 0
+LevelReq: 20
+Implicits: 1
++10% to Chaos Resistance
++140 to Strength
++25 to Dexterity
++25 to Intelligence
++30% to Fire Resistance
++30% to Cold Resistance
++60 to maximum Life</Item>
+		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+			<Slot itemId="2" name="Weapon 1"/>
+			<Slot itemId="3" name="Weapon 2"/>
+			<Slot itemId="6" name="Helmet"/>
+			<Slot itemId="1" name="Body Armour"/>
+			<Slot itemId="5" name="Gloves"/>
+			<Slot itemId="4" name="Boots"/>
+			<Slot itemId="7" name="Ring 1"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Boneshatter" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemBoneshatter" level="20" nameSpec="Boneshatter" quality="20" skillId="BoneshatterPlayer" variantId="Boneshatter"/>
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemBrutalityTwo" level="1" nameSpec="Brutality II" quality="0" skillId="SupportBrutalityPlayerTwo" variantId="BrutalitySupportTwo"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="false" label="Mace Strike" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" slot="Weapon 1" source="Default Attack">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemPlayerDefault1HMace" level="19" nameSpec="Mace Strike" quality="0" skillId="Melee1HMacePlayer" variantId="PlayerDefault1HMace"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Tree activeSpec="1">
+		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1913,4665,7721,18629,27726,32416,32534,38646,47175,61534,64327" treeVersion="0_5">
+			<Sockets/>
+			<Overrides>
+				<AttributeOverride dexNodes="" intNodes="" strNodes=""/>
+			</Overrides>
+		</Spec>
+	</Tree>
+</PathOfBuilding2>

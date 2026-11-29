@@ -1,0 +1,292 @@
+{
+  "schema": "pob2-corpus/1",
+  "about": "Phase 7 PoE2 0_5 archetype breadth corpus (CAP-02, CAP-12): 8 distinct PoE2 builds covering melee, spell crit, multi-ailments, tri-defence + 50% block + deflect, dual Weapon Set I/II, minion/spectre + Infernal Legion, 0.5 Runic Ward + Impale, and bow conversion.",
+  "entries": [
+    {
+      "id": "01_warrior_melee_2h",
+      "input": {
+        "path": "fixtures/archetypes/01_warrior_melee_2h.xml",
+        "format": "pob_xml",
+        "sha256": "8e64133900cb8ce96cacc1b78dab9956485cc3c6f4d44c184106907487c19bfc"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "melee",
+        "attack",
+        "2h_mace",
+        "physical",
+        "rage",
+        "armour"
+      ],
+      "coverage_reason": "Two-handed physical melee Warrior/Titan (Boneshatter + Mace Strike, Giant Maul, local weapon phys/crit/speed, Rage).",
+      "expected": {
+        "class": "Warrior",
+        "ascendancy": "Titan",
+        "level": 90,
+        "allocated_nodes": 16,
+        "socket_groups": 2,
+        "tree_version": "0_5",
+        "main_skill": "Boneshatter"
+      }
+    },
+    {
+      "id": "02_sorceress_spell_crit",
+      "input": {
+        "path": "fixtures/archetypes/02_sorceress_spell_crit.xml",
+        "format": "pob_xml",
+        "sha256": "69c68317f02f39c8f370cb528a23568286d7993c32e05ee891f7a553de896488"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "spell",
+        "crit",
+        "penetration",
+        "exposure",
+        "lightning",
+        "cold",
+        "energy_shield"
+      ],
+      "coverage_reason": "Spell-caster Sorceress/Stormweaver (Arc + Frostbolt, crit, cast speed, Lightning/Cold Penetration & Exposure, ES + Mana).",
+      "expected": {
+        "class": "Sorceress",
+        "ascendancy": "Stormweaver",
+        "level": 90,
+        "allocated_nodes": 17,
+        "socket_groups": 2,
+        "tree_version": "0_5",
+        "main_skill": "Arc"
+      }
+    },
+    {
+      "id": "03_pathfinder_ailments",
+      "input": {
+        "path": "fixtures/archetypes/03_pathfinder_ailments.xml",
+        "format": "pob_xml",
+        "sha256": "b4971a25d377d7406882e23d0d3b34f806716be348ce801d2d807180e4254c69"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "ailments",
+        "ignite",
+        "poison",
+        "bleed",
+        "chaos_dot",
+        "dot",
+        "spell",
+        "attack"
+      ],
+      "coverage_reason": "Multi-ailment Ranger/Pathfinder (Fireball Ignite + Poisonburst Arrow stacking Poison & Bleed + Contagion Chaos DoT).",
+      "expected": {
+        "class": "Ranger",
+        "ascendancy": "Pathfinder",
+        "level": 90,
+        "allocated_nodes": 18,
+        "socket_groups": 3,
+        "tree_version": "0_5",
+        "main_skill": "Fireball"
+      }
+    },
+    {
+      "id": "04_titan_tri_defence_block_deflect",
+      "input": {
+        "path": "fixtures/archetypes/04_titan_tri_defence_block_deflect.xml",
+        "format": "pob_xml",
+        "sha256": "ba4426af38add84d565146b48b0683a71f28ce41eb80d3f4ffb052cf5b41de5d"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "armour",
+        "evasion",
+        "energy_shield",
+        "block",
+        "deflect",
+        "ehp",
+        "melee"
+      ],
+      "coverage_reason": "Tri-defence Warrior/Titan combining Armour, Evasion, Energy Shield, Deflection Rating/Chance, and PoE2 50% Block cap.",
+      "expected": {
+        "class": "Warrior",
+        "ascendancy": "Titan",
+        "level": 90,
+        "allocated_nodes": 9,
+        "socket_groups": 2,
+        "tree_version": "0_5",
+        "main_skill": "Boneshatter"
+      }
+    },
+    {
+      "id": "05_stormweaver_weapon_sets",
+      "input": {
+        "path": "fixtures/archetypes/05_stormweaver_weapon_sets.xml",
+        "format": "pob_xml",
+        "sha256": "0409dda791d413833800b3117ab954e89e53933725cb37acbd88b7826977519d"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "weapon_sets",
+        "spell",
+        "lightning",
+        "fire",
+        "dual_swap",
+        "energy_shield"
+      ],
+      "coverage_reason": "Dual Weapon Set I/II Sorceress/Stormweaver with swapped Wands/Foci, set-locked Spark/Fireball, and WeaponSet1/WeaponSet2 passives.",
+      "expected": {
+        "class": "Sorceress",
+        "ascendancy": "Stormweaver",
+        "level": 90,
+        "allocated_nodes": 39,
+        "socket_groups": 4,
+        "tree_version": "0_5",
+        "main_skill": "Spark"
+      }
+    },
+    {
+      "id": "06_lich_minion_spectre",
+      "input": {
+        "path": "fixtures/archetypes/06_lich_minion_spectre.xml",
+        "format": "pob_xml",
+        "sha256": "18424b17c2a3894deb97c8189a42288b7f2e58a1c7a45eb834de6baee8c791c2"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "minion",
+        "spectre",
+        "skeleton",
+        "infernal_legion",
+        "spirit",
+        "energy_shield"
+      ],
+      "coverage_reason": "Minion/Spectre Witch/Lich with Spirit pool/reservation, Rattling Sceptre, Plague Bringer & Moray Spectres, and Infernal Legion I/II.",
+      "expected": {
+        "class": "Witch",
+        "ascendancy": "Lich",
+        "level": 92,
+        "allocated_nodes": 0,
+        "socket_groups": 4,
+        "tree_version": "0_5",
+        "main_skill": "Spectre: Plague Bringer"
+      }
+    },
+    {
+      "id": "07_titan_runic_ward_impale",
+      "input": {
+        "path": "fixtures/archetypes/07_titan_runic_ward_impale.xml",
+        "format": "pob_xml",
+        "sha256": "6e325f78d1c332ddb950d3672ccc5041a6c73e96c7a36cebab9437e195181d4d"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "runic_ward",
+        "impale",
+        "runes",
+        "deflect",
+        "melee",
+        "physical"
+      ],
+      "coverage_reason": "PoE2 0.5 Runic Ward + Impale Warrior/Titan with Warded Helm, socketed Ward/Iron Runes, Runic Ward mods, and Impale support/mods.",
+      "expected": {
+        "class": "Warrior",
+        "ascendancy": "Titan",
+        "level": 90,
+        "allocated_nodes": 16,
+        "socket_groups": 1,
+        "tree_version": "0_5",
+        "main_skill": "Boneshatter"
+      }
+    },
+    {
+      "id": "08_deadeye_bow_crit_conversion",
+      "input": {
+        "path": "fixtures/archetypes/08_deadeye_bow_crit_conversion.xml",
+        "format": "pob_xml",
+        "sha256": "c47816fe32dcd62fead0628cd415b6388704c39a2df0e64179e24ba204c0a95d"
+      },
+      "format": "pob_xml",
+      "game_version": "0.5.5",
+      "tree_version": "0_5",
+      "gating_phase": 7,
+      "provenance": {
+        "source": "curated Phase 7 PoE2 0_5 archetype build (zero PoE1 baggage, 0 import errors, 0 unparsed lines)",
+        "tree_version": "0_5",
+        "added": "2026-11-28"
+      },
+      "archetype_tags": [
+        "attack",
+        "bow",
+        "projectile",
+        "crit",
+        "accuracy",
+        "conversion",
+        "gain_as_extra",
+        "deflect"
+      ],
+      "coverage_reason": "Bow/Projectile Ranger/Deadeye (Lightning Arrow + Ice Shot, accuracy vs evasive enemy, elemental conversion, gain-as-extra, Deflect).",
+      "expected": {
+        "class": "Ranger",
+        "ascendancy": "Deadeye",
+        "level": 90,
+        "allocated_nodes": 18,
+        "socket_groups": 2,
+        "tree_version": "0_5",
+        "main_skill": "Lightning Arrow"
+      }
+    }
+  ]
+}
