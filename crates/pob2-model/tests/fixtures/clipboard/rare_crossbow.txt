@@ -16,7 +16,7 @@ Sockets: S S
 --------
 Item Level: 81
 --------
-80% increased [Physical|Physical] Damage (rune)
+38% increased [Physical|Physical] Damage (rune)
 --------
 Grenade Skills have +1 Cooldown Use (implicit)
 --------

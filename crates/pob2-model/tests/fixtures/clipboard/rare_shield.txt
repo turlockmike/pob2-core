@@ -14,7 +14,7 @@ Sockets: S
 --------
 Item Level: 80
 --------
-+30% to [Lightning|Lightning] [Resistances|Resistance] (rune)
++18% to [Lightning|Lightning] [Resistances|Resistance] (rune)
 --------
 Grants Skill: Raise Shield
 --------

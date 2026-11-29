@@ -107,7 +107,7 @@ fn weapon_with_runes_and_augmented_quality() {
     assert_eq!(it.base_name, "Siege Crossbow");
     assert_eq!((it.quality, it.level_req, it.rune_sockets), (Some(20), Some(79), 2));
     let m = mods(&it);
-    assert_eq!(m[0], (ModSection::Rune, "80% increased Physical Damage"));
+    assert_eq!(m[0], (ModSection::Rune, "38% increased Physical Damage"));
     assert_eq!(m[1], (ModSection::Implicit, "Grenade Skills have +1 Cooldown Use"));
     assert!(m.contains(&(ModSection::Crafted, "15% increased Attack Speed")));
     assert_eq!(m.len(), 7);
@@ -186,7 +186,7 @@ fn shield_with_granted_skill() {
     let it = item("rare_shield");
     assert_eq!((it.base_name.as_str(), it.rune_sockets, it.level_req), ("Fortress Tower Shield", 1, Some(70)));
     let m = mods(&it);
-    assert_eq!(m[..2], [(ModSection::Rune, "+30% to Lightning Resistance"), (ModSection::Implicit, "Grants Skill: Raise Shield")]);
+    assert_eq!(m[..2], [(ModSection::Rune, "+18% to Lightning Resistance"), (ModSection::Implicit, "Grants Skill: Raise Shield")]);
     assert_eq!(m.len(), 6);
     assert!(m[2..].iter().all(|(s, _)| *s == ModSection::Explicit));
 }
