@@ -462,7 +462,11 @@ name = "pob2-ggpk"
 version = "0.1.0"
 dependencies = [
  "oozextract",
+ "pob2-calc",
  "pob2-data",
+ "pob2-model",
+ "pob2-mods",
+ "pob2-tree",
  "serde",
  "serde_json",
 ]

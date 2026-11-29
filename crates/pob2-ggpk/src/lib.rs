@@ -12,4 +12,5 @@ pub mod slice1;
 pub mod slice3;
 pub mod slice4;
 pub mod slice5;
+pub mod smoke_calc;
 pub mod templates;

@@ -17,6 +17,7 @@ use pob2_ggpk::slice1::{decode_slice1, diff_slice1_against_pack, Slice1Tables};
 use pob2_ggpk::slice3::{decode_slice3, Slice3Tables};
 use pob2_ggpk::slice4::{decode_slice4, Slice4Tables};
 use pob2_ggpk::slice5::{decode_slice5, Slice5Tables};
+use pob2_ggpk::smoke_calc::{format_smoke_report, run_smoke_calc};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -26,9 +27,12 @@ use std::time::Instant;
 #[derive(Debug, Default)]
 struct CliArgs {
     verify_pack: bool,
+    smoke_calc: bool,
     poe2_path: PathBuf,
     schema_path: PathBuf,
     pack_path: PathBuf,
+    build_path: PathBuf,
+    rules_dir: Option<PathBuf>,
     uniques_overlay: Option<PathBuf>,
     pack_out: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
@@ -49,9 +53,12 @@ struct ExtendedReport {
 fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> {
     let mut a = CliArgs {
         verify_pack: false,
+        smoke_calc: false,
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
         schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
+        build_path: PathBuf::from("fixtures/moonlaif.char.json"),
+        rules_dir: None,
         uniques_overlay: None,
         pack_out: None,
         gem_map_out: None,
@@ -62,9 +69,16 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "verify-pack" => a.verify_pack = true,
+            "smoke-calc" => a.smoke_calc = true,
             "--poe2" => a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into(),
             "--schema" => a.schema_path = it.next().ok_or("--schema requires a path")?.into(),
-            "--pack" | "--ref" => a.pack_path = it.next().ok_or("--ref requires a path")?.into(),
+            "--pack" | "--ref" | "--ref-pack" => {
+                a.pack_path = it.next().ok_or("--ref-pack requires a path")?.into()
+            }
+            "--build" => a.build_path = it.next().ok_or("--build requires a path")?.into(),
+            "--rules-dir" => {
+                a.rules_dir = Some(it.next().ok_or("--rules-dir requires a path")?.into())
+            }
             "--uniques-overlay" => {
                 a.uniques_overlay = Some(it.next().ok_or("--uniques-overlay requires a path")?.into())
             }
@@ -180,6 +194,22 @@ fn run_csd_passive_parity(
 // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10, CAP-01#12.1, CAP-01#12.2
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
+    if args.smoke_calc {
+        let rep = run_smoke_calc(
+            &args.poe2_path,
+            &args.schema_path,
+            &args.build_path,
+            &args.pack_path,
+            args.rules_dir.as_deref(),
+            args.uniques_overlay.as_deref(),
+        )?;
+        print!("{}", format_smoke_report(&rep));
+        if let Some(p) = &args.report_out {
+            fs::write(p, serde_json::to_string_pretty(&rep)? + "\n")?;
+            println!("  wrote smoke-calc report -> {}", p.display());
+        }
+        return Ok(());
+    }
     if args.verify_pack {
         let built = build_pack_from_client(
             &args.poe2_path,
@@ -212,7 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rep.timing.verify_s
         );
         println!(
-            "  Tree 0_5: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} stat_lines={}/{}",
+            "  Tree 0_5: nodes={}/{} (built={}) edges={}/{} anoints={}/{} jewel_slots={}/{} (exact={}) classes={}/{} stat_lines={}/{}",
             rep.tree_nodes_overlap,
             rep.tree_nodes_ref,
             rep.tree_nodes_built,
@@ -222,6 +252,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rep.tree_anoint_recipes_ref,
             rep.tree_jewel_slots_built,
             rep.tree_jewel_slots_ref,
+            rep.tree_jewel_slots_exact,
+            rep.tree_classes_built,
+            rep.tree_classes_ref,
             rep.tree_node_stats_exact_lines,
             rep.tree_node_stats_ref_lines
         );
@@ -576,6 +609,27 @@ mod tests {
         assert_eq!(a.pack_out, Some(PathBuf::from("out.pack")));
         assert_eq!(a.gem_map_out, Some(PathBuf::from("map.json")));
         assert!(a.audit_schema);
+
+        let b = parse_cli(
+            [
+                "smoke-calc",
+                "--poe2",
+                "D:/PoE2",
+                "--build",
+                "fixtures/moonlaif.char.json",
+                "--ref-pack",
+                "packs/poe2-0_5.pack",
+                "--rules-dir",
+                "packs",
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .expect("parse smoke-calc");
+        assert!(b.smoke_calc);
+        assert_eq!(b.build_path, PathBuf::from("fixtures/moonlaif.char.json"));
+        assert_eq!(b.pack_path, PathBuf::from("packs/poe2-0_5.pack"));
+        assert_eq!(b.rules_dir, Some(PathBuf::from("packs")));
         assert!(parse_cli(["--nope".to_string()]).is_err());
     }
 }

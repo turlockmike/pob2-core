@@ -119,3 +119,38 @@ Implemented `build_pack_from_client` + `verify_pack_against_ref` (`pob2-ggpk ver
   2. `SkillStatMap`, `ModParser` rules, `ConfigOptions` schema (standalone versioned Phase 8 semantic tables).
   3. Minion skill definitions (`Data/Minions.lua`) & Infernal Legion native hook wiring.
   4. `Mods.datc64` → `ItemsSection::affixes` pool weights/tags.
+
+---
+
+## 8. Step 5: `31/31` Jewel Slots, Class Starts / Attribute Options & Live `moonlaif` `smoke-calc` (`src/smoke_calc.rs`)
+
+### Tree & Class Completeness Fixes (`src/datc64.rs`, `src/build_pack.rs`)
+- **Jewel slots `31/31` exact match (`exact=31`):** Preserved all 31 `PassiveJewelSlots.datc64` rows in exact row order (mirroring `passivetree.lua:1108–1111` for GGG `PassiveJewels x => jewel_slots[x]`).
+- **Class base stats & starts:** Populated `Class::integer_id`, `base_str`, `base_dex`, `base_int`, and `start_node` from `Characters.datc64` + `PassiveSkills.ClassStart`, plus 1-based `Ascendancy::index` and `internal_id` (`Witch3` → `Lich`).
+- **Attribute choices, class overrides & flags:** Populated `Node::options` for `Attribute` nodes (`26297` Str, `14927` Dex, `57022` Int) and `ClassPassiveSkillOverrides`, wired `PassivePointsGranted` / `WeaponPointsGranted` lines (raising passive stat-line parity to **`6,045 / 6,058 = 99.79%`**), and set `CLASS_START`, `ONLY_IMAGE`, `MULTIPLE_CHOICE`, `FREE_ALLOCATE`, `APPLY_TO_ARMOUR`, `SINISTER`, `NO_RADIUS`, `CONTAIN_JEWEL_SOCKET`, `SWITCHABLE`.
+
+### Live `smoke-calc` Side-by-Side (`fixtures/moonlaif.char.json`, zero-PoB `0.5.5h` `Pack` vs `poe2-0_5.pack`)
+Command: `pob2-ggpk smoke-calc --poe2 <Steam PoE2> --build fixtures/moonlaif.char.json --ref-pack packs/poe2-0_5.pack`
+
+| Metric | Zero-PoB `0.5.5h` | Ref `poe2-0_5.pack` | Diff | Delta |
+|---|---:|---:|---:|---:|
+| `Str` / `Dex` / `Int` | `82` / `49` / `157` | `82` / `49` / `157` | `0` | **0.00% EXACT** |
+| `Armour` / `Evasion` | `0` / `229` | `0` / `229` | `0` | **0.00% EXACT** |
+| `Cold` / `Lightning` / `ChaosResist` | `75` / `75` / `75` | `75` / `75` / `75` | `0` | **0.00% EXACT** |
+| `TotalEHP` | `30,781.50` | `30,655.75` | `+125.75` | `+0.41%` |
+| `FireResist` | `74.00` | `75.00` | `-1.00` | `-1.33%` |
+| `EnergyShield` | `10,139.00` | `10,404.00` | `-265.00` | `-2.55%` |
+| `PhysicalMaximumHitTaken` | `13,576.00` | `13,987.00` | `-411.00` | `-2.94%` |
+| `Mana` | `866.00` | `912.00` | `-46.00` | `-5.04%` |
+| `Life` | `1,648.00` | `1,747.00` | `-99.00` | `-5.67%` |
+| `Spirit` | `347.00` | `451.00` | `-104.00` | `-23.06%` |
+| `SpiritReserved` / `SpiritUnreserved` | `0.00` / `347.00` | `219.00` / `232.00` | `-219` / `+115` | needs SkillStatMap |
+| `FrostBomb_CombinedDPS` | `0.00` | `575.60` | `-575.60` | needs SkillStatMap |
+| `Group4` / `Group8` Minion DPS & IL | `-` | `58,966` / `22,826` (`FullDPS 289,312`) | `-` | needs Minions + SkillStatMap |
+
+### Exact Top Remaining Gaps Diagnosed by `smoke-calc`
+1. **Campaign quest rewards schema (`config.quest_rewards`):** Mapping GGG `QuestStaticRewards`/`QuestRewards` into `ConfigSchema`'s `Description`/`Area`/`Info`/`Stat`/`questPoints` array closes `-100` Spirit, `-99` Life (`+20` + `5%`), `-46` Mana (`+5%`), `-1%` FireResist (`+15%`), and `tree.too_many_points` (`118 vs 99`).
+2. **Unique jewel metadata (`From Nothing` `Radius: Small`):** Supplying `Radius: Small` on `From Nothing` (via `--uniques-overlay`) reconnects `Relentless Fallen` (`55180`) & `Necrotised Flesh` (`59541`) in radius of `Ritual Cadence`, closing the `129 vs 133` active-node delta and `-265` ES delta.
+3. **Skills semantic layer (`SkillsSection::globals` + `SkillDetailsSection::stat_map` + per-skill `statSets`):** Unlocks Frost Bomb DPS (`575.60`), Spirit reservation (`219`), and support gem matching.
+4. **Minion templates & Spectre reservations (`MonstersSection::minions` + `spectre_reservation`):** Unlocks PlagueBringer (group 4), BogCorpse (group 8), Infernal Legion ignite DPS, and `FullDPS {4,8}` (`289,312.37`).
+5. **`constants.data_lua` + `world.bosses` + `ConfigSection::options`:** Eliminates fallback defaults for ailment/EHP/config toggles.

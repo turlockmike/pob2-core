@@ -76,6 +76,9 @@ pub struct VerifyPackReport {
     pub tree_anoint_recipes_ref: usize,
     pub tree_jewel_slots_built: usize,
     pub tree_jewel_slots_ref: usize,
+    pub tree_jewel_slots_exact: usize,
+    pub tree_classes_built: usize,
+    pub tree_classes_ref: usize,
     pub tree_node_stats_exact_lines: usize,
     pub tree_node_stats_ref_lines: usize,
     pub bases_built: usize,
@@ -412,6 +415,78 @@ fn assemble_pack_contents(
         .map(|&n| calc_orbit_angles(n))
         .collect();
 
+    // Helper: render a PassiveSkillRow's stat lines via `.csd`
+    let render_ps_stats = |pr: &PassiveSkillRow| -> Vec<String> {
+        let mut smap: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+        for (si, &srow) in pr.stats.iter().enumerate() {
+            if srow < stats_tbl.row_count {
+                let sid = stats_tbl.get_str(srow, "Id");
+                let val = i64::from(pr.stat_values.get(si).copied().unwrap_or(0));
+                smap.insert(sid, (val, val));
+            }
+        }
+        let mut lines = csd_passive.describe_stats(&smap);
+        if let Some(sg_row) = pr.granted_skill {
+            if let Some(sg) = gem_rows.get(sg_row) {
+                if let Some(brow) = sg.base_item_type {
+                    if let Some(bit) = base_rows.get(brow) {
+                        let gname = strip_ggg_markup(&bit.name);
+                        if !gname.is_empty() {
+                            lines.push(format!("Grants Skill: {gname}"));
+                        }
+                    }
+                }
+            }
+        }
+        if pr.passive_points_granted > 0 {
+            lines.push(format!("Grants {} Passive Skill Point", pr.passive_points_granted));
+        }
+        if pr.weapon_points_granted > 0 {
+            lines.push(format!(
+                "{} Passive Skill Points become Weapon Set Skill Points",
+                pr.weapon_points_granted
+            ));
+        }
+        lines
+    };
+
+    // Base attribute choice options (`passivetree.lua:626-664`: 26297 Str, 14927 Dex, 57022 Int)
+    let base_attr_defs: Vec<(u32, String, Vec<String>)> = [26297u32, 14927u32, 57022u32]
+        .into_iter()
+        .filter_map(|att_id| {
+            let pr = ps_by_hash.get(&att_id)?;
+            let nm = strip_ggg_markup(&pr.name);
+            if nm.is_empty() || nm.contains("UNUSED") || nm.contains("DNT") {
+                return None;
+            }
+            Some((att_id, nm, render_ps_stats(pr)))
+        })
+        .collect();
+
+    // Class passive skill overrides (`ClassPassiveSkillOverrides`) keyed by original node hash
+    let mut class_overrides_by_orig: HashMap<u32, Vec<(String, u32)>> = HashMap::new();
+    for ov in &s5.class_passive_overrides {
+        let owner = strip_ggg_markup(&ov.owner_id);
+        if !owner.is_empty() && ov.original_node_hash != 0 && ov.switched_node_hash != 0 {
+            class_overrides_by_orig
+                .entry(u32::from(ov.original_node_hash))
+                .or_default()
+                .push((owner, u32::from(ov.switched_node_hash)));
+        }
+    }
+
+    // Character row -> display name
+    let char_names: Vec<String> = (0..chars_tbl.row_count)
+        .map(|r| strip_ggg_markup(&chars_tbl.get_str(r, "Name")))
+        .collect();
+    let is_ignored_name = |s: &str| {
+        s.is_empty()
+            || s.contains("DNT")
+            || s.contains("UNUSED")
+            || s.contains("ComingSoon")
+            || s.contains("Coming Soon")
+    };
+
     let mut nodes: Vec<Node> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
     let mut edge_set: BTreeSet<(u32, u32, i32)> = BTreeSet::new();
@@ -420,6 +495,7 @@ fn assemble_pack_contents(
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
     let mut kept_hashes: BTreeSet<u32> = BTreeSet::new();
+    let mut class_start_by_name: BTreeMap<String, u32> = BTreeMap::new();
 
     for g in &psg.groups {
         let gx = f64::from(g.x);
@@ -430,7 +506,7 @@ fn assemble_pack_contents(
             let Some(pr) = ps_by_hash.get(&pn.id) else {
                 continue;
             };
-            let clean_name = strip_ggg_markup(&pr.name);
+            let mut clean_name = strip_ggg_markup(&pr.name);
             // Filter disabled ascendancy nodes & DNT-UNUSED placeholders (mirrors PoB2 passivetree.lua)
             if clean_name.starts_with("DNT-UNUSED") || clean_name.starts_with("[DNT") {
                 continue;
@@ -441,8 +517,16 @@ fn assemble_pack_contents(
                     continue;
                 }
             }
-            if asc_row.is_some() && clean_name.is_empty() {
+            if asc_row.is_some() && clean_name.is_empty() && !pr.ascendancy_start {
                 continue;
+            }
+            let asc_name_opt = asc_row.map(|a| strip_ggg_markup(&a.name));
+            if pr.ascendancy_start {
+                if let Some(an) = &asc_name_opt {
+                    if !an.is_empty() {
+                        clean_name = an.clone();
+                    }
+                }
             }
 
             kept_hashes.insert(pn.id);
@@ -463,28 +547,18 @@ fn assemble_pack_contents(
             max_x = max_x.max(nx);
             max_y = max_y.max(ny);
 
-            let mut smap: BTreeMap<String, (i64, i64)> = BTreeMap::new();
-            for (si, &srow) in pr.stats.iter().enumerate() {
-                if srow < stats_tbl.row_count {
-                    let sid = stats_tbl.get_str(srow, "Id");
-                    let val = i64::from(pr.stat_values.get(si).copied().unwrap_or(0));
-                    smap.insert(sid, (val, val));
-                }
-            }
-            let mut stat_lines = csd_passive.describe_stats(&smap);
-            if let Some(sg_row) = pr.granted_skill {
-                if let Some(sg) = gem_rows.get(sg_row) {
-                    if let Some(brow) = sg.base_item_type {
-                        if let Some(bit) = base_rows.get(brow) {
-                            let gname = strip_ggg_markup(&bit.name);
-                            if !gname.is_empty() {
-                                stat_lines.push(format!("Grants Skill: {gname}"));
-                            }
-                        }
+            let stat_lines = render_ps_stats(pr);
+            let stat_syms: Vec<Sym> = stat_lines.iter().map(|s| i.intern(s)).collect();
+
+            let mut classes_start: Vec<Sym> = Vec::new();
+            for &cr in &pr.class_start {
+                if let Some(cname) = char_names.get(cr) {
+                    if !is_ignored_name(cname) {
+                        classes_start.push(i.intern(cname));
+                        class_start_by_name.entry(cname.clone()).or_insert(pn.id);
                     }
                 }
             }
-            let stat_syms: Vec<Sym> = stat_lines.iter().map(|s| i.intern(s)).collect();
 
             let mut flags = 0u32;
             if pr.notable {
@@ -502,14 +576,76 @@ fn assemble_pack_contents(
             if pr.ascendancy_start {
                 flags |= node_flags::ASCENDANCY_START;
             }
-            let kind = if pr.keystone {
+            if !classes_start.is_empty() {
+                flags |= node_flags::CLASS_START;
+            }
+            if pr.is_only_image {
+                flags |= node_flags::ONLY_IMAGE;
+            }
+            if pr.multiple_choice {
+                flags |= node_flags::MULTIPLE_CHOICE;
+            }
+            if pr.multiple_choice_option {
+                flags |= node_flags::MULTIPLE_CHOICE_OPTION;
+            }
+            if pr.free_allocate {
+                flags |= node_flags::FREE_ALLOCATE;
+            }
+            if pr.apply_to_armour {
+                flags |= node_flags::APPLY_TO_ARMOUR;
+            }
+            if asc_row.is_some() && pr.jewel_socket {
+                flags |= node_flags::CONTAIN_JEWEL_SOCKET;
+            }
+            let mut extra_map = Map::new();
+            if pr.jewel_socket && pr.anoint_only {
+                flags |= node_flags::SINISTER | node_flags::NO_RADIUS;
+                extra_map.insert("aliasPassiveSocket".into(), json!(pr.id));
+            }
+
+            let mut options: Vec<NodeOption> = Vec::new();
+            if pr.attribute {
+                for (att_id, att_name, att_stats) in &base_attr_defs {
+                    options.push(NodeOption {
+                        id: *att_id,
+                        class_name: None,
+                        name: i.intern(att_name),
+                        icon: None,
+                        stats: att_stats.iter().map(|s| i.intern(s)).collect(),
+                        extra: Value::Null,
+                    });
+                }
+            }
+            if let Some(ovs) = class_overrides_by_orig.get(&pn.id) {
+                flags |= node_flags::SWITCHABLE;
+                for (owner, sw_hash) in ovs {
+                    if let Some(sw_pr) = ps_by_hash.get(sw_hash) {
+                        let sw_name = strip_ggg_markup(&sw_pr.name);
+                        let sw_stats = render_ps_stats(sw_pr);
+                        options.push(NodeOption {
+                            id: *sw_hash,
+                            class_name: Some(i.intern(owner)),
+                            name: i.intern(&sw_name),
+                            icon: None,
+                            stats: sw_stats.iter().map(|s| i.intern(s)).collect(),
+                            extra: Value::Null,
+                        });
+                    }
+                }
+            }
+
+            let kind = if !classes_start.is_empty() {
+                NodeKind::ClassStart
+            } else if pr.ascendancy_start {
+                NodeKind::AscendancyStart
+            } else if pr.is_only_image {
+                NodeKind::OnlyImage
+            } else if pr.keystone {
                 NodeKind::Keystone
             } else if pr.notable {
                 NodeKind::Notable
             } else if pr.jewel_socket {
                 NodeKind::JewelSocket
-            } else if pr.ascendancy_start {
-                NodeKind::AscendancyStart
             } else if pr.attribute {
                 NodeKind::Attribute
             } else {
@@ -529,6 +665,11 @@ fn assemble_pack_contents(
                 let (a, b) = if pn.id <= c.id { (pn.id, c.id) } else { (c.id, pn.id) };
                 edge_set.insert((a, b, c.radius));
             }
+            let extra = if extra_map.is_empty() {
+                Value::Null
+            } else {
+                Value::from_json(&J::Object(extra_map), &mut i)
+            };
 
             nodes.push(Node {
                 hash: pn.id,
@@ -536,7 +677,7 @@ fn assemble_pack_contents(
                 kind,
                 flags,
                 stats: stat_syms,
-                ascendancy: asc_row.map(|a| i.intern(&strip_ggg_markup(&a.name))),
+                ascendancy: asc_name_opt.as_deref().map(|s| i.intern(s)),
                 group: Some(g.index),
                 orbit: pn.radius,
                 orbit_index: pn.position,
@@ -546,11 +687,11 @@ fn assemble_pack_contents(
                 icon: None,
                 string_id: Some(i.intern(&pr.id)),
                 recipe,
-                classes_start: Vec::new(),
-                options: Vec::new(),
+                classes_start,
+                options,
                 connections,
                 flavour_text: Vec::new(),
-                extra: Value::Null,
+                extra,
             });
         }
         if !g_node_ids.is_empty() {
@@ -580,11 +721,12 @@ fn assemble_pack_contents(
         })
         .collect();
 
+    // Preserve exact `PassiveJewelSlots.datc64` row order (matches `passivetree.lua:1108-1111`
+    // and GGG `PassiveJewels` x => `jewel_slots[x]` index mapping — all 31/31 slots).
     let jewel_slots: Vec<u32> = s5
         .jewel_slots
         .iter()
         .map(|js| u32::from(js.passive_hash))
-        .filter(|h| kept_hashes.contains(h))
         .collect();
 
     let radii: Vec<JewelRadius> = s5
@@ -598,38 +740,54 @@ fn assemble_pack_contents(
         })
         .collect();
 
-    // Classes & active ascendancies from `Characters` + `Ascendancy`
+    // Classes & active ascendancies from `psg.root_passives` -> `PassiveSkills.ClassStart` ->
+    // `Characters` (`IntegerId`, `BaseStrength`/`BaseDexterity`/`BaseIntelligence`) + `Ascendancy`
     let asc_tbl = &tables["Ascendancy"];
+    let mut ordered_char_rows: Vec<usize> = Vec::new();
+    let mut seen_char_rows: BTreeSet<usize> = BTreeSet::new();
+    for &root_hash in &psg.root_passives {
+        if let Some(pr) = ps_by_hash.get(&(root_hash as u32)) {
+            for &cr in &pr.class_start {
+                if cr < chars_tbl.row_count && seen_char_rows.insert(cr) {
+                    ordered_char_rows.push(cr);
+                }
+            }
+        }
+    }
     let mut classes: Vec<Class> = Vec::new();
-    for r in 0..chars_tbl.row_count {
-        let cname = strip_ggg_markup(&chars_tbl.get_str(r, "Name"));
-        if cname.is_empty() {
+    for r in ordered_char_rows {
+        let cname = &char_names[r];
+        if is_ignored_name(cname) {
             continue;
         }
         let mut class_ascs = Vec::new();
         for (ar, arow) in asc_rows.iter().enumerate() {
-            if arow.disabled {
+            let aname = strip_ggg_markup(&arow.name);
+            if arow.disabled || is_ignored_name(&aname) {
                 continue;
             }
             if asc_tbl.get_key(ar, "Class") == Some(r) {
+                let asc_idx = (class_ascs.len() + 1) as u32;
+                let name_sym = i.intern(&aname);
                 class_ascs.push(Ascendancy {
-                    index: arow.index.max(0) as u32,
-                    id: i.intern(&arow.id),
-                    name: i.intern(&strip_ggg_markup(&arow.name)),
+                    index: asc_idx,
+                    id: name_sym,
+                    name: name_sym,
                     internal_id: Some(i.intern(&arow.id)),
                     extra: Value::Null,
                 });
             }
         }
+        let class_idx = classes.len() as u32;
         classes.push(Class {
-            index: r as u32,
-            name: i.intern(&cname),
-            integer_id: r as u32,
-            base_str: 0.0,
-            base_dex: 0.0,
-            base_int: 0.0,
+            index: class_idx,
+            name: i.intern(cname),
+            integer_id: chars_tbl.get_i32(r, "IntegerId").max(0) as u32,
+            base_str: f64::from(chars_tbl.get_i32(r, "BaseStrength")),
+            base_dex: f64::from(chars_tbl.get_i32(r, "BaseDexterity")),
+            base_int: f64::from(chars_tbl.get_i32(r, "BaseIntelligence")),
             ascendancies: class_ascs,
-            start_node: None,
+            start_node: class_start_by_name.get(cname).copied(),
             extra: Value::Null,
         });
     }
@@ -1284,6 +1442,13 @@ pub fn verify_pack_against_ref(
     let b_anoints = bt.nodes.iter().filter(|n| !n.recipe.is_empty()).count();
     let r_anoints = rt.nodes.iter().filter(|n| !n.recipe.is_empty()).count();
 
+    let tree_jewel_slots_exact = bt
+        .jewel_slots
+        .iter()
+        .zip(rt.jewel_slots.iter())
+        .filter(|(a, b)| a == b)
+        .count();
+
     let b_bases: BTreeSet<&str> = built.items().bases.iter().map(|b| built.str(b.name)).collect();
     let r_bases: BTreeSet<&str> = refp.items().bases.iter().map(|b| refp.str(b.name)).collect();
     let bases_overlap = r_bases.intersection(&b_bases).count();
@@ -1355,6 +1520,9 @@ pub fn verify_pack_against_ref(
         tree_anoint_recipes_ref: r_anoints,
         tree_jewel_slots_built: bt.jewel_slots.len(),
         tree_jewel_slots_ref: rt.jewel_slots.len(),
+        tree_jewel_slots_exact,
+        tree_classes_built: bt.classes.len(),
+        tree_classes_ref: rt.classes.len(),
         tree_node_stats_exact_lines: stat_exact,
         tree_node_stats_ref_lines: stat_ref_total,
         bases_built: built.items().bases.len(),
