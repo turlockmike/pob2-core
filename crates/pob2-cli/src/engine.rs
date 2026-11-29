@@ -668,6 +668,8 @@ impl Engine {
                 caps.methods.push((*m).to_owned());
             }
         }
+        caps.export_formats = Some(vec!["xml".to_owned(), "code".to_owned(), "build".to_owned()]);
+        caps.load_formats = Some(vec!["xml".to_owned(), "code".to_owned(), "json".to_owned(), "build".to_owned()]);
         caps
     }
 

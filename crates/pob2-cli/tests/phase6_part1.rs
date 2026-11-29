@@ -389,10 +389,11 @@ fn subscribe_snapshot_changed_and_cancel_over_websocket() {
     let n = recv(&mut a);
     assert_eq!((n["params"]["cause"].as_str(), n["params"]["session"].as_str(), n["params"]["revision"].as_u64()), (Some("session_apply"), Some(sid.as_str()), Some(1)), "{n}");
 
-    // `cancel`: a slow request (a fresh Full DPS base snapshot) is cancelled while it runs; the
-    // cancel answers first, the request answers `cancelled`; an unknown id is `ok: false`.
-    b.send_text(&json!({ "id": 50, "method": "whatif", "params": { "remove": [ALLOC], "preset": "uber" } }).to_string()).unwrap();
-    std::thread::sleep(Duration::from_millis(50));
+    // `cancel`: a heavy full-tree `nodepower` Power Report sweep on 1 worker thread is cancelled
+    // while it runs (takes >500ms even on fast 16-core CPUs, aborts in milliseconds on cancel);
+    // the cancel answers first, the request answers `cancelled`; an unknown id is `ok: false`.
+    b.send_text(&json!({ "id": 50, "method": "nodepower", "params": { "stat": "FullDPS", "path": true, "preset": "uber", "threads": 1 } }).to_string()).unwrap();
+    std::thread::sleep(Duration::from_millis(25));
     b.send_text(&json!({ "id": 51, "method": "cancel", "params": { "id": 50 } }).to_string()).unwrap();
     let c = recv(&mut b);
     assert_eq!((c["id"].as_u64(), c["result"]["ok"].as_bool()), (Some(51), Some(true)), "{c}");

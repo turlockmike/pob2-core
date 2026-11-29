@@ -60,6 +60,8 @@ export interface Capabilities extends ResultBase {
   platform: { os: string; arch: string; target?: string };
   transport: string;
   limits?: { max_request_bytes?: number; max_batch?: number };
+  export_formats?: string[];
+  load_formats?: string[];
 }
 
 export interface PingResult extends ResultBase { pong: boolean; version: string; boot_ms: number; workers: number }

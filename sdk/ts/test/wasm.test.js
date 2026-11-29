@@ -12,7 +12,7 @@ import readline from 'node:readline';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { Pob2Client, Pob2Error } from '../src/index.js';
+import { Pob2Client, Pob2Error, compareSummaries } from '../src/index.js';
 import { createWasmEngine } from '../src/wasm.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -150,6 +150,10 @@ test('WASM transport validation, capabilities handshake, batching and error hand
     assert.equal(client.hasFeature(feature), true, `missing feature ${feature}`);
   }
   assert.equal(client.hasFeature('subscribe'), false);
+  assert.deepEqual(caps.export_formats, ['xml', 'code', 'build']);
+  assert.deepEqual(caps.load_formats, ['xml', 'code', 'json', 'build']);
+  assert.deepEqual(client.exportFormats(), ['xml', 'code', 'build']);
+  assert.deepEqual(client.loadFormats(), ['xml', 'code', 'json', 'build']);
 
   await assert.rejects(
     () => client.subscribe('b1'),
@@ -185,13 +189,17 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
   try {
     await native.ready;
 
-    // 1. capabilities: verify identical pack_hash, protocol, schemas, tree_versions.
+    // 1. capabilities: verify identical pack_hash, protocol, schemas, tree_versions, formats.
     const wasmCaps = await client.connect();
     const nativeCaps = await native.call('capabilities', {});
     assert.equal(wasmCaps.pack_hash, nativeCaps.pack_hash);
     assert.equal(wasmCaps.protocol, nativeCaps.protocol);
     assert.deepEqual(wasmCaps.schemas, nativeCaps.schemas);
     assert.deepEqual(wasmCaps.tree_versions, nativeCaps.tree_versions);
+    assert.deepEqual(wasmCaps.export_formats, ['xml', 'code', 'build']);
+    assert.deepEqual(wasmCaps.load_formats, ['xml', 'code', 'json', 'build']);
+    assert.deepEqual(wasmCaps.export_formats, nativeCaps.export_formats);
+    assert.deepEqual(wasmCaps.load_formats, nativeCaps.load_formats);
 
     // 2. load moonlaif
     const wasmLoad = await client.load({ json: moonlaifJson });
@@ -286,9 +294,44 @@ test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON
     assertByteIdentical('search(nodes)', await client.search('Life', { limit: 10, build: 'b1' }), await native.call('search', { query: 'Life', limit: 10, build: 'b1' }));
     assertByteIdentical('search(gems)', await client.search('Fire', { in: 'gems', limit: 10 }), await native.call('search', { query: 'Fire', in: 'gems', limit: 10 }));
 
-    // 12. export (XML and share code)
+    // 12. export (XML, share code, and GGG .build) + real end-to-end round-trip & compareSummaries()
     assertByteIdentical('export(xml)', await client.exportBuild({ format: 'xml' }), await native.call('export', { format: 'xml' }));
     assertByteIdentical('export(code)', await client.exportBuild({ format: 'code' }), await native.call('export', { format: 'code' }));
+    const wasmBuildExp = await client.exportBuild({ format: 'build' });
+    const nativeBuildExp = await native.call('export', { format: 'build' });
+    assertByteIdentical('export(build)', wasmBuildExp, nativeBuildExp);
+
+    // SDK roundTrip() against real WASM engine on a PoB2 XML build (XML and share code must match leaf-for-leaf).
+    const xmlLoaded = await client.load({ xml: (await client.exportBuild({ format: 'xml', build: 'b1' })).xml, name: 'moonlaif_xml' });
+    const rtXml = await client.roundTrip({ format: 'xml', build: xmlLoaded.build_id });
+    assert.equal(rtXml.ok, true, `xml roundTrip diffs: ${JSON.stringify(rtXml.comparison.rows.filter((r) => !r.match))}`);
+    assert.equal(rtXml.member, 'xml');
+    const rtCode = await client.roundTrip({ format: 'code', build: xmlLoaded.build_id });
+    assert.equal(rtCode.ok, true, `code roundTrip diffs: ${JSON.stringify(rtCode.comparison.rows.filter((r) => !r.match))}`);
+    assert.equal(rtCode.member, 'code');
+    await client.drop(xmlLoaded.build_id);
+
+    // End-to-end `.build` export -> `load({ build })` round-trip on real Rust (both WASM & native).
+    const gggBuildFixture = fs.readFileSync(path.join(ROOT, 'fixtures/ggg-build/moon_blaster.poe-ninja.build'), 'utf8');
+    const wasmBuildLoaded = await client.load({ build: gggBuildFixture, name: 'moon_blaster' });
+    const nativeBuildLoaded = await native.call('load', { build: gggBuildFixture, name: 'moon_blaster' });
+    assert.equal(wasmBuildLoaded.source, 'build');
+    assert.equal(nativeBuildLoaded.source, 'build');
+    const rtBuild = await client.roundTrip({ format: 'build', build: wasmBuildLoaded.build_id });
+    assert.equal(rtBuild.member, 'build');
+    assert.equal(rtBuild.loaded.source, 'build');
+    assert.equal(rtBuild.ok, true, `.build fixed-point diffs: ${JSON.stringify(rtBuild.comparison.rows.filter((r) => !r.match))}`);
+
+    const nativeBuildExp2 = await native.call('export', { build: nativeBuildLoaded.build_id, format: 'build' });
+    const nativeBuildReload = await native.call('load', { build: nativeBuildExp2.build, name: 'moon_blaster_rt' });
+    const nativeBuildOrigSum = await native.call('summary', { build: nativeBuildLoaded.build_id });
+    const nativeBuildRtSum = await native.call('summary', { build: nativeBuildReload.build_id });
+    const nativeCmp = compareSummaries(nativeBuildOrigSum, nativeBuildRtSum);
+    assert.equal(nativeCmp.ok, true, `native .build compareSummaries diffs: ${JSON.stringify(nativeCmp.rows.filter((r) => !r.match))}`);
+    const crossCmp = compareSummaries(rtBuild.reimported, nativeBuildRtSum);
+    assert.equal(crossCmp.ok, true, `WASM vs native .build compareSummaries diffs: ${JSON.stringify(crossCmp.rows.filter((r) => !r.match))}`);
+    assertByteIdentical('roundTrip(build) player', rtBuild.reimported.player, nativeBuildRtSum.player);
+    assertByteIdentical('roundTrip(build) fullDPS', rtBuild.reimported.fullDPS, nativeBuildRtSum.fullDPS);
   } finally {
     await native.close();
     wasm.dispose();

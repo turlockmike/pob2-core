@@ -134,12 +134,16 @@ fn breakdown_and_fulldps_names_match_index_dts() {
         assert!(fdps.contains(k), "FullDpsRow lacks {k}");
     }
     assert!(dts.contains("export type FullDpsGroups = number[] | 'all' | 'none';"));
+    let ef = dts_decl(&dts, "export type ExportFormat =", ";");
+    for k in ["'xml'", "'code'", "'build'"] {
+        assert!(ef.contains(k), "ExportFormat lacks {k}");
+    }
     let export = dts_decl(&dts, "export interface ExportParams", "}");
-    for k in ["format?: 'xml' | 'code'", "build?:", "session?:", "revision?:"] {
+    for k in ["format?: ExportFormat", "build?:", "session?:", "revision?:"] {
         assert!(export.contains(k), "ExportParams lacks {k}");
     }
     let er = dts_decl(&dts, "export interface ExportResult", "}");
-    for k in ["format?: 'xml' | 'code'", "xml?: string", "code?: string"] {
+    for k in ["format?: ExportFormat", "xml?: string", "code?: string", "build?: string"] {
         assert!(er.contains(k), "ExportResult lacks {k}");
     }
 }

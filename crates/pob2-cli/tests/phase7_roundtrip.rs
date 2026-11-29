@@ -297,3 +297,36 @@ fn moonlaif_xml_and_share_code_round_trip_bit_identical() {
         assert_bit_identical(&format!("moonlaif:g{group}:xml->code"), &s_xml1, &s_code2);
     }
 }
+
+#[test]
+// @spec CAP-02#5, CAP-02#6.3, CAP-02#7, CAP-11#5.2, CAP-11#7.2
+fn capabilities_advertise_formats_and_ggg_build_rpc_round_trip() {
+    let e = make_engine();
+    let caps = e.call("capabilities", json!({})).unwrap();
+    assert_eq!(caps["export_formats"], json!(["xml", "code", "build"]));
+    assert_eq!(caps["load_formats"], json!(["xml", "code", "json", "build"]));
+
+    // Load a real GGG .build fixture via `load({ build })`, export it back to `format: "build"`,
+    // reload via `load({ build })`, and assert bit-identical summary outputs on the fixed point.
+    let build_text = std::fs::read_to_string(repo().join("fixtures/ggg-build/moon_blaster.poe-ninja.build")).unwrap();
+    let loaded = e.call("load", json!({ "build": build_text, "name": "moon_blaster" })).unwrap();
+    let b1 = loaded["build_id"].as_str().unwrap().to_owned();
+    assert_eq!(loaded["source"], "build");
+    assert_eq!(loaded["class"], "Mercenary");
+    let s1 = e.call("summary", json!({ "build": b1, "fulldps": "all" })).unwrap();
+
+    let exp = e.call("export", json!({ "build": b1, "format": "build" })).unwrap();
+    assert_eq!(exp["format"], "build");
+    let exp_build = exp["build"].as_str().expect("export.build string");
+    assert!(exp_build.contains("\"passives\""), "exported .build must contain passives");
+
+    let reloaded = e.call("load", json!({ "build": exp_build, "name": "moon_blaster_rt" })).unwrap();
+    let b2 = reloaded["build_id"].as_str().unwrap().to_owned();
+    assert_eq!(reloaded["source"], "build");
+    assert_eq!(reloaded["class"], loaded["class"]);
+    assert_eq!(reloaded["ascendancy"], loaded["ascendancy"]);
+    assert_eq!(reloaded["allocatedNodes"], loaded["allocatedNodes"]);
+    let s2 = e.call("summary", json!({ "build": b2, "fulldps": "all" })).unwrap();
+    assert_eq!(s1["player"], s2["player"], "ggg_build:build->build player summary mismatch");
+    assert_eq!(s1["fullDPS"], s2["fullDPS"], "ggg_build:build->build fullDPS mismatch");
+}

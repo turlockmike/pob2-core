@@ -86,7 +86,7 @@ jobs:
           cargo build --release --locked -p pob2-cli --bin pob2
           ./target/release/pob2 --version
       - name: Node SDK tests (pack-free set; wasm.test.js requires packs/)
-        run: node --test sdk/ts/test/client.test.js sdk/ts/test/m2full.test.js sdk/ts/test/m3.test.js
+        run: node --test sdk/ts/test/client.test.js sdk/ts/test/m2full.test.js sdk/ts/test/m3.test.js sdk/ts/test/m4.test.js
       - name: Node UI tests
         run: node --test ui/test/*.test.js
       - name: UI static checks
