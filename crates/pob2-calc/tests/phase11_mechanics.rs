@@ -668,14 +668,17 @@ const STEADFAST_II: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSteadfast
 const SKELETAL_REAVER: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSkeletalReaver", "SummonSkeletalReaversPlayer", "Skeletal Reaver");
 const THRILL_II: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemThrillOfTheKillSupportTwo", "SupportThrillOfTheKillPlayerTwo", "Thrill of the Kill II");
 
+// @spec CAP-08#6.3
 fn minion_out(e: &Phase2Evaluation, k: &str) -> f64 {
     e.minion.as_ref().and_then(|m| m.output.get(k)).unwrap_or_else(|| panic!("minion output {k}"))
 }
 
+// @spec CAP-02#5, CAP-12#4
 fn druid(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Druid", groups, &[(TALISMAN, "Weapon 1")], DRUID, ov)
 }
 
+// @spec CAP-02#5, CAP-12#4
 fn sorc(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Sorceress", groups, &[], INT, ov)
 }

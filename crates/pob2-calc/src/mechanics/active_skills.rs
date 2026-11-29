@@ -86,6 +86,7 @@ pub const SKILL_TYPE_ATTACK: f64 = 1.0;
 /// PoB2 `SkillType.SkillGrantedBySupport` (Data/Global.lua; pinned by a phase11 test).
 pub const SKILL_TYPE_GRANTED_BY_SUPPORT: f64 = 115.0;
 
+// @spec CAP-06#6.5
 /// `SkillType` tag matching any of `types` (keeps a stat off minion skills that share it).
 fn player_skill_types(types: &[f64]) -> Tag {
     let mut list = pob2_mods::LitTable::new();

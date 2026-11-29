@@ -61,6 +61,7 @@ fn parent_condition(var: &str) -> Tag {
     Tag::new(TagKind::ActorCondition).with("actor", "parent").with("var", var)
 }
 
+// @spec CAP-06#6.5
 fn enemy(var: &str) -> Tag {
     Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var)
 }
