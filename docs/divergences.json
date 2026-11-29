@@ -1,0 +1,22 @@
+{
+  "schema": "pob2-divergences/1",
+  "spec": "docs/specs/CAP-12-oracle-parity-and-benchmarks.md §8",
+  "entries": [
+    {
+      "id": "oracle_bug.runic_ward_multihit",
+      "kind": "oracle_bug",
+      "scope": { "corpus": ["*"], "metrics": ["player.*EHP*", "player.*NumberOfHits*", "player.*MaximumHitTaken*"], "applies_when": "player.Ward > 0 and Ward is not bypassed" },
+      "justification": "PoB2 numberOfHitsToDie zeroes Ward for the accelerated multi-hit passes (DamageIn.cycles > 1), the PoE1 'Ward breaks on hit' rule. PoE2 0.5 Runic Ward sits below the last point of Life and never breaks on hit, so it stays a damage-absorbing pool in every pass.",
+      "evidence": {
+        "fork": "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua numberOfHitsToDie: `if DamageIn.cycles > 1 then ward = 0`",
+        "rust": "crates/pob2-calc/src/ehp.rs number_of_hits_to_die (zeroing removed)",
+        "rust_test": "crates/pob2-calc/src/ehp.rs tests::runic_ward_persists_through_accelerated_multi_hit_passes",
+        "analysis": "docs/POE2-BEYOND-POB-AUDIT.md §5 item 4"
+      },
+      "allowed": "skip (Rust is right; compare only builds with Ward = 0 against the oracle)",
+      "parity_impact": "none on the Phase 0..6 gating corpus and adversarial fixtures (no build has Ward > 0); continuous 5%/s Runic Ward regen is Phase 10",
+      "introduced_in": "phase8-single-pack",
+      "review_by": "next pack refresh"
+    }
+  ]
+}
