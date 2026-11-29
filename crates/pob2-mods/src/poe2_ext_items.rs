@@ -554,8 +554,98 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 /// the item layer strips before parsing).
 // @spec CAP-03#6.2, CAP-03#7
 fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
-    let _ = (t, n);
-    None
+    let a = nv(n, 0);
+    let d = nv(n, 1);
+    let e = nv(n, 2);
+    Some(match t {
+        "a random skill that requires glory generates {num}% of its maximum glory when your marks activate" => vec![b("GloryOnMarkActivatePercent", a)],
+        "allies in your presence share charges with you" => vec![f("AlliesShareChargesWithYou")],
+        "curse zones erupt after {num}% increased delay" => vec![inc("CurseDelay", a)],
+        "damage of enemies hitting you is unlucky if your runic ward has been damaged recently" => vec![c(f("EnemyHitDamageUnlucky"), "WardDamagedRecently")],
+        "damage of enemies hitting you is unlucky if" => vec![f("EnemyHitDamageUnluckyConditional")],
+        "your runic ward has been damaged recently" => vec![f("Condition:WardDamagedRecently")],
+        "plants have a {num}% chance to immediately overgrow when they enter your presence for the first time" => vec![b("PlantOvergrowOnPresenceChance", a)],
+        "recover {num}% of maximum mana when you collect a remnant" => vec![b("ManaOnRemnantCollectPercent", a)],
+        "storm skills have {num} to limit" => vec![b("StormSkillLimit", a)],
+        "{num}% chance to gain an additional random charge when you gain a charge" => vec![b("AdditionalRandomChargeOnGainChance", a)],
+        "companions in your presence gain {num}% of damage as extra damage of a random element" => vec![b("CompanionDamageGainAsRandomElement", a)],
+        "companions in your presence gain {num} rage on hit" => vec![b("CompanionRageOnHit", a)],
+        "companions in your presence have {num}% to all elemental resistances" => vec![b("CompanionElementalResist", a)],
+        "critical hit chance is lucky against parried enemies" => vec![c(f("CritChanceLucky"), "EnemyParried")],
+        "deflected no hits recently" => vec![f("Condition:NotDeflectedRecently")],
+        "prevent {num}% of damage from deflected hits if you've deflected no hits recently" => {
+            vec![c(b("DeflectEffect", a), "NotDeflectedRecently")]
+        }
+        "prevent {num}% of damage from deflected hits if you've" => vec![b("DeflectEffectConditional", a)],
+        "enemies which are on full life cannot evade your hits" => vec![c(f("CannotBeEvaded"), "EnemyFullLife")],
+        "enemies you critically hit get {num}% increased life regeneration rate for {num} seconds" => {
+            vec![b("EnemyLifeRegenOnCrit", a), b("EnemyLifeRegenOnCritDuration", d)]
+        }
+        "energy shield recharge starts after spending a total of {num} mana, no more than once every {num} seconds" => {
+            vec![b("EnergyShieldRechargeAfterManaSpent", a), b("EnergyShieldRechargeAfterManaSpentCooldown", d)]
+        }
+        "energy shield recharge starts after spending a total of" => vec![f("EnergyShieldRechargeOnManaSpent")],
+        "{num} mana, no more than once every {num} seconds" => vec![b("EnergyShieldRechargeAfterManaSpent", a), b("EnergyShieldRechargeAfterManaSpentCooldown", d)],
+        "every {num} seconds, gain guard equal to {num}% of maximum runic ward for {num} seconds" => {
+            vec![b("GuardFromWardInterval", a), b("GuardFromWardPercent", d), b("GuardFromWardDuration", e)]
+        }
+        "gain armour equal to {num}% of life lost from hits in the past {num} seconds" => vec![b("ArmourFromRecentLifeLossPercent", a), b("ArmourFromRecentLifeLossWindow", d)],
+        "gain guard equal to {num}% of maximum life for {num} seconds on taking savage hit" => vec![b("GuardOnSavageHitLifePercent", a), b("GuardOnSavageHitDuration", d)],
+        "gain maximum energy shield equal to {num}% of total strength requirements of equipped armour items" => {
+            vec![b("EnergyShieldFromArmourStrRequirementPercent", a)]
+        }
+        "gain maximum energy shield equal to {num}% of total" => vec![b("EnergyShieldFromArmourStrRequirementPercent", a)],
+        "strength requirements of equipped armour items" => vec![f("Condition:CountsArmourStrRequirements")],
+        "gain maximum runic ward equal to {num}% of this weapon's maximum damage" => vec![b("WardFromWeaponMaxDamagePercent", a)],
+        "if you would gain a frenzy charge, allies in your presence gain that charge instead" => vec![f("FrenzyChargesGrantedToAllies")],
+        "if you would gain a power charge, allies in your presence gain that charge instead" => vec![f("PowerChargesGrantedToAllies")],
+        "if you would gain an endurance charge, allies in your presence gain that charge instead" => vec![f("EnduranceChargesGrantedToAllies")],
+        "minions in your presence have onslaught while you are on low runic ward" => vec![c(f("MinionOnslaught"), "LowWard")],
+        "on hitting an enemy, gains maximum added cold damage equal to the enemy's power for {num} seconds, up to a total of {num}" => {
+            vec![b("PowerToAddedColdDuration", a), b("PowerToAddedColdMax", d)]
+        }
+        "one of your persistent minions revives when an offering expires" => vec![f("PersistentMinionReviveOnOfferingExpire")],
+        "recover {num}% of maximum runic ward when one of your reviving minions is killed" => vec![b("WardOnRevivingMinionDeathPercent", a)],
+        "remove a damaging ailment when you use a command skill" => vec![f("RemoveDamagingAilmentOnCommand")],
+        "rolls only the minimum or maximum damage value for physical damage" => vec![f("PhysicalDamageRollsExtremesOnly")],
+        "gain {num}% of damage as extra damage of a random element per rune socketed in equipped items" => {
+            vec![per(b("DamageGainAsRandomElement", a), "SocketedRune")]
+        }
+        "gain {num}% of damage as extra damage of a random element per" => vec![b("DamageGainAsRandomElementPerSocketable", a)],
+        "rune socketed in equipped items" => vec![f("Condition:CountsSocketedRunes")],
+        "thorns damage is lucky against targets with fully broken armour" => vec![c(f("ThornsDamageLucky"), "EnemyArmourFullyBroken")],
+        "when you stop sprinting, gain guard equal to {num}% of maximum life per second spent sprinting, up to a maximum of {num}%, for {num} seconds" => {
+            vec![b("GuardAfterSprintLifePercentPerSecond", a), b("GuardAfterSprintMaxPercent", d), b("GuardAfterSprintDuration", e)]
+        }
+        "you recoup {num}% of damage taken by your offerings as life" => vec![b("OfferingDamageRecoupedAsLife", a)],
+        "your energy shield recharge starts when your minions are reformed" => vec![f("EnergyShieldRechargeOnMinionReform")],
+        "{num}% chance for charms you use to not consume charges" => vec![b("CharmChargeNotConsumedChance", a)],
+        "{num}% chance that when volatility on you explodes, you regain an equivalent amount of volatility" => vec![b("VolatilityRegainOnExplodeChance", a)],
+        "{num}% increased armour if you haven't dodge rolled recently" => vec![c(inc("Armour", a), "NotDodgeRolledRecently")],
+        "{num}% more runic ward regeneration rate per {num}% of maximum runic ward lost from hits recently, up to {num}% more" => {
+            vec![per(more("WardRegen", a), "WardLostFromHitsRecentPercent").tag(Tag::new(TagKind::Multiplier).with("div", d).with("limit", e))]
+        }
+        "{num}% of damage blocked is recouped as mana" => vec![b("BlockedDamageRecoupedAsMana", a)],
+        "{num}% increased damage taken from projectile hits" => vec![inc("DamageTaken", a).with_flags(ModFlags::PROJECTILE | ModFlags::HIT)],
+        "{num}% to all maximum elemental resistances while on full runic ward" => vec![c(b("ElementalResistMax", a), "FullWard")],
+        "companions deal {num}% more damage for each different type of dead companion you have" => vec![per(more("CompanionDamage", a), "DeadCompanionTypes")],
+        "companions gain onslaught for {num} seconds on hitting your marked targets" => vec![b("CompanionOnslaughtOnMarkedHitDuration", a)],
+        "gain onslaught for {num} seconds when your marks activate" => vec![b("OnslaughtOnMarkActivateDuration", a)],
+        "gain {num} druidic prowess when you heavy stun a rare or unique enemy" => vec![b("DruidicProwessOnHeavyStunRare", a)],
+        "gain {num} endurance charge on reaching low life, only once every {num} seconds" => vec![b("EnduranceChargeOnLowLife", a), b("EnduranceChargeOnLowLifeCooldown", d)],
+        "gain {num}% of damage as extra physical damage per ten percent missing mana" => vec![per(b("DamageGainAsPhysical", a), "MissingManaTenPercent")],
+        "projectiles have {num}% chance to fork" => vec![b("ForkChance", a).with_flags(ModFlags::PROJECTILE)],
+        "regenerate {num}% of maximum life per second if you have used a command skill recently" => vec![c(b("LifeRegenPercent", a), "UsedCommandSkillRecently")],
+        "sacrifice {num}% of maximum life to gain that much guard when you dodge roll" => vec![b("LifeSacrificedForGuardOnDodgeRollPercent", a)],
+        "skills have {num}% chance to not remove charges but still count as consuming them" => vec![b("ChargeNotRemovedChance", a)],
+        "{num}% chance when you gain a charge to gain an additional charge" => vec![b("AdditionalChargeOnGainChance", a)],
+        "{num}% increased damage per each different companion in your presence" => vec![per(inc("Damage", a), "DistinctCompanionsInPresence")],
+        "{num}% increased mana cost efficiency if you haven't dodge rolled recently" => vec![c(inc("ManaCostEfficiency", a), "NotDodgeRolledRecently")],
+        "{num}% increased movement speed while sprinting per persistent minion" => vec![c(per(inc("MovementSpeed", a), "PersistentMinion"), "Sprinting")],
+        "{num}% of chaos damage from hits taken as damage of a random element" => vec![b("ChaosDamageTakenAsRandomElement", a)],
+        "{num}% to maximum block chance if you've blocked with a raised shield recently" => vec![c(b("BlockChanceMax", a), "BlockedWithRaisedShieldRecently")],
+        _ => return None,
+    })
 }
 
 // ----------------------------------------------------------------------------- base / affix rules

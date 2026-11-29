@@ -176,6 +176,7 @@ fn is_non_combat_line(line: &str) -> bool {
         || l == "catalysts can be applied to this item"
         || l.starts_with("when used in the synthesiser")
         || l.starts_with("bears the mark of ")
+        || l == "destroys all augment sockets on the item to create a jewel socket"
 }
 
 #[derive(Default)]
