@@ -23,7 +23,7 @@
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::{Diagnostic, Pack, Severity};
 use pob2_model::{Attribute, BuildDoc, ConfigValue, Item, ModLine, ModSection};
@@ -1333,6 +1333,13 @@ pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts
     }
     if let Some(a) = after_eval.as_deref() {
         res.red_flags = red_flags(a);
+        // Innate item-skill notices of a `replace_item` swap (CAP-06 §8): the group re-bound to the
+        // new item's skill or disabled, plus supports newly ineligible for the re-bound skill.
+        if edits.iter().any(|e| matches!(e, OverlayEdit::ReplaceItem { .. })) {
+            let seen: BTreeSet<(&str, &str)> = before_eval.diagnostics.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect();
+            let innate = |d: &&Diagnostic| d.code.starts_with("skill.innate_") || (d.code == "skill.support_ineligible" && !seen.contains(&(d.code.as_str(), d.message.as_str())));
+            res.diagnostics.extend(a.diagnostics.iter().filter(innate).cloned());
+        }
     }
 
     if opts.debug_verify && path != WhatifPath::Base {

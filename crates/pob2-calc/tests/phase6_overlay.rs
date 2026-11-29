@@ -531,3 +531,19 @@ fn red2_b3_b4_w4_and_bifurcate_crit_regressions() {
     assert!(bif.after["CritMultiplier"].unwrap() > bif.before["CritMultiplier"].unwrap(), "CritMultiplier increases on BifurcateCrit: {:?}", bif);
     assert!(bif.delta["CombinedDPS"].unwrap() > 0.0, "CombinedDPS increases on BifurcateCrit: {:?}", bif);
 }
+
+/// Phase 8 innate skills through `replace_item` overlays: another Rattling Sceptre keeps the
+/// Skeletal Warriors group (and its supports) bound to Weapon 1; a club disables it; both pass
+/// `debug_verify` (fast path == full recompute).
+// @spec CAP-09#4, CAP-06#8
+#[test]
+fn replace_item_keeps_innate_skill_supports() {
+    let snap = moonlaif_snap();
+    let innate = |r: &WhatifResult| r.diagnostics.iter().filter(|d| d.code.starts_with("skill.innate_")).map(|d| d.code.clone()).collect::<Vec<_>>();
+    let sceptre = "Rarity: NORMAL\nRattling Sceptre\nImplicits: 1\nGrants Skill: Level 18 Skeletal Warrior Minion";
+    let r = verified(snap, &[OverlayEdit::ReplaceItem { slot: "Weapon 1".into(), raw: sceptre.into() }], false);
+    assert!(innate(&r).is_empty(), "same innate skill: no rebind / unbind: {:?}", innate(&r));
+    let r = verified(snap, &[OverlayEdit::ReplaceItem { slot: "Weapon 1".into(), raw: "Rarity: NORMAL\nWooden Club".into() }], false);
+    assert_eq!(innate(&r), ["skill.innate_unbound"], "club: innate group disabled");
+    println!("innate: sceptre swap keeps group 1 bound; club swap -> skill.innate_unbound; 0 cache.reuse_mismatch");
+}
