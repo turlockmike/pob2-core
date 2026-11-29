@@ -18,11 +18,12 @@
 //! every mutation.
 
 use crate::calc::{self, CalcData};
+use crate::clock::Timer;
 use crate::phase6::ENGINE_SNAP_CAP;
 use crate::server::{id_key, CallCtx, Hub};
 use crate::sessions::{self, SessionRev, Sessions, SnapCache};
 use pob2_calc::{BuildOptions, FullDpsOptions, Phase2Options};
-use pob2_data::Pack;
+use pob2_data::{Diagnostic, Pack};
 use pob2_model::BuildDoc;
 use pob2_sdk::*;
 use pob2_tree::EffectiveTree;
@@ -31,7 +32,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+
+/// Tiny PoB2 XML fixture used by the in-memory `selftest` and unit tests.
+pub const MICRO_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Raise Zombie" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree></PathOfBuilding2>"#;
 
 /// Methods the Phase 0 server answers in addition to [`PHASE0_METHODS`] (v0 `shutdown`).
 pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
@@ -45,6 +50,15 @@ pub const SERVED_PHASE6_METHODS: [&str; 7] = PHASE6_METHODS;
 
 /// Phase 6 features this engine advertises: every [`PHASE6_FEATURES`] entry.
 pub const SERVED_PHASE6_FEATURES: [&str; 5] = PHASE6_FEATURES;
+
+/// Phase 6 methods served by the in-memory WASM engine (no WebSocket `subscribe`).
+pub const WASM_PHASE6_METHODS: [&str; 6] = ["whatif", "hover_delta", "nodepower", "heatmap", "upgrade", "search"];
+
+/// Phase 6 features advertised by the in-memory WASM engine (no WebSocket `subscribe`).
+pub const WASM_PHASE6_FEATURES: [&str; 4] = ["hover_delta", "heatmap", "nodepower", "upgrade"];
+
+/// Optional callback invoked by RPC `selftest` (native CLI installs its full in-process suite).
+pub type SelftestHook = Arc<dyn Fn(&Pack, Option<&str>, Option<&str>) -> Vec<SelftestCheck> + Send + Sync>;
 
 /// Upper bound of the worker threads one Full DPS evaluation uses.
 const MAX_FULL_DPS_THREADS: usize = 8;
@@ -118,18 +132,26 @@ pub struct EngineOptions {
     /// Discovery step that chose the pack.
     pub pack_step: Option<String>,
     /// Process start, for `boot_s` / `boot_ms`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub started: Instant,
     /// `ping.workers` / ready record `workers`.
     pub workers: u32,
     /// Directory of `parser-rules.json` / `config-rules.json`; `None` = search beside
-    /// `pack_path`, then `./packs`, then the executable's directory ([`calc::find_rules_dir`]).
+    /// `pack_path`, then `./packs`, then the executable's directory (`calc::find_rules_dir`).
     pub rules_dir: Option<PathBuf>,
 }
 
 impl Default for EngineOptions {
     // @spec CAP-11#7.1
     fn default() -> EngineOptions {
-        EngineOptions { pack_path: None, pack_step: None, started: Instant::now(), workers: 1, rules_dir: None }
+        EngineOptions {
+            pack_path: None,
+            pack_step: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            started: Instant::now(),
+            workers: 1,
+            rules_dir: None,
+        }
     }
 }
 
@@ -147,9 +169,13 @@ pub struct Engine {
     pub(crate) pack: Arc<Pack>,
     opts: EngineOptions,
     boot_ms: f64,
+    wasm_mode: bool,
+    preloaded_calc: Option<Arc<CalcData>>,
+    selftest_hook: Option<SelftestHook>,
     pub(crate) state: RwLock<State>,
     shutdown: (Mutex<bool>, Condvar),
     /// Rules directory chosen at boot (file existence checks only).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     rules_dir: Option<PathBuf>,
     /// `tree_layout` results by tree version (content-addressed, immutable).
     layouts: Mutex<BTreeMap<String, Arc<Value>>>,
@@ -167,11 +193,6 @@ fn req_id(req: &RpcRequest) -> Option<Value> {
     req.id.as_ref().and_then(|i| serde_json::to_value(i).ok())
 }
 
-// @spec CAP-11#7.1
-fn ms_since(t: Instant) -> f64 {
-    t.elapsed().as_secs_f64() * 1000.0
-}
-
 // @spec CAP-11#7.2
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
     serde_json::to_value(v).map_err(|e| ErrorObject::new(ErrorCode::Internal, format!("serialization failed: {e}")))
@@ -180,12 +201,21 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
 impl Engine {
     // @spec CAP-11#7.1
     pub fn new(pack: Arc<Pack>, opts: EngineOptions) -> Engine {
+        #[cfg(not(target_arch = "wasm32"))]
         let rules_dir = opts.rules_dir.clone().or_else(|| calc::find_rules_dir(opts.pack_path.as_deref().map(std::path::Path::new)));
-        let boot_ms = ms_since(opts.started);
+        #[cfg(target_arch = "wasm32")]
+        let rules_dir = opts.rules_dir.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let boot_ms = opts.started.elapsed().as_secs_f64() * 1000.0;
+        #[cfg(target_arch = "wasm32")]
+        let boot_ms = 0.0;
         Engine {
             pack,
             opts,
             boot_ms,
+            wasm_mode: false,
+            preloaded_calc: None,
+            selftest_hook: None,
             state: RwLock::new(State::default()),
             shutdown: (Mutex::new(false), Condvar::new()),
             rules_dir,
@@ -194,6 +224,47 @@ impl Engine {
             snap_lru: SnapCache::with_capacity(ENGINE_SNAP_CAP),
             snap_builds: AtomicU64::new(0),
         }
+    }
+
+    /// Initialize an in-memory WASM-mode [`Engine`] strictly from pack and rule bytes
+    /// (zero filesystem, zero threads, `wasm32`-safe; CAP-11 §5.4). Pass empty rule slices with a
+    /// schema 2 single-file pack to use its embedded rules.
+    // @spec CAP-11#5.4, CAP-01#6
+    pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Engine, ErrorObject> {
+        let pack = Pack::from_bytes(pack_bytes).map_err(|e| {
+            ErrorObject::new(ErrorCode::Pack, format!("{}: {}", e.code, e.message)).with_data(json!({
+                "diagnostic": Diagnostic::error(e.code, "CAP-01", "pack", e.message),
+            }))
+        })?;
+        let calc = CalcData::from_bytes(&pack, parser_rules, config_rules)?;
+        Ok(Engine {
+            pack: Arc::new(pack),
+            opts: EngineOptions::default(),
+            boot_ms: 0.0,
+            wasm_mode: true,
+            preloaded_calc: Some(Arc::new(calc)),
+            selftest_hook: None,
+            state: RwLock::new(State::default()),
+            shutdown: (Mutex::new(false), Condvar::new()),
+            rules_dir: None,
+            layouts: Mutex::new(BTreeMap::new()),
+            hub: Hub::default(),
+            snap_lru: SnapCache::with_capacity(ENGINE_SNAP_CAP),
+            snap_builds: AtomicU64::new(0),
+        })
+    }
+
+    /// Install a custom RPC `selftest` check provider (used by native `pob2-cli`).
+    // @spec CAP-11#11
+    pub fn with_selftest(mut self, hook: SelftestHook) -> Self {
+        self.selftest_hook = Some(hook);
+        self
+    }
+
+    /// `true` when constructed in pure in-memory WASM mode ([`Engine::from_bytes`]).
+    // @spec CAP-11#5.4
+    pub fn is_wasm_mode(&self) -> bool {
+        self.wasm_mode
     }
 
     /// Sweep worker threads (`--workers N`, reported by `ping.workers`).
@@ -209,23 +280,34 @@ impl Engine {
     }
 
     /// Calculation data (parser rules, game data, trees), loaded on first use and shared
-    /// process-wide: rules embedded in the pack first, else the JSON files beside it; `pack` error
-    /// with `pack.rules_missing` when neither exists.
+    /// process-wide: preloaded bytes first, else rules embedded in the pack, else the JSON files
+    /// beside it; `pack` error with `pack.rules_missing` when neither exists.
     // @spec CAP-11#7.1, CAP-11#10.3, CAP-11#9
     pub fn calc(&self) -> Result<Arc<CalcData>, ErrorObject> {
-        if self.pack.has_embedded_rules() {
-            return CalcData::shared(&self.pack, None);
+        if let Some(c) = &self.preloaded_calc {
+            return Ok(Arc::clone(c));
         }
-        let dir = self.rules_dir.as_deref().ok_or_else(|| {
-            let searched: Vec<String> = calc::rules_candidates(self.opts.pack_path.as_deref().map(std::path::Path::new)).iter().map(|p| p.display().to_string()).collect();
-            calc::rules_error(format!("{} not embedded in the pack and not found beside it (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
-        })?;
-        CalcData::shared(&self.pack, Some(dir))
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.pack.has_embedded_rules() {
+                return CalcData::shared(&self.pack, None);
+            }
+            let dir = self.rules_dir.as_deref().ok_or_else(|| {
+                let searched: Vec<String> = calc::rules_candidates(self.opts.pack_path.as_deref().map(std::path::Path::new)).iter().map(|p| p.display().to_string()).collect();
+                calc::rules_error(format!("{} not embedded in the pack and not found beside it (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
+            })?;
+            CalcData::shared(&self.pack, Some(dir))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            CalcData::from_bytes(&self.pack, &[], &[]).map(Arc::new)
+        }
     }
 
     /// Start loading the calculation data and the latest tree on a background thread so the first
     /// Phase 1 request does not pay for it; boot itself stays I/O-free.
     // @spec CAP-11#7.1, CAP-11#7.3
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn warm_up(self: &Arc<Self>) {
         let e = Arc::clone(self);
         let _ = std::thread::Builder::new().name("pob2-warm-up".into()).spawn(move || {
@@ -248,10 +330,14 @@ impl Engine {
     /// Ready record for a listener (CAP-11 §7.1).
     // @spec CAP-11#7.1
     pub fn ready_record(&self, transport: &str, endpoint: Option<String>, token: Option<String>, url: Option<String>) -> ReadyRecord {
+        #[cfg(not(target_arch = "wasm32"))]
+        let boot_s = self.opts.started.elapsed().as_secs_f64();
+        #[cfg(target_arch = "wasm32")]
+        let boot_s = 0.0;
         ReadyRecord {
             ready: true,
             workers: self.opts.workers,
-            boot_s: self.opts.started.elapsed().as_secs_f64(),
+            boot_s,
             version: Some(VERSION.to_owned()),
             pack_hash: Some(self.pack.pack_hash().to_owned()),
             endpoint,
@@ -400,21 +486,23 @@ impl Engine {
     /// [`Engine::handle_request`] on a request context (its token and notification queue).
     // @spec CAP-11#7.1, CAP-11#7.2
     pub fn handle_request_in(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> (Value, bool) {
-        let t0 = Instant::now();
+        let t0 = Timer::now();
         let result = self.dispatch(req, transport, ctx);
-        let ms = ms_since(t0);
+        let ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
         match result {
             Ok(v) => (serde_json::to_value(req.respond(v, ms)).unwrap_or(Value::Null), req.method == "shutdown"),
             Err(e) => (serde_json::to_value(req.fail(e)).unwrap_or(Value::Null), false),
         }
     }
 
-    /// Call `method` with `params` in-process (the transport-free API used by `pob2-parity`).
+    /// Call `method` with `params` in-process (the transport-free API used by `pob2-parity` and
+    /// `pob2-wasm` tests).
     // @spec CAP-11#4, CAP-11#7.2
     pub fn call(&self, method: &str, params: Value) -> Result<Value, ErrorObject> {
         let req = RpcRequest { jsonrpc: None, id: None, method: method.to_owned(), params };
         let ctx = CallCtx::detached();
-        let r = self.dispatch(&req, "in-process", &ctx);
+        let transport = if self.wasm_mode { "wasm" } else { "in-process" };
+        let r = self.dispatch(&req, transport, &ctx);
         self.publish(&ctx);
         r
     }
@@ -596,7 +684,10 @@ impl Engine {
             }
             "selftest" => {
                 let _: EmptyParams = req.params_as()?;
-                let checks = crate::selftest::in_process_checks(&self.pack, self.opts.pack_path.as_deref(), self.opts.pack_step.as_deref());
+                let checks = match &self.selftest_hook {
+                    Some(hook) if !self.wasm_mode => hook(&self.pack, self.opts.pack_path.as_deref(), self.opts.pack_step.as_deref()),
+                    _ => self.in_memory_selftest_checks(),
+                };
                 to_value(&SelftestResult::from_checks(checks, Some(self.pack.pack_hash().to_owned())))
             }
             "schema" => {
@@ -645,6 +736,9 @@ impl Engine {
                 to_value(&self.upgrade(&p, ctx, req_id(req).as_ref())?)
             }
             "subscribe" => {
+                if self.wasm_mode {
+                    return Err(ErrorObject::unsupported("subscribe", Some("subscribe")));
+                }
                 let p: SubscribeParams = req.params_as()?;
                 to_value(&self.subscribe(&p, ctx)?)
             }
@@ -682,19 +776,23 @@ impl Engine {
     /// `shutdown`.
     // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
-        let mut caps = CapabilitiesResult::phase2(&self.pack, transport);
-        for f in PHASE5_FEATURES.iter().chain(SERVED_PHASE6_FEATURES.iter()).chain(PHASE10_FEATURES.iter()) {
+        let t = if self.wasm_mode { "wasm" } else { transport };
+        let mut caps = CapabilitiesResult::phase2(&self.pack, t);
+        let p6_features: &[&str] = if self.wasm_mode { &WASM_PHASE6_FEATURES } else { &SERVED_PHASE6_FEATURES };
+        let p6_methods: &[&str] = if self.wasm_mode { &WASM_PHASE6_METHODS } else { &SERVED_PHASE6_METHODS };
+        let extra: &[&str] = if self.wasm_mode { &[] } else { &EXTRA_METHODS };
+        for f in PHASE5_FEATURES.iter().chain(p6_features.iter()).chain(PHASE10_FEATURES.iter()) {
             if !caps.features.iter().any(|x| x == f) {
                 caps.features.push((*f).to_owned());
             }
         }
         for m in PHASE5_METHODS
             .iter()
-            .chain(SERVED_PHASE6_METHODS.iter())
+            .chain(p6_methods.iter())
             .chain(PHASE9_METHODS.iter())
             .chain(REALISM_METHODS.iter())
             .chain(PHASE10_METHODS.iter())
-            .chain(EXTRA_METHODS.iter())
+            .chain(extra.iter())
         {
             if !caps.methods.iter().any(|x| x == m) {
                 caps.methods.push((*m).to_owned());
@@ -703,6 +801,21 @@ impl Engine {
         caps.export_formats = Some(vec!["xml".to_owned(), "code".to_owned(), "build".to_owned()]);
         caps.load_formats = Some(vec!["xml".to_owned(), "code".to_owned(), "json".to_owned(), "build".to_owned()]);
         caps
+    }
+
+    /// Pure in-memory `selftest` checks (pack hash verification + micro-XML import; no filesystem).
+    // @spec CAP-11#11, CAP-11#5.4
+    fn in_memory_selftest_checks(&self) -> Vec<SelftestCheck> {
+        let mut checks = Vec::new();
+        checks.push(match self.pack.verify() {
+            Ok(()) => SelftestCheck::new("pack: hash verified", true, Some(json!({ "pack_hash": self.pack.pack_hash(), "tree_versions": self.pack.header().tree_versions }))),
+            Err(e) => SelftestCheck::new("pack: hash verified", false, Some(json!({ "error": format!("{}: {}", e.code, e.message) }))),
+        });
+        checks.push(match pob2_model::import(MICRO_XML, Some(&self.pack), &Default::default()) {
+            Ok(doc) => SelftestCheck::new("import: micro XML", true, Some(json!({ "level": doc.character.level, "groups": doc.groups().len() }))),
+            Err(e) => SelftestCheck::new("import: micro XML", false, Some(json!({ "error": e.message }))),
+        });
+        checks
     }
 
     /// The build or edit-session revision a read method targets: `session` (+ `revision`,
@@ -1010,7 +1123,11 @@ impl Engine {
         let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
         let full = match selection {
             Some(selection) => {
-                let threads = (self.opts.workers.max(1) as usize).min(MAX_FULL_DPS_THREADS);
+                let threads = if self.wasm_mode || cfg!(target_arch = "wasm32") {
+                    1
+                } else {
+                    (self.opts.workers.max(1) as usize).min(MAX_FULL_DPS_THREADS)
+                };
                 Some(c.evaluate_full_dps(&self.pack, &b.doc, &FullDpsOptions { build: bopts.clone(), selection, threads })?)
             }
             None => None,
@@ -1073,9 +1190,9 @@ impl Engine {
     /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
     // @spec CAP-11#7.2
     pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
-        let t0 = Instant::now();
+        let t0 = Timer::now();
         let doc = pob2_model::import(text, Some(&self.pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
-        let load_ms = ms_since(t0);
+        let load_ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
         let name = name.filter(|n| !n.is_empty()).or_else(|| doc.character.name.clone());
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         st.next_build += 1;
@@ -1209,7 +1326,7 @@ mod tests {
         assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
         assert_eq!(e.call("tree_layout", json!({ "tree_version": "9_9" })).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(e.call("frobnicate", json!({})).unwrap_err().code, ErrorCode::NoMethod);
-        let info = e.call("load", json!({ "xml": crate::selftest::MICRO_XML, "name": "micro" })).unwrap();
+        let info = e.call("load", json!({ "xml": MICRO_XML, "name": "micro" })).unwrap();
         assert_eq!((info["build_id"].as_str(), info["snapshot_id"].as_str(), info["name"].as_str()), (Some("b1"), Some("s1"), Some("micro")));
         assert_eq!(e.call("info", json!({})).unwrap()["build_id"], "b1");
         assert_eq!(e.call("info", json!({ "build": "b9" })).unwrap_err().code, ErrorCode::NotFound);

@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn edits_mutate_a_cloned_build_doc() {
         let pack = Pack::open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack")).unwrap();
-        let base = pob2_model::import(crate::selftest::MICRO_XML, Some(&pack), &Default::default()).unwrap();
+        let base = pob2_model::import(crate::MICRO_XML, Some(&pack), &Default::default()).unwrap();
         let mut doc = base.clone();
         let edits = vec![
             Edit::SetFullDps { groups: FullDpsGroups::Keyword(FullDpsKeyword::All) },

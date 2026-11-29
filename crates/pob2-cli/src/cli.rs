@@ -1360,7 +1360,7 @@ fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject>
     let c = discover(args)?;
     let workers = args.workers.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1));
     let opts = EngineOptions { pack_path: Some(c.path.display().to_string()), pack_step: Some(c.step.to_owned()), started, workers, rules_dir: None };
-    Ok(Arc::new(Engine::new(Arc::new(c.pack), opts)))
+    Ok(Arc::new(Engine::new(Arc::new(c.pack), opts).with_selftest(Arc::new(crate::selftest::in_process_checks))))
 }
 
 // @spec CAP-11#12, CAP-11#13

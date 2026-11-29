@@ -6,6 +6,7 @@ members = [
     "crates/pob2-pack",
     "crates/pob2-model",
     "crates/pob2-sdk",
+    "crates/pob2-runtime",
     "crates/pob2-cli",
     "crates/pob2-parity",
     "crates/pob2-trace",
@@ -31,6 +32,7 @@ pob2-tree = { path = "crates/pob2-tree" }
 pob2-calc = { path = "crates/pob2-calc" }
 pob2-sdk = { path = "crates/pob2-sdk" }
 pob2-encyclopedia = { path = "crates/pob2-encyclopedia" }
+pob2-runtime = { path = "crates/pob2-runtime" }
 pob2-cli = { path = "crates/pob2-cli", default-features = false }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: exact f64 parsing of PoB literals (CAP-01 §9 numeric precision).

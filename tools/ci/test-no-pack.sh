@@ -5,8 +5,8 @@
 #
 # Pack-dependent tests fail loudly when packs/ is missing (CAP-12 parity must never silently
 # skip), so CI selects the pack-free set instead of running the whole workspace:
-#   * every crate's unit tests and binaries (--lib --bins), except the pob2-cli / pob2-wasm unit tests
-#     below that open the pack;
+#   * every crate's unit tests and binaries (--lib --bins), except the pob2-runtime / pob2-cli /
+#     pob2-wasm unit tests below that open the pack;
 #   * the integration test targets that use no pack (pob2-mods moddb, pob2-sdk parity_report
 #     and phase3_compat, pob2-cli encyclopedia) and the pob2-encyclopedia doctest.
 # Verified 2026-11-28 by moving packs/ aside: this set passes and every other test target

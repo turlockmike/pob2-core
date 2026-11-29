@@ -571,6 +571,9 @@ impl Engine {
     /// Sweep worker count: `threads`, else the server's `--workers`.
     // @spec CAP-09#8, CAP-11#7.3
     fn sweep_threads(&self, threads: Option<u32>) -> usize {
+        if self.is_wasm_mode() || cfg!(target_arch = "wasm32") {
+            return 1;
+        }
         threads.filter(|t| *t > 0).unwrap_or(self.workers().max(1)) as usize
     }
 
