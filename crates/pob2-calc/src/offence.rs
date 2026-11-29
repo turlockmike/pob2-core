@@ -1555,6 +1555,11 @@ fn seals(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 off.skill.skill_mod_db.add_mod(n);
             }
             off.new_mod(Mod::num("DPS", ModKind::More, max * penalty * 100.0), &name);
+            // TODO(Phase 10 / CAP-12 oracle_bug): PoB2 `CalcOffence.lua` compares seconds
+            // (`time_max`) with casts per second (`total_cast_speed * 1.1`); the PoE2-correct
+            // term is seconds per cast (`1 / (total_cast_speed * 1.1)`). Kept verbatim for
+            // oracle parity (no Phase 0..6 fixture sets UseMaxUnleash). Fixing it diverges from
+            // PoB2 and must land with an `oracle_bug` entry in docs/divergences.json.
             off.data.insert("hitTimeOverride".into(), f64::max(time_max, total_cast_speed * 1.1));
         } else {
             off.new_mod(Mod::num("DPS", ModKind::More, round(1.0 / cooldown / (total_cast_speed * 1.1) * penalty * 100.0, 2)), &name);
@@ -1565,6 +1570,7 @@ fn seals(off: &mut Off<'_, '_>, scfg: &OCfg) {
         let area = (penalty - 1.0) * 100.0;
         if max_unleash {
             off.new_mod(Mod::num("AreaOfEffect", ModKind::Inc, max * area), &name);
+            // TODO(Phase 10 / CAP-12 oracle_bug): same seconds-vs-casts/s unit mismatch as above.
             off.data.insert("hitTimeOverride".into(), f64::max(time_max, total_cast_speed * 1.1));
         } else {
             off.new_mod(Mod::num("AreaOfEffect", ModKind::Inc, round(1.0 / cooldown / total_cast_speed * area, 2)), &name);

@@ -49,12 +49,6 @@ pub fn roll_average(stacks: f64, max_stacks: f64) -> f64 {
     }
 }
 
-/// Shock magnitude for a hit (`50 × (damage / threshold)^0.4 × effectMod`).
-// @spec CAP-08#6.4
-pub fn shock_effect(damage: f64, threshold: f64, effect_mod: f64) -> f64 {
-    50.0 * libm::pow(damage / threshold, 0.4) * effect_mod
-}
-
 /// Chill magnitude for a hit (`ChillEffectMultiplier × damage / threshold × effectMod`).
 // @spec CAP-08#6.4
 pub fn chill_effect(multiplier: f64, damage: f64, threshold: f64, effect_mod: f64) -> f64 {
@@ -650,7 +644,6 @@ mod tests {
     fn roll_average_and_magnitudes() {
         assert_eq!(roll_average(0.5, 1.0), 50.0);
         assert!((roll_average(3.0, 1.0) - 75.0).abs() < 1e-12);
-        assert!((shock_effect(1000.0, 1000.0, 1.0) - 50.0).abs() < 1e-12);
         assert!((chill_effect(100.0, 500.0, 1000.0, 1.2) - 60.0).abs() < 1e-12);
         assert_eq!(ailment_keyword("Ignite"), KeywordFlags::IGNITE);
         assert_eq!(ailment_keyword("Chill"), KeywordFlags::NONE);
