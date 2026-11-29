@@ -56,10 +56,11 @@ fn arctic_howl(name: &str, v: f64) -> Vec<Mod> {
 
 /// Active-skill stats.
 pub const STATS: &[NativeStat] = &[
-    // High Velocity Rounds / Battershout 0.5.5: "N% more damage against Unique enemies".
+    // High Velocity Rounds / Battershout / Sandblast (CorpseBeetleExplode) 0.5.5:
+    // "N% more damage against Unique enemies".
     NativeStat {
         stat: "active_skill_damage_+%_final_vs_unique_enemies",
-        gems: &["High Velocity Rounds", "Battershout"],
+        gems: &["High Velocity Rounds", "Battershout", "Sandblast"],
         map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Unique"))],
     },
     // High Velocity Rounds / Frostbolt 0.5.5: "N% more Projectile Damage after Piercing an Enemy".

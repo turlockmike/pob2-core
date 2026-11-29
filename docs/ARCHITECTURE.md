@@ -85,7 +85,7 @@ flowchart TD
    - **Auto-Combo & Custom APL (`combo/`):** Infers Producer → Consumer skill graphs (exposure, curses, offerings, broken armour, clouds/detonators, Tempest Bell, Weapon Set swaps) and evaluates deterministic priority rotations with per-skill attribution (*direct DPS* vs. *enabled DPS*).
    - **Hit Geometry & Ailments (`geometry.rs`):** Explicit `TargetScenario` (`SingleBoss`, `BossPlusAdds`, `PackClear(N)`), `HitGeometry` (*Split*, *Chain*, *Fork*, *Multishot*, *Payload*, *Spell Cascade*, *Tempest Bell*), cumulative 8 s **Flammability**, **Light Stun** (`min 15%`, `ratioScale 58`, `+50%` melee/phys), poise escalation cycles, and Bleed `TimeToStripES`.
    - **Cadence & Resource Economy (`resources.rs`):** Crossbow reload + `300 ms` ammo-switch, cooldown charges, channel release stages, `TimeToOOM`, `SustainableDPS`, and `0.5.5` Remnants (Mana/Life/Kalguur).
-   - **4-Profile Survival Matrix (`survival.rs`):** Replaces single-scalar PoB1 `TotalEHP` with `RedFlashSlam`, `PackSwarm` (ES recharge interruption vs. uninterruptible `5%/s` Runic Ward), `SustainedDoT`, and `PinnacleBossCycle`.
+   - **4-Profile Survival Matrix (`survival/`):** Replaces single-scalar PoB1 `TotalEHP` with `RedFlashSlam`, `PackSwarm` (ES recharge interruption vs. uninterruptible `5%/s` Runic Ward), `SustainedDoT`, and `PinnacleBossCycle`.
    - **Optimizers (`optimize.rs`, `realism.rs`):** Deterministic 5-link support solver (respecting Lineage 1-per-character & Spirit/Mana) and K-point tree respec swapper, paired with the 5-Dimension Scorecard and Red-Flag constraint gates.
 
 ## 3. Architectural Invariants (`C1` / `C2` / `C3`)
@@ -135,7 +135,30 @@ pob2-core/
 │   ├── pob2-calc/
 │   │   ├── src/
 │   │   │   ├── phase1.rs, phase2.rs   # Pools/defence & single-skill offence orchestration
-│   │   │   ├── offence.rs, ailments.rs, defence.rs, ehp.rs, recovery.rs
+│   │   │   ├── offence/               # CAP-08 §6.3/§6.9 single-skill offence & DPS pipeline
+│   │   │   │   ├── mod.rs             # Top-level offence orchestration & re-exports
+│   │   │   │   ├── state.rs           # Pass, OffenceResult, Off state & query helpers
+│   │   │   │   ├── conversions.rs     # Battlemage, Spiritual Aid, Crown of Eyes, Far Shot, ...
+│   │   │   │   ├── damage.rs          # Damage conversion tables, base/added/gained & per-pass hits
+│   │   │   │   ├── crit_hit.rs        # Accuracy, hit chance, attack/cast speed, crit & stun
+│   │   │   │   ├── mitigation.rs      # Enemy armour/resist/pen, seals, totems, durations & cooldowns
+│   │   │   │   ├── speed_dps.rs       # Cooldowns, costs/s, repeats, projectiles, ammo & hooks
+│   │   │   │   ├── ailments.rs        # DoT, ailment DPS roll-up, culling & Combined DPS
+│   │   │   │   └── tests.rs           # Hit chance, mitigation, conversion & stun unit tests
+│   │   │   ├── ailments.rs, defence.rs, recovery.rs
+│   │   │   ├── ehp/                   # CAP-08 §6.5 defence estimations & EHP
+│   │   │   │   ├── mod.rs             # buildDefenceEstimations orchestration & EhpResult
+│   │   │   │   ├── pools.rs           # Life/ES/Mana/Ward/Guard/Aegis layers & pool reduction
+│   │   │   │   ├── mitigation.rs      # Armour DR, enemy damage/pen/crit & hit mitigation
+│   │   │   │   ├── recovery.rs        # Hits-to-die simulation, recoup, PvP scaling & degens
+│   │   │   │   ├── max_hit.rs         # Max hit per damage type & DoT EHP
+│   │   │   │   └── tests.rs           # Armour DR, pool drain & Runic Ward multi-hit unit tests
+│   │   │   ├── perform/               # CAP-08 §6.1–6.2 Phase 1 environment & player stages
+│   │   │   │   ├── mod.rs             # Phase 1 pipeline orchestration & re-exports
+│   │   │   │   ├── init.rs            # init_mod_db, init_env, Lua coercion & tag/source helpers
+│   │   │   │   ├── pools.rs           # Attributes, weapon/combat conditions & stat requirements
+│   │   │   │   ├── buffs.rs           # Keystones, flasks, charms, charges, curses, auras & rage
+│   │   │   │   └── enemy.rs           # EnemyModifier payloads & per-slot bonus effect scaling
 │   │   │   ├── skills/                # CAP-06 socket groups, active skills & support resolution
 │   │   │   │   ├── mod.rs             # SkillContext, SkillOptions, ResolvedSkills & re-exports
 │   │   │   │   ├── resolve.rs         # resolve_skills, resolve_skills_scoped & SkillScope pruning
@@ -144,16 +167,29 @@ pob2-core/
 │   │   │   │   ├── supports.rs        # Support eligibility, precedence & gem property mods
 │   │   │   │   ├── stat_map.rs        # Stat-map merging, crossbow ammo, costs & reservations
 │   │   │   │   └── weapon_sets.rs     # Weapon-set bindings (set1/set2) & weapon mod flags
-│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, item.rs, tree.rs
-│   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs, perform.rs
+│   │   │   ├── item/                  # CAP-05 item mod parsing, local math & runes/soul cores
+│   │   │   │   ├── mod.rs             # Item pipeline, public types & re-exports
+│   │   │   │   ├── parse.rs           # parse_item, ParsedItem::resolve & ItemEdit mutations
+│   │   │   │   ├── weapon.rs          # calcLocal consumption, weapon/armour/flask/charm resolution
+│   │   │   │   ├── runes.rs           # Rune/Soul Core stacking, augments & reverse-lookup inference
+│   │   │   │   └── tests.rs           # Local mods, scaling, rune inference & item edit tests
+│   │   │   ├── gem.rs, buffs.rs, reservation.rs, equipment.rs, tree.rs
+│   │   │   ├── minions.rs, infernal_legion.rs, fulldps.rs
 │   │   │   ├── hooks/                 # Modular 0.5.5 skill preDamageFunc hooks
 │   │   │   │   ├── mod.rs             # NATIVE_HOOKS registry (16/16 hooks)
 │   │   │   │   ├── channeling.rs      # Bonestorm, Detonating Arrow, Flameblast, Incinerate, Snipe, ...
 │   │   │   │   ├── explode.rs         # EnemyExplode, MinionInstability, DarkConsequences
 │   │   │   │   └── combat.rs          # Flicker Strike, Shield Charge, Temper Weapon
 │   │   │   ├── mechanics/             # Zero-trust 0.5.5 mechanics PoB2 leaves unmodelled
-│   │   │   │   ├── mod.rs
+│   │   │   │   ├── mod.rs             # Native PoE2 0.5.5 mechanics registry
 │   │   │   │   ├── chains_and_area.rs # ChainCountMax/ChainRemaining, AreaOfEffectRadius
+│   │   │   │   ├── conditions.rs      # PoE2 Condition:/Multiplier: aliases & config-derived scalers
+│   │   │   │   ├── poe2_stats.rs      # Layer-C math (recoup speed, bleed aggravation, slams, lucky crits)
+│   │   │   │   ├── infusions.rs       # Elemental Infusions (Fire/Cold/Lightning consumption bonuses)
+│   │   │   │   ├── banners_glory.rs   # Banner Aura gaps & 12 Glory skill requirements
+│   │   │   │   ├── parry_offerings.rs # Parry debuff & Bone/Pain/Soul Offering wiring
+│   │   │   │   ├── meta_energy.rs     # Meta gem maximum Energy & cast-time scaling
+│   │   │   │   ├── active_skills.rs   # Flagship 0.5.5 active-skill native stat mappings
 │   │   │   │   └── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
 │   │   │   ├── snapshot.rs, breakdown.rs
 │   │   │   ├── overlay/               # CAP-09 what-if overlays, 5-Dimension Scorecard & Red Flags
@@ -174,12 +210,24 @@ pob2-core/
 │   │   │   │   ├── apl.rs             # APL text DSL parser, formatter & rule compiler
 │   │   │   │   ├── timeline.rs        # Event-driven APL timeline walk & burst-window scanner
 │   │   │   │   └── tests.rs           # Combo cadence, APL round-trip & timeline unit tests
-│   │   │   └── geometry.rs, resources.rs, survival.rs, realism.rs, optimize.rs
+│   │   │   ├── survival/              # CAP-08 §6.11 PoE2-Native 4-Profile Survival Matrix
+│   │   │   │   ├── mod.rs             # Public survival API, SurvivalInputs & report types
+│   │   │   │   ├── math.rs            # Pool depletion, raw hit mitigation, max-hit & binomial quantile
+│   │   │   │   ├── profiles.rs        # RedFlashSlam, PackSwarm, SustainedDoT & PinnacleBossCycle
+│   │   │   │   └── tests.rs           # 4-profile survival, ES interruption & Runic Ward unit tests
+│   │   │   └── geometry.rs, resources.rs, realism.rs, optimize.rs
 │   │   └── tests/                     # Phase 1..11 integration, coverage, & innate-slot tests
 │   ├── pob2-encyclopedia/             # Offline PoE2 0.5.5 encyclopedia library & CLI
 │   ├── pob2-sdk/                      # Typed SDK requests/responses & JSON Schema generator
 │   ├── pob2-runtime/                  # Shared wasm32-safe RPC engine, calc, sessions, search, server & clock
 │   ├── pob2-cli/                      # `pob2` binary: CLI, transports (stdio/IPC/HTTP+WS), `pob2 ui`
+│   │   └── src/cli/                   # CAP-11 argument parsing & one-shot command dispatch
+│   │       ├── mod.rs                 # CLI entry point, JSON output envelope & re-exports
+│   │       ├── args.rs                # Usage string, DiagLevel, Args & parse_args
+│   │       ├── inspect.rs             # inspect, summary, realism, breakdown, config, export & whatif
+│   │       ├── sweeps.rs              # combo/optimize, search, nodepower, anoint/support/upgrade sweeps
+│   │       ├── io_cmd.rs              # encyclopedia, tree-layout, pack, schema, selftest, serve & ui
+│   │       └── tests.rs               # Argument parsing, diagnostics & params builder tests
 │   ├── pob2-wasm/                     # Thin `wasm32` C-ABI wrapper over `pob2-runtime`
 │   ├── pob2-pack/                     # Offline .pack compiler
 │   ├── pob2-ggpk/                     # Direct GGG .ggpk/Bundles2/.datc64/.psg/.csd extractor
