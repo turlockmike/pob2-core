@@ -6,8 +6,10 @@
 //! conversion table (Eldritch Battery is `EnergyShieldConvertToMana 100`), evade and deflect
 //! chances, and movement speed.
 
+use std::sync::OnceLock;
+
 use pob2_mods::round::{round, round0, trunc};
-use pob2_mods::{Mod, ModKind, QueryConfig};
+use pob2_mods::{Mod, ModKind, QueryConfig, ReadTrace, StatGroup};
 
 use crate::perform::{sourced, Env};
 use crate::stat_keys::{
@@ -119,14 +121,28 @@ pub fn action_speed_mod(env: &Env<'_>) -> f64 {
 /// and override; `max(round(…), 1)`; Chaos Inoculation forces Life = 1.
 // @spec CAP-08#6.2, CAP-08#6.9
 pub fn life_mana_spirit(env: &mut Env<'_>) {
-    let low = env.sum(ModKind::Base, &["LowLifePercentage"]);
-    let low_pool = env.game.misc("LowPoolThreshold");
-    env.out("LowLifePercentage", 100.0 * if low > 0.0 { low } else { low_pool });
-    let full = env.sum(ModKind::Base, &["FullLifePercentage"]);
-    env.out("FullLifePercentage", 100.0 * if full > 0.0 { full } else { 1.0 });
-    let ci = env.flag(&["ChaosInoculation"]);
-    env.out("ChaosInoculation", if ci { 1.0 } else { 0.0 });
+    life_mana_spirit_pools(env, [true, true, true]);
+}
+
+/// [`life_mana_spirit`] restricted to the pools marked `true` in `[Life, Mana, Spirit]`.
+// @spec CAP-08#6.2, CAP-08#6.9, CAP-09#6.2
+pub(crate) fn life_mana_spirit_pools(env: &mut Env<'_>, pools: [bool; 3]) {
+    let ci = if pools[0] {
+        let low = env.sum(ModKind::Base, &["LowLifePercentage"]);
+        let low_pool = env.game.misc("LowPoolThreshold");
+        env.out("LowLifePercentage", 100.0 * if low > 0.0 { low } else { low_pool });
+        let full = env.sum(ModKind::Base, &["FullLifePercentage"]);
+        env.out("FullLifePercentage", 100.0 * if full > 0.0 { full } else { 1.0 });
+        let ci = env.flag(&["ChaosInoculation"]);
+        env.out("ChaosInoculation", if ci { 1.0 } else { 0.0 });
+        ci
+    } else {
+        false
+    };
     for (pi, res) in POOLS.iter().enumerate() {
+        if !pools[pi] {
+            continue;
+        }
         let base = env.sum(ModKind::Base, &[res]);
         let extra = env.sum(ModKind::Base, &[POOL_EXTRA[pi]]);
         let total = env.sum(ModKind::Base, &[POOL_TOTAL[pi]]);
@@ -136,14 +152,16 @@ pub fn life_mana_spirit(env: &mut Env<'_>) {
         let ov = env.override_num(&[res]);
         env.out(POOL_HAS_OVERRIDE[pi], if ov.is_some() { 1.0 } else { 0.0 });
         let v = ov.unwrap_or_else(|| f64::max(round0((base * (1.0 - conv / 100.0) + extra) * (1.0 + inc / 100.0) * more + total), 1.0));
-        env.out(res, v);
+        env.out(*res, v);
     }
     if ci {
         env.out("Life", 1.0);
         env.player.set_condition("FullLife", true);
     }
-    let lowest = f64::min(env.output.num("Life"), env.output.num("Mana"));
-    env.out("LowestOfMaximumLifeAndMaximumMana", lowest);
+    if pools[0] && pools[1] {
+        let lowest = f64::min(env.output.num("Life"), env.output.num("Mana"));
+        env.out("LowestOfMaximumLifeAndMaximumMana", lowest);
+    }
 }
 
 /// `calcs.doActorLifeManaSpiritReservation`: `Extra<Pool>Reserved` percentages plus the skill
@@ -154,9 +172,47 @@ pub fn reservation(env: &mut Env<'_>) {
     crate::reservation::apply_reservation(env);
 }
 
+/// Pre-hashed stat group covering all resistance conversion keys (`RES_MAX_CONVERT_TO` + `RES_CONVERT_TO`).
+// @spec CAP-08#6.5, CAP-09#6.2
+fn res_conv_group() -> &'static StatGroup {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    GROUP.get_or_init(|| {
+        StatGroup::from_names(
+            RES_MAX_CONVERT_TO
+                .iter()
+                .flat_map(|r| r.iter().copied())
+                .chain(RES_CONVERT_TO.iter().flat_map(|r| r.iter().copied())),
+        )
+    })
+}
+
+/// Pre-hashed stat group covering all defence conversion / gain-as keys (`DEF_CONVERT_TO` + `DEF_GAIN_AS`).
+// @spec CAP-08#6.5, CAP-09#6.2
+fn def_conv_group() -> &'static StatGroup {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    GROUP.get_or_init(|| {
+        StatGroup::from_names(
+            DEF_CONVERT_TO
+                .iter()
+                .flat_map(|r| r.iter().copied())
+                .chain(DEF_GAIN_AS.iter().flat_map(|r| r.iter().copied())),
+        )
+    })
+}
+
+/// Pre-hashed stat group covering all 9 resist-to-defence flags (`RESIST_TO_DEFENCE_RULES`).
+// @spec CAP-08#6.5, CAP-09#6.2
+fn resist_to_def_group() -> &'static StatGroup {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    GROUP.get_or_init(|| StatGroup::from_names(RESIST_TO_DEFENCE_RULES.iter().map(|&(f, _, _)| f)))
+}
+
 /// Resistance conversion mods (`<From>MaxResConvertTo<To>`, `<From>ResConvertTo<To>`).
 // @spec CAP-08#6.5
 fn resist_conversions(env: &mut Env<'_>) {
+    if !ReadTrace::is_recording() && !env.player.has_any_in_group(res_conv_group()) {
+        return;
+    }
     let non_base_sum = |env: &Env<'_>, stat: &str| {
         let q = env.q();
         env.player.tabulate(Some(ModKind::Base), &q, &[stat]).iter().filter(|r| r.modifier.source_label.as_deref() != Some("Base")).filter_map(|r| r.value.as_f64()).sum::<f64>()
@@ -399,6 +455,14 @@ pub(crate) struct Resource {
 /// it to explain a defence pool.
 // @spec CAP-08#6.5, CAP-08#6.9
 pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bool) -> [Resource; 6] {
+    defence_resources_scoped(env, double_body, es_to_ward, true, None)
+}
+
+/// [`defence_resources`] that avoids reading `Mana`/`ManaTotal` when `compute_mana` is `false`
+/// and reuses pre-scanned per-slot raw armour values from [`defence_prelude_armour`] when given.
+// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
+fn defence_resources_scoped(env: &Env<'_>, double_body: bool, es_to_ward: bool, compute_mana: bool, raw_armour: Option<&[[f64; 4]; 6]>) -> [Resource; 6] {
+    const AR_SLOT_COL: [Option<usize>; 6] = [Some(2), Some(3), Some(1), None, None, Some(0)];
     let level = env.level;
     let mut res = [
         Resource { name: "Armour", mods: &["Armour", "ArmourAndEvasion", "Defences"], total: "ArmourTotal", inc_extra: None, defence: true, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
@@ -408,43 +472,85 @@ pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bo
         Resource { name: "Mana", mods: &["Mana"], total: "ManaTotal", inc_extra: None, defence: false, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
         Resource { name: "Ward", mods: &["Ward", "Defences"], total: "WardTotal", inc_extra: if es_to_ward { Some("EnergyShield") } else { None }, defence: true, base_per_slot: [0.0; 6], global_base: 0.0, total_base: 0.0, rates: [0.0; 6], total_conversion: 0.0 },
     ];
+    let check_conv = ReadTrace::is_recording() || env.player.has_any_in_group(def_conv_group());
     for (ri, r) in res.iter_mut().enumerate() {
-        let mut total_conv = 0.0;
-        let cannot_convert = env.flag(&[DEF_CANNOT_CONVERT[ri]]);
-        for (ti, &conv_key) in DEF_CONVERT_TO[ri].iter().enumerate() {
-            let rate = if cannot_convert { 0.0 } else { env.sum(ModKind::Base, &[conv_key]) };
-            r.rates[ti] = f64::min(rate, 100.0);
-            total_conv += r.rates[ti];
-        }
-        // PoB rescales with `ipairs` over a string-keyed table, which visits nothing: rates
-        // stay as they are and only the total is capped.
-        if total_conv > 100.0 {
-            total_conv = 100.0;
-        }
-        r.total_conversion = total_conv;
-        for (si, slot) in ARMOUR_SLOTS.iter().enumerate() {
-            let item = env.item(slot);
-            let mut v = item.filter(|s| s.item.armour_data.is_some()).map_or(0.0, |s| s.item.armour_value(r.name, level));
-            if r.name == "Ward" && *slot == "Body Armour" && double_body {
-                v *= 2.0;
+        if check_conv {
+            let mut total_conv = 0.0;
+            let cannot_convert = env.flag(&[DEF_CANNOT_CONVERT[ri]]);
+            for (ti, &conv_key) in DEF_CONVERT_TO[ri].iter().enumerate() {
+                let rate = if cannot_convert { 0.0 } else { env.sum(ModKind::Base, &[conv_key]) };
+                r.rates[ti] = f64::min(rate, 100.0);
+                total_conv += r.rates[ti];
             }
-            r.base_per_slot[si] = v;
+            // PoB rescales with `ipairs` over a string-keyed table, which visits nothing: rates
+            // stay as they are and only the total is capped.
+            if total_conv > 100.0 {
+                total_conv = 100.0;
+            }
+            r.total_conversion = total_conv;
         }
-        r.total_base = env.sum(ModKind::Base, &[r.total]);
+        if let Some(ar) = raw_armour {
+            if let Some(col) = AR_SLOT_COL[ri] {
+                for (si, slot) in ARMOUR_SLOTS.iter().enumerate() {
+                    let mut v = ar[si][col];
+                    if ri == 5 && *slot == "Body Armour" && double_body {
+                        v *= 2.0;
+                    }
+                    r.base_per_slot[si] = v;
+                }
+            }
+        } else {
+            for (si, slot) in ARMOUR_SLOTS.iter().enumerate() {
+                let item = env.item(slot);
+                let mut v = item.filter(|s| s.item.armour_data.is_some()).map_or(0.0, |s| s.item.armour_value(r.name, level));
+                if r.name == "Ward" && *slot == "Body Armour" && double_body {
+                    v *= 2.0;
+                }
+                r.base_per_slot[si] = v;
+            }
+        }
+        if ri != 4 || compute_mana {
+            r.total_base = env.sum(ModKind::Base, &[r.total]);
+        }
+    }
+    if !check_conv {
+        for r in &mut res {
+            if !r.defence {
+                continue;
+            }
+            let mut global = env.sum(ModKind::Base, r.mods) + r.global_base;
+            if let Some(o) = env.override_num(r.mods) {
+                global = o;
+            }
+            r.global_base = global * 100.0 / 100.0;
+            r.total_base = r.total_base * 100.0 / 100.0;
+        }
+        return res;
     }
     for si in 0..res.len() {
-        let mods = res[si].mods;
-        let mut global = env.sum(ModKind::Base, mods) + res[si].global_base;
-        if let Some(o) = env.override_num(mods) {
-            global = o;
-        }
-        let total_base = res[si].total_base;
+        let mut eff_rates = [0.0f64; 6];
+        let mut any_out = false;
         for ti in 0..res.len() {
             if si == ti {
                 continue;
             }
             let gain = env.sum(ModKind::Base, &[DEF_GAIN_AS[si][ti]]);
             let rate = res[si].rates[ti] + gain;
+            if rate > 0.0 {
+                eff_rates[ti] = rate;
+                any_out = true;
+            }
+        }
+        if !res[si].defence && !any_out {
+            continue;
+        }
+        let mods = res[si].mods;
+        let mut global = env.sum(ModKind::Base, mods) + res[si].global_base;
+        if let Some(o) = env.override_num(mods) {
+            global = o;
+        }
+        let total_base = if si == 4 && !compute_mana { env.sum(ModKind::Base, &[res[si].total]) } else { res[si].total_base };
+        for (ti, &rate) in eff_rates.iter().enumerate() {
             if rate <= 0.0 {
                 continue;
             }
@@ -479,83 +585,127 @@ pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bo
 /// table across Armour, Evasion, ES, Life, Mana and Ward, then `max(round(x), 0)` per output.
 // @spec CAP-08#6.5, CAP-08#6.9
 pub fn primary_defences(env: &mut Env<'_>) {
-    life_mana_spirit(env);
+    primary_defences_core(env, [true, true, true]);
+    evade_and_deflect(env);
+}
+
+/// [`primary_defences`] without [`evade_and_deflect`] and scoped to `pools`.
+// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
+pub(crate) fn primary_defences_core(env: &mut Env<'_>, pools: [bool; 3]) {
+    let _ = primary_defences_core_with_armour(env, pools, None, false, false);
+}
+
+/// [`primary_defences_core`] reusing optional pre-scanned per-slot raw armour values from
+/// [`defence_prelude_armour`] and optionally skipping the redundant leading `life_mana_spirit_pools`
+/// pass and unused non-scorecard outputs (`Gear:*`, `ArmourDefense`, `*Evasion` variants, `Ward`);
+/// returns `true` if any `Life`/`Mana` `Conversion` mod was inserted.
+// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
+pub(crate) fn primary_defences_core_with_armour(
+    env: &mut Env<'_>,
+    pools: [bool; 3],
+    raw_armour: Option<&[[f64; 4]; 6]>,
+    skip_leading_pools: bool,
+    skip_extra_outputs: bool,
+) -> bool {
+    if !skip_leading_pools {
+        life_mana_spirit_pools(env, pools);
+    }
     let level = env.level;
     let double_body = env.flag(&["DoubleBodyArmourDefence"]);
     let es_to_ward = env.flag(&["EnergyShieldToWard"]);
     let mut gear = [0.0f64; 4]; // ward, es, armour, evasion
-    for slot in ARMOUR_SLOTS {
-        let Some(s) = env.item(slot) else { continue };
-        if s.item.armour_data.is_none() {
-            continue;
-        }
-        let it = &s.item;
-        let body = slot == "Body Armour";
-        let mut ward = it.armour_value("Ward", level);
-        if ward > 0.0 {
-            if body && double_body {
-                ward *= 2.0;
-            }
-            gear[0] += ward;
-        }
-        let mut es = it.armour_value("EnergyShield", level);
-        if es > 0.0 {
-            if body && double_body {
-                es *= 2.0;
-            }
-            if es_to_ward || !env.flag(&["ConvertArmourESToLife"]) {
-                gear[1] += es;
-            }
-        }
-        let mut ar = it.armour_value("Armour", level);
-        if ar > 0.0 {
-            if body {
-                if double_body {
-                    ar *= 2.0;
+    if !skip_extra_outputs {
+        for (slot_i, slot) in ARMOUR_SLOTS.iter().enumerate() {
+            let vals = if let Some(ar) = raw_armour {
+                ar[slot_i]
+            } else {
+                let Some(s) = env.item(slot) else { continue };
+                if s.item.armour_data.is_none() {
+                    continue;
                 }
-                if env.flag(&["Unbreakable"]) {
-                    ar *= 2.0;
+                let it = &s.item;
+                [it.armour_value("Ward", level), it.armour_value("EnergyShield", level), it.armour_value("Armour", level), it.armour_value("Evasion", level)]
+            };
+            let body = *slot == "Body Armour";
+            let mut ward = vals[0];
+            if ward > 0.0 {
+                if body && double_body {
+                    ward *= 2.0;
                 }
-                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
-                    ar *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
+                gear[0] += ward;
+            }
+            let mut es = vals[1];
+            if es > 0.0 {
+                if body && double_body {
+                    es *= 2.0;
+                }
+                if es_to_ward || !env.flag(&["ConvertArmourESToLife"]) {
+                    gear[1] += es;
                 }
             }
-            gear[2] += ar;
-        }
-        let mut ev = it.armour_value("Evasion", level);
-        if ev > 0.0 {
-            if body {
-                if double_body {
-                    ev *= 2.0;
+            let mut ar = vals[2];
+            if ar > 0.0 {
+                if body {
+                    if double_body {
+                        ar *= 2.0;
+                    }
+                    if env.flag(&["Unbreakable"]) {
+                        ar *= 2.0;
+                    }
+                    if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
+                        ar *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
+                    }
                 }
-                if env.flag(&["Unbreakable"]) && env.flag(&["IronReflexes"]) {
-                    ev *= 2.0;
-                }
-                if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
-                    ev *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
-                }
+                gear[2] += ar;
             }
-            gear[3] += ev;
+            let mut ev = vals[3];
+            if ev > 0.0 {
+                if body {
+                    if double_body {
+                        ev *= 2.0;
+                    }
+                    if env.flag(&["Unbreakable"]) && env.flag(&["IronReflexes"]) {
+                        ev *= 2.0;
+                    }
+                    if env.flag(&["ConvertBodyArmourArmourEvasionToWard"]) {
+                        ev *= 1.0 - env.sum(ModKind::Base, &["BodyArmourArmourEvasionToWardPercent"]) / 100.0;
+                    }
+                }
+                gear[3] += ev;
+            }
         }
     }
-    let res = defence_resources(env, double_body, es_to_ward);
+    let res = defence_resources_scoped(env, double_body, es_to_ward, pools[1], raw_armour);
     let mut values = [0.0f64; 6];
+    let mut wrote_pool_mods = false;
     for (ri, r) in res.iter().enumerate() {
         if r.defence {
             let mut v = 0.0;
             for (slot_i, slot) in ARMOUR_SLOTS.iter().enumerate() {
+                if r.base_per_slot[slot_i] == 0.0 {
+                    continue;
+                }
                 let q = env.q().with_slot(slot);
                 let inc = 1.0 + env.player.sum(ModKind::Inc, &q, r.mods) / 100.0 + r.inc_extra.map_or(0.0, |x| env.player.sum(ModKind::Inc, &q, &[x]) / 100.0);
                 let more = env.player.more(&q, r.mods);
                 v += r.base_per_slot[slot_i] * inc * more;
             }
-            let inc = 1.0 + env.sum(ModKind::Inc, r.mods) / 100.0 + r.inc_extra.map_or(0.0, |x| env.sum(ModKind::Inc, &[x]) / 100.0);
-            let more = env.more(r.mods);
-            v += r.global_base * inc * more + r.total_base;
+            if r.global_base != 0.0 {
+                let inc = 1.0 + env.sum(ModKind::Inc, r.mods) / 100.0 + r.inc_extra.map_or(0.0, |x| env.sum(ModKind::Inc, &[x]) / 100.0);
+                let more = env.more(r.mods);
+                v += r.global_base * inc * more;
+            }
+            v += r.total_base;
             values[ri] = v;
-        } else {
-            env.new_mod(Mod::num(DEF_EXTRA[ri], ModKind::Base, r.global_base), "Conversion");
-            env.new_mod(Mod::num(DEF_TOTAL[ri], ModKind::Base, r.total_base), "Conversion");
+        } else if ri != 4 || pools[1] {
+            if r.global_base != 0.0 {
+                env.new_mod(Mod::num(DEF_EXTRA[ri], ModKind::Base, r.global_base), "Conversion");
+                wrote_pool_mods = true;
+            }
+            if r.total_base != 0.0 {
+                env.new_mod(Mod::num(DEF_TOTAL[ri], ModKind::Base, r.total_base), "Conversion");
+                wrote_pool_mods = true;
+            }
         }
     }
     let max_es = env.override_num(&["EnergyShield"]).unwrap_or_else(|| f64::max(round0(values[2]), 0.0));
@@ -563,25 +713,27 @@ pub fn primary_defences(env: &mut Env<'_>) {
     env.out("EnergyShield", if env.flag(&["CannotHaveES"]) { 0.0 } else { max_es });
     let armour = f64::max(round0(values[0]), 0.0);
     env.out("Armour", armour);
-    let armour_def = env.max(&["ArmourDefense"]).unwrap_or(0.0) / 100.0;
-    env.out("ArmourDefense", armour_def);
     let evasion = f64::max(round0(values[1]), 0.0);
     env.out("Evasion", evasion);
-    for (k, names) in [
-        ("MeleeEvasion", &["MeleeEvasion"][..]),
-        ("ProjectileEvasion", &["ProjectileEvasion"][..]),
-        ("SpellEvasion", &["SpellEvasion"][..]),
-        ("SpellProjectileEvasion", &["SpellProjectileEvasion"][..]),
-    ] {
-        let v = f64::max(round0(evasion * env.calc_mod(names)), 0.0);
-        env.out(k, v);
+    if !skip_extra_outputs {
+        let armour_def = env.max(&["ArmourDefense"]).unwrap_or(0.0) / 100.0;
+        env.out("ArmourDefense", armour_def);
+        for (k, names) in [
+            ("MeleeEvasion", &["MeleeEvasion"][..]),
+            ("ProjectileEvasion", &["ProjectileEvasion"][..]),
+            ("SpellEvasion", &["SpellEvasion"][..]),
+            ("SpellProjectileEvasion", &["SpellProjectileEvasion"][..]),
+        ] {
+            let v = if evasion == 0.0 { 0.0 } else { f64::max(round0(evasion * env.calc_mod(names)), 0.0) };
+            env.out(k, v);
+        }
+        env.out("LowestOfArmourAndEvasion", f64::min(armour, evasion));
+        env.out("Ward", f64::max(round0(values[5]), 0.0));
+        env.out("Gear:Ward", gear[0]);
+        env.out("Gear:EnergyShield", gear[1]);
+        env.out("Gear:Armour", gear[2]);
+        env.out("Gear:Evasion", gear[3]);
     }
-    env.out("LowestOfArmourAndEvasion", f64::min(armour, evasion));
-    env.out("Ward", f64::max(round0(values[5]), 0.0));
-    env.out("Gear:Ward", gear[0]);
-    env.out("Gear:EnergyShield", gear[1]);
-    env.out("Gear:Armour", gear[2]);
-    env.out("Gear:Evasion", gear[3]);
     let es = env.output.num("EnergyShield");
     let armour_cap = env.flag(&["ArmourESRecoveryCap"]);
     let evasion_cap = env.flag(&["EvasionESRecoveryCap"]);
@@ -605,13 +757,13 @@ pub fn primary_defences(env: &mut Env<'_>) {
         es
     };
     env.out("EnergyShieldRecoveryCap", recovery_cap);
-    evade_and_deflect(env);
+    wrote_pool_mods
 }
 
 /// Evade chances against the enemy's accuracy (`round(calcLib.val(enemyDB, "Accuracy"))`) and
 /// deflection.
 // @spec CAP-08#6.5, CAP-08#6.9
-fn evade_and_deflect(env: &mut Env<'_>) {
+pub(crate) fn evade_and_deflect(env: &mut Env<'_>) {
     let qe = env.qe();
     let mut enemy_acc = round0(env.enemy.val(&qe, "Accuracy"));
     let enemy_cannot_evade = env.enemy.flag(&qe, &["CannotBeEvaded"]);
@@ -649,7 +801,7 @@ fn evade_and_deflect(env: &mut Env<'_>) {
                 *v = *v * *v / 100.0;
             }
         }
-        for (k, v) in keys.iter().zip(vals) {
+        for (&k, v) in keys.iter().zip(vals) {
             env.out(k, v);
         }
     }
@@ -679,12 +831,58 @@ pub fn movement_speed(env: &mut Env<'_>) {
     env.out("EffectiveMovementSpeedMod", eff);
 }
 
-/// Phase 1 part of `calcs.defence(env, env.player)`.
+/// Resist-to-defence conversion flags of `calcs.defence`.
+pub(crate) const RESIST_TO_DEFENCE_RULES: [(&str, &str, &str); 9] = [
+    ("EnergyShieldIncreasedByOvercappedColdRes", "EnergyShield", "ColdResistOverCap"),
+    ("EnergyShieldIncreasedByUncappedColdRes", "EnergyShield", "ColdResistTotal"),
+    ("ArmourIncreasedByUncappedFireRes", "Armour", "FireResistTotal"),
+    ("ArmourIncreasedByOvercappedFireRes", "Armour", "FireResistOverCap"),
+    ("EvasionRatingIncreasedByUncappedColdRes", "Evasion", "ColdResistTotal"),
+    ("EvasionRatingIncreasedByUncappedLightningRes", "Evasion", "LightningResistTotal"),
+    ("EvasionRatingIncreasedByOvercappedColdRes", "Evasion", "ColdResistOverCap"),
+    ("EvasionRatingIncreasedByOvercappedLightningRes", "Evasion", "LightningResistOverCap"),
+    ("AilmentThresholdIncreasedByUncappedChaosRes", "AilmentThreshold", "ChaosResistTotal"),
+];
+
+/// `ActionSpeedMod` and per-armour-slot base defence outputs of `calcs.defence`.
 // @spec CAP-08#6.1, CAP-08#6.5
-pub fn defence(env: &mut Env<'_>) {
-    let asm = action_speed_mod(env);
-    env.out("ActionSpeedMod", asm);
+pub(crate) fn defence_prelude(env: &mut Env<'_>) {
+    let _ = defence_prelude_armour(env);
+}
+
+/// [`defence_prelude`] returning the raw per-slot `[Ward, EnergyShield, Armour, Evasion]` values
+/// for reuse by [`primary_defences_core_with_armour`] without re-scanning equipped items.
+// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn defence_prelude_armour(env: &mut Env<'_>) -> [[f64; 4]; 6] {
+    defence_prelude_armour_scoped(env, false, false)
+}
+
+/// [`defence_prelude_armour`] with optional skipping of `ActionSpeedMod` and per-slot `*On*`
+/// output writes when [`crate::perform::OffDefPlan`] proves they are unobserved.
+// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn defence_prelude_armour_scoped(env: &mut Env<'_>, skip_action_speed: bool, skip_slot_outputs: bool) -> [[f64; 4]; 6] {
+    if !skip_action_speed {
+        let asm = action_speed_mod(env);
+        env.out("ActionSpeedMod", asm);
+    }
     let level = env.level;
+    let mut raw_armour = [[0.0f64; 4]; 6];
+    if skip_slot_outputs {
+        for (slot_i, slot) in ARMOUR_SLOTS.iter().enumerate() {
+            let Some(s) = env.item(slot) else { continue };
+            if s.item.armour_data.is_none() {
+                continue;
+            }
+            let it = &s.item;
+            raw_armour[slot_i] = [
+                it.armour_value("Ward", level),
+                it.armour_value("EnergyShield", level),
+                it.armour_value("Armour", level),
+                it.armour_value("Evasion", level),
+            ];
+        }
+        return raw_armour;
+    }
     let double_body = env.flag(&["DoubleBodyArmourDefence"]);
     let unbreakable = env.flag(&["Unbreakable"]);
     let iron_reflexes = env.flag(&["IronReflexes"]);
@@ -698,6 +896,7 @@ pub fn defence(env: &mut Env<'_>) {
         let mut parts = [0.0f64; 4];
         for (i, name) in ["Ward", "EnergyShield", "Armour", "Evasion"].iter().enumerate() {
             let mut v = it.armour_value(name, level);
+            raw_armour[slot_i][i] = v;
             if v > 0.0 {
                 let all = ARMOUR_ON_ALL[i];
                 let prev = env.output.num(all);
@@ -717,33 +916,108 @@ pub fn defence(env: &mut Env<'_>) {
         }
         env.out(LOWEST_AR_EV_ON_SLOT[slot_i], f64::min(parts[2], parts[3]));
     }
-    resistances(env);
-    life_mana_spirit(env);
-    reservation(env);
-    block(env);
-    for (flag, stat, kind) in [
-        ("EnergyShieldIncreasedByOvercappedColdRes", "EnergyShield", "ColdResistOverCap"),
-        ("EnergyShieldIncreasedByUncappedColdRes", "EnergyShield", "ColdResistTotal"),
-        ("ArmourIncreasedByUncappedFireRes", "Armour", "FireResistTotal"),
-        ("ArmourIncreasedByOvercappedFireRes", "Armour", "FireResistOverCap"),
-        ("EvasionRatingIncreasedByUncappedColdRes", "Evasion", "ColdResistTotal"),
-        ("EvasionRatingIncreasedByUncappedLightningRes", "Evasion", "LightningResistTotal"),
-        ("EvasionRatingIncreasedByOvercappedColdRes", "Evasion", "ColdResistOverCap"),
-        ("EvasionRatingIncreasedByOvercappedLightningRes", "Evasion", "LightningResistOverCap"),
-        ("AilmentThresholdIncreasedByUncappedChaosRes", "AilmentThreshold", "ChaosResistTotal"),
-    ] {
+    raw_armour
+}
+
+/// Apply the 9 resist-to-defence INC mods (returning `true` if any flag was active).
+// @spec CAP-08#6.5, CAP-09#6.2
+pub(crate) fn apply_resist_to_defence(env: &mut Env<'_>) -> bool {
+    if !ReadTrace::is_recording() && !env.player.has_any_in_group(resist_to_def_group()) {
+        return false;
+    }
+    let mut any = false;
+    for (flag, stat, kind) in RESIST_TO_DEFENCE_RULES {
         if env.flag(&[flag]) {
+            any = true;
             let src = env.player.tabulate(Some(ModKind::Flag), &env.q(), &[flag]).first().and_then(|r| r.modifier.source_label.clone()).unwrap_or_default();
             let v = env.output.num(kind);
             env.new_mod(Mod::num(stat, ModKind::Inc, v), &src);
         }
     }
-    primary_defences(env);
+    any
+}
+
+/// Phase 1 part of `calcs.defence(env, env.player)`.
+// @spec CAP-08#6.1, CAP-08#6.5
+pub fn defence(env: &mut Env<'_>) {
+    let raw_armour = defence_prelude_armour(env);
+    resistances(env);
+    life_mana_spirit(env);
+    reservation(env);
+    block(env);
+    apply_resist_to_defence(env);
+    let _ = primary_defences_core_with_armour(env, [true, true, true], Some(&raw_armour), false, false);
+    evade_and_deflect(env);
     life_mana_spirit(env);
     reservation(env);
     crate::recovery::recovery(env);
     movement_speed(env);
     allies_taken_before_you(env);
+}
+
+/// Selector-scoped `calcs.defence` driven by [`crate::perform::OffDefPlan`].
+// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan) {
+    if plan.is_full() {
+        defence(env);
+        return;
+    }
+    if plan.skip_defence_core {
+        if !plan.skip_action_speed {
+            let asm = action_speed_mod(env);
+            env.out("ActionSpeedMod", asm);
+        }
+        if !plan.skip_arcane_surge {
+            crate::recovery::arcane_surge(env);
+        }
+        return;
+    }
+    let pools = [true, !plan.skip_mana_pool, !plan.skip_spirit_pool];
+    let raw_armour = defence_prelude_armour_scoped(env, plan.skip_action_speed, plan.skip_prelude_slot_outputs);
+    if !plan.skip_resistances {
+        resistances(env);
+    }
+    life_mana_spirit_pools(env, pools);
+    crate::reservation::apply_reservation_pools(env, pools);
+    if !plan.skip_block {
+        block(env);
+    }
+    let mut ran_extra_res = false;
+    if !plan.skip_resistances {
+        apply_resist_to_defence(env);
+    } else if (ReadTrace::is_recording() || env.player.has_any_in_group(resist_to_def_group()))
+        && RESIST_TO_DEFENCE_RULES.iter().any(|(f, _, _)| env.flag(&[*f]))
+    {
+        // Still check the 9 flags in case an overlay added one (if so, compute resistances now).
+        resistances(env);
+        apply_resist_to_defence(env);
+        ran_extra_res = true;
+    }
+    let wrote_pool_mods = primary_defences_core_with_armour(
+        env,
+        pools,
+        Some(&raw_armour),
+        plan.skip_redundant_life_passes && !ran_extra_res,
+        plan.skip_extra_def_outputs && !ran_extra_res,
+    );
+    if !plan.skip_evade_deflect {
+        evade_and_deflect(env);
+    }
+    if !plan.skip_redundant_life_passes || wrote_pool_mods || ran_extra_res {
+        life_mana_spirit_pools(env, pools);
+        crate::reservation::apply_reservation_pools(env, pools);
+    }
+    if plan.skip_recovery_extra {
+        crate::recovery::recovery_offdef(env);
+    } else {
+        crate::recovery::recovery(env);
+    }
+    if !plan.skip_movement_speed {
+        movement_speed(env);
+    }
+    if !plan.skip_allies_taken {
+        allies_taken_before_you(env);
+    }
 }
 
 /// Ally pools taken before the actor (CalcDefence "from spectres" … "from companions"): the

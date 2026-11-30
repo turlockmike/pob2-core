@@ -61,6 +61,12 @@ pub struct SkillEffects {
     /// their skill-side scaling; the minion's own effect-on-self scaling is applied on the
     /// minion (CAP-07 §6.3 step 6).
     pub minion_buffs: Vec<MinionBuff>,
+    /// Deferred `Condition:CanWither` / `WitherEffect` facts evaluated in Pass 2 (`apply_effects`)
+    /// so player-layer wither passives do not invalidate Pass 1.
+    pub has_player_skill: bool,
+    pub has_minion_skill: bool,
+    pub own_wither_player: bool,
+    pub own_wither_minion: bool,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -118,13 +124,17 @@ pub fn exposure_facts(env: &Env<'_>, set: &SkillSet<'_>) -> (Vec<ExposureSkill>,
         cap = f64::max(cap, s.skill_mod_db.get_multiplier("FrostBombExposureCap", &QueryConfig::new()));
         let mut e = ExposureSkill { sources: vec![format!("Skill:{}", s.effect.id)], ..Default::default() };
         e.sources.extend(s.supports.iter().map(|sp| format!("Skill:{}", sp.effect_id)));
+        // `source = "Skill"` only matches skill-sourced mods (never Pass-1 tree/item mods on
+        // `env.player`), so query the skill's own layer to keep `<Elem>ExposureEffect` out of
+        // Pass 1's ReadTrace.
+        let own_skill_db = s.skill_mod_db.clone_with_parent(None);
         for (i, el) in EXPOSURE_ELEMENTS.iter().enumerate() {
             e.can_apply[i] = s.cfg.with(|q| {
                 let mut q = *q;
                 q.actors = Off::actors(env);
                 s.skill_mod_db.has_mod(ModKind::Base, &q, &[&format!("{el}ExposureChance")]) || s.skill_mod_db.has_mod(ModKind::Flag, &q, &["InflictExposure"])
             });
-            e.effect[i] = s.skill_mod_db.sum(ModKind::Inc, &skill_src, &[&format!("{el}ExposureEffect")]);
+            e.effect[i] = own_skill_db.sum(ModKind::Inc, &skill_src, &[&format!("{el}ExposureEffect")]);
         }
         out.push(e);
     }
@@ -410,11 +420,29 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
     // (`in_env_set = false`) apply their buffs here, computed over that env's player.
     for (i, s) in set.skills.iter().enumerate() {
         let sq = SkillQ { s, env };
-        // Every active skill (the buff loop has no disable check): a skill that can wither
-        // records the player's Withered effect (`WitherEffectStack` MAX; minion skills 5).
-        if sq.flag_nil("Condition:CanWither") {
-            let effect = if s.minion.is_some() { 5.0 } else { libm::floor(5.0 * (1.0 + env.sum(ModKind::Inc, &["WitherEffect"]) / 100.0)) };
-            fx.player_mods.push(Mod::num("WitherEffectStack", ModKind::Max, effect));
+        // Every active skill (the buff loop has no disable check): defer player-layer
+        // `Condition:CanWither` / `WitherEffect` to Pass 2 (`apply_effects`) so wither passives
+        // never pollute Pass 1's ReadTrace. Check only the skill's own ModDB layer here.
+        let is_minion = s.minion.is_some();
+        if is_minion {
+            fx.has_minion_skill = true;
+        } else {
+            fx.has_player_skill = true;
+        }
+        let own_wither_mods = s.skill_mod_db.mods("Condition:CanWither");
+        if !own_wither_mods.is_empty() {
+            let mut own_db = ModDB::new();
+            own_db.add_list(own_wither_mods.iter().cloned());
+            own_db.conditions = s.skill_mod_db.conditions.clone();
+            own_db.multipliers = s.skill_mod_db.multipliers.clone();
+            own_db.stats = s.skill_mod_db.stats.clone();
+            if own_db.flag(&QueryConfig { actors: Off::actors(env), ..QueryConfig::new() }, &["Condition:CanWither"]) {
+                if is_minion {
+                    fx.own_wither_minion = true;
+                } else {
+                    fx.own_wither_player = true;
+                }
+            }
         }
         if s.disabled.is_some() || s.flag("disable") {
             continue;
@@ -650,15 +678,18 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
         effect
     };
     for (i, e) in EXPOSURE_ELEMENTS.into_iter().enumerate() {
+        let eq = env.qe();
+        let rows: Vec<(f64, Option<String>)> = env.enemy.tabulate(Some(ModKind::Base), &eq, &[&format!("{e}Exposure")]).into_iter().map(|r| (r.value.as_f64().unwrap_or(0.0), r.modifier.source_label.clone())).collect();
+        if rows.is_empty() {
+            continue;
+        }
         let hit_flag = format!("Condition:HitBy{e}Damage");
-        if env.flag(&["ElementalEquilibrium"]) && env.enemy.flag(&env.qe(), &[&hit_flag]) {
+        if env.flag(&["ElementalEquilibrium"]) && env.enemy.flag(&eq, &[&hit_flag]) {
             continue;
         }
         let extra = env.sum(ModKind::Base, &["ExtraExposure", &format!("Extra{e}Exposure")]);
         let global = env.sum(ModKind::Inc, &[&format!("{e}ExposureEffect")]);
-        let eq = env.qe();
         let on_self = env.enemy.more(&eq, &["ExposureEffectOnSelf"]);
-        let rows: Vec<(f64, Option<String>)> = env.enemy.tabulate(Some(ModKind::Base), &eq, &[&format!("{e}Exposure")]).into_iter().map(|r| (r.value.as_f64().unwrap_or(0.0), r.modifier.source_label.clone())).collect();
         let mut magnitude = 0.0;
         let mut source: Option<String> = None;
         for (value, src) in rows {
@@ -686,6 +717,43 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
     }
 }
 
+/// Non-wither body of [`apply_effects`]: player/enemy conditions, mods, multipliers, diagnostics.
+// @spec CAP-08#6.1, CAP-09#6.2
+pub(crate) fn apply_effects_non_wither(env: &mut Env<'_>, fx: &SkillEffects) {
+    for c in &fx.player_conditions {
+        env.player.set_condition(c, true);
+    }
+    for c in &fx.enemy_conditions {
+        env.enemy.set_condition(c, true);
+    }
+    env.player.add_list(fx.player_mods.clone());
+    env.enemy.add_list(fx.enemy_mods.clone());
+    for (name, v) in &fx.player_multipliers {
+        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` is assigned.
+        let cur = if name == "CurseOnEnemy" { 0.0 } else { env.player.multipliers.get(name).copied().unwrap_or(0.0) };
+        env.player.set_multiplier(name, cur + v);
+    }
+    env.diagnostics.extend(fx.diagnostics.iter().cloned());
+}
+
+/// Deferred wither-stack half of [`apply_effects`] (`Condition:CanWither` / `WitherEffect` ->
+/// `WitherEffectStack`), separated so Fast Paths B & C can re-run it live in ~1 µs without
+/// invalidating the rest of `perform`.
+// @spec CAP-08#6.1, CAP-09#6.2
+pub(crate) fn apply_effects_wither(env: &mut Env<'_>, fx: &SkillEffects) {
+    if fx.has_player_skill || fx.has_minion_skill {
+        let need_player_can = (fx.has_player_skill && !fx.own_wither_player) || (fx.has_minion_skill && !fx.own_wither_minion);
+        let player_can = need_player_can && env.player.flag(&QueryConfig { actors: Off::actors(env), ..QueryConfig::new() }, &["Condition:CanWither"]);
+        if fx.own_wither_player || (fx.has_player_skill && player_can) {
+            let effect = libm::floor(5.0 * (1.0 + env.sum(ModKind::Inc, &["WitherEffect"]) / 100.0));
+            env.player.add_mod(Mod::num("WitherEffectStack", ModKind::Max, effect));
+        }
+        if fx.own_wither_minion || (fx.has_minion_skill && player_can) {
+            env.player.add_mod(Mod::num("WitherEffectStack", ModKind::Max, 5.0));
+        }
+    }
+}
+
 /// Apply skill effects to the env (`Apply buff/debuff modifiers` of `calcs.perform`): player
 /// and enemy mods, conditions and the `BuffOnSelf` / `CurseOnEnemy` multipliers.
 // @spec CAP-08#6.1
@@ -696,6 +764,7 @@ pub fn apply_effects(env: &mut Env<'_>, fx: &SkillEffects) {
     for c in &fx.enemy_conditions {
         env.enemy.set_condition(c, true);
     }
+    apply_effects_wither(env, fx);
     env.player.add_list(fx.player_mods.clone());
     env.enemy.add_list(fx.enemy_mods.clone());
     for (name, v) in &fx.player_multipliers {

@@ -17,6 +17,7 @@ mod weapon_sets;
 
 pub use active::{build_minion_skill, MinionSkillCtx};
 pub use resolve::{resolve_skills, resolve_skills_scoped, SkillScope};
+pub(crate) use resolve::{build_gem_list, resolve_skills_scoped_with_bounds, resolve_skills_sweep, GrantedAttrBounds};
 pub use stat_map::{
     blasphemy_instances, crossbow_ammo_for, reservation, reservation_with, reserve, skill_costs,
     CrossbowAmmo, PoolReservation, Reservation, SkillCost,
@@ -26,6 +27,7 @@ pub use supports::{
     add_best_support, apply_gem_mods, can_support, gem_property_list, support_passes, Eligibility,
     GemProperty, IneligibleReason, SupportInstance, SupportTarget,
 };
+pub(crate) use supports::gem_property;
 pub use weapon_sets::{main_group_weapon_set, slot_weapon_set, WeaponSetBinding};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,16 +95,36 @@ impl SkillCfg {
     /// Run `f` with the borrowed [`QueryConfig`] view of this cfg.
     // @spec CAP-06#4.3, CAP-03#5
     pub fn with<R>(&self, f: impl FnOnce(&QueryConfig<'_>) -> R) -> R {
-        let tags: Vec<&str> = self.gem_tags.iter().map(String::as_str).collect();
-        let bf: Vec<&str> = self.base_flags.iter().map(String::as_str).collect();
-        let gem = self.gem_name.as_deref().map(|n| GemInfo { name: n, tags: &tags, corrupted: self.gem_corrupted, base_flags: Some(&bf) });
+        let mut tbuf = [""; 24];
+        let tvec: Vec<&str>;
+        let tags: &[&str] = if self.gem_tags.len() <= tbuf.len() {
+            for (i, s) in self.gem_tags.iter().enumerate() {
+                tbuf[i] = s.as_str();
+            }
+            &tbuf[..self.gem_tags.len()]
+        } else {
+            tvec = self.gem_tags.iter().map(String::as_str).collect();
+            &tvec
+        };
+        let mut bbuf = [""; 24];
+        let bvec: Vec<&str>;
+        let bf: &[&str] = if self.base_flags.len() <= bbuf.len() {
+            for (i, s) in self.base_flags.iter().enumerate() {
+                bbuf[i] = s.as_str();
+            }
+            &bbuf[..self.base_flags.len()]
+        } else {
+            bvec = self.base_flags.iter().map(String::as_str).collect();
+            &bvec
+        };
+        let gem = self.gem_name.as_deref().map(|n| GemInfo { name: n, tags, corrupted: self.gem_corrupted, base_flags: Some(bf) });
         let mut q = QueryConfig::new().with_flags(self.flags).with_keywords(self.keyword_flags);
         q.skill_name = Some(&self.skill_name);
         q.summon_skill_name = self.summon_skill_name.as_deref();
         q.skill_id = Some(&self.skill_id);
         q.skill_types = &self.skill_types;
         q.skill_gem = gem.as_ref();
-        q.base_flags = &bf;
+        q.base_flags = bf;
         q.skill_part = self.skill_part;
         q.slot_name = self.slot_name.as_deref();
         q.skill_cond = Some(&self.skill_cond);
@@ -195,6 +217,272 @@ pub struct ActiveSkill<'a> {
     pub explode_source: Option<String>,
 }
 
+/// Owned snapshot of a resolved [`ActiveSkill`] (post-`split_global_effects`), instantiated over
+/// any `&ModDB` via [`ModDB::clone_with_parent`] in ~1–2 µs instead of re-running
+/// `resolve_skills_sweep` / `create_minion_main_skill`.
+#[derive(Debug, Clone)]
+pub(crate) struct CachedActiveSkill {
+    pub group: usize,
+    pub gem_index: usize,
+    pub effect_index: usize,
+    pub effect_id: String,
+    pub gem_id: Option<String>,
+    pub name_spec: String,
+    pub display_name: String,
+    pub authored_level: u32,
+    pub level: u32,
+    pub quality: f64,
+    pub corrupted: bool,
+    pub from_item: bool,
+    pub slot: Option<String>,
+    pub binding: WeaponSetBinding,
+    pub using_set: u8,
+    pub in_env_set: bool,
+    pub include_full_dps: bool,
+    pub stat_set_index: usize,
+    pub skill_part: Option<u32>,
+    pub stage_count: Option<u32>,
+    pub active_count: f64,
+    pub minion: Option<String>,
+    pub minion_skill_index: Option<u32>,
+    pub minion_list: Vec<String>,
+    pub skill_types: BTreeSet<u32>,
+    pub minion_skill_types: Option<BTreeSet<u32>>,
+    pub skill_flags: BTreeSet<String>,
+    pub weapon1_flags: ModFlags,
+    pub weapon2_flags: ModFlags,
+    pub cfg: SkillCfg,
+    pub support_list: Vec<SupportInstance>,
+    pub supports: Vec<SupportInstance>,
+    pub superseded: Vec<SupportInstance>,
+    pub rejected: Vec<(SupportInstance, IneligibleReason)>,
+    pub disabled: Option<String>,
+    pub skill_mod_db: ModDB<'static>,
+    pub extra_skill_mod_list: Vec<Mod>,
+    pub instance_stats: StatTable,
+    pub skill_data: BTreeMap<String, f64>,
+    pub skill_data_str: BTreeMap<String, String>,
+    pub level_row: Option<LevelRow>,
+    pub cast_time: Option<f64>,
+    pub attack_time: Option<f64>,
+    pub crit_chance: Option<f64>,
+    pub base_multiplier: Option<f64>,
+    pub damage_effectiveness: Option<f64>,
+    pub cooldown: Option<f64>,
+    pub stored_uses: Option<f64>,
+    pub duration: Option<f64>,
+    pub costs: Vec<SkillCost>,
+    pub reservation: Reservation,
+    pub hooks: Vec<String>,
+    pub trusted: bool,
+    pub crossbow_ammo: Option<CrossbowAmmo>,
+    pub explode_source: Option<String>,
+}
+
+impl CachedActiveSkill {
+    /// Capture an owned snapshot of `s` (detaching its `skill_mod_db` parent).
+    // @spec CAP-06#4.3, CAP-09#6.2
+    pub(crate) fn from_active(s: &ActiveSkill<'_>) -> Self {
+        let mut skill_mod_db = s.skill_mod_db.clone_with_parent(None);
+        skill_mod_db.set_traced(false);
+        skill_mod_db.freeze();
+        Self {
+            group: s.group,
+            gem_index: s.gem_index,
+            effect_index: s.effect_index,
+            effect_id: s.effect.id.clone(),
+            gem_id: s.gem.map(|g| g.id.clone()),
+            name_spec: s.name_spec.clone(),
+            display_name: s.display_name.clone(),
+            authored_level: s.authored_level,
+            level: s.level,
+            quality: s.quality,
+            corrupted: s.corrupted,
+            from_item: s.from_item,
+            slot: s.slot.clone(),
+            binding: s.binding,
+            using_set: s.using_set,
+            in_env_set: s.in_env_set,
+            include_full_dps: s.include_full_dps,
+            stat_set_index: s.stat_set_index,
+            skill_part: s.skill_part,
+            stage_count: s.stage_count,
+            active_count: s.active_count,
+            minion: s.minion.clone(),
+            minion_skill_index: s.minion_skill_index,
+            minion_list: s.minion_list.clone(),
+            skill_types: s.skill_types.clone(),
+            minion_skill_types: s.minion_skill_types.clone(),
+            skill_flags: s.skill_flags.clone(),
+            weapon1_flags: s.weapon1_flags,
+            weapon2_flags: s.weapon2_flags,
+            cfg: s.cfg.clone(),
+            support_list: s.support_list.clone(),
+            supports: s.supports.clone(),
+            superseded: s.superseded.clone(),
+            rejected: s.rejected.clone(),
+            disabled: s.disabled.clone(),
+            skill_mod_db,
+            extra_skill_mod_list: s.extra_skill_mod_list.clone(),
+            instance_stats: s.instance_stats.clone(),
+            skill_data: s.skill_data.clone(),
+            skill_data_str: s.skill_data_str.clone(),
+            level_row: s.level_row.clone(),
+            cast_time: s.cast_time,
+            attack_time: s.attack_time,
+            crit_chance: s.crit_chance,
+            base_multiplier: s.base_multiplier,
+            damage_effectiveness: s.damage_effectiveness,
+            cooldown: s.cooldown,
+            stored_uses: s.stored_uses,
+            duration: s.duration,
+            costs: s.costs.clone(),
+            reservation: s.reservation,
+            hooks: s.hooks.clone(),
+            trusted: s.trusted,
+            crossbow_ammo: s.crossbow_ammo.clone(),
+            explode_source: s.explode_source.clone(),
+        }
+    }
+
+    /// Lightweight [`Self::instantiate`] for `offence_on_ex(..., skip_display = true)` sweeps:
+    /// omits display/diagnostic/support-list fields that `offence_on_ex` never reads when
+    /// `skip_display` is `true` (retaining `supports` only for totem skills).
+    // @spec CAP-06#4.3, CAP-08#6.3, CAP-09#6.2
+    pub(crate) fn instantiate_for_offence<'a>(&self, cat: &'a SkillCatalog, parent: Option<&'a ModDB<'a>>) -> Option<ActiveSkill<'a>> {
+        let effect = cat.effect(&self.effect_id)?;
+        let gem = match &self.gem_id {
+            Some(id) => Some(cat.gem(id)?),
+            None => None,
+        };
+        let need_supports = self.skill_flags.contains("totem");
+        Some(ActiveSkill {
+            group: self.group,
+            gem_index: self.gem_index,
+            effect_index: self.effect_index,
+            effect,
+            gem,
+            name_spec: String::new(),
+            display_name: String::new(),
+            authored_level: self.authored_level,
+            level: self.level,
+            quality: self.quality,
+            corrupted: self.corrupted,
+            from_item: self.from_item,
+            slot: None,
+            binding: self.binding,
+            using_set: self.using_set,
+            in_env_set: self.in_env_set,
+            include_full_dps: self.include_full_dps,
+            stat_set_index: self.stat_set_index,
+            skill_part: self.skill_part,
+            stage_count: self.stage_count,
+            active_count: self.active_count,
+            minion: self.minion.clone(),
+            minion_skill_index: self.minion_skill_index,
+            minion_list: Vec::new(),
+            skill_types: self.skill_types.clone(),
+            minion_skill_types: None,
+            skill_flags: self.skill_flags.clone(),
+            weapon1_flags: self.weapon1_flags,
+            weapon2_flags: self.weapon2_flags,
+            cfg: self.cfg.clone(),
+            support_list: Vec::new(),
+            supports: if need_supports { self.supports.clone() } else { Vec::new() },
+            superseded: Vec::new(),
+            rejected: Vec::new(),
+            disabled: self.disabled.clone(),
+            skill_mod_db: self.skill_mod_db.clone_with_parent(parent),
+            extra_skill_mod_list: Vec::new(),
+            instance_stats: StatTable::default(),
+            skill_data: self.skill_data.clone(),
+            skill_data_str: self.skill_data_str.clone(),
+            level_row: self.level_row.clone(),
+            cast_time: self.cast_time,
+            attack_time: self.attack_time,
+            crit_chance: self.crit_chance,
+            base_multiplier: self.base_multiplier,
+            damage_effectiveness: self.damage_effectiveness,
+            cooldown: self.cooldown,
+            stored_uses: self.stored_uses,
+            duration: self.duration,
+            costs: Vec::new(),
+            reservation: self.reservation,
+            hooks: self.hooks.clone(),
+            trusted: self.trusted,
+            crossbow_ammo: self.crossbow_ammo.clone(),
+            explode_source: self.explode_source.clone(),
+        })
+    }
+
+    /// Instantiate an [`ActiveSkill`] borrowing `cat` and `parent` via COW `ModDB::clone_with_parent`.
+    // @spec CAP-06#4.3, CAP-09#6.2
+    pub(crate) fn instantiate<'a>(&self, cat: &'a SkillCatalog, parent: Option<&'a ModDB<'a>>) -> Option<ActiveSkill<'a>> {
+        let effect = cat.effect(&self.effect_id)?;
+        let gem = match &self.gem_id {
+            Some(id) => Some(cat.gem(id)?),
+            None => None,
+        };
+        Some(ActiveSkill {
+            group: self.group,
+            gem_index: self.gem_index,
+            effect_index: self.effect_index,
+            effect,
+            gem,
+            name_spec: self.name_spec.clone(),
+            display_name: self.display_name.clone(),
+            authored_level: self.authored_level,
+            level: self.level,
+            quality: self.quality,
+            corrupted: self.corrupted,
+            from_item: self.from_item,
+            slot: self.slot.clone(),
+            binding: self.binding,
+            using_set: self.using_set,
+            in_env_set: self.in_env_set,
+            include_full_dps: self.include_full_dps,
+            stat_set_index: self.stat_set_index,
+            skill_part: self.skill_part,
+            stage_count: self.stage_count,
+            active_count: self.active_count,
+            minion: self.minion.clone(),
+            minion_skill_index: self.minion_skill_index,
+            minion_list: self.minion_list.clone(),
+            skill_types: self.skill_types.clone(),
+            minion_skill_types: self.minion_skill_types.clone(),
+            skill_flags: self.skill_flags.clone(),
+            weapon1_flags: self.weapon1_flags,
+            weapon2_flags: self.weapon2_flags,
+            cfg: self.cfg.clone(),
+            support_list: self.support_list.clone(),
+            supports: self.supports.clone(),
+            superseded: self.superseded.clone(),
+            rejected: self.rejected.clone(),
+            disabled: self.disabled.clone(),
+            skill_mod_db: self.skill_mod_db.clone_with_parent(parent),
+            extra_skill_mod_list: self.extra_skill_mod_list.clone(),
+            instance_stats: self.instance_stats.clone(),
+            skill_data: self.skill_data.clone(),
+            skill_data_str: self.skill_data_str.clone(),
+            level_row: self.level_row.clone(),
+            cast_time: self.cast_time,
+            attack_time: self.attack_time,
+            crit_chance: self.crit_chance,
+            base_multiplier: self.base_multiplier,
+            damage_effectiveness: self.damage_effectiveness,
+            cooldown: self.cooldown,
+            stored_uses: self.stored_uses,
+            duration: self.duration,
+            costs: self.costs.clone(),
+            reservation: self.reservation,
+            hooks: self.hooks.clone(),
+            trusted: self.trusted,
+            crossbow_ammo: self.crossbow_ammo.clone(),
+            explode_source: self.explode_source.clone(),
+        })
+    }
+}
+
 impl ActiveSkill<'_> {
     /// `skillTypes[SkillType.<name>]`.
     // @spec CAP-06#4.3
@@ -239,7 +527,7 @@ pub struct GemRequirementRow {
 }
 
 /// CAP-06 `SkillSet` of one env.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SkillSet<'a> {
     pub skills: Vec<ActiveSkill<'a>>,
     /// Index into `skills` of the main skill.

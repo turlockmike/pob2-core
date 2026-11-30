@@ -18,12 +18,14 @@ mod init;
 mod pools;
 
 pub use buffs::{charges, curse_limits, merge_keystones, misc_buffs};
-pub(crate) use buffs::{merge_buff, payload_mod, same_params};
+pub(crate) use buffs::{merge_buff, misc_buffs_non_wither, misc_buffs_wither, payload_mod, same_params};
 pub(crate) use enemy::enemy_modifier_mods;
 pub use init::{init_env, init_mod_db};
-pub(crate) use init::{lua_coerce, lua_num, sourced};
+pub(crate) use init::{build_init_env_cache, build_plain_jewel_init_cache, init_env_cached, init_env_cached_ex, lua_coerce, lua_num, sourced, InitEnvCache, PlainJewelInitCache};
 pub use pools::{actor_weapon_conditions, attribs_conditions, calculate_attributes, requirements};
+pub(crate) use pools::{attribs_bonuses, attribs_bonuses_scoped, attribs_bonuses_traced, attribs_conditions_pre, buff_radii};
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -85,7 +87,7 @@ pub struct MainSkillFacts {
 }
 
 /// Evaluation options of the Phase 1 pipeline.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PerformOptions {
     pub buff_mode: BuffMode,
     pub main_skill: Option<MainSkillFacts>,
@@ -132,7 +134,7 @@ fn fx_hash_output(s: &str) -> u64 {
 
 #[derive(Clone)]
 struct OutputInner {
-    entries: Vec<Option<(u64, String, f64)>>,
+    entries: Vec<Option<(u64, Cow<'static, str>, f64)>>,
     len: usize,
 }
 
@@ -151,7 +153,7 @@ impl OutputInner {
         loop {
             match &self.entries[idx] {
                 Some((h, k, v)) => {
-                    if *h == hash && k == key {
+                    if *h == hash && k.as_ref() == key {
                         return Some(*v);
                     }
                 }
@@ -164,7 +166,7 @@ impl OutputInner {
     // @spec CAP-08#5
     fn grow(&mut self) {
         let new_cap = (self.entries.len() * 2).max(128);
-        let mut new_entries: Vec<Option<(u64, String, f64)>> = vec![None; new_cap];
+        let mut new_entries: Vec<Option<(u64, Cow<'static, str>, f64)>> = vec![None; new_cap];
         let mask = new_cap - 1;
         for (h, k, v) in self.entries.drain(..).flatten() {
             let mut idx = (h as usize) & mask;
@@ -178,7 +180,7 @@ impl OutputInner {
 
     // @spec CAP-08#5
     #[inline]
-    fn set_with_hash(&mut self, hash: u64, key: &str, v: f64) {
+    fn set_with_hash_cow(&mut self, hash: u64, key: Cow<'static, str>, v: f64) {
         if (self.len + 1) * 10 >= self.entries.len() * 7 {
             self.grow();
         }
@@ -187,13 +189,39 @@ impl OutputInner {
         loop {
             match &mut self.entries[idx] {
                 Some((h, k, val)) => {
-                    if *h == hash && k == key {
+                    if *h == hash && k.as_ref() == key.as_ref() {
                         *val = v;
                         return;
                     }
                 }
                 slot @ None => {
-                    *slot = Some((hash, key.to_string(), v));
+                    *slot = Some((hash, key, v));
+                    self.len += 1;
+                    return;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    // @spec CAP-08#5
+    #[inline]
+    fn set_with_hash_str(&mut self, hash: u64, key: &str, v: f64) {
+        if (self.len + 1) * 10 >= self.entries.len() * 7 {
+            self.grow();
+        }
+        let mask = self.entries.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        loop {
+            match &mut self.entries[idx] {
+                Some((h, k, val)) => {
+                    if *h == hash && k.as_ref() == key {
+                        *val = v;
+                        return;
+                    }
+                }
+                slot @ None => {
+                    *slot = Some((hash, Cow::Owned(key.to_string()), v));
                     self.len += 1;
                     return;
                 }
@@ -209,7 +237,7 @@ impl OutputInner {
         let found = loop {
             match &self.entries[idx] {
                 Some((h, k, _)) => {
-                    if *h == hash && k == key {
+                    if *h == hash && k.as_ref() == key {
                         break idx;
                     }
                 }
@@ -290,10 +318,27 @@ impl Output {
         self.get(key).unwrap_or(0.0)
     }
 
-    /// Write one output key.
+    /// Write one output key (`&'static str` keys allocate nothing).
     // @spec CAP-08#5
     #[inline]
-    pub fn set(&mut self, key: &str, v: f64) {
+    pub fn set(&mut self, key: impl Into<Cow<'static, str>>, v: f64) {
+        let key: Cow<'static, str> = key.into();
+        let hash = fx_hash_output(&key);
+        if let Some(inner) = &self.inner {
+            if let Some(old) = inner.get_with_hash(hash, &key) {
+                if old.to_bits() == v.to_bits() {
+                    return;
+                }
+            }
+        }
+        let inner = Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(OutputInner::with_capacity(128))));
+        inner.set_with_hash_cow(hash, key, v);
+    }
+
+    /// Write one output key from a borrowed non-`'static` `&str` (zero alloc on overwrite).
+    // @spec CAP-08#5
+    #[inline]
+    pub fn set_str(&mut self, key: &str, v: f64) {
         let hash = fx_hash_output(key);
         if let Some(inner) = &self.inner {
             if let Some(old) = inner.get_with_hash(hash, key) {
@@ -303,7 +348,24 @@ impl Output {
             }
         }
         let inner = Arc::make_mut(self.inner.get_or_insert_with(|| Arc::new(OutputInner::with_capacity(128))));
-        inner.set_with_hash(hash, key, v);
+        inner.set_with_hash_str(hash, key, v);
+    }
+
+    /// Merge every entry of `other` into `self` without sorting or copying static key strings.
+    // @spec CAP-08#5, CAP-09#6.2
+    pub(crate) fn merge_from(&mut self, other: &Output) {
+        let Some(src) = &other.inner else { return };
+        if src.len == 0 {
+            return;
+        }
+        if self.inner.as_ref().is_none_or(|i| i.len == 0) {
+            self.inner = Some(Arc::clone(src));
+            return;
+        }
+        let dst = Arc::make_mut(self.inner.as_mut().unwrap());
+        for (h, k, v) in src.entries.iter().flatten() {
+            dst.set_with_hash_cow(*h, k.clone(), *v);
+        }
     }
 
     /// Delete one output key (`output[key] = nil`).
@@ -324,7 +386,7 @@ impl Output {
     // @spec CAP-08#5
     pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> {
         let mut pairs: Vec<(&str, f64)> = match &self.inner {
-            Some(inner) => inner.entries.iter().filter_map(|s| s.as_ref().map(|(_, k, v)| (k.as_str(), *v))).collect(),
+            Some(inner) => inner.entries.iter().filter_map(|s| s.as_ref().map(|(_, k, v)| (k.as_ref(), *v))).collect(),
             None => Vec::new(),
         };
         pairs.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -471,9 +533,17 @@ impl<'a> Env<'a> {
     /// Write an output key; it also becomes the actor stat that `PerStat` / `PercentStat` /
     /// `StatThreshold` tags read (`actor.output`).
     // @spec CAP-08#4
-    pub fn out(&mut self, key: &str, v: f64) {
+    pub fn out(&mut self, key: impl Into<Cow<'static, str>>, v: f64) {
+        let key: Cow<'static, str> = key.into();
+        self.player.set_stat(&key, v);
         self.output.set(key, v);
+    }
+
+    /// [`Self::out`] for a borrowed non-`'static` `&str` key.
+    // @spec CAP-08#4
+    pub fn out_str(&mut self, key: &str, v: f64) {
         self.player.set_stat(key, v);
+        self.output.set_str(key, v);
     }
 
     /// `env.player.itemList[slot]`.
@@ -492,8 +562,26 @@ impl<'a> Env<'a> {
 /// Run the Phase 1 stages of `calcs.perform` up to and including `calcs.defence`.
 // @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.8
 pub fn perform(env: &mut Env<'_>) {
+    perform_ex(env, false);
+}
+
+/// [`perform`] with optional `skip_minion_defence` (for sweeps whose selectors never read minion
+/// armour / evasion / resists / block — minion pools such as Life/ES still run).
+// @spec CAP-08#5, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn perform_ex(env: &mut Env<'_>, skip_minion_defence: bool) {
+    let effects = perform_pre_defence(env);
+    perform_defence_tail_ex(env, effects, skip_minion_defence);
+}
+
+/// Stage 1a part 1 of [`perform_before_attribs`]: initial keystone merge before `minions::perform_init`.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_core1_pre_minion(env: &mut Env<'_>) {
     merge_keystones(env);
-    crate::minions::perform_init(env);
+}
+
+/// Stage 1a part 2 of [`perform_before_attribs`]: talisman, warcry, banner after `minions::perform_init`.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_core1_post_minion(env: &mut Env<'_>) {
     if !env.equipment.talisman_mods.is_empty() {
         env.item_list.retain(|s| s.slot != "Amulet");
     }
@@ -516,8 +604,32 @@ pub fn perform(env: &mut Env<'_>) {
     let warcry = env.override_num(&["WarcryPower"]).unwrap_or_else(|| env.sum(ModKind::Base, &["WarcryPower"]));
     env.out("WarcryPower", warcry);
     env.player.set_multiplier("WarcryPower", warcry);
+}
+
+/// Stage 1a of [`perform_before_attribs`]: keystones, minion init, talisman, warcry/banner.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_core1(env: &mut Env<'_>) {
+    perform_before_attribs_core1_pre_minion(env);
+    crate::minions::perform_init(env);
+    perform_before_attribs_core1_post_minion(env);
+}
+
+/// Player-only body of [`perform_before_attribs_enemy`] (without `minions::perform_enemy_modifiers`).
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_enemy_player(env: &mut Env<'_>) {
+    apply_enemy_modifiers(env);
+}
+
+/// Stage 1b of [`perform_before_attribs`]: enemy modifiers (writes exclusively to `env.enemy`).
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_enemy(env: &mut Env<'_>) {
     apply_enemy_modifiers(env);
     crate::minions::perform_enemy_modifiers(env);
+}
+
+/// Stage 1c of [`perform_before_attribs`]: skill type counts, minion limits, slot bonuses, conversions.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_core2(env: &mut Env<'_>) {
     // Skill loop: `env.modDB.multipliers[PersistentMinionTypes | AmmoTypes | GrenadeTypes]`.
     if let Some(c) = env.skill_type_counts {
         env.player.set_multiplier("PersistentMinionTypes", c.persistent_minion_types);
@@ -550,15 +662,65 @@ pub fn perform(env: &mut Env<'_>) {
     if env.flag(&["MagebloodEquipped"]) {
         env.diagnostics.push(Diagnostic::warning("calc.unsupported_hook", CAP08, "Mageblood", "Mageblood legacy effects are not modelled"));
     }
+}
+
+/// Stage 1d of [`perform_before_attribs`]: flask outputs and active flask/charm merges.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_flasks(env: &mut Env<'_>) {
     flask_outputs(env);
     if env.mode_combat {
         merge_flasks(env);
         merge_charms(env);
+    }
+}
+
+/// Stage 1e of [`perform_before_attribs`]: post-flask keystone merge and pre-attribute conditions.
+// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
+pub(crate) fn perform_before_attribs_tail(env: &mut Env<'_>) {
+    if env.mode_combat {
         merge_keystones(env);
     }
-    attribs_conditions(env);
-    crate::minions::perform_after_attribs(env);
-    requirements(env);
+    attribs_conditions_pre(env);
+}
+
+/// Stage 1 of [`perform_pre_defence`]: up through weapon & combat conditions, before
+/// `attribs_bonuses` / `buff_radii` / `requirements`.
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_before_attribs(env: &mut Env<'_>) {
+    perform_before_attribs_core1(env);
+    perform_before_attribs_enemy(env);
+    perform_before_attribs_core2(env);
+    perform_before_attribs_flasks(env);
+    perform_before_attribs_tail(env);
+}
+
+/// Stage 2a of [`perform_after_requirements`]: player effects up through `extra_auras`
+/// excluding `apply_effects_wither` (separated so Fast Paths B & C can re-run wither live).
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_after_requirements_player1_no_wither(env: &mut Env<'_>) -> Option<crate::buffs::SkillEffects> {
+    if env.flag(&["Condition:OnConsecratedGround"]) {
+        let e = 1.0 + env.sum(ModKind::Inc, &["ConsecratedGroundEffect"]) / 100.0;
+        env.new_mod(Mod::num("LifeRegenPercent", ModKind::Base, 5.0 * e), "Consecrated Ground");
+        env.new_mod(Mod::num("CurseEffectOnSelf", ModKind::Inc, -50.0 * e), "Consecrated Ground");
+    }
+    merge_keystones(env);
+    crate::recovery::merge_flask_recovery(env);
+    charges(env);
+    let (curse_limit, mark_limit) = curse_limits(env);
+    env.out("EnemyCurseLimit", curse_limit);
+    env.out("EnemyMarkLimit", mark_limit);
+    let effects = env.skill_effects.take();
+    if let Some(fx) = &effects {
+        crate::buffs::apply_effects_non_wither(env, fx);
+    }
+    extra_auras(env);
+    effects
+}
+
+/// Stage 2a of [`perform_after_requirements`]: player effects up through `extra_auras`
+/// (before `minions::perform_after_buffs`).
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_after_requirements_player1(env: &mut Env<'_>) -> Option<crate::buffs::SkillEffects> {
     if env.flag(&["Condition:OnConsecratedGround"]) {
         let e = 1.0 + env.sum(ModKind::Inc, &["ConsecratedGroundEffect"]) / 100.0;
         env.new_mod(Mod::num("LifeRegenPercent", ModKind::Base, 5.0 * e), "Consecrated Ground");
@@ -575,20 +737,175 @@ pub fn perform(env: &mut Env<'_>) {
         crate::buffs::apply_effects(env, fx);
     }
     extra_auras(env);
-    crate::minions::perform_after_buffs(env, effects.as_ref());
+    effects
+}
+
+/// Stage 2b of [`perform_after_requirements`] excluding `misc_buffs_wither`.
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_after_requirements_player2_no_wither(env: &mut Env<'_>) {
+    merge_keystones(env);
+    charges(env);
+    misc_buffs_non_wither(env);
+}
+
+/// Stage 2b of [`perform_after_requirements`]: player keystones, charges, and `misc_buffs`
+/// (between `minions::perform_after_buffs` and `minions::perform_after_misc`).
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_after_requirements_player2(env: &mut Env<'_>) {
     merge_keystones(env);
     charges(env);
     misc_buffs(env);
+}
+
+/// Stage 2 of [`perform_pre_defence`]: after `requirements` through minion pools.
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_after_requirements(env: &mut Env<'_>) -> Option<crate::buffs::SkillEffects> {
+    let effects = perform_after_requirements_player1(env);
+    crate::minions::perform_after_buffs(env, effects.as_ref());
+    perform_after_requirements_player2(env);
     crate::minions::perform_after_misc(env);
     crate::minions::perform_pools(env);
-    crate::defence::life_mana_spirit(env);
-    crate::defence::defence(env);
+    effects
+}
+
+/// Pre-defence stages of [`perform`]: keystones, flasks/charms, attributes, requirements,
+/// charges, skill effects, auras, misc buffs, and minion pools. Returns the temporarily taken
+/// `skill_effects` for [`perform_defence_tail`].
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn perform_pre_defence(env: &mut Env<'_>) -> Option<crate::buffs::SkillEffects> {
+    perform_before_attribs(env);
+    attribs_bonuses(env);
+    buff_radii(env);
+    crate::minions::perform_after_attribs(env);
+    requirements(env);
+    perform_after_requirements(env)
+}
+
+/// Defence tail of [`perform`]: pools, defences, exposure, minion defence, and PoE2 player outputs.
+// @spec CAP-08#5, CAP-08#6.5, CAP-08#6.8, CAP-09#6.2
+pub(crate) fn perform_defence_tail(env: &mut Env<'_>, effects: Option<crate::buffs::SkillEffects>) {
+    perform_defence_tail_ex(env, effects, false);
+}
+
+/// Soundly proven skip mask for `offence_defence` sweeps (built once per [`crate::snapshot::BaseSnapshot`]
+/// via backward-dataflow fixed point). `OffDefPlan::NONE` runs the full pipeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OffDefPlan {
+    pub skip_resistances: bool,
+    pub skip_block: bool,
+    pub skip_evade_deflect: bool,
+    pub skip_recovery_extra: bool,
+    pub skip_movement_speed: bool,
+    pub skip_allies_taken: bool,
+    pub skip_poe2_outputs: bool,
+    pub skip_buff_radii: bool,
+    pub skip_requirements: bool,
+    pub skip_mana_pool: bool,
+    pub skip_spirit_pool: bool,
+    pub skip_str_attrib: bool,
+    pub skip_dex_attrib: bool,
+    pub skip_int_attrib: bool,
+    pub skip_attr_meta: bool,
+    pub skip_offence_display: bool,
+    pub skip_redundant_life_passes: bool,
+    pub skip_action_speed: bool,
+    pub skip_prelude_slot_outputs: bool,
+    pub skip_extra_def_outputs: bool,
+    pub skip_defence_core: bool,
+    pub skip_arcane_surge: bool,
+}
+
+impl OffDefPlan {
+    /// Full pipeline with nothing skipped.
+    pub const NONE: Self = Self {
+        skip_resistances: false,
+        skip_block: false,
+        skip_evade_deflect: false,
+        skip_recovery_extra: false,
+        skip_movement_speed: false,
+        skip_allies_taken: false,
+        skip_poe2_outputs: false,
+        skip_buff_radii: false,
+        skip_requirements: false,
+        skip_mana_pool: false,
+        skip_spirit_pool: false,
+        skip_str_attrib: false,
+        skip_dex_attrib: false,
+        skip_int_attrib: false,
+        skip_attr_meta: false,
+        skip_offence_display: false,
+        skip_redundant_life_passes: false,
+        skip_action_speed: false,
+        skip_prelude_slot_outputs: false,
+        skip_extra_def_outputs: false,
+        skip_defence_core: false,
+        skip_arcane_surge: false,
+    };
+
+    /// `true` when no defence stage is skipped.
+    // @spec CAP-09#6.2
+    pub fn is_full(&self) -> bool {
+        *self == Self::NONE
+    }
+}
+
+/// [`perform_defence_tail`] with optional `skip_minion_defence` and [`OffDefPlan`].
+// @spec CAP-08#5, CAP-08#6.5, CAP-08#6.8, CAP-09#6.2
+pub(crate) fn perform_defence_tail_ex(env: &mut Env<'_>, effects: Option<crate::buffs::SkillEffects>, skip_minion_defence: bool) {
+    perform_defence_tail_plan(env, effects, skip_minion_defence, &OffDefPlan::NONE);
+}
+
+/// [`perform_defence_tail`] driven by [`OffDefPlan`].
+// @spec CAP-08#5, CAP-08#6.5, CAP-08#6.8, CAP-09#6.2
+pub(crate) fn perform_defence_tail_plan(env: &mut Env<'_>, effects: Option<crate::buffs::SkillEffects>, skip_minion_defence: bool, plan: &OffDefPlan) {
+    let pools = [true, !plan.skip_mana_pool, !plan.skip_spirit_pool];
+    if !plan.skip_defence_core && !plan.skip_redundant_life_passes {
+        crate::defence::life_mana_spirit_pools(env, pools);
+    }
+    crate::defence::defence_plan(env, plan);
     if let Some(fx) = &effects {
         crate::buffs::apply_exposure(env, &fx.exposure, fx.frost_bomb_exposure_cap);
     }
     env.skill_effects = effects;
-    crate::minions::perform_defence(env);
-    crate::mechanics::poe2_stats::player_outputs(env);
+    if skip_minion_defence {
+        crate::minions::perform_defence_offence_only(env);
+    } else {
+        crate::minions::perform_defence(env);
+    }
+    if !plan.skip_poe2_outputs {
+        crate::mechanics::poe2_stats::player_outputs(env);
+    }
+}
+
+/// Run only the player pools + `defence_plan` core (used by `run_pass2_sweep` when
+/// `before_attr_delta`, `after_req_delta`, and `exposure_delta` are replayed from cache).
+// @spec CAP-08#5, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn perform_defence_core_plan(env: &mut Env<'_>, plan: &OffDefPlan) {
+    let pools = [true, !plan.skip_mana_pool, !plan.skip_spirit_pool];
+    if !plan.skip_defence_core && !plan.skip_redundant_life_passes {
+        crate::defence::life_mana_spirit_pools(env, pools);
+    }
+    crate::defence::defence_plan(env, plan);
+}
+
+/// [`perform_ex`] driven by [`OffDefPlan`].
+// @spec CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn perform_plan(env: &mut Env<'_>, skip_minion_defence: bool, plan: &OffDefPlan) {
+    if plan.is_full() {
+        perform_ex(env, skip_minion_defence);
+        return;
+    }
+    perform_before_attribs(env);
+    attribs_bonuses_scoped(env, !plan.skip_str_attrib, !plan.skip_dex_attrib, !plan.skip_int_attrib, !plan.skip_attr_meta);
+    if !plan.skip_buff_radii {
+        buff_radii(env);
+    }
+    crate::minions::perform_after_attribs(env);
+    if !plan.skip_requirements {
+        requirements(env);
+    }
+    let effects = perform_after_requirements(env);
+    perform_defence_tail_plan(env, effects, skip_minion_defence, plan);
 }
 
 /// `init_env` + `perform`, keeping the env: its player ModDB is the parent layer of every

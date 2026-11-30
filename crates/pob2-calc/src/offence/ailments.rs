@@ -18,32 +18,42 @@ const AILMENT_ROLLUP: [(&str, &str, &str, &str, &str, &str); 3] = [
 pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
-    let mut dot = scfg.clone();
-    dot.flags = ModFlags::DOT | scfg.flags;
-    dot.keyword_flags = KeywordFlags(scfg.keyword_flags.0 & !KeywordFlags::HIT.0);
+    let mut dot_flags = ModFlags::DOT | scfg.flags;
+    let dot_kw = KeywordFlags(scfg.keyword_flags.0 & !KeywordFlags::HIT.0);
     for (flag, key) in [(ModFlags::AREA, "dotIsArea"), (ModFlags::PROJECTILE, "dotIsProjectile"), (ModFlags::SPELL, "dotIsSpell"), (ModFlags::ATTACK, "dotIsAttack"), (ModFlags::HIT, "dotIsHit")] {
-        if dot.flags.contains(flag) && !off.sd_true(key) {
-            dot.flags = ModFlags(dot.flags.0 & !flag.0);
+        if dot_flags.contains(flag) && !off.sd_true(key) {
+            dot_flags = ModFlags(dot_flags.0 & !flag.0);
         }
     }
-    let mut taken = dot.clone();
-    if off.sd_true("dotIsSpell") {
-        taken.flags = ModFlags(taken.flags.0 & !ModFlags::SPELL.0);
-    }
+    let mut dot_opt: Option<crate::skills::SkillCfg> = None;
+    let mut taken_opt: Option<crate::skills::SkillCfg> = None;
     let cap = off.misc("DotDpsCap");
     let mut instance = 0.0;
     for (ti, t) in DMG_TYPES.iter().enumerate() {
-        let mut tcfg = dot.clone();
-        tcfg.keyword_flags |= dot_keyword(t);
         let base = if off.can_deal[ti] { off.sd(DMG_DOT[ti]).unwrap_or(0.0) } else { 0.0 };
         let existing = off.o[0].get(DMG_DOT[ti]).unwrap_or(0.0);
         if base > 0.0 || existing > 0.0 {
+            let dot = dot_opt.get_or_insert_with(|| {
+                let mut d = scfg.clone();
+                d.flags = dot_flags;
+                d.keyword_flags = dot_kw;
+                d
+            });
+            let taken = taken_opt.get_or_insert_with(|| {
+                let mut tk = dot.clone();
+                if off.sd_true("dotIsSpell") {
+                    tk.flags = ModFlags(tk.flags.0 & !ModFlags::SPELL.0);
+                }
+                tk
+            });
+            let mut tcfg = dot.clone();
+            tcfg.keyword_flags |= dot_keyword(t);
             off.flags.insert("dot".into());
             let mut eff = 1.0;
             if env.mode_effective {
                 let ele = is_elemental(t);
-                let taken_inc = off.esum(ModKind::Inc, Some(&taken), DMG_TAKEN_DOT_NAMES[ti]) + if ele { off.esum(ModKind::Inc, Some(&taken), &["ElementalDamageTaken"]) } else { 0.0 };
-                let taken_more = off.emore(Some(&taken), DMG_TAKEN_DOT_NAMES[ti]) * if ele { off.emore(Some(&taken), &["ElementalDamageTaken"]) } else { 1.0 };
+                let taken_inc = off.esum(ModKind::Inc, Some(taken), DMG_TAKEN_DOT_NAMES[ti]) + if ele { off.esum(ModKind::Inc, Some(taken), &["ElementalDamageTaken"]) } else { 0.0 };
+                let taken_more = off.emore(Some(taken), DMG_TAKEN_DOT_NAMES[ti]) * if ele { off.emore(Some(taken), &["ElementalDamageTaken"]) } else { 1.0 };
                 let resist = if ti == 0 {
                     f64::max(0.0, f64::min(off.esum(ModKind::Base, None, &["PhysicalDamageReduction"]), off.misc("EnemyPhysicalDamageReductionCap")))
                 } else {
@@ -73,9 +83,9 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     if off.flag_nil(&["DotCanStack"]) {
         off.flags.insert("DotCanStack".into());
         let mut speed = off.o[0].num("Speed");
-        if dot.keyword_flags.contains(KeywordFlags::MINE) {
+        if dot_kw.contains(KeywordFlags::MINE) {
             speed = off.o[0].num("MineLayingSpeed");
-        } else if dot.keyword_flags.contains(KeywordFlags::TRAP) {
+        } else if dot_kw.contains(KeywordFlags::TRAP) {
             speed = off.o[0].num("TrapThrowingSpeed");
         }
         let total = f64::min(instance * speed * off.o[0].num("Duration") * off.o[0].num("DpsMultiplier") * off.quantity, cap);
@@ -99,7 +109,9 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
         }
         off.o[0].set("TotalDot", instance);
     }
-    cost_per_second(off, &scfg);
+    if !off.skip_display {
+        cost_per_second(off, &scfg);
+    }
     // `pseudoHitAilment`: the notional hit only seeds its ailment (already derived above).
     if off.skill.skill_data_str.contains_key("pseudoHitAilment") {
         for k in ["AverageDamage", "AverageHit", "TotalDPS"] {

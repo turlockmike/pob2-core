@@ -250,7 +250,7 @@ pub struct GemProperty {
 
 /// Decode one property payload.
 // @spec CAP-06#6.2
-pub(super) fn gem_property(v: &ModValue, m: &Mod) -> Option<GemProperty> {
+pub(crate) fn gem_property(v: &ModValue, m: &Mod) -> Option<GemProperty> {
     let ModValue::List(ListPayload::Custom(t)) = v else { return None };
     let keywords = match (t.get("keywordList"), t.get("keyword")) {
         (Some(Lit::Table(l)), _) => l.seq.iter().filter_map(Lit::as_str).map(str::to_string).collect(),

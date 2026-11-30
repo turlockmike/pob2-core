@@ -75,12 +75,16 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 /// Main-skill pre-damage hooks and outputs of the native modules.
 // @spec CAP-06#6.5
 pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
-    // PoB2 CalcDefence: `output.AilmentThreshold = calcLib.val(modDB, "AilmentThreshold")` (the
-    // player's Elemental Ailment Threshold; Dread Banner's "60% more" Aura and Steadfast II feed it).
-    off.o[0].set("AilmentThreshold", off.env.val("AilmentThreshold"));
+    if !off.skip_display {
+        // PoB2 CalcDefence: `output.AilmentThreshold = calcLib.val(modDB, "AilmentThreshold")` (the
+        // player's Elemental Ailment Threshold; Dread Banner's "60% more" Aura and Steadfast II feed it).
+        off.o[0].set("AilmentThreshold", off.env.val("AilmentThreshold"));
+    }
     active_skills::pre_damage(off, scfg);
-    banners_glory::outputs(off);
-    meta_energy::outputs(off, scfg);
+    if !off.skip_display {
+        banners_glory::outputs(off);
+        meta_energy::outputs(off, scfg);
+    }
 }
 
 #[cfg(test)]

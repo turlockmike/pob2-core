@@ -8,9 +8,9 @@ use pob2_mods::lit::Lit;
 use pob2_mods::round::round0;
 use pob2_mods::{ListPayload, Mod, ModDB, ModKind, ModValue, QueryConfig};
 
-use super::active::build_skill;
+use super::active::build_skill_ex;
 use super::groups::{plan_groups, Draft, EnvFacts, GroupPlan};
-use super::stat_map::{blasphemy_instances, crossbow_ammo_for, payload_key, reservation_with};
+use super::stat_map::{blasphemy_instances, crossbow_ammo_for, payload_key, reservation_with_pools};
 use super::supports::{add_best_support, apply_gem_mods, gem_property_list, SupportInstance};
 use super::weapon_sets::WeaponSetBinding;
 use super::{ActiveSkill, GemRequirementRow, SkillContext, SkillOptions, SkillSet, DEFAULT_SKILL_ID};
@@ -118,17 +118,202 @@ fn scoped_groups<'c>(cat: &SkillCatalog, player: &ModDB<'_>, groups: &[GroupPlan
     Some(keep)
 }
 
+/// Per-group attribute threshold bounds `(group_index, min_req, next_req, used)`.
+pub(crate) type GroupAttrBound = (usize, [f64; 3], [f64; 3], [bool; 3]);
+/// Per-group granted-skill level table `(group_index, fallback_lv, desc_levels)`.
+pub(crate) type GroupLevelTable = (usize, u32, Vec<(u32, [f64; 3])>);
+
+/// Exact `[min, next_upper)` attribute interval keeping every item-granted skill's
+/// `granted_skill_level` unchanged (for Pass-1 reuse in `BaseSnapshot`, CAP-09 §6.2).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GrantedAttrBounds {
+    /// Base player `(Str, Dex, Int)` values (`round0(player.val(attr)).max(0)`).
+    pub base: [f64; 3],
+    /// Minimum attribute needed to keep the chosen granted level (`0.0` = no lower bound).
+    pub min_req: [f64; 3],
+    /// Attribute threshold that would unlock a higher granted level (`f64::INFINITY` = at max).
+    pub next_req: [f64; 3],
+    /// Whether any item-granted skill actually depended on this attribute axis.
+    pub used: [bool; 3],
+    /// Per-group `(group_index, min_req, next_req, used)` bounds for selective Pass-1 filtering.
+    pub per_group: Vec<GroupAttrBound>,
+    /// Per-group `(group_index, fallback_lv, desc_levels)` table mirroring [`granted_skill_level`]
+    /// so `BaseSnapshot` can compute exact granted skill levels for any `(Str, Dex, Int)` in O(1).
+    pub group_levels: Vec<GroupLevelTable>,
+}
+
+impl GrantedAttrBounds {
+    /// Empty bounds (no item-granted skill depends on attributes).
+    // @spec CAP-09#6.2, CAP-06#6.2
+    pub(crate) fn empty(base: [f64; 3]) -> Self {
+        Self { base, min_req: [0.0; 3], next_req: [f64::INFINITY; 3], used: [false; 3], per_group: Vec::new(), group_levels: Vec::new() }
+    }
+
+    /// Fold one item-granted skill's `(Str, Dex, Int)` level thresholds into `self`.
+    // @spec CAP-09#6.2, CAP-06#6.2
+    fn record(&mut self, group: usize, e: &GrantedEffect, gem: &crate::gem::GemData, max_level: u32, char_level: f64, chosen: u32) {
+        let reqs_for = |lv: u32| -> Option<[f64; 3]> {
+            let row = e.level(lv)?;
+            if row.level_requirement > char_level {
+                return None;
+            }
+            let r = row.level_requirement;
+            Some([
+                gem_stat_requirement(r, gem.req_str, false),
+                gem_stat_requirement(r, gem.req_dex, false),
+                gem_stat_requirement(r, gem.req_int, false),
+            ])
+        };
+        let mut g_min = [0.0; 3];
+        let mut g_next = [f64::INFINITY; 3];
+        let mut g_used = [false; 3];
+        if let Some(cur) = reqs_for(chosen) {
+            for a in 0..3 {
+                if cur[a] > 0.0 {
+                    g_used[a] = true;
+                    g_min[a] = f64::max(g_min[a], cur[a]);
+                    self.used[a] = true;
+                    self.min_req[a] = f64::max(self.min_req[a], cur[a]);
+                }
+            }
+        }
+        // Any higher level <= max_level that satisfies char_level would trigger if ALL 3 attrs pass.
+        for lv in (chosen + 1)..=max_level {
+            let Some(hi) = reqs_for(lv) else { continue };
+            for a in 0..3 {
+                if hi[a] > self.base[a] {
+                    g_used[a] = true;
+                    g_next[a] = f64::min(g_next[a], hi[a]);
+                    self.used[a] = true;
+                    self.next_req[a] = f64::min(self.next_req[a], hi[a]);
+                }
+            }
+        }
+        if g_used.iter().any(|&u| u) {
+            self.per_group.push((group, g_min, g_next, g_used));
+            let mut rows = Vec::new();
+            for lv in (1..=max_level).rev() {
+                if let Some(req) = reqs_for(lv) {
+                    rows.push((lv, req));
+                }
+            }
+            let fallback = e.levels.keys().next().copied().unwrap_or(1);
+            self.group_levels.push((group, fallback, rows));
+        }
+    }
+
+    /// Rebuild bounds retaining only groups for which `keep(group)` is `true`.
+    // @spec CAP-09#6.2, CAP-06#6.2
+    pub(crate) fn filter_groups(&self, keep: impl Fn(usize) -> bool) -> Self {
+        let mut out = Self::empty(self.base);
+        for &(g, gmin, gnext, gused) in &self.per_group {
+            if !keep(g) {
+                continue;
+            }
+            for a in 0..3 {
+                if gused[a] {
+                    out.used[a] = true;
+                    out.min_req[a] = f64::max(out.min_req[a], gmin[a]);
+                    out.next_req[a] = f64::min(out.next_req[a], gnext[a]);
+                }
+            }
+            out.per_group.push((g, gmin, gnext, gused));
+        }
+        for (g, fb, rows) in &self.group_levels {
+            if keep(*g) {
+                out.group_levels.push((*g, *fb, rows.clone()));
+            }
+        }
+        out
+    }
+
+    /// Compute the exact `(group, granted_skill_level)` vector for candidate player `attrs`
+    /// (`[Str, Dex, Int]`), matching [`granted_skill_level`] identically.
+    // @spec CAP-09#6.2, CAP-06#6.2
+    pub(crate) fn levels_for(&self, attrs: [f64; 3]) -> Vec<(usize, u32)> {
+        self.group_levels
+            .iter()
+            .map(|(g, fb, rows)| {
+                for &(lv, req) in rows {
+                    if req[0] <= attrs[0] && req[1] <= attrs[1] && req[2] <= attrs[2] {
+                        return (*g, lv);
+                    }
+                }
+                (*g, *fb)
+            })
+            .collect()
+    }
+
+    /// `true` if any item-granted skill depended on at least one attribute.
+    // @spec CAP-09#6.2
+    pub(crate) fn any_used(&self) -> bool {
+        self.used.iter().any(|&u| u)
+    }
+}
+
 /// [`resolve_skills`] building only the groups `scope` selects (see [`SkillScope`]).
 // @spec CAP-06#5, CAP-09#6.2
 pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>) -> SkillSet<'a> {
+    resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, None, false, None)
+}
+
+/// Collect every enabled or main-group `(GemData, corrupted)` pair in `doc` + `eq` so
+/// [`crate::snapshot::BaseSnapshot`] can soundly prune `GemProperty` mods matching zero gems.
+// @spec CAP-06#6.2, CAP-09#6.2
+pub(crate) fn build_gem_list(cat: &SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, main_group_opt: Option<u32>) -> Vec<(crate::gem::GemData, bool)> {
+    let mut diags = Vec::new();
+    let groups = plan_groups(cat, doc, eq, &mut diags);
+    let main_group = (main_group_opt.unwrap_or(doc.selection.main_socket_group) as usize).clamp(1, groups.len().max(1));
+    let mut out = Vec::new();
+    for g in &groups {
+        if !(g.index == main_group || g.enabled) {
+            continue;
+        }
+        for gp in &g.gems {
+            if !gp.enabled {
+                continue;
+            }
+            if let Some(gem) = gp.gem {
+                if !out.iter().any(|(x, c): &(crate::gem::GemData, bool)| x.id == gem.id && *c == gp.corrupted) {
+                    out.push((gem.clone(), gp.corrupted));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// [`resolve_skills_scoped`] with optional pre-supplied attributes and [`GrantedAttrBounds`]
+/// recording (used by traced Pass 1 so item-granted skills do not unconditionally pull `Str` /
+/// `Dex` / `Int` into `Pass1Snapshot::read`).
+// @spec CAP-06#5, CAP-06#6.2, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_skills_scoped_with_bounds<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, bounds: Option<&mut GrantedAttrBounds>, res_pools: Option<[bool; 3]>) -> SkillSet<'a> {
+    resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, bounds, false, res_pools)
+}
+
+/// [`resolve_skills_scoped`] for Pass 2 sweep evaluations: skips diagnostic-only `SkillSlots`,
+/// `MaxLineageCount`, `GemRequirementRow` / `skill.gem_requirement_unmet` checks, and unused
+/// Pass-2 `reservation` calculations.
+// @spec CAP-06#5, CAP-06#6.1, CAP-09#6.2
+pub(crate) fn resolve_skills_sweep<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, bounds: Option<&mut GrantedAttrBounds>) -> SkillSet<'a> {
+    resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, bounds, true, Some([false, false, false]))
+}
+
+/// Core implementation of [`resolve_skills_scoped`].
+// @spec CAP-06#5, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, mut bounds: Option<&mut GrantedAttrBounds>, skip_diags: bool, res_pools: Option<[bool; 3]>) -> SkillSet<'a> {
     let cat = cx.catalog;
     let mut diags = Vec::new();
     let env_set = opts.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
     let item_set_second = doc.active_item_set().is_some_and(|s| s.use_second_weapon_set);
     let char_level = doc.character.level as f64;
     let q0 = QueryConfig::new();
-    let attr = |n: &str| round0(player.val(&q0, n)).max(0.0);
-    let attrs = Attributes { str: attr("Str"), dex: attr("Dex"), int: attr("Int") };
+    let mut cached_attr: [Option<f64>; 3] = match bounds.as_deref() {
+        Some(b) => [Some(b.base[0]), Some(b.base[1]), Some(b.base[2])],
+        None => [None, None, None],
+    };
     let mut groups = plan_groups(cat, doc, eq, &mut diags);
     let n = groups.len();
     let main_group = (opts.main_socket_group.unwrap_or(doc.selection.main_socket_group) as usize).clamp(1, n.max(1));
@@ -164,18 +349,20 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
             group_count += 1;
         }
     }
-    let slots = player.sum(ModKind::Base, &q0, &["SkillSlots"]);
-    if group_count as f64 > slots {
-        diags.push(Diagnostic::warning("skill.skill_slots_exceeded", CAP06, "skills", format!("{group_count} gem groups exceed {slots} skill slots")));
-    }
-    if !lineage_counts.is_empty() {
-        let max_lineage = player.sum(ModKind::Base, &q0, &["MaxLineageCount"]);
-        for (name, (count, gs)) in &lineage_counts {
-            if *count as f64 > max_lineage {
-                diags.push(
-                    Diagnostic::warning("skill.lineage_limit", CAP06, *name, format!("lineage support {name} is socketed {count} times (limit {max_lineage})"))
-                        .with_data(serde_json::json!({"count": count, "limit": max_lineage, "groups": gs})),
-                );
+    if !skip_diags {
+        let slots = player.sum(ModKind::Base, &q0, &["SkillSlots"]);
+        if group_count as f64 > slots {
+            diags.push(Diagnostic::warning("skill.skill_slots_exceeded", CAP06, "skills", format!("{group_count} gem groups exceed {slots} skill slots")));
+        }
+        if !lineage_counts.is_empty() {
+            let max_lineage = player.sum(ModKind::Base, &q0, &["MaxLineageCount"]);
+            for (name, (count, gs)) in &lineage_counts {
+                if *count as f64 > max_lineage {
+                    diags.push(
+                        Diagnostic::warning("skill.lineage_limit", CAP06, *name, format!("lineage support {name} is socketed {count} times (limit {max_lineage})"))
+                            .with_data(serde_json::json!({"count": count, "limit": max_lineage, "groups": gs})),
+                    );
+                }
             }
         }
     }
@@ -194,7 +381,22 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
         if let Some(f) = g.gems.first_mut() {
             if let (true, Some(sl), Some(gem), Some(e)) = (f.from_item, f.source_level, f.gem, f.primary(cat)) {
                 if using_set == env_set {
-                    f.level = granted_skill_level(e, gem, sl, char_level, Some(attrs));
+                    let mut get_a = |idx: usize, name: &str, req: f64| -> f64 {
+                        if req <= 0.0 {
+                            return 0.0;
+                        }
+                        *cached_attr[idx].get_or_insert_with(|| round0(player.val(&q0, name)).max(0.0))
+                    };
+                    let attrs = Attributes {
+                        str: get_a(0, "Str", gem.req_str),
+                        dex: get_a(1, "Dex", gem.req_dex),
+                        int: get_a(2, "Int", gem.req_int),
+                    };
+                    let lv = granted_skill_level(e, gem, sl, char_level, Some(attrs));
+                    if let Some(b) = bounds.as_deref_mut() {
+                        b.record(g.index, e, gem, sl, char_level, lv);
+                    }
+                    f.level = lv;
                 }
             }
         }
@@ -310,30 +512,34 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
                     superseded: superseded.clone(),
                 });
             }
-            if let (Some(gem), false) = (gp.gem, gp.from_item) {
-                let se = gp.primary(cat);
-                let support = se.is_some_and(|e| e.support);
-                let lvl = se.map(|e| validate_gem_level(e, gp.level, Some(gem.natural_max_level))).unwrap_or(gp.level);
-                let req = se.and_then(|e| e.level(lvl)).map(|r| r.level_requirement).unwrap_or(0.0);
-                let row = GemRequirementRow {
-                    group: g.index,
-                    gem_index: k + 1,
-                    name: gem.name.clone(),
-                    level_requirement: req,
-                    str: gem_stat_requirement(req, gem.req_str, support),
-                    dex: gem_stat_requirement(req, gem.req_dex, support),
-                    int: gem_stat_requirement(req, gem.req_int, support),
-                    melee: gem.tags.iter().any(|t| t == "melee"),
-                    support_gems: false,
-                };
-                if row.str > attrs.str || row.dex > attrs.dex || row.int > attrs.int || req > char_level {
-                    let unmet: Vec<&str> = [("Str", row.str, attrs.str), ("Dex", row.dex, attrs.dex), ("Int", row.int, attrs.int)].iter().filter(|(_, need, have)| need > have).map(|(n, _, _)| *n).collect();
-                    diags.push(
-                        Diagnostic::warning("skill.gem_requirement_unmet", CAP06, &gem.name, format!("requirements not met (level {req}, Str {}, Dex {}, Int {})", row.str, row.dex, row.int))
-                            .with_data(serde_json::json!({"group": g.index, "gem": k + 1, "unmet": unmet, "level": req})),
-                    );
+            if !skip_diags {
+                if let (Some(gem), false) = (gp.gem, gp.from_item) {
+                    let se = gp.primary(cat);
+                    let support = se.is_some_and(|e| e.support);
+                    let lvl = se.map(|e| validate_gem_level(e, gp.level, Some(gem.natural_max_level))).unwrap_or(gp.level);
+                    let req = se.and_then(|e| e.level(lvl)).map(|r| r.level_requirement).unwrap_or(0.0);
+                    let row = GemRequirementRow {
+                        group: g.index,
+                        gem_index: k + 1,
+                        name: gem.name.clone(),
+                        level_requirement: req,
+                        str: gem_stat_requirement(req, gem.req_str, support),
+                        dex: gem_stat_requirement(req, gem.req_dex, support),
+                        int: gem_stat_requirement(req, gem.req_int, support),
+                        melee: gem.tags.iter().any(|t| t == "melee"),
+                        support_gems: false,
+                    };
+                    let mut cur_attr = |idx: usize, name: &str| *cached_attr[idx].get_or_insert_with(|| round0(player.val(&q0, name)).max(0.0));
+                    let (a_str, a_dex, a_int) = (cur_attr(0, "Str"), cur_attr(1, "Dex"), cur_attr(2, "Int"));
+                    if row.str > a_str || row.dex > a_dex || row.int > a_int || req > char_level {
+                        let unmet: Vec<&str> = [("Str", row.str, a_str), ("Dex", row.dex, a_dex), ("Int", row.int, a_int)].iter().filter(|(_, need, have)| need > have).map(|(n, _, _)| *n).collect();
+                        diags.push(
+                            Diagnostic::warning("skill.gem_requirement_unmet", CAP06, &gem.name, format!("requirements not met (level {req}, Str {}, Dex {}, Int {})", row.str, row.dex, row.int))
+                                .with_data(serde_json::json!({"group": g.index, "gem": k + 1, "unmet": unmet, "level": req})),
+                        );
+                    }
+                    requirements.push(row);
                 }
-                requirements.push(row);
             }
         }
         if g.enabled {
@@ -400,7 +606,7 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
         } else {
             None
         };
-        built[i] = Some(build_skill(cx, d, Some(player), &env, inherited, None, &mut diags));
+        built[i] = Some(build_skill_ex(cx, d, Some(player), &env, inherited, None, res_pools, &mut diags));
     }
     // Omitted skills keep their full-list positions; the main group is always built.
     let omitted: Vec<usize> = built.iter().enumerate().filter(|(_, b)| b.is_none()).map(|(i, _)| i).collect();
@@ -435,16 +641,16 @@ pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &Equ
                 supports: Vec::new(),
                 superseded: Vec::new(),
             };
-            skills.push(build_skill(cx, d, Some(player), &env, None, None, &mut diags));
+            skills.push(build_skill_ex(cx, d, Some(player), &env, None, None, res_pools, &mut diags));
             main_skill = Some(skills.len() - 1);
         }
     }
 
     for i in 0..skills.len() {
         skills[i].crossbow_ammo = crossbow_ammo_for(cat, &skills, i);
-        if skills[i].has_type(cat, "IsBlasphemy") {
+        if skills[i].has_type(cat, "IsBlasphemy") && res_pools != Some([false, false, false]) {
             let n = blasphemy_instances(&skills, i);
-            skills[i].reservation = reservation_with(cat, &skills[i], n);
+            skills[i].reservation = reservation_with_pools(cat, &skills[i], n, res_pools);
         }
     }
 

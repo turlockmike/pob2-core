@@ -469,15 +469,29 @@ fn passes_filters(t: &EffectiveTree, idx: u32, f: &NodePowerFilters) -> bool {
 /// effect keys and the Patch-0002 cache keys.
 // @spec CAP-09#7.1, CAP-09#7.2, CAP-09#10
 pub fn select_candidates(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<CandidateSet, Diagnostic> {
+    select_candidates_inner(snap, spec, true)
+}
+
+/// [`select_candidates`] for [`super::power_report_multi`]: when `spec.shard` is `None`, skips
+/// unused radius-jewel suffix / Patch-0002 `cache_keys` / `key_of` construction while keeping
+/// `rows` (id ASC) and `unique_keys` identical.
+// @spec CAP-09#7.1, CAP-09#7.4
+pub(super) fn select_candidates_for_report(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<CandidateSet, Diagnostic> {
+    select_candidates_inner(snap, spec, spec.shard.is_some())
+}
+
+/// Core implementation of [`select_candidates`].
+// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#10
+fn select_candidates_inner(snap: &BaseSnapshot, spec: &SweepSpec<'_>, need_cache_keys: bool) -> Result<CandidateSet, Diagnostic> {
     let t = main_tree(snap);
     let g = &t.ctx.graph;
     let only: Option<BTreeSet<u32>> = match &spec.ids {
         Some(ids) => Some(ids.iter().map(|&h| g.index(h).ok_or_else(|| unknown_node(h))).collect::<Result<_, _>>()?),
         None => None,
     };
-    let radius = radius_jewel_indices(t);
+    let radius = if need_cache_keys { Some(radius_jewel_indices(t)) } else { None };
     let add_mode = spec.filters.mode.filter(|m| *m == 1 || *m == 2).unwrap_or(0);
-    let mut rows: Vec<Candidate> = Vec::new();
+    let mut passed: Vec<(u32, u32, bool, u32, u8)> = Vec::new();
     for idx in 0..g.len() as u32 {
         if only.as_ref().is_some_and(|o| !o.contains(&idx)) {
             continue;
@@ -486,28 +500,44 @@ pub fn select_candidates(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<Ca
         if !stats.has_mod_key {
             continue;
         }
-        let key = mod_key(&stats.mods);
         let h = g.hash(idx);
         let alloc = t.is_allocated(idx);
-        if key.is_empty() || t.is_granted(idx) || snap.granted_ids.contains(&h) || hidden_by_locked_ascendancy(t, idx) || !(spec.allocated || only.is_some() || !alloc) {
+        if t.is_granted(idx) || snap.granted_ids.contains(&h) || hidden_by_locked_ascendancy(t, idx) || !(spec.allocated || only.is_some() || !alloc) {
             continue;
         }
         let dist = distance(t, idx);
         if !(alloc || dist < UNREACHABLE_DIST) || spec.max_depth.is_some_and(|m| dist > m) || !passes_filters(t, idx, &spec.filters) {
             continue;
         }
-        let n = g.node(idx);
-        let alloc_mode = if alloc { t.paths.mode[idx as usize] } else { 0 };
-        let mut suffix = format!("|{}{}|{}", n.ntype.as_str(), if n.is_attribute { "|attribute" } else { "" }, alloc_mode);
-        for r in &radius[idx as usize] {
-            suffix.push_str(&format!("|r{r}"));
-        }
         let mode = if alloc { 0 } else { add_mode };
-        if mode != 0 {
-            suffix.push_str(&format!("|m{mode}"));
+        passed.push((idx, h, alloc, dist, mode));
+    }
+    let build_one = |i: usize| -> Option<Candidate> {
+        let (idx, h, alloc, dist, mode) = passed[i];
+        let stats = t.stats(idx);
+        let key = mod_key(&stats.mods);
+        if key.is_empty() {
+            return None;
         }
+        let n = g.node(idx);
+        let suffix = if let Some(ref rad) = radius {
+            let alloc_mode = if alloc { t.paths.mode[idx as usize] } else { 0 };
+            let mut s = format!("|{}{}|{}", n.ntype.as_str(), if n.is_attribute { "|attribute" } else { "" }, alloc_mode);
+            for r in &rad[idx as usize] {
+                s.push_str(&format!("|r{r}"));
+            }
+            if mode != 0 {
+                s.push_str(&format!("|m{mode}"));
+            }
+            s
+        } else {
+            String::new()
+        };
         let asc = (n.asc != 0).then(|| g.ascendancies.get(n.asc as usize).cloned().unwrap_or_default());
-        rows.push(Candidate {
+        let mut effect_key = String::with_capacity(key.len() + 1);
+        effect_key.push(if alloc { '-' } else { '+' });
+        effect_key.push_str(&key);
+        Some(Candidate {
             id: h,
             idx,
             name: t.name(idx).to_string(),
@@ -516,18 +546,34 @@ pub fn select_candidates(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<Ca
             alloc,
             dist,
             asc,
-            effect_key: format!("{}{key}", if alloc { "-" } else { "+" }),
+            effect_key,
             mod_key: key,
             key_suffix: suffix,
             add_mode: mode,
-        });
-    }
+        })
+    };
+    let threads = super::thread_count(spec.threads);
+    let mut rows: Vec<Candidate> = if threads > 1 && passed.len() > 256 {
+        let no_ctl = super::SweepControl::default();
+        super::par_run_chunked(passed.len(), threads, 64, &no_ctl, build_one).into_iter().flatten().flatten().collect()
+    } else {
+        (0..passed.len()).filter_map(build_one).collect()
+    };
     rows.sort_by_key(|c| c.id);
-    let keys: BTreeSet<String> = rows.iter().map(Candidate::cache_key).collect();
-    let cache_keys: Vec<String> = keys.into_iter().collect();
-    let index: BTreeMap<&str, usize> = cache_keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
-    let key_of = rows.iter().map(|c| index[c.cache_key().as_str()]).collect();
-    let unique_keys = rows.iter().map(|c| c.effect_key.as_str()).collect::<BTreeSet<_>>().len();
+    let (cache_keys, key_of, unique_keys) = if need_cache_keys {
+        let keys: BTreeSet<String> = rows.iter().map(Candidate::cache_key).collect();
+        let cache_keys: Vec<String> = keys.into_iter().collect();
+        let index: BTreeMap<&str, usize> = cache_keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+        let key_of = rows.iter().map(|c| index[c.cache_key().as_str()]).collect();
+        let unique_keys = rows.iter().map(|c| c.effect_key.as_str()).collect::<BTreeSet<_>>().len();
+        (cache_keys, key_of, unique_keys)
+    } else {
+        let mut uniq: pob2_mods::db::FxHashMap<&str, ()> = pob2_mods::db::FxHashMap::with_capacity_and_hasher(rows.len(), Default::default());
+        for c in &rows {
+            uniq.insert(c.effect_key.as_str(), ());
+        }
+        (Vec::new(), Vec::new(), uniq.len())
+    };
     let set = CandidateSet { key_of, unique_keys, cache_keys, rows };
     Ok(match spec.shard {
         Some((i, n)) => set.sharded(i, n),

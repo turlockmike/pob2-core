@@ -265,7 +265,7 @@ pub(super) fn enemy_input(env: &Env<'_>, config: &ConfigContext, var: &str) -> O
 // @spec CAP-08#6.5
 pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
     let misc = |env: &Env<'_>, k: &str, d: f64| env.game.misc.get(k).copied().unwrap_or(d);
-    let set_missing = |env: &mut Env<'_>, k: &str, v: f64| {
+    let set_missing = |env: &mut Env<'_>, k: &'static str, v: f64| {
         if env.output.get(k).is_none() {
             env.out(k, v);
         }

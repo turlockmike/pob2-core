@@ -52,7 +52,7 @@ fn is_ele(i: usize) -> bool {
 
 /// A Lua boolean output (`output.AnyBypass = true`) as 1 / 0, like `ChaosInoculation`.
 // @spec CAP-08#6.5
-fn out_bool(env: &mut Env<'_>, key: &str, v: bool) {
+fn out_bool(env: &mut Env<'_>, key: &'static str, v: bool) {
     env.out(key, if v { 1.0 } else { 0.0 });
 }
 

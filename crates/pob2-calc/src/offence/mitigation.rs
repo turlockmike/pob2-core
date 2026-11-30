@@ -291,9 +291,27 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
     } else {
         &["Duration", "PrimaryDuration", "DamagingAilmentDuration"]
     };
-    let dm = f64::max(off.calc_mod(scfg, names), 0.0);
+    let (dm, base, base2, dm2, tdm, tbase) = {
+        bind_q!(sq = scfg, Off::actors(off.env));
+        let sdb = &off.skill.skill_mod_db;
+        let dm = f64::max(sdb.mod_mult(&sq, names), 0.0);
+        let base = off.sd("duration").unwrap_or(0.0) + sdb.sum(ModKind::Base, &sq, &["Duration", "PrimaryDuration"]);
+        let base2 = off.sd("durationSecondary").unwrap_or(0.0) + sdb.sum(ModKind::Base, &sq, &["Duration", "SecondaryDuration"]);
+        let dm2 = if base2 > 0.0 {
+            let n2: &[&str] = if mine {
+                &["Duration", "SecondaryDuration", "DamagingAilmentDuration", "MineDuration"]
+            } else {
+                &["Duration", "SecondaryDuration", "DamagingAilmentDuration"]
+            };
+            f64::max(sdb.mod_mult(&sq, n2), 0.0)
+        } else {
+            0.0
+        };
+        let tdm = f64::max(sdb.mod_mult(&sq, &["TotemDuration"]), 0.0);
+        let tbase = sdb.sum(ModKind::Base, &sq, &["TotemDuration"]);
+        (dm, base, base2, dm2, tdm, tbase)
+    };
     off.o[0].set("DurationMod", dm);
-    let base = off.sd("duration").unwrap_or(0.0) + off.sum(ModKind::Base, scfg, &["Duration", "PrimaryDuration"]);
     if base > 0.0 {
         let mut d = base * dm;
         if off.sd_true("debuff") {
@@ -301,73 +319,81 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
         }
         off.o[0].set("Duration", libm::ceil(d * tick) / tick);
     }
-    let base2 = off.sd("durationSecondary").unwrap_or(0.0) + off.sum(ModKind::Base, scfg, &["Duration", "SecondaryDuration"]);
     if base2 > 0.0 {
-        let n2: &[&str] = if mine {
-            &["Duration", "SecondaryDuration", "DamagingAilmentDuration", "MineDuration"]
-        } else {
-            &["Duration", "SecondaryDuration", "DamagingAilmentDuration"]
-        };
-        let mut d = base2 * f64::max(off.calc_mod(scfg, n2), 0.0);
+        let mut d = base2 * dm2;
         if off.sd_true("debuffSecondary") {
             d *= off.debuff_duration_mult;
         }
         off.o[0].set("DurationSecondary", libm::ceil(d * tick) / tick);
     }
-    let tdm = f64::max(off.calc_mod(scfg, &["TotemDuration"]), 0.0);
     off.o[0].set("TotemDurationMod", tdm);
-    let tbase = off.sum(ModKind::Base, scfg, &["TotemDuration"]);
     off.o[0].set("TotemDuration", libm::ceil(tbase * tdm * tick) / tick);
 }
 
 /// Cooldown (`calcSkillCooldown`) for skills with a cooldown or added `CooldownRecovery`.
 // @spec CAP-08#6.3, CAP-06#6.7, CAP-08#6.9
 pub(super) fn cooldown(off: &mut Off<'_, '_>, scfg: &OCfg) {
-    if (off.flag("trap") || off.flag("mine") || off.flag("totem")) && off.sd("cooldown").is_some() {
+    let sd_cd = off.sd("cooldown");
+    if (off.flag("trap") || off.flag("mine") || off.flag("totem")) && sd_cd.is_some() {
         off.unsupported("TrapMineTotemCooldown", "trap / mine / totem throwing cooldown is not ported");
     }
-    let added = off.sum(ModKind::Base, scfg, &["CooldownRecovery"]);
-    if off.sd("cooldown").is_none() && added <= 0.0 {
-        return;
+    let cd_opt = {
+        bind_q!(sq = scfg, Off::actors(off.env));
+        let sdb = &off.skill.skill_mod_db;
+        let added = sdb.sum(ModKind::Base, &sq, &["CooldownRecovery"]);
+        if sd_cd.is_none() && added <= 0.0 {
+            None
+        } else {
+            let ov = sdb.override_val(&sq, &["CooldownRecovery"]).and_then(|v| v.as_f64());
+            let temporalis = sdb.sum(ModKind::Base, &sq, &["CooldownRecoveryFromTemporalis"]);
+            let base = sd_cd.map(|c| c + temporalis);
+            let stores = off.sd("storedUses").is_some_and(|u| u > 1.0)
+                || off.sd("VaalStoredUses").is_some_and(|u| u > 1.0)
+                || sdb.sum(ModKind::Base, &sq, &["AdditionalCooldownUses"]) > 0.0;
+            let rmod = sdb.mod_mult(&sq, &["CooldownRecovery"]);
+            let mut cd = ov.unwrap_or_else(|| (base.unwrap_or(0.0) + added) / f64::max(0.0, rmod));
+            if sd_cd.is_some() && temporalis != 0.0 {
+                cd = f64::max(cd, 0.1);
+            }
+            let tick = off.misc("ServerTickRate");
+            if !stores {
+                cd = libm::ceil(cd * tick) / tick;
+            }
+            Some(cd)
+        }
+    };
+    if let Some(cd) = cd_opt {
+        off.o[0].set("Cooldown", cd);
+        off.o[0].set("EffectiveCooldown", cd);
     }
-    let ov = off.override_q(scfg, &["CooldownRecovery"]);
-    let temporalis = off.sum(ModKind::Base, scfg, &["CooldownRecoveryFromTemporalis"]);
-    let base = off.sd("cooldown").map(|c| c + temporalis);
-    let stores = off.sd("storedUses").is_some_and(|u| u > 1.0) || off.sd("VaalStoredUses").is_some_and(|u| u > 1.0) || off.sum(ModKind::Base, scfg, &["AdditionalCooldownUses"]) > 0.0;
-    let rmod = off.calc_mod(scfg, &["CooldownRecovery"]);
-    let mut cd = ov.unwrap_or_else(|| (base.unwrap_or(0.0) + added) / f64::max(0.0, rmod));
-    if off.sd("cooldown").is_some() && temporalis != 0.0 {
-        cd = f64::max(cd, 0.1);
-    }
-    let tick = off.misc("ServerTickRate");
-    if !stores {
-        cd = libm::ceil(cd * tick) / tick;
-    }
-    off.o[0].set("Cooldown", cd);
-    off.o[0].set("EffectiveCooldown", cd);
 }
 
 // @spec CAP-08#6.3
 pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
     let ti = dmg_type_index(t).unwrap_or(0);
+    bind_q!(sq = cfg, Off::actors(off.env));
+    bind_q!(eq = cfg, Off::enemy_actors(off.env));
+    let eq_nil = QueryConfig { actors: Off::enemy_actors(off.env), ..QueryConfig::new() };
+    let sdb = &off.skill.skill_mod_db;
+    let edb = &off.env.enemy;
     let mut resist;
     let mut pen = 0.0;
     let mut min_pen = 0.0;
-    let mut taken_inc = off.esum(ModKind::Inc, Some(cfg), DMG_TAKEN_PAIR[ti]);
-    let taken_more = off.emore(Some(cfg), DMG_TAKEN_PAIR[ti]);
+    let mut taken_inc = edb.sum(ModKind::Inc, &eq, DMG_TAKEN_PAIR[ti]);
+    let taken_more = edb.more(&eq, DMG_TAKEN_PAIR[ti]);
     if ti == 0 {
         let mut armour_min = 0.0;
         if off.env.player.get_condition("CanArmourBreakBelowZero", &off.env.q()) {
-            armour_min = -off.env.enemy.sum(ModKind::Base, &QueryConfig::new().with_source("Config"), &["Armour"]);
+            armour_min = -edb.sum(ModKind::Base, &QueryConfig::new().with_source("Config"), &["Armour"]);
         }
-        let mut armour = off.eoverride(None, &["Armour"]).unwrap_or_else(|| f64::max(off.eval("Armour"), armour_min));
-        let chance_ignore = f64::min(off.sum(ModKind::Base, cfg, &["ChanceToIgnoreEnemyArmour"]) / 100.0, 1.0);
-        let ignore = if off.flag_q(cfg, &["IgnoreEnemyArmour"]) { armour } else { off.eval("IgnoreArmour") };
+        let mut armour = edb.override_val(&eq_nil, &["Armour"]).and_then(|v| v.as_f64()).unwrap_or_else(|| f64::max(edb.val(&eq_nil, "Armour"), armour_min));
+        let chance_ignore = f64::min(sdb.sum(ModKind::Base, &sq, &["ChanceToIgnoreEnemyArmour"]) / 100.0, 1.0);
+        let ignore = if sdb.flag(&sq, &["IgnoreEnemyArmour"]) { armour } else { edb.val(&eq_nil, "IgnoreArmour") };
         if armour > 0.0 {
             armour = f64::max(armour - ignore, 0.0);
         }
-        let reduction = armour_reduction_f(armour, avg * off.more(cfg, &["CalcArmourAsThoughDealing"]), off.misc("ArmourRatio"));
-        let mut chance_pdr = f64::min(off.sum(ModKind::Base, cfg, &["ChanceToIgnoreEnemyPhysicalDamageReduction"]), 100.0);
+        let reduction = armour_reduction_f(armour, avg * sdb.more(&sq, &["CalcArmourAsThoughDealing"]), off.misc("ArmourRatio"));
+        let mut chance_pdr = f64::min(sdb.sum(ModKind::Base, &sq, &["ChanceToIgnoreEnemyPhysicalDamageReduction"]), 100.0);
         if chance_pdr > 0.0 && chance_pdr < 100.0 {
             match off.config_str("ChanceToIgnoreEnemyPhysicalDamageReductionMode").as_deref() {
                 Some("MAX") => chance_pdr = 100.0,
@@ -375,11 +401,11 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
                 _ => {}
             }
         }
-        if off.flag_q(cfg, &["IgnoreEnemyPhysicalDamageReduction"]) || chance_pdr >= 100.0 {
+        if sdb.flag(&sq, &["IgnoreEnemyPhysicalDamageReduction"]) || chance_pdr >= 100.0 {
             resist = 0.0;
         } else {
             resist = f64::min(
-                f64::max(-off.misc("NegArmourDmgBonusCap"), off.esum(ModKind::Base, None, &["PhysicalDamageReduction"]) + off.sum(ModKind::Base, cfg, &["EnemyPhysicalDamageReduction"]) + reduction * (1.0 - chance_ignore)),
+                f64::max(-off.misc("NegArmourDmgBonusCap"), edb.sum(ModKind::Base, &eq_nil, &["PhysicalDamageReduction"]) + sdb.sum(ModKind::Base, &sq, &["EnemyPhysicalDamageReduction"]) + reduction * (1.0 - chance_ignore)),
                 off.misc("EnemyPhysicalDamageReductionCap"),
             );
             if resist > 0.0 {
@@ -389,18 +415,18 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
         }
     } else {
         resist = off.resist_for_type(t, Some(cfg));
-        let chaos_highest = ti == 4 && off.flag_q(cfg, &["ChaosDamageUsesHighestResistance"]);
-        let chaos_lowest = ti == 4 && off.flag_q(cfg, &["ChaosDamageUsesLowestResistance"]);
+        let chaos_highest = ti == 4 && sdb.flag(&sq, &["ChaosDamageUsesHighestResistance"]);
+        let chaos_lowest = ti == 4 && sdb.flag(&sq, &["ChaosDamageUsesLowestResistance"]);
         let ele_flag = is_elemental(t);
-        if chaos_lowest || chaos_highest || (ele_flag && off.flag_q(cfg, &["ElementalDamageUsesLowestResistance"])) {
+        if chaos_lowest || chaos_highest || (ele_flag && sdb.flag(&sq, &["ElementalDamageUsesLowestResistance"])) {
             let mut used_i = ti;
             if ele_flag {
-                taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
+                taken_inc += edb.sum(ModKind::Inc, &eq, &["ElementalDamageTaken"]);
             }
             for (ei, ele) in [(1usize, "Lightning"), (2, "Cold"), (3, "Fire")] {
                 if ei != ti
-                    && !off.flag_q(cfg, DMG_IGNORE_RES[ei])
-                    && !off.eflag(None, &[DMG_SELF_IGNORE_RES[ei]])
+                    && !sdb.flag(&sq, DMG_IGNORE_RES[ei])
+                    && !edb.flag(&eq_nil, &[DMG_SELF_IGNORE_RES[ei]])
                 {
                     let cur = off.resist_for_type(ele, Some(cfg));
                     let replace = if chaos_highest { resist < cur } else { resist > cur };
@@ -411,36 +437,37 @@ pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f6
                 }
             }
             if matches!(used_i, 1..=3) {
-                pen = off.sum(ModKind::Base, cfg, DMG_PEN_NAMES[used_i]);
-                min_pen = off.sum(ModKind::Base, cfg, DMG_PEN_MIN_NAMES[used_i]);
+                pen = sdb.sum(ModKind::Base, &sq, DMG_PEN_NAMES[used_i]);
+                min_pen = sdb.sum(ModKind::Base, &sq, DMG_PEN_MIN_NAMES[used_i]);
             } else if used_i == 4 {
-                pen = off.sum(ModKind::Base, cfg, &["ChaosPenetration"]);
+                pen = sdb.sum(ModKind::Base, &sq, &["ChaosPenetration"]);
             }
         } else if ele_flag {
-            pen = off.sum(ModKind::Base, cfg, DMG_PEN_NAMES[ti]);
-            min_pen = off.sum(ModKind::Base, cfg, DMG_PEN_MIN_NAMES[ti]);
-            taken_inc += off.esum(ModKind::Inc, Some(cfg), &["ElementalDamageTaken"]);
+            pen = sdb.sum(ModKind::Base, &sq, DMG_PEN_NAMES[ti]);
+            min_pen = sdb.sum(ModKind::Base, &sq, DMG_PEN_MIN_NAMES[ti]);
+            taken_inc += edb.sum(ModKind::Inc, &eq, &["ElementalDamageTaken"]);
         } else if ti == 4 {
-            pen = off.sum(ModKind::Base, cfg, &["ChaosPenetration"]);
+            pen = sdb.sum(ModKind::Base, &sq, &["ChaosPenetration"]);
         }
     }
     if off.flag("projectile") {
-        taken_inc += off.esum(ModKind::Inc, None, &["ProjectileDamageTaken"]);
+        taken_inc += edb.sum(ModKind::Inc, &eq_nil, &["ProjectileDamageTaken"]);
     }
     if off.flag("projectile") && off.flag("attack") {
-        taken_inc += off.esum(ModKind::Inc, None, &["ProjectileAttackDamageTaken"]);
+        taken_inc += edb.sum(ModKind::Inc, &eq_nil, &["ProjectileAttackDamageTaken"]);
     }
     if off.flag("trap") || off.flag("mine") {
-        taken_inc += off.esum(ModKind::Inc, None, &["TrapMineDamageTaken"]);
+        taken_inc += edb.sum(ModKind::Inc, &eq_nil, &["TrapMineDamageTaken"]);
     }
     let mut eff = (1.0 + taken_inc / 100.0) * taken_more;
-    let use_res = !off.flag_q(cfg, DMG_IGNORE_RES[ti]) && !off.eflag(None, &[DMG_SELF_IGNORE_RES[ti]]);
-    let cannot_pen = is_elemental(t) && off.flag_q(cfg, &["CannotElePenIgnore"]);
-    let ignore_nn = is_elemental(t) && off.pflag(Some(cfg), &["IgnoreNonNegativeEleRes"]);
+    let use_res = !sdb.flag(&sq, DMG_IGNORE_RES[ti]) && !edb.flag(&eq_nil, &[DMG_SELF_IGNORE_RES[ti]]);
+    let ele = is_elemental(t);
+    let cannot_pen = ele && sdb.flag(&sq, &["CannotElePenIgnore"]);
+    let ignore_nn = ele && off.env.player.flag(&sq, &["IgnoreNonNegativeEleRes"]);
     let normal = calc_hit_resist(resist, min_pen, pen, cannot_pen, ignore_nn);
     // `HitsInvertEleResChance` (Rakiata's Flow): the chance-weighted mix of the normal and the
     // inverted (`-resist`) hit resistance.
-    let invert = if is_elemental(t) { off.sum(ModKind::Other("CHANCE".into()), cfg, &["HitsInvertEleResChance"]).clamp(0.0, 1.0) } else { 0.0 };
+    let invert = if ele { sdb.sum(ModKind::Other("CHANCE".into()), &sq, &["HitsInvertEleResChance"]).clamp(0.0, 1.0) } else { 0.0 };
     if cannot_pen || use_res {
         let effective = if invert > 0.0 { normal * (1.0 - invert) + calc_hit_resist(-resist, min_pen, pen, cannot_pen, ignore_nn) * invert } else { normal };
         eff *= 1.0 - effective / 100.0;

@@ -395,6 +395,106 @@ pub fn curse_limits(env: &Env<'_>) -> (f64, f64) {
 /// enemy from `WitherEffectStack`, on self from `CanBeWithered`), Blind, Chill and Freeze on
 /// self, Maddening Presence.
 // @spec CAP-08#6.1
+/// Withered-enemy half of [`misc_buffs`] (`WitherEffectStack` -> `Condition:CanWither` +
+/// enemy `ChaosDamageTaken` / `FireDamageTaken`), separated so Fast Paths B & C can run it live.
+// @spec CAP-08#6.1, CAP-09#6.2
+pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
+    if !env.mode_combat {
+        return;
+    }
+    if let Some(effect) = env.max(&["WitherEffectStack"]) {
+        env.new_mod(Mod::flag("Condition:CanWither"), "Config");
+        let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
+        let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
+        env.enemy.add_mod(m.clone());
+        if env.flag(&["WitherIncreasesFireDamageTaken"]) {
+            m.name = "FireDamageTaken".into();
+            env.enemy.add_mod(m);
+        }
+    }
+}
+
+/// Non-wither body of [`misc_buffs`].
+// @spec CAP-08#6.1, CAP-09#6.2
+pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
+    if !env.mode_combat {
+        return;
+    }
+    let buff_inc = env.sum(ModKind::Inc, &["BuffEffectOnSelf"]);
+    if env.flag(&["Onslaught"]) {
+        let onslaught_inc = env.sum(ModKind::Inc, &["OnslaughtEffect", "BuffEffectOnSelf"]) / 100.0;
+        let effect = libm::floor(10.0 * (1.0 + onslaught_inc));
+        env.new_mod(Mod::num("Speed", ModKind::Inc, 2.0 * effect).with_flags(ModFlags::ATTACK), "Onslaught");
+        env.new_mod(Mod::num("Speed", ModKind::Inc, 2.0 * effect).with_flags(ModFlags::CAST), "Onslaught");
+        env.new_mod(Mod::num("WarcrySpeed", ModKind::Inc, 2.0 * effect), "Onslaught");
+        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, effect), "Onslaught");
+    }
+    if env.flag(&["UnholyMight"]) {
+        let effect = 1.0 + buff_inc / 100.0;
+        env.new_mod(Mod::num("Multiplier:UnholyMightMagnitude", ModKind::Base, 100.0), "Unholy Might");
+        env.new_mod(Mod::num("DamageGainAsChaos", ModKind::Base, 0.3 * effect).tag(mult("UnholyMightMagnitude", &[])), "Unholy Might");
+    }
+    if env.flag(&["ChaoticMight"]) {
+        let effect = libm::floor(30.0 * (1.0 + buff_inc / 100.0));
+        env.new_mod(Mod::num("PhysicalDamageGainAsChaos", ModKind::Base, effect), "Chaotic Might");
+    }
+    if env.flag(&["Adrenaline"]) {
+        let e = 1.0 + buff_inc / 100.0;
+        env.new_mod(Mod::num("Damage", ModKind::Inc, libm::floor(100.0 * e)), "Adrenaline");
+        env.new_mod(Mod::num("Speed", ModKind::Inc, libm::floor(25.0 * e)).with_flags(ModFlags::ATTACK), "Adrenaline");
+        env.new_mod(Mod::num("Speed", ModKind::Inc, libm::floor(25.0 * e)).with_flags(ModFlags::CAST), "Adrenaline");
+        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(25.0 * e)), "Adrenaline");
+        env.new_mod(Mod::num("PhysicalDamageReduction", ModKind::Base, libm::floor(10.0 * e)), "Adrenaline");
+    }
+    if env.flag(&["HerEmbrace"]) {
+        env.player.set_condition("HerEmbrace", true);
+        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, 20.0), "Her Embrace");
+    }
+    if env.flag(&["Elusive"]) {
+        let q = QueryConfig { source: Some("Skill"), ..env.q() };
+        let max_skill_inc = env.player.max_val(&q, &["ElusiveEffect"]).unwrap_or(0.0);
+        let inc = env.sum(ModKind::Inc, &["ElusiveEffect", "BuffEffectOnSelf"]) + max_skill_inc;
+        let effect = 1.0 + inc / 100.0;
+        env.player.set_condition("Elusive", true);
+        env.new_mod(Mod::num("AvoidAllDamageFromHitsChance", ModKind::Base, libm::floor(15.0 * effect)), "Elusive");
+        env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(30.0 * effect)), "Elusive");
+    }
+    if env.flag(&["Condition:CanBeWithered"]) {
+        let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
+        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+    }
+    if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
+        let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
+        if let Some(o) = env.override_num(&["BlindEffect"]) {
+            effect = f64::min(o / 100.0, effect);
+        }
+        let base = if env.flag(&["BlindEffectReversed"]) { 20.0 } else { -20.0 };
+        env.new_mod(Mod::num("Accuracy", ModKind::More, libm::floor(base * effect)), "Blind");
+        env.new_mod(Mod::num("Evasion", ModKind::More, libm::floor(base * effect)), "Blind");
+    }
+    if env.flag(&["Chill"]) {
+        let chill = env.override_num(&["ChillVal"]).unwrap_or(30.0);
+        let chill_self = if env.flag(&["Condition:ChilledSelf"]) { env.sum(ModKind::Inc, &["EnemyChillMagnitude"]) / 100.0 } else { 0.0 };
+        let total = env.calc_mod(&["SelfChillEffect"]) + chill_self;
+        let max = env.override_num(&["ChillMax"]).unwrap_or_else(|| env.game.game_const("ChillMaxEffect"));
+        let effect = f64::min(f64::max(libm::floor(chill * total), 0.0), max);
+        let sign = if env.flag(&["SelfChillEffectIsReversed"]) { 1.0 } else { -1.0 };
+        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, effect * sign), "Chill");
+    }
+    if env.flag(&["Freeze"]) {
+        let effect = f64::max(libm::floor(70.0 * env.calc_mod(&["SelfChillEffect"])), 0.0);
+        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -effect), "Freeze");
+    }
+    rage(env);
+    if env.flag(&["HasMaddeningPresence"]) {
+        env.new_mod(Mod::num("ActionSpeed", ModKind::Inc, -10.0), "Maddening Presence");
+        env.new_mod(Mod::num("Damage", ModKind::Inc, -10.0), "Maddening Presence");
+    }
+}
+
+/// Combat misc buffs (`calcs.perform` stage 14: Onslaught, Unholy Might, Tailwind, Arcane Surge
+/// setup, Wither, etc.).
+// @spec CAP-08#6.1
 pub fn misc_buffs(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
@@ -438,16 +538,7 @@ pub fn misc_buffs(env: &mut Env<'_>) {
         env.new_mod(Mod::num("AvoidAllDamageFromHitsChance", ModKind::Base, libm::floor(15.0 * effect)), "Elusive");
         env.new_mod(Mod::num("MovementSpeed", ModKind::Inc, libm::floor(30.0 * effect)), "Elusive");
     }
-    if let Some(effect) = env.max(&["WitherEffectStack"]) {
-        env.new_mod(Mod::flag("Condition:CanWither"), "Config");
-        let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
-        let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
-        env.enemy.add_mod(m.clone());
-        if env.flag(&["WitherIncreasesFireDamageTaken"]) {
-            m.name = "FireDamageTaken".into();
-            env.enemy.add_mod(m);
-        }
-    }
+    misc_buffs_wither(env);
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
         env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");

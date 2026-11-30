@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use common::*;
-use pob2_calc::fulldps::FullDpsSelection;
+use pob2_calc::fulldps::{evaluate_full_dps_reference, FullDpsOptions, FullDpsSelection};
 use pob2_calc::model::{import, BuildDoc, ConfigValue, ImportOptions};
 use pob2_calc::overlay::edits_from_json;
 use pob2_calc::sweep::{
@@ -1046,5 +1046,210 @@ fn red2_b2_b3_w1_w2_sweep_regressions() {
         assert!(r.per_point.is_some_and(f64::is_finite), "non-finite per_point on node {}: {:?}", r.id, r.per_point);
         assert!(r.offence.flatten().is_some_and(f64::is_finite), "non-finite offence on node {}: {:?}", r.id, r.offence);
         assert!(r.defence.flatten().is_some_and(f64::is_finite), "non-finite defence on node {}: {:?}", r.id, r.defence);
+    }
+}
+
+/// Compare two `power_report_multi` [`SweepResult`]s bit-for-bit across all rows, values, paths,
+/// and path steps (independent of thread count and wall-clock `ms`).
+// @spec CAP-09#7.4, CAP-09#8, CAP-09#6.2
+fn assert_sweep_rows_bit_exact(label: &str, a: &SweepResult, b: &SweepResult) {
+    assert_eq!(a.rows.len(), b.rows.len(), "{label}: row count mismatch");
+    let opt_bits = |x: Option<f64>| x.map(f64::to_bits);
+    for (i, (ra, rb)) in a.rows.iter().zip(&b.rows).enumerate() {
+        assert_eq!(ra.id, rb.id, "{label} row {i}: id mismatch");
+        assert_eq!(ra.alloc, rb.alloc, "{label} row {i} ({}): alloc mismatch", ra.id);
+        assert_eq!(opt_bits(ra.value), opt_bits(rb.value), "{label} row {i} ({}): value mismatch", ra.id);
+        assert_eq!(opt_bits(ra.path_value.flatten()), opt_bits(rb.path_value.flatten()), "{label} row {i} ({}): path_value mismatch", ra.id);
+        assert_eq!(opt_bits(ra.per_point), opt_bits(rb.per_point), "{label} row {i} ({}): per_point mismatch", ra.id);
+        assert_eq!(opt_bits(ra.offence.flatten()), opt_bits(rb.offence.flatten()), "{label} row {i} ({}): offence mismatch", ra.id);
+        assert_eq!(opt_bits(ra.defence.flatten()), opt_bits(rb.defence.flatten()), "{label} row {i} ({}): defence mismatch", ra.id);
+        assert_eq!(ra.path, rb.path, "{label} row {i} ({}): path mismatch", ra.id);
+    }
+}
+
+/// Verify one [`SweepRow`] (`value`, `defence`, `path_value`) bit-for-bit against ground-truth
+/// [`pob2_calc::evaluate_build_phase2_edited`] with zero sweep fast paths.
+// @spec CAP-09#6.2, CAP-09#7.4
+fn assert_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, row: &SweepRow) {
+    let base_eval = snap.base_eval.as_ref();
+    let eval_ids = |ids: &[u32]| {
+        let edit = if row.alloc { TreeEdit { remove: ids.to_vec(), ..Default::default() } } else { TreeEdit { add: ids.to_vec(), ..Default::default() } };
+        let edited = pob2_calc::evaluate_build_phase2_edited(pack(), game(), parser(), tree_data(), catalog(), &snap.doc, &snap.opts, &edit);
+        let (off, def) = offence_defence(base_eval, &edited);
+        if row.alloc { (-off, -def) } else { (off, def) }
+    };
+    let (solo_off, solo_def) = eval_ids(&[row.id]);
+    assert_eq!(
+        row.value.map(f64::to_bits),
+        Some(solo_off.to_bits()),
+        "{label} node {} ({:?}) solo offence mismatch: sweep={:?} truth={solo_off}",
+        row.id,
+        row.name,
+        row.value,
+    );
+    assert_eq!(
+        row.defence.flatten().map(f64::to_bits),
+        Some(solo_def.to_bits()),
+        "{label} node {} ({:?}) solo defence mismatch: sweep={:?} truth={solo_def}",
+        row.id,
+        row.name,
+        row.defence,
+    );
+    if let Some(path) = &row.path {
+        let (path_off, _) = eval_ids(path);
+        assert_eq!(
+            row.path_value.flatten().map(f64::to_bits),
+            Some(path_off.to_bits()),
+            "{label} node {} ({:?}) path offence mismatch (len={}): sweep={:?} truth={path_off}",
+            row.id,
+            row.name,
+            path.len(),
+            row.path_value,
+        );
+    }
+}
+
+// @spec CAP-09#6.2, CAP-09#7.4, CAP-09#8
+#[test]
+fn factored_power_report_bit_exact_across_threads_and_ground_truth() {
+    let eng = engine();
+
+    // 1. Moonlaif unlimited-depth power-report --allocated (minion + jewels + curses + Int thresholds):
+    //    1-thread vs 4-thread bit-exactness + ground-truth spot-check on tricky overlays.
+    let s = snap();
+    let pr_1t = power_report_multi(&eng, s, &SweepSpec { allocated: true, fulldps: false, threads: 1, ..Default::default() }, &[PAIR.into()])
+        .expect("moonlaif pr 1t")
+        .remove(0);
+    let pr_4t = power_report_multi(&eng, s, &SweepSpec { allocated: true, fulldps: false, threads: THREADS, ..Default::default() }, &[PAIR.into()])
+        .expect("moonlaif pr 4t")
+        .remove(0);
+    assert_sweep_rows_bit_exact("moonlaif_pr 1t vs 4t", &pr_1t, &pr_4t);
+    assert_eq!(pr_1t.evals, pr_4t.evals, "moonlaif_pr eval count should be thread-deterministic");
+    let mut moon_checks: Vec<&SweepRow> = Vec::new();
+    moon_checks.extend(pr_4t.rows.iter().filter(|r| !r.alloc).take(4));
+    moon_checks.extend(pr_4t.rows.iter().filter(|r| r.alloc).take(4));
+    for name in ["Blackened Heart", "Gigantic Following", "Lord of Horrors", "Jewel Socket"] {
+        if let Some(r) = pr_4t.rows.iter().find(|r| r.name == name) {
+            moon_checks.push(r);
+        }
+    }
+    for r in moon_checks {
+        assert_row_matches_ground_truth("moonlaif", s, r);
+    }
+
+    // 2. Warrior archetype (melee attack + Brute Strength PerStat(Str) + Heavy Armour + Constant
+    //    Gale ArcaneSurge + Bloodletting BleedChance): 1t vs 4t + ground-truth spot-check.
+    let w_xml = std::fs::read_to_string(repo().join("fixtures/archetypes/01_warrior_melee_2h.xml")).expect("read warrior xml");
+    let w_doc = import(&w_xml, Some(pack()), &ImportOptions::default()).expect("import warrior");
+    let w_snap = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), &w_doc, &Phase2Options::default(), FullDpsSelection::None);
+    let w_1t = power_report_multi(&eng, &w_snap, &SweepSpec { allocated: true, fulldps: false, threads: 1, ..Default::default() }, &[PAIR.into()])
+        .expect("warrior pr 1t")
+        .remove(0);
+    let w_4t = power_report_multi(&eng, &w_snap, &SweepSpec { allocated: true, fulldps: false, threads: THREADS, ..Default::default() }, &[PAIR.into()])
+        .expect("warrior pr 4t")
+        .remove(0);
+    assert_sweep_rows_bit_exact("warrior_pr 1t vs 4t", &w_1t, &w_4t);
+    let mut war_checks: Vec<&SweepRow> = Vec::new();
+    war_checks.extend(w_4t.rows.iter().filter(|r| !r.alloc).take(3));
+    war_checks.extend(w_4t.rows.iter().filter(|r| r.alloc).take(3));
+    for name in ["Brute Strength", "Heavy Armour", "Constant Gale", "Bloodletting"] {
+        if let Some(r) = w_4t.rows.iter().find(|r| r.name == name) {
+            war_checks.push(r);
+        }
+    }
+    for r in war_checks {
+        assert_row_matches_ground_truth("warrior", &w_snap, r);
+    }
+}
+
+/// Verify one `FullDPS` [`SweepRow`] (`value` and `path_value`) bit-for-bit against ground-truth
+/// [`evaluate_full_dps_reference`] with zero sweep fast paths.
+// @spec CAP-08#6.6, CAP-09#6.2, CAP-09#7.4
+fn assert_fulldps_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, opts: &FullDpsOptions, row: &SweepRow) {
+    let base_fd = snap.fulldps.as_ref().expect("fulldps").result.full_dps;
+    let eval_ids = |ids: &[u32]| {
+        let edit = if row.alloc { TreeEdit { remove: ids.to_vec(), ..Default::default() } } else { TreeEdit { add: ids.to_vec(), ..Default::default() } };
+        let edited = evaluate_full_dps_reference(pack(), game(), parser(), tree_data(), catalog(), &snap.doc, opts, Some(&edit));
+        edited.full_dps - base_fd
+    };
+    let solo = eval_ids(&[row.id]);
+    assert_eq!(
+        row.value.map(f64::to_bits),
+        Some(solo.to_bits()),
+        "{label} node {} ({:?}) solo FullDPS mismatch: sweep={:?} truth={solo}",
+        row.id,
+        row.name,
+        row.value,
+    );
+    if let Some(path) = &row.path {
+        let path_val = eval_ids(path);
+        assert_eq!(
+            row.path_value.flatten().map(f64::to_bits),
+            Some(path_val.to_bits()),
+            "{label} node {} ({:?}) path FullDPS mismatch (len={}): sweep={:?} truth={path_val}",
+            row.id,
+            row.name,
+            path.len(),
+            row.path_value,
+        );
+    }
+}
+
+// @spec CAP-08#6.6, CAP-09#6.2, CAP-09#7.4, CAP-09#8
+#[test]
+fn fulldps_power_report_bit_exact_across_threads_and_ground_truth() {
+    let eng = engine();
+
+    // 1. Moonlaif unlimited-depth FullDPS power-report --allocated (6 minion passes incl. 2
+    //    Infernal Legion spectres + 2 damaging player spells + 4 non-damaging skills + jewels +
+    //    Int thresholds): 1-thread vs 4-thread bit-exactness + ground-truth spot-check.
+    let m_opts = unit_opts(4, "Pinnacle");
+    let m_fd_opts = FullDpsOptions { build: m_opts.build.clone(), selection: FullDpsSelection::All, threads: 1 };
+    let m_snap = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), moonlaif_doc(), &m_opts, FullDpsSelection::All);
+    let m_1t = power_report_multi(&eng, &m_snap, &SweepSpec { allocated: true, fulldps: true, threads: 1, ..Default::default() }, &["FullDPS".into()])
+        .expect("moonlaif fulldps pr 1t")
+        .remove(0);
+    let m_4t = power_report_multi(&eng, &m_snap, &SweepSpec { allocated: true, fulldps: true, threads: THREADS, ..Default::default() }, &["FullDPS".into()])
+        .expect("moonlaif fulldps pr 4t")
+        .remove(0);
+    assert_sweep_rows_bit_exact("moonlaif_fulldps 1t vs 4t", &m_1t, &m_4t);
+    assert!(m_4t.evals < m_4t.rows.len() as u64, "moonlaif_fulldps sweep should deduplicate overlays: evals={} rows={}", m_4t.evals, m_4t.rows.len());
+    let mut moon_checks: Vec<&SweepRow> = Vec::new();
+    moon_checks.extend(m_4t.rows.iter().filter(|r| !r.alloc).take(3));
+    moon_checks.extend(m_4t.rows.iter().filter(|r| r.alloc).take(3));
+    for name in ["Gigantic Following", "Left Hand of Darkness", "Raw Destruction", "Minion Damage and Life", "Jewel Socket"] {
+        if let Some(r) = m_4t.rows.iter().find(|r| r.name == name) {
+            moon_checks.push(r);
+        }
+    }
+    for r in moon_checks {
+        assert_fulldps_row_matches_ground_truth("moonlaif_fulldps", &m_snap, &m_fd_opts, r);
+    }
+
+    // 2. Warrior archetype FullDPS power-report --allocated (multi-skill melee + totems/warcry +
+    //    PerStat(Str) + bleed): 1t vs 4t bit-exactness + ground-truth spot-check.
+    let w_xml = std::fs::read_to_string(repo().join("fixtures/archetypes/01_warrior_melee_2h.xml")).expect("read warrior xml");
+    let w_doc = import(&w_xml, Some(pack()), &ImportOptions::default()).expect("import warrior");
+    let w_opts = Phase2Options::default();
+    let w_fd_opts = FullDpsOptions { build: w_opts.build.clone(), selection: FullDpsSelection::All, threads: 1 };
+    let w_snap = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), &w_doc, &w_opts, FullDpsSelection::All);
+    let w_1t = power_report_multi(&eng, &w_snap, &SweepSpec { allocated: true, fulldps: true, threads: 1, ..Default::default() }, &["FullDPS".into()])
+        .expect("warrior fulldps pr 1t")
+        .remove(0);
+    let w_4t = power_report_multi(&eng, &w_snap, &SweepSpec { allocated: true, fulldps: true, threads: THREADS, ..Default::default() }, &["FullDPS".into()])
+        .expect("warrior fulldps pr 4t")
+        .remove(0);
+    assert_sweep_rows_bit_exact("warrior_fulldps 1t vs 4t", &w_1t, &w_4t);
+    assert!(w_4t.evals < w_4t.rows.len() as u64, "warrior_fulldps sweep should deduplicate overlays: evals={} rows={}", w_4t.evals, w_4t.rows.len());
+    let mut war_checks: Vec<&SweepRow> = Vec::new();
+    war_checks.extend(w_4t.rows.iter().filter(|r| !r.alloc).take(3));
+    war_checks.extend(w_4t.rows.iter().filter(|r| r.alloc).take(3));
+    for name in ["Brute Strength", "Heavy Armour", "Constant Gale", "Bloodletting"] {
+        if let Some(r) = w_4t.rows.iter().find(|r| r.name == name) {
+            war_checks.push(r);
+        }
+    }
+    for r in war_checks {
+        assert_fulldps_row_matches_ground_truth("warrior_fulldps", &w_snap, &w_fd_opts, r);
     }
 }

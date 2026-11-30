@@ -5,8 +5,10 @@
 //! regeneration (`<Resource>Regen`, `<Resource>Degen`, `<Resource>Recovery` and
 //! `<Resource>RegenRecovery` for Mana, Life, Energy Shield, Rage and Ward).
 
+use std::sync::OnceLock;
+
 use pob2_mods::round::round;
-use pob2_mods::{Mod, ModKind};
+use pob2_mods::{Mod, ModKind, ReadTrace, StatGroup};
 
 use crate::perform::{merge_buff, Env};
 use crate::stat_keys::with_concat;
@@ -144,7 +146,7 @@ pub fn darkness(env: &mut Env<'_>) {
 /// Arcane Surge (`AffectedByArcaneSurge` / `Condition:ArcaneSurge`): Mana (or Life) regeneration
 /// MORE and cast speed INC scaled by `ArcaneSurgeEffect` + `BuffEffectOnSelf`.
 // @spec CAP-08#6.5
-fn arcane_surge(env: &mut Env<'_>) {
+pub(crate) fn arcane_surge(env: &mut Env<'_>) {
     let q = env.q();
     if !(env.player.get_condition("AffectedByArcaneSurge", &q) || env.flag(&["Condition:ArcaneSurge"])) {
         return;
@@ -192,6 +194,88 @@ fn recovery_rates_and_leech(env: &mut Env<'_>) {
     env.out("MaxManaLeechRate", mana_leech);
 }
 
+/// Pre-hashed stat group of every modifier that can produce non-zero regeneration, degen,
+/// recovery, or overflow for resource `i`.
+// @spec CAP-08#6.5, CAP-09#6.2
+fn regen_group(i: usize) -> &'static StatGroup {
+    static GROUPS: OnceLock<[StatGroup; 5]> = OnceLock::new();
+    &GROUPS.get_or_init(|| {
+        std::array::from_fn(|idx| {
+            let rk = &REGEN_KEYS[idx];
+            StatGroup::from_names(
+                rk.regen_pair
+                    .iter()
+                    .copied()
+                    .chain([rk.regen, rk.regen_pct, rk.degen, rk.degen_pct, rk.recovery, rk.overflow]),
+            )
+        })
+    })[i]
+}
+
+/// Regeneration of one resource index `i` in [`REGEN_RESOURCES`].
+// @spec CAP-08#6.5, CAP-05#6.5
+fn regeneration_one(env: &mut Env<'_>, i: usize) {
+    let rk = &REGEN_KEYS[i];
+    if !ReadTrace::is_recording() && !env.player.has_any_in_group(regen_group(i)) {
+        env.out(rk.regen, 0.0);
+        env.out(rk.regen_inc, 0.0);
+        env.out(rk.degen, 0.0);
+        env.out(rk.recovery, 0.0);
+        env.out(rk.regen_recovery, 0.0);
+        env.out(rk.regen_pct, 0.0);
+        return;
+    }
+    let resource_name = REGEN_RESOURCES[i];
+    let pool = env.output.get(rk.r).unwrap_or(0.0);
+    let mut inc = env.sum(ModKind::Inc, rk.regen_pair);
+    let more = env.more(rk.regen_pair);
+    let mut regen_rate = 0.0;
+    let rate_mod = env.output.get(rk.rate_mod).unwrap_or(1.0);
+    if env.flag(rk.no_cannot_pair) {
+        env.out(rk.regen, 0.0);
+    } else {
+        if inc != 0.0 {
+            for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
+                let nk = &REGEN_KEYS[j];
+                if with_concat(&[rk.r, "RegenTo", nk.r, "Regen"], |k| env.flag(&[k])) {
+                    env.new_mod(Mod::num(nk.regen, ModKind::Inc, inc), &format!("{resource_name} instead applies to {next}"));
+                    inc = 0.0;
+                }
+            }
+        }
+        let base_regen = env.sum(ModKind::Base, &[rk.regen]) + pool * env.sum(ModKind::Base, &[rk.regen_pct]) / 100.0;
+        let regen = base_regen * (1.0 + inc / 100.0) * more;
+        if regen != 0.0 {
+            for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
+                let nk = &REGEN_KEYS[j];
+                if with_concat(&[rk.r, "RegenerationRecovers", nk.r], |k| env.flag(&[k])) {
+                    env.new_mod(Mod::num(nk.recovery, ModKind::Base, regen), &format!("{resource_name} Regeneration Recovers {next}"));
+                }
+            }
+        }
+        regen_rate = round(regen, 1);
+        env.out(rk.regen, regen_rate);
+    }
+    env.out(rk.regen_inc, inc);
+    let base_degen = env.sum(ModKind::Base, &[rk.degen]) + pool * env.sum(ModKind::Base, &[rk.degen_pct]) / 100.0;
+    let degen = if base_degen > 0.0 { base_degen * env.calc_mod(&[rk.degen]) } else { 0.0 };
+    env.out(rk.degen, degen);
+    let recovery = env.sum(ModKind::Base, &[rk.recovery]) * rate_mod;
+    env.out(rk.recovery, recovery);
+    let overflow = env.sum(ModKind::Base, &[rk.overflow]);
+    let unaffected = env.flag(&[rk.unaffected]);
+    let mut total = if unaffected { 0.0 } else { regen_rate } - degen + recovery + overflow;
+    if i == 1 && env.flag(&["ZealotsOath"]) && total > 0.0 {
+        env.new_mod(Mod::num("OverflowEnergyShieldRecovery", ModKind::Base, total - recovery), "Zealot's Oath");
+        total = 0.0;
+    }
+    env.out(rk.regen_recovery, total);
+    if total > 0.0 {
+        env.new_mod(Mod::flag(rk.cond_can_gain), rk.cond_src);
+    }
+    env.out(rk.regen_pct, if pool > 0.0 { round(total / pool * 100.0, 1) } else { 0.0 });
+}
+
 /// Regeneration of `calcs.defence` per resource: `regen = (BASE + pool × RegenPercent/100) ×
 /// (1 + INC/100) × MORE` rounded to 0.1 (zero with `No<R>Regen` / `CannotGain<R>`), the legacy
 /// INC redirect `<R>RegenTo<Next>Regen`, Pious Path `<R>RegenerationRecovers<Next>`, degen,
@@ -199,56 +283,8 @@ fn recovery_rates_and_leech(env: &mut Env<'_>) {
 /// `<R>RegenRecovery = regen (0 if UnaffectedBy<R>Regen) − degen + recovery + overflow`.
 // @spec CAP-08#6.5, CAP-05#6.5
 pub fn regeneration(env: &mut Env<'_>) {
-    for (i, resource_name) in REGEN_RESOURCES.iter().enumerate() {
-        let rk = &REGEN_KEYS[i];
-        let pool = env.output.get(rk.r).unwrap_or(0.0);
-        let mut inc = env.sum(ModKind::Inc, rk.regen_pair);
-        let more = env.more(rk.regen_pair);
-        let mut regen_rate = 0.0;
-        let rate_mod = env.output.get(rk.rate_mod).unwrap_or(1.0);
-        if env.flag(rk.no_cannot_pair) {
-            env.out(rk.regen, 0.0);
-        } else {
-            if inc != 0.0 {
-                for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
-                    let nk = &REGEN_KEYS[j];
-                    if with_concat(&[rk.r, "RegenTo", nk.r, "Regen"], |k| env.flag(&[k])) {
-                        env.new_mod(Mod::num(nk.regen, ModKind::Inc, inc), &format!("{resource_name} instead applies to {next}"));
-                        inc = 0.0;
-                    }
-                }
-            }
-            let base_regen = env.sum(ModKind::Base, &[rk.regen]) + pool * env.sum(ModKind::Base, &[rk.regen_pct]) / 100.0;
-            let regen = base_regen * (1.0 + inc / 100.0) * more;
-            if regen != 0.0 {
-                for (j, next) in REGEN_RESOURCES.iter().enumerate().skip(i + 1) {
-                    let nk = &REGEN_KEYS[j];
-                    if with_concat(&[rk.r, "RegenerationRecovers", nk.r], |k| env.flag(&[k])) {
-                        env.new_mod(Mod::num(nk.recovery, ModKind::Base, regen), &format!("{resource_name} Regeneration Recovers {next}"));
-                    }
-                }
-            }
-            regen_rate = round(regen, 1);
-            env.out(rk.regen, regen_rate);
-        }
-        env.out(rk.regen_inc, inc);
-        let base_degen = env.sum(ModKind::Base, &[rk.degen]) + pool * env.sum(ModKind::Base, &[rk.degen_pct]) / 100.0;
-        let degen = if base_degen > 0.0 { base_degen * env.calc_mod(&[rk.degen]) } else { 0.0 };
-        env.out(rk.degen, degen);
-        let recovery = env.sum(ModKind::Base, &[rk.recovery]) * rate_mod;
-        env.out(rk.recovery, recovery);
-        let overflow = env.sum(ModKind::Base, &[rk.overflow]);
-        let unaffected = env.flag(&[rk.unaffected]);
-        let mut total = if unaffected { 0.0 } else { regen_rate } - degen + recovery + overflow;
-        if i == 1 && env.flag(&["ZealotsOath"]) && total > 0.0 {
-            env.new_mod(Mod::num("OverflowEnergyShieldRecovery", ModKind::Base, total - recovery), "Zealot's Oath");
-            total = 0.0;
-        }
-        env.out(rk.regen_recovery, total);
-        if total > 0.0 {
-            env.new_mod(Mod::flag(rk.cond_can_gain), rk.cond_src);
-        }
-        env.out(rk.regen_pct, if pool > 0.0 { round(total / pool * 100.0, 1) } else { 0.0 });
+    for i in 0..REGEN_RESOURCES.len() {
+        regeneration_one(env, i);
     }
 }
 
@@ -343,6 +379,67 @@ pub fn recovery(env: &mut Env<'_>) {
     recovery_rates_and_leech(env);
     energy_shield_recharge_conversions(env);
     regeneration(env);
+    energy_shield_recharge(env);
+    life_recoverable(env);
+}
+
+/// Core recovery needed for `offence_defence` (`ArcaneSurge`, Life/ES recovery rates, and Life/ES
+/// regeneration). Returns `true` when Mana regeneration can redirect into Life or ES.
+// @spec CAP-08#6.5, CAP-09#6.2
+pub(crate) fn mana_regen_feeds_life_or_es(env: &Env<'_>) -> bool {
+    env.flag(&["ManaRegenToLifeRegen", "ManaRegenToEnergyShieldRegen", "ManaRegenerationRecoversLife", "ManaRegenerationRecoversEnergyShield"])
+}
+
+/// Core recovery block for `offence_defence` sweeps: skips darkness, leech caps, ES recharge,
+/// and Mana/Rage/Ward regeneration unless Mana regeneration redirects into Life or ES.
+// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn recovery_offdef(env: &mut Env<'_>) {
+    arcane_surge(env);
+    recovery_offdef_after_arcane_surge(env);
+}
+
+/// [`recovery_offdef`] after [`arcane_surge`] (so traced snapshot analysis can attach Arcane
+/// Surge's cast-speed/spell-damage reads directly to player offence).
+// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn recovery_offdef_after_arcane_surge(env: &mut Env<'_>) {
+    let life_rate = if env.flag(&["CannotRecoverLifeOutsideLeech"]) { 1.0 } else { env.calc_mod(&["LifeRecoveryRate"]) };
+    env.out("LifeRecoveryRateMod", life_rate);
+    let es_rate = env.calc_mod(&["EnergyShieldRecoveryRate"]);
+    env.out("EnergyShieldRecoveryRateMod", es_rate);
+    if mana_regen_feeds_life_or_es(env) {
+        let mana_rate = env.calc_mod(&["ManaRecoveryRate"]);
+        env.out("ManaRecoveryRateMod", mana_rate);
+        regeneration_one(env, 0);
+    }
+    regeneration_one(env, 1);
+    regeneration_one(env, 2);
+}
+
+/// Extra recovery outputs omitted by [`recovery_offdef`] (for separate tracing during snapshot
+/// backward-dataflow analysis).
+// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn recovery_extra_after_offdef(env: &mut Env<'_>, ran_mana: bool) {
+    darkness(env);
+    if !ran_mana {
+        let mana_rate = env.calc_mod(&["ManaRecoveryRate"]);
+        env.out("ManaRecoveryRateMod", mana_rate);
+    }
+    let (life, es, mana) = (env.output.num("Life"), env.output.num("EnergyShield"), env.output.num("Mana"));
+    let v = |env: &Env<'_>, n: &str| env.val(n);
+    env.out("MaxLifeLeechInstance", life * v(env, "MaxLifeLeechInstance") / 100.0);
+    let life_rate_pct = v(env, "MaxLifeLeechRate");
+    env.out("MaxLifeLeechRatePercent", life_rate_pct);
+    env.out("MaxLifeLeechRate", life * life_rate_pct / 100.0);
+    env.out("MaxEnergyShieldLeechInstance", es * v(env, "MaxEnergyShieldLeechInstance") / 100.0);
+    env.out("MaxEnergyShieldLeechRate", es * v(env, "MaxEnergyShieldLeechRate") / 100.0);
+    env.out("MaxManaLeechInstance", mana * v(env, "MaxManaLeechInstance") / 100.0);
+    env.out("MaxManaLeechRate", mana * v(env, "MaxManaLeechRate") / 100.0);
+    energy_shield_recharge_conversions(env);
+    if !ran_mana {
+        regeneration_one(env, 0);
+    }
+    regeneration_one(env, 3);
+    regeneration_one(env, 4);
     energy_shield_recharge(env);
     life_recoverable(env);
 }

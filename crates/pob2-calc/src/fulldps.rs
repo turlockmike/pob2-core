@@ -459,6 +459,92 @@ pub fn pass_actors(cat: &SkillCatalog, skill: &FullDpsSkill, eval: &Phase2Evalua
     Pass { actors }
 }
 
+/// Build a [`Pass`] directly from lightweight sweep outputs (player offence output + `dot_can_stack`,
+/// optional minion `(main_output, derived_il_output)`, plus precomputed metadata), bit-identical
+/// to [`pass_actors`] with zero `MinionEvaluation` / `ModDB` clones.
+// @spec CAP-08#6.6, CAP-07#4.4, CAP-09#6.2
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pass_from_sweep_outputs(
+    skill: &FullDpsSkill,
+    minion_skill_part: Option<&str>,
+    minion_skill_name: Option<&str>,
+    absolution_counted_once: bool,
+    player_out: &crate::perform::Output,
+    dot_can_stack: bool,
+    minion_out: Option<(&crate::perform::Output, Option<&crate::perform::Output>)>,
+) -> Pass {
+    let mut actors = Vec::with_capacity(3);
+    let name = skill.display_name.clone();
+    let mut count = skill.count;
+    let mut minion_contributed = false;
+    if let Some((m_out, il_out)) = minion_out {
+        let out = PassActor::capture(|k| m_out.get(k));
+        minion_contributed = out.get("TotalDPS").is_some_and(|v| *v > 0.0);
+        actors.push(PassActor {
+            group: skill.group,
+            name: name.clone(),
+            source: name.clone(),
+            count,
+            dot_scale: Some(1.0),
+            skill_part: minion_skill_part.map(str::to_string),
+            is_minion: true,
+            is_derived: false,
+            out,
+        });
+        if skill.effect_name == "Absolution" && absolution_counted_once {
+            count = 1.0;
+        }
+        if let Some(il) = il_out.filter(|d| d.iter().next().is_some()) {
+            let il_name = format!("{name} (Infernal Legion)");
+            actors.push(PassActor {
+                group: skill.group,
+                name: il_name.clone(),
+                source: il_name,
+                count: 1.0,
+                dot_scale: None,
+                skill_part: None,
+                is_minion: true,
+                is_derived: true,
+                out: PassActor::capture(|k| il.get(k)),
+            });
+        }
+    }
+    let skill_part = if minion_contributed { None } else { minion_skill_name.map(str::to_string) };
+    actors.push(PassActor {
+        group: skill.group,
+        name: name.clone(),
+        source: name,
+        count,
+        dot_scale: Some(if dot_can_stack { count } else { 1.0 }),
+        skill_part,
+        is_minion: false,
+        is_derived: false,
+        out: PassActor::capture(|k| player_out.get(k)),
+    });
+    Pass { actors }
+}
+
+/// Bit-exact equality check between two [`Pass`] values (comparing every actor field and every
+/// `f64` via `to_bits`).
+// @spec CAP-08#6.6, CAP-09#6.2
+pub(crate) fn passes_bit_exact(a: &Pass, b: &Pass) -> bool {
+    if a.actors.len() != b.actors.len() {
+        return false;
+    }
+    a.actors.iter().zip(&b.actors).all(|(x, y)| {
+        x.group == y.group
+            && x.name == y.name
+            && x.source == y.source
+            && x.count.to_bits() == y.count.to_bits()
+            && x.dot_scale.map(f64::to_bits) == y.dot_scale.map(f64::to_bits)
+            && x.skill_part == y.skill_part
+            && x.is_minion == y.is_minion
+            && x.is_derived == y.is_derived
+            && x.out.len() == y.out.len()
+            && x.out.iter().all(|(k, v)| y.out.get(k).map(|u| u.to_bits()) == Some(v.to_bits()))
+    })
+}
+
 /// Phase 2 options of the Full DPS pass of `skill`: its group / active skill as the main skill,
 /// in its group's weapon set, without EHP.
 // @spec CAP-08#6.6

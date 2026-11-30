@@ -89,27 +89,55 @@ pub fn reserved_total(entries: &[ReservationEntry], pool: &str, max: f64, base_p
     flat + libm::ceil(max * percent / 100.0)
 }
 
+struct PoolResKeys {
+    pool: &'static str,
+    low_pct: &'static str,
+    extra: &'static str,
+    reserved: &'static str,
+    unreserved: &'static str,
+    uncancellable: &'static str,
+    cancellable: &'static str,
+    reserved_pct: &'static str,
+    unreserved_pct: &'static str,
+    low_cond: &'static str,
+}
+
+const POOL_RES_KEYS: [PoolResKeys; 3] = [
+    PoolResKeys { pool: "Life", low_pct: "LowLifePercentage", extra: "ExtraLifeReserved", reserved: "LifeReserved", unreserved: "LifeUnreserved", uncancellable: "LifeUncancellableReservation", cancellable: "LifeCancellableReservation", reserved_pct: "LifeReservedPercent", unreserved_pct: "LifeUnreservedPercent", low_cond: "LowLife" },
+    PoolResKeys { pool: "Mana", low_pct: "LowManaPercentage", extra: "ExtraManaReserved", reserved: "ManaReserved", unreserved: "ManaUnreserved", uncancellable: "ManaUncancellableReservation", cancellable: "ManaCancellableReservation", reserved_pct: "ManaReservedPercent", unreserved_pct: "ManaUnreservedPercent", low_cond: "LowMana" },
+    PoolResKeys { pool: "Spirit", low_pct: "LowSpiritPercentage", extra: "ExtraSpiritReserved", reserved: "SpiritReserved", unreserved: "SpiritUnreserved", uncancellable: "SpiritUncancellableReservation", cancellable: "SpiritCancellableReservation", reserved_pct: "SpiritReservedPercent", unreserved_pct: "SpiritUnreservedPercent", low_cond: "LowSpirit" },
+];
+
 /// `calcs.doActorLifeManaSpiritReservation(actor)` over `env.skill_reservations`: reserved /
 /// unreserved pools, percentages, cancellable / uncancellable reservation and `Low<Pool>`.
 // @spec CAP-06#6.6, CAP-08#6.2
 pub fn apply_reservation(env: &mut Env<'_>) {
-    let extra_life = env.sum(ModKind::Base, &["ExtraLifeReserved"]);
-    for pool in POOLS {
-        let max = env.output.num(pool);
-        let low = env.sum(ModKind::Base, &[&format!("Low{pool}Percentage")]);
-        let base_percent = if pool == "Life" { extra_life } else { 0.0 };
-        let reserved = reserved_total(&env.skill_reservations, pool, max, base_percent);
-        let uncancellable = env.sum(ModKind::Base, &[&format!("Extra{pool}Reserved")]) + env.skill_reservations.iter().filter(|e| e.reservation.uncancellable).map(|e| e.reservation.pool(pool).percent).sum::<f64>();
-        env.out(&format!("{pool}Reserved"), f64::min(reserved, max));
-        env.out(&format!("{pool}Unreserved"), max - reserved);
-        env.out(&format!("{pool}UncancellableReservation"), f64::min(uncancellable, 0.0));
-        env.out(&format!("{pool}CancellableReservation"), 100.0 - uncancellable);
+    apply_reservation_pools(env, [true, true, true]);
+}
+
+/// [`apply_reservation`] restricted to the pools marked `true` in `[Life, Mana, Spirit]`.
+// @spec CAP-06#6.6, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn apply_reservation_pools(env: &mut Env<'_>, pools: [bool; 3]) {
+    let extra_life = if pools[0] { env.sum(ModKind::Base, &["ExtraLifeReserved"]) } else { 0.0 };
+    for (pi, k) in POOL_RES_KEYS.iter().enumerate() {
+        if !pools[pi] {
+            continue;
+        }
+        let max = env.output.num(k.pool);
+        let low = env.sum(ModKind::Base, &[k.low_pct]);
+        let base_percent = if pi == 0 { extra_life } else { 0.0 };
+        let reserved = reserved_total(&env.skill_reservations, k.pool, max, base_percent);
+        let uncancellable = env.sum(ModKind::Base, &[k.extra]) + env.skill_reservations.iter().filter(|e| e.reservation.uncancellable).map(|e| e.reservation.pool(k.pool).percent).sum::<f64>();
+        env.out(k.reserved, f64::min(reserved, max));
+        env.out(k.unreserved, max - reserved);
+        env.out(k.uncancellable, f64::min(uncancellable, 0.0));
+        env.out(k.cancellable, 100.0 - uncancellable);
         if max > 0.0 {
-            env.out(&format!("{pool}ReservedPercent"), f64::min(reserved / max * 100.0, 100.0));
-            env.out(&format!("{pool}UnreservedPercent"), (max - reserved) / max * 100.0);
+            env.out(k.reserved_pct, f64::min(reserved / max * 100.0, 100.0));
+            env.out(k.unreserved_pct, (max - reserved) / max * 100.0);
             let threshold = if low > 0.0 { low } else { env.game.misc("LowPoolThreshold") };
             if (max - reserved) / max <= threshold {
-                env.player.set_condition(&format!("Low{pool}"), true);
+                env.player.set_condition(k.low_cond, true);
             }
         }
     }

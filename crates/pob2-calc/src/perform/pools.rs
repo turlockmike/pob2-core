@@ -39,7 +39,7 @@ pub fn calculate_attributes(env: &mut Env<'_>) {
 
 /// `calcBuffRadius(actor, key)` for `Presence` / `Surrounded`.
 // @spec CAP-08#6.2
-fn calc_buff_radius(env: &mut Env<'_>, radius_key: &str, area_key: &str, metres_key: &str, mod_key: &str) {
+fn calc_buff_radius(env: &mut Env<'_>, radius_key: &'static str, area_key: &'static str, metres_key: &'static str, mod_key: &'static str) {
     let base = env.sum(ModKind::Base, &[radius_key]);
     let inc = env.sum(ModKind::Inc, &[radius_key]);
     let more = env.more(&[radius_key]);
@@ -59,6 +59,14 @@ fn calc_buff_radius(env: &mut Env<'_>, radius_key: &str, area_key: &str, metres_
 /// `doActorAttribsConditions(env, env.player)`.
 // @spec CAP-08#6.1, CAP-08#6.2
 pub fn attribs_conditions(env: &mut Env<'_>) {
+    attribs_conditions_pre(env);
+    attribs_bonuses(env);
+    buff_radii(env);
+}
+
+/// Weapon and combat condition half of [`attribs_conditions`] (before `calculate_attributes`).
+// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn attribs_conditions_pre(env: &mut Env<'_>) {
     let (set, owned) = match env.actor_weapons.clone() {
         Some(aw) => actor_weapon_conditions(env.game, &aw),
         None => item_weapon_conditions(env),
@@ -301,7 +309,11 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
             }
         }
     }
+}
 
+/// Attribute calculation and inherent Str/Dex/Int bonuses (middle of [`attribs_conditions`]).
+// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn attribs_bonuses(env: &mut Env<'_>) {
     calculate_attributes(env);
     let total = env.output.num("Str") + env.output.num("Dex") + env.output.num("Int");
     env.out("TotalAttr", total);
@@ -325,6 +337,138 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
             env.new_mod(Mod::num("Mana", ModKind::Base, i * 2.0 * m), "Intelligence");
         }
     }
+}
+
+/// Scoped [`attribs_bonuses`] for `offence_defence` sweeps: skips `Str` / `Dex` / `Int` / attribute
+/// comparison conditions when proven unread by the build's backward-dataflow trace.
+// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn attribs_bonuses_scoped(env: &mut Env<'_>, compute_str: bool, compute_dex: bool, compute_int: bool, compute_meta: bool) {
+    if compute_str && compute_dex && compute_int && compute_meta {
+        attribs_bonuses(env);
+        return;
+    }
+    if !compute_str && !compute_dex && !compute_int && !compute_meta {
+        return;
+    }
+    for _ in 0..2 {
+        if compute_str {
+            let s = f64::max(round0(env.val("Str")), 0.0);
+            env.out("Str", s);
+        }
+        if compute_dex {
+            let d = f64::max(round0(env.val("Dex")), 0.0);
+            env.out("Dex", d);
+        }
+        if compute_int {
+            let i = f64::max(round0(env.val("Int")), 0.0);
+            env.out("Int", i);
+        }
+    }
+    if !env.flag(&["NoAttributeBonuses"]) {
+        let m = if env.flag(&["DoubledInherentAttributeBonuses"]) { 2.0 } else { 1.0 };
+        if compute_str && !env.flag(&["NoStrengthAttributeBonuses"]) && !env.flag(&["NoStrBonusToLife"]) {
+            let s = env.output.num("Str");
+            let per = if env.flag(&["HalvesLifeFromStrength"]) { 1.0 } else { 2.0 };
+            env.new_mod(Mod::num("Life", ModKind::Base, s * per * m), "Strength");
+        }
+        if compute_dex && !env.flag(&["NoDexterityAttributeBonuses"]) && !env.flag(&["NoDexBonusToAccuracy"]) {
+            let d = env.output.num("Dex");
+            let per = env.override_num(&["DexAccBonusOverride"]).unwrap_or_else(|| env.game.misc("AccuracyPerDexBase"));
+            env.new_mod(Mod::num("Accuracy", ModKind::Base, d * per * m), "Dexterity");
+        }
+        if compute_int && !env.flag(&["NoIntelligenceAttributeBonuses"]) && !env.flag(&["NoIntBonusToMana"]) {
+            let i = env.output.num("Int");
+            env.new_mod(Mod::num("Mana", ModKind::Base, i * 2.0 * m), "Intelligence");
+        }
+    }
+}
+
+/// Run full [`attribs_bonuses`] while tracing `Str`, `Dex`, `Int`, and meta/comparison reads into
+/// 4 separate [`pob2_mods::ReadTrace`]s for snapshot backward-dataflow analysis.
+// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn attribs_bonuses_traced(env: &mut Env<'_>) -> [pob2_mods::ReadTrace; 4] {
+    let mut tr_str = pob2_mods::ReadTrace::default();
+    let mut tr_dex = pob2_mods::ReadTrace::default();
+    let mut tr_int = pob2_mods::ReadTrace::default();
+    let mut tr_meta = pob2_mods::ReadTrace::default();
+    for _ in 0..2 {
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            let v = f64::max(round0(env.val("Str")), 0.0);
+            env.out("Str", v);
+        });
+        tr_str.merge(&r);
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            let v = f64::max(round0(env.val("Dex")), 0.0);
+            env.out("Dex", v);
+        });
+        tr_dex.merge(&r);
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            let v = f64::max(round0(env.val("Int")), 0.0);
+            env.out("Int", v);
+        });
+        tr_int.merge(&r);
+        let (s, d, i) = (env.output.num("Str"), env.output.num("Dex"), env.output.num("Int"));
+        let mut sorted = [s, d, i];
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        env.out("LowestAttribute", sorted[0]);
+        let c = &mut env.player;
+        c.set_condition("TwoHighestAttributesEqual", sorted[1] == sorted[2]);
+        c.set_condition("DexHigherThanInt", d > i);
+        c.set_condition("StrHigherThanInt", s > i);
+        c.set_condition("IntHigherThanDex", i > d);
+        c.set_condition("StrHigherThanDex", s > d);
+        c.set_condition("IntHigherThanStr", i > s);
+        c.set_condition("DexHigherThanStr", d > s);
+        c.set_condition("StrHighestAttribute", s >= d && s >= i);
+        c.set_condition("IntHighestAttribute", i >= s && i >= d);
+        c.set_condition("DexHighestAttribute", d >= s && d >= i);
+        c.set_condition("IntSingleHighestAttribute", i > s && i > d);
+        c.set_condition("DexSingleHighestAttribute", d > s && d > i);
+    }
+    let ((), r) = pob2_mods::ReadTrace::scope(|| {
+        let total = env.output.num("Str") + env.output.num("Dex") + env.output.num("Int");
+        env.out("TotalAttr", total);
+        let dev = env.sum(ModKind::Base, &["Devotion"]);
+        env.out("Devotion", dev);
+        let trib = env.sum(ModKind::Base, &["Tribute"]);
+        env.out("Tribute", trib);
+    });
+    tr_meta.merge(&r);
+    let ((no_attr, mult), r_common) = pob2_mods::ReadTrace::scope(|| {
+        let no_attr = env.flag(&["NoAttributeBonuses"]);
+        let m = if !no_attr && env.flag(&["DoubledInherentAttributeBonuses"]) { 2.0 } else { 1.0 };
+        (no_attr, m)
+    });
+    tr_str.merge(&r_common);
+    if !no_attr {
+        let (s, d, i) = (env.output.num("Str"), env.output.num("Dex"), env.output.num("Int"));
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            if !env.flag(&["NoStrengthAttributeBonuses"]) && !env.flag(&["NoStrBonusToLife"]) {
+                let per = if env.flag(&["HalvesLifeFromStrength"]) { 1.0 } else { 2.0 };
+                env.new_mod(Mod::num("Life", ModKind::Base, s * per * mult), "Strength");
+            }
+        });
+        tr_str.merge(&r);
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            if !env.flag(&["NoDexterityAttributeBonuses"]) && !env.flag(&["NoDexBonusToAccuracy"]) {
+                let per = env.override_num(&["DexAccBonusOverride"]).unwrap_or_else(|| env.game.misc("AccuracyPerDexBase"));
+                env.new_mod(Mod::num("Accuracy", ModKind::Base, d * per * mult), "Dexterity");
+            }
+        });
+        tr_dex.merge(&r);
+        let ((), r) = pob2_mods::ReadTrace::scope(|| {
+            if !env.flag(&["NoIntelligenceAttributeBonuses"]) && !env.flag(&["NoIntBonusToMana"]) {
+                env.new_mod(Mod::num("Mana", ModKind::Base, i * 2.0 * mult), "Intelligence");
+            }
+        });
+        tr_int.merge(&r);
+    }
+    [tr_str, tr_dex, tr_int, tr_meta]
+}
+
+/// Presence and Surrounded radius calculations + conditions (tail of [`attribs_conditions`]).
+// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
+pub(crate) fn buff_radii(env: &mut Env<'_>) {
     calc_buff_radius(env, "PresenceRadius", "PresenceArea", "PresenceRadiusMetres", "PresenceMod");
     calc_buff_radius(env, "SurroundedRadius", "SurroundedArea", "SurroundedRadiusMetres", "SurroundedMod");
     let distance = f64::max(env.sum(ModKind::Base, &["Multiplier:enemyDistance"]), 0.0);
@@ -370,7 +514,7 @@ pub fn requirements(env: &mut Env<'_>) {
             let slot = env.item(&r.slot);
             let is_weapon = slot.is_some_and(|s| s.item.is_weapon());
             let req = libm::floor(raw * if is_weapon { weapon_mult } else { item_mult });
-            with_concat(&[attr, "RequirementsOn", &r.slot], |k| env.out(k, req));
+            with_concat(&[attr, "RequirementsOn", &r.slot], |k| env.out_str(k, req));
             let melee = is_weapon && slot.and_then(|s| s.item.weapon_data.as_ref()).and_then(|w| env.game.weapon_types.get(&w.weapon_type)).is_some_and(|i| i.melee);
             let cmp = if str_melee && melee && attr != "Str" { f64::max(best, env.output.num("Str")) } else { best };
             if req > cmp {

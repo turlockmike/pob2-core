@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use pob2_mods::round;
 use pob2_mods::{
     source_prefix, ActorCtx, GemInfo, HighPrecisionMods, ItemInfo, KeywordFlags, ListPayload, Lit, LitTable, Mod, ModDB, ModFlags,
-    ModKind, ModValue, QueryConfig, Source, SourceId, SourceTable, Tag, TagKind,
+    ModKind, ModValue, QueryConfig, ReadTrace, Source, SourceId, SourceTable, StatGroup, Tag, TagKind,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -176,10 +176,10 @@ fn high_precision_more_floors_and_precision_sticks_across_names() {
     assert_eq!(db.more(&cfg(), &["Damage", "SupportManaMultiplier"]), round::floor_to(1.33 * m, 4));
 
     let mut plain = db_of(vec![n("SupportManaMultiplier", ModKind::More, v)]);
-    plain.high_precision_mods = std::sync::Arc::new(HighPrecisionMods::empty());
+    plain.high_precision_mods = std::sync::Arc::new(HighPrecisionMods::empty()).into();
     assert_eq!(plain.more(&cfg(), &["SupportManaMultiplier"]), 1.33);
     let mut custom = db_of(vec![n("Damage", ModKind::More, v)]);
-    custom.high_precision_mods = std::sync::Arc::new(HighPrecisionMods::from_pairs([("Damage", "MORE", 3)], 1));
+    custom.high_precision_mods = std::sync::Arc::new(HighPrecisionMods::from_pairs([("Damage", "MORE", 3)], 1)).into();
     assert_eq!(custom.more(&cfg(), &["Damage"]), 1.333);
     let child = ModDB::with_parent(&custom);
     assert_eq!(child.high_precision_mods.get("Damage", &ModKind::More), Some(3), "overlays share the table");
@@ -1015,4 +1015,92 @@ fn replace_mod_overwrites_first_same_identity_mod_else_adds() {
     assert_eq!(child.mods("CrossbowBoltCount").len(), 1);
     assert_eq!(db.mods("CrossbowBoltCount").len(), 4);
     assert_eq!(child.sum(ModKind::Base, &cfg(), &["CrossbowBoltCount"]), 13.0);
+}
+
+// @spec CAP-03#5, CAP-03#11.5
+#[test]
+fn frozen_shared_bucket_store_overlay_and_tombstones() {
+    let mut base = db_of(vec![
+        n("Life", ModKind::Base, 100.0),
+        n("Life", ModKind::Inc, 20.0),
+        n("EnergyShield", ModKind::Base, 50.0),
+        n("Armour", ModKind::Base, 30.0),
+    ]);
+    base.freeze();
+    // Cloning a frozen ModDB shares the frozen BucketMap and writes to a local overlay.
+    let mut fork = base.clone();
+    fork.add_mod(n("Life", ModKind::Base, 25.0));
+    fork.add_mod(n("Evasion", ModKind::Base, 40.0));
+    fork.replace_bucket("Armour", vec![n("Armour", ModKind::Base, 90.0)]);
+    // Tombstone: empty bucket hides base bucket without mutating base.
+    fork.replace_bucket("EnergyShield", Vec::new());
+    // Deferred bloom + rebuild_bloom.
+    fork.replace_bucket_defer_bloom("Mana", vec![n("Mana", ModKind::Base, 15.0)]);
+    fork.rebuild_bloom();
+    // Original frozen base is untouched.
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["Life"]), 100.0);
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["EnergyShield"]), 50.0);
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["Armour"]), 30.0);
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["Evasion"]), 0.0);
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["Mana"]), 0.0);
+    // Fork sees all overlay updates and tombstones identically to a fresh DB.
+    assert_eq!(fork.sum(ModKind::Base, &cfg(), &["Life"]), 125.0);
+    assert_eq!(fork.sum(ModKind::Inc, &cfg(), &["Life"]), 20.0);
+    assert_eq!(fork.sum(ModKind::Base, &cfg(), &["EnergyShield"]), 0.0);
+    assert_eq!(fork.sum(ModKind::Base, &cfg(), &["Armour"]), 90.0);
+    assert_eq!(fork.sum(ModKind::Base, &cfg(), &["Evasion"]), 40.0);
+    assert_eq!(fork.sum(ModKind::Base, &cfg(), &["Mana"]), 15.0);
+    let fork_names: Vec<&str> = fork.names().collect();
+    assert_eq!(fork_names, vec!["Armour", "Evasion", "Life", "Mana"]);
+    // `replace_mod` on a shared bucket copies that bucket into the overlay without mutating base.
+    let mut fork2 = base.clone();
+    fork2.replace_mod(n("Life", ModKind::Base, 250.0));
+    assert_eq!(fork2.sum(ModKind::Base, &cfg(), &["Life"]), 250.0);
+    assert_eq!(base.sum(ModKind::Base, &cfg(), &["Life"]), 100.0);
+    // `clone_with_parent` preserves frozen storage and attaches the new parent cleanly.
+    let parent = db_of(vec![n("Spirit", ModKind::Base, 60.0)]);
+    let child = fork.clone_with_parent(Some(&parent));
+    assert_eq!(child.sum(ModKind::Base, &cfg(), &["Spirit"]), 60.0);
+    assert_eq!(child.sum(ModKind::Base, &cfg(), &["Life"]), 125.0);
+    assert_eq!(child.sum(ModKind::Base, &cfg(), &["EnergyShield"]), 0.0);
+}
+
+// @spec CAP-03#5, CAP-09#6.2
+#[test]
+fn stat_group_fast_reject_and_read_trace_helpers() {
+    let group = StatGroup::from_names(["FireConvertToChaos", "ColdConvertToFire", "LightningGainAsChaos"]);
+    let mut base = db_of(vec![n("Life", ModKind::Base, 50.0), n("ColdConvertToFire", ModKind::Base, 25.0)]);
+    base.freeze();
+    assert!(base.has_any_in_group(&group));
+    // Tombstoning the only matching stat in an overlay clears `has_any_in_group`.
+    let mut hidden = base.clone();
+    hidden.replace_bucket("ColdConvertToFire", Vec::new());
+    assert!(!hidden.has_any_in_group(&group));
+    // Child layer matching parent's unhidden stat returns true; unrelated DB returns false.
+    let empty_parent = ModDB::new();
+    let child_hit = ModDB::with_parent(&base);
+    let child_miss = ModDB::with_parent(&empty_parent);
+    assert!(child_hit.has_any_in_group(&group));
+    assert!(!child_miss.has_any_in_group(&group));
+
+    // ReadTrace::scope / isolated / is_recording / record_merge / set_traced_tagged.
+    assert!(!ReadTrace::is_recording());
+    let mut tagged = db_of(vec![n("EnemyFireResist", ModKind::Base, -20.0)]);
+    tagged.set_traced_tagged();
+    let (_, tr) = ReadTrace::scope(|| {
+        assert!(ReadTrace::is_recording());
+        let _ = tagged.sum(ModKind::Base, &cfg(), &["EnemyFireResist"]);
+        ReadTrace::isolated(|| {
+            assert!(!ReadTrace::is_recording());
+            let _ = base.sum(ModKind::Base, &cfg(), &["Life"]);
+        });
+        let mut extra = ReadTrace::default();
+        extra.actor_stats.insert("Str".into());
+        ReadTrace::record_merge(&extra);
+    });
+    assert!(!ReadTrace::is_recording());
+    assert!(tr.tagged_read);
+    assert!(tr.stats.contains_key("EnemyFireResist"));
+    assert!(!tr.stats.contains_key("Life"), "isolated reads must not leak into outer trace");
+    assert!(tr.actor_stats.contains("Str"), "record_merge must merge into active trace");
 }

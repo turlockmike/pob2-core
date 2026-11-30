@@ -55,7 +55,7 @@ pub(super) fn fx_hash_str(s: &str) -> u64 {
 
 /// Fast non-cryptographic hasher (FxHash) with zero external crate dependencies.
 #[derive(Default)]
-pub(super) struct FxHasher {
+pub struct FxHasher {
     hash: u64,
 }
 
@@ -124,7 +124,7 @@ impl Hasher for FxHasher {
 
 /// [`BuildHasher`] for [`FxHasher`].
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct FxBuildHasher;
+pub struct FxBuildHasher;
 
 impl BuildHasher for FxBuildHasher {
     type Hasher = FxHasher;
@@ -137,7 +137,7 @@ impl BuildHasher for FxBuildHasher {
 }
 
 /// HashMap backed by [`FxBuildHasher`]. Never iterated in floating-point-sensitive code.
-pub(super) type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
+pub type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// Create an empty [`FxHashMap`] with zero initial heap allocation.
 // @spec CAP-03#5
@@ -387,5 +387,49 @@ impl PresenceBloom {
     pub(super) fn may_contain(&self, h: u64) -> bool {
         let (w1, m1, w2, m2) = Self::bits(h);
         (self.words[w1] & m1) != 0 && (self.words[w2] & m2) != 0
+    }
+}
+
+/// Pre-hashed static set of stat names for fast exact group presence checks against a [`super::ModDB`]
+/// (`O(min(group, small_layer))` via 512-bit bloom pre-filter + exact hash/name match, zero
+/// allocations, zero TLS).
+#[derive(Debug, Clone)]
+pub struct StatGroup {
+    bloom: PresenceBloom,
+    entries: Vec<(&'static str, u64)>,
+}
+
+impl StatGroup {
+    /// Build a deduplicated [`StatGroup`] from static stat names.
+    // @spec CAP-03#5
+    pub fn from_names(names: impl IntoIterator<Item = &'static str>) -> Self {
+        let mut unique: Vec<&'static str> = names.into_iter().collect();
+        unique.sort_unstable();
+        unique.dedup();
+        let mut bloom = PresenceBloom::default();
+        let mut entries = Vec::with_capacity(unique.len());
+        for name in unique {
+            let h = fx_hash_str(name);
+            bloom.set(h);
+            entries.push((name, h));
+        }
+        StatGroup { bloom, entries }
+    }
+
+    /// `true` when `(name, h)` belongs to this group.
+    // @spec CAP-03#5
+    #[inline]
+    pub(super) fn contains(&self, name: &str, h: u64) -> bool {
+        if !self.bloom.may_contain(h) {
+            return false;
+        }
+        self.entries.iter().any(|&(n, eh)| eh == h && n == name)
+    }
+
+    /// Pre-hashed `(name, hash)` entries in this group.
+    // @spec CAP-03#5
+    #[inline]
+    pub(super) fn entries(&self) -> &[(&'static str, u64)] {
+        &self.entries
     }
 }

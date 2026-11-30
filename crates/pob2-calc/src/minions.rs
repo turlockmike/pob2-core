@@ -385,7 +385,7 @@ pub struct DerivedActor {
 
 /// Summoning-skill facts of one minion group (pass 1), everything the minion stages read from
 /// the summoning skill (CAP-07 §6.3).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MinionSetup {
     pub group: usize,
     pub skill_id: String,
@@ -577,6 +577,39 @@ pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
     out
 }
 
+/// Own-layer-only [`skill_minion_modifiers`]: collects `MinionModifier` payloads from `db`'s
+/// own skill layer without reading `db.parent()` (the player ModDB), so Pass 1 does not depend
+/// on player/tree `MinionModifier`s; Pass 2 merges the player layer in [`perform_after_attribs`].
+// @spec CAP-07#6.3, CAP-09#6.2
+fn skill_minion_modifiers_own(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: &str) -> Vec<Mod> {
+    if q.source.is_some() {
+        return minion_modifier_payloads(db.list(q, &["MinionModifier"]), minion_type);
+    }
+    let type_ok = |fields: &BTreeMap<String, Lit>| match fields.get("type") {
+        None | Some(Lit::Nil) => true,
+        Some(Lit::Str(t)) => t == minion_type,
+        Some(_) => false,
+    };
+    let mut out = Vec::new();
+    for m in db.mods("MinionModifier") {
+        if m.kind != ModKind::List || !q.flags.contains(m.flags) || !pob2_mods::KeywordFlags::matches(q.keyword_flags, m.keyword_flags) {
+            continue;
+        }
+        if m.tags.is_empty() {
+            if let ModValue::List(ListPayload::Wrapped { inner, fields }) = &m.value {
+                if type_ok(fields) {
+                    out.push(inherit_source((**inner).clone(), m));
+                }
+            }
+        } else if let Some(ModValue::List(ListPayload::Wrapped { inner, fields })) = db.eval_mod(m, q) {
+            if type_ok(&fields) {
+                out.push(inherit_source(*inner, m));
+            }
+        }
+    }
+    out
+}
+
 /// `addMinionModifiers(modList, skillCfg, minion)`: add every `MinionModifier` payload whose
 /// optional `type` matches the minion.
 // @spec CAP-07#6.3
@@ -715,10 +748,13 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         .filter(|(i, id)| id.as_str() == "InfernalLegion" && i + 1 != main_skill_index)
         .map(|_| DerivedActor { id: format!("{} (Infernal Legion)", s.display_name), owner_group: s.group, skill_id: "InfernalLegion".into(), count: 1.0, outputs: Output::default() })
         .collect();
+    // Collect only the summoning skill's own-layer `MinionModifier`s in Pass 1; player/tree
+    // `MinionModifier`s are merged in Pass 2 (`perform_after_attribs` / `minion_life_pool`) so
+    // pure minion-tree edits do not invalidate `Pass1Output` (CAP-09 §6.2).
     let minion_modifiers = s.cfg.with(|q| {
         let mut q = *q;
         q.actors = crate::offence::Off::actors(env);
-        skill_minion_modifiers(&s.skill_mod_db, &q, minion_type)
+        skill_minion_modifiers_own(&s.skill_mod_db, &q, minion_type)
     });
     let limit = template.limit.clone().map(|name| {
         let q = QueryConfig { actors: crate::offence::Off::actors(env), ..QueryConfig::new() };
@@ -818,37 +854,46 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
             db.add_list(it.item.mods.iter().cloned());
         }
     }
-    // Step 4: rounded attribute grants.
-    let str_ = env.val("Str");
-    let dex = env.val("Dex");
+    // Step 4: rounded attribute grants (lazily query Str/Dex only when a grant flag is active so
+    // `ReadTrace` does not record unused attribute dependencies).
     let r0 = |x: f64| round_to(x, 0);
+    let mut cached_str: Option<f64> = None;
+    let mut get_str = || *cached_str.get_or_insert_with(|| env.val("Str"));
     if env.flag(&["StrengthAddedToMinions"]) {
-        db.add_mod(base("Str", ModKind::Base, r0(str_), "Player"));
+        db.add_mod(base("Str", ModKind::Base, r0(get_str()), "Player"));
     }
     if env.flag(&["StrengthAddedToCompanions"]) && setup.companion {
-        db.add_mod(base("Str", ModKind::Base, r0(str_), "Sturdy Ally"));
+        db.add_mod(base("Str", ModKind::Base, r0(get_str()), "Sturdy Ally"));
     }
     if env.flag(&["HalfStrengthAddedToMinions"]) {
-        db.add_mod(base("Str", ModKind::Base, r0(str_ * 0.5), "Player"));
+        db.add_mod(base("Str", ModKind::Base, r0(get_str() * 0.5), "Player"));
     }
+    let mut cached_dex: Option<f64> = None;
+    let mut get_dex = || *cached_dex.get_or_insert_with(|| env.val("Dex"));
     if env.flag(&["DexterityAddedToMinions"]) {
-        db.add_mod(base("Dex", ModKind::Base, r0(dex), "Dead can Dance"));
+        db.add_mod(base("Dex", ModKind::Base, r0(get_dex()), "Dead can Dance"));
     }
     if env.flag(&["DexterityAddedToCompanions"]) && setup.companion {
-        db.add_mod(base("Dex", ModKind::Base, r0(dex), "Tandem Assault"));
+        db.add_mod(base("Dex", ModKind::Base, r0(get_dex()), "Tandem Assault"));
     }
     db
 }
 
-/// Run `f` on a minion env: the ordinary CAP-08 stage functions see the minion ModDB as the
-/// actor, the player ModDB as `parent` (and `getActor("player")`), a copy of the enemy, the
-/// minion's level, weapon types and main skill, and no items / flasks / charms / skills.
-// @spec CAP-07#6.7, CAP-08#4
-pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) -> Option<R> {
+/// Run `f` on a minion env using an explicit borrowed [`MinionSetup`] (zero `MinionSetup::clone`);
+/// when `move_enemy` is `true`, moves `env.enemy` into `menv` and back out afterward instead of
+/// cloning `env.enemy`.
+// @spec CAP-07#6.7, CAP-08#4, CAP-09#6.2
+fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: bool, f: impl FnOnce(&mut Env<'_>) -> R) -> Option<R> {
     let mut st = env.minion.take()?;
-    let setup = env.minion_setups.get(st.setup)?.clone();
-    let enemy = env.enemy.clone();
-    let (r, db, output, keystones) = {
+    let level = setup.actor.level;
+    let main_skill = setup.main_skill;
+    let actor_weapons = ActorWeapons {
+        weapon1: setup.actor.weapon.weapon_type.clone(),
+        weapon2: setup.actor.weapon2_type.clone(),
+        data1: Some(setup.actor.weapon.source()),
+    };
+    let enemy = if move_enemy { std::mem::take(&mut env.enemy) } else { env.enemy.clone() };
+    let (r, db, enemy_back, output, keystones) = {
         let mut menv = Env {
             game: env.game,
             tree: env.tree,
@@ -856,7 +901,7 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
             player: std::mem::take(&mut st.db),
             enemy,
             output: std::mem::take(&mut st.output),
-            level: setup.actor.level,
+            level,
             enemy_level: env.enemy_level,
             weapon_set: env.weapon_set,
             mode_buffs: env.mode_buffs,
@@ -867,7 +912,7 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
             charms: Vec::new(),
             granted: Vec::new(),
             keystones_added: std::mem::take(&mut st.keystones_added),
-            main_skill: setup.main_skill,
+            main_skill,
             skill_exposure: [false; 3],
             skill_type_counts: None,
             skill_effects: None,
@@ -878,7 +923,74 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
             unlucky_worst_of: env.unlucky_worst_of,
             diagnostics: Vec::new(),
             parent: Some(&env.player),
-            actor_weapons: Some(ActorWeapons { weapon1: setup.actor.weapon.weapon_type.clone(), weapon2: setup.actor.weapon2_type.clone(), data1: Some(setup.actor.weapon.source()) }),
+            actor_weapons: Some(actor_weapons),
+            minion_setups: Vec::new(),
+            main_minion: None,
+            minion: None,
+        };
+        let r = f(&mut menv);
+        (r, menv.player, menv.enemy, menv.output, menv.keystones_added)
+    };
+    if move_enemy {
+        env.enemy = enemy_back;
+    }
+    st.db = db;
+    st.output = output;
+    st.keystones_added = keystones;
+    env.minion = Some(st);
+    Some(r)
+}
+
+/// Run `f` on a minion env: the ordinary CAP-08 stage functions see the minion ModDB as the
+/// actor, the player ModDB as `parent` (and `getActor("player")`), a copy of the enemy, the
+/// minion's level, weapon types and main skill, and no items / flasks / charms / skills.
+// @spec CAP-07#6.7, CAP-08#4
+pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) -> Option<R> {
+    let mut st = env.minion.take()?;
+    let (level, main_skill, actor_weapons) = {
+        let setup = env.minion_setups.get(st.setup)?;
+        (
+            setup.actor.level,
+            setup.main_skill,
+            ActorWeapons {
+                weapon1: setup.actor.weapon.weapon_type.clone(),
+                weapon2: setup.actor.weapon2_type.clone(),
+                data1: Some(setup.actor.weapon.source()),
+            },
+        )
+    };
+    let enemy = env.enemy.clone();
+    let (r, db, output, keystones) = {
+        let mut menv = Env {
+            game: env.game,
+            tree: env.tree,
+            equipment: env.equipment,
+            player: std::mem::take(&mut st.db),
+            enemy,
+            output: std::mem::take(&mut st.output),
+            level,
+            enemy_level: env.enemy_level,
+            weapon_set: env.weapon_set,
+            mode_buffs: env.mode_buffs,
+            mode_combat: env.mode_combat,
+            mode_effective: env.mode_effective,
+            item_list: Vec::new(),
+            flasks: Vec::new(),
+            charms: Vec::new(),
+            granted: Vec::new(),
+            keystones_added: std::mem::take(&mut st.keystones_added),
+            main_skill,
+            skill_exposure: [false; 3],
+            skill_type_counts: None,
+            skill_effects: None,
+            skill_reservations: Vec::new(),
+            skill_requirements: Vec::new(),
+            config_low_es: false,
+            config_low_life: false,
+            unlucky_worst_of: env.unlucky_worst_of,
+            diagnostics: Vec::new(),
+            parent: Some(&env.player),
+            actor_weapons: Some(actor_weapons),
             minion_setups: Vec::new(),
             main_minion: None,
             minion: None,
@@ -936,10 +1048,10 @@ pub fn perform_minion_limits(env: &mut Env<'_>) {
     let limits: Vec<MinionLimit> = env.minion_setups.iter().filter(|s| !s.disabled).filter_map(|s| s.limit.clone()).collect();
     for l in limits {
         let first = f64::max(l.base, env.output.get(&l.name).unwrap_or(0.0));
-        env.output.set(&l.name, first);
+        env.output.set_str(&l.name, first);
         let lim = libm::floor(env.override_num(&[&l.name]).unwrap_or(l.scaled));
         let v = f64::max(lim, first);
-        env.output.set(&l.name, v);
+        env.output.set_str(&l.name, v);
         if seen.insert(l.name.clone()) {
             for name in ["Multiplier:SummonedMinion", "Multiplier:MinionPresenceCount"] {
                 env.new_mod(Mod::num(name, ModKind::Base, v).tag(pob2_mods::Tag::condition("Combat")), "Config");
@@ -948,13 +1060,21 @@ pub fn perform_minion_limits(env: &mut Env<'_>) {
     }
 }
 
-/// After the player's `doActorAttribsConditions`: `addMinionModifiers` from the summoning skill,
-/// minion keystones and the minion's own `doActorAttribsConditions`.
+/// After the player's `doActorAttribsConditions`: `addMinionModifiers` from the summoning skill
+/// (own layer from Pass 1, then the player layer on `env.player`), minion keystones and the
+/// minion's own `doActorAttribsConditions`.
 // @spec CAP-07#6.3, CAP-07#6.7
 pub fn perform_after_attribs(env: &mut Env<'_>) {
-    let Some(st) = env.minion.as_mut() else { return };
-    let Some(setup) = env.minion_setups.get(st.setup) else { return };
+    let Some(setup_idx) = env.minion.as_ref().map(|st| st.setup) else { return };
+    let Some(setup) = env.minion_setups.get(setup_idx) else { return };
+    let player_minion_mods = setup.skill_cfg.with(|q| {
+        let mut q = *q;
+        q.actors = crate::offence::Off::actors(env);
+        skill_minion_modifiers(&env.player, &q, &setup.actor.template.id)
+    });
+    let st = env.minion.as_mut().expect("checked above");
     add_minion_modifiers(&mut st.db, &setup.minion_modifiers);
+    add_minion_modifiers(&mut st.db, &player_minion_mods);
     with_minion_env(env, |m| {
         minion_keystones(m);
         crate::perform::attribs_conditions(m);
@@ -1065,7 +1185,13 @@ pub fn minion_life_pool(env: &mut Env<'_>, include: impl Fn(&MinionSetup) -> boo
             continue;
         }
         let mut db = init_minion_mod_db(env, &setup);
+        let player_minion_mods = setup.skill_cfg.with(|q| {
+            let mut q = *q;
+            q.actors = crate::offence::Off::actors(env);
+            skill_minion_modifiers(&env.player, &q, &setup.actor.template.id)
+        });
         add_minion_modifiers(&mut db, &setup.minion_modifiers);
+        add_minion_modifiers(&mut db, &player_minion_mods);
         let saved = env.minion.replace(Box::new(MinionState { setup: i, db, output: Output::default(), keystones_added: Default::default() }));
         let life = with_minion_env(env, |m| {
             minion_keystones(m);
@@ -1084,6 +1210,33 @@ pub fn minion_life_pool(env: &mut Env<'_>, include: impl Fn(&MinionSetup) -> boo
 // @spec CAP-07#6.7, CAP-08#6.5
 pub fn perform_defence(env: &mut Env<'_>) {
     with_minion_env(env, crate::defence::defence);
+}
+
+/// Minimal minion defence for offence-only sweeps: sets `ActionSpeedMod` (read by `offence_on`),
+/// falling back to full [`crate::defence::defence`] if the minion has any pool-conversion or
+/// resist-to-offence coupling flag that could alter `Life`/`Mana` or resist-scaled offence.
+// @spec CAP-07#6.7, CAP-08#6.5, CAP-09#6.2
+pub(crate) fn perform_defence_offence_only(env: &mut Env<'_>) {
+    const COUPLING_FLAGS: &[&str] = &[
+        "CritChanceIncreasedByOvercappedLightningRes",
+        "CritChanceIncreasedByUncappedLightningRes",
+        "CritChanceIncreasedByLightningRes",
+        "EnemyFireResistEqualToYours",
+        "EnemyColdResistEqualToYours",
+        "EnemyLightningResistEqualToYours",
+        "EnemyChaosResistEqualToYours",
+        "EnemyPhysicalResistEqualToYours",
+    ];
+    with_minion_env(env, |m| {
+        let needs_full = m.flag(COUPLING_FLAGS)
+            || m.sum(ModKind::Base, &["EnergyShieldConvertToMana", "EnergyShieldConvertToLife", "LifeConvertToEnergyShield", "ManaConvertToEnergyShield"]) != 0.0;
+        if needs_full {
+            crate::defence::defence(m);
+        } else {
+            let asm = crate::defence::action_speed_mod(m);
+            m.out("ActionSpeedMod", asm);
+        }
+    });
 }
 
 /// `calcs.createMinionSkills(env, summonSkill)` for the main skill's minion (CAP-07 §6.5): one
@@ -1122,14 +1275,7 @@ pub fn create_minion_skills_for<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts:
 /// ModDB (`activeSkill.skillModList` whose parent is `minion.modDB`).
 // @spec CAP-07#6.5, CAP-03#5
 pub fn relayer_mod_db<'p>(db: &ModDB<'_>, parent: &'p ModDB<'p>) -> ModDB<'p> {
-    let mut out = ModDB::with_parent(parent);
-    for name in db.names() {
-        out.add_list(db.mods(name).iter().cloned());
-    }
-    out.conditions = db.conditions.clone();
-    out.multipliers = db.multipliers.clone();
-    out.stats = db.stats.clone();
-    out
+    db.clone_with_parent(Some(parent))
 }
 
 /// The offence of the main skill's minion (CAP-07 §4.4, §6.7).
@@ -1142,6 +1288,788 @@ pub struct MinionOffence {
     /// `calcs.offence(env, env.minion, ilSkill)` when Infernal Legion is on the minion's skill
     /// list and is not its main skill (`calcFullDPS`'s derived actor).
     pub infernal_legion: Option<OffenceResult>,
+}
+
+/// Pre-built base minion `ModDB` and `Output` split around player-layer `MinionModifier`s:
+/// `pre_buff_db` holds `init_minion_mod_db`, skill-own `MinionModifier`s, keystones, and
+/// `attribs_conditions`; `post_buff_*` holds the exact delta written by `perform_after_buffs` and
+/// `perform_after_misc`. Replaying `pre_buff_db -> player_minion_mods -> post_buff_*` preserves
+/// bit-exact `ModDB` insertion order while skipping ~340 µs of repeated minion `perform` work.
+#[derive(Debug, Clone)]
+pub(crate) struct CachedMinionBase {
+    pub setup_idx: usize,
+    pub pre_buff_db: ModDB<'static>,
+    /// Frozen `ModDB` with `pre_buff_db` + all base dynamic `MinionModifier`s + `post_buff_*`
+    /// already applied, used by pure-add overlays to clone once and append only the added mods.
+    pub post_base_db: ModDB<'static>,
+    /// `true` when no base player `MinionModifier` carries tags (so `post_base_db` stays exact
+    /// across pure-add overlays without re-evaluating base `MinionModifier` tags).
+    pub post_base_db_safe: bool,
+    pub post_buff_mods: Vec<Mod>,
+    pub post_buff_conds: Vec<(String, bool)>,
+    pub post_buff_mults: Vec<(String, f64)>,
+    pub post_buff_stats: Vec<(String, f64)>,
+    pub post_buff_output: Output,
+    /// Player `ReadTrace` recorded during `init_minion_mod_db`, pool-coupling checks, and
+    /// `perform_after_buffs` (`ExtraAura`, `SelfAurasCannotAffectAllies`, etc.).
+    pub extra_aura_read: pob2_mods::ReadTrace,
+    /// Minion `ReadTrace` recorded across `minion_keystones`, `attribs_conditions`,
+    /// `perform_after_buffs`, and `perform_after_misc`. Any `MinionModifier` inner mod inert to
+    /// `minion_self_read` (and not `EnemyModifier`) can be applied via [`install_fast_minion`]
+    /// with 100% bit-exact equivalence to full minion `perform`.
+    pub minion_self_read: pob2_mods::ReadTrace,
+    /// Single baked `ModKind::Flag` base player minion mod (e.g. `Gigantic`) plus the alternate
+    /// [`CachedMinionBase`] built without it, so removing that node still uses `install_fast_minion`.
+    pub baked_flag: Option<String>,
+    pub alt_without_baked: Option<Box<CachedMinionBase>>,
+    /// Post-`life_mana_spirit` + `action_speed_mod` output (holds base `ActionSpeedMod`, `Life`,
+    /// `Mana`, `Spirit` when `pools_skip_safe`).
+    pub post_pools_output: Output,
+    /// `minion.db` trace of `life_mana_spirit` (`Life`, `Mana`, `Spirit`, `EnergyShield`, etc.);
+    /// when `off_reads_pools` is true, any overlay `MinionModifier` affecting `pools_read` forces
+    /// `life_mana_spirit` to re-run in [`install_fast_minion`].
+    pub pools_read: pob2_mods::ReadTrace,
+    /// `minion.db` trace of `perform_defence_offence_only` (`ActionSpeed`, coupling flags, pool
+    /// conversions); when an overlay's minion mods are inert to `asm_read` and `asm_skip_safe`,
+    /// `perform_defence_offence_only` is skipped completely.
+    pub asm_read: pob2_mods::ReadTrace,
+    /// `true` when `perform_defence_offence_only` took the lightweight `ActionSpeedMod` branch.
+    pub pools_skip_safe: bool,
+    /// `true` when `base_player_mods` do not affect `asm_read` and `pools_skip_safe`.
+    pub asm_skip_safe: bool,
+    /// `true` when base minion offence observed minion pool outputs/stats/conditions (`Life`,
+    /// `Mana`, `EnergyShield`, `Spirit`, `LowLife`, `FullLife`, `AccRatingHigherThanMaxLife`).
+    pub off_reads_pools: bool,
+}
+
+/// `true` when an inner mod wrapped by a player `MinionModifier` does NOT reference minion pool
+/// stats/conditions (so skipping `life_mana_spirit` in [`install_fast_minion_ex`] is sound).
+// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_inner_mod_pool_skip_safe(inner: &Mod) -> bool {
+    use pob2_mods::TagKind;
+    let is_pool_cond = |v: &str| {
+        matches!(
+            v,
+            "LowLife"
+                | "FullLife"
+                | "LowMana"
+                | "FullMana"
+                | "LowEnergyShield"
+                | "FullEnergyShield"
+                | "MainHandAccRatingHigherThanMaxLife"
+                | "OffHandAccRatingHigherThanMaxLife"
+                | "SkillAccRatingHigherThanMaxLife"
+        )
+    };
+    for t in &inner.tags {
+        match t.kind {
+            Some(TagKind::PerStat | TagKind::PercentStat | TagKind::StatThreshold) => {
+                if let Some(s) = t.str("stat") {
+                    if matches!(
+                        s,
+                        "Life" | "Mana" | "EnergyShield" | "Spirit" | "LifeUnreserved" | "ManaUnreserved" | "SpiritUnreserved" | "LowestOfMaximumLifeAndMaximumMana"
+                    ) {
+                        return false;
+                    }
+                }
+            }
+            Some(TagKind::Condition | TagKind::ActorCondition) => {
+                if let Some(v) = t.str("var") {
+                    if is_pool_cond(v) {
+                        return false;
+                    }
+                }
+                if let Some(pob2_mods::Lit::Table(tbl)) = t.params.get("varList") {
+                    if tbl.seq.iter().any(|x| x.as_str().is_none_or(is_pool_cond)) {
+                        return false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// `true` when a minion's own-DB `offence_on_ex` read trace (or skill types) observed any pool
+/// value written by `life_mana_spirit`.
+// @spec CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_off_reads_pools(tr: &pob2_mods::ReadTrace, skill_reservation_becomes_cost: bool) -> bool {
+    if tr.queried_all || skill_reservation_becomes_cost {
+        return true;
+    }
+    const POOL_STATS: [&str; 8] = [
+        "Life",
+        "Mana",
+        "EnergyShield",
+        "Spirit",
+        "LifeUnreserved",
+        "ManaUnreserved",
+        "SpiritUnreserved",
+        "LowestOfMaximumLifeAndMaximumMana",
+    ];
+    const POOL_CONDS: [&str; 9] = [
+        "LowLife",
+        "FullLife",
+        "LowMana",
+        "FullMana",
+        "LowEnergyShield",
+        "FullEnergyShield",
+        "MainHandAccRatingHigherThanMaxLife",
+        "OffHandAccRatingHigherThanMaxLife",
+        "SkillAccRatingHigherThanMaxLife",
+    ];
+    POOL_STATS.iter().any(|s| tr.actor_stats.contains(*s)) || POOL_CONDS.iter().any(|c| tr.actor_conditions.contains(*c))
+}
+
+/// `true` when an inner mod wrapped by a player `MinionModifier` can be applied directly on top of
+/// `base` via [`install_fast_minion`] with bit-exact equivalence to full minion `perform`.
+// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_inner_mod_fast_safe(base: &CachedMinionBase, m: &Mod) -> bool {
+    if m.name == "EnemyModifier" {
+        return false;
+    }
+    if !base.minion_self_read.mod_can_affect(m) {
+        return true;
+    }
+    m.kind == ModKind::Flag
+        && m.tags.is_empty()
+        && base.baked_flag.as_deref() == Some(m.name.as_str())
+        && base.alt_without_baked.is_some()
+}
+
+/// Build a [`CachedMinionBase`] once during [`crate::snapshot::BaseSnapshot::build`] on a
+/// post-player-`perform` `env`. Returns `None` if there is no main minion or if any base
+/// player-layer `MinionModifier` / player-to-minion coupling fails fast-path invariants.
+// @spec CAP-07#6.2, CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffects>) -> Option<CachedMinionBase> {
+    let setup_idx = env.main_minion?;
+    let setup = env.minion_setups.get(setup_idx)?.clone();
+    if setup.actor.template.hostile || setup.use_bow_and_quiver || !setup.uses.is_empty() {
+        return None;
+    }
+    let base_player_mods = setup.skill_cfg.with(|q| {
+        let mut q = *q;
+        q.actors = crate::offence::Off::actors(env);
+        skill_minion_modifiers(&env.player, &q, &setup.actor.template.id)
+    });
+    let ((db, coupled), extra_aura_read) = pob2_mods::ReadTrace::scope(|| {
+        let q = env.q();
+        let coupled = env.flag(&[
+            "MinionAccuracyEqualsAccuracy",
+            "StrengthAddedToMinions",
+            "StrengthAddedToCompanions",
+            "HalfStrengthAddedToMinions",
+            "DexterityAddedToMinions",
+            "DexterityAddedToCompanions",
+        ]) || env.player.has_mod(
+            ModKind::Base,
+            &q,
+            &["TakenFromSpectresBeforeYou", "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected"],
+        );
+        let db = init_minion_mod_db(env, &setup);
+        (db, coupled)
+    });
+    if coupled {
+        return None;
+    }
+    let mut db = db;
+    db.set_traced(true);
+    add_minion_modifiers(&mut db, &setup.minion_modifiers);
+    // Probe `minion_self_read` with `base_player_mods` present so we know the exact minion reads
+    // across `minion_keystones`, `attribs_conditions`, `perform_after_buffs`, and `perform_after_misc`.
+    let mut probe_db = db.clone();
+    add_minion_modifiers(&mut probe_db, &base_player_mods);
+    let saved = env.minion.replace(Box::new(MinionState { setup: setup_idx, db: probe_db, output: Output::default(), keystones_added: Default::default() }));
+    let has_enemy_mods = with_minion_env(env, |m| !crate::perform::enemy_modifier_mods(m).is_empty()).unwrap_or(false);
+    if has_enemy_mods {
+        env.minion = saved;
+        return None;
+    }
+    let ((), minion_self_read) = pob2_mods::ReadTrace::scope(|| {
+        with_minion_env(env, |m| {
+            minion_keystones(m);
+            crate::perform::attribs_conditions(m);
+        });
+        perform_after_buffs(env, fx);
+        perform_after_misc(env);
+    });
+    let _ = env.minion.take();
+
+    // Partition `base_player_mods` into `baked` (mods affecting `minion_self_read`, e.g. `Gigantic`)
+    // and `dynamic` (added live in `install_fast_minion`). Baking is sound & insertion-order exact
+    // whenever every baked mod is a `Flag` (never shares numeric buckets with `dynamic` mods).
+    let mut baked = Vec::new();
+    for m in &base_player_mods {
+        if m.name == "EnemyModifier" {
+            env.minion = saved;
+            return None;
+        }
+        if minion_self_read.mod_can_affect(m) {
+            if m.kind != ModKind::Flag {
+                env.minion = saved;
+                return None;
+            }
+            baked.push(m.clone());
+        }
+    }
+    // Build one variant of `CachedMinionBase` from an already-initialized `base_db` + `baked_mods`.
+    let build_variant = |env: &mut Env<'_>, base_db: &ModDB<'static>, baked_mods: &[Mod], extra_base: &pob2_mods::ReadTrace, self_base: &pob2_mods::ReadTrace| -> Option<CachedMinionBase> {
+        let mut db = base_db.clone();
+        if !baked_mods.is_empty() {
+            add_minion_modifiers(&mut db, baked_mods);
+        }
+        let mut extra_aura_read = extra_base.clone();
+        let mut minion_self_read = self_base.clone();
+        let saved_v = env.minion.replace(Box::new(MinionState { setup: setup_idx, db, output: Output::default(), keystones_added: Default::default() }));
+        let ((), pre_read) = pob2_mods::ReadTrace::scope(|| {
+            with_minion_env(env, |m| {
+                minion_keystones(m);
+                crate::perform::attribs_conditions(m);
+            });
+        });
+        minion_self_read.merge(&pre_read);
+        let st_ref = env.minion.as_ref().expect("just installed");
+        let mut pre_buff_db = st_ref.db.clone();
+        pre_buff_db.set_traced(false);
+        let mod_counts: BTreeMap<String, usize> = pre_buff_db.names().map(|n| (n.to_string(), pre_buff_db.mods(n).len())).collect();
+        let conds_before: BTreeMap<String, bool> = pre_buff_db.conditions.iter().map(|(k, &v)| (k.to_string(), v)).collect();
+        let mults_before: BTreeMap<String, f64> = pre_buff_db.multipliers.iter().map(|(k, &v)| (k.to_string(), v)).collect();
+        let stats_before: BTreeMap<String, f64> = pre_buff_db.stats.iter().map(|(k, &v)| (k.to_string(), v)).collect();
+
+        let ((), buffs_read) = pob2_mods::ReadTrace::scope(|| {
+            perform_after_buffs(env, fx);
+        });
+        extra_aura_read.merge(&buffs_read);
+        minion_self_read.merge(&buffs_read);
+        let ((), misc_read) = pob2_mods::ReadTrace::scope(|| {
+            perform_after_misc(env);
+        });
+        minion_self_read.merge(&misc_read);
+
+        let st_mid = env.minion.as_ref().expect("just installed");
+        let mut post_buff_mods = Vec::new();
+        for name in st_mid.db.names() {
+            let prev = mod_counts.get(name).copied().unwrap_or(0);
+            let slice = st_mid.db.mods(name);
+            if slice.len() > prev {
+                post_buff_mods.extend(slice[prev..].iter().cloned());
+            }
+        }
+        let post_buff_conds = st_mid.db.conditions.iter().filter(|&(k, &v)| conds_before.get(k).copied() != Some(v)).map(|(k, &v)| (k.to_string(), v)).collect();
+        let post_buff_mults = st_mid.db.multipliers.iter().filter(|&(k, &v)| mults_before.get(k).map(|x| x.to_bits()) != Some(v.to_bits())).map(|(k, &v)| (k.to_string(), v)).collect();
+        let post_buff_stats = st_mid.db.stats.iter().filter(|&(k, &v)| stats_before.get(k).map(|x| x.to_bits()) != Some(v.to_bits())).map(|(k, &v)| (k.to_string(), v)).collect();
+        let post_buff_output = st_mid.output.clone();
+
+        // Capture post-`life_mana_spirit` + `action_speed_mod` output WITH dynamic `base_player_mods`
+        // applied (after `pre_buff_db` and `post_buff_*` are already snapshotted) so `post_pools_output`
+        // holds exact base minion `Life`/`Mana`/`Spirit`/`ActionSpeedMod` for IL and pool-skip paths.
+        if let Some(m) = env.minion.as_mut() {
+            for pm in &base_player_mods {
+                if pm.kind == ModKind::Flag && minion_self_read.mod_can_affect(pm) {
+                    continue;
+                }
+                m.db.add_mod(pm.clone());
+            }
+        }
+        let post_base_db_safe = env.player.mods("MinionModifier").iter().all(|m| m.tags.is_empty());
+        let mut post_base_db = env.minion.as_ref().expect("just installed").db.clone();
+        post_base_db.set_traced(false);
+        post_base_db.freeze();
+        let ((), pools_read) = pob2_mods::ReadTrace::scope(|| {
+            with_minion_env(env, crate::defence::life_mana_spirit);
+        });
+        let (needs_full_def, asm_read) = pob2_mods::ReadTrace::scope(|| {
+            const COUPLING_FLAGS: &[&str] = &[
+                "CritChanceIncreasedByOvercappedLightningRes",
+                "CritChanceIncreasedByUncappedLightningRes",
+                "CritChanceIncreasedByLightningRes",
+                "EnemyFireResistEqualToYours",
+                "EnemyColdResistEqualToYours",
+                "EnemyLightningResistEqualToYours",
+                "EnemyChaosResistEqualToYours",
+                "EnemyPhysicalResistEqualToYours",
+            ];
+            with_minion_env(env, |m| {
+                let needs_full = m.flag(COUPLING_FLAGS)
+                    || m.sum(ModKind::Base, &["EnergyShieldConvertToMana", "EnergyShieldConvertToLife", "LifeConvertToEnergyShield", "ManaConvertToEnergyShield"]) != 0.0;
+                if needs_full {
+                    crate::defence::defence(m);
+                } else {
+                    let asm = crate::defence::action_speed_mod(m);
+                    m.out("ActionSpeedMod", asm);
+                }
+                needs_full
+            })
+            .unwrap_or(false)
+        });
+        let st = env.minion.take().expect("just installed");
+        env.minion = saved_v;
+        let pools_skip_safe = !needs_full_def;
+        let asm_skip_safe = pools_skip_safe;
+        pre_buff_db.freeze();
+        Some(CachedMinionBase {
+            setup_idx,
+            pre_buff_db,
+            post_base_db,
+            post_base_db_safe,
+            post_buff_mods,
+            post_buff_conds,
+            post_buff_mults,
+            post_buff_stats,
+            post_buff_output,
+            extra_aura_read,
+            minion_self_read,
+            baked_flag: None,
+            alt_without_baked: None,
+            post_pools_output: st.output,
+            pools_read,
+            asm_read,
+            pools_skip_safe,
+            asm_skip_safe,
+            off_reads_pools: true,
+        })
+    };
+
+    let mut primary = build_variant(env, &db, &baked, &extra_aura_read, &minion_self_read)?;
+    env.minion = saved;
+
+    // Re-verify no `dynamic` base mod was pulled into `minion_self_read` on the second pass.
+    if base_player_mods.iter().any(|m| m.kind != ModKind::Flag && primary.minion_self_read.mod_can_affect(m)) {
+        return None;
+    }
+
+    // When a single untagged Flag mod was baked (e.g. `Gigantic`), also build the alternate state
+    // without it so overlays that remove that node still use `install_fast_minion`.
+    let distinct_baked: std::collections::BTreeSet<&str> = baked.iter().filter(|m| m.tags.is_empty()).map(|m| m.name.as_str()).collect();
+    if distinct_baked.len() == 1 && baked.iter().all(|m| m.tags.is_empty()) {
+        let flag_name = (*distinct_baked.iter().next().expect("len == 1")).to_string();
+        if let Some(alt) = build_variant(env, &db, &[], &extra_aura_read, &minion_self_read) {
+            primary.extra_aura_read.merge(&alt.extra_aura_read);
+            primary.minion_self_read.merge(&alt.minion_self_read);
+            primary.asm_read.merge(&alt.asm_read);
+            primary.pools_skip_safe &= alt.pools_skip_safe;
+            primary.asm_skip_safe &= alt.asm_skip_safe;
+            primary.baked_flag = Some(flag_name);
+            primary.alt_without_baked = Some(Box::new(alt));
+        }
+    }
+    Some(primary)
+}
+
+/// Probe whether `main_skill` on `env.minion` reads any minion pool stat/condition written by
+/// `life_mana_spirit` (`Life`, `Mana`, `EnergyShield`, `Spirit`, `LowLife`, `FullLife`, etc.).
+// @spec CAP-07#6.7, CAP-09#6.2
+pub(crate) fn probe_minion_off_reads_pools(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, main_skill: Option<&ActiveSkill<'_>>) -> bool {
+    let Some(s) = main_skill else { return false };
+    if cat.skill_types.has(&s.skill_types, "ReservationBecomesCost") {
+        return true;
+    }
+    let saved_p = env.player.is_traced();
+    let saved_e = env.enemy.is_traced();
+    env.player.set_traced(false);
+    env.enemy.set_traced(false);
+    if let Some(m) = env.minion.as_mut() {
+        m.db.set_traced(true);
+    }
+    let ((), tr_self) = pob2_mods::ReadTrace::scope(|| {
+        with_minion_env(env, |m| {
+            let menv: &Env<'_> = m;
+            let mut skill_probe = s.clone();
+            skill_probe.skill_mod_db = relayer_mod_db(&skill_probe.skill_mod_db, &menv.player);
+            let _ = crate::offence::offence_on_ex(menv, config, cat, &mut skill_probe, None, Default::default(), true);
+        });
+    });
+    if let Some(m) = env.minion.as_mut() {
+        m.db.set_traced(false);
+    }
+    env.player.set_traced(saved_p);
+    env.enemy.set_traced(saved_e);
+    minion_off_reads_pools(&tr_self, false)
+}
+
+/// Probe the exact `ReadTrace` on `minion.db` across the minion's main skill + optional Infernal
+/// Legion skill (plus `life_mana_spirit` if pools are read by offence or IL), returning
+/// `(off_reads_pools, inner_off_read)`.
+// @spec CAP-07#6.7, CAP-09#6.2
+pub(crate) fn probe_minion_inner_off_trace(
+    env: &mut Env<'_>,
+    config: &ConfigContext,
+    cat: &SkillCatalog,
+    main_skill: Option<&ActiveSkill<'_>>,
+    il_skill: Option<&ActiveSkill<'_>>,
+) -> (bool, pob2_mods::ReadTrace) {
+    let saved_p = env.player.is_traced();
+    let saved_e = env.enemy.is_traced();
+    env.player.set_traced(false);
+    env.enemy.set_traced(false);
+    if let Some(m) = env.minion.as_mut() {
+        m.db.set_traced(true);
+    }
+    let ((), mut tr_self) = pob2_mods::ReadTrace::scope(|| {
+        if let Some(s) = main_skill {
+            with_minion_env(env, |m| {
+                let menv: &Env<'_> = m;
+                let mut skill_probe = s.clone();
+                skill_probe.skill_mod_db = relayer_mod_db(&skill_probe.skill_mod_db, &menv.player);
+                let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill_probe, None, Default::default(), true);
+                if let Some(il) = il_skill {
+                    let prior = il_reused_output(&main_out.output);
+                    let mut il_probe = il.clone();
+                    il_probe.skill_mod_db = relayer_mod_db(&il_probe.skill_mod_db, &menv.player);
+                    let _ = crate::offence::offence_on_ex(menv, config, cat, &mut il_probe, None, prior, true);
+                }
+            });
+        }
+    });
+    let reads_pools = il_skill.is_some()
+        || main_skill.is_some_and(|s| cat.skill_types.has(&s.skill_types, "ReservationBecomesCost"))
+        || minion_off_reads_pools(&tr_self, false);
+    if reads_pools {
+        let ((), tr_pools) = pob2_mods::ReadTrace::scope(|| {
+            with_minion_env(env, crate::defence::life_mana_spirit);
+        });
+        tr_self.merge(&tr_pools);
+    }
+    if let Some(m) = env.minion.as_mut() {
+        m.db.set_traced(false);
+    }
+    env.player.set_traced(saved_p);
+    env.enemy.set_traced(saved_e);
+    (reads_pools, tr_self)
+}
+
+/// Fast sweep minion installation: when `pure_add_nodes` is `Some(added)` and every added
+/// `MinionModifier` is untagged, order-invariant, and inert to `minion_self_read`, COW-clones
+/// [`CachedMinionBase::post_base_db`] and appends ONLY the added `MinionModifier`s (skipping
+/// the full `skill_minion_modifiers` scan and ~100-mod replay). Otherwise replays
+/// `pre_buff_db -> player_minion_mods -> post_buff_*` in exact PoB2 insertion order.
+// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn install_fast_minion_ex(
+    env: &mut Env<'_>,
+    setup: &MinionSetup,
+    base: &CachedMinionBase,
+    skip_pools: bool,
+    skip_asm: bool,
+    pure_add_nodes: Option<&[&crate::tree::NodeInput]>,
+) {
+    let fast_add_db = pure_add_nodes.filter(|_| base.post_base_db_safe).and_then(|added| {
+        let template_id = setup.actor.template.id.as_str();
+        let mut extra_mods: Vec<Mod> = Vec::new();
+        for n in added {
+            if n.kind == crate::tree::NodeKind::Keystone || n.kind == crate::tree::NodeKind::Mastery || n.alloc_mode != 0 {
+                return None;
+            }
+            for m in &n.mods {
+                if m.name != "MinionModifier" {
+                    continue;
+                }
+                if m.kind != ModKind::List || !m.tags.is_empty() || m.flags != pob2_mods::ModFlags::NONE || m.keyword_flags != pob2_mods::KeywordFlags::NONE {
+                    return None;
+                }
+                match &m.value {
+                    ModValue::List(ListPayload::Wrapped { inner, fields }) => {
+                        let ok = match fields.get("type") {
+                            None | Some(Lit::Nil) => true,
+                            Some(Lit::Str(t)) => t == template_id,
+                            Some(_) => false,
+                        };
+                        if !ok {
+                            continue;
+                        }
+                        if base.minion_self_read.mod_can_affect(inner) {
+                            return None;
+                        }
+                        let order_ok = inner.kind == ModKind::Flag
+                            || base.post_base_db.mods(&inner.name).is_empty()
+                            || (matches!(inner.kind, ModKind::Base | ModKind::Inc)
+                                && inner.value.as_f64().is_some_and(|v| v.is_finite() && v == libm::trunc(v) && v.abs() < 1e12));
+                        if !order_ok {
+                            return None;
+                        }
+                        extra_mods.push(inherit_source((**inner).clone(), m));
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        let mut db = base.post_base_db.clone();
+        for m in extra_mods {
+            db.add_mod(m);
+        }
+        Some(db)
+    });
+
+    let (active, db) = if let Some(db) = fast_add_db {
+        (base, db)
+    } else {
+        let player_minion_mods = setup.skill_cfg.with(|q| {
+            let mut q = *q;
+            q.actors = crate::offence::Off::actors(env);
+            skill_minion_modifiers(&env.player, &q, &setup.actor.template.id)
+        });
+        let active = match (&base.baked_flag, &base.alt_without_baked) {
+            (Some(flag_name), Some(alt)) => {
+                let has_flag = player_minion_mods.iter().any(|m| m.kind == ModKind::Flag && m.name == *flag_name && m.value.truthy());
+                if has_flag { base } else { alt.as_ref() }
+            }
+            _ => base,
+        };
+        let mut db = active.pre_buff_db.clone();
+        for m in player_minion_mods {
+            if m.kind == ModKind::Flag && active.minion_self_read.mod_can_affect(&m) {
+                continue;
+            }
+            db.add_mod(m);
+        }
+        if !active.post_buff_mods.is_empty() {
+            db.add_list(active.post_buff_mods.iter().cloned());
+        }
+        for (k, v) in &active.post_buff_conds {
+            db.set_condition(k, *v);
+        }
+        for (k, v) in &active.post_buff_mults {
+            db.set_multiplier(k, *v);
+        }
+        for (k, v) in &active.post_buff_stats {
+            db.set_stat(k, *v);
+        }
+        (active, db)
+    };
+    let can_skip_pools = skip_pools && active.pools_skip_safe;
+    let can_skip_asm = can_skip_pools && skip_asm && active.asm_skip_safe;
+    env.minion = Some(Box::new(MinionState {
+        setup: active.setup_idx,
+        db,
+        output: if can_skip_pools { active.post_pools_output.clone() } else { active.post_buff_output.clone() },
+        keystones_added: Default::default(),
+    }));
+    if !can_skip_pools {
+        with_minion_env_setup(env, setup, true, crate::defence::life_mana_spirit);
+    }
+    if !can_skip_asm {
+        with_minion_env_setup(env, setup, true, |m| {
+            const COUPLING_FLAGS: &[&str] = &[
+                "CritChanceIncreasedByOvercappedLightningRes",
+                "CritChanceIncreasedByUncappedLightningRes",
+                "CritChanceIncreasedByLightningRes",
+                "EnemyFireResistEqualToYours",
+                "EnemyColdResistEqualToYours",
+                "EnemyLightningResistEqualToYours",
+                "EnemyChaosResistEqualToYours",
+                "EnemyPhysicalResistEqualToYours",
+            ];
+            let needs_full = m.flag(COUPLING_FLAGS)
+                || m.sum(ModKind::Base, &["EnergyShieldConvertToMana", "EnergyShieldConvertToLife", "LifeConvertToEnergyShield", "ManaConvertToEnergyShield"]) != 0.0;
+            if needs_full {
+                crate::defence::defence(m);
+            } else {
+                let asm = crate::defence::action_speed_mod(m);
+                m.out("ActionSpeedMod", asm);
+            }
+        });
+    }
+}
+
+/// [`install_fast_minion_ex`] without pure-add node shortcut.
+// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn install_fast_minion(env: &mut Env<'_>, setup: &MinionSetup, base: &CachedMinionBase, skip_pools: bool, skip_asm: bool) {
+    install_fast_minion_ex(env, setup, base, skip_pools, skip_asm, None);
+}
+
+/// Fast sweep path step 1: build ONLY the main minion skill (skipping unused secondary minion
+/// skills and Infernal Legion).
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-09#6.2
+pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>) -> Option<ActiveSkill<'a>> {
+    let setup = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup))?;
+    let a = &setup.actor;
+    let valid_ids: Vec<&str> = a.skill_list.iter().filter(|id| cx.catalog.effect(id).is_some()).map(String::as_str).collect();
+    if valid_ids.is_empty() {
+        return None;
+    }
+    let main_index = a.main_skill_index.clamp(1, valid_ids.len()) - 1;
+    let eff = cx.catalog.effect(valid_ids[main_index])?;
+    let ctx = MinionSkillCtx {
+        summon_types: &summoner.skill_types,
+        summon_minion_types: summoner.minion_skill_types.as_ref(),
+        summon_skill_name: &summoner.effect.name,
+        actor_level: a.level,
+        template_damage: a.template.damage,
+        template_name: &a.template.name,
+        weapon1: Some(a.weapon.weapon_type.as_str()),
+        weapon1_attack_rate: Some(a.weapon.attack_rate),
+        player: &env.player,
+        minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+    };
+    let mut diags = Vec::new();
+    Some(build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags))
+}
+
+/// Fast sweep path step 2: compute only the main minion skill's `OffenceResult` and move the
+/// merged minion [`Output`] out of `env.minion` with zero `ModDB` clones.
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_offence_main_sweep(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, main_skill: Option<ActiveSkill<'_>>) -> Option<Output> {
+    env.minion.as_ref()?;
+    let main_out = main_skill.and_then(|s| {
+        with_minion_env(env, |m| {
+            let menv: &Env<'_> = m;
+            let mut skill = s;
+            skill.skill_mod_db = relayer_mod_db(&skill.skill_mod_db, &menv.player);
+            crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true)
+        })
+    });
+    let mut out = env.minion.take().map(|st| st.output).unwrap_or_default();
+    if let Some(o) = main_out {
+        out.merge_from(&o.output);
+    }
+    Some(out)
+}
+
+/// Fast sweep path step 1 for Full DPS: build ONLY the main minion skill and (when Infernal Legion
+/// is present as a derived actor) the Infernal Legion skill.
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-09#6.2
+pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>) -> (Option<ActiveSkill<'a>>, Option<ActiveSkill<'a>>) {
+    let Some(setup) = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)) else {
+        return (None, None);
+    };
+    let a = &setup.actor;
+    let valid_ids: Vec<&str> = a.skill_list.iter().filter(|id| cx.catalog.effect(id).is_some()).map(String::as_str).collect();
+    if valid_ids.is_empty() {
+        return (None, None);
+    }
+    let main_index = a.main_skill_index.clamp(1, valid_ids.len()) - 1;
+    let ctx = MinionSkillCtx {
+        summon_types: &summoner.skill_types,
+        summon_minion_types: summoner.minion_skill_types.as_ref(),
+        summon_skill_name: &summoner.effect.name,
+        actor_level: a.level,
+        template_damage: a.template.damage,
+        template_name: &a.template.name,
+        weapon1: Some(a.weapon.weapon_type.as_str()),
+        weapon1_attack_rate: Some(a.weapon.attack_rate),
+        player: &env.player,
+        minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+    };
+    let mut diags = Vec::new();
+    let main_skill = cx.catalog.effect(valid_ids[main_index]).map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags));
+    let il_skill = valid_ids
+        .iter()
+        .enumerate()
+        .find(|(i, id)| **id == crate::infernal_legion::SKILL_ID && *i != main_index)
+        .and_then(|(_, id)| cx.catalog.effect(id))
+        .map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags));
+    (main_skill, il_skill)
+}
+
+/// Fast sweep path step 2 for Full DPS (uncached skills): compute main minion skill + optional
+/// Infernal Legion derived actor output without cloning `MinionEvaluation` `ModDB`s.
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_offence_fulldps_sweep(
+    env: &mut Env<'_>,
+    config: &ConfigContext,
+    cat: &SkillCatalog,
+    main_skill: Option<ActiveSkill<'_>>,
+    il_skill: Option<ActiveSkill<'_>>,
+) -> Option<(Output, Option<Output>)> {
+    env.minion.as_ref()?;
+    let res = main_skill.and_then(|s| {
+        with_minion_env(env, |m| {
+            let menv: &Env<'_> = m;
+            let mut skill = s;
+            skill.skill_mod_db = relayer_mod_db(&skill.skill_mod_db, &menv.player);
+            let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true);
+            let il_out = il_skill.map(|mut il| {
+                let prior = il_reused_output(&main_out.output);
+                il.skill_mod_db = relayer_mod_db(&il.skill_mod_db, &menv.player);
+                crate::offence::offence_on_ex(menv, config, cat, &mut il, None, prior, true)
+            });
+            (main_out, il_out)
+        })
+    });
+    let mut out = env.minion.take().map(|st| st.output).unwrap_or_default();
+    let mut il_merged = None;
+    if let Some((main_o, il_o)) = res {
+        out.merge_from(&main_o.output);
+        if let Some(il) = il_o {
+            let mut merged = out.clone();
+            merged.merge_from(&il.output);
+            il_merged = Some(merged);
+        }
+    }
+    Some((out, il_merged))
+}
+
+/// Fast sweep path step 2 for Full DPS with cached [`crate::skills::CachedActiveSkill`]s:
+/// evaluates the minion main skill + optional Infernal Legion derived actor directly over
+/// `&menv.player` without `relayer_mod_db` or `env.enemy` clones.
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_offence_fulldps_sweep_cached(
+    env: &mut Env<'_>,
+    config: &ConfigContext,
+    cat: &SkillCatalog,
+    cached_main: Option<&crate::skills::CachedActiveSkill>,
+    cached_il: Option<&crate::skills::CachedActiveSkill>,
+    setup: Option<&MinionSetup>,
+) -> Option<(Output, Option<Output>)> {
+    env.minion.as_ref()?;
+    let res = cached_main.and_then(|cs| {
+        let run = |m: &mut Env<'_>| {
+            let menv: &Env<'_> = m;
+            let mut skill = cs.instantiate_for_offence(cat, Some(&menv.player))?;
+            let main_out = crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true);
+            let il_out = cached_il.and_then(|il_cs| {
+                let prior = il_reused_output(&main_out.output);
+                let mut il_skill = il_cs.instantiate_for_offence(cat, Some(&menv.player))?;
+                Some(crate::offence::offence_on_ex(menv, config, cat, &mut il_skill, None, prior, true))
+            });
+            Some((main_out, il_out))
+        };
+        match setup {
+            Some(s) => with_minion_env_setup(env, s, true, run),
+            None => with_minion_env(env, run),
+        }
+    });
+    let mut out = env.minion.take().map(|st| st.output).unwrap_or_default();
+    let mut il_merged = None;
+    if let Some(Some((main_o, il_o))) = res {
+        out.merge_from(&main_o.output);
+        if let Some(il) = il_o {
+            let mut merged = out.clone();
+            merged.merge_from(&il.output);
+            il_merged = Some(merged);
+        }
+    }
+    Some((out, il_merged))
+}
+
+/// Fast sweep path step 2 with a cached [`crate::skills::CachedActiveSkill`]: instantiates the
+/// minion skill directly over `&menv.player` without an intermediate `relayer_mod_db`, `MinionSetup`,
+/// or `env.enemy` clone.
+// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
+pub(crate) fn minion_offence_main_sweep_cached(
+    env: &mut Env<'_>,
+    config: &ConfigContext,
+    cat: &SkillCatalog,
+    cached_skill: Option<&crate::skills::CachedActiveSkill>,
+    setup: Option<&MinionSetup>,
+) -> Option<Output> {
+    env.minion.as_ref()?;
+    let main_out = cached_skill.and_then(|cs| {
+        let run = |m: &mut Env<'_>| {
+            let menv: &Env<'_> = m;
+            let mut skill = cs.instantiate_for_offence(cat, Some(&menv.player))?;
+            Some(crate::offence::offence_on_ex(menv, config, cat, &mut skill, None, Default::default(), true))
+        };
+        match setup {
+            Some(s) => with_minion_env_setup(env, s, true, run),
+            None => with_minion_env(env, run),
+        }
+    });
+    let mut out = env.minion.take().map(|st| st.output).unwrap_or_default();
+    if let Some(Some(o)) = main_out {
+        out.merge_from(&o.output);
+    }
+    Some(out)
 }
 
 /// `calcs.offence(env, env.minion, env.minion.mainSkill)` at the end of `calcs.perform` (after
@@ -1206,14 +2134,10 @@ pub fn evaluation(env: &Env<'_>, offence: Option<MinionOffence>) -> Option<Minio
     let mut derived = setup.derived.clone();
     let (main_skill_id, main) = match offence {
         Some(o) => {
-            for (k, v) in o.main.output.iter() {
-                output.set(k, v);
-            }
+            output.merge_from(&o.main.output);
             if let (Some(il), Some(d)) = (&o.infernal_legion, derived.first_mut()) {
                 let mut out = output.clone();
-                for (k, v) in il.output.iter() {
-                    out.set(k, v);
-                }
+                out.merge_from(&il.output);
                 d.outputs = out;
             }
             (Some(o.main_skill_id), Some(o.main))

@@ -356,6 +356,14 @@ pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
 /// `max(activeSkillCount − MinionFreeSpiritCount, 0)`, Blood Sacrament by stages + 1.
 // @spec CAP-06#6.6, CAP-06#5
 pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_instances: f64) -> Reservation {
+    reservation_with_pools(cat, s, blasphemy_instances, None)
+}
+
+/// [`reservation_with`] optionally restricted to active pools `[life, mana, spirit]` (used by
+/// traced `offence_defence` Pass 1 so skipped/zero pools do not pull `ReservationEfficiency` into
+/// the read trace).
+// @spec CAP-06#6.6, CAP-06#5, CAP-09#6.2
+pub(crate) fn reservation_with_pools(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_instances: f64, active_pools: Option<[bool; 3]>) -> Reservation {
     let has = |n: &str| cat.skill_types.has(&s.skill_types, n);
     let db = &s.skill_mod_db;
     let totem_ab = has("SummonsTotem") && db.flag(&QueryConfig::new(), &["AncestralBond"]);
@@ -413,7 +421,12 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
         }
         let mines = s.skill_data.get("activeMineCount").copied();
         let blood_sacrament = (s.cfg.skill_name == "Blood Sacrament").then(|| s.stage_count.map(f64::from)).flatten();
-        let pool = |n: &[&str], e: &[&str], f_ov: (Option<f64>, Option<f64>), base: (f64, f64)| {
+        let scoped = active_pools.is_some();
+        let pools_mask = active_pools.unwrap_or([true, true, true]);
+        let pool = |keep: bool, n: &[&str], e: &[&str], f_ov: (Option<f64>, Option<f64>), base: (f64, f64)| {
+            if !keep || (scoped && base.0 == 0.0 && base.1 == 0.0 && f_ov.0.is_none() && f_ov.1.is_none()) {
+                return PoolReservation::default();
+            }
             let more = db.more(q, n);
             let inc = db.sum(ModKind::Inc, q, n);
             let eff = db.sum(ModKind::Inc, q, e).max(-100.0);
@@ -437,9 +450,9 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
             PoolReservation { flat, percent, base_flat: base.0, base_percent: base.1, inc, more, efficiency: eff, efficiency_more: eff_more, count }
         };
         Reservation {
-            spirit: pool(&["SpiritReserved", "Reserved"], &["SpiritReservationEfficiency", "ReservationEfficiency"], forced[0], (spirit_flat, spirit_pct)),
-            mana: pool(&["ManaReserved", "Reserved"], &["ManaReservationEfficiency", "ReservationEfficiency"], forced[1], mana),
-            life: pool(&["LifeReserved", "Reserved"], &["LifeReservationEfficiency", "ReservationEfficiency"], forced[2], life),
+            spirit: pool(pools_mask[2], &["SpiritReserved", "Reserved"], &["SpiritReservationEfficiency", "ReservationEfficiency"], forced[0], (spirit_flat, spirit_pct)),
+            mana: pool(pools_mask[1], &["ManaReserved", "Reserved"], &["ManaReservationEfficiency", "ReservationEfficiency"], forced[1], mana),
+            life: pool(pools_mask[0], &["LifeReserved", "Reserved"], &["LifeReservationEfficiency", "ReservationEfficiency"], forced[2], life),
             applies: true,
             multiplier: mult,
             uncancellable: db.flag(q, &["HasUncancellableReservation"]),

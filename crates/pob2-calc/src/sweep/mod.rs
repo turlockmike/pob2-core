@@ -141,22 +141,170 @@ pub(super) fn thread_count(threads: usize) -> usize {
 /// the sweep was stopped).
 // @spec CAP-09#8, CAP-09#5
 pub(crate) fn par_run<R: Send>(n: usize, threads: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
+    par_run_chunked(n, threads, 1, ctl, f)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_pool {
+    use std::any::Any;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+    struct Job {
+        run: unsafe fn(*const (), usize),
+        ctx: *const (),
+        panicked: *const Mutex<Option<Box<dyn Any + Send>>>,
+    }
+
+    // SAFETY: `Job` is only visible to workers during the synchronous `execute` barrier; the
+    // caller blocks until every active worker exits before freeing `ctx` and `panicked`.
+    unsafe impl Send for Job {}
+
+    struct PoolState {
+        job: Option<Job>,
+        generation: u64,
+        active_workers: usize,
+        done_workers: usize,
+    }
+
+    pub(super) struct SweepPool {
+        run_lock: Mutex<()>,
+        shared: Arc<(Mutex<PoolState>, Condvar, Condvar)>,
+        capacity: usize,
+    }
+
+    static POOL: OnceLock<SweepPool> = OnceLock::new();
+
+    /// Process-wide persistent worker pool for CAP-09 parallel sweeps (spawns OS threads once,
+    /// keeping thread-local `pob2-mods` stat interners and allocator arenas warm across stages).
+    // @spec CAP-09#8, CAP-09#5
+    pub(super) fn global() -> &'static SweepPool {
+        POOL.get_or_init(|| {
+            let capacity = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1);
+            let shared = Arc::new((
+                Mutex::new(PoolState { job: None, generation: 0, active_workers: 0, done_workers: 0 }),
+                Condvar::new(),
+                Condvar::new(),
+            ));
+            for id in 1..=capacity {
+                let s = Arc::clone(&shared);
+                let _ = std::thread::Builder::new().name(format!("pob2-sweep-{id}")).spawn(move || {
+                    let (mu, wake, done) = &*s;
+                    let mut seen = 0u64;
+                    loop {
+                        let (run_fn, ctx, panicked) = {
+                            let mut g = mu.lock().expect("sweep pool poisoned");
+                            while g.generation == seen || id > g.active_workers {
+                                g = wake.wait(g).expect("sweep pool poisoned");
+                            }
+                            seen = g.generation;
+                            let j = g.job.as_ref().expect("active job");
+                            (j.run, j.ctx, j.panicked)
+                        };
+                        let res = catch_unwind(AssertUnwindSafe(|| unsafe { run_fn(ctx, id) }));
+                        if let Err(payload) = res {
+                            // SAFETY: `panicked` lives on the caller's stack until `done_workers == active_workers`.
+                            let slot = unsafe { &*panicked };
+                            if let Ok(mut guard) = slot.lock() {
+                                if guard.is_none() {
+                                    *guard = Some(payload);
+                                }
+                            }
+                        }
+                        let mut g = mu.lock().expect("sweep pool poisoned");
+                        g.done_workers += 1;
+                        if g.done_workers == g.active_workers {
+                            done.notify_one();
+                        }
+                    }
+                });
+            }
+            SweepPool { run_lock: Mutex::new(()), shared, capacity }
+        })
+    }
+
+    impl SweepPool {
+        /// Run `worker_fn(worker_id)` on `threads` threads (`0` on the calling thread, `1..threads`
+        /// on pooled workers). Returns `false` if the pool is already busy or has fewer workers
+        /// than requested so the caller falls back cleanly to `std::thread::scope`.
+        // @spec CAP-09#8, CAP-09#5
+        pub(super) fn try_run<F: Fn(usize) + Sync>(&self, threads: usize, worker_fn: &F) -> bool {
+            let need = threads.saturating_sub(1);
+            if need == 0 || need > self.capacity {
+                return false;
+            }
+            let Ok(_guard) = self.run_lock.try_lock() else {
+                return false;
+            };
+            // @spec CAP-09#8, CAP-09#5
+            unsafe fn trampoline<F: Fn(usize) + Sync>(ctx: *const (), id: usize) {
+                let f = unsafe { &*(ctx as *const F) };
+                f(id);
+            }
+            let panicked: Mutex<Option<Box<dyn Any + Send>>> = Mutex::new(None);
+            let (mu, wake, done) = &*self.shared;
+            {
+                let mut g = mu.lock().expect("sweep pool poisoned");
+                g.job = Some(Job {
+                    run: trampoline::<F>,
+                    ctx: (worker_fn as *const F).cast(),
+                    panicked: &panicked as *const _,
+                });
+                g.active_workers = need;
+                g.done_workers = 0;
+                g.generation = g.generation.wrapping_add(1);
+                wake.notify_all();
+            }
+            let local_res = catch_unwind(AssertUnwindSafe(|| worker_fn(0)));
+            {
+                let mut g = mu.lock().expect("sweep pool poisoned");
+                while g.done_workers < need {
+                    g = done.wait(g).expect("sweep pool poisoned");
+                }
+                g.job = None;
+                g.active_workers = 0;
+            }
+            if let Err(p) = local_res {
+                resume_unwind(p);
+            }
+            if let Some(p) = panicked.into_inner().ok().flatten() {
+                resume_unwind(p);
+            }
+            true
+        }
+    }
+}
+
+/// Chunked work-stealing map over `0..n` (same deterministic slot ordering as [`par_run`], with
+/// reduced atomic contention on cheap setup loops and the calling thread acting as worker #0).
+// @spec CAP-09#8, CAP-09#5
+pub(crate) fn par_run_chunked<R: Send>(n: usize, threads: usize, chunk: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
+    let chunk = chunk.max(1);
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
+    let has_progress = ctl.progress.is_some();
     let worker = || {
         let mut out = Vec::new();
         loop {
             if ctl.stopped() {
                 break;
             }
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= n {
+            let start = next.fetch_add(chunk, Ordering::Relaxed);
+            if start >= n {
                 break;
             }
-            out.push((i, f(i)));
-            let d = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if let Some(p) = ctl.progress {
-                p(d, n);
+            let end = (start + chunk).min(n);
+            for i in start..end {
+                if i > start && ctl.stopped() {
+                    return out;
+                }
+                out.push((i, f(i)));
+                if has_progress {
+                    let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if let Some(p) = ctl.progress {
+                        p(d, n);
+                    }
+                }
             }
         }
         out
@@ -165,8 +313,25 @@ pub(crate) fn par_run<R: Send>(n: usize, threads: usize, ctl: &SweepControl<'_>,
     let threads = thread_count(threads).clamp(1, n.max(1));
     #[cfg(not(target_arch = "wasm32"))]
     if threads > 1 {
+        let buckets: Vec<std::sync::Mutex<Vec<(usize, R)>>> = (0..threads).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+        let run_pooled = |wid: usize| {
+            let local = worker();
+            *buckets[wid].lock().expect("bucket poisoned") = local;
+        };
+        if worker_pool::global().try_run(threads, &run_pooled) {
+            for b in buckets {
+                for (i, r) in b.into_inner().expect("bucket poisoned") {
+                    slots[i] = Some(r);
+                }
+            }
+            return slots;
+        }
         std::thread::scope(|s| {
-            let handles: Vec<_> = (0..threads).map(|_| s.spawn(worker)).collect();
+            let handles: Vec<_> = (1..threads).map(|_| s.spawn(worker)).collect();
+            let local = worker();
+            for (i, r) in local {
+                slots[i] = Some(r);
+            }
             for h in handles {
                 for (i, r) in h.join().expect("sweep worker panicked") {
                     slots[i] = Some(r);

@@ -13,20 +13,41 @@
 //! hook, or one of the rarely used mechanics listed in [`UNMODELLED_FLAGS`], leaves a
 //! `calc.unsupported_hook` warning on the result.
 
-/// Bind `$q` to the [`pob2_mods::QueryConfig`] of a [`crate::skills::SkillCfg`] with the given actors.
+/// Bind `$q` to the [`pob2_mods::QueryConfig`] of a [`crate::skills::SkillCfg`] with the given actors,
+/// using stack buffers for `gem_tags` / `base_flags` (`<= 24` entries, zero heap allocation).
 macro_rules! bind_q {
     ($q:ident = $cfg:expr, $actors:expr) => {
         let __c: &crate::skills::SkillCfg = $cfg;
-        let __tags: Vec<&str> = __c.gem_tags.iter().map(String::as_str).collect();
-        let __bf: Vec<&str> = __c.base_flags.iter().map(String::as_str).collect();
-        let __gem = __c.gem_name.as_deref().map(|n| pob2_mods::GemInfo { name: n, tags: &__tags, corrupted: __c.gem_corrupted, base_flags: Some(&__bf) });
+        let mut __tbuf = [""; 24];
+        let __tvec: Vec<&str>;
+        let __tags: &[&str] = if __c.gem_tags.len() <= __tbuf.len() {
+            for (__i, __s) in __c.gem_tags.iter().enumerate() {
+                __tbuf[__i] = __s.as_str();
+            }
+            &__tbuf[..__c.gem_tags.len()]
+        } else {
+            __tvec = __c.gem_tags.iter().map(String::as_str).collect();
+            &__tvec
+        };
+        let mut __bbuf = [""; 24];
+        let __bvec: Vec<&str>;
+        let __bf: &[&str] = if __c.base_flags.len() <= __bbuf.len() {
+            for (__i, __s) in __c.base_flags.iter().enumerate() {
+                __bbuf[__i] = __s.as_str();
+            }
+            &__bbuf[..__c.base_flags.len()]
+        } else {
+            __bvec = __c.base_flags.iter().map(String::as_str).collect();
+            &__bvec
+        };
+        let __gem = __c.gem_name.as_deref().map(|n| pob2_mods::GemInfo { name: n, tags: __tags, corrupted: __c.gem_corrupted, base_flags: Some(__bf) });
         let mut $q = pob2_mods::QueryConfig::new().with_flags(__c.flags).with_keywords(__c.keyword_flags);
         $q.skill_name = Some(&__c.skill_name);
         $q.summon_skill_name = __c.summon_skill_name.as_deref();
         $q.skill_id = Some(&__c.skill_id);
         $q.skill_types = &__c.skill_types;
         $q.skill_gem = __gem.as_ref();
-        $q.base_flags = &__bf;
+        $q.base_flags = __bf;
         $q.skill_part = __c.skill_part;
         $q.slot_name = __c.slot_name.as_deref();
         $q.skill_cond = Some(&__c.skill_cond);
@@ -37,6 +58,7 @@ macro_rules! bind_q {
         let mut $q = $q;
     };
 }
+pub(crate) use bind_q;
 
 mod ailments;
 mod conversions;
@@ -56,8 +78,9 @@ pub use speed_dps::{gem_level_quality, skill_cooldown};
 pub use state::{Off, OffenceResult, Pass};
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use pob2_mods::{Mod, ModFlags, ModKind, ModValue};
+use pob2_mods::{Mod, ModFlags, ModKind, ModValue, ReadTrace, StatGroup};
 
 use ailments::dot_and_combined;
 use conversions::{apply_offence_conversions, projectile_speed_to_damage};
@@ -170,8 +193,17 @@ pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, sk
 /// fields PoB2 only computes when absent (`if not output.CritEffect`) keep their prior values.
 // @spec CAP-08#6.3, CAP-07#4.4
 pub fn offence_on<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>, prior: Output) -> OffenceResult {
-    let flags = skill.skill_flags.clone();
-    let data = skill.skill_data.clone();
+    offence_on_ex(env, config, cat, skill, class_id, prior, false)
+}
+
+/// [`offence_on`] with `skip_display` for `offence_defence` sweeps.
+// @spec CAP-08#6.3, CAP-07#4.4, CAP-09#6.2
+pub(crate) fn offence_on_ex<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>, prior: Output, skip_display: bool) -> OffenceResult {
+    let (flags, data) = if skip_display {
+        (std::mem::take(&mut skill.skill_flags), std::mem::take(&mut skill.skill_data))
+    } else {
+        (skill.skill_flags.clone(), skill.skill_data.clone())
+    };
     let mut off = Off {
         env,
         config,
@@ -188,6 +220,7 @@ pub fn offence_on<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog,
         quantity: 1.0,
         debuff_duration_mult: 1.0,
         diags: Vec::new(),
+        skip_display,
     };
     if off.sd_true("showAverage") {
         off.flags.insert("showAverage".into());
@@ -215,19 +248,23 @@ fn finish(off: Off<'_, '_>) -> OffenceResult {
 // @spec CAP-08#6.3, CAP-08#6.9
 fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     let env = off.env;
-    let scfg = off.skill_cfg();
-    let abp = {
-        let base = off.sum(ModKind::Base, &scfg, &["ArmourBreakPerHit"]);
-        if base != 0.0 {
-            base * off.calc_mod(&scfg, &["ArmourBreakPerHit"])
-        } else {
-            0.0
-        }
-    };
-    off.o[0].set("ArmourBreakPerHit", abp);
-    for h in off.skill.hooks.clone() {
-        if matches!(crate::hooks::kind(&h), "initialFunc" | "preSkillTypeFunc" | "preDamageFunc" | "preDotFunc") && !off.cat.hook_implemented(&h) {
-            off.unsupported(&h, "skill-specific Lua hook is not ported; outputs that depend on it may differ");
+    if !off.skip_display {
+        let scfg = off.skill_cfg();
+        let abp = {
+            let base = off.sum(ModKind::Base, &scfg, &["ArmourBreakPerHit"]);
+            if base != 0.0 {
+                base * off.calc_mod(&scfg, &["ArmourBreakPerHit"])
+            } else {
+                0.0
+            }
+        };
+        off.o[0].set("ArmourBreakPerHit", abp);
+    }
+    if !off.skill.hooks.is_empty() {
+        for h in off.skill.hooks.clone() {
+            if matches!(crate::hooks::kind(&h), "initialFunc" | "preSkillTypeFunc" | "preDamageFunc" | "preDotFunc") && !off.cat.hook_implemented(&h) {
+                off.unsupported(&h, "skill-specific Lua hook is not ported; outputs that depend on it may differ");
+            }
         }
     }
     let triggered = off.sd_true("triggered");
@@ -262,17 +299,63 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
             }
         }
     }
-    for f in UNMODELLED_FLAGS {
-        if off.flag_nil(&[f]) {
-            off.unsupported(f, "CalcOffence branch for this modifier is not ported");
+    // Non-damaging skills (pure minion summons, curses, offerings, auras/buffs with no hit, dot,
+    // attack, damage, corpse-explosion, decay, or hooks) always yield `CombinedDPS = TotalDPS =
+    // TotalDot = 0.0` and `CullMultiplier = 1.0` unless culling/decay/ground-dot modifiers are
+    // present; short-circuit when `skip_display` is set.
+    static SHORT_CIRCUIT_GROUP: OnceLock<StatGroup> = OnceLock::new();
+    let sc_group = SHORT_CIRCUIT_GROUP.get_or_init(|| {
+        StatGroup::from_names([
+            "CanCull",
+            "CritCanCull",
+            "CullPercent",
+            "CriticalCullPercent",
+            "Decay",
+            "dotIsBurningGround",
+            "dotIsCausticGround",
+            "dotIsCorruptingBlood",
+        ])
+    });
+    let no_special = if ReadTrace::is_recording() {
+        !off.flag_nil(&["CanCull", "CritCanCull", "dotIsBurningGround", "dotIsCausticGround", "dotIsCorruptingBlood"])
+            && off.override_nil(&["CullPercent", "CriticalCullPercent"]).is_none()
+            && off.sum(ModKind::Base, &scfg, &["Decay"]) == 0.0
+    } else {
+        !off.skill.skill_mod_db.has_any_in_group(sc_group)
+    };
+    let no_dot_data = crate::stat_keys::DMG_DOT.iter().all(|k| off.sd(k).unwrap_or(0.0) == 0.0 && off.o[0].get(k).unwrap_or(0.0) == 0.0);
+    if off.skip_display
+        && !off.flag("hit")
+        && !off.flag("dot")
+        && !off.flag("attack")
+        && !off.flag("damage")
+        && !off.sd_true("corpseExplosionDamage")
+        && !off.sd_true("showAverage")
+        && off.skill.hooks.is_empty()
+        && no_dot_data
+        && no_special
+    {
+        off.o[0].set("CombinedDPS", 0.0);
+        off.o[0].set("TotalDPS", 0.0);
+        off.o[0].set("TotalDot", 0.0);
+        off.o[0].set("CullMultiplier", 1.0);
+        return;
+    }
+    if !off.skip_display {
+        for f in UNMODELLED_FLAGS {
+            if off.flag_nil(&[f]) {
+                off.unsupported(f, "CalcOffence branch for this modifier is not ported");
+            }
         }
     }
     apply_offence_conversions(off);
     projectile_speed_to_damage(off);
-    off.o[0].set("ActiveTrapLimit", off.sum(ModKind::Base, &scfg, &["ActiveTrapLimit"]));
-    off.o[0].set("ActiveMineLimit", off.sum(ModKind::Base, &scfg, &["ActiveMineLimit"]));
-    flask_scaling(off);
-    reserved_and_curse_mods(off, &scfg);
+    if !off.skip_display {
+        off.o[0].set("ActiveTrapLimit", off.sum(ModKind::Base, &scfg, &["ActiveTrapLimit"]));
+        off.o[0].set("ActiveMineLimit", off.sum(ModKind::Base, &scfg, &["ActiveMineLimit"]));
+        flask_scaling(off);
+        reserved_and_curse_mods(off, &scfg);
+    }
 
     repeats(off, &scfg);
     if off.flag("bothWeaponAttack") && off.sd_true("doubleHitsWhenDualWielding") {
@@ -303,28 +386,101 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     run_hooks(off, "preDamageFunc");
     corpse_explosion(off);
 
-    // Damage-type availability.
-    for (i, t) in DMG_TYPES.iter().enumerate() {
-        off.can_deal[i] = !off.flag_q(&scfg, &[&format!("DealNo{t}"), "DealNoDamage"]);
-    }
-    // Conversion.
-    let mut skill_conv = [[0.0; 5]; 5];
-    let mut global_conv = [[0.0; 5]; 5];
-    for (f, from) in DMG_TYPES.iter().enumerate() {
-        for (t, to) in DMG_TYPES.iter().enumerate() {
-            skill_conv[f][t] = off.sum(ModKind::Base, &scfg, &[&format!("SkillDamageConvertTo{to}"), &format!("Skill{from}DamageConvertTo{to}")]);
-            let mut names = vec![format!("DamageConvertTo{to}"), format!("{from}DamageConvertTo{to}")];
-            if is_elemental(from) {
-                names.push(format!("ElementalDamageConvertTo{to}"));
+    // Damage-type availability and conversion (single hoisted `bind_q!` for all 55 queries).
+    const DEAL_NO_KEYS: [&str; 5] = ["DealNoPhysical", "DealNoLightning", "DealNoCold", "DealNoFire", "DealNoChaos"];
+    const SKILL_CONV_KEYS: [[&[&str]; 5]; 5] = [
+        [&["SkillDamageConvertToPhysical", "SkillPhysicalDamageConvertToPhysical"], &["SkillDamageConvertToLightning", "SkillPhysicalDamageConvertToLightning"], &["SkillDamageConvertToCold", "SkillPhysicalDamageConvertToCold"], &["SkillDamageConvertToFire", "SkillPhysicalDamageConvertToFire"], &["SkillDamageConvertToChaos", "SkillPhysicalDamageConvertToChaos"]],
+        [&["SkillDamageConvertToPhysical", "SkillLightningDamageConvertToPhysical"], &["SkillDamageConvertToLightning", "SkillLightningDamageConvertToLightning"], &["SkillDamageConvertToCold", "SkillLightningDamageConvertToCold"], &["SkillDamageConvertToFire", "SkillLightningDamageConvertToFire"], &["SkillDamageConvertToChaos", "SkillLightningDamageConvertToChaos"]],
+        [&["SkillDamageConvertToPhysical", "SkillColdDamageConvertToPhysical"], &["SkillDamageConvertToLightning", "SkillColdDamageConvertToLightning"], &["SkillDamageConvertToCold", "SkillColdDamageConvertToCold"], &["SkillDamageConvertToFire", "SkillColdDamageConvertToFire"], &["SkillDamageConvertToChaos", "SkillColdDamageConvertToChaos"]],
+        [&["SkillDamageConvertToPhysical", "SkillFireDamageConvertToPhysical"], &["SkillDamageConvertToLightning", "SkillFireDamageConvertToLightning"], &["SkillDamageConvertToCold", "SkillFireDamageConvertToCold"], &["SkillDamageConvertToFire", "SkillFireDamageConvertToFire"], &["SkillDamageConvertToChaos", "SkillFireDamageConvertToChaos"]],
+        [&["SkillDamageConvertToPhysical", "SkillChaosDamageConvertToPhysical"], &["SkillDamageConvertToLightning", "SkillChaosDamageConvertToLightning"], &["SkillDamageConvertToCold", "SkillChaosDamageConvertToCold"], &["SkillDamageConvertToFire", "SkillChaosDamageConvertToFire"], &["SkillDamageConvertToChaos", "SkillChaosDamageConvertToChaos"]],
+    ];
+    const GLOBAL_CONV_KEYS: [[&[&str]; 5]; 5] = [
+        [
+            &["DamageConvertToPhysical", "PhysicalDamageConvertToPhysical", "NonChaosDamageConvertToPhysical"],
+            &["DamageConvertToLightning", "PhysicalDamageConvertToLightning", "NonChaosDamageConvertToLightning"],
+            &["DamageConvertToCold", "PhysicalDamageConvertToCold", "NonChaosDamageConvertToCold"],
+            &["DamageConvertToFire", "PhysicalDamageConvertToFire", "NonChaosDamageConvertToFire"],
+            &["DamageConvertToChaos", "PhysicalDamageConvertToChaos", "NonChaosDamageConvertToChaos"],
+        ],
+        [
+            &["DamageConvertToPhysical", "LightningDamageConvertToPhysical", "ElementalDamageConvertToPhysical", "NonChaosDamageConvertToPhysical"],
+            &["DamageConvertToLightning", "LightningDamageConvertToLightning", "ElementalDamageConvertToLightning", "NonChaosDamageConvertToLightning"],
+            &["DamageConvertToCold", "LightningDamageConvertToCold", "ElementalDamageConvertToCold", "NonChaosDamageConvertToCold"],
+            &["DamageConvertToFire", "LightningDamageConvertToFire", "ElementalDamageConvertToFire", "NonChaosDamageConvertToFire"],
+            &["DamageConvertToChaos", "LightningDamageConvertToChaos", "ElementalDamageConvertToChaos", "NonChaosDamageConvertToChaos"],
+        ],
+        [
+            &["DamageConvertToPhysical", "ColdDamageConvertToPhysical", "ElementalDamageConvertToPhysical", "NonChaosDamageConvertToPhysical"],
+            &["DamageConvertToLightning", "ColdDamageConvertToLightning", "ElementalDamageConvertToLightning", "NonChaosDamageConvertToLightning"],
+            &["DamageConvertToCold", "ColdDamageConvertToCold", "ElementalDamageConvertToCold", "NonChaosDamageConvertToCold"],
+            &["DamageConvertToFire", "ColdDamageConvertToFire", "ElementalDamageConvertToFire", "NonChaosDamageConvertToFire"],
+            &["DamageConvertToChaos", "ColdDamageConvertToChaos", "ElementalDamageConvertToChaos", "NonChaosDamageConvertToChaos"],
+        ],
+        [
+            &["DamageConvertToPhysical", "FireDamageConvertToPhysical", "ElementalDamageConvertToPhysical", "NonChaosDamageConvertToPhysical"],
+            &["DamageConvertToLightning", "FireDamageConvertToLightning", "ElementalDamageConvertToLightning", "NonChaosDamageConvertToLightning"],
+            &["DamageConvertToCold", "FireDamageConvertToCold", "ElementalDamageConvertToCold", "NonChaosDamageConvertToCold"],
+            &["DamageConvertToFire", "FireDamageConvertToFire", "ElementalDamageConvertToFire", "NonChaosDamageConvertToFire"],
+            &["DamageConvertToChaos", "FireDamageConvertToChaos", "ElementalDamageConvertToChaos", "NonChaosDamageConvertToChaos"],
+        ],
+        [
+            &["DamageConvertToPhysical", "ChaosDamageConvertToPhysical"],
+            &["DamageConvertToLightning", "ChaosDamageConvertToLightning"],
+            &["DamageConvertToCold", "ChaosDamageConvertToCold"],
+            &["DamageConvertToFire", "ChaosDamageConvertToFire"],
+            &["DamageConvertToChaos", "ChaosDamageConvertToChaos"],
+        ],
+    ];
+    static DEAL_NO_GROUP: OnceLock<StatGroup> = OnceLock::new();
+    static SKILL_CONV_GROUP: OnceLock<StatGroup> = OnceLock::new();
+    static GLOBAL_CONV_GROUP: OnceLock<StatGroup> = OnceLock::new();
+    let deal_no_group = DEAL_NO_GROUP.get_or_init(|| StatGroup::from_names(DEAL_NO_KEYS.iter().copied().chain(std::iter::once("DealNoDamage"))));
+    let skill_conv_group = SKILL_CONV_GROUP.get_or_init(|| StatGroup::from_names(SKILL_CONV_KEYS.iter().flat_map(|r| r.iter().flat_map(|s| s.iter().copied()))));
+    let global_conv_group = GLOBAL_CONV_GROUP.get_or_init(|| StatGroup::from_names(GLOBAL_CONV_KEYS.iter().flat_map(|r| r.iter().flat_map(|s| s.iter().copied()))));
+
+    let recording = ReadTrace::is_recording();
+    let sdb = &off.skill.skill_mod_db;
+    let check_deal_no = recording || sdb.has_any_in_group(deal_no_group);
+    let check_skill_conv = recording || sdb.has_any_in_group(skill_conv_group);
+    let check_global_conv = recording || sdb.has_any_in_group(global_conv_group);
+    if !check_deal_no && !check_skill_conv && !check_global_conv {
+        off.can_deal = [true; 5];
+        off.conv = ConversionTable { conv: [[0.0; 5]; 5], mult: [1.0; 5] };
+    } else {
+        let mut skill_conv = [[0.0; 5]; 5];
+        let mut global_conv = [[0.0; 5]; 5];
+        {
+            bind_q!(sq = &scfg, Off::actors(env));
+            let sdb = &off.skill.skill_mod_db;
+            if check_deal_no {
+                for (i, &k) in DEAL_NO_KEYS.iter().enumerate() {
+                    off.can_deal[i] = !sdb.flag(&sq, &[k, "DealNoDamage"]);
+                }
+            } else {
+                off.can_deal = [true; 5];
             }
-            if *from != "Chaos" {
-                names.push(format!("NonChaosDamageConvertTo{to}"));
+            if check_skill_conv {
+                for f in 0..5 {
+                    for t in 0..5 {
+                        skill_conv[f][t] = sdb.sum(ModKind::Base, &sq, SKILL_CONV_KEYS[f][t]);
+                    }
+                }
             }
-            let n: Vec<&str> = names.iter().map(String::as_str).collect();
-            global_conv[f][t] = off.sum(ModKind::Base, &scfg, &n);
+            if check_global_conv {
+                for f in 0..5 {
+                    for t in 0..5 {
+                        global_conv[f][t] = sdb.sum(ModKind::Base, &sq, GLOBAL_CONV_KEYS[f][t]);
+                    }
+                }
+            }
         }
+        off.conv = if check_skill_conv || check_global_conv {
+            conversion_table(&skill_conv, &global_conv)
+        } else {
+            ConversionTable { conv: [[0.0; 5]; 5], mult: [1.0; 5] }
+        };
     }
-    off.conv = conversion_table(&skill_conv, &global_conv);
 
     // Passes.
     let is_attack = off.is_attack;
@@ -368,7 +524,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
         }
     } else {
         let source = off.data.clone();
-        off.passes.push(Pass { label: "Skill", idx: 0, cfg: scfg.clone(), source });
+        off.passes.push(Pass { label: "Skill", idx: 0, cfg: scfg, source });
     }
 
     hit_and_speed(off);

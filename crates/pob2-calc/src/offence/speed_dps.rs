@@ -1,7 +1,9 @@
 //! Cooldown formula, resource costs & cost-per-second, repeats, projectiles, channeling, crossbow ammo/reload, and skill hooks.
 
+use std::sync::OnceLock;
+
 use pob2_mods::round::{floor_to, round, round0};
-use pob2_mods::{Mod, ModFlags, ModKind, ModValue, QueryConfig};
+use pob2_mods::{Mod, ModFlags, ModKind, ModValue, QueryConfig, ReadTrace, StatGroup};
 
 use super::{OCfg, Off};
 use crate::perform::Env;
@@ -271,6 +273,20 @@ const COST_ORDER: [CostSpec; 16] = [
     CostSpec { res: "ESPercentPerMinute", kind: "ES", upfront: false, percent: true, unaffected: false, mana_idx: Some(12), override_key: "BaseESPercentPerMinuteCostOverride", no_mult_key: "ESPercentPerMinuteCostNoMult", cost_base_key: "ESPercentPerMinuteCostBase", cost_mod_key: "ESPercentPerMinuteCost", cost_mod_pair: &["ESPercentPerMinuteCost", "Cost"], out_has_cost: "ESPercentPerSecondHasCost", out_cost: "ESPercentPerSecondCost", out_cost_raw: "ESPercentPerSecondCostRaw", per_sec_cost: "", per_sec_has_cost: "", kind_eff_pair: &["ESCostEfficiency", "CostEfficiency"], kind_cost: "ESCost", kind_cost_pair: &["ESCost", "Cost"] },
 ];
 
+/// Pre-hashed stat group covering every modifier that can introduce a non-zero skill cost when
+/// `level_row.cost` is empty and `ReservationBecomesCost` is absent.
+// @spec CAP-06#6.7, CAP-08#6.3, CAP-09#6.2
+fn costs_base_group() -> &'static StatGroup {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    GROUP.get_or_init(|| {
+        StatGroup::from_names(COST_ORDER.iter().flat_map(|s| {
+            [s.override_key, s.no_mult_key, s.cost_base_key, s.cost_mod_key]
+                .into_iter()
+                .chain(s.cost_mod_pair.iter().copied())
+        }))
+    })
+}
+
 /// The cost section of `calcs.offence`: per-resource base cost (level row / Divisor, support
 /// multiplier floored to 4 places), Life / ES / Ward / Rage conversions, then INC / MORE /
 /// efficiency with PoB's ceil-or-floor rounding into `<Res>Cost`, `<Res>CostRaw` and
@@ -279,28 +295,45 @@ const COST_ORDER: [CostSpec; 16] = [
 /// Bloodletting: `DamageGainAsPhysical` per 20 `LifeCost`).
 // @spec CAP-06#6.7, CAP-08#6.3, CAP-08#6.9, CAP-03#4.2
 pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
-    if off.flag_q(scfg, &["HasNoCost"]) {
+    let reservation_cost = off.has_type("ReservationBecomesCost");
+    if off.skip_display
+        && !reservation_cost
+        && !ReadTrace::is_recording()
+        && off.skill.level_row.as_ref().is_none_or(|r| r.cost.is_empty())
+        && !off.skill.skill_mod_db.has_any_in_group(costs_base_group())
+    {
         return;
     }
-    let mut mult = floor_to(off.more(scfg, &["SupportManaMultiplier"]), 4);
-    let add_life = off.sum(ModKind::Base, scfg, &["BaseManaCostAsLifeCost"]) / 100.0;
-    let add_es = off.sum(ModKind::Base, scfg, &["ManaCostAsEnergyShieldCost"]) / 100.0;
-    let hybrid = f64::min(off.sum(ModKind::Base, scfg, &["HybridManaAndLifeCost_Life"]), 100.0) / 100.0;
-    let ward_of_life = off.sum(ModKind::Base, scfg, &["WardCostAsPercentOfLifeCost"]) / 100.0;
-    let ward_of_mana = off.sum(ModKind::Base, scfg, &["WardCostAsPercentOfManaCost"]) / 100.0;
+    bind_q!(sq = scfg, Off::actors(off.env));
+    let sdb = &off.skill.skill_mod_db;
+    if sdb.flag(&sq, &["HasNoCost"]) {
+        return;
+    }
+    let mut mult = floor_to(sdb.more(&sq, &["SupportManaMultiplier"]), 4);
+    let add_life = sdb.sum(ModKind::Base, &sq, &["BaseManaCostAsLifeCost"]) / 100.0;
+    let add_es = sdb.sum(ModKind::Base, &sq, &["ManaCostAsEnergyShieldCost"]) / 100.0;
+    let hybrid = f64::min(sdb.sum(ModKind::Base, &sq, &["HybridManaAndLifeCost_Life"]), 100.0) / 100.0;
+    let ward_of_life = sdb.sum(ModKind::Base, &sq, &["WardCostAsPercentOfLifeCost"]) / 100.0;
+    let ward_of_mana = sdb.sum(ModKind::Base, &sq, &["WardCostAsPercentOfManaCost"]) / 100.0;
     let mut vals = [CostVal::default(); 16];
     vals[0].raw = Some(0.0); // Mana
-    let reservation_cost = off.has_type("ReservationBecomesCost");
+    let cost_life_instead = sdb.flag(&sq, &["CostLifeInsteadOfMana"]);
+    let cost_rage_instead = sdb.flag(&sq, &["CostRageInsteadOfSouls"]);
     for (ci, spec) in COST_ORDER.iter().enumerate() {
-        let level_cost = off.override_q(scfg, &[spec.override_key]).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(spec.res).copied()));
-        let divisor = off.cat.costs.iter().find(|c| c.resource == spec.res).map(|c| c.divisor).unwrap_or(1.0);
-        let mut base = round(level_cost.map(|c| c / divisor).unwrap_or(0.0), 2);
-        let no_mult = off.sum(ModKind::Base, scfg, &[spec.no_mult_key]);
+        let level_cost = sdb.override_val(&sq, &[spec.override_key]).and_then(|v| v.as_f64()).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(spec.res).copied()));
+        let mut base = match level_cost {
+            Some(c) => {
+                let divisor = off.cat.costs.iter().find(|x| x.resource == spec.res).map(|x| x.divisor).unwrap_or(1.0);
+                round(c / divisor, 2)
+            }
+            None => 0.0,
+        };
+        let no_mult = sdb.sum(ModKind::Base, &sq, &[spec.no_mult_key]);
         let mut correction = 0.0;
         let mut total = vals[ci].total;
         if spec.upfront {
-            base += off.sum(ModKind::Base, scfg, &[spec.cost_base_key]);
-            total = off.sum(ModKind::Base, scfg, spec.cost_mod_pair);
+            base += sdb.sum(ModKind::Base, &sq, &[spec.cost_base_key]);
+            total = sdb.sum(ModKind::Base, &sq, spec.cost_mod_pair);
             if ci == 0 && reservation_cost && !spec.percent {
                 let lr = |k: &str| off.sd(k).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.get(k))).unwrap_or(0.0);
                 base += lr("manaReservationFlat");
@@ -322,13 +355,13 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
             "Life" => {
                 let mi = spec.mana_idx.expect("mana idx");
                 let m = vals[mi];
-                if off.flag_q(scfg, &["CostLifeInsteadOfMana"]) {
+                if cost_life_instead {
                     let mut life = vals[ci];
                     life.base += m.base;
                     life.no_mult += m.no_mult;
                     life.final_base += m.final_base;
                     if spec.upfront {
-                        let mt = off.sum(ModKind::Base, scfg, &[COST_ORDER[mi].cost_mod_key]);
+                        let mt = sdb.sum(ModKind::Base, &sq, &[COST_ORDER[mi].cost_mod_key]);
                         life.total += f64::max(0.0, mt);
                         vals[mi].total -= mt;
                     }
@@ -344,7 +377,7 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                     life.base = m.base;
                     life.final_base = round0(final_raw + round0(m.final_base * hybrid) + libm::floor(life.base * mult) * add_life);
                     if spec.upfront && hybrid > 0.0 {
-                        life.total += round0(f64::max(0.0, off.sum(ModKind::Base, scfg, &[COST_ORDER[mi].cost_mod_key])) * hybrid);
+                        life.total += round0(f64::max(0.0, sdb.sum(ModKind::Base, &sq, &[COST_ORDER[mi].cost_mod_key])) * hybrid);
                     }
                     vals[ci] = life;
                 }
@@ -370,7 +403,7 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                     vals[ci].final_base += extra;
                 }
             }
-            "Rage" if off.flag_q(scfg, &["CostRageInsteadOfSouls"]) => {
+            "Rage" if cost_rage_instead => {
                 let soul = vals[4];
                 vals[ci].base = soul.base;
                 vals[ci].no_mult += soul.no_mult;
@@ -384,16 +417,22 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
         }
     }
     let _ = mult;
+    let mut final_costs: [Option<(f64, Option<f64>)>; 16] = [None; 16];
     for (ci, spec) in COST_ORDER.iter().enumerate() {
         let v = vals[ci];
         let has = v.base > 0.0 || v.total > 0.0 || v.no_mult > 0.0 || v.final_base > 0.0;
-        off.o[0].set(spec.out_has_cost, if has { 1.0 } else { 0.0 });
-        let eff = off.calc_mod(scfg, spec.kind_eff_pair);
+        if !has && v.total <= 0.0 && v.raw.is_none_or(|r| r == 0.0) {
+            if !off.skip_display {
+                final_costs[ci] = Some((0.0, v.raw.map(|_| 0.0)));
+            }
+            continue;
+        }
+        let eff = (1.0 + sdb.sum(ModKind::Inc, &sq, spec.kind_eff_pair) / 100.0) * sdb.more(&sq, spec.kind_eff_pair);
         if !spec.unaffected {
             let mut c = v.final_base;
-            let more_type = off.more(scfg, &[spec.kind_cost]);
-            let more_cost = off.more(scfg, &["Cost"]);
-            let inc = off.sum(ModKind::Inc, scfg, spec.kind_cost_pair);
+            let more_type = sdb.more(&sq, &[spec.kind_cost]);
+            let more_cost = sdb.more(&sq, &["Cost"]);
+            let inc = sdb.sum(ModKind::Inc, &sq, spec.kind_cost_pair);
             let mut raw = v.raw.map(|r| f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * r * more_type * more_cost / eff) + v.total));
             c = if inc < 0.0 { f64::max(0.0, libm::ceil((1.0 + inc / 100.0) * c)) } else { f64::max(0.0, libm::floor((1.0 + inc / 100.0) * c)) };
             c = if more_type < 1.0 { f64::max(0.0, libm::ceil(more_type * c)) } else { f64::max(0.0, libm::floor(more_type * c)) };
@@ -407,14 +446,10 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 c = f64::max(0.0, libm::floor((1.0 - hybrid) * c));
                 raw = raw.map(|r| f64::max(0.0, (1.0 - hybrid) * r));
             }
-            off.o[0].set(spec.out_cost, c);
-            off.skill.skill_mod_db.set_stat(spec.out_cost, c);
-            if let Some(r) = raw {
-                off.o[0].set(spec.out_cost_raw, r);
-            }
+            final_costs[ci] = Some((c, raw));
         } else {
-            let more_type = off.more(scfg, &[spec.kind_cost]);
-            let inc = off.sum(ModKind::Inc, scfg, &[spec.kind_cost]);
+            let more_type = sdb.more(&sq, &[spec.kind_cost]);
+            let inc = sdb.sum(ModKind::Inc, &sq, &[spec.kind_cost]);
             let mut c = libm::floor(v.base + v.no_mult);
             c = f64::max(0.0, (1.0 + inc / 100.0) * c);
             c = f64::max(0.0, more_type * c);
@@ -423,10 +458,20 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
                 c = round0(c);
             }
             c = f64::max(0.0, c + v.total);
+            let raw = v.raw.map(|r| f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * (r + v.no_mult) * more_type / eff) + v.total));
+            final_costs[ci] = Some((c, raw));
+        }
+    }
+    let _ = sq;
+    for (ci, spec) in COST_ORDER.iter().enumerate() {
+        let v = vals[ci];
+        let has = v.base > 0.0 || v.total > 0.0 || v.no_mult > 0.0 || v.final_base > 0.0;
+        if let Some((c, raw)) = final_costs[ci] {
+            off.o[0].set(spec.out_has_cost, if has { 1.0 } else { 0.0 });
             off.o[0].set(spec.out_cost, c);
             off.skill.skill_mod_db.set_stat(spec.out_cost, c);
-            if let Some(r) = v.raw {
-                off.o[0].set(spec.out_cost_raw, f64::max(0.0, f64::max(0.0, (1.0 + inc / 100.0) * (r + v.no_mult) * more_type / eff) + v.total));
+            if let Some(r) = raw {
+                off.o[0].set(spec.out_cost_raw, r);
             }
         }
     }

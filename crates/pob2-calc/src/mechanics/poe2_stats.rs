@@ -101,10 +101,15 @@ pub fn lucky_spell_crit_chance(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
 /// `AdditionalRemnantChance`, `RecoupSpeedMod`, `MetaEnergyGainMod`.
 // @spec CAP-08#6.11
 pub fn player_outputs(env: &mut Env<'_>) {
-    for pool in OVERFLOW_POOLS {
-        if env.flag(&[&format!("CanOverflow{pool}")]) {
-            let cap = env.sum(ModKind::Base, &[&format!("{pool}OverflowCap")]);
-            env.out(&format!("{pool}OverflowCap"), if cap > 0.0 { cap } else { 100.0 });
+    const OVERFLOW_KEYS: [(&str, &str); 3] = [
+        ("CanOverflowLife", "LifeOverflowCap"),
+        ("CanOverflowMana", "ManaOverflowCap"),
+        ("CanOverflowEnergyShield", "EnergyShieldOverflowCap"),
+    ];
+    for (flag_key, cap_key) in OVERFLOW_KEYS {
+        if env.flag(&[flag_key]) {
+            let cap = env.sum(ModKind::Base, &[cap_key]);
+            env.out(cap_key, if cap > 0.0 { cap } else { 100.0 });
         }
     }
     let remnant = env.sum(ModKind::Inc, &["RemnantEffect"]);

@@ -30,7 +30,7 @@ pub use flat_map::{CowFlatMap, ExactEq};
 #[cfg(feature = "profile-counters")]
 pub use profile::{reset_profile_counters, snapshot_profile_counters, ProfileCounters};
 pub use query::source_prefix;
-pub use stat_id::StatId;
+pub use stat_id::{FxBuildHasher, FxHashMap, FxHasher, StatGroup, StatId};
 pub use trace::{kind_bit, ReadEntry, ReadTrace, ALL_KINDS};
 
 use std::collections::BTreeMap;
@@ -39,7 +39,7 @@ use std::sync::{Arc, OnceLock};
 use crate::flags::{KeywordFlags, ModFlags};
 use crate::model::{Mod, ModKind, ModValue, SourceId};
 
-use stat_id::{fx_hash_str, fx_map, FxHashMap, PresenceBloom};
+use stat_id::{fx_hash_str, fx_map, PresenceBloom};
 
 /// `data.highPrecisionMods` (`[name][type]` → decimals) plus `data.defaultHighPrecision`.
 /// Keyed by stat *and* kind exactly as PoB (`CritChance` BASE is high precision, its MORE is not).
@@ -146,11 +146,50 @@ impl HighPrecisionMods {
     }
 }
 
-/// Process-wide shared PoB2 default table (one allocation, shared by every `ModDB::new`).
+/// Shared handle to [`HighPrecisionMods`]: the built-in PoB2 default table is a zero-atomic
+/// `&'static` reference (avoiding cross-core `Arc` refcount contention across parallel sweeps),
+/// while custom tables use `Arc`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HighPrecisionTable {
+    Static(&'static HighPrecisionMods),
+    Shared(Arc<HighPrecisionMods>),
+}
+
+impl std::ops::Deref for HighPrecisionTable {
+    type Target = HighPrecisionMods;
+
+    // @spec CAP-03#5
+    #[inline(always)]
+    fn deref(&self) -> &HighPrecisionMods {
+        match self {
+            HighPrecisionTable::Static(r) => r,
+            HighPrecisionTable::Shared(a) => a,
+        }
+    }
+}
+
+impl From<Arc<HighPrecisionMods>> for HighPrecisionTable {
+    // @spec CAP-03#5
+    #[inline]
+    fn from(a: Arc<HighPrecisionMods>) -> Self {
+        HighPrecisionTable::Shared(a)
+    }
+}
+
+impl From<HighPrecisionMods> for HighPrecisionTable {
+    // @spec CAP-03#5
+    #[inline]
+    fn from(t: HighPrecisionMods) -> Self {
+        HighPrecisionTable::Shared(Arc::new(t))
+    }
+}
+
+/// Process-wide shared PoB2 default table (one allocation, zero-atomic `&'static` handle).
 // @spec CAP-03#5
-fn default_high_precision() -> Arc<HighPrecisionMods> {
-    static DEFAULT: OnceLock<Arc<HighPrecisionMods>> = OnceLock::new();
-    Arc::clone(DEFAULT.get_or_init(|| Arc::new(HighPrecisionMods::pob2_default())))
+#[inline]
+fn default_high_precision() -> HighPrecisionTable {
+    static DEFAULT: OnceLock<HighPrecisionMods> = OnceLock::new();
+    HighPrecisionTable::Static(DEFAULT.get_or_init(HighPrecisionMods::pob2_default))
 }
 
 /// Skill gem facts consulted by `SocketedIn{keyword}`, `GemTag` and `BaseFlag` (`cfg.skillGem`).
@@ -307,25 +346,25 @@ pub struct TabulateRow<'m> {
 /// avoiding hash table allocations on ~90% of `ModDB::new()` instances.
 const SMALL_BUCKET_CAP: usize = 20;
 
-/// One 16-byte slot in [`FlatTable`]: `hash == 0` marks an empty slot (`fx_hash_str` is always
-/// `>= 1`), and `mods[0].name` holds the exact stat name with zero extra `String` allocation.
+/// One slot in [`FlatTable`]: `hash == 0` marks an empty slot (`fx_hash_str` is always `>= 1`),
+/// and `mods[0].name` holds the exact stat name with zero extra `String` allocation or `Arc` header.
 #[derive(Debug, Clone)]
 struct BucketSlot {
     hash: u64,
-    mods: Option<Arc<Vec<Mod>>>,
+    mods: Vec<Mod>,
 }
 
 impl BucketSlot {
     // @spec CAP-03#5
     #[inline(always)]
     fn empty() -> Self {
-        BucketSlot { hash: 0, mods: None }
+        BucketSlot { hash: 0, mods: Vec::new() }
     }
 }
 
-/// Compact power-of-two open-addressed linear-probing table (16 bytes/slot, <=50% load factor).
-/// Fits an entire `player` ModDB (211 buckets in 512 slots = 8 KB) inside L1D cache with zero
-/// `String` key copies and a single contiguous allocation.
+/// Compact power-of-two open-addressed linear-probing table (<=50% load factor).
+/// Fits an entire `player` ModDB (211 buckets in 512 slots = 16 KB) inside L1D cache with zero
+/// `String` key copies, zero per-bucket `Arc` headers, and a single contiguous allocation.
 #[derive(Debug, Clone)]
 struct FlatTable {
     slots: Vec<BucketSlot>,
@@ -349,12 +388,8 @@ impl FlatTable {
             if s.hash == 0 {
                 return None;
             }
-            if s.hash == h {
-                if let Some(b) = &s.mods {
-                    if b[0].name == name {
-                        return Some(b.as_slice());
-                    }
-                }
+            if s.hash == h && s.mods[0].name == name {
+                return Some(s.mods.as_slice());
             }
             i = (i + 1) & mask;
         }
@@ -362,7 +397,7 @@ impl FlatTable {
 
     // @spec CAP-03#5
     #[inline]
-    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Arc<Vec<Mod>>> {
+    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Vec<Mod>> {
         let mask = self.slots.len() - 1;
         let mut i = (h as usize) & mask;
         loop {
@@ -370,8 +405,8 @@ impl FlatTable {
             if s.hash == 0 {
                 return None;
             }
-            if s.hash == h && s.mods.as_ref().is_some_and(|b| b[0].name == name) {
-                return self.slots[i].mods.as_mut();
+            if s.hash == h && s.mods[0].name == name {
+                return Some(&mut self.slots[i].mods);
             }
             i = (i + 1) & mask;
         }
@@ -398,7 +433,7 @@ impl FlatTable {
     /// Insert a bucket known not to exist yet.
     // @spec CAP-03#5
     #[inline]
-    fn insert_new(&mut self, h: u64, bucket: Arc<Vec<Mod>>) {
+    fn insert_new(&mut self, h: u64, bucket: Vec<Mod>) {
         if self.len * 2 >= self.slots.len() {
             self.grow();
         }
@@ -407,7 +442,7 @@ impl FlatTable {
         while self.slots[i].hash != 0 {
             i = (i + 1) & mask;
         }
-        self.slots[i] = BucketSlot { hash: h, mods: Some(bucket) };
+        self.slots[i] = BucketSlot { hash: h, mods: bucket };
         self.len += 1;
     }
 
@@ -421,12 +456,12 @@ impl FlatTable {
             if s.hash == 0 {
                 return 0;
             }
-            if s.hash == h && s.mods.as_ref().is_some_and(|b| b[0].name == name) {
+            if s.hash == h && s.mods[0].name == name {
                 break;
             }
             i = (i + 1) & mask;
         }
-        let old = self.slots[i].mods.take().map_or(0, |b| b.len());
+        let old = std::mem::take(&mut self.slots[i].mods).len();
         self.slots[i].hash = 0;
         self.len -= 1;
         let mut hole = i;
@@ -446,12 +481,11 @@ impl FlatTable {
     }
 }
 
-/// Compact bucket storage: contiguous 16-byte-per-entry `Vec` for tiny DBs (`<= 20` buckets),
-/// open-addressed [`FlatTable`] for larger DBs (`player`, `enemy`). Never iterated in
-/// floating-point-sensitive code.
+/// Compact bucket storage: contiguous `Vec` for tiny DBs (`<= 20` buckets), open-addressed
+/// [`FlatTable`] for larger DBs (`player`, `enemy`). Never iterated in floating-point-sensitive code.
 #[derive(Debug, Clone)]
 enum BucketMap {
-    Small(Vec<(u64, Arc<Vec<Mod>>)>),
+    Small(Vec<(u64, Vec<Mod>)>),
     Large(FlatTable),
 }
 
@@ -473,7 +507,7 @@ impl BucketMap {
 
     // @spec CAP-03#5
     #[inline]
-    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Arc<Vec<Mod>>> {
+    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Vec<Mod>> {
         match self {
             BucketMap::Small(v) => v.iter_mut().find(|(k, b)| *k == h && b[0].name == name).map(|(_, b)| b),
             BucketMap::Large(t) => t.get_mut(name, h),
@@ -482,7 +516,7 @@ impl BucketMap {
 
     // @spec CAP-03#5
     #[inline]
-    fn push_new(&mut self, h: u64, bucket: Arc<Vec<Mod>>) {
+    fn push_new(&mut self, h: u64, bucket: Vec<Mod>) {
         match self {
             BucketMap::Small(v) => {
                 if v.len() < SMALL_BUCKET_CAP {
@@ -505,18 +539,38 @@ impl BucketMap {
     fn add(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) {
         if !bloom.may_contain(h) {
             bloom.set(h);
-            self.push_new(h, Arc::new(vec![m]));
+            self.push_new(h, vec![m]);
             return;
         }
         if let Some(bucket) = self.get_mut(&m.name, h) {
-            Arc::make_mut(bucket).push(m);
+            bucket.push(m);
         } else {
-            self.push_new(h, Arc::new(vec![m]));
+            self.push_new(h, vec![m]);
         }
     }
 
     // @spec CAP-09#6.2
-    fn replace(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>) -> usize {
+    fn rebuild_bloom(&self) -> PresenceBloom {
+        let mut rebuilt = PresenceBloom::default();
+        match self {
+            BucketMap::Small(v) => {
+                for &(k, _) in v.iter() {
+                    rebuilt.set(k);
+                }
+            }
+            BucketMap::Large(t) => {
+                for s in &t.slots {
+                    if s.hash != 0 {
+                        rebuilt.set(s.hash);
+                    }
+                }
+            }
+        }
+        rebuilt
+    }
+
+    // @spec CAP-09#6.2
+    fn replace_inner(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>, defer_bloom: bool) -> (usize, bool) {
         if mods.is_empty() {
             let old = match self {
                 BucketMap::Small(v) => match v.iter().position(|(k, b)| *k == h && b[0].name == name) {
@@ -525,47 +579,474 @@ impl BucketMap {
                 },
                 BucketMap::Large(t) => t.remove(name, h),
             };
-            if old > 0 {
-                let mut rebuilt = PresenceBloom::default();
-                match self {
-                    BucketMap::Small(v) => {
-                        for &(k, _) in v.iter() {
-                            rebuilt.set(k);
-                        }
-                    }
-                    BucketMap::Large(t) => {
-                        for s in &t.slots {
-                            if s.hash != 0 {
-                                rebuilt.set(s.hash);
-                            }
-                        }
-                    }
-                }
-                *bloom = rebuilt;
+            if old > 0 && !defer_bloom {
+                *bloom = self.rebuild_bloom();
             }
-            return old;
+            return (old, old > 0);
         }
         bloom.set(h);
-        let new_arc = Arc::new(mods);
         if let Some(slot) = self.get_mut(name, h) {
             let old = slot.len();
-            *slot = new_arc;
-            old
+            *slot = mods;
+            (old, false)
         } else {
-            self.push_new(h, new_arc);
-            0
+            self.push_new(h, mods);
+            (0, false)
         }
     }
 
-    /// Deterministically sorted stat names (C2: never exposes hash table order).
     // @spec CAP-03#5
     fn sorted_names(&self) -> Vec<&str> {
         let mut out: Vec<&str> = match self {
             BucketMap::Small(v) => v.iter().map(|(_, b)| b[0].name.as_str()).collect(),
-            BucketMap::Large(t) => t.slots.iter().filter_map(|s| s.mods.as_ref().map(|b| b[0].name.as_str())).collect(),
+            BucketMap::Large(t) => t.slots.iter().filter(|s| s.hash != 0).map(|s| s.mods[0].name.as_str()).collect(),
         };
         out.sort_unstable();
         out
+    }
+
+    /// Visit every non-empty `(hash, name, mods)` bucket (internal use only; never FP-sensitive).
+    // @spec CAP-09#6.2
+    fn for_each_bucket<'a>(&'a self, mut f: impl FnMut(u64, &'a str, &'a [Mod])) {
+        match self {
+            BucketMap::Small(v) => {
+                for (h, b) in v {
+                    f(*h, b[0].name.as_str(), b.as_slice());
+                }
+            }
+            BucketMap::Large(t) => {
+                for s in &t.slots {
+                    if s.hash != 0 {
+                        f(s.hash, s.mods[0].name.as_str(), s.mods.as_slice());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One bucket override in [`OverlayMap`]: either a non-empty replacement `Vec<Mod>` (reusing
+/// `v[0].name` with zero key allocation) or a tombstone for an emptied base bucket.
+#[derive(Debug, Clone)]
+enum OverlayVal {
+    Mods(Vec<Mod>),
+    Tombstone(Box<str>),
+}
+
+impl OverlayVal {
+    // @spec CAP-09#6.2
+    #[inline(always)]
+    fn name(&self) -> &str {
+        match self {
+            OverlayVal::Mods(v) => v[0].name.as_str(),
+            OverlayVal::Tombstone(s) => s,
+        }
+    }
+
+    // @spec CAP-09#6.2
+    #[inline(always)]
+    fn as_slice(&self) -> &[Mod] {
+        match self {
+            OverlayVal::Mods(v) => v.as_slice(),
+            OverlayVal::Tombstone(_) => &[],
+        }
+    }
+}
+
+/// Small-by-default bucket override table layered over a frozen `Arc<BucketMap>`.
+#[derive(Debug, Clone)]
+enum OverlayMap {
+    Small(Vec<(u64, OverlayVal)>),
+    Large(Vec<(u64, Option<OverlayVal>)>, usize),
+}
+
+impl OverlayMap {
+    // @spec CAP-09#6.2
+    #[inline]
+    fn new() -> Self {
+        OverlayMap::Small(Vec::new())
+    }
+
+    // @spec CAP-09#6.2
+    #[inline]
+    fn is_empty(&self) -> bool {
+        match self {
+            OverlayMap::Small(v) => v.is_empty(),
+            OverlayMap::Large(_, len) => *len == 0,
+        }
+    }
+
+    // @spec CAP-09#6.2
+    #[inline]
+    fn get(&self, name: &str, h: u64) -> Option<&OverlayVal> {
+        match self {
+            OverlayMap::Small(v) => v.iter().find(|(k, val)| *k == h && val.name() == name).map(|(_, val)| val),
+            OverlayMap::Large(slots, _) => {
+                let mask = slots.len() - 1;
+                let mut i = (h as usize) & mask;
+                loop {
+                    let (kh, opt) = &slots[i];
+                    if *kh == 0 {
+                        return None;
+                    }
+                    if *kh == h {
+                        if let Some(val) = opt {
+                            if val.name() == name {
+                                return Some(val);
+                            }
+                        }
+                    }
+                    i = (i + 1) & mask;
+                }
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    #[inline]
+    fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut OverlayVal> {
+        match self {
+            OverlayMap::Small(v) => v.iter_mut().find(|(k, val)| *k == h && val.name() == name).map(|(_, val)| val),
+            OverlayMap::Large(slots, _) => {
+                let mask = slots.len() - 1;
+                let mut i = (h as usize) & mask;
+                loop {
+                    let kh = slots[i].0;
+                    if kh == 0 {
+                        return None;
+                    }
+                    if kh == h && slots[i].1.as_ref().is_some_and(|v| v.name() == name) {
+                        return slots[i].1.as_mut();
+                    }
+                    i = (i + 1) & mask;
+                }
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn insert_new(&mut self, h: u64, val: OverlayVal) {
+        match self {
+            OverlayMap::Small(v) => {
+                if v.len() < 24 {
+                    v.push((h, val));
+                } else {
+                    let mut slots: Vec<(u64, Option<OverlayVal>)> = vec![(0, None); 64];
+                    let mask = 63;
+                    let mut len = 0;
+                    for (kh, ov) in v.drain(..).chain(std::iter::once((h, val))) {
+                        let mut i = (kh as usize) & mask;
+                        while slots[i].0 != 0 {
+                            i = (i + 1) & mask;
+                        }
+                        slots[i] = (kh, Some(ov));
+                        len += 1;
+                    }
+                    *self = OverlayMap::Large(slots, len);
+                }
+            }
+            OverlayMap::Large(slots, len) => {
+                if *len * 2 >= slots.len() {
+                    let new_cap = slots.len() * 2;
+                    let mask = new_cap - 1;
+                    let mut next: Vec<(u64, Option<OverlayVal>)> = vec![(0, None); new_cap];
+                    for (kh, ov) in slots.drain(..) {
+                        if kh != 0 {
+                            let mut i = (kh as usize) & mask;
+                            while next[i].0 != 0 {
+                                i = (i + 1) & mask;
+                            }
+                            next[i] = (kh, ov);
+                        }
+                    }
+                    *slots = next;
+                }
+                let mask = slots.len() - 1;
+                let mut i = (h as usize) & mask;
+                while slots[i].0 != 0 {
+                    i = (i + 1) & mask;
+                }
+                slots[i] = (h, Some(val));
+                *len += 1;
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn for_each<'a>(&'a self, mut f: impl FnMut(u64, &'a OverlayVal)) {
+        match self {
+            OverlayMap::Small(v) => {
+                for (h, val) in v {
+                    f(*h, val);
+                }
+            }
+            OverlayMap::Large(slots, _) => {
+                for (h, opt) in slots {
+                    if let Some(val) = opt {
+                        f(*h, val);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Bucket storage backing a [`ModDB`]: either an unshared flat [`BucketMap`] (zero `Arc` overhead
+/// for freshly built DBs) or a single frozen `Arc<BucketMap>` plus a tiny per-clone [`OverlayMap`]
+/// of mutated/tombstoned buckets (1 `Arc::clone` and zero heap allocations on `Clone`, avoiding
+/// per-bucket cross-core atomic contention across parallel sweeps).
+#[derive(Debug, Clone)]
+enum BucketStore {
+    Owned(BucketMap),
+    Shared {
+        base: Arc<BucketMap>,
+        overlay_bloom: PresenceBloom,
+        overlay: OverlayMap,
+    },
+}
+
+impl BucketStore {
+    // @spec CAP-03#5
+    #[inline]
+    fn new() -> Self {
+        BucketStore::Owned(BucketMap::new())
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
+        match self {
+            BucketStore::Owned(bm) => bm.get(name, h),
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                if overlay_bloom.may_contain(h) {
+                    if let Some(ov) = overlay.get(name, h) {
+                        let s = ov.as_slice();
+                        return (!s.is_empty()).then_some(s);
+                    }
+                }
+                base.get(name, h)
+            }
+        }
+    }
+
+    // @spec CAP-03#5
+    #[inline]
+    fn add(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) {
+        match self {
+            BucketStore::Owned(bm) => bm.add(bloom, h, m),
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                bloom.set(h);
+                if overlay_bloom.may_contain(h) {
+                    if let Some(ov) = overlay.get_mut(&m.name, h) {
+                        match ov {
+                            OverlayVal::Mods(v) => v.push(m),
+                            OverlayVal::Tombstone(_) => *ov = OverlayVal::Mods(vec![m]),
+                        }
+                        return;
+                    }
+                }
+                overlay_bloom.set(h);
+                let bucket = match base.get(&m.name, h) {
+                    Some(existing) => {
+                        let mut v = Vec::with_capacity(existing.len() + 1);
+                        v.extend_from_slice(existing);
+                        v.push(m);
+                        v
+                    }
+                    None => vec![m],
+                };
+                overlay.insert_new(h, OverlayVal::Mods(bucket));
+            }
+        }
+    }
+
+    /// Overwrite the first mod matching `(kind, flags, keyword_flags, source, source_label)` in
+    /// place; returns `true` if replaced, `false` if appended as a new mod.
+    // @spec CAP-03#5
+    fn replace_mod(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) -> bool {
+        let same = |c: &Mod, m: &Mod| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label;
+        match self {
+            BucketStore::Owned(bm) => {
+                if bloom.may_contain(h) {
+                    if let Some(bucket) = bm.get_mut(&m.name, h) {
+                        if let Some(i) = bucket.iter().position(|c| same(c, &m)) {
+                            bucket[i] = m;
+                            return true;
+                        }
+                    }
+                }
+                bm.add(bloom, h, m);
+                false
+            }
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                if bloom.may_contain(h) {
+                    if overlay_bloom.may_contain(h) {
+                        if let Some(ov) = overlay.get_mut(&m.name, h) {
+                            if let OverlayVal::Mods(v) = ov {
+                                if let Some(i) = v.iter().position(|c| same(c, &m)) {
+                                    v[i] = m;
+                                    return true;
+                                }
+                            }
+                            match ov {
+                                OverlayVal::Mods(v) => v.push(m),
+                                OverlayVal::Tombstone(_) => *ov = OverlayVal::Mods(vec![m]),
+                            }
+                            return false;
+                        }
+                    }
+                    if let Some(existing) = base.get(&m.name, h) {
+                        overlay_bloom.set(h);
+                        let mut v = existing.to_vec();
+                        if let Some(i) = v.iter().position(|c| same(c, &m)) {
+                            v[i] = m;
+                            overlay.insert_new(h, OverlayVal::Mods(v));
+                            return true;
+                        }
+                        v.push(m);
+                        overlay.insert_new(h, OverlayVal::Mods(v));
+                        return false;
+                    }
+                }
+                bloom.set(h);
+                overlay_bloom.set(h);
+                overlay.insert_new(h, OverlayVal::Mods(vec![m]));
+                false
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn rebuild_bloom(&self) -> PresenceBloom {
+        match self {
+            BucketStore::Owned(bm) => bm.rebuild_bloom(),
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                if overlay.is_empty() {
+                    return base.rebuild_bloom();
+                }
+                let mut rebuilt = PresenceBloom::default();
+                base.for_each_bucket(|h, name, _| {
+                    if !overlay_bloom.may_contain(h) || overlay.get(name, h).is_none() {
+                        rebuilt.set(h);
+                    }
+                });
+                overlay.for_each(|h, val| {
+                    if matches!(val, OverlayVal::Mods(_)) {
+                        rebuilt.set(h);
+                    }
+                });
+                rebuilt
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn replace_inner(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>, defer_bloom: bool) -> (usize, bool) {
+        match self {
+            BucketStore::Owned(bm) => bm.replace_inner(bloom, name, h, mods, defer_bloom),
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                let old = if overlay_bloom.may_contain(h) {
+                    if let Some(ov) = overlay.get(name, h) {
+                        ov.as_slice().len()
+                    } else {
+                        base.get(name, h).map_or(0, <[Mod]>::len)
+                    }
+                } else {
+                    base.get(name, h).map_or(0, <[Mod]>::len)
+                };
+                if mods.is_empty() {
+                    if old > 0 {
+                        if let Some(ov) = overlay.get_mut(name, h) {
+                            *ov = OverlayVal::Tombstone(name.into());
+                        } else {
+                            overlay_bloom.set(h);
+                            overlay.insert_new(h, OverlayVal::Tombstone(name.into()));
+                        }
+                        if !defer_bloom {
+                            *bloom = self.rebuild_bloom();
+                        }
+                        return (old, true);
+                    }
+                    return (0, false);
+                }
+                bloom.set(h);
+                if overlay_bloom.may_contain(h) {
+                    if let Some(ov) = overlay.get_mut(name, h) {
+                        *ov = OverlayVal::Mods(mods);
+                        return (old, false);
+                    }
+                }
+                overlay_bloom.set(h);
+                overlay.insert_new(h, OverlayVal::Mods(mods));
+                (old, false)
+            }
+        }
+    }
+
+    // @spec CAP-09#6.2
+    fn replace(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>) -> usize {
+        self.replace_inner(bloom, name, h, mods, false).0
+    }
+
+    // @spec CAP-03#5
+    fn sorted_names(&self) -> Vec<&str> {
+        match self {
+            BucketStore::Owned(bm) => bm.sorted_names(),
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                if overlay.is_empty() {
+                    return base.sorted_names();
+                }
+                let mut out: Vec<&str> = Vec::new();
+                base.for_each_bucket(|h, name, _| {
+                    if !overlay_bloom.may_contain(h) || overlay.get(name, h).is_none() {
+                        out.push(name);
+                    }
+                });
+                overlay.for_each(|_, val| {
+                    if let OverlayVal::Mods(v) = val {
+                        out.push(v[0].name.as_str());
+                    }
+                });
+                out.sort_unstable();
+                out
+            }
+        }
+    }
+
+    /// Freeze this store into a single shared immutable `Arc<BucketMap>` with an empty overlay so
+    /// subsequent `Clone`s do 1 `Arc::clone` and zero heap allocations.
+    // @spec CAP-09#6.2
+    fn freeze(&mut self) {
+        let taken = std::mem::replace(self, BucketStore::Owned(BucketMap::new()));
+        *self = match taken {
+            BucketStore::Owned(bm) => BucketStore::Shared {
+                base: Arc::new(bm),
+                overlay_bloom: PresenceBloom::default(),
+                overlay: OverlayMap::new(),
+            },
+            BucketStore::Shared { base, overlay_bloom, overlay } => {
+                if overlay.is_empty() {
+                    BucketStore::Shared { base, overlay_bloom, overlay }
+                } else {
+                    let mut merged = (*base).clone();
+                    let mut dummy = PresenceBloom::default();
+                    overlay.for_each(|h, val| match val {
+                        OverlayVal::Mods(v) => {
+                            let name = v[0].name.as_str();
+                            merged.replace_inner(&mut dummy, name, h, v.clone(), true);
+                        }
+                        OverlayVal::Tombstone(name) => {
+                            merged.replace_inner(&mut dummy, name, h, Vec::new(), true);
+                        }
+                    });
+                    BucketStore::Shared {
+                        base: Arc::new(merged),
+                        overlay_bloom: PresenceBloom::default(),
+                        overlay: OverlayMap::new(),
+                    }
+                }
+            }
+        };
     }
 }
 
@@ -579,7 +1060,7 @@ impl BucketMap {
 #[cfg_attr(not(feature = "profile-counters"), derive(Clone))]
 pub struct ModDB<'p> {
     present: PresenceBloom,
-    mods: BucketMap,
+    mods: BucketStore,
     count: usize,
     /// `ModStore.conditions`.
     pub conditions: CowFlatMap<bool>,
@@ -588,11 +1069,12 @@ pub struct ModDB<'p> {
     /// Actor output stats read by `StatThreshold` / `PerStat` / `PercentStat` (`actor.output`).
     pub stats: CowFlatMap<f64>,
     /// `data.highPrecisionMods` used by `More` (of the queried DB) and by scaled insertion.
-    pub high_precision_mods: Arc<HighPrecisionMods>,
+    pub high_precision_mods: HighPrecisionTable,
     parent: Option<&'p ModDB<'p>>,
-    /// This layer holds what-if-variable (tree) mods: reads through it are recorded by an open
-    /// [`ReadTrace::scope`]. `Clone` keeps the mark, so a copy of a traced DB stays traced.
-    traced: bool,
+    /// This layer holds what-if-variable (tree) mods: `0` = untraced, `1` = traced, `2` = traced
+    /// and tagged (`ReadTrace::tagged_read` is set whenever any read observes this layer).
+    /// `Clone` keeps the mark, so a copy of a traced DB stays traced.
+    traced: u8,
 }
 
 #[cfg(feature = "profile-counters")]
@@ -607,7 +1089,7 @@ impl<'p> Clone for ModDB<'p> {
             conditions: self.conditions.clone(),
             multipliers: self.multipliers.clone(),
             stats: self.stats.clone(),
-            high_precision_mods: Arc::clone(&self.high_precision_mods),
+            high_precision_mods: self.high_precision_mods.clone(),
             parent: self.parent,
             traced: self.traced,
         }
@@ -629,21 +1111,48 @@ impl<'p> ModDB<'p> {
         profile::CNT_NEW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ModDB {
             present: PresenceBloom::default(),
-            mods: BucketMap::new(),
+            mods: BucketStore::new(),
             count: 0,
             conditions: CowFlatMap::new(),
             multipliers: CowFlatMap::new(),
             stats: CowFlatMap::new(),
             high_precision_mods: default_high_precision(),
             parent: None,
-            traced: false,
+            traced: 0,
         }
     }
 
     /// Empty overlay on `parent` (PoB `new("ModDB", parent)`); shares the parent's precision table.
     // @spec CAP-03#5
     pub fn with_parent(parent: &'p ModDB<'p>) -> Self {
-        ModDB { high_precision_mods: Arc::clone(&parent.high_precision_mods), parent: Some(parent), ..ModDB::new() }
+        ModDB { high_precision_mods: parent.high_precision_mods.clone(), parent: Some(parent), ..ModDB::new() }
+    }
+
+    /// Freeze this DB's buckets into a single shared immutable snapshot so subsequent `Clone` /
+    /// [`Self::clone_with_parent`] calls copy 1 `Arc` with zero heap allocations and zero
+    /// per-bucket cross-core atomic contention.
+    // @spec CAP-09#6.2
+    pub fn freeze(&mut self) {
+        self.mods.freeze();
+    }
+
+    /// Cheap copy-on-write clone of this layer re-parented over `parent` (1 `Arc` clone when
+    /// frozen, zero per-bucket atomics or `Mod` clones).
+    // @spec CAP-03#5, CAP-09#6.2
+    pub fn clone_with_parent<'q>(&self, parent: Option<&'q ModDB<'q>>) -> ModDB<'q> {
+        #[cfg(feature = "profile-counters")]
+        profile::CNT_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ModDB {
+            present: self.present,
+            mods: self.mods.clone(),
+            count: self.count,
+            conditions: self.conditions.clone(),
+            multipliers: self.multipliers.clone(),
+            stats: self.stats.clone(),
+            high_precision_mods: parent.map_or(&self.high_precision_mods, |p| &p.high_precision_mods).clone(),
+            parent,
+            traced: self.traced,
+        }
     }
 
     /// The parent layer, if any.
@@ -721,6 +1230,52 @@ impl<'p> ModDB<'p> {
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.trace_own_all();
         self.mods.sorted_names().into_iter()
+    }
+
+    /// Exact, untraced check for whether ANY stat in `group` has a non-empty bucket in this DB or
+    /// any parent layer. Callers MUST gate use on `!ReadTrace::is_recording()` so traced runs
+    /// still record every individual query.
+    // @spec CAP-03#5, CAP-09#6.2
+    #[inline]
+    pub fn has_any_in_group(&self, group: &StatGroup) -> bool {
+        for l in self.layers() {
+            if l.count == 0 {
+                continue;
+            }
+            match &l.mods {
+                BucketStore::Owned(BucketMap::Small(v)) if v.len() <= group.entries().len() => {
+                    for (h, b) in v {
+                        if group.contains(&b[0].name, *h) {
+                            return true;
+                        }
+                    }
+                }
+                BucketStore::Shared { base, overlay, .. } if overlay.is_empty() => match &**base {
+                    BucketMap::Small(v) if v.len() <= group.entries().len() => {
+                        for (h, b) in v {
+                            if group.contains(&b[0].name, *h) {
+                                return true;
+                            }
+                        }
+                    }
+                    _ => {
+                        for &(name, h) in group.entries() {
+                            if l.present.may_contain(h) && base.get(name, h).is_some() {
+                                return true;
+                            }
+                        }
+                    }
+                },
+                _ => {
+                    for &(name, h) in group.entries() {
+                        if l.present.may_contain(h) && l.mods.get(name, h).is_some() {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Own layer then parents.

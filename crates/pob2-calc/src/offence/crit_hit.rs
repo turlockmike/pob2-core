@@ -22,8 +22,8 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
     let env = off.env;
     let is_attack = off.is_attack;
     let scfg = off.skill_cfg();
-    for pi in 0..off.passes.len() {
-        let pass = off.passes[pi].clone();
+    let mut passes = std::mem::take(&mut off.passes);
+    for pass in &mut passes {
         let cfg = &pass.cfg;
         let p = pass.idx;
         if let Some(h) = off.sd("averageBurstHits") {
@@ -32,43 +32,58 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             let r = off.o[0].num("Repeats");
             off.o[p].set("AverageBurstHits", r);
         }
-        // Accuracy.
-        let base = off.sum(ModKind::Base, cfg, &["Accuracy"]);
-        let base_vs = off.sum(ModKind::Base, cfg, &["Accuracy", "AccuracyVsEnemy"]);
-        let inc = off.sum(ModKind::Inc, cfg, &["Accuracy"]);
-        let inc_vs = off.sum(ModKind::Inc, cfg, &["Accuracy", "AccuracyVsEnemy"]);
+        // Accuracy (single hoisted `bind_q!` for all `cfg` queries in this pass).
+        let (base, base_vs, inc, inc_vs, acc_pen_mod, no_dist_pen, hit_mod, cannot_evade_q, enemy_block, reduce_enemy_block) = {
+            let actors = Off::actors(env);
+            bind_q!(q = cfg, actors);
+            let sdb = &off.skill.skill_mod_db;
+            let base = sdb.sum(ModKind::Base, &q, &["Accuracy"]);
+            let base_vs = sdb.sum(ModKind::Base, &q, &["Accuracy", "AccuracyVsEnemy"]);
+            let inc = sdb.sum(ModKind::Inc, &q, &["Accuracy"]);
+            let inc_vs = sdb.sum(ModKind::Inc, &q, &["Accuracy", "AccuracyVsEnemy"]);
+            let acc_pen_mod = (1.0 + sdb.sum(ModKind::Inc, &q, &["AccuracyPenalty"]) / 100.0) * sdb.more(&q, &["AccuracyPenalty"]);
+            let no_dist_pen = env.player.flag(&q, &["NoAccuracyDistancePenalty"]);
+            let hit_mod = if is_attack { (1.0 + sdb.sum(ModKind::Inc, &q, &["HitChance"]) / 100.0) * sdb.more(&q, &["HitChance"]) } else { 1.0 };
+            let cannot_evade_q = is_attack && sdb.flag(&q, &["CannotBeEvaded"]);
+            let enemy_block = env.enemy.sum(ModKind::Base, &q, &["BlockChance"]);
+            let reduce_enemy_block = sdb.sum(ModKind::Base, &q, &["reduceEnemyBlock"]);
+            (base, base_vs, inc, inc_vs, acc_pen_mod, no_dist_pen, hit_mod, cannot_evade_q, enemy_block, reduce_enemy_block)
+        };
         let more = off.more_quirk(&["Accuracy"]);
         let more_vs = off.more_quirk(&["Accuracy", "AccuracyVsEnemy"]);
         let enemy_distance = off.psum(ModKind::Base, None, &["Multiplier:enemyDistance"]) / 10.0;
         let (fs, fe) = (off.misc("AccuracyFalloffStart"), off.misc("AccuracyFalloffEnd"));
         let capped = f64::max(f64::min(enemy_distance * 10.0, fe), fs);
-        let mod_value = libm::floor(off.misc("MaxAccuracyRangePenalty") * off.calc_mod(cfg, &["AccuracyPenalty"]));
+        let mod_value = libm::floor(off.misc("MaxAccuracyRangePenalty") * acc_pen_mod);
         let penalty = 1.0 - ((capped - fs) / (fe - fs)) * mod_value / 100.0;
         let accuracy = f64::max(0.0, libm::floor(base * (1.0 + inc / 100.0) * more));
         off.o[p].set("Accuracy", accuracy);
         let mut acc_vs = f64::max(0.0, libm::floor(base_vs * (1.0 + inc_vs / 100.0) * more_vs));
-        if !off.pflag(Some(cfg), &["NoAccuracyDistancePenalty"]) {
+        if !no_dist_pen {
             acc_vs = libm::floor(acc_vs * penalty);
         }
         if !is_attack {
             off.o[p].set("AccuracyHitChance", 100.0);
         } else {
             let eva = f64::max(round0(off.eval("Evasion")), 0.0);
-            let hit_mod = off.calc_mod(cfg, &["HitChance"]);
-            let cannot = off.flag_q(cfg, &["CannotBeEvaded"]) || off.sd_true("cannotBeEvaded") || (env.mode_effective && off.eflag(None, &["CannotEvade"]));
+            let cannot = cannot_evade_q || off.sd_true("cannotBeEvaded") || (env.mode_effective && off.eflag(None, &["CannotEvade"]));
             let hc = if cannot { 100.0 } else { hit_chance(eva, acc_vs) * hit_mod };
             off.o[p].set("AccuracyHitChance", hc);
         }
-        let mut block = f64::max(f64::min(off.esum(ModKind::Base, Some(cfg), &["BlockChance"]), 100.0) - off.sum(ModKind::Base, cfg, &["reduceEnemyBlock"]), 0.0);
+        let mut block = f64::max(f64::min(enemy_block, 100.0) - reduce_enemy_block, 0.0);
         if off.eflag(None, &["CannotBlockAttacks"]) && is_attack {
             block = 0.0;
         }
         off.o[p].set("enemyBlockChance", block);
         let hc = off.o[p].num("AccuracyHitChance") * (1.0 - block / 100.0);
         off.o[p].set("HitChance", hc);
-        let cond = format!("{}AccRatingHigherThanMaxLife", pass.label.replace(' ', ""));
+        let cond = match pass.label {
+            "Main Hand" => "MainHandAccRatingHigherThanMaxLife",
+            "Off Hand" => "OffHandAccRatingHigherThanMaxLife",
+            _ => "SkillAccRatingHigherThanMaxLife",
+        };
         let life = env.output.num("Life");
-        off.skill.skill_mod_db.set_condition(&cond, accuracy > life);
+        off.skill.skill_mod_db.set_condition(cond, accuracy > life);
 
         // Attack / cast rate.
         // `grantedEffect.castTime == 0`: an effect without a cast time (Lua `nil`, e.g. Infernal
@@ -99,17 +114,29 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             off.o[p].set("Speed", r);
             off.data.insert("showAverage".into(), 0.0);
         } else {
+            let (speed_base, more, inc, total_atk_time, total_cast_time) = {
+                let actors = Off::actors(env);
+                bind_q!(q = cfg, actors);
+                let sdb = &off.skill.skill_mod_db;
+                (
+                    sdb.sum(ModKind::Base, &q, &["Speed"]),
+                    sdb.more(&q, &["Speed"]),
+                    sdb.sum(ModKind::Inc, &q, &["Speed"]),
+                    sdb.sum(ModKind::Base, &q, &["TotalAttackTime"]),
+                    sdb.sum(ModKind::Base, &q, &["TotalCastTime"]),
+                )
+            };
             let base_time = if is_attack {
                 let mut rate = pass.source.get("AttackRate").copied();
                 if let (Some(m), Some(r)) = (off.sd("attackSpeedMultiplier"), rate) {
                     rate = Some(r * (1.0 + m / 100.0));
-                    off.passes[pi].source.insert("AttackRate".into(), r * (1.0 + m / 100.0));
+                    pass.source.insert("AttackRate".into(), r * (1.0 + m / 100.0));
                 }
                 if off.sd_true("castTimeOverridesAttackTime") {
                     cast_time / (1.0 + pass.source.get("AttackSpeedInc").copied().unwrap_or(0.0) / 100.0)
                 } else {
                     let sat = off.calc_mod(&scfg, &["SkillAttackTime"]);
-                    let b = 1.0 / rate.unwrap_or(1.0) + off.sum(ModKind::Base, cfg, &["Speed"]);
+                    let b = 1.0 / rate.unwrap_or(1.0) + speed_base;
                     if sat > 0.0 {
                         b * sat
                     } else {
@@ -117,16 +144,14 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
                     }
                 }
             } else {
-                off.sd("castTimeOverride").or(off.skill.effect.cast_time).unwrap_or(1.0) + off.sum(ModKind::Base, cfg, &["Speed"])
+                off.sd("castTimeOverride").or(off.skill.effect.cast_time).unwrap_or(1.0) + speed_base
             };
-            let more = off.more(cfg, &["Speed"]);
             off.o[p].set("Repeats", reps);
-            let inc = off.sum(ModKind::Inc, cfg, &["Speed"]);
             let mut speed = if off.flag("warcry") {
                 off.unsupported("WarcryCastTime", "warcry cast time is not ported");
                 0.0
             } else {
-                1.0 / (base_time / round((1.0 + inc / 100.0) * more, 2) + off.sum(ModKind::Base, cfg, &["TotalAttackTime"]) + off.sum(ModKind::Base, cfg, &["TotalCastTime"]))
+                1.0 / (base_time / round((1.0 + inc / 100.0) * more, 2) + total_atk_time + total_cast_time)
             };
             off.o[p].set("CastRate", speed);
             if off.flag("selfCast") {
@@ -187,6 +212,7 @@ pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
             off.o[p].set("HitSpeed", hs);
         }
     }
+    off.passes = passes;
     let scfg = off.skill_cfg();
     if off.config_str("repeatMode").as_deref() == Some("FINAL") || off.flag_nil(&["OnlyFinalRepeat"]) {
         let r = off.o[0].get("Repeats").unwrap_or(1.0);

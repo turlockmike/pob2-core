@@ -401,6 +401,9 @@ impl<'p> ModDB<'p> {
         if let Some(v) = cfg.override_cond.and_then(|m| m.get(var)) {
             return *v;
         }
+        if !no_mod {
+            self.trace_actor_condition(var);
+        }
         if self.conditions.get(var).copied().unwrap_or(false) {
             return true;
         }
@@ -444,6 +447,7 @@ impl<'p> ModDB<'p> {
     /// `GetStat(stat, cfg)`: actor output (own layer, then parents), then `cfg.skillStats`, else 0.
     // @spec CAP-03#4.2
     pub fn get_stat(&self, stat: &str, cfg: &QueryConfig<'_>) -> f64 {
+        self.trace_actor_stat(stat);
         self.layers()
             .find_map(|db| db.stats.get(stat).copied())
             .or_else(|| cfg.skill_stats.and_then(|s| s.get(stat).copied()))

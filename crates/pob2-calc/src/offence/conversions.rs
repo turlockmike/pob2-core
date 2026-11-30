@@ -1,6 +1,8 @@
 //! Offence-side modifier conversions (Battlemage, Spiritual Aid, Crown of Eyes, Far Shot, Point Blank, Transfigurations, etc.).
 
-use pob2_mods::{KeywordFlags, Mod, ModFlags, ModKind, ModValue, QueryConfig};
+use std::sync::OnceLock;
+
+use pob2_mods::{KeywordFlags, Mod, ModFlags, ModKind, ModValue, QueryConfig, ReadTrace, StatGroup};
 
 use super::Off;
 use crate::stat_keys::{DMG_MAX, DMG_MIN};
@@ -16,12 +18,56 @@ fn converted_mod_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
         .collect()
 }
 
+/// Pre-hashed stat group covering all 29 conversion flags checked by [`apply_offence_conversions`].
+// @spec CAP-08#6.3, CAP-09#6.2
+fn offence_conv_group() -> &'static StatGroup {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    GROUP.get_or_init(|| {
+        StatGroup::from_names([
+            "Battlemage",
+            "SkillDamageIncreasedPerRedSupport",
+            "SkillSpeedIncreasedPerGreenSupport",
+            "SkillCritChanceIncreasedPerBlueSupport",
+            "MinionDamageAppliesToPlayer",
+            "MinionAttackSpeedAppliesToPlayer",
+            "SpellDamageAppliesToAttacks",
+            "CastSpeedAppliesToProjectileSpeed",
+            "CritChanceIncreasedByOvercappedLightningRes",
+            "FarShot",
+            "PointBlank",
+            "TransfigurationOfBody",
+            "TransfigurationOfMind",
+            "TransfigurationOfSoul",
+            "GainMainHandDmgFromParent",
+            "CompanionDamageAppliesToPlayer",
+            "ThornsDamageApplyToAttackDamage",
+            "CastSpeedAppliesToAttacks",
+            "WarcryDamageAppliesToSkill",
+            "PinBuildupInsteadOfHeavyStunBuildup",
+            "FreezeBuildupInsteadOfStunBuildup",
+            "ClawDamageAppliesToUnarmed",
+            "ClawAttackSpeedAppliesToUnarmed",
+            "ClawCritChanceAppliesToUnarmed",
+            "CritChanceIncreasedByUncappedLightningRes",
+            "CritChanceIncreasedByLightningRes",
+            "LightRadiusAppliesToAccuracy",
+            "LightRadiusAppliesToAreaOfEffect",
+            "LightRadiusAppliesToDamage",
+            "CastSpeedAppliesToTrapThrowingSpeed",
+            "SupportedByMomentum",
+        ])
+    })
+}
+
 /// Ported CalcOffence modifier-conversion branches (`Battlemage`, Gemling `Integrated Efficiency`
 /// red/green/blue support bonuses, `MinionDamageAppliesToPlayer`, `MinionAttackSpeedAppliesToPlayer`,
 /// `SpellDamageAppliesToAttacks`, `CastSpeedAppliesToProjectileSpeed`,
 /// `CritChanceIncreasedByOvercappedLightningRes`, and `FarShot`; CalcOffence.lua:791–1447).
 // @spec CAP-08#6.3
 pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
+    if !ReadTrace::is_recording() && !off.skill.skill_mod_db.has_any_in_group(offence_conv_group()) {
+        return;
+    }
     let scfg = off.skill_cfg();
 
     // Battlemage: main-hand weapon base damage added as Spell BASE damage.
@@ -564,6 +610,11 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
 /// value, keyword flags and tags (CalcOffence.lua:953, 997).
 // @spec CAP-08#6.3
 pub(super) fn projectile_speed_to_damage(off: &mut Off<'_, '_>) {
+    static GROUP: OnceLock<StatGroup> = OnceLock::new();
+    let group = GROUP.get_or_init(|| StatGroup::from_names(["ProjectileSpeedAppliesToBowDamage", "ProjectileSpeedAppliesToProjectileDamage"]));
+    if !ReadTrace::is_recording() && !off.skill.skill_mod_db.has_any_in_group(group) {
+        return;
+    }
     for (flag, tab_flags, new_flags) in [("ProjectileSpeedAppliesToBowDamage", ModFlags::BOW, ModFlags::BOW | ModFlags::HIT), ("ProjectileSpeedAppliesToProjectileDamage", ModFlags(0), ModFlags::PROJECTILE)] {
         if !off.flag_nil(&[flag]) {
             continue;

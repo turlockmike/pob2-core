@@ -77,6 +77,9 @@ pub struct Off<'r, 'a> {
     pub quantity: f64,
     pub debuff_duration_mult: f64,
     pub diags: Vec<Diagnostic>,
+    /// When `true`, omits display-only outputs (`AilmentThreshold`, `GloryRequired`, `MetaEnergy*`)
+    /// that do not feed DPS (`offence_defence` sweeps).
+    pub skip_display: bool,
 }
 
 impl<'r, 'a> Off<'r, 'a> {
@@ -427,7 +430,7 @@ impl<'r, 'a> Off<'r, 'a> {
             }
         };
         match v {
-            Some(v) => self.o[0].set(stat, v),
+            Some(v) => self.o[0].set_str(stat, v),
             None => self.o[0].remove(stat),
         }
     }

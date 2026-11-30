@@ -10,7 +10,7 @@ use crate::constants::GameData;
 use crate::gem::SkillCatalog;
 use crate::overlay::{offence_defence, Engine, StatSelector, StatSource};
 use crate::phase1::TreeData;
-use crate::phase2::Phase2Evaluation;
+use crate::phase2::{Phase2Evaluation, SweepOutputs};
 use crate::snapshot::{BaseSnapshot, DeltaRequest, TreeEdit};
 use crate::CAP09;
 
@@ -65,11 +65,156 @@ pub(super) fn stat_plan<'s>(snap: &'s BaseSnapshot, names: &[String], fulldps: b
     Ok(StatPlan { sels, req, before_eval, before, base_values })
 }
 
+/// `offence_defence` computed directly from a lightweight [`SweepOutputs`] (bit-identical to
+/// [`crate::overlay::offence_defence`]).
+// @spec CAP-09#7.3
+fn offence_defence_sweep(before: &Phase2Evaluation, after: &SweepOutputs) -> (f64, f64) {
+    let nb = |k: &str| before.output(k).unwrap_or(0.0);
+    let na = |k: &str| after.output(k).unwrap_or(0.0);
+    let es_b = before.output("EnergyShieldRecoveryCap").unwrap_or_else(|| nb("EnergyShield"));
+    let es_a = after.output("EnergyShieldRecoveryCap").unwrap_or_else(|| na("EnergyShield"));
+    let defence = (na("LifeUnreserved") - nb("LifeUnreserved")) / f64::max(3000.0, nb("Life"))
+        + (na("Armour") - nb("Armour")) / f64::max(10000.0, nb("Armour"))
+        + (es_a - es_b) / f64::max(3000.0, es_b)
+        + (na("Evasion") - nb("Evasion")) / f64::max(10000.0, nb("Evasion"))
+        + (na("LifeRegenRecovery") - nb("LifeRegenRecovery")) / 500.0
+        + (na("EnergyShieldRegenRecovery") - nb("EnergyShieldRegenRecovery")) / 1000.0;
+    let md = nb("CombinedDPS") + before.minion.as_ref().map_or(0.0, |x| x.output.get("CombinedDPS").unwrap_or(0.0));
+    let ad = na("CombinedDPS") + after.minion_output("CombinedDPS").unwrap_or(0.0);
+    ((ad - md) / md, defence)
+}
+
 impl StatPlan<'_> {
+    /// Stage request needed by this plan.
+    // @spec CAP-09#7.3, CAP-09#7.4
+    pub(super) fn req(&self) -> DeltaRequest {
+        self.req
+    }
+
+    /// `true` when this plan requests ONLY the `offence/defence` scorecard pair (so the
+    /// selector-scoped [`crate::perform::OffDefPlan`] and `main_offdef_read` trace apply).
+    // @spec CAP-09#7.3, CAP-09#7.4
+    pub(super) fn is_offdef_only(&self) -> bool {
+        self.sels.len() == 1 && matches!(self.sels[0], StatSelector::OffenceDefence)
+    }
+
+    /// `true` when this plan only needs `FullDPS` (no main-stage evaluation), so it can use
+    /// [`BaseSnapshot::evaluate_fulldps_sweep`] and minimal per-pass offence-only traces.
+    // @spec CAP-09#7.3, CAP-09#7.4
+    pub(super) fn is_fulldps_only(&self) -> bool {
+        !self.req.need_main && self.req.need_fulldps
+    }
+
+    /// `true` when every selector in `self.sels` can be answered from [`SweepOutputs`] without
+    /// `FullDPS`, `InfernalLegion`, minion defence, or `Minion.LifeInc`/`LifeMore`/`LifeNetScaling`.
+    // @spec CAP-09#7.3, CAP-09#7.4
+    fn can_use_fast_sweep(&self) -> bool {
+        self.req.need_main
+            && !self.req.need_fulldps
+            && self.sels.iter().all(|s| match s {
+                StatSelector::OffenceDefence | StatSelector::Key(_) => true,
+                StatSelector::AllDps => !self.before.used_full_dps,
+                StatSelector::Minion(k) => matches!(k.as_str(), "CombinedDPS" | "TotalDPS" | "AverageDamage" | "Speed" | "Life"),
+                StatSelector::Il => false,
+            })
+    }
+
+    /// Exact zero-delta measures for a provably-inert overlay (preserving `-0.0` on flipped
+    /// `offence/defence` removals to match [`Self::measure`] bit for bit).
+    // @spec CAP-09#7.3, CAP-09#7.4
+    pub(super) fn zero_measures(&self, flip: bool) -> Vec<Measure> {
+        self.sels
+            .iter()
+            .map(|s| match s {
+                StatSelector::OffenceDefence => {
+                    if flip {
+                        Measure { value: -0.0, defence: Some(-0.0) }
+                    } else {
+                        Measure { value: 0.0, defence: Some(0.0) }
+                    }
+                }
+                _ => Measure { value: 0.0, defence: None },
+            })
+            .collect()
+    }
+
     /// Evaluate one tree overlay and measure every selector (`after − base`; the pair is
     /// `CalculateCombinedOffDefStat`, sign-flipped for removals when `flip`).
     // @spec CAP-09#7.3, CAP-09#6.2
     pub(super) fn measure(&self, eng: &Engine<'_>, snap: &BaseSnapshot, edit: &TreeEdit, flip: bool) -> Vec<Measure> {
+        self.measure_channel(eng, snap, edit, flip, crate::snapshot::SweepChannel::Both)
+    }
+
+    /// [`Self::measure`] scoped to [`crate::snapshot::SweepChannel`] for factored `offence/defence`
+    /// evaluation.
+    // @spec CAP-09#7.3, CAP-09#7.4, CAP-09#6.2
+    pub(super) fn measure_channel(
+        &self,
+        eng: &Engine<'_>,
+        snap: &BaseSnapshot,
+        edit: &TreeEdit,
+        flip: bool,
+        channel: crate::snapshot::SweepChannel,
+    ) -> Vec<Measure> {
+        if self.can_use_fast_sweep() {
+            let Some(after) = snap.evaluate_tree_delta_sweep_ex(eng.pack, eng.game, eng.parser, eng.cat, edit, self.req.need_ehp, true, self.is_offdef_only(), channel) else {
+                return self.zero_measures(flip);
+            };
+            return self
+                .sels
+                .iter()
+                .zip(&self.base_values)
+                .map(|(s, &b)| match s {
+                    StatSelector::OffenceDefence => {
+                        let (o, d) = offence_defence_sweep(self.before_eval, &after);
+                        let o = if o.is_finite() { o } else { 0.0 };
+                        let d = if d.is_finite() { d } else { 0.0 };
+                        match channel {
+                            crate::snapshot::SweepChannel::OffenceOnly => {
+                                if flip {
+                                    Measure { value: -o, defence: Some(-0.0) }
+                                } else {
+                                    Measure { value: o, defence: Some(0.0) }
+                                }
+                            }
+                            crate::snapshot::SweepChannel::DefenceOnly => {
+                                if flip {
+                                    Measure { value: -0.0, defence: Some(-d) }
+                                } else {
+                                    Measure { value: 0.0, defence: Some(d) }
+                                }
+                            }
+                            crate::snapshot::SweepChannel::Both => {
+                                if flip {
+                                    Measure { value: -o, defence: Some(-d) }
+                                } else {
+                                    Measure { value: o, defence: Some(d) }
+                                }
+                            }
+                        }
+                    }
+                    StatSelector::AllDps => {
+                        let v = after.output("CombinedDPS").or_else(|| after.output("TotalDPS")).unwrap_or(0.0);
+                        Measure { value: v - b, defence: None }
+                    }
+                    StatSelector::Key(k) => Measure { value: after.output(k).unwrap_or(0.0) - b, defence: None },
+                    StatSelector::Minion(k) => Measure { value: after.minion_output(k).unwrap_or(0.0) - b, defence: None },
+                    StatSelector::Il => Measure { value: 0.0, defence: None },
+                })
+                .collect();
+        }
+        if self.is_fulldps_only() {
+            let Some(fd) = snap.evaluate_fulldps_sweep(eng.pack, eng.game, eng.parser, eng.cat, edit) else {
+                return self.zero_measures(flip);
+            };
+            let after = StatSource { eval: None, fulldps: Some(&fd), used_full_dps: self.before.used_full_dps };
+            return self
+                .sels
+                .iter()
+                .zip(&self.base_values)
+                .map(|(s, &b)| Measure { value: s.read_stat(&after).ok().flatten().unwrap_or(0.0) - b, defence: None })
+                .collect();
+        }
         let r = snap.evaluate_tree_delta_req(eng.pack, eng.game, eng.parser, eng.tree, eng.cat, edit, self.req);
         let after = StatSource { eval: r.eval.as_deref(), fulldps: r.fulldps.as_deref(), used_full_dps: self.before.used_full_dps };
         self.sels

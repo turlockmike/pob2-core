@@ -1,7 +1,9 @@
 //! Damage conversion tables, base/added/converted/gained damage, corpse explosion, and per-pass hit damage calculation.
 
+use std::sync::OnceLock;
+
 use pob2_mods::round::{round, round0};
-use pob2_mods::{Mod, ModFlags, ModKind};
+use pob2_mods::{Mod, ModFlags, ModKind, ReadTrace, StatGroup};
 
 use super::mitigation::{mitigation, seal_repeat_penalty};
 use super::{is_elemental, weapon_source, OCfg, Off, DMG_TYPES};
@@ -171,10 +173,12 @@ fn calc_damage(off: &Off<'_, '_>, cfg: &OCfg, p: usize, ti: usize) -> (f64, f64)
         return (0.0, 0.0);
     }
     let names = DMG_MOD_NAMES[ti];
-    let inc = 1.0 + off.sum(ModKind::Inc, cfg, names) / 100.0;
-    let more = off.more(cfg, names);
-    let more_min = off.more(cfg, &[DMG_MORE_MIN[ti]]);
-    let more_max = off.more(cfg, &[DMG_MORE_MAX[ti]]);
+    bind_q!(q = cfg, Off::actors(off.env));
+    let sdb = &off.skill.skill_mod_db;
+    let inc = 1.0 + sdb.sum(ModKind::Inc, &q, names) / 100.0;
+    let more = sdb.more(&q, names);
+    let more_min = sdb.more(&q, &[DMG_MORE_MIN[ti]]);
+    let more_max = sdb.more(&q, &[DMG_MORE_MAX[ti]]);
     (round0(smin * inc * more * more_min), round0(smax * inc * more * more_max))
 }
 
@@ -185,9 +189,9 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
     let is_attack = off.is_attack;
-    for pi in 0..off.passes.len() {
-        let pass = off.passes[pi].clone();
-        let mut cfg = pass.cfg.clone();
+    let mut passes = std::mem::take(&mut off.passes);
+    for pass in &mut passes {
+        let cfg = &mut pass.cfg;
         let p = pass.idx;
         let source = &pass.source;
         off.o[p].set("FistOfWarDamageEffect", 1.0);
@@ -195,7 +199,19 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         off.o[p].set("AncestralEmpowermentDamageEffect", 1.0);
         off.o[p].set("AncestralEmpowermentCombinedDamageEffect", 1.0);
         if env.mode_combat {
-            let max_count = off.sum(ModKind::Base, &cfg, &["RuthlessBlowMaxCount"]);
+            let (max_count, stun_mult, more_boost, fow_cd, ac_cd, has_anc_emp, max_boost_flag) = {
+                bind_q!(q = &cfg, Off::actors(env));
+                let sdb = &off.skill.skill_mod_db;
+                (
+                    sdb.sum(ModKind::Base, &q, &["RuthlessBlowMaxCount"]),
+                    sdb.sum(ModKind::Base, &q, &["RuthlessBlowStunMultiplier"]) / 100.0,
+                    sdb.sum(ModKind::Base, &q, &["AncestralBoostMoreDamage"]) / 100.0,
+                    sdb.sum(ModKind::Base, &q, &["FistOfWarCooldown"]),
+                    sdb.sum(ModKind::Base, &q, &["AncestralCallCooldown"]),
+                    sdb.flag(&q, &["AncestralEmpowerment"]),
+                    sdb.flag(&q, &["MaxBoostedUptimeRatio"]),
+                )
+            };
             let chance = if max_count > 0.0 && !cfg.skill_cond.get("usedByMirage").copied().unwrap_or(false) {
                 match off.config_str("ruthlessSupportMode").as_deref().unwrap_or("AVERAGE") {
                     "MAX" => {
@@ -207,20 +223,17 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             } else {
                 0.0
             };
-            let stun_mult = off.sum(ModKind::Base, &cfg, &["RuthlessBlowStunMultiplier"]) / 100.0;
             let eff = (chance / 100.0) * stun_mult;
-            off.new_mod(Mod::num("EnemyHeavyStunBuildup", ModKind::More, eff * 100.0), "Ruthless Blows");
+            if eff != 0.0 || !off.skip_display {
+                off.new_mod(Mod::num("EnemyHeavyStunBuildup", ModKind::More, eff * 100.0), "Ruthless Blows");
+            }
 
             // Ancestral Empowerment, Fist of War, and Ancestral Call uptime & damage effect (CalcOffence.lua:3691-3795).
             let speed_g = off.o[0].num("Speed");
-            let more_boost = off.sum(ModKind::Base, &cfg, &["AncestralBoostMoreDamage"]) / 100.0;
             let max_hit_mode = off.flag_nil(&["Condition:WarcryMaxHit"]);
-            let fow_cd = off.sum(ModKind::Base, &cfg, &["FistOfWarCooldown"]);
-            let ac_cd = off.sum(ModKind::Base, &cfg, &["AncestralCallCooldown"]);
             let is_slam = off.has_type("Slam");
             let eligible_base = !off.has_type("Vaal") && !off.has_type("OtherThingUsesSkill");
-            let has_anc_emp = off.flag_q(&cfg, &["AncestralEmpowerment"]);
-            let mut max_boost_uptime = if off.flag_q(&cfg, &["MaxBoostedUptimeRatio"]) { 100.0 } else { 0.0 };
+            let mut max_boost_uptime = if max_boost_flag { 100.0 } else { 0.0 };
 
             let calc_uptime = |cd: f64| -> f64 {
                 if cd > 0.0 && speed_g > 0.0 {
@@ -259,7 +272,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             }
             if max_boost_uptime > 0.0 && off.o[0].get("BoostedAttackUptimeRatio").is_none() {
                 off.o[0].set("BoostedAttackUptimeRatio", max_boost_uptime);
-                let inc_boost = off.sum(ModKind::Inc, &cfg, &["AncestralBoostDamage"]);
+                let inc_boost = off.sum(ModKind::Inc, cfg, &["AncestralBoostDamage"]);
                 let scaled_inc = if max_hit_mode { inc_boost } else { inc_boost * max_boost_uptime / 100.0 };
                 if scaled_inc != 0.0 {
                     let mut m = Mod::num("Damage", ModKind::Inc, scaled_inc);
@@ -271,26 +284,26 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         // Crit chance.
         let mut inevitable_crits = false;
         let mut crit_chance;
-        if off.flag_q(&cfg, &["NeverCrit"]) {
+        if off.flag_q(cfg, &["NeverCrit"]) {
             off.o[p].set("PreEffectiveCritChance", 0.0);
             crit_chance = 0.0;
             off.o[p].set("CritMultiplier", 0.0);
             off.o[p].set("BonusCritDotMultiplier", 0.0);
             off.o[p].set("CritEffect", 1.0);
-        } else if off.flag_q(&cfg, &["SpellSkillsCannotDealCriticalStrikesExceptOnFinalRepeat"]) {
+        } else if off.flag_q(cfg, &["SpellSkillsCannotDealCriticalStrikesExceptOnFinalRepeat"]) {
             off.unsupported("SpellSkillsCannotDealCriticalStrikesExceptOnFinalRepeat", "final-repeat crit rule is not ported");
             crit_chance = 0.0;
         } else {
-            let mut crit_override = off.override_q(&cfg, &["CritChance"]);
-            if off.flag_q(&cfg, &["MainHandCritIsEqualToParent"]) && off.env.parent.is_some() {
+            let mut crit_override = off.override_q(cfg, &["CritChance"]);
+            if off.flag_q(cfg, &["MainHandCritIsEqualToParent"]) && off.env.parent.is_some() {
                 if let Some(c) = off.env.item("Weapon 1").and_then(|s| s.item.weapon_data.as_ref()).and_then(|w| w.get("CritChance")) {
                     crit_override = Some(c);
                 }
             }
             let mut base_crit = crit_override.or(source.get("CritChance").copied()).unwrap_or(0.0);
-            if let Some(b) = off.override_q(&cfg, &["CritChanceBase"]) {
+            if let Some(b) = off.override_q(cfg, &["CritChanceBase"]) {
                 base_crit = b;
-            } else if off.flag_q(&cfg, &["BaseCritFromMainHand"]) {
+            } else if off.flag_q(cfg, &["BaseCritFromMainHand"]) {
                 base_crit = weapon_source(env, "Weapon 1", None).and_then(|w| w.get("CritChance").copied()).unwrap_or(0.0);
             }
             if crit_override == Some(100.0) {
@@ -300,12 +313,12 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             } else {
                 let (mut base, mut inc, mut more) = (0.0, 0.0, 1.0);
                 if crit_override.is_none() {
-                    base = off.sum(ModKind::Base, &cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfCritChance"]) } else { 0.0 };
-                    inc = off.sum(ModKind::Inc, &cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Inc, None, &["SelfCritChance"]) } else { 0.0 };
-                    more = off.more(&cfg, &["CritChance"]);
+                    base = off.sum(ModKind::Base, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfCritChance"]) } else { 0.0 };
+                    inc = off.sum(ModKind::Inc, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Inc, None, &["SelfCritChance"]) } else { 0.0 };
+                    more = off.more(cfg, &["CritChance"]);
                 }
                 crit_chance = round0((base_crit + base) * (1.0 + inc / 100.0) * more * 100.0) / 100.0;
-                let cap = off.override_nil(&["CritChanceCap"]).unwrap_or_else(|| off.sum(ModKind::Base, &cfg, &["CritChanceCap"]));
+                let cap = off.override_nil(&["CritChanceCap"]).unwrap_or_else(|| off.sum(ModKind::Base, cfg, &["CritChanceCap"]));
                 crit_chance = f64::min(crit_chance, cap);
                 if base_crit + base > 0.0 {
                     crit_chance = f64::max(crit_chance, 0.0);
@@ -314,19 +327,19 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                 if env.mode_effective {
                     crit_chance = crit_chance * off.o[p].num("AccuracyHitChance") / 100.0;
                 }
-                if env.mode_effective && off.flag_q(&cfg, &["CritChanceLucky"]) {
+                if env.mode_effective && off.flag_q(cfg, &["CritChanceLucky"]) {
                     crit_chance = (1.0 - (1.0 - crit_chance / 100.0).powi(2)) * 100.0;
                 }
                 off.o[p].set("PreBifurcateCritChance", crit_chance);
-                if env.mode_effective && off.flag_q(&cfg, &["BifurcateCrit"]) {
+                if env.mode_effective && off.flag_q(cfg, &["BifurcateCrit"]) {
                     crit_chance = (1.0 - (1.0 - crit_chance / 100.0).powi(2)) * 100.0;
                 }
-                if env.mode_effective && off.flag_q(&cfg, &["InevitableCriticalHits"]) && crit_chance > 0.0 {
+                if env.mode_effective && off.flag_q(cfg, &["InevitableCriticalHits"]) && crit_chance > 0.0 {
                     inevitable_crits = true;
                     let cc = crit_chance / 100.0;
                     let nc = 1.0 - cc;
                     let mut bonus_mult = cc + 0.7 * nc * cc + 0.4 * nc * nc * cc + 0.1 * nc * nc * nc * cc;
-                    if off.flag_q(&cfg, &["BifurcateCrit"]) {
+                    if off.flag_q(cfg, &["BifurcateCrit"]) {
                         let pre = off.o[p].num("PreBifurcateCritChance");
                         bonus_mult = bonus_mult * 2.0 * pre / crit_chance;
                         off.o[p].set("CritBifurcates", pre * pre / crit_chance);
@@ -339,18 +352,18 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         }
         off.o[p].set("CritChance", crit_chance);
         if off.o[p].get("CritEffect").is_none() {
-            let multiplier = if off.flag_q(&cfg, &["NoCritMultiplier"]) {
+            let multiplier = if off.flag_q(cfg, &["NoCritMultiplier"]) {
                 1.0
             } else {
-                let mut extra = off.sum(ModKind::Base, &cfg, &["CritMultiplier"]) / 100.0;
-                let extra_inc = 1.0 + off.sum(ModKind::Inc, &cfg, &["CritMultiplier"]) / 100.0;
+                let mut extra = off.sum(ModKind::Base, cfg, &["CritMultiplier"]) / 100.0;
+                let extra_inc = 1.0 + off.sum(ModKind::Inc, cfg, &["CritMultiplier"]) / 100.0;
                 let extra_more = off.more_quirk(&["CritMultiplier"]);
                 extra = extra * extra_inc * extra_more;
                 if let Some(o) = off.override_q(&scfg, &["CritMultiplier"]) {
                     extra = o / 100.0;
                 }
                 off.o[p].set("PreEffectiveCritMultiplier", 1.0 + extra);
-                if env.mode_effective && !inevitable_crits && off.flag_q(&cfg, &["BifurcateCrit"]) {
+                if env.mode_effective && !inevitable_crits && off.flag_q(cfg, &["BifurcateCrit"]) {
                     let pre = off.o[p].num("PreBifurcateCritChance");
                     let bifurcate_multi_chance = (pre * pre) / 100.0;
                     let cond = if crit_chance > 0.0 { bifurcate_multi_chance / crit_chance } else { 0.0 };
@@ -369,20 +382,20 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             off.o[p].set("CritMultiplier", multiplier);
             let ccp = crit_chance / 100.0;
             off.o[p].set("CritEffect", 1.0 - ccp + ccp * multiplier);
-            let bcdm = (off.sum(ModKind::Base, &cfg, &["CritMultiplier"]) - 50.0) * off.sum(ModKind::Base, &cfg, &["CritMultiplierAppliesToDegen"]) / 10000.0;
+            let bcdm = (off.sum(ModKind::Base, cfg, &["CritMultiplier"]) - 50.0) * off.sum(ModKind::Base, cfg, &["CritMultiplierAppliesToDegen"]) / 10000.0;
             off.o[p].set("BonusCritDotMultiplier", bcdm);
         }
         // Double / triple damage.
-        let tdc_crit = f64::min(off.sum(ModKind::Base, &cfg, &["TripleDamageChanceOnCrit"]), 100.0);
+        let tdc_crit = f64::min(off.sum(ModKind::Base, cfg, &["TripleDamageChanceOnCrit"]), 100.0);
         off.o[p].set("TripleDamageChanceOnCrit", tdc_crit);
         // `Sum(...) or 0 + …`: Lua precedence keeps only the skill sum.
-        let tdc = f64::min(off.sum(ModKind::Base, &cfg, &["TripleDamageChance"]), 100.0);
+        let tdc = f64::min(off.sum(ModKind::Base, cfg, &["TripleDamageChance"]), 100.0);
         off.o[p].set("TripleDamageChance", tdc);
         let tde = 2.0 * tdc / 100.0;
         off.o[p].set("TripleDamageEffect", tde);
-        let ddc_crit = f64::min(off.sum(ModKind::Base, &cfg, &["DoubleDamageChanceOnCrit"]), 100.0);
+        let ddc_crit = f64::min(off.sum(ModKind::Base, cfg, &["DoubleDamageChanceOnCrit"]), 100.0);
         off.o[p].set("DoubleDamageChanceOnCrit", ddc_crit);
-        let mut ddc = f64::min(off.sum(ModKind::Base, &cfg, &["DoubleDamageChance"]) + if env.mode_effective { off.esum(ModKind::Base, Some(&cfg), &["SelfDoubleDamageChance"]) } else { 0.0 } + ddc_crit * crit_chance / 100.0, 100.0);
+        let mut ddc = f64::min(off.sum(ModKind::Base, cfg, &["DoubleDamageChance"]) + if env.mode_effective { off.esum(ModKind::Base, Some(cfg), &["SelfDoubleDamageChance"]) } else { 0.0 } + ddc_crit * crit_chance / 100.0, 100.0);
         if tdc > 0.0 {
             ddc = f64::max(ddc - tdc * ddc / 100.0, 0.0);
         }
@@ -404,28 +417,43 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             "CullingStrikeNormalThreshold"
         };
         let threshold = off.gc(threshold_key);
-        let mut critical_cull = off.override_q(&cfg, &["CriticalCullPercent"]).unwrap_or(if off.flag_q(&cfg, &["CritCanCull"]) { threshold } else { 0.0 });
+        let mut critical_cull = off.override_q(cfg, &["CriticalCullPercent"]).unwrap_or(if off.flag_q(cfg, &["CritCanCull"]) { threshold } else { 0.0 });
         if critical_cull > 0.0 {
             critical_cull = f64::min(critical_cull, critical_cull * (1.0 - libm::pow(1.0 - crit_chance / 100.0, hit_rate)));
         }
-        let regular_cull = off.override_q(&cfg, &["CullPercent"]).unwrap_or(if off.flag_q(&cfg, &["CanCull"]) { threshold } else { 0.0 });
-        let inc_cull = 1.0 + off.sum(ModKind::Inc, &cfg, &["CullPercent"]) / 100.0;
+        let regular_cull = off.override_q(cfg, &["CullPercent"]).unwrap_or(if off.flag_q(cfg, &["CanCull"]) { threshold } else { 0.0 });
+        let inc_cull = 1.0 + off.sum(ModKind::Inc, cfg, &["CullPercent"]) / 100.0;
         let cull = f64::max(critical_cull, regular_cull) * inc_cull;
         off.o[0].set("CullPercent", cull);
         off.o[0].set("CullMultiplier", 100.0 / (100.0 - cull));
         let lrp = off.esum(ModKind::Base, None, &["LifeReservationPercent"]);
         off.o[0].set("ReservationDpsMultiplier", 100.0 / (100.0 - lrp));
         // Gain table.
-        let only_cold = off.flag_q(&scfg, &["DamageGainIsOnlyCold"]);
-        for f in 0..5 {
-            off.gain[f] = [0.0; 5];
-            for t in 0..5 {
-                let global = f64::max(off.sum(ModKind::Base, &scfg, DMG_GAIN_NAMES[f][t]), 0.0);
-                let skill = f64::max(off.sum(ModKind::Base, &scfg, DMG_SKILL_GAIN_NAMES[f][t]), 0.0);
-                if only_cold && t != 2 {
-                    off.gain[f][2] += (global + skill) / 100.0;
-                } else {
-                    off.gain[f][t] += (global + skill) / 100.0;
+        static DMG_GAIN_GROUP: OnceLock<StatGroup> = OnceLock::new();
+        let dmg_gain_group = DMG_GAIN_GROUP.get_or_init(|| {
+            StatGroup::from_names(
+                DMG_GAIN_NAMES
+                    .iter()
+                    .flat_map(|r| r.iter().flat_map(|s| s.iter().copied()))
+                    .chain(DMG_SKILL_GAIN_NAMES.iter().flat_map(|r| r.iter().flat_map(|s| s.iter().copied()))),
+            )
+        });
+        if !ReadTrace::is_recording() && !off.skill.skill_mod_db.has_any_in_group(dmg_gain_group) {
+            off.gain = [[0.0; 5]; 5];
+        } else {
+            let only_cold = off.flag_q(&scfg, &["DamageGainIsOnlyCold"]);
+            bind_q!(sq = &scfg, Off::actors(env));
+            let sdb = &off.skill.skill_mod_db;
+            for f in 0..5 {
+                off.gain[f] = [0.0; 5];
+                for t in 0..5 {
+                    let global = f64::max(sdb.sum(ModKind::Base, &sq, DMG_GAIN_NAMES[f][t]), 0.0);
+                    let skill = f64::max(sdb.sum(ModKind::Base, &sq, DMG_SKILL_GAIN_NAMES[f][t]), 0.0);
+                    if only_cold && t != 2 {
+                        off.gain[f][2] += (global + skill) / 100.0;
+                    } else {
+                        off.gain[f][t] += (global + skill) / 100.0;
+                    }
                 }
             }
         }
@@ -433,9 +461,9 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         let base_mult = off.skill.level_row.as_ref().and_then(|r| r.get("baseMultiplier")).or(off.sd("baseMultiplier")).unwrap_or(1.0);
         for ti in 0..5 {
             let (tmin, tmax) = (DMG_MIN[ti], DMG_MAX[ti]);
-            let added_min = off.sum(ModKind::Base, &cfg, &[tmin]) + off.esum(ModKind::Base, Some(&cfg), &[DMG_SELF_MIN[ti]]);
-            let added_max = off.sum(ModKind::Base, &cfg, &[tmax]) + off.esum(ModKind::Base, Some(&cfg), &[DMG_SELF_MAX[ti]]);
-            let added_mult = off.calc_mod(&cfg, DMG_ADDED_NAMES[ti]);
+            let added_min = off.sum(ModKind::Base, cfg, &[tmin]) + off.esum(ModKind::Base, Some(cfg), &[DMG_SELF_MIN[ti]]);
+            let added_max = off.sum(ModKind::Base, cfg, &[tmax]) + off.esum(ModKind::Base, Some(cfg), &[DMG_SELF_MAX[ti]]);
+            let added_mult = off.calc_mod(cfg, DMG_ADDED_NAMES[ti]);
             let g = |k: &str| source.get(k).copied().unwrap_or(0.0);
             let bmin = (g(tmin) + g(DMG_BONUS_MIN[ti]) + added_min * added_mult) * base_mult;
             let bmax = (g(tmax) + g(DMG_BONUS_MAX[ti]) + added_max * added_mult) * base_mult;
@@ -461,7 +489,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
             for (ti, t) in DMG_TYPES.iter().enumerate() {
                 let (mut dmin, mut dmax, mut davg) = (0.0, 0.0, 0.0);
                 if hit_flag && off.can_deal[ti] {
-                    let (a, b) = calc_damage(off, &cfg, p, ti);
+                    let (a, b) = calc_damage(off, cfg, p, ti);
                     dmin = a;
                     dmax = b;
                     let mut all = off.o[p].num("ScaledDamageEffect")
@@ -475,20 +503,22 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     }
                     dmin *= all;
                     dmax *= all;
-                    let lucky = if off.flag_q(&scfg, &["LuckyHits"])
-                        || (pass_n == 2 && *t == "Lightning" && off.flag_q(&scfg, &["LightningNoCritLucky"]))
-                        || (pass_n == 1 && off.flag_q(&scfg, &["CritLucky"]))
-                        || (is_elemental(t) && off.flag_q(&scfg, &["ElementalLuckHits"]))
-                    {
-                        1.0
-                    } else {
-                        let base = f64::min(off.sum(ModKind::Base, &scfg, DMG_LUCKY_NAMES[ti]), 100.0) / 100.0;
-                        // Phase 11: lucky spell crit damage (mechanics::poe2_stats).
-                        if pass_n == 1 { f64::min(base + crate::mechanics::poe2_stats::lucky_spell_crit_chance(off, &scfg), 1.0) } else { base }
-                    };
-                    let not_lucky = dmin / 2.0 + dmax / 2.0;
-                    let lucky_avg = dmin / 3.0 + 2.0 * dmax / 3.0;
-                    davg = not_lucky * (1.0 - lucky) + lucky_avg * lucky;
+                    if dmin != 0.0 || dmax != 0.0 {
+                        let lucky = if off.flag_q(&scfg, &["LuckyHits"])
+                            || (pass_n == 2 && *t == "Lightning" && off.flag_q(&scfg, &["LightningNoCritLucky"]))
+                            || (pass_n == 1 && off.flag_q(&scfg, &["CritLucky"]))
+                            || (is_elemental(t) && off.flag_q(&scfg, &["ElementalLuckHits"]))
+                        {
+                            1.0
+                        } else {
+                            let base = f64::min(off.sum(ModKind::Base, &scfg, DMG_LUCKY_NAMES[ti]), 100.0) / 100.0;
+                            // Phase 11: lucky spell crit damage (mechanics::poe2_stats).
+                            if pass_n == 1 { f64::min(base + crate::mechanics::poe2_stats::lucky_spell_crit_chance(off, &scfg), 1.0) } else { base }
+                        };
+                        let not_lucky = dmin / 2.0 + dmax / 2.0;
+                        let lucky_avg = dmin / 3.0 + 2.0 * dmax / 3.0;
+                        davg = not_lucky * (1.0 - lucky) + lucky_avg * lucky;
+                    }
                     let cc = off.o[p].num("CritChance");
                     if pass_n == 1 {
                         let v = off.o[p].num(DMG_STORED_COMBINED_AVG[ti]) + davg * (cc / 100.0);
@@ -504,7 +534,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                         off.o[p].set(DMG_STORED_HIT_MAX[ti], dmax);
                     }
                     if (dmin != 0.0 || dmax != 0.0) && env.mode_effective {
-                        let eff = mitigation(off, &cfg, t, davg);
+                        let eff = mitigation(off, cfg, t, davg);
                         dmin *= eff;
                         dmax *= eff;
                         davg *= eff;
@@ -529,7 +559,6 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         if !is_attack {
             off.skill.cfg.skill_cond.insert("CriticalStrike".into(), false);
         }
-        off.passes[pi].cfg = cfg.clone();
         off.o[p].set("TotalMin", hit_min);
         off.o[p].set("TotalMax", hit_max);
         let _ = crit_min + crit_max;
@@ -546,11 +575,13 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         if !off.flag_nil(&["IsHighestDamageTypeOVERRIDE"]) {
             off.new_mod(Mod::flag(DMG_COND_IS_HIGHEST[highest]), "Config");
         }
-        // Gain on hit / leech outputs are not part of the parity surface; enemy regeneration rate
-        // (CalcOffence.lua:4558-4561).
-        off.o[p].set("EnemyLifeRegen", off.esum(ModKind::Inc, Some(&cfg), &["LifeRegen"]));
-        off.o[p].set("EnemyManaRegen", off.esum(ModKind::Inc, Some(&cfg), &["ManaRegen"]));
-        off.o[p].set("EnemyEnergyShieldRegen", off.esum(ModKind::Inc, Some(&cfg), &["EnergyShieldRegen"]));
+        if !off.skip_display {
+            // Gain on hit / leech outputs are not part of the parity surface; enemy regeneration rate
+            // (CalcOffence.lua:4558-4561).
+            off.o[p].set("EnemyLifeRegen", off.esum(ModKind::Inc, Some(cfg), &["LifeRegen"]));
+            off.o[p].set("EnemyManaRegen", off.esum(ModKind::Inc, Some(cfg), &["ManaRegen"]));
+            off.o[p].set("EnemyEnergyShieldRegen", off.esum(ModKind::Inc, Some(cfg), &["EnergyShieldRegen"]));
+        }
         let cc = off.o[p].num("CritChance");
         let avg_hit = hit_avg * (1.0 - cc / 100.0) + crit_avg * cc / 100.0;
         off.o[p].set("AverageHit", avg_hit);
@@ -568,6 +599,7 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         let total = avg_dmg * speed_g * off.o[p].num("DpsMultiplier") * off.quantity;
         off.o[p].set("TotalDPS", total);
     }
+    off.passes = passes;
     if is_attack {
         for (s, m) in [
             ("PreEffectiveCritChance", "AVERAGE"),
