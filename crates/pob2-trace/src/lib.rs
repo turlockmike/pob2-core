@@ -26,8 +26,9 @@ pub const SKIP_DIRS: &[&str] = &[
     ".git",
 ];
 
-/// Repo-relative directories never scanned (`ui/dist/` is a build copy of `ui/src/`).
-pub const SKIP_PATHS: &[&str] = &["ui/dist"];
+/// Repo-relative directories never scanned (`ui/dist/` is a build copy of `ui/src/`;
+/// `apps/pob-redux/` is the opt-in Tauri/Svelte desktop UI).
+pub const SKIP_PATHS: &[&str] = &["ui/dist", "apps/pob-redux"];
 
 /// Source language of a scanned function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

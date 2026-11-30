@@ -1,0 +1,842 @@
+@font-face {
+  font-family: "Fontin SmallCaps";
+  src: url("./lib/assets/fontin-smallcaps.ttf") format("truetype");
+  font-display: block;
+}
+
+/* Design tokens: monochrome, hairline. Accents are semantic only.
+   Dark is the base; `.scope-dark` pins an element (the tree canvas, which
+   draws PoB's dark art) to it in either theme.
+
+   Every colour is authored in oklch(L C H): L is perceived lightness, so the
+   ramps step evenly and a hue can be moved without changing how heavy it
+   looks. Each theme owns a hue family rather than inverting another's —
+   dark is cool violet-grey (286), light is warm paper and warm ink (78-88),
+   wraeclast is brown and parchment (62-74). Ground and line steps are a
+   lightness ladder at one hue; ink clears 4.5:1 on dark grounds and 7:1 on
+   paper, with ramp-4 left below it because it marks disabled text. The warm
+   accents (unique, currency, spirit, rare, lightning) are spread across hue
+   so they stay apart on paper, where contrast pins them to one lightness. */
+:root,
+.scope-dark {
+  color-scheme: dark;
+
+  --bg-0: oklch(15.0% 0.002 286);
+  --bg-1: oklch(17.4% 0.004 286);
+  --bg-2: oklch(19.7% 0.006 286);
+  --bg-3: oklch(22.4% 0.008 286);
+  --bg-hover: oklch(24.6% 0.009 286);
+  --bg-active: oklch(27.1% 0.011 286);
+
+  --line-0: oklch(22.9% 0.010 286);
+  --line-1: oklch(27.5% 0.011 286);
+  --line-2: oklch(33.2% 0.014 286);
+
+  --fg-0: oklch(96.2% 0.003 286);
+  /* The contrast control lifts fg-1..4 from the ramp toward fg-0, so the ramp
+     holds the unlifted end and fg-1..4 are whatever the control resolved to. */
+  --ramp-1: oklch(78.8% 0.011 286);
+  --ramp-2: oklch(63.7% 0.015 286);
+  --ramp-3: oklch(58.5% 0.014 286);
+  --ramp-4: oklch(46.0% 0.013 286);
+  --fg-1: var(--ramp-1);
+  --fg-2: var(--ramp-2);
+  --fg-3: var(--ramp-3);
+  --fg-4: var(--ramp-4);
+
+  --focus: oklch(71.6% 0.147 270);
+  --brand: oklch(62% 0.2 264);
+  --ok: oklch(78.4% 0.145 152);
+  --warn: oklch(79.0% 0.130 79);
+  --bad: oklch(68.8% 0.166 22);
+
+  /* Path of Exile semantics, tuned for a dark neutral ground */
+  --c-life: oklch(67.1% 0.185 24);
+  --c-mana: oklch(70.5% 0.154 264);
+  --c-es: oklch(80.0% 0.106 211);
+  --c-fire: oklch(73.0% 0.173 42);
+  --c-cold: oklch(77.2% 0.129 240);
+  --c-lightning: oklch(89.4% 0.156 106);
+  --c-chaos: oklch(71.7% 0.194 308);
+  --c-physical: oklch(83.9% 0.047 83);
+  --c-unique: oklch(68.8% 0.133 58);
+  --c-rare: oklch(82.0% 0.137 95);
+  --c-magic: oklch(68.5% 0.167 276);
+  --c-normal: oklch(88.1% 0.007 286);
+  --c-gem: oklch(79.4% 0.132 173);
+  --c-spirit: oklch(86.4% 0.117 84);
+  --c-currency: oklch(74.1% 0.117 72);
+  --c-author: oklch(79.0% 0.110 350);
+  --c-class: oklch(78.0% 0.100 250);
+  --c-thread-l: 74%;
+  --c-thread-c: 0.110;
+
+  --accent: var(--fg-0);
+  --accent-fg: var(--bg-0);
+  --glow: transparent;
+  --primary-hover: #ffffff;
+  --fade-off: 0.55;
+  --sel-mix: 38%;
+  --pob-mix: 100%;
+  --backdrop: rgb(0 0 0 / 0.55);
+  --shadow-pop: 0 8px 30px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-tooltip: 0 20px 70px rgba(0, 0, 0, 0.9), 0 6px 24px rgba(0, 0, 0, 0.75);
+}
+
+/* Light: warm paper, warm ink. Chrome sits a step darker than the work area.
+   Paper carries no neon, so the game colours drop to roughly half the
+   lightness they have on dark and give up most of their chroma. */
+:root[data-theme="light"],
+.scope-light {
+  color-scheme: light;
+
+  --bg-0: oklch(98.5% 0.004 88);
+  --bg-1: oklch(95.8% 0.007 88);
+  --bg-2: oklch(93.1% 0.010 88);
+  --bg-3: oklch(90.4% 0.013 88);
+  --bg-hover: oklch(91.0% 0.011 88);
+  --bg-active: oklch(87.3% 0.014 88);
+
+  --line-0: oklch(90.8% 0.012 85);
+  --line-1: oklch(86.2% 0.015 85);
+  --line-2: oklch(79.7% 0.018 85);
+
+  --fg-0: oklch(22.0% 0.010 78);
+  --ramp-1: oklch(37.1% 0.013 78);
+  --ramp-2: oklch(42.3% 0.013 78);
+  --ramp-3: oklch(45.8% 0.013 78);
+  --ramp-4: oklch(57.4% 0.018 78);
+
+  --focus: oklch(47.0% 0.221 266);
+  --brand: oklch(52% 0.22 265);
+  --ok: oklch(44.5% 0.108 150);
+  --warn: oklch(45.8% 0.098 65);
+  --bad: oklch(47.4% 0.172 27);
+
+  --c-life: oklch(47.4% 0.172 27);
+  --c-mana: oklch(46.5% 0.169 264);
+  --c-es: oklch(44.5% 0.078 215);
+  --c-fire: oklch(46.6% 0.149 38);
+  --c-cold: oklch(45.5% 0.126 250);
+  --c-lightning: oklch(44.0% 0.092 103);
+  --c-chaos: oklch(47.7% 0.200 305);
+  --c-physical: oklch(44.0% 0.038 80);
+  --c-unique: oklch(46.0% 0.103 55);
+  --c-rare: oklch(45.5% 0.092 92);
+  --c-magic: oklch(47.5% 0.222 272);
+  --c-normal: oklch(37.1% 0.014 78);
+  --c-gem: oklch(44.0% 0.080 176);
+  --c-spirit: oklch(45.0% 0.088 80);
+  --c-currency: oklch(45.5% 0.087 68);
+  --c-author: oklch(44.0% 0.075 195);
+  --c-class: oklch(45.0% 0.150 262);
+  --c-thread-l: 47%;
+  --c-thread-c: 0.130;
+
+  --accent: var(--fg-0);
+  --accent-fg: var(--bg-0);
+  --primary-hover: #000000;
+  /* Paper washes text out faster than near-black does, so the same recessed
+     look costs a faded control more of its ink here. */
+  --fade-off: 0.7;
+  --sel-mix: 24%;
+  /* PoB emits raw hex for mod text; on paper it needs deepening to stay legible. */
+  --pob-mix: 38%;
+  --backdrop: rgb(40 40 50 / 0.35);
+  --shadow-pop: 0 8px 30px rgba(30, 30, 40, 0.16);
+  --shadow-modal: 0 12px 40px rgba(30, 30, 40, 0.2);
+  --shadow-tooltip: var(--shadow-modal);
+}
+
+/* Wraeclast: candlelit parchment over brown, with Path of Exile's red as the
+   one true accent. Its ink is warm like the light theme's but far lighter, so
+   the two never read as the same palette. */
+:root[data-theme="wraeclast"],
+.scope-wraeclast {
+  color-scheme: dark;
+
+  --bg-0: oklch(34.0% 0.014 255);
+  --bg-1: oklch(36.2% 0.015 255);
+  --bg-2: oklch(38.5% 0.016 255);
+  --bg-3: oklch(40.8% 0.017 255);
+  --bg-hover: oklch(43.0% 0.018 255);
+  --bg-active: oklch(46.0% 0.019 255);
+
+  --line-0: oklch(42.0% 0.016 250);
+  --line-1: oklch(47.0% 0.019 250);
+  --line-2: oklch(54.0% 0.022 250);
+
+  --fg-0: oklch(97.5% 0.024 85);
+  --ramp-1: oklch(92.5% 0.030 85);
+  --ramp-2: oklch(86.0% 0.025 85);
+  --ramp-3: oklch(83.0% 0.022 85);
+  --ramp-4: oklch(68.0% 0.018 85);
+
+  --focus: oklch(74.1% 0.108 269);
+  --brand: oklch(66% 0.18 264);
+  --ok: oklch(79.4% 0.130 153);
+  --warn: oklch(80.9% 0.123 81);
+  --bad: oklch(77.5% 0.150 23);
+
+  --c-life: oklch(75.5% 0.143 22);
+  --c-mana: oklch(75.0% 0.128 265);
+  --c-es: oklch(81.3% 0.097 211);
+  --c-fire: oklch(75.3% 0.155 42);
+  --c-cold: oklch(78.9% 0.120 240);
+  --c-lightning: oklch(89.4% 0.156 106);
+  --c-chaos: oklch(75.6% 0.168 310);
+  --c-physical: oklch(84.8% 0.047 83);
+  --c-unique: oklch(74.7% 0.125 58);
+  --c-rare: oklch(82.0% 0.137 95);
+  --c-magic: oklch(74.5% 0.131 277);
+  --c-normal: oklch(88.0% 0.022 77);
+  --c-gem: oklch(80.3% 0.127 174);
+  --c-spirit: oklch(86.4% 0.117 84);
+  --c-currency: oklch(76.6% 0.114 72);
+  --c-author: oklch(81.0% 0.100 350);
+  --c-class: oklch(80.0% 0.090 250);
+  --c-thread-l: 78%;
+  --c-thread-c: 0.095;
+
+  --accent: oklch(80.0% 0.120 82);
+  --accent-fg: oklch(20.0% 0.020 82);
+  --primary-hover: oklch(85.0% 0.120 82);
+  --fade-off: 0.55;
+  --sel-mix: 42%;
+  --pob-mix: 100%;
+  --backdrop: rgb(12 14 20 / 0.45);
+  --shadow-pop: 0 8px 30px rgba(12, 14, 20, 0.45);
+  --shadow-modal: 0 12px 40px rgba(12, 14, 20, 0.4);
+  --shadow-tooltip: 0 16px 56px rgba(12, 14, 20, 0.65), 0 4px 18px rgba(12, 14, 20, 0.5);
+}
+
+/* Abyss: lightless green-black with the chasm's acid yellow-green as the accent. */
+:root[data-theme="abyss"],
+.scope-abyss {
+  color-scheme: dark;
+
+  --bg-0: oklch(14.4% 0.012 122);
+  --bg-1: oklch(16.9% 0.015 122);
+  --bg-2: oklch(19.4% 0.018 122);
+  --bg-3: oklch(22.2% 0.022 122);
+  --bg-hover: oklch(24.8% 0.026 122);
+  --bg-active: oklch(28.2% 0.032 122);
+
+  --line-0: oklch(22.6% 0.014 122);
+  --line-1: oklch(27.4% 0.019 122);
+  --line-2: oklch(33.6% 0.026 122);
+
+  --fg-0: oklch(95.6% 0.014 112);
+  --ramp-1: oklch(79.0% 0.020 115);
+  --ramp-2: oklch(65.5% 0.024 118);
+  --ramp-3: oklch(60.0% 0.024 118);
+  --ramp-4: oklch(46.5% 0.020 120);
+
+  --focus: oklch(84.0% 0.180 113);
+  --brand: oklch(70.0% 0.150 125);
+
+  --accent: oklch(86.5% 0.195 112);
+  --accent-fg: oklch(18.0% 0.040 122);
+  --primary-hover: oklch(91.0% 0.190 112);
+  --fade-off: 0.55;
+  --sel-mix: 30%;
+  --pob-mix: 100%;
+  --backdrop: rgb(3 5 1 / 0.6);
+  --shadow-pop: 0 8px 30px rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --shadow-tooltip: 0 20px 70px rgba(0, 0, 0, 0.9), 0 6px 24px rgba(0, 0, 0, 0.75);
+  --glow: color-mix(in oklab, var(--accent) 16%, transparent);
+}
+
+/* Breach: violet dark with the hand's magenta glow as the accent. */
+:root[data-theme="breach"],
+.scope-breach {
+  color-scheme: dark;
+
+  --bg-0: oklch(14.6% 0.014 302);
+  --bg-1: oklch(17.2% 0.019 302);
+  --bg-2: oklch(19.8% 0.024 302);
+  --bg-3: oklch(22.8% 0.029 302);
+  --bg-hover: oklch(25.6% 0.034 302);
+  --bg-active: oklch(29.0% 0.041 302);
+
+  --line-0: oklch(23.6% 0.025 302);
+  --line-1: oklch(28.8% 0.032 302);
+  --line-2: oklch(35.4% 0.042 302);
+
+  --fg-0: oklch(96.2% 0.014 312);
+  --ramp-1: oklch(80.6% 0.032 308);
+  --ramp-2: oklch(66.8% 0.042 304);
+  --ramp-3: oklch(61.0% 0.042 304);
+  --ramp-4: oklch(47.5% 0.036 302);
+
+  --focus: oklch(68.0% 0.220 304);
+  --brand: oklch(56.0% 0.250 300);
+
+  --accent: oklch(73.5% 0.200 322);
+  --accent-fg: oklch(16.0% 0.030 302);
+  --primary-hover: oklch(79.0% 0.180 322);
+  --fade-off: 0.55;
+  --sel-mix: 36%;
+  --pob-mix: 100%;
+  --backdrop: rgb(8 2 14 / 0.55);
+  --shadow-pop: 0 8px 30px rgba(6, 0, 12, 0.6);
+  --shadow-modal: 0 12px 40px rgba(6, 0, 12, 0.55);
+  --shadow-tooltip: 0 20px 70px rgba(6, 0, 12, 0.9), 0 6px 24px rgba(6, 0, 12, 0.75);
+  --glow: color-mix(in oklab, var(--accent) 20%, transparent);
+}
+
+/* Ritual: oxblood dark, bone-white ink and blood red for the accent. */
+:root[data-theme="ritual"],
+.scope-ritual {
+  color-scheme: dark;
+
+  --bg-0: oklch(13.8% 0.016 20);
+  --bg-1: oklch(16.4% 0.021 20);
+  --bg-2: oklch(19.0% 0.026 20);
+  --bg-3: oklch(21.9% 0.031 20);
+  --bg-hover: oklch(24.6% 0.036 20);
+  --bg-active: oklch(28.0% 0.043 20);
+
+  --line-0: oklch(22.8% 0.028 20);
+  --line-1: oklch(27.8% 0.036 20);
+  --line-2: oklch(34.4% 0.046 20);
+
+  --fg-0: oklch(94.8% 0.020 70);
+  --ramp-1: oklch(80.2% 0.026 62);
+  --ramp-2: oklch(66.6% 0.030 50);
+  --ramp-3: oklch(60.8% 0.030 45);
+  --ramp-4: oklch(47.6% 0.028 35);
+
+  --focus: oklch(70.0% 0.160 32);
+  --brand: oklch(58.0% 0.200 25);
+
+  --accent: oklch(52.0% 0.195 25);
+  --accent-fg: oklch(96.5% 0.018 70);
+  --primary-hover: oklch(56.5% 0.205 25);
+  --fade-off: 0.55;
+  --sel-mix: 36%;
+  --pob-mix: 100%;
+  --backdrop: rgb(12 2 2 / 0.6);
+  --shadow-pop: 0 8px 30px rgba(10, 0, 0, 0.6);
+  --shadow-modal: 0 12px 40px rgba(10, 0, 0, 0.55);
+  --shadow-tooltip: 0 20px 70px rgba(10, 0, 0, 0.9), 0 6px 24px rgba(10, 0, 0, 0.75);
+  --glow: color-mix(in oklab, var(--accent) 20%, transparent);
+}
+
+/* Delirium: cool silver light with slate ink; game colours follow the light theme's. */
+:root[data-theme="delirium"],
+.scope-delirium {
+  color-scheme: light;
+
+  --bg-0: oklch(97.4% 0.005 235);
+  --bg-1: oklch(94.8% 0.008 235);
+  --bg-2: oklch(92.2% 0.011 235);
+  --bg-3: oklch(89.4% 0.014 235);
+  --bg-hover: oklch(90.4% 0.013 235);
+  --bg-active: oklch(86.4% 0.018 235);
+
+  --line-0: oklch(89.6% 0.013 235);
+  --line-1: oklch(84.6% 0.017 235);
+  --line-2: oklch(77.6% 0.023 235);
+
+  --fg-0: oklch(22.5% 0.024 248);
+  --ramp-1: oklch(36.8% 0.026 246);
+  --ramp-2: oklch(42.0% 0.026 244);
+  --ramp-3: oklch(45.6% 0.024 242);
+  --ramp-4: oklch(57.4% 0.024 240);
+
+  --focus: oklch(52.0% 0.150 240);
+  --brand: oklch(52.0% 0.140 235);
+  --ok: oklch(44.5% 0.108 150);
+  --warn: oklch(45.8% 0.098 65);
+  --bad: oklch(47.4% 0.172 27);
+
+  --c-life: oklch(47.4% 0.172 27);
+  --c-mana: oklch(46.5% 0.169 264);
+  --c-es: oklch(44.5% 0.078 215);
+  --c-fire: oklch(46.6% 0.149 38);
+  --c-cold: oklch(45.5% 0.126 250);
+  --c-lightning: oklch(44.0% 0.092 103);
+  --c-chaos: oklch(47.7% 0.200 305);
+  --c-physical: oklch(44.0% 0.038 80);
+  --c-unique: oklch(46.0% 0.103 55);
+  --c-rare: oklch(45.5% 0.092 92);
+  --c-magic: oklch(47.5% 0.222 272);
+  --c-normal: oklch(36.8% 0.026 246);
+  --c-gem: oklch(44.0% 0.080 176);
+  --c-spirit: oklch(45.0% 0.088 80);
+  --c-currency: oklch(45.5% 0.087 68);
+  --c-author: oklch(44.0% 0.075 195);
+  --c-class: oklch(45.0% 0.150 262);
+  --c-thread-l: 47%;
+  --c-thread-c: 0.130;
+
+  --accent: oklch(50.0% 0.125 232);
+  --accent-fg: oklch(98.6% 0.004 235);
+  --primary-hover: oklch(44.0% 0.130 232);
+  --fade-off: 0.7;
+  --sel-mix: 22%;
+  --pob-mix: 38%;
+  --backdrop: rgb(30 40 56 / 0.3);
+  --shadow-pop: 0 8px 30px rgba(30, 40, 56, 0.16);
+  --shadow-modal: 0 12px 40px rgba(30, 40, 56, 0.2);
+  --shadow-tooltip: var(--shadow-modal);
+  --glow: color-mix(in oklab, var(--accent) 14%, transparent);
+}
+
+:root {
+  /* Yu Gothic UI draws shared glyphs such as 直, 骨, 次 in Japanese forms, so each CJK language gets its own chain below. */
+  --font-cjk: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Leelawadee UI", "Noto Sans Thai", "Thonburi", sans-serif;
+  --font-ui: "Geist Variable", ui-sans-serif, system-ui, "Segoe UI", var(--font-cjk), sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, var(--font-cjk), monospace;
+
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+
+  --r-1: 3px;
+  --r-2: 5px;
+
+  --titlebar-h: 38px;
+  --statusbar-h: 24px;
+  --sidebar-w: 300px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-0);
+  color: var(--fg-0);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "ss01", "cv11";
+  overflow: hidden;
+  user-select: none;
+}
+
+#app {
+  height: 100%;
+}
+
+html:lang(ja) {
+  --font-cjk: "Yu Gothic UI", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Malgun Gothic", sans-serif;
+}
+
+html:lang(ko) {
+  --font-cjk: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Yu Gothic UI", sans-serif;
+}
+
+html:lang(zh-TW),
+html:lang(zh-HK),
+html:lang(zh-MO) {
+  --font-cjk: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Hiragino Sans TC", "Noto Sans TC", "Source Han Sans TC", "Noto Sans CJK TC", sans-serif;
+}
+
+/* CJK glyphs fill the em box, so they need more leading than Latin at the same size. */
+html:lang(zh) body,
+html:lang(ja) body,
+html:lang(ko) body {
+  line-height: 1.5;
+}
+
+html:lang(zh) .label,
+html:lang(ja) .label,
+html:lang(ko) .label {
+  letter-spacing: 0.02em;
+}
+
+/* CJK has no spaces to break on, so a long label would widen a fixed column instead of wrapping. */
+html:lang(zh) .label,
+html:lang(zh) .dim,
+html:lang(ja) .label,
+html:lang(ja) .dim,
+html:lang(ko) .label,
+html:lang(ko) .dim {
+  overflow-wrap: break-word;
+}
+
+::selection {
+  background: rgba(127, 157, 255, 0.28);
+}
+
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
+/* --scroll-more and --scroll-fade-bg come from the scrollHint attachment in src/lib/scroll-hint.ts. */
+.scroll-hint::after {
+  content: "";
+  position: sticky;
+  /* Sticky stops at the scroller's padding edge; the negative inset reaches the real bottom edge. */
+  bottom: calc(-1 * var(--scroll-pad, 0px));
+  display: block;
+  grid-column: 1 / -1;
+  flex: none;
+  height: 40px;
+  margin-top: -40px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--scroll-fade-bg, var(--bg-0)) 85%);
+  opacity: var(--scroll-more, 0);
+  transition: opacity 150ms;
+}
+
+/* Base controls */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* Anything actually clickable gets the hand, set once here rather than per
+   component. Modal backdrops are plain divs, so they keep the default arrow. */
+button,
+select,
+summary,
+[role="button"],
+[role="tab"],
+input[type="checkbox"],
+input[type="radio"] {
+  cursor: var(--cursor-pointer, pointer);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+button:disabled,
+select:disabled,
+input:disabled,
+[aria-disabled="true"] {
+  cursor: var(--cursor-arrow, default);
+}
+/* Separate rule on purpose: one unsupported selector invalidates a whole
+   comma-separated list, and `:has` must not be able to take the block above
+   down with it on an older webview. */
+label:has(input[type="checkbox"]),
+label:has(input[type="radio"]) {
+  cursor: var(--cursor-pointer, pointer);
+}
+label:has(input:disabled) {
+  cursor: var(--cursor-arrow, default);
+}
+
+/* A Path of Exile cursor (Settings, Appearance): ui.svelte.ts sets the three --cursor-* values on the root. */
+:root.game-cursor body {
+  cursor: var(--cursor-arrow);
+}
+:root.game-cursor a[href] {
+  cursor: var(--cursor-pointer);
+}
+:root.game-cursor :active {
+  --cursor-arrow: var(--cursor-click);
+  --cursor-pointer: var(--cursor-click);
+}
+:root.game-cursor
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"], [type="file"]), textarea, [contenteditable="true"]) {
+  cursor: text;
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-1);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.01em;
+  cursor: var(--cursor-pointer, pointer);
+  white-space: nowrap;
+  transition: background 80ms linear, border-color 80ms linear, color 80ms linear;
+}
+.btn:hover {
+  background: var(--bg-hover);
+  color: var(--fg-0);
+}
+.btn:active {
+  background: var(--bg-active);
+}
+.btn:disabled {
+  opacity: var(--fade-off);
+  cursor: var(--cursor-arrow, default);
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+  font-weight: 500;
+}
+.btn.primary:hover {
+  background: var(--primary-hover);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn.on {
+  background: var(--bg-active);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--line-2));
+  color: var(--fg-0);
+}
+.btn.on:hover {
+  background: color-mix(in oklab, var(--fg-0) 8%, var(--bg-active));
+}
+.btn.sm {
+  height: 22px;
+  padding: 0 8px;
+  font-size: var(--fs-xs);
+}
+
+.input,
+.select,
+.textarea {
+  appearance: none;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  font-size: var(--fs-sm);
+  outline: none;
+  min-width: 0;
+}
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px rgba(127, 157, 255, 0.25);
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--fg-3);
+}
+.hinted {
+  position: relative;
+  display: flex;
+}
+.hinted > .input {
+  padding-right: 54px;
+}
+/* The dropdown list is drawn by the platform, which paints an unstyled option
+   on its own light ground regardless of color-scheme. Giving options an
+   explicit colour is what keeps an open select dark. */
+option,
+optgroup {
+  background-color: var(--bg-2);
+  color: var(--fg-0);
+}
+optgroup {
+  color: var(--fg-2);
+}
+/* WebView2 lets the open list be styled; WebKit keeps the platform list above. */
+@supports (appearance: base-select) {
+  select {
+    appearance: base-select !important;
+    align-items: center;
+    white-space: nowrap;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select::picker(select) {
+    appearance: base-select;
+    margin-block: 4px;
+    padding: 4px;
+    max-height: min(420px, 60vh);
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-1);
+    background: var(--bg-2);
+    color: var(--fg-1);
+    box-shadow: var(--shadow-pop);
+  }
+  select option {
+    padding: 5px 8px;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--fg-1);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  select option::checkmark {
+    display: none;
+  }
+  select option:checked {
+    background: var(--bg-active);
+    color: var(--fg-0);
+  }
+  select option:hover,
+  select option:focus-visible {
+    background: var(--bg-hover);
+    color: var(--fg-0);
+    outline: none;
+  }
+  select option:disabled {
+    opacity: var(--fade-off);
+  }
+  select optgroup {
+    padding-top: 4px;
+    background: transparent;
+    color: var(--fg-3);
+    font-size: var(--fs-xs);
+  }
+}
+
+.select {
+  padding-right: 22px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%2380808a' stroke-width='1.2'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: var(--cursor-pointer, pointer);
+}
+.textarea {
+  height: auto;
+  padding: 8px;
+  resize: none;
+  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  user-select: text;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.muted {
+  color: var(--fg-2);
+}
+.dim {
+  color: var(--fg-3);
+}
+.selectable {
+  user-select: text;
+}
+
+kbd {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  padding: 1px 4px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  color: var(--fg-2);
+  background: var(--bg-2);
+}
+
+.hr {
+  height: 1px;
+  background: var(--line-0);
+}
+
+.panel {
+  background: var(--bg-1);
+  border: 1px solid var(--line-0);
+  border-radius: var(--r-2);
+}
+/* Dialogs scroll instead of spilling out at high interface scales. */
+.panel.dialog {
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line-0);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--bg-3);
+  cursor: var(--cursor-pointer, pointer);
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--fg-3);
+  transition:
+    transform 0.12s,
+    background 0.12s;
+}
+.switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch:checked::after {
+  transform: translateX(16px);
+  background: var(--accent-fg);
+}
+.switch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.switch:disabled {
+  opacity: var(--fade-off);
+  cursor: var(--cursor-arrow, default);
+}

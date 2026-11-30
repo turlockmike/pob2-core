@@ -1,6 +1,7 @@
 //! Encyclopedia, tree-layout, pack, schema, selftest, serve, and desktop UI commands.
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -276,8 +277,143 @@ pub(super) fn serve_cmd(args: &Args, started: Instant) -> i32 {
     }
 }
 
+/// Platform executable name for the opt-in PoB Redux desktop UI (`apps/pob-redux/`).
+const REDUX_BIN_NAME: &str = if cfg!(windows) { "pob-redux.exe" } else { "pob-redux" };
+
+/// Locate a built opt-in PoB Redux desktop binary (`apps/pob-redux/`).
+///
+/// Search order:
+/// 1. `env_override` (`POB2_REDUX_BIN`, file path or directory containing `pob-redux(.exe)`).
+/// 2. Sibling next to `current_exe`.
+/// 3. Repo-relative `apps/pob-redux/target/{release,debug}/pob-redux(.exe)` from `current_exe`
+///    ancestors (`target/<profile>/pob2` or `target/<triple>/<profile>/pob2`) and `cwd`.
+// @spec CAP-13#5
+pub(super) fn find_redux_binary(
+    env_override: Option<&Path>,
+    current_exe: Option<&Path>,
+    cwd: &Path,
+) -> (Option<PathBuf>, Vec<PathBuf>) {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |p: PathBuf| {
+        if !candidates.contains(&p) {
+            candidates.push(p);
+        }
+    };
+    if let Some(ov) = env_override {
+        if ov.is_dir() {
+            push_unique(ov.join(REDUX_BIN_NAME));
+        } else {
+            push_unique(ov.to_path_buf());
+        }
+    }
+    if let Some(exe) = current_exe {
+        if let Some(exe_dir) = exe.parent() {
+            push_unique(exe_dir.join(REDUX_BIN_NAME));
+            for up in [2usize, 3] {
+                if let Some(root) = exe_dir.ancestors().nth(up) {
+                    push_unique(root.join("apps").join("pob-redux").join("target").join("release").join(REDUX_BIN_NAME));
+                    push_unique(root.join("apps").join("pob-redux").join("target").join("debug").join(REDUX_BIN_NAME));
+                }
+            }
+        }
+    }
+    push_unique(cwd.join("apps").join("pob-redux").join("target").join("release").join(REDUX_BIN_NAME));
+    push_unique(cwd.join("apps").join("pob-redux").join("target").join("debug").join(REDUX_BIN_NAME));
+
+    let found = candidates.iter().find(|p| p.is_file()).cloned();
+    (found, candidates)
+}
+
+/// Launch the opt-in PoB Redux desktop UI (`pob2 ui --redux [BUILD]`).
+// @spec CAP-13#5, CAP-13#6.6
+fn ui_redux_cmd(args: &Args, started: Instant) -> i32 {
+    if args.pos.len() > 2 {
+        return usage("ui --redux takes at most one BUILD file path");
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let build_path = match args.pos.get(1) {
+        Some(b) if b == "-" || b == "." => {
+            return bad_input("ui --redux requires a build file path on disk (not '-' or '.')");
+        }
+        Some(b) => {
+            let p = Path::new(b);
+            if !p.is_file() {
+                return bad_input(&format!("BUILD file not found: {b}"));
+            }
+            Some(if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) })
+        }
+        None => None,
+    };
+
+    let env_bin = std::env::var_os("POB2_REDUX_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let current_exe = std::env::current_exe().ok();
+    let (found, searched) = find_redux_binary(env_bin.as_deref(), current_exe.as_deref(), &cwd);
+
+    let Some(bin) = found else {
+        let e = ErrorObject::not_found(
+            "opt-in PoB Redux desktop UI binary not found; build it with `cd apps/pob-redux && bun install && bun run build && cargo build --release -p pob-redux` or set POB2_REDUX_BIN",
+        )
+        .with_data(json!({
+            "hint": "cd apps/pob-redux && bun install && bun run build && cargo build --release -p pob-redux",
+            "env": "POB2_REDUX_BIN",
+            "searched": searched.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        }));
+        return emit_result::<Value>(Err(e), args, started);
+    };
+
+    let pack_path = args
+        .pack
+        .clone()
+        .or_else(|| discovery::discover(None).chosen.map(|c| c.path));
+
+    if args.no_open {
+        let v = json!({
+            "ui": "redux",
+            "binary": bin.display().to_string(),
+            "pack": pack_path.as_ref().map(|p| p.display().to_string()),
+            "build": build_path.as_ref().map(|p| p.display().to_string()),
+            "launched": false,
+        });
+        return emit_result(Ok(v), args, started);
+    }
+
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.env("POB_REDUX_GAME", "poe2");
+    cmd.env_remove("POB_REDUX_POB_ROOT");
+    if let Some(pack) = &pack_path {
+        cmd.env("POB2_PACK", pack);
+    }
+    if let Some(build) = &build_path {
+        cmd.env("POB_REDUX_OPEN", build);
+    }
+    match cmd.spawn() {
+        Ok(child) => {
+            let v = json!({
+                "ui": "redux",
+                "binary": bin.display().to_string(),
+                "pack": pack_path.as_ref().map(|p| p.display().to_string()),
+                "build": build_path.as_ref().map(|p| p.display().to_string()),
+                "pid": child.id(),
+                "launched": true,
+            });
+            emit_result(Ok(v), args, started)
+        }
+        Err(err) => {
+            let e = ErrorObject::new(
+                ErrorCode::Internal,
+                format!("failed to launch PoB Redux binary {}: {err}", bin.display()),
+            )
+            .with_data(json!({ "binary": bin.display().to_string() }));
+            emit_result::<Value>(Err(e), args, started)
+        }
+    }
+}
+
 // @spec CAP-13#5, CAP-13#6.6
 pub(super) fn ui_cmd(args: &Args, started: Instant) -> i32 {
+    if args.redux {
+        return ui_redux_cmd(args, started);
+    }
     if !crate::assets::ui_enabled() {
         let e = ErrorObject::new(ErrorCode::Unsupported, "this pob2 binary was built without the UI (cargo feature `ui`)")
             .with_data(json!({ "feature": "ui" }));

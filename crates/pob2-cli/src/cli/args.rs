@@ -70,8 +70,8 @@ usage:
   pob2 serve [--stdio] [--socket PATH] [--http 127.0.0.1:PORT] [--allow-origin ORIGIN]...
              [--corpus DIR] [--report FILE] [--workers N]
                                                      persistent JSON-RPC server (stdio is the default)
-  pob2 ui [BUILD...] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
-                                                     Reference & Testing UI on a loopback port
+  pob2 ui [BUILD...] [--redux] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
+                                                     Reference & Testing UI on a loopback port (--redux: opt-in desktop UI)
   pob2 --selftest | --version | --help
 
 global flags:
@@ -116,6 +116,8 @@ pub struct Args {
     pub corpus: Option<PathBuf>,
     pub report: Option<PathBuf>,
     pub no_open: bool,
+    /// `ui --redux`: launch the opt-in PoB Redux desktop UI (`apps/pob-redux/`).
+    pub redux: bool,
     pub port: Option<u16>,
     /// `--config k=v` (repeatable), in order.
     pub config: Vec<(String, String)>,
@@ -235,6 +237,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         corpus: None,
         report: None,
         no_open: false,
+        redux: false,
         port: None,
         config: Vec::new(),
         preset: None,
@@ -333,6 +336,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--corpus" => a.corpus = Some(PathBuf::from(value("--corpus")?)),
             "--report" => a.report = Some(PathBuf::from(value("--report")?)),
             "--no-open" => a.no_open = true,
+            "--redux" => a.redux = true,
             "--port" => a.port = Some(value("--port")?.parse().map_err(|_| "--port needs a number 0-65535".to_owned())?),
             "--config" => {
                 let kv = value("--config")?;

@@ -1,0 +1,40 @@
+[package]
+name = "pob-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless Path of Building (PoE2) calculation engine powered by pure-Rust pob2-core (zero LuaJIT)."
+
+[lib]
+name = "pob_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pobctl"
+path = "src/bin/pobctl.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:env_logger", "dep:mimalloc"]
+
+[dependencies]
+pob2-data = { path = "../../../../crates/pob2-data" }
+pob2-model = { path = "../../../../crates/pob2-model" }
+pob2-mods = { path = "../../../../crates/pob2-mods" }
+pob2-tree = { path = "../../../../crates/pob2-tree" }
+pob2-calc = { path = "../../../../crates/pob2-calc" }
+pob2-sdk = { path = "../../../../crates/pob2-sdk" }
+pob2-encyclopedia = { path = "../../../../crates/pob2-encyclopedia" }
+pob2-cli = { path = "../../../../crates/pob2-cli", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+clap = { workspace = true, optional = true }
+env_logger = { workspace = true, optional = true }
+mimalloc = { workspace = true, optional = true }
+
+[lints]
+workspace = true

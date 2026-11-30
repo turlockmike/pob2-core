@@ -1,0 +1,432 @@
+import { m } from "$lib/paraglide/messages";
+import {
+  engine,
+  poolPresync,
+  poolTrim,
+  buildFileGame,
+  buildXmlGame,
+  EngineError,
+  appPaths,
+  type BuildInfo,
+  type ClassInfo,
+  type SavedBuildFile,
+  type Sidebar,
+  type Skills,
+  type SpecInfo,
+  type TreeClickResult,
+  type TreeState,
+  type WeaponSetMode,
+} from "$lib/engine.svelte";
+import { game } from "$lib/state/game.svelte";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { emit } from "@tauri-apps/api/event";
+import { IS_MAIN_WINDOW, WINDOW_LABEL } from "$lib/window";
+
+const AUTOSAVE_KEY = "pob-redux:autosave";
+
+/** One snapshot per game; PoE2 keeps the key from before there were two. */
+export function autosaveKey() {
+  return game.isPoe2 ? AUTOSAVE_KEY : `${AUTOSAVE_KEY}:${game.current}`;
+}
+
+type Snapshot = { xml: string; name: string; file: string | null; fileModified: number | null; unsaved: boolean };
+
+export type ViewId =
+  | "overview"
+  | "tree"
+  | "skills"
+  | "items"
+  | "calcs"
+  | "config"
+  | "realism"
+  | "combo"
+  | "notes"
+  | "party"
+  | "optimise"
+  | "compare"
+  | "import";
+
+/**
+ * The one live build. Mutations go through the engine and then re-pull the
+ * derived state (build info, sidebar, tree allocation) so every view reflects
+ * PoB's own numbers. Calls are serialised by the engine thread; issuing them
+ * concurrently from here is safe.
+ */
+class BuildStore {
+  info = $state<BuildInfo | null>(null);
+  sidebar = $state<Sidebar | null>(null);
+  tree = $state<TreeState | null>(null);
+  skills = $state<Skills | null>(null);
+  specs = $state<SpecInfo[]>([]);
+  classes = $state<ClassInfo[]>([]);
+  /** PoE1's alternate ascendancies; empty on PoE2. */
+  secondaryAscendancies = $state<{ id: number; name: string }[]>([]);
+  /** Engine metadata (PoB version, tree versions); fetched once. */
+  meta = $state<{ pobVersion: string; treeVersions: string[]; latestTreeVersion: string } | null>(null);
+  view = $state<ViewId>("overview");
+  busy = $state(0);
+  error = $state<string | null>(null);
+  /** Bumped when calc output changes; views use it to refetch their own data. */
+  rev = $state(0);
+  /** Set to ask the tree view to centre on the ascendancy ring; the view clears it. */
+  ascendancyFocus = $state(false);
+  /**
+   * Mutations the user made in the app. The assistant's own writes arrive as
+   * `mcp:changed` and pass `user: false`, so a Try experiment can tell whether
+   * rolling back would also discard something the user did by hand.
+   */
+  userEdits = $state(0);
+
+  get loaded() {
+    return this.info !== null;
+  }
+
+  async run<T>(fn: () => Promise<T>, opts: { sync?: boolean; user?: boolean } = {}): Promise<T | undefined> {
+    if (opts.user !== false) this.userEdits++;
+    this.busy++;
+    try {
+      const r = await fn();
+      if (opts.sync !== false) await this.sync();
+      return r;
+    } catch (e) {
+      this.error = e instanceof EngineError ? `${e.method}: ${e.message}` : String(e);
+      console.error(e);
+      return undefined;
+    } finally {
+      this.busy--;
+      // Every other window re-syncs; a popped-out assistant also follows the count for its Undo warning.
+      if (opts.user !== false) emit("build:edited", { from: WINDOW_LABEL }).catch(() => {});
+    }
+  }
+
+  private autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastAutosave: Snapshot | null = null;
+  private presyncTimer: ReturnType<typeof setTimeout> | undefined;
+  private trimTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Keep the worker engines on the current build so parallel scans skip their sync. */
+  private schedulePresync() {
+    clearTimeout(this.presyncTimer);
+    this.presyncTimer = setTimeout(() => {
+      if (this.busy === 0) poolPresync().catch(() => {});
+    }, 400);
+    this.scheduleTrim();
+  }
+
+  /** A scan leaves every engine full of dead calc state; collect it once things go quiet. */
+  private scheduleTrim() {
+    clearTimeout(this.trimTimer);
+    this.trimTimer = setTimeout(() => {
+      if (this.busy === 0) poolTrim().catch(() => {});
+    }, 6_000);
+  }
+
+  /**
+   * Snapshot the build XML to localStorage a few seconds after the last change.
+   * It is what the app reopens on the next start, so it has to be close to the
+   * state the user last saw rather than minutes behind it.
+   */
+  private scheduleAutosave() {
+    clearTimeout(this.autosaveTimer);
+    this.autosaveTimer = setTimeout(() => void this.autosave(), 3_000);
+  }
+
+  private blankAt: { generation: number; rev: number } | null = null;
+
+  /** Boot's blank fallback is not autosaved until it changes, so an untouched start greets the user again. */
+  markBlank(blank: boolean) {
+    this.blankAt = blank && this.info ? { generation: this.info.generation, rev: this.info.rev } : null;
+  }
+
+  private async autosave(saved?: SavedBuildFile) {
+    const info = this.info;
+    if (!info || this.busy > 0) {
+      this.scheduleAutosave();
+      return;
+    }
+    if (saved && (info.generation !== saved.generation || info.rev !== saved.rev || info.file !== saved.path)) return;
+    if (!saved && this.blankAt && info.generation === this.blankAt.generation && info.rev === this.blankAt.rev) return;
+    const key = autosaveKey();
+    try {
+      const { xml, fileModified, unsaved } = saved?.snapshot ?? await engine.saveBuildXml();
+      if (info !== this.info || key !== autosaveKey() || this.busy > 0) return;
+      const snapshot: Snapshot = { xml, name: info.name, file: info.file ?? null, fileModified, unsaved };
+      const last = this.lastAutosave;
+      if (!saved && last && (Object.keys(snapshot) as (keyof Snapshot)[]).every((k) => last[k] === snapshot[k])) return;
+      localStorage.setItem(key, JSON.stringify({ ...snapshot, at: Date.now() }));
+      this.lastAutosave = snapshot;
+      if (saved) clearTimeout(this.autosaveTimer);
+    } catch {
+      // engine busy or storage full; the next change retries
+    }
+  }
+
+  /**
+   * Reopen whatever was open when the app last ran, from the snapshot. A saved
+   * build keeps its file so Save still writes there. Returns false when there
+   * is nothing to reopen or the snapshot no longer loads.
+   */
+  async reopenLast(): Promise<boolean> {
+    let saved: Partial<Snapshot> | null = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(autosaveKey()) ?? "null");
+    } catch {}
+    if (!saved?.xml) return false;
+    try {
+      await engine.loadBuildXml(saved.xml, saved.name, saved.file ?? undefined, {
+        fileModified: saved.fileModified,
+        unsaved: saved.unsaved,
+      });
+      await this.sync();
+      return true;
+    } catch (e) {
+      console.warn("could not reopen the last build", e);
+      const reason = (e instanceof EngineError ? e.message : String(e)).split("\n")[0].replace(/^lua: runtime error: /, "");
+      this.error = m.app_reopen_failed({ build: saved.name ? `"${saved.name}"` : m.app_recover_build_fallback(), reason });
+      return false;
+    }
+  }
+
+  /** The build summary only, for the popped-out assistant: no views, no autosave. */
+  async mirror() {
+    const [info, sidebar] = await Promise.all([engine.getBuild(), engine.getSidebar()]);
+    this.info = info;
+    this.sidebar = sidebar;
+  }
+
+  /** Re-pull everything derived from the engine's current build. */
+  async sync() {
+    if (IS_MAIN_WINDOW) this.scheduleAutosave();
+    const [info, sidebar, tree, skills, specs] = await Promise.all([
+      engine.getBuild(),
+      engine.getSidebar(),
+      engine.getTreeState(),
+      engine.getSkills(),
+      engine.listSpecs(),
+    ]);
+    this.info = info;
+    this.sidebar = sidebar;
+    this.tree = tree;
+    this.skills = skills;
+    this.specs = specs.specs;
+    this.rev = info.rev;
+    if (IS_MAIN_WINDOW) this.schedulePresync();
+    if (this.classes.length === 0) {
+      const list = await engine.listClasses();
+      this.classes = list.classes;
+      this.secondaryAscendancies = list.secondaryAscendancies ?? [];
+    }
+    if (!this.meta) {
+      const v = await engine.version();
+      this.meta = { pobVersion: v.pobVersion, treeVersions: v.treeVersions, latestTreeVersion: v.latestTreeVersion };
+    }
+  }
+
+  clearError() {
+    this.error = null;
+  }
+
+  notice = $state<string | null>(null);
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  say(msg: string) {
+    this.notice = msg;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => (this.notice = null), 4_000);
+  }
+
+  private savedHooks: ((path: string) => unknown)[] = [];
+  /** Where Save As opens for a build started from a folder in the Builds tab, until its first save. */
+  private newBuildFolder: string | null = null;
+
+  /** Runs after every successful save of the build file. */
+  onSaved(fn: (path: string) => unknown) {
+    this.savedHooks.push(fn);
+  }
+
+  private async saved(result: SavedBuildFile) {
+    await this.autosave(result);
+    const { path } = result;
+    this.newBuildFolder = null;
+    this.say(m.build_saved({ path }));
+    for (const fn of this.savedHooks) void fn(path);
+  }
+
+  async save() {
+    if (!this.info) return undefined;
+    if (!this.info.file) return this.saveAs();
+    const r = await this.run(() => engine.saveBuildFile(), { user: false });
+    if (r) await this.saved(r);
+    return r;
+  }
+
+  async saveAs() {
+    if (!this.info) return undefined;
+    let picked: string | null;
+    try {
+      const root = this.info.file ? "" : (await appPaths()).builds_dir;
+      const dir = root && this.newBuildFolder ? `${root}/${this.newBuildFolder}` : root;
+      picked = await saveDialog({
+        defaultPath: this.info.file ?? `${dir}/${this.info.name}.xml`,
+        filters: [{ name: "Path of Building", extensions: ["xml"] }],
+      });
+    } catch (e) {
+      this.error = m.build_save_dialog_failed({ error: String(e) });
+      return undefined;
+    }
+    if (!picked) return undefined;
+    const path = /\.xml$/i.test(picked) ? picked : `${picked}.xml`;
+    const r = await this.run(() => engine.saveBuildFile(path), { user: false });
+    if (r) await this.saved(r);
+    return r;
+  }
+
+  /** Forget the engine's state: the engine is being replaced (game switch). */
+  reset() {
+    clearTimeout(this.autosaveTimer);
+    clearTimeout(this.presyncTimer);
+    clearTimeout(this.trimTimer);
+    this.info = null;
+    this.sidebar = null;
+    this.tree = null;
+    this.skills = null;
+    this.specs = [];
+    this.classes = [];
+    this.secondaryAscendancies = [];
+    this.meta = null;
+    this.error = null;
+    this.lastAutosave = null;
+  }
+
+  /** A build from the other game switches to it first; false if the user declined. */
+  private async ensureGameFor(sniff: () => Promise<"poe1" | "poe2" | null>): Promise<boolean> {
+    const g = await sniff().catch(() => null);
+    if (!g || g === game.current) return true;
+    return game.choose(g);
+  }
+
+  newBuild(name?: string, folder?: string) {
+    return this.run(() => engine.newBuild(name)).then((r) => {
+      if (r) {
+        this.view = "tree";
+        this.newBuildFolder = folder ?? null;
+      }
+      return r;
+    });
+  }
+
+  async loadCode(code: string, name?: string) {
+    this.newBuildFolder = null;
+    if (!(await this.ensureGameFor(() => engine.codeGame(code.trim()).then((r) => r.game)))) return undefined;
+    return this.run(() => engine.loadBuildCode(code.trim(), name)).then((r) => {
+      if (r) this.view = "overview";
+      return r;
+    });
+  }
+
+  async loadXml(xml: string, name?: string) {
+    this.newBuildFolder = null;
+    if (!(await this.ensureGameFor(() => buildXmlGame(xml)))) return undefined;
+    return this.run(() => engine.loadBuildXml(xml, name)).then((r) => {
+      if (r) this.view = "overview";
+      return r;
+    });
+  }
+
+  async loadFile(path: string) {
+    this.newBuildFolder = null;
+    if (!(await this.ensureGameFor(() => buildFileGame(path)))) return undefined;
+    return this.run(() => engine.loadBuildFile(path)).then((r) => {
+      if (r) this.view = "overview";
+      return r;
+    });
+  }
+
+  setLevel(level: number) {
+    return this.run(() => engine.setLevel(level));
+  }
+
+  setLevelAuto(auto: boolean) {
+    return this.run(() => engine.setLevelAuto(auto));
+  }
+
+  rename(name: string) {
+    return this.run(() => engine.setBuildName(name));
+  }
+
+  selectClass(classId?: number, ascendClassId?: number, secondaryAscendClassId?: number) {
+    return this.run(() => engine.selectClass(classId, ascendClassId, secondaryAscendClassId));
+  }
+
+  /** Pick an ascendancy and show its ring, so the points can be spent right away. */
+  async chooseAscendancy(ascendClassId: number) {
+    await this.selectClass(undefined, ascendClassId);
+    if (ascendClassId > 0) {
+      this.view = "tree";
+      this.ascendancyFocus = true;
+    }
+  }
+
+  setMainSkill(index: number) {
+    return this.run(() => engine.setMainSkill(index));
+  }
+
+  allocNode(id: number) {
+    return this.run(() => engine.allocNode(id));
+  }
+
+  deallocNode(id: number) {
+    return this.run(() => engine.deallocNode(id));
+  }
+
+  toggleNode(id: number) {
+    const allocated = this.tree?.allocatedNodes.includes(id) ?? false;
+    return allocated ? this.deallocNode(id) : this.allocNode(id);
+  }
+
+  /** PoB's click semantics; the result may ask the UI for a follow-up. */
+  clickNode(id: number, opts?: { attribute?: number; confirm?: "reset" | "connect"; weaponSet?: WeaponSetMode }): Promise<TreeClickResult | undefined> {
+    return this.run(() => engine.treeClick(id, opts));
+  }
+
+  switchAttribute(id: number, attribute: number) {
+    return this.run(() => engine.switchAttribute(id, attribute));
+  }
+
+  /** PoE1: allocate a mastery with an effect, or change an allocated one's effect. */
+  selectMastery(id: number, effect: number) {
+    return this.run(() => engine.selectMastery(id, effect));
+  }
+
+  selectSpec(index: number) {
+    return this.run(() => engine.selectSpec(index));
+  }
+  createSpec(title?: string) {
+    return this.run(() => engine.createSpec(title));
+  }
+  copySpec(index?: number, title?: string) {
+    return this.run(() => engine.copySpec(index, title));
+  }
+  renameSpec(index: number, title: string) {
+    return this.run(() => engine.renameSpec(index, title));
+  }
+  deleteSpec(index: number) {
+    return this.run(() => engine.deleteSpec(index));
+  }
+  importTreeUrl(url: string) {
+    return this.run(() => engine.importTreeUrl(url));
+  }
+  convertTree(all = false) {
+    return this.run(() => engine.convertTree({ all }));
+  }
+
+  undo() {
+    return this.run(() => engine.treeUndo());
+  }
+
+  redo() {
+    return this.run(() => engine.treeRedo());
+  }
+}
+
+export const build = new BuildStore();

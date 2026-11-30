@@ -142,3 +142,43 @@ fn diagnostics_filter_levels() {
     assert_eq!(count(DiagLevel::Warnings), 2);
     assert_eq!(count(DiagLevel::Full), 3);
 }
+
+// @spec CAP-11#6.2, CAP-13#5, CAP-13#6.6
+#[test]
+fn ui_redux_flag_and_binary_discovery() {
+    let a = p(&["ui", "--redux", "build.xml", "--no-open", "--pack", "foo.pack"]).unwrap();
+    assert!(a.redux && a.no_open);
+    assert_eq!(a.pos, vec!["ui", "build.xml"]);
+    assert_eq!(a.pack, Some(PathBuf::from("foo.pack")));
+
+    let root = std::env::temp_dir().join(format!("pob2-cli-redux-disc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let bin_name = if cfg!(windows) { "pob-redux.exe" } else { "pob-redux" };
+
+    // Missing binary returns None + searched candidates.
+    let (found, searched) = super::io_cmd::find_redux_binary(None, None, &root);
+    assert!(found.is_none());
+    assert!(searched.len() >= 2);
+
+    // Finds repo-relative debug, then prefers release once present.
+    let debug_bin = root.join("apps/pob-redux/target/debug").join(bin_name);
+    std::fs::create_dir_all(debug_bin.parent().unwrap()).unwrap();
+    std::fs::write(&debug_bin, b"stub").unwrap();
+    let (found, _) = super::io_cmd::find_redux_binary(None, None, &root);
+    assert_eq!(found, Some(debug_bin.clone()));
+
+    let release_bin = root.join("apps/pob-redux/target/release").join(bin_name);
+    std::fs::create_dir_all(release_bin.parent().unwrap()).unwrap();
+    std::fs::write(&release_bin, b"stub").unwrap();
+    let (found, _) = super::io_cmd::find_redux_binary(None, None, &root);
+    assert_eq!(found, Some(release_bin.clone()));
+
+    // POB2_REDUX_BIN override takes precedence over repo-relative binaries.
+    let custom_bin = root.join("custom").join(bin_name);
+    std::fs::create_dir_all(custom_bin.parent().unwrap()).unwrap();
+    std::fs::write(&custom_bin, b"stub").unwrap();
+    let (found, _) = super::io_cmd::find_redux_binary(Some(&custom_bin), None, &root);
+    assert_eq!(found, Some(custom_bin));
+
+    let _ = std::fs::remove_dir_all(&root);
+}

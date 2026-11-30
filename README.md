@@ -44,5 +44,25 @@ For Windows PowerShell, `wasm32-unknown-unknown` builds, and full verification c
 
 - **Core Zero-IO (`native` + `wasm32`):** `pob2-data`, `pob2-encyclopedia`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-sdk`, `pob2-runtime`
 - **Adapters & Clients:** `pob2-cli` (`pob2`), `pob2-wasm`, `sdk/ts/` (`@pob2/sdk`), `ui/` (11-module zero-dep Reference UI)
+- **Opt-In Desktop App:** `apps/pob-redux/` — **Opt-in** full desktop UI (Tauri 2 + Svelte 5, adapted from [PoB Redux](https://github.com/pobredux/pob-redux), MIT) backed directly by pure-Rust `pob2-core`. Excluded from the root Cargo workspace so core stays pure Rust with zero WebView/Bun dependencies.
 - **Offline Pipelines & Verification:** `pob2-pack`, `pob2-ggpk` (direct Steam `.ggpk`/`.datc64`/`.psg`/`.csd` compiler), `pob2-parity`, `pob2-trace`
 - **Data & Fixtures:** `fixtures/` (curated archetypes & pinned snapshots), `packs/` (gitignored local `.pack`), `tools/` (CI & offline oracle harness)
+
+## Opt-In Desktop UI (PoB Redux)
+
+`pob2 ui` launches the lightweight built-in Reference & Testing UI by default. To opt into the full PoB Redux desktop app (pure-Rust `pob2-core` backend, zero LuaJIT):
+
+```bash
+cd apps/pob-redux
+bun install
+bun run build
+cargo build --release -p pob-redux
+```
+
+Then launch it from `pob2` or the platform launcher scripts:
+
+```bash
+pob2 ui --redux [path/to/build.xml|build.json]
+```
+
+See [apps/pob-redux/README.md](apps/pob-redux/README.md) for dev mode, verification commands, and attribution.

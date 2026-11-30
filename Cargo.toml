@@ -16,6 +16,11 @@ members = [
     "crates/pob2-wasm",
     "crates/pob2-encyclopedia",
 ]
+# Opt-in Tauri + Svelte desktop UI lives in its own Cargo workspace so default `pob2-core`
+# builds, tests, clippy and CI stay pure Rust with zero WebView / Node / Bun dependencies.
+exclude = [
+    "apps/pob-redux",
+]
 
 [workspace.package]
 version = "0.1.0"

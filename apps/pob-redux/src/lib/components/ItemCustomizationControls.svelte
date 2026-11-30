@@ -1,0 +1,161 @@
+<script lang="ts">
+  import type { ItemCustomization, ItemCustomizationEdit, ItemTarget } from "$lib/engine.svelte";
+  import ItemAdvancedControls from "./ItemAdvancedControls.svelte";
+  import ItemAffixSelector from "./ItemAffixSelector.svelte";
+  import ItemModifierAdder from "./ItemModifierAdder.svelte";
+  import SearchSelect from "./SearchSelect.svelte";
+  import { m } from "$lib/paraglide/messages";
+
+  let { data, target, busy = false, sourceSlot, onchange, onpendingchange }: {
+    data: ItemCustomization;
+    target: ItemTarget;
+    busy?: boolean;
+    sourceSlot?: string;
+    onchange: (edit: ItemCustomizationEdit) => Promise<ItemCustomization | false | undefined>;
+    onpendingchange: (pending: boolean) => void;
+  } = $props();
+
+  let changingAffix = $state(false);
+  const controlsBusy = $derived(busy || changingAffix);
+  const runeOptions = $derived(
+    data.runes.options.map((opt) => ({ value: opt.name, label: opt.name === "None" ? m.items_empty_socket() : `${opt.name} · ${opt.label ?? opt.lines[0] ?? ""}` })),
+  );
+
+  function beginAffixChange(): boolean {
+    if (controlsBusy) return false;
+    changingAffix = true;
+    onpendingchange(true);
+    return true;
+  }
+
+  function endAffixChange() {
+    changingAffix = false;
+    onpendingchange(false);
+  }
+
+  const modifierLabels: Record<string, string> = $derived({
+    implicit: m.items_modifier_implicit(),
+    explicit: m.items_modifier_explicit(),
+    enchant: m.items_modifier_enchant(),
+  });
+  const eldritchHint = $derived(
+    data.implicitSources != null && data.shape.canBeInfluenced && !data.implicitSources.some((s) => s.id === "EXARCH" || s.id === "EATER"),
+  );
+
+  function changeVariant(index: number, value: number) {
+    onchange({ operation: "variant", picks: data.variants.picks.map((p, i) => i === index ? value : p) });
+  }
+</script>
+
+<fieldset disabled={controlsBusy} class="controls">
+  <legend class="label">{m.items_customize()}</legend>
+  <div class="row">
+    {#if data.canQuality}
+      <label>{m.items_quality()} <input class="input num" type="number" min="0" max="50" value={data.quality} onchange={(e) => onchange({ operation: "props", quality: Number(e.currentTarget.value) })} /></label>
+    {/if}
+    <label>{m.items_item_level()} <input class="input num" type="number" min="1" max="100" value={data.itemLevel} onchange={(e) => onchange({ operation: "props", itemLevel: Number(e.currentTarget.value) })} /></label>
+    <label><input type="checkbox" checked={data.corrupted} onchange={(e) => onchange({ operation: "props", corrupted: e.currentTarget.checked })} /> {m.items_custom_corrupted()}</label>
+  </div>
+  <div class="row">
+    {#if data.canQuality}<button class="btn sm" onclick={() => onchange({ operation: "normalize" })}>{m.items_normalize_quality()}</button>{/if}
+    {#if target.raw !== undefined}
+      {#if data.canCopyAnoints}<button class="btn sm" onclick={() => onchange({ operation: "copy_anoints", sourceSlot })}>{m.items_copy_anoints()}</button>{/if}
+      {#if data.canCopyAugments}<button class="btn sm" onclick={() => onchange({ operation: "copy_augments", sourceSlot })}>{m.items_copy_augments()}</button>{/if}
+    {/if}
+  </div>
+
+  {#if data.runeSocketLimit > 0}
+    <label>{m.items_rune_sockets()} <input class="input num" type="number" min="0" max={data.runeSocketLimit} value={data.runes.socketCount} onchange={(e) => onchange({ operation: "rune_sockets", count: Number(e.currentTarget.value) })} /></label>
+  {/if}
+  {#if data.runes.socketCount > 0}
+    <div class="label">{m.items_runes()}</div>
+    {#each data.runes.runes as rune, index}
+      <SearchSelect
+        value={rune}
+        options={runeOptions}
+        label={m.items_rune_number({ index: index + 1 })}
+        onchange={(name) => onchange({ operation: "rune", index: index + 1, name })}
+      />
+    {/each}
+  {/if}
+
+  {#if data.variants.names.length > 1}
+    <div class="label">{m.items_variants()}</div>
+    {#each data.variants.picks as pick, index}
+      <select class="select" aria-label={m.items_variant_number({ index: index + 1 })} value={pick} onchange={(e) => changeVariant(index, Number(e.currentTarget.value))}>
+        {#each data.variants.names as name, i}<option value={i + 1}>{name}</option>{/each}
+      </select>
+    {/each}
+  {/if}
+
+  {#if data.affixes.crafted}
+    {#each ["prefixes", "suffixes"] as table}
+      <div class="label">{table === "prefixes" ? m.items_prefixes() : m.items_suffixes()}</div>
+      {#each (table === "prefixes" ? data.affixes.prefixes : data.affixes.suffixes) as slot (slot.index)}
+        <ItemAffixSelector {slot} table={table as "prefixes" | "suffixes"} {target} {onchange}
+          onbegin={beginAffixChange} onend={endAffixChange} />
+      {/each}
+    {/each}
+  {/if}
+
+  {#if data.catalyst.usable}
+    <div class="label">{m.items_catalyst()}</div>
+    <SearchSelect
+      value={String(data.catalyst.catalyst)}
+      options={[{ value: "0", label: m.items_catalyst_none() }, ...data.catalyst.names.map((name, i) => ({ value: String(i + 1), label: name }))]}
+      label={m.items_catalyst()}
+      onchange={(v) => onchange({ operation: "props", catalyst: Number(v) })}
+    />
+    {#if data.catalyst.catalyst > 0}
+      <label>{m.items_catalyst_quality_title()} <input class="input num" type="number" min="0" max="100" value={data.catalyst.quality} onchange={(e) => onchange({ operation: "props", catalystQuality: Number(e.currentTarget.value) })} /></label>
+    {/if}
+  {/if}
+
+  <details>
+    <summary class="label">{m.items_modifiers()}</summary>
+    <div class="modifiers">
+      {#if data.affixes.crafted}<p class="dim">{m.items_crafted_modifiers_hint()}</p>{/if}
+      {#each data.modifiers as mod (`${mod.section}:${mod.index}`)}
+        <div class="modifier">
+          <div class="row">
+            <label><input type="checkbox" checked={!mod.disabled} aria-label={m.items_enable_modifier({ text: mod.text })} onchange={(e) => onchange({ operation: "modifier", section: mod.section, index: mod.index, disabled: !e.currentTarget.checked })} /> {modifierLabels[mod.section]}</label>
+            {#if !mod.parsed}<span class="dim">{m.items_mod_unrecognized()}</span>{/if}
+            <button class="btn sm ghost" onclick={() => onchange({ operation: "modifier", section: mod.section, index: mod.index, remove: true })}>{m.common_delete()}</button>
+          </div>
+          <input class="input modtext" aria-label={m.items_modifier_text()} value={mod.text} onchange={(e) => onchange({ operation: "modifier", section: mod.section, index: mod.index, text: e.currentTarget.value })} />
+          {#if mod.range != null}
+            <label class="roll">{m.items_roll_percent({ value: Math.round(mod.range * 100) })}
+              <input type="range" min="0" max="100" value={Math.round(mod.range * 100)} onchange={(e) => onchange({ operation: "modifier", section: mod.section, index: mod.index, range: Number(e.currentTarget.value) / 100 })} />
+            </label>
+          {/if}
+        </div>
+      {/each}
+      <ItemModifierAdder {target} raw={data.raw} sources={data.modifierSources} {onchange} />
+      {#if data.implicitSources}
+        <div class="adder">
+          <ItemModifierAdder {target} raw={data.raw} sources={data.implicitSources} implicit {onchange} />
+          {#if eldritchHint}<p class="dim">{m.items_eldritch_implicit_hint()}</p>{/if}
+        </div>
+      {/if}
+    </div>
+  </details>
+</fieldset>
+
+{#key target.itemId ?? "draft"}
+  <ItemAdvancedControls {data} {target} busy={controlsBusy} {onchange} />
+{/key}
+
+<style>
+  .controls { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: var(--fs-xs); }
+  legend { margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  label { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .num { width: 70px; }
+  .select, .modtext { width: 100%; min-width: 0; font-size: var(--fs-xs); }
+  .roll { color: var(--fg-2); }
+  .roll input { flex: 1; min-width: 80px; accent-color: var(--fg-1); }
+  summary { cursor: var(--cursor-pointer, pointer); padding: 6px 0; }
+  .modifiers { display: flex; flex-direction: column; gap: 8px; }
+  .modifier { border-top: 1px solid var(--line-0); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .adder { border-top: 1px solid var(--line-0); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+</style>
