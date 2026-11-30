@@ -461,7 +461,7 @@ export function parseTree(version: string, json: string): TreeModel {
       overlay,
       effect: rn.activeEffectImage ?? null,
       size,
-      r: kind === "mastery" ? size.base : kind === "ascStart" ? 0 : overlay ? size.overlay : 0,
+      r: kind === "mastery" ? size.base : kind === "ascStart" || kind === "onlyImage" || kind === "classStart" ? 0 : size.overlay || size.base,
       // PassiveSpec.lua drops sub-sockets with a parent; PoB regenerates them inside a socketed cluster.
       hidden: rn.aliasPassiveSocket !== undefined || rn.isProxy === true || rn.expansionJewel?.parent != null,
       recipe: rn.recipe?.length ? rn.recipe : null,
@@ -688,7 +688,7 @@ export function withDynamicNodes(base: TreeModel, dyn: DynamicNode[], dynGroups:
       overlay,
       effect: null,
       size,
-      r: overlay ? size.overlay : 0,
+      r: size.overlay || size.base,
       hidden: false,
       recipe: null,
     });

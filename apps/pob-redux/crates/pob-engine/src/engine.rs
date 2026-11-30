@@ -115,6 +115,26 @@ fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
 
 use crate::poe2_features::{CompareEntry, GearOptJob, SharedItemEntry, UniqueRankEntry};
 
+/// Named loadout bundling one tree spec, skill set, item set, and config set.
+#[derive(Debug, Clone)]
+pub(crate) struct LoadoutEntry {
+    pub name: String,
+    pub spec_idx: usize,
+    pub skill_set_id: u32,
+    pub item_set_id: u32,
+    pub config_set_id: u32,
+}
+
+/// Cached parallel `upgrade(kind: "support")` results for `(rev, group_index, sort_field)`.
+#[derive(Debug, Clone)]
+pub(crate) struct SupportDpsCache {
+    pub base_dps: f64,
+    /// Map of lowercase gem name -> `(after_val, delta)`.
+    pub scores: HashMap<String, (f64, f64)>,
+    /// Lowercase gem names that are valid compatible supports for this socket group.
+    pub valid_names: std::collections::HashSet<String>,
+}
+
 /// Pure-Rust `pob2-core` engine behind `pob-redux`'s JSON-in/JSON-out method table.
 pub struct Engine {
     pub(crate) cfg: EngineConfig,
@@ -122,6 +142,10 @@ pub struct Engine {
     pub(crate) core: CoreEngine,
     pub(crate) build_id: String,
     pub(crate) doc: BuildDoc,
+    pub(crate) specs: Vec<pob2_model::Passives>,
+    pub(crate) active_spec: usize,
+    pub(crate) loadouts: Vec<LoadoutEntry>,
+    pub(crate) active_loadout: String,
     pub(crate) build_name: String,
     build_file: Option<String>,
     generation: u64,
@@ -136,6 +160,7 @@ pub struct Engine {
     notes: String,
     app_options: Value,
     skills_options: Value,
+    pub(crate) support_dps_cache: BTreeMap<(u64, u32, String), SupportDpsCache>,
     pub(crate) unique_rank_cache: BTreeMap<(u64, String, String), BTreeMap<String, UniqueRankEntry>>,
     pub(crate) shared_items: Vec<SharedItemEntry>,
     pub(crate) compare_entries: Vec<CompareEntry>,
@@ -174,12 +199,25 @@ impl Engine {
         let build_id = loaded["build_id"].as_str().unwrap_or("b1").to_string();
         let boot_ms = t0.elapsed().as_millis();
         log::info!("pob2-core (zero-LuaJIT) engine booted in {boot_ms} ms ({workers} workers)");
+        let initial_spec = doc.passives.clone();
+        let initial_loadout = LoadoutEntry {
+            name: "Default".into(),
+            spec_idx: 0,
+            skill_set_id: doc.selection.active_skill_set,
+            item_set_id: doc.selection.active_item_set,
+            config_set_id: doc.selection.active_config_set,
+        };
+        let initial_notes = extract_notes_from_doc(&doc);
         let mut engine = Self {
             cfg,
             pack: shared.pack.clone(),
             core,
             build_id,
             doc,
+            specs: vec![initial_spec],
+            active_spec: 0,
+            loadouts: vec![initial_loadout],
+            active_loadout: "Default".into(),
             build_name: "Unnamed build".into(),
             build_file: None,
             generation: 1,
@@ -191,7 +229,7 @@ impl Engine {
             last_power: None,
             calc_mode: "EFFECTIVE".into(),
             show_stat_diffs: true,
-            notes: String::new(),
+            notes: initial_notes,
             app_options: json!({
                 "showThousandsSeparators": true,
                 "thousandsSeparator": ",",
@@ -204,12 +242,23 @@ impl Engine {
                 "defaultGemLevel": "normalMaximum",
                 "defaultGemQuality": 0,
                 "sortGemsByDPS": true,
-                "sortGemsByDPSField": "CombinedDPS",
+                "sortGemsByDPSField": "FullDPS",
                 "showSupportGemTypes": "ALL",
                 "showLegacyGems": false,
-                "sortFields": ["CombinedDPS", "FullDPS", "TotalDPS", "TotalDotDPS", "AverageHit"],
-                "supportTypes": ["ALL", "NORMAL", "AWAKENED"],
+                "sortFields": [
+                    "FullDPS",
+                    "CombinedDPS",
+                    "TotalDPS",
+                    "AverageDamage",
+                    "TotalDot",
+                    "IgniteDPS",
+                    "BleedDPS",
+                    "TotalPoisonDPS",
+                    "TotalEHP"
+                ],
+                "supportTypes": ["ALL", "NORMAL", "LINEAGE"],
             }),
+            support_dps_cache: BTreeMap::new(),
             unique_rank_cache: BTreeMap::new(),
             shared_items: Vec::new(),
             compare_entries: Vec::new(),
@@ -354,7 +403,7 @@ impl Engine {
             }
             "get_build" => self.m_get_build(),
             "build_summary" => self.m_build_summary(),
-            "sanity_check" => Ok(json!({ "findings": [], "high": 0, "medium": 0, "low": 0 })),
+            "sanity_check" => self.m_sanity_check(),
 
             // -- Stats, Sidebar & Breakdowns ----------------------------------
             "get_stats" => self.m_get_stats(params),
@@ -364,15 +413,18 @@ impl Engine {
             "sidebar_breakdown" => self.m_sidebar_breakdown(params),
             "calc_mode" => {
                 if let Some(m) = params.get("mode").and_then(Value::as_str) {
-                    self.calc_mode = m.to_string();
+                    if self.calc_mode != m {
+                        self.calc_mode = m.to_string();
+                        self.invalidate_calc();
+                    }
                 }
-                Ok(json!({ "mode": self.calc_mode, "modes": ["EFFECTIVE", "COMBAT", "BUFFS", "UNBUFFED"] }))
+                Ok(json!({ "mode": self.calc_mode, "modes": ["EFFECTIVE", "COMBAT", "BUFFED", "UNBUFFED"] }))
             }
             "calc_skill" => self.m_calc_skill(params),
             "calc_sections" => self.m_calc_sections(params),
-            "calc_effects" => Ok(json!({ "effects": [], "rev": self.rev })),
+            "calc_effects" => self.m_calc_effects(params),
             "calc_cell_breakdown" => self.m_calc_cell_breakdown(params),
-            "config_visibility" => Ok(json!({ "visibility": {}, "rev": self.rev })),
+            "config_visibility" => self.m_config_visibility(),
 
             // -- Character & Passive Tree -------------------------------------
             "set_level" => {
@@ -390,20 +442,15 @@ impl Engine {
             "list_classes" => Ok(self.m_list_classes()),
             "select_class" => self.m_select_class(params),
             "get_tree_state" => self.m_get_tree_state(),
-            "spec_alloc" => {
-                let idx = params.get("index").and_then(Value::as_u64).unwrap_or(1);
-                let nodes: Vec<u32> = self.doc.passives.nodes.keys().copied().collect();
-                Ok(json!({ "index": idx, "allocatedNodes": nodes }))
-            }
-            "list_specs" | "select_spec" | "rename_spec" | "create_spec" | "copy_spec" | "delete_spec" | "convert_tree" => {
-                Ok(self.m_list_specs())
-            }
+            "spec_alloc" => Ok(self.m_spec_alloc(params)),
+            "list_specs" | "convert_tree" => Ok(self.m_list_specs()),
+            "select_spec" => self.m_select_spec(params),
+            "create_spec" => self.m_create_spec(params),
+            "copy_spec" => self.m_copy_spec(params),
+            "rename_spec" => self.m_rename_spec(params),
+            "delete_spec" => self.m_delete_spec(params),
             "jewel_radii" => Ok(self.m_jewel_radii()),
-            "socket_nodes" => Ok(json!({
-                "id": params.get("id").and_then(Value::as_u64).unwrap_or(0),
-                "radiusIndex": params.get("radiusIndex").cloned().unwrap_or(Value::Null),
-                "nodes": [],
-            })),
+            "socket_nodes" => Ok(self.m_socket_nodes(params)),
             "node_info" => self.m_node_info(params),
             "node_hover" => self.m_node_hover(params),
             "node_path" => self.m_node_path(params),
@@ -454,7 +501,12 @@ impl Engine {
             "remove_gem" => self.m_remove_gem(params),
             "gem_search" => self.m_gem_search(params),
             "gem_names" | "list_gems" => Ok(self.m_gem_names()),
-            "list_valid_supports" => self.m_gem_search(&json!({ "onlySupports": true, "limit": 200 })),
+            "list_valid_supports" => {
+                let mut p = params.as_object().cloned().unwrap_or_default();
+                p.insert("onlySupports".into(), json!(true));
+                p.entry("limit".to_string()).or_insert_with(|| json!(200));
+                self.m_gem_search(&Value::Object(p))
+            }
             "get_skills_options" => Ok(self.skills_options.clone()),
             "set_skills_options" => {
                 if let (Some(dst), Some(src)) = (self.skills_options.as_object_mut(), params.as_object()) {
@@ -466,22 +518,27 @@ impl Engine {
             }
             "gem_tooltip" => self.m_gem_tooltip(params),
             "gem_toggle_dps" => self.m_gem_toggle_dps(params),
-            "gem_dps_candidates" => Ok(json!({ "cached": true, "gemIds": [] })),
+            "gem_dps_candidates" => self.m_gem_dps_candidates(params),
             "copy_socket_group" => self.m_copy_socket_group(params),
             "paste_socket_group" => self.m_paste_socket_group(params),
             "move_socket_group" => self.m_move_socket_group(params),
             "move_gem" => self.m_move_gem(params),
-            "select_skill_set" | "create_skill_set" | "copy_skill_set" | "rename_skill_set" | "delete_skill_set"
-            | "set_imbued_support" | "optimise_sockets" => {
-                self.m_get_skills()
-            }
+            "select_skill_set" => self.m_select_skill_set(params),
+            "create_skill_set" => self.m_create_skill_set(params),
+            "copy_skill_set" => self.m_copy_skill_set(params),
+            "rename_skill_set" => self.m_rename_skill_set(params),
+            "delete_skill_set" => self.m_delete_skill_set(params),
+            "set_imbued_support" | "optimise_sockets" => self.m_get_skills(),
 
             // -- Items & Slots ------------------------------------------------
             "list_slots" => Ok(self.m_list_slots()),
             "get_items" => Ok(self.m_get_items()),
-            "list_item_sets" | "select_item_set" | "create_item_set" | "copy_item_set" | "rename_item_set" | "delete_item_set" => {
-                Ok(self.m_list_item_sets())
-            }
+            "list_item_sets" => Ok(self.m_list_item_sets()),
+            "select_item_set" => self.m_select_item_set(params),
+            "create_item_set" => self.m_create_item_set(params),
+            "copy_item_set" => self.m_copy_item_set(params),
+            "rename_item_set" => self.m_rename_item_set(params),
+            "delete_item_set" => self.m_delete_item_set(params),
             "set_weapon_set" => {
                 let set = params.get("set").and_then(Value::as_u64).unwrap_or(1);
                 let second = set == 2;
@@ -502,7 +559,7 @@ impl Engine {
             "unequip_item" => self.m_unequip_item(params),
             "equip_item_raw" => self.m_equip_item_raw(params),
             "delete_item" => self.m_delete_item(params),
-            "set_slot_active" => Ok(self.m_list_slots()),
+            "set_slot_active" => self.m_set_slot_active(params),
             "stat_differences" => {
                 if let Some(show) = params.get("show").and_then(Value::as_bool) {
                     self.show_stat_diffs = show;
@@ -554,13 +611,17 @@ impl Engine {
             "list_config_options" => self.m_list_config_options(),
             "get_config" => Ok(self.m_get_config()),
             "set_config" => self.m_set_config(params),
-            "select_config_set" | "create_config_set" | "copy_config_set" | "rename_config_set" | "delete_config_set" => {
-                Ok(self.m_get_config())
-            }
+            "select_config_set" => self.m_select_config_set(params),
+            "create_config_set" => self.m_create_config_set(params),
+            "copy_config_set" => self.m_copy_config_set(params),
+            "rename_config_set" => self.m_rename_config_set(params),
+            "delete_config_set" => self.m_delete_config_set(params),
             "get_notes" => Ok(json!({ "text": self.notes })),
             "set_notes" => {
-                self.notes = params.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-                self.unsaved = true;
+                let text = params.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                self.notes = text.clone();
+                set_notes_on_doc(&mut self.doc, &text);
+                self.sync_doc_to_core()?;
                 Ok(json!({ "ok": true }))
             }
             "get_custom_mods" => Ok(self.m_get_custom_mods()),
@@ -568,14 +629,23 @@ impl Engine {
             "add_custom_mod_block" => self.m_add_custom_mod_block(params),
             "delete_custom_mod_block" => self.m_delete_custom_mod_block(params),
             "custom_mod_browser" => Ok(self.m_custom_mod_browser()),
-            "get_loadouts" | "select_loadout" | "new_loadout" | "copy_loadout" | "rename_loadout" | "delete_loadout" => {
-                Ok(json!({ "loadouts": ["Default"], "active": "Default" }))
-            }
+            "get_loadouts" => Ok(self.m_get_loadouts()),
+            "select_loadout" => self.m_select_loadout(params),
+            "new_loadout" => self.m_new_loadout(params),
+            "copy_loadout" => self.m_copy_loadout(params),
+            "rename_loadout" => Ok(self.m_rename_loadout(params)),
+            "delete_loadout" => self.m_delete_loadout(params),
             "get_app_options" => Ok(json!({ "options": self.app_options })),
             "set_app_options" => {
-                if let (Some(dst), Some(src)) = (self.app_options.as_object_mut(), params.get("options").and_then(Value::as_object)) {
+                let src = params
+                    .get("options")
+                    .and_then(Value::as_object)
+                    .or_else(|| params.as_object());
+                if let (Some(dst), Some(src)) = (self.app_options.as_object_mut(), src) {
                     for (k, v) in src {
-                        dst.insert(k.clone(), v.clone());
+                        if k != "options" {
+                            dst.insert(k.clone(), v.clone());
+                        }
                     }
                 }
                 Ok(json!({ "options": self.app_options }))
@@ -680,6 +750,8 @@ impl Engine {
         self.rev += 1;
         self.last_summary = None;
         self.last_power = None;
+        self.support_dps_cache.clear();
+        self.unique_rank_cache.clear();
     }
 
     pub(crate) fn push_undo(&mut self) -> Result<()> {
@@ -731,6 +803,19 @@ impl Engine {
             .or_else(|| doc.character.name.clone())
             .unwrap_or_else(|| "Unnamed build".into());
         self.build_file = path.map(str::to_string);
+        self.notes = extract_notes_from_doc(&doc);
+        let initial_spec = doc.passives.clone();
+        let initial_loadout = LoadoutEntry {
+            name: "Default".into(),
+            spec_idx: 0,
+            skill_set_id: doc.selection.active_skill_set,
+            item_set_id: doc.selection.active_item_set,
+            config_set_id: doc.selection.active_config_set,
+        };
+        self.specs = vec![initial_spec];
+        self.active_spec = 0;
+        self.loadouts = vec![initial_loadout];
+        self.active_loadout = "Default".into();
         self.doc = doc;
         self.generation += 1;
         self.unsaved = unsaved;
@@ -760,9 +845,13 @@ impl Engine {
         if let Some(s) = &self.last_summary {
             return Ok(s.clone());
         }
+        let mut req = json!({ "build": self.build_id });
+        if let Some(fd) = self.default_fulldps_param() {
+            req["fulldps"] = fd;
+        }
         let s = self
             .core
-            .call("summary", json!({ "build": self.build_id, "fulldps": "all" }))
+            .call("summary", req)
             .map_err(|e| Error::Other(format!("summary failed: {e:?}")))?;
         self.last_summary = Some(s.clone());
         Ok(s)
@@ -1194,8 +1283,22 @@ impl Engine {
     }
 
     fn m_calc_skill(&mut self, params: &Value) -> Result<Value> {
+        let mut changed = false;
         if let Some(g) = params.get("group").and_then(Value::as_u64) {
             self.doc.selection.main_socket_group = g as u32;
+            changed = true;
+        }
+        if let Some(act) = params.get("activeSkill").and_then(Value::as_u64) {
+            let gi = self.doc.selection.main_socket_group.saturating_sub(1) as usize;
+            if let Some(ss) = self.doc.skill_sets.iter_mut().find(|s| s.id == self.doc.selection.active_skill_set) {
+                if let Some(grp) = ss.groups.get_mut(gi) {
+                    grp.main_active_skill = act.max(1) as u32;
+                    grp.main_active_skill_calcs = act.max(1) as u32;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
             self.sync_doc_to_core()?;
         }
         let summary = self.ensure_summary()?;
@@ -1208,17 +1311,39 @@ impl Engine {
                 let label = if !g.label.is_empty() {
                     g.label.clone()
                 } else {
-                    g.gems.first().map(|x| x.name_spec.clone()).unwrap_or_else(|| format!("Group {}", i + 1))
+                    g.gems
+                        .iter()
+                        .find(|x| !x.support)
+                        .or_else(|| g.gems.first())
+                        .map(|x| x.name_spec.clone())
+                        .unwrap_or_else(|| format!("Group {}", i + 1))
                 };
                 json!({ "index": i + 1, "label": label })
             })
             .collect();
-        let active_label = summary.get("mainSkill").and_then(Value::as_str).unwrap_or("Default");
+        let active_group = self.doc.groups().get(self.doc.selection.main_socket_group.saturating_sub(1) as usize);
+        let mut active_skills: Vec<Value> = active_group
+            .map(|g| {
+                g.gems
+                    .iter()
+                    .filter(|x| !x.support)
+                    .enumerate()
+                    .map(|(i, x)| json!({ "index": i + 1, "label": x.name_spec }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if active_skills.is_empty() {
+            let fallback = summary.get("mainSkill").and_then(Value::as_str).unwrap_or("Default");
+            active_skills.push(json!({ "index": 1, "label": fallback }));
+        }
+        let cur_active = active_group
+            .map(|g| g.main_active_skill.max(1).min(active_skills.len() as u32))
+            .unwrap_or(1);
         Ok(json!({
             "group": self.doc.selection.main_socket_group,
             "groups": groups,
-            "activeSkill": 1,
-            "activeSkills": [{ "index": 1, "label": active_label }],
+            "activeSkill": cur_active,
+            "activeSkills": active_skills,
             "hasMinion": summary.get("minion").map(|v| !v.is_null()).unwrap_or(false),
         }))
     }
@@ -1232,16 +1357,16 @@ impl Engine {
             summary.get("player").and_then(Value::as_object)
         };
         let mut sections = Vec::new();
-        for (si, &(id, title, colour, keys)) in CALC_LAYOUT.iter().enumerate() {
+        for (si, &(id, title, group, colour, keys)) in CALC_LAYOUT.iter().enumerate() {
             let mut rows = Vec::new();
             if let Some(m) = src {
-                for (ri, &(key, label)) in keys.iter().enumerate() {
+                for (ri, &(key, label, fmt)) in keys.iter().enumerate() {
                     if let Some(v) = m.get(key).and_then(Value::as_f64) {
                         rows.push(json!({
                             "index": ri + 1,
                             "label": label,
                             "textSize": Value::Null,
-                            "cells": [{ "index": 1, "text": format!("{v:.2}"), "hasBreakdown": true }],
+                            "cells": [{ "index": 1, "text": fmt.format(v), "hasBreakdown": true }],
                         }));
                     }
                 }
@@ -1250,7 +1375,7 @@ impl Engine {
                 sections.push(json!({
                     "index": si + 1,
                     "id": id,
-                    "group": (si / 2) + 1,
+                    "group": group,
                     "colour": colour,
                     "enabled": true,
                     "subSections": [{
@@ -1266,14 +1391,96 @@ impl Engine {
         Ok(json!({ "sections": sections, "rev": self.rev }))
     }
 
+    fn m_calc_effects(&mut self, _params: &Value) -> Result<Value> {
+        let mut effects: Vec<Value> = Vec::new();
+        let mut seen = std::collections::HashSet::<String>::new();
+        // Enabled persistent/aura/curse/buff skills in the build
+        for g in self.doc.groups() {
+            if !g.enabled {
+                continue;
+            }
+            for gem in &g.gems {
+                if !gem.enabled || gem.support {
+                    continue;
+                }
+                let pack_gem = gem.resolved_gem.as_deref().and_then(|id| self.pack.gem(id));
+                let tags = pack_gem
+                    .and_then(|pg| self.pack.opt_str(pg.tag_string))
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let is_curse = tags.contains("curse") || tags.contains("mark");
+                let is_buff = tags.contains("persistent") || tags.contains("aura") || tags.contains("buff") || tags.contains("herald");
+                if is_curse || is_buff {
+                    let name = gem.name_spec.clone();
+                    if seen.insert(name.to_ascii_lowercase()) {
+                        effects.push(json!({
+                            "name": name,
+                            "artName": gem.name_spec,
+                            "kind": if is_curse { "debuff" } else { "buff" },
+                            "count": if gem.count > 1 { json!(gem.count) } else { Value::Null },
+                        }));
+                    }
+                }
+            }
+        }
+        // Active flasks & charms
+        if let Some(iset) = self.doc.active_item_set() {
+            for sl in &iset.slots {
+                if sl.item_id != 0
+                    && (sl.name.starts_with("Flask") || sl.name.starts_with("Charm"))
+                    && sl.xml_extra.get("active").is_some_and(|v| v == "true")
+                {
+                    if let Some(it) = self.doc.items.get(&sl.item_id) {
+                        let name = it.display_name();
+                        if seen.insert(name.to_ascii_lowercase()) {
+                            effects.push(json!({
+                                "name": name,
+                                "artName": it.base_name,
+                                "kind": "buff",
+                                "count": Value::Null,
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+        // Active combat charges & conditions from config
+        if let Some(cset) = self.doc.active_config_set() {
+            for (var, label, kind) in [
+                ("usePowerCharges", "Power Charge", "buff"),
+                ("useFrenzyCharges", "Frenzy Charge", "buff"),
+                ("useEnduranceCharges", "Endurance Charge", "buff"),
+                ("buffOnslaught", "Onslaught", "buff"),
+                ("buffUnholyMight", "Unholy Might", "buff"),
+                ("conditionEnemyShocked", "Shock", "debuff"),
+                ("conditionEnemyChilled", "Chill", "debuff"),
+                ("conditionEnemyIgnited", "Ignite", "debuff"),
+                ("conditionEnemyPoisoned", "Poison", "debuff"),
+                ("conditionEnemyBleeding", "Bleed", "debuff"),
+            ] {
+                if matches!(cset.inputs.get(var), Some(ConfigValue::Bool(true)))
+                    && seen.insert(label.to_ascii_lowercase())
+                {
+                    effects.push(json!({
+                        "name": label,
+                        "artName": label,
+                        "kind": kind,
+                        "count": Value::Null,
+                    }));
+                }
+            }
+        }
+        Ok(json!({ "effects": effects, "rev": self.rev }))
+    }
+
     fn m_calc_cell_breakdown(&mut self, params: &Value) -> Result<Value> {
         let sec = params.get("section").and_then(Value::as_u64).unwrap_or(1) as usize;
         let row = params.get("row").and_then(Value::as_u64).unwrap_or(1) as usize;
         let actor = params.get("actor").and_then(Value::as_str).unwrap_or("player");
         let stat = CALC_LAYOUT
             .get(sec.saturating_sub(1))
-            .and_then(|(_, _, _, keys)| keys.get(row.saturating_sub(1)))
-            .map(|(k, _)| *k)
+            .and_then(|(_, _, _, _, keys)| keys.get(row.saturating_sub(1)))
+            .map(|(k, _, _)| *k)
             .unwrap_or("Life");
         self.m_stat_breakdown(&json!({ "stat": stat, "actor": actor }))
     }
@@ -1281,14 +1488,31 @@ impl Engine {
     fn m_import_game_build(&mut self, params: &Value) -> Result<Value> {
         let raw = req_str(params, "json")?;
         let name = params.get("name").and_then(Value::as_str);
-        let build = self.load_raw_build(raw, Some(SourceFormat::GggBuild), name, None, true)?;
+        let info = self.load_raw_build(raw, Some(SourceFormat::GggBuild), name, None, true)?;
+        let allocated = self.doc.passives.nodes.len();
+        let mut missing_passives = Vec::new();
+        let mut missing_skills = Vec::new();
+        let mut warnings = Vec::new();
+        for d in &self.doc.diagnostics {
+            if d.code.contains("passive") || d.code.contains("node") {
+                missing_passives.push(d.subject.clone());
+            } else if d.code.contains("gem") || d.code.contains("skill") {
+                missing_skills.push(d.subject.clone());
+            } else {
+                warnings.push(d.message.clone());
+            }
+        }
+        let requested = allocated + missing_passives.len();
         Ok(json!({
-            "ok": true,
-            "build": build,
-            "passives": self.doc.passives.nodes.len(),
-            "skills": self.doc.groups().len(),
-            "gear": self.doc.items.len(),
-            "warnings": [],
+            "info": info,
+            "allocated": allocated,
+            "requested": requested,
+            "missingPassives": missing_passives,
+            "skillGroups": self.doc.groups().len(),
+            "missingSkills": missing_skills,
+            "gearItems": self.doc.items.len(),
+            "gearHints": 0,
+            "warnings": warnings,
         }))
     }
 
@@ -1310,6 +1534,10 @@ impl Engine {
         let pl = summary.get("player").and_then(Value::as_object);
         let get = |k: &str| pl.and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(0.0);
         let pts = self.compute_point_counts();
+        let mut persistent_skills = 0usize;
+        let mut trigger_skills = 0usize;
+        let mut meta_skills = 0usize;
+        let mut active_skills = 0usize;
         let skills: Vec<Value> = self
             .doc
             .groups()
@@ -1318,10 +1546,31 @@ impl Engine {
             .map(|(i, g)| {
                 let active = g.gems.iter().find(|x| !x.support).or_else(|| g.gems.first());
                 let supports = g.gems.iter().filter(|x| x.support && x.enabled).count();
+                let tags_low = active
+                    .and_then(|a| a.resolved_gem.as_deref())
+                    .and_then(|id| self.pack.gem(id))
+                    .and_then(|pg| self.pack.opt_str(pg.tag_string))
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let press = if matches!(g.origin, pob2_model::GroupOrigin::Item { .. }) {
+                    "granted"
+                } else if tags_low.contains("meta") {
+                    if g.enabled { meta_skills += 1; }
+                    "meta"
+                } else if tags_low.contains("trigger") {
+                    if g.enabled { trigger_skills += 1; }
+                    "trigger"
+                } else if tags_low.contains("persistent") || tags_low.contains("aura") || tags_low.contains("buff") || tags_low.contains("herald") {
+                    if g.enabled { persistent_skills += 1; }
+                    "persistent"
+                } else {
+                    if g.enabled { active_skills += 1; }
+                    "active"
+                };
                 json!({
                     "group": i + 1,
                     "skill": active.map(|x| x.name_spec.as_str()).unwrap_or(&g.label),
-                    "press": "active",
+                    "press": press,
                     "supports": supports,
                     "enabled": g.enabled,
                     "main": (i + 1) as u32 == self.doc.selection.main_socket_group,
@@ -1339,6 +1588,24 @@ impl Engine {
                 (n.kind == NodeKind::Keystone).then(|| self.pack.str(n.name).to_string())
             })
             .collect();
+        let (charms_equipped, charms_active) = self
+            .doc
+            .active_item_set()
+            .map(|iset| {
+                let mut eq = 0usize;
+                let mut act = 0usize;
+                for name in ["Charm 1", "Charm 2", "Charm 3"] {
+                    if let Some(sl) = iset.slots.iter().find(|s| s.name == name && s.item_id != 0) {
+                        eq += 1;
+                        if sl.xml_extra.get("active").is_some_and(|v| v == "true") {
+                            act += 1;
+                        }
+                    }
+                }
+                (eq, act)
+            })
+            .unwrap_or((0, 0));
+        let charm_limit = 3usize;
         Ok(json!({
             "characterLevel": self.doc.character.level,
             "className": self.doc.character.class,
@@ -1348,10 +1615,10 @@ impl Engine {
             "mainSkillSupports": self.doc.groups().get(self.doc.selection.main_socket_group.saturating_sub(1) as usize)
                 .map(|g| g.gems.iter().filter(|x| x.support && x.enabled).count())
                 .unwrap_or(0),
-            "activeSkills": skills.len(),
-            "persistentSkills": 0,
-            "triggerSkills": 0,
-            "metaSkills": 0,
+            "activeSkills": active_skills,
+            "persistentSkills": persistent_skills,
+            "triggerSkills": trigger_skills,
+            "metaSkills": meta_skills,
             "skills": skills,
             "pointsUsed": pts.used,
             "passivePointsSpent": pts.spent,
@@ -1367,10 +1634,10 @@ impl Engine {
             "spirit": get("Spirit"),
             "spiritReserved": get("SpiritReserved"),
             "spiritUnreserved": get("SpiritUnreserved"),
-            "charmLimit": 3,
-            "emptyCharms": 0,
-            "charmsEquipped": 0,
-            "charmsActive": 0,
+            "charmLimit": charm_limit,
+            "emptyCharms": charm_limit.saturating_sub(charms_equipped),
+            "charmsEquipped": charms_equipped,
+            "charmsActive": charms_active,
             "fireResist": get("FireResist"),
             "coldResist": get("ColdResist"),
             "lightningResist": get("LightningResist"),
@@ -1383,6 +1650,94 @@ impl Engine {
             "keystones": keystones,
             "keystoneRules": [],
         }))
+    }
+
+    fn m_sanity_check(&mut self) -> Result<Value> {
+        let summary = self.ensure_summary()?;
+        let pl = summary.get("player").and_then(Value::as_object);
+        let get = |k: &str| pl.and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(0.0);
+        let pts = self.compute_point_counts();
+        let mut findings: Vec<Value> = Vec::new();
+        let mut high = 0usize;
+        let mut medium = 0usize;
+        let mut low = 0usize;
+        let mut push = |sev: &str, area: &str, message: String, fix: Option<&str>| {
+            match sev {
+                "high" => high += 1,
+                "medium" => medium += 1,
+                _ => low += 1,
+            }
+            findings.push(json!({
+                "severity": sev,
+                "area": area,
+                "message": message,
+                "fix": fix,
+            }));
+        };
+        if self.doc.character.level >= 50 {
+            for (k, label) in [
+                ("FireResist", "Fire Resistance"),
+                ("ColdResist", "Cold Resistance"),
+                ("LightningResist", "Lightning Resistance"),
+            ] {
+                let r = get(k);
+                if r < 75.0 {
+                    push(
+                        if r < 50.0 { "high" } else { "medium" },
+                        "resistances",
+                        format!("{label} is {r:.0}% (cap is 75%)"),
+                        Some("Add resistances on gear, runes, or passive tree"),
+                    );
+                }
+            }
+            let chaos = get("ChaosResist");
+            if chaos < 0.0 {
+                push(
+                    "low",
+                    "resistances",
+                    format!("Chaos Resistance is negative ({chaos:.0}%)"),
+                    Some("Add Chaos Resistance on rings, belt, or jewels"),
+                );
+            }
+        }
+        let spirit_unres = get("SpiritUnreserved");
+        if spirit_unres < 0.0 {
+            push(
+                "high",
+                "spirit",
+                format!("Spirit is over-reserved ({spirit_unres:.0} unreserved)"),
+                Some("Disable a persistent buff/minion or gain more Spirit"),
+            );
+        }
+        let mana_unres = get("ManaUnreserved");
+        if get("Mana") > 0.0 && mana_unres < 0.0 {
+            push(
+                "high",
+                "reservation",
+                format!("Mana is over-reserved ({mana_unres:.0} unreserved)"),
+                Some("Reduce Mana reservations"),
+            );
+        }
+        if pts.spent > pts.max_pts {
+            push(
+                "high",
+                "passive points",
+                format!("Allocated {} passive points (max {} at level {})", pts.spent, pts.max_pts, self.doc.character.level),
+                Some("Refund excess passive nodes or raise character level"),
+            );
+        }
+        if let Some(diags) = summary.get("diagnostics").and_then(Value::as_array) {
+            for d in diags {
+                let code = d.get("code").and_then(Value::as_str).unwrap_or("");
+                let msg = d.get("message").and_then(Value::as_str).unwrap_or("");
+                if code.contains("requirement") || code.contains("unmet") {
+                    push("high", "requirements", msg.to_string(), None);
+                } else if d.get("severity").and_then(Value::as_str) == Some("error") && !msg.is_empty() {
+                    push("medium", "gear", msg.to_string(), None);
+                }
+            }
+        }
+        Ok(json!({ "findings": findings, "high": high, "medium": medium, "low": low }))
     }
 
     fn m_list_classes(&self) -> Value {
@@ -1447,10 +1802,21 @@ impl Engine {
         self.m_get_build()
     }
 
+    fn sync_active_spec_from_doc(&mut self) {
+        if self.specs.is_empty() {
+            self.specs.push(self.doc.passives.clone());
+            self.active_spec = 0;
+        } else {
+            let idx = self.active_spec.min(self.specs.len() - 1);
+            self.active_spec = idx;
+            self.specs[idx] = self.doc.passives.clone();
+        }
+    }
+
     fn m_list_specs(&self) -> Value {
-        let pts = self.compute_point_counts();
-        json!({
-            "specs": [{
+        let specs: Vec<Value> = if self.specs.is_empty() {
+            let pts = self.compute_point_counts();
+            vec![json!({
                 "index": 1,
                 "title": self.doc.passives.title.clone().unwrap_or_else(|| "Default".into()),
                 "className": self.doc.character.class,
@@ -1458,22 +1824,207 @@ impl Engine {
                 "allocatedNodeCount": pts.used,
                 "treeVersion": self.doc.tree_version,
                 "active": true,
-            }],
-            "activeSpec": 1,
+            })]
+        } else {
+            self.specs
+                .iter()
+                .enumerate()
+                .map(|(i, sp)| {
+                    let is_active = i == self.active_spec;
+                    let nodes_src = if is_active { &self.doc.passives } else { sp };
+                    json!({
+                        "index": i + 1,
+                        "title": nodes_src.title.clone().unwrap_or_else(|| if i == 0 { "Default".into() } else { format!("Tree {}", i + 1) }),
+                        "className": self.doc.character.class,
+                        "ascendClassName": self.doc.character.ascendancy,
+                        "allocatedNodeCount": nodes_src.nodes.len(),
+                        "treeVersion": self.doc.tree_version,
+                        "active": is_active,
+                    })
+                })
+                .collect()
+        };
+        json!({
+            "specs": specs,
+            "activeSpec": self.active_spec + 1,
+        })
+    }
+
+    fn m_spec_alloc(&self, params: &Value) -> Value {
+        let idx = params.get("index").and_then(Value::as_u64).unwrap_or((self.active_spec + 1) as u64) as usize;
+        let sp = if idx >= 1 && idx <= self.specs.len() {
+            if idx - 1 == self.active_spec { &self.doc.passives } else { &self.specs[idx - 1] }
+        } else {
+            &self.doc.passives
+        };
+        let mut nodes: Vec<u32> = sp.nodes.keys().copied().collect();
+        nodes.sort_unstable();
+        json!({ "index": idx, "allocatedNodes": nodes })
+    }
+
+    fn m_select_spec(&mut self, params: &Value) -> Result<Value> {
+        let idx = params.get("index").and_then(Value::as_u64).unwrap_or(1) as usize;
+        self.sync_active_spec_from_doc();
+        if idx >= 1 && idx <= self.specs.len() && idx - 1 != self.active_spec {
+            self.push_undo()?;
+            self.active_spec = idx - 1;
+            self.doc.passives = self.specs[self.active_spec].clone();
+            self.doc.selection.active_spec = idx as u32;
+            self.sync_doc_to_core()?;
+        }
+        Ok(self.m_list_specs())
+    }
+
+    fn m_create_spec(&mut self, params: &Value) -> Result<Value> {
+        self.sync_active_spec_from_doc();
+        self.push_undo()?;
+        let mut fresh = pob2_model::Passives::default();
+        let next_n = self.specs.len() + 1;
+        fresh.title = Some(
+            params
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("Tree {next_n}")),
+        );
+        fresh.class_id = self.doc.passives.class_id;
+        fresh.ascend_class_id = self.doc.passives.ascend_class_id;
+        fresh.ascendancy_internal_id = self.doc.passives.ascendancy_internal_id.clone();
+        self.specs.push(fresh.clone());
+        self.active_spec = self.specs.len() - 1;
+        self.doc.passives = fresh;
+        self.doc.selection.active_spec = (self.active_spec + 1) as u32;
+        self.sync_doc_to_core()?;
+        Ok(self.m_list_specs())
+    }
+
+    fn m_copy_spec(&mut self, params: &Value) -> Result<Value> {
+        self.sync_active_spec_from_doc();
+        let src_idx = params
+            .get("index")
+            .and_then(Value::as_u64)
+            .map(|i| (i as usize).saturating_sub(1))
+            .unwrap_or(self.active_spec)
+            .min(self.specs.len().saturating_sub(1));
+        self.push_undo()?;
+        let mut copy = self.specs[src_idx].clone();
+        let base_title = copy.title.clone().unwrap_or_else(|| "Default".into());
+        copy.title = Some(
+            params
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{base_title} (Copy)")),
+        );
+        self.specs.push(copy.clone());
+        self.active_spec = self.specs.len() - 1;
+        self.doc.passives = copy;
+        self.doc.selection.active_spec = (self.active_spec + 1) as u32;
+        self.sync_doc_to_core()?;
+        Ok(self.m_list_specs())
+    }
+
+    fn m_rename_spec(&mut self, params: &Value) -> Result<Value> {
+        self.sync_active_spec_from_doc();
+        let idx = params.get("index").and_then(Value::as_u64).unwrap_or((self.active_spec + 1) as u64) as usize;
+        let title = params.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if idx >= 1 && idx <= self.specs.len() && !title.is_empty() {
+            self.specs[idx - 1].title = Some(title.clone());
+            if idx - 1 == self.active_spec {
+                self.doc.passives.title = Some(title);
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_list_specs())
+    }
+
+    fn m_delete_spec(&mut self, params: &Value) -> Result<Value> {
+        self.sync_active_spec_from_doc();
+        let idx = params.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if self.specs.len() > 1 && idx >= 1 && idx <= self.specs.len() {
+            self.push_undo()?;
+            self.specs.remove(idx - 1);
+            if self.active_spec >= self.specs.len() {
+                self.active_spec = self.specs.len() - 1;
+            }
+            self.doc.passives = self.specs[self.active_spec].clone();
+            self.doc.selection.active_spec = (self.active_spec + 1) as u32;
+            self.sync_doc_to_core()?;
+        }
+        Ok(self.m_list_specs())
+    }
+
+    fn m_socket_nodes(&self, params: &Value) -> Value {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let radius_index = params.get("radiusIndex").and_then(Value::as_u64).map(|x| x as usize);
+        let mut nodes: Vec<u32> = Vec::new();
+        if let (Some(tree), Some(ri)) = (self.active_tree(), radius_index.filter(|&i| i >= 1)) {
+            if let (Some(socket), Some(rad)) = (tree.node(id), tree.radii.get(ri - 1)) {
+                // Collect centers: if a keystone-radius jewel (e.g. From Nothing) is socketed here,
+                // measure from the named keystone(s); otherwise measure from the socket itself.
+                let mut centers: Vec<(f64, f64)> = Vec::new();
+                if let Some(item) = self.doc.passives.jewel_sockets.get(&id).and_then(|iid| self.doc.items.get(iid)) {
+                    for ks in extract_radius_keystones(item) {
+                        if let Some(kn) = tree.nodes.iter().find(|n| {
+                            n.kind == NodeKind::Keystone && self.pack.str(n.name).eq_ignore_ascii_case(&ks)
+                        }) {
+                            centers.push((kn.x, kn.y));
+                        }
+                    }
+                }
+                if centers.is_empty() {
+                    centers.push((socket.x, socket.y));
+                }
+                let r_in2 = rad.inner * rad.inner;
+                let r_out2 = rad.outer * rad.outer;
+                for n in &tree.nodes {
+                    if n.hash == id
+                        || n.ascendancy.is_some()
+                        || matches!(n.kind, NodeKind::ClassStart | NodeKind::AscendancyStart)
+                    {
+                        continue;
+                    }
+                    let in_rad = centers.iter().any(|&(cx, cy)| {
+                        let dx = n.x - cx;
+                        let dy = n.y - cy;
+                        let d2 = dx * dx + dy * dy;
+                        d2 >= r_in2 && d2 <= r_out2
+                    });
+                    if in_rad {
+                        nodes.push(n.hash);
+                    }
+                }
+            }
+        }
+        json!({
+            "id": id,
+            "radiusIndex": radius_index,
+            "nodes": nodes,
         })
     }
 
     fn m_jewel_radii(&self) -> Value {
+        const RADIUS_COLORS: &[&str] = &[
+            "^xD08040", // Small
+            "^x4EA1FF", // Medium
+            "^xB060FF", // Large
+            "^x50C878", // Very Large
+            "^xE05050", // Massive
+        ];
         let radii: Vec<Value> = self
             .active_tree()
             .map(|t| {
                 t.radii
                     .iter()
-                    .map(|r| {
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let color = RADIUS_COLORS.get(i).copied().unwrap_or("^x4EA1FF");
                         json!({
                             "inner": r.inner,
                             "outer": r.outer,
-                            "color": "#4ea1ff",
+                            "color": color,
                             "label": self.pack.str(r.label),
                         })
                     })
@@ -1536,7 +2087,8 @@ impl Engine {
             );
         }
 
-        // Socketed jewels
+        // Socketed jewels (with resolved 1-based radiusIndex & keystone-radius centers)
+        let active_tree = self.active_tree();
         let sockets: Vec<Value> = self
             .doc
             .passives
@@ -1544,6 +2096,33 @@ impl Engine {
             .iter()
             .filter_map(|(&node_id, &item_id)| {
                 let item = self.doc.items.get(&item_id)?;
+                let keystones = extract_radius_keystones(item);
+                let keystone_ids: Vec<u32> = keystones
+                    .iter()
+                    .filter_map(|ks| {
+                        active_tree.and_then(|t| {
+                            t.nodes
+                                .iter()
+                                .find(|n| n.kind == NodeKind::Keystone && self.pack.str(n.name).eq_ignore_ascii_case(ks))
+                                .map(|n| n.hash)
+                        })
+                    })
+                    .collect();
+                let radius_label = item.radius.clone().or_else(|| {
+                    if !keystones.is_empty() {
+                        Some("Small".into())
+                    } else {
+                        None
+                    }
+                });
+                let radius_index = radius_label.as_deref().and_then(|lbl| {
+                    active_tree.and_then(|t| {
+                        t.radii
+                            .iter()
+                            .position(|r| self.pack.str(r.label).eq_ignore_ascii_case(lbl))
+                            .map(|i| i + 1)
+                    })
+                });
                 Some(json!({
                     "nodeId": node_id,
                     "itemId": item_id,
@@ -1551,10 +2130,10 @@ impl Engine {
                     "title": item.title,
                     "baseName": item.base_name,
                     "rarity": item.rarity.as_str(),
-                    "radiusIndex": Value::Null,
-                    "radiusLabel": item.radius,
+                    "radiusIndex": radius_index,
+                    "radiusLabel": radius_label,
                     "conqueror": Value::Null,
-                    "radiusKeystones": Value::Null,
+                    "radiusKeystones": if keystone_ids.is_empty() { Value::Null } else { json!(keystone_ids) },
                 }))
             })
             .collect();
@@ -1616,21 +2195,31 @@ impl Engine {
 
     fn m_node_hover(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let ws = params.get("weaponSet").and_then(Value::as_u64).unwrap_or(0) as u8;
         let res = self
             .core
-            .call("hover_delta", json!({ "build": self.build_id, "node": id, "fulldps": false, "stats": ["Life"] }))
+            .call(
+                "hover_delta",
+                json!({ "build": self.build_id, "node": id, "mode": ws, "fulldps": false, "stats": ["Life"] }),
+            )
             .map_err(|e| Error::Other(format!("hover_delta failed: {e:?}")))?;
-        let allocated = res["action"].as_str() == Some("remove");
+        let action = res["action"].as_str().unwrap_or("");
+        let allocated = action == "remove";
+        let unreachable = action == "unreachable";
         let path = res.get("path").cloned().unwrap_or_else(|| json!([]));
         let depends = res.get("orphans").cloned().unwrap_or_else(|| json!([]));
-        let cost = path.as_array().map(|a| a.len()).unwrap_or(0);
+        let cost = if unreachable {
+            Value::Null
+        } else {
+            json!(path.as_array().map(|a| a.len()).unwrap_or(0))
+        };
         Ok(json!({
             "id": id,
             "allocated": allocated,
             "path": path,
             "depends": depends,
             "cost": cost,
-            "blocked": Value::Null,
+            "blocked": if unreachable { Value::String("Unreachable".into()) } else { Value::Null },
         }))
     }
 
@@ -1647,19 +2236,20 @@ impl Engine {
     fn m_node_compare(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
         let ws = params.get("weaponSet").and_then(Value::as_u64).unwrap_or(0) as u8;
+        let mut req = json!({
+            "build": self.build_id,
+            "node": id,
+            "mode": ws,
+            "fulldps": true,
+            "scorecard": true,
+            "stats": ["AllDPS", "FullDPS", "Life", "EnergyShield", "TotalEHP", "Armour", "Evasion", "Spirit", "Ward"],
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            req["fulldps_groups"] = fd;
+        }
         let res = self
             .core
-            .call(
-                "hover_delta",
-                json!({
-                    "build": self.build_id,
-                    "node": id,
-                    "mode": ws,
-                    "fulldps": true,
-                    "scorecard": true,
-                    "stats": ["CombinedDPS", "FullDPS", "Life", "EnergyShield", "TotalEHP", "Armour", "Evasion", "Spirit", "Ward"],
-                }),
-            )
+            .call("hover_delta", req)
             .map_err(|e| Error::Other(format!("hover_delta compare failed: {e:?}")))?;
         let allocated = res["action"].as_str() == Some("remove");
         let path_count = res.get("path").and_then(Value::as_array).map(|a| a.len()).unwrap_or(1);
@@ -1687,7 +2277,17 @@ impl Engine {
             .map_err(|e| Error::Other(format!("search failed: {e:?}")))?;
         let ids: Vec<u64> = res["results"]
             .as_array()
-            .map(|a| a.iter().filter_map(|r| r["id"].as_u64()).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| {
+                        r["id"].as_u64().or_else(|| {
+                            r["id"]
+                                .as_str()
+                                .and_then(|s| s.rsplit(':').next()?.parse::<u64>().ok())
+                        })
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         Ok(json!({ "ids": ids, "count": ids.len() }))
     }
@@ -1838,7 +2438,7 @@ impl Engine {
 
     fn m_tree_power(&mut self, params: &Value) -> Result<Value> {
         let t0 = Instant::now();
-        let stat = params.get("stat").and_then(Value::as_str);
+        let stat = params.get("stat").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
         let max_depth = params
             .get("maxDepth")
             .and_then(Value::as_f64)
@@ -1852,16 +2452,48 @@ impl Engine {
         let mut req = json!({
             "build": self.build_id,
             "threads": threads,
+            "path": true,
+            "allocated": true,
             "limit": 5000,
         });
         if let Some(s) = stat {
             req["stat"] = json!(s);
+            if s.eq_ignore_ascii_case("FullDPS")
+                || s.eq_ignore_ascii_case("FullDotDPS")
+                || s.eq_ignore_ascii_case("AllDPS")
+            {
+                req["fulldps"] = json!(true);
+                if let Some(fd) = self.default_fulldps_param() {
+                    req["fulldps_groups"] = fd;
+                }
+            }
+        } else {
+            // Default Offence / Defence mode: enable FullDPS so minion / multi-skill builds light up!
+            req["fulldps"] = json!(true);
+            if let Some(fd) = self.default_fulldps_param() {
+                req["fulldps_groups"] = fd;
+            }
         }
         if let Some(d) = max_depth {
             req["max_depth"] = json!(d);
         }
 
-        // Native multi-threaded CAP-09 Node Power sweep in `pob2-core` (ZERO LuaJIT!)
+        // Base stat value for percentage formatting on single-stat Power Report rows.
+        let base_stat = if let Some(s) = stat {
+            self.ensure_summary()
+                .ok()
+                .and_then(|sum| {
+                    sum["player"]
+                        .get(s)
+                        .and_then(Value::as_f64)
+                        .or_else(|| sum["minion"].get(s).and_then(Value::as_f64))
+                })
+                .filter(|v| v.is_finite() && *v > 0.0)
+        } else {
+            None
+        };
+
+        // Native multi-threaded CAP-09 Power Report sweep in `pob2-core` (ZERO LuaJIT!)
         let res = self
             .core
             .call("nodepower", req)
@@ -1875,33 +2507,67 @@ impl Engine {
         let mut max_off_pp = 0.0f64;
         let mut max_def_pp = 0.0f64;
 
+        let fmt_delta = |val: f64| -> String {
+            if stat.is_none() {
+                format!("{:+.2}%", val * 100.0)
+            } else {
+                let raw = if val.abs() >= 1000.0 || (val - val.round()).abs() < 0.05 {
+                    format!("{val:+.0}")
+                } else {
+                    format!("{val:+.1}")
+                };
+                match base_stat {
+                    Some(b) => format!("{raw} ({:+.1}%)", (val / b) * 100.0),
+                    None => raw,
+                }
+            }
+        };
+
         let rows = res.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
         for row in &rows {
             let id = row["id"].as_u64().unwrap_or(0);
             let name = row["name"].as_str().unwrap_or("").to_string();
-            let dist = row.get("path_dist").and_then(Value::as_u64).or_else(|| row.get("dist").and_then(Value::as_u64));
-            let allocated = row.get("allocated").and_then(Value::as_bool).unwrap_or(false);
-            let ty = row.get("kind").or_else(|| row.get("type")).and_then(Value::as_str).map(str::to_string);
+            let dist = row
+                .get("path_dist")
+                .and_then(Value::as_u64)
+                .or_else(|| row.get("dist").and_then(Value::as_u64));
+            let allocated = row
+                .get("alloc")
+                .or_else(|| row.get("allocated"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let ty = row
+                .get("type")
+                .or_else(|| row.get("kind"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
 
             let single = row.get("value").or_else(|| row.get("delta")).and_then(Value::as_f64);
             let off = row.get("offence").and_then(Value::as_f64).or(single);
             let def = row.get("defence").and_then(Value::as_f64);
-            let path_power = row.get("path_value").and_then(Value::as_f64).or(single).unwrap_or(0.0);
+            let path_power = row
+                .get("pathValue")
+                .or_else(|| row.get("path_value"))
+                .and_then(Value::as_f64)
+                .or(single)
+                .unwrap_or(0.0);
             let power = single.or(off).or(def).unwrap_or(0.0);
 
-            if let Some(s) = single {
-                max_single = max_single.max(s.abs());
-            }
-            if let Some(o) = off {
-                max_off = max_off.max(o.abs());
-                if let Some(d) = dist.filter(|&d| d > 0) {
-                    max_off_pp = max_off_pp.max(o.abs() / d as f64);
+            if !allocated {
+                if let Some(s) = single {
+                    max_single = max_single.max(s.max(0.0));
                 }
-            }
-            if let Some(d_val) = def {
-                max_def = max_def.max(d_val.abs());
-                if let Some(d) = dist.filter(|&d| d > 0) {
-                    max_def_pp = max_def_pp.max(d_val.abs() / d as f64);
+                if let Some(o) = off {
+                    max_off = max_off.max(o.max(0.0));
+                    if let Some(d) = dist.filter(|&d| d > 0) {
+                        max_off_pp = max_off_pp.max(o.max(0.0) / d as f64);
+                    }
+                }
+                if let Some(d_val) = def {
+                    max_def = max_def.max(d_val.max(0.0));
+                    if let Some(d) = dist.filter(|&d| d > 0) {
+                        max_def_pp = max_def_pp.max(d_val.max(0.0) / d as f64);
+                    }
                 }
             }
 
@@ -1920,9 +2586,9 @@ impl Engine {
                 "id": id,
                 "name": name,
                 "power": power,
-                "powerStr": format!("{power:+.2}%"),
+                "powerStr": fmt_delta(power),
                 "pathPower": path_power,
-                "pathPowerStr": format!("{path_power:+.2}%"),
+                "pathPowerStr": fmt_delta(path_power),
                 "allocated": allocated,
                 "pathDist": dist,
                 "type": ty,
@@ -1952,6 +2618,31 @@ impl Engine {
     // Skills & Gems
     // -------------------------------------------------------------------------
 
+    fn gem_pob_color(&self, pack_gem: Option<&pob2_data::model::Gem>, pack_skill: Option<&pob2_data::model::Skill>) -> (&'static str, &'static str) {
+        let color_num = pack_skill
+            .and_then(|sk| sk.color.map(|c| c.round() as u32))
+            .or_else(|| {
+                pack_gem.map(|pg| {
+                    if pg.req_str >= pg.req_dex && pg.req_str >= pg.req_int && pg.req_str > 0.0 {
+                        1
+                    } else if pg.req_dex >= pg.req_str && pg.req_dex >= pg.req_int && pg.req_dex > 0.0 {
+                        2
+                    } else if pg.req_int > 0.0 {
+                        3
+                    } else {
+                        4
+                    }
+                })
+            })
+            .unwrap_or(4);
+        match color_num {
+            1 => ("^xE05050", "R"),
+            2 => ("^x46B846", "G"),
+            3 => ("^x5A96E8", "B"),
+            _ => ("^7", "W"),
+        }
+    }
+
     fn m_get_skills(&self) -> Result<Value> {
         let mut socket_groups = Vec::new();
         for (gi, g) in self.doc.groups().iter().enumerate() {
@@ -1963,28 +2654,7 @@ impl Engine {
                 let pack_skill = pack_gem
                     .and_then(|pg| self.pack.skill(self.pack.str(pg.granted_effect_id)))
                     .or_else(|| gem.skill_id.as_deref().and_then(|sid| self.pack.skill(sid)));
-                let color_num = pack_skill
-                    .and_then(|sk| sk.color.map(|c| c.round() as u32))
-                    .or_else(|| {
-                        pack_gem.map(|pg| {
-                            if pg.req_str >= pg.req_dex && pg.req_str >= pg.req_int && pg.req_str > 0.0 {
-                                1
-                            } else if pg.req_dex >= pg.req_str && pg.req_dex >= pg.req_int && pg.req_dex > 0.0 {
-                                2
-                            } else if pg.req_int > 0.0 {
-                                3
-                            } else {
-                                4
-                            }
-                        })
-                    })
-                    .unwrap_or(4);
-                let (pob_color, socket_colour) = match color_num {
-                    1 => ("^xE05050", "R"),
-                    2 => ("^x46B846", "G"),
-                    3 => ("^x5A96E8", "B"),
-                    _ => ("^7", "W"),
-                };
+                let (pob_color, socket_colour) = self.gem_pob_color(pack_gem, pack_skill);
                 let max_level = pack_gem
                     .map(|pg| pg.natural_max_level.round().max(1.0) as u32)
                     .unwrap_or(if gem.support { 1 } else { 20 });
@@ -2010,11 +2680,69 @@ impl Engine {
                     "granted": if matches!(g.origin, pob2_model::GroupOrigin::Item { .. }) { Some("Item") } else { None },
                 }));
                 if !gem.support {
-                    skills.push(json!({
+                    let name_low = gem.name_spec.to_ascii_lowercase();
+                    let is_spectre = name_low.contains("spectre")
+                        || pack_skill.is_some_and(|sk| self.pack.str(sk.id).to_ascii_lowercase().contains("spectre"));
+                    let is_beast = name_low.contains("tame beast") || name_low.contains("companion");
+                    let minion_library: Option<&str> = if is_spectre {
+                        Some("spectre")
+                    } else if is_beast {
+                        Some("beast")
+                    } else {
+                        None
+                    };
+                    let mut minions_list: Vec<Value> = Vec::new();
+                    if is_spectre {
+                        for sid in &self.doc.spectres {
+                            let label = self
+                                .pack
+                                .monsters()
+                                .spectres
+                                .iter()
+                                .find(|m| self.pack.str(m.id) == sid)
+                                .map(|m| self.pack.str(m.name).to_string())
+                                .unwrap_or_else(|| sid.rsplit('/').next().unwrap_or(sid).to_string());
+                            minions_list.push(json!({ "id": sid, "name": label }));
+                        }
+                        if let Some(cur) = &gem.skill_minion {
+                            if !self.doc.spectres.iter().any(|s| s == cur) {
+                                let label = self
+                                    .pack
+                                    .monsters()
+                                    .spectres
+                                    .iter()
+                                    .find(|m| self.pack.str(m.id) == cur)
+                                    .map(|m| self.pack.str(m.name).to_string())
+                                    .unwrap_or_else(|| cur.rsplit('/').next().unwrap_or(cur).to_string());
+                                minions_list.push(json!({ "id": cur, "name": label }));
+                            }
+                        }
+                    } else if let Some(sk) = pack_skill {
+                        for &mid in &sk.minion_list {
+                            let mid_str = self.pack.str(mid);
+                            let label = self
+                                .pack
+                                .monsters()
+                                .minions
+                                .iter()
+                                .find(|m| self.pack.str(m.id) == mid_str)
+                                .map(|m| self.pack.str(m.name).to_string())
+                                .unwrap_or_else(|| mid_str.to_string());
+                            minions_list.push(json!({ "id": mid_str, "name": label }));
+                        }
+                    }
+                    let mut sk_entry = json!({
                         "index": skills.len() + 1,
                         "name": gem.name_spec,
                         "minion": gem.skill_minion,
-                    }));
+                    });
+                    if let Some(lib) = minion_library {
+                        sk_entry["minionLibrary"] = json!(lib);
+                    }
+                    if !minions_list.is_empty() {
+                        sk_entry["minions"] = json!(minions_list);
+                    }
+                    skills.push(sk_entry);
                 }
             }
             let display_label = if !g.label.is_empty() {
@@ -2077,6 +2805,90 @@ impl Engine {
             "activeSkillSet": self.doc.selection.active_skill_set,
             "socketSlots": Value::Null,
         }))
+    }
+
+    fn m_select_skill_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.skill_sets.iter().any(|s| s.id == id) && self.doc.selection.active_skill_set != id {
+            self.push_undo()?;
+            self.doc.selection.active_skill_set = id;
+            self.sync_doc_to_core()?;
+        }
+        self.m_get_skills()
+    }
+
+    fn m_create_skill_set(&mut self, params: &Value) -> Result<Value> {
+        self.push_undo()?;
+        let next_id = self.doc.skill_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Skill Set {next_id}"));
+        self.doc.skill_sets.push(pob2_model::SkillSet {
+            id: next_id,
+            title: Some(title),
+            groups: Vec::new(),
+            xml_extra: Default::default(),
+        });
+        self.doc.selection.active_skill_set = next_id;
+        self.sync_doc_to_core()?;
+        self.m_get_skills()
+    }
+
+    fn m_copy_skill_set(&mut self, params: &Value) -> Result<Value> {
+        let src_id = params
+            .get("id")
+            .and_then(Value::as_u64)
+            .map(|x| x as u32)
+            .unwrap_or(self.doc.selection.active_skill_set);
+        let Some(src) = self.doc.skill_sets.iter().find(|s| s.id == src_id).cloned() else {
+            return self.m_get_skills();
+        };
+        self.push_undo()?;
+        let next_id = self.doc.skill_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let base_title = src.title.clone().unwrap_or_else(|| "Default".into());
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{base_title} (Copy)"));
+        let mut copy = src;
+        copy.id = next_id;
+        copy.title = Some(title);
+        self.doc.skill_sets.push(copy);
+        self.doc.selection.active_skill_set = next_id;
+        self.sync_doc_to_core()?;
+        self.m_get_skills()
+    }
+
+    fn m_rename_skill_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let title = params.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !title.is_empty() {
+            if let Some(ss) = self.doc.skill_sets.iter_mut().find(|s| s.id == id) {
+                ss.title = Some(title);
+                self.sync_doc_to_core()?;
+            }
+        }
+        self.m_get_skills()
+    }
+
+    fn m_delete_skill_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.skill_sets.len() > 1 {
+            if let Some(pos) = self.doc.skill_sets.iter().position(|s| s.id == id) {
+                self.push_undo()?;
+                self.doc.skill_sets.remove(pos);
+                if self.doc.selection.active_skill_set == id {
+                    self.doc.selection.active_skill_set = self.doc.skill_sets[0].id;
+                }
+                self.sync_doc_to_core()?;
+            }
+        }
+        self.m_get_skills()
     }
 
     fn m_set_main_skill(&mut self, params: &Value) -> Result<Value> {
@@ -2169,7 +2981,7 @@ impl Engine {
                 if let Some(v) = params.get("corrupted").and_then(Value::as_bool) {
                     gem.corrupted = v;
                 }
-                if let Some(v) = params.get("corruptLevel").and_then(Value::as_u64) {
+                if let Some(v) = params.get("corruptLevel").and_then(Value::as_i64) {
                     gem.corrupt_level = Some(v as i32);
                 }
                 if let Some(v) = params.get("enableGlobal1").and_then(Value::as_bool) {
@@ -2219,35 +3031,178 @@ impl Engine {
         self.m_get_skills()
     }
 
-    fn m_gem_toggle_dps(&mut self, params: &Value) -> Result<Value> {
-        let gi = params.get("groupIndex").and_then(Value::as_u64).unwrap_or(1) as u32;
-        let field = self
-            .skills_options
+    /// Map a UI Skills sort/optimize field (`FullDPS`, `CombinedDPS`, `TotalDot`, `TotalEHP`, …)
+    /// to the exact `pob2-calc` `StatSelector` string for `group_index`.
+    fn skill_stat_selector(&self, field: &str, group_index: u32) -> String {
+        let is_minion_group = self
+            .doc
+            .groups()
+            .get(group_index.saturating_sub(1) as usize)
+            .is_some_and(|g| {
+                g.gems.iter().any(|x| {
+                    if x.support {
+                        return false;
+                    }
+                    let nl = x.name_spec.to_ascii_lowercase();
+                    if nl.contains("spectre") || nl.contains("skeleton") || nl.contains("zombie") || nl.contains("minion") {
+                        return true;
+                    }
+                    x.resolved_gem
+                        .as_deref()
+                        .and_then(|id| self.pack.gem(id))
+                        .and_then(|pg| self.pack.skill(self.pack.str(pg.granted_effect_id)))
+                        .is_some_and(|sk| !sk.minion_list.is_empty())
+                })
+            });
+        match field {
+            "FullDPS" => "FullDPS".into(),
+            "CombinedDPS" | "AllDPS" => "AllDPS".into(),
+            "TotalDot" | "TotalDotDPS" => {
+                if is_minion_group {
+                    "FullDotDPS".into()
+                } else {
+                    "TotalDotDPS".into()
+                }
+            }
+            "TotalEHP" | "Life" | "EnergyShield" | "IL" | "FullDotDPS" => field.into(),
+            "TotalDPS" | "AverageDamage" | "AverageHit" | "IgniteDPS" | "BleedDPS" | "TotalPoisonDPS" => {
+                let key = if field == "AverageDamage" { "AverageHit" } else { field };
+                if is_minion_group {
+                    format!("Minion.{key}")
+                } else {
+                    key.into()
+                }
+            }
+            other => other.into(),
+        }
+    }
+
+    fn current_skills_sort_field(&self) -> String {
+        self.skills_options
             .get("sortGemsByDPSField")
             .and_then(Value::as_str)
-            .unwrap_or("CombinedDPS")
-            .to_string();
+            .unwrap_or("FullDPS")
+            .to_string()
+    }
+
+    fn ensure_support_dps(&mut self, group_index: u32, field: &str) -> Result<SupportDpsCache> {
+        let cache_key = (self.rev, group_index, field.to_string());
+        if let Some(cached) = self.support_dps_cache.get(&cache_key) {
+            return Ok(cached.clone());
+        }
+        let selector = self.skill_stat_selector(field, group_index);
+        let mut req = json!({
+            "build": self.build_id,
+            "kind": "support",
+            "group": group_index,
+            "main": group_index,
+            "stat": selector,
+            "stats": [selector],
+            "limit": 2000,
+            "scorecard": false,
+            "fulldps": true,
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            req["fulldps_groups"] = fd;
+        }
+        let res = self.core.call("upgrade", req);
+        let mut base_dps = 0.0_f64;
+        let mut scores = HashMap::new();
+        let mut valid_names = std::collections::HashSet::new();
+        // Already-socketed supports in this group are valid too
+        if let Some(g) = self.doc.groups().get(group_index.saturating_sub(1) as usize) {
+            for gem in &g.gems {
+                if gem.support {
+                    valid_names.insert(gem.name_spec.to_ascii_lowercase());
+                }
+            }
+        }
+        if let Ok(r) = res {
+            if let Some(rows) = r.get("rows").and_then(Value::as_array) {
+                for row in rows {
+                    let name = row
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .or_else(|| row.get("id").and_then(Value::as_str))
+                        .unwrap_or("");
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let low = name.to_ascii_lowercase();
+                    valid_names.insert(low.clone());
+                    if base_dps == 0.0 {
+                        if let Some(b) = row.get("before").and_then(|o| o.get(&selector)).and_then(Value::as_f64) {
+                            base_dps = b;
+                        }
+                    }
+                    let delta = row
+                        .get("delta")
+                        .and_then(|o| o.get(&selector))
+                        .and_then(Value::as_f64)
+                        .or_else(|| row.get("value").and_then(Value::as_f64))
+                        .unwrap_or(0.0);
+                    let after = row
+                        .get("after")
+                        .and_then(|o| o.get(&selector))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(base_dps + delta);
+                    scores.insert(low, (after, delta));
+                }
+            }
+        }
+        let entry = SupportDpsCache { base_dps, scores, valid_names };
+        self.support_dps_cache.insert(cache_key, entry.clone());
+        Ok(entry)
+    }
+
+    fn m_gem_dps_candidates(&mut self, params: &Value) -> Result<Value> {
+        let gi = params.get("groupIndex").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let field = self.current_skills_sort_field();
+        let cache = self.ensure_support_dps(gi, &field)?;
+        let gem_ids: Vec<&str> = self
+            .pack
+            .skills()
+            .gems
+            .iter()
+            .filter(|g| g.support && cache.valid_names.contains(&self.pack.str(g.name).to_ascii_lowercase()))
+            .map(|g| self.pack.str(g.id))
+            .collect();
+        Ok(json!({
+            "cached": true,
+            "field": field,
+            "baseDps": cache.base_dps,
+            "scored": cache.scores.len(),
+            "gemIds": gem_ids,
+        }))
+    }
+
+    fn m_gem_toggle_dps(&mut self, params: &Value) -> Result<Value> {
+        let gi = params.get("groupIndex").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let field = self.current_skills_sort_field();
+        let selector = self.skill_stat_selector(&field, gi);
+        let fulldps_groups = self.default_fulldps_param();
         let summary = self.ensure_summary()?;
         let group_opt = self.doc.groups().get(gi.saturating_sub(1) as usize);
-        let group_in_fulldps = group_opt.map(|g| g.include_in_full_dps).unwrap_or(false);
         let gem_count = group_opt.map(|g| g.gems.len()).unwrap_or(0);
 
         let mut query_stats = vec![
+            selector.clone(),
             "FullDPS".to_string(),
+            "FullDotDPS".to_string(),
             "AllDPS".to_string(),
             "IL".to_string(),
-            "Minion.CombinedDPS".to_string(),
-            "CombinedDPS".to_string(),
+            "TotalEHP".to_string(),
         ];
-        if !query_stats.iter().any(|s| s == &field) {
-            query_stats.push(field.clone());
-        }
+        query_stats.sort();
+        query_stats.dedup();
 
-        let base = if field == "FullDPS" || group_in_fulldps {
+        let base = if selector == "FullDPS" {
             summary["player"].get("FullDPS").and_then(Value::as_f64).unwrap_or(0.0)
+        } else if let Some(mk) = selector.strip_prefix("Minion.") {
+            summary["minion"].get(mk).and_then(Value::as_f64).unwrap_or(0.0)
         } else {
-            let p = summary["player"].get(&field).and_then(Value::as_f64).unwrap_or(0.0);
-            let m = summary["minion"].get(&field).and_then(Value::as_f64).unwrap_or(0.0);
+            let p = summary["player"].get(&selector).and_then(Value::as_f64).unwrap_or(0.0);
+            let m = summary["minion"].get(&selector).and_then(Value::as_f64).unwrap_or(0.0);
             if p > 0.0 { p } else { m }
         };
 
@@ -2262,44 +3217,35 @@ impl Engine {
                 .unwrap_or(false);
             let toggled = !enabled;
             let edit = json!({ "kind": "set_gem", "group": gi, "index": idx, "enabled": toggled });
+            let mut wreq = json!({
+                "build": self.build_id,
+                "main": gi,
+                "edits": [edit],
+                "stats": query_stats,
+                "fulldps": true,
+                "scorecard": false,
+            });
+            if let Some(ref fd) = fulldps_groups {
+                wreq["fulldps_groups"] = fd.clone();
+            }
             let worth = self
                 .core
-                .call(
-                    "whatif",
-                    json!({
-                        "build": self.build_id,
-                        "main": gi,
-                        "edits": [edit],
-                        "stats": query_stats,
-                        "fulldps": true,
-                        "fulldps_groups": "all",
-                        "scorecard": false,
-                    }),
-                )
+                .call("whatif", wreq)
                 .ok()
                 .and_then(|r| {
                     let delta = r.get("delta")?;
                     let pick = |k: &str| delta.get(k).and_then(Value::as_f64).filter(|v| v.abs() > 1e-6);
-                    let all_plus_il = {
-                        let sum = delta.get("AllDPS").and_then(Value::as_f64).unwrap_or(0.0)
-                            + delta.get("IL").and_then(Value::as_f64).unwrap_or(0.0);
-                        (sum.abs() > 1e-6).then_some(sum)
-                    };
-                    let d = match field.as_str() {
-                        "FullDPS" => pick("FullDPS"),
-                        "TotalDot" | "TotalDotDPS" => pick("IL").or_else(|| pick("TotalDotDPS")).or_else(|| pick("FullDPS")),
-                        "CombinedDPS" => {
-                            if group_in_fulldps {
-                                pick("FullDPS").or(all_plus_il)
-                            } else {
-                                all_plus_il.or_else(|| pick("FullDPS"))
-                            }
+                    let d = pick(&selector).or_else(|| {
+                        if field == "CombinedDPS" {
+                            let sum = delta.get("AllDPS").and_then(Value::as_f64).unwrap_or(0.0)
+                                + delta.get("IL").and_then(Value::as_f64).unwrap_or(0.0);
+                            (sum.abs() > 1e-6).then_some(sum)
+                        } else if field == "TotalDot" || field == "TotalDotDPS" {
+                            pick("FullDotDPS").or_else(|| pick("IL"))
+                        } else {
+                            None
                         }
-                        other => pick(other)
-                            .or_else(|| pick(&format!("Minion.{other}")))
-                            .or(all_plus_il)
-                            .or_else(|| pick("FullDPS")),
-                    };
+                    });
                     d.map(|v| if enabled { -v } else { v })
                 })
                 .unwrap_or(0.0);
@@ -2499,38 +3445,193 @@ impl Engine {
         self.m_get_skills()
     }
 
-    fn m_gem_search(&self, params: &Value) -> Result<Value> {
-        let q = params.get("query").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    fn m_gem_search(&mut self, params: &Value) -> Result<Value> {
+        let q = params.get("query").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
+        let group_index = params.get("groupIndex").and_then(Value::as_u64).map(|x| x as u32);
         let only_supports = params.get("onlySupports").and_then(Value::as_bool).unwrap_or(false);
+        let sort_by_dps = params.get("sortByDps").and_then(Value::as_bool).unwrap_or(false);
         let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(80) as usize;
 
-        let mut rows = Vec::new();
+        let show_support_types = self
+            .skills_options
+            .get("showSupportGemTypes")
+            .and_then(Value::as_str)
+            .unwrap_or("ALL")
+            .to_string();
+        let show_legacy = self
+            .skills_options
+            .get("showLegacyGems")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let sort_field = self.current_skills_sort_field();
+
+        // Check if the target group already has an active skill (so support eligibility & DPS scoring apply).
+        let group_has_active = group_index.is_some_and(|gi| {
+            self.doc
+                .groups()
+                .get(gi.saturating_sub(1) as usize)
+                .is_some_and(|g| g.gems.iter().any(|x| !x.support))
+        });
+
+        let dps_cache = if let Some(gi) = group_index {
+            if group_has_active && (sort_by_dps || only_supports) {
+                self.ensure_support_dps(gi, &sort_field).ok()
+            } else {
+                self.support_dps_cache
+                    .get(&(self.rev, gi, sort_field.clone()))
+                    .cloned()
+            }
+        } else {
+            None
+        };
+
+        // Already-socketed gem names in this group so we don't suggest duplicates at the top.
+        let already_socketed: std::collections::HashSet<String> = group_index
+            .and_then(|gi| self.doc.groups().get(gi.saturating_sub(1) as usize))
+            .map(|g| g.gems.iter().map(|x| x.name_spec.to_ascii_lowercase()).collect())
+            .unwrap_or_default();
+
+        let mut scored_rows: Vec<(u8, f64, String, Value)> = Vec::new();
         for g in &self.pack.skills().gems {
             if only_supports && !g.support {
                 continue;
             }
             let name = self.pack.str(g.name);
-            if !q.is_empty() && !name.to_ascii_lowercase().contains(&q) {
+            let pack_skill = self.pack.skill(self.pack.str(g.granted_effect_id));
+            let legacy = pack_skill.is_some_and(|sk| sk.hidden);
+            if legacy && !show_legacy {
                 continue;
             }
-            rows.push(json!({
+            let gem_type = self.pack.opt_str(g.gem_type);
+            let tags_str = self.pack.opt_str(g.tag_string).map(str::to_string).or_else(|| {
+                if g.tags.is_empty() {
+                    None
+                } else {
+                    Some(g.tags.iter().map(|&t| self.pack.str(t)).collect::<Vec<_>>().join(", "))
+                }
+            });
+            let family = if g.gem_family.is_empty() {
+                None
+            } else {
+                Some(g.gem_family.iter().map(|&f| self.pack.str(f)).collect::<Vec<_>>().join(", "))
+            };
+            let is_lineage = g.tags.iter().any(|&t| self.pack.str(t).eq_ignore_ascii_case("lineage"))
+                || tags_str.as_deref().is_some_and(|s| s.to_ascii_lowercase().contains("lineage"))
+                || gem_type.is_some_and(|s| s.to_ascii_lowercase().contains("lineage"));
+            if g.support {
+                match show_support_types.as_str() {
+                    "LINEAGE" if !is_lineage => continue,
+                    "NORMAL" if is_lineage => continue,
+                    _ => {}
+                }
+            }
+            if !q.is_empty() {
+                let hay_name = name.to_ascii_lowercase();
+                let hay_tags = tags_str.as_deref().unwrap_or("").to_ascii_lowercase();
+                let hay_fam = family.as_deref().unwrap_or("").to_ascii_lowercase();
+                let hay_type = gem_type.unwrap_or("").to_ascii_lowercase();
+                if !hay_name.contains(&q)
+                    && !hay_tags.contains(&q)
+                    && !hay_fam.contains(&q)
+                    && !hay_type.contains(&q)
+                {
+                    continue;
+                }
+            }
+
+            let name_low = name.to_ascii_lowercase();
+            let valid = if g.support {
+                if let Some(ref cache) = dps_cache {
+                    cache.valid_names.contains(&name_low)
+                } else {
+                    true
+                }
+            } else {
+                true
+            };
+            let (dps, dps_diff) = if g.support {
+                dps_cache
+                    .as_ref()
+                    .and_then(|c| c.scores.get(&name_low).copied())
+                    .map(|(after, delta)| (Some(after), Some(delta)))
+                    .unwrap_or((None, None))
+            } else {
+                (None, None)
+            };
+
+            let (pob_color, _) = self.gem_pob_color(Some(g), pack_skill);
+            let max_level = g.natural_max_level.round().max(1.0) as u32;
+            let tier = (g.tier > 0.0).then_some(g.tier.round() as u32);
+            let mut row = json!({
                 "gemId": self.pack.str(g.id),
                 "name": name,
                 "support": g.support,
-                "valid": true,
-                "color": "#d4af37",
-                "tags": Value::Null,
-                "family": Value::Null,
-                "gemType": self.pack.opt_str(g.gem_type),
-                "maxLevel": if g.support { 1 } else { 20 },
-                "tier": Value::Null,
-                "legacy": false,
-            }));
+                "valid": valid,
+                "color": pob_color,
+                "tags": tags_str,
+                "family": family,
+                "gemType": gem_type,
+                "maxLevel": max_level,
+                "tier": tier,
+                "legacy": legacy,
+            });
+            if let Some(d) = dps {
+                row["dps"] = json!(d);
+            }
+            if let Some(dd) = dps_diff {
+                row["dpsDiff"] = json!(dd);
+            }
+
+            // Sort bucket:
+            // 0 = valid unsocketed support with DPS score (when sort_by_dps & group has active skill)
+            // 1 = valid support / active gem
+            // 2 = already socketed in group
+            // 3 = incompatible support
+            let bucket = if sort_by_dps && group_has_active {
+                if !valid {
+                    3
+                } else if already_socketed.contains(&name_low) {
+                    2
+                } else if g.support && dps_diff.is_some() {
+                    0
+                } else {
+                    1
+                }
+            } else if !valid {
+                3
+            } else if group_has_active && !g.support && q.is_empty() {
+                // When adding to a group that already has an active skill, show supports first
+                2
+            } else {
+                1
+            };
+            let sort_score = dps_diff.unwrap_or(f64::NEG_INFINITY);
+            scored_rows.push((bucket, sort_score, name.to_string(), row));
         }
-        let total = rows.len();
+
+        scored_rows.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| {
+                    if a.0 == 0 {
+                        b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                })
+                .then_with(|| a.2.cmp(&b.2))
+        });
+
+        let total = scored_rows.len();
         let truncated = total > limit;
-        rows.truncate(limit);
-        Ok(json!({ "gems": rows, "total": total, "truncated": truncated, "baseDps": Value::Null }))
+        let rows: Vec<Value> = scored_rows.into_iter().take(limit).map(|(_, _, _, r)| r).collect();
+        let base_dps = dps_cache.map(|c| json!(c.base_dps)).unwrap_or(Value::Null);
+        Ok(json!({
+            "gems": rows,
+            "total": total,
+            "truncated": truncated,
+            "baseDps": base_dps,
+            "field": sort_field,
+        }))
     }
 
     fn m_gem_names(&self) -> Value {
@@ -2550,21 +3651,253 @@ impl Engine {
         json!({ "gems": gems })
     }
 
-    fn m_gem_tooltip(&self, params: &Value) -> Result<Value> {
-        let name = if let Some(gid) = params.get("gemId").and_then(Value::as_str) {
-            self.pack.gem(gid).map(|g| self.pack.str(g.name).to_string()).unwrap_or_else(|| gid.to_string())
+    fn m_gem_tooltip(&mut self, params: &Value) -> Result<Value> {
+        let group_index = params.get("groupIndex").and_then(Value::as_u64).map(|x| x as u32);
+        let gem_index = params.get("gemIndex").and_then(Value::as_u64).map(|x| x as usize);
+        let compare = params.get("compare").and_then(Value::as_bool).unwrap_or(false);
+
+        let (name, gem_id_opt, skill_id_opt, level, quality, enabled_opt, is_socketed) =
+            if let Some(gid) = params.get("gemId").and_then(Value::as_str) {
+                let pg = self.pack.gem(gid);
+                let nm = pg.map(|g| self.pack.str(g.name).to_string()).unwrap_or_else(|| gid.to_string());
+                let sup = pg.map(|g| g.support).unwrap_or(false);
+                let lvl = params
+                    .get("level")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32)
+                    .unwrap_or(if sup { 1 } else { 20 });
+                let qual = self
+                    .skills_options
+                    .get("defaultGemQuality")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
+                (
+                    nm,
+                    Some(gid.to_string()),
+                    pg.map(|g| self.pack.str(g.granted_effect_id).to_string()),
+                    lvl,
+                    qual,
+                    None,
+                    false,
+                )
+            } else {
+                let gi = group_index.unwrap_or(1) as usize;
+                let mi = gem_index.unwrap_or(1);
+                if let Some(gem) = self
+                    .doc
+                    .groups()
+                    .get(gi.saturating_sub(1))
+                    .and_then(|g| g.gems.get(mi.saturating_sub(1)))
+                {
+                    (
+                        gem.name_spec.clone(),
+                        gem.resolved_gem.clone().or_else(|| gem.gem_id.clone()),
+                        gem.skill_id.clone(),
+                        gem.level,
+                        gem.quality,
+                        Some(gem.enabled),
+                        true,
+                    )
+                } else {
+                    ("Gem".into(), None, None, 1, 0, None, false)
+                }
+            };
+
+        let pack_gem = gem_id_opt.as_deref().and_then(|id| self.pack.gem(id));
+        let pack_skill = pack_gem
+            .and_then(|pg| self.pack.skill(self.pack.str(pg.granted_effect_id)))
+            .or_else(|| skill_id_opt.as_deref().and_then(|sid| self.pack.skill(sid)));
+        let (pob_color, _) = self.gem_pob_color(pack_gem, pack_skill);
+
+        let mut lines: Vec<Value> = Vec::new();
+        // Title block (before first sep: true)
+        lines.push(json!({
+            "size": 20,
+            "text": format!("{pob_color}{name}"),
+            "center": true,
+            "sep": false,
+            "font": "FONTIN SC",
+        }));
+        lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
+
+        // Tags & Kind
+        if let Some(pg) = pack_gem {
+            if let Some(ts) = self.pack.opt_str(pg.tag_string) {
+                lines.push(json!({ "size": 14, "text": format!("^8{ts}"), "center": true, "sep": false, "font": "FONTIN" }));
+            }
+            let max_lvl = pg.natural_max_level.round().max(1.0) as u32;
+            let tier_txt = if pg.tier > 0.0 { format!("  ·  Tier {}", pg.tier.round() as u32) } else { String::new() };
+            lines.push(json!({
+                "size": 14,
+                "text": format!("^8Level: ^7{level} (Max {max_lvl})  ·  ^8Quality: ^7+{quality}%{tier_txt}"),
+                "center": true,
+                "sep": false,
+                "font": "FONTIN",
+            }));
+            // Requirements
+            let mut reqs = Vec::new();
+            if pg.req_str > 0.0 {
+                reqs.push(format!("^xE05050Str {:.0}", pg.req_str));
+            }
+            if pg.req_dex > 0.0 {
+                reqs.push(format!("^x46B846Dex {:.0}", pg.req_dex));
+            }
+            if pg.req_int > 0.0 {
+                reqs.push(format!("^x5A96E8Int {:.0}", pg.req_int));
+            }
+            if !reqs.is_empty() {
+                lines.push(json!({
+                    "size": 14,
+                    "text": format!("^8Requirements: {}", reqs.join("^8, ")),
+                    "center": true,
+                    "sep": false,
+                    "font": "FONTIN",
+                }));
+            }
         } else {
-            let gi = params.get("groupIndex").and_then(Value::as_u64).unwrap_or(1) as usize;
-            let mi = params.get("gemIndex").and_then(Value::as_u64).unwrap_or(1) as usize;
-            self.doc
-                .groups()
-                .get(gi.saturating_sub(1))
-                .and_then(|g| g.gems.get(mi.saturating_sub(1)))
-                .map(|g| format!("{} (Lvl {} / {}%)", g.name_spec, g.level, g.quality))
-                .unwrap_or_else(|| "Gem".into())
-        };
+            lines.push(json!({
+                "size": 14,
+                "text": format!("^8Level: ^7{level}  ·  ^8Quality: ^7+{quality}%"),
+                "center": true,
+                "sep": false,
+                "font": "FONTIN",
+            }));
+        }
+
+        // Skill detail info (cast time, multipliers, description)
+        if let Some(sk) = pack_skill {
+            let sid = self.pack.str(sk.id);
+            if let Some(ct) = sk.cast_time.filter(|&c| c > 0.0) {
+                lines.push(json!({
+                    "size": 14,
+                    "text": format!("^8Cast Time: ^7{ct:.2} sec"),
+                    "center": true,
+                    "sep": false,
+                    "font": "FONTIN",
+                }));
+            }
+            if let Ok(Some(det)) = self.pack.skill_detail(sid) {
+                let syms = self.pack.symbols();
+                let det_json = det.to_json(syms);
+                // Cost / Reservation / Mana multiplier from level row
+                if let Some(lvls) = det_json.get("levels").and_then(Value::as_object) {
+                    let row = lvls
+                        .get(&level.to_string())
+                        .or_else(|| lvls.get("1"));
+                    if let Some(r) = row.and_then(Value::as_object) {
+                        if let Some(mm) = r.get("manaMultiplier").and_then(Value::as_f64).filter(|&v| v.abs() > 1e-6) {
+                            let pct = 100.0 + mm;
+                            lines.push(json!({
+                                "size": 14,
+                                "text": format!("^8Cost & Reservation Multiplier: ^7{pct:.0}%"),
+                                "center": true,
+                                "sep": false,
+                                "font": "FONTIN",
+                            }));
+                        }
+                        if let Some(sp) = r.get("spiritReservationFlat").and_then(Value::as_f64).filter(|&v| v > 0.0) {
+                            lines.push(json!({
+                                "size": 14,
+                                "text": format!("^8Spirit Reservation: ^xF5D076{sp:.0}"),
+                                "center": true,
+                                "sep": false,
+                                "font": "FONTIN",
+                            }));
+                        }
+                        if let Some(cd) = r.get("cooldown").and_then(Value::as_f64).filter(|&v| v > 0.0) {
+                            lines.push(json!({
+                                "size": 14,
+                                "text": format!("^8Cooldown Time: ^7{cd:.2} sec"),
+                                "center": true,
+                                "sep": false,
+                                "font": "FONTIN",
+                            }));
+                        }
+                    }
+                }
+                if let Some(desc) = det_json.get("description").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                    lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
+                    lines.push(json!({
+                        "size": 14,
+                        "text": format!("^x1AA29B{desc}"),
+                        "center": true,
+                        "sep": false,
+                        "font": "FONTIN",
+                    }));
+                }
+                if let Some(stats) = det_json
+                    .get("statSets")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.first())
+                    .and_then(|ss| ss.get("statDescriptionScope").or_else(|| ss.get("label")))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty() && *s != name)
+                {
+                    lines.push(json!({
+                        "size": 13,
+                        "text": format!("^8{stats}"),
+                        "center": true,
+                        "sep": false,
+                        "font": Value::Null,
+                    }));
+                }
+            }
+        }
+
+        // Live stat diff when hovering a socketed gem (`compare: true`) OR a candidate support gem in the picker
+        if compare {
+            if let Some(gi) = group_index {
+                let fulldps_groups = self.default_fulldps_param();
+                let edit_and_label: Option<(Value, String)> = if is_socketed {
+                    let mi = gem_index.unwrap_or(1);
+                    let enabled = enabled_opt.unwrap_or(true);
+                    let lbl = if enabled { "Disabling this gem:" } else { "Enabling this gem:" };
+                    Some((
+                        json!({ "kind": "set_gem", "group": gi, "index": mi, "enabled": !enabled }),
+                        lbl.to_string(),
+                    ))
+                } else if pack_gem.is_some_and(|pg| pg.support) {
+                    Some((
+                        json!({ "kind": "add_support", "group": gi, "gem": name }),
+                        "Adding this support:".to_string(),
+                    ))
+                } else {
+                    None
+                };
+                if let Some((edit, header_lbl)) = edit_and_label {
+                    let mut wreq = json!({
+                        "build": self.build_id,
+                        "main": gi,
+                        "edits": [edit],
+                        "stats": ["FullDPS", "FullDotDPS", "AllDPS", "IL", "TotalEHP", "SpiritUnreserved", "ManaCost"],
+                        "fulldps": true,
+                        "scorecard": true,
+                    });
+                    if let Some(fd) = fulldps_groups {
+                        wreq["fulldps_groups"] = fd;
+                    }
+                    if let Ok(res) = self.core.call("whatif", wreq) {
+                        let mut diff_lines = Vec::new();
+                        let mut changes = 0usize;
+                        append_whatif_lines(&res, &mut diff_lines, &mut changes);
+                        if !diff_lines.is_empty() {
+                            lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
+                            lines.push(json!({
+                                "size": 13,
+                                "text": format!("^8{header_lbl}"),
+                                "center": false,
+                                "sep": false,
+                                "font": Value::Null,
+                            }));
+                            lines.extend(diff_lines);
+                        }
+                    }
+                }
+            }
+        }
+
         Ok(json!({
-            "lines": [{ "size": 16, "text": name, "center": true, "sep": false, "font": "FONTIN SC" }],
+            "lines": lines,
             "header": "GEM",
             "runic": false,
             "uniqueGem": false,
@@ -2603,6 +3936,11 @@ impl Engine {
                 _ => false,
             };
             let is_active_slot = slot_name.starts_with("Flask") || slot_name.starts_with("Charm");
+            let slot_active = active_set
+                .and_then(|s| s.slots.iter().find(|sl| sl.name == slot_name))
+                .and_then(|sl| sl.xml_extra.get("active"))
+                .map(|v| v == "true")
+                .unwrap_or(false);
             slots.push(json!({
                 "slot": slot_name,
                 "label": label,
@@ -2613,11 +3951,22 @@ impl Engine {
                 "weaponSet": ws,
                 "shown": true,
                 "inactive": inactive,
-                "active": if is_active_slot { Value::Bool(true) } else { Value::Null },
+                "active": if is_active_slot { Value::Bool(slot_active) } else { Value::Null },
             }));
         }
-        for (&nid, &iid) in &self.doc.passives.jewel_sockets {
-            let item = self.doc.items.get(&iid);
+        // Emit ALL allocated jewel sockets (both occupied and empty) so users can socket jewels in ItemsView.
+        let mut jewel_nodes: Vec<u32> = self.doc.passives.jewel_sockets.keys().copied().collect();
+        if let Some(tree) = self.active_tree() {
+            for &nid in self.doc.passives.nodes.keys() {
+                if tree.node(nid).is_some_and(|n| n.kind == NodeKind::JewelSocket) && !jewel_nodes.contains(&nid) {
+                    jewel_nodes.push(nid);
+                }
+            }
+        }
+        jewel_nodes.sort_unstable();
+        for nid in jewel_nodes {
+            let iid = self.doc.passives.jewel_sockets.get(&nid).copied().unwrap_or(0);
+            let item = (iid != 0).then(|| self.doc.items.get(&iid)).flatten();
             slots.push(json!({
                 "slot": format!("Jewel {nid}"),
                 "label": format!("Jewel Socket ({nid})"),
@@ -2638,6 +3987,63 @@ impl Engine {
         })
     }
 
+    fn compatible_slots_for_item(&self, item: &pob2_model::Item, equipped_slot: Option<&str>) -> Vec<String> {
+        let ty = self
+            .pack
+            .base(&item.base_name)
+            .map(|b| self.pack.str(b.item_type).to_ascii_lowercase())
+            .unwrap_or_default();
+        let mut out: Vec<String> = match ty.as_str() {
+            "helmet" => vec!["Helmet".into()],
+            "body armour" => vec!["Body Armour".into()],
+            "gloves" => vec!["Gloves".into()],
+            "boots" => vec!["Boots".into()],
+            "amulet" => vec!["Amulet".into()],
+            "ring" => vec!["Ring 1".into(), "Ring 2".into()],
+            "belt" => vec!["Belt".into()],
+            "shield" | "focus" | "buckler" | "quiver" => vec!["Weapon 2".into(), "Weapon 2 Swap".into()],
+            "flask" => {
+                if item.base_name.to_ascii_lowercase().contains("mana") {
+                    vec!["Flask 2".into(), "Flask 1".into()]
+                } else {
+                    vec!["Flask 1".into(), "Flask 2".into()]
+                }
+            }
+            "charm" => vec!["Charm 1".into(), "Charm 2".into(), "Charm 3".into()],
+            "jewel" => {
+                let mut js: Vec<u32> = self.doc.passives.jewel_sockets.keys().copied().collect();
+                if let Some(tree) = self.active_tree() {
+                    for &nid in self.doc.passives.nodes.keys() {
+                        if tree.node(nid).is_some_and(|n| n.kind == NodeKind::JewelSocket) && !js.contains(&nid) {
+                            js.push(nid);
+                        }
+                    }
+                }
+                js.sort_unstable();
+                js.into_iter().map(|nid| format!("Jewel {nid}")).collect()
+            }
+            "" => Vec::new(),
+            _ => {
+                // Weapons: 2H -> Weapon 1 / Weapon 1 Swap; 1H -> Weapon 1 / Weapon 2 / Swaps
+                let is_two_handed = self
+                    .pack
+                    .base(&item.base_name)
+                    .is_some_and(|b| b.tags.iter().any(|&t| self.pack.str(t).eq_ignore_ascii_case("two_hand_weapon")));
+                if is_two_handed {
+                    vec!["Weapon 1".into(), "Weapon 1 Swap".into()]
+                } else {
+                    vec!["Weapon 1".into(), "Weapon 2".into(), "Weapon 1 Swap".into(), "Weapon 2 Swap".into()]
+                }
+            }
+        };
+        if let Some(eq) = equipped_slot {
+            if !out.iter().any(|s| s == eq) {
+                out.insert(0, eq.to_string());
+            }
+        }
+        out
+    }
+
     fn m_get_items(&self) -> Value {
         let eq = self.equipped_map();
         let items: Vec<Value> = self
@@ -2648,8 +4054,12 @@ impl Engine {
                 let raw = item.raw.clone().unwrap_or_else(|| pob2_model::itemtext::build(item));
                 let item_type = self.pack.base(&item.base_name).map(|b| self.pack.str(b.item_type).to_string());
                 let equipped_slot = eq.get(&item.id).cloned();
-                let compat: Vec<String> = equipped_slot.iter().cloned().collect();
-                let runes: Vec<String> = item.runes.iter().map(|r| r.name.clone()).collect();
+                let compat = self.compatible_slots_for_item(item, equipped_slot.as_deref());
+                let primary_slot = equipped_slot.clone().or_else(|| compat.first().cloned());
+                let mut runes: Vec<String> = item.runes.iter().map(|r| r.name.clone()).collect();
+                while runes.len() < item.rune_sockets as usize {
+                    runes.push("None".into());
+                }
                 json!({
                     "id": item.id,
                     "name": item.display_name(),
@@ -2661,7 +4071,7 @@ impl Engine {
                     "corrupted": item.flags.corrupted,
                     "quality": item.quality,
                     "itemLevel": item.item_level,
-                    "primarySlot": equipped_slot,
+                    "primarySlot": primary_slot,
                     "compatibleSlots": compat,
                     "equippedSlot": equipped_slot,
                     "runes": runes,
@@ -2687,6 +4097,113 @@ impl Engine {
         json!({ "itemSets": sets, "activeItemSet": self.doc.selection.active_item_set })
     }
 
+    fn m_set_slot_active(&mut self, params: &Value) -> Result<Value> {
+        let slot = req_str(params, "slot")?.to_string();
+        let active = params.get("active").and_then(Value::as_bool).unwrap_or(false);
+        self.push_undo()?;
+        if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == self.doc.selection.active_item_set) {
+            if let Some(sl) = iset.slots.iter_mut().find(|s| s.name == slot) {
+                sl.xml_extra
+                    .insert("active".into(), if active { "true".into() } else { "false".into() });
+            } else {
+                let mut xml_extra = BTreeMap::new();
+                xml_extra.insert("active".into(), if active { "true".into() } else { "false".into() });
+                iset.slots.push(pob2_model::ItemSlot { name: slot, item_id: 0, xml_extra });
+            }
+        }
+        self.sync_doc_to_core()?;
+        Ok(self.m_list_slots())
+    }
+
+    fn m_select_item_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.item_sets.iter().any(|s| s.id == id) && self.doc.selection.active_item_set != id {
+            self.push_undo()?;
+            self.doc.selection.active_item_set = id;
+            if let Some(iset) = self.doc.item_sets.iter().find(|s| s.id == id) {
+                self.doc.selection.use_second_weapon_set = iset.use_second_weapon_set;
+            }
+            self.sync_doc_to_core()?;
+        }
+        Ok(self.m_list_item_sets())
+    }
+
+    fn m_create_item_set(&mut self, params: &Value) -> Result<Value> {
+        self.push_undo()?;
+        let next_id = self.doc.item_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Item Set {next_id}"));
+        self.doc.item_sets.push(pob2_model::ItemSet {
+            id: next_id,
+            title: Some(title),
+            use_second_weapon_set: false,
+            slots: Vec::new(),
+            rune_slots: Vec::new(),
+            xml_extra: Default::default(),
+        });
+        self.doc.selection.active_item_set = next_id;
+        self.sync_doc_to_core()?;
+        Ok(self.m_list_item_sets())
+    }
+
+    fn m_copy_item_set(&mut self, params: &Value) -> Result<Value> {
+        let src_id = params
+            .get("id")
+            .and_then(Value::as_u64)
+            .map(|x| x as u32)
+            .unwrap_or(self.doc.selection.active_item_set);
+        let Some(src) = self.doc.item_sets.iter().find(|s| s.id == src_id).cloned() else {
+            return Ok(self.m_list_item_sets());
+        };
+        self.push_undo()?;
+        let next_id = self.doc.item_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let base_title = src.title.clone().unwrap_or_else(|| "Default".into());
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{base_title} (Copy)"));
+        let mut copy = src;
+        copy.id = next_id;
+        copy.title = Some(title);
+        self.doc.item_sets.push(copy);
+        self.doc.selection.active_item_set = next_id;
+        self.sync_doc_to_core()?;
+        Ok(self.m_list_item_sets())
+    }
+
+    fn m_rename_item_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let title = params.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !title.is_empty() {
+            if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == id) {
+                iset.title = Some(title);
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_list_item_sets())
+    }
+
+    fn m_delete_item_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.item_sets.len() > 1 {
+            if let Some(pos) = self.doc.item_sets.iter().position(|s| s.id == id) {
+                self.push_undo()?;
+                self.doc.item_sets.remove(pos);
+                if self.doc.selection.active_item_set == id {
+                    self.doc.selection.active_item_set = self.doc.item_sets[0].id;
+                }
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_list_item_sets())
+    }
+
     fn m_item_raw(&self, params: &Value) -> Result<Value> {
         let id = params.get("itemId").and_then(Value::as_u64).unwrap_or(0) as u32;
         let item = self.doc.items.get(&id).ok_or_else(|| Error::Other(format!("item {id} not found")))?;
@@ -2695,56 +4212,191 @@ impl Engine {
     }
 
     fn m_item_tooltip(&mut self, params: &Value) -> Result<Value> {
-        let (title, rarity, raw, detected_slot) = if let Some(id) = params.get("itemId").and_then(Value::as_u64) {
+        let mut is_already_equipped_in_slot = false;
+        let (title, base_line, rarity, raw, detected_slot) = if let Some(id) = params.get("itemId").and_then(Value::as_u64) {
             let item = self.doc.items.get(&(id as u32)).ok_or_else(|| Error::Other(format!("item {id} not found")))?;
             let raw = item.raw.clone().unwrap_or_else(|| pob2_model::itemtext::build(item));
-            let sl = self.equipped_map().get(&(id as u32)).cloned().or_else(|| detect_poe2_slot(&raw, &self.pack));
-            (item.display_name(), item.rarity.as_str().to_string(), raw, sl)
+            let eq_slot = self.equipped_map().get(&(id as u32)).cloned();
+            let sl = eq_slot.clone().or_else(|| detect_poe2_slot(&raw, &self.pack));
+            if let Some(ref es) = eq_slot {
+                let req_slot = params.get("slotName").and_then(Value::as_str);
+                if req_slot.is_none() || req_slot == Some(es.as_str()) {
+                    is_already_equipped_in_slot = true;
+                }
+            }
+            let (t, base_sub) = match item.title.as_deref().filter(|t| !t.is_empty() && *t != item.base_name) {
+                Some(t) => (t.to_string(), Some(item.base_name.clone())),
+                None => (item.base_name.clone(), None),
+            };
+            (t, base_sub, item.rarity.as_str().to_string(), raw, sl)
+        } else if let Some(craft) = params.get("craft").and_then(Value::as_object) {
+            let base_name = craft.get("baseName").and_then(Value::as_str).unwrap_or("");
+            let rarity = craft.get("rarity").and_then(Value::as_str).unwrap_or("RARE").to_ascii_uppercase();
+            let ctitle = craft.get("title").and_then(Value::as_str).unwrap_or("New Item");
+            let raw = if rarity == "RARE" || rarity == "UNIQUE" {
+                format!("Rarity: {rarity}\n{ctitle}\n{base_name}\nItem Level: 82\nImplicits: 0\n")
+            } else {
+                format!("Rarity: {rarity}\n{base_name}\nItem Level: 82\nImplicits: 0\n")
+            };
+            let sl = detect_poe2_slot(&raw, &self.pack);
+            let (t, b) = if rarity == "RARE" || rarity == "UNIQUE" {
+                (ctitle.to_string(), Some(base_name.to_string()))
+            } else {
+                (base_name.to_string(), None)
+            };
+            (t, b, rarity, raw, sl)
         } else if let Some(name) = params.get("name").and_then(Value::as_str) {
             if let Some(u) = self.pack.items().uniques.iter().find(|u| self.pack.str(u.name).eq_ignore_ascii_case(name)) {
                 let raw = format_unique_text(u, &self.pack);
                 let sl = detect_poe2_slot(&raw, &self.pack);
-                (self.pack.str(u.name).to_string(), "UNIQUE".into(), raw, sl)
+                (self.pack.str(u.name).to_string(), Some(self.pack.str(u.base).to_string()), "UNIQUE".into(), raw, sl)
             } else {
-                (name.to_string(), "UNIQUE".into(), String::new(), None)
+                (name.to_string(), None, "UNIQUE".into(), String::new(), None)
             }
         } else {
             let raw_in = params.get("raw").and_then(Value::as_str).unwrap_or("");
             let raw = pob2_model::clipboard::to_pob(raw_in);
             let parsed = pob2_model::itemtext::parse(0, &raw);
             let sl = detect_poe2_slot(raw_in, &self.pack).or_else(|| detect_poe2_slot(&raw, &self.pack));
-            (parsed.display_name(), parsed.rarity.as_str().to_string(), raw, sl)
+            let (t, base_sub) = match parsed.title.as_deref().filter(|t| !t.is_empty() && *t != parsed.base_name) {
+                Some(t) => (t.to_string(), Some(parsed.base_name.clone())),
+                None => (parsed.base_name.clone(), None),
+            };
+            (t, base_sub, parsed.rarity.as_str().to_string(), raw, sl)
         };
-        let mut lines = vec![json!({ "size": 16, "text": title, "center": true, "sep": true, "font": "FONTIN SC" })];
+
+        let title_color = match rarity.as_str() {
+            "UNIQUE" => "^xAF6025",
+            "RARE" => "^xFFFF77",
+            "MAGIC" => "^x8888FF",
+            _ => "^xC8C8C8",
+        };
+        let mut lines = vec![json!({
+            "size": 20,
+            "text": format!("{title_color}{title}"),
+            "center": true,
+            "sep": false,
+            "font": "FONTIN SC",
+        })];
+        if let Some(ref b) = base_line {
+            lines.push(json!({
+                "size": 16,
+                "text": format!("{title_color}{b}"),
+                "center": true,
+                "sep": false,
+                "font": "FONTIN SC",
+            }));
+        }
+        // Standalone separator after header block (ItemFrame splits title vs body at the first sep: true!)
+        lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
+
+        let mut skipped_title = false;
+        let mut skipped_base = false;
         for l in raw.lines() {
             let t = l.trim();
-            if t.is_empty() || t.starts_with("Rarity:") || t.starts_with("Implicits:") {
+            if t.is_empty()
+                || t.starts_with("Rarity:")
+                || t.starts_with("Implicits:")
+                || t.starts_with("Unique ID:")
+                || t.starts_with("Selected Variant:")
+            {
                 continue;
             }
-            lines.push(json!({ "size": 14, "text": t, "center": true, "sep": false, "font": Value::Null }));
+            if !skipped_title && t == title {
+                skipped_title = true;
+                continue;
+            }
+            if !skipped_base && base_line.as_deref() == Some(t) {
+                skipped_base = true;
+                continue;
+            }
+            let text_line = if t == "Corrupted" {
+                "^xDD0022Corrupted".to_string()
+            } else if t == "Sanctified" || t == "Mirrored" {
+                format!("^xD4AF37{t}")
+            } else if t.starts_with("Item Level:")
+                || t.starts_with("Quality:")
+                || t.starts_with("Sockets:")
+                || t.starts_with("LevelReq:")
+                || t.starts_with("Armour:")
+                || t.starts_with("Energy Shield:")
+                || t.starts_with("Evasion:")
+                || t.starts_with("Spirit:")
+                || t.starts_with("Physical Damage:")
+                || t.starts_with("Critical Strike Chance:")
+                || t.starts_with("Attacks per Second:")
+            {
+                format!("^8{t}")
+            } else if t.starts_with("Rune:") {
+                format!("^x7EC8E3{t}")
+            } else {
+                // Strip leading PoB mod tags ({rune}, {crafted}, {fractured}, {desecrated}, {enchant}, {variant:...}, {range:...})
+                let mut rest = t;
+                let mut colour = "^x8888FF";
+                while rest.starts_with('{') {
+                    let Some(end) = rest.find('}') else { break };
+                    let tag = &rest[1..end];
+                    let tag_low = tag.to_ascii_lowercase();
+                    if tag_low == "rune" {
+                        colour = "^x7EC8E3";
+                    } else if tag_low == "crafted" || tag_low == "enchant" {
+                        colour = "^xB4B4FF";
+                    } else if tag_low == "fractured" {
+                        colour = "^xA29162";
+                    } else if tag_low == "desecrated" || tag_low == "mutated" || tag_low == "scourge" {
+                        colour = "^xB57EDC";
+                    }
+                    rest = rest[end + 1..].trim_start();
+                }
+                if rest.is_empty() {
+                    continue;
+                }
+                format!("{colour}{rest}")
+            };
+            lines.push(json!({ "size": 15, "text": text_line, "center": true, "sep": false, "font": "FONTIN" }));
         }
-        // Append real what-if diff + 5-Dimension Scorecard + Red Flags when hovering a comparison slot.
+
+        // Append real what-if diff + 5-Dimension Scorecard + Red Flags.
         let compare_slot = match params.get("slotName") {
             Some(Value::Bool(false)) => None,
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
-            _ => if params.get("itemId").is_none() { detected_slot } else { None },
+            _ => detected_slot,
         };
         if self.show_stat_diffs {
             if let Some(slot) = compare_slot {
-                if !raw.trim().is_empty() {
-                    if let Ok(res) = self.core.call(
-                        "whatif",
-                        json!({
-                            "build": self.build_id,
-                            "edits": [{ "kind": "replace_item", "slot": slot, "item": raw }],
-                            "stats": ["CombinedDPS", "FullDPS", "Life", "EnergyShield", "TotalEHP", "Armour", "Evasion", "Spirit", "Ward"],
-                            "fulldps": true,
-                            "scorecard": true,
-                        }),
-                    ) {
-                        lines.push(json!({ "size": 13, "text": format!("^xAAAAAAEquipping in {slot}:"), "center": false, "sep": true, "font": Value::Null }));
+                if !raw.trim().is_empty() && !slot.starts_with("Jewel ") {
+                    let (edit, heading) = if is_already_equipped_in_slot {
+                        // A blank zero-stat normal base (Gold Ring with Implicits: 0) accurately models unequipping the slot.
+                        (
+                            json!({ "kind": "replace_item", "slot": slot, "item": "Rarity: NORMAL\nGold Ring\nImplicits: 0\n" }),
+                            format!("^8Removing from {slot}:"),
+                        )
+                    } else {
+                        (
+                            json!({ "kind": "replace_item", "slot": slot, "item": raw }),
+                            format!("^8Equipping in {slot}:"),
+                        )
+                    };
+                    let fulldps_groups = self.default_fulldps_param();
+                    let mut wreq = json!({
+                        "build": self.build_id,
+                        "edits": [edit],
+                        "stats": ["FullDPS", "AllDPS", "Life", "EnergyShield", "TotalEHP", "Armour", "Evasion", "Spirit", "Ward"],
+                        "fulldps": true,
+                        "scorecard": true,
+                    });
+                    if let Some(fd) = fulldps_groups {
+                        wreq["fulldps_groups"] = fd;
+                    }
+                    if let Ok(res) = self.core.call("whatif", wreq) {
+                        let mut diff_lines = Vec::new();
                         let mut changes = 0usize;
-                        append_whatif_lines(&res, &mut lines, &mut changes);
+                        append_whatif_lines(&res, &mut diff_lines, &mut changes);
+                        if !diff_lines.is_empty() {
+                            lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
+                            lines.push(json!({ "size": 13, "text": heading, "center": false, "sep": false, "font": Value::Null }));
+                            lines.extend(diff_lines);
+                        }
                     }
                 }
             }
@@ -2803,7 +4455,16 @@ impl Engine {
         let slot = req_str(params, "slot")?.to_string();
         let item_id = params.get("itemId").and_then(Value::as_u64).unwrap_or(0) as u32;
         self.push_undo()?;
-        if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == self.doc.selection.active_item_set) {
+        if let Some(nid_str) = slot.strip_prefix("Jewel ") {
+            if let Ok(nid) = nid_str.trim().parse::<u32>() {
+                if item_id == 0 {
+                    self.doc.passives.jewel_sockets.remove(&nid);
+                } else {
+                    self.doc.passives.jewel_sockets.insert(nid, item_id);
+                }
+                self.sync_active_spec_from_doc();
+            }
+        } else if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == self.doc.selection.active_item_set) {
             if let Some(sl) = iset.slots.iter_mut().find(|s| s.name == slot) {
                 sl.item_id = item_id;
             } else {
@@ -2824,6 +4485,7 @@ impl Engine {
         let norm = pob2_model::clipboard::to_pob(text);
         let slot = params
             .get("slot")
+            .or_else(|| params.get("slotName"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
@@ -2835,7 +4497,12 @@ impl Engine {
         let item_name = item.display_name();
         self.push_undo()?;
         self.doc.items.insert(new_id, item);
-        if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == self.doc.selection.active_item_set) {
+        if let Some(nid_str) = slot.strip_prefix("Jewel ") {
+            if let Ok(nid) = nid_str.trim().parse::<u32>() {
+                self.doc.passives.jewel_sockets.insert(nid, new_id);
+                self.sync_active_spec_from_doc();
+            }
+        } else if let Some(iset) = self.doc.item_sets.iter_mut().find(|s| s.id == self.doc.selection.active_item_set) {
             if let Some(sl) = iset.slots.iter_mut().find(|s| s.name == slot) {
                 sl.item_id = new_id;
             } else {
@@ -2948,26 +4615,30 @@ impl Engine {
     pub(crate) fn m_item_anoints(&self, params: &Value) -> Value {
         let id = params.get("itemId").and_then(Value::as_u64).unwrap_or(0) as u32;
         let with_nodes = params.get("withNodes").and_then(Value::as_bool).unwrap_or(false);
-        let applied: Vec<Value> = self
-            .doc
-            .items
-            .get(&id)
-            .map(|item| {
-                item.anoints
-                    .iter()
-                    .map(|a| json!({ "id": a.hash, "name": a.name }))
-                    .collect()
-            })
+        let item_opt = self.doc.items.get(&id);
+        let is_amulet = item_opt
+            .and_then(|it| self.pack.base(&it.base_name))
+            .is_some_and(|b| self.pack.str(b.item_type).eq_ignore_ascii_case("Amulet"));
+        let current: Vec<String> = item_opt
+            .map(|item| item.anoints.iter().map(|a| a.name.clone()).collect())
             .unwrap_or_default();
         let nodes: Vec<Value> = if with_nodes {
             self.active_tree()
                 .map(|t| {
                     t.nodes
                         .iter()
-                        .filter(|n| n.kind == NodeKind::Notable && n.ascendancy.is_none())
+                        .filter(|n| n.kind == NodeKind::Notable && n.ascendancy.is_none() && !n.recipe.is_empty())
                         .map(|n| {
                             let stats: Vec<&str> = n.stats.iter().map(|&s| self.pack.str(s)).collect();
-                            json!({ "id": n.hash, "name": self.pack.str(n.name), "stats": stats, "oils": [] })
+                            let recipe: Vec<&str> = n.recipe.iter().map(|&s| self.pack.str(s)).collect();
+                            let allocated = self.doc.passives.nodes.contains_key(&n.hash);
+                            json!({
+                                "id": n.hash,
+                                "name": self.pack.str(n.name),
+                                "stats": stats,
+                                "recipe": recipe,
+                                "allocated": allocated,
+                            })
                         })
                         .collect()
                 })
@@ -2975,18 +4646,47 @@ impl Engine {
         } else {
             Vec::new()
         };
-        json!({ "available": true, "limit": 1, "applied": applied, "nodes": nodes })
+        json!({
+            "anointable": is_amulet,
+            "slots": if is_amulet { 1 } else { 0 },
+            "current": current,
+            "nodes": nodes,
+        })
     }
 
     pub(crate) fn m_set_item_anoint(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("itemId").and_then(Value::as_u64).unwrap_or(0) as u32;
         let node_id = params.get("nodeId").and_then(Value::as_u64).map(|x| x as u32);
-        let node_name = node_id.and_then(|nid| self.active_tree()?.node(nid).map(|n| self.pack.str(n.name).to_string()));
+        let notable_name_param = params
+            .get("notables")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .or_else(|| params.get("name").and_then(Value::as_str))
+            .map(str::to_string);
+        let resolved: Option<(u32, String)> = if let Some(nid) = node_id {
+            self.active_tree()
+                .and_then(|t| t.node(nid))
+                .map(|n| (n.hash, self.pack.str(n.name).to_string()))
+        } else if let Some(ref nm) = notable_name_param {
+            self.active_tree().and_then(|t| {
+                t.nodes
+                    .iter()
+                    .find(|n| n.kind == NodeKind::Notable && self.pack.str(n.name).eq_ignore_ascii_case(nm))
+                    .map(|n| (n.hash, self.pack.str(n.name).to_string()))
+            })
+        } else {
+            None
+        };
         self.push_undo()?;
         if let Some(item) = self.doc.items.get_mut(&id) {
             item.anoints.clear();
-            if let (Some(hash), Some(name)) = (node_id, node_name) {
-                item.anoints.push(pob2_model::NodeRef { name, hash: Some(hash), res: pob2_model::Res::from_bool(true) });
+            if let Some((hash, name)) = resolved {
+                item.anoints.push(pob2_model::NodeRef {
+                    name,
+                    hash: Some(hash),
+                    res: pob2_model::Res::from_bool(true),
+                });
             }
             item.raw = Some(pob2_model::itemtext::build(item));
         }
@@ -3009,12 +4709,41 @@ impl Engine {
         Ok(self.m_get_items())
     }
 
-    fn m_craft_bases(&self, _params: &Value) -> Value {
+    fn m_craft_bases(&self, params: &Value) -> Value {
+        let filter_slot = params
+            .get("slot")
+            .or_else(|| params.get("slotName"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let mut by_type: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for b in &self.pack.items().bases {
-            let ty = self.pack.str(b.item_type).to_string();
+            let ty = self.pack.str(b.item_type);
+            if let Some(slot) = filter_slot {
+                let target = detect_poe2_slot_for_type(ty);
+                let ok = if slot.starts_with("Ring") {
+                    target == "Ring 1"
+                } else if slot.starts_with("Flask") {
+                    target == "Flask 1"
+                } else if slot.starts_with("Charm") {
+                    target == "Charm 1"
+                } else if slot.starts_with("Jewel") {
+                    target == "Jewel 1"
+                } else if slot.starts_with("Weapon 2") {
+                    target == "Weapon 2"
+                        || (target == "Weapon 1"
+                            && !b.tags.iter().any(|&t| self.pack.str(t).eq_ignore_ascii_case("two_hand_weapon")))
+                } else if slot.starts_with("Weapon 1") {
+                    target == "Weapon 1"
+                } else {
+                    target.eq_ignore_ascii_case(slot)
+                };
+                if !ok {
+                    continue;
+                }
+            }
             let name = self.pack.str(b.name).to_string();
-            by_type.entry(ty).or_default().push(json!({
+            by_type.entry(ty.to_string()).or_default().push(json!({
                 "name": name,
                 "label": Value::Null,
                 "subType": self.pack.opt_str(b.sub_type),
@@ -3026,29 +4755,90 @@ impl Engine {
 
     pub(crate) fn m_item_runes(&self, params: &Value) -> Value {
         let id = params.get("itemId").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let (count, runes) = self
-            .doc
-            .items
-            .get(&id)
+        let item_opt = self.doc.items.get(&id);
+        let (count, mut runes) = item_opt
             .map(|i| (i.rune_sockets, i.runes.iter().map(|r| r.name.clone()).collect::<Vec<_>>()))
             .unwrap_or((0, Vec::new()));
-        let options: Vec<Value> = self
-            .pack
-            .items()
-            .runes
-            .iter()
-            .take(100)
-            .map(|r| {
-                json!({
-                    "name": self.pack.str(r.name),
-                    "label": self.pack.str(r.name),
-                    "lines": [],
-                    "req": Value::Null,
-                    "type": format!("{:?}", r.kind),
-                    "limit": Value::Null,
-                })
-            })
-            .collect();
+        // Pad runes list to socketCount with "None" so every empty socket renders a selector in ItemCustomizationControls!
+        while runes.len() < count as usize {
+            runes.push("None".into());
+        }
+        let item_slot_cat = item_opt
+            .and_then(|i| self.pack.base(&i.base_name))
+            .map(|b| self.pack.str(b.item_type).to_ascii_lowercase())
+            .unwrap_or_default();
+        let wanted_slots: &[&str] = match item_slot_cat.as_str() {
+            "helmet" => &["helmet", "armour"],
+            "body armour" => &["body armour", "armour"],
+            "gloves" => &["gloves", "armour"],
+            "boots" => &["boots", "armour"],
+            "shield" | "buckler" => &["shield", "armour"],
+            "focus" => &["focus", "caster"],
+            "wand" | "staff" => &["caster", "weapon"],
+            "sceptre" => &["sceptre", "caster", "weapon"],
+            "bow" | "crossbow" | "one handed mace" | "two handed mace" | "quarterstaff" | "spear" | "flail"
+            | "one handed sword" | "two handed sword" | "one handed axe" | "two handed axe" | "dagger" | "claw" => {
+                &["weapon", "martial weapon"]
+            }
+            _ => &[],
+        };
+
+        let mut options: Vec<Value> = vec![json!({
+            "name": "None",
+            "label": Value::Null,
+            "lines": [],
+            "req": Value::Null,
+            "type": Value::Null,
+            "limit": Value::Null,
+        })];
+        let mut seen = std::collections::HashSet::<String>::new();
+        for r in &self.pack.items().runes {
+            let slot_str = self.pack.str(r.slot).to_ascii_lowercase();
+            if !wanted_slots.is_empty() && !wanted_slots.iter().any(|w| slot_str == *w || slot_str.contains(w)) {
+                continue;
+            }
+            let rname = self.pack.str(r.name);
+            if !seen.insert(rname.to_string()) {
+                continue;
+            }
+            let mod_lines: Vec<&str> = r.lines.iter().map(|&s| self.pack.str(s)).collect();
+            let lbl = if mod_lines.is_empty() {
+                Value::Null
+            } else {
+                Value::String(mod_lines.join("; "))
+            };
+            options.push(json!({
+                "name": rname,
+                "label": lbl,
+                "lines": mod_lines,
+                "req": if r.level_req > 0.0 { json!(r.level_req.round() as u32) } else { Value::Null },
+                "type": self.pack.str(r.kind),
+                "limit": r.limit.map(|v| v.round() as u32),
+            }));
+        }
+        // Fallback if slot filter matched nothing: include all distinct runes
+        if options.len() == 1 {
+            for r in &self.pack.items().runes {
+                let rname = self.pack.str(r.name);
+                if !seen.insert(rname.to_string()) {
+                    continue;
+                }
+                let mod_lines: Vec<&str> = r.lines.iter().map(|&s| self.pack.str(s)).collect();
+                let lbl = if mod_lines.is_empty() {
+                    Value::Null
+                } else {
+                    Value::String(mod_lines.join("; "))
+                };
+                options.push(json!({
+                    "name": rname,
+                    "label": lbl,
+                    "lines": mod_lines,
+                    "req": if r.level_req > 0.0 { json!(r.level_req.round() as u32) } else { Value::Null },
+                    "type": self.pack.str(r.kind),
+                    "limit": r.limit.map(|v| v.round() as u32),
+                }));
+            }
+        }
         json!({ "socketCount": count, "runes": runes, "options": options })
     }
 
@@ -3057,33 +4847,81 @@ impl Engine {
     // -------------------------------------------------------------------------
 
     fn m_list_config_options(&self) -> Result<Value> {
+        // Request ALL options (no `build` filter) so unchecking "Relevant only" shows every PoE2 config option!
         let res = self
             .core
-            .call("config_schema", json!({ "build": self.build_id }))
+            .call("config_schema", json!({}))
             .map_err(|e| Error::Other(format!("config_schema failed: {e:?}")))?;
         let options: Vec<Value> = res["options"]
             .as_array()
             .map(|arr| {
                 arr.iter()
                     .map(|o| {
-                        json!({
+                        let ty = o
+                            .get("type")
+                            .or_else(|| o.get("kind"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("check");
+                        let list = o.get("list").and_then(Value::as_array).map(|items| {
+                            items
+                                .iter()
+                                .map(|it| {
+                                    let val = it.get("val").cloned().unwrap_or(Value::Null);
+                                    let label = it
+                                        .get("label")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| match &val {
+                                            Value::String(s) => s.clone(),
+                                            Value::Number(n) => n.to_string(),
+                                            Value::Bool(b) => b.to_string(),
+                                            _ => String::new(),
+                                        });
+                                    json!({ "val": val, "label": label })
+                                })
+                                .collect::<Vec<Value>>()
+                        });
+                        let mut obj = json!({
                             "var": o["var"],
-                            "label": o["label"],
-                            "type": o["kind"].as_str().unwrap_or("check"),
-                            "section": o["section"],
-                            "group": o["section"],
+                            "label": o.get("label").cloned().unwrap_or_else(|| o["var"].clone()),
+                            "type": ty,
+                            "section": o.get("section").cloned().unwrap_or_else(|| json!("General")),
+                            "group": Value::Null,
                             "tooltip": o.get("tooltip").cloned().unwrap_or(Value::Null),
                             "defaultState": o.get("default").cloned().unwrap_or(Value::Null),
+                            "defaultPlaceholderState": o.get("placeholder").cloned().unwrap_or(Value::Null),
                             "ifSkill": Value::Null,
                             "ifFlag": Value::Null,
                             "ifCond": Value::Null,
                             "ifMod": Value::Null,
-                        })
+                        });
+                        if let Some(l) = list {
+                            obj["list"] = json!(l);
+                        }
+                        obj
                     })
                     .collect()
             })
             .unwrap_or_default();
         Ok(json!({ "options": options }))
+    }
+
+    fn m_config_visibility(&self) -> Result<Value> {
+        // Call `config_schema` WITH `build` so `pob2-runtime` filters out options whose `ifSkill`
+        // gate is inactive for the current build, and mark every active/ungated option visible!
+        let res = self
+            .core
+            .call("config_schema", json!({ "build": self.build_id }))
+            .map_err(|e| Error::Other(format!("config_schema visibility failed: {e:?}")))?;
+        let mut vis = Map::new();
+        if let Some(arr) = res["options"].as_array() {
+            for o in arr {
+                if let Some(var) = o.get("var").and_then(Value::as_str) {
+                    vis.insert(var.to_string(), Value::Bool(true));
+                }
+            }
+        }
+        Ok(json!({ "visibility": Value::Object(vis), "rev": self.rev }))
     }
 
     fn m_get_config(&self) -> Value {
@@ -3143,6 +4981,230 @@ impl Engine {
         }
         self.sync_doc_to_core()?;
         Ok(self.m_get_config())
+    }
+
+    fn m_select_config_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.config.sets.iter().any(|s| s.id == id) && self.doc.selection.active_config_set != id {
+            self.push_undo()?;
+            self.doc.selection.active_config_set = id;
+            self.sync_doc_to_core()?;
+        }
+        Ok(self.m_get_config())
+    }
+
+    fn m_create_config_set(&mut self, params: &Value) -> Result<Value> {
+        self.push_undo()?;
+        let next_id = self.doc.config.sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Config Set {next_id}"));
+        self.doc.config.sets.push(pob2_model::ConfigSet {
+            id: next_id,
+            title: Some(title),
+            inputs: Default::default(),
+            placeholders: Default::default(),
+            custom_mods: Vec::new(),
+            unresolved_vars: Vec::new(),
+            xml_extra: Default::default(),
+        });
+        self.doc.selection.active_config_set = next_id;
+        self.sync_doc_to_core()?;
+        Ok(self.m_get_config())
+    }
+
+    fn m_copy_config_set(&mut self, params: &Value) -> Result<Value> {
+        let src_id = params
+            .get("id")
+            .and_then(Value::as_u64)
+            .map(|x| x as u32)
+            .unwrap_or(self.doc.selection.active_config_set);
+        let Some(src) = self.doc.config.sets.iter().find(|s| s.id == src_id).cloned() else {
+            return Ok(self.m_get_config());
+        };
+        self.push_undo()?;
+        let next_id = self.doc.config.sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let base_title = src.title.clone().unwrap_or_else(|| "Default".into());
+        let title = params
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{base_title} (Copy)"));
+        let mut copy = src;
+        copy.id = next_id;
+        copy.title = Some(title);
+        self.doc.config.sets.push(copy);
+        self.doc.selection.active_config_set = next_id;
+        self.sync_doc_to_core()?;
+        Ok(self.m_get_config())
+    }
+
+    fn m_rename_config_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let title = params.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if !title.is_empty() {
+            if let Some(cset) = self.doc.config.sets.iter_mut().find(|s| s.id == id) {
+                cset.title = Some(title);
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_get_config())
+    }
+
+    fn m_delete_config_set(&mut self, params: &Value) -> Result<Value> {
+        let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if self.doc.config.sets.len() > 1 {
+            if let Some(pos) = self.doc.config.sets.iter().position(|s| s.id == id) {
+                self.push_undo()?;
+                self.doc.config.sets.remove(pos);
+                if self.doc.selection.active_config_set == id {
+                    self.doc.selection.active_config_set = self.doc.config.sets[0].id;
+                }
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_get_config())
+    }
+
+    fn sync_active_loadout_refs(&mut self) {
+        if let Some(lo) = self.loadouts.iter_mut().find(|l| l.name == self.active_loadout) {
+            lo.spec_idx = self.active_spec;
+            lo.skill_set_id = self.doc.selection.active_skill_set;
+            lo.item_set_id = self.doc.selection.active_item_set;
+            lo.config_set_id = self.doc.selection.active_config_set;
+        }
+    }
+
+    fn m_get_loadouts(&self) -> Value {
+        let names: Vec<String> = self.loadouts.iter().map(|l| l.name.clone()).collect();
+        json!({ "loadouts": names, "active": self.active_loadout })
+    }
+
+    fn m_select_loadout(&mut self, params: &Value) -> Result<Value> {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        self.sync_active_spec_from_doc();
+        self.sync_active_loadout_refs();
+        if let Some(target) = self.loadouts.iter().find(|l| l.name == name).cloned() {
+            if self.active_loadout != target.name {
+                self.push_undo()?;
+                let sp_idx = target.spec_idx.min(self.specs.len().saturating_sub(1));
+                self.active_spec = sp_idx;
+                if let Some(sp) = self.specs.get(sp_idx).cloned() {
+                    self.doc.passives = sp;
+                }
+                self.doc.selection.active_spec = (sp_idx + 1) as u32;
+                if self.doc.skill_sets.iter().any(|s| s.id == target.skill_set_id) {
+                    self.doc.selection.active_skill_set = target.skill_set_id;
+                }
+                if self.doc.item_sets.iter().any(|s| s.id == target.item_set_id) {
+                    self.doc.selection.active_item_set = target.item_set_id;
+                }
+                if self.doc.config.sets.iter().any(|s| s.id == target.config_set_id) {
+                    self.doc.selection.active_config_set = target.config_set_id;
+                }
+                self.active_loadout = target.name;
+                self.sync_doc_to_core()?;
+            }
+        }
+        Ok(self.m_get_loadouts())
+    }
+
+    fn m_new_loadout(&mut self, params: &Value) -> Result<Value> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Loadout")
+            .to_string();
+        if self.loadouts.iter().any(|l| l.name == name) {
+            return self.m_select_loadout(&json!({ "name": name }));
+        }
+        self.sync_active_spec_from_doc();
+        self.sync_active_loadout_refs();
+        let _ = self.m_create_spec(&json!({ "title": name }))?;
+        let _ = self.m_create_skill_set(&json!({ "title": name }))?;
+        let _ = self.m_create_item_set(&json!({ "title": name }))?;
+        let _ = self.m_create_config_set(&json!({ "title": name }))?;
+        self.loadouts.push(LoadoutEntry {
+            name: name.clone(),
+            spec_idx: self.active_spec,
+            skill_set_id: self.doc.selection.active_skill_set,
+            item_set_id: self.doc.selection.active_item_set,
+            config_set_id: self.doc.selection.active_config_set,
+        });
+        self.active_loadout = name;
+        Ok(self.m_get_loadouts())
+    }
+
+    fn m_copy_loadout(&mut self, params: &Value) -> Result<Value> {
+        let source = params.get("source").and_then(Value::as_str).unwrap_or(&self.active_loadout).to_string();
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{source} (Copy)"));
+        self.sync_active_spec_from_doc();
+        self.sync_active_loadout_refs();
+        let src = self
+            .loadouts
+            .iter()
+            .find(|l| l.name == source)
+            .cloned()
+            .unwrap_or(LoadoutEntry {
+                name: source,
+                spec_idx: self.active_spec,
+                skill_set_id: self.doc.selection.active_skill_set,
+                item_set_id: self.doc.selection.active_item_set,
+                config_set_id: self.doc.selection.active_config_set,
+            });
+        let _ = self.m_copy_spec(&json!({ "index": src.spec_idx + 1, "title": name }))?;
+        let _ = self.m_copy_skill_set(&json!({ "id": src.skill_set_id, "title": name }))?;
+        let _ = self.m_copy_item_set(&json!({ "id": src.item_set_id, "title": name }))?;
+        let _ = self.m_copy_config_set(&json!({ "id": src.config_set_id, "title": name }))?;
+        self.loadouts.push(LoadoutEntry {
+            name: name.clone(),
+            spec_idx: self.active_spec,
+            skill_set_id: self.doc.selection.active_skill_set,
+            item_set_id: self.doc.selection.active_item_set,
+            config_set_id: self.doc.selection.active_config_set,
+        });
+        self.active_loadout = name;
+        Ok(self.m_get_loadouts())
+    }
+
+    fn m_rename_loadout(&mut self, params: &Value) -> Value {
+        let old = params.get("name").and_then(Value::as_str).unwrap_or("").trim();
+        let new = params.get("newName").and_then(Value::as_str).unwrap_or("").trim();
+        if !old.is_empty() && !new.is_empty() {
+            if let Some(lo) = self.loadouts.iter_mut().find(|l| l.name == old) {
+                lo.name = new.to_string();
+                if self.active_loadout == old {
+                    self.active_loadout = new.to_string();
+                }
+            }
+        }
+        self.m_get_loadouts()
+    }
+
+    fn m_delete_loadout(&mut self, params: &Value) -> Result<Value> {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if self.loadouts.len() > 1 {
+            if let Some(pos) = self.loadouts.iter().position(|l| l.name == name) {
+                self.loadouts.remove(pos);
+                if self.active_loadout == name {
+                    let next = self.loadouts[0].name.clone();
+                    return self.m_select_loadout(&json!({ "name": next }));
+                }
+            }
+        }
+        Ok(self.m_get_loadouts())
     }
 
     fn m_get_custom_mods(&self) -> Value {
@@ -3222,18 +5284,26 @@ impl Engine {
 
     fn m_minion_library(&self, params: &Value) -> Value {
         let kind = params.get("kind").and_then(Value::as_str).unwrap_or("spectre");
+        let name_for = |id: &str| -> String {
+            self.pack
+                .monsters()
+                .spectres
+                .iter()
+                .find(|m| self.pack.str(m.id) == id)
+                .map(|m| self.pack.str(m.name).to_string())
+                .unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id).to_string())
+        };
         let owned: Vec<Value> = self
             .doc
             .spectres
             .iter()
-            .map(|id| json!({ "id": id, "name": id.rsplit('/').next().unwrap_or(id), "category": "Spectre", "recommended": false }))
+            .map(|id| json!({ "id": id, "name": name_for(id), "category": "Spectre", "recommended": false }))
             .collect();
         let available: Vec<Value> = self
             .pack
             .monsters()
             .spectres
             .iter()
-            .take(100)
             .map(|m| {
                 json!({
                     "id": self.pack.str(m.id),
@@ -3243,7 +5313,7 @@ impl Engine {
                 })
             })
             .collect();
-        json!({ "kind": kind, "owned": owned, "available": available, "categories": ["Spectre"], "hasBeasts": true })
+        json!({ "kind": kind, "owned": owned, "available": available, "categories": ["Spectre"], "hasBeasts": false })
     }
 
     fn m_set_minion_library(&mut self, params: &Value) -> Result<Value> {
@@ -3262,11 +5332,14 @@ impl Engine {
     // Phase 10 PoE2-Native Methods (`realism`, `combo`, `optimize`, `encyclopedia`)
     // -------------------------------------------------------------------------
 
-    fn default_fulldps_param(&self) -> Value {
+    /// Returns `None` when the build already has `includeInFullDPS` flags (so `pob2-runtime`
+    /// selects `FullDpsSelection::Saved` automatically), or `Some("all")` when no group is
+    /// flagged so FullDPS still aggregates all enabled skills.
+    pub(crate) fn default_fulldps_param(&self) -> Option<Value> {
         if self.doc.groups().iter().any(|g| g.enabled && g.include_in_full_dps) {
-            json!("saved")
+            None
         } else {
-            json!("all")
+            Some(json!("all"))
         }
     }
 
@@ -3282,7 +5355,9 @@ impl Engine {
         let mut req = params.as_object().cloned().unwrap_or_default();
         req.insert("build".into(), json!(self.build_id));
         if !req.contains_key("fulldps_groups") {
-            req.insert("fulldps_groups".into(), self.default_fulldps_param());
+            if let Some(fd) = self.default_fulldps_param() {
+                req.insert("fulldps_groups".into(), fd);
+            }
         }
         self.core
             .call("combo", Value::Object(req))
@@ -3292,8 +5367,22 @@ impl Engine {
     fn m_pob2_optimize(&mut self, params: &Value) -> Result<Value> {
         let mut req = params.as_object().cloned().unwrap_or_default();
         req.insert("build".into(), json!(self.build_id));
+        let kind = req.get("kind").and_then(Value::as_str).unwrap_or("links").to_string();
+        if kind == "links" {
+            let group = req
+                .get("group")
+                .and_then(Value::as_u64)
+                .map(|g| g as u32)
+                .unwrap_or(self.doc.selection.main_socket_group);
+            if let Some(raw_stat) = req.get("stat").and_then(Value::as_str).map(str::to_string) {
+                let norm = self.skill_stat_selector(&raw_stat, group);
+                req.insert("stat".into(), json!(norm));
+            }
+        }
         if !req.contains_key("fulldps_groups") {
-            req.insert("fulldps_groups".into(), self.default_fulldps_param());
+            if let Some(fd) = self.default_fulldps_param() {
+                req.insert("fulldps_groups".into(), fd);
+            }
         }
         self.core
             .call("optimize", Value::Object(req))
@@ -3358,91 +5447,96 @@ impl Engine {
     }
 }
 
-type CalcSectionDef = (&'static str, &'static str, &'static str, &'static [(&'static str, &'static str)]);
+type CalcSectionDef = (&'static str, &'static str, u32, &'static str, &'static [(&'static str, &'static str, StatFmt)]);
 
 const CALC_LAYOUT: &[CalcSectionDef] = &[
     (
         "Offence",
         "Offence & DPS",
-        "#e0b860",
+        1,
+        "^xE0B860",
         &[
-            ("FullDPS", "Full DPS"),
-            ("CombinedDPS", "Combined DPS"),
-            ("TotalDPS", "Hit DPS"),
-            ("TotalDotDPS", "DoT DPS"),
-            ("AverageHit", "Average Hit"),
-            ("Speed", "Attack / Cast Rate"),
-            ("CritChance", "Crit Chance %"),
-            ("CritMultiplier", "Crit Bonus %"),
-            ("HitChance", "Hit Chance %"),
-            ("ManaCost", "Mana Cost"),
+            ("FullDPS", "Full DPS", StatFmt::Num1),
+            ("CombinedDPS", "Combined DPS", StatFmt::Num1),
+            ("TotalDPS", "Hit DPS", StatFmt::Num1),
+            ("TotalDotDPS", "DoT DPS", StatFmt::Num1),
+            ("AverageHit", "Average Hit", StatFmt::Num1),
+            ("Speed", "Attack / Cast Rate", StatFmt::Num2),
+            ("CritChance", "Crit Chance", StatFmt::Pct2),
+            ("CritMultiplier", "Crit Bonus", StatFmt::MovePct),
+            ("HitChance", "Hit Chance", StatFmt::Pct0),
+            ("ManaCost", "Mana Cost", StatFmt::Int),
         ],
     ),
     (
         "Ailments",
         "Ailments & Stun",
-        "#d9734e",
+        1,
+        "^xD9734E",
         &[
-            ("IgniteDPS", "Ignite DPS"),
-            ("IgniteChance", "Ignite Chance %"),
-            ("BleedDPS", "Bleed DPS"),
-            ("PoisonDPS", "Poison DPS"),
-            ("ShockChance", "Shock Chance %"),
-            ("ShockEffect", "Shock Effect %"),
-            ("FreezeBuildupAvg", "Freeze Buildup"),
-            ("HeavyStunBuildupAvg", "Heavy Stun Buildup"),
+            ("IgniteDPS", "Ignite DPS", StatFmt::Num1),
+            ("IgniteChance", "Ignite Chance", StatFmt::Pct0),
+            ("BleedDPS", "Bleed DPS", StatFmt::Num1),
+            ("PoisonDPS", "Poison DPS", StatFmt::Num1),
+            ("ShockChance", "Shock Chance", StatFmt::Pct0),
+            ("ShockEffect", "Shock Effect", StatFmt::Pct0),
+            ("FreezeBuildupAvg", "Freeze Buildup", StatFmt::Num1),
+            ("HeavyStunBuildupAvg", "Heavy Stun Buildup", StatFmt::Num1),
         ],
     ),
     (
         "Defence",
         "Defence & EHP",
-        "#5fb3d4",
+        3,
+        "^x5FB3D4",
         &[
-            ("TotalEHP", "Effective Hit Pool"),
-            ("PhysicalMaximumHitTaken", "Physical Max Hit"),
-            ("FireMaximumHitTaken", "Fire Max Hit"),
-            ("ColdMaximumHitTaken", "Cold Max Hit"),
-            ("LightningMaximumHitTaken", "Lightning Max Hit"),
-            ("ChaosMaximumHitTaken", "Chaos Max Hit"),
-            ("Armour", "Armour"),
-            ("PhysicalDamageReduction", "Phys DR %"),
-            ("Evasion", "Evasion"),
-            ("EvadeChance", "Evade Chance %"),
-            ("DeflectionRating", "Deflection Rating"),
-            ("DeflectChance", "Deflect Chance %"),
-            ("EffectiveBlockChance", "Block Chance %"),
+            ("TotalEHP", "Effective Hit Pool", StatFmt::Int),
+            ("PhysicalMaximumHitTaken", "Physical Max Hit", StatFmt::Int),
+            ("FireMaximumHitTaken", "Fire Max Hit", StatFmt::Int),
+            ("ColdMaximumHitTaken", "Cold Max Hit", StatFmt::Int),
+            ("LightningMaximumHitTaken", "Lightning Max Hit", StatFmt::Int),
+            ("ChaosMaximumHitTaken", "Chaos Max Hit", StatFmt::Int),
+            ("Armour", "Armour", StatFmt::Int),
+            ("PhysicalDamageReduction", "Phys DR", StatFmt::Pct0),
+            ("Evasion", "Evasion", StatFmt::Int),
+            ("EvadeChance", "Evade Chance", StatFmt::Pct0),
+            ("DeflectionRating", "Deflection Rating", StatFmt::Int),
+            ("DeflectChance", "Deflect Chance", StatFmt::Pct0),
+            ("EffectiveBlockChance", "Block Chance", StatFmt::Pct0),
         ],
     ),
     (
         "Pools",
         "Pools, Recovery & Spirit",
-        "#78c882",
+        3,
+        "^x78C882",
         &[
-            ("Life", "Maximum Life"),
-            ("LifeRegenRecovery", "Life Regen / s"),
-            ("EnergyShield", "Energy Shield"),
-            ("EnergyShieldRecharge", "ES Recharge / s"),
-            ("Mana", "Maximum Mana"),
-            ("ManaRegenRecovery", "Mana Regen / s"),
-            ("Spirit", "Total Spirit"),
-            ("SpiritReserved", "Spirit Reserved"),
-            ("SpiritUnreserved", "Spirit Unreserved"),
-            ("Ward", "Runic Ward"),
+            ("Life", "Maximum Life", StatFmt::Int),
+            ("LifeRegenRecovery", "Life Regen / s", StatFmt::Num1),
+            ("EnergyShield", "Energy Shield", StatFmt::Int),
+            ("EnergyShieldRecharge", "ES Recharge / s", StatFmt::Num1),
+            ("Mana", "Maximum Mana", StatFmt::Int),
+            ("ManaRegenRecovery", "Mana Regen / s", StatFmt::Num1),
+            ("Spirit", "Total Spirit", StatFmt::Int),
+            ("SpiritReserved", "Spirit Reserved", StatFmt::Int),
+            ("SpiritUnreserved", "Spirit Unreserved", StatFmt::Int),
+            ("Ward", "Runic Ward", StatFmt::Int),
         ],
     ),
     (
         "Resists",
         "Resistances & Attributes",
-        "#c08be0",
+        3,
+        "^xC08BE0",
         &[
-            ("FireResist", "Fire Resistance %"),
-            ("ColdResist", "Cold Resistance %"),
-            ("LightningResist", "Lightning Resistance %"),
-            ("ChaosResist", "Chaos Resistance %"),
-            ("Str", "Strength"),
-            ("Dex", "Dexterity"),
-            ("Int", "Intelligence"),
-            ("EffectiveMovementSpeedMod", "Movement Speed Mult"),
+            ("FireResist", "Fire Resistance", StatFmt::Pct0),
+            ("ColdResist", "Cold Resistance", StatFmt::Pct0),
+            ("LightningResist", "Lightning Resistance", StatFmt::Pct0),
+            ("ChaosResist", "Chaos Resistance", StatFmt::Pct0),
+            ("Str", "Strength", StatFmt::Int),
+            ("Dex", "Dexterity", StatFmt::Int),
+            ("Int", "Intelligence", StatFmt::Int),
+            ("EffectiveMovementSpeedMod", "Movement Speed", StatFmt::MovePct),
         ],
     ),
 ];
@@ -3488,11 +5582,12 @@ fn append_whatif_lines(res: &Value, lines: &mut Vec<Value>, changes: &mut usize)
             }
         }
         if !dims.is_empty() {
+            lines.push(json!({ "size": 14, "text": "", "center": false, "sep": true, "font": Value::Null }));
             lines.push(json!({
                 "size": 13,
                 "text": format!("^x88CCFFScorecard: {}", dims.join(" · ")),
                 "center": false,
-                "sep": true,
+                "sep": false,
                 "font": Value::Null,
             }));
         }
@@ -3675,6 +5770,47 @@ fn config_val_to_json(v: &ConfigValue) -> Value {
         ConfigValue::Number(n) => json!(n),
         ConfigValue::String(s) => Value::String(s.clone()),
     }
+}
+
+fn extract_notes_from_doc(doc: &BuildDoc) -> String {
+    doc.passthrough
+        .children_of("")
+        .find(|e| e.name == "Notes")
+        .map(|e| e.text())
+        .unwrap_or_default()
+}
+
+fn set_notes_on_doc(doc: &mut BuildDoc, text: &str) {
+    doc.passthrough
+        .elements
+        .retain(|(parent, elem)| !(parent.is_empty() && elem.name == "Notes"));
+    if !text.is_empty() {
+        let mut elem = pob2_model::XmlElement::new("Notes");
+        elem.children.push(pob2_model::XmlNode::Text(text.to_string()));
+        doc.passthrough.elements.push((String::new(), elem));
+    }
+}
+
+/// Extract keystone names from PoE2 keystone-radius jewels (e.g. `From Nothing, Diamond`:
+/// `"Passives in radius of <Keystone> can be Allocated without being connected to your tree"`).
+fn extract_radius_keystones(item: &pob2_model::Item) -> Vec<String> {
+    let mut out = Vec::new();
+    const PREFIX: &str = "passives in radius of ";
+    const SUFFIX: &str = " can be allocated";
+    for m in &item.mods {
+        let line = m.text.trim();
+        let lower = line.to_ascii_lowercase();
+        if let Some(pos) = lower.find(PREFIX) {
+            let start = pos + PREFIX.len();
+            let rest_lower = &lower[start..];
+            let end = rest_lower.find(SUFFIX).map(|i| start + i).unwrap_or(line.len());
+            let ks = line[start..end].trim();
+            if !ks.is_empty() && !out.iter().any(|x: &String| x.eq_ignore_ascii_case(ks)) {
+                out.push(ks.to_string());
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn req_str<'a>(params: &'a Value, key: &str) -> Result<&'a str> {

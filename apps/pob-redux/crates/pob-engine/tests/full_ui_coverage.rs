@@ -146,10 +146,17 @@ fn standalone_pack_tree_json_and_keywords_without_pob_root() {
     assert!(!tree["constants"]["orbitRadii"].as_array().unwrap().is_empty());
     assert!(!tree["constants"]["orbitAnglesByOrbit"].as_array().unwrap().is_empty());
     assert!(tree["min_x"].as_f64().unwrap() < tree["max_x"].as_f64().unwrap());
+    let overlays = tree["nodeOverlay"].as_object().expect("nodeOverlay object");
+    for k in ["Normal", "Notable", "Keystone", "Socket"] {
+        assert!(overlays.contains_key(k), "nodeOverlay missing {k} (breaks node hit-testing r=0)");
+    }
 
     let kw = eng.call("tree_keywords", &json!({})).expect("tree_keywords");
-    let kw_map = kw.as_object().expect("keywords object");
+    assert!(kw["lines"].is_object(), "tree_keywords must include lines object");
+    let kw_map = kw["keywords"].as_object().expect("tree_keywords.keywords object");
     assert!(kw_map.len() >= 30, "expected >=30 encyclopedia keywords, got {}", kw_map.len());
+    let first_kw = kw_map.values().next().unwrap();
+    assert!(first_kw["term"].is_string() && first_kw["definition"].is_string());
 }
 
 #[test]
@@ -306,4 +313,375 @@ fn full_non_stub_crafting_compare_gearopt_party_and_trade() {
     assert!(!enc_all["results"].as_array().unwrap().is_empty());
     assert!(enc_all["total"].as_u64().unwrap() >= 30);
     assert_eq!(enc_all["patch"].as_str().unwrap(), "0.5.5");
+}
+
+#[test]
+fn sets_specs_loadouts_slots_jewels_notes_power_and_game_build_import() {
+    let mut eng = boot_standalone("ui-fixes");
+    let path_str = moonlaif_path().to_string_lossy().to_string();
+    eng.call("load_build_file", &json!({ "path": path_str })).expect("load moonlaif");
+
+    // 1. Flask / Charm `set_slot_active` persists and toggles cleanly in `list_slots`.
+    let slots0 = eng.call("list_slots", &json!({})).expect("list_slots");
+    let charm1_before = slots0["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot"] == "Charm 1")
+        .unwrap()["active"]
+        .as_bool()
+        .unwrap();
+    let slots1 = eng
+        .call("set_slot_active", &json!({ "slot": "Charm 1", "active": !charm1_before }))
+        .expect("set_slot_active toggle");
+    let charm1_after = slots1["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot"] == "Charm 1")
+        .unwrap()["active"]
+        .as_bool()
+        .unwrap();
+    assert_eq!(charm1_after, !charm1_before, "set_slot_active must toggle active state");
+
+    // 2. Jewel radius index, keystone centers (From Nothing), and `socket_nodes` geometry.
+    let ts = eng.call("get_tree_state", &json!({})).expect("get_tree_state");
+    let sockets = ts["sockets"].as_array().unwrap();
+    let from_nothing = sockets
+        .iter()
+        .find(|s| s["name"].as_str().unwrap_or("").contains("From Nothing"))
+        .expect("moonlaif has From Nothing jewel");
+    let ri = from_nothing["radiusIndex"].as_u64().expect("radiusIndex populated");
+    assert!(ri >= 1);
+    assert!(!from_nothing["radiusKeystones"].as_array().unwrap().is_empty(), "keystone radius centers populated");
+    let sn = eng
+        .call("socket_nodes", &json!({ "id": from_nothing["nodeId"], "radiusIndex": ri }))
+        .expect("socket_nodes");
+    assert!(!sn["nodes"].as_array().unwrap().is_empty(), "socket_nodes must return real nodes in radius");
+
+    // 3. `tree_power` FullDPS + pathPower + allocated flag + non-bogus delta string formatting.
+    let tp_fd = eng
+        .call("tree_power", &json!({ "stat": "FullDPS", "maxDepth": 2 }))
+        .expect("tree_power FullDPS");
+    let rows = tp_fd["report"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["allocated"] == true), "allocated nodes must be flagged in report");
+    let best_unalloc = rows
+        .iter()
+        .filter(|r| r["allocated"] == false && r["power"].as_f64().unwrap_or(0.0) > 0.0)
+        .max_by(|a, b| a["power"].as_f64().unwrap().total_cmp(&b["power"].as_f64().unwrap()))
+        .expect("at least one positive FullDPS unallocated node");
+    let pstr = best_unalloc["powerStr"].as_str().unwrap();
+    assert!(
+        pstr.contains('(') && pstr.ends_with("%)"),
+        "FullDPS powerStr should show raw delta + percent, got {pstr}"
+    );
+    assert!(
+        rows.iter().any(|r| {
+            r["allocated"] == false
+                && r["pathDist"].as_u64().unwrap_or(1) > 1
+                && (r["pathPower"].as_f64().unwrap_or(0.0) - r["power"].as_f64().unwrap_or(0.0)).abs() > 1e-6
+        }),
+        "pathPower should reflect full-path gain, not just solo node value"
+    );
+
+    // 4. Item Sets, Skill Sets, Config Sets, Tree Specs, and Loadouts CRUD.
+    let is_created = eng.call("create_item_set", &json!({ "title": "Boss Gear" })).expect("create_item_set");
+    assert_eq!(is_created["itemSets"].as_array().unwrap().len(), 2);
+    let is2_id = is_created["activeItemSet"].as_u64().unwrap();
+    let is_ren = eng.call("rename_item_set", &json!({ "id": is2_id, "title": "Uber Gear" })).expect("rename_item_set");
+    assert!(is_ren["itemSets"].as_array().unwrap().iter().any(|s| s["title"] == "Uber Gear"));
+    let is_del = eng.call("delete_item_set", &json!({ "id": is2_id })).expect("delete_item_set");
+    assert_eq!(is_del["itemSets"].as_array().unwrap().len(), 1);
+
+    let ss_copied = eng.call("copy_skill_set", &json!({ "title": "Clear Skills" })).expect("copy_skill_set");
+    assert_eq!(ss_copied["skillSets"].as_array().unwrap().len(), 2);
+    let ss2_id = ss_copied["activeSkillSet"].as_u64().unwrap();
+    let ss_del = eng.call("delete_skill_set", &json!({ "id": ss2_id })).expect("delete_skill_set");
+    assert_eq!(ss_del["skillSets"].as_array().unwrap().len(), 1);
+
+    let cs_created = eng.call("create_config_set", &json!({ "title": "Mapping Config" })).expect("create_config_set");
+    assert_eq!(cs_created["sets"].as_array().unwrap().len(), 2);
+    let cs2_id = cs_created["activeConfigSet"].as_u64().unwrap();
+    let cs_del = eng.call("delete_config_set", &json!({ "id": cs2_id })).expect("delete_config_set");
+    assert_eq!(cs_del["sets"].as_array().unwrap().len(), 1);
+
+    let sp_copied = eng.call("copy_spec", &json!({ "title": "Level 100 Tree" })).expect("copy_spec");
+    assert_eq!(sp_copied["specs"].as_array().unwrap().len(), 2);
+    assert_eq!(sp_copied["activeSpec"], 2);
+    let sp_sel = eng.call("select_spec", &json!({ "index": 1 })).expect("select_spec");
+    assert_eq!(sp_sel["activeSpec"], 1);
+    let sp_del = eng.call("delete_spec", &json!({ "index": 2 })).expect("delete_spec");
+    assert_eq!(sp_del["specs"].as_array().unwrap().len(), 1);
+
+    let lo_new = eng.call("copy_loadout", &json!({ "source": "Default", "name": "Pinnacle" })).expect("copy_loadout");
+    assert_eq!(lo_new["active"], "Pinnacle");
+    assert_eq!(lo_new["loadouts"].as_array().unwrap().len(), 2);
+    let lo_sel = eng.call("select_loadout", &json!({ "name": "Default" })).expect("select_loadout");
+    assert_eq!(lo_sel["active"], "Default");
+    let lo_del = eng.call("delete_loadout", &json!({ "name": "Pinnacle" })).expect("delete_loadout");
+    assert_eq!(lo_del["loadouts"].as_array().unwrap().len(), 1);
+
+    // 5. Notes persist through XML export and re-import.
+    eng.call("set_notes", &json!({ "text": "Phase 12 PoE2 notes test" })).expect("set_notes");
+    let saved_xml = eng.call("save_build_xml", &json!({})).expect("save_build_xml")["xml"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(saved_xml.contains("Phase 12 PoE2 notes test"), "notes must persist in exported XML");
+    eng.call("load_build_xml", &json!({ "xml": saved_xml })).expect("reload xml");
+    let reloaded_notes = eng.call("get_notes", &json!({})).expect("get_notes");
+    assert_eq!(reloaded_notes["text"], "Phase 12 PoE2 notes test");
+
+    // 6. `export_game_build` -> `import_game_build` matches exact `GameBuildImportResult` wire shape.
+    let exp_gb = eng.call("export_game_build", &json!({})).expect("export_game_build");
+    let gb_json = exp_gb["files"][0]["json"].as_str().unwrap().to_string();
+    let imp_gb = eng.call("import_game_build", &json!({ "json": gb_json, "name": "RoundTrip" })).expect("import_game_build");
+    assert!(imp_gb["info"].is_object(), "import_game_build must return info object");
+    assert!(imp_gb["allocated"].as_u64().unwrap() > 100);
+    assert!(imp_gb["missingPassives"].is_array());
+    assert!(imp_gb["missingSkills"].is_array());
+    assert!(imp_gb["warnings"].is_array());
+    assert!(imp_gb["skillGroups"].is_u64());
+    assert!(imp_gb["gearItems"].is_u64());
+    assert!(imp_gb["gearHints"].is_u64());
+
+    // 7. `sanity_check` returns structured findings on builds with issues.
+    let sc = eng.call("sanity_check", &json!({})).expect("sanity_check");
+    assert!(sc["findings"].is_array());
+    assert_eq!(
+        sc["high"].as_u64().unwrap() + sc["medium"].as_u64().unwrap() + sc["low"].as_u64().unwrap(),
+        sc["findings"].as_array().unwrap().len() as u64
+    );
+}
+
+#[test]
+fn ui_rendering_and_feature_contracts_on_moonlaif() {
+    let mut eng = boot_standalone("ui-contracts-moonlaif");
+    eng.call("load_build_file", &json!({ "path": moonlaif_path().to_string_lossy() }))
+        .expect("load moonlaif.char.json");
+
+    // Helper: every PoB color code emitted to Svelte <PobText> or pobColor() must use ^x / ^7, NEVER raw CSS #hex!
+    let assert_pob_color = |ctx: &str, c: &str| {
+        assert!(
+            !c.starts_with('#') && (c.starts_with("^x") || c.starts_with('^')),
+            "{ctx}: expected PoB color escape (^xRRGGBB or ^7), got raw CSS/invalid color {c:?}"
+        );
+    };
+
+    // Helper: ItemFrame / PobTooltip contract — line 0 has sep:false (title), standalone sep:true has empty text!
+    let assert_tooltip_contract = |ctx: &str, tt: &serde_json::Value| {
+        let lines = tt["lines"].as_array().expect("tooltip lines array");
+        assert!(lines.len() >= 3, "{ctx}: expected rich multi-line tooltip, got {} lines", lines.len());
+        assert_eq!(lines[0]["sep"], false, "{ctx}: title line 0 must have sep:false so ItemFrame renders title");
+        assert!(!lines[0]["text"].as_str().unwrap_or("").is_empty(), "{ctx}: title line 0 must be non-empty");
+        assert!(
+            lines.iter().any(|l| l["sep"] == true),
+            "{ctx}: tooltip must contain a standalone sep:true after header"
+        );
+        for (i, l) in lines.iter().enumerate() {
+            if l["sep"] == true {
+                assert!(
+                    l["text"].as_str().unwrap_or("").is_empty(),
+                    "{ctx}: sep:true line {i} must not carry text (ItemFrame/PobTooltip drops it): {:?}",
+                    l["text"]
+                );
+            }
+        }
+    };
+
+    // 1. Flag a socket group with `includeInFullDPS: true` to prove `default_fulldps_param()` NEVER sends invalid "saved"!
+    let skills = eng.call("get_skills", &json!({})).expect("get_skills");
+    let groups = skills["socketGroups"].as_array().unwrap();
+    let spectre_group = groups
+        .iter()
+        .find(|g| {
+            g["gems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["name"].as_str().unwrap_or("").contains("Spectre"))
+        })
+        .expect("moonlaif has a Spectre socket group");
+    let spectre_gi = spectre_group["index"].as_u64().unwrap() as u32;
+    eng.call("set_socket_group", &json!({ "index": spectre_gi, "includeInFullDPS": true }))
+        .expect("set_socket_group includeInFullDPS");
+    // Ensure summary & tree_power succeed with saved FullDPS flags active!
+    let sidebar = eng.call("get_sidebar", &json!({})).expect("get_sidebar with saved FullDPS");
+    assert!(!sidebar["rows"].as_array().unwrap().is_empty());
+
+    // 2. Skills gem_search: PoB colors (zero #d4af37!), tags, DPS upgrade ranking across dimensions!
+    for field in ["FullDPS", "CombinedDPS", "TotalEHP"] {
+        eng.call("set_skills_options", &json!({ "sortGemsByDPS": true, "sortGemsByDPSField": field }))
+            .expect("set_skills_options");
+        let cand = eng
+            .call("gem_dps_candidates", &json!({ "groupIndex": spectre_gi }))
+            .expect("gem_dps_candidates");
+        assert!(cand["scored"].as_u64().unwrap_or(0) > 10, "expected scored supports for {field}");
+        let search = eng
+            .call(
+                "gem_search",
+                &json!({ "groupIndex": spectre_gi, "query": "", "limit": 30, "sortByDps": true }),
+            )
+            .expect("gem_search sortByDps");
+        assert_eq!(search["field"], field);
+        let rows = search["gems"].as_array().unwrap();
+        assert!(!rows.is_empty(), "gem_search must return support gems for {field}");
+        let mut saw_dps = false;
+        let mut prev_dps = f64::INFINITY;
+        for row in rows {
+            let color = row["color"].as_str().unwrap_or("");
+            assert_pob_color("gem_search.color", color);
+            if row["support"] == true && row["valid"] == true {
+                if let Some(dd) = row.get("dpsDiff").and_then(|v| v.as_f64()) {
+                    saw_dps = true;
+                    assert!(
+                        dd <= prev_dps + 1e-6,
+                        "gem_search({field}) must sort valid supports descending by dpsDiff: {dd} > {prev_dps}"
+                    );
+                    prev_dps = dd;
+                }
+            }
+        }
+        assert!(saw_dps, "gem_search({field}) must populate numeric dpsDiff on support gems");
+    }
+
+    // 3. Inline Support Link Optimizer works for BOTH FullDPS and CombinedDPS on the minion group!
+    for stat in ["FullDPS", "CombinedDPS"] {
+        let opt = eng
+            .call("pob2_optimize", &json!({ "kind": "links", "group": spectre_gi, "stat": stat, "gate": true }))
+            .expect("pob2_optimize links");
+        assert!(opt["links"]["best"].is_array(), "pob2_optimize({stat}) must return links.best");
+        assert!(opt["evaluated"].as_u64().unwrap_or(0) > 0);
+    }
+
+    // 4. `set_gem` accepts negative corruptLevel (-1)!
+    let after_corrupt = eng
+        .call("set_gem", &json!({ "groupIndex": spectre_gi, "gemIndex": 1, "corrupted": true, "corruptLevel": -1 }))
+        .expect("set_gem -1 corruptLevel");
+    let g1 = &after_corrupt["socketGroups"][(spectre_gi - 1) as usize]["gems"][0];
+    assert_eq!(g1["corruptLevel"], -1, "negative corruptLevel must persist");
+
+    // 5. Rich gem_tooltip (both socketed with compare:true and picker candidate by gemId) + ItemFrame contract!
+    let gtip = eng
+        .call("gem_tooltip", &json!({ "groupIndex": spectre_gi, "gemIndex": 1, "compare": true }))
+        .expect("gem_tooltip socketed");
+    assert_tooltip_contract("gem_tooltip(socketed)", &gtip);
+    let first_sup_id = eng
+        .call("gem_search", &json!({ "groupIndex": spectre_gi, "onlySupports": true, "limit": 1, "sortByDps": true }))
+        .unwrap()["gems"][0]["gemId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ctip = eng
+        .call("gem_tooltip", &json!({ "gemId": first_sup_id, "groupIndex": spectre_gi, "compare": true }))
+        .expect("gem_tooltip candidate");
+    assert_tooltip_contract("gem_tooltip(candidate)", &ctip);
+
+    // 6. Item tooltips (equipped, unique DB, and craft) obey ItemFrame contract!
+    let items = eng.call("get_items", &json!({})).expect("get_items")["items"].as_array().unwrap().clone();
+    assert!(!items.is_empty());
+    let first_item_id = items[0]["id"].as_u64().unwrap();
+    let itip = eng
+        .call("item_tooltip", &json!({ "itemId": first_item_id }))
+        .expect("item_tooltip equipped");
+    assert_tooltip_contract("item_tooltip(equipped)", &itip);
+    let cftip = eng
+        .call(
+            "item_tooltip",
+            &json!({ "craft": { "type": "Ring", "baseName": "Gold Ring", "rarity": "RARE", "title": "Test Ring" }, "slotName": "Ring 1" }),
+        )
+        .expect("item_tooltip craft");
+    assert_tooltip_contract("item_tooltip(craft)", &cftip);
+
+    // 7. Compatible slots populated for unequipped/multi-slot items, AND jewel sockets listed & equippable!
+    let ring = items.iter().find(|it| it["type"].as_str() == Some("Ring")).expect("moonlaif has a Ring");
+    let ring_compat = ring["compatibleSlots"].as_array().unwrap();
+    assert!(
+        ring_compat.iter().any(|s| s == "Ring 1") && ring_compat.iter().any(|s| s == "Ring 2"),
+        "Ring must list both Ring 1 and Ring 2 in compatibleSlots: {ring_compat:?}"
+    );
+
+    // 8. Config tab: real option types (dropdown `list`, not all checkboxes!) + non-empty `config_visibility`!
+    let cfg_opts = eng.call("list_config_options", &json!({})).expect("list_config_options");
+    let boss = cfg_opts["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["var"] == "enemyIsBoss")
+        .expect("enemyIsBoss option");
+    assert_eq!(boss["type"], "list", "enemyIsBoss must be type=list, not check!");
+    assert!(!boss["list"].as_array().unwrap().is_empty(), "enemyIsBoss must have dropdown choices");
+    let vis = eng.call("config_visibility", &json!({})).expect("config_visibility");
+    assert_eq!(vis["visibility"]["enemyIsBoss"], true, "config_visibility must mark active options visible");
+
+    // 9. Jewel radii use PoB color escapes & `radiusKeystones` emits numeric node IDs!
+    let radii = eng.call("jewel_radii", &json!({})).expect("jewel_radii");
+    for r in radii["radii"].as_array().unwrap() {
+        assert_pob_color("jewel_radii.color", r["color"].as_str().unwrap_or(""));
+    }
+    let ts = eng.call("get_tree_state", &json!({})).expect("get_tree_state");
+    for s in ts["sockets"].as_array().unwrap() {
+        if let Some(ks) = s["radiusKeystones"].as_array() {
+            for k in ks {
+                assert!(k.is_u64(), "radiusKeystones must contain numeric node IDs, got {k:?}");
+            }
+        }
+    }
+
+    // 10. CalcsView sections use PoB colors, Defence band = group 3, and `calc_effects` is populated!
+    let cs = eng.call("calc_sections", &json!({ "actor": "player" })).expect("calc_sections");
+    let secs = cs["sections"].as_array().unwrap();
+    for s in secs {
+        assert_pob_color("calc_sections.colour", s["colour"].as_str().unwrap_or(""));
+    }
+    let def_sec = secs.iter().find(|s| s["id"] == "Defence").expect("Defence section");
+    assert_eq!(def_sec["group"], 3, "Defence section must be in group 3 (Defence band)");
+    let eff = eng.call("calc_effects", &json!({ "actor": "player" })).expect("calc_effects");
+    assert!(eff["effects"].is_array());
+    let cm = eng.call("calc_mode", &json!({})).expect("calc_mode");
+    assert!(cm["modes"].as_array().unwrap().iter().any(|m| m == "BUFFED"));
+
+    // 11. `set_app_options` accepts top-level keys (Settings -> Numbers)!
+    let app = eng
+        .call("set_app_options", &json!({ "defaultCharLevel": 95 }))
+        .expect("set_app_options top-level");
+    assert_eq!(app["options"]["defaultCharLevel"], 95);
+
+    // 12. `item_anoints` matches `ItemAdvancedControls.svelte` wire shape!
+    let amulet = items.iter().find(|it| it["type"].as_str() == Some("Amulet")).expect("moonlaif has an Amulet");
+    let an = eng
+        .call("item_anoints", &json!({ "itemId": amulet["id"], "withNodes": true }))
+        .expect("item_anoints");
+    assert_eq!(an["anointable"], true);
+    assert_eq!(an["slots"], 1);
+    assert!(an["current"].is_array());
+    let an_nodes = an["nodes"].as_array().unwrap();
+    assert!(!an_nodes.is_empty());
+    assert!(an_nodes[0]["recipe"].is_array(), "anoint nodes must include recipe array");
+
+    // 13. `trade_rows` matches `TradeRow` schema (`itemName`, `itemRarity`)!
+    let tr = eng.call("trade_rows", &json!({})).expect("trade_rows");
+    assert!(
+        tr["rows"].as_array().unwrap().iter().any(|r| r["itemName"].is_string()),
+        "trade_rows must populate itemName for equipped slots"
+    );
+
+    // 14. `item_tooltip` on equipped Weapon 1 strips raw `{rune}`/`{desecrated}` tags, avoids duplicating title, and computes real removal diff!
+    let w1_item_id = eng
+        .call("list_slots", &json!({}))
+        .expect("list_slots")["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot"] == "Weapon 1")
+        .and_then(|s| s["itemId"].as_u64())
+        .expect("moonlaif has Weapon 1");
+    let tt = eng
+        .call("item_tooltip", &json!({ "itemId": w1_item_id, "slotName": "Weapon 1" }))
+        .expect("item_tooltip Weapon 1");
+    let lines = tt["lines"].as_array().unwrap();
+    let all_text: String = lines.iter().filter_map(|l| l["text"].as_str()).collect::<Vec<_>>().join("\n");
+    assert!(!all_text.contains("{rune}"), "item_tooltip must strip raw {{rune}} tag: {all_text}");
+    assert!(!all_text.contains("{desecrated}"), "item_tooltip must strip raw {{desecrated}} tag: {all_text}");
+    assert!(all_text.contains("Removing from Weapon 1:"), "item_tooltip on equipped Weapon 1 must show removal diff: {all_text}");
 }

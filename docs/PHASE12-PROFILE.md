@@ -350,3 +350,24 @@ Combining **P1 + P2 + P3 + P4 + P5** (all low/medium risk, 100% deterministic C2
 > 2. **Step 2 (P2 — `StatId(u32)` + 256-bit bitset `ModDB` + zero-`format!()`):** Universal 2.5–3× engine-wide multiplier across ALL builds, sweeps, EHP, and WASM (slashes 107.35M BTreeMap misses + 565k ModDB allocs).
 > 3. **Step 3 (P3 — `OverlayEval` `ReadTrace` diffing):** Brings `item_sweep` / `rune_sweep` / `anoint_sweep` to parity with tree sweeps (~18 ms for 50 rings on 16 cores!).
 > 4. **Step 4 (P4 + P5 + P7 — Shared Pass-2 player `perform()`, lazy minion buff/defence, parallel `BaseSnapshot::build`):** Drives full 3,270-node `FullDPS` sweep well under **300 ms** on Tower (and ~2 s single-threaded / WASM-friendly) and `BaseSnapshot::build` under **5 ms**!
+
+---
+
+## 7. Implemented Phase 12 Final Measured Results (`b4502f5`)
+
+All core Phase 12 optimizations landed on `main` (through commit `b4502f5`, verified **0-ULP bit-exact** across 9/9 golden snapshots and 1t-vs-4t determinism gates in `crates/pob2-calc/tests/phase6_sweeps.rs` and `crates/pob2-mods/tests/moddb.rs`):
+
+### Key Landed Optimizations
+- **`pob2-mods` (`db/`):** CoW `CowFlatMap`, interned `StatId(u32)` + `PresenceBloom` bitset rejection, isolated `ReadTrace` scopes, and zero-alloc hot query paths (`stat_keys.rs`).
+- **`pob2-calc` (offence/defence & node-power sweeps):** Factored `OffenceOnly`/`DefenceOnly` sweep channels, trace-verified active-only overlay deduplication, `InitEnvCache`/`PlainJewelInitCache`, `Pass1AttrGuard` + `AttrLevelCache`, Stage-A effects-only Pass 1, `SweepPass2Cache` (`skip_perform` / `skip_pre_def` / `OffDefPlan`), and `CachedMinionBase` / `CachedActiveSkill` / `CachedAilments`.
+- **`pob2-calc` (FullDPS sweeps):** Shared per-`(weapon_set, main_skill)` `FullDpsPerformGroup` Envs, minimal per-pass offence/minion traces, lazy Pass-1 overlay & Pass-2 override caching, per-minion `MinionModifier` template/inner-trace filtering, Infernal Legion `pools_read`-guarded pool skip, and generalized non-damaging skill short-circuit.
+
+### Measured Wall-Clock Speedups (Unlimited-Depth `power-report --allocated`, 16 Threads, Tower Ryzen 7 9800X3D)
+
+| Workload | Pre-Phase-12 Baseline | After `b4502f5` | Speedup | Bit-Exactness |
+|---|---:|---:|---:|---|
+| `moonlaif` `offence/defence` `power-report --allocated` (16t) | 1,954.2 ms | **85.3 ms** | **22.9×** (1t: **45.8×**) | 0-ULP (exact) |
+| `moonlaif` `FullDPS (all)` `power-report --allocated` (16t) | 9,935.1 ms | **717.8 ms** | **13.8×** (1t: **~20.9×**) | 0-ULP (exact) |
+| Archetypes `offence/defence` `power-report --allocated` (16t) | — | **22.8 – 32.4 ms** | **13.0× – 36.2×** | 0-ULP (exact) |
+| Archetypes `FullDPS` `power-report --allocated` (16t) | — | **28.3 – 161.9 ms** | — | 0-ULP (exact) |
+| Live `pob2 ui` streaming heatmap / FullDPS power-report (1,510 evals) | — | **~20 ms** / **~105 ms** | — | 0-ULP (exact) |

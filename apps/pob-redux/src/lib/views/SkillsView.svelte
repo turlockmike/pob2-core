@@ -3,7 +3,7 @@
   import { buildScope, keepScroll, recall, remember } from "$lib/view-memory";
   import { onDestroy, untrack } from "svelte";
   import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-  import { engine, gemDpsParallel, type GemInfo, type GemSearchRow, type SkillEntry, type SkillsOptions, type SocketGroup, type Tooltip, type TooltipLine } from "$lib/engine.svelte";
+  import { engine, gemDpsParallel, type GemInfo, type GemSearchRow, type Pob2OptimizeResult, type SkillEntry, type SkillsOptions, type SocketGroup, type Tooltip, type TooltipLine } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
   import { ui } from "$lib/state/ui.svelte";
   import { game } from "$lib/state/game.svelte";
@@ -43,10 +43,19 @@
   let pickerQuery = $state("");
   let pickerRows = $state<GemSearchRow[]>([]);
   let pickerOpen = $state(false);
-  let pickerDps = $state(false);
+  let pickerDps = $state(true);
+  let pickerDpsTouched = $state(false);
   let pickerScoring = $state(false);
+  let pickerPending = false;
   let pickerBusy = false;
   let pickerStamp = 0;
+
+  // Inline support-gem link optimizer (powered by pob2-core CAP-09 beam solver)
+  let optResult = $state<Pob2OptimizeResult | null>(null);
+  let optGroupIdx = $state<number | null>(null);
+  let optLoading = $state(false);
+  let optApplying = $state(false);
+  let optError = $state<string | null>(null);
 
   // per-build gem defaults (persisted by PoB in the build file)
   let options = $state<SkillsOptions | null>(null);
@@ -127,31 +136,93 @@
     if (sel) labelDraft = sel.label ?? "";
   });
 
+  // Follow the toolbar's "Sort by DPS" checkbox unless the user toggled the picker's own DPS button.
   $effect(() => {
+    if (options && !pickerDpsTouched) pickerDps = options.sortGemsByDPS;
+  });
+
+  // Clear stale link-optimizer results when switching socket groups or after a build edit.
+  $effect(() => {
+    void build.rev;
+    if (sel?.index !== optGroupIdx) {
+      optResult = null;
+      optError = null;
+    }
+  });
+
+  function loadPicker() {
     const q = pickerQuery;
     const g = sel?.index;
     const open = pickerOpen;
     const dps = pickerDps;
-    build.rev;
-    untrack(() => {
-      if (!open || g == null) return;
-      const stamp = ++pickerStamp;
-      if (pickerBusy) return;
-      pickerBusy = true;
-      pickerScoring = dps;
-      // pre-score across the worker pool so the DPS-sorted search finds a warm cache
-      (dps ? gemDpsParallel(g).catch(() => undefined) : Promise.resolve())
-        .then(() => engine.gemSearch({ groupIndex: g, query: q, limit: 60, sortByDps: dps }))
-        .then((r) => {
-          if (stamp === pickerStamp) pickerRows = r.gems;
-        })
-        .catch(() => {})
-        .finally(() => {
-          pickerBusy = false;
-          pickerScoring = false;
-        });
-    });
+    if (!open || g == null) return;
+    if (pickerBusy) {
+      pickerPending = true;
+      return;
+    }
+    pickerBusy = true;
+    pickerPending = false;
+    const stamp = ++pickerStamp;
+    pickerScoring = dps;
+    (dps ? gemDpsParallel(g).catch(() => undefined) : Promise.resolve())
+      .then(() => engine.gemSearch({ groupIndex: g, query: q, limit: 80, sortByDps: dps }))
+      .then((r) => {
+        if (stamp === pickerStamp) pickerRows = r.gems;
+      })
+      .catch(() => {})
+      .finally(() => {
+        pickerBusy = false;
+        pickerScoring = false;
+        if (pickerPending) loadPicker();
+      });
+  }
+
+  $effect(() => {
+    void pickerQuery;
+    void sel?.index;
+    void pickerOpen;
+    void pickerDps;
+    void sortField;
+    void options?.showSupportGemTypes;
+    void options?.showLegacyGems;
+    void build.rev;
+    untrack(loadPicker);
   });
+
+  async function runOptimizeSupports() {
+    if (!sel || optLoading) return;
+    optLoading = true;
+    optError = null;
+    optGroupIdx = sel.index;
+    try {
+      optResult = await engine.pob2Optimize({
+        kind: "links",
+        group: sel.index,
+        stat: sortField,
+        gate: true,
+      });
+    } catch (e) {
+      optError = String(e);
+      optResult = null;
+    } finally {
+      optLoading = false;
+    }
+  }
+
+  async function applyOptimizedSupports() {
+    if (!optResult?.edits?.length || optApplying) return;
+    optApplying = true;
+    try {
+      const r = optResult;
+      await build.run(() => engine.pob2ApplyEdits(r.edits));
+      build.say(`Applied optimal supports (${fmtDps(r.delta)} ${SORT_LABELS[sortField] ?? r.stat})`);
+      optResult = null;
+    } catch (e) {
+      optError = String(e);
+    } finally {
+      optApplying = false;
+    }
+  }
 
   function fmtDps(d: number | undefined): string {
     if (d == null) return "";
@@ -271,6 +342,26 @@
         tip = null;
       }
     }, 120);
+  }
+  function showPickerTip(e: MouseEvent, groupIndex: number, row: GemSearchRow) {
+    clearTimeout(tipTimer);
+    const x = Math.min(e.clientX + 16, window.innerWidth - 560);
+    const y = Math.min(e.clientY + 12, window.innerHeight - 420);
+    const key = `pick:${groupIndex}:${row.gemId}`;
+    tipTimer = window.setTimeout(async () => {
+      const cached = tipCache.get(key);
+      if (cached) {
+        tip = { tt: cached, x, y };
+        return;
+      }
+      try {
+        const r = await engine.gemTooltipById(row.gemId, { groupIndex, compare: row.support && row.valid });
+        tipCache.set(key, r);
+        tip = { tt: r, x, y };
+      } catch {
+        tip = null;
+      }
+    }, 140);
   }
   function hideTip() {
     clearTimeout(tipTimer);
@@ -736,18 +827,82 @@
                 if (e.key === "Enter" && pickerRows[0]) addGem(pickerRows[0]);
               }}
             />
+            <button
+              class="btn sm primary"
+              disabled={optLoading || build.busy > 0 || !sel.gems.some((g) => !g.support)}
+              title={`Find optimal support gems for ${SORT_LABELS[sortField] ?? sortField}`}
+              onclick={runOptimizeSupports}
+            >
+              {optLoading ? "Optimizing…" : `Optimize Supports (${SORT_LABELS[sortField] ?? sortField})`}
+            </button>
             {#if pickerOpen}
-              <button class="btn sm" class:on={pickerDps} onclick={() => (pickerDps = !pickerDps)} title={m.skills_dps_title()}>{m.skills_dps()}</button>
+              <button
+                class="btn sm"
+                class:on={pickerDps}
+                onclick={() => {
+                  pickerDpsTouched = true;
+                  pickerDps = !pickerDps;
+                }}
+                title={`${m.skills_dps_title()} (${SORT_LABELS[sortField] ?? sortField})`}
+              >{pickerDps ? (SORT_LABELS[sortField] ?? m.skills_dps()) : m.skills_dps()}</button>
               <button class="btn sm ghost" onclick={() => (pickerOpen = false)}>{m.common_close()}</button>
             {/if}
           </div>
+          {#if optError}
+            <div class="opt-panel err small">{optError}</div>
+          {/if}
+          {#if optResult && optGroupIdx === sel.index && optResult.links}
+            {@const links = optResult.links}
+            {@const pct = optResult.before > 0 ? (optResult.delta / optResult.before) * 100 : 0}
+            <div class="opt-panel">
+              <div class="opt-head">
+                <span class="opt-title">Optimal Supports · {SORT_LABELS[sortField] ?? optResult.stat}</span>
+                <span class="num" style:color={optResult.delta > 0 ? "var(--ok)" : "var(--fg-2)"}>
+                  {fmtDps(optResult.delta)}{#if optResult.before > 0}{` (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)`}{/if}
+                </span>
+                <span class="dim small">({optResult.evaluated} combos)</span>
+                <span class="grow"></span>
+                {#if optResult.improved && optResult.edits.length > 0}
+                  <button class="btn sm primary" disabled={optApplying || build.busy > 0} onclick={applyOptimizedSupports}>
+                    {optApplying ? "Applying…" : "Apply"}
+                  </button>
+                {:else}
+                  <span class="dim small">Already optimal</span>
+                {/if}
+                <button class="btn sm ghost" onclick={() => (optResult = null)}>Dismiss</button>
+              </div>
+              <div class="opt-links">
+                {#each links.best as sup}
+                  {@const isNew = !links.original.includes(sup)}
+                  <span class="opt-chip" class:new={isNew}>{isNew ? "+ " : ""}{sup}</span>
+                {/each}
+                {#each links.original.filter((o) => !links.best.includes(o)) as rem}
+                  <span class="opt-chip removed">− {rem}</span>
+                {/each}
+              </div>
+              {#if optResult.red_flags.length > 0}
+                <div class="opt-flags">
+                  {#each optResult.red_flags as flag}
+                    <div class="err small">⚠ {flag.message}</div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
           {#if pickerOpen}
             <div class="picker scroll-hint" {@attach scrollHint}>
               {#if pickerScoring}
-                <div class="dim small pad">{m.skills_scoring()}</div>
+                <div class="dim small pad">{m.skills_scoring()} ({SORT_LABELS[sortField] ?? sortField})…</div>
               {/if}
               {#each pickerRows as row (row.gemId)}
-                <button class="prow" class:invalid={!row.valid} onclick={() => addGem(row)} title={row.valid ? row.gemId : m.skills_cannot_support()}>
+                <button
+                  class="prow"
+                  class:invalid={!row.valid}
+                  onclick={() => addGem(row)}
+                  onmouseenter={(e) => showPickerTip(e, sel.index, row)}
+                  onmouseleave={hideTip}
+                  title={row.valid ? row.name : m.skills_cannot_support()}
+                >
                   <span class="pname"><PobText text={row.color + row.name} /></span>
                   <span class="ptags dim">{row.tags ?? ""}</span>
                   {#if pickerDps}
@@ -1087,6 +1242,55 @@
   }
   .adder .input {
     flex: 1;
+  }
+  .opt-panel {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-1);
+    background: var(--bg-1);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .opt-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: var(--fs-xs);
+  }
+  .opt-title {
+    font-weight: 600;
+    color: var(--fg-0);
+  }
+  .opt-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .opt-chip {
+    padding: 2px 7px;
+    border-radius: var(--r-1);
+    border: 1px solid var(--line-1);
+    background: var(--bg-2);
+    color: var(--fg-1);
+    font-size: var(--fs-xs);
+  }
+  .opt-chip.new {
+    border-color: color-mix(in oklab, var(--ok) 55%, var(--line-1));
+    color: var(--ok);
+  }
+  .opt-chip.removed {
+    border-color: color-mix(in oklab, var(--bad) 45%, var(--line-1));
+    color: var(--bad);
+    text-decoration: line-through;
+    opacity: 0.75;
+  }
+  .opt-flags {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .picker {
     border: 1px solid var(--line-1);

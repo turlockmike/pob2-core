@@ -53,10 +53,11 @@
   let buyFor = $state<GearProposal | null>(null);
 
   const HEADLINE = $derived<{ key: string; label: string; pct?: boolean }[]>([
+    { key: "FullDPS", label: "Full DPS" },
+    { key: "CombinedDPS", label: m.opt_stat_dps() },
     { key: "Life", label: m.opt_stat_life() },
     { key: "TotalEHP", label: m.opt_stat_ehp() },
     { key: "Armour", label: m.opt_stat_armour() },
-    { key: "CombinedDPS", label: m.opt_stat_dps() },
     { key: "FireResist", label: m.opt_stat_fire_res(), pct: true },
     { key: "ColdResist", label: m.opt_stat_cold_res(), pct: true },
     { key: "LightningResist", label: m.opt_stat_lightning_res(), pct: true },
@@ -76,9 +77,10 @@
   const deltaClass = (v: number | undefined) => (v == null || Math.abs(v) < 0.5 ? "" : v > 0 ? "up" : "down");
 
   const DELTA_KEYS = $derived<{ key: string; label: string; pct?: boolean }[]>([
+    { key: "FullDPS", label: "Full DPS" },
+    { key: "CombinedDPS", label: m.opt_delta_dps() },
     { key: "Life", label: m.opt_delta_life() },
     { key: "TotalEHP", label: m.opt_delta_ehp() },
-    { key: "CombinedDPS", label: m.opt_delta_dps() },
     { key: "Armour", label: m.opt_delta_armour() },
     { key: "FireResist", label: m.opt_delta_fire(), pct: true },
     { key: "ColdResist", label: m.opt_delta_cold(), pct: true },
@@ -103,10 +105,11 @@
   // Tree: node power for one stat, the best unallocated per point and the
   // weakest allocated, straight from the scan the tree tab already runs.
   const TREE_STATS = $derived<[string, string][]>([
+    ["FullDPS", "Full DPS"],
+    ["CombinedDPS", m.opt_stat_dps()],
     ["Life", m.opt_stat_life()],
     ["EnergyShield", m.opt_tree_es()],
     ["TotalEHP", m.opt_tree_ehp()],
-    ["CombinedDPS", m.opt_stat_dps()],
     ["Armour", m.opt_stat_armour()],
     ["EffectiveMovementSpeedMod", m.opt_tree_speed()],
   ]);

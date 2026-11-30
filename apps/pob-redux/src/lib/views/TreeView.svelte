@@ -34,7 +34,6 @@
   let baseModel: TreeModel | null = null;
   let modelKey = "";
   let assets: AssetStore | null = null;
-  let assetsMissing = $state(false);
   let index: NodeIndex | null = null;
   let loadError = $state<string | null>(null);
   let jewelRadii: JewelRadius[] = [];
@@ -2227,7 +2226,6 @@
         modelKey = "";
         deriveModel();
         assets = store;
-        assetsMissing = !store;
         jewelRadii = radii.radii;
         powerStats = pstats.stats;
         if (store) {
@@ -2464,10 +2462,6 @@
       </div>
     {/if}
 
-    {#if assetsMissing}
-      <div class="notice">{m.tree_assets_missing_before()} <span class="mono">bun run sync</span>{m.tree_assets_missing_after()}</div>
-    {/if}
-  
     {#if build.meta && build.tree && build.tree.treeVersion !== build.meta.latestTreeVersion}
       <div class="banner">
         <span>{m.tree_version_banner({ current: build.tree.treeVersion.replace("_", "."), latest: build.meta.latestTreeVersion.replace("_", ".") })}</span>
@@ -3039,17 +3033,6 @@
   }
   .banner span {
     flex: 1;
-  }
-  .notice {
-    position: absolute;
-    left: 10px;
-    bottom: 10px;
-    padding: 6px 10px;
-    font-size: var(--fs-xs);
-    color: var(--warn);
-    background: color-mix(in srgb, var(--bg-1) 90%, transparent);
-    border: 1px solid var(--line-1);
-    border-radius: var(--r-1);
   }
   .overlay {
     position: absolute;

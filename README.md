@@ -2,7 +2,7 @@
 
 Path of Building 2's calculation engine rewritten from the ground up in pure Rust—built natively for **Path of Exile 2 (`0.5.5`+)** with a single-file binary Data Pack, shared `wasm32`-safe RPC runtime, typed Rust & TypeScript SDKs, standalone CLI/HTTP/WS server, direct Steam `.ggpk` pack compiler, offline PoE2 mechanics encyclopedia, Reference & Testing UI, and zero-LuaJIT desktop integration (`pob-redux`).
 
-> **Branch status (`rust-rewrite`):** Pure-Rust engine (Phases 0–12 complete, `494,561 / 494,561` parity metrics GREEN across Linux & Windows, `wasm32` byte-identical, `0` clippy/`pob2-trace` violations). The legacy Lua PoB2 submodule under `vendor/PathOfBuilding-PoE2/` is strictly an offline differential verification oracle and is never linked or executed at runtime.
+> **Branch status (`main`):** Pure-Rust engine (Phases 0–12 complete, `494,561 / 494,561` parity metrics GREEN across Linux & Windows, `wasm32` byte-identical, `0` clippy/`pob2-trace` violations, **22.9×** faster full-tree `power-report` & **13.8×** faster `FullDPS` sweeps at 0-ULP bit-exactness). The legacy Lua PoB2 submodule under `vendor/PathOfBuilding-PoE2/` is strictly an offline differential verification oracle and is never linked or executed at runtime.
 
 ## Quick Start
 

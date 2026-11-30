@@ -31,11 +31,20 @@ cargo build --release -p pob-redux
 - **Linux / macOS:** `./apps/pob-redux/launch-pob2-redux.sh [path/to/build]`
 - **Hot-reload dev mode:** `cd apps/pob-redux && bun run tauri dev`
 
+## PoE2-Native Features Powered by `pob2-core`
+
+- **Standalone Pack Passive Tree:** Renders directly from `packs/poe2-0_5.pack` with hover pathing, Weapon Set I/II support, keystone-radius jewels, and multi-threaded Node Power / Power Report heatmaps.
+- **Skills & Support Gem Optimizer:** Dimension-aware support gem DPS picker (`FullDPS`, `CombinedDPS`, `TotalDPS`, `AverageDamage`, `TotalDot`, `IgniteDPS`, `BleedDPS`, `TotalPoisonDPS`, `TotalEHP`), live hover comparison tooltips with 5-Dimension Scorecard, and an inline **Optimize Supports** beam solver right inside each socket group.
+- **Items, Runes, Anoints & Uniques:** Parallel unique stat-increase ranking, slot-filtered runes & crafting bases, Distilled Emotion anoints, and live equip/remove tooltip diffs.
+- **PoE2 Realism, Auto-Combo/APL & Encyclopedia:** 4-profile Survival Matrix, `TimeToOOM` & `0.5.5` Remnants, HitGeometry/Poise cycles, Auto-Combo/APL timelines, and offline PoE2 `0.5.5` mechanics lookup.
+
 ## Verification
 
 ```bash
 cd apps/pob-redux
+bun test tests/ui-contracts.test.ts
 bun run check
+bun run build
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --release -p pob-engine -- --nocapture --test-threads=1
 ```

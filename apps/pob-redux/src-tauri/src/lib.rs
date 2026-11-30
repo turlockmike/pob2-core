@@ -361,10 +361,15 @@ struct AppPaths {
     chat_model: Option<String>,
 }
 
+fn is_startup_build_arg(a: &str) -> bool {
+    let low = a.to_ascii_lowercase();
+    (low.ends_with(".xml") || low.ends_with(".json") || low.ends_with(".build")) && Path::new(a).is_file()
+}
+
 fn open_on_start() -> Option<String> {
     std::env::args()
         .skip(1)
-        .find(|a| a.to_ascii_lowercase().ends_with(".xml") && Path::new(a).is_file())
+        .find(|a| is_startup_build_arg(a))
         .or_else(|| std::env::var("POB_REDUX_OPEN").ok().filter(|p| Path::new(p).is_file()))
 }
 

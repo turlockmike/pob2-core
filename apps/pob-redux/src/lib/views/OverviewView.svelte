@@ -56,7 +56,10 @@
         items = i.items;
         stats = Object.fromEntries(Object.entries(st.stats).filter(([, v]) => typeof v === "number")) as Record<string, number>;
       })
-      .catch(() => {});
+      .catch((e) => {
+        console.error("OverviewView load failed:", e);
+        loadedKey = "";
+      });
   });
 
   $effect(() => {

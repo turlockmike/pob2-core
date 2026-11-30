@@ -10,7 +10,12 @@ export function loadKeywords(version: string): Promise<TreeKeywords | null> {
   let loading = cache.get(version);
   if (!loading) {
     loading = readTreeKeywords(version)
-      .then((text) => (text ? (JSON.parse(text) as TreeKeywords) : null))
+      .then((text) => {
+        if (!text) return null;
+        const parsed = JSON.parse(text) as Partial<TreeKeywords> | null;
+        if (!parsed || typeof parsed !== "object" || !parsed.lines || !parsed.keywords) return null;
+        return parsed as TreeKeywords;
+      })
       .catch(() => null);
     cache.set(version, loading);
   }

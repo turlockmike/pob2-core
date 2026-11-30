@@ -551,6 +551,6 @@ test('modular ui/src/app.js exports match bundled ui/dist/app.js verbatim with z
     if (typeof srcApp[k] !== 'function') assert.deepEqual(app[k], srcApp[k], `constant export mismatch for ${k}`);
   }
   const { bundleApp } = await import('../build.mjs');
-  const built = fs.readFileSync(path.join(dist, 'app.js'), 'utf8');
+  const built = fs.readFileSync(path.join(dist, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.equal(built, bundleApp(), 'ui/dist/app.js must match bundleApp() output from ui/src/*.js');
 });

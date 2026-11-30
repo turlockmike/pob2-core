@@ -39,7 +39,7 @@ flowchart TD
     subgraph Adapters["Runtime Adapters & UIs"]
         cli["pob2-cli (pob2)<br/>CLI, transports (stdio/IPC/HTTP+WS), pack discovery, embedded UI"]
         wasm["pob2-wasm<br/>Thin wasm32-unknown-unknown C-ABI wrapper over pob2-runtime"]
-        redux["pob-redux (external Tauri 2 + Svelte 5)<br/>Desktop UI over pob2-sdk"]
+        redux["apps/pob-redux (opt-in Tauri 2 + Svelte 5)<br/>Desktop UI over pob-engine + pob2-cli"]
 
         runtime --> cli
         runtime --> wasm
@@ -255,6 +255,11 @@ pob2-core/
 │       ├── app.js                     # Entry shell, boot, tabs & view wiring
 │       ├── format.js, tree.js, calcs.js, sweeps.js, phase10.js          # Pure zero-DOM logic
 │       └── render_core.js, render_tree.js, render_panels.js, render_sweeps.js, render_phase10.js
+├── apps/pob-redux/                    # Opt-in Tauri 2 + Svelte 5 desktop UI (excluded from root workspace)
+│   ├── crates/pob-engine/             # Zero-LuaJIT Rust JSON bridge over pob2-core (224 UI RPCs)
+│   ├── src/                           # Svelte 5 views (Tree, Skills, Items, Calcs, Config, Optimise, Realism, Combo)
+│   ├── src-tauri/                     # Tauri 2 desktop shell (`pob2 ui --redux`)
+│   └── tests/                         # Frontend rendering contract tests (`bun test`)
 ├── fixtures/                          # Character fixtures (`moonlaif`, archetypes) & oracle snapshots
 ├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
 └── tools/

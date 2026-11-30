@@ -8,7 +8,6 @@
   import { m } from "$lib/paraglide/messages";
 
   let text = $state("");
-  let loadedFor = -1;
   let timer = 0;
   let area = $state<HTMLTextAreaElement | null>(null);
   let editing = $state(false);
@@ -43,18 +42,17 @@
     });
   }
 
+  let loadedGen = -1;
   $effect(() => {
-    const key = build.info ? build.info.name + build.info.file : null;
-    if (key === null) return;
-    // The engine restarts rev on load, so a drop means another build was opened.
-    const rev = build.rev;
-    if (loadedFor === -1 || rev < loadedFor) {
+    const gen = build.info?.generation;
+    if (gen == null) return;
+    if (loadedGen !== gen) {
+      loadedGen = gen;
       engine.getNotes().then((r) => {
         text = r.text;
         editing = !r.text.trim();
       });
     }
-    loadedFor = rev;
   });
 
   async function toggleEdit() {

@@ -35,6 +35,9 @@ cargo test --release -p pob2-parity --test phase5 -- --test-threads=1
 # TypeScript SDK & Reference UI tests
 node --test sdk/ts/test/*.test.js
 node --test ui/test/*.test.js
+
+# Opt-in PoB Redux desktop UI verification (requires Bun + packs/poe2-0_5.pack)
+(cd apps/pob-redux && bun test tests/ui-contracts.test.ts && bun run check && bun run build && cargo clippy --workspace --all-targets -- -D warnings && cargo test --release -p pob-engine -- --nocapture --test-threads=1)
 ```
 
 ### Windows (PowerShell)
@@ -182,8 +185,9 @@ If GGG changes a `.datc64` table layout in a major patch, run with `--audit-sche
 
 ## 6. Hot-Path Performance Hygiene (Phase 12 Rules)
 
-To preserve our Phase 12 speedups (3–4× faster sweeps and `15–40 ms` `whatif` / `BaseSnapshot::build`):
+To preserve our Phase 12 speedups (**22.9×** faster full-tree `power-report` and **13.8×** faster `FullDPS` sweeps at 0-ULP bit-exactness — see [docs/PHASE12-PROFILE.md](docs/PHASE12-PROFILE.md)):
 
 - **Zero `format!()` in hot calc loops:** Use the `const` lookup tables and stack-concat helper in `crates/pob2-calc/src/stat_keys.rs` for damage types, resistances, pools, and ailments.
 - **No `HashMap` order leaks:** `ModDB` (`db/mod.rs`, `db/flat_map.rs`) and `Output` (`perform/mod.rs`) use pure-ALU FxHash flat tables internally for `O(1)` lookup, but **every externally visible or `f64`-accumulating iteration must remain sorted or insertion-ordered**.
-- **Measure before & after:** Run `cargo run --release -p pob2-calc --example phase12_profile` (and optional `--features profile-counters`) and verify `f64::to_bits` bit-identity via `cargo test --release -p pob2-calc --test phase12_pipeline` and `cargo test --release -p pob2-parity --test phase5`.
+- **Preserve `ReadTrace` soundness:** Any new stat, condition, multiplier, or actor read added to `phase2.rs`, `perform/`, `minions.rs`, `offence/`, or `fulldps.rs` must flow through `ModDB` (or be guarded in `Pass1AttrGuard` / `SweepPass2Cache` / `FullDpsPerformGroup`) so incremental sweep caches remain 0-ULP bit-exact.
+- **Measure & verify 0-ULP bit-identity:** Run `cargo run --release -p pob2-calc --example phase12_profile` (and optional `--features profile-counters`), then verify bit-identity via `cargo test --release -p pob2-calc --test phase6_sweeps`, `cargo test --release -p pob2-calc --test phase12_pipeline`, and `cargo test --release -p pob2-parity --test phase5`.
