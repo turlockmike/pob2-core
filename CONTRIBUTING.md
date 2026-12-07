@@ -2,11 +2,69 @@
 
 Thank you for contributing to `pob2-core`. Every change must preserve our three core invariants (**C1** pure offline Rust, **C2** bit-exact determinism across OS/WASM/threads, **C3** full provenance & zero silent drops — see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 
-## 1. Prerequisites & Tooling
+## 1. Prerequisites, Source Build & Data Packs
 
-- **Rust:** Stable toolchain `>= 1.85` (`rustup target add wasm32-unknown-unknown` for WASM builds).
+- **Rust:** Stable toolchain `>= 1.85` from [rustup.rs](https://rustup.rs) (`rustup target add wasm32-unknown-unknown` for WASM builds). No `git clone --recursive` or submodules are needed; everything builds using Cargo and crates.io.
 - **Node.js:** `>= 20` (for `sdk/ts` and `ui` tests using `node --test`).
-- **Data Pack (optional for pack-free CI, required for parity & full calc integration tests):** Download `packs/poe2-0_5.pack` via `python3 tools/get-pack.py` (or build locally from PoE2 client files via `cargo run --release -p pob2-ggpk -- build-pack`), or set `$POB2_PACK`. Schema-2 `.pack` files embed compiled `parser-rules` and `config-rules`, so sidecar `parser-rules.json` / `config-rules.json` files are optional.
+- **Bun + Platform WebView:** Required only if building the opt-in PoB Redux desktop app in `apps/pob-redux` (see [apps/pob-redux/README.md](apps/pob-redux/README.md)).
+
+### Quick Clone & Build
+
+```bash
+git clone https://github.com/turlockmike/pob2-core.git
+cd pob2-core
+cargo build --release -p pob2-cli
+```
+
+### Obtaining `packs/poe2-0_5.pack` (Developer Options)
+
+Data packs are optional for the pack-free CI subset, and required for parity and full calc integration tests (`$POB2_PACK` overrides the search path). Schema-2 `.pack` files embed compiled `parser-rules` and `config-rules`, so sidecar JSON files are optional.
+
+- **Option A — Download prebuilt pack (with SHA-256 verification):**
+  ```bash
+  python3 tools/get-pack.py
+  ```
+- **Option B — Build directly from a Steam / Standalone PoE2 install (~2 seconds, pure Rust):**
+  ```bash
+  cargo run --release -p pob2-ggpk -- build-pack
+  # Or pass an explicit game directory:
+  cargo run --release -p pob2-ggpk -- build-pack --poe2 "D:\SteamLibrary\steamapps\common\Path of Exile 2"
+  ```
+- **Option C — Build from an open-source `PathOfBuilding-PoE2` Lua checkout (requires `luajit`):**
+  ```bash
+  cargo run --release -p pob2-pack -- build --fork path/to/PathOfBuilding-PoE2
+  ```
+
+### Building the Opt-In Desktop App (PoB Redux)
+
+`pob2 ui` launches the lightweight Reference & Testing UI in your browser by default. To build the full native Tauri 2 + Svelte 5 desktop app adapted from [PoB Redux](https://github.com/pobredux/pob-redux) (MIT) on pure-Rust `pob2-core`:
+
+```bash
+cd apps/pob-redux
+bun install
+bun run build
+cargo build --release -p pob-redux
+```
+
+Then launch it from the repo root (requires `packs/poe2-0_5.pack`):
+
+```bash
+./target/release/pob2 ui --redux
+```
+
+See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisites (WebView2 / WebKitGTK / Xcode CLT), dev mode, and verification commands.
+
+### Documentation & Core Invariants
+
+- **[Architecture & File Map](docs/ARCHITECTURE.md)** — Crate dependency graph, Static Parity vs. PoE2-Native Realism/Combo modes, C1–C3 invariants, and the full modular directory map.
+- **[High-Level Design](docs/DESIGN.md)** — Vision, capabilities (`CAP-01`–`CAP-13`), performance budgets, and architectural constraints (`C1`–`C3`).
+- **[Feature Specifications](docs/specs/README.md)** — Per-capability contracts (`CAP-01` through `CAP-13`) and `@spec` traceability rules.
+- **[PoE2 0.5.5 Mechanics Encyclopedia](docs/POE2-MECHANICS-ENCYCLOPEDIA.md)** & **[Divergences Ledger](docs/divergences.json)** — Verified PoE2 `0.5.5` rules and every intentional `oracle_bug` / `beyond_pob` divergence.
+- **[Phase 12 Performance Profile](docs/PHASE12-PROFILE.md)** & **[Overlay Format](docs/OVERLAY-FORMAT.md)** — Empirical hot-path profiling and custom JSON pack overlay schema.
+
+1. **C1 — Pure Cross-Platform Rust:** Zero Lua/LuaJIT/Python/C at runtime; identical core crates across Linux, Windows, macOS, and `wasm32-unknown-unknown` (`494,561 / 494,561` parity metrics GREEN, **22.9×** faster full-tree `power-report` & **13.8×** faster `FullDPS` sweeps at 0-ULP bit-exactness).
+2. **C2 — Bit-Exact Determinism:** Same `.pack` hash + `BuildDoc` + query produces identical IEEE-754 `f64` bits across OS, thread count, and native vs. WASM (`libm`, insertion-ordered `ModDB`, sorted deterministic iteration).
+3. **C3 — Transparent, Verifiable Semantics:** Zero silent drops (structured `Diagnostic`s), built-in modifier provenance breakdowns, and `pob2-trace` (`Code -> Test -> Spec -> Design`) enforced at `0` violations.
 
 ## 2. Building & Testing
 
