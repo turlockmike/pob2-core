@@ -2973,4 +2973,561 @@ impl Engine {
         self.last_trade_query = serde_json::to_string(&q).unwrap_or_else(|_| "{}".into());
         json!({ "started": true })
     }
+
+    /// Evaluate every enabled minion / spectre socket group (including item-granted skills)
+    /// and return structured `minions` and `spectres` lists for the Allies tab.
+    pub(crate) fn m_get_allies(&mut self) -> Result<Value> {
+        let mut minions = Vec::new();
+        let mut spectres = Vec::new();
+        let main_group = self.doc.selection.main_socket_group;
+        let groups: Vec<(usize, pob2_model::SocketGroup)> = self
+            .doc
+            .skill_sets
+            .iter()
+            .find(|s| s.id == self.doc.selection.active_skill_set)
+            .map(|ss| {
+                ss.groups
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| (i + 1, g.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        for (group_index, g) in groups {
+            if !g.enabled || g.gems.is_empty() {
+                continue;
+            }
+            let sum = match self.core.call(
+                "summary",
+                json!({
+                    "build": self.build_id,
+                    "main": group_index,
+                    "fulldps": "none",
+                }),
+            ) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let Some(m) = sum.get("minion").and_then(Value::as_object) else {
+                continue;
+            };
+            let fval = |k: &str| m.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+            let active_gem_name = g
+                .gems
+                .iter()
+                .find(|x| !x.support && x.enabled)
+                .or_else(|| g.gems.first())
+                .map(|x| x.name_spec.clone())
+                .unwrap_or_else(|| format!("Group {group_index}"));
+            let is_spectre = g
+                .gems
+                .iter()
+                .any(|x| x.name_spec.to_ascii_lowercase().contains("spectre"))
+                || g.label.to_ascii_lowercase().contains("spectre");
+
+            let minion_name = m
+                .get("MinionName")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&active_gem_name)
+                .to_string();
+            let minion_type = m
+                .get("MinionType")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let display_name = if !g.label.is_empty() {
+                g.label.clone()
+            } else {
+                minion_name.clone()
+            };
+
+            let il_ignite = sum
+                .get("infernalLegionIgniteDPS")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let hit_dps = fval("TotalDPS");
+            let ignite_dps = fval("IgniteDPS").max(il_ignite);
+            let combined_dps = fval("CombinedDPS").max(hit_dps);
+            let life = fval("Life");
+            let life_recovery = fval("LifeRegenRecovery");
+            let speed = fval("Speed");
+            let average_damage = fval("AverageHit");
+            let fire_res = fval("FireResist");
+            let cold_res = fval("ColdResist");
+            let lightning_res = fval("LightningResist");
+            let chaos_res = fval("ChaosResist");
+            let armour = fval("Armour");
+            let evasion = fval("Evasion");
+            let energy_shield = fval("EnergyShield");
+            let crit_chance = fval("CritChance");
+            let crit_mult = fval("CritMultiplier");
+            let hit_chance = fval("HitChance");
+            let minion_level = fval("MinionLevel");
+
+            let source_slot = match &g.origin {
+                pob2_model::GroupOrigin::Item { slot } => Some(slot.clone()),
+                pob2_model::GroupOrigin::Gem => None,
+            };
+            let source_label = g.source.clone().or_else(|| source_slot.clone());
+
+            let gems: Vec<Value> = g
+                .gems
+                .iter()
+                .map(|gm| {
+                    json!({
+                        "name": gm.name_spec,
+                        "level": gm.level,
+                        "quality": gm.quality,
+                        "support": gm.support,
+                        "enabled": gm.enabled,
+                    })
+                })
+                .collect();
+
+            let mut stats = vec![
+                json!({ "label": "Average damage", "value": average_damage, "fmt": "num1" }),
+                json!({ "label": "Attack/cast rate", "value": speed, "fmt": "num2" }),
+                json!({ "label": "Hit DPS", "value": hit_dps, "fmt": "num1" }),
+                json!({ "label": "Ignite DPS", "value": ignite_dps, "fmt": "num1" }),
+                json!({ "label": "Combined DPS", "value": combined_dps, "fmt": "num1" }),
+                json!({ "label": "Crit chance", "value": crit_chance, "fmt": "pct1" }),
+                json!({ "label": "Crit bonus", "value": crit_mult, "fmt": "pct0" }),
+                json!({ "label": "Hit chance", "value": hit_chance, "fmt": "pct0" }),
+                json!({ "label": "Total life", "value": life, "fmt": "int" }),
+                json!({ "label": "Life recovery", "value": life_recovery, "fmt": "num1" }),
+            ];
+            if energy_shield > 0.0 {
+                stats.push(json!({ "label": "Energy shield", "value": energy_shield, "fmt": "int" }));
+            }
+            if armour > 0.0 {
+                stats.push(json!({ "label": "Armour", "value": armour, "fmt": "int" }));
+            }
+            if evasion > 0.0 {
+                stats.push(json!({ "label": "Evasion", "value": evasion, "fmt": "int" }));
+            }
+
+            let entry = json!({
+                "groupIndex": group_index,
+                "name": display_name,
+                "minionName": minion_name,
+                "minionType": minion_type,
+                "skillName": active_gem_name,
+                "isSpectre": is_spectre,
+                "sourceSlot": source_slot,
+                "source": source_label,
+                "level": minion_level,
+                "count": g.group_count.unwrap_or(1).max(1),
+                "includeInFullDps": g.include_in_full_dps,
+                "isMainSkill": group_index as u32 == main_group,
+                "combinedDps": combined_dps,
+                "hitDps": hit_dps,
+                "igniteDps": ignite_dps,
+                "averageDamage": average_damage,
+                "speed": speed,
+                "life": life,
+                "lifeRecovery": life_recovery,
+                "fireRes": fire_res,
+                "coldRes": cold_res,
+                "lightningRes": lightning_res,
+                "chaosRes": chaos_res,
+                "gems": gems,
+                "stats": stats,
+            });
+            if is_spectre {
+                spectres.push(entry);
+            } else {
+                minions.push(entry);
+            }
+        }
+
+        Ok(json!({ "minions": minions, "spectres": spectres }))
+    }
+
+    fn trade_pick_dps(map: Option<&serde_json::Map<String, Value>>) -> f64 {
+        let Some(m) = map else { return 0.0 };
+        let full = m.get("FullDPS").and_then(Value::as_f64).unwrap_or(0.0);
+        if full > 0.0 {
+            return full;
+        }
+        let all = m.get("AllDPS").and_then(Value::as_f64).unwrap_or(0.0);
+        if all > 0.0 {
+            return all;
+        }
+        m.get("CombinedDPS").and_then(Value::as_f64).unwrap_or(0.0)
+    }
+
+    /// Evaluate the DPS and EHP impact of removing each equipped gear item & jewel, and flag the
+    /// weakest equipped gear slot for the Trade Upgrade Finder.
+    pub(crate) fn m_trade_slot_impacts(&mut self) -> Result<Value> {
+        let base_sum = self.ensure_summary()?;
+        let base_pl = base_sum.get("player").and_then(Value::as_object);
+        let base_dps = Self::trade_pick_dps(base_pl)
+            .max(base_sum.get("minion").and_then(Value::as_object).and_then(|m| m.get("CombinedDPS")).and_then(Value::as_f64).unwrap_or(0.0));
+        let base_ehp = base_pl
+            .and_then(|m| m.get("TotalEHP"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+
+        let mut candidate_slots: Vec<String> = vec![
+            "Weapon 1".into(),
+            "Weapon 2".into(),
+            "Helmet".into(),
+            "Body Armour".into(),
+            "Gloves".into(),
+            "Boots".into(),
+            "Amulet".into(),
+            "Ring 1".into(),
+            "Ring 2".into(),
+            "Belt".into(),
+        ];
+        let mut jewel_slots: Vec<String> = self
+            .doc
+            .active_item_set()
+            .map(|s| {
+                s.slots
+                    .iter()
+                    .filter(|sl| sl.name.starts_with("Jewel ") && sl.item_id != 0)
+                    .map(|sl| sl.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        jewel_slots.sort();
+        candidate_slots.extend(jewel_slots);
+
+        let fulldps_groups = self.default_fulldps_param();
+        let mut edits = Vec::new();
+        let mut meta = Vec::new();
+        for slot in &candidate_slots {
+            let item = self
+                .doc
+                .active_item_set()
+                .and_then(|s| s.slot(slot))
+                .and_then(|iid| self.doc.items.get(&iid));
+            let Some(it) = item else { continue };
+            let blank_base = if !it.base_name.is_empty() {
+                it.base_name.as_str()
+            } else if slot.starts_with("Jewel ") {
+                "Sapphire"
+            } else {
+                "Gold Ring"
+            };
+            let blank_raw = format!("Rarity: NORMAL\n{blank_base}\nImplicits: 0\n");
+            edits.push(json!({
+                "id": slot,
+                "label": slot,
+                "edits": [{ "kind": "replace_item", "slot": slot, "item": blank_raw }],
+            }));
+            meta.push((
+                slot.clone(),
+                it.id,
+                item_display_name(it),
+                it.base_name.clone(),
+                it.rarity.as_str().to_string(),
+                slot.starts_with("Jewel "),
+            ));
+        }
+
+        let mut impacts: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+        if !edits.is_empty() {
+            let mut ureq = json!({
+                "build": self.build_id,
+                "kind": "item",
+                "candidates": edits,
+                "stat": "FullDPS",
+                "stats": ["FullDPS", "AllDPS", "CombinedDPS", "TotalEHP"],
+                "scorecard": false,
+                "fulldps": true,
+            });
+            if let Some(fd) = fulldps_groups {
+                ureq["fulldps_groups"] = fd;
+            }
+            if let Ok(res) = self.core.call("upgrade", ureq) {
+                if let Some(rows) = res.get("rows").and_then(Value::as_array) {
+                    for row in rows {
+                        let Some(slot_id) = row.get("id").and_then(Value::as_str) else { continue };
+                        let before = row.get("before").and_then(Value::as_object);
+                        let after = row.get("after").and_then(Value::as_object);
+                        let row_base_dps = {
+                            let d = Self::trade_pick_dps(before);
+                            if d > 0.0 { d } else { base_dps }
+                        };
+                        let row_base_ehp = before
+                            .and_then(|m| m.get("TotalEHP"))
+                            .and_then(Value::as_f64)
+                            .filter(|&v| v > 0.0)
+                            .unwrap_or(base_ehp);
+                        let after_dps = Self::trade_pick_dps(after);
+                        let after_ehp = after.and_then(|m| m.get("TotalEHP")).and_then(Value::as_f64).unwrap_or(row_base_ehp);
+                        let dps_pct = if row_base_dps > 0.0 {
+                            (after_dps - row_base_dps) / row_base_dps * 100.0
+                        } else {
+                            row.pointer("/pct/FullDPS")
+                                .or_else(|| row.pointer("/pct/AllDPS"))
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.0)
+                        };
+                        let ehp_pct = if row_base_ehp > 0.0 {
+                            (after_ehp - row_base_ehp) / row_base_ehp * 100.0
+                        } else {
+                            row.pointer("/pct/TotalEHP").and_then(Value::as_f64).unwrap_or(0.0)
+                        };
+                        impacts.insert(slot_id.to_string(), (dps_pct, ehp_pct));
+                    }
+                }
+            }
+        }
+
+        let weakest_slot: Option<String> = meta
+            .iter()
+            .filter(|(_, _, _, _, _, is_jewel)| !*is_jewel)
+            .map(|(slot, _, _, _, _, _)| {
+                let (d, e) = impacts.get(slot).copied().unwrap_or((0.0, 0.0));
+                (d.abs() + e.abs(), slot.clone())
+            })
+            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(_, s)| s);
+
+        let slots_json: Vec<Value> = meta
+            .into_iter()
+            .map(|(slot, item_id, item_name, base_name, rarity, is_jewel)| {
+                let (dps_pct, ehp_pct) = impacts.get(&slot).copied().unwrap_or((0.0, 0.0));
+                json!({
+                    "slot": slot,
+                    "itemId": item_id,
+                    "itemName": item_name,
+                    "baseName": base_name,
+                    "rarity": rarity,
+                    "isJewel": is_jewel,
+                    "damageDeltaPct": dps_pct,
+                    "ehpDeltaPct": ehp_pct,
+                    "weakest": weakest_slot.as_deref() == Some(slot.as_str()),
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "baseDps": base_dps,
+            "baseEhp": base_ehp,
+            "slots": slots_json,
+        }))
+    }
+
+    /// Candidate PoE2 0.5.5 affix mods scored by exact DPS / EHP gain when added to `slot`.
+    pub(crate) fn m_trade_slot_affixes(&mut self, params: &Value) -> Result<Value> {
+        let slot = params.get("slot").and_then(Value::as_str).unwrap_or("Ring 1");
+        let mode = params.get("mode").and_then(Value::as_str).unwrap_or("balanced");
+        let upgrades_only = params.get("upgradesOnly").and_then(Value::as_bool).unwrap_or(true);
+
+        let base_sum = self.ensure_summary()?;
+        let base_pl = base_sum.get("player").and_then(Value::as_object);
+        let base_dps = Self::trade_pick_dps(base_pl)
+            .max(base_sum.get("minion").and_then(Value::as_object).and_then(|m| m.get("CombinedDPS")).and_then(Value::as_f64).unwrap_or(0.0));
+        let base_ehp = base_pl
+            .and_then(|m| m.get("TotalEHP"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+
+        let item_opt = self
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(slot))
+            .and_then(|iid| self.doc.items.get(&iid))
+            .cloned();
+
+        let (item_id, item_name, base_name, rarity, is_unique, current_mods, base_raw) =
+            if let Some(ref it) = item_opt {
+                let mut clean = it.clone();
+                clean.raw = None;
+                let raw = pob2_model::itemtext::build(&clean);
+                let mods: Vec<Value> = it
+                    .mods
+                    .iter()
+                    .map(|m| json!({ "text": m.text, "checked": false }))
+                    .collect();
+                let is_uniq = matches!(it.rarity, pob2_model::Rarity::Unique | pob2_model::Rarity::Relic);
+                (
+                    Some(it.id),
+                    item_display_name(it),
+                    it.base_name.clone(),
+                    it.rarity.as_str().to_string(),
+                    is_uniq,
+                    mods,
+                    raw,
+                )
+            } else {
+                let fallback_base = if slot.starts_with("Jewel ") {
+                    "Sapphire"
+                } else if slot.contains("Amulet") {
+                    "Gold Amulet"
+                } else if slot.contains("Belt") {
+                    "Heavy Belt"
+                } else if slot.contains("Boots") {
+                    "Lattice Sandals"
+                } else if slot.contains("Gloves") {
+                    "Sirenscale Gloves"
+                } else if slot.contains("Helmet") {
+                    "Ancestral Tiara"
+                } else if slot.contains("Body") {
+                    "Runeforged Sacrificial Regalia"
+                } else if slot.contains("Weapon 1") {
+                    "Omen Sceptre"
+                } else if slot.contains("Weapon 2") {
+                    "Tasalian Focus"
+                } else {
+                    "Gold Ring"
+                };
+                let raw = format!("Rarity: RARE\nUpgrade Target\n{fallback_base}\nImplicits: 0\n");
+                (None, format!("Empty {slot}"), fallback_base.to_string(), "RARE".to_string(), false, Vec::new(), raw)
+            };
+
+        let sl_low = slot.to_ascii_lowercase();
+        let mut pool: Vec<&'static str> = vec![
+            "+80 to maximum Life",
+            "+120 to maximum Mana",
+            "20% increased maximum Mana",
+            "+35 to Spirit",
+            "15% increased Mana Regeneration Rate",
+            "+35% to Fire Resistance",
+            "+35% to Cold Resistance",
+            "+35% to Lightning Resistance",
+            "+20% to Chaos Resistance",
+            "+25 to Strength",
+            "+25 to Dexterity",
+            "+25 to Intelligence",
+            "+15 to all Attributes",
+            "Minions have 25% increased maximum Life",
+            "Minions deal 25% increased Damage",
+            "Minions have 8% increased Attack and Cast Speed",
+            "Minions have +20% to all Elemental Resistances",
+            "25% increased Spell Damage",
+            "25% increased Elemental Damage with Attacks",
+            "25% increased Physical Damage",
+            "10% increased Attack Speed",
+            "10% increased Cast Speed",
+            "25% increased Critical Hit Chance",
+            "+25% to Critical Damage Bonus",
+        ];
+        if sl_low.contains("boots") {
+            pool.push("30% increased Movement Speed");
+        }
+        if sl_low.contains("amulet") || sl_low.contains("weapon") || sl_low.contains("jewel") {
+            pool.push("+2 to Level of all Minion Skills");
+            pool.push("+2 to Level of all Spell Skills");
+            pool.push("+2 to Level of all Attack Skills");
+        }
+        if sl_low.contains("amulet") || sl_low.contains("ring") || sl_low.contains("jewel") {
+            pool.push("Offering Skills have 20% increased Buff effect");
+        }
+        if sl_low.contains("helmet") || sl_low.contains("body") || sl_low.contains("gloves") || sl_low.contains("boots") || sl_low.contains("weapon 2") {
+            pool.push("+60 to maximum Energy Shield");
+            pool.push("40% increased Energy Shield");
+            pool.push("40% increased Armour");
+            pool.push("40% increased Evasion Rating");
+        }
+
+        let candidates: Vec<Value> = pool
+            .iter()
+            .enumerate()
+            .map(|(idx, line)| {
+                let with_mod = format!("{}\n{}\n", base_raw.trim_end(), line);
+                json!({
+                    "id": idx.to_string(),
+                    "label": *line,
+                    "edits": [{ "kind": "replace_item", "slot": slot, "item": with_mod }],
+                })
+            })
+            .collect();
+
+        let fulldps_groups = self.default_fulldps_param();
+        let mut ureq = json!({
+            "build": self.build_id,
+            "kind": "item",
+            "candidates": candidates,
+            "stat": "FullDPS",
+            "stats": ["FullDPS", "AllDPS", "CombinedDPS", "TotalEHP"],
+            "scorecard": false,
+            "fulldps": true,
+        });
+        if let Some(fd) = fulldps_groups {
+            ureq["fulldps_groups"] = fd;
+        }
+
+        let mut scored: Vec<(f64, String, f64, f64)> = Vec::new();
+        if let Ok(res) = self.core.call("upgrade", ureq) {
+            if let Some(rows) = res.get("rows").and_then(Value::as_array) {
+                for row in rows {
+                    let Some(idx_s) = row.get("id").and_then(Value::as_str) else { continue };
+                    let Ok(idx) = idx_s.parse::<usize>() else { continue };
+                    let Some(&line) = pool.get(idx) else { continue };
+                    let before = row.get("before").and_then(Value::as_object);
+                    let after = row.get("after").and_then(Value::as_object);
+                    let row_base_dps = {
+                        let d = Self::trade_pick_dps(before);
+                        if d > 0.0 { d } else { base_dps }
+                    };
+                    let row_base_ehp = before
+                        .and_then(|m| m.get("TotalEHP"))
+                        .and_then(Value::as_f64)
+                        .filter(|&v| v > 0.0)
+                        .unwrap_or(base_ehp);
+                    let after_dps = Self::trade_pick_dps(after);
+                    let after_ehp = after.and_then(|m| m.get("TotalEHP")).and_then(Value::as_f64).unwrap_or(row_base_ehp);
+                    let dmg_pct = if row_base_dps > 0.0 {
+                        (after_dps - row_base_dps) / row_base_dps * 100.0
+                    } else {
+                        row.pointer("/pct/FullDPS")
+                            .or_else(|| row.pointer("/pct/AllDPS"))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0)
+                    };
+                    let ehp_pct = if row_base_ehp > 0.0 {
+                        (after_ehp - row_base_ehp) / row_base_ehp * 100.0
+                    } else {
+                        row.pointer("/pct/TotalEHP").and_then(Value::as_f64).unwrap_or(0.0)
+                    };
+                    if upgrades_only && dmg_pct <= 0.05 && ehp_pct <= 0.05 {
+                        continue;
+                    }
+                    let score = match mode {
+                        "damage" => dmg_pct,
+                        "survival" => ehp_pct,
+                        _ => dmg_pct + ehp_pct,
+                    };
+                    scored.push((score, line.to_string(), dmg_pct, ehp_pct));
+                }
+            }
+        }
+
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
+
+        let modifiers: Vec<Value> = scored
+            .into_iter()
+            .enumerate()
+            .map(|(i, (score, text, dmg_pct, ehp_pct))| {
+                json!({
+                    "text": text,
+                    "damagePct": dmg_pct,
+                    "ehpPct": ehp_pct,
+                    "score": score,
+                    "checked": i < 6 && score > 0.0,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "slot": slot,
+            "itemId": item_id,
+            "itemName": item_name,
+            "baseName": base_name,
+            "rarity": rarity,
+            "isUnique": is_unique,
+            "currentMods": current_mods,
+            "modifiers": modifiers,
+        }))
+    }
 }

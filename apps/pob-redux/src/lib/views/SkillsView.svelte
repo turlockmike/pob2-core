@@ -3,7 +3,7 @@
   import { buildScope, keepScroll, recall, remember } from "$lib/view-memory";
   import { onDestroy, untrack } from "svelte";
   import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-  import { engine, gemDpsParallel, type GemInfo, type GemSearchRow, type GrantSource, type Pob2OptimizeResult, type SkillEntry, type SkillsOptions, type SocketGroup, type Tooltip, type TooltipLine } from "$lib/engine.svelte";
+  import { engine, gemDpsParallel, type BuildSummary, type GemInfo, type GemSearchRow, type GrantSource, type Pob2OptimizeResult, type SkillEntry, type SkillsOptions, type SocketGroup, type Tooltip, type TooltipLine } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
   import { ui } from "$lib/state/ui.svelte";
   import { game } from "$lib/state/game.svelte";
@@ -60,6 +60,8 @@
 
   // per-build gem defaults (persisted by PoB in the build file)
   let options = $state<SkillsOptions | null>(null);
+  let viewMode = $state<"list" | "grid">("list");
+  let spiritSummary = $state<BuildSummary | null>(null);
 
   // PoB's own labels for the two gem-option dropdowns.
   const SORT_LABELS = $derived<Record<string, string>>({
@@ -80,6 +82,9 @@
       .getSkillsOptions()
       .then((o) => (options = o))
       .catch(() => {});
+    if (build.loaded) {
+      engine.buildSummary().then((s) => (spiritSummary = s)).catch(() => {});
+    }
   });
   function setOptions(patch: Partial<SkillsOptions>) {
     engine
@@ -539,8 +544,97 @@
       <input type="checkbox" checked={options?.showLegacyGems ?? false} onchange={(e) => setOptions({ showLegacyGems: (e.target as HTMLInputElement).checked })} />
       {m.skills_legacy()}
     </label>
+    <span class="grow"></span>
+    {#if game.isPoe2 && spiritSummary}
+      {@const spiritUsed = Math.round(spiritSummary.spirit - spiritSummary.spiritUnreserved)}
+      {@const spiritTotal = Math.round(spiritSummary.spirit)}
+      <span class="spirit-pill num" class:neg={spiritSummary.spiritUnreserved < 0} title="Reserved / Maximum Spirit">
+        Spirit {spiritUsed} / {spiritTotal}
+      </span>
+    {/if}
+    <div class="view-seg" role="group" aria-label="Skills view layout">
+      <button class="vseg-btn" class:on={viewMode === "list"} onclick={() => (viewMode = "list")}>List</button>
+      <button class="vseg-btn" class:on={viewMode === "grid"} onclick={() => (viewMode = "grid")}>Grid</button>
+    </div>
   </div>
 
+  {#if viewMode === "grid"}
+    {@const socketedGroups = groups.filter((g) => !g.grantedBy)}
+    {@const grantedGroups = groups.filter((g) => !!g.grantedBy)}
+    <div class="grid-scroll scroll-hint" {@attach scrollHint}>
+      <div class="sgrid">
+        {#each socketedGroups as g (g.index)}
+          {@const gslot = groupSlot(g)}
+          <div class="scard-grid" class:sel={sel?.index === g.index} class:off={!g.enabled || !g.slotEnabled}>
+            <div class="scard-head">
+              <button
+                class="scard-title"
+                onclick={() => {
+                  selectedIdx = g.index;
+                  viewMode = "list";
+                }}
+                onmouseenter={(e) => showGroupTip(e, g)}
+                onmouseleave={hideTip}
+              >
+                <PobText text={g.displayLabel ?? g.label ?? m.skills_group_fallback({ index: g.index })} />
+              </button>
+              <button
+                class="mini-star"
+                class:on={g.isMainSkill}
+                title={g.isMainSkill ? m.sidebar_main_skill() : m.skills_set_main()}
+                onclick={() => build.setMainSkill(g.index)}
+              >
+                <Icon name={g.isMainSkill ? "star-fill" : "star"} size={12} />
+              </button>
+            </div>
+            <div class="scard-meta">
+              {#if gslot}<span class="gslot">{gslot}</span>{/if}
+              <label class="chk small">
+                <input type="checkbox" checked={g.enabled} onchange={(e) => patchGroup(g.index, { enabled: (e.target as HTMLInputElement).checked })} />
+                On
+              </label>
+              <label class="chk small">
+                <input type="checkbox" checked={g.includeInFullDPS} onchange={(e) => patchGroup(g.index, { includeInFullDPS: (e.target as HTMLInputElement).checked })} />
+                Full DPS
+              </label>
+            </div>
+            <div class="scard-gems">
+              {#each g.gems as gem (gem.index)}
+                <div class="sg-row" class:disabled={!gem.enabled}>
+                  <span class="gdot" class:sup={gem.support} style:background={gemColour(gem)}></span>
+                  <span class="sg-name"><PobText text={(gem.color ?? "^7") + (gem.name ?? gem.nameSpec ?? "?")} /></span>
+                  <span class="dim small num">Lv {gem.level ?? 1}</span>
+                </div>
+              {/each}
+              {#if !g.gems.length}
+                <div class="dim small">Empty group</div>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+
+      {#if grantedGroups.length}
+        <div class="granted-strip">
+          <div class="granted-head label">Granted skills ({grantedGroups.length})</div>
+          <div class="granted-chips">
+            {#each grantedGroups as g (g.index)}
+              <button
+                class="granted-chip"
+                class:sel={sel?.index === g.index}
+                onclick={() => {
+                  selectedIdx = g.index;
+                  viewMode = "list";
+                }}
+              >
+                <PobText text={g.displayLabel ?? g.label ?? m.skills_group_fallback({ index: g.index })} />
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {:else}
   <div class="cols">
     <section class="col list scroll-hint" {@attach scrollHint} {@attach keepScroll("skills:list")} bind:this={listEl}>
       {#each groups as g (g.index)}
@@ -985,6 +1079,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 
   {#if menu}
     <ContextMenu x={menu.x} y={menu.y} label={m.skills_menu()} items={menu.items} onclose={() => (menu = null)} />
@@ -1029,6 +1124,155 @@
   }
   .grow {
     flex: 1;
+  }
+  .spirit-pill {
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line-1);
+    background: var(--bg-2);
+    color: var(--fg-1);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+  }
+  .spirit-pill.neg {
+    border-color: var(--bad);
+    color: var(--bad);
+  }
+  .view-seg {
+    display: inline-flex;
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-1);
+    overflow: hidden;
+    background: var(--bg-0);
+  }
+  .vseg-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--fg-2);
+    padding: 3px 9px;
+    font-size: var(--fs-xs);
+    cursor: var(--cursor-pointer, pointer);
+  }
+  .vseg-btn.on {
+    background: var(--bg-active);
+    color: var(--fg-0);
+    font-weight: 600;
+  }
+  .grid-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 10px;
+  }
+  .scard-grid {
+    background: var(--bg-1);
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-2);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .scard-grid.sel {
+    border-color: var(--focus);
+  }
+  .scard-grid.off {
+    opacity: 0.55;
+  }
+  .scard-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .scard-title {
+    appearance: none;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--fg-0);
+    font-weight: 600;
+    text-align: left;
+    flex: 1;
+    cursor: var(--cursor-pointer, pointer);
+  }
+  .scard-title:hover {
+    text-decoration: underline;
+  }
+  .mini-star {
+    appearance: none;
+    border: 0;
+    background: none;
+    color: var(--fg-3);
+    cursor: var(--cursor-pointer, pointer);
+    padding: 2px;
+  }
+  .mini-star.on {
+    color: var(--warn);
+  }
+  .scard-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--line-0);
+    padding-bottom: 6px;
+  }
+  .scard-gems {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sg-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-xs);
+  }
+  .sg-row.disabled {
+    opacity: 0.45;
+  }
+  .sg-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .granted-strip {
+    background: var(--bg-1);
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-2);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .granted-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .granted-chip {
+    appearance: none;
+    border: 1px solid var(--line-1);
+    border-radius: 999px;
+    background: var(--bg-2);
+    color: var(--fg-1);
+    padding: 3px 10px;
+    font-size: var(--fs-xs);
+    cursor: var(--cursor-pointer, pointer);
+  }
+  .granted-chip:hover {
+    border-color: var(--focus);
+    color: var(--fg-0);
   }
   .cols {
     flex: 1;

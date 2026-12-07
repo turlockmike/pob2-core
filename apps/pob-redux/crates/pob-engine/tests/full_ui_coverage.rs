@@ -805,4 +805,46 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
         ail_rows.iter().all(|r| r["cells"][0]["text"].as_str().unwrap_or("") != "0.0" && r["cells"][0]["text"].as_str().unwrap_or("") != "0%"),
         "Calcs Ailments card should only display ailments that actually apply (no zero clutter): {ail_rows:?}"
     );
+
+    // 18. Allies & Trade Finder RPCs return non-empty, physically grounded evaluation data on moonlaif
+    let allies = eng.call("get_allies", &json!({})).expect("get_allies");
+    let spectres = allies["spectres"].as_array().expect("spectres array");
+    assert!(!spectres.is_empty(), "moonlaif should have spectres: {allies}");
+    assert!(
+        spectres.iter().any(|s| {
+            s["life"].as_f64().unwrap_or(0.0) > 0.0
+                && s["combinedDps"].as_f64().unwrap_or(0.0) > 0.0
+                && !s["gems"].as_array().map(|a| a.is_empty()).unwrap_or(true)
+                && !s["stats"].as_array().map(|a| a.is_empty()).unwrap_or(true)
+        }),
+        "at least one spectre on moonlaif should have life > 0, combinedDps > 0, gems, and stats: {spectres:?}"
+    );
+
+    let impacts = eng.call("trade_slot_impacts", &json!({})).expect("trade_slot_impacts");
+    let impact_slots = impacts["slots"].as_array().expect("trade slots array");
+    assert!(!impact_slots.is_empty(), "trade_slot_impacts should list equipped slots");
+    let mut weakest_count = 0usize;
+    for sl in impact_slots {
+        let d = sl["damageDeltaPct"].as_f64().expect("damageDeltaPct f64");
+        let e = sl["ehpDeltaPct"].as_f64().expect("ehpDeltaPct f64");
+        assert!(d.is_finite() && e.is_finite(), "slot deltas must be finite: {sl}");
+        if sl["weakest"].as_bool() == Some(true) {
+            weakest_count += 1;
+        }
+    }
+    assert_eq!(weakest_count, 1, "exactly one gear slot should be marked weakest: {impact_slots:?}");
+
+    let affixes = eng
+        .call(
+            "trade_slot_affixes",
+            &json!({ "slot": "Ring 1", "mode": "balanced", "upgradesOnly": false }),
+        )
+        .expect("trade_slot_affixes");
+    let mods = affixes["modifiers"].as_array().expect("modifiers array");
+    assert!(!mods.is_empty(), "trade_slot_affixes should return ranked modifiers for Ring 1");
+    for win in mods.windows(2) {
+        let s0 = win[0]["score"].as_f64().unwrap_or(0.0);
+        let s1 = win[1]["score"].as_f64().unwrap_or(0.0);
+        assert!(s0 >= s1 - 1e-9, "modifiers should be sorted descending by score: {s0} < {s1}");
+    }
 }

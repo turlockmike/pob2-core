@@ -46,15 +46,53 @@ export type ViewId =
   | "tree"
   | "skills"
   | "items"
+  | "trade"
   | "calcs"
   | "config"
   | "realism"
   | "combo"
   | "notes"
+  | "allies"
   | "party"
   | "optimise"
   | "compare"
   | "import";
+
+export interface HistoryEntry {
+  id: number;
+  at: number;
+  view: ViewId;
+  label: string;
+  dpsBefore: number;
+  dpsAfter: number;
+  ehpBefore: number;
+  ehpAfter: number;
+}
+
+function parseSidebarNumber(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const cleaned = raw.replace(/\^x[0-9a-fA-F]{6}|\^\d/g, "").replace(/,/g, "").trim();
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function sidebarHeadline(sb: Sidebar | null): { dps: number; ehp: number } {
+  if (!sb) return { dps: 0, ehp: 0 };
+  let dps = 0;
+  for (const key of ["FullDPS", "AllDPS", "CombinedDPS", "TotalDPS"]) {
+    const row = sb.rows.find((r) => r.stat === key && r.rhs);
+    if (row) {
+      const v = parseSidebarNumber(row.rhs);
+      if (v > 0) {
+        dps = v;
+        break;
+      }
+    }
+  }
+  const ehpRow = sb.rows.find((r) => r.stat === "TotalEHP" && r.rhs);
+  const ehp = parseSidebarNumber(ehpRow?.rhs);
+  return { dps, ehp };
+}
 
 /**
  * The one live build. Mutations go through the engine and then re-pull the
@@ -86,17 +124,42 @@ class BuildStore {
    * rolling back would also discard something the user did by hand.
    */
   userEdits = $state(0);
+  history = $state<HistoryEntry[]>([]);
+  historyOpen = $state(false);
+  private historySeq = 0;
+
+  clearHistory() {
+    this.history = [];
+  }
 
   get loaded() {
     return this.info !== null;
   }
 
-  async run<T>(fn: () => Promise<T>, opts: { sync?: boolean; user?: boolean } = {}): Promise<T | undefined> {
+  async run<T>(fn: () => Promise<T>, opts: { sync?: boolean; user?: boolean; label?: string } = {}): Promise<T | undefined> {
     if (opts.user !== false) this.userEdits++;
+    const track = opts.user !== false && opts.sync !== false;
+    const revBefore = this.rev;
+    const viewBefore = this.view;
+    const before = track ? sidebarHeadline(this.sidebar) : { dps: 0, ehp: 0 };
     this.busy++;
     try {
       const r = await fn();
       if (opts.sync !== false) await this.sync();
+      if (track && this.rev !== revBefore) {
+        const after = sidebarHeadline(this.sidebar);
+        const entry: HistoryEntry = {
+          id: ++this.historySeq,
+          at: Date.now(),
+          view: viewBefore,
+          label: opts.label ?? `${viewBefore} update`,
+          dpsBefore: before.dps,
+          dpsAfter: after.dps,
+          ehpBefore: before.ehp,
+          ehpAfter: after.ehp,
+        };
+        this.history = [entry, ...this.history].slice(0, 50);
+      }
       return r;
     } catch (e) {
       this.error = e instanceof EngineError ? `${e.method}: ${e.message}` : String(e);

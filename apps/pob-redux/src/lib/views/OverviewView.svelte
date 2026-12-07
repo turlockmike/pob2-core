@@ -32,7 +32,7 @@
   const FIELDS = [
     "FullDPS", "CombinedDPS", "TotalDPS", "TotalDotDPS", "AverageDamage", "AverageHit",
     "Speed", "CritChance", "CritMultiplier", "HitChance",
-    "Life", "EnergyShield", "Mana", "Spirit", "TotalEHP",
+    "Life", "EnergyShield", "Mana", "Spirit", "Ward", "TotalEHP",
     "FireResist", "ColdResist", "LightningResist", "ChaosResist",
     "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
     "Armour", "Evasion", "MeleeEvadeChance", "EffectiveBlockChance", "EffectiveSpellBlockChance", "EffectiveSpellSuppressionChance",
@@ -370,6 +370,7 @@
                 {#if n("EnergyShield") > 0}{@render kv("EnergyShield", m.ov_es(), fmt(n("EnergyShield")))}{/if}
                 {@render kv("Mana", m.ov_mana(), fmt(n("Mana")))}
                 {#if game.isPoe2 && summary}{@render kv("Spirit", m.ov_spirit(), fmt(summary.spirit))}{/if}
+                {#if n("Ward") > 0}{@render kv("Ward", "Runic Ward", fmt(n("Ward")))}{/if}
               </div>
               <div class="kv ledger">
                 {#each hits.filter((h) => h.resist) as h (h.key)}

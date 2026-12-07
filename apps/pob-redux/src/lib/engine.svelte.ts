@@ -2461,6 +2461,10 @@ export const engine = {
     call<BuildInfo>("pob2_apply_edits", { edits }),
   pob2Encyclopedia: (p?: { query?: string; topic?: string; check_trap?: string; status?: string; category?: string; limit?: number }) =>
     call<Pob2EncyclopediaResult>("pob2_encyclopedia", p ?? {}),
+  getAllies: () => call<AlliesResponse>("get_allies"),
+  tradeSlotImpacts: () => call<TradeSlotImpactsResponse>("trade_slot_impacts"),
+  tradeSlotAffixes: (slot: string, mode: "damage" | "balanced" | "survival" = "balanced", upgradesOnly = true) =>
+    call<TradeSlotAffixesResponse>("trade_slot_affixes", { slot, mode, upgradesOnly }),
 };
 
 export interface Pob2RedFlag {
@@ -2715,4 +2719,88 @@ export interface Pob2EncyclopediaResult {
     engine_stats: string[];
     citations: string[];
   }[];
+}
+
+export interface AllyGem {
+  name: string;
+  level: number;
+  quality: number;
+  support: boolean;
+  enabled: boolean;
+}
+
+export interface AllyStat {
+  label: string;
+  value: number;
+  fmt: string;
+}
+
+export interface AllyEntry {
+  groupIndex: number;
+  name: string;
+  minionName: string;
+  minionType: string | null;
+  skillName: string;
+  isSpectre: boolean;
+  sourceSlot: string | null;
+  source: string | null;
+  level: number;
+  count: number;
+  includeInFullDps: boolean;
+  isMainSkill: boolean;
+  combinedDps: number;
+  hitDps: number;
+  igniteDps: number;
+  averageDamage: number;
+  speed: number;
+  life: number;
+  lifeRecovery: number;
+  fireRes: number;
+  coldRes: number;
+  lightningRes: number;
+  chaosRes: number;
+  gems: AllyGem[];
+  stats: AllyStat[];
+}
+
+export interface AlliesResponse {
+  minions: AllyEntry[];
+  spectres: AllyEntry[];
+}
+
+export interface TradeSlotImpact {
+  slot: string;
+  itemId: number;
+  itemName: string;
+  baseName: string;
+  rarity: string;
+  isJewel: boolean;
+  damageDeltaPct: number;
+  ehpDeltaPct: number;
+  weakest: boolean;
+}
+
+export interface TradeSlotImpactsResponse {
+  baseDps: number;
+  baseEhp: number;
+  slots: TradeSlotImpact[];
+}
+
+export interface TradeAffixCandidate {
+  text: string;
+  damagePct: number;
+  ehpPct: number;
+  score: number;
+  checked: boolean;
+}
+
+export interface TradeSlotAffixesResponse {
+  slot: string;
+  itemId: number | null;
+  itemName: string;
+  baseName: string;
+  rarity: string;
+  isUnique: boolean;
+  currentMods: { text: string; checked: boolean }[];
+  modifiers: TradeAffixCandidate[];
 }

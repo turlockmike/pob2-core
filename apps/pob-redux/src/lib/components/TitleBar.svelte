@@ -226,6 +226,18 @@
 
   <div class="findcell">
     {#if build.loaded}
+      <button
+        class="find"
+        class:on={build.historyOpen}
+        title="Recent build changes & undo/redo history"
+        onclick={() => (build.historyOpen = !build.historyOpen)}
+      >
+        <Icon name="arrow-counter-clockwise" size={12} />
+        <span>History</span>
+        {#if build.history.length}
+          <span class="hbadge num">{build.history.length}</span>
+        {/if}
+      </button>
       <button class="find" title="PoE2 0.5.5 Encyclopedia & PoE1 Trap Checker (Ctrl+Shift+E)" onclick={() => (ui.encyclopediaOpen = !ui.encyclopediaOpen)}>
         <Icon name="globe" size={12} />
         <span>Wiki</span>
@@ -463,9 +475,17 @@
     font-size: var(--fs-xs);
     white-space: nowrap;
   }
-  .find:hover {
+  .find:hover,
+  .find.on {
     background: var(--bg-hover);
     color: var(--fg-1);
+  }
+  .hbadge {
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--bg-3);
+    color: var(--fg-1);
+    font-size: 10px;
   }
   .wc {
     appearance: none;

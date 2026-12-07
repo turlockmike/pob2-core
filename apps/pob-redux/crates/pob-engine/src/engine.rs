@@ -767,6 +767,9 @@ impl Engine {
             "trade_results_start" | "trade_results_reply" => Ok(json!({ "done": true, "results": [], "unpriced": false })),
             "trade_results" => Ok(json!({ "results": [], "unpriced": false })),
             "trade_result_query" => Ok(json!({ "query": self.last_trade_query })),
+            "get_allies" => self.m_get_allies(),
+            "trade_slot_impacts" => self.m_trade_slot_impacts(),
+            "trade_slot_affixes" => self.m_trade_slot_affixes(params),
             "checkpoint" => self.m_checkpoint(params),
             "rollback" => self.m_rollback(params),
             "list_checkpoints" => Ok(json!({
@@ -6567,4 +6570,5 @@ const SUPPORTED_METHODS: &[&str] = &[
     "timeless_search_result", "timeless_trade_url", "node_tattoos", "set_node_tattoo",
     "suggest_unique_jewels", "suggest_cluster_jewels", "apply_cluster_jewel",
     "pob2_realism", "pob2_combo", "pob2_optimize", "pob2_apply_edits", "pob2_encyclopedia",
+    "get_allies", "trade_slot_impacts", "trade_slot_affixes",
 ];

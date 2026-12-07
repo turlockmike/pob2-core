@@ -12,6 +12,7 @@
   import SkillSwitcher from "./SkillSwitcher.svelte";
   import { engine, type BreakdownSection } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
+  import { goTo } from "$lib/state/tabs.svelte";
   import { app } from "$lib/state/app.svelte";
   import { groupSidebar, type SidebarSection } from "$lib/sidebar-groups";
   import { statLabelText } from "$lib/pob-labels";
@@ -400,13 +401,25 @@
   {/snippet}
 
   {#if bd}
-    <div bind:this={bdPop} class="bdpop" class:ready={bd.ready} style:top={`${bd.y}px`}>
+    <div bind:this={bdPop} class="bdpop" class:ready={bd.ready} class:pinned={bd.pinned} style:top={`${bd.y}px`}>
       <div class="bdhead">
         <span class="label"><PobText text={bd.title} /></span>
         {#if bd.pinned}<span class="bdpin" title={m.sidebar_breakdown_pinned()}><Icon name="push-pin" size={12} /></span>{/if}
       </div>
       <div class="bdscroll scroll-hint" {@attach scrollHint}>
         <BreakdownPanel sections={bd.sections} />
+      </div>
+      <div class="bdfoot">
+        <button
+          class="bdcalcs"
+          onclick={() => {
+            const label = stripPobText(bd?.title ?? "").replace(/:\s*$/, "");
+            bd = null;
+            goTo("calcs", { view: "calcs", label });
+          }}
+        >
+          Open in Calcs →
+        </button>
       </div>
     </div>
   {/if}
@@ -616,6 +629,33 @@
   }
   .bdpop.ready {
     visibility: visible;
+  }
+  .bdpop.pinned {
+    pointer-events: auto;
+  }
+  .bdfoot {
+    pointer-events: auto;
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 12px;
+    border-top: 1px solid var(--line-0);
+    background: var(--bg-2);
+    border-radius: 0 0 var(--r-2) var(--r-2);
+  }
+  .bdcalcs {
+    appearance: none;
+    border: 1px solid var(--line-1);
+    background: var(--bg-1);
+    color: var(--fg-1);
+    border-radius: var(--r-1);
+    padding: 3px 10px;
+    font-size: var(--fs-xs);
+    cursor: var(--cursor-pointer, pointer);
+  }
+  .bdcalcs:hover {
+    color: var(--fg-0);
+    border-color: var(--focus);
+    background: var(--bg-hover);
   }
   .bdhead {
     display: flex;

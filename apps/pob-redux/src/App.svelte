@@ -13,6 +13,7 @@
   import ChatPanel from "$lib/components/ChatPanel.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import EncyclopediaDrawer from "$lib/components/EncyclopediaDrawer.svelte";
+  import HistoryDrawer from "$lib/components/HistoryDrawer.svelte";
   import { modKey, shortcutKey } from "$lib/keys";
   import UpdateBanner from "$lib/components/UpdateBanner.svelte";
   import LogoMark from "$lib/components/LogoMark.svelte";
@@ -136,6 +137,7 @@
   <ConfirmModal />
   <CommandPalette />
   <EncyclopediaDrawer />
+  <HistoryDrawer />
   {#if ui.newBuildOpen && build.loaded}<CharacterDialog mode="new" folder={ui.newBuildFolder} onclose={() => ui.closeNewBuild()} />{/if}
   <Tooltip />
   {#if game.firstRun}

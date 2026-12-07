@@ -19,6 +19,7 @@
   let visibility = $state<Record<string, boolean> | null>(null);
   let customBlocks = $state<CustomModBlock[]>([]);
   let relevantOnly = $state(true);
+  let changedOnly = $state(false);
   let filter = $state("");
   const COLLAPSED_KEY = "pob-redux:config-collapsed";
   let collapsed = $state<Set<string>>(new Set());
@@ -58,6 +59,7 @@
       if (q && !`${o.group ?? ""} ${o.label ?? ""} ${configLabel(o.label ?? "")} ${o.var}`.toLowerCase().includes(q)) continue;
       // Hide options PoB would hide for this build, but never hide one the user changed.
       if (relevantOnly && !q && visibility && !visibility[o.var] && !isChanged(o, config[o.var])) continue;
+      if (changedOnly && !isChanged(o, config[o.var])) continue;
       const name = o.section ?? m.config_section_general();
       let s = out.find((x) => x.name === name);
       if (!s) out.push((s = { name, items: [] }));
@@ -243,6 +245,10 @@
     <label class="chk small" title={m.config_relevant_only_title()}>
       <input type="checkbox" bind:checked={relevantOnly} disabled={!visibility} />
       {m.config_relevant_only()}
+    </label>
+    <label class="chk small" title="Show only options changed from their default value">
+      <input type="checkbox" bind:checked={changedOnly} />
+      Changed only
     </label>
     <button class="btn sm ghost" onclick={toggleAll}>{allCollapsed ? m.config_expand_all() : m.config_collapse_all()}</button>
     <span class="dim small count">

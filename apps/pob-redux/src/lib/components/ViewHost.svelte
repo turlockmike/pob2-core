@@ -3,11 +3,13 @@
   import OverviewView from "$lib/views/OverviewView.svelte";
   import SkillsView from "$lib/views/SkillsView.svelte";
   import ItemsView from "$lib/views/ItemsView.svelte";
+  import TradeView from "$lib/views/TradeView.svelte";
   import CalcsView from "$lib/views/CalcsView.svelte";
   import ConfigView from "$lib/views/ConfigView.svelte";
   import RealismView from "$lib/views/RealismView.svelte";
   import ComboView from "$lib/views/ComboView.svelte";
   import NotesView from "$lib/views/NotesView.svelte";
+  import AlliesView from "$lib/views/AlliesView.svelte";
   import PartyView from "$lib/views/PartyView.svelte";
   import OptimiseView from "$lib/views/OptimiseView.svelte";
   import CompareView from "$lib/views/CompareView.svelte";
@@ -28,6 +30,8 @@
   {#key build.info?.generation}
     <ItemsView />
   {/key}
+{:else if view === "trade"}
+  <TradeView />
 {:else if view === "calcs"}
   <CalcsView />
 {:else if view === "config"}
@@ -38,6 +42,8 @@
   <ComboView />
 {:else if view === "notes"}
   <NotesView />
+{:else if view === "allies"}
+  <AlliesView />
 {:else if view === "party"}
   <PartyView />
 {:else if view === "optimise"}
