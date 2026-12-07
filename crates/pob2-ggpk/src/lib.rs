@@ -6,6 +6,7 @@ pub mod build_pack;
 pub mod bundle;
 pub mod csd;
 pub mod datc64;
+pub mod detect;
 pub mod diff;
 pub mod overlay;
 pub mod psg;

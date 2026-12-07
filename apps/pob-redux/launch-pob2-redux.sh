@@ -13,6 +13,13 @@ if [[ -z "${POB2_PACK:-}" && -f "${CORE_ROOT}/packs/poe2-0_5.pack" ]]; then
   export POB2_PACK="${CORE_ROOT}/packs/poe2-0_5.pack"
 fi
 
+if [[ -z "${POB2_PACK:-}" || ! -f "${POB2_PACK}" ]]; then
+  echo "PoE2 data pack not found at ${CORE_ROOT}/packs/poe2-0_5.pack." >&2
+  echo "Download it from repo root with: python3 tools/get-pack.py" >&2
+  echo "Or build from local PoE2 with: cargo run --release -p pob2-ggpk -- build-pack" >&2
+  exit 1
+fi
+
 if [[ $# -ge 1 && -f "$1" ]]; then
   export POB_REDUX_OPEN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 elif [[ -z "${POB_REDUX_OPEN:-}" && -f "${CORE_ROOT}/fixtures/moonlaif.char.json" ]]; then

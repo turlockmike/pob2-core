@@ -772,6 +772,7 @@ pub fn resolve_time_lost_radius_index(base_index: usize, upgrade_pct: f64) -> us
 mod tests {
     use super::resolve_time_lost_radius_index;
 
+    // @spec CAP-04#6.5
     #[test]
     fn resolve_time_lost_radius_tiers_match_pob2_1804() {
         assert_eq!(resolve_time_lost_radius_index(0, 40.0), 12);

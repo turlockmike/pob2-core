@@ -391,9 +391,19 @@ fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCount
 // @spec CAP-03#6.1, CAP-03#6.2, CAP-03#6.3, CAP-06#4.1, CAP-08#6.3
 fn phase10_pack_wide_coverage_audit() {
     let pack = common::pack();
-    let rules_bytes = common::bytes("packs/parser-rules.json");
-    let base_parser = ModParser::from_rules_json(&rules_bytes).expect("base parser");
-    let ext_parser = ModParser::from_rules_json(&rules_bytes).expect("ext parser").with_poe2_extensions(true);
+    let (base_parser, ext_parser) = if pack.has_embedded_rules() {
+        let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
+        (
+            ModParser::from_rules_bytes(pb).expect("base parser"),
+            ModParser::from_rules_bytes(pb).expect("ext parser").with_poe2_extensions(true),
+        )
+    } else {
+        let rules_bytes = common::bytes("packs/parser-rules.json");
+        (
+            ModParser::from_rules_json(&rules_bytes).expect("base parser"),
+            ModParser::from_rules_json(&rules_bytes).expect("ext parser").with_poe2_extensions(true),
+        )
+    };
     let cat = SkillCatalog::from_pack(pack).expect("skill catalog");
     let syms = pack.symbols();
 

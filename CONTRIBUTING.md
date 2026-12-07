@@ -6,7 +6,7 @@ Thank you for contributing to `pob2-core`. Every change must preserve our three 
 
 - **Rust:** Stable toolchain `>= 1.85` (`rustup target add wasm32-unknown-unknown` for WASM builds).
 - **Node.js:** `>= 20` (for `sdk/ts` and `ui` tests using `node --test`).
-- **Data Pack (optional for pack-free CI, required for parity & full calc integration tests):** Place `packs/poe2-0_5.pack` (plus `parser-rules.json` / `config-rules.json` if using legacy sidecar rules) in `packs/`, or set `$POB2_PACK`.
+- **Data Pack (optional for pack-free CI, required for parity & full calc integration tests):** Download `packs/poe2-0_5.pack` via `python3 tools/get-pack.py` (or build locally from PoE2 client files via `cargo run --release -p pob2-ggpk -- build-pack`), or set `$POB2_PACK`. Schema-2 `.pack` files embed compiled `parser-rules` and `config-rules`, so sidecar `parser-rules.json` / `config-rules.json` files are optional.
 
 ## 2. Building & Testing
 
@@ -160,20 +160,22 @@ Because `pob2-cli`, `pob2-wasm`, and `pob-redux` all share `pob2-runtime`, addin
 1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_0_5_5.json` with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
 2. Run `cargo test --release -p pob2-encyclopedia` — it automatically verifies JSON schema, trap regex matches/false-positive safety, and that every `engine_stats` name exists in `pob2-calc`.
 
-### Recipe F: Refresh `.pack` for a New PoE2 Patch (e.g., `0.6.0`) Directly from Steam `.ggpk`
+### Recipe F: Build or Refresh `.pack` for a New PoE2 Patch Directly from Steam / Standalone `.ggpk`
 
-No PoB2 Lua installation is required. On a machine with Steam PoE2 installed:
+No PoB2 Lua installation is required. On a machine with PoE2 installed:
 
 ```bash
-# 1. Build the direct zero-PoB pack compiler
-cargo build --release -p pob2-ggpk
+# 1. Build a self-contained schema-2 packs/poe2-0_5.pack directly from your PoE2 install
+#    (auto-detects Steam / Standalone PoE2, or pass --poe2 "<Path of Exile 2 dir>")
+cargo run --release -p pob2-ggpk -- build-pack
 
-# 2. Extract & compile a fresh .pack directly from Steam Content.ggpk + optional JSON overlays
+# 2. Or build & verify against an explicit reference pack / custom JSON overlays
+cargo build --release -p pob2-ggpk
 ./target/release/pob2-ggpk verify-pack \
   --poe2 "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2" \
   --schema crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json \
-  --semantics packs/skill-stat-map-0.5.5h.json \
-  --uniques-catalog packs/uniques-0.5.5h.json \
+  --semantics crates/pob2-ggpk/schemas/skill-stat-map-0.5.5h.json \
+  --uniques-catalog crates/pob2-ggpk/schemas/uniques-0.5.5h.json \
   --out packs/poe2-new.pack
   # (repeat --overlay <custom.json> for patch-day hotfixes; see docs/OVERLAY-FORMAT.md)
 

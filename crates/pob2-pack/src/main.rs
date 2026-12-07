@@ -20,10 +20,11 @@ usage:
 build runs tools/pack-exporter/export.lua (LuaJIT, offline) when --fork is given, then
 validates, normalises and compiles. Output: one JSON summary line on stdout.
 
-Single-file pack (schema 2): build and embed fold parser-rules.json and config-rules.json into
-the pack as deflate-compressed sections. Without --parser-rules / --config-rules they are taken
-from beside the output pack when both exist (build: skip with --no-rules); embed defaults --out
-to the input pack (rewritten in place) and the rule files to the input pack's directory.";
+Single-file pack (schema 2): build and embed fold parser and config rules into the pack as
+deflate-compressed sections. Without --parser-rules / --config-rules they are taken from beside
+the output pack (parser-rules.json / config-rules.json) when both exist, else build falls back
+to the compiled rule assets in crates/pob2-ggpk/schemas/ (skip with --no-rules); embed defaults
+--out to the input pack (rewritten in place) and the rule files to the input pack's directory.";
 
 // @spec CAP-01#2.1
 fn main() {
@@ -179,7 +180,16 @@ impl RulesArgs {
             }
             (None, None) => {
                 let (p, c) = (dir.join(PARSER_RULES), dir.join(CONFIG_RULES));
-                Ok((p.is_file() && c.is_file()).then_some((p, c)))
+                if p.is_file() && c.is_file() {
+                    Ok(Some((p, c)))
+                } else {
+                    let schemas = workspace_root().join("crates/pob2-ggpk/schemas");
+                    let (dp, dc) = (
+                        schemas.join("parser-rules-0.5.5h.p2pr.deflate"),
+                        schemas.join("config-rules-0.5.5h.p2cr.deflate"),
+                    );
+                    Ok((dp.is_file() && dc.is_file()).then_some((dp, dc)))
+                }
             }
         }
     }
@@ -324,6 +334,12 @@ fn selftest_embed(dir: &Path) -> bool {
     let config_json = br#"{"rules":{"testOpt":{"mods":[{"name":"Life","type":"BASE","value":{"kind":"num","num":10}}]}}}"#;
     let Ok(a) = pob2_pack::build_from_ir_dir(dir) else { return false };
     let Ok(b) = pob2_pack::embed_rules(a, parser_json, config_json) else { return false };
+    let Ok((p_bin, c_bin)) = pob2_pack::compile_rules(parser_json, config_json) else { return false };
+    let (Ok(p_def), Ok(c_def)) = (pob2_data::format::deflate(&p_bin), pob2_data::format::deflate(&c_bin)) else { return false };
+    let Ok((p_bin2, c_bin2)) = pob2_pack::compile_rules(&p_def, &c_def) else { return false };
+    if p_bin != p_bin2 || c_bin != c_bin2 {
+        return false;
+    }
     let Ok(pack) = Pack::from_bytes(b.bytes) else { return false };
     let Ok(Some(pb)) = pack.embedded_parser_rules() else { return false };
     let Ok(Some(cb)) = pack.embedded_config_rules() else { return false };

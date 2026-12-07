@@ -803,11 +803,19 @@ fn profile_sweeps_moonlaif(
 fn main() {
     let r = repo();
     let pack = Pack::open(r.join("packs/poe2-0_5.pack")).expect("open pack");
-    let parser = ModParser::from_rules_json(&std::fs::read(r.join("packs/parser-rules.json")).expect("parser rules")).expect("parser");
-    let game = GameData::from_pack(&pack)
-        .expect("game")
-        .with_config_rules(&std::fs::read(r.join("packs/config-rules.json")).expect("config rules"))
-        .expect("config rules");
+    let parser = if pack.has_embedded_rules() {
+        ModParser::from_rules_bytes(pack.embedded_parser_rules().expect("embedded parser rules").expect("some")).expect("parser")
+    } else {
+        ModParser::from_rules_json(&std::fs::read(r.join("packs/parser-rules.json")).expect("parser rules")).expect("parser")
+    };
+    let game = GameData::from_pack(&pack).expect("game");
+    let game = if pack.has_embedded_rules() {
+        game.with_config_rules_bytes(pack.embedded_config_rules().expect("embedded config rules").expect("some"))
+            .expect("config rules")
+    } else {
+        game.with_config_rules(&std::fs::read(r.join("packs/config-rules.json")).expect("config rules"))
+            .expect("config rules")
+    };
     let tree_ver = pack.str(pack.trees().last().expect("pack has tree").version);
     let tree = TreeData::new(&pack, tree_ver, &parser).expect("tree");
     let cat = SkillCatalog::from_pack(&pack).expect("skill catalog");

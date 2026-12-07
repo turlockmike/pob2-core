@@ -91,7 +91,8 @@ jobs:
         run: node --test ui/test/*.test.js
       - name: UI static checks
         run: node ui/check.mjs
-      - name: pob2-fetch selftest (offline, loopback only)
+      - name: pob2-fetch & get-pack selftest (offline, loopback only)
         run: |
           python tools/pob2-fetch.py --selftest
           python tools/test_pob2_fetch.py
+          python tools/get-pack.py --selftest

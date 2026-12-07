@@ -1,6 +1,7 @@
 //! CLI for `pob2-ggpk`: extract & validate live PoE2 `.datc64`/`.psg`/`.csd`/`.it`/`.ot` data,
 //! run Slice #1–#5 decoders, diff against `pob2-data::Pack`, and export `ggg-gem-id-map`.
 
+use pob2_data::format::{deflate, inflate, with_optional_sections};
 use pob2_data::Pack;
 use pob2_ggpk::build_pack::{build_pack_from_client_with_overlays, verify_pack_against_ref};
 use pob2_ggpk::bundle::BundleIndex;
@@ -11,6 +12,7 @@ use pob2_ggpk::datc64::{
     decode_unique_mages_legacy, BaseItemTypeRow, Dat64Table, PassiveSkillRow, SchemaFile,
     SkillGemRow,
 };
+use pob2_ggpk::detect::{detect_poe2_dir, resolve_schema_asset};
 use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, strip_ggg_markup, DiffInputs};
 use pob2_ggpk::psg::PsgGraph;
 use pob2_ggpk::semantics::export_semantics_from_pack;
@@ -25,26 +27,60 @@ use pob2_ggpk::uniques::export_unique_catalog_from_pack;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+const DEFAULT_SCHEMA_NAME: &str = "poe2-0.5.5h.schema.json";
+const DEFAULT_SEMANTICS_NAME: &str = "skill-stat-map-0.5.5h.json";
+const DEFAULT_UNIQUES_NAME: &str = "uniques-0.5.5h.json";
+const DEFAULT_PARSER_RULES_NAME: &str = "parser-rules-0.5.5h.p2pr.deflate";
+const DEFAULT_CONFIG_RULES_NAME: &str = "config-rules-0.5.5h.p2cr.deflate";
+
+const USAGE: &str = "pob2-ggpk — build or inspect a PoE2 Data Pack directly from a local PoE2 install
+
+usage:
+  pob2-ggpk build-pack [--poe2 DIR] [--out packs/poe2-0_5.pack]
+                       [--schema FILE] [--semantics FILE] [--uniques-catalog FILE]
+                       [--parser-rules FILE] [--config-rules FILE] [--no-rules]
+                       [--overlay FILE]...
+      Compile a self-contained schema-2 .pack directly from Steam/Standalone PoE2
+      (auto-detects Steam library folders & Content.ggpk when --poe2 is omitted).
+
+  pob2-ggpk verify-pack [--poe2 DIR] [--ref packs/poe2-0_5.pack] [--out FILE]
+                        [--semantics FILE] [--uniques-catalog FILE] [--overlay FILE]...
+  pob2-ggpk smoke-calc  [--poe2 DIR] [--build FILE] [--ref-pack packs/poe2-0_5.pack]
+  pob2-ggpk verify-corpus [--poe2 DIR] [--corpus FILE] [--ref-pack packs/poe2-0_5.pack]
+  pob2-ggpk export-semantics [--pack packs/poe2-0_5.pack] [--out FILE]
+  pob2-ggpk export-uniques   [--pack packs/poe2-0_5.pack] [--out FILE]
+  pob2-ggpk export-rules     [--pack packs/poe2-0_5.pack] [--out-dir crates/pob2-ggpk/schemas]
+  pob2-ggpk [--poe2 DIR] [--audit-schema] [--help]";
 
 #[derive(Debug, Default)]
 struct CliArgs {
+    help: bool,
+    build_pack: bool,
     verify_pack: bool,
     smoke_calc: bool,
     verify_corpus: bool,
     export_semantics: bool,
     export_uniques: bool,
+    export_rules: bool,
     poe2_path: PathBuf,
+    poe2_explicit: bool,
     schema_path: PathBuf,
+    schema_explicit: bool,
     pack_path: PathBuf,
     build_path: PathBuf,
     corpus_path: PathBuf,
     rules_dir: Option<PathBuf>,
     uniques_catalog: Option<PathBuf>,
     semantics_path: Option<PathBuf>,
+    parser_rules: Option<PathBuf>,
+    config_rules: Option<PathBuf>,
+    no_rules: bool,
     overlays: Vec<PathBuf>,
     pack_out: Option<PathBuf>,
+    out_dir: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
     report_out: Option<PathBuf>,
     audit_schema: bool,
@@ -62,35 +98,32 @@ struct ExtendedReport {
 // @spec CAP-01#4, CAP-01#5
 fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> {
     let mut a = CliArgs {
-        verify_pack: false,
-        smoke_calc: false,
-        verify_corpus: false,
-        export_semantics: false,
-        export_uniques: false,
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
         schema_path: PathBuf::from("crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json"),
         pack_path: PathBuf::from("packs/poe2-0_5.pack"),
         build_path: PathBuf::from("fixtures/moonlaif.char.json"),
         corpus_path: PathBuf::from("fixtures/archetypes/corpus.json"),
-        rules_dir: None,
-        uniques_catalog: None,
-        semantics_path: None,
-        overlays: Vec::new(),
-        pack_out: None,
-        gem_map_out: None,
-        report_out: None,
-        audit_schema: false,
+        ..CliArgs::default()
     };
     let mut it = argv.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--help" | "-h" => a.help = true,
+            "build-pack" => a.build_pack = true,
             "verify-pack" => a.verify_pack = true,
             "smoke-calc" => a.smoke_calc = true,
             "verify-corpus" => a.verify_corpus = true,
             "export-semantics" => a.export_semantics = true,
             "export-uniques" => a.export_uniques = true,
-            "--poe2" => a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into(),
-            "--schema" => a.schema_path = it.next().ok_or("--schema requires a path")?.into(),
+            "export-rules" => a.export_rules = true,
+            "--poe2" => {
+                a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into();
+                a.poe2_explicit = true;
+            }
+            "--schema" => {
+                a.schema_path = it.next().ok_or("--schema requires a path")?.into();
+                a.schema_explicit = true;
+            }
             "--pack" | "--ref" | "--ref-pack" => {
                 a.pack_path = it.next().ok_or("--ref-pack requires a path")?.into()
             }
@@ -110,7 +143,15 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             "--semantics" => {
                 a.semantics_path = Some(it.next().ok_or("--semantics requires a path")?.into())
             }
+            "--parser-rules" => {
+                a.parser_rules = Some(it.next().ok_or("--parser-rules requires a path")?.into())
+            }
+            "--config-rules" => {
+                a.config_rules = Some(it.next().ok_or("--config-rules requires a path")?.into())
+            }
+            "--no-rules" => a.no_rules = true,
             "--out" => a.pack_out = Some(it.next().ok_or("--out requires a path")?.into()),
+            "--out-dir" => a.out_dir = Some(it.next().ok_or("--out-dir requires a path")?.into()),
             "--gem-map-out" => {
                 a.gem_map_out = Some(it.next().ok_or("--gem-map-out requires a path")?.into())
             }
@@ -122,6 +163,65 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
         }
     }
     Ok(a)
+}
+
+/// Resolve `--poe2` if given, else auto-detect via `POE2_GAME_DIR` / Steam `libraryfolders.vdf` / standard paths.
+// @spec CAP-01#4, CAP-01#5
+fn resolve_poe2_path(args: &CliArgs) -> Result<PathBuf, String> {
+    if args.poe2_explicit {
+        return Ok(args.poe2_path.clone());
+    }
+    detect_poe2_dir()
+}
+
+/// Resolve schema file (explicit `--schema` or default `crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json`).
+// @spec CAP-01#4, CAP-01#6
+fn resolve_schema_path(args: &CliArgs) -> Result<PathBuf, String> {
+    if args.schema_explicit {
+        return Ok(args.schema_path.clone());
+    }
+    resolve_schema_asset(DEFAULT_SCHEMA_NAME)
+        .ok_or_else(|| format!("schema file not found: {}", args.schema_path.display()))
+}
+
+/// Load parser or config rule bytes (raw JSON, raw postcard, or `.deflate` compressed stream).
+// @spec CAP-01#6
+fn load_rule_payload(path: &Path, section: &str) -> Result<Vec<u8>, String> {
+    let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let is_deflate = path.extension().is_some_and(|ext| ext == "deflate")
+        || (!raw.starts_with(pob2_mods::rules::POSTCARD_MAGIC)
+            && !raw.starts_with(pob2_calc::config::CONFIG_RULES_POSTCARD_MAGIC)
+            && raw.iter().find(|b| !b.is_ascii_whitespace()).copied() != Some(b'{'));
+    if is_deflate {
+        inflate(section, &raw).map_err(|e| format!("inflate {}: {e}", path.display()))
+    } else {
+        Ok(raw)
+    }
+}
+
+/// Fold parser & config rules into raw pack bytes and verify the resulting schema-2 pack.
+// @spec CAP-01#6
+fn embed_rules_into_pack(
+    pack_bytes: &[u8],
+    parser_path: &Path,
+    config_path: &Path,
+) -> Result<Vec<u8>, String> {
+    let p_raw = load_rule_payload(parser_path, "parser_rules")?;
+    let c_raw = load_rule_payload(config_path, "config_rules")?;
+    let p_bin = pob2_mods::rules::RuleSet::from_bytes(&p_raw)
+        .and_then(|r| r.to_postcard())
+        .map_err(|e| format!("compile {}: {e}", parser_path.display()))?;
+    let c_bin = pob2_calc::config::ConfigRules::from_bytes(&c_raw)
+        .and_then(|r| r.to_postcard())
+        .map_err(|e| format!("compile {}: {e}", config_path.display()))?;
+    let (packed, _) = with_optional_sections(pack_bytes, &[("parser_rules", &p_bin), ("config_rules", &c_bin)])
+        .map_err(|e| format!("embed rules: {e}"))?;
+    let pack = Pack::from_bytes(packed.clone()).map_err(|e| format!("verify schema-2 pack: {e}"))?;
+    pack.verify().map_err(|e| format!("verify schema-2 pack: {e}"))?;
+    if !pack.has_embedded_rules() {
+        return Err("schema-2 pack missing embedded rules after encode".into());
+    }
+    Ok(packed)
 }
 
 // @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#6
@@ -226,6 +326,96 @@ fn run_csd_passive_parity(
 // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10, CAP-01#12.1, CAP-01#12.2
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
+    if args.help {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    if args.export_rules {
+        let ref_bytes = fs::read(&args.pack_path)?;
+        let ref_pack = Pack::from_bytes(ref_bytes)?;
+        let pb = ref_pack
+            .embedded_parser_rules()?
+            .ok_or("pack does not embed parser_rules (schema 2 required)")?;
+        let cb = ref_pack
+            .embedded_config_rules()?
+            .ok_or("pack does not embed config_rules (schema 2 required)")?;
+        pob2_mods::rules::RuleSet::from_postcard(pb).map_err(|e| e.to_string())?;
+        pob2_calc::config::ConfigRules::from_postcard(cb).map_err(|e| e.to_string())?;
+        let p_def = deflate(pb)?;
+        let c_def = deflate(cb)?;
+        let out_dir = args
+            .out_dir
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("crates/pob2-ggpk/schemas"));
+        fs::create_dir_all(&out_dir)?;
+        let p_out = out_dir.join(DEFAULT_PARSER_RULES_NAME);
+        let c_out = out_dir.join(DEFAULT_CONFIG_RULES_NAME);
+        fs::write(&p_out, &p_def)?;
+        fs::write(&c_out, &c_def)?;
+        println!(
+            "wrote compiled rules -> {} ({:.1} KB), {} ({:.1} KB)",
+            p_out.display(),
+            p_def.len() as f64 / 1024.0,
+            c_out.display(),
+            c_def.len() as f64 / 1024.0,
+        );
+        return Ok(());
+    }
+    if args.build_pack {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let schema_path = resolve_schema_path(&args)?;
+        let semantics_path = args
+            .semantics_path
+            .clone()
+            .or_else(|| resolve_schema_asset(DEFAULT_SEMANTICS_NAME));
+        let uniques_path = args
+            .uniques_catalog
+            .clone()
+            .or_else(|| resolve_schema_asset(DEFAULT_UNIQUES_NAME));
+        let out_path = args
+            .pack_out
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("packs/poe2-0_5.pack"));
+
+        let built = build_pack_from_client_with_overlays(
+            &poe2_path,
+            &schema_path,
+            uniques_path.as_deref(),
+            semantics_path.as_deref(),
+            &args.overlays,
+        )?;
+        let (final_bytes, schema_ver) = if args.no_rules {
+            (built.pack_bytes, 1u32)
+        } else {
+            let p_path = args
+                .parser_rules
+                .clone()
+                .or_else(|| resolve_schema_asset(DEFAULT_PARSER_RULES_NAME))
+                .ok_or("parser rules not found; pass --parser-rules or --no-rules")?;
+            let c_path = args
+                .config_rules
+                .clone()
+                .or_else(|| resolve_schema_asset(DEFAULT_CONFIG_RULES_NAME))
+                .ok_or("config rules not found; pass --config-rules or --no-rules")?;
+            (embed_rules_into_pack(&built.pack_bytes, &p_path, &c_path)?, 2u32)
+        };
+        if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&out_path, &final_bytes)?;
+        let final_pack = Pack::from_bytes(final_bytes)?;
+        println!(
+            "built PoE2 pack -> {} ({:.2} MB | schema={} | embedded_rules={} | hash={} | poe2={} | total={:.2}s)",
+            out_path.display(),
+            final_pack.byte_len() as f64 / 1_048_576.0,
+            schema_ver,
+            final_pack.has_embedded_rules(),
+            &final_pack.pack_hash()[..16],
+            poe2_path.display(),
+            built.timing.total_s,
+        );
+        return Ok(());
+    }
     if args.export_semantics {
         let ref_bytes = fs::read(&args.pack_path)?;
         let ref_pack = Pack::from_bytes(ref_bytes)?;
@@ -317,9 +507,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.verify_corpus {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let schema_path = resolve_schema_path(&args)?;
         let rep = run_corpus_parity(
-            &args.poe2_path,
-            &args.schema_path,
+            &poe2_path,
+            &schema_path,
             &args.build_path,
             &args.corpus_path,
             &args.pack_path,
@@ -336,9 +528,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.smoke_calc {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let schema_path = resolve_schema_path(&args)?;
         let rep = run_smoke_calc(
-            &args.poe2_path,
-            &args.schema_path,
+            &poe2_path,
+            &schema_path,
             &args.build_path,
             &args.pack_path,
             args.rules_dir.as_deref(),
@@ -354,9 +548,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.verify_pack {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let schema_path = resolve_schema_path(&args)?;
         let built = build_pack_from_client_with_overlays(
-            &args.poe2_path,
-            &args.schema_path,
+            &poe2_path,
+            &schema_path,
             args.uniques_catalog.as_deref(),
             args.semantics_path.as_deref(),
             &args.overlays,
@@ -447,10 +643,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let schema = SchemaFile::load(&args.schema_path)?;
+    let schema_path = resolve_schema_path(&args)?;
+    let schema = SchemaFile::load(&schema_path)?;
 
+    let poe2_path = resolve_poe2_path(&args)?;
     let t0 = Instant::now();
-    let idx = BundleIndex::open(&args.poe2_path)?;
+    let idx = BundleIndex::open(&poe2_path)?;
     let index_s = t0.elapsed().as_secs_f64();
 
     let t1 = Instant::now();
@@ -802,5 +1000,48 @@ mod tests {
         let d = parse_cli(["export-uniques".to_string()]).expect("parse export-uniques");
         assert!(d.export_uniques);
         assert!(parse_cli(["--nope".to_string()]).is_err());
+
+        let bp = parse_cli([
+            "build-pack".to_string(),
+            "--poe2".to_string(),
+            "E:/PoE2".to_string(),
+            "--out".to_string(),
+            "out.pack".to_string(),
+            "--no-rules".to_string(),
+        ])
+        .expect("parse build-pack");
+        assert!(bp.build_pack);
+        assert!(bp.poe2_explicit);
+        assert_eq!(bp.pack_out, Some(PathBuf::from("out.pack")));
+        assert!(bp.no_rules);
+
+        let er = parse_cli([
+            "export-rules".to_string(),
+            "--out-dir".to_string(),
+            "schemas".to_string(),
+        ])
+        .expect("parse export-rules");
+        assert!(er.export_rules);
+        assert_eq!(er.out_dir, Some(PathBuf::from("schemas")));
+        assert!(parse_cli(["--help".to_string()]).expect("parse --help").help);
+    }
+
+    // @spec CAP-01#6
+    #[test]
+    fn loads_and_embeds_minimal_deflated_rules() {
+        let dir = std::env::temp_dir().join(format!("pob2-ggpk-rules-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let p_json = br#"{"schema":"pob2-mods-rules/1","lists":{"formList":[{"p":"^(%d+)%% increased","v":"INC"}]}}"#;
+        let c_json = br#"{"rules":{"testOpt":{"mods":[{"name":"Life","type":"BASE","value":{"kind":"num","num":10}}]}}}"#;
+        let p_bin = pob2_mods::rules::RuleSet::from_bytes(p_json).unwrap().to_postcard().unwrap();
+        let c_bin = pob2_calc::config::ConfigRules::from_bytes(c_json).unwrap().to_postcard().unwrap();
+        let p_path = dir.join("p.p2pr.deflate");
+        let c_path = dir.join("c.p2cr.deflate");
+        fs::write(&p_path, deflate(&p_bin).unwrap()).unwrap();
+        fs::write(&c_path, deflate(&c_bin).unwrap()).unwrap();
+        assert_eq!(load_rule_payload(&p_path, "parser_rules").unwrap(), p_bin);
+        assert_eq!(load_rule_payload(&c_path, "config_rules").unwrap(), c_bin);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

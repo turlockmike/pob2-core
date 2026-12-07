@@ -61,10 +61,20 @@ fn end_to_end_phase1_and_cold_start_costs() {
     let _serial = TIMING.lock().unwrap_or_else(|e| e.into_inner());
     let slack = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
     let t = std::time::Instant::now();
-    let parser = pob2_mods::ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules");
+    let pk = pack();
+    let parser = if pk.has_embedded_rules() {
+        pob2_mods::ModParser::from_rules_bytes(pk.embedded_parser_rules().expect("embedded parser rules").expect("some")).expect("parser rules")
+    } else {
+        pob2_mods::ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules")
+    };
     let parser_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = std::time::Instant::now();
-    let game = pob2_calc::GameData::from_pack(pack()).expect("game data").with_config_rules(&bytes("packs/config-rules.json")).expect("config rules");
+    let g = pob2_calc::GameData::from_pack(pk).expect("game data");
+    let game = if pk.has_embedded_rules() {
+        g.with_config_rules_bytes(pk.embedded_config_rules().expect("embedded config rules").expect("some")).expect("config rules")
+    } else {
+        g.with_config_rules(&bytes("packs/config-rules.json")).expect("config rules")
+    };
     let game_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = std::time::Instant::now();
     let tree = pob2_calc::TreeData::new(pack(), "0_5", &parser).expect("tree 0_5");

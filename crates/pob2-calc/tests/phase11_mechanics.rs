@@ -11,10 +11,18 @@ use pob2_model::{import, BuildDoc, ImportOptions};
 
 /// The rule parser with the PoE2 0.5.5 extensions (`pob2_mods::poe2_ext*`) enabled, as the
 /// product surfaces use it.
-// @spec CAP-03#4.2
+// @spec CAP-03#4.2, CAP-01#6
 fn parser() -> &'static pob2_mods::ModParser {
     static P: OnceLock<pob2_mods::ModParser> = OnceLock::new();
-    P.get_or_init(|| pob2_mods::ModParser::from_rules_json(&common::bytes("packs/parser-rules.json")).expect("parser rules load").with_poe2_extensions(true))
+    P.get_or_init(|| {
+        let pk = common::pack();
+        if pk.has_embedded_rules() {
+            let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
+            pob2_mods::ModParser::from_rules_bytes(pb).expect("embedded parser rules load").with_poe2_extensions(true)
+        } else {
+            pob2_mods::ModParser::from_rules_json(&common::bytes("packs/parser-rules.json")).expect("parser rules load").with_poe2_extensions(true)
+        }
+    })
 }
 
 // @spec CAP-06#4.1

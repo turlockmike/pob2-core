@@ -101,7 +101,7 @@ fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
             .or_else(|| pob2_cli::discovery::discover(None).chosen.map(|c| c.path));
 
         let pack_path = discovered.ok_or_else(|| {
-            "could not locate a PoE2 data pack (set POB2_PACK or build packs/poe2-0_5.pack in pob2-core)".to_string()
+            "could not locate a PoE2 data pack (download packs/poe2-0_5.pack via `python3 tools/get-pack.py` or https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h, build locally via `cargo run --release -p pob2-ggpk -- build-pack`, or set POB2_PACK)".to_string()
         })?;
         let rules_dir = pack_path
             .parent()

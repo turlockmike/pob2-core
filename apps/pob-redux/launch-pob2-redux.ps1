@@ -17,6 +17,12 @@ $CoreRoot = Split-Path -Parent (Split-Path -Parent $RepoRoot)
 $PackPath = Join-Path $CoreRoot "packs\poe2-0_5.pack"
 
 $env:POB_REDUX_GAME = "poe2"
+if ($env:POB2_PACK) {
+    $PackPath = $env:POB2_PACK
+}
+if (-not (Test-Path $PackPath)) {
+    throw "PoE2 data pack not found at $PackPath. Download it from repo root with:`n  python tools/get-pack.py`n(or build from a local PoE2 install with: cargo run --release -p pob2-ggpk -- build-pack)"
+}
 $env:POB2_PACK = $PackPath
 Remove-Item Env:POB_REDUX_POB_ROOT -ErrorAction SilentlyContinue
 

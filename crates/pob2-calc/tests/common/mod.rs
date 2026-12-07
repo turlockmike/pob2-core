@@ -43,17 +43,34 @@ pub fn pack() -> &'static Pack {
     P.get_or_init(|| Pack::open(repo().join("packs/poe2-0_5.pack")).expect("packs/poe2-0_5.pack opens"))
 }
 
-// @spec CAP-03#6.1
+// @spec CAP-03#6.1, CAP-01#6
 pub fn parser() -> &'static ModParser {
     static P: OnceLock<ModParser> = OnceLock::new();
-    P.get_or_init(|| ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules load"))
+    P.get_or_init(|| {
+        let pk = pack();
+        if pk.has_embedded_rules() {
+            let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
+            ModParser::from_rules_bytes(pb).expect("embedded parser rules load")
+        } else {
+            ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules load")
+        }
+    })
 }
 
-/// Game data with the config template rules from `packs/config-rules.json` bytes.
-// @spec CAP-05#9, CAP-08#9, CAP-10#9, CAP-10#6
+/// Game data with the config template rules from the schema-2 pack (or `packs/config-rules.json` fallback).
+// @spec CAP-05#9, CAP-08#9, CAP-10#9, CAP-10#6, CAP-01#6
 pub fn game() -> &'static GameData {
     static G: OnceLock<GameData> = OnceLock::new();
-    G.get_or_init(|| GameData::from_pack(pack()).expect("game data").with_config_rules(&bytes("packs/config-rules.json")).expect("config rules"))
+    G.get_or_init(|| {
+        let pk = pack();
+        let g = GameData::from_pack(pk).expect("game data");
+        if pk.has_embedded_rules() {
+            let cb = pk.embedded_config_rules().expect("embedded config rules").expect("some");
+            g.with_config_rules_bytes(cb).expect("embedded config rules")
+        } else {
+            g.with_config_rules(&bytes("packs/config-rules.json")).expect("config rules")
+        }
+    })
 }
 
 /// `PassiveTree:ProcessStats`: parse each stat line; an unparsed / partial line is retried

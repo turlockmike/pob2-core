@@ -90,6 +90,42 @@ pub const SMOKE_METRICS: &[&str] = &[
     "PhysicalMaximumHitTaken",
 ];
 
+/// Load parser and config rule bytes from `--rules-dir`, sidecar JSON beside `--ref-pack`,
+/// embedded sections inside `ref_pack`, or the committed `crates/pob2-ggpk/schemas/*.deflate` files.
+// @spec CAP-01#4, CAP-01#6, CAP-01#12.2
+fn resolve_rules_bytes(
+    explicit: Option<&Path>,
+    ref_pack: &Pack,
+    ref_pack_path: &Path,
+) -> Result<(Vec<u8>, Vec<u8>, String), String> {
+    if let Some(dir) = explicit {
+        let p = fs::read(dir.join("parser-rules.json"))
+            .map_err(|e| format!("read {}: {e}", dir.join("parser-rules.json").display()))?;
+        let c = fs::read(dir.join("config-rules.json"))
+            .map_err(|e| format!("read {}: {e}", dir.join("config-rules.json").display()))?;
+        return Ok((p, c, dir.display().to_string()));
+    }
+    if ref_pack.has_embedded_rules() {
+        let p = ref_pack
+            .embedded_parser_rules()
+            .map_err(|e| e.to_string())?
+            .ok_or("embedded parser_rules missing")?
+            .to_vec();
+        let c = ref_pack
+            .embedded_config_rules()
+            .map_err(|e| e.to_string())?
+            .ok_or("embedded config_rules missing")?
+            .to_vec();
+        return Ok((p, c, format!("embedded({})", ref_pack_path.display())));
+    }
+    let dir = resolve_rules_dir(None, ref_pack_path)?;
+    let p = fs::read(dir.join("parser-rules.json"))
+        .map_err(|e| format!("read parser-rules.json: {e}"))?;
+    let c = fs::read(dir.join("config-rules.json"))
+        .map_err(|e| format!("read config-rules.json: {e}"))?;
+    Ok((p, c, dir.display().to_string()))
+}
+
 /// Locate `parser-rules.json` and `config-rules.json` (preferring `--rules-dir`, then beside
 /// `--ref-pack`, then `./packs`).
 // @spec CAP-01#4, CAP-01#12.2
@@ -159,7 +195,7 @@ pub fn evaluate_pack_on_build(
         }
     }
 
-    let game = match GameData::from_pack(pack).and_then(|g| g.with_config_rules(config_rules_bytes)) {
+    let game = match GameData::from_pack(pack).and_then(|g| g.with_config_rules_bytes(config_rules_bytes)) {
         Ok(g) => g,
         Err(e) => {
             m.stage_errors.push(format!("GameData::from_pack: {e}"));
@@ -755,13 +791,15 @@ pub fn run_smoke_calc(
     semantics_path: Option<&Path>,
     overlays: &[PathBuf],
 ) -> Result<SmokeCalcReport, String> {
-    let rules_dir = resolve_rules_dir(rules_dir_opt, ref_pack_path)?;
-    let parser_bytes = fs::read(rules_dir.join("parser-rules.json"))
-        .map_err(|e| format!("read parser-rules.json: {e}"))?;
-    let config_bytes = fs::read(rules_dir.join("config-rules.json"))
-        .map_err(|e| format!("read config-rules.json: {e}"))?;
-    let parser = ModParser::from_rules_json(&parser_bytes)
-        .map_err(|e| format!("parse parser-rules.json: {e:?}"))?;
+    let ref_bytes = fs::read(ref_pack_path)
+        .map_err(|e| format!("read ref pack {}: {e}", ref_pack_path.display()))?;
+    let ref_pack_bytes = ref_bytes.len();
+    let ref_pack =
+        Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
+    let (parser_bytes, config_bytes, rules_dir) =
+        resolve_rules_bytes(rules_dir_opt, &ref_pack, ref_pack_path)?;
+    let parser = ModParser::from_rules_bytes(&parser_bytes)
+        .map_err(|e| format!("parse parser rules: {e:?}"))?;
 
     let build_text = fs::read_to_string(build_path)
         .map_err(|e| format!("read build {}: {e}", build_path.display()))?;
@@ -780,12 +818,6 @@ pub fn run_smoke_calc(
         .verify()
         .map_err(|e| format!("verify zero-PoB pack: {e}"))?;
 
-    let ref_bytes = fs::read(ref_pack_path)
-        .map_err(|e| format!("read ref pack {}: {e}", ref_pack_path.display()))?;
-    let ref_pack_bytes = ref_bytes.len();
-    let ref_pack =
-        Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
-
     let zero_pob_eval = evaluate_pack_on_build(&zero_pack, &build_text, &parser, &config_bytes);
     let ref_pack_eval = evaluate_pack_on_build(&ref_pack, &build_text, &parser, &config_bytes);
     let diffs = compute_metric_diffs(&zero_pob_eval, &ref_pack_eval);
@@ -795,7 +827,7 @@ pub fn run_smoke_calc(
     Ok(SmokeCalcReport {
         build_path: build_path.display().to_string(),
         ref_pack_path: ref_pack_path.display().to_string(),
-        rules_dir: rules_dir.display().to_string(),
+        rules_dir,
         build_pack_timing: built.timing,
         zero_pob_pack_bytes: zero_pack_bytes,
         ref_pack_bytes,
@@ -909,13 +941,15 @@ pub fn run_corpus_parity(
     semantics_path: Option<&Path>,
     overlays: &[PathBuf],
 ) -> Result<CorpusParityReport, String> {
-    let rules_dir = resolve_rules_dir(rules_dir_opt, ref_pack_path)?;
-    let parser_bytes = fs::read(rules_dir.join("parser-rules.json"))
-        .map_err(|e| format!("read parser-rules.json: {e}"))?;
-    let config_bytes = fs::read(rules_dir.join("config-rules.json"))
-        .map_err(|e| format!("read config-rules.json: {e}"))?;
-    let parser = ModParser::from_rules_json(&parser_bytes)
-        .map_err(|e| format!("parse parser-rules.json: {e:?}"))?;
+    let ref_bytes = fs::read(ref_pack_path)
+        .map_err(|e| format!("read ref pack {}: {e}", ref_pack_path.display()))?;
+    let ref_pack_bytes = ref_bytes.len();
+    let ref_pack =
+        Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
+    let (parser_bytes, config_bytes, _rules_dir) =
+        resolve_rules_bytes(rules_dir_opt, &ref_pack, ref_pack_path)?;
+    let parser = ModParser::from_rules_bytes(&parser_bytes)
+        .map_err(|e| format!("parse parser rules: {e:?}"))?;
 
     let built = build_pack_from_client_with_overlays(
         poe2_dir,
@@ -930,12 +964,6 @@ pub fn run_corpus_parity(
     zero_pack
         .verify()
         .map_err(|e| format!("verify zero-PoB pack: {e}"))?;
-
-    let ref_bytes = fs::read(ref_pack_path)
-        .map_err(|e| format!("read ref pack {}: {e}", ref_pack_path.display()))?;
-    let ref_pack_bytes = ref_bytes.len();
-    let ref_pack =
-        Pack::from_bytes(ref_bytes).map_err(|e| format!("open ref pack: {e}"))?;
 
     let mut builds = Vec::new();
 
