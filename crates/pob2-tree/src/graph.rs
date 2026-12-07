@@ -411,7 +411,7 @@ impl TreeGraph {
             .and_then(|g| g.get(syms, "PassiveTreeJewelDistanceMultiplier"))
             .and_then(Value::as_f64)
             .unwrap_or(1.0);
-        let radii: Vec<Radius> = tree
+        let mut radii: Vec<Radius> = tree
             .radii
             .iter()
             .map(|r| Radius {
@@ -422,6 +422,25 @@ impl TreeGraph {
                 outer_sq: r.outer * r.outer * mult * mult,
             })
             .collect();
+        // PoB2 #1804 (Baryanic Leylines): non-unique Time-Lost Jewel +40% radius tiers
+        // (Small..Very Large → 1400/1610/1820/2100 at indices 12..16). Synthesised when
+        // loading a pre-#1804 0_5 pack that only carries the 12 base radii.
+        if radii.len() == 12 {
+            for (label, outer) in [
+                ("Increased Small", 1400.0),
+                ("Increased Medium", 1610.0),
+                ("Increased Large", 1820.0),
+                ("Increased Very Large", 2100.0),
+            ] {
+                radii.push(Radius {
+                    label: label.to_string(),
+                    inner: 0.0,
+                    outer,
+                    inner_sq: 0.0,
+                    outer_sq: outer * outer * mult * mult,
+                });
+            }
+        }
         let max_radius = radii.iter().map(|r| r.outer * mult).fold(0.0, f64::max);
 
         let mut notable_by_name = BTreeMap::new();
@@ -731,5 +750,36 @@ impl TreeGraph {
     // @spec CAP-04#6.6
     pub fn legion_node(&self, id: &str) -> Option<&LegionNode> {
         self.legion.iter().find(|l| l.id == id)
+    }
+}
+
+/// 0-based `data.jewelRadius` tier resolver for non-unique Time-Lost Jewels under
+/// `"Non-Unique Time-Lost Jewels have X% increased radius"` (PoB2 #1804 / Baryanic Leylines).
+///
+/// Picks the largest supported upgrade tier at or below `upgrade_pct` (`40%`: Small..Very Large
+/// `0..=3` → `12..=15`, outer radii `1400/1610/1820/2100`); returns `base_index` unchanged when
+/// no tier applies.
+// @spec CAP-04#6.5
+pub fn resolve_time_lost_radius_index(base_index: usize, upgrade_pct: f64) -> usize {
+    if upgrade_pct >= 40.0 && base_index <= 3 {
+        12 + base_index
+    } else {
+        base_index
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_time_lost_radius_index;
+
+    #[test]
+    fn resolve_time_lost_radius_tiers_match_pob2_1804() {
+        assert_eq!(resolve_time_lost_radius_index(0, 40.0), 12);
+        assert_eq!(resolve_time_lost_radius_index(1, 40.0), 13);
+        assert_eq!(resolve_time_lost_radius_index(2, 40.0), 14);
+        assert_eq!(resolve_time_lost_radius_index(3, 40.0), 15);
+        assert_eq!(resolve_time_lost_radius_index(0, 0.0), 0);
+        assert_eq!(resolve_time_lost_radius_index(0, 39.0), 0);
+        assert_eq!(resolve_time_lost_radius_index(4, 40.0), 4);
     }
 }

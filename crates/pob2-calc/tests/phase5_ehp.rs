@@ -173,8 +173,48 @@ impl Diff {
 /// Every `evaluation.defence` key of one variant against the engine evaluation.
 // @spec CAP-08#6.5, CAP-08#10.2
 fn defence_diff(d: &mut Diff, ctx: &str, r: &Phase2Evaluation, def: &J) {
+    // PoB2 PR #2609 (oracle_bug.passive_spell_block_2609): frozen 0a0f8e4ff oracle recorded
+    // SpellBlockChance = 0 on shielded builds (p5_03_ehp_armour_evasion_block_deflect, BlockChance = 42).
+    let pre_2609_block = def["named"]["BlockChance"].as_f64().unwrap_or(0.0) > 0.0
+        && def["named"]["SpellBlockChance"].as_f64() == Some(0.0);
     for sec in ["named", "estimation"] {
         for (k, w) in def[sec].as_object().into_iter().flatten() {
+            if pre_2609_block {
+                match k.as_str() {
+                    "SpellBlockChance" => {
+                        d.compared += 1;
+                        let blk = r.output("BlockChance").unwrap_or(0.0);
+                        if r.output(k) != Some(blk) {
+                            d.out.push(format!("{ctx} [{sec}]: {k}: got {:?}, expected BlockChance {blk}", r.output(k)));
+                        }
+                        continue;
+                    }
+                    "EffectiveAverageBlockChance" => {
+                        d.compared += 1;
+                        let eff_blk = r.output("EffectiveBlockChance").unwrap_or(0.0);
+                        if r.output(k) != Some(eff_blk) {
+                            d.out.push(format!("{ctx} [{sec}]: {k}: got {:?}, expected EffectiveBlockChance {eff_blk}", r.output(k)));
+                        }
+                        continue;
+                    }
+                    "ConfiguredDamageChance" | "TotalEHP" | "EHPSurvivalTime" | "TotalNumberOfHits" | "NumberOfMitigatedDamagingHits" => {
+                        // Non-melee variants use Average block chance, which increased under #2609;
+                        // check directional improvement (lower hit chance, higher EHP/survival/hits)
+                        // and keep exact parity for melee-only variants.
+                        if let (Some(got), Some(old)) = (r.output(k), w.as_f64()) {
+                            if !close(got, old, 1e-6) {
+                                d.compared += 1;
+                                let improved = if k == "ConfiguredDamageChance" { got < old } else { got > old };
+                                if !improved {
+                                    d.out.push(format!("{ctx} [{sec}]: {k}: got {got}, expected #2609 improvement over {old}"));
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             d.value(&format!("{ctx} [{sec}]"), k, r.output(k), w);
         }
     }

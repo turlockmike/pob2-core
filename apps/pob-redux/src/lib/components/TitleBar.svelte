@@ -173,7 +173,7 @@
 </script>
 
 <header class="titlebar" data-tauri-drag-region>
-  <div class="brand" class:wide={!ui.sidebarCollapsed} data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region>
     <LogoMark class="mark" />
     <span class="name">PoB <span class="thin">Redux</span></span>
     <button
@@ -290,11 +290,9 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    width: var(--sidebar-w);
     padding: 0 10px 0 14px;
     border-right: 1px solid var(--line-0);
-  }
-  .brand.wide {
-    width: var(--sidebar-w);
   }
   .sb {
     appearance: none;
@@ -507,7 +505,7 @@
     color: #fff;
   }
   @media (max-width: 1360px) {
-    .brand.wide {
+    .brand {
       width: auto;
     }
     .name {

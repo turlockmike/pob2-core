@@ -98,6 +98,14 @@ fn extra_skill_mod(name: &str) -> Mod {
 /// Granted skills/buffs, trigger-on-event passives, Elemental Surge, and Meta/Invocation Energy.
 // @spec CAP-03#6.2
 fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
+    // PoB2 #1804: Baryanic Leylines (Disciple of Varashta)
+    if let Some(r) = s.strip_prefix("non-unique time-lost jewels have ") {
+        if let Some((n, r)) = take_pct(r) {
+            if r == " increased radius" {
+                return Some(vec![Mod::num("NonUniqueTimeLostJewelRadius", ModKind::Inc, n)]);
+            }
+        }
+    }
     // "Grants Skill: <Name>"
     if let Some(name) = s.strip_prefix("grants skill: ") {
         let name = name.trim();
@@ -1886,6 +1894,11 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].number(), Some(2.0));
         assert_eq!(m[1].number(), Some(100.0));
+
+        let m = try_parse("non-unique time-lost jewels have 40% increased radius").unwrap();
+        assert_eq!(m[0].name, "NonUniqueTimeLostJewelRadius");
+        assert_eq!(m[0].kind, ModKind::Inc);
+        assert_eq!(m[0].number(), Some(40.0));
 
         assert!(try_parse("completely unrelated text 123%").is_none());
     }

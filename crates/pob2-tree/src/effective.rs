@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use pob2_data::model::node_flags;
 use pob2_data::{Diagnostic, Pack};
-use pob2_model::{Attribute, BuildDoc, Item};
+use pob2_model::{Attribute, BuildDoc, Item, Rarity};
 use pob2_mods::lit::Lit;
 use pob2_mods::{ListPayload, Mod, ModKind, ModParser, ModValue};
 
-use crate::graph::{NodeType, TreeGraph, CAP};
+use crate::graph::{resolve_time_lost_radius_index, NodeType, TreeGraph, CAP};
 use crate::jewel::{item_facts, GrantedRef, ItemFacts, RadiusFunc};
 use crate::modlist::{self, RadiusJewel, TreeEnv};
 use crate::node::{resolve_node, Conquest, NodeCatalog, NodeStats, ReplaceCtx, ResolvedNode};
@@ -598,6 +598,34 @@ impl EffectiveTree {
         t
     }
 
+    /// Total `NonUniqueTimeLostJewelRadius` INC across active passives (e.g. Baryanic Leylines, PoB2 #1804).
+    // @spec CAP-04#6.5
+    pub fn time_lost_radius_increase(&self) -> f64 {
+        let mut total = 0.0;
+        for &idx in self.active.keys() {
+            for m in self.raw_mods(idx) {
+                if m.name == "NonUniqueTimeLostJewelRadius" && m.kind == ModKind::Inc && m.tags.is_empty() {
+                    total += m.number().unwrap_or(0.0);
+                }
+            }
+        }
+        total
+    }
+
+    /// Effective 0-based `graph.radii` index of a jewel in this tree, applying non-unique
+    /// Time-Lost Jewel radius upgrades (PoB2 #1804 / Baryanic Leylines).
+    // @spec CAP-04#6.5
+    pub fn effective_jewel_radius(&self, facts: &ItemFacts) -> Option<usize> {
+        let base = facts.radius?;
+        if facts.sub_type.as_deref() == Some("Radius") && !matches!(facts.rarity, Rarity::Unique | Rarity::Relic) {
+            let upgraded = resolve_time_lost_radius_index(base, self.time_lost_radius_increase());
+            if upgraded < self.ctx.graph.radii.len() {
+                return Some(upgraded);
+            }
+        }
+        Some(base)
+    }
+
     /// Socket indices of the active radius jewels whose radius holds node `idx` (the jewels whose
     /// functions can rewrite that node's mods), in socket order.
     // @spec CAP-04#6.5
@@ -606,7 +634,7 @@ impl EffectiveTree {
         self.jewels
             .iter()
             .filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER))
-            .filter(|j| j.facts.radius.is_some_and(|r| g.in_radius(j.socket, r).binary_search(&idx).is_ok()))
+            .filter(|j| self.effective_jewel_radius(&j.facts).is_some_and(|r| g.in_radius(j.socket, r).binary_search(&idx).is_ok()))
             .map(|j| j.socket)
             .collect()
     }
@@ -635,7 +663,7 @@ impl EffectiveTree {
         let g = &self.ctx.graph;
         let mut out = vec![Vec::new(); g.len()];
         for j in self.jewels.iter().filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER)) {
-            let Some(r) = j.facts.radius else { continue };
+            let Some(r) = self.effective_jewel_radius(&j.facts) else { continue };
             for &i in g.in_radius(j.socket, r) {
                 let row: &mut Vec<u32> = &mut out[i as usize];
                 if row.last() != Some(&j.socket) {
@@ -731,7 +759,7 @@ impl EffectiveTree {
         let mut rads = Vec::new();
         for j in self.jewels.iter().filter(|j| j.active) {
             let node = g.node(j.socket);
-            let Some(r) = j.facts.radius else { continue };
+            let Some(r) = self.effective_jewel_radius(&j.facts) else { continue };
             if node.has(node_flags::SINISTER) {
                 continue;
             }

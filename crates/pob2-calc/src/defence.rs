@@ -375,7 +375,14 @@ pub fn block(env: &mut Env<'_>) {
     let spell_max = if env.flag(&["SpellBlockChanceMaxIsBlockChanceMax"]) {
         block_max
     } else {
-        f64::min(env.override_num(&["BlockChanceMax"]).unwrap_or_else(|| env.sum(ModKind::Base, &["BaseSpellBlockChanceMax"]) + env.sum(ModKind::Base, &["SpellBlockChanceMax"])), cap)
+        f64::min(
+            env.override_num(&["BlockChanceMax"]).unwrap_or_else(|| {
+                env.sum(ModKind::Base, &["BaseSpellBlockChanceMax"])
+                    + env.sum(ModKind::Base, &["SpellBlockChanceMax"])
+                    + env.sum(ModKind::Base, &["BlockChanceMax"])
+            }),
+            cap,
+        )
     };
     env.out("SpellBlockChanceMax", spell_max);
     if env.flag(&["MaxSpellBlockIfNotBlockedRecently"]) {
@@ -387,7 +394,7 @@ pub fn block(env: &mut Env<'_>) {
         env.out("SpellProjectileBlockChance", p);
         env.out("SpellBlockChanceOverCap", o);
     } else {
-        let total = round0(env.sum(ModKind::Base, &["SpellBlockChance"]) * (1.0 + inc / 100.0) * more);
+        let total = round0(env.output.num("BlockChance") + env.sum(ModKind::Base, &["SpellBlockChance"]) * (1.0 + inc / 100.0) * more);
         let sb = f64::min(total, spell_max);
         env.out("SpellBlockChance", sb);
         env.out("SpellBlockChanceOverCap", f64::max(0.0, total - spell_max));

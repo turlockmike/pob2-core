@@ -887,3 +887,90 @@ fn hardcoded_skill_type_ids_match_the_catalog() {
     assert_eq!(types.id("Attack").map(f64::from), Some(SKILL_TYPE_ATTACK));
     assert_eq!(types.id("SkillGrantedBySupport").map(f64::from), Some(SKILL_TYPE_GRANTED_BY_SUPPORT));
 }
+
+/// PoB2 PR #2609: ordinary passive block chance and max block chance apply to blockable spell
+/// hits, while unblockable enemy hits still zero spell block.
+// @spec CAP-08#6.5, CAP-08#6.9
+#[test]
+fn passive_block_applies_to_blockable_spell_hits_pob2_2609() {
+    let spell_cfg = ConfigOverrides::default()
+        .set("enemyIsBoss", pob2_model::ConfigValue::String("None".into()))
+        .set("enemyDamageType", pob2_model::ConfigValue::String("Spell".into()));
+    let avg_cfg = ConfigOverrides::default()
+        .set("enemyIsBoss", pob2_model::ConfigValue::String("None".into()))
+        .set("enemyDamageType", pob2_model::ConfigValue::String("Average".into()));
+
+    let e_base = eval("Warrior", &[skill(BONESHATTER, &[], "")], &[(MACE, "Weapon 1")], "20% chance to block", spell_cfg.clone());
+    assert_eq!(out(&e_base, "EffectiveSpellBlockChance"), 20.0);
+    assert_eq!(out(&e_base, "ConfiguredDamageChance"), 80.0);
+
+    let e_both = eval(
+        "Warrior",
+        &[skill(BONESHATTER, &[], "")],
+        &[(MACE, "Weapon 1")],
+        "20% chance to block\n+10% chance to block spells",
+        spell_cfg.clone(),
+    );
+    assert_eq!(out(&e_both, "EffectiveSpellBlockChance"), 30.0);
+    assert_eq!(out(&e_both, "ConfiguredDamageChance"), 70.0);
+
+    let e_avg = eval(
+        "Warrior",
+        &[skill(BONESHATTER, &[], "")],
+        &[(MACE, "Weapon 1")],
+        "20% chance to block\n+10% chance to block spells",
+        avg_cfg,
+    );
+    assert_eq!(out(&e_avg, "EffectiveAverageBlockChance"), 25.0);
+    assert_eq!(out(&e_avg, "ConfiguredDamageChance"), 75.0);
+
+    // Ordinary +10% maximum Block chance raises SpellBlockChanceMax to 60 and caps spell block at 60.
+    let e_cap = eval(
+        "Warrior",
+        &[skill(BONESHATTER, &[], "")],
+        &[(MACE, "Weapon 1")],
+        "+70% to Block chance\n+10% to maximum Block chance",
+        spell_cfg.clone(),
+    );
+    assert_eq!(out(&e_cap, "SpellBlockChanceMax"), 60.0);
+    assert_eq!(out(&e_cap, "EffectiveSpellBlockChance"), 60.0);
+    assert_eq!(out(&e_cap, "SpellBlockChanceOverCap"), 0.0);
+    assert_eq!(out(&e_cap, "ConfiguredDamageChance"), 40.0);
+
+    // Unblockable spells zero EffectiveSpellBlockChance.
+    let e_unblock = eval(
+        "Warrior",
+        &[skill(BONESHATTER, &[], "")],
+        &[(MACE, "Weapon 1")],
+        "+70% to Block chance\n+10% to maximum Block chance\nCannot Block Spell Damage",
+        spell_cfg,
+    );
+    assert_eq!(out(&e_unblock, "EffectiveSpellBlockChance"), 0.0);
+    assert_eq!(out(&e_unblock, "ConfiguredDamageChance"), 100.0);
+}
+
+/// PoB2 PR #2607: Drillneck per-pierce projectile mods ("for each time they have Pierced") scale
+/// damage and critical hit chance monotonically with `skillPierceCount` / `PiercedCount`.
+// @spec CAP-03#6.2, CAP-08#6.3
+#[test]
+fn drillneck_per_pierce_mods_scale_with_pierced_count_pob2_2607() {
+    const DRILLNECK: &str = "Rarity: UNIQUE\nDrillneck\nPenetrating Quiver\nImplicits: 0\n100% chance to Pierce an Enemy\nProjectiles Pierce an additional Target\nProjectiles deal 50% increased Damage with Hits for each time they have Pierced\nProjectiles have 50% increased Critical Hit chance for each time they have Pierced";
+    let run_pierce = |count: f64| {
+        eval(
+            "Ranger",
+            &[skill(DA, &[], "")],
+            &[(BOW, "Weapon 1"), (DRILLNECK, "Weapon 2")],
+            "+300 to Dexterity",
+            ConfigOverrides::default().set("skillPierceCount", pob2_model::ConfigValue::Number(count)),
+        )
+    };
+    let p0 = run_pierce(0.0);
+    let p1 = run_pierce(1.0);
+    let p2 = run_pierce(2.0);
+    assert_eq!(p1.output("PiercedCount"), Some(1.0));
+    assert_eq!(p2.output("PiercedCount"), Some(2.0));
+    assert!(out(&p1, "AverageDamage") > out(&p0, "AverageDamage"), "1 pierce should boost hit damage");
+    assert!(out(&p2, "AverageDamage") > out(&p1, "AverageDamage"), "2 pierces should boost hit damage further");
+    assert!(out(&p1, "CritChance") > out(&p0, "CritChance"), "1 pierce should boost crit chance");
+    assert!(out(&p2, "CritChance") > out(&p1, "CritChance"), "2 pierces should boost crit chance further");
+}

@@ -167,3 +167,75 @@ fn adv12_timeless_conquest_tribute_and_from_nothing() {
     assert_eq!(types.get("Socket"), Some(&3));
     let _ = NodeType::Keystone;
 }
+
+/// PoB2 PR #1804 (Baryanic Leylines / Disciple of Varashta): allocating a passive granting
+/// `Non-Unique Time-Lost Jewels have 40% increased radius` upgrades non-unique `subType = "Radius"`
+/// Time-Lost jewels (e.g. Small 1000 → Increased Small 1400) while leaving Unique Time-Lost jewels
+/// at their base radius.
+// @spec CAP-04#6.5
+#[test]
+fn baryanic_leylines_upgrades_non_unique_time_lost_jewel_radius_pob2_1804() {
+    use std::sync::Arc;
+    use pob2_tree::{Allocation, TreeContext, TreeItems, TreeOptions};
+
+    let rules_bytes = std::fs::read(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/parser-rules.json")).expect("parser rules");
+    let ext_parser = pob2_mods::ModParser::from_rules_json(&rules_bytes).expect("rules").with_poe2_extensions(true);
+    let ext_ctx = Arc::new(TreeContext::new(pack(), "0_5", &ext_parser).expect("tree context"));
+    let g = &ext_ctx.graph;
+
+    // Synthesised +40% radius tiers exist at 12..16 with exact PoB2 #1804 outer radii.
+    assert!(g.radii.len() >= 16, "expected >=16 radii with #1804 tiers, got {}", g.radii.len());
+    assert_eq!((g.radii[12].outer, g.radii[13].outer, g.radii[14].outer, g.radii[15].outer), (1400.0, 1610.0, 1820.0, 2100.0));
+
+    // Locate the real Baryanic Leylines passive in the 0_5 pack and a regular jewel socket.
+    let baryanic_idx = (0..g.len() as u32)
+        .find(|&i| g.node(i).name.eq_ignore_ascii_case("Baryanic Leylines"))
+        .expect("Baryanic Leylines node present in 0_5 pack");
+    let baryanic_hash = g.hash(baryanic_idx);
+    let socket_idx = g.sockets.iter().copied().find(|&s| g.has_radius(s) && g.in_radius(s, 12).len() > g.in_radius(s, 0).len()).expect("socket with strictly larger +40% Small radius");
+    let socket_hash = g.hash(socket_idx);
+
+    let make_doc = |rarity: &str, title: &str, base: &str| {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="90" className="Sorceress" ascendClassName="Disciple of Varashta" mainSocketGroup="1" targetVersion="0_1"/>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="0" ascendClassId="0" nodes=""><Sockets><Socket nodeId="{socket_hash}" itemId="1"/></Sockets></Spec></Tree>
+<Items activeItemSet="1"><Item id="1">
+Rarity: {rarity}
+{title}
+{base}
+Radius: Small
+</Item><ItemSet id="1"/></Items>
+</PathOfBuilding2>"#
+        );
+        pob2_model::import(&xml, Some(pack()), &pob2_model::ImportOptions::default()).expect("doc imports")
+    };
+
+    let doc_rare = make_doc("RARE", "Rare Time-Lost", "Time-Lost Ruby");
+    let doc_unique = make_doc("UNIQUE", "Unique Time-Lost", "Time-Lost Diamond");
+
+    let mut base_alloc = Allocation {
+        tree_version: "0_5".into(),
+        class: "Sorceress".into(),
+        ascendancy: Some("Disciple of Varashta".into()),
+        ..Default::default()
+    };
+    base_alloc.jewels.insert(socket_hash, 1);
+
+    let items_rare = TreeItems::from_doc(pack(), g, &ext_parser, &doc_rare);
+    let t_without = EffectiveTree::build(&ext_ctx, &ext_parser, base_alloc, &items_rare, TreeOptions::default());
+    let rare_facts = items_rare.jewels.get(&socket_hash).expect("rare jewel facts");
+    assert_eq!(t_without.time_lost_radius_increase(), 0.0);
+    assert_eq!(t_without.effective_jewel_radius(rare_facts), Some(0));
+
+    let t_with = t_without.with_edited_nodes(&ext_parser, &[baryanic_hash], &[], &[], &[]);
+    assert_eq!(t_with.time_lost_radius_increase(), 40.0);
+    assert_eq!(t_with.effective_jewel_radius(rare_facts), Some(12));
+    assert!(g.in_radius(socket_idx, 12).len() > g.in_radius(socket_idx, 0).len());
+
+    // Unique Time-Lost jewels must NOT receive the Non-Unique Time-Lost radius upgrade.
+    let items_unique = TreeItems::from_doc(pack(), g, &ext_parser, &doc_unique);
+    let unique_facts = items_unique.jewels.get(&socket_hash).expect("unique jewel facts");
+    assert_eq!(t_with.effective_jewel_radius(unique_facts), Some(0));
+}

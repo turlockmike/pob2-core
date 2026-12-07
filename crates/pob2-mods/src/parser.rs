@@ -865,6 +865,19 @@ impl ModParser {
         }
         let res = self.finish(line, r, fired);
         if self.poe2_extensions && res.status != ParseStatus::Parsed && res.status != ParseStatus::UnresolvedRange {
+            // PoB2 #2607: "for each time they have pierced" aliases modTagList's "for each time they've pierced".
+            if let Some(norm) = normalize_have_pierced(line) {
+                let mut f2 = Vec::new();
+                let mut r2 = self.parse_mod(norm.as_bytes(), 1, &mut f2);
+                if let Ok((Some(_), Some(_))) = &r2 {
+                    f2.clear();
+                    r2 = self.parse_mod(norm.as_bytes(), 2, &mut f2);
+                }
+                let res2 = self.finish(line, r2, f2);
+                if res2.status == ParseStatus::Parsed {
+                    return res2;
+                }
+            }
             if let Some(mods) = crate::poe2_ext::try_parse(line) {
                 let raw = Lit::Table(LitTable { seq: mods.iter().map(Mod::to_lit).collect(), map: Default::default() });
                 return ParseResult { line: line.to_string(), raw: Some(raw), mods, extra: None, status: ParseStatus::Parsed, rule_ids: Vec::new() };
@@ -985,6 +998,21 @@ impl ModParser {
     pub fn is_local(&self, m: &Mod, cx: LineContext) -> bool {
         crate::local::is_local(m, cx)
     }
+}
+
+/// Case-insensitive rewrite of `"for each time they have pierced"` → `"for each time they've pierced"`
+/// (PoB2 #2607 `modTagList` alias), returning `None` when the phrase is absent.
+// @spec CAP-03#6.2
+fn normalize_have_pierced(line: &str) -> Option<String> {
+    const NEEDLE: &str = "for each time they have pierced";
+    const REPL: &str = "for each time they've pierced";
+    let lower = line.to_ascii_lowercase();
+    let idx = lower.find(NEEDLE)?;
+    let mut out = String::with_capacity(line.len());
+    out.push_str(&line[..idx]);
+    out.push_str(REPL);
+    out.push_str(&line[idx + NEEDLE.len()..]);
+    Some(out)
 }
 
 /// Body of a `Bonded:` line (`None` when the line is not bonded).

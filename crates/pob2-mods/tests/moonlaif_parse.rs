@@ -274,3 +274,40 @@ fn adversarial_builds_match_oracle_parse_status() {
     assert!(counts.values().all(|c| c.0 > 0), "every adversarial build has item lines");
     assert!(bad.is_empty(), "adversarial lines disagree with the oracle:\n{}", bad.join("\n"));
 }
+
+#[test]
+// @spec CAP-03#6.2, CAP-03#7
+fn upstream_pob2_2607_and_1804_rules_parse_with_poe2_extensions() {
+    use pob2_mods::{ModKind, TagKind};
+
+    let p = parser().with_poe2_extensions(true);
+
+    // PoB2 #2607: general "for each time they have Pierced" modTagList alias (Drillneck + arbitrary mods).
+    for (line, stat, val) in [
+        ("Projectiles deal 50% increased Damage with Hits for each time they have Pierced", "Damage", 50.0),
+        ("Projectiles have 50% increased Critical Hit chance for each time they have Pierced", "CritChance", 50.0),
+        ("20% increased Projectile Speed for each time they have Pierced", "ProjectileSpeed", 20.0),
+    ] {
+        let r = p.parse_uncached(line);
+        assert_eq!(r.status, pob2_mods::ParseStatus::Parsed, "{line}: {r:?}");
+        assert!(r.extra.is_none(), "{line}: unexpected extra {:?}", r.extra);
+        assert_eq!(r.mods.len(), 1, "{line}: {:?}", r.mods);
+        assert_eq!(r.mods[0].name, stat);
+        assert_eq!(r.mods[0].kind, ModKind::Inc);
+        assert_eq!(r.mods[0].number(), Some(val));
+        assert!(
+            r.mods[0].tags.iter().any(|t| t.kind == Some(TagKind::PerStat) && t.get("stat").and_then(|v| v.as_str()) == Some("PiercedCount")),
+            "{line}: missing PerStat(PiercedCount) tag: {:?}",
+            r.mods[0].tags
+        );
+    }
+
+    // PoB2 #1804: Baryanic Leylines (Disciple of Varashta).
+    let r = p.parse_uncached("Non-Unique Time-Lost Jewels have 40% increased radius");
+    assert_eq!(r.status, pob2_mods::ParseStatus::Parsed, "{r:?}");
+    assert!(r.extra.is_none());
+    assert_eq!(r.mods.len(), 1);
+    assert_eq!(r.mods[0].name, "NonUniqueTimeLostJewelRadius");
+    assert_eq!(r.mods[0].kind, ModKind::Inc);
+    assert_eq!(r.mods[0].number(), Some(40.0));
+}

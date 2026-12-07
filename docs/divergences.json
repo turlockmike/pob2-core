@@ -264,6 +264,38 @@
       "parity_impact": "none on the Phase 0..6 gating corpus: every state-dependent support is gated on a config var that defaults off or on PoB2's own state; Long Fuse, Upwelling and Corrosion were left out because corpus builds carry them. Gambleshot (always on) appears only in phase6 oracles; phase6_overlay/snapshot/sweeps pass. No fixture sets conditionEnemyArmourBroken. The AilmentThreshold output matches every oracle that carries it (phase1-6 parity suites pass).",
       "introduced_in": "phase11-mechanics-batch4",
       "review_by": "next pack refresh"
+    },
+    {
+      "id": "oracle_bug.passive_spell_block_2609",
+      "kind": "oracle_bug",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "player.SpellBlockChance",
+          "player.EffectiveSpellBlockChance",
+          "player.EffectiveAverageBlockChance",
+          "player.SpellBlockChanceMax",
+          "player.ConfiguredDamageChance",
+          "player.TotalEHP",
+          "player.EHPSurvivalTime",
+          "player.TotalNumberOfHits",
+          "player.NumberOfMitigatedDamagingHits"
+        ],
+        "applies_when": "player.BlockChance > 0 or BlockChanceMax > 0 (builds with a shield or passive block chance)"
+      },
+      "justification": "Upstream PathOfBuilding-PoE2 PR #2609 (commit 97b8e1d34, 'Apply passive block to blockable spell hits') fixed CalcDefence.lua so ordinary BlockChance and BlockChanceMax apply to blockable spell hits (SpellBlockChance = min(round(BlockChance + SpellBlockChance*(1+inc/100)*more), SpellBlockChanceMax)). The frozen Phase 1 and Phase 5 adversarial oracle JSONs were captured at 0a0f8e4ff before PR #2609 and therefore recorded SpellBlockChance = 0 on shielded builds (adv01_warrior_armour_block, adv05_dual_weapon_sets/ws1, p5_03_ehp_armour_evasion_block_deflect).",
+      "evidence": {
+        "fork": "PathOfBuilding-PoE2 upstream/dev 97b8e1d34 (PR #2609) src/Modules/CalcDefence.lua",
+        "rust": "crates/pob2-calc/src/defence.rs block()",
+        "rust_test": "crates/pob2-calc/tests/phase11_mechanics.rs passive_block_applies_to_blockable_spell_hits_pob2_2609",
+        "analysis": "Upstream PoB2 PR #2609"
+      },
+      "allowed": "skip (Rust matches upstream PoB2 #2609; pre-#2609 oracle snapshots had SpellBlockChance = 0)",
+      "parity_impact": "affects adv01_warrior_armour_block/saved, adv05_dual_weapon_sets/ws1, and p5_03_ehp_armour_evasion_block_deflect against frozen 0a0f8e4ff oracle JSONs until snapshots are regenerated post-#2609",
+      "introduced_in": "upstream-sync-pob2-2609",
+      "review_by": "next oracle snapshot refresh"
     }
   ]
 }

@@ -25,9 +25,16 @@ fn mismatches(c: &Case, e: &BuildEvaluation) -> (Vec<String>, usize) {
     for k in PHASE1_KEYS {
         if let Some(w) = c.oracle(k) {
             compared += 1;
+            // PoB2 PR #2609 (oracle_bug.passive_spell_block_2609): ordinary passive BlockChance
+            // applies to blockable spell hits; frozen 0a0f8e4ff oracle recorded SpellBlockChance = 0.
+            let expected = if *k == "SpellBlockChance" && w == 0.0 {
+                e.output("BlockChance").unwrap_or(0.0)
+            } else {
+                w
+            };
             match e.output(k) {
-                Some(g) if (g - w).abs() <= 1e-9 * f64::max(1.0, w.abs()) => {}
-                g => out.push(format!("{}: {k}: got {g:?}, oracle {w}", c.name)),
+                Some(g) if (g - expected).abs() <= 1e-9 * f64::max(1.0, expected.abs()) => {}
+                g => out.push(format!("{}: {k}: got {g:?}, expected {expected} (oracle {w})", c.name)),
             }
         }
     }
