@@ -157,7 +157,7 @@
   interface Card {
     key: string;
     label: string;
-    kind: "stats" | "warnings" | "notcounted";
+    kind: "stats" | "warnings" | "notcounted" | "devdebug";
     open: boolean;
     toggle: string;
     sec?: SidebarSection;
@@ -179,11 +179,22 @@
     if (side?.notCounted?.count) {
       list.push({ key: "notcounted", label: m.sidebar_not_counted(), kind: "notcounted", open: collapsed.has("notcounted-open"), toggle: "notcounted-open", title: m.sidebar_not_counted_title() });
     }
+    if (side?.devDebug?.length) {
+      list.push({
+        key: "devdebug",
+        label: "Dev Debug",
+        kind: "devdebug",
+        open: collapsed.has("devdebug-open"),
+        toggle: "devdebug-open",
+        title: "Internal engine parser & oracle-parity diagnostics (non-actionable for gameplay)",
+      });
+    }
     return statsOrder.sort(list, (c) => c.key);
   });
 
   function cardSum(card: Card): CardSum | null {
     if (card.kind === "warnings") return { parts: [{ text: String(side?.warnings.length ?? 0) }], sep: "", num: true };
+    if (card.kind === "devdebug") return { parts: [{ text: String(side?.devDebug?.length ?? 0) }], sep: "", num: true };
     if (card.sec && !card.open) return { parts: headline(card.sec), sep: "/", num: true };
     return null;
   }
@@ -306,6 +317,12 @@
                 <div class="cardbody warnings">
                   {#each side.warnings as w}
                     <div class="warn">{w}</div>
+                  {/each}
+                </div>
+              {:else if card.kind === "devdebug"}
+                <div class="cardbody notcounted">
+                  {#each side.devDebug ?? [] as d}
+                    <div class="ncline">{d}</div>
                   {/each}
                 </div>
               {:else if side.notCounted}

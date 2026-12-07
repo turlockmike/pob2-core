@@ -651,6 +651,7 @@ export interface NotCounted {
 export interface Sidebar {
   rows: SidebarRow[];
   warnings: string[];
+  devDebug?: string[];
   notCounted?: NotCounted;
   rev: number;
 }

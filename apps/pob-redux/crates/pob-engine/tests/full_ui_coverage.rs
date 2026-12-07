@@ -684,4 +684,23 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
     assert!(!all_text.contains("{rune}"), "item_tooltip must strip raw {{rune}} tag: {all_text}");
     assert!(!all_text.contains("{desecrated}"), "item_tooltip must strip raw {{desecrated}} tag: {all_text}");
     assert!(all_text.contains("Removing from Weapon 1:"), "item_tooltip on equipped Weapon 1 must show removal diff: {all_text}");
+
+    // 15. Sidebar warnings only surface user-actionable build problems; internal parser / oracle-parity notes go to `devDebug` with item names resolved.
+    let sb = eng.call("get_sidebar", &json!({})).expect("get_sidebar");
+    let warnings = sb["warnings"].as_array().unwrap();
+    for w in warnings {
+        let s = w.as_str().unwrap_or("");
+        assert!(!s.contains("no modifier form matched"), "sidebar warnings should hide unparsed mod noise: {s}");
+        assert!(!s.contains("oracle parity:"), "sidebar warnings should hide internal oracle parity notes: {s}");
+    }
+    let dev_debug = sb["devDebug"].as_array().expect("devDebug array");
+    assert!(!dev_debug.is_empty(), "moonlaif internal diagnostics should be preserved under devDebug");
+    assert!(
+        dev_debug.iter().any(|d| d.as_str().unwrap_or("").contains("The Vertex")),
+        "devDebug should resolve item:<id> to real item names: {dev_debug:?}"
+    );
+    assert!(
+        dev_debug.iter().all(|d| !d.as_str().unwrap_or("").starts_with("item:")),
+        "devDebug should not leak raw item:<id> labels: {dev_debug:?}"
+    );
 }

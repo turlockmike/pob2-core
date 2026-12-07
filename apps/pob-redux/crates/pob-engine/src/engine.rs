@@ -1163,16 +1163,82 @@ impl Engine {
 
         let mut warning_counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut warning_order: Vec<String> = Vec::new();
+        let mut debug_counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut debug_order: Vec<String> = Vec::new();
+        let mut push_warning = |line: String| {
+            let entry = warning_counts.entry(line.clone()).or_insert(0);
+            if *entry == 0 {
+                warning_order.push(line);
+            }
+            *entry += 1;
+        };
+        let mut push_debug = |line: String| {
+            let entry = debug_counts.entry(line.clone()).or_insert(0);
+            if *entry == 0 {
+                debug_order.push(line);
+            }
+            *entry += 1;
+        };
+
+        // Actionable resource & passive point checks (matches classic PoB2 sidebar warnings).
+        if let Some(m) = pl {
+            let spirit_unres = m.get("SpiritUnreserved").and_then(Value::as_f64).unwrap_or(0.0);
+            if spirit_unres < 0.0 {
+                push_warning(format!("Spirit is over-reserved ({spirit_unres:.0} unreserved)"));
+            }
+            let mana = m.get("Mana").and_then(Value::as_f64).unwrap_or(0.0);
+            let mana_unres = m.get("ManaUnreserved").and_then(Value::as_f64).unwrap_or(0.0);
+            if mana > 0.0 && mana_unres < 0.0 {
+                push_warning(format!("Mana is over-reserved ({mana_unres:.0} unreserved)"));
+            }
+        }
+        let pts = self.compute_point_counts();
+        if pts.spent > pts.max_pts {
+            push_warning(format!(
+                "You have {} passive points allocated (max {} at level {})",
+                pts.spent, pts.max_pts, self.doc.character.level
+            ));
+        }
+
+        // Route user-actionable diagnostics into `warnings`, and internal parser / oracle-parity notes into `devDebug`.
         if let Some(ds) = summary.get("diagnostics").and_then(Value::as_array) {
             for d in ds {
-                if !matches!(d["severity"].as_str(), Some("warning" | "error")) {
+                let sev = d["severity"].as_str().unwrap_or("");
+                if !matches!(sev, "warning" | "error") {
                     continue;
                 }
+                let code = d["code"].as_str().unwrap_or("");
                 let msg = d["message"].as_str().unwrap_or("");
                 if msg.is_empty() {
                     continue;
                 }
-                let subj = d["subject"].as_str().unwrap_or("");
+                let is_internal_noise = code.starts_with("parse.")
+                    || matches!(
+                        code,
+                        "skill.trigger_unmodelled"
+                            | "calc.unsupported_hook"
+                            | "skill.unsupported_hook"
+                            | "item.unsupported_hook"
+                            | "config.unsupported_option"
+                            | "config.unknown_option"
+                            | "config.quest_unmatched"
+                            | "calc.output_unavailable"
+                            | "skill.invalid_stat_set"
+                            | "minion.level_table_exhausted"
+                    )
+                    || msg.contains("no modifier form matched")
+                    || msg.contains("oracle parity:");
+                let raw_subj = d["subject"].as_str().unwrap_or("");
+                let subj: String = if let Some(id_str) = raw_subj.strip_prefix("item:") {
+                    id_str
+                        .parse::<u32>()
+                        .ok()
+                        .and_then(|id| self.doc.items.get(&id))
+                        .map(|it| it.display_name())
+                        .unwrap_or_else(|| raw_subj.to_string())
+                } else {
+                    raw_subj.to_string()
+                };
                 let loc = d["location"].as_str().unwrap_or("");
                 let line = match (!subj.is_empty(), !loc.is_empty()) {
                     (true, true) => format!("{subj}: {loc} ({msg})"),
@@ -1180,11 +1246,11 @@ impl Engine {
                     (true, false) => format!("{subj}: {msg}"),
                     (false, false) => msg.to_string(),
                 };
-                let entry = warning_counts.entry(line.clone()).or_insert(0);
-                if *entry == 0 {
-                    warning_order.push(line);
+                if is_internal_noise && sev != "error" {
+                    push_debug(line);
+                } else {
+                    push_warning(line);
                 }
-                *entry += 1;
             }
         }
         let warnings: Vec<String> = warning_order
@@ -1194,8 +1260,15 @@ impl Engine {
                 if n > 1 { format!("{w} (×{n})") } else { w }
             })
             .collect();
+        let dev_debug: Vec<String> = debug_order
+            .into_iter()
+            .map(|w| {
+                let n = debug_counts.get(&w).copied().unwrap_or(1);
+                if n > 1 { format!("{w} (×{n})") } else { w }
+            })
+            .collect();
 
-        Ok(json!({ "rows": rows, "warnings": warnings, "rev": self.rev }))
+        Ok(json!({ "rows": rows, "warnings": warnings, "devDebug": dev_debug, "rev": self.rev }))
     }
 
     fn m_stat_breakdown(&mut self, params: &Value) -> Result<Value> {
