@@ -183,6 +183,18 @@ cargo build --release -p pob2-ggpk
 
 If GGG changes a `.datc64` table layout in a major patch, run with `--audit-schema` to pinpoint the changed column offsets and drop an updated `crates/pob2-ggpk/schemas/poe2-<ver>.schema.json`.
 
+### Recipe G: Dump the Spectre List (Monster Data) from a `.pack`
+
+```bash
+cargo run --release -p pob2-data --example dump_spectres -- packs/poe2-0_5.pack target/spectres.json
+```
+
+Writes one JSON array, one spectre per line: `id`, `name`, `category`, `tags`, `spirit`, `companionSpirit`, `life`/`damage` multipliers, `skills` (`[{id, name}]`; `name` is empty for monster-only skills), and `stats` (resists, armour/evasion/ES, attack time/range, crit, move speed, weapon types, `modList`, `spawnLocation`). Omit the output path to print to stdout.
+
+- Client fields come from `MonsterVarieties`, `MonsterTypes` and `MonsterResistances` (`build_monsters_section` in `crates/pob2-ggpk/src/build_pack/world.rs`). `spirit` = `floor((ExperienceMultiplier/100)^0.75 * 50)`.
+- `category`, `tags`, weapon types, extra skills and `modList` come from PoB2's spectre overlay, which also supplies the bindable-spectre allow-list: the 0.5.5h pack has 617 spectres, while the raw `NotSpectre` filter alone passes ~1,500 monsters.
+- Refresh the pack first (Recipe F) after a patch, or the dump is the old patch's data.
+
 ## 6. Hot-Path Performance Hygiene (Phase 12 Rules)
 
 To preserve our Phase 12 speedups (**22.9×** faster full-tree `power-report` and **13.8×** faster `FullDPS` sweeps at 0-ULP bit-exactness — see [docs/PHASE12-PROFILE.md](docs/PHASE12-PROFILE.md)):
