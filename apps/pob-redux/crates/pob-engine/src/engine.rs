@@ -1102,6 +1102,9 @@ impl Engine {
             ("CombinedDPS", "Combined DPS", StatFmt::Num1),
             ("TotalDPS", "Total DPS", StatFmt::Num1),
             ("TotalDotDPS", "Total DoT DPS", StatFmt::Num1),
+            ("IgniteDPS", "Ignite DPS", StatFmt::Num1),
+            ("BleedDPS", "Bleed DPS", StatFmt::Num1),
+            ("PoisonDPS", "Poison DPS", StatFmt::Num1),
             ("AverageHit", "Average Hit", StatFmt::Num1),
             ("Speed", "Cast / Attack Rate", StatFmt::Num2),
             ("CritChance", "Crit Chance", StatFmt::Pct2),
@@ -1154,6 +1157,9 @@ impl Engine {
                         "CombinedDPS"
                             | "TotalDPS"
                             | "TotalDotDPS"
+                            | "IgniteDPS"
+                            | "BleedDPS"
+                            | "PoisonDPS"
                             | "AverageHit"
                             | "Speed"
                             | "CritChance"
@@ -1172,12 +1178,23 @@ impl Engine {
                         | "EffectiveBlockChance"
                         | "TotalDotDPS"
                         | "FullDotDPS"
+                        | "IgniteDPS"
+                        | "BleedDPS"
+                        | "PoisonDPS"
                 ) && val == 0.0
                 {
                     continue;
                 }
                 let formatted = fmt.format(val);
                 rows.push(sidebar_row(16, Some(label), Some(&formatted), Some(key), true, Some("player")));
+                if key == "FullDPS" {
+                    for (ail_name, ail_src, ail_dps) in best_ailment_rows(&summary) {
+                        let short = ail_name.strip_prefix("Best ").unwrap_or(&ail_name);
+                        let lbl = format!("{short} ({ail_src})");
+                        let val_s = StatFmt::Num1.format(ail_dps);
+                        rows.push(sidebar_row(16, Some(&lbl), Some(&val_s), Some("SkillDPS"), true, Some("player")));
+                    }
+                }
             }
         }
 
@@ -1186,6 +1203,9 @@ impl Engine {
                 ("CombinedDPS", "Minion Combined DPS", StatFmt::Num1),
                 ("TotalDPS", "Minion Total DPS", StatFmt::Num1),
                 ("TotalDotDPS", "Minion DoT DPS", StatFmt::Num1),
+                ("IgniteDPS", "Minion Ignite DPS", StatFmt::Num1),
+                ("BleedDPS", "Minion Bleed DPS", StatFmt::Num1),
+                ("PoisonDPS", "Minion Poison DPS", StatFmt::Num1),
                 ("Speed", "Minion Attack / Cast Rate", StatFmt::Num2),
                 ("CritChance", "Minion Crit Chance", StatFmt::Pct2),
                 ("CritMultiplier", "Minion Crit Bonus", StatFmt::MovePct),
@@ -1329,6 +1349,87 @@ impl Engine {
     fn m_stat_breakdown(&mut self, params: &Value) -> Result<Value> {
         let stat = params.get("stat").and_then(Value::as_str).unwrap_or("Life");
         let actor = params.get("actor").and_then(Value::as_str).unwrap_or("player");
+
+        if matches!(stat, "FullDPS" | "FullDotDPS" | "SkillDPS") {
+            let summary = self.ensure_summary()?;
+            if let Some(full_rows) = summary.get("fullDPS").and_then(Value::as_array) {
+                if !full_rows.is_empty() {
+                    let full_dps = summary
+                        .get("player")
+                        .and_then(|p| p.get("FullDPS"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0);
+                    let full_dot = summary
+                        .get("player")
+                        .and_then(|p| p.get("FullDotDPS"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0);
+                    let mut lines = vec![format!("^xD4AF37Full DPS^7 = {}", StatFmt::Num1.format(full_dps))];
+                    if full_dot > 0.0 {
+                        lines.push(format!("  Full DoT DPS: {}", StatFmt::Num1.format(full_dot)));
+                    }
+                    let mut table_rows = Vec::new();
+                    for r in full_rows {
+                        let dps = r.get("dps").and_then(Value::as_f64).unwrap_or(0.0);
+                        if dps <= 0.0 {
+                            continue;
+                        }
+                        let name = r.get("name").and_then(Value::as_str).unwrap_or("");
+                        let src = r.get("source").and_then(Value::as_str).unwrap_or("");
+                        let is_derived = r
+                            .get("is_derived")
+                            .or_else(|| r.get("isDerived"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let is_minion = r
+                            .get("is_minion")
+                            .or_else(|| r.get("isMinion"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let count = r.get("count").and_then(Value::as_f64).unwrap_or(1.0);
+                        let kind = if is_derived {
+                            "Ailment / DoT"
+                        } else if is_minion {
+                            "Minion"
+                        } else {
+                            "Skill"
+                        };
+                        let source_label = if !src.is_empty() {
+                            src.to_string()
+                        } else {
+                            kind.to_string()
+                        };
+                        table_rows.push(json!({
+                            "dps": StatFmt::Num1.format(dps),
+                            "kind": kind,
+                            "name": name,
+                            "source": if count > 1.0 && !is_derived {
+                                format!("{source_label} (x{count:.0})")
+                            } else {
+                                source_label
+                            },
+                        }));
+                    }
+                    let mut sections = vec![json!({ "type": "text", "size": 15, "lines": lines })];
+                    if !table_rows.is_empty() {
+                        sections.push(json!({
+                            "type": "table",
+                            "label": format!("Active DPS & Ailment Sources ({} rows)", table_rows.len()),
+                            "footer": Value::Null,
+                            "cols": [
+                                { "label": "DPS", "key": "dps", "right": true },
+                                { "label": "Kind", "key": "kind", "right": false },
+                                { "label": "Skill / Ailment", "key": "name", "right": false },
+                                { "label": "Source", "key": "source", "right": false },
+                            ],
+                            "rows": table_rows,
+                        }));
+                    }
+                    return Ok(json!({ "sections": sections, "rev": self.rev }));
+                }
+            }
+        }
+
         let bd = self
             .core
             .call("breakdown_tree", json!({ "build": self.build_id, "stat": stat, "actor": actor }))
@@ -1407,6 +1508,10 @@ impl Engine {
             .and_then(|r| r.get(row_index.saturating_sub(1)));
         let stat = row.and_then(|r| r["stat"].as_str()).unwrap_or("Life");
         let actor = row.and_then(|r| r["actor"].as_str()).unwrap_or("player");
+        let lhs = row.and_then(|r| r["lhs"].as_str()).unwrap_or("");
+        if stat == "SkillDPS" && lhs.contains("Infernal Legion") {
+            return self.m_stat_breakdown(&json!({ "stat": "IL", "actor": "il" }));
+        }
         self.m_stat_breakdown(&json!({ "stat": stat, "actor": actor }))
     }
 
@@ -1840,7 +1945,16 @@ impl Engine {
         let mut sections = Vec::new();
         for (si, &(id, title, group, colour, keys)) in CALC_LAYOUT.iter().enumerate() {
             let mut rows = Vec::new();
-            if let Some(m) = src {
+            if id == "Ailments" {
+                for (ri, (label, text, _, _)) in build_ailment_calc_rows(&summary, actor).into_iter().enumerate() {
+                    rows.push(json!({
+                        "index": ri + 1,
+                        "label": label,
+                        "textSize": Value::Null,
+                        "cells": [{ "index": 1, "text": text, "hasBreakdown": true }],
+                    }));
+                }
+            } else if let Some(m) = src {
                 for (ri, &(key, label, fmt)) in keys.iter().enumerate() {
                     if let Some(v) = m.get(key).and_then(Value::as_f64) {
                         rows.push(json!({
@@ -1958,12 +2072,21 @@ impl Engine {
         let sec = params.get("section").and_then(Value::as_u64).unwrap_or(1) as usize;
         let row = params.get("row").and_then(Value::as_u64).unwrap_or(1) as usize;
         let actor = params.get("actor").and_then(Value::as_str).unwrap_or("player");
-        let stat = CALC_LAYOUT
-            .get(sec.saturating_sub(1))
-            .and_then(|(_, _, _, _, keys)| keys.get(row.saturating_sub(1)))
-            .map(|(k, _, _)| *k)
-            .unwrap_or("Life");
-        self.m_stat_breakdown(&json!({ "stat": stat, "actor": actor }))
+        if let Some(&(id, _, _, _, keys)) = CALC_LAYOUT.get(sec.saturating_sub(1)) {
+            if id == "Ailments" {
+                let summary = self.ensure_summary()?;
+                let ailment_rows = build_ailment_calc_rows(&summary, actor);
+                if let Some((_, _, stat, bd_actor)) = ailment_rows.get(row.saturating_sub(1)) {
+                    return self.m_stat_breakdown(&json!({ "stat": stat, "actor": bd_actor }));
+                }
+            }
+            let stat = keys
+                .get(row.saturating_sub(1))
+                .map(|(k, _, _)| *k)
+                .unwrap_or("Life");
+            return self.m_stat_breakdown(&json!({ "stat": stat, "actor": actor }));
+        }
+        self.m_stat_breakdown(&json!({ "stat": "Life", "actor": actor }))
     }
 
     fn m_import_game_build(&mut self, params: &Value) -> Result<Value> {
@@ -5958,9 +6081,13 @@ const CALC_LAYOUT: &[CalcSectionDef] = &[
             ("IgniteDPS", "Ignite DPS", StatFmt::Num1),
             ("IgniteChance", "Ignite Chance", StatFmt::Pct0),
             ("BleedDPS", "Bleed DPS", StatFmt::Num1),
+            ("BleedChance", "Bleed Chance", StatFmt::Pct0),
             ("PoisonDPS", "Poison DPS", StatFmt::Num1),
+            ("PoisonChance", "Poison Chance", StatFmt::Pct0),
             ("ShockChance", "Shock Chance", StatFmt::Pct0),
             ("ShockEffect", "Shock Effect", StatFmt::Pct0),
+            ("ChillEffect", "Chill Effect", StatFmt::Pct0),
+            ("FreezeChance", "Freeze Chance", StatFmt::Pct0),
             ("FreezeBuildupAvg", "Freeze Buildup", StatFmt::Num1),
             ("HeavyStunBuildupAvg", "Heavy Stun Buildup", StatFmt::Num1),
         ],
@@ -6021,6 +6148,93 @@ const CALC_LAYOUT: &[CalcSectionDef] = &[
         ],
     ),
 ];
+
+/// Extract winning non-stacking ailment rows (`Best Ignite DPS`, `Best Bleed DPS`, `Best Poison DPS`, ...)
+/// with their winning source skill/minion from `summary.fullDPS`.
+fn best_ailment_rows(summary: &Value) -> Vec<(String, String, f64)> {
+    let mut out = Vec::new();
+    let Some(rows) = summary.get("fullDPS").and_then(Value::as_array) else {
+        return out;
+    };
+    for r in rows {
+        let is_derived = r
+            .get("is_derived")
+            .or_else(|| r.get("isDerived"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !is_derived {
+            continue;
+        }
+        let name = r.get("name").and_then(Value::as_str).unwrap_or("");
+        if !name.starts_with("Best ") {
+            continue;
+        }
+        let dps = r.get("dps").and_then(Value::as_f64).unwrap_or(0.0);
+        if dps <= 0.0 {
+            continue;
+        }
+        let source = r.get("source").and_then(Value::as_str).unwrap_or("").trim();
+        if source.is_empty() {
+            continue;
+        }
+        out.push((name.to_string(), source.to_string(), dps));
+    }
+    out
+}
+
+/// Build the dynamic rows for the Calcs "Ailments & Stun" card: only non-zero ailments for the
+/// selected actor plus any active winning ailment source rows (e.g. `Best Ignite DPS (Infernal Legion)`)
+/// and direct `Infernal Legion Ignite`. Returns `(label, formatted_value, breakdown_stat, breakdown_actor)`.
+fn build_ailment_calc_rows(summary: &Value, actor: &str) -> Vec<(String, String, String, String)> {
+    let mut out = Vec::new();
+    let src = if actor == "minion" {
+        summary.get("minion").and_then(Value::as_object)
+    } else {
+        summary.get("player").and_then(Value::as_object)
+    };
+    if let Some((_, _, _, _, keys)) = CALC_LAYOUT.iter().find(|(id, _, _, _, _)| *id == "Ailments") {
+        if let Some(m) = src {
+            for &(key, label, fmt) in *keys {
+                if let Some(v) = m.get(key).and_then(Value::as_f64) {
+                    if v > 0.0 {
+                        out.push((label.to_string(), fmt.format(v), key.to_string(), actor.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    let mut saw_il = false;
+    for (ail_name, ail_src, ail_dps) in best_ailment_rows(summary) {
+        let is_il = ail_src.contains("Infernal Legion");
+        if is_il {
+            saw_il = true;
+        }
+        let (bd_stat, bd_actor) = if is_il {
+            ("IL".to_string(), "il".to_string())
+        } else {
+            ("FullDPS".to_string(), "player".to_string())
+        };
+        out.push((
+            format!("{ail_name} ({ail_src})"),
+            StatFmt::Num1.format(ail_dps),
+            bd_stat,
+            bd_actor,
+        ));
+    }
+    if !saw_il {
+        if let Some(il_dps) = summary.get("infernalLegionIgniteDPS").and_then(Value::as_f64) {
+            if il_dps > 0.0 {
+                out.push((
+                    "Infernal Legion Ignite".to_string(),
+                    StatFmt::Num1.format(il_dps),
+                    "IL".to_string(),
+                    "il".to_string(),
+                ));
+            }
+        }
+    }
+    out
+}
 
 fn append_whatif_lines(res: &Value, lines: &mut Vec<Value>, changes: &mut usize) {
     if let Some(delta) = res.get("delta").and_then(Value::as_object) {

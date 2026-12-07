@@ -763,4 +763,46 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
     assert!(sopt["groups"].is_array());
     let applied = eng.call("apply_skill_swaps", &json!({ "swaps": [] })).expect("apply_skill_swaps");
     assert!(applied["socketGroups"].is_array());
+
+    // 17. Ailment sources (including Infernal Legion Ignite) surface in Sidebar, Calcs -> Ailments, and Full DPS breakdown
+    let sb_ail = eng.call("get_sidebar", &json!({})).expect("get_sidebar ailments");
+    let sb_rows = sb_ail["rows"].as_array().expect("sidebar rows");
+    assert!(
+        sb_rows.iter().any(|r| {
+            let lhs = r["lhs"].as_str().unwrap_or("");
+            lhs.contains("Ignite") && lhs.contains("Infernal Legion")
+        }),
+        "sidebar should show Infernal Legion Ignite source row on moonlaif: {sb_rows:?}"
+    );
+
+    let full_bd = eng
+        .call("stat_breakdown", &json!({ "stat": "FullDPS", "actor": "player" }))
+        .expect("FullDPS breakdown");
+    let full_bd_str = full_bd.to_string();
+    assert!(
+        full_bd_str.contains("Infernal Legion") && full_bd_str.contains("Ignite"),
+        "FullDPS breakdown should show active ailment sources (Infernal Legion Ignite): {full_bd_str}"
+    );
+
+    let calc_pl = eng
+        .call("calc_sections", &json!({ "actor": "player" }))
+        .expect("calc_sections player");
+    let ail_sec = calc_pl["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "Ailments")
+        .expect("Ailments section should appear when Infernal Legion Ignite applies");
+    let ail_rows = ail_sec["subSections"][0]["rows"].as_array().unwrap();
+    assert!(
+        ail_rows.iter().any(|r| {
+            let lbl = r["label"].as_str().unwrap_or("");
+            lbl.contains("Ignite") && lbl.contains("Infernal Legion")
+        }),
+        "Calcs Ailments card should show applying Ignite source (Infernal Legion): {ail_rows:?}"
+    );
+    assert!(
+        ail_rows.iter().all(|r| r["cells"][0]["text"].as_str().unwrap_or("") != "0.0" && r["cells"][0]["text"].as_str().unwrap_or("") != "0%"),
+        "Calcs Ailments card should only display ailments that actually apply (no zero clutter): {ail_rows:?}"
+    );
 }
