@@ -3,9 +3,11 @@
   import { tick } from "svelte";
   import { engine, listBuilds, type BuildEntry, type ConfigOption, type ItemInfo } from "$lib/engine.svelte";
   import { build, type ViewId } from "$lib/state/build.svelte";
+  import { app } from "$lib/state/app.svelte";
   import { ui, type Jump } from "$lib/state/ui.svelte";
   import { goTo as show } from "$lib/state/tabs.svelte";
   import { chat } from "$lib/state/chat.svelte";
+  import { characterSync } from "$lib/state/character-sync.svelte";
   import { appOptions } from "$lib/state/options.svelte";
   import { game, GAMES, GAME_LABEL } from "$lib/state/game.svelte";
   import { loadTree } from "$lib/tree/load";
@@ -102,9 +104,21 @@
         { id: "undo", group: g, label: m.palette_undo(), keys: "Mod+Z", run: () => build.undo() },
         { id: "redo", group: g, label: m.palette_redo(), keys: "Mod+Y", run: () => build.redo() },
       );
+      if (!build.blank) list.push({ id: "close", group: g, label: m.palette_close_build(), run: () => app.closeBuild() });
+    }
+    if (characterSync.available) {
+      list.push({
+        id: "account-update",
+        group: g,
+        label: m.palette_account_update(),
+        run: () => {
+          goTo("import");
+          return characterSync.update();
+        },
+      });
     }
     list.push(
-      { id: "new", group: g, label: m.palette_new_build(), run: () => build.newBuild().then((r) => r && (ui.newBuildOpen = true)) },
+      { id: "new", group: g, label: m.palette_new_build(), run: () => ui.openNewBuild() },
       { id: "assistant", group: g, label: m.palette_assistant(), keys: "Mod+L", run: () => chat.toggle() },
       { id: "sidebar", group: g, label: m.palette_sidebar(), keys: "Mod+B", run: () => ui.toggleSidebar() },
       { id: "options", group: g, label: m.palette_options(), keys: "Mod+,", run: () => (appOptions.open = true) },
@@ -364,11 +378,9 @@
   }
   .ghead {
     padding: 8px 10px 4px;
-    color: var(--fg-3);
-    font-size: var(--fs-xs);
+    color: var(--fg-2);
+    font-size: var(--fs-sm);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
   }
   .prow {
     display: flex;

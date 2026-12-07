@@ -24,6 +24,20 @@ impl Game {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Game::Poe1 => "Path of Exile 1",
+            Game::Poe2 => "Path of Exile 2",
+        }
+    }
+
+    pub fn other(self) -> Game {
+        match self {
+            Game::Poe1 => Game::Poe2,
+            Game::Poe2 => Game::Poe1,
+        }
+    }
+
     #[allow(dead_code)]
     pub fn from_id(s: &str) -> Option<Game> {
         match s.trim().to_ascii_lowercase().as_str() {

@@ -703,4 +703,64 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
         dev_debug.iter().all(|d| !d.as_str().unwrap_or("").starts_with("item:")),
         "devDebug should not leak raw item:<id> labels: {dev_debug:?}"
     );
+
+    // 16. Upstream v0.8.14 RPCs wired on pure-Rust pob2-core
+    let sa = eng.call("spec_alloc", &json!({ "index": 1 })).expect("spec_alloc");
+    assert!(sa["masteries"].is_array());
+
+    let bw = eng.call("build_warnings", &json!({})).expect("build_warnings");
+    assert!(bw["warnings"].is_array());
+
+    let cr_list = eng.call("calc_report", &json!({})).expect("calc_report list");
+    assert!(!cr_list["sections"].as_array().unwrap().is_empty());
+    let cr_sec = eng
+        .call("calc_report", &json!({ "section": "Life", "row": "Life" }))
+        .expect("calc_report section");
+    assert!(cr_sec["sections"].is_array());
+
+    let ac = eng.call("alloc_cost", &json!({ "ids": [1] })).expect("alloc_cost");
+    assert!(ac["main"].is_u64());
+    assert!(ac["ascendancy"].is_u64());
+
+    let idet = eng.call("item_detail", &json!({ "slot": "Helmet" })).expect("item_detail");
+    assert_eq!(idet["slot"], "Helmet");
+    let sample_raw = idet["raw"].as_str().unwrap_or("");
+    assert!(!sample_raw.is_empty());
+
+    let pitem = eng
+        .call("preview_item", &json!({ "slot": "Helmet", "text": sample_raw }))
+        .expect("preview_item");
+    assert_eq!(pitem["slot"], "Helmet");
+    assert!(pitem["delta"].is_object());
+
+    let cp = eng.call("checkpoint", &json!({ "label": "before-edit" })).expect("checkpoint");
+    assert_eq!(cp["label"], "before-edit");
+    let cps = eng.call("list_checkpoints", &json!({})).expect("list_checkpoints");
+    assert!(cps["checkpoints"].as_array().unwrap().iter().any(|v| v == "before-edit"));
+    let rb = eng.call("rollback", &json!({ "label": "before-edit" })).expect("rollback");
+    assert_eq!(rb["restored"], "before-edit");
+
+    let lc = eng.call("linked_character", &json!({})).expect("linked_character");
+    assert_eq!(lc["linked"], false);
+
+    let cf = eng.call("community_facets", &json!({})).expect("community_facets");
+    assert!(cf["supports"].is_array());
+    assert!(cf["notables"].is_array());
+
+    let goc = eng.call("gear_opt_cancel", &json!({})).expect("gear_opt_cancel");
+    assert!(goc["cancelled"].is_boolean());
+
+    let so0 = eng.call("skill_opt_start", &json!({ "metric": "CombinedDPS" })).expect("skill_opt_start");
+    assert!(so0["progress"].is_object());
+    let so1 = eng.call("skill_opt_step", &json!({})).expect("skill_opt_step");
+    assert!(so1["progress"].is_object());
+    let sres = eng.call("skill_opt_result", &json!({})).expect("skill_opt_result");
+    assert!(sres["groups"].is_array());
+    let soc = eng.call("skill_opt_cancel", &json!({})).expect("skill_opt_cancel");
+    assert_eq!(soc["cancelled"], true);
+
+    let sopt = eng.call("optimise_skills", &json!({ "groups": [1], "metric": "CombinedDPS" })).expect("optimise_skills");
+    assert!(sopt["groups"].is_array());
+    let applied = eng.call("apply_skill_swaps", &json!({ "swaps": [] })).expect("apply_skill_swaps");
+    assert!(applied["socketGroups"].is_array());
 }

@@ -427,32 +427,36 @@
             >{#if turn.spoken}<span class="spoken" title={m.chat_spoken()}><Icon name="microphone" size={11} /></span>{/if}{turn.text}</button>
           {:else if turn.kind === "assistant"}
             <div class="botwrap">
-              <div class="turn bot"><Markdown text={turn.text} /></div>
+              <div class="turn bot">
+                <div class="botacts">
+                  {#if handsfree.tts?.installed}
+                    <button
+                      class="copy"
+                      class:done={reading === i}
+                      onclick={() => readAloud(i, turn.text)}
+                      title={reading === i ? m.chat_stop_reading() : m.chat_read_aloud()}
+                      aria-label={reading === i ? m.chat_stop_reading() : m.chat_read_aloud()}
+                    >
+                      <Icon name={reading === i ? "stop" : "speaker-high"} size={12} />
+                    </button>
+                  {/if}
+                  <button
+                    class="copy"
+                    class:done={copied === i}
+                    onclick={() => copyText(i, turn.text)}
+                    title={copied === i ? "Copied" : "Copy this reply"}
+                    aria-label={m.chat_copy_reply()}
+                  >
+                    <Icon name={copied === i ? "check" : "copy"} size={13} />
+                  </button>
+                </div>
+                <Markdown text={turn.text} />
+              </div>
               {#each tradeLinks.get(i) ?? [] as [url, slot] (url)}
                 <button class="btn sm trade" onclick={() => tradeWindow.open(url)} title={url}>
-                  <Icon name="magnifying-glass" size={12} />{m.chat_open_trade()}{slot ? ` · ${slot}` : ""}
+                  <Icon name="magnifying-glass" size={12} />{m.chat_open_trade()}{slot ? ` (${slot})` : ""}
                 </button>
               {/each}
-              <button
-                class="copy"
-                class:done={copied === i}
-                onclick={() => copyText(i, turn.text)}
-                title={copied === i ? "Copied" : "Copy this reply"}
-                aria-label={m.chat_copy_reply()}
-              >
-                <Icon name={copied === i ? "check" : "copy"} size={13} />
-              </button>
-              {#if handsfree.tts?.installed}
-                <button
-                  class="copy say"
-                  class:done={reading === i}
-                  onclick={() => readAloud(i, turn.text)}
-                  title={reading === i ? m.chat_stop_reading() : m.chat_read_aloud()}
-                  aria-label={reading === i ? m.chat_stop_reading() : m.chat_read_aloud()}
-                >
-                  <Icon name={reading === i ? "stop" : "speaker-high"} size={12} />
-                </button>
-              {/if}
             </div>
           {:else}
             <div class="tool" class:err={turn.status === "error"} class:recovered={recovered.has(turn.id)}>
@@ -544,7 +548,7 @@
       <div class="composer">
         {#if slashHits.length}
           <div class="slash scroll-hint" {@attach scrollHint}>
-            <div class="slabel">Built-in tools · {chat.toolNames.length} available</div>
+            <div class="slabel">Built-in tools ({chat.toolNames.length})</div>
             {#each slashHits as t, i}
               <button class="srow" class:sel={i === slashIndex} onclick={() => pickTool(t.name)}>
                 <span class="sname">{t.name}</span>
@@ -841,22 +845,22 @@
     gap: 6px;
     margin-left: auto;
   }
-  /* The button overlaps the text, so it only appears on hover or focus. */
-  .botwrap {
-    position: relative;
-  }
   .trade {
     margin-top: 8px;
     gap: 6px;
   }
   .bot {
+    display: flow-root;
     color: var(--fg-0);
     white-space: normal;
   }
+  .botacts {
+    float: right;
+    display: flex;
+    gap: 4px;
+    margin: 0 0 0 8px;
+  }
   .copy {
-    position: absolute;
-    top: -2px;
-    right: 0;
     display: grid;
     place-items: center;
     width: 22px;
@@ -881,9 +885,6 @@
   }
   .copy.done {
     color: var(--ok);
-  }
-  .copy.say {
-    right: 26px;
   }
   .spoken {
     display: inline-grid;
@@ -1213,8 +1214,8 @@
     background: var(--bg-2);
     font-size: var(--fs-2xs);
   }
-  .trying.warn {
-    border-left: 2px solid var(--warn);
+  .trying.warn .tlabel {
+    color: var(--warn);
   }
   .trow {
     display: flex;
@@ -1232,7 +1233,7 @@
   .tdelta {
     display: flex;
     gap: 7px;
-    font-family: var(--font-mono);
+    font-family: var(--font-num);
   }
   .tdelta .up {
     color: var(--ok);
@@ -1336,7 +1337,7 @@
     color: var(--fg-0);
   }
   .skind {
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-size: var(--fs-2xs);
     color: var(--warn);
     margin-left: 6px;

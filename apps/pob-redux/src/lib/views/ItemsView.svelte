@@ -39,6 +39,7 @@
   import ItemTooltipBox from "$lib/components/ItemTooltipBox.svelte";
   import SearchSelect from "$lib/components/SearchSelect.svelte";
   import PobTooltip from "$lib/components/PobTooltip.svelte";
+  import SocketViewer from "$lib/components/SocketViewer.svelte";
   import TraderWindow from "$lib/components/TraderWindow.svelte";
   import BuySimilarDialog from "$lib/components/BuySimilarDialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -710,6 +711,8 @@
     tip = null;
   }
 
+  let socketView = $state<{ nodeId: number; anchor: DOMRect } | null>(null);
+
   type Column = "slots" | "list";
   const COLUMNS_KEY = "pob-redux:items-columns";
   const SLOTS_WIDTH = 380;
@@ -839,8 +842,16 @@
     class="slot"
     class:jewel={s.nodeId != null}
     role="note"
-    onmouseenter={(e) => s.itemId !== 0 && slotTip(e, s.slot, s.itemId)}
-    onmouseleave={hideTip}
+    onmouseenter={(e) => {
+      if (s.nodeId != null) socketView = { nodeId: s.nodeId, anchor: e.currentTarget.getBoundingClientRect() };
+      if (s.itemId !== 0) slotTip(e, s.slot, s.itemId);
+    }}
+    onmouseleave={() => {
+      socketView = null;
+      hideTip();
+    }}
+    onfocusin={(e) => s.nodeId != null && (socketView = { nodeId: s.nodeId, anchor: e.currentTarget.getBoundingClientRect() })}
+    onfocusout={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (socketView = null)}
   >
     {#if s.active != null}
       <label class="sname act" title={s.itemId === 0 ? undefined : (s.active ? m.items_slot_on : m.items_slot_off)({ slot: slotLabel(s.label ?? s.slot) })}>
@@ -1287,7 +1298,7 @@
     <div class="modal">
       <div class="panel dialog">
         <div class="label">{editItemId != null ? m.items_edit_title() : m.items_new_title()}</div>
-        <textarea class="textarea" rows="18" bind:value={editText} placeholder={m.items_edit_placeholder()}></textarea>
+        <textarea class="textarea mono" rows="18" bind:value={editText} placeholder={m.items_edit_placeholder()}></textarea>
         {#if editError}<div class="err small">{editError}</div>{/if}
         <div class="actions">
           {#if editItemId != null}
@@ -1312,6 +1323,10 @@
 
   {#if buySimilarFor != null}
     <BuySimilarDialog target={{ itemId: buySimilarFor }} onclose={() => (buySimilarFor = null)} />
+  {/if}
+
+  {#if socketView}
+    <SocketViewer nodeId={socketView.nodeId} anchor={socketView.anchor} />
   {/if}
 
   {#if tip}
@@ -1356,7 +1371,7 @@
   }
   .wset .set1,
   .wset .set2 {
-    font-family: var(--font-mono);
+    font-family: var(--font-ui);
     font-weight: 600;
   }
   .set1 {
@@ -1370,11 +1385,9 @@
     justify-content: space-between;
     align-items: baseline;
     padding: 10px 12px 4px;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--fg-3);
+    color: var(--fg-2);
   }
   .modrow {
     display: flex;
@@ -1498,8 +1511,7 @@
     background: var(--bg-2);
   }
   .item.sel {
-    background: var(--bg-2);
-    box-shadow: inset 2px 0 0 var(--fg-0);
+    background: var(--bg-active);
   }
   .iname {
     appearance: none;
@@ -1582,10 +1594,8 @@
     border: 0;
     background: none;
     color: var(--fg-2);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     white-space: nowrap;
     flex-shrink: 0;
     cursor: var(--cursor-pointer, pointer);

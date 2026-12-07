@@ -57,6 +57,11 @@
     untrack(() => tabs.restore());
   });
 
+  $effect(() => {
+    const onBuilds = build.view === "import";
+    untrack(() => ui.setSidebarAutoCollapsed(onBuilds));
+  });
+
   onMount(() => {
     // Single-letter keys belong to the tree view.
     const onKey = (e: KeyboardEvent) => {
@@ -116,7 +121,7 @@
             <pre class="mono small selectable">{status.message}</pre>
             <div class="dim small">
               {m.boot_pob_dir()} <span class="mono">{status.pob_root || m.boot_pob_dir_missing()}</span><br />
-              {m.boot_run_sync()} <span class="mono">bun run sync</span>
+              {#if import.meta.env.DEV}{m.boot_run_sync()} <span class="mono">bun run sync</span>{:else}{m.boot_reinstall()}{/if}
             </div>
           </div>
         </div>
@@ -131,7 +136,7 @@
   <ConfirmModal />
   <CommandPalette />
   <EncyclopediaDrawer />
-  {#if ui.newBuildOpen && build.loaded}<CharacterDialog mode="new" onclose={() => (ui.newBuildOpen = false)} />{/if}
+  {#if ui.newBuildOpen && build.loaded}<CharacterDialog mode="new" folder={ui.newBuildFolder} onclose={() => ui.closeNewBuild()} />{/if}
   <Tooltip />
   {#if game.firstRun}
     <div class="pick-backdrop">

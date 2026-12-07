@@ -20,6 +20,7 @@
     grant,
     notCalc = new Set(),
     showMastery = false,
+    compareEffect = null,
     recipe = null,
     blocked = null,
     diff = null,
@@ -42,6 +43,7 @@
     grant?: { rarity?: string | null; source?: string | null; slot?: string | null };
     notCalc?: ReadonlySet<string>;
     showMastery?: boolean;
+    compareEffect?: string[] | null;
     recipe?: { word: string; name: string; url: string | null }[] | null;
     blocked?: string | null;
     diff?: NodeCompare | null;
@@ -73,14 +75,21 @@
   {#if grant}
     <div class="tip-stat">
       <span class="dim">{m.tree_granted_by()}</span>
-      <span class="rarity" data-rarity={grant.rarity ?? ""}>{grant.source ?? m.tree_granted_unknown()}</span>{#if grant.slot}<span class="dim"> ({grant.slot})</span>{/if}
+      <span class="rarity" data-rarity={grant.rarity ?? ""}>{grant.source ?? m.tree_granted_unknown()}</span>{#if grant.slot}<span class="dim">{` (${grant.slot})`}</span>{/if}
     </div>
   {/if}
   {#each override?.stats?.length ? override.stats : node.stats as s}
     {@const nc = notCalc.size > 0 && s.split("\n").some((l) => notCalc.has(l))}
     <div class="tip-stat" class:nc>{@render line(s)}{#if nc}<span class="ncnote">{` ${m.not_calculated()}`}</span>{/if}</div>
   {/each}
-  {#if node.masteryEffects && showMastery}
+  {#if compareEffect}
+    <div class="tip-cmp">
+      <div class="dim">{m.tree_compare_effect()}</div>
+      {#each compareEffect as s}
+        <div class="tip-stat">{@render line(s)}</div>
+      {/each}
+    </div>
+  {:else if node.masteryEffects && showMastery}
     {#each node.masteryEffects as e (e.effect)}
       <div class="tip-stat dim">{#each e.stats as s, i (i)}{#if i > 0}{" / "}{/if}{@render line(s)}{/each}</div>
     {/each}
@@ -188,6 +197,15 @@
   .tip-stat.nc {
     color: var(--bad);
   }
+  .tip-cmp {
+    margin-top: 6px;
+  }
+  .tip-cmp .dim {
+    font-size: var(--fs-xs);
+  }
+  .tip-cmp .tip-stat {
+    color: var(--ok);
+  }
   .ncnote {
     color: var(--fg-3);
   }
@@ -237,7 +255,7 @@
     margin-top: 8px;
     padding-top: 6px;
     border-top: 1px solid var(--line-0);
-    font-family: var(--font-mono);
+    font-family: var(--font-num);
     font-size: var(--fs-xs);
     line-height: 1.45;
   }

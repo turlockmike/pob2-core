@@ -117,7 +117,7 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
     let ticks = AtomicUsize::new(0);
     let power = pob_engine::pool::power_scan_with(&handle, &pool, Some("Life"), Some(3.0), &|_, _| {
         ticks.fetch_add(1, Ordering::Relaxed);
-    })
+    }, &|_| {})
     .expect("node power scan succeeded");
     assert!(ticks.load(Ordering::Relaxed) >= 2);
     assert_eq!(power["stat"], "Life");

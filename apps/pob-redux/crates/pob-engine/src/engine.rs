@@ -113,7 +113,7 @@ fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
     res.as_ref().map_err(|e| Error::Other(e.clone()))
 }
 
-use crate::poe2_features::{CompareEntry, GearOptJob, SharedItemEntry, UniqueRankEntry};
+use crate::poe2_features::{CompareEntry, GearOptJob, SharedItemEntry, SkillOptJob, UniqueRankEntry};
 
 /// Named loadout bundling one tree spec, skill set, item set, and config set.
 #[derive(Debug, Clone)]
@@ -153,6 +153,9 @@ pub struct Engine {
     unsaved: bool,
     undo_stack: Vec<String>,
     redo_stack: Vec<String>,
+    checkpoints: Vec<(String, String)>,
+    linked_character_name: Option<String>,
+    linked_character_realm: Option<String>,
     last_summary: Option<Value>,
     last_power: Option<Value>,
     calc_mode: String,
@@ -166,6 +169,7 @@ pub struct Engine {
     pub(crate) compare_entries: Vec<CompareEntry>,
     pub(crate) compare_active: usize,
     pub(crate) gear_opt_job: Option<GearOptJob>,
+    pub(crate) skill_opt_job: Option<SkillOptJob>,
     pub(crate) party_boxes: BTreeMap<String, String>,
     pub(crate) party_export_buffs: bool,
     pub(crate) trade_weights: Value,
@@ -225,6 +229,9 @@ impl Engine {
             unsaved: false,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            checkpoints: Vec::new(),
+            linked_character_name: None,
+            linked_character_realm: None,
             last_summary: None,
             last_power: None,
             calc_mode: "EFFECTIVE".into(),
@@ -264,6 +271,7 @@ impl Engine {
             compare_entries: Vec::new(),
             compare_active: 0,
             gear_opt_job: None,
+            skill_opt_job: None,
             party_boxes: BTreeMap::new(),
             party_export_buffs: false,
             trade_weights: json!([]),
@@ -344,12 +352,42 @@ impl Engine {
             "import_character" => {
                 let data = req_str(params, "data")?;
                 let name = params.get("name").and_then(Value::as_str);
-                self.load_raw_build(data, Some(SourceFormat::GggJson), name, None, true)
+                let char_name = name
+                    .map(str::to_string)
+                    .or_else(|| {
+                        serde_json::from_str::<Value>(data)
+                            .ok()
+                            .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
+                    });
+                let realm = params.get("realm").and_then(Value::as_str).map(str::to_string);
+                let res = self.load_raw_build(data, Some(SourceFormat::GggJson), name, None, true)?;
+                self.linked_character_name = char_name;
+                self.linked_character_realm = realm.or_else(|| Some("pc".into()));
+                Ok(res)
             }
             "import_character_into" => {
                 let data = req_str(params, "data")?;
-                self.load_raw_build(data, Some(SourceFormat::GggJson), None, None, true)
+                let char_name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| {
+                        serde_json::from_str::<Value>(data)
+                            .ok()
+                            .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
+                    });
+                let realm = params.get("realm").and_then(Value::as_str).map(str::to_string);
+                let res = self.load_raw_build(data, Some(SourceFormat::GggJson), None, None, true)?;
+                if char_name.is_some() {
+                    self.linked_character_name = char_name;
+                }
+                if realm.is_some() {
+                    self.linked_character_realm = realm;
+                }
+                Ok(res)
             }
+            "linked_character" => Ok(self.m_linked_character(params)),
+            "community_facets" => Ok(self.m_community_facets()),
             "import_game_build" => self.m_import_game_build(params),
             "export_game_build" => self.m_export_game_build(params),
             "merge_build" => {
@@ -403,6 +441,7 @@ impl Engine {
             }
             "get_build" => self.m_get_build(),
             "build_summary" => self.m_build_summary(),
+            "build_warnings" => self.m_build_warnings(),
             "sanity_check" => self.m_sanity_check(),
 
             // -- Stats, Sidebar & Breakdowns ----------------------------------
@@ -422,6 +461,7 @@ impl Engine {
             }
             "calc_skill" => self.m_calc_skill(params),
             "calc_sections" => self.m_calc_sections(params),
+            "calc_report" => self.m_calc_report(params),
             "calc_effects" => self.m_calc_effects(params),
             "calc_cell_breakdown" => self.m_calc_cell_breakdown(params),
             "config_visibility" => self.m_config_visibility(),
@@ -457,6 +497,7 @@ impl Engine {
             "node_compare" => self.m_node_compare(params),
             "search_tree" => self.m_search_tree(params),
             "alloc_node" => self.m_alloc_node(params),
+            "alloc_cost" => self.m_alloc_cost(params),
             "dealloc_node" => self.m_dealloc_node(params),
             "tree_click" => self.m_tree_click(params),
             "alloc_trace" => self.m_alloc_trace(params),
@@ -551,6 +592,8 @@ impl Engine {
                 Ok(self.m_list_slots())
             }
             "item_raw" => self.m_item_raw(params),
+            "item_detail" => self.m_item_detail(params),
+            "preview_item" => self.m_preview_item(params),
             "item_tooltip" => self.m_item_tooltip(params),
             "item_prepare_preview" => self.m_item_prepare_preview(params),
             "item_preview" => self.m_item_preview(params),
@@ -680,7 +723,14 @@ impl Engine {
             "compare_copy_tree" => self.m_compare_copy_tree(),
             "gear_opt_start" => self.m_gear_opt_start(params),
             "gear_opt_step" => Ok(self.m_gear_opt_step()),
+            "gear_opt_cancel" => Ok(self.m_gear_opt_cancel()),
             "gear_opt_result" => Ok(self.m_gear_opt_result()),
+            "skill_opt_start" => self.m_skill_opt_start(params),
+            "skill_opt_step" => Ok(self.m_skill_opt_step()),
+            "skill_opt_cancel" => Ok(self.m_skill_opt_cancel()),
+            "skill_opt_result" => Ok(self.m_skill_opt_result()),
+            "optimise_skills" => self.m_optimise_skills(params),
+            "apply_skill_swaps" => self.m_apply_skill_swaps(params),
             "minion_library" => Ok(self.m_minion_library(params)),
             "set_minion_library" => self.m_set_minion_library(params),
             "buy_similar_info" => Ok(self.m_buy_similar_info(params)),
@@ -717,7 +767,11 @@ impl Engine {
             "trade_results_start" | "trade_results_reply" => Ok(json!({ "done": true, "results": [], "unpriced": false })),
             "trade_results" => Ok(json!({ "results": [], "unpriced": false })),
             "trade_result_query" => Ok(json!({ "query": self.last_trade_query })),
-            "list_checkpoints" => Ok(json!({ "checkpoints": [] })),
+            "checkpoint" => self.m_checkpoint(params),
+            "rollback" => self.m_rollback(params),
+            "list_checkpoints" => Ok(json!({
+                "checkpoints": self.checkpoints.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>()
+            })),
             // PoE1-only tree mechanics (clean PoE2 responses, never crash)
             "select_mastery" => self.m_get_tree_state(),
             "timeless_info" => Ok(json!({
@@ -857,7 +911,7 @@ impl Engine {
         Ok(s)
     }
 
-    fn active_tree(&self) -> Option<&pob2_data::model::Tree> {
+    pub(crate) fn active_tree(&self) -> Option<&pob2_data::model::Tree> {
         self.pack
             .tree(&self.doc.tree_version)
             .or_else(|| self.pack.latest_tree())
@@ -980,6 +1034,7 @@ impl Engine {
             "unsaved": self.unsaved,
             "title": title,
             "targetVersion": self.doc.character.target_version.clone().unwrap_or_else(|| "0_1".into()),
+            "characterLinked": self.linked_character_name.is_some(),
             "points": {
                 "used": pts.spent,
                 "max": pts.max_pts,
@@ -1353,6 +1408,359 @@ impl Engine {
         let stat = row.and_then(|r| r["stat"].as_str()).unwrap_or("Life");
         let actor = row.and_then(|r| r["actor"].as_str()).unwrap_or("player");
         self.m_stat_breakdown(&json!({ "stat": stat, "actor": actor }))
+    }
+
+    fn m_build_warnings(&mut self) -> Result<Value> {
+        let sidebar = self.m_get_sidebar()?;
+        let mut warnings: Vec<String> = sidebar
+            .get("warnings")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let main_idx = self.doc.selection.main_socket_group.saturating_sub(1) as usize;
+        let main_disabled = match self.doc.groups().get(main_idx) {
+            Some(g) if !g.enabled => Some("Main socket group is disabled".to_string()),
+            Some(g) if g.gems.iter().all(|x| !x.enabled) => Some("All gems in main socket group are disabled".to_string()),
+            _ => None,
+        };
+        if let Some(ref reason) = main_disabled {
+            if !warnings.iter().any(|w| w == reason) {
+                warnings.push(reason.clone());
+            }
+        }
+        Ok(json!({
+            "warnings": warnings,
+            "mainSkillDisabled": main_disabled,
+        }))
+    }
+
+    fn m_calc_report(&mut self, params: &Value) -> Result<Value> {
+        let actor = params.get("actor").and_then(Value::as_str).unwrap_or("player");
+        let sec_q = params
+            .get("section")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let row_q = params
+            .get("row")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+
+        let summary = self.ensure_summary()?;
+        let src = if actor == "minion" {
+            summary.get("minion").and_then(Value::as_object)
+        } else {
+            summary.get("player").and_then(Value::as_object)
+        };
+
+        if sec_q.is_none() {
+            let mut list = Vec::new();
+            for &(id, title, _, _, keys) in CALC_LAYOUT {
+                let count = src
+                    .map(|m| keys.iter().filter(|(k, _, _)| m.get(*k).and_then(Value::as_f64).is_some()).count())
+                    .unwrap_or(0);
+                if count > 0 {
+                    list.push(json!({ "id": id, "label": title, "rows": count }));
+                }
+            }
+            return Ok(json!({ "actor": actor, "sections": list }));
+        }
+
+        let needle = sec_q.unwrap();
+        let mut matched = Vec::new();
+        for &(id, title, _, _, keys) in CALC_LAYOUT {
+            let matches_sec = id.to_ascii_lowercase().contains(&needle)
+                || title.to_ascii_lowercase().contains(&needle);
+            if !matches_sec {
+                continue;
+            }
+            let mut rows = Vec::new();
+            if let Some(m) = src {
+                for &(key, label, _) in keys {
+                    if let Some(v) = m.get(key).and_then(Value::as_f64) {
+                        let mut row_obj = json!({
+                            "stat": key,
+                            "label": label,
+                            "value": format!("{v:.2}"),
+                        });
+                        if let Some(ref rq) = row_q {
+                            if label.to_ascii_lowercase().contains(rq) || key.to_ascii_lowercase().contains(rq) {
+                                if let Ok(bd) = self.m_stat_breakdown(&json!({ "stat": key, "actor": actor })) {
+                                    row_obj["breakdown"] = bd["sections"].clone();
+                                }
+                            }
+                        }
+                        rows.push(row_obj);
+                    }
+                }
+            }
+            matched.push(json!({
+                "id": id,
+                "label": title,
+                "rows": rows,
+            }));
+        }
+        Ok(json!({ "actor": actor, "sections": matched }))
+    }
+
+    fn m_alloc_cost(&mut self, params: &Value) -> Result<Value> {
+        let mut main = 0usize;
+        let mut ascendancy = 0usize;
+        let mut blocked: Option<String> = None;
+
+        if let Some(ids) = params.get("ids").and_then(Value::as_array) {
+            let tree = self.active_tree();
+            for v in ids {
+                let Some(nid) = v.as_u64().map(|x| x as u32) else {
+                    continue;
+                };
+                if self.doc.passives.nodes.contains_key(&nid) {
+                    continue;
+                }
+                if let Some(node) = tree.and_then(|t| t.node(nid)) {
+                    if matches!(node.kind, NodeKind::ClassStart | NodeKind::AscendancyStart)
+                        || node.has(node_flags::FREE_ALLOCATE)
+                    {
+                        continue;
+                    }
+                    if node.ascendancy.is_some() {
+                        ascendancy += 1;
+                    } else {
+                        main += 1;
+                    }
+                } else {
+                    main += 1;
+                }
+            }
+        } else if let Some(id) = params.get("id").and_then(Value::as_u64).map(|x| x as u32) {
+            if !self.doc.passives.nodes.contains_key(&id) {
+                match self.m_node_hover(&json!({ "id": id })) {
+                    Ok(hover) => {
+                        if let Some(b) = hover.get("blocked").and_then(Value::as_str) {
+                            blocked = Some(b.to_string());
+                        }
+                        let tree = self.active_tree();
+                        if let Some(path) = hover.get("path").and_then(Value::as_array) {
+                            for p in path {
+                                let Some(nid) = p.as_u64().map(|x| x as u32) else {
+                                    continue;
+                                };
+                                if self.doc.passives.nodes.contains_key(&nid) {
+                                    continue;
+                                }
+                                if let Some(node) = tree.and_then(|t| t.node(nid)) {
+                                    if matches!(node.kind, NodeKind::ClassStart | NodeKind::AscendancyStart)
+                                        || node.has(node_flags::FREE_ALLOCATE)
+                                    {
+                                        continue;
+                                    }
+                                    if node.ascendancy.is_some() {
+                                        ascendancy += 1;
+                                    } else {
+                                        main += 1;
+                                    }
+                                } else {
+                                    main += 1;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        blocked = Some(e.to_string());
+                    }
+                }
+            }
+        }
+
+        Ok(json!({
+            "main": main,
+            "ascendancy": ascendancy,
+            "blocked": blocked,
+        }))
+    }
+
+    fn m_item_detail(&self, params: &Value) -> Result<Value> {
+        let slot = req_str(params, "slot")?;
+        let item_id = if let Some(rest) = slot.strip_prefix("Jewel ") {
+            rest.trim()
+                .parse::<u32>()
+                .ok()
+                .and_then(|nid| self.doc.passives.jewel_sockets.get(&nid).copied())
+                .unwrap_or(0)
+        } else {
+            self.doc
+                .active_item_set()
+                .and_then(|s| s.slot(slot))
+                .unwrap_or(0)
+        };
+        if item_id == 0 {
+            return Ok(json!({ "slot": slot, "empty": true }));
+        }
+        let Some(item) = self.doc.items.get(&item_id) else {
+            return Ok(json!({ "slot": slot, "empty": true }));
+        };
+        let raw = item.raw.clone().unwrap_or_else(|| pob2_model::itemtext::build(item));
+        let item_type = self
+            .pack
+            .base(&item.base_name)
+            .map(|b| self.pack.str(b.item_type).to_string());
+        let implicits: Vec<&str> = item
+            .mods
+            .iter()
+            .filter(|m| m.section == pob2_model::ModSection::Implicit)
+            .map(|m| m.text.as_str())
+            .collect();
+        let explicits: Vec<&str> = item
+            .mods
+            .iter()
+            .filter(|m| m.section != pob2_model::ModSection::Implicit)
+            .map(|m| m.text.as_str())
+            .collect();
+        let runes: Vec<&str> = item.runes.iter().map(|r| r.name.as_str()).collect();
+        Ok(json!({
+            "slot": slot,
+            "itemId": item.id,
+            "name": item.display_name(),
+            "title": item.title,
+            "baseName": item.base_name,
+            "type": item_type,
+            "rarity": item.rarity.as_str(),
+            "itemLevel": item.item_level,
+            "quality": item.quality,
+            "corrupted": item.flags.corrupted,
+            "implicits": implicits,
+            "explicits": explicits,
+            "runes": runes,
+            "raw": raw,
+        }))
+    }
+
+    fn m_preview_item(&mut self, params: &Value) -> Result<Value> {
+        let raw = if let Some(text) = params.get("text").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            pob2_model::clipboard::to_pob(text)
+        } else if let Some(name) = params.get("name").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            let u = self
+                .pack
+                .items()
+                .uniques
+                .iter()
+                .find(|u| self.pack.str(u.name).eq_ignore_ascii_case(name))
+                .ok_or_else(|| Error::Other(format!("unique item '{name}' not found")))?;
+            format_unique_text(u, &self.pack)
+        } else {
+            return Err(Error::Other("preview_item requires 'text' or 'name'".into()));
+        };
+
+        let parsed = pob2_model::itemtext::parse(0, &raw);
+        let slot = params
+            .get("slot")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| detect_poe2_slot(&raw, &self.pack))
+            .unwrap_or_else(|| "Weapon 1".into());
+        let replaces = self
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(&slot))
+            .and_then(|iid| self.doc.items.get(&iid))
+            .map(|i| i.display_name());
+
+        let res = self
+            .core
+            .call(
+                "whatif",
+                json!({
+                    "build": self.build_id,
+                    "edits": [{ "kind": "replace_item", "slot": slot, "item": raw }],
+                    "stats": [
+                        "FullDPS", "CombinedDPS", "AllDPS", "TotalEHP", "Life",
+                        "EnergyShield", "Armour", "Evasion", "Spirit",
+                        "FireResist", "ColdResist", "LightningResist", "ChaosResist"
+                    ],
+                    "fulldps": true,
+                    "scorecard": true,
+                }),
+            )
+            .map_err(|e| Error::Other(format!("preview_item whatif failed: {e:?}")))?;
+
+        Ok(json!({
+            "slot": slot,
+            "item": parsed.display_name(),
+            "baseName": parsed.base_name,
+            "rarity": parsed.rarity.as_str(),
+            "replaces": replaces,
+            "delta": res.get("delta").cloned().unwrap_or_else(|| json!({})),
+            "pct": res.get("pct").cloned().unwrap_or_else(|| json!({})),
+            "scorecard": res.get("scorecard").cloned().unwrap_or(Value::Null),
+            "redFlags": res.get("red_flags").cloned().unwrap_or_else(|| json!([])),
+            "unparsed": [],
+        }))
+    }
+
+    fn m_checkpoint(&mut self, params: &Value) -> Result<Value> {
+        let label = params
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("checkpoint-{}", self.checkpoints.len() + 1));
+        let xml = self.export_current_xml()?;
+        if let Some(existing) = self.checkpoints.iter_mut().find(|(l, _)| l == &label) {
+            existing.1 = xml;
+        } else {
+            self.checkpoints.push((label.clone(), xml));
+            if self.checkpoints.len() > 32 {
+                self.checkpoints.remove(0);
+            }
+        }
+        let labels: Vec<String> = self.checkpoints.iter().map(|(l, _)| l.clone()).collect();
+        Ok(json!({ "label": label, "checkpoints": labels }))
+    }
+
+    fn m_rollback(&mut self, params: &Value) -> Result<Value> {
+        let req_label = params
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let entry = match req_label {
+            Some(lbl) => self.checkpoints.iter().rev().find(|(l, _)| l == lbl).cloned(),
+            None => self.checkpoints.last().cloned(),
+        };
+        let Some((restored, xml)) = entry else {
+            return Err(Error::Other("no matching checkpoint to restore".into()));
+        };
+        self.push_undo()?;
+        self.doc = pob2_model::import(&xml, Some(&self.pack), &ImportOptions::default())
+            .map_err(|e| Error::Other(format!("rollback import failed: {e}")))?;
+        self.sync_doc_to_core()?;
+        let labels: Vec<String> = self.checkpoints.iter().map(|(l, _)| l.clone()).collect();
+        Ok(json!({ "restored": restored, "checkpoints": labels }))
+    }
+
+    fn m_linked_character(&self, params: &Value) -> Value {
+        let Some(ref linked_name) = self.linked_character_name else {
+            return json!({ "linked": false, "realm": Value::Null, "name": Value::Null });
+        };
+        let realm = self.linked_character_realm.as_deref().unwrap_or("pc");
+        if let Some(names) = params.get("names").and_then(Value::as_array) {
+            let matched = names
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|n| n.eq_ignore_ascii_case(linked_name))
+                .map(str::to_string);
+            return json!({ "linked": true, "realm": realm, "name": matched });
+        }
+        json!({ "linked": true, "realm": realm, "name": linked_name })
     }
 
     fn m_calc_skill(&mut self, params: &Value) -> Result<Value> {
@@ -1932,7 +2340,7 @@ impl Engine {
         };
         let mut nodes: Vec<u32> = sp.nodes.keys().copied().collect();
         nodes.sort_unstable();
-        json!({ "index": idx, "allocatedNodes": nodes })
+        json!({ "index": idx, "allocatedNodes": nodes, "masteries": [] })
     }
 
     fn m_select_spec(&mut self, params: &Value) -> Result<Value> {
@@ -2716,7 +3124,7 @@ impl Engine {
         }
     }
 
-    fn m_get_skills(&self) -> Result<Value> {
+    pub(crate) fn m_get_skills(&self) -> Result<Value> {
         let mut socket_groups = Vec::new();
         for (gi, g) in self.doc.groups().iter().enumerate() {
             let group_index = (gi + 1) as u32;
@@ -5897,15 +6305,15 @@ const SUPPORTED_METHODS: &[&str] = &[
     "ping", "mem", "gc", "idle_step", "take_clipboard", "set_paste", "version", "refresh",
     "tree_json", "tree_keywords",
     "new_build", "load_build_xml", "load_build_code", "load_build_file", "import_character",
-    "import_character_into", "import_game_build", "export_game_build", "merge_build",
+    "import_character_into", "linked_character", "community_facets", "import_game_build", "export_game_build", "merge_build",
     "code_game", "save_build_xml", "save_build_code", "save_build_file", "set_build_name",
-    "get_build", "build_summary", "sanity_check",
+    "get_build", "build_summary", "build_warnings", "sanity_check",
     "get_stats", "list_stat_keys", "get_sidebar", "stat_breakdown", "sidebar_breakdown",
-    "calc_mode", "calc_skill", "calc_sections", "calc_effects", "calc_cell_breakdown", "config_visibility",
+    "calc_mode", "calc_skill", "calc_sections", "calc_report", "calc_effects", "calc_cell_breakdown", "config_visibility",
     "set_level", "set_level_auto", "list_classes", "select_class", "get_tree_state", "spec_alloc",
     "list_specs", "select_spec", "rename_spec", "create_spec", "copy_spec", "delete_spec", "convert_tree",
     "jewel_radii", "socket_nodes", "node_info", "node_hover", "node_path", "node_compare", "search_tree",
-    "alloc_node", "dealloc_node", "tree_click", "alloc_trace", "switch_attribute", "set_attribute_choice",
+    "alloc_node", "alloc_cost", "dealloc_node", "tree_click", "alloc_trace", "switch_attribute", "set_attribute_choice",
     "select_mastery", "tree_undo", "tree_redo", "reset_tree", "export_tree_url", "import_tree_url",
     "power_stats", "power_stat_values", "tree_power", "tree_power_start", "tree_power_step", "tree_power_result",
     "get_skills", "set_main_skill", "set_main_skill_options", "set_socket_group", "set_gem",
@@ -5915,7 +6323,7 @@ const SUPPORTED_METHODS: &[&str] = &[
     "optimise_sockets", "set_imbued_support",
     "select_skill_set", "create_skill_set", "copy_skill_set", "rename_skill_set", "delete_skill_set",
     "list_slots", "get_items", "list_item_sets", "select_item_set", "create_item_set", "copy_item_set",
-    "rename_item_set", "delete_item_set", "set_weapon_set", "item_raw", "item_tooltip",
+    "rename_item_set", "delete_item_set", "set_weapon_set", "item_raw", "item_detail", "preview_item", "item_tooltip",
     "item_prepare_preview", "item_preview", "item_edit", "equip_item", "unequip_item", "equip_item_raw",
     "delete_item", "set_slot_active", "stat_differences", "item_db_list", "item_db_rank", "item_db_raw",
     "item_db_equip", "craft_bases", "craft_item", "item_runes", "set_item_rune", "set_item_props",
@@ -5934,13 +6342,14 @@ const SUPPORTED_METHODS: &[&str] = &[
     "compare_list", "compare_add", "compare_select", "compare_remove", "compare_clear", "compare_summary",
     "compare_loadouts", "compare_set_loadout", "compare_items", "compare_item_text", "compare_copy_item",
     "compare_skills", "compare_config", "compare_tree", "compare_copy_tree",
-    "gear_opt_start", "gear_opt_step", "gear_opt_result",
+    "gear_opt_start", "gear_opt_step", "gear_opt_cancel", "gear_opt_result",
+    "skill_opt_start", "skill_opt_step", "skill_opt_cancel", "skill_opt_result", "optimise_skills", "apply_skill_swaps",
     "minion_library", "set_minion_library",
     "buy_similar_info", "buy_similar_url", "weighted_trade_link",
     "trade_rows", "trade_mods", "trade_rates", "trade_options", "trade_weights_get", "trade_weights_set",
     "trade_status_options", "trade_leagues", "trade_search_start", "trade_search_step", "trade_search_result",
     "trade_results_start", "trade_results_reply", "trade_results", "trade_result_query",
-    "list_checkpoints", "timeless_info", "timeless_search_start", "timeless_search_step",
+    "checkpoint", "rollback", "list_checkpoints", "timeless_info", "timeless_search_start", "timeless_search_step",
     "timeless_search_result", "timeless_trade_url", "node_tattoos", "set_node_tattoo",
     "suggest_unique_jewels", "suggest_cluster_jewels", "apply_cluster_jewel",
     "pob2_realism", "pob2_combo", "pob2_optimize", "pob2_apply_edits", "pob2_encyclopedia",

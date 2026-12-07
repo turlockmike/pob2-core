@@ -20,6 +20,7 @@
   import { slotLabel, statLabel } from "$lib/pob-labels";
   import PobText from "$lib/components/PobText.svelte";
   import BuySimilarDialog from "$lib/components/BuySimilarDialog.svelte";
+  import SocketViewer from "$lib/components/SocketViewer.svelte";
   import { m } from "$lib/paraglide/messages";
 
   type Pane = "summary" | "tree" | "items" | "skills" | "config";
@@ -47,6 +48,7 @@
   let summary = $state<CompareSummary | null>(null);
   let loadouts = $state<{ mine: CompareLoadout; theirs: CompareLoadout } | null>(null);
   let items = $state<CompareItemRow[]>([]);
+  let socketView = $state<{ nodeId: number; anchor: DOMRect } | null>(null);
   let skills = $state<CompareSkillRow[]>([]);
   let config = $state<CompareConfigRow[]>([]);
   let tree = $state<CompareTree | null>(null);
@@ -220,7 +222,7 @@
       {#if entries.length}
         <select class="select sm cmp" value={active} onchange={(e) => pick(Number((e.target as HTMLSelectElement).value))} disabled={busy}>
           {#each entries as e (e.index)}
-            <option value={e.index}>{e.label}{e.className ? ` · ${e.ascendClassName ?? e.className} ${e.level}` : ""}</option>
+            <option value={e.index}>{e.label}{e.className ? ` (${e.ascendClassName ?? e.className} ${e.level})` : ""}</option>
           {/each}
         </select>
         <button class="btn sm ghost" onclick={() => drop(active)} disabled={busy} title={m.compare_remove_title()}>{m.compare_remove()}</button>
@@ -280,7 +282,7 @@
         <span class="olabel">{m.compare_their_loadout()}</span>
         <select class="select sm" value={loadouts.theirs.specs.find((s) => s.active)?.index ?? 1} onchange={(e) => setLoadout({ spec: Number((e.target as HTMLSelectElement).value) })} disabled={busy}>
           {#each loadouts.theirs.specs as s (s.index)}
-            <option value={s.index}>{stripPobText(s.title)} · {s.nodes}</option>
+            <option value={s.index}>{stripPobText(s.title)} ({s.nodes})</option>
           {/each}
         </select>
         <select class="select sm" value={loadouts.theirs.itemSets.find((s) => s.active)?.id ?? 0} onchange={(e) => setLoadout({ itemSet: Number((e.target as HTMLSelectElement).value) })} disabled={busy}>
@@ -368,7 +370,15 @@
         </div>
         <div class="scroll scroll-hint" {@attach scrollHint} {@attach keepScroll("compare:items")}>
           {#each items as r (r.slot)}
-            <div class="srow">
+            <div
+              class="srow"
+              role="group"
+              aria-label={slotLabel(r.label ?? r.slot)}
+              onmouseenter={(e) => r.nodeId != null && (socketView = { nodeId: r.nodeId, anchor: e.currentTarget.getBoundingClientRect() })}
+              onmouseleave={() => (socketView = null)}
+              onfocusin={(e) => r.nodeId != null && (socketView = { nodeId: r.nodeId, anchor: e.currentTarget.getBoundingClientRect() })}
+              onfocusout={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (socketView = null)}
+            >
               <span class="tlabel">{slotLabel(r.label ?? r.slot)}</span>
               <span class="tside" style:color={rarityColor[r.mine?.rarity ?? ""] ?? "var(--fg-2)"}>{r.mine?.name ?? "—"}</span>
               <span class="tside" style:color={rarityColor[r.theirs?.rarity ?? ""] ?? "var(--fg-2)"}>{r.theirs?.name ?? "—"}</span>
@@ -431,6 +441,9 @@
         </div>
       {/if}
     </div>
+  {/if}
+  {#if socketView && pane === "items"}
+    <SocketViewer nodeId={socketView.nodeId} anchor={socketView.anchor} />
   {/if}
   {#if buySimilarSlot}
     <BuySimilarDialog target={{ slot: buySimilarSlot, side: "theirs" }} onclose={() => (buySimilarSlot = null)} />
@@ -561,11 +574,10 @@
     padding: 3px 6px;
   }
   .thead {
-    font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: var(--fs-sm);
     color: var(--fg-2);
     border-bottom: 1px solid var(--line-0);
+    font-weight: 600;
   }
   .srow:hover {
     background: var(--bg-hover);

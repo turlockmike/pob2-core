@@ -17,6 +17,7 @@ mod mobalytics;
 mod maxroll;
 mod character;
 mod ggg;
+mod community;
 mod links;
 mod link_handler;
 mod diagnostics;
@@ -134,6 +135,7 @@ async fn export_diagnostics(app: tauri::AppHandle, state: State<'_, AppState>, p
     let mut secrets = ai::stored_keys(&app);
     secrets.extend(mcp::saved_token(&app));
     secrets.extend(ggg::secrets(&app));
+    secrets.extend(community::secrets(&app));
     tauri::async_runtime::spawn_blocking(move || diagnostics::write_report(&app, &path, &facts, &secrets))
         .await
         .map_err(|e| e.to_string())?
@@ -254,6 +256,7 @@ async fn power_scan_parallel(
     stat: Option<String>,
     max_depth: Option<f64>,
     on_progress: tauri::ipc::Channel<u32>,
+    on_partial: tauri::ipc::Channel<Value>,
 ) -> Result<CallResult, String> {
     let engine = state.engine();
     let pool = state.pool();
@@ -262,7 +265,10 @@ async fn power_scan_parallel(
         let progress = |done: usize, total: usize| {
             let _ = on_progress.send((done * 100 / total.max(1)) as u32);
         };
-        let result = match pob_engine::pool::power_scan_with(&engine, &pool, stat.as_deref(), max_depth, &progress) {
+        let partial = |v: &Value| {
+            let _ = on_partial.send(v.clone());
+        };
+        let result = match pob_engine::pool::power_scan_with(&engine, &pool, stat.as_deref(), max_depth, &progress, &partial) {
             Ok(v) => v,
             Err(e) => {
                 log::warn!("parallel power scan failed ({e}); falling back to PowerBuilder");
@@ -438,37 +444,46 @@ fn set_builds_dir(app: tauri::AppHandle, state: State<'_, AppState>, dir: Option
 }
 
 #[tauri::command]
-fn read_tree_json(state: State<'_, AppState>, version: String) -> Result<String, String> {
+async fn read_tree_json(state: State<'_, AppState>, version: String) -> Result<String, String> {
     if !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err("invalid tree version".into());
     }
     let path = state.pob_root().join("TreeData").join(&version).join("tree.json");
-    if path.is_file() {
-        return std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
-    }
-    // Standalone pob2-core pack mode: synthesize tree.json directly from the embedded pack.
-    let res = state
-        .engine()
-        .call("tree_json", serde_json::json!({ "version": version }))
-        .map_err(|e| e.to_string())?;
-    serde_json::to_string(&res.result).map_err(|e| e.to_string())
+    let engine = state.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        if path.is_file() {
+            return std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+        }
+        // Standalone pob2-core pack mode: synthesize tree.json directly from the embedded pack.
+        let res = engine
+            .call("tree_json", serde_json::json!({ "version": version }))
+            .map_err(|e| e.to_string())?;
+        serde_json::to_string(&res.result).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn read_tree_keywords(state: State<'_, AppState>, version: String) -> Result<Option<String>, String> {
+async fn read_tree_keywords(state: State<'_, AppState>, version: String) -> Result<Option<String>, String> {
     if !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err("invalid tree version".into());
     }
     let path = state.pob_root().join("TreeData").join(&version).join("keywords.json");
-    if path.is_file() {
-        return std::fs::read_to_string(&path)
-            .map(Some)
-            .map_err(|e| format!("{}: {e}", path.display()));
-    }
-    match state.engine().call("tree_keywords", serde_json::json!({ "version": version })) {
-        Ok(res) => Ok(Some(serde_json::to_string(&res.result).map_err(|e| e.to_string())?)),
-        Err(_) => Ok(None),
-    }
+    let engine = state.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        if path.is_file() {
+            return std::fs::read_to_string(&path)
+                .map(Some)
+                .map_err(|e| format!("{}: {e}", path.display()));
+        }
+        match engine.call("tree_keywords", serde_json::json!({ "version": version })) {
+            Ok(res) => Ok(Some(serde_json::to_string(&res.result).map_err(|e| e.to_string())?)),
+            Err(_) => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
@@ -480,6 +495,14 @@ pub(crate) struct BuildEntry {
     pub(crate) ascend_class_name: Option<String>,
     pub(crate) level: Option<u32>,
     pub(crate) modified: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) life: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) energy_shield: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ehp: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) dps: Option<f64>,
 }
 
 #[tauri::command]
@@ -507,7 +530,7 @@ pub(crate) fn scan_builds(root: &Path) -> Result<Vec<BuildEntry>, String> {
             .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
-        let head = read_head(path, 8192);
+        let head = read_head(path, 16384);
         // Attributes of the <Build> element only; gems further down also carry level="".
         let tag: &str = head
             .find("<Build ")
@@ -522,6 +545,12 @@ pub(crate) fn scan_builds(root: &Path) -> Result<Vec<BuildEntry>, String> {
             let j = tag[i..].find('"')? + i;
             Some(tag[i..j].to_string())
         };
+        let stat = |name: &str| -> Option<f64> {
+            let key = format!("<PlayerStat stat=\"{name}\" value=\"");
+            let i = head.find(&key)? + key.len();
+            let j = head[i..].find('"')? + i;
+            head[i..j].parse().ok().filter(|v: &f64| v.is_finite())
+        };
         let folder = path
             .parent()
             .and_then(|p| p.strip_prefix(root).ok())
@@ -535,6 +564,10 @@ pub(crate) fn scan_builds(root: &Path) -> Result<Vec<BuildEntry>, String> {
             ascend_class_name: attr("ascendClassName").filter(|s| s != "None"),
             level: attr("level").and_then(|l| l.parse().ok()),
             modified,
+            life: stat("Life"),
+            energy_shield: stat("EnergyShield"),
+            ehp: stat("TotalEHP"),
+            dps: stat("FullDPS").filter(|v| *v > 0.0).or_else(|| stat("CombinedDPS")).or_else(|| stat("TotalDPS")),
         });
     }
     out.sort_by(|a, b| b.modified.partial_cmp(&a.modified).unwrap_or(std::cmp::Ordering::Equal));
@@ -722,6 +755,20 @@ fn ensure_in_builds(root: &Path, path: &Path) -> Result<(), String> {
     } else {
         Err("path is outside the builds folder".into())
     }
+}
+
+pub(crate) fn ensure_build_target_in_builds(root: &Path, path: &Path) -> Result<(), String> {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
+        return Err(format!("{}: a build file must end in .xml", path.display()));
+    }
+    if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err(format!("{}: give a full path without ..", path.display()));
+    }
+    if path.exists() {
+        return ensure_in_builds(root, path);
+    }
+    let existing = path.ancestors().skip(1).find(|a| a.exists()).ok_or_else(|| format!("{}: no such folder", path.display()))?;
+    ensure_in_builds(root, existing)
 }
 
 fn safe_name(name: &str) -> Result<&str, String> {
@@ -1164,36 +1211,45 @@ fn percent_decode(s: &str) -> String {
 fn serve_pob_asset(
     ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
     request: tauri::http::Request<Vec<u8>>,
-) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
+    responder: tauri::UriSchemeResponder,
+) {
     use tauri::http::{header, Response, StatusCode};
     let respond = |status: StatusCode, body: Vec<u8>, mime: &str| {
+        let cache = if status == StatusCode::OK { "max-age=3600" } else { "no-store" };
         Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, mime)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(header::CACHE_CONTROL, "max-age=3600")
-            .body(std::borrow::Cow::Owned(body))
+            .header(header::CACHE_CONTROL, cache)
+            .body(body)
             .unwrap()
     };
-    let state = ctx.app_handle().state::<AppState>();
     let rel = percent_decode(request.uri().path().trim_start_matches('/'));
     if rel.contains("..") {
-        return respond(StatusCode::FORBIDDEN, Vec::new(), "text/plain");
+        responder.respond(respond(StatusCode::FORBIDDEN, Vec::new(), "text/plain"));
+        return;
     }
-    let Some(path) = tree_art::locate(ctx.app_handle(), &state.pob_root(), &rel) else {
-        return respond(StatusCode::NOT_FOUND, Vec::new(), "text/plain");
-    };
-    let mime = match path.extension().and_then(|e| e.to_str()) {
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        Some("json") => "application/json",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        _ => "application/octet-stream",
-    };
-    match std::fs::read(&path) {
-        Ok(bytes) => respond(StatusCode::OK, bytes, mime),
-        Err(_) => respond(StatusCode::NOT_FOUND, Vec::new(), "text/plain"),
-    }
+    let app = ctx.app_handle().clone();
+    let pob_root = app.state::<AppState>().pob_root();
+    tauri::async_runtime::spawn_blocking(move || {
+        let response = match tree_art::locate(&app, &pob_root, &rel) {
+            None => respond(StatusCode::NOT_FOUND, Vec::new(), "text/plain"),
+            Some(path) => {
+                let mime = match path.extension().and_then(|e| e.to_str()) {
+                    Some("png") => "image/png",
+                    Some("webp") => "image/webp",
+                    Some("json") => "application/json",
+                    Some("jpg") | Some("jpeg") => "image/jpeg",
+                    _ => "application/octet-stream",
+                };
+                match std::fs::read(&path) {
+                    Ok(bytes) => respond(StatusCode::OK, bytes, mime),
+                    Err(_) => respond(StatusCode::NOT_FOUND, Vec::new(), "text/plain"),
+                }
+            }
+        };
+        responder.respond(response);
+    });
 }
 
 /// Windows and Linux pass the launch link as an argument; macOS through the deep-link plugin.
@@ -1264,13 +1320,26 @@ pub fn run() {
     diagnostics::install_panic_hook();
     pob_engine::install_tls_provider();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(diagnostics::log_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_process::init())
-        .register_uri_scheme_protocol("pobasset", serve_pob_asset)
+        .plugin(tauri_plugin_process::init());
+    // Registered on the builder: Tauri creates the main window before setup runs.
+    #[cfg(desktop)]
+    let builder = builder.plugin(
+        tauri_plugin_window_state::Builder::new()
+            .with_state_flags(
+                tauri_plugin_window_state::StateFlags::POSITION
+                    | tauri_plugin_window_state::StateFlags::SIZE
+                    | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+            )
+            .with_filter(|label| label == "main")
+            .build(),
+    );
+    builder
+        .register_asynchronous_uri_scheme_protocol("pobasset", serve_pob_asset)
         .register_asynchronous_uri_scheme_protocol("pobart", art::serve)
         .setup(|app| {
             #[cfg(desktop)]
@@ -1306,6 +1375,7 @@ pub fn run() {
             app.manage(wake::WakeState::default());
             app.manage(tts::TtsState::default());
             app.manage(ggg::GggState::default());
+            app.manage(community::CommunityState::default());
             // POB_REDUX_MCP=<port> brings the MCP server up at launch (scripts, tests)
             if let Some(port) = std::env::var("POB_REDUX_MCP").ok().and_then(|v| v.parse::<u16>().ok()) {
                 let handle = app.handle().clone();
@@ -1361,7 +1431,10 @@ pub fn run() {
             ggg::ggg_sign_out,
             ggg::ggg_characters,
             ggg::ggg_character,
+            ggg::ggg_linked_character,
             ggg::ggg_trade_request,
+            community::community_call,
+            community::community_game_build,
             save_game_build_files,
             share_build_code,
             set_game_build_meta,
@@ -1472,8 +1545,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::rename_folder;
-    use std::path::PathBuf;
+    use super::{ensure_build_target_in_builds, rename_folder};
+    use std::path::{Path, PathBuf};
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pob-redux-test-{name}-{}", std::process::id()));
@@ -1512,5 +1585,24 @@ mod tests {
         assert!(rename_folder(&root, "a", "../escape").is_err());
         assert!(rename_folder(&root, "a", " ").is_err());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn build_targets_stay_in_the_builds_folder() {
+        let base = scratch("target");
+        let root = base.join("Builds");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("old.xml"), "<PathOfBuilding/>").unwrap();
+        std::fs::write(base.join("outside.xml"), "<PathOfBuilding/>").unwrap();
+        assert!(ensure_build_target_in_builds(&root, &root.join("old.xml")).is_ok());
+        assert!(ensure_build_target_in_builds(&root, &root.join("new.xml")).is_ok());
+        assert!(ensure_build_target_in_builds(&root, &root.join("leagues/new/a.XML")).is_ok());
+        assert!(ensure_build_target_in_builds(&root, &base.join("outside.xml")).is_err());
+        assert!(ensure_build_target_in_builds(&root, &base.join("elsewhere/new.xml")).is_err());
+        assert!(ensure_build_target_in_builds(&root, &root.join("missing/../../escape.xml")).is_err());
+        assert!(ensure_build_target_in_builds(&root, &root.join("notes.txt")).is_err());
+        assert!(ensure_build_target_in_builds(&root, Path::new("Builds/relative.xml")).is_err());
+        assert!(!root.join("new.xml").exists() && !root.join("leagues").exists());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -2,13 +2,13 @@
   import { engine, type SocketGroup } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
   import { game } from "$lib/state/game.svelte";
-  import { skillArtUrls } from "$lib/item-art";
+  import { groupArtNames, skillArtUrls } from "$lib/item-art";
   import { stripPobText } from "$lib/pobtext";
   import Switcher, { type SwitcherSection } from "./Switcher.svelte";
   import MinionLibrary from "./MinionLibrary.svelte";
   import { m } from "$lib/paraglide/messages";
 
-  const GRANT = { mechanic: "◈", node: "✦", item: "⚔" } as const;
+  const GRANT = { node: "✦", item: "⚔", attack: "⚔" } as const;
 
   const info = $derived(build.info);
   const groups = $derived(build.skills?.socketGroups ?? []);
@@ -18,10 +18,7 @@
   const groupLabel = (g: SocketGroup) =>
     stripPobText(g.displayLabel ?? g.label ?? m.sidebar_group_fallback({ index: g.index })) + (g.duplicateOf ? m.sidebar_group_item_copy({ source: g.duplicateOf }) : "");
   const bare = (label: string) => label.replace(/\s*\(.*\)\s*$/, "");
-  const artNames = (g: SocketGroup) =>
-    [skillOf(g)?.name, ...g.skills.map((s) => s.name), ...g.gems.filter((x) => !x.support).map((x) => x.nameSpec ?? x.name), bare(groupLabel(g))].filter(
-      (x): x is string => !!x,
-    );
+  const artNames = (g: SocketGroup) => groupArtNames(g, bare(groupLabel(g)));
 
   let art = $state<Record<string, string>>({});
   const artFor = (names: (string | null | undefined)[]) => names.map((n) => (n ? art[n] : undefined)).find(Boolean);
@@ -45,7 +42,7 @@
   const part = $derived(mainSkill?.parts?.[(mainSkill.part ?? 1) - 1]?.name);
   const title = $derived(mainSkill?.name ?? (mainGroup ? groupLabel(mainGroup) : m.sidebar_no_skills()));
   const detail = $derived(
-    [mainGroup && bare(groupLabel(mainGroup)), statSet, part].filter((x): x is string => !!x && x !== title).join(" · ") || m.sidebar_main_skill(),
+    [mainGroup && bare(groupLabel(mainGroup)), statSet, part].filter((x): x is string => !!x && x !== title).join(", ") || m.sidebar_main_skill(),
   );
 
   const skillSections = $derived.by(() => {
@@ -59,7 +56,7 @@
           art: artFor(artNames(g)),
           checked: g.index === info?.mainSocketGroup,
           dim: !g.enabled,
-          hint: g.grantedBy ? GRANT[g.grantedBy.kind] : undefined,
+          hint: g.grantedBy ? (g.grantedBy.kind === "mechanic" ? m.skills_tag_mechanic() : GRANT[g.grantedBy.kind]) : undefined,
           hintTitle: g.grantedBy?.source,
           onpick: () => build.setMainSkill(g.index),
         })),
@@ -185,7 +182,7 @@
   const minionDetail = $derived(
     emptyLibrary
       ? beastLibrary ? m.sidebar_manage_beasts() : m.sidebar_manage_spectres()
-      : [minion?.name, minion ? minionSet?.title : null].filter((x): x is string => !!x && x !== minionTitle).join(" · ") || m.sidebar_minion(),
+      : [minion?.name, minion ? minionSet?.title : null].filter((x): x is string => !!x && x !== minionTitle).join(", ") || m.sidebar_minion(),
   );
 
   let libraryOpen = $state(false);

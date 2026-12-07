@@ -61,6 +61,24 @@ pub(crate) struct GearOptJob {
     pub skipped: Vec<Value>,
 }
 
+/// Stateful Skill Support Optimizer job backed by parallel `pob2-core` support sweeps.
+#[derive(Debug, Clone)]
+pub(crate) struct SkillOptJob {
+    pub metric: String,
+    pub support_types: String,
+    pub gem_level_mode: String,
+    pub locked: BTreeSet<String>,
+    pub min_gain_pct: f64,
+    pub top_k: usize,
+    pub groups: Vec<u32>,
+    pub next_group: usize,
+    pub started: Instant,
+    pub group_reports: Vec<Value>,
+    pub swaps: Vec<Value>,
+    pub skipped: Vec<Value>,
+    pub evaluations: usize,
+}
+
 /// PoE2 catalyst names (rings & amulets).
 const POE2_CATALYSTS: &[&str] = &[
     "Flesh Catalyst (Life)",
@@ -1690,6 +1708,7 @@ impl Engine {
             rows.push(json!({
                 "slot": slot,
                 "label": slot,
+                "nodeId": Value::Null,
                 "mine": m.map(|(n, r)| json!({ "name": n, "rarity": r })),
                 "theirs": t.map(|(n, r)| json!({ "name": n, "rarity": r })),
                 "same": same,
@@ -2008,6 +2027,615 @@ impl Engine {
             "proposals": job.proposals,
             "skipped": job.skipped,
             "ms": job.started.elapsed().as_secs_f64() * 1000.0,
+        })
+    }
+
+    pub(crate) fn m_gear_opt_cancel(&mut self) -> Value {
+        let cancelled = self.gear_opt_job.take().is_some();
+        json!({ "cancelled": cancelled })
+    }
+
+    pub(crate) fn m_skill_opt_start(&mut self, params: &Value) -> Result<Value> {
+        let metric = params
+            .get("metric")
+            .and_then(Value::as_str)
+            .unwrap_or("CombinedDPS")
+            .to_string();
+        let support_types = params
+            .get("supportTypes")
+            .and_then(Value::as_str)
+            .unwrap_or("ALL")
+            .to_string();
+        let gem_level_mode = params
+            .get("gemLevelMode")
+            .and_then(Value::as_str)
+            .unwrap_or("match")
+            .to_string();
+        let locked: BTreeSet<String> = params
+            .get("locked")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.to_ascii_lowercase())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let min_gain_pct = params.get("minGainPct").and_then(Value::as_f64).unwrap_or(0.5);
+        let top_k = params.get("topK").and_then(Value::as_u64).unwrap_or(4).clamp(1, 12) as usize;
+
+        let mut groups: Vec<u32> = params
+            .get("groups")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_u64).map(|x| x as u32).collect())
+            .unwrap_or_default();
+        if groups.is_empty() {
+            for (gi, g) in self.doc.groups().iter().enumerate() {
+                if !g.enabled {
+                    continue;
+                }
+                let has_active = g.gems.iter().any(|x| !x.support && x.enabled);
+                let has_support = g.gems.iter().any(|x| x.support);
+                if has_active && (has_support || (gi + 1) as u32 == self.doc.selection.main_socket_group) {
+                    groups.push((gi + 1) as u32);
+                }
+            }
+            if groups.is_empty() && !self.doc.groups().is_empty() {
+                groups.push(self.doc.selection.main_socket_group.max(1));
+            }
+        }
+
+        let total = groups.len();
+        self.skill_opt_job = Some(SkillOptJob {
+            metric,
+            support_types,
+            gem_level_mode,
+            locked,
+            min_gain_pct,
+            top_k,
+            groups,
+            next_group: 0,
+            started: Instant::now(),
+            group_reports: Vec::new(),
+            swaps: Vec::new(),
+            skipped: Vec::new(),
+            evaluations: 0,
+        });
+        Ok(json!({
+            "done": total == 0,
+            "progress": {
+                "done": 0,
+                "total": total,
+                "group": Value::Null,
+                "note": "Starting pob2-core parallel support optimizer...",
+            }
+        }))
+    }
+
+    pub(crate) fn m_skill_opt_step(&mut self) -> Value {
+        let Some(mut job) = self.skill_opt_job.take() else {
+            return json!({
+                "done": true,
+                "progress": { "done": 0, "total": 0, "group": Value::Null, "note": "No active job" }
+            });
+        };
+
+        if job.next_group < job.groups.len() {
+            let gi = job.groups[job.next_group];
+            let group_opt = self.doc.groups().get(gi.saturating_sub(1) as usize).cloned();
+            let Some(group) = group_opt else {
+                job.skipped.push(json!({ "groupIndex": gi, "label": format!("Group {gi}"), "reason": "Socket group not found" }));
+                job.next_group += 1;
+                let done = job.next_group >= job.groups.len();
+                let resp = json!({
+                    "done": done,
+                    "progress": { "done": job.next_group, "total": job.groups.len(), "group": Value::Null, "note": "Skipping missing group" }
+                });
+                self.skill_opt_job = Some(job);
+                return resp;
+            };
+
+            let group_label = if !group.label.is_empty() {
+                group.label.clone()
+            } else {
+                group
+                    .gems
+                    .iter()
+                    .find(|x| !x.support)
+                    .or_else(|| group.gems.first())
+                    .map(|x| x.name_spec.clone())
+                    .unwrap_or_else(|| format!("Group {gi}"))
+            };
+
+            let summary = self.ensure_summary().unwrap_or_else(|_| json!({}));
+            let pl = summary.get("player").and_then(Value::as_object);
+            let stat_num = |k: &str| pl.and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(0.0);
+            let metric_stat = match job.metric.as_str() {
+                "FullDPS" => "FullDPS",
+                "TotalEHP" => "TotalEHP",
+                "AverageDamage" => "AverageDamage",
+                "TotalDot" => "TotalDotDPS",
+                "BleedDPS" => "BleedDPS",
+                "IgniteDPS" => "IgniteDPS",
+                "TotalPoisonDPS" => "TotalPoisonDPS",
+                "TotalDPS" => "TotalDPS",
+                _ => "AllDPS",
+            };
+
+            let base_metric = if metric_stat == "AllDPS" {
+                let all = stat_num("AllDPS");
+                if all > 0.0 { all } else { stat_num("CombinedDPS").max(stat_num("FullDPS")) }
+            } else {
+                stat_num(metric_stat)
+            };
+
+            let before_headline = json!({
+                "metric": base_metric,
+                "CombinedDPS": stat_num("CombinedDPS"),
+                "FullDPS": stat_num("FullDPS"),
+                "TotalEHP": stat_num("TotalEHP"),
+                "ManaCost": stat_num("ManaCost"),
+                "LifeCost": stat_num("LifeCost"),
+                "SpiritReserved": stat_num("SpiritReserved"),
+                "SpiritUnreserved": stat_num("SpiritUnreserved"),
+            });
+
+            let support_indices: Vec<usize> = group
+                .gems
+                .iter()
+                .enumerate()
+                .filter(|(_, gem)| {
+                    gem.support
+                        && gem.enabled
+                        && !job.locked.contains(&gem.name_spec.to_ascii_lowercase())
+                })
+                .map(|(idx, _)| idx)
+                .collect();
+
+            if support_indices.is_empty() {
+                job.skipped.push(json!({
+                    "groupIndex": gi,
+                    "label": group_label,
+                    "reason": "No unlocked support gems in this group",
+                }));
+            } else {
+                // Run pob2-core's native multi-threaded support sweep for this group.
+                let sweep = self.core.call(
+                    "upgrade",
+                    json!({
+                        "build": self.build_id,
+                        "kind": "support",
+                        "group": gi,
+                        "main": gi,
+                        "stat": metric_stat,
+                        "stats": [metric_stat, "AllDPS", "FullDPS", "TotalEHP", "ManaCost", "LifeCost", "SpiritReserved"],
+                        "limit": 400,
+                        "scorecard": false,
+                        "fulldps": true,
+                        "fulldps_groups": "all",
+                    }),
+                );
+
+                let mut existing_names: BTreeSet<String> = group
+                    .gems
+                    .iter()
+                    .filter(|g| g.support)
+                    .map(|g| g.name_spec.to_ascii_lowercase())
+                    .collect();
+
+                type RankedAddition = (String, String, f64, f64, f64, f64, f64, f64);
+                let mut ranked_additions: Vec<RankedAddition> = Vec::new();
+                let mut evals = 0usize;
+                if let Ok(res) = sweep {
+                    if let Some(rows) = res.get("rows").and_then(Value::as_array) {
+                        evals += rows.len();
+                        for row in rows {
+                            let label = row
+                                .get("label")
+                                .and_then(Value::as_str)
+                                .or_else(|| row.get("id").and_then(Value::as_str))
+                                .unwrap_or("");
+                            if label.is_empty() || existing_names.contains(&label.to_ascii_lowercase()) {
+                                continue;
+                            }
+                            let Some(pg) = self
+                                .pack
+                                .skills()
+                                .gems
+                                .iter()
+                                .find(|g| g.support && self.pack.str(g.name).eq_ignore_ascii_case(label))
+                            else {
+                                continue;
+                            };
+                            let gem_id = self.pack.str(pg.id).to_string();
+                            let d_metric = row["delta"]
+                                .get(metric_stat)
+                                .and_then(Value::as_f64)
+                                .or_else(|| row.get("value").and_then(Value::as_f64))
+                                .unwrap_or(0.0);
+                            let d_dps = row["delta"]
+                                .get("AllDPS")
+                                .or_else(|| row["delta"].get("FullDPS"))
+                                .and_then(Value::as_f64)
+                                .unwrap_or(d_metric);
+                            let d_ehp = row["delta"].get("TotalEHP").and_then(Value::as_f64).unwrap_or(0.0);
+                            let d_mana = row["delta"].get("ManaCost").and_then(Value::as_f64).unwrap_or(0.0);
+                            let d_life = row["delta"].get("LifeCost").and_then(Value::as_f64).unwrap_or(0.0);
+                            let d_spirit = row["delta"].get("SpiritReserved").and_then(Value::as_f64).unwrap_or(0.0);
+                            ranked_additions.push((
+                                gem_id,
+                                self.pack.str(pg.name).to_string(),
+                                d_metric,
+                                d_dps,
+                                d_ehp,
+                                d_mana,
+                                d_life,
+                                d_spirit,
+                            ));
+                        }
+                    }
+                }
+                ranked_additions.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+
+                // Score current supports' individual contribution by toggling each off.
+                let mut group_swaps = Vec::new();
+                let mut total_gain = 0.0_f64;
+                for &idx0 in &support_indices {
+                    let cur_gem = &group.gems[idx0];
+                    let gem_index = (idx0 + 1) as u32;
+                    let remove_delta = self
+                        .core
+                        .call(
+                            "whatif",
+                            json!({
+                                "build": self.build_id,
+                                "main": gi,
+                                "edits": [{ "kind": "set_gem", "group": gi, "index": gem_index, "enabled": false }],
+                                "stats": [metric_stat, "AllDPS", "FullDPS", "TotalEHP"],
+                                "fulldps": true,
+                                "fulldps_groups": "all",
+                                "scorecard": false,
+                            }),
+                        )
+                        .ok()
+                        .and_then(|r| {
+                            r.get("delta")
+                                .and_then(|d| d.get(metric_stat).or_else(|| d.get("AllDPS")).or_else(|| d.get("FullDPS")))
+                                .and_then(Value::as_f64)
+                        })
+                        .unwrap_or(0.0);
+                    evals += 1;
+                    // `cur_worth` is how much metric this existing support contributes (>=0 when helpful).
+                    let cur_worth = -remove_delta;
+
+                    let mut cands: Vec<Value> = Vec::new();
+                    for (cand_id, cand_name, add_m, add_dps, add_ehp, d_mana, d_life, d_spirit) in
+                        ranked_additions.iter().take(job.top_k * 3)
+                    {
+                        if existing_names.contains(&cand_name.to_ascii_lowercase()) {
+                            continue;
+                        }
+                        let net_delta = *add_m - cur_worth;
+                        let net_pct = if base_metric.abs() > 1e-6 {
+                            (net_delta / base_metric) * 100.0
+                        } else if net_delta > 0.0 {
+                            100.0
+                        } else {
+                            0.0
+                        };
+                        if net_delta <= 0.0 || net_pct < job.min_gain_pct {
+                            continue;
+                        }
+                        let (lvl, qual) = match job.gem_level_mode.as_str() {
+                            "max" => (20u32, 20u32),
+                            "default" => (1u32, 0u32),
+                            _ => (cur_gem.level, cur_gem.quality),
+                        };
+                        cands.push(json!({
+                            "gemId": cand_id,
+                            "name": cand_name,
+                            "level": lvl,
+                            "quality": qual,
+                            "special": false,
+                            "tags": Value::Null,
+                            "description": "",
+                            "metricValue": base_metric + net_delta,
+                            "metricDelta": net_delta,
+                            "metricPct": net_pct,
+                            "dpsDelta": *add_dps - cur_worth,
+                            "ehpDelta": *add_ehp,
+                            "manaCostDelta": *d_mana,
+                            "lifeCostDelta": *d_life,
+                            "spiritReservedDelta": *d_spirit,
+                        }));
+                        if cands.len() >= job.top_k {
+                            break;
+                        }
+                    }
+
+                    if let Some(best) = cands.first().cloned() {
+                        if let Some(bname) = best["name"].as_str() {
+                            existing_names.insert(bname.to_ascii_lowercase());
+                        }
+                        total_gain += best["metricDelta"].as_f64().unwrap_or(0.0);
+                        let alternatives = cands.into_iter().skip(1).collect::<Vec<_>>();
+                        let swap = json!({
+                            "id": format!("g{gi}-s{gem_index}"),
+                            "groupIndex": gi,
+                            "groupLabel": group_label,
+                            "gemIndex": gem_index,
+                            "fromGemId": cur_gem.gem_id.clone().or_else(|| cur_gem.resolved_gem.clone()),
+                            "fromName": cur_gem.name_spec,
+                            "fromLevel": cur_gem.level,
+                            "fromQuality": cur_gem.quality,
+                            "fromTags": Value::Null,
+                            "fromDescription": "",
+                            "fromUnsupported": if cur_worth <= 0.0 { json!("Currently gives no metric gain") } else { Value::Null },
+                            "to": best,
+                            "alternatives": alternatives,
+                        });
+                        group_swaps.push(swap.clone());
+                        job.swaps.push(swap);
+                    }
+                }
+
+                let after_metric = base_metric + total_gain;
+                let metric_pct = if base_metric.abs() > 1e-6 {
+                    (total_gain / base_metric) * 100.0
+                } else {
+                    0.0
+                };
+                let after_headline = json!({
+                    "metric": after_metric,
+                    "CombinedDPS": stat_num("CombinedDPS") + total_gain,
+                    "FullDPS": stat_num("FullDPS") + total_gain,
+                    "TotalEHP": stat_num("TotalEHP"),
+                    "ManaCost": stat_num("ManaCost"),
+                    "LifeCost": stat_num("LifeCost"),
+                    "SpiritReserved": stat_num("SpiritReserved"),
+                    "SpiritUnreserved": stat_num("SpiritUnreserved"),
+                });
+                job.evaluations += evals;
+                job.group_reports.push(json!({
+                    "groupIndex": gi,
+                    "label": group_label,
+                    "before": before_headline,
+                    "after": after_headline,
+                    "metricDelta": total_gain,
+                    "metricPct": metric_pct,
+                    "evaluations": evals,
+                    "swaps": group_swaps,
+                }));
+            }
+            job.next_group += 1;
+        }
+
+        let done = job.next_group >= job.groups.len();
+        let next_label = job
+            .groups
+            .get(job.next_group)
+            .and_then(|&gi| self.doc.groups().get(gi.saturating_sub(1) as usize))
+            .map(|g| {
+                if !g.label.is_empty() {
+                    g.label.clone()
+                } else {
+                    g.gems.first().map(|x| x.name_spec.clone()).unwrap_or_default()
+                }
+            });
+        let resp = json!({
+            "done": done,
+            "progress": {
+                "done": job.next_group,
+                "total": job.groups.len(),
+                "group": next_label,
+                "note": if done { "Support optimization complete" } else { "Scoring support swaps..." },
+            }
+        });
+        self.skill_opt_job = Some(job);
+        resp
+    }
+
+    pub(crate) fn m_skill_opt_cancel(&mut self) -> Value {
+        let cancelled = self.skill_opt_job.take().is_some();
+        json!({ "cancelled": cancelled })
+    }
+
+    pub(crate) fn m_skill_opt_result(&self) -> Value {
+        let Some(job) = &self.skill_opt_job else {
+            return json!({
+                "metric": "CombinedDPS",
+                "supportTypes": "ALL",
+                "gemLevelMode": "match",
+                "groups": [],
+                "swaps": [],
+                "skipped": [],
+                "evaluations": 0,
+                "ms": 0.0,
+            });
+        };
+        json!({
+            "metric": job.metric,
+            "supportTypes": job.support_types,
+            "gemLevelMode": job.gem_level_mode,
+            "groups": job.group_reports,
+            "swaps": job.swaps,
+            "skipped": job.skipped,
+            "evaluations": job.evaluations,
+            "ms": job.started.elapsed().as_secs_f64() * 1000.0,
+        })
+    }
+
+    pub(crate) fn m_optimise_skills(&mut self, params: &Value) -> Result<Value> {
+        let mut step = self.m_skill_opt_start(params)?;
+        while step.get("done").and_then(Value::as_bool) != Some(true) {
+            step = self.m_skill_opt_step();
+        }
+        Ok(self.m_skill_opt_result())
+    }
+
+    pub(crate) fn m_apply_skill_swaps(&mut self, params: &Value) -> Result<Value> {
+        let swaps = params
+            .get("swaps")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if swaps.is_empty() {
+            return self.m_get_skills();
+        }
+        self.push_undo()?;
+        let pack = self.pack.clone();
+        if let Some(ss) = self
+            .doc
+            .skill_sets
+            .iter_mut()
+            .find(|s| s.id == self.doc.selection.active_skill_set)
+        {
+            for sw in &swaps {
+                let gi = sw.get("groupIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let mi = sw.get("gemIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let Some(gem_id) = sw.get("gemId").and_then(Value::as_str) else {
+                    continue;
+                };
+                if gi == 0 || mi == 0 {
+                    continue;
+                }
+                let Some(target) = ss
+                    .groups
+                    .get_mut(gi - 1)
+                    .and_then(|g| g.gems.get_mut(mi - 1))
+                else {
+                    continue;
+                };
+                let pack_gem = pack.gem(gem_id).or_else(|| {
+                    pack.skills()
+                        .gems
+                        .iter()
+                        .find(|g| pack.str(g.name).eq_ignore_ascii_case(gem_id))
+                });
+                let name_spec = pack_gem
+                    .map(|g| pack.str(g.name).to_string())
+                    .unwrap_or_else(|| gem_id.to_string());
+                let level = sw
+                    .get("level")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32)
+                    .unwrap_or(target.level);
+                let quality = sw
+                    .get("quality")
+                    .and_then(Value::as_u64)
+                    .map(|v| v as u32)
+                    .unwrap_or(target.quality);
+                target.name_spec = name_spec;
+                target.gem_id = Some(pack_gem.map(|g| pack.str(g.id).to_string()).unwrap_or_else(|| gem_id.to_string()));
+                target.variant_id = pack_gem.map(|g| pack.str(g.variant_id).to_string());
+                target.skill_id = pack_gem.map(|g| pack.str(g.granted_effect_id).to_string());
+                target.resolved_gem = pack_gem.map(|g| pack.str(g.id).to_string());
+                target.res = pob2_model::Res::from_bool(pack_gem.is_some());
+                target.support = pack_gem.map(|g| g.support).unwrap_or(true);
+                target.level = level;
+                target.quality = quality;
+                target.enabled = true;
+            }
+        }
+        self.sync_doc_to_core()?;
+        self.m_get_skills()
+    }
+
+    pub(crate) fn m_community_facets(&self) -> Value {
+        let mut main_skill: Option<String> = None;
+        let mut supports: BTreeSet<String> = BTreeSet::new();
+        let mut skills: BTreeSet<String> = BTreeSet::new();
+        let mut spirit: BTreeSet<String> = BTreeSet::new();
+
+        for (gi, g) in self.doc.groups().iter().enumerate() {
+            if !g.enabled {
+                continue;
+            }
+            let is_main = (gi + 1) as u32 == self.doc.selection.main_socket_group;
+            for gem in &g.gems {
+                if !gem.enabled || gem.name_spec.is_empty() {
+                    continue;
+                }
+                if gem.support {
+                    supports.insert(gem.name_spec.clone());
+                } else {
+                    if is_main && main_skill.is_none() {
+                        main_skill = Some(gem.name_spec.clone());
+                    }
+                    let is_spirit = gem.reservation.is_some()
+                        || gem.name_spec.starts_with("Herald of ")
+                        || gem.name_spec.contains("Cast on ")
+                        || gem.name_spec.contains("Blasphemy");
+                    if is_spirit {
+                        spirit.insert(gem.name_spec.clone());
+                    } else {
+                        skills.insert(gem.name_spec.clone());
+                    }
+                }
+            }
+        }
+
+        let mut keystones = Vec::new();
+        let mut notables = Vec::new();
+        if let Some(tree) = self.active_tree() {
+            for &nid in self.doc.passives.nodes.keys() {
+                if let Some(node) = tree.node(nid) {
+                    let name = self.pack.str(node.name).to_string();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    match node.kind {
+                        NodeKind::Keystone => keystones.push(json!({ "name": name, "node": nid })),
+                        NodeKind::Notable => notables.push(json!({ "name": name, "node": nid })),
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        let mut anoints: BTreeSet<String> = BTreeSet::new();
+        let mut uniques: BTreeSet<String> = BTreeSet::new();
+        let mut weapon: Option<String> = None;
+        if let Some(iset) = self.doc.active_item_set() {
+            for sl in &iset.slots {
+                if sl.item_id == 0 {
+                    continue;
+                }
+                let Some(it) = self.doc.items.get(&sl.item_id) else {
+                    continue;
+                };
+                if it.rarity.as_str().eq_ignore_ascii_case("UNIQUE") {
+                    uniques.insert(item_display_name(it));
+                }
+                if sl.name == "Weapon 1" && weapon.is_none() {
+                    weapon = self
+                        .pack
+                        .base(&it.base_name)
+                        .map(|b| self.pack.str(b.item_type).to_string());
+                }
+                if sl.name == "Amulet" {
+                    for line in &it.mods {
+                        if let Some(rest) = line.text.strip_prefix("Allocates ") {
+                            let name = rest.trim().trim_end_matches('.');
+                            if !name.is_empty() {
+                                anoints.insert(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        json!({
+            "mainSkill": main_skill,
+            "supports": supports.into_iter().collect::<Vec<_>>(),
+            "skills": skills.into_iter().collect::<Vec<_>>(),
+            "spirit": spirit.into_iter().collect::<Vec<_>>(),
+            "keystones": keystones,
+            "notables": notables,
+            "anoints": anoints.into_iter().collect::<Vec<_>>(),
+            "uniques": uniques.into_iter().collect::<Vec<_>>(),
+            "weapon": weapon,
         })
     }
 

@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use crate::{EngineConfig, EngineHandle, Result};
 
 pub struct EnginePool {
+    cfg: EngineConfig,
     size: usize,
 }
 
@@ -22,12 +23,17 @@ pub struct PoolStatus {
 }
 
 impl EnginePool {
-    pub fn new(_cfg: EngineConfig, size: usize) -> Self {
-        Self { size: size.max(1) }
+    pub fn new(cfg: EngineConfig, size: usize) -> Self {
+        Self { cfg, size: size.max(1) }
     }
 
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    /// A new engine on the pool's config that is not a worker, so one-off work cannot change a worker's build mid-scan.
+    pub fn spare(&self) -> EngineHandle {
+        EngineHandle::spawn(self.cfg.clone())
     }
 
     pub fn warm(&self) {}
@@ -65,17 +71,19 @@ impl EnginePool {
     }
 
     pub fn scatter(&self, _method: &str, chunks: Vec<Value>) -> Result<Vec<Value>> {
-        Ok(vec![Value::Null; chunks.len()])
+        self.scatter_with(_method, chunks, &|_| {})
     }
 
     pub fn scatter_with(
         &self,
         _method: &str,
         chunks: Vec<Value>,
-        progress: &(dyn Fn(usize, usize) + Sync),
+        finished: &(dyn Fn(usize) + Sync),
     ) -> Result<Vec<Value>> {
         let n = chunks.len();
-        progress(n, n.max(1));
+        for i in 0..n {
+            finished(i);
+        }
         Ok(vec![Value::Null; n])
     }
 }
@@ -95,16 +103,17 @@ pub fn power_scan(
     stat: Option<&str>,
     max_depth: Option<f64>,
 ) -> Result<Value> {
-    power_scan_with(engine, pool, stat, max_depth, &|_, _| {})
+    power_scan_with(engine, pool, stat, max_depth, &|_, _| {}, &|_| {})
 }
 
-/// `power_scan` with progress callback (invoked at start and completion of the native Rust sweep).
+/// `power_scan` with progress and partial callbacks (invoked around the native Rust sweep).
 pub fn power_scan_with(
     engine: &EngineHandle,
     pool: &EnginePool,
     stat: Option<&str>,
     max_depth: Option<f64>,
     progress: &(dyn Fn(usize, usize) + Sync),
+    _partial: &(dyn Fn(&Value) + Sync),
 ) -> Result<Value> {
     progress(0, 1);
     let res = engine
@@ -144,6 +153,7 @@ pub fn plan_points(
     let t0 = Instant::now();
     let scan = power_scan(engine, pool, Some(stat), Some(budget as f64))?;
     let label = scan.get("label").cloned().unwrap_or_else(|| json!(stat));
+    let base = scan.get("base").cloned().unwrap_or(Value::Null);
     let report = scan
         .get("report")
         .and_then(Value::as_array)
@@ -200,6 +210,7 @@ pub fn plan_points(
     Ok(json!({
         "stat": stat,
         "label": label,
+        "base": base,
         "budget": budget,
         "spent": budget as i64 - remaining,
         "total": total,
