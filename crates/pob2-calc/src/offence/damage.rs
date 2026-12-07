@@ -126,9 +126,9 @@ pub fn conversion_table(skill: &[[f64; 5]; 5], global: &[[f64; 5]; 5]) -> Conver
             }
         }
         let mut total = 0.0;
-        for to in 0..5 {
-            let c = round0(t.conv[from][to] * 100.0);
-            t.conv[from][to] = c / 100.0;
+        for slot in &mut t.conv[from] {
+            let c = round0(*slot * 100.0);
+            *slot = c / 100.0;
             total += c;
         }
         t.mult[from] = 1.0 - f64::min(total / 100.0, 1.0);

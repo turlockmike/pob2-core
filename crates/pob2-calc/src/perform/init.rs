@@ -730,21 +730,18 @@ pub(crate) fn init_env_cached_ex<'a>(
             let mut notable_delta: isize = 0;
             let mut mastery_delta: isize = 0;
             let mut safe = true;
-            let ops_slice: &[crate::snapshot::PatchOp];
             let single_op;
-            match patch {
+            let ops_slice: &[crate::snapshot::PatchOp] = match patch {
                 crate::snapshot::NodePatch::Insert { pos, node } => {
                     single_op = [crate::snapshot::PatchOp::Insert { pos: *pos, node: node.clone() }];
-                    ops_slice = &single_op;
+                    &single_op
                 }
                 crate::snapshot::NodePatch::Remove { pos } => {
                     single_op = [crate::snapshot::PatchOp::Remove { pos: *pos }];
-                    ops_slice = &single_op;
+                    &single_op
                 }
-                crate::snapshot::NodePatch::Batch(ops) => {
-                    ops_slice = ops.as_slice();
-                }
-            }
+                crate::snapshot::NodePatch::Batch(ops) => ops.as_slice(),
+            };
             for op in ops_slice {
                 match op {
                     crate::snapshot::PatchOp::Insert { pos, node } => {
