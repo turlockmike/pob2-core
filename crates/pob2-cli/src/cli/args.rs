@@ -76,6 +76,7 @@ usage:
 
 global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
+  --rules 0.5|1.0             PoE2 ruleset version (default: from pack or $POB2_RULES)
   --pretty                    indent JSON output
   --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
   --workers N                 sweep worker threads (default: available cores; ping.workers)
@@ -107,6 +108,7 @@ impl DiagLevel {
 pub struct Args {
     pub pos: Vec<String>,
     pub pack: Option<PathBuf>,
+    pub rules: Option<String>,
     pub pretty: bool,
     pub diagnostics: DiagLevel,
     pub stdio: bool,
@@ -228,6 +230,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
         pos: Vec::new(),
         pack: None,
+        rules: None,
         pretty: false,
         diagnostics: DiagLevel::Warnings,
         stdio: false,
@@ -313,6 +316,11 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         };
         match flag.as_str() {
             "--pack" => a.pack = Some(PathBuf::from(value("--pack")?)),
+            "--rules" => {
+                let r = value("--rules")?;
+                let parsed = pob2_calc::RulesVersion::parse(&r)?;
+                a.rules = Some(parsed.as_str().to_owned());
+            }
             "--pretty" => a.pretty = true,
             "--diagnostics" => {
                 a.diagnostics = match value("--diagnostics")?.as_str() {

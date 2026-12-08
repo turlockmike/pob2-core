@@ -112,10 +112,57 @@ pub struct RuneInfo {
     pub can_socket_in_corrupted: bool,
 }
 
+/// PoE2 ruleset version governing engine-level constants & mechanics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
+pub enum RulesVersion {
+    /// Early Access `0.5.5h` mechanics (preserves exact 0.5.5h pack parity).
+    #[default]
+    V0_5,
+    /// Full Release `1.0.0` ("Conquerors of Wraeclast") mechanics.
+    V1_0,
+}
+
+impl RulesVersion {
+    /// Parse a CLI / RPC / env rules selector (`"0.5"`, `"0.5.5h"`, `"1.0"`, `"1.0.0"`).
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let t = s.trim();
+        if t == "0.5" || t.starts_with("0.5.") {
+            Ok(Self::V0_5)
+        } else if t == "1.0" || t.starts_with("1.0.") || t == "1" {
+            Ok(Self::V1_0)
+        } else {
+            Err(format!("unsupported rules version {s:?}: expected \"0.5\" or \"1.0\""))
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::V0_5 => "0.5",
+            Self::V1_0 => "1.0",
+        }
+    }
+
+    #[inline]
+    pub fn is_1_0(self) -> bool {
+        matches!(self, Self::V1_0)
+    }
+
+    /// Infer default ruleset from `pack.header().game_version` (`1.*` -> `V1_0`, else `V0_5`).
+    pub fn from_game_version(v: &str) -> Self {
+        let t = v.trim();
+        if t.starts_with("1.") || t == "1" {
+            Self::V1_0
+        } else {
+            Self::V0_5
+        }
+    }
+}
+
 /// Decoded static data for one Data Pack.
 #[derive(Debug, Clone)]
 pub struct GameData {
     pub pack_hash: String,
+    pub game_version: String,
     pub character: BTreeMap<String, f64>,
     pub game: BTreeMap<String, f64>,
     /// `data.misc` magic numbers (`MaxResistCap`, `BlockChanceCap`, …).
@@ -133,20 +180,31 @@ pub struct GameData {
     pub combat: CombatData,
     /// Minion level / life / damage tables and monster constants (CAP-07 §6.1–6.2).
     pub minion: MinionTables,
-    /// `calcs.initModDB` result per `(buffs, combat, effective)` mode, built once and leaked
-    /// (at most 8 small tables per `GameData`) so minion ModDBs can layer over it as a
+    /// `calcs.initModDB` result per `(buffs, combat, effective, rules_1_0)` mode, built once and leaked
+    /// (at most 16 small tables per `GameData`) so minion ModDBs can layer over it as a
     /// `'static` parent instead of re-adding ~90 base mods per actor (CAP-07 §10.6).
-    pub(crate) init_db_cache: [std::sync::OnceLock<&'static pob2_mods::ModDB<'static>>; 8],
+    pub(crate) init_db_cache: [std::sync::OnceLock<&'static pob2_mods::ModDB<'static>>; 16],
 }
 
 impl GameData {
-    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple (built on first use).
+    /// Default ruleset inferred from the loaded pack's `game_version`.
+    #[inline]
+    pub fn default_rules(&self) -> RulesVersion {
+        RulesVersion::from_game_version(&self.game_version)
+    }
+
+    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple under the pack's default rules.
     // @spec CAP-08#6.1, CAP-07#6.2, CAP-07#10.6
     pub fn init_db(&self, modes: (bool, bool, bool)) -> &'static pob2_mods::ModDB<'static> {
-        let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2;
+        self.init_db_for(modes, self.default_rules())
+    }
+
+    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple and explicit [`RulesVersion`].
+    pub fn init_db_for(&self, modes: (bool, bool, bool), rules: RulesVersion) -> &'static pob2_mods::ModDB<'static> {
+        let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2 | (usize::from(rules.is_1_0()) << 3);
         self.init_db_cache[i].get_or_init(|| {
             let mut db = pob2_mods::ModDB::new();
-            crate::perform::init_mod_db(&mut db, self, modes);
+            crate::perform::init_mod_db_for(&mut db, self, modes, rules);
             Box::leak(Box::new(db))
         })
     }
@@ -462,6 +520,7 @@ impl GameData {
         Ok(GameData {
             combat,
             pack_hash: pack.pack_hash().to_string(),
+            game_version: pack.header().game_version.clone(),
             character: jmap(misc_data.get("characterConstants")),
             game: jmap(misc_data.get("gameConstants")),
             misc: jmap(data_lua.get("misc")),
@@ -516,6 +575,20 @@ impl GameData {
     // @spec CAP-08#6.2
     pub fn game_const(&self, key: &str) -> f64 {
         self.game.get(key).copied().unwrap_or(0.0)
+    }
+
+    /// `data.misc[key]`, with `RulesVersion` overrides when simulating `1.0` rules over a `0.5` pack.
+    pub fn misc_for(&self, key: &str, rules: RulesVersion) -> f64 {
+        if rules.is_1_0() && !self.default_rules().is_1_0() {
+            match key {
+                "IgniteDurationBase" => return 5.0,
+                "PoisonDurationBase" => return 4.0,
+                "BleedDurationBase" => return 8.0,
+                "BleedPercentBase" => return 0.30,
+                _ => {}
+            }
+        }
+        self.misc(key)
     }
 
     /// `data.misc[key]`, falling back to the documented PoB2 default when the pack lacks it.
@@ -644,6 +717,7 @@ pub(crate) mod tests_support {
     pub(crate) fn empty_game() -> GameData {
         GameData {
             pack_hash: String::new(),
+            game_version: String::new(),
             character: BTreeMap::new(),
             game: BTreeMap::new(),
             misc: BTreeMap::new(),

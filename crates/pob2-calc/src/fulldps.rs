@@ -30,7 +30,7 @@ use crate::constants::GameData;
 use crate::gem::SkillCatalog;
 use crate::perform::{evaluate_env, init_env};
 use crate::phase1::{BuildOptions, TreeData};
-use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, set_inputs, skill_options, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
+use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, skill_options, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
 use crate::snapshot::TreeEdit;
 use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
 use crate::equipment::EquipmentState;
@@ -314,10 +314,10 @@ pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tre
 pub(crate) fn full_dps_skill_list_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, edit: Option<&TreeEdit>) -> Vec<FullDpsSkill> {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level);
     let weapon_set = skill_list_weapon_set(doc, build);
-    let (_effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
+    let (_effective, tinput, equipment) = crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, build.perform.rules);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
     let other = || {
-        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
+        let (_, t, e) = other_set.get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit, build.perform.rules));
         (t, e)
     };
     full_dps_skill_list_inputs(game, cat, doc, build, &config, weapon_set, &tinput, &equipment, &other).0
@@ -589,7 +589,7 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     // one weapon set (Phase 12 P1): each is built once per set, before any pass runs.
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
     let set_cells: [OnceCell<(EffectiveTree, TreeInput, EquipmentState)>; 2] = Default::default();
-    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, ws, None));
+    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, ws, None, opts.build.perform.rules));
     let shared_cells: [OnceCell<SharedPass1>; 2] = Default::default();
     let shared = |ws: u8| {
         shared_cells[usize::from(ws - 1)].get_or_init(|| {
@@ -694,7 +694,7 @@ pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser,
     let owned = selected_doc(doc, &opts.selection);
     let doc = owned.as_ref().unwrap_or(doc);
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
-    let sets = [set_inputs(pack, game, parser, tree, doc, &config, 1, None), set_inputs(pack, game, parser, tree, doc, &config, 2, None)];
+    let sets = [crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 1, None, opts.build.perform.rules), crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 2, None, opts.build.perform.rules)];
     let mut bad = Vec::new();
     let (mut projected, mut fallback) = (0, 0);
     let shared: Vec<(SharedPass1, pob2_mods::ReadTrace)> = [1u8, 2]

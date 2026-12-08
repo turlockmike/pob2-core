@@ -18,6 +18,7 @@ const AILMENT_ROLLUP: [(&str, &str, &str, &str, &str, &str); 3] = [
 pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
+    let cannot_dot = off.flag_q(&scfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]);
     let mut dot_flags = ModFlags::DOT | scfg.flags;
     let dot_kw = KeywordFlags(scfg.keyword_flags.0 & !KeywordFlags::HIT.0);
     for (flag, key) in [(ModFlags::AREA, "dotIsArea"), (ModFlags::PROJECTILE, "dotIsProjectile"), (ModFlags::SPELL, "dotIsSpell"), (ModFlags::ATTACK, "dotIsAttack"), (ModFlags::HIT, "dotIsHit")] {
@@ -29,53 +30,55 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     let mut taken_opt: Option<crate::skills::SkillCfg> = None;
     let cap = off.misc("DotDpsCap");
     let mut instance = 0.0;
-    for (ti, t) in DMG_TYPES.iter().enumerate() {
-        let base = if off.can_deal[ti] { off.sd(DMG_DOT[ti]).unwrap_or(0.0) } else { 0.0 };
-        let existing = off.o[0].get(DMG_DOT[ti]).unwrap_or(0.0);
-        if base > 0.0 || existing > 0.0 {
-            let dot = dot_opt.get_or_insert_with(|| {
-                let mut d = scfg.clone();
-                d.flags = dot_flags;
-                d.keyword_flags = dot_kw;
-                d
-            });
-            let taken = taken_opt.get_or_insert_with(|| {
-                let mut tk = dot.clone();
-                if off.sd_true("dotIsSpell") {
-                    tk.flags = ModFlags(tk.flags.0 & !ModFlags::SPELL.0);
+    if !cannot_dot {
+        for (ti, t) in DMG_TYPES.iter().enumerate() {
+            let base = if off.can_deal[ti] { off.sd(DMG_DOT[ti]).unwrap_or(0.0) } else { 0.0 };
+            let existing = off.o[0].get(DMG_DOT[ti]).unwrap_or(0.0);
+            if base > 0.0 || existing > 0.0 {
+                let dot = dot_opt.get_or_insert_with(|| {
+                    let mut d = scfg.clone();
+                    d.flags = dot_flags;
+                    d.keyword_flags = dot_kw;
+                    d
+                });
+                let taken = taken_opt.get_or_insert_with(|| {
+                    let mut tk = dot.clone();
+                    if off.sd_true("dotIsSpell") {
+                        tk.flags = ModFlags(tk.flags.0 & !ModFlags::SPELL.0);
+                    }
+                    tk
+                });
+                let mut tcfg = dot.clone();
+                tcfg.keyword_flags |= dot_keyword(t);
+                off.flags.insert("dot".into());
+                let mut eff = 1.0;
+                if env.mode_effective {
+                    let ele = is_elemental(t);
+                    let taken_inc = off.esum(ModKind::Inc, Some(taken), DMG_TAKEN_DOT_NAMES[ti]) + if ele { off.esum(ModKind::Inc, Some(taken), &["ElementalDamageTaken"]) } else { 0.0 };
+                    let taken_more = off.emore(Some(taken), DMG_TAKEN_DOT_NAMES[ti]) * if ele { off.emore(Some(taken), &["ElementalDamageTaken"]) } else { 1.0 };
+                    let resist = if ti == 0 {
+                        f64::max(0.0, f64::min(off.esum(ModKind::Base, None, &["PhysicalDamageReduction"]), off.misc("EnemyPhysicalDamageReductionCap")))
+                    } else {
+                        off.resist_for_type(t, Some(&tcfg))
+                    };
+                    eff = (1.0 - resist / 100.0) * (1.0 + taken_inc / 100.0) * taken_more;
+                    off.o[0].set(DMG_DOT_EFF_MULT[ti], eff);
                 }
-                tk
-            });
-            let mut tcfg = dot.clone();
-            tcfg.keyword_flags |= dot_keyword(t);
-            off.flags.insert("dot".into());
-            let mut eff = 1.0;
-            if env.mode_effective {
-                let ele = is_elemental(t);
-                let taken_inc = off.esum(ModKind::Inc, Some(taken), DMG_TAKEN_DOT_NAMES[ti]) + if ele { off.esum(ModKind::Inc, Some(taken), &["ElementalDamageTaken"]) } else { 0.0 };
-                let taken_more = off.emore(Some(taken), DMG_TAKEN_DOT_NAMES[ti]) * if ele { off.emore(Some(taken), &["ElementalDamageTaken"]) } else { 1.0 };
-                let resist = if ti == 0 {
-                    f64::max(0.0, f64::min(off.esum(ModKind::Base, None, &["PhysicalDamageReduction"]), off.misc("EnemyPhysicalDamageReductionCap")))
+                let names = DMG_MOD_NAMES[ti];
+                let mut inc = off.sum(ModKind::Inc, &tcfg, names);
+                if off.flag_nil(&["dotIsHeraldOfAsh"]) {
+                    inc -= off.sum(ModKind::Inc, &scfg, names);
+                }
+                let more = off.more(&tcfg, names);
+                let mult = off.override_q(&tcfg, &["DotMultiplier"]).unwrap_or_else(|| off.sum(ModKind::Base, &tcfg, &["DotMultiplier"]) + off.sum(ModKind::Base, &tcfg, &[DMG_DOT_MULT[ti]]));
+                let aura = if off.has_type("Aura") && !off.has_type("RemoteMined") { off.calc_mod(&tcfg, &["AuraEffect"]) * off.calc_mod(&scfg, &["Magnitude"]) } else { 1.0 };
+                let total = base * (1.0 + inc / 100.0) * more * (1.0 + mult / 100.0) * aura * eff;
+                if existing == 0.0 {
+                    off.o[0].set(DMG_DOT[ti], total);
+                    instance = f64::min(instance + total, cap);
                 } else {
-                    off.resist_for_type(t, Some(&tcfg))
-                };
-                eff = (1.0 - resist / 100.0) * (1.0 + taken_inc / 100.0) * taken_more;
-                off.o[0].set(DMG_DOT_EFF_MULT[ti], eff);
-            }
-            let names = DMG_MOD_NAMES[ti];
-            let mut inc = off.sum(ModKind::Inc, &tcfg, names);
-            if off.flag_nil(&["dotIsHeraldOfAsh"]) {
-                inc -= off.sum(ModKind::Inc, &scfg, names);
-            }
-            let more = off.more(&tcfg, names);
-            let mult = off.override_q(&tcfg, &["DotMultiplier"]).unwrap_or_else(|| off.sum(ModKind::Base, &tcfg, &["DotMultiplier"]) + off.sum(ModKind::Base, &tcfg, &[DMG_DOT_MULT[ti]]));
-            let aura = if off.has_type("Aura") && !off.has_type("RemoteMined") { off.calc_mod(&tcfg, &["AuraEffect"]) * off.calc_mod(&scfg, &["Magnitude"]) } else { 1.0 };
-            let total = base * (1.0 + inc / 100.0) * more * (1.0 + mult / 100.0) * aura * eff;
-            if existing == 0.0 {
-                off.o[0].set(DMG_DOT[ti], total);
-                instance = f64::min(instance + total, cap);
-            } else {
-                instance = f64::min(instance + total + existing, cap);
+                    instance = f64::min(instance + total + existing, cap);
+                }
             }
         }
     }

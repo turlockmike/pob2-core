@@ -154,9 +154,24 @@ pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
 /// and `Grenade` skills, each counted once per granted effect id.
 // @spec CAP-08#6.1, CAP-06#4.3
 pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCounts {
+    skill_type_counts_for(cat, set, crate::constants::RulesVersion::V0_5)
+}
+
+/// [`skill_type_counts`] under an explicit [`RulesVersion`]. Under `V1_0`, `Summon Spectre` counts
+/// toward both `PersistentMinionTypes` (Muster) and `UndeadMinion` (Undead category).
+pub fn skill_type_counts_for(cat: &SkillCatalog, set: &SkillSet<'_>, rules: crate::constants::RulesVersion) -> SkillTypeCounts {
     let distinct = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| set.skills.iter().filter(|s| pred(s)).map(|s| s.effect.id.as_str()).collect::<BTreeSet<_>>().len() as f64;
+    let is_spectre = |s: &ActiveSkill<'_>| s.effect.id.starts_with("SummonSpectre") || s.effect.name == "Summon Spectre";
+    let is_undead = |s: &ActiveSkill<'_>| {
+        s.has_type(cat, "Minion")
+            && (s.has_type(cat, "Undead")
+                || is_spectre(s)
+                || matches!(s.effect.name.as_str(), "Raise Zombie" | "Unearth")
+                || s.effect.name.starts_with("Skeletal "))
+    };
     SkillTypeCounts {
-        persistent_minion_types: distinct(&|s| s.has_type(cat, "Minion") && s.has_type(cat, "Persistent")),
+        persistent_minion_types: distinct(&|s| (s.has_type(cat, "Minion") && s.has_type(cat, "Persistent")) || (rules.is_1_0() && is_spectre(s))),
+        undead_minion_types: distinct(&is_undead),
         ammo_types: distinct(&|s| s.has_type(cat, "CrossbowAmmoSkill")),
         grenade_types: distinct(&|s| s.has_type(cat, "Grenade")),
     }
@@ -279,9 +294,15 @@ pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &Confi
 /// Effective tree and CAP-04 tree input of one weapon set. With `edit`, the built tree is
 /// replaced by its what-if copy ([`TreeEdit::apply`]).
 // @spec CAP-04#4.1, CAP-06#6.1, CAP-09#6.2
+#[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput) {
+    set_tree_for(pack, parser, tree, doc, config, weapon_set, edit, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_tree_for(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>, radius_scale: Option<f64>) -> (EffectiveTree, TreeInput) {
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
-    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
+    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits"), radius_scale };
     let mut effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
     if let Some(e) = edit {
         effective = e.apply(parser, &effective);
@@ -293,10 +314,17 @@ pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &B
 /// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
 /// With `edit`, the built tree is replaced by its what-if copy ([`TreeEdit::apply`]).
 // @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput, EquipmentState) {
-    let (effective, tinput) = set_tree(pack, parser, tree, doc, config, weapon_set, edit);
-    let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, ..Default::default() });
+    set_inputs_for(pack, game, parser, tree, doc, config, weapon_set, edit, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_inputs_for(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>, rules: Option<crate::constants::RulesVersion>) -> (EffectiveTree, TreeInput, EquipmentState) {
+    let resolved = rules.unwrap_or_else(|| game.default_rules());
+    let radius_scale = (resolved.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);
+    let (effective, tinput) = set_tree_for(pack, parser, tree, doc, config, weapon_set, edit, radius_scale);
+    let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, quality_cap: resolved.is_1_0().then_some(50.0), ..Default::default() });
     (effective, tinput, equipment)
 }
 
@@ -339,10 +367,11 @@ pub(crate) trait Phase2Probe {
 pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, probe: Option<&mut dyn Phase2Probe>, edit: Option<&TreeEdit>) -> Phase2Evaluation {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
     let weapon_set = eval_weapon_set(doc, opts);
-    let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
+    let rules = opts.build.perform.rules;
+    let (effective, tinput, equipment) = set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, rules);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
     let other = || {
-        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
+        let (_, t, e) = other_set.get_or_init(|| set_inputs_for(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit, rules));
         (t, e)
     };
     let pass1 = run_pass1(pack, game, cat, doc, opts, &config, weapon_set, &tinput, &equipment, &other);
@@ -1124,9 +1153,10 @@ fn pass1_consumers_split<'o>(
     let ((buffs, minion_setups, setup_skill, main_minion, minion_buffs, exposure, frost_cap, reservations, gem_requirements, extra), sa_rest) = ReadTrace::scope(|| {
         let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
         let facts: Vec<MainSkillFacts> = if shared { set0.skills.iter().map(|s| main_skill_facts(cat, s)).collect() } else { Vec::new() };
+        let rules = popts.rules.unwrap_or_else(|| game.default_rules());
         popts.main_skill = if shared { set0.main_skill.map(|i| facts[i]) } else { set0.main().map(|s| main_skill_facts(cat, s)) };
         popts.skill_exposure = skill_exposure_sources(env0, &set0);
-        popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
+        popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
         let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, env0, &set0, minion_diagnostics);
         let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
         let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);
@@ -1292,9 +1322,10 @@ fn pass1_consumers<'o>(
     };
     debug_assert!(pre.iter().all(|(g, i)| i.is_none_or(|i| set0.skills[i].group == *g)), "paired_positions mirrors with_paired_env");
     let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
+    let rules = popts.rules.unwrap_or_else(|| game.default_rules());
     popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
     popts.skill_exposure = skill_exposure_sources(env0, &set0);
-    popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
+    popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
     let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, env0, &set0, minion_diagnostics);
     let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
     let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);
@@ -1938,6 +1969,7 @@ pub(crate) fn run_pass2_sweep(
                 enemy.set_traced(true);
                 let mut env = Env {
                     game,
+                    rules: popts.rules.unwrap_or_else(|| game.default_rules()),
                     tree: tinput,
                     equipment,
                     player,
@@ -3430,6 +3462,7 @@ pub(crate) fn build_fulldps_group_env<'a>(
                 enemy.set_traced(true);
                 return Env {
                     game,
+                    rules: popts.rules.unwrap_or_else(|| game.default_rules()),
                     tree: tinput,
                     equipment,
                     player,

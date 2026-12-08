@@ -8,7 +8,7 @@ use pob2_mods::{KeywordFlags, Lit, LitTable, Mod, ModDB, ModFlags, ModKind, ModV
 
 use super::{Env, Output, PerformOptions};
 use crate::config::ConfigContext;
-use crate::constants::GameData;
+use crate::constants::{GameData, RulesVersion};
 use crate::equipment::EquipmentState;
 use crate::tree::TreeInput;
 use crate::CAP08;
@@ -72,6 +72,11 @@ pub(super) fn mult(var: &str, extra: &[(&str, Lit)]) -> Tag {
 /// `calcs.initModDB(env, modDB)`: stats and conditions common to the player and the enemy.
 // @spec CAP-08#6.1, CAP-08#6.5
 pub fn init_mod_db(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, bool)) {
+    init_mod_db_for(db, game, modes, game.default_rules());
+}
+
+/// [`init_mod_db`] for an explicit [`RulesVersion`].
+pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, bool), rules: RulesVersion) {
     let c = |k: &str| game.char_const(k);
     let base = |name: &str, v: f64| sourced(Mod::num(name, ModKind::Base, v), "Base");
     let max_res = c("base_maximum_all_resistances_%");
@@ -102,7 +107,7 @@ pub fn init_mod_db(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, bool
         ("BloodChargesMax", 5.0),
         ("MaxLifeLeechRate", 20.0),
         ("MaxManaLeechRate", 20.0),
-        ("ImpaleStacksMax", 5.0),
+        ("ImpaleStacksMax", if rules.is_1_0() { 20.0 } else { 5.0 }),
         ("IgniteStacksMax", 1.0),
         ("BleedStacksMax", 1.0),
         ("PoisonStacksMax", 1.0),
@@ -258,6 +263,7 @@ fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext)
 #[derive(Debug, Clone)]
 pub(crate) struct InitEnvCache {
     pub buff_mode: super::BuffMode,
+    pub rules: RulesVersion,
     pub weapon_set: u8,
     /// `env.player` after class attrs, `init_mod_db`, `init_player_base`, `config`, `alias_mods`,
     /// `config_mods`, and `Condition:WeaponSet{ws}` — before `equipment` and `tree`.
@@ -348,7 +354,9 @@ impl InitEnvCache {
 
 /// Build an [`InitEnvCache`] once per weapon set in [`crate::snapshot::BaseSnapshot::build`].
 // @spec CAP-08#4, CAP-08#6.1, CAP-09#6.2
-pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeInput, config: &ConfigContext, equipment: &EquipmentState, buff_mode: super::BuffMode) -> InitEnvCache {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeInput, config: &ConfigContext, equipment: &EquipmentState, buff_mode: super::BuffMode, rules: Option<RulesVersion>) -> InitEnvCache {
+    let resolved_rules = rules.unwrap_or_else(|| game.default_rules());
     let modes = buff_mode.flags();
     let weapon_set = equipment.weapon_set.max(1);
     let level = doc.character.level as f64;
@@ -360,16 +368,16 @@ pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeI
         pre_equip_player.add_mod(sourced(Mod::num(stat, ModKind::Base, v), "Base"));
     }
     pre_equip_player.set_multiplier("Level", level.clamp(1.0, 100.0));
-    init_mod_db(&mut pre_equip_player, game, modes);
+    init_mod_db_for(&mut pre_equip_player, game, modes, resolved_rules);
     init_player_base(&mut pre_equip_player, game, config);
     pre_equip_player.add_list(config.player_mods.iter().cloned());
     pre_equip_player.add_list(crate::mechanics::conditions::alias_mods());
-    pre_equip_player.add_list(crate::mechanics::config_mods(config));
+    pre_equip_player.add_list(crate::mechanics::config_mods_for(config, resolved_rules));
     let ws = format!("Condition:WeaponSet{weapon_set}");
     pre_equip_player.add_mod(sourced(Mod::flag(&ws), "Weapon Set"));
 
     let mut base_enemy = ModDB::new();
-    init_mod_db(&mut base_enemy, game, modes);
+    init_mod_db_for(&mut base_enemy, game, modes, resolved_rules);
     let acc_idx = (enemy_level.max(1.0) as usize).saturating_sub(1);
     let enemy_acc = game.monster_accuracy.get(acc_idx).copied().unwrap_or(0.0);
     base_enemy.add_mod(sourced(Mod::num("Accuracy", ModKind::Base, enemy_acc), "Base"));
@@ -418,7 +426,7 @@ pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeI
         pre_tree_player.set_multiplier(k, *v);
     }
 
-    let full_env = init_env(game, doc, tree, config, equipment, &PerformOptions { buff_mode, ..Default::default() });
+    let full_env = init_env(game, doc, tree, config, equipment, &PerformOptions { buff_mode, rules: Some(resolved_rules), ..Default::default() });
     let mut post_init_player = full_env.player;
     post_init_player.set_traced(false);
     let base_granted = full_env.granted;
@@ -466,6 +474,7 @@ pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeI
 
     InitEnvCache {
         buff_mode,
+        rules: resolved_rules,
         weapon_set,
         pre_equip_player,
         pre_jewels_player,
@@ -640,12 +649,14 @@ pub(crate) fn init_env_cached_ex<'a>(
     skip_pre_def_vecs: bool,
     skip_enemy_clone: bool,
 ) -> Env<'a> {
-    if opts.buff_mode != cache.buff_mode || equipment.weapon_set.max(1) != cache.weapon_set {
+    let rules = opts.rules.unwrap_or_else(|| game.default_rules());
+    if opts.buff_mode != cache.buff_mode || rules != cache.rules || equipment.weapon_set.max(1) != cache.weapon_set {
         return init_env(game, doc, tree, config, equipment, opts);
     }
     let modes = opts.buff_mode.flags();
     let mut env = Env {
         game,
+        rules,
         tree,
         equipment,
         player: ModDB::new(),
@@ -951,8 +962,10 @@ pub(crate) fn init_env_cached_ex<'a>(
 // @spec CAP-08#4, CAP-08#6.1, CAP-08#6.2, CAP-05#6.1.6, CAP-05#6.4
 pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, config: &ConfigContext, equipment: &'a EquipmentState, opts: &PerformOptions) -> Env<'a> {
     let modes = opts.buff_mode.flags();
+    let rules = opts.rules.unwrap_or_else(|| game.default_rules());
     let mut env = Env {
         game,
+        rules,
         tree,
         equipment,
         player: {
@@ -999,10 +1012,10 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
         env.player.add_mod(sourced(Mod::num(stat, ModKind::Base, v), "Base"));
     }
     env.player.set_multiplier("Level", env.level.clamp(1.0, 100.0));
-    init_mod_db(&mut env.player, game, modes);
+    init_mod_db_for(&mut env.player, game, modes, rules);
     init_player_base(&mut env.player, game, config);
 
-    init_mod_db(&mut env.enemy, game, modes);
+    init_mod_db_for(&mut env.enemy, game, modes, rules);
     let acc_idx = (env.enemy_level.max(1.0) as usize).saturating_sub(1);
     let enemy_acc = game.monster_accuracy.get(acc_idx).copied().unwrap_or(0.0);
     env.enemy.add_mod(sourced(Mod::num("Accuracy", ModKind::Base, enemy_acc), "Base"));
@@ -1013,7 +1026,7 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
     env.enemy.add_list(config.enemy_mods.iter().cloned());
     // Phase 11: PoE2 condition / multiplier vars no PoB2 module sets (mechanics::conditions).
     env.player.add_list(crate::mechanics::conditions::alias_mods());
-    env.player.add_list(crate::mechanics::config_mods(config));
+    env.player.add_list(crate::mechanics::config_mods_for(config, rules));
 
     let notables = tree.allocated_notable_count();
     if notables > 0 {

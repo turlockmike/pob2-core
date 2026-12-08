@@ -291,6 +291,9 @@ fn ailment_eff_mult(off: &Off<'_, '_>, dot_cfg: &OCfg, dtype: &str, elemental_ta
 /// `calcDamagingAilmentOutputs(ailment, ailmentDamageType, defaultDamageTypes)`.
 // @spec CAP-08#6.4
 fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str, defaults: &[String]) {
+    if off.flag_q(&pc.cfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]) {
+        return;
+    }
     let ti = DMG_TYPES.iter().position(|t| *t == dtype).unwrap_or(0);
     if !off.can_deal[ti] {
         return;

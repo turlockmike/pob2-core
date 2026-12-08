@@ -1,0 +1,1614 @@
+{
+  "schema_version": 1,
+  "patch": "1.0.0",
+  "verified": "2026-12-07",
+  "provenance": "Phase 9 catalog, synced 2026-11-28 with docs/POE2-BEYOND-POB-AUDIT.md (PoB2 0.5.5 client data citations) and docs/POE2-MECHANICS-ENCYCLOPEDIA.md. Formulas marked pob2-calc are read from this repo's calc code; entries marked Phase 10 are not modelled by the engine yet. Updated for PoE2 1.0.0 Conquerors of Wraeclast patch notes.",
+  "entries": [
+    {
+      "id": "spirit-reservation",
+      "title": "Spirit & Reservation",
+      "category": "Resources",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Persistent buffs, auras, heralds and permanent minions reserve Spirit, a separate resource pool, instead of Mana or Life. Base Spirit comes from quest rewards, body armour/sceptres/amulets and the passive tree.",
+      "poe2_formula": "SpiritReserved = sum(base_reservation * (1 + support_multipliers)) / (1 + ReservationEfficiency); unreserved Spirit = Spirit - SpiritReserved",
+      "poe1_difference": "PoE1 auras reserve Mana/Life as a percentage of the pool; PoE2 uses flat Spirit costs and Mana is free for active skills.",
+      "engine_stats": [
+        "Spirit",
+        "SpiritReserved",
+        "ReservationEfficiency",
+        "Reserved"
+      ],
+      "aliases": [
+        "spirit",
+        "reservation",
+        "aura reservation",
+        "spirit reservation"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc (reservation stage)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "charms",
+      "title": "Charms",
+      "category": "Items",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Charms automatically trigger when a condition is met and consume charges. In PoE2 1.0.0, CharmLimit caps at 6 (up from 3 in 0.5.5).",
+      "poe2_formula": "CharmLimit = min(belt_and_mod_limit, 6) in 1.0.0 (3 in 0.5)",
+      "poe1_difference": "PoE1 has no charms; its closest analogue is manually-used utility flasks.",
+      "engine_stats": [
+        "CharmLimit",
+        "CharmEffect"
+      ],
+      "aliases": [
+        "charm",
+        "charm slots",
+        "belt charms"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc (flasks/charms stage)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "runes-soul-cores-idols",
+      "title": "Runes / Soul Cores / Idols / Aldur's Legacy Runes",
+      "category": "Items",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Equipment has augment sockets that take Runes, Soul Cores, Talismans and Idols. Augments add fixed modifiers by item class; Aldur's Legacy Runes are the 0.5 league legacy rune family. Augments are not skill-gem sockets.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 item sockets hold skill and support gems and form links; PoE2 item sockets only hold augments.",
+      "engine_stats": [],
+      "aliases": [
+        "runes",
+        "soul cores",
+        "soul core",
+        "idols",
+        "augment sockets",
+        "aldur's legacy runes",
+        "aldurs legacy runes"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "weapon-innate-skills",
+      "title": "Weapon-Innate Skills",
+      "category": "Skills",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Some weapon bases grant a skill while equipped (for example spear throw or a quarterstaff/sceptre skill). The granted skill uses the weapon and can be supported like a normal skill gem.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 item-granted skills exist on uniques only; PoE2 grants skills from base types.",
+      "engine_stats": [],
+      "aliases": [
+        "weapon skills",
+        "innate skills",
+        "granted skills",
+        "item granted skill"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "weapon-set-split",
+      "title": "Weapon Set I/II Splits",
+      "category": "Passive Tree",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Weapon-set passive points can be assigned to Weapon Set I or Weapon Set II, so the passive tree partly changes with the active weapon set. Skills can be bound to a weapon set.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 weapon swap changes only gear; passive allocation is shared.",
+      "engine_stats": [
+        "WeaponSet"
+      ],
+      "aliases": [
+        "weapon swap",
+        "weapon set",
+        "weapon set passives",
+        "set 1",
+        "set 2"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "instilled-anoints",
+      "title": "Instilled Anoints / Liquid Emotions",
+      "category": "Crafting",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Liquid Emotions (distilled emotions) instil amulets with a notable passive. The anointed notable is treated as allocated without a passive point.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 uses Blight oils for anoints; PoE2 uses Liquid Emotions and instilling.",
+      "engine_stats": [],
+      "aliases": [
+        "anoint",
+        "anointment",
+        "liquid emotion",
+        "liquid emotions",
+        "distilled emotions",
+        "instill"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-pack (Liquid Emotion compile)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "damage-conversion",
+      "title": "Two-Step Final-Type-Only Conversion",
+      "category": "Damage",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Damage conversion in PoE2 applies in order (physical -> lightning -> cold -> fire -> chaos) and converted damage is scaled only by modifiers to its final type. There is no double-dipping on the original type.",
+      "poe2_formula": "converted_damage = base * conversion% then scaled by increases/more of the FINAL damage type only",
+      "poe1_difference": "PoE1 converted damage is scaled by modifiers to every type it was converted from (double-dipping). Do not apply PoE1 conversion math to PoE2.",
+      "engine_stats": [
+        "Conversion"
+      ],
+      "aliases": [
+        "conversion",
+        "damage conversion",
+        "gain as extra",
+        "converted damage"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc (conversion stage)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "block",
+      "title": "Unified Block",
+      "category": "Defence",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "One block chance applies to attacks, spells and projectiles. Maximum block is 50% by default and can be raised to 75% (for example via the Turtle Charm). There is no separate Spell Block stat. PoE2 1.0.0 classifies off-hand shields into Tower Shield, Targe, Crest Shield, and Buckler base classes.",
+      "poe2_formula": "BlockChance = min(block_from_shield_and_mods, BlockChanceMax); BlockChanceMax base 50, hard ceiling 75",
+      "poe1_difference": "PoE1 has separate Attack Block and Spell Block with a 75% base cap each.",
+      "engine_stats": [
+        "BlockChance",
+        "BlockChanceMax"
+      ],
+      "aliases": [
+        "block",
+        "block chance",
+        "shield block",
+        "turtle charm"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/defence.rs",
+        "docs/POE2-BEYOND-POB-AUDIT.md §4 Profile 1 (red-flash slams are unblockable)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "evasion",
+      "title": "All-Hit Evasion",
+      "category": "Defence",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Since 0.3, evasion applies to all hits including spells, not just attacks. Acrobatics has been removed. Evasion is checked against the attacker's accuracy using entropy rather than a random roll.",
+      "poe2_formula": "evade chance from Evasion vs enemy Accuracy (PoB calcs.hitChance curve, entropy-based)",
+      "poe1_difference": "PoE1 evasion only applies to attacks; spells need Spell Suppression or Spell Dodge (Acrobatics).",
+      "engine_stats": [
+        "Evasion",
+        "EvadeChance",
+        "MeleeEvadeChance",
+        "ProjectileEvadeChance"
+      ],
+      "aliases": [
+        "evasion",
+        "evade",
+        "evade chance",
+        "evasion rating"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/defence.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "deflect",
+      "title": "Deflect",
+      "category": "Defence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Deflection Rating gives a chance to deflect hits. A deflected hit still lands but its damage is reduced by the Deflect effect (40% base). Deflect chance is capped (DeflectionChanceCap, 95%).",
+      "poe2_formula": "not_deflect% = Accuracy / (Accuracy + 0.12 * DeflectionRating) * 150 - 50; DeflectChance = clamp(100 - not_deflect%, 0, 95); deflected damage taken = 1 - DeflectEffect (40% base)",
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [
+        "DeflectChance",
+        "DeflectEffect",
+        "DeflectionRating"
+      ],
+      "aliases": [
+        "deflection",
+        "deflection rating",
+        "deflect chance"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/defence.rs (calcs.deflectChance)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "armour",
+      "title": "Armour",
+      "category": "Defence",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Armour reduces physical hit damage with factor 10. In PoE2 1.0.0, Breaking an enemy's Armour applies Sundered Armour (+25% increased Physical Damage taken from Hits on Fully Broken Armour), and Indomitable Will lets 50% of Armour apply to Elemental Damage from Hits.",
+      "poe2_formula": "reduction = Armour / (Armour + 10 * raw_damage); Armour Break reduces target armour per hit up to fully broken",
+      "poe1_difference": "PoE1 armour uses factor 5 and has no Armour Break mechanic.",
+      "engine_stats": [
+        "Armour",
+        "ArmourDefense",
+        "ArmourBreakPerHit",
+        "PhysicalDamageTaken",
+        "IndomitableWill"
+      ],
+      "aliases": [
+        "armour",
+        "armor",
+        "armour break",
+        "armor break",
+        "armour to elemental"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/defence.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "runic-ward",
+      "title": "Runic Ward",
+      "category": "Defence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Runic Ward is a pool that protects below 1 Life. It never breaks on hit and regenerates continuously at 5% per second; hits never interrupt the regeneration (unlike Energy Shield recharge). It ties into the Trial of the Sekhemas Honour system. Remnants of Kalguur drop Runic Ward remnants.",
+      "poe2_formula": "WardRegen = 5% of Ward per second (300%/min), continuous, never interrupted by hits; absorbs damage after Life reaches 1",
+      "poe1_difference": "PoE1 Ward fully absorbs one hit and then breaks, with a restore delay.",
+      "engine_stats": [
+        "Ward",
+        "WardRegenRecovery",
+        "WardBypass"
+      ],
+      "aliases": [
+        "ward",
+        "rune ward",
+        "runic ward pool"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ehp.rs",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.2 (Runic Ward 300%/min, never breaks on hit)",
+        "docs/POE2-BEYOND-POB-AUDIT.md §4 item 3",
+        "docs/divergences.json oracle_bug.runic_ward_multihit (pob2-calc fix, Phase 8)"
+      ],
+      "traps": [
+        {
+          "claim": "Ward breaks on hit (PoE1 Expedition Ward)",
+          "match_all": [
+            "ward",
+            "break|broke|shatter|pops"
+          ],
+          "unless": [
+            "sorcery"
+          ],
+          "correction": "PoE2 0.5.5 Runic Ward never breaks on hit: it is a pool below 1 Life that keeps absorbing damage and regenerates at 5%/s (engine: Ward, WardRegenRecovery). PoB2 still zeroes Ward on multi-hit passes; pob2-calc fixed that as oracle_bug.runic_ward_multihit."
+        },
+        {
+          "claim": "Runic Ward regeneration is interrupted by hits / has a recharge delay like ES",
+          "match_all": [
+            "ward",
+            "interrupt|delay|reset|stop"
+          ],
+          "unless": [
+            "sorcery"
+          ],
+          "correction": "Runic Ward regeneration (5%/s) is never interrupted by hits and has no delay; Energy Shield recharge is the pool that a hit resets (4 s delay)."
+        }
+      ]
+    },
+    {
+      "id": "sorcery-ward",
+      "title": "Sorcery Ward",
+      "category": "Defence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Sorcery Ward is a barrier from the passive tree that absorbs elemental hit damage, sized from armour and evasion, and recharges after not taking damage.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "sorcery barrier"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "packs/parser-rules.json"
+      ],
+      "traps": []
+    },
+    {
+      "id": "chaos-vs-es",
+      "title": "Chaos Damage vs Energy Shield",
+      "category": "Defence",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Chaos damage removes Energy Shield at double rate (2x) instead of bypassing it.",
+      "poe2_formula": "ES lost from chaos = 2 * chaos_damage_taken",
+      "poe1_difference": "PoE1 chaos damage bypasses Energy Shield and hits Life directly.",
+      "engine_stats": [
+        "EnergyShield",
+        "Chaos"
+      ],
+      "aliases": [
+        "chaos bypass",
+        "chaos damage energy shield",
+        "chaos 2x es"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ehp.rs",
+        "docs/POE2-BEYOND-POB-AUDIT.md §4 item 4 (Hidden DoT & Chaos Vulnerability)"
+      ],
+      "traps": [
+        {
+          "claim": "Chaos damage bypasses Energy Shield",
+          "match_all": [
+            "chaos",
+            "bypass|skip|ignor|straight to life|directly to life|goes through|go through"
+          ],
+          "unless": [
+            "poison"
+          ],
+          "correction": "In PoE2 0.5.5 Chaos damage does NOT bypass Energy Shield: it hits ES first and removes it at double rate (2x). Only Poison (and similar explicit \"bypass\" effects) goes straight to Life."
+        }
+      ]
+    },
+    {
+      "id": "es-recharge",
+      "title": "Energy Shield Recharge",
+      "category": "Defence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "After the recharge delay (4 s base, BaseShieldRegenCooldownTimeMs = 4000) with no damage taken, Energy Shield recharges at 12.5% of maximum per second. Every hit or damage-over-time tick that deals damage restarts the delay, including partially blocked hits, so under pack pressure (10-15 hits/s) ES recharge drops to 0/s. Runic Ward regeneration is never interrupted.",
+      "poe2_formula": "EnergyShieldRecharge = 12.5% * EnergyShield * (1 + inc_recharge_rate) per second, active only when the time between damaging hits >= EnergyShieldRechargeDelay (4 s / (1 + faster_start)); swarm rate = R * (dt - delay) / dt for dt >= delay, else 0",
+      "poe1_difference": "PoE1 base recharge rate is 33.3% per second after a 2 second delay.",
+      "engine_stats": [
+        "EnergyShield",
+        "EnergyShieldRecharge",
+        "EnergyShieldRechargeDelay"
+      ],
+      "aliases": [
+        "energy shield recharge",
+        "es recharge",
+        "recharge",
+        "es recharge interruption",
+        "recharge delay",
+        "energy shield recharge delay"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc (recovery stage)",
+        "PoB2 0.5.5 Data/Misc.lua:104 (BaseShieldRegenCooldownTimeMs = 4000)",
+        "docs/POE2-BEYOND-POB-AUDIT.md §4 item 2 and Profile 2 (PackSwarm)"
+      ],
+      "traps": [
+        {
+          "claim": "Energy Shield keeps recharging while you take hits",
+          "match_all": [
+            "es|energy shield",
+            "recharg",
+            "keep|continu|uninterrupt|ignor|mid combat|while taking"
+          ],
+          "unless": [
+            "ward"
+          ],
+          "correction": "Every damaging hit or DoT tick restarts the 4 s Energy Shield recharge delay (Data/Misc.lua:104), even a 20% blocked hit; under 10-15 hits/s ES recharge is 0/s. Only Runic Ward regeneration (5%/s) is uninterruptible (engine: EnergyShieldRecharge, EnergyShieldRechargeDelay)."
+        }
+      ]
+    },
+    {
+      "id": "mageblood",
+      "title": "PoE2 Mageblood",
+      "category": "Uniques",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "PoE2 Mageblood scales with duplicate legacy copies (up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Mageblood makes magic utility flask effects permanent.",
+      "engine_stats": [
+        "FlaskEffect"
+      ],
+      "aliases": [
+        "mageblood belt"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "voices",
+      "title": "Voices (Sinister Jewel Sockets)",
+      "category": "Uniques",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Voices adds jewel sockets to the passive tree (Sinister Jewel Sockets) rather than cluster-jewel sockets.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Voices is a large cluster jewel granting small cluster sockets.",
+      "engine_stats": [],
+      "aliases": [
+        "sinister jewel sockets",
+        "voices jewel"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "split-personality",
+      "title": "Split Personality",
+      "category": "Uniques",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "PoE2 Split Personality starts from a second class start on the passive tree instead of counting distance from your own class start.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Split Personality grants stats scaled by passive distance from your class start.",
+      "engine_stats": [],
+      "aliases": [
+        "split personality jewel",
+        "second class start"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "support-once",
+      "title": "Support-Once Lift (Lineage Supports)",
+      "category": "Skills",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "The limit of one copy per support gem was lifted for normal supports; only Lineage Supports remain capped at one use per character.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 supports are limited by item links, not per-character copies.",
+      "engine_stats": [],
+      "aliases": [
+        "lineage supports",
+        "lineage",
+        "support once",
+        "support limit"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/gem.rs (isLineage)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "impale",
+      "title": "Impale",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Impale stores 30% of hit physical damage per stack, up to 20 stacks in PoE2 1.0.0 (raised from 5 base cap in 0.5.5). Stored damage is extracted on subsequent hits.",
+      "poe2_formula": "impale damage per stack = 30% of impaling hit physical damage; ImpaleStacksMax = 20 in 1.0.0",
+      "poe1_difference": "PoE1 impale stores 10% for 5 hits with 5 stacks.",
+      "engine_stats": [
+        "ImpaleChance",
+        "ImpaleDPS",
+        "ImpaleStacksMax"
+      ],
+      "aliases": [
+        "impale stacks",
+        "extract"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs",
+        "PoB2 0.5.5 Data/Misc.lua (impale constants)"
+      ],
+      "traps": [
+        {
+          "claim": "Impale stores 10% of hit damage for 5 hits (PoE1 Impale)",
+          "match_all": [
+            "impale",
+            "10|5|five"
+          ],
+          "unless": [],
+          "correction": "PoE2 1.0.0 Impale stores 30% of the impaling hit's physical damage per stack up to 20 stacks (ImpaleStacksMax = 20); not PoE1's 10% for 5 hits (engine: ImpaleChance, ImpaleDPS, ImpaleStacksMax)."
+        }
+      ]
+    },
+    {
+      "id": "flammability",
+      "title": "Flammability & Ignite",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Fire hits build cumulative Flammability on the target: each hit adds (fire damage / enemy Ailment Threshold) x 20 x Flammability Magnitude percent, accumulating over an 8 s window (4 s on players); the target ignites once Flammability reaches the roll (100% guarantees it). Non-hit fire sources (Ignited Ground, Flame Wall, Infernal Legion) have no hit roll, so they build Flammability at 0.8x effectiveness and automatically trigger Ignite once cumulative Flammability reaches 50% (`NonHitFlammabilityPermyriadThresholdToIgnite = 5000`). Fast multi-hit skills prime Ignite for slow nukes. Ignite deals fire damage over time based on the igniting hit (5 s base duration in PoE2 1.0.0, up from 4 s in 0.5.5). pob2-calc models cumulative 8 s Flammability in Realism Mode; Static Parity Mode matches PoB2's per-hit chance. Infernal Legion: PoB2's half-crit scaling (-0.5 x INC) kept in Static Parity Mode is an unverified empirical community approximation preserved for PoB2 build parity, not a confirmed GGG server formula.",
+      "poe2_formula": "f_hit = (D_fire / AilmentThreshold) * 20 * M_flam (%); F(k) = min(100, k * f_hit) within the 8 s window (N_W = floor(8 * M_dur * hit_rate) hits); non-hit sources x0.8, auto-ignite at F >= 50",
+      "poe1_difference": "PoE1 ignite uses a flat, independent chance to ignite per hit; nothing accumulates between hits.",
+      "engine_stats": [
+        "Ignite",
+        "IgniteDPS"
+      ],
+      "aliases": [
+        "ignite",
+        "flammability magnitude",
+        "burning",
+        "flammability",
+        "cumulative flammability",
+        "ignite chance",
+        "chance to ignite"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs",
+        "PoB2 0.5.5 Data/Misc.lua (IgniteChanceMultiplier = 20, BaseFlammabilityDuration = 8, IgniteNonHitFlammabilityModifier = 0.8)",
+        "PoB2 0.5.5 Data/ModCache.lua:1836",
+        "docs/POE2-BEYOND-POB-AUDIT.md §2.A"
+      ],
+      "traps": [
+        {
+          "claim": "Ignite chance is a flat, independent per-hit chance",
+          "match_all": [
+            "ignite|flammability",
+            "flat|static|independent|fixed|per hit roll|resets each hit|reset every hit"
+          ],
+          "unless": [],
+          "correction": "PoE2 0.5.5 Flammability is cumulative: every fire hit adds (damage / Ailment Threshold) x 20 x magnitude percent over an 8 s window and Ignite triggers when the total reaches the roll (100% = guaranteed); non-hit fire applies 0.8x and ignites at 50%. Hit rate matters, not just hit size (engine: Ignite, IgniteDPS)."
+        }
+      ]
+    },
+    {
+      "id": "bleed",
+      "title": "Bleed",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0.0, Bleed deals 30% of pre-mitigation Physical hit damage per second over an 8 s base duration (up from 15% and 5 s in 0.5.5). Aggravated or moving targets take doubled bleed damage.",
+      "poe2_formula": "BleedPercentBase = 0.30, BleedDurationBase = 8.0 s (1.0.0)",
+      "poe1_difference": "PoE1 bleed deals 3x damage while the target moves for all actors.",
+      "engine_stats": [
+        "Bleed",
+        "BleedDPS",
+        "BleedChance"
+      ],
+      "aliases": [
+        "bleeding",
+        "aggravate",
+        "aggravated bleeding"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "poison",
+      "title": "Poison",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "By default only one poison stack applies (the strongest) unless PoisonStacksMax > 1. In PoE2 1.0.0 base Poison duration doubled to 4 s (up from 2 s in 0.5.5).",
+      "poe2_formula": "PoisonDurationBase = 4.0 s (1.0.0); PoisonDPS = strongest stack unless PoisonStacksMax > 1",
+      "poe1_difference": "PoE1 poison stacks without limit.",
+      "engine_stats": [
+        "Poison",
+        "PoisonDPS",
+        "PoisonChance",
+        "PoisonStacksMax"
+      ],
+      "aliases": [
+        "poison stacks",
+        "poisoned"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "chill",
+      "title": "Chill",
+      "category": "Ailments",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Chill slows action speed, capped at 50%.",
+      "poe2_formula": "chill effect capped at ChillMax = 50",
+      "poe1_difference": "PoE1 chill cap is 30%.",
+      "engine_stats": [
+        "Chill",
+        "ChillMax",
+        "ChillEffectMod"
+      ],
+      "aliases": [
+        "chilled",
+        "chill effect"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "shock",
+      "title": "Shock",
+      "category": "Ailments",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Shock increases damage the target takes.",
+      "poe2_formula": null,
+      "poe1_difference": "Magnitudes differ from PoE1; do not use PoE1 shock values.",
+      "engine_stats": [
+        "Shock",
+        "ShockEffectMod",
+        "ShockStacksMax"
+      ],
+      "aliases": [
+        "shocked",
+        "shock effect"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "freeze",
+      "title": "Freeze",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Freeze uses a buildup meter filled by cold hits; when full the target is frozen.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 freeze is a per-hit chance with a duration from damage vs life.",
+      "engine_stats": [
+        "Freeze",
+        "FreezeChanceOnHit"
+      ],
+      "aliases": [
+        "frozen",
+        "freeze buildup"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/ailments.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "electrocute",
+      "title": "Electrocute",
+      "category": "Ailments",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Electrocute is a lightning buildup ailment; a fully built-up target is electrocuted and cannot act.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [
+        "Electrocute"
+      ],
+      "aliases": [
+        "electrocuted"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "pin",
+      "title": "Pin",
+      "category": "Ailments",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Pin is a physical/projectile buildup; a pinned target cannot move.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [
+        "Pin"
+      ],
+      "aliases": [
+        "pinned",
+        "pin buildup"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "stun",
+      "title": "Light / Heavy Stun",
+      "category": "Ailments",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Hits can cause a Light Stun (a 500 ms interrupt rolled per hit) and build a Heavy Stun poise meter (damage scale 0.58, +50% for melee and +50% for physical); a full meter causes a long Heavy Stun (3 s monster / 2 s player). Light Stun chance = damage / stun threshold x 58 (44 against players), x1.5 for melee and x1.5 for physical; a chance below 15% becomes 0. Players gain +50% more threshold per stun in the past 4 s. pob2-calc still uses the PoE1 EnemyStunThreshold formula (Phase 10).",
+      "poe2_formula": "p_raw = D_hit * M_melee(1.5) * M_phys(1.5) / StunThreshold * 58 * (1 + inc) * more; P_light_stun = 0 if p_raw < 15% else min(100%, p_raw); duration 500 ms",
+      "poe1_difference": "PoE1 has a single stun chance and duration.",
+      "engine_stats": [
+        "StunThreshold",
+        "HeavyStun",
+        "StunDuration"
+      ],
+      "aliases": [
+        "light stun",
+        "heavy stun",
+        "stun threshold",
+        "stun buildup",
+        "light stun chance",
+        "heavy stun meter",
+        "poise"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "PoB2 0.5.5 Data/Misc.lua:45-70, 189-190, 207-208, 217, 222-224, 268-271",
+        "docs/POE2-BEYOND-POB-AUDIT.md §2.B"
+      ],
+      "traps": [
+        {
+          "claim": "Light Stun uses the PoE1 stun formula (200% x damage / threshold, 10% minimum)",
+          "match_all": [
+            "stun",
+            "10|200|poe1"
+          ],
+          "unless": [],
+          "correction": "PoE2 0.5.5 Light Stun chance = damage / stun threshold x 58 (44 vs players) x1.5 melee x1.5 physical, with a 15% minimum (lower rolls become 0) and a 500 ms duration; Heavy Stun is a separate poise meter (engine: StunThreshold, HeavyStun, StunDuration)."
+        }
+      ]
+    },
+    {
+      "id": "transcendent-limbs",
+      "title": "Transcendent Limbs",
+      "category": "Items",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Transcendent Arm and Transcendent Leg item sub-types handled by the item model.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "transcendent arm",
+        "transcendent leg"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/item.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "glory",
+      "title": "Glory Cost",
+      "category": "Resources",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Glory is a resource built in combat and spent by certain skills (for example banners) instead of mana.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "glory cost"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "honour",
+      "title": "Honour (Trial of the Sekhemas)",
+      "category": "Endgame",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Honour is the Trial of the Sekhemas run resource that acts as a separate health pool; losing all Honour ends the trial.",
+      "poe2_formula": null,
+      "poe1_difference": "No PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "honor",
+        "sekhemas honour",
+        "trial of the sekhemas"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "traps",
+      "title": "Traps (TrapTool)",
+      "category": "Skills",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Shadow Traps launched in PoE2 1.0.0 (Conquerors of Wraeclast) with over 20 Trap base types and dedicated Trap gems. Traps throw onto the ground and either trigger when enemies approach or can be detonated manually. Scaled by Trap Damage, Trap Throwing Speed, and Active Trap Limit.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 traps are support-gem driven; PoE2 traps are announced as a weapon-tool archetype. Do not assume PoE1 trap supports exist.",
+      "engine_stats": [
+        "TrapThrowingSpeed",
+        "ActiveTrapLimit"
+      ],
+      "aliases": [
+        "trap",
+        "trap tool",
+        "traptool"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (The Shadow / Traps)",
+        "crates/pob2-calc/src/offence/speed_dps.rs",
+        "crates/pob2-mods/src/poe2_ext_tree.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "shadow-class",
+      "title": "Shadow (Assassin / Infiltrator / Daggers / Traps)",
+      "category": "Classes",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "The Shadow launched in PoE2 1.0.0 (Conquerors of Wraeclast) with The Assassin and The Infiltrator ascendancies, 20+ Dagger bases, 20+ Trap bases, Critical Weakness synergy, and Nightguard (Embrace the Night).",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Shadow is a Dex/Int class without a stealth mechanic.",
+      "engine_stats": [
+        "Nightguard",
+        "SelfTotalCritChance"
+      ],
+      "aliases": [
+        "shadow",
+        "daggers",
+        "assassin",
+        "infiltrator",
+        "nightguard",
+        "embrace the night"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (New Class: The Shadow)",
+        "crates/pob2-calc/src/defence.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "duelist-class",
+      "title": "Duelist (Knight / Master at Arms / 1H & 2H Swords)",
+      "category": "Classes",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "The Duelist launched in PoE2 1.0.0 (Conquerors of Wraeclast) with The Knight and The Master at Arms ascendancies, 20+ One-Hand Sword bases, and 20+ Two-Hand Sword bases.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Duelist has no stance system.",
+      "engine_stats": [],
+      "aliases": [
+        "duelist",
+        "swords",
+        "knight",
+        "master at arms"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (New Class: The Duelist)"
+      ],
+      "traps": []
+    },
+    {
+      "id": "passive-masteries",
+      "title": "Passive Masteries",
+      "category": "Passive Tree",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no passive masteries.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 mastery nodes let you pick one effect per mastery cluster.",
+      "engine_stats": [],
+      "aliases": [
+        "mastery",
+        "masteries",
+        "mastery nodes"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "cluster-jewels",
+      "title": "Cluster Jewels",
+      "category": "Passive Tree",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no cluster jewels. Voices adds plain jewel sockets instead.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 cluster jewels add new passive sub-trees in outer sockets.",
+      "engine_stats": [],
+      "aliases": [
+        "cluster jewel",
+        "large cluster",
+        "medium cluster",
+        "small cluster"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "spell-suppression",
+      "title": "Spell Suppression",
+      "category": "Defence",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no Spell Suppression. Spells are mitigated by evasion (which applies to all hits), block and deflect.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 spell suppression prevents 50% of suppressed spell damage.",
+      "engine_stats": [
+        "SpellSuppressionChance"
+      ],
+      "aliases": [
+        "suppression",
+        "suppress",
+        "spell suppress"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "spell-dodge",
+      "title": "Spell Dodge",
+      "category": "Defence",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no Spell Dodge stat.",
+      "poe2_formula": null,
+      "poe1_difference": "Legacy PoE1 dodge chance against spells (removed from PoE1 in 3.16).",
+      "engine_stats": [
+        "SpellDodgeChance"
+      ],
+      "aliases": [
+        "dodge",
+        "spell dodge chance",
+        "attack dodge"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "acrobatics",
+      "title": "Acrobatics",
+      "category": "Passive Tree",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "Acrobatics was removed from PoE2 in 0.3 when evasion was changed to apply to all hits.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Acrobatics keystone converts evasion into spell suppression-style defence.",
+      "engine_stats": [
+        "Evasion",
+        "EvadeChance"
+      ],
+      "aliases": [
+        "acrobatics keystone",
+        "phase acrobatics"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": [
+        {
+          "claim": "Acrobatics lets you dodge spells / converts evasion into spell defence",
+          "match_all": [
+            "acrobatics",
+            "dodge|spell|evasion|evade"
+          ],
+          "unless": [],
+          "correction": "Acrobatics does not exist in PoE2 0.5.5. Evasion applies to every hit (attacks and spells) by default; there is no spell dodge. Use Evasion, Deflect and Block (engine: EvadeChance, DeflectChance, BlockChance)."
+        }
+      ]
+    },
+    {
+      "id": "spell-block",
+      "title": "Separate Spell Block",
+      "category": "Defence",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no separate Spell Block; one block chance covers every hit (see Unified Block).",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 tracks Spell Block separately from Attack Block.",
+      "engine_stats": [
+        "SpellBlockChance",
+        "SpellBlockChanceMax"
+      ],
+      "aliases": [
+        "spell block chance",
+        "chance to block spell damage"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": [
+        {
+          "claim": "Spell Block is a separate stat with its own 75% cap",
+          "match_all": [
+            "spell block|block spell|spells block|block chance against spell",
+            "cap|max|75|separate|own"
+          ],
+          "unless": [],
+          "correction": "PoE2 0.5.5 has one Block chance for attacks, spells and projectiles: base maximum 50%, raised to at most 75% (e.g. Turtle Charm). There is no Spell Block stat (engine: BlockChance / BlockChanceMax)."
+        }
+      ]
+    },
+    {
+      "id": "bandits",
+      "title": "Bandits",
+      "category": "Progression",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no bandit quest choice (no Alira/Kraityn/Oak, no 'kill all' points).",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Act 2 bandit choice grants stats or 2 passive points.",
+      "engine_stats": [],
+      "aliases": [
+        "bandit",
+        "alira",
+        "kraityn",
+        "oak",
+        "kill all bandits"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "pantheon",
+      "title": "Pantheon",
+      "category": "Progression",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no Pantheon powers.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Pantheon grants a major and minor god power.",
+      "engine_stats": [],
+      "aliases": [
+        "pantheon powers",
+        "major god",
+        "minor god"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "utility-flasks",
+      "title": "PoE1 Utility Flasks / Tinctures",
+      "category": "Items",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has only Life and Mana flasks; utility effects moved to Charms. There are no tinctures.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 has utility flasks (Quicksilver, Granite, Jade, ...) and Tinctures.",
+      "engine_stats": [],
+      "aliases": [
+        "utility flask",
+        "utility flasks",
+        "tincture",
+        "tinctures",
+        "quicksilver flask",
+        "granite flask"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "gear-gem-sockets",
+      "title": "PoE1 Gear Gem Sockets & 6-Links",
+      "category": "Items",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 skill gems have their own support sockets; gear sockets only take augments. There are no 6-links, socket colours or Jeweller's/Fusing rerolls of links.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 gems socket into gear and link via linked item sockets (up to 6-link).",
+      "engine_stats": [],
+      "aliases": [
+        "6-link",
+        "6 link",
+        "six link",
+        "linked sockets",
+        "socket colours",
+        "socket colors",
+        "fusing"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "crafting-bench",
+      "title": "Crafting Bench",
+      "category": "Crafting",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no crafting bench with master-crafted mods.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 crafting bench adds/removes crafted mods and sockets.",
+      "engine_stats": [],
+      "aliases": [
+        "bench craft",
+        "bench",
+        "master crafting",
+        "crafted mods"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "alt-quality-gems",
+      "title": "Alt-Quality / Awakened / Transfigured Gems",
+      "category": "Skills",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "PoE2 has no alternate-quality, awakened or transfigured gems. Gem power comes from gem level and support choice.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 has anomalous/divergent/phantasmal quality, awakened supports and transfigured skills.",
+      "engine_stats": [],
+      "aliases": [
+        "awakened gems",
+        "awakened",
+        "transfigured gems",
+        "transfigured",
+        "alt quality",
+        "anomalous",
+        "divergent",
+        "phantasmal"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "poe1-conversion-double-dip",
+      "title": "PoE1 Conversion Double-Dipping",
+      "category": "Damage",
+      "status": "PoE1Only",
+      "patch": "1.0.0",
+      "summary": "Converted damage in PoE2 does not benefit from modifiers to the original type. See Two-Step Final-Type-Only Conversion.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 converted damage is scaled by modifiers of every type in its conversion chain.",
+      "engine_stats": [],
+      "aliases": [
+        "double dipping",
+        "double-dipping",
+        "conversion double dip"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": []
+    },
+    {
+      "id": "grim-feast",
+      "title": "Grim Feast (0.5 Minion Revival)",
+      "category": "Minions",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In 0.5.5 Grim Feast is a Minion Revival skill (30 Spirit): when a reviving Minion dies in your Presence, 35% of its maximum Life is stored in a Grim Remnant (capped at 66,124 Life at level 20) that Grim Resurrection consumes. It gives the player no Energy Shield, remnants or overflow.",
+      "poe2_formula": "GrimRemnant += 0.35 * MinionMaxLife on reviving-minion death in Presence (cap 66,124 at gem level 20); consumed by Grim Resurrection",
+      "poe1_difference": "PoE1 has no such skill; legacy PoE2 0.1 guides describe Grim Feast as an Energy Shield remnant / 2x ES overflow generator, which 0.5 removed.",
+      "engine_stats": [
+        "Spirit"
+      ],
+      "aliases": [
+        "grim remnant",
+        "grim resurrection",
+        "grim feast minion revival"
+      ],
+      "sources": [
+        "PoB2 0.5.5 Data/Skills/act_int.lua:11140-11234",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.3 (Critical 0.1 -> 0.5 correction)"
+      ],
+      "traps": [
+        {
+          "claim": "Grim Feast gives Energy Shield remnants / ES overflow",
+          "match_all": [
+            "grim feast",
+            "es|energy shield|overflow|shield remnant"
+          ],
+          "unless": [],
+          "correction": "PoE2 0.5.5 Grim Feast is a Minion Revival skill: it stores 35% of dead reviving Minions' max Life in a Grim Remnant for Grim Resurrection and gives the player no ES. ES overflow comes from Meditate; Runic Ward remnants come from Remnants of Kalguur."
+        }
+      ]
+    },
+    {
+      "id": "mana-remnants",
+      "title": "Mana Remnants",
+      "category": "Resources",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Mana Remnants (30 Spirit) drop Mana remnants worth 281 Mana at gem level 20 (+2 per quality) that last 8 s and can overflow Mana up to 2x maximum. Bosses: a critical hit against an enemy with an elemental ailment creates one at most every 2 s (<= 0.5/s). Packs: +25% chance on killing an enemy with an elemental ailment. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
+      "poe2_formula": "R_remnant = g_scenario * 281 * (1 + potency) * pickup; boss g <= 0.5/s (2 s cooldown); overflow cap 2.0 x Mana; duration 8 s",
+      "poe1_difference": "PoE1 has no remnant mechanic.",
+      "engine_stats": [
+        "Mana",
+        "ManaRegenRecovery",
+        "Spirit"
+      ],
+      "aliases": [
+        "mana remnant",
+        "mana globes"
+      ],
+      "sources": [
+        "PoB2 0.5.5 Data/Skills/act_int.lua:15087",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
+      ],
+      "traps": [
+        {
+          "claim": "Mana Remnants drop on every critical hit",
+          "match_all": [
+            "mana remnant",
+            "every|each|always|guarantee"
+          ],
+          "unless": [
+            "2 s",
+            "cooldown"
+          ],
+          "correction": "Against a single boss Mana Remnants come from a critical hit on an elementally ailed enemy at most once per 2 s (<= 0.5/s); in packs it is a 25% chance per kill of an ailed enemy. Each is 281 Mana at level 20, lasts 8 s and overflows to at most 2x Mana."
+        }
+      ]
+    },
+    {
+      "id": "life-remnants",
+      "title": "Life Remnants (Blood Mage)",
+      "category": "Resources",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Life Remnants are a Blood Mage ascendancy skill (0 Spirit): remnants worth 410 Life that last 8 s and can overflow Life up to 1.5x maximum (per source). Bosses: on hit, at most every 3 s (<= 0.333/s). Packs: +25% (+0.5% per quality) chance on kill. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
+      "poe2_formula": "R_remnant = g_scenario * 410 * (1 + potency) * pickup; boss g <= 1/3 per s (3 s cooldown); overflow cap 1.5 x Life; duration 8 s",
+      "poe1_difference": "PoE1 has no remnant mechanic.",
+      "engine_stats": [
+        "Life",
+        "LifeRegenRecovery"
+      ],
+      "aliases": [
+        "life remnant",
+        "blood mage remnants"
+      ],
+      "sources": [
+        "PoB2 0.5.5 Data/Skills/other.lua:10200",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
+      ],
+      "traps": [
+        {
+          "claim": "Life Remnants are a gem any class can use, or they restore Energy Shield",
+          "match_all": [
+            "life remnant",
+            "gem|support|any class|every class|es|energy shield"
+          ],
+          "unless": [
+            "blood mage"
+          ],
+          "correction": "Life Remnants come from the Blood Mage ascendancy (0 Spirit), restore 410 Life each (8 s, overflow to 1.5x Life) and trigger on hit at most every 3 s against a boss."
+        }
+      ]
+    },
+    {
+      "id": "remnants-of-kalguur",
+      "title": "Remnants of Kalguur",
+      "category": "Resources",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Remnants of Kalguur (30 Spirit, 0.5) drop Runic Ward remnants worth 205 Ward that last 8 s and can overflow Ward up to 2x maximum. Bosses: on stun (Light/Heavy Stun cadence). Packs: +25% chance on kill. Not modelled by PoB2 or pob2-calc (0 recovery, Phase 10).",
+      "poe2_formula": "R_remnant = g_scenario * 205 Ward * (1 + potency) * pickup; boss g = stun rate; overflow cap 2.0 x Ward; duration 8 s",
+      "poe1_difference": "PoE1 has no remnant mechanic; PoE1 Ward cannot be restored by globes.",
+      "engine_stats": [
+        "Ward",
+        "WardRegenRecovery",
+        "Spirit"
+      ],
+      "aliases": [
+        "kalguur remnants",
+        "runic ward remnants",
+        "ward remnants",
+        "meta remnants of kalguur"
+      ],
+      "sources": [
+        "PoB2 0.5.5 Data/Skills/other.lua (MetaRemnantsOfKalguurPlayer)",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.3 Remnant table"
+      ],
+      "traps": [
+        {
+          "claim": "Remnants of Kalguur restore Life, Mana or Energy Shield",
+          "match_all": [
+            "kalguur",
+            "es|energy shield|life|mana"
+          ],
+          "unless": [
+            "ward"
+          ],
+          "correction": "Remnants of Kalguur restore Runic Ward only (205 Ward per remnant at level 20, 8 s, overflow to 2x Ward), generated on stun against bosses and with a 25% chance per kill in packs."
+        }
+      ]
+    },
+    {
+      "id": "meditate",
+      "title": "Meditate (ES Overflow)",
+      "category": "Skills",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Meditate (Monk Invoker) restores Energy Shield while channelled and can overflow Energy Shield above its maximum. In 0.5.5 it is the ES overflow source that legacy guides attribute to Grim Feast. Not modelled by PoB2 or pob2-calc (Phase 10).",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 has no Meditate skill; PoE1 Energy Shield cannot overflow its maximum.",
+      "engine_stats": [
+        "EnergyShield"
+      ],
+      "aliases": [
+        "es overflow",
+        "energy shield overflow",
+        "overflow energy shield",
+        "meditate overflow"
+      ],
+      "sources": [
+        "PoB2 0.5.5 Data/Skills/other.lua:10955",
+        "docs/POE2-BEYOND-POB-AUDIT.md §3.3"
+      ],
+      "traps": [
+        {
+          "claim": "Energy Shield can never exceed its maximum / Meditate stops at max ES",
+          "match_all": [
+            "meditate|es|energy shield",
+            "capped|stops at|stop at|limited to max|cap at max"
+          ],
+          "unless": [
+            "ward"
+          ],
+          "correction": "Meditate (Monk Invoker) can overflow Energy Shield above its maximum in 0.5.5."
+        }
+      ]
+    },
+    {
+      "id": "red-flash-slams",
+      "title": "Red-Flash Slams (Unevadable, Unblockable)",
+      "category": "Defence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Telegraphed pinnacle-boss attacks that flash red (e.g. Arbiter, Xesht, Olroth slams) cannot be evaded or blocked: Evasion and Block count as 0% against them, so survival depends on the guaranteed max hit (pools, resistances, Armour evaluated at the slam's full magnitude, Deflect where it applies). A build with high TotalEHP from Evasion and Block can still be one-shot.",
+      "poe2_formula": "RedFlashMaxHit = max hit with EvadeChance = 0 and BlockChance = 0; Armour DR at D_raw of the slam; RedFlashMargin = guaranteed max hit / benchmark slam",
+      "poe1_difference": "PoE1 also has unavoidable boss slams, but PoE2 marks them with a red flash; PoE2 Evasion otherwise applies to every hit, which makes over-trusting it easy.",
+      "engine_stats": [
+        "PhysicalMaximumHitTaken",
+        "EvadeChance",
+        "BlockChance",
+        "TotalEHP"
+      ],
+      "aliases": [
+        "red flash",
+        "red flash slam",
+        "unblockable slam",
+        "unevadable attack",
+        "boss slam"
+      ],
+      "sources": [
+        "docs/POE2-BEYOND-POB-AUDIT.md §4 item 1 and Profile 1 (RedFlashSlam)"
+      ],
+      "traps": [
+        {
+          "claim": "Evasion or Block can avoid red-flash boss slams",
+          "match_all": [
+            "red flash|slam|telegraph",
+            "evad|evasion|block|dodge"
+          ],
+          "unless": [
+            "dodge roll"
+          ],
+          "correction": "Red-flash boss attacks are unevadable and unblockable in PoE2 0.5.5 (Evasion = Block = 0% against them). Size the guaranteed max hit instead (engine: PhysicalMaximumHitTaken and the other *MaximumHitTaken keys); dodge roll timing is the only avoidance."
+        }
+      ]
+    },
+    {
+      "id": "withered",
+      "title": "Withered (1.0.0 DoT Taken)",
+      "category": "Debuffs",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0.0, Withered increases Damage Taken Over Time by +5% per stack (up to 10 stacks = +50%), affecting all DoT types including Blackflame Ignite and Withering Disintegration rather than Chaos-only.",
+      "poe2_formula": "DamageTakenOverTime INC += 5 * min(WitheredStack, 10) * (1 + WitherEffect) (1.0.0)",
+      "poe1_difference": "PoE1 Withered increases Chaos Damage taken (up to 15 stacks = 90% inc).",
+      "engine_stats": [
+        "DamageTakenOverTime"
+      ],
+      "aliases": [
+        "wither",
+        "withered stacks",
+        "withering disintegration"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (Withered rework)",
+        "crates/pob2-calc/src/perform/buffs.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Withered only increases Chaos damage taken",
+          "match_all": [
+            "wither|withered",
+            "chaos only|only chaos|only affects chaos|only increases chaos"
+          ],
+          "unless": [
+            "poe2 0.5|in 0.5|0.5.5|poe1"
+          ],
+          "correction": "In PoE2 1.0.0, Withered increases all Damage Taken Over Time (+5% per stack up to 10 = +50%), including non-chaos DoTs (engine: DamageTakenOverTime)."
+        }
+      ]
+    },
+    {
+      "id": "critical-weakness",
+      "title": "Critical Weakness",
+      "category": "Combat",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0.0, Critical Weakness lasts 8 s and grants +1% flat Total Critical Hit Chance per stack (max 10 stacks = +10% Total Crit Chance), applied after % increased Crit Chance.",
+      "poe2_formula": "CritChance = round0((base + add) * (1 + inc/100) * more * 100)/100 + min(stacks, 10) (1.0.0)",
+      "poe1_difference": "PoE1 Brittle grants base Critical Strike Chance scaled by % increased crit chance (up to +6%).",
+      "engine_stats": [
+        "SelfTotalCritChance",
+        "SelfCritChance",
+        "CritChance"
+      ],
+      "aliases": [
+        "crit weakness",
+        "crit weakness stacks",
+        "total critical hit chance"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (Critical Weakness)",
+        "crates/pob2-calc/src/offence/damage.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Critical Weakness adds base crit scaled by % increased crit chance (0.5% x 20)",
+          "match_all": [
+            "critical weakness",
+            "0.5%|20 stacks|base crit|scaled by increased"
+          ],
+          "unless": [
+            "poe2 0.5|in 0.5|0.5.5|0.5 rules|before 1.0"
+          ],
+          "correction": "In PoE2 1.0.0, Critical Weakness grants +1% Total Critical Hit Chance per stack up to 10 stacks (+10% flat final crit), unscaled by % increased Crit Chance (engine: SelfTotalCritChance, CritChance)."
+        }
+      ]
+    },
+    {
+      "id": "exposure",
+      "title": "Elemental Exposure (-30%)",
+      "category": "Debuffs",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0.0, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% in 0.5.5).",
+      "poe2_formula": "Enemy<Elem>Resist -= floor((30 + extra) * (1 + ExposureEffect/100)) (1.0.0)",
+      "poe1_difference": "PoE1 standard Exposure is -10% (or -25% with Mastermind of Discord).",
+      "engine_stats": [],
+      "aliases": [
+        "fire exposure",
+        "cold exposure",
+        "lightning exposure"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (Exposure)",
+        "crates/pob2-calc/src/buffs.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "forced-outcome",
+      "title": "Oracle Forced Outcome",
+      "category": "Classes",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Oracle Inevitable Critical Hits (Forced Outcome) causes missed critical strikes to re-roll until they crit, with 50% less Critical Damage Bonus per miss in PoE2 1.0.0 (reworked from 0.5.5's 70%/40%/10% multi-tier fallback).",
+      "poe2_formula": "bonus_mult = cc + 0.5 * (1 - cc) * cc (1.0.0 Forced Outcome)",
+      "poe1_difference": "No PoE1 ascendancy keystone equivalent.",
+      "engine_stats": [
+        "InevitableCriticalHits",
+        "CritMultiplier"
+      ],
+      "aliases": [
+        "inevitable critical hits",
+        "oracle forced outcome"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (Oracle)",
+        "crates/pob2-calc/src/offence/damage.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "volatility-removed",
+      "title": "Volatility (Removed in 1.0.0)",
+      "category": "Buffs",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "Volatility was removed in PoE2 1.0.0 (previously granted chaos damage gained as extra per stack in Early Access).",
+      "poe2_formula": null,
+      "poe1_difference": "Removed from PoE2 in 1.0.0; unavailable on 1.0.0 ruleset.",
+      "engine_stats": [],
+      "aliases": [
+        "volatility",
+        "volatility stacks"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes (Volatility removal)",
+        "crates/pob2-calc/src/mechanics/conditions.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Stack Volatility in PoE2 1.0.0",
+          "match_all": [
+            "volatility",
+            "stack|stacks|gain"
+          ],
+          "unless": [
+            "poe2 0.5|in 0.5|0.5.5|removed"
+          ],
+          "correction": "Volatility was removed in PoE2 1.0.0 and does not grant damage under 1.0.0 rules."
+        }
+      ]
+    },
+    {
+      "id": "jewel-radius-scaling",
+      "title": "Jewel Radii & Quality Cap (1.0.0)",
+      "category": "Items",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0.0, all Jewel radii are reduced by 30% (0.7x) and item quality has a hard cap of 50%.",
+      "poe2_formula": "radius_1_0 = 0.7 * radius_0_5; item_quality = min(quality, 50) (1.0.0)",
+      "poe1_difference": "PoE1 has standard Small/Medium/Large radii without global -30% scaling.",
+      "engine_stats": [],
+      "aliases": [
+        "jewel radius",
+        "quality cap",
+        "item quality cap"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Patch Notes",
+        "crates/pob2-tree/src/graph.rs",
+        "crates/pob2-calc/src/item/weapon.rs"
+      ],
+      "traps": []
+    }
+  ]
+}

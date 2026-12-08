@@ -20,7 +20,7 @@ mod pools;
 pub use buffs::{charges, curse_limits, merge_keystones, misc_buffs};
 pub(crate) use buffs::{merge_buff, misc_buffs_non_wither, misc_buffs_wither, payload_mod, same_params};
 pub(crate) use enemy::enemy_modifier_mods;
-pub use init::{init_env, init_mod_db};
+pub use init::{init_env, init_mod_db, init_mod_db_for};
 pub(crate) use init::{build_init_env_cache, build_plain_jewel_init_cache, init_env_cached, init_env_cached_ex, lua_coerce, lua_num, sourced, InitEnvCache, PlainJewelInitCache};
 pub use pools::{actor_weapon_conditions, attribs_conditions, calculate_attributes, requirements};
 pub(crate) use pools::{attribs_bonuses, attribs_bonuses_scoped, attribs_bonuses_traced, attribs_conditions_pre, buff_radii};
@@ -37,7 +37,7 @@ use buffs::{extra_auras, flask_outputs, merge_charms, merge_flasks};
 use enemy::{apply_enemy_modifiers, slot_bonus_effects};
 
 use crate::config::ConfigContext;
-use crate::constants::GameData;
+use crate::constants::{GameData, RulesVersion};
 use crate::equipment::{EquipmentState, EquippedSlot};
 use crate::tree::{NodeInput, TreeInput};
 use crate::CAP08;
@@ -96,6 +96,8 @@ pub struct PerformOptions {
     pub skill_exposure: [bool; 3],
     /// Distinct skill-type counts of the skill list (`None` = no skill set, Phase 1).
     pub skill_type_counts: Option<SkillTypeCounts>,
+    /// Ruleset override (`None` = inferred from pack `game_version`).
+    pub rules: Option<RulesVersion>,
 }
 
 /// Distinct granted-effect counts over `env.player.activeSkillList` that `calcs.perform` stores
@@ -105,6 +107,7 @@ pub struct PerformOptions {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SkillTypeCounts {
     pub persistent_minion_types: f64,
+    pub undead_minion_types: f64,
     pub ammo_types: f64,
     pub grenade_types: f64,
 }
@@ -397,6 +400,7 @@ impl Output {
 /// One evaluation environment (CAP-08 §4 `Env` + `ActorState` for the player and enemy).
 pub struct Env<'a> {
     pub game: &'a GameData,
+    pub rules: RulesVersion,
     pub tree: &'a TreeInput,
     pub equipment: &'a EquipmentState,
     pub player: ModDB<'static>,
@@ -635,6 +639,9 @@ pub(crate) fn perform_before_attribs_core2(env: &mut Env<'_>) {
         env.player.set_multiplier("PersistentMinionTypes", c.persistent_minion_types);
         env.player.set_multiplier("AmmoTypes", c.ammo_types);
         env.player.set_multiplier("GrenadeTypes", c.grenade_types);
+        if env.rules.is_1_0() && c.undead_minion_types > 0.0 && env.sum(ModKind::Base, &["Multiplier:UndeadMinion"]) == 0.0 {
+            env.player.set_multiplier("UndeadMinion", c.undead_minion_types);
+        }
     }
     crate::minions::perform_minion_limits(env);
 
@@ -983,5 +990,40 @@ mod tests {
         db.set_condition("Maimed", true);
         assert_eq!(db.sum(ModKind::Inc, &QueryConfig::new(), &["MovementSpeed"]), -30.0);
         assert_eq!(db.sum(ModKind::Inc, &QueryConfig::new(), &["Evasion"]), -15.0);
+    }
+
+    #[test]
+    fn rules_version_switches_0_5_vs_1_0_mechanics() {
+        use crate::constants::RulesVersion;
+        let game = crate::constants::tests_support::empty_game();
+        assert_eq!(RulesVersion::parse("0.5").unwrap(), RulesVersion::V0_5);
+        assert_eq!(RulesVersion::parse("1.0").unwrap(), RulesVersion::V1_0);
+        assert_eq!(RulesVersion::parse("1.0.0").unwrap(), RulesVersion::V1_0);
+        assert!(RulesVersion::parse("9.9").is_err());
+
+        // ImpaleStacksMax: 5 (0.5) vs 20 (1.0)
+        let db_05 = game.init_db_for((true, true, true), RulesVersion::V0_5);
+        let db_10 = game.init_db_for((true, true, true), RulesVersion::V1_0);
+        assert_eq!(db_05.sum(ModKind::Base, &QueryConfig::new(), &["ImpaleStacksMax"]), 5.0);
+        assert_eq!(db_10.sum(ModKind::Base, &QueryConfig::new(), &["ImpaleStacksMax"]), 20.0);
+
+        // Ailment base durations & Bleed base over a 0.5 pack
+        assert_eq!(game.misc_for("IgniteDurationBase", RulesVersion::V1_0), 5.0);
+        assert_eq!(game.misc_for("PoisonDurationBase", RulesVersion::V1_0), 4.0);
+        assert_eq!(game.misc_for("BleedDurationBase", RulesVersion::V1_0), 8.0);
+        assert_eq!(game.misc_for("BleedPercentBase", RulesVersion::V1_0), 0.30);
+
+        // Shield base classes & Volatility removal
+        for cls in ["Shield", "Tower Shield", "Targe", "Crest Shield", "Buckler"] {
+            assert!(crate::item::is_shield_type(cls), "{cls}");
+        }
+        let mut cx = crate::config::ConfigContext::default();
+        cx.input.insert(crate::mechanics::conditions::CFG_VOLATILITY.into(), pob2_model::ConfigValue::Number(12.0));
+        cx.input.insert(crate::mechanics::conditions::CFG_ENEMY_ARMOUR_BROKEN.into(), pob2_model::ConfigValue::Bool(true));
+        let mods_05 = crate::mechanics::config_mods_for(&cx, RulesVersion::V0_5);
+        let mods_10 = crate::mechanics::config_mods_for(&cx, RulesVersion::V1_0);
+        assert!(mods_05.iter().any(|m| m.name == "Multiplier:Volatility"));
+        assert!(!mods_10.iter().any(|m| m.name == "Multiplier:Volatility"));
+        assert!(mods_10.iter().any(|m| m.name == "EnemyModifier" && format!("{:?}", m.value).contains("PhysicalDamageTaken")));
     }
 }

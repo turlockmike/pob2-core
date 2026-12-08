@@ -5,7 +5,7 @@
 //! [`crate::poe2_ext::try_parse`] ONLY when PoB2's base rule tables leave a line unparsed or
 //! partial, preserving 100.00% bit-exact Static PoB2 parity (`poe2_extensions = false`).
 
-use crate::flags::ModFlags;
+use crate::flags::{KeywordFlags, ModFlags};
 use crate::lit::{Lit, LitTable};
 use crate::model::{ListPayload, Mod, ModKind, ModValue, Tag, TagKind};
 use crate::poe2_ext::{dmg_keyword, strip_seconds, take_charge, take_dmg_type, take_inc_red, take_more_less, take_num, take_pct, take_pool};
@@ -1849,6 +1849,55 @@ fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
             return Some(vec![Mod::num("PlantImmediateOvergrowChance", ModKind::Base, n)]);
         }
     }
+    // PoE2 1.0.0 mechanics & new class/keystone/trap lines
+    match s {
+        "cannot deal damage over time" | "you cannot deal damage over time" => {
+            return Some(vec![Mod::flag("CannotDealDamageOverTime")]);
+        }
+        "withering disintegration" => {
+            return Some(vec![Mod::flag("WitheringDisintegration")]);
+        }
+        "indomitable will" => {
+            return Some(vec![Mod::flag("IndomitableWill")]);
+        }
+        "embrace the night" => {
+            return Some(vec![Mod::flag("EmbraceTheNight")]);
+        }
+        "inflict critical weakness on hit" | "hits inflict critical weakness" => {
+            return Some(vec![Mod::flag("ApplyCriticalWeakness")]);
+        }
+        _ => {}
+    }
+    if let Some((n, rest)) = take_pct(s) {
+        if rest == " of armour applies to elemental damage from hits" {
+            return Some(vec![Mod::num("ArmourAppliesToElementalDamageTaken", ModKind::Base, n)]);
+        }
+        if rest == " of evasion rating is gained as nightguard" {
+            return Some(vec![Mod::num("EvasionGainAsNightguardPercent", ModKind::Base, n)]);
+        }
+        if let Some((sign, r)) = take_inc_red(rest.trim_start()) {
+            if r == " nightguard" {
+                return Some(vec![Mod::num("Nightguard", ModKind::Inc, sign * n)]);
+            }
+            if r == " trap damage" {
+                return Some(vec![Mod::num("Damage", ModKind::Inc, sign * n).with_keywords(KeywordFlags::TRAP)]);
+            }
+            if r == " trap throwing speed" {
+                return Some(vec![Mod::num("TrapThrowingSpeed", ModKind::Inc, sign * n)]);
+            }
+        }
+        if rest == " to total critical hit chance" {
+            return Some(vec![Mod::num("TotalCritChance", ModKind::Base, n)]);
+        }
+    }
+    if let Some((n, rest)) = take_num(s) {
+        if rest == " to maximum nightguard" {
+            return Some(vec![Mod::num("Nightguard", ModKind::Base, n)]);
+        }
+        if rest == " to maximum traps" || rest == " to maximum number of traps" {
+            return Some(vec![Mod::num("ActiveTrapLimit", ModKind::Base, n)]);
+        }
+    }
     None
 }
 
@@ -1899,6 +1948,16 @@ mod tests {
         assert_eq!(m[0].name, "NonUniqueTimeLostJewelRadius");
         assert_eq!(m[0].kind, ModKind::Inc);
         assert_eq!(m[0].number(), Some(40.0));
+
+        // 1.0.0 patterns
+        assert_eq!(try_parse("you cannot deal damage over time").unwrap()[0].name, "CannotDealDamageOverTime");
+        assert_eq!(try_parse("50% of armour applies to elemental damage from hits").unwrap()[0].name, "ArmourAppliesToElementalDamageTaken");
+        assert_eq!(try_parse("25% of evasion rating is gained as nightguard").unwrap()[0].name, "EvasionGainAsNightguardPercent");
+        let tc = try_parse("+10% to total critical hit chance").unwrap();
+        assert_eq!((tc[0].name.as_str(), tc[0].number()), ("TotalCritChance", Some(10.0)));
+        assert_eq!(try_parse("20% increased trap damage").unwrap()[0].keyword_flags, KeywordFlags::TRAP);
+        assert_eq!(try_parse("15% increased trap throwing speed").unwrap()[0].name, "TrapThrowingSpeed");
+        assert_eq!(try_parse("+2 to maximum traps").unwrap()[0].name, "ActiveTrapLimit");
 
         assert!(try_parse("completely unrelated text 123%").is_none());
     }

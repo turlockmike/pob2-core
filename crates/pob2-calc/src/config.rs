@@ -871,6 +871,13 @@ impl ConfigContext {
                         }
                     }
                 }
+                "enemyCriticalWeaknessStacks" => {
+                    if let ConfigValue::Number(n) = val {
+                        if n > 0.0 {
+                            enemy.push(sourced(Mod::num("Multiplier:CriticalWeaknessStack", ModKind::Base, n), "EnemyConfig"));
+                        }
+                    }
+                }
                 // `conditionEnemyArmourBroken` is handled natively in `mechanics::conditions::armour_break_mods`.
                 "resistancePenalty" | "enemyLevel" | "conditionEnemyArmourBroken" => {}
                 _ if o.apply_hook.is_some() => {

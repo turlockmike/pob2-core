@@ -801,7 +801,7 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     // `calcs.initModDB(env, modDB)`: the shared base table is the bottom layer. Its mods are
     // the first rows of PoB's minion ModDB; every base value is integral or the only row of its
     // stat, so layered sums / products equal PoB's insertion-order ones.
-    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db((env.mode_buffs, env.mode_combat, env.mode_effective)));
+    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db_for((env.mode_buffs, env.mode_combat, env.mode_effective), env.rules));
     db.set_multiplier("Level", a.level);
     let base = |name: &str, kind: ModKind, v: f64, src: &str| crate::perform::sourced(Mod::num(name, kind, v), src);
     db.add_mod(base("Life", ModKind::Base, a.base.life, "Base"));
@@ -896,6 +896,7 @@ fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: 
     let (r, db, enemy_back, output, keystones) = {
         let mut menv = Env {
             game: env.game,
+            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),
@@ -963,6 +964,7 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
     let (r, db, output, keystones) = {
         let mut menv = Env {
             game: env.game,
+            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),

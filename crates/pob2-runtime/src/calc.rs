@@ -275,6 +275,21 @@ pub fn coerce_config(s: &str) -> ConfigValue {
     }
 }
 
+/// Ruleset override (`"0.5"` / `"1.0"`): explicit query param, else `POB2_RULES` env var.
+pub fn summary_rules(p: &SummaryParams) -> Result<Option<pob2_calc::RulesVersion>, ErrorObject> {
+    let raw = p
+        .rules_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| std::env::var("POB2_RULES").ok().filter(|s| !s.trim().is_empty()));
+    raw.as_deref()
+        .map(pob2_calc::RulesVersion::parse)
+        .transpose()
+        .map_err(ErrorObject::bad_args)
+}
+
 /// JSON config value → BuildDoc config value (`null` resets the var to its default).
 // @spec CAP-10#6.7
 pub fn json_config(v: &Value) -> Result<Option<ConfigValue>, String> {
@@ -852,9 +867,11 @@ pub fn realism(
         preset: p.preset.clone(),
         config: p.config.clone(),
         weapon_set: p.weapon_set,
+        rules_version: p.rules_version.clone(),
         ..Default::default()
     };
     let overrides = summary_overrides(&sp)?;
+    let rules = summary_rules(&sp)?;
     let main = summary_main(doc, &sp)?;
     let tree = data.tree(pack, &doc.tree_version)?;
     let catalog = data.catalog(pack)?;
@@ -897,6 +914,7 @@ pub fn realism(
             build: pob2_calc::BuildOptions {
                 weapon_set: p.weapon_set,
                 overrides,
+                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),

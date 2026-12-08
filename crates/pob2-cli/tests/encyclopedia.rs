@@ -74,20 +74,20 @@ fn check_trap_catches_and_corrects_the_named_poe1_traps() {
         let (code, out, err) = encyc(&["--check-trap", text, "--json"]);
         assert_eq!(code, 3, "{text:?}: exit {code}, stderr {err}");
         let r = json(&out);
-        assert_eq!((r["mode"].as_str(), r["ok"].as_bool(), r["patch"].as_str()), (Some("check_trap"), Some(false), Some("0.5.5")), "{text:?}");
+        assert_eq!((r["mode"].as_str(), r["ok"].as_bool(), r["patch"].as_str()), (Some("check_trap"), Some(false), Some("1.0.0")), "{text:?}");
         let t = &r["traps"][0];
         assert_eq!(t["id"], id, "{text:?}: {r}");
         assert_eq!(t["matched"], "claim", "{text:?}");
         assert!(t["correction"].as_str().unwrap().contains(fix), "{text:?}: {}", t["correction"]);
-        assert!(t["message"].as_str().unwrap().starts_with("WRONG FOR PoE2 0.5.5"), "{}", t["message"]);
+        assert!(t["message"].as_str().unwrap().starts_with("WRONG FOR PoE2 1.0.0"), "{}", t["message"]);
         let cites = t["citations"].as_array().unwrap();
-        assert!(!cites.is_empty() && cites.iter().all(|c| c.as_str().unwrap().starts_with("[PoE2 0.5.5] ")), "{text:?}: {cites:?}");
+        assert!(!cites.is_empty() && cites.iter().all(|c| c.as_str().unwrap().starts_with("[PoE2 1.0.0] ")), "{text:?}: {cites:?}");
         assert!(t["engine_stats"].as_array().unwrap().iter().any(|s| s == stat), "{text:?}: {stat} not in {}", t["engine_stats"]);
 
         // Text mode prints the same correction and citations.
         let (code, out, _) = encyc(&["--check-trap", text]);
         assert_eq!(code, 3);
-        assert!(out.starts_with("WRONG FOR PoE2 0.5.5") && out.contains("  cite: [PoE2 0.5.5] ") && out.contains(stat), "{out}");
+        assert!(out.starts_with("WRONG FOR PoE2 1.0.0") && out.contains("  cite: [PoE2 1.0.0] ") && out.contains(stat), "{out}");
     }
 }
 
@@ -95,7 +95,7 @@ fn check_trap_catches_and_corrects_the_named_poe1_traps() {
 // @spec CAP-11#6.2, CAP-12#8
 #[test]
 fn check_trap_passes_correct_statements() {
-    for text in ["Chaos does not bypass ES in PoE2", "Runic Ward never breaks on hit", "Impale stores 30% per stack up to 60 stacks", "Deflect is live"] {
+    for text in ["Chaos does not bypass ES in PoE2", "Runic Ward never breaks on hit", "Impale stores 30% per stack up to 20 stacks", "Deflect is live"] {
         let (code, out, err) = encyc(&["--check-trap", text, "--json"]);
         assert_eq!(code, 0, "{text:?}: {out} {err}");
         let r = json(&out);
@@ -135,7 +135,7 @@ fn topic_status_and_search_modes() {
     assert!(e["traps"].as_array().unwrap().iter().any(|t| t["claim"].as_str().unwrap().contains("Energy Shield")));
     let (code, out, _) = encyc(&["--topic", "Runic Ward"]);
     assert_eq!(code, 0);
-    assert!(out.starts_with("Runic Ward [runic-ward]") && out.contains("sources (PoE2 0.5.5)"), "{out}");
+    assert!(out.starts_with("Runic Ward [runic-ward]") && out.contains("sources (PoE2 1.0.0)"), "{out}");
 
     let (code, out, err) = encyc(&["--topic", "defle"]);
     assert_eq!((code, out.as_str()), (1, ""));
@@ -147,7 +147,7 @@ fn topic_status_and_search_modes() {
     let hits = r["results"].as_array().unwrap();
     assert!(hits.len() >= 5 && hits.iter().all(|h| h["status"] == "PoE1Only"), "{r}");
     assert_eq!(r["total"].as_u64(), Some(hits.len() as u64));
-    for s in ["live", "redesigned", "1.0"] {
+    for s in ["live", "redesigned"] {
         let (code, out, _) = encyc(&["--status", s, "--json"]);
         assert_eq!(code, 0, "{s}");
         assert!(!json(&out)["results"].as_array().unwrap().is_empty(), "{s}");

@@ -1284,4 +1284,15 @@ Gold Ring
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn poe2_1_0_0_patch_notes_overlay_parses_cleanly() {
+        let json = include_str!("../../../packs/overlays/poe2-1.0.0-patch-notes.overlay.json");
+        let ov: CustomOverlay = serde_json::from_str(json).expect("valid pob2-overlay/1 JSON");
+        assert_eq!(ov.schema, CUSTOM_OVERLAY_SCHEMA);
+        assert_eq!(ov.provenance.game_version, "1.0.0");
+        assert!(!ov.passives.is_empty());
+        assert!(!ov.uniques.is_empty());
+        assert!(!ov.skills.is_empty());
+    }
 }

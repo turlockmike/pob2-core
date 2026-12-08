@@ -6,7 +6,7 @@ use pob2_mods::lit::Lit;
 use pob2_mods::{ListPayload, Mod, ModKind, ModParser, ModValue};
 
 use super::runes::{augment_categories, infer_runes, rune_lines};
-use super::weapon::{build_for_slot, calc_local, calc_local_flag, scale_mods};
+use super::weapon::{build_for_slot_with_cap, calc_local, calc_local_flag, scale_mods};
 use super::{BondedState, GrantedSkill, ItemLine, LineSection, ParsedItem, Requirements, ResolvedItem};
 use crate::constants::{BaseInfo, GameData};
 use crate::CAP05;
@@ -255,7 +255,7 @@ impl ParsedItem {
         let t = self.base.item_type.as_str();
         if self.base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff") {
             "Weapon 1".into()
-        } else if matches!(t, "Quiver" | "Shield") {
+        } else if t == "Quiver" || super::is_shield_type(t) {
             "Weapon 2".into()
         } else if t == "Ring" {
             "Ring 1".into()
@@ -273,8 +273,13 @@ impl ParsedItem {
     /// Resolve for an equipped slot number (`GetActiveModListForSlotNum` + local math).
     // @spec CAP-05#5, CAP-05#6.2
     pub fn resolve(&self, slot_num: Option<u32>, can_use_bonded: bool) -> ResolvedItem {
+        self.resolve_with_cap(slot_num, can_use_bonded, None)
+    }
+
+    /// Resolve with an optional item quality hard cap (PoE2 `1.0.0` enforces a `50%` cap).
+    pub fn resolve_with_cap(&self, slot_num: Option<u32>, can_use_bonded: bool, quality_cap: Option<f64>) -> ResolvedItem {
         let slot_num = if self.per_slot_lists() { slot_num.or(Some(1)) } else { None };
-        build_for_slot(self, self.active_base_iter(can_use_bonded), slot_num)
+        build_for_slot_with_cap(self, self.active_base_iter(can_use_bonded), slot_num, quality_cap)
     }
 }
 

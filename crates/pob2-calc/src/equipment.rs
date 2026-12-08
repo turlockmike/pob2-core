@@ -53,6 +53,8 @@ pub struct EquipOverrides {
 pub struct EquipmentOptions {
     /// Active weapon set (1 or 2).
     pub weapon_set: u8,
+    /// Optional item quality cap (PoE2 `1.0.0` enforces 50%).
+    pub quality_cap: Option<f64>,
     pub overrides: EquipOverrides,
 }
 
@@ -169,7 +171,7 @@ pub fn validate_slot(game: &GameData, item: &Item, slot: &str) -> Result<(), Dia
     let core = slot.trim_end_matches(" Swap");
     let ok = match core {
         "Weapon 1" => base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff"),
-        "Weapon 2" => base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff" | "Shield" | "Focus" | "Quiver" | "Buckler"),
+        "Weapon 2" => base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff" | "Focus" | "Quiver") || crate::item::is_shield_type(t),
         "Ring 1" | "Ring 2" | "Ring 3" => t == "Ring",
         "Flask 1" | "Flask 2" => t == "Flask",
         "Charm 1" | "Charm 2" | "Charm 3" => t == "Charm",
@@ -486,7 +488,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     }
     // Every chosen slot's item resolved once (pure in `parsed`, slot number and bonded state);
     // kept index-aligned with `chosen`.
-    let mut resolved: Vec<ResolvedItem> = chosen.iter().map(|c| c.parsed.resolve(c.slot_num, st.can_use_bonded)).collect();
+    let mut resolved: Vec<ResolvedItem> = chosen.iter().map(|c| c.parsed.resolve_with_cap(c.slot_num, st.can_use_bonded, opts.quality_cap)).collect();
 
     // Item disablers.
     if !config.flag("ignoreItemDisablers") {
@@ -649,7 +651,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
             };
             let other = other.and_then(|o| chosen.iter().find(|c| c.env_slot == o)).filter(|c| !c.parsed.name.contains("Kalandra's Touch"));
             if let Some(o) = other {
-                let copied: Vec<Mod> = o.parsed.resolve(num, st.can_use_bonded).mods.iter().filter(|m| !has_socketed_in(m)).map(|m| with_source(m, &resolved.mod_source)).collect();
+                let copied: Vec<Mod> = o.parsed.resolve_with_cap(num, st.can_use_bonded, opts.quality_cap).mods.iter().filter(|m| !has_socketed_in(m)).map(|m| with_source(m, &resolved.mod_source)).collect();
                 st.item_mods.extend(scale_mods(&copied, scale));
                 if resolved.corrupted {
                     bump(&mut st.multipliers, "CorruptedItem", 1.0);

@@ -18,9 +18,10 @@
 //! None of these vars occur in PoB2's own mod data, so PoB2-parsed builds are unaffected
 //! (divergence `beyond_pob.poe2_condition_wiring` covers lines only the extensions parse).
 
-use pob2_mods::{Mod, ModKind, Tag, TagKind};
+use pob2_mods::{Mod, ModFlags, ModKind, Tag, TagKind};
 
 use crate::config::ConfigContext;
+use crate::constants::RulesVersion;
 use crate::perform::sourced as label;
 
 /// PoE2-native config var: "Do you have an Archon buff?" (`Condition:ArchonBuff`).
@@ -72,22 +73,29 @@ pub fn alias_mods() -> Vec<Mod> {
         .collect()
 }
 
-/// The config-derived condition and multiplier mods.
+/// The config-derived condition and multiplier mods (`V0_5` ruleset).
 // @spec CAP-08#6.1, CAP-10#6.7
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
+    config_mods_for(config, RulesVersion::V0_5)
+}
+
+/// The config-derived condition and multiplier mods under an explicit [`RulesVersion`].
+pub fn config_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> {
     let mut out = Vec::new();
     for (var, cond) in [(CFG_ARCHON_BUFF, "ArchonBuff"), (CFG_INVOCATION_SPELL, "InvocationSpell")] {
         if config.flag(var) {
             out.push(sourced(Mod::flag(&format!("Condition:{cond}"))));
         }
     }
-    out.extend(armour_break_mods(config));
+    out.extend(armour_break_mods_for(config, rules));
     let missing_mana = missing_percent(config.number("multiplierCurrentManaPercentage"));
     let missing_life = config.number(CFG_MISSING_UNRESERVED_LIFE).unwrap_or(if config.flag("conditionLowLife") { 100.0 - LOW_LIFE_PERCENT } else { 0.0 });
+    // Volatility was removed in PoE2 1.0.0.
+    let volatility = if rules.is_1_0() { 0.0 } else { config.number(CFG_VOLATILITY).unwrap_or(0.0).max(0.0) };
     for (name, v) in [
         ("MissingManaPercent", missing_mana),
         ("MissingUnreservedLifePercent", missing_life.clamp(0.0, 100.0)),
-        ("Volatility", config.number(CFG_VOLATILITY).unwrap_or(0.0).max(0.0)),
+        ("Volatility", volatility),
         ("UndeadMinion", config.number(CFG_UNDEAD_MINION).unwrap_or(0.0).max(0.0)),
     ] {
         if v > 0.0 {
@@ -97,12 +105,16 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     out
 }
 
-/// PoB2's "Is enemy Armour Broken?" / "# of Broken Armour" closures (ConfigOptions.lua
-/// `conditionEnemyArmourBroken`, `multiplierArmourBreak`), whose `ArmourBreak` source keeps
-/// them out of the generated Config rules. They write the enemy ModDB, so they are carried as
-/// player `EnemyModifier` payloads (`applyEnemyModifiers`).
+/// PoB2's "Is enemy Armour Broken?" / "# of Broken Armour" closures (`V0_5` ruleset).
 // @spec CAP-08#6.1, CAP-10#6.7
 pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
+    armour_break_mods_for(config, RulesVersion::V0_5)
+}
+
+/// [`armour_break_mods`] under an explicit [`RulesVersion`].
+/// Under `V1_0`, Fully Broken Armour / Sundered Armour also causes enemies to take
+/// 25% increased Physical Damage from Hits.
+pub fn armour_break_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> {
     if !config.flag(CFG_ENEMY_ARMOUR_BROKEN) {
         return Vec::new();
     }
@@ -113,6 +125,9 @@ pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
     if count < 1.0 {
         enemy.push(Mod::flag("Condition:ArmourFullyBroken").tag(eff()));
         enemy.push(Mod::num("Armour", ModKind::Override, 0.0).tag(Tag::condition("ArmourFullyBroken")).tag(below_zero(true)));
+        if rules.is_1_0() {
+            enemy.push(Mod::num("PhysicalDamageTaken", ModKind::Inc, 25.0).with_flags(ModFlags::HIT).tag(Tag::condition("ArmourFullyBroken")));
+        }
     }
     if count > 0.0 {
         enemy.push(Mod::flag("Condition:ArmourBroken").tag(eff()));

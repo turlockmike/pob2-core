@@ -422,21 +422,27 @@ impl TreeGraph {
                 outer_sq: r.outer * r.outer * mult * mult,
             })
             .collect();
-        // PoB2 #1804 (Baryanic Leylines): non-unique Time-Lost Jewel +40% radius tiers
-        // (Small..Very Large → 1400/1610/1820/2100 at indices 12..16). Synthesised when
-        // loading a pre-#1804 0_5 pack that only carries the 12 base radii.
+        // PoB2 #1804 (Baryanic Leylines): non-unique Time-Lost Jewel +40% radius tiers.
+        // Derived dynamically from Small..Very Large base radii so both 0.5.5h (`1400/1610/1820/2100`)
+        // and any 1.0 pack with reduced base radii compute accurate +40% rings.
         if radii.len() == 12 {
-            for (label, outer) in [
-                ("Increased Small", 1400.0),
-                ("Increased Medium", 1610.0),
-                ("Increased Large", 1820.0),
-                ("Increased Very Large", 2100.0),
-            ] {
+            let scaled_tiers: Vec<(String, f64, f64)> = [
+                ("Increased Small", 0usize),
+                ("Increased Medium", 1usize),
+                ("Increased Large", 2usize),
+                ("Increased Very Large", 3usize),
+            ]
+            .into_iter()
+            .filter_map(|(label, idx)| {
+                radii.get(idx).map(|r| (label.to_string(), (r.inner * 1.4).round(), (r.outer * 1.4).round()))
+            })
+            .collect();
+            for (label, inner, outer) in scaled_tiers {
                 radii.push(Radius {
-                    label: label.to_string(),
-                    inner: 0.0,
+                    label,
+                    inner,
                     outer,
-                    inner_sq: 0.0,
+                    inner_sq: inner * inner * mult * mult,
                     outer_sq: outer * outer * mult * mult,
                 });
             }
@@ -713,6 +719,62 @@ impl TreeGraph {
     // @spec CAP-04#6.5
     pub fn is_in_radius(&self, centre: u32, radius: usize, node: u32) -> bool {
         self.in_radius(centre, radius).binary_search(&node).is_ok()
+    }
+
+    /// Nodes within radius ring `radius` scaled by `scale` (`None` or `1.0` = unscaled).
+    // @spec CAP-04#6.5
+    pub fn in_radius_scaled(&self, centre: u32, radius: usize, scale: Option<f64>) -> std::borrow::Cow<'_, [u32]> {
+        let base = self.in_radius(centre, radius);
+        let Some(s) = scale.filter(|&s| (s - 1.0).abs() >= 1e-9 && s > 0.0) else {
+            return std::borrow::Cow::Borrowed(base);
+        };
+        let Some(r) = self.radii.get(radius) else {
+            return std::borrow::Cow::Borrowed(base);
+        };
+        let cn = self.node(centre);
+        let (in_sq, out_sq) = (r.inner_sq * s * s, r.outer_sq * s * s);
+        let filtered: Vec<u32> = if s <= 1.0 {
+            base.iter()
+                .copied()
+                .filter(|&i| {
+                    let n = self.node(i);
+                    let (vx, vy) = (n.x - cn.x, n.y - cn.y);
+                    let d2 = vx * vx + vy * vy;
+                    d2 <= out_sq && in_sq <= d2
+                })
+                .collect()
+        } else {
+            (0..self.nodes.len() as u32)
+                .filter(|&i| {
+                    if i == centre || self.node(i).group.is_none() {
+                        return false;
+                    }
+                    let n = self.node(i);
+                    let (vx, vy) = (n.x - cn.x, n.y - cn.y);
+                    let d2 = vx * vx + vy * vy;
+                    d2 <= out_sq && in_sq <= d2
+                })
+                .collect()
+        };
+        std::borrow::Cow::Owned(filtered)
+    }
+
+    /// `true` when `node` is inside scaled ring `radius` of `centre`.
+    pub fn is_in_radius_scaled(&self, centre: u32, radius: usize, node: u32, scale: Option<f64>) -> bool {
+        let Some(s) = scale.filter(|&s| (s - 1.0).abs() >= 1e-9 && s > 0.0) else {
+            return self.is_in_radius(centre, radius, node);
+        };
+        let Some(r) = self.radii.get(radius) else {
+            return false;
+        };
+        let cn = self.node(centre);
+        let n = self.node(node);
+        if node == centre || n.group.is_none() {
+            return false;
+        }
+        let (vx, vy) = (n.x - cn.x, n.y - cn.y);
+        let d2 = vx * vx + vy * vy;
+        d2 <= r.outer_sq * s * s && r.inner_sq * s * s <= d2
     }
 
     /// `true` when the socket/keystone has precomputed radius sets.

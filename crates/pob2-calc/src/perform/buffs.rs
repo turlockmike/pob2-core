@@ -181,7 +181,8 @@ pub(super) fn merge_charms(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["CharmEffect"]);
     let effect_inc_magic = env.player.sum(ModKind::Inc, &q_player, &["MagicCharmEffect"]);
-    let mut limit = f64::min(env.override_num(&["CharmLimit"]).unwrap_or_else(|| env.sum(ModKind::Base, &["CharmLimit"])), 3.0);
+    let max_charms = if env.rules.is_1_0() { 6.0 } else { 3.0 };
+    let mut limit = f64::min(env.override_num(&["CharmLimit"]).unwrap_or_else(|| env.sum(ModKind::Base, &["CharmLimit"])), max_charms);
     env.out("CharmEffect", effect_inc);
     env.out("CharmLimit", limit);
     let mut buffs = BuffTable::default();
@@ -405,13 +406,41 @@ pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
     if let Some(effect) = env.max(&["WitherEffectStack"]) {
         env.new_mod(Mod::flag("Condition:CanWither"), "Config");
         let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
-        let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
-        env.enemy.add_mod(m.clone());
-        if env.flag(&["WitherIncreasesFireDamageTaken"]) {
-            m.name = "FireDamageTaken".into();
+        if env.rules.is_1_0() {
+            let m = sourced(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(withered()), "Withered");
             env.enemy.add_mod(m);
+        } else {
+            let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
+            env.enemy.add_mod(m.clone());
+            if env.flag(&["WitherIncreasesFireDamageTaken"]) {
+                m.name = "FireDamageTaken".into();
+                env.enemy.add_mod(m);
+            }
         }
     }
+}
+
+/// Apply Critical Weakness stacks from config or skill sources to `env.enemy`:
+/// - 0.5: +0.5% Critical Strike Chance per stack (max 20) as `SelfCritChance` (scaled by `% inc crit`).
+/// - 1.0: +1% Total Critical Hit Chance per stack (max 10) as `SelfTotalCritChance` (flat/unscaled).
+fn apply_critical_weakness(env: &mut Env<'_>) {
+    if !env.mode_effective {
+        return;
+    }
+    let active = env.enemy.flag(&env.qe(), &["Condition:ApplyCriticalWeakness"]) || env.flag(&["ApplyCriticalWeakness"]);
+    if !active {
+        return;
+    }
+    let stacks = env.enemy.sum(ModKind::Base, &env.qe(), &["Multiplier:CriticalWeaknessStack"]);
+    if stacks <= 0.0 {
+        return;
+    }
+    let m = if env.rules.is_1_0() {
+        sourced(Mod::num("SelfTotalCritChance", ModKind::Base, stacks.min(10.0)), "Critical Weakness")
+    } else {
+        sourced(Mod::num("SelfCritChance", ModKind::Base, 0.5 * stacks.min(20.0)), "Critical Weakness")
+    };
+    env.enemy.add_mod(m);
 }
 
 /// Non-wither body of [`misc_buffs`].
@@ -461,8 +490,10 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
     }
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
+        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
+    apply_critical_weakness(env);
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
         if let Some(o) = env.override_num(&["BlindEffect"]) {
@@ -541,8 +572,10 @@ pub fn misc_buffs(env: &mut Env<'_>) {
     misc_buffs_wither(env);
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
+        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
+    apply_critical_weakness(env);
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
         if let Some(o) = env.override_num(&["BlindEffect"]) {

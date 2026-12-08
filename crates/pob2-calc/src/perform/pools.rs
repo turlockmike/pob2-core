@@ -130,7 +130,7 @@ fn item_weapon_conditions(env: &Env<'_>) -> (Vec<(&'static str, bool)>, Vec<Stri
     let w1 = env.item("Weapon 1");
     let w2 = env.item("Weapon 2");
     match w2.map(|s| s.item.item_type.as_str()) {
-        Some("Shield") => set.push(("UsingShield", true)),
+        Some(t) if crate::item::is_shield_type(t) => set.push(("UsingShield", true)),
         Some("Focus") => set.push(("UsingFocus", true)),
         None => set.push(("OffHandIsEmpty", true)),
         _ => {}

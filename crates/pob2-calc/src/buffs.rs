@@ -693,8 +693,13 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
         let mut magnitude = 0.0;
         let mut source: Option<String> = None;
         for (value, src) in rows {
+            let eff_val = if env.rules.is_1_0() && src.as_deref() == Some("Config") && value == 20.0 {
+                30.0
+            } else {
+                value
+            };
             let se = skill_effect(src.as_deref(), i);
-            let v = libm::floor((value + extra) * ((global + se) / 100.0 + 1.0) * on_self);
+            let v = libm::floor((eff_val + extra) * ((global + se) / 100.0 + 1.0) * on_self);
             if v > magnitude {
                 magnitude = v;
                 source = src;

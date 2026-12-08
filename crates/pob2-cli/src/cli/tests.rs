@@ -31,11 +31,12 @@ fn parses_flags_anywhere_and_inline_values() {
 // @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
 #[test]
 fn summary_flags_become_summary_params() {
-    let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--fields", "Life, Mana"]).unwrap();
+    let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--rules", "1.0", "--fields", "Life, Mana"]).unwrap();
     let s = summary_params(&a);
     let c = s.config.unwrap();
     assert_eq!((c["enemyIsBoss"].clone(), c["resistancePenalty"].clone(), c["x"].clone()), (json!("Pinnacle"), json!(0.0), json!(true)));
-    assert_eq!((s.preset.as_deref(), s.weapon_set), (Some("boss"), Some(2)));
+    assert_eq!((s.preset.as_deref(), s.weapon_set, s.rules_version.as_deref()), (Some("boss"), Some(2), Some("1.0")));
+    assert!(p(&["--rules", "9.9"]).is_err());
     assert_eq!(s.fields, Some(vec!["Life".to_owned(), "Mana".to_owned()]));
     assert!(p(&["--config", "novalue"]).is_err());
     assert!(p(&["--weapon-set", "3"]).is_err());

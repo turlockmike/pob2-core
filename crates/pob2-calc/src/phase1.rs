@@ -176,10 +176,12 @@ pub fn evaluate_build_phase1(pack: &Pack, game: &GameData, parser: &ModParser, t
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.overrides, doc.character.level);
     let weapon_set = opts.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
-    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
+    let rules = opts.perform.rules.unwrap_or_else(|| game.default_rules());
+    let radius_scale = (rules.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);
+    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits"), radius_scale };
     let effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
     let tree_input = tree_input(&effective, Arc::clone(&tree.catalog));
-    let equipment = equipment_state(game, parser, doc, &tree_input, &config, &EquipmentOptions { weapon_set, ..Default::default() });
+    let equipment = equipment_state(game, parser, doc, &tree_input, &config, &EquipmentOptions { weapon_set, quality_cap: rules.is_1_0().then_some(50.0), ..Default::default() });
     let result = evaluate_phase1(game, doc, &tree_input, &config, &equipment, &opts.perform);
     BuildEvaluation { config, tree: effective, tree_input, equipment, result }
 }

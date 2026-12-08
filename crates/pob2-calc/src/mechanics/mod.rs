@@ -62,10 +62,15 @@ pub fn is_native_config_var(var: &str) -> bool {
     [conditions::NATIVE_CONFIG_VARS, infusions::CONFIG_VARS, active_skills::CONFIG_VARS, supports_stateful::CONFIG_VARS].iter().any(|l| l.contains(&var))
 }
 
-/// Player mods from the PoE2-native config vars.
+/// Player mods from the PoE2-native config vars (`V0_5` default).
 // @spec CAP-10#6.7
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
-    let mut out = conditions::config_mods(config);
+    config_mods_for(config, crate::constants::RulesVersion::V0_5)
+}
+
+/// Player mods from the PoE2-native config vars under an explicit [`RulesVersion`].
+pub fn config_mods_for(config: &ConfigContext, rules: crate::constants::RulesVersion) -> Vec<Mod> {
+    let mut out = conditions::config_mods_for(config, rules);
     out.extend(infusions::config_mods(config));
     out.extend(active_skills::config_mods(config));
     out.extend(supports_stateful::config_mods(config));

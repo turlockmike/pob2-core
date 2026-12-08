@@ -75,12 +75,14 @@ pub struct TreeOptions {
     pub weapon_set: u8,
     /// Config `ignoreJewelLimits`.
     pub ignore_jewel_limits: bool,
+    /// Optional jewel-radius scale (`Some(0.7)` for PoE2 1.0 `-30%` jewel radii over a 0.5 pack).
+    pub radius_scale: Option<f64>,
 }
 
 impl Default for TreeOptions {
     // @spec CAP-04#6.2
     fn default() -> Self {
-        TreeOptions { weapon_set: 1, ignore_jewel_limits: false }
+        TreeOptions { weapon_set: 1, ignore_jewel_limits: false, radius_scale: None }
     }
 }
 
@@ -286,6 +288,7 @@ impl EffectiveTree {
 
         // ---- allocation → path state (class / ascendancy starts are implied)
         let mut st = PathState::new(g);
+        st.radius_scale = options.radius_scale;
         let set = |st: &mut PathState, i: u32, ws: u8| {
             let n = g.node(i);
             let forced = n.asc != 0 || matches!(n.ntype, NodeType::Keystone | NodeType::Socket) || n.has(node_flags::CONTAIN_JEWEL_SOCKET) || n.ntype.is_start();
@@ -365,7 +368,7 @@ impl EffectiveTree {
         }
 
         // ---- timeless conquest (last socket in hash order wins, as PoB overwrites `conqueredBy`)
-        let conquest = Self::conquest_map(g, &jewels);
+        let conquest = Self::conquest_map(g, &jewels, options.radius_scale);
 
         // ---- node replacement in PoB order for every node
         let cx = ReplaceCtx { class: &alloc.class, ascendancy: alloc.ascendancy.as_deref() };
@@ -528,11 +531,11 @@ impl EffectiveTree {
     /// Timeless conquest per node: the last active timeless jewel (socket-hash order) whose radius
     /// holds it wins, as PoB overwrites `conqueredBy`.
     // @spec CAP-04#6.6
-    fn conquest_map(g: &TreeGraph, jewels: &[SocketedJewel]) -> BTreeMap<u32, Conquest> {
+    fn conquest_map(g: &TreeGraph, jewels: &[SocketedJewel], radius_scale: Option<f64>) -> BTreeMap<u32, Conquest> {
         let mut conquest: BTreeMap<u32, Conquest> = BTreeMap::new();
         for j in jewels.iter().filter(|j| j.active) {
             let (Some(c), Some(r)) = (&j.facts.conquered_by, j.facts.radius) else { continue };
-            for &i in g.in_radius(j.socket, r) {
+            for &i in g.in_radius_scaled(j.socket, r, radius_scale).iter() {
                 let n = g.node(i);
                 if n.ntype != NodeType::ClassStart && n.ntype != NodeType::Socket && n.asc == 0 {
                     conquest.insert(i, Conquest { socket: j.socket, ctype: c.ctype.clone(), id: c.id });
@@ -580,7 +583,7 @@ impl EffectiveTree {
             t.mode.entry(i).or_insert(0);
         }
         if !attr_edits.is_empty() {
-            let conquest = Self::conquest_map(g, &t.jewels);
+            let conquest = Self::conquest_map(g, &t.jewels, t.options.radius_scale);
             let mut diags = Vec::new();
             for &(h, a) in attr_edits {
                 let Some(i) = g.index(h).filter(|&i| g.node(i).is_attribute) else { continue };
@@ -634,7 +637,7 @@ impl EffectiveTree {
         self.jewels
             .iter()
             .filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER))
-            .filter(|j| self.effective_jewel_radius(&j.facts).is_some_and(|r| g.in_radius(j.socket, r).binary_search(&idx).is_ok()))
+            .filter(|j| self.effective_jewel_radius(&j.facts).is_some_and(|r| g.is_in_radius_scaled(j.socket, r, idx, self.options.radius_scale)))
             .map(|j| j.socket)
             .collect()
     }
@@ -664,7 +667,7 @@ impl EffectiveTree {
         let mut out = vec![Vec::new(); g.len()];
         for j in self.jewels.iter().filter(|j| j.active && !g.node(j.socket).has(node_flags::SINISTER)) {
             let Some(r) = self.effective_jewel_radius(&j.facts) else { continue };
-            for &i in g.in_radius(j.socket, r) {
+            for &i in g.in_radius_scaled(j.socket, r, self.options.radius_scale).iter() {
                 let row: &mut Vec<u32> = &mut out[i as usize];
                 if row.last() != Some(&j.socket) {
                     row.push(j.socket);
@@ -771,7 +774,7 @@ impl EffectiveTree {
             let scale = if effect != 0.0 { Some(1.0 + effect) } else { None };
             let funcs = if j.facts.funcs.is_empty() { vec![None] } else { j.facts.funcs.iter().map(Some).collect() };
             for f in funcs {
-                rads.push(RadiusJewel { socket: j.socket, facts: &j.facts, func: f, nodes: g.in_radius(j.socket, r), effect_scale: scale });
+                rads.push(RadiusJewel { socket: j.socket, facts: &j.facts, func: f, nodes: g.in_radius_scaled(j.socket, r, self.options.radius_scale), effect_scale: scale });
             }
         }
         TreeEnv { tree: self, rads, weapon_set: self.options.weapon_set }

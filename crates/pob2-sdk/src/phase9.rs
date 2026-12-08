@@ -176,7 +176,7 @@ mod tests {
     fn modes_and_errors() {
         let q = |v: serde_json::Value| encyclopedia(&serde_json::from_value(v).unwrap());
         let r = q(json!({ "query": "block", "limit": 2 })).unwrap();
-        assert_eq!((r.mode.as_str(), r.patch.as_str()), ("search", "0.5.5"));
+        assert_eq!((r.mode.as_str(), r.patch.as_str()), ("search", "1.0.0"));
         let hits = r.results.unwrap();
         assert_eq!((hits.len(), hits[0].id.as_str(), hits[0].match_kind), (2, "block", MatchKind::Exact));
         assert!(r.total.unwrap() >= 2);
@@ -194,7 +194,7 @@ mod tests {
 
         let poe1 = q(json!({ "status": "poe1-only", "limit": 0 })).unwrap();
         assert!(poe1.results.unwrap().iter().all(|h| h.status == Status::PoE1Only));
-        assert_eq!(q(json!({ "status": "1.0" })).unwrap().results.unwrap().len(), 3);
+        assert_eq!(q(json!({ "status": "1.0" })).unwrap().results.unwrap().len(), 0);
 
         for bad in [json!({}), json!({ "query": "a", "topic": "b" }), json!({ "check_trap": " " }), json!({ "status": "nope" })] {
             assert_eq!(q(bad.clone()).unwrap_err().code, ErrorCode::BadArgs, "{bad}");

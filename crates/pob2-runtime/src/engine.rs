@@ -881,11 +881,12 @@ impl Engine {
         if let Some(ws) = x.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("breakdown: weapon_set must be 1 or 2, got {ws}")));
         }
-        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, ..Default::default() };
+        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, rules_version: p.rules_version.clone(), ..Default::default() };
         let overrides = calc::summary_overrides(&sp)?;
+        let rules = calc::summary_rules(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let c = self.calc()?;
-        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
+        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
         let e = c.evaluate_breakdown(&self.pack, &b.doc, &opts, p.stat.trim(), p.actor.as_deref())?;
         match tree {
             true => to_value(&calc::breakdown_tree_result(&e, b.identity(), self.pack.pack_hash())?),
@@ -1132,10 +1133,11 @@ impl Engine {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
         }
         let overrides = calc::summary_overrides(p)?;
+        let rules = calc::summary_rules(p)?;
         let main = calc::summary_main(&b.doc, p)?;
         let selection = calc::summary_fulldps(&b.doc, p)?;
         let c = self.calc()?;
-        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() };
+        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() };
         let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
         let full = match selection {
             Some(selection) => {

@@ -46,6 +46,8 @@ struct BaseQuery {
     config: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     weapon_set: Option<u8>,
+    #[serde(default, rename = "rulesVersion")]
+    rules_version: Option<String>,
     /// Full DPS groups of the base snapshot (`[4, 8]` | `"all"` | `"none"`; default the
     /// BuildDoc's flags).
     #[serde(default)]
@@ -67,7 +69,7 @@ impl BaseQuery {
 
     // @spec CAP-11#6.4, CAP-10#6.7
     fn summary_params(&self) -> SummaryParams {
-        SummaryParams { main: self.main.clone(), preset: self.preset.clone(), config: self.config.clone(), weapon_set: self.weapon_set, fulldps: self.fulldps_groups.clone(), ..Default::default() }
+        SummaryParams { main: self.main.clone(), preset: self.preset.clone(), config: self.config.clone(), weapon_set: self.weapon_set, rules_version: self.rules_version.clone(), fulldps: self.fulldps_groups.clone(), ..Default::default() }
     }
 }
 
@@ -130,6 +132,7 @@ impl Engine {
         }
         let sp = q.summary_params();
         let overrides = calc::summary_overrides(&sp)?;
+        let rules = calc::summary_rules(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let sel = match fulldps {
             false => FullDpsSelection::None,
@@ -141,6 +144,7 @@ impl Engine {
             fulldps: format!("{sel:?}"),
             config: serde_json::to_string(&(&sp.preset, &sp.config)).unwrap_or_default(),
             weapon_set: q.weapon_set,
+            rules: rules.map_or("auto", |r| r.as_str()).to_owned(),
         };
         if let Some(s) = b.snaps.get(&key) {
             return Ok(s);
@@ -151,7 +155,7 @@ impl Engine {
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let opts = Phase2Options { build: BuildOptions { weapon_set: q.weapon_set, overrides, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
+        let opts = Phase2Options { build: BuildOptions { weapon_set: q.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
         let snap = BaseSnapshot::build(&self.pack, &c.game, &c.parser, &td, &cat, &b.doc, &opts, sel);
         self.snap_builds.fetch_add(1, Ordering::SeqCst);
         let snap = self.snap_lru.insert(key.clone(), snap);

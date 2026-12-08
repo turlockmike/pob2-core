@@ -323,7 +323,7 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
     let weapon1_attack_rate = w1.and_then(|i| i.weapon_data.as_ref()).map(|w| w.attack_rate);
     let weapon2 = eq.item("Weapon 2").and_then(|i| i.weapon_data.as_ref()).map(|w| w.weapon_type.clone());
     let mode = [player.conditions.get("Buffed").copied().unwrap_or(false), player.conditions.get("Combat").copied().unwrap_or(false), player.conditions.get("Effective").copied().unwrap_or(false)];
-    let weapon2_is_shield = eq.item("Weapon 2").is_some_and(|i| i.item_type == "Shield");
+    let weapon2_is_shield = eq.item("Weapon 2").is_some_and(|i| crate::item::is_shield_type(&i.item_type));
     let env = EnvFacts { env_set, weapon1, weapon2, weapon1_attack_rate, weapon2_is_shield, mode, doc, opts };
 
     // Skill slots and lineage counts (`UpdateGlobalGemCountAssignments`).

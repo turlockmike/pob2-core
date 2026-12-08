@@ -147,7 +147,7 @@ fn profile_build(
 
     let (st_tree_items, items) = measure(ITERS, || TreeItems::from_doc(pack, &tree.ctx.graph, parser, &doc));
     let alloc = Allocation::from_doc(&doc);
-    let tree_opts = TreeOptions { weapon_set: ws, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
+    let tree_opts = TreeOptions { weapon_set: ws, ignore_jewel_limits: config.flag("ignoreJewelLimits"), ..Default::default() };
     let (st_tree, tinput) = measure(ITERS, || {
         let eff = EffectiveTree::build(&tree.ctx, parser, alloc.clone(), &items, tree_opts.clone());
         tree_input(&eff, Arc::clone(&tree.catalog))

@@ -92,8 +92,10 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     let it = base.item_type.to_lowercase();
     let specific = if sub.as_deref() == Some("warstaff") {
         "quarterstaff".to_string()
-    } else if it == "shield" && sub.as_deref() == Some("evasion") {
+    } else if it == "buckler" || (it == "shield" && sub.as_deref() == Some("evasion")) {
         "buckler".to_string()
+    } else if crate::item::is_shield_type(&base.item_type) {
+        "shield".to_string()
     } else {
         it
     };

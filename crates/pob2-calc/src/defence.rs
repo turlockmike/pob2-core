@@ -741,6 +741,19 @@ pub(crate) fn primary_defences_core_with_armour(
         env.out("Gear:Armour", gear[2]);
         env.out("Gear:Evasion", gear[3]);
     }
+    if env.flag(&["EmbraceTheNight"]) || env.sum(ModKind::Base, &["Nightguard"]) > 0.0 {
+        let base_ng = env.sum(ModKind::Base, &["Nightguard"]);
+        let pct_ev = env.sum(ModKind::Base, &["EvasionGainAsNightguardPercent"]);
+        let ev_part = if pct_ev > 0.0 {
+            evasion * pct_ev / 100.0
+        } else if env.flag(&["EmbraceTheNight"]) {
+            evasion * 0.25
+        } else {
+            0.0
+        };
+        let ng = round0((base_ng + ev_part) * env.calc_mod(&["Nightguard", "Defences"]));
+        env.out("Nightguard", f64::max(ng, 0.0));
+    }
     let es = env.output.num("EnergyShield");
     let armour_cap = env.flag(&["ArmourESRecoveryCap"]);
     let evasion_cap = env.flag(&["EvasionESRecoveryCap"]);

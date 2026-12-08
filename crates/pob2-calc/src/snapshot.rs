@@ -41,7 +41,7 @@ use crate::fulldps::{finish_pass, merge_passes, pass_options, selected, selected
 use crate::gem::SkillCatalog;
 use crate::perform::{build_init_env_cache, build_plain_jewel_init_cache, InitEnvCache, MainSkillFacts, OffDefPlan, Output, PlainJewelInitCache};
 use crate::phase1::{node_input, tree_input, BuildOptions, TreeData};
-use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, set_tree, CachedPass1StageA, FullDpsGroupEnvOpts, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
+use crate::phase2::{analyze_fulldps_group, build_fulldps_group_env, build_fulldps_p1_overlay_p2, build_sweep_p2_cache_for_level, eval_fulldps_pass_on_env, eval_weapon_set, run_pass1, run_pass1_cached, run_pass1_effects_only, run_pass1_forced_attrs, run_pass1_shared, run_pass1_shared_cached, run_pass1_shared_traced_full, run_pass1_shared_traced_overlay, run_pass1_traced, run_pass1_traced_pools, run_pass1_traced_pools_out, run_pass2_offdef_traced, run_pass2_sweep, run_pass2_with_pass1, run_phase2, CachedPass1StageA, FullDpsGroupEnvOpts, FullDpsGroupMember, FullDpsP1OverlayP2, FullDpsPassFast, FullDpsPerformGroup, OffDefAnalysis, Pass1AttrGuard, Pass1Output, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1, SweepOutputs, SweepPass2Cache, SweepRunOpts};
 use crate::tree::{NodeInput, NodeKind, TreeInput};
 
 /// Node id of "Necromantic Talisman", read by name/id in the equipment setup.
@@ -989,9 +989,12 @@ impl BaseSnapshot {
     pub fn build(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, fulldps_sel: FullDpsSelection) -> Arc<BaseSnapshot> {
         let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
         let parsed_items = Arc::new(parse_build_items(game, parser, doc));
+        let rules = opts.build.perform.rules.unwrap_or_else(|| game.default_rules());
+        let radius_scale = (rules.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);
+        let quality_cap = rules.is_1_0().then_some(50.0);
         let mk = |ws: u8| {
-            let (effective, tree_input) = set_tree(pack, parser, tree, doc, &config, ws, None);
-            let (equipment, equipment_read) = ReadTrace::scope(|| equipment_state_parsed(game, parser, doc, &parsed_items, &tree_input, &config, &EquipmentOptions { weapon_set: ws, ..Default::default() }));
+            let (effective, tree_input) = crate::phase2::set_tree_for(pack, parser, tree, doc, &config, ws, None, radius_scale);
+            let (equipment, equipment_read) = ReadTrace::scope(|| equipment_state_parsed(game, parser, doc, &parsed_items, &tree_input, &config, &EquipmentOptions { weapon_set: ws, quality_cap, ..Default::default() }));
             let inc_small = effective.small_passive_inc();
             let base_node_idx = tree_input.nodes.iter().map(|n| effective.ctx.graph.index(n.id).unwrap_or(u32::MAX)).collect();
             let in_radius_jewel = {
@@ -1002,7 +1005,7 @@ impl BaseSnapshot {
                         continue;
                     }
                     if let Some(r) = j.facts.radius {
-                        for &ni in g.in_radius(j.socket, r) {
+                        for &ni in g.in_radius_scaled(j.socket, r, effective.options.radius_scale).iter() {
                             if let Some(slot) = cov.get_mut(ni as usize) {
                                 *slot = true;
                             }
@@ -1012,7 +1015,7 @@ impl BaseSnapshot {
                 cov
             };
             let plain_jewels = compute_plain_jewels(&effective, &tree_input, &equipment, &config);
-            let init_cache = build_init_env_cache(game, doc, &tree_input, &config, &equipment, opts.build.perform.buff_mode);
+            let init_cache = build_init_env_cache(game, doc, &tree_input, &config, &equipment, opts.build.perform.buff_mode, opts.build.perform.rules);
             let jewel_equip_cache = Arc::new(std::sync::RwLock::new(BTreeMap::new()));
             SetSnapshot { weapon_set: ws, effective, tree_input, equipment: Arc::new(equipment), equipment_read, inc_small, base_node_idx, in_radius_jewel, plain_jewels, init_cache, jewel_equip_cache }
         };

@@ -760,6 +760,19 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num}% of physical damage taken as lightning while your shield is raised" => vec![c(b("PhysicalDamageTakenAsLightning", a), "ShieldRaised")],
         "{num}% increased slowing potency of debuffs on you if you've used a charm recently" => vec![c(inc("SlowPotencyOnSelf", a), "UsedCharmRecently")],
         "{num}% to gain archon of undeath when you create an offering" => vec![b("ArchonOfUndeathOnOfferingChance", a)],
+        // PoE2 1.0.0 item / unique / jewel / shield / trap affixes
+        "you cannot deal damage over time" | "cannot deal damage over time" => vec![f("CannotDealDamageOverTime")],
+        "hits inflict critical weakness" | "inflict critical weakness on hit" => vec![f("ApplyCriticalWeakness")],
+        "{num}% to total critical hit chance" => vec![b("TotalCritChance", a)],
+        "{num}% of armour applies to elemental damage from hits" => vec![b("ArmourAppliesToElementalDamageTaken", a)],
+        "{num}% of evasion rating is gained as nightguard" => vec![b("EvasionGainAsNightguardPercent", a)],
+        "{num} to maximum nightguard" => vec![b("Nightguard", a)],
+        "{num}% increased nightguard" => vec![inc("Nightguard", a)],
+        "{num}% increased trap damage" => vec![inc("Damage", a).with_keywords(KeywordFlags::TRAP)],
+        "{num}% increased trap throwing speed" => vec![inc("TrapThrowingSpeed", a)],
+        "{num} to maximum traps" | "{num} to maximum number of traps" => vec![b("ActiveTrapLimit", a)],
+        "{num}% increased damage with swords" => vec![inc("Damage", a).with_flags(ModFlags::SWORD)],
+        "{num}% increased damage with daggers" => vec![inc("Damage", a).with_flags(ModFlags::DAGGER)],
         _ => return rules_exclusive(t, n),
     })
 }
@@ -1438,6 +1451,20 @@ mod tests {
         assert!(p("Gain 1 Banana Charge on use").is_none());
         assert!(p("Reflects 10 Fire Damage to Ranged Attackers").is_none());
         assert!(p("Hits are Resisted by 20% Banana Resistance instead of target's value").is_none());
-        assert!(p("DNT-UNUSED nonsense words").is_none());
+        let m = p("DNT-UNUSED nonsense words");
+        assert!(m.is_none());
+    }
+
+    // @spec CAP-03#6.2, CAP-03#7
+    #[test]
+    fn poe2_1_0_item_rules_parse_cleanly() {
+        assert_eq!(p("You cannot deal Damage Over Time").unwrap()[0].name, "CannotDealDamageOverTime");
+        let tc = p("+5% to Total Critical Hit Chance").unwrap();
+        assert_eq!((tc[0].name.as_str(), tc[0].number()), ("TotalCritChance", Some(5.0)));
+        assert_eq!(p("30% increased Trap Damage").unwrap()[0].keyword_flags, KeywordFlags::TRAP);
+        assert_eq!(p("15% increased Trap Throwing Speed").unwrap()[0].name, "TrapThrowingSpeed");
+        assert_eq!(p("+2 to maximum Traps").unwrap()[0].name, "ActiveTrapLimit");
+        assert_eq!(p("25% increased Damage with Swords").unwrap()[0].flags, ModFlags::SWORD);
+        assert_eq!(p("25% increased Damage with Daggers").unwrap()[0].flags, ModFlags::DAGGER);
     }
 }

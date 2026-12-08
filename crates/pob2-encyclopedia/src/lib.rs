@@ -22,7 +22,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The embedded catalog (patch 0.5.5, verified 2026-11-28).
-pub const BUILTIN_JSON: &str = include_str!("../data/poe2_mechanics_0_5_5.json");
+pub const BUILTIN_JSON: &str = include_str!("../data/poe2_mechanics_1_0_0.json");
 
 /// Lifecycle of a mechanic relative to the current PoE2 patch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -568,11 +568,11 @@ mod tests {
     #[test]
     fn builtin_catalog_is_patch_stamped_and_large_enough() {
         let enc = Encyclopedia::builtin();
-        assert_eq!(enc.patch(), "0.5.5");
-        assert_eq!(enc.verified(), "2026-11-28");
+        assert_eq!(enc.patch(), "1.0.0");
+        assert_eq!(enc.verified(), "2026-12-07");
         assert!(enc.entries().len() >= 35, "only {} entries", enc.entries().len());
         for e in enc.entries() {
-            assert!(e.patch == "0.5.5" || (e.patch == "1.0" && e.status == Status::Coming1_0), "{}: patch {}", e.id, e.patch);
+            assert_eq!(e.patch, "1.0.0", "{}: patch {}", e.id, e.patch);
             assert!(!e.sources.is_empty(), "{} has no sources", e.id);
         }
     }
@@ -581,11 +581,11 @@ mod tests {
     #[test]
     fn every_status_bucket_is_populated() {
         let enc = Encyclopedia::builtin();
-        for s in [Status::Live, Status::Redesigned, Status::Coming1_0, Status::PoE1Only] {
+        for s in [Status::Live, Status::Redesigned, Status::PoE1Only] {
             assert!(enc.entries().iter().any(|e| e.status == s), "no {s} entries");
         }
         for id in ["traps", "shadow-class", "duelist-class"] {
-            assert_eq!(enc.lookup(id).unwrap().status, Status::Coming1_0);
+            assert_eq!(enc.lookup(id).unwrap().status, Status::Live);
         }
     }
 
@@ -724,7 +724,7 @@ mod tests {
         assert_eq!((conv.id.as_str(), conv.status), ("damage-conversion", Status::Redesigned));
         assert!(conv.message.contains("Do not use PoE1 rules"));
         assert!(enc.check_poe1_trap("deflect").is_none(), "live mechanic is not a trap");
-        assert!(enc.check_poe1_trap("traps").is_none(), "coming 1.0 is not a PoE1 trap");
+        assert!(enc.check_poe1_trap("traps").is_none(), "live 1.0 mechanic is not a trap");
         assert!(enc.check_poe1_trap("zzz unknown").is_none());
         let traps = enc.traps();
         assert!(traps.iter().all(|e| matches!(e.status, Status::PoE1Only | Status::Redesigned)));
@@ -784,7 +784,7 @@ mod tests {
         ("Ward breaks on hit", "runic-ward", "never breaks", Some("Ward")),
         ("Runic Ward regen gets interrupted when you take a hit", "runic-ward", "never interrupted", Some("Ward")),
         ("Impale stores 10% of the hit for 5 hits", "impale", "30%", Some("ImpaleStacksMax")),
-        ("Old 10% Impale", "impale", "60 stacks", Some("ImpaleDPS")),
+        ("Old 10% Impale", "impale", "20 stacks", Some("ImpaleDPS")),
         ("Energy shield keeps recharging while you take hits", "es-recharge", "4 s", Some("EnergyShieldRechargeDelay")),
         ("Ignite chance is a flat per-hit chance", "flammability", "cumulative", Some("IgniteDPS")),
         ("Light stun needs 10% chance like in PoE1", "stun", "15%", Some("StunThreshold")),
@@ -794,6 +794,9 @@ mod tests {
         ("Mana Remnants drop on every crit", "mana-remnants", "2 s", Some("Mana")),
         ("Life Remnants is a support gem any class can use", "life-remnants", "Blood Mage", Some("Life")),
         ("Meditate stops at max ES", "meditate", "overflow", Some("EnergyShield")),
+        ("Withered only affects chaos damage", "withered", "Damage Taken Over Time", Some("DamageTakenOverTime")),
+        ("Critical Weakness gives 0.5% base crit per stack up to 20 stacks", "critical-weakness", "+1% Total Critical Hit Chance", Some("SelfTotalCritChance")),
+        ("Stack Volatility in my build", "volatility-removed", "removed in PoE2 1.0.0", None),
     ];
 
     // @spec CAP-11#5, CAP-12#8
@@ -807,9 +810,9 @@ mod tests {
             assert_eq!(w.matched, TrapMatch::Claim, "{text:?}");
             assert!(w.claim.is_some(), "{text:?}");
             assert!(w.correction.contains(fix), "{text:?}: correction {:?} lacks {fix:?}", w.correction);
-            assert!(w.message.starts_with("WRONG FOR PoE2 0.5.5"), "{}", w.message);
-            assert_eq!(w.patch, "0.5.5");
-            assert!(!w.citations.is_empty() && w.citations.iter().all(|c| c.starts_with("[PoE2 0.5.5] ")), "{text:?}: {:?}", w.citations);
+            assert!(w.message.starts_with("WRONG FOR PoE2 1.0.0"), "{}", w.message);
+            assert_eq!(w.patch, "1.0.0");
+            assert!(!w.citations.is_empty() && w.citations.iter().all(|c| c.starts_with("[PoE2 1.0.0] ")), "{text:?}: {:?}", w.citations);
             if let Some(stat) = stat {
                 assert!(w.engine_stats.iter().any(|s| s == stat), "{text:?}: {stat} not in {:?}", w.engine_stats);
             }
@@ -831,7 +834,7 @@ mod tests {
             "Block chance is capped at 50%, 75% with Turtle Charm",
             "Grim Feast stores minion life for Grim Resurrection",
             "Grim Feast doesn't give energy shield",
-            "Impale stores 30% per stack up to 60 stacks",
+            "Impale stores 30% per stack up to 20 stacks",
             "Energy shield recharge restarts after every hit",
             "Flammability accumulates over 8 seconds",
             "Light stun has a 15% minimum chance",

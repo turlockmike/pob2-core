@@ -32,6 +32,13 @@ use pob2_mods::{Mod, ModValue, ParseResult};
 
 use crate::constants::BaseInfo;
 
+/// `true` when `t` is any shield base item class (PoE2 0.5 `Shield`, 1.0 `Tower Shield` /
+/// `Targe` / `Crest Shield` / `Buckler`).
+#[inline]
+pub fn is_shield_type(t: &str) -> bool {
+    matches!(t, "Shield" | "Tower Shield" | "Targe" | "Crest Shield" | "Buckler")
+}
+
 /// Damage types in PoB order (`dmgTypeList`).
 pub const DMG_TYPES: [&str; 5] = ["Physical", "Lightning", "Cold", "Fire", "Chaos"];
 /// `<Type>Min` / `<Type>Max` / `Local<Type>Damage` per [`DMG_TYPES`] entry.

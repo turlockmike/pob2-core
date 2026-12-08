@@ -39,6 +39,9 @@ pub struct SummaryParams {
     /// Active weapon set (1 or 2); default: the build's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_set: Option<u8>,
+    /// PoE2 engine ruleset version (`"0.5"` or `"1.0"`); default: inferred from pack or `POB2_RULES`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "rulesVersion")]
+    pub rules_version: Option<String>,
 }
 
 /// `tree_layout`: one tree version (default: the pack's latest).

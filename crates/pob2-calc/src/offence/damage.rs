@@ -312,15 +312,17 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                 off.o[p].set("PreBifurcateCritChance", 100.0);
             } else {
                 let (mut base, mut inc, mut more) = (0.0, 0.0, 1.0);
+                let mut total_add = 0.0;
                 if crit_override.is_none() {
                     base = off.sum(ModKind::Base, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfCritChance"]) } else { 0.0 };
                     inc = off.sum(ModKind::Inc, cfg, &["CritChance"]) + if env.mode_effective { off.esum(ModKind::Inc, None, &["SelfCritChance"]) } else { 0.0 };
                     more = off.more(cfg, &["CritChance"]);
+                    total_add = off.sum(ModKind::Base, cfg, &["TotalCritChance"]) + if env.mode_effective { off.esum(ModKind::Base, None, &["SelfTotalCritChance"]) } else { 0.0 };
                 }
-                crit_chance = round0((base_crit + base) * (1.0 + inc / 100.0) * more * 100.0) / 100.0;
+                crit_chance = round0((base_crit + base) * (1.0 + inc / 100.0) * more * 100.0) / 100.0 + total_add;
                 let cap = off.override_nil(&["CritChanceCap"]).unwrap_or_else(|| off.sum(ModKind::Base, cfg, &["CritChanceCap"]));
                 crit_chance = f64::min(crit_chance, cap);
-                if base_crit + base > 0.0 {
+                if base_crit + base + total_add > 0.0 {
                     crit_chance = f64::max(crit_chance, 0.0);
                 }
                 off.o[p].set("PreEffectiveCritChance", crit_chance);
@@ -338,7 +340,12 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
                     inevitable_crits = true;
                     let cc = crit_chance / 100.0;
                     let nc = 1.0 - cc;
-                    let mut bonus_mult = cc + 0.7 * nc * cc + 0.4 * nc * nc * cc + 0.1 * nc * nc * nc * cc;
+                    let mut bonus_mult = if env.rules.is_1_0() {
+                        // 1.0.0 Forced Outcome: 50% less Critical Damage Bonus per miss (unbounded re-roll).
+                        cc + 0.5 * nc * cc
+                    } else {
+                        cc + 0.7 * nc * cc + 0.4 * nc * nc * cc + 0.1 * nc * nc * nc * cc
+                    };
                     if off.flag_q(cfg, &["BifurcateCrit"]) {
                         let pre = off.o[p].num("PreBifurcateCritChance");
                         bonus_mult = bonus_mult * 2.0 * pre / crit_chance;

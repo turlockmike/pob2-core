@@ -600,7 +600,7 @@ pub fn evaluate_geometry_and_ailments(
 
     // 1. Cumulative Flammability (8s window)
     let ignite_chance_single = g("IgniteChance").max(0.0);
-    let ignite_dur = eval.output("IgniteDuration").filter(|v| *v > 0.0).unwrap_or(4.0);
+    let ignite_dur = eval.output("IgniteDuration").filter(|v| *v > 0.0).unwrap_or_else(|| game.misc_for("IgniteDurationBase", game.default_rules()));
     let flammability = evaluate_flammability(
         ignite_chance_single,
         eff_hit_rate,

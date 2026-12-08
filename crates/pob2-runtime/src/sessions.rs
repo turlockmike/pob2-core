@@ -52,6 +52,7 @@ pub struct SnapKey {
     pub fulldps: String,
     pub config: String,
     pub weapon_set: Option<u8>,
+    pub rules: String,
 }
 
 /// A small most-recently-used cache of immutable snapshots (never mutated once inserted).
