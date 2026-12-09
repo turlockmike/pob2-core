@@ -93,7 +93,7 @@ fn failures(out: &RunOutput) -> Vec<String> {
         .iter()
         .flat_map(|e| {
             let g = e.query.as_ref().and_then(|q| q.get("group")).map(|g| format!(" g{g}")).unwrap_or_default();
-            e.metrics.iter().filter(|m| m.verdict != MetricVerdict::Pass).map(move |m| format!("{}/{}{g} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))
+            e.metrics.iter().filter(|m| matches!(m.verdict, MetricVerdict::Fail | MetricVerdict::OracleError)).map(move |m| format!("{}/{}{g} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))
         })
         .collect()
 }

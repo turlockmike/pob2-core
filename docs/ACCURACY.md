@@ -16,14 +16,15 @@ Fresh Phase 0–6 parity run across the `moonlaif` corpus, adversarial suites (`
 | Metric Group | Result | Notes |
 |---|---:|---|
 | **Total metrics compared** | **494,561** | Phases 0–6 end-to-end (`info`, `player`, `offence`, `buffs`, `minions`, `fulldps`, `ehp`, `breakdown`, `whatif`, `nodepower`, `upgrade`, `rpc`) |
+| **Verdict** | **GREEN (`exit 0`)** | Zero unexpected failures and zero oracle errors |
 | **Passed** | **494,485 (99.985%)** | **0** failures in Phases 0, 2, 3, 4, and 6 (`moonlaif/rpc` & all `p6_*` sweeps: `0` fails) |
-| **Expected `oracle_bug` snapshot drift** | **76** | All 76 are `oracle_bug.passive_spell_block_2609` (see below) |
+| **Registered `oracle_bug` divergences** | **76** | `oracle_bug.passive_spell_block_2609` automatically matched via [divergences.json](divergences.json) |
 | **Unexpected failures / oracle errors** | **0 / 0** | Zero regressions across all phases |
 | **Determinism checks** | **20 / 20 passed** | Bit-exact (`SHA-256`) across serial reruns and 1-thread vs. 4-thread sweeps |
 
-### Why 76 metrics differ on frozen snapshots (`oracle_bug.passive_spell_block_2609`)
+### Why 76 metrics are marked `divergence` (`oracle_bug.passive_spell_block_2609`)
 
-The frozen oracle snapshots in `fixtures/` were captured at upstream PoB2 commit `0a0f8e4ff`. Later upstream PoB2 PR `#2609` (`97b8e1d34`, ported to `pob2-core`) fixed `CalcDefence.lua` so ordinary `BlockChance` / `BlockChanceMax` applies to blockable spell hits (`SpellBlockChance`). Because the `pob2-parity` CLI compares directly against the frozen `0a0f8e4ff` snapshots, those **76** metrics report as diffs until the snapshots are regenerated:
+The frozen oracle snapshots in `fixtures/` were captured at upstream PoB2 commit `0a0f8e4ff`. Later upstream PoB2 PR `#2609` (`97b8e1d34`, ported to `pob2-core`) fixed `CalcDefence.lua` so ordinary `BlockChance` / `BlockChanceMax` applies to blockable spell hits (`SpellBlockChance`). `pob2-parity` loads [divergences.json](divergences.json) and reclassifies those **76** matching diffs as `divergence` (`oracle_bug.passive_spell_block_2609`, explicit corpus IDs only — wildcard entries never suppress regressions):
 
 - `p5_03_ehp_armour_evasion_block_deflect`: `74` metrics (`SpellBlockChance`, `EffectiveAverageBlockChance`, `ConfiguredDamageChance`, `TotalEHP`, `EHPSurvivalTime`, `TotalNumberOfHits`, `NumberOfMitigatedDamagingHits` across 7 presets)
 - `adv01_warrior_armour_block`: `1` metric (`player.SpellBlockChance`: oracle `0` vs. Rust `39`)

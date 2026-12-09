@@ -58,6 +58,7 @@
 //! The result is a `pob2-parity/1` [`ParityReport`] validated with
 //! [`pob2_sdk::validate_parity_report`]; a report failing validation is red (`parity.report_invalid`).
 
+pub mod divergences;
 pub mod phase1;
 pub mod phase2;
 pub mod phase3;
@@ -1257,7 +1258,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
         hashes: Some(PlatformHashes::List(lane_hashes)),
         first_mismatch: None,
     }]);
-    report.divergences = Some(Divergences::default());
+    divergences::apply(&mut report, &divergences::load_for_corpus(&o.corpus));
     let mut coverage = std::collections::BTreeMap::new();
     coverage.insert("import_errors".to_owned(), json!(import_errors));
     for (key, sev) in [("import_warnings", "warning"), ("import_infos", "info")] {

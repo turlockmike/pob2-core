@@ -111,7 +111,7 @@ fn metric<'a>(out: &'a RunOutput, id: &'a str, corpus: &str, unit: &str, op: &st
 /// Failing metrics of a run as `corpus/unit path`.
 // @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
-    out.report.entries.iter().flat_map(|e| e.metrics.iter().filter(|m| m.verdict != MetricVerdict::Pass).map(move |m| format!("{}/{} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))).collect()
+    out.report.entries.iter().flat_map(|e| e.metrics.iter().filter(|m| matches!(m.verdict, MetricVerdict::Fail | MetricVerdict::OracleError)).map(move |m| format!("{}/{} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))).collect()
 }
 
 /// A red, schema-valid run whose failing codes include `parity.value_mismatch`.
