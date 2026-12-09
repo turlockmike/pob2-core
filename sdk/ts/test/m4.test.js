@@ -218,7 +218,7 @@ test('encyclopedia: query / topic / check_trap reach the server unchanged; check
         if (p.check_trap) return trap;
         if (p.topic === 'nope') return { error: { code: 'not_found', message: 'no encyclopedia topic named "nope"', data: { topic: 'nope', suggestions: ['deflect'] } } };
         if (p.topic) return topic;
-        return { mode: 'search', patch: '0.5.5', verified: trap.verified, query: p.query ?? '', results: [], total: 0, diagnostics: [] };
+        return { mode: 'search', patch: trap.patch, verified: trap.verified, query: p.query ?? '', results: [], total: 0, diagnostics: [] };
       },
     },
   });
@@ -229,8 +229,8 @@ test('encyclopedia: query / topic / check_trap reach the server unchanged; check
     assert.equal(r.ok, false);
     assert.equal(r.traps[0].id, 'grim-feast');
     assert.equal(r.traps[0].matched, 'claim');
-    assert.ok(r.traps[0].message.startsWith('WRONG FOR PoE2 0.5.5'));
-    assert.ok(r.traps[0].citations.every((x) => x.startsWith('[PoE2 0.5.5] ')));
+    assert.ok(r.traps[0].message.startsWith(`WRONG FOR PoE2 ${trap.patch}`));
+    assert.ok(r.traps[0].citations.every((x) => x.startsWith(`[PoE2 ${trap.patch}] `)));
     assert.ok(r.traps[0].engine_stats.includes('Spirit'));
     assert.equal((await c.encyclopedia({ topic: 'Runic Ward' })).entry.id, 'runic-ward');
     await c.encyclopedia('energy shield', {});

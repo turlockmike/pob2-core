@@ -1,6 +1,6 @@
 # pob2-core Architecture
 
-`pob2-core` is a pure-Rust Path of Building 2 calculation engine, UI/client SDK, CLI, and WASM module built natively for Path of Exile 2 (`0.5.5`+). For high-level vision, performance targets, and per-capability contracts, see [DESIGN.md](DESIGN.md) and [specs/README.md](specs/README.md).
+`pob2-core` is a pure-Rust Path of Building 2 calculation engine, UI/client SDK, CLI, and WASM module built natively for Path of Exile 2 (`0.5.5`+). For benchmarks and parity/coverage verification, see [PERFORMANCE.md](PERFORMANCE.md) and [ACCURACY.md](ACCURACY.md).
 
 ## 1. Workspace Crate Map
 
@@ -51,7 +51,6 @@ flowchart TD
         pack["pob2-pack<br/>IR/overlays -> single-file .pack compiler"]
         ggpk["pob2-ggpk<br/>Direct .ggpk / Bundles2 / .datc64 / .psg / .csd extractor"]
         parity["pob2-parity<br/>Differential Lua oracle harness & determinism gates"]
-        trace["pob2-trace<br/>AST linter enforcing Code -> Test -> Spec -> Design"]
 
         calc --> pack
         mods --> pack
@@ -69,7 +68,7 @@ flowchart TD
 |---|---|---|
 | **Core (zero-IO)** | `pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-encyclopedia`, `pob2-sdk`, `pob2-runtime` | All domain types, math, modifier algebra, passive tree, simulation, snapshots/sweeps, typed wire contracts, and the shared `wasm32`-safe RPC engine (`calc`, `sessions`, `search`, `phase6`, `server`, `engine`). No network, C dependencies, or platform-specific `libm` calls (and zero filesystem/`Instant::now()` calls on `wasm32`). |
 | **Runtime / Adapters** | `pob2-cli`, `pob2-wasm`, `@pob2/sdk` (`sdk/ts`), `ui/`, `pob-redux` | Thin transport shells over `pob2-runtime`: pack discovery and transports (CLI, stdio, Unix socket / Windows named pipe, loopback HTTP+WebSocket), linear-memory `wasm32` C-ABI, and browser/desktop UIs consuming only `pob2-sdk`. Native and WASM stay byte-identical by construction. |
-| **Offline Tools** | `pob2-pack`, `pob2-ggpk`, `pob2-parity`, `pob2-trace` | Build single-file `.pack` bundles directly from PoE2 client files or IR, verify bit-exact parity against the offline Lua oracle, and enforce `@spec` traceability. |
+| **Offline Tools** | `pob2-pack`, `pob2-ggpk`, `pob2-parity` | Build single-file `.pack` bundles directly from PoE2 client files or IR and verify bit-exact parity against the offline Lua oracle. |
 
 ## 2. Two Evaluation Modes: Static PoB2 Parity vs. PoE2-Native Realism & Combo
 
@@ -90,7 +89,7 @@ flowchart TD
 
 ## 3. Architectural Invariants (`C1` / `C2` / `C3`)
 
-All code in this repository is bound by three non-negotiable constraints from [DESIGN.md](DESIGN.md) §5:
+All code in this repository is bound by three non-negotiable architectural invariants:
 
 - **C1 — Pure Cross-Platform Rust, Zero External Runtime:** Stable Rust (`MSRV 1.85`), zero Lua/LuaJIT/Python at runtime, strictly offline core crates, and identical native binaries on Windows/Linux/macOS (`x86_64` & `ARM64`) plus `wasm32-unknown-unknown`. Game data lives exclusively in versioned single-file `.pack` bundles (never hardcoded from legacy PoB2 runtime).
 - **C2 — Deterministic, Lock-Free Immutable State:** Same Data Pack hash + `BuildDoc` + query ⇒ **bit-identical IEEE-754 binary64 outputs** across OS, CPU architecture, native vs. WASM, thread count, and session history.
@@ -101,25 +100,19 @@ All code in this repository is bound by three non-negotiable constraints from [D
 - **C3 — Transparent, Verifiable Semantics:**
   - Every unparsed modifier, unmapped stat, unsupported hook, or innate skill rebind/unbind surfaces as a structured `Diagnostic` (`{ code, severity, cap, subject, message, location?, data? }`) — nothing is dropped silently.
   - Provenance breakdowns are built into `ModDB` queries (zero-overhead when disabled, full source tree when requested).
-  - Every code function and test carries `@spec <CAP-NN#section>` annotations machine-checked by `pob2-trace` (`0` violations).
   - Every deliberate difference from the Lua oracle is registered in [divergences.json](divergences.json).
 
 ## 4. Repository File Map
 
 ```text
 pob2-core/
-├── Cargo.toml                         # Workspace root (14 crates)
-├── CONTRIBUTING.md                    # Build/test guide & 0.5.5 mechanic authoring workflow
+├── Cargo.toml                         # Workspace root (13 crates)
+├── CONTRIBUTING.md                    # Build/test guide & mechanic authoring workflow
 ├── docs/
 │   ├── ARCHITECTURE.md                # This document
-│   ├── DESIGN.md                      # Vision, CAP-01..13 scope, perf budgets, C1-C3
-│   ├── divergences.json               # Registered oracle_bug & beyond_pob divergences
-│   ├── OVERLAY-FORMAT.md              # Custom JSON overlay schema for skills/uniques/nodes
-│   ├── PHASE12-PROFILE.md             # Empirical hot-path profiling & bottleneck report
-│   ├── POE2-MECHANICS-ENCYCLOPEDIA.md # Verified PoE2 0.5.5 mechanics reference
-│   ├── POE2-BEYOND-POB-AUDIT.md       # Empirical gaps in legacy PoB2 vs PoE2 0.5.5
-│   ├── SKILL-AND-STAT-CONSUMPTION-AUDIT.md # Audit of unconsumed stats & unmapped gems
-│   └── specs/                         # CAP-01..CAP-13 specifications + README.md
+│   ├── PERFORMANCE.md                 # Fresh release benchmarks & scaling profile
+│   ├── ACCURACY.md                    # Oracle parity, pack coverage & 1.0 rulesets
+│   └── divergences.json               # Registered oracle_bug & beyond_pob divergences
 ├── crates/
 │   ├── pob2-data/                     # Compiled .pack binary format & embedded rules
 │   ├── pob2-model/                    # BuildDoc (incl. SocketGroup.innate_slot), GGG/XML/.build/clipboard IO
@@ -246,8 +239,7 @@ pob2-core/
 │   │       ├── uniques.rs             # Unique item catalog / overlay stub assembly
 │   │       ├── world.rs               # Monsters, constants, quest rewards, config, world & hooks
 │   │       └── verify.rs              # Field-by-field parity verification against reference pack
-│   ├── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
-│   └── pob2-trace/                    # `@spec` traceability linter
+│   └── pob2-parity/                   # Differential oracle harness & Phase 0..6 parity tests
 ├── sdk/ts/                            # TypeScript/JS client SDK & Node test suite
 ├── ui/                                # Reference & Testing UI (CAP-13), SDK-only
 │   ├── build.mjs                      # Zero-dep ES module bundler & static checker -> ui/dist/
