@@ -565,15 +565,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pob2-trace"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "serde_json",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "pob2-tree"
 version = "0.1.0"
 dependencies = [

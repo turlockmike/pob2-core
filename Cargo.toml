@@ -9,7 +9,6 @@ members = [
     "crates/pob2-runtime",
     "crates/pob2-cli",
     "crates/pob2-parity",
-    "crates/pob2-trace",
     "crates/pob2-mods",
     "crates/pob2-tree",
     "crates/pob2-calc",
@@ -55,9 +54,6 @@ oozextract = "0.5"
 getrandom = "0.3"
 sha1 = "0.10"
 libc = "0.2"
-# pob2-trace: Rust AST for @spec traceability (span-locations gives file:line diagnostics).
-syn = { version = "3", default-features = false, features = ["full", "parsing", "visit"] }
-proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
 
 [profile.release]
 debug = false

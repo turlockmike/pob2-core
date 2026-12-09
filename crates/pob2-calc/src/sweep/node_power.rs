@@ -194,8 +194,9 @@ impl StatPlan<'_> {
                         }
                     }
                     StatSelector::AllDps => {
-                        let v = after.output("CombinedDPS").or_else(|| after.output("TotalDPS")).unwrap_or(0.0);
-                        Measure { value: v - b, defence: None }
+                        let p = after.output("CombinedDPS").filter(|v| v.is_finite()).unwrap_or(0.0);
+                        let m = after.minion_output("CombinedDPS").filter(|v| v.is_finite()).unwrap_or(0.0);
+                        Measure { value: (p + m) - b, defence: None }
                     }
                     StatSelector::Key(k) => Measure { value: after.output(k).unwrap_or(0.0) - b, defence: None },
                     StatSelector::Minion(k) => Measure { value: after.minion_output(k).unwrap_or(0.0) - b, defence: None },
