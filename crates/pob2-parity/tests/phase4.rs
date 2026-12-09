@@ -136,7 +136,7 @@ fn failures(out: &RunOutput) -> Vec<String> {
             let q = e.query.clone().unwrap_or(Value::Null);
             let g = q.get("group").map(|g| format!(" g{g}")).unwrap_or_default();
             let t = q.get("template").and_then(Value::as_str).map(|t| format!(" {t}")).unwrap_or_default();
-            e.metrics.iter().filter(|m| m.verdict != MetricVerdict::Pass).map(move |m| format!("{}/{}{g}{t} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))
+            e.metrics.iter().filter(|m| matches!(m.verdict, MetricVerdict::Fail | MetricVerdict::OracleError)).map(move |m| format!("{}/{}{g}{t} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))
         })
         .collect()
 }

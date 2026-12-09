@@ -77,6 +77,7 @@ jobs:
           mkdir -p "dist/$name"
           cp "target/$TARGET/release/$exe" "dist/$name/"
           cp README.md "dist/$name/"
+          cp LICENSE "dist/$name/"
           cd dist
           if [[ "$TARGET" == *windows* ]]; then
             7z a -tzip "$name.zip" "$name" > /dev/null

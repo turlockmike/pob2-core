@@ -117,7 +117,7 @@ fn metric<'a>(out: &'a RunOutput, id: &'a str, corpus: &str, variant: &str, key:
 /// Failing metrics of a run as `corpus/variant path`.
 // @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
-    out.report.entries.iter().flat_map(|e| e.metrics.iter().filter(|m| m.verdict != MetricVerdict::Pass).map(move |m| format!("{}/{} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))).collect()
+    out.report.entries.iter().flat_map(|e| e.metrics.iter().filter(|m| matches!(m.verdict, MetricVerdict::Fail | MetricVerdict::OracleError)).map(move |m| format!("{}/{} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))).collect()
 }
 
 /// A red, schema-valid run whose failing codes include `parity.value_mismatch`.
@@ -211,15 +211,15 @@ fn nudged_full_dps_turns_the_gate_red() {
 #[test]
 fn nudged_total_ehp_turns_the_gate_red() {
     let adv = mutated_adversarial("ehp", |a| {
-        let v = &mut a["builds"]["p5_03_ehp_armour_evasion_block_deflect"]["variants"]["pinnacle"]["evaluation"]["defence"]["named"]["TotalEHP"];
+        let v = &mut a["builds"]["p5_04_ehp_es_ci_mom_eb_spectre"]["variants"]["pinnacle"]["evaluation"]["defence"]["named"]["TotalEHP"];
         assert!(v.is_number());
         nudge(v, 1e-5);
     });
     let out = run(&opts(repo().join("fixtures/snapshots"), Some(adv.clone()), 2)).unwrap();
     std::fs::remove_file(&adv).ok();
     assert_red_value_mismatch(&out);
-    assert_eq!(failures(&out), vec!["p5_03_ehp_armour_evasion_block_deflect/pinnacle defence.named.TotalEHP"]);
-    let m = metric(&out, "phase5.defence", "p5_03_ehp_armour_evasion_block_deflect", "pinnacle", "", "", "defence.named.TotalEHP");
+    assert_eq!(failures(&out), vec!["p5_04_ehp_es_ci_mom_eb_spectre/pinnacle defence.named.TotalEHP"]);
+    let m = metric(&out, "phase5.defence", "p5_04_ehp_es_ci_mom_eb_spectre", "pinnacle", "", "", "defence.named.TotalEHP");
     assert_eq!((m.verdict, m.class), (MetricVerdict::Fail, Some(ToleranceClass::Iterative)));
 }
 

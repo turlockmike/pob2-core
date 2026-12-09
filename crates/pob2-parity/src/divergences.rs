@@ -1,0 +1,214 @@
+//! Registry matching for `docs/divergences.json` (`oracle_bug` entries with explicit corpus IDs).
+
+use pob2_sdk::{DivergenceUse, Divergences, MetricVerdict, ParityReport};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// One parsed entry from `docs/divergences.json`.
+#[derive(Debug, Clone)]
+pub struct RegistryEntry {
+    pub id: String,
+    pub kind: String,
+    pub scope: RegistryScope,
+}
+
+/// Target corpus IDs and metric path patterns for one divergence entry.
+#[derive(Debug, Clone)]
+pub struct RegistryScope {
+    pub corpus: Vec<String>,
+    pub metrics: Vec<String>,
+}
+
+fn str_list(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Load `docs/divergences.json` relative to `--corpus` (falling back to the working directory).
+pub fn load_for_corpus(corpus: &Path) -> Vec<RegistryEntry> {
+    let from_corpus = corpus.parent().and_then(Path::parent).map(|r| r.join("docs/divergences.json"));
+    let fallback = Path::new("docs/divergences.json");
+    let path = from_corpus.filter(|p| p.is_file()).unwrap_or_else(|| fallback.to_path_buf());
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    doc.get("entries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.get("id")?.as_str()?.to_owned();
+            let kind = e.get("kind")?.as_str()?.to_owned();
+            let scope = e.get("scope")?;
+            Some(RegistryEntry {
+                id,
+                kind,
+                scope: RegistryScope {
+                    corpus: str_list(scope.get("corpus")?),
+                    metrics: str_list(scope.get("metrics")?),
+                },
+            })
+        })
+        .collect()
+}
+
+/// Simple glob matcher supporting `*` wildcards.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == text;
+    }
+    let mut rest = text;
+    if let Some(first) = parts.first() {
+        let Some(tail) = rest.strip_prefix(first) else {
+            return false;
+        };
+        rest = tail;
+    }
+    if let Some(last) = parts.last() {
+        let Some(head) = rest.strip_suffix(last) else {
+            return false;
+        };
+        rest = head;
+    }
+    for mid in &parts[1..parts.len() - 1] {
+        if mid.is_empty() {
+            continue;
+        }
+        let Some(pos) = rest.find(mid) else {
+            return false;
+        };
+        rest = &rest[pos + mid.len()..];
+    }
+    true
+}
+
+/// Reclassify failing metrics covered by explicit `oracle_bug` entries as `MetricVerdict::Divergence`.
+///
+/// Wildcard `"*"` corpus entries and `beyond_pob` entries never suppress parity failures.
+pub fn apply(report: &mut ParityReport, entries: &[RegistryEntry]) {
+    let eligible: Vec<&RegistryEntry> = entries
+        .iter()
+        .filter(|e| e.kind == "oracle_bug" && !e.scope.corpus.is_empty() && !e.scope.corpus.iter().any(|c| c == "*"))
+        .collect();
+
+    let mut counts: BTreeMap<String, (&RegistryEntry, u64)> = BTreeMap::new();
+    for entry in &mut report.entries {
+        let Some(cid) = entry.corpus_id.as_deref() else { continue };
+        for metric in &mut entry.metrics {
+            if metric.verdict != MetricVerdict::Fail {
+                continue;
+            }
+            let Some(matched) = eligible
+                .iter()
+                .find(|e| e.scope.corpus.iter().any(|c| c == cid) && e.scope.metrics.iter().any(|pat| glob_match(pat, &metric.path)))
+            else {
+                continue;
+            };
+            metric.verdict = MetricVerdict::Divergence;
+            metric.divergence_id = Some(matched.id.clone());
+            let slot = counts.entry(matched.id.clone()).or_insert((matched, 0));
+            slot.1 += 1;
+        }
+    }
+
+    let used = counts
+        .into_values()
+        .map(|(e, n)| DivergenceUse {
+            id: e.id.clone(),
+            kind: Some(e.kind.clone()),
+            scope: Some(format!("{n} metrics")),
+        })
+        .collect();
+    report.divergences = Some(Divergences { used, stale: Vec::new() });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pob2_sdk::{ParityEntry, ParityHeader, ParityMetric};
+
+    fn entry(id: &str, kind: &str, corpus: &[&str], metrics: &[&str]) -> RegistryEntry {
+        RegistryEntry {
+            id: id.into(),
+            kind: kind.into(),
+            scope: RegistryScope {
+                corpus: corpus.iter().map(|s| (*s).into()).collect(),
+                metrics: metrics.iter().map(|s| (*s).into()).collect(),
+            },
+        }
+    }
+
+    fn fail_metric(path: &str) -> ParityMetric {
+        ParityMetric {
+            path: path.into(),
+            class: None,
+            kind: None,
+            rust: None,
+            oracle: None,
+            abs_err: None,
+            rel_err: None,
+            verdict: MetricVerdict::Fail,
+            divergence_id: None,
+            explain: None,
+        }
+    }
+
+    #[test]
+    fn explicit_oracle_bug_suppresses_matching_fail_and_records_use() {
+        let mut report = ParityReport::new(
+            ParityHeader::default(),
+            vec![ParityEntry {
+                corpus_id: Some("adv01".into()),
+                file_hash: None,
+                variant: Some("saved".into()),
+                query: None,
+                input: None,
+                metrics: vec![fail_metric("player.SpellBlockChance"), fail_metric("player.Life")],
+                rust_diagnostics: Vec::new(),
+                oracle_diagnostics: Vec::new(),
+            }],
+        );
+        let reg = vec![entry("oracle_bug.block", "oracle_bug", &["adv01"], &["player.SpellBlock*"])];
+        apply(&mut report, &reg);
+        assert_eq!(report.entries[0].metrics[0].verdict, MetricVerdict::Fail);
+        assert_eq!(report.entries[0].metrics[1].verdict, MetricVerdict::Divergence);
+        assert_eq!(report.entries[0].metrics[1].divergence_id.as_deref(), Some("oracle_bug.block"));
+        let div = report.divergences.as_ref().unwrap();
+        assert_eq!(div.used.len(), 1);
+        assert_eq!(div.used[0].id, "oracle_bug.block");
+        assert_eq!(div.used[0].scope.as_deref(), Some("1 metrics"));
+    }
+
+    #[test]
+    fn wildcard_corpus_and_beyond_pob_never_suppress_fails() {
+        let mut report = ParityReport::new(
+            ParityHeader::default(),
+            vec![ParityEntry {
+                corpus_id: Some("moonlaif".into()),
+                file_hash: None,
+                variant: Some("saved".into()),
+                query: None,
+                input: None,
+                metrics: vec![fail_metric("player.SpellBlockChance"), fail_metric("offence.TotalDPS")],
+                rust_diagnostics: Vec::new(),
+                oracle_diagnostics: Vec::new(),
+            }],
+        );
+        let reg = vec![
+            entry("oracle_bug.wild", "oracle_bug", &["*"], &["player.*"]),
+            entry("beyond_pob.skill", "beyond_pob", &["moonlaif"], &["offence.*"]),
+        ];
+        apply(&mut report, &reg);
+        assert!(report.entries[0].metrics.iter().all(|m| m.verdict == MetricVerdict::Fail));
+        assert!(report.divergences.as_ref().unwrap().used.is_empty());
+    }
+}

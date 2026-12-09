@@ -102,7 +102,7 @@ python3 tools/pob2-fetch.py https://pobb.in/<id> | ./target/release/pob2 summary
 ## Performance & Accuracy
 
 - **Full-tree passive sweeps:** `15.5 ms` (`offence/defence`) / `99.0 ms` (`FullDPS`) across 3,270 nodes on 16 threads; `3.3 ms` single-build evaluation; `4.5 µs` warm empty `whatif` ([Performance Report](docs/PERFORMANCE.md)).
-- **Oracle parity & coverage:** `494,485 / 494,561` Phase 0–6 metrics passing against PoB2 Lua oracle snapshots (`76` expected pre-`#2609` passive spell-block diffs documented in `divergences.json`, `0` unexpected failures, `20/20` determinism checks passing), plus `100%` (`22,664 / 22,664`) combat modifier coverage across the `0.5.5h` pack and `16/16` native skill hooks ([Accuracy Report](docs/ACCURACY.md)).
+- **Oracle parity & coverage:** `pob2-parity --phase 6` is **GREEN** (`494,485` pass, `76` registered `oracle_bug.passive_spell_block_2609` divergences in [divergences.json](docs/divergences.json), `0` failures, `20/20` determinism checks passing), plus `100%` (`22,664 / 22,664`) combat modifier coverage across the `0.5.5h` pack and `16/16` native skill hooks ([Accuracy Report](docs/ACCURACY.md)).
 - **Architecture:** Pure offline Rust (`C1`), 0-ULP IEEE-754 determinism across OS/threads/WASM (`C2`), and structured provenance/diagnostics (`C3`) ([Architecture](docs/ARCHITECTURE.md)).
 
 ---

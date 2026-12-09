@@ -8,9 +8,9 @@ name: CI
 
 on:
   push:
-    branches: [rust-rewrite, main]
+    branches: [main, "1.0"]
   pull_request:
-    branches: [rust-rewrite, main]
+    branches: [main, "1.0"]
   workflow_dispatch:
 
 permissions:
@@ -47,11 +47,8 @@ jobs:
           cargo build --release --locked --target wasm32-unknown-unknown -p pob2-wasm
 
   clippy-windows:
-    # Informational until Phase 6 lands: pob2-cli's Unix-only serve::register_cleanup is dead
-    # code on Windows, which -D warnings rejects.
-    name: clippy (Windows, informational)
+    name: clippy (Windows)
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -94,3 +91,24 @@ jobs:
           python tools/pob2-fetch.py --selftest
           python tools/test_pob2_fetch.py
           python tools/get-pack.py --selftest
+
+  pack-tests:
+    name: pack-backed tests & parity (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download SHA-256 verified pack
+        run: python tools/get-pack.py
+      - name: CLI selftest
+        run: |
+          cargo build --release --locked -p pob2-cli --bin pob2
+          ./target/release/pob2 --selftest
+      - name: Sweep & coverage audits
+        run: cargo test --release --locked -p pob2-calc --test phase6_sweeps --test phase10_coverage_audit
+      - name: Phase 0-6 oracle parity gate
+        run: cargo run --release --locked -p pob2-parity -- --phase 6 --corpus fixtures/corpus.json --snapshots fixtures/snapshots --pack packs/poe2-0_5.pack --out /tmp/phase6.parity.json

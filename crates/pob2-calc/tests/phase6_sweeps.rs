@@ -1253,3 +1253,41 @@ fn fulldps_power_report_bit_exact_across_threads_and_ground_truth() {
         assert_fulldps_row_matches_ground_truth("warrior_fulldps", &w_snap, &w_fd_opts, r);
     }
 }
+
+#[test]
+fn alldps_fast_sweep_includes_minion_combined_dps() {
+    let eng = engine();
+    let s = BaseSnapshot::build(
+        pack(),
+        game(),
+        parser(),
+        tree_data(),
+        catalog(),
+        moonlaif_doc(),
+        &unit_opts(4, "Pinnacle"),
+        FullDpsSelection::None,
+    );
+    let np = pob2_calc::sweep::node_power(
+        pack(),
+        game(),
+        parser(),
+        tree_data(),
+        catalog(),
+        &s,
+        &SweepSpec { stat: Some("AllDPS".into()), max_depth: Some(1), fulldps: false, threads: 1, ..Default::default() },
+    )
+    .expect("AllDPS depth-1 fast sweep");
+    let top = np.rows.iter().max_by(|a, b| a.value.unwrap_or(f64::NEG_INFINITY).total_cmp(&b.value.unwrap_or(f64::NEG_INFINITY))).expect("non-empty rows");
+    let np_val = top.value.expect("top delta");
+    assert!(np_val > 0.0, "AllDPS fast sweep on minion build must not drop minion CombinedDPS (got {np_val})");
+
+    let wi = whatif(
+        &eng,
+        &s,
+        &[OverlayEdit::AddNodes { ids: vec![top.id], mode: 0 }],
+        &WhatifOptions { stats: vec!["AllDPS".into()], fulldps: false, ..Default::default() },
+    )
+    .expect("whatif top");
+    let wi_val = wi.delta["AllDPS"].expect("whatif delta");
+    assert_eq!(np_val.to_bits(), wi_val.to_bits(), "node_power(AllDPS)={np_val} vs whatif(AllDPS)={wi_val}");
+}
