@@ -52,7 +52,6 @@ pub struct LinkOptions {
 }
 
 impl Default for LinkOptions {
-    // @spec CAP-09#14.1
     fn default() -> Self {
         LinkOptions { group: 1, stat: "FullDPS".into(), beam: DEFAULT_BEAM, top: DEFAULT_TOP, gate: true, threads: 1 }
     }
@@ -107,7 +106,6 @@ pub struct RespecOptions {
 }
 
 impl Default for RespecOptions {
-    // @spec CAP-09#14.2
     fn default() -> Self {
         RespecOptions { points: 2, stat: "FullDPS".into(), gate: true, threads: 1 }
     }
@@ -149,7 +147,6 @@ pub struct RespecResult {
 // ---------------------------------------------------------------------------------------------
 
 /// Selector value after `edits` (and the red-flag codes the after-state raises when `gate`).
-// @spec CAP-09#14.1, CAP-09#14.2, CAP-09#4
 fn value(eng: &Engine<'_>, snap: &BaseSnapshot, stat: &str, edits: &[OverlayEdit], gate: bool) -> Result<(f64, Vec<RedFlag>), Diagnostic> {
     let mut stats = vec![stat.to_string()];
     if gate {
@@ -162,23 +159,19 @@ fn value(eng: &Engine<'_>, snap: &BaseSnapshot, stat: &str, edits: &[OverlayEdit
 }
 
 /// Red-flag codes (`code:subject`) a state raises beyond the base.
-// @spec CAP-09#14.1, CAP-09#5
 fn new_flags(base: &BTreeSet<String>, flags: &[RedFlag]) -> Vec<String> {
     flags.iter().filter(|f| f.severity != Severity::Info).map(flag_key).filter(|k| !base.contains(k)).collect()
 }
 
-// @spec CAP-09#14.1
 fn flag_key(f: &RedFlag) -> String {
     format!("{}:{}", f.code, f.subject.clone().unwrap_or_default())
 }
 
-// @spec CAP-09#14.1, CAP-09#5
 fn cancelled() -> Diagnostic {
     Diagnostic::error("sweep.cancelled", CAP09, "optimize", "optimization was cancelled")
 }
 
 /// Collect `par_run` slots or fail on the first error / cancellation.
-// @spec CAP-09#8
 fn collect<T>(v: Vec<Option<Result<T, Diagnostic>>>) -> Result<Vec<T>, Diagnostic> {
     v.into_iter().map(|r| r.unwrap_or_else(|| Err(cancelled()))).collect()
 }
@@ -188,7 +181,6 @@ fn collect<T>(v: Vec<Option<Result<T, Diagnostic>>>) -> Result<Vec<T>, Diagnosti
 // ---------------------------------------------------------------------------------------------
 
 /// Optimal support links of one socket group (beam search, see the module docs).
-// @spec CAP-09#14.1, CAP-06#6.3
 pub fn optimize_links(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &LinkOptions, ctl: &SweepControl<'_>) -> Result<LinkResult, Diagnostic> {
     let cat = eng.cat;
     let groups = snap.doc.groups();
@@ -332,7 +324,6 @@ pub fn optimize_links(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &LinkOptions,
 
 /// Slot placement of `chosen`: current supports keep their slot, new ones fill the freed slots
 /// in order; `None` = slot left empty (disabled).
-// @spec CAP-09#14.1
 fn place(original: &[String], chosen: &[&String]) -> Vec<Option<String>> {
     let mut out: Vec<Option<String>> = original.iter().map(|o| chosen.contains(&o).then(|| o.clone())).collect();
     let mut fresh = chosen.iter().filter(|c| !original.contains(c));
@@ -345,7 +336,6 @@ fn place(original: &[String], chosen: &[&String]) -> Vec<Option<String>> {
 }
 
 /// Candidate names of a set, sorted (deterministic tie-break).
-// @spec CAP-09#14.1
 fn set_names(set: &[usize], names: &[String]) -> Vec<String> {
     let mut v: Vec<String> = set.iter().map(|&i| names[i].clone()).collect();
     v.sort();
@@ -357,20 +347,17 @@ fn set_names(set: &[usize], names: &[String]) -> Vec<String> {
 // ---------------------------------------------------------------------------------------------
 
 /// The main env's effective tree.
-// @spec CAP-09#14.2
 fn main_tree(snap: &BaseSnapshot) -> &EffectiveTree {
     &snap.sets[usize::from(snap.weapon_set.clamp(1, 2) - 1)].effective
 }
 
 /// Rebuild the effective tree of an allocation.
-// @spec CAP-09#14.2, CAP-04#5
 fn rebuild(eng: &Engine<'_>, base: &EffectiveTree, items: &TreeItems, alloc: Allocation) -> EffectiveTree {
     EffectiveTree::build(&base.ctx, eng.parser, alloc, items, base.options.clone())
 }
 
 /// A refundable node: allocated for both weapon sets, not the class start, not ascendancy, not
 /// a socket holding a jewel, and a leaf (its removal orphans nothing else).
-// @spec CAP-09#14.2, CAP-04#6.7
 fn refundable(t: &EffectiveTree, idx: u32) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
@@ -379,7 +366,6 @@ fn refundable(t: &EffectiveTree, idx: u32) -> bool {
 
 /// An allocatable frontier node: unallocated, adjacent to the allocation, with stats, not
 /// ascendancy / class start / socket / attribute travel.
-// @spec CAP-09#14.2, CAP-04#6.2
 fn frontier(t: &EffectiveTree, idx: u32, banned: &BTreeSet<u32>) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
@@ -387,7 +373,6 @@ fn frontier(t: &EffectiveTree, idx: u32, banned: &BTreeSet<u32>) -> bool {
 }
 
 /// K-point respec (see the module docs).
-// @spec CAP-09#14.2, CAP-04#5
 pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptions, ctl: &SweepControl<'_>) -> Result<RespecResult, Diagnostic> {
     if opts.points == 0 || opts.points > MAX_RESPEC_POINTS {
         return Err(Diagnostic::error("optimize.bad_points", CAP09, opts.points.to_string(), format!("points must be in 1..={MAX_RESPEC_POINTS}")));

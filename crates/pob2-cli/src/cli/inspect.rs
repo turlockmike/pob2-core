@@ -10,7 +10,6 @@ use super::io_cmd::engine_for;
 use super::{bad_input, discover, emit_result, read_build, usage};
 
 /// Summary params of the `summary` command flags.
-// @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
 pub fn summary_params(args: &Args) -> SummaryParams {
     let config: std::collections::BTreeMap<String, Value> = args
         .config
@@ -44,7 +43,6 @@ pub fn summary_params(args: &Args) -> SummaryParams {
 /// `pob2 config list [BUILD]` / `pob2 config get BUILD` (CAP-11 §6.2): the ConfigSchema options
 /// (filters `--section`, `--keyword`; with BUILD only options relevant to it) or the build's
 /// current values under `--preset` / `--config`.
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5
 pub(super) fn config_cmd(args: &Args, started: Instant) -> i32 {
     let (sub, build) = match args.pos.as_slice() {
         [_, sub] if sub == "list" => ("list", None),
@@ -80,7 +78,6 @@ pub(super) fn config_cmd(args: &Args, started: Instant) -> i32 {
 }
 
 /// `pob2 summary BUILD`: load into a one-shot engine and print the CAP-11 §6.4 summary.
-// @spec CAP-11#6.2, CAP-11#6.4
 pub(super) fn summary_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("summary needs exactly one BUILD") };
     let text = match read_build(build) {
@@ -98,7 +95,6 @@ pub(super) fn summary_cmd(args: &Args, started: Instant) -> i32 {
 }
 
 /// `pob2 realism BUILD`: Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`).
-// @spec CAP-08#6.11, CAP-11#6.2
 pub(super) fn realism_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("realism needs exactly one BUILD") };
     let text = match read_build(build) {
@@ -128,7 +124,6 @@ pub(super) fn realism_cmd(args: &Args, started: Instant) -> i32 {
 }
 
 /// Drop the server-side build identity from a one-shot result.
-// @spec CAP-11#6.3
 pub(super) fn strip_identity(v: &mut Value) {
     if let Value::Object(m) = v {
         m.remove("build_id");
@@ -138,7 +133,6 @@ pub(super) fn strip_identity(v: &mut Value) {
 
 /// `pob2 breakdown BUILD STAT`: the CAP-08 breakdown (`--tree`: `breakdown_tree`) of one output
 /// under `--actor`, `--main`, `--preset` and `--config`.
-// @spec CAP-11#6.2, CAP-11#5.3, CAP-08#4
 pub(super) fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build, stat] = args.pos.as_slice() else { return usage("breakdown needs BUILD and STAT") };
     let text = match read_build(build) {
@@ -159,7 +153,6 @@ pub(super) fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
 
 /// `pob2 export BUILD [--format xml|code|build]`: the build re-exported (CAP-02 §7). `build`
 /// (GGG Build Planner `.build` JSON) needs only the pack, so it is served here, not by the engine.
-// @spec CAP-11#6.2, CAP-02#7
 pub(super) fn export_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("export needs exactly one BUILD") };
     let text = match read_build(build) {
@@ -184,13 +177,11 @@ pub(super) fn export_cmd(args: &Args, started: Instant) -> i32 {
 }
 
 /// A node reference of a CLI value: a node id, else a name.
-// @spec CAP-11#6.2, CAP-11#5.3
 pub(super) fn node_ref(s: &str) -> NodeRef {
     s.trim().parse::<u32>().map(NodeRef::Id).unwrap_or_else(|_| NodeRef::Text(s.trim().to_owned()))
 }
 
 /// Read a replacement item source: inline multiline item text, `-` (stdin), or a file path.
-// @spec CAP-02#6.2, CAP-11#6.2
 pub(super) fn read_item_source(src: &str) -> Result<String, String> {
     if src.contains('\n') {
         return Ok(src.to_owned());
@@ -201,7 +192,6 @@ pub(super) fn read_item_source(src: &str) -> Result<String, String> {
 /// `whatif` params of the `whatif` command flags: `--add` / `--remove` / `--anoint` /
 /// `--replace-item` / `--config` compose into one CAP-09 overlay; `--main` / `--preset` /
 /// `--weapon-set` / `--fulldps` select the base snapshot.
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-09#4, CAP-09#5
 pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
     let mut edits = Vec::new();
     if !args.add.is_empty() {
@@ -257,7 +247,6 @@ pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
 }
 
 /// `pob2 whatif BUILD …`: a CAP-09 what-if on a one-shot engine (no server).
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-09#5
 pub(super) fn whatif_cmd(args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage("whatif needs exactly one BUILD") };
     let p = match whatif_params(args) {

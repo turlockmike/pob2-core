@@ -14,7 +14,6 @@ use crate::flags::{KeywordFlags, ModFlags};
 use crate::model::{Mod, ModKind, ModValue, Tag, TagKind};
 
 /// Parse one lower-cased, trimmed PoE2 item line.
-// @spec CAP-03#6.2, CAP-03#7
 pub fn try_parse(s: &str) -> Option<Vec<Mod>> {
     // Legacy `DNT-UNUSED` (do-not-translate) unique affixes carry ordinary mod text after the tag.
     if let Some(rest) = s.strip_prefix("dnt-unused ") {
@@ -28,7 +27,6 @@ pub fn try_parse(s: &str) -> Option<Vec<Mod>> {
 
 /// `(template, numbers)`: every number token becomes `{num}`; polarity words after `{num}%` fold to
 /// the positive form with that number negated.
-// @spec CAP-03#6.2
 fn template(s: &str) -> (String, Vec<f64>) {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
@@ -71,55 +69,46 @@ fn template(s: &str) -> (String, Vec<f64>) {
 }
 
 /// `BASE` numeric mod.
-// @spec CAP-03#6.2
 fn b(name: &str, v: f64) -> Mod {
     Mod::num(name, ModKind::Base, v)
 }
 
 /// `INC` numeric mod (negative = reduced).
-// @spec CAP-03#6.2
 fn inc(name: &str, v: f64) -> Mod {
     Mod::num(name, ModKind::Inc, v)
 }
 
 /// `MORE` numeric mod (negative = less).
-// @spec CAP-03#6.2
 fn more(name: &str, v: f64) -> Mod {
     Mod::num(name, ModKind::More, v)
 }
 
 /// `FLAG` mod.
-// @spec CAP-03#6.2
 fn f(name: &str) -> Mod {
     Mod::flag(name)
 }
 
 /// Add a `Condition` tag.
-// @spec CAP-03#6.2, CAP-03#4.2
 fn c(m: Mod, cond: &str) -> Mod {
     m.tag(Tag::condition(cond))
 }
 
 /// Add a `Multiplier` tag (`var`).
-// @spec CAP-03#6.2, CAP-03#4.2
 fn per(m: Mod, var: &str) -> Mod {
     m.tag(Tag::new(TagKind::Multiplier).with("var", var))
 }
 
 /// Add a `PerStat` tag (`stat`, `div`).
-// @spec CAP-03#6.2, CAP-03#4.2
 fn per_stat(m: Mod, stat: &str, div: f64) -> Mod {
     m.tag(Tag::new(TagKind::PerStat).with("stat", stat).with("div", div))
 }
 
 /// String-valued `LIST` mod (`Keystone`, granted skill names, …).
-// @spec CAP-03#6.2
 fn list(name: &str, v: &str) -> Mod {
     Mod::new(name, ModKind::List, ModValue::Str(v.to_string()))
 }
 
 /// `Title Case` → `TitleCase` identifier fragment (letters / digits only).
-// @spec CAP-03#6.2
 fn camel(s: &str) -> String {
     s.split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -131,7 +120,6 @@ fn camel(s: &str) -> String {
 }
 
 /// Canonical element / damage-type word.
-// @spec CAP-03#6.2
 fn dmg(s: &str) -> Option<&'static str> {
     Some(match s {
         "physical" => "Physical",
@@ -145,7 +133,6 @@ fn dmg(s: &str) -> Option<&'static str> {
 }
 
 /// Number `i` of the template (0 when absent).
-// @spec CAP-03#6.2
 fn nv(n: &[f64], i: usize) -> f64 {
     n.get(i).copied().unwrap_or(0.0)
 }
@@ -154,7 +141,6 @@ fn nv(n: &[f64], i: usize) -> f64 {
 
 /// Recurring whole-line structures with a named slot (charm triggers, spirits, shrines, granted
 /// skills, triggers, ailment-immunity windows, area-penalty immunity, exposure-on-ailment, …).
-// @spec CAP-03#6.2, CAP-03#7
 fn families(t: &str, n: &[f64], s: &str) -> Option<Vec<Mod>> {
     // Charm / flask automatic-use triggers: "Used when you become Frozen", "Used when you take Fire damage from a Hit"
     if let Some(r) = t.strip_prefix("used when ") {
@@ -234,7 +220,6 @@ fn families(t: &str, n: &[f64], s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- unique item rules
 
 /// Unique item lines (443 uniques in `poe2-0_5.pack`).
-// @spec CAP-03#6.2, CAP-03#7
 fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);
@@ -556,7 +541,6 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 
 /// Rune, Soul Core, Idol, Abyssal Eye and Congealed Mist lines (incl. `Bonded:` lines, whose prefix
 /// the item layer strips before parsing).
-// @spec CAP-03#6.2, CAP-03#7
 fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);
@@ -655,7 +639,6 @@ fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- base / affix rules
 
 /// Base item implicits, flask / charm mods and affix lines.
-// @spec CAP-03#6.2, CAP-03#7
 fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);
@@ -778,13 +761,11 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 }
 
 /// Unique-only (`Exclusive` pool) affix lines that are not already covered as unique text.
-// @spec CAP-03#6.2, CAP-03#7
 fn rules_exclusive(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     exclusive_families(t, n).or_else(|| exclusive_table(t, n))
 }
 
 /// Charge word → canonical charge name (`frenzy` / `power` / `endurance` / `spirit` / `divine` / `void`).
-// @spec CAP-03#6.2
 fn charge(s: &str) -> Option<&'static str> {
     Some(match s {
         "frenzy" => "Frenzy",
@@ -798,7 +779,6 @@ fn charge(s: &str) -> Option<&'static str> {
 }
 
 /// Pool word → canonical pool (`life` / `mana` / `energy shield` / `runic ward`).
-// @spec CAP-03#6.2
 fn pool(s: &str) -> Option<&'static str> {
     Some(match s {
         "life" => "Life",
@@ -811,7 +791,6 @@ fn pool(s: &str) -> Option<&'static str> {
 
 /// Structured legacy unique-affix families (socketed supports, granted skills, socketed levels,
 /// reflect, heralds, charge procs, recovery triggers, fixed-resistance hits).
-// @spec CAP-03#6.2, CAP-03#7
 fn exclusive_families(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);
@@ -964,7 +943,6 @@ fn exclusive_families(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
 }
 
 /// Single legacy unique-affix lines.
-// @spec CAP-03#6.2, CAP-03#7
 fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
     let a = nv(n, 0);
     let d = nv(n, 1);
@@ -1331,12 +1309,10 @@ mod tests {
     use super::*;
 
     /// Lower-case + trim like `poe2_ext::try_parse` does.
-    // @spec CAP-03#6.2
     fn p(line: &str) -> Option<Vec<Mod>> {
         try_parse(&line.trim().to_ascii_lowercase())
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn template_folds_polarity_and_numbers() {
         let (t, n) = template("15% reduced projectile range");
@@ -1350,7 +1326,6 @@ mod tests {
         assert_eq!(n, vec![2.0]);
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn unique_rule_families_parse_deterministically() {
         let m = p("Used when you become Frozen").unwrap();
@@ -1372,7 +1347,6 @@ mod tests {
         assert_eq!(m[0].name, "WindSkillsBoostedByIgnitedShockedChilledGround");
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn unique_exact_rules_carry_values_flags_and_tags() {
         let m = p("Projectiles deal 53% increased Damage with Hits for each time they have Pierced").unwrap();
@@ -1389,7 +1363,6 @@ mod tests {
         assert_eq!((m[0].number(), m[1].number()), (Some(8.0), Some(12.0)));
     }
 
-    // @spec CAP-03#6.2
     #[test]
     fn garbage_and_near_misses_are_rejected() {
         assert!(p("").is_none());
@@ -1399,7 +1372,6 @@ mod tests {
         assert!(p("Projectiles deal 53% increased Damage with Hits for each time they have Forked").is_none());
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn rune_and_base_rules_carry_values_and_conditions() {
         let m = p("Damage of Enemies Hitting you is Unlucky if your Runic Ward has been damaged Recently").unwrap();
@@ -1418,7 +1390,6 @@ mod tests {
         assert_eq!(m[0].value, ModValue::Str("Cold,Fire>Lightning".into()));
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn exclusive_families_and_table_parse_structured_mods() {
         let m = p("Socketed Gems are Supported by Level 10 Faster Attacks").unwrap();
@@ -1444,7 +1415,6 @@ mod tests {
         assert_eq!(m[0].tags, vec![Tag::condition("EnemyShocked")]);
     }
 
-    // @spec CAP-03#6.2
     #[test]
     fn exclusive_near_misses_are_rejected() {
         assert!(p("Socketed Gems are Supported by Level 10").is_none());
@@ -1455,7 +1425,6 @@ mod tests {
         assert!(m.is_none());
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn poe2_1_0_item_rules_parse_cleanly() {
         assert_eq!(p("You cannot deal Damage Over Time").unwrap()[0].name, "CannotDealDamageOverTime");

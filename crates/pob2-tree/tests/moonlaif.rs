@@ -13,19 +13,16 @@ use pob2_tree::EffectiveTree;
 use serde_json::Value as J;
 
 /// Moonlaif's effective tree (built once).
-// @spec CAP-04#10.1
 fn tree() -> &'static EffectiveTree {
     static T: OnceLock<EffectiveTree> = OnceLock::new();
     T.get_or_init(|| EffectiveTree::from_doc(ctx(), pack(), parser(), &doc("fixtures/moonlaif.char.json")))
 }
 
 /// Node hash of an index.
-// @spec CAP-04#10.1
 fn h(i: u32) -> u32 {
     ctx().graph.hash(i)
 }
 
-// @spec CAP-04#10.1, CAP-04#6.1, CAP-04#6.4, CAP-04#4.2, CAP-04#4.3, CAP-04#8
 #[test]
 fn moonlaif_allocation_granted_and_points_match_oracle() {
     let t = tree();
@@ -63,7 +60,6 @@ fn moonlaif_allocation_granted_and_points_match_oracle() {
     assert!(t.diagnostics_of("tree.unknown_node").is_empty());
 }
 
-// @spec CAP-04#10.3, CAP-04#6.7
 #[test]
 fn moonlaif_path_dist_matches_oracle_for_every_reachable_node() {
     let t = tree();
@@ -93,7 +89,6 @@ fn moonlaif_path_dist_matches_oracle_for_every_reachable_node() {
     assert_eq!(t.sweep_candidates().len(), 3270);
 }
 
-// @spec CAP-04#10.3, CAP-04#5
 #[test]
 fn moonlaif_orphans_if_removed_match_oracle_depends() {
     let t = tree();
@@ -113,7 +108,6 @@ fn moonlaif_orphans_if_removed_match_oracle_depends() {
     assert!(bad.is_empty(), "{} depends mismatches: {:?}", bad.len(), &bad[..bad.len().min(10)]);
 }
 
-// @spec CAP-04#10.1, CAP-04#10.2, CAP-04#6.3
 #[test]
 fn moonlaif_attribute_choices_and_raw_node_mods_match_oracle() {
     let t = tree();
@@ -155,7 +149,6 @@ fn moonlaif_attribute_choices_and_raw_node_mods_match_oracle() {
 /// identical mod lists; an added unconnected node becomes active with its own mods (no BFS
 /// pruning, paths untouched); a removed node leaves the env; an attribute edit re-resolves the
 /// node; radius coverage agrees with the per-node query.
-// @spec CAP-04#6.2, CAP-04#6.3, CAP-04#6.5, CAP-09#6.2
 #[test]
 fn moonlaif_with_edited_nodes_overrides_without_pathing() {
     let t = tree();

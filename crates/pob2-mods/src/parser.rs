@@ -61,13 +61,11 @@ pub struct ParseResult {
 
 impl ParseResult {
     /// `true` when PoB2 would return a mod list (possibly empty).
-    // @spec CAP-03#6.1
     pub fn is_parsed(&self) -> bool {
         self.raw.is_some()
     }
 
     /// CAP-03 §9 diagnostics for this line (`subject` = the line).
-    // @spec CAP-03#9
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let d = match &self.status {
             ParseStatus::Parsed => return Vec::new(),
@@ -134,7 +132,6 @@ pub struct ModParser {
 }
 
 impl std::fmt::Debug for ModParser {
-    // @spec CAP-03#6.1
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ModParser").field("schema", &self.rules.schema).finish_non_exhaustive()
     }
@@ -143,19 +140,16 @@ impl std::fmt::Debug for ModParser {
 // ----------------------------------------------------------------------------- Lua helpers
 
 /// `t[k]` for a string key on any value (non-tables index to nil, like string methods do).
-// @spec CAP-03#6.2
 fn field<'a>(v: &'a Lit, k: &str) -> Option<&'a Lit> {
     v.as_table().and_then(|t| t.get(k))
 }
 
 /// `t[i]` (1-based) on any value.
-// @spec CAP-03#6.2
 fn index(v: &Lit, i: usize) -> Option<&Lit> {
     v.as_table().and_then(|t| t.at(i).or_else(|| t.get(&i.to_string())))
 }
 
 /// Lua `cond and a or b`.
-// @spec CAP-03#6.2
 fn and_or(cond: bool, a: Option<&Lit>, b: &Lit) -> Lit {
     match a {
         Some(x) if cond && x.truthy() => x.clone(),
@@ -164,7 +158,6 @@ fn and_or(cond: bool, a: Option<&Lit>, b: &Lit) -> Lit {
 }
 
 /// Lua unary minus (numeric strings coerce, everything else errors).
-// @spec CAP-03#6.2
 fn neg(v: &Lit) -> Result<Lit, Abort> {
     match v {
         Lit::Num(n) => Ok(Lit::Num(-n)),
@@ -174,7 +167,6 @@ fn neg(v: &Lit) -> Result<Lit, Abort> {
 }
 
 /// Lua `..` operand to string.
-// @spec CAP-03#6.2
 fn concat_str(v: &Lit) -> Result<String, Abort> {
     match v {
         Lit::Str(s) => Ok(s.clone()),
@@ -184,7 +176,6 @@ fn concat_str(v: &Lit) -> Result<String, Abort> {
 }
 
 /// `modLib.createMod(name, type, value, tags…)` for the wrapper mods `parseMod` builds.
-// @spec CAP-03#4.1, CAP-03#7
 fn create_mod(name: &str, kind: &str, value: Lit, tags: Vec<Lit>) -> Lit {
     let mut t = LitTable::new();
     t.set("name", Lit::Str(name.into()));
@@ -197,7 +188,6 @@ fn create_mod(name: &str, kind: &str, value: Lit, tags: Vec<Lit>) -> Lit {
 }
 
 /// `{ mod = m, extra… }`.
-// @spec CAP-03#7
 fn wrap(m: Lit, extra: &[(&str, Lit)]) -> Lit {
     let mut t = LitTable::new();
     t.set("mod", m);
@@ -208,46 +198,39 @@ fn wrap(m: Lit, extra: &[(&str, Lit)]) -> Lit {
 }
 
 /// `true` when the bytes contain a non-space character (`line:match("%S")`).
-// @spec CAP-03#6.2
 fn has_non_space(b: &[u8]) -> bool {
     b.iter().any(|c| !matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r'))
 }
 
 /// Seq entries of a table (`ipairs`).
-// @spec CAP-03#6.2
 fn ipairs(v: &Lit) -> Vec<Lit> {
     v.as_table().map(|t| t.seq.clone()).unwrap_or_default()
 }
 
 /// `true` when `s` holds an unrolled `(a-b)` range.
-// @spec CAP-03#8
 fn has_range(s: &str) -> bool {
     matches!(luapat::find(s.as_bytes(), b"%(%-?[%d%.]+%-%-?[%d%.]+%)", 0), Ok(Some(_)))
 }
 
 impl ModParser {
     /// Build a parser from in-memory `parser-rules.json` bytes (no filesystem access).
-    // @spec CAP-03#6.1, CAP-03#6.3
     pub fn from_rules_json(bytes: &[u8]) -> Result<ModParser, RulesError> {
         Ok(ModParser { rules: RuleSet::from_json(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
     /// Build a parser from in-memory binary `postcard` rule bytes produced by
     /// [`RuleSet::to_postcard`] (no filesystem access).
-    // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
     pub fn from_rules_postcard(bytes: &[u8]) -> Result<ModParser, RulesError> {
         Ok(ModParser { rules: RuleSet::from_postcard(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
     /// Build a parser from in-memory binary `postcard` (`P2PR`) or JSON `parser-rules.json` bytes.
-    // @spec CAP-03#6.1, CAP-03#6.3, CAP-01#6
     pub fn from_rules_bytes(bytes: &[u8]) -> Result<ModParser, RulesError> {
         Ok(ModParser { rules: RuleSet::from_bytes(bytes)?, cache: RwLock::new(HashMap::new()), poe2_extensions: false })
     }
 
     /// Enable or disable PoE2 0.5.5 native extension fallback rules ([`crate::poe2_ext`]).
     /// Clears the parse cache so subsequent calls reflect the new mode.
-    // @spec CAP-03#6.1, CAP-03#6.2
     pub fn with_poe2_extensions(mut self, enabled: bool) -> Self {
         self.poe2_extensions = enabled;
         self.cache.write().expect("parse cache poisoned").clear();
@@ -255,19 +238,16 @@ impl ModParser {
     }
 
     /// Whether PoE2 0.5.5 native extension fallback rules are active.
-    // @spec CAP-03#6.1
     pub fn poe2_extensions_enabled(&self) -> bool {
         self.poe2_extensions
     }
 
     /// The loaded rule tables.
-    // @spec CAP-03#6.2
     pub fn rules(&self) -> &RuleSet {
         &self.rules
     }
 
     /// PoB2 `scan`: earliest match, then longest, then longest pattern; ties keep pattern order.
-    // @spec CAP-03#6.2
     fn scan(&self, line: &[u8], list: ListId, plain: bool) -> Option<Hit> {
         let lower = luapat::lower(line);
         let mut best: Option<(usize, usize, usize, usize, Vec<Cap>)> = None;
@@ -298,7 +278,6 @@ impl ModParser {
 
     /// Value of a scan hit: static value or evaluated template (function rule called with the
     /// captures); unported rules go to the native handlers.
-    // @spec CAP-03#6.2
     fn rule_value(&self, hit: &Hit) -> Result<Lit, Abort> {
         let e = self.rules.entry(hit.rule).expect("hit refers to a loaded rule");
         match &e.val {
@@ -326,7 +305,6 @@ impl ModParser {
     }
 
     /// Port of `parseMod(line, order)`. Returns `(modList, extra)` like the Lua function.
-    // @spec CAP-03#6.2, CAP-03#7
     fn parse_mod(&self, line0: &[u8], order: u8, fired: &mut Vec<RuleId>) -> Result<(Option<Lit>, Option<Vec<u8>>), Abort> {
         let lower = luapat::lower(line0);
         // Jewel functions (radius / threshold records consumed by CAP-04).
@@ -788,7 +766,6 @@ impl ModParser {
 
     /// Tag rule value: function tags are called with `tonumber(cap1)` or `cap1` — a missing
     /// first capture is a Lua error in PoB2.
-    // @spec CAP-03#6.2
     fn tag_value(&self, hit: &Hit) -> Result<Lit, Abort> {
         let e = self.rules.entry(hit.rule).expect("loaded rule");
         if !matches!(e.val, RuleVal::Static(_)) && !matches!(hit.caps.first(), Some(Lit::Str(_))) {
@@ -798,7 +775,6 @@ impl ModParser {
     }
 
     /// IMMUNE form: effect words → `<Effect>Immune` flags (PoB2 parseMod IMMUNE branch).
-    // @spec CAP-03#6.2
     fn immune(&self, line: &[u8], mod_value: &Lit) -> Result<Option<(Lit, Lit, Lit)>, Abort> {
         let s = String::from_utf8_lossy(line).into_owned();
         let effect_line = s.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']).to_ascii_lowercase();
@@ -842,7 +818,6 @@ impl ModParser {
 
     /// `mod("JewelFunc", "LIST", {…})`: PoB stores a Lua closure; the Rust model records the
     /// function type, the matched rule and its captures for CAP-04.
-    // @spec CAP-03#6.2, CAP-03#7
     fn jewel_func(&self, val: &RuleVal, pattern: &str, caps: Vec<Lit>) -> Lit {
         let ft = match val {
             RuleVal::Static(v) => field(v, "jewelFuncType").cloned().unwrap_or(Lit::Nil),
@@ -855,7 +830,6 @@ impl ModParser {
 
     /// Parse one line without the cache: `parseMod(line, 1)`, retried with order 2 when pass 1
     /// leaves a remainder (CAP-03 §6.2 step 7).
-    // @spec CAP-03#6.2
     pub fn parse_uncached(&self, line: &str) -> ParseResult {
         let mut fired = Vec::new();
         let mut r = self.parse_mod(line.as_bytes(), 1, &mut fired);
@@ -886,7 +860,6 @@ impl ModParser {
         res
     }
 
-    // @spec CAP-03#6.1, CAP-03#9
     fn finish(&self, line: &str, r: Result<(Option<Lit>, Option<Vec<u8>>), Abort>, rule_ids: Vec<RuleId>) -> ParseResult {
         let lower = line.to_ascii_lowercase();
         let (raw, extra, status) = match r {
@@ -910,7 +883,6 @@ impl ModParser {
 
     /// Parse one line through the process-wide cache (CAP-03 §6.3): read-mostly `RwLock`, and
     /// population is idempotent (a racing fill stores an identical result).
-    // @spec CAP-03#6.3
     pub fn parse(&self, line: &str) -> Arc<ParseResult> {
         if let Some(r) = self.cache.read().expect("parse cache poisoned").get(line) {
             return Arc::clone(r);
@@ -921,7 +893,6 @@ impl ModParser {
     }
 
     /// Number of cached lines.
-    // @spec CAP-03#6.3
     pub fn cache_len(&self) -> usize {
         self.cache.read().expect("parse cache poisoned").len()
     }
@@ -934,7 +905,6 @@ impl ModParser {
     /// next one with a space; when the joined text parses fully both lines are consumed and the
     /// result's `line` is `"<line>\n<next>"` (e.g. "Passives in Radius of X can be Allocated" +
     /// "without being connected to your tree").
-    // @spec CAP-03#7, CAP-03#8
     pub fn parse_text(&self, text: &str) -> Vec<Arc<ParseResult>> {
         let clean = pob2_data::strip_markup(text);
         let lines: Vec<&str> = clean.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -962,7 +932,6 @@ impl ModParser {
     }
 
     /// One item line with `Bonded:` handling.
-    // @spec CAP-03#7
     pub fn parse_item_line(&self, line: &str) -> Arc<ParseResult> {
         let Some(rest) = bonded_body(line) else { return self.parse(line) };
         if rest.is_empty() {
@@ -994,7 +963,6 @@ impl ModParser {
     }
 
     /// Classify an item mod as local (consumed by CAP-05 item math) or global (CAP-03 §6.4).
-    // @spec CAP-03#6.4
     pub fn is_local(&self, m: &Mod, cx: LineContext) -> bool {
         crate::local::is_local(m, cx)
     }
@@ -1002,7 +970,6 @@ impl ModParser {
 
 /// Case-insensitive rewrite of `"for each time they have pierced"` → `"for each time they've pierced"`
 /// (PoB2 #2607 `modTagList` alias), returning `None` when the phrase is absent.
-// @spec CAP-03#6.2
 fn normalize_have_pierced(line: &str) -> Option<String> {
     const NEEDLE: &str = "for each time they have pierced";
     const REPL: &str = "for each time they've pierced";
@@ -1016,7 +983,6 @@ fn normalize_have_pierced(line: &str) -> Option<String> {
 }
 
 /// Body of a `Bonded:` line (`None` when the line is not bonded).
-// @spec CAP-03#7
 pub fn bonded_body(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("Bonded:")?;
     Some(rest.trim_start())
@@ -1024,7 +990,6 @@ pub fn bonded_body(line: &str) -> Option<&str> {
 
 /// PoB2's unsupported-form key: numbers replaced by `{num}` (`[%+%-]?%d+%.?%d*`), the same
 /// normalisation the `{n}` template cache and the unparsed-form report use (CAP-03 §6.3).
-// @spec CAP-03#6.3
 pub fn number_template(line: &str) -> String {
     let b = line.as_bytes();
     let mut out = String::with_capacity(line.len());

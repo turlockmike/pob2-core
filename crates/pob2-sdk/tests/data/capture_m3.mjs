@@ -1,7 +1,6 @@
 // Regenerates m3_mock_shapes.json: the wire results / params the M3 mock (sdk/ts/test/mock-server.js, `m3: true`)
 // answers through the real TS SDK. Run from the repo root:
 //   node crates/pob2-sdk/tests/data/capture_m3.mjs > crates/pob2-sdk/tests/data/m3_mock_shapes.json
-// @spec CAP-11#15.4
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');

@@ -8,26 +8,22 @@ use std::path::{Path, PathBuf};
 
 pub const MURMUR_SEED: u64 = 0x1337_B33F;
 
-// @spec CAP-01#4
 #[inline]
 pub fn read_u16(b: &[u8], off: usize) -> u16 {
     u16::from_le_bytes(b[off..off + 2].try_into().expect("u16 bounds"))
 }
 
-// @spec CAP-01#4
 #[inline]
 pub fn read_u32(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes(b[off..off + 4].try_into().expect("u32 bounds"))
 }
 
-// @spec CAP-01#4
 #[inline]
 pub fn read_u64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes(b[off..off + 8].try_into().expect("u64 bounds"))
 }
 
 /// MurmurHash64A (PoE2 bundle index path hash with seed `0x1337B33F` on lowercase UTF-8 path).
-// @spec CAP-01#4
 pub fn murmurhash64a(data: &[u8], seed: u64) -> u64 {
     const M: u64 = 0xc6a4a7935bd1e995;
     const R: u32 = 47;
@@ -89,7 +85,6 @@ pub enum BundleSource {
 
 impl BundleSource {
     /// Auto-detect Steam install dir (containing `Bundles2/_.index.bin`) or standalone `Content.ggpk`.
-    // @spec CAP-01#4, CAP-01#5
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
         let p = path.as_ref();
         if p.is_file() {
@@ -110,7 +105,6 @@ impl BundleSource {
     }
 
     /// Pure-Rust GGPK container parser (`GGPK` -> `PDIR` -> `FILE` records, UTF-16LE names).
-    // @spec CAP-01#4, CAP-01#5
     pub fn open_ggpk(path: &Path) -> Result<Self, String> {
         let mut f = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
         let mut hdr = [0u8; 12];
@@ -137,7 +131,6 @@ impl BundleSource {
         Ok(BundleSource::GgpkArchive { path: path.to_path_buf(), files })
     }
 
-    // @spec CAP-01#4
     pub fn kind_name(&self) -> &'static str {
         match self {
             BundleSource::SteamDir { .. } => "steam-bundles2-dir",
@@ -146,7 +139,6 @@ impl BundleSource {
     }
 
     /// Read an entire bundle file relative to `Bundles2/` (e.g. `"_.index.bin"`).
-    // @spec CAP-01#4, CAP-01#5
     pub fn read_bundle_all(&self, rel_under_bundles2: &str) -> Result<Vec<u8>, String> {
         match self {
             BundleSource::SteamDir { bundles_dir } => {
@@ -166,7 +158,6 @@ impl BundleSource {
     }
 
     /// Open a seekable handle positioned at the start of a bundle file inside `Bundles2/`.
-    // @spec CAP-01#4, CAP-01#5
     pub fn open_bundle_stream(&self, rel_under_bundles2: &str) -> Result<(File, u64), String> {
         match self {
             BundleSource::SteamDir { bundles_dir } => {
@@ -184,7 +175,6 @@ impl BundleSource {
     }
 }
 
-// @spec CAP-01#4
 fn read_utf16_fixed(b: &[u8]) -> String {
     let mut units = Vec::with_capacity(b.len() / 2);
     for chunk in b.chunks_exact(2) {
@@ -197,7 +187,6 @@ fn read_utf16_fixed(b: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-// @spec CAP-01#4
 fn walk_ggpk_record(
     f: &mut File,
     offset: u64,
@@ -263,7 +252,6 @@ pub struct BundleHeader {
     pub data_start: u64,
 }
 
-// @spec CAP-01#4
 pub fn parse_bundle_header(b: &[u8]) -> Result<BundleHeader, String> {
     if b.len() < 60 {
         return Err(format!("bundle too small: {} bytes", b.len()));
@@ -289,7 +277,6 @@ pub fn parse_bundle_header(b: &[u8]) -> Result<BundleHeader, String> {
     })
 }
 
-// @spec CAP-01#4, CAP-01#5
 pub fn decompress_bundle_all(
     b: &[u8],
     codec_hist: &mut BTreeMap<String, usize>,
@@ -321,7 +308,6 @@ pub fn decompress_bundle_all(
     Ok(out)
 }
 
-// @spec CAP-01#4, CAP-01#5
 pub fn decompress_bundle_range(
     source: &BundleSource,
     rel_under_bundles2: &str,
@@ -407,7 +393,6 @@ pub struct BundleIndex {
 }
 
 impl BundleIndex {
-    // @spec CAP-01#4, CAP-01#5
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
         let source = BundleSource::open(path)?;
         let raw = source.read_bundle_all("_.index.bin")?;
@@ -467,14 +452,12 @@ impl BundleIndex {
         })
     }
 
-    // @spec CAP-01#4
     pub fn lookup(&self, virtual_path: &str) -> Option<FileEntry> {
         let lower = virtual_path.replace('\\', "/").to_ascii_lowercase();
         let h = murmurhash64a(lower.as_bytes(), MURMUR_SEED);
         self.files_by_hash.get(&h).copied()
     }
 
-    // @spec CAP-01#4, CAP-01#5
     pub fn extract(
         &self,
         virtual_path: &str,
@@ -495,7 +478,6 @@ impl BundleIndex {
     }
 }
 
-// @spec CAP-01#4
 pub fn decode_path_rep_block(block: &[u8], out: &mut Vec<String>) {
     let mut base_mode = false;
     let mut templates: Vec<String> = Vec::new();
@@ -536,7 +518,6 @@ pub fn decode_path_rep_block(block: &[u8], out: &mut Vec<String>) {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn synthetic_ggpk_roundtrip() {
         let mut buf: Vec<u8> = Vec::new();
@@ -596,7 +577,6 @@ mod tests {
         let _ = fs::remove_file(&tmp);
     }
 
-    // @spec CAP-01#4
     #[test]
     fn murmur_and_path_rep_roundtrip() {
         let mut block = Vec::new();

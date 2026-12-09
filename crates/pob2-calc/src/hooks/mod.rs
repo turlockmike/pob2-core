@@ -41,19 +41,16 @@ const NATIVE_HOOKS: &[(&str, HookFn)] = &[
 ];
 
 /// The native implementation registered for a pack hook id.
-// @spec CAP-06#4.1, CAP-06#8
 pub fn native(hook: &str) -> Option<HookFn> {
     NATIVE_HOOKS.iter().find(|(id, _)| *id == hook).map(|(_, f)| *f)
 }
 
 /// `true` when the engine implements `hook` natively.
-// @spec CAP-06#4.1, CAP-06#8
 pub fn is_native(hook: &str) -> bool {
     native(hook).is_some()
 }
 
 /// The Lua function kind of a pack hook id (`….preDamageFunc` → `preDamageFunc`).
-// @spec CAP-06#4.1
 pub fn kind(hook: &str) -> &str {
     hook.rsplit('.').next().unwrap_or(hook)
 }

@@ -19,7 +19,6 @@ const TREE_COLOR_VARS = {
   granted: '--tree-granted', instilled: '--tree-instilled', jewel: '--tree-jewel', class_start: '--tree-start', partial: '--tree-partial',
 };
 
-// @spec CAP-13#5
 export function readTreeColors() {
   const cs = getComputedStyle(document.documentElement);
   const out = {};
@@ -29,20 +28,17 @@ export function readTreeColors() {
   return out;
 }
 
-// @spec CAP-13#5
 function treeTab() {
   const tab = S.tabs[S.active];
   return (S.panel === 'tree' || S.panel === 'heatmap') && tab?.tree?.data ? tab : null;
 }
 
-// @spec CAP-13#5
 export function treeVS(tab) {
   if (!tab.tree) tab.tree = { data: null, loading: false, error: null, filter: 'both', view: null, hover: null, pinned: null, details: new Map(), hovers: new Map(), hits: new Set(), search: '', searchSource: '' };
   if (!tab.tree.hovers) tab.tree.hovers = new Map();
   return tab.tree;
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 export function ensureTreeDom() {
   if (T.root) return T.root;
   T.canvas = h('canvas', { class: 'tree-canvas', tabindex: 0, 'aria-label': 'Passive tree: drag to pan, wheel to zoom, click a node to allocate/deallocate it (edit session) or pin it; Shift+click pins only' });
@@ -62,7 +58,6 @@ export function ensureTreeDom() {
   return T.root;
 }
 
-// @spec CAP-13#5
 function currentView(tab) {
   const tv = tab.tree;
   const w = T.wrap?.clientWidth || 800;
@@ -72,7 +67,6 @@ function currentView(tab) {
   return tv.view;
 }
 
-// @spec CAP-13#5
 export function fitTo(tab, bounds) {
   if (!bounds) return;
   const v = currentView(tab);
@@ -80,20 +74,17 @@ export function fitTo(tab, bounds) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 export function scheduleTreePaint() {
   if (T.raf || typeof requestAnimationFrame === 'undefined') return;
   T.raf = requestAnimationFrame(() => { T.raf = 0; paintTree(); });
 }
 
-// @spec CAP-13#5, CAP-13#7
 export function detailKey(tab, id) {
   const d = tab.tree.data;
   return `${tab.build_id}|${d?.state?.snapshot_id ?? ''}|${d?.mode ?? 0}|${id}`;
 }
 
 /** Sets to emphasise: search hits, path preview (unallocated focus), orphans (allocated focus). */
-// @spec CAP-13#5, CAP-13#7
 function treeHighlights(tab) {
   const tv = tab.tree;
   const focus = tv.hover ?? tv.pinned;
@@ -111,7 +102,6 @@ function treeHighlights(tab) {
   };
 }
 
-// @spec CAP-13#5
 function traceEdge(ctx, view, e, a, b) {
   if (e.kind === 'arc' && e.arc && Number.isFinite(e.arc.r) && Number.isFinite(e.arc.cx) && Number.isFinite(e.arc.cy)) {
     const sw = arcSweep(e.arc, a, b);
@@ -127,7 +117,6 @@ function traceEdge(ctx, view, e, a, b) {
   ctx.lineTo(pb.x, pb.y);
 }
 
-// @spec CAP-13#5
 function traceNode(ctx, kind, p, r) {
   if (kind === 'keystone') {
     for (let i = 0; i < 6; i++) {
@@ -150,7 +139,6 @@ function traceNode(ctx, kind, p, r) {
 const EDGE_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2', 'path', 'orphan'];
 const FILL_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2'];
 
-// @spec CAP-13#5, CAP-13#6.3
 function paintTree() {
   const tab = treeTab();
   if (!tab || !T.canvas?.isConnected) return;
@@ -274,13 +262,11 @@ function paintTree() {
   }
 }
 
-// @spec CAP-13#5
 function canvasPoint(ev) {
   const r = T.canvas.getBoundingClientRect();
   return { x: ev.clientX - r.left, y: ev.clientY - r.top };
 }
 
-// @spec CAP-13#5
 function onTreePointerDown(ev) {
   if (!treeTab() || ev.button !== 0) return;
   const p = canvasPoint(ev);
@@ -289,7 +275,6 @@ function onTreePointerDown(ev) {
   T.canvas.focus?.({ preventScroll: true });
 }
 
-// @spec CAP-13#5
 function onTreePointerMove(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -310,7 +295,6 @@ function onTreePointerMove(ev) {
   setHover(tab, n ? n.id : null, p);
 }
 
-// @spec CAP-13#5
 function onTreePointerUp(ev) {
   const tab = treeTab();
   const d = T.drag;
@@ -323,13 +307,11 @@ function onTreePointerUp(ev) {
   pinNode(tab, n ? n.id : null);
 }
 
-// @spec CAP-13#5
 function onTreePointerLeave() {
   const tab = treeTab();
   if (tab && !T.drag) setHover(tab, null);
 }
 
-// @spec CAP-13#5
 function onTreeWheel(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -341,7 +323,6 @@ function onTreeWheel(ev) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5
 function onTreeKey(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -357,7 +338,6 @@ function onTreeKey(ev) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 function setHover(tab, id, p) {
   const tv = tab.tree;
   if (tv.hover === id) { if (id !== null && p) placeTip(p); return; }
@@ -379,7 +359,6 @@ function setHover(tab, id, p) {
   }, 60);
 }
 
-// @spec CAP-13#5
 function pinNode(tab, id) {
   tab.tree.pinned = id;
   renderTreeSide(tab);
@@ -391,7 +370,6 @@ function pinNode(tab, id) {
 }
 
 /** node_detail through the SDK, cached per (build, snapshot, mode, node); hover requests are latest-wins. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.5
 async function requestDetail(tab, id, hover) {
   const tv = tab.tree;
   const key = detailKey(tab, id);
@@ -416,7 +394,6 @@ async function requestDetail(tab, id, hover) {
   }
 }
 
-// @spec CAP-13#5
 function stateBadges(st) {
   if (!st) return [badge('not in tree_state', 'info')];
   if (!st.allocated) return [badge('unallocated'), st.reachable === false ? badge('unreachable', 'warn') : null];
@@ -424,13 +401,11 @@ function stateBadges(st) {
     st.attribute_choice ? badge(`attribute: ${st.attribute_choice}`, 'info') : null];
 }
 
-// @spec CAP-13#6.5
 function statLine(s) {
   const status = s?.parse_status ?? '';
   return h('li', { class: `line ps-${status || 'none'}` }, status ? badge(status, parseStatusClass(status)) : null, ' ', String(s?.line ?? s?.text ?? ''));
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#7
 function nodeDetailView(tab, id, compact) {
   const tv = tab.tree;
   const ln = tv.data.index.get(id);
@@ -459,13 +434,11 @@ function nodeDetailView(tab, id, compact) {
   return out;
 }
 
-// @spec CAP-13#5
 function showTip(tab, id) {
   T.tip.replaceChildren(...nodeDetailView(tab, id, true).flat().filter(Boolean));
   T.tip.hidden = false;
 }
 
-// @spec CAP-13#5
 function placeTip(p) {
   const w = T.wrap.clientWidth;
   const ht = T.wrap.clientHeight;
@@ -476,10 +449,8 @@ function placeTip(p) {
   T.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 
-// @spec CAP-13#5
 export function hideTip() { if (T.tip) T.tip.hidden = true; }
 
-// @spec CAP-13#5, CAP-13#7
 export function renderTreeSide(tab) {
   if (!T.side) return;
   const tv = tab.tree;
@@ -503,7 +474,6 @@ export function renderTreeSide(tab) {
   T.side.replaceChildren(...body.flat().filter(Boolean));
 }
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 export async function loadTree(tab) {
   const tv = treeVS(tab);
   tv.loading = true;
@@ -530,7 +500,6 @@ export async function loadTree(tab) {
 }
 
 /** Re-read tree_state only (new alloc mode or refresh); the cached layout is untouched (CAP-13 §6.3). */
-// @spec CAP-13#5, CAP-13#6.3
 async function reloadTreeState(tab) {
   const tv = tab.tree;
   if (!tv.data) return;
@@ -547,7 +516,6 @@ async function reloadTreeState(tab) {
   UI.render();
 }
 
-// @spec CAP-13#5
 async function runTreeSearch(tab, query) {
   const tv = tab.tree;
   tv.search = query;
@@ -570,7 +538,6 @@ async function runTreeSearch(tab, query) {
   UI.render();
 }
 
-// @spec CAP-13#5
 function treeLegend() {
   const sw = (cls, text) => h('span', { class: 'legend-item' }, h('span', { class: `swatch ${cls}` }), text);
   return h('div', { class: 'row legend' }, sw('unalloc', 'unallocated'), sw('alloc', 'allocated'), sw('ws1', 'Weapon Set I'), sw('ws2', 'Weapon Set II'),
@@ -578,7 +545,6 @@ function treeLegend() {
     h('span', { class: 'muted' }, ' shapes: ○ normal · ◯ notable · ⬡ keystone · ◇ jewel socket · □ ascendancy'));
 }
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.5, CAP-13#7
 export function viewTree() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Passive tree canvas', h('p', { class: 'muted' }, 'No build open. Import one first.'))];

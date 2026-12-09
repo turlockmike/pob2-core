@@ -85,7 +85,6 @@ pub struct Off<'r, 'a> {
 impl<'r, 'a> Off<'r, 'a> {
     /// Actors of an actor-side query (skill or actor DB). In a minion env `getActor("player")`
     /// resolves through `actor.parent` (the player ModDB), as in [`Env::q`].
-    // @spec CAP-08#4, CAP-07#6.7
     pub fn actors(env: &'r Env<'a>) -> ActorCtx<'r> {
         let player: &'r pob2_mods::ModDB<'static> = env.parent.unwrap_or(&env.player);
         ActorCtx { enemy: Some(&env.enemy), player: Some(player), parent: env.parent.map(|p| p as &pob2_mods::ModDB<'_>), ..Default::default() }
@@ -93,92 +92,78 @@ impl<'r, 'a> Off<'r, 'a> {
 
     /// Actors of an enemy-DB query: the enemy's `enemy` and `player` are the player
     /// (`env.enemy.enemy = env.player`), also while a minion's offence runs.
-    // @spec CAP-08#4, CAP-07#6.7
     pub fn enemy_actors(env: &'r Env<'a>) -> ActorCtx<'r> {
         let player: &'r pob2_mods::ModDB<'static> = env.parent.unwrap_or(&env.player);
         ActorCtx { enemy: Some(player), player: Some(player), ..Default::default() }
     }
 
     /// `skillTypes[SkillType.<name>]`.
-    // @spec CAP-06#4.3
     pub fn has_type(&self, name: &str) -> bool {
         self.cat.skill_types.has(&self.skill.skill_types, name)
     }
 
     /// `skillFlags[name]`.
-    // @spec CAP-06#4.3
     pub fn flag(&self, name: &str) -> bool {
         self.flags.contains(name)
     }
 
     /// `skillData[key]`.
-    // @spec CAP-06#6.5
     pub fn sd(&self, key: &str) -> Option<f64> {
         self.data.get(key).copied().filter(|v| !v.is_nan())
     }
 
     /// `skillData[key]` as a Lua truth value (absent / false / 0-flag → false).
-    // @spec CAP-06#6.5
     pub fn sd_true(&self, key: &str) -> bool {
         self.data.get(key).is_some_and(|v| *v != 0.0)
     }
 
     /// Skill cfg (`activeSkill.skillCfg`).
-    // @spec CAP-06#4.3
     pub fn skill_cfg(&self) -> OCfg {
         self.skill.cfg.clone()
     }
 
     /// `skillModList:Sum(kind, cfg, names…)`.
-    // @spec CAP-03#5
     pub fn sum(&self, kind: ModKind, cfg: &OCfg, names: &[&str]) -> f64 {
         bind_q!(q = cfg, Self::actors(self.env));
         self.skill.skill_mod_db.sum(kind, &q, names)
     }
 
     /// `skillModList:More(cfg, names…)`.
-    // @spec CAP-03#5
     pub fn more(&self, cfg: &OCfg, names: &[&str]) -> f64 {
         bind_q!(q = cfg, Self::actors(self.env));
         self.skill.skill_mod_db.more(&q, names)
     }
 
     /// `skillModList:Flag(cfg, names…)`.
-    // @spec CAP-03#5
     pub fn flag_q(&self, cfg: &OCfg, names: &[&str]) -> bool {
         bind_q!(q = cfg, Self::actors(self.env));
         self.skill.skill_mod_db.flag(&q, names)
     }
 
     /// `skillModList:Override(cfg, names…)` as a number.
-    // @spec CAP-03#5
     pub fn override_q(&self, cfg: &OCfg, names: &[&str]) -> Option<f64> {
         bind_q!(q = cfg, Self::actors(self.env));
         self.skill.skill_mod_db.override_val(&q, names).and_then(|v| v.as_f64())
     }
 
     /// `skillModList:Max(cfg, names…)`.
-    // @spec CAP-03#5
     pub fn max_q(&self, cfg: &OCfg, names: &[&str]) -> Option<f64> {
         bind_q!(q = cfg, Self::actors(self.env));
         self.skill.skill_mod_db.max_val(&q, names)
     }
 
     /// `calcLib.mod(skillModList, cfg, names…)`.
-    // @spec CAP-03#5
     pub fn calc_mod(&self, cfg: &OCfg, names: &[&str]) -> f64 {
         (1.0 + self.sum(ModKind::Inc, cfg, names) / 100.0) * self.more(cfg, names)
     }
 
     /// A query with no cfg (`nil`): skill DB with actors only.
-    // @spec CAP-03#5
     pub fn sum_nil(&self, kind: ModKind, names: &[&str]) -> f64 {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
         self.skill.skill_mod_db.sum(kind, &q, names)
     }
 
     /// `skillModList:Flag(nil, names…)`.
-    // @spec CAP-03#5
     pub fn flag_nil(&self, names: &[&str]) -> bool {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
         self.skill.skill_mod_db.flag(&q, names)
@@ -186,21 +171,18 @@ impl<'r, 'a> Off<'r, 'a> {
 
     /// `skillModList:More("MORE", cfg, names…)`: PoB passes the string `"MORE"` as cfg, so the
     /// query runs with an empty cfg (no flags, keywords or skill facts).
-    // @spec CAP-03#5, CAP-08#6.3
     pub fn more_quirk(&self, names: &[&str]) -> f64 {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
         self.skill.skill_mod_db.more(&q, names)
     }
 
     /// `skillModList:Override(nil, names…)`.
-    // @spec CAP-03#5
     pub fn override_nil(&self, names: &[&str]) -> Option<f64> {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
         self.skill.skill_mod_db.override_val(&q, names).and_then(|v| v.as_f64())
     }
 
     /// `enemyDB:Sum(kind, cfg, names…)` (`cfg = None` → `nil`).
-    // @spec CAP-03#5
     pub fn esum(&self, kind: ModKind, cfg: Option<&OCfg>, names: &[&str]) -> f64 {
         match cfg {
             Some(c) => {
@@ -212,7 +194,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `enemyDB:More(cfg, names…)`.
-    // @spec CAP-03#5
     pub fn emore(&self, cfg: Option<&OCfg>, names: &[&str]) -> f64 {
         match cfg {
             Some(c) => {
@@ -224,7 +205,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `enemyDB:Flag(cfg, names…)`.
-    // @spec CAP-03#5
     pub fn eflag(&self, cfg: Option<&OCfg>, names: &[&str]) -> bool {
         match cfg {
             Some(c) => {
@@ -236,7 +216,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `enemyDB:Override(cfg, names…)` as a number.
-    // @spec CAP-03#5
     pub fn eoverride(&self, cfg: Option<&OCfg>, names: &[&str]) -> Option<f64> {
         match cfg {
             Some(c) => {
@@ -248,13 +227,11 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `calcLib.mod(enemyDB, cfg, names…)`.
-    // @spec CAP-03#5
     pub fn ecalc_mod(&self, cfg: Option<&OCfg>, names: &[&str]) -> f64 {
         (1.0 + self.esum(ModKind::Inc, cfg, names) / 100.0) * self.emore(cfg, names)
     }
 
     /// `calcLib.val(enemyDB, name)`.
-    // @spec CAP-03#5
     pub fn eval(&self, name: &str) -> f64 {
         let base = self.esum(ModKind::Base, None, &[name]);
         if base != 0.0 {
@@ -265,7 +242,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `env.modDB:Sum(kind, cfg, names…)` on the player.
-    // @spec CAP-03#5
     pub fn psum(&self, kind: ModKind, cfg: Option<&OCfg>, names: &[&str]) -> f64 {
         match cfg {
             Some(c) => {
@@ -277,7 +253,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `modDB:Flag(cfg, names…)` on the player.
-    // @spec CAP-03#5
     pub fn pflag(&self, cfg: Option<&OCfg>, names: &[&str]) -> bool {
         match cfg {
             Some(c) => {
@@ -289,13 +264,11 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `skillModList:NewMod(...)`.
-    // @spec CAP-03#5
     pub fn new_mod(&mut self, m: Mod, source: &str) {
         self.skill.skill_mod_db.add_mod(crate::perform::sourced(m, source));
     }
 
     /// `env.configInput[var]` as a string.
-    // @spec CAP-10#6.1
     pub fn config_str(&self, var: &str) -> Option<String> {
         match self.config.input.get(var) {
             Some(pob2_model::ConfigValue::String(s)) => Some(s.clone()),
@@ -304,19 +277,16 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `data.misc[key]` under the active [`RulesVersion`].
-    // @spec CAP-08#6.9
     pub fn misc(&self, key: &str) -> f64 {
         self.env.game.misc_for(key, self.env.rules)
     }
 
     /// `data.gameConstants[key]`.
-    // @spec CAP-08#6.4
     pub fn gc(&self, key: &str) -> f64 {
         self.env.game.game_const(key)
     }
 
     /// Record an unported mechanic.
-    // @spec CAP-08#8
     pub fn unsupported(&mut self, what: &str, why: &str) {
         let subject = format!("{} {what}", self.skill.effect.id);
         if !self.diags.iter().any(|d| d.subject == subject) {
@@ -326,7 +296,6 @@ impl<'r, 'a> Off<'r, 'a> {
 
     /// `calcResistForType(damageType, cfg)`: override, else Σ BASE × max(mod, 0), clamped to the
     /// config max resist (75 unless configured higher, cap 90) and the floor.
-    // @spec CAP-08#6.3
     pub fn resist_for_type(&self, t: &str, cfg: Option<&OCfg>) -> f64 {
         let enemy_max = self.misc("EnemyMaxResist");
         if let Some(ti) = dmg_type_index(t) {
@@ -373,7 +342,6 @@ impl<'r, 'a> Off<'r, 'a> {
     }
 
     /// `combineStat(stat, mode, …)` for dual-hand attacks.
-    // @spec CAP-08#6.3
     pub fn combine(&mut self, stat: &str, mode: &str, chance_key: Option<&str>) {
         let both = self.flag("bothWeaponAttack");
         let mh = self.o[1].get(stat);

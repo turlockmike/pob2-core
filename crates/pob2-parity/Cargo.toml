@@ -23,3 +23,6 @@ pob2-sdk.workspace = true
 pob2-tree.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+
+[lints]
+workspace = true

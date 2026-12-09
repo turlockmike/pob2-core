@@ -39,7 +39,6 @@ pub(super) struct GemPlan<'c> {
 impl<'c> GemPlan<'c> {
     /// `gemData.grantedEffect` (the gem's primary effect, before the display reordering of
     /// `grantedEffectList`), else the first resolved effect.
-    // @spec CAP-06#4.2, CAP-06#6.1
     pub(super) fn primary(&self, cat: &'c SkillCatalog) -> Option<&'c GrantedEffect> {
         self.gem.and_then(|g| cat.effect(&g.granted_effect_id)).or_else(|| self.effects.first().copied())
     }
@@ -66,7 +65,6 @@ pub(super) struct GroupPlan<'c> {
 /// `<StatSetIndex grantedEffect="…" index="…"/>` children kept in the BuildDoc passthrough at
 /// `Skills/SkillSet[set]/Skill[group]/Gem[gem]`. The `statSetIndex` attribute itself is not read
 /// by `calcs.initEnv` (only these per-effect entries are).
-// @spec CAP-06#4.2, CAP-06#6.5
 fn gem_stat_sets(doc: &BuildDoc, set_pos: usize, gi: usize, k: usize) -> BTreeMap<String, usize> {
     if doc.passthrough.elements.is_empty() {
         return BTreeMap::new();
@@ -80,13 +78,11 @@ fn gem_stat_sets(doc: &BuildDoc, set_pos: usize, gi: usize, k: usize) -> BTreeMa
 }
 
 /// Number from a gem's remaining XML attributes.
-// @spec CAP-06#4.2, CAP-06#6.5
 fn xml_num(g: &pob2_model::GemInstance, keys: &[&str]) -> Option<f64> {
     keys.iter().find_map(|k| g.xml_extra.get(*k)).and_then(|v| v.parse::<f64>().ok())
 }
 
 /// Resolve a BuildDoc gem against the catalog (resolved key, variant, game id, effect, name).
-// @spec CAP-06#4.2, CAP-06#8
 fn resolve_gem<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance) -> (Option<&'c GemData>, Vec<&'c GrantedEffect>) {
     let gem = g
         .resolved_gem
@@ -107,7 +103,6 @@ fn resolve_gem<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance) -> (Optio
 
 /// BuildDoc groups → plans, then CAP-05 item-granted skills merged into matching groups (or
 /// appended as new groups bound to their slot).
-// @spec CAP-06#6.1, CAP-06#4.2, CAP-06#8
 pub(super) fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, diags: &mut Vec<Diagnostic>) -> Vec<GroupPlan<'c>> {
     let mut out = Vec::new();
     let set_pos = doc.active_skill_set().and_then(|a| doc.skill_sets.iter().position(|s| std::ptr::eq(s, a))).map_or(1, |p| p + 1);
@@ -230,7 +225,6 @@ pub(super) fn plan_groups<'c>(cat: &'c SkillCatalog, doc: &BuildDoc, eq: &Equipm
 }
 
 /// Active gem of an item-granted skill (`activeGemInstance` of CalcSetup's granted-skill update).
-// @spec CAP-06#8
 fn granted_gem<'c>(cat: &'c SkillCatalog, effect: &'c GrantedEffect, level: u32) -> GemPlan<'c> {
     GemPlan {
         name_spec: effect.name.clone(),

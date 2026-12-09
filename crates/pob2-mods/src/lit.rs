@@ -30,19 +30,16 @@ pub struct LitTable {
 
 impl LitTable {
     /// Empty table.
-    // @spec CAP-03#4.2
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Field lookup by string key (`t.key`).
-    // @spec CAP-03#4.2
     pub fn get(&self, key: &str) -> Option<&Lit> {
         self.map.get(key).filter(|v| !v.is_nil())
     }
 
     /// Set a string-keyed field; `Nil` removes it (Lua assignment semantics).
-    // @spec CAP-03#4.2
     pub fn set(&mut self, key: &str, v: Lit) {
         if v.is_nil() {
             self.map.remove(key);
@@ -52,7 +49,6 @@ impl LitTable {
     }
 
     /// Array element `t[i]` (1-based).
-    // @spec CAP-03#4.2
     pub fn at(&self, i: usize) -> Option<&Lit> {
         if i == 0 {
             return None;
@@ -61,13 +57,11 @@ impl LitTable {
     }
 
     /// `true` when the table has neither array nor hash entries.
-    // @spec CAP-03#4.2
     pub fn is_empty(&self) -> bool {
         self.seq.is_empty() && self.map.is_empty()
     }
 
     /// Builder: add a string-keyed field.
-    // @spec CAP-03#4.2
     pub fn with(mut self, key: &str, v: impl Into<Lit>) -> Self {
         self.set(key, v.into());
         self
@@ -76,19 +70,16 @@ impl LitTable {
 
 impl Lit {
     /// `true` for `Nil`.
-    // @spec CAP-03#4.2
     pub fn is_nil(&self) -> bool {
         matches!(self, Lit::Nil)
     }
 
     /// Lua truthiness: everything except `nil` and `false`.
-    // @spec CAP-03#4.2
     pub fn truthy(&self) -> bool {
         !matches!(self, Lit::Nil | Lit::Bool(false))
     }
 
     /// Number value, if this is a number.
-    // @spec CAP-03#4.2
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Lit::Num(n) => Some(*n),
@@ -97,7 +88,6 @@ impl Lit {
     }
 
     /// String value, if this is a string.
-    // @spec CAP-03#4.2
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Lit::Str(s) => Some(s),
@@ -106,7 +96,6 @@ impl Lit {
     }
 
     /// Boolean value, if this is a boolean.
-    // @spec CAP-03#4.2
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Lit::Bool(b) => Some(*b),
@@ -115,7 +104,6 @@ impl Lit {
     }
 
     /// Table value, if this is a table.
-    // @spec CAP-03#4.2
     pub fn as_table(&self) -> Option<&LitTable> {
         match self {
             Lit::Table(t) => Some(t),
@@ -124,7 +112,6 @@ impl Lit {
     }
 
     /// Mutable table value, if this is a table.
-    // @spec CAP-03#4.2
     pub fn as_table_mut(&mut self) -> Option<&mut LitTable> {
         match self {
             Lit::Table(t) => Some(t),
@@ -133,13 +120,11 @@ impl Lit {
     }
 
     /// Field lookup on a table value (`v.key`); `None` for non-tables.
-    // @spec CAP-03#4.2
     pub fn get(&self, key: &str) -> Option<&Lit> {
         self.as_table().and_then(|t| t.get(key))
     }
 
     /// Decode the exporter's JSON convention into a `Lit`.
-    // @spec CAP-03#4.2, CAP-03#11.1
     pub fn from_json(v: &serde_json::Value) -> Lit {
         use serde_json::Value as J;
         match v {
@@ -186,7 +171,6 @@ impl Lit {
     }
 
     /// Encode with the exporter's JSON convention (deterministic key order).
-    // @spec CAP-03#4.2, CAP-03#11.1
     pub fn to_json(&self) -> serde_json::Value {
         use serde_json::Value as J;
         match self {
@@ -215,7 +199,6 @@ impl Lit {
 
     /// Structural equality used by the CAP-03 §11.1 cache-parity gate: numbers compare exactly
     /// (NaN equals NaN), tables compare by content with `nil` entries ignored.
-    // @spec CAP-03#11.1
     pub fn same(&self, other: &Lit) -> bool {
         match (self, other) {
             (Lit::Num(a), Lit::Num(b)) => a == b || (a.is_nan() && b.is_nan()),
@@ -239,7 +222,6 @@ impl Lit {
 }
 
 /// JSON number with the exporter's non-finite convention.
-// @spec CAP-03#4.2
 fn num_json(n: f64) -> serde_json::Value {
     if n.is_finite() {
         if n == n.trunc() && n.abs() < 9.007_199_254_740_992e15 {
@@ -254,31 +236,26 @@ fn num_json(n: f64) -> serde_json::Value {
 }
 
 impl From<f64> for Lit {
-    // @spec CAP-03#4.2
     fn from(v: f64) -> Self {
         Lit::Num(v)
     }
 }
 impl From<bool> for Lit {
-    // @spec CAP-03#4.2
     fn from(v: bool) -> Self {
         Lit::Bool(v)
     }
 }
 impl From<&str> for Lit {
-    // @spec CAP-03#4.2
     fn from(v: &str) -> Self {
         Lit::Str(v.to_string())
     }
 }
 impl From<String> for Lit {
-    // @spec CAP-03#4.2
     fn from(v: String) -> Self {
         Lit::Str(v)
     }
 }
 impl From<LitTable> for Lit {
-    // @spec CAP-03#4.2
     fn from(v: LitTable) -> Self {
         Lit::Table(v)
     }
@@ -288,7 +265,6 @@ impl From<LitTable> for Lit {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#4.2, CAP-03#11.1
     #[test]
     fn json_roundtrip_keeps_array_and_hash_parts() {
         let j = serde_json::json!({"1": {"type": "Condition", "var": "X"}, "name": "Life", "value": {"$num": "inf"}});
@@ -300,7 +276,6 @@ mod tests {
         assert!(Lit::from_json(&serde_json::json!([1, 2])).same(&Lit::from_json(&serde_json::json!({"1": 1, "2": 2}))));
     }
 
-    // @spec CAP-03#4.2
     #[test]
     fn table_set_nil_removes_and_truthiness_follows_lua() {
         let mut t = LitTable::new().with("a", 1.0).with("b", "x");

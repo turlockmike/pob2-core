@@ -22,7 +22,6 @@ pub enum FuncType {
 }
 
 impl FuncType {
-    // @spec CAP-04#6.5
     pub fn parse(s: &str) -> FuncType {
         match s {
             "Self" => FuncType::Self_,
@@ -115,7 +114,6 @@ pub struct ItemFacts {
 
 impl ItemFacts {
     /// `Limited to` key: `Historic` for timeless jewels, else the item title.
-    // @spec CAP-04#6.5
     pub fn limit_key(&self) -> String {
         if self.sub_type.as_deref() == Some("Timeless") {
             "Historic".to_string()
@@ -125,14 +123,12 @@ impl ItemFacts {
     }
 
     /// Timeless / Time-Lost jewels use the per-node-type cached radius path in `buildModListForNode`.
-    // @spec CAP-04#6.5, CAP-04#6.6
     pub fn is_timeless_like(&self) -> bool {
         self.base_name.contains("Time-Lost") || self.base_name.contains("Timeless Jewel")
     }
 }
 
 /// `true` when an item line applies for the item's active variant (`{variant:a,b}` prefixes).
-// @spec CAP-04#6.4
 fn variant_active(item: &Item, prefixes: &[String]) -> bool {
     let Some(active) = item.xml_extra.get("variant") else { return true };
     for p in prefixes {
@@ -144,13 +140,11 @@ fn variant_active(item: &Item, prefixes: &[String]) -> bool {
 }
 
 /// Lit table field as string.
-// @spec CAP-04#6.5
 fn lit_str<'a>(t: &'a LitTable, k: &str) -> Option<&'a str> {
     t.get(k).and_then(Lit::as_str)
 }
 
 /// Parse an item's lines and extract its tree-relevant records.
-// @spec CAP-04#6.4, CAP-04#6.5, CAP-04#6.6
 pub fn item_facts(pack: &Pack, graph: &TreeGraph, parser: &ModParser, item: &Item, slot: &str) -> ItemFacts {
     let text: Vec<&str> = item.mods.iter().filter(|m| !m.bonded && variant_active(item, &m.prefixes)).map(|m| m.text.as_str()).collect();
     let mut mods = Vec::new();
@@ -246,7 +240,6 @@ pub fn item_facts(pack: &Pack, graph: &TreeGraph, parser: &ModParser, item: &Ite
 }
 
 /// Attribute stat id of a passive-tree attribute word.
-// @spec CAP-04#6.5
 fn attr_stat(word: &str) -> Option<&'static str> {
     match word {
         "strength" => Some("Str"),
@@ -257,13 +250,11 @@ fn attr_stat(word: &str) -> Option<&'static str> {
 }
 
 /// Wrapper mod `{ mod = inner }`.
-// @spec CAP-04#6.5
 fn wrapped(name: &str, inner: Mod) -> Mod {
     Mod::new(name, ModKind::List, ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: Default::default() }))
 }
 
 /// Map a `jewelFuncList` rule (lower-cased PoB key) and its captures to the native closure.
-// @spec CAP-04#6.5
 pub fn native_func(rule: &str, caps: &[String]) -> RadiusFunc {
     let num = |i: usize| caps.get(i).and_then(|c| c.parse::<f64>().ok()).unwrap_or(0.0);
     let conv = |src: Vec<&'static str>, dst: &'static str, kind: ModKind, remove: bool, factor: Option<f64>| RadiusFunc::SimpleConv { src, dst, kind, remove, factor };
@@ -325,7 +316,6 @@ pub fn native_func(rule: &str, caps: &[String]) -> RadiusFunc {
 }
 
 /// `jewelSelfFuncs` / `jewelSelfUnallocFuncs` (`getPerStat`) by lower-cased PoB key.
-// @spec CAP-04#6.5
 fn per_stat(rule: &str) -> Option<RadiusFunc> {
     let p = |dst: &'static str, kind: ModKind, flags: ModFlags, stat: &'static str, factor: f64| Some(RadiusFunc::PerStat { dst, kind, flags, stat, factor });
     let none = ModFlags::NONE;
@@ -364,13 +354,11 @@ fn per_stat(rule: &str) -> Option<RadiusFunc> {
 }
 
 /// `GlobalEffect` marker tag of the Time-Lost effect mods (`unscalable`).
-// @spec CAP-04#6.5
 pub fn global_effect_tag() -> Tag {
     Tag::new(TagKind::GlobalEffect).with("effectType", "Global").with("unscalable", true)
 }
 
 /// Set a mod's PoB source label (`modLib.setSource`: the mod and a wrapper's inner mod).
-// @spec CAP-04#6.5
 pub fn labelled(mut m: Mod, label: &str) -> Mod {
     m.source_label = Some(label.to_string());
     if let ModValue::List(ListPayload::Wrapped { inner, .. }) = &mut m.value {

@@ -13,14 +13,12 @@ use pob2_calc::equipment::{equipment_state, equipment_state_parsed, parse_build_
 use serde_json::Value as J;
 
 /// `|a − b| ≤ 1e-9 · max(1, |b|)` (README §5.5 `float`); integers compare exactly under it.
-// @spec README#5.5
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * f64::max(1.0, b.abs())
 }
 
 /// Record a mismatch of one numeric field. A field PoB leaves `nil` (always read as `or 0`)
 /// is equivalent to a 0 in the engine's struct, in both directions.
-// @spec CAP-05#10.1
 fn cmp(fails: &mut Vec<String>, what: &str, got: Option<f64>, want: Option<f64>) {
     match (got, want) {
         (Some(g), Some(w)) if close(g, w) => {}
@@ -33,7 +31,6 @@ fn cmp(fails: &mut Vec<String>, what: &str, got: Option<f64>, want: Option<f64>)
 
 /// The engine's view of an oracle slot: the env slot when it is active, else the item resolved
 /// for that slot directly (inactive weapon set, as the oracle still lists it).
-// @spec CAP-05#5, CAP-05#6.1
 fn resolved_for(case: &Case, eq: &EquipmentState, slot: &str) -> Option<ResolvedItem> {
     let env_slot = if eq.weapon_set == 2 { slot.replace(" Swap", "") } else { slot.to_string() };
     let active = eq.items.iter().chain(&eq.flasks).chain(&eq.charms).find(|s| s.source_slot == slot || (s.slot == env_slot && s.source_slot == slot));
@@ -47,7 +44,6 @@ fn resolved_for(case: &Case, eq: &EquipmentState, slot: &str) -> Option<Resolved
 }
 
 /// Compare every oracle slot of a case; returns the mismatch list.
-// @spec CAP-05#10.1, CAP-05#6.2, CAP-05#6.3, CAP-05#6.5, CAP-05#6.6
 fn equipment_mismatches(case: &Case) -> (EquipmentState, Vec<String>, usize) {
     let (eq, r) = case.evaluate();
     let mut fails = Vec::new();
@@ -158,7 +154,6 @@ fn equipment_mismatches(case: &Case) -> (EquipmentState, Vec<String>, usize) {
     (eq, fails, checked)
 }
 
-// @spec CAP-05#10.1, CAP-05#6.1, CAP-05#6.1.1, CAP-05#6.1.2, CAP-05#6.1.3, CAP-05#6.1.4, CAP-05#6.1.5, CAP-05#6.1.6, CAP-05#6.2, CAP-05#6.3, CAP-05#6.5, CAP-05#6.6, CAP-05#5, CAP-05#4.1, CAP-05#4.2, CAP-05#4.4, CAP-05#9
 #[test]
 fn moonlaif_equipment_matches_oracle_for_every_slot() {
     let case = moonlaif();
@@ -184,7 +179,6 @@ fn moonlaif_equipment_matches_oracle_for_every_slot() {
     assert_eq!(r.output.get("IntRequirementsOnBody Armour"), Some(121.0));
 }
 
-// @spec CAP-05#10.1, CAP-05#10.3, CAP-05#4.3, CAP-05#6.1, CAP-05#6.2, CAP-05#6.3, CAP-05#6.4, CAP-05#6.5, CAP-05#6.6, CAP-05#2.1
 #[test]
 fn adversarial_equipment_matches_oracle_for_every_variant() {
     let mut all = Vec::new();
@@ -202,7 +196,6 @@ fn adversarial_equipment_matches_oracle_for_every_variant() {
     assert_eq!(total, 79, "oracle item slots across all variants");
 }
 
-// @spec CAP-05#6.2, CAP-05#6.4, CAP-08#6.5
 #[test]
 fn adversarial_weapon_and_shield_numbers() {
     // Build 1: shield local armour and floored block.
@@ -233,7 +226,6 @@ fn adversarial_weapon_and_shield_numbers() {
     assert_eq!((club.get("PhysicalMin"), club.get("PhysicalMax")), (Some(29.0), Some(54.0)));
 }
 
-// @spec CAP-05#10.6, CAP-05#10.5, CAP-05#4, CAP-05#5, CAP-05#2.4
 #[test]
 fn pre_parsed_table_and_overlays_match_on_the_spot_parsing() {
     let dbg = |st: &EquipmentState| format!("{st:?}");

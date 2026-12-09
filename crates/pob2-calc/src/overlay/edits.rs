@@ -57,7 +57,6 @@ pub enum OverlayEdit {
 
 impl OverlayEdit {
     /// The wire op name (`add_nodes`, `replace_item`, …).
-    // @spec CAP-09#4
     pub fn op(&self) -> &'static str {
         match self {
             OverlayEdit::AddNodes { .. } => "add_nodes",
@@ -78,26 +77,22 @@ impl OverlayEdit {
     }
 
     /// `true` for the edits [`BaseSnapshot::evaluate_tree_delta_req`] answers.
-    // @spec CAP-09#6.2
     pub fn is_tree(&self) -> bool {
         matches!(self, OverlayEdit::AddNodes { .. } | OverlayEdit::RemoveNodes { .. } | OverlayEdit::SetAttributeChoice { .. })
     }
 
     /// `true` for the edits the item fast path can answer.
-    // @spec CAP-09#6.1
     pub fn is_item(&self) -> bool {
         matches!(self, OverlayEdit::ReplaceItem { .. } | OverlayEdit::ReplaceRune { .. } | OverlayEdit::ToggleFlask { .. } | OverlayEdit::ToggleCharm { .. })
     }
 }
 
 /// `overlay.invalid_edit` error.
-// @spec CAP-09#11
 fn invalid(msg: impl Into<String>) -> Diagnostic {
     Diagnostic::error("overlay.invalid_edit", CAP09, "overlay", msg)
 }
 
 /// Attribute from its wire name (`Str` / `Dex` / `Int` or the full name).
-// @spec CAP-09#4
 fn attribute(s: &str) -> Option<Attribute> {
     match s.trim().to_ascii_lowercase().as_str() {
         "str" | "strength" => Some(Attribute::Str),
@@ -108,7 +103,6 @@ fn attribute(s: &str) -> Option<Attribute> {
 }
 
 /// JSON scalar → config value (`null` = reset).
-// @spec CAP-10#6.7
 fn config_value(v: &J) -> Result<Option<ConfigValue>, Diagnostic> {
     match v {
         J::Null => Ok(None),
@@ -122,7 +116,6 @@ fn config_value(v: &J) -> Result<Option<ConfigValue>, Diagnostic> {
 /// The edits of one oracle / wire edit object (`{"op": "add_nodes", "ids": [..]}`, …). A
 /// `set_config` with several inputs yields one [`OverlayEdit::SetConfig`] per input (sorted).
 /// `replace_rune.index` is the oracle's 1-based socket ([`OverlayEdit::ReplaceRune`]).
-// @spec CAP-09#4, CAP-09#11
 pub fn edits_from_json(e: &J) -> Result<Vec<OverlayEdit>, Diagnostic> {
     let op = e.get("op").or_else(|| e.get("kind")).and_then(J::as_str).unwrap_or("");
     let u32_of = |k: &str| e.get(k).and_then(J::as_u64).map(|v| v as u32).ok_or_else(|| invalid(format!("{op} needs {k}")));
@@ -195,7 +188,6 @@ pub(super) struct Plan<'e> {
 
 /// `true` when two items' tree facts (granted passives, point mods) are equal and neither is a
 /// jewel slot: the effective tree cannot change by swapping them.
-// @spec CAP-09#6.1, CAP-04#6.4
 fn tree_neutral(eng: &Engine<'_>, slot: &str, old: &Item, new: &Item) -> bool {
     if slot.starts_with("Jewel ") {
         return false;
@@ -207,7 +199,6 @@ fn tree_neutral(eng: &Engine<'_>, slot: &str, old: &Item, new: &Item) -> bool {
 }
 
 /// The equipped item of `slot` in the active item set.
-// @spec CAP-05#4.4
 fn slot_item<'d>(doc: &'d BuildDoc, slot: &str) -> Option<(u32, &'d Item)> {
     let id = doc.active_item_set()?.slot(slot).filter(|id| *id != 0)?;
     doc.items.get(&id).map(|it| (id, it))
@@ -215,7 +206,6 @@ fn slot_item<'d>(doc: &'d BuildDoc, slot: &str) -> Option<(u32, &'d Item)> {
 
 /// Parse raw PoB or PoE2 Ctrl+C clipboard item text for a `replace_item` edit, resolving magic
 /// / normal affix-wrapped base names against `game.bases` (CAP-02 §6.2, §8).
-// @spec CAP-02#6.2, CAP-02#8, CAP-09#4
 fn parse_replacement_item(game: &GameData, id: u32, raw: &str) -> Item {
     let mut item = pob2_model::itemtext::parse(id, raw);
     if game.base(&item.base_name).is_none() && !item.rarity.has_title() {
@@ -238,7 +228,6 @@ fn parse_replacement_item(game: &GameData, id: u32, raw: &str) -> Item {
 }
 
 /// Validate `edits` against the snapshot and build the [`Plan`].
-// @spec CAP-09#4, CAP-09#11
 pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [OverlayEdit]) -> Result<Plan<'e>, Diagnostic> {
     let doc = &snap.doc;
     let g = &eng.tree.ctx.graph;
@@ -393,7 +382,6 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
 /// incompatible `Weapon 2*` item, judged with the tree flags of the weapon set that equips it.
 /// The edited BuildDoc removes those slots so a fresh evaluation of it (`debug_verify`, the
 /// general path) equals the item fast path and the oracle.
-// @spec CAP-09#6.1, CAP-05#6.1
 fn offhand_drops(eng: &Engine<'_>, snap: &BaseSnapshot, slot: &str, item: &Item) -> Vec<String> {
     let Some(rt) = eng.game.base(&item.base_name).filter(|b| eng.game.weapon_types.get(&b.item_type).is_some_and(|w| !w.one_hand)).map(|b| b.item_type.as_str()) else {
         return Vec::new();
@@ -420,7 +408,6 @@ fn offhand_drops(eng: &Engine<'_>, snap: &BaseSnapshot, slot: &str, item: &Item)
 }
 
 /// A new item in an empty slot changes the tree when it grants passives or points.
-// @spec CAP-09#6.1, CAP-04#6.4
 fn tree_neutral_new(eng: &Engine<'_>, slot: &str, item: &Item) -> bool {
     let f = pob2_tree::jewel::item_facts(eng.pack, &eng.tree.ctx.graph, eng.parser, item, slot);
     slot.starts_with("Jewel ")
@@ -432,7 +419,6 @@ fn tree_neutral_new(eng: &Engine<'_>, slot: &str, item: &Item) -> bool {
 
 impl Plan<'_> {
     /// The edited evaluation options and Full DPS selection.
-    // @spec CAP-09#4, CAP-10#6.7
     pub(super) fn options(&self, snap: &BaseSnapshot) -> (Phase2Options, FullDpsSelection) {
         let mut opts = snap.opts.clone();
         if let Some(m) = self.main {
@@ -447,7 +433,6 @@ impl Plan<'_> {
 
     /// Clone of the snapshot's BuildDoc with every non-tree edit applied (edited items get new
     /// ids, so the snapshot's parsed item table stays valid for it).
-    // @spec CAP-09#4, CAP-02#4
     pub(super) fn edited_doc(&self, eng: &Engine<'_>, snap: &BaseSnapshot) -> BuildDoc {
         let mut doc = snap.doc.clone();
         let mut next = self.next_id;
@@ -559,7 +544,6 @@ impl Plan<'_> {
 }
 
 /// A new support gem instance (enabled, quality 0).
-// @spec CAP-02#4, CAP-06#4.1
 fn new_support(name: &str, level: u32) -> pob2_model::GemInstance {
     pob2_model::GemInstance {
         name_spec: name.to_string(),

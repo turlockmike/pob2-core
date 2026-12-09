@@ -174,7 +174,6 @@ const DMG_BASE_TAKEN_MULT: [&str; 5] = ["PhysicalBaseTakenHitMult", "LightningBa
 const DMG_TAKEN_HIT: [&str; 5] = ["PhysicalTakenHit", "LightningTakenHit", "ColdTakenHit", "FireTakenHit", "ChaosTakenHit"];
 
 /// `calcs.armourReductionF(armour, raw)`.
-// @spec CAP-08#6.5
 pub fn armour_reduction_f(armour: f64, raw: f64, ratio: f64) -> f64 {
     if armour == 0.0 && raw == 0.0 {
         0.0
@@ -187,13 +186,11 @@ pub fn armour_reduction_f(armour: f64, raw: f64, ratio: f64) -> f64 {
 }
 
 /// `calcs.armourReduction(armour, raw)` (rounded).
-// @spec CAP-08#6.5
 pub fn armour_reduction(armour: f64, raw: f64, ratio: f64) -> f64 {
     round0(armour_reduction_f(armour, raw, ratio))
 }
 
 /// `calcs.actionSpeedMod(actor)` over any actor's ModDB.
-// @spec CAP-08#6.5
 pub(super) fn action_speed_of(db: &ModDB<'_>, q: &QueryConfig<'_>, chains_cap: f64) -> f64 {
     let minimum = db.max_val(q, &["MinimumActionSpeed"]).unwrap_or(0.0);
     let max_reduction = db.max_val(q, &["MaximumActionSpeedReduction"]);
@@ -215,7 +212,6 @@ pub(super) fn action_speed_of(db: &ModDB<'_>, q: &QueryConfig<'_>, chains_cap: f
 /// (`ConfigOptions.lua`): `round(monsterDamageTable[level] × 1.5 × <preset>DPSMult)` per
 /// non-chaos type, chaos `round(damage / 2.5)` (`/ 4` for Uber), elemental pen
 /// `pinnacleBossPen` / `uberBossPen`, crit 5 / `base_critical_hit_damage_bonus`, speed 700.
-// @spec CAP-10#6.4, CAP-08#6.5
 pub fn enemy_damage_placeholder(env: &Env<'_>, config: &ConfigContext, var: &str) -> Option<f64> {
     let misc = |k: &str, d: f64| env.game.misc.get(k).copied().unwrap_or(d);
     let boss = config.boss.as_str();
@@ -254,7 +250,6 @@ pub fn enemy_damage_placeholder(env: &Env<'_>, config: &ConfigContext, var: &str
 
 /// `env.configInput[var] or env.configPlaceholder[var]` for the enemy options, the placeholder
 /// coming from the boss preset.
-// @spec CAP-10#6.4, CAP-08#6.5
 pub(super) fn enemy_input(env: &Env<'_>, config: &ConfigContext, var: &str) -> Option<f64> {
     tonum(config.input.get(var)).or_else(|| enemy_damage_placeholder(env, config, var))
 }
@@ -262,7 +257,6 @@ pub(super) fn enemy_input(env: &Env<'_>, config: &ConfigContext, var: &str) -> O
 /// Outputs of the tail of `calcs.defence` the estimation reads and the Phase 1 port has not
 /// produced yet (spell suppression, dodge, recoup, damage reduction caps, recovery on block /
 /// suppress, avoidances, crit damage reduction). Keys already present are kept.
-// @spec CAP-08#6.5
 pub(super) fn defence_prerequisites(env: &mut Env<'_>) -> bool {
     let misc = |env: &Env<'_>, k: &str, d: f64| env.game.misc.get(k).copied().unwrap_or(d);
     let set_missing = |env: &mut Env<'_>, k: &'static str, v: f64| {
@@ -430,7 +424,6 @@ pub(super) struct HitMitigationState {
 
 /// Chance-not-hit, enemy damage/crit, damage-taken-as shifts, taken multipliers, hit mitigation
 /// per type, and stun threshold / chance (CalcDefence.lua).
-// @spec CAP-08#6.5
 #[allow(clippy::manual_clamp)]
 pub(super) fn compute_hit_mitigation(
     env: &mut Env<'_>,

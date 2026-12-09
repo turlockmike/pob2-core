@@ -18,7 +18,6 @@ export const MIN_NODE_PX = 2.5;
 export const SOURCE_MARKS = ['granted', 'instilled', 'jewel', 'class_start'];
 
 /** Shape kind of a layout node: class_start | jewel_socket | keystone | ascendancy | notable | normal. */
-// @spec CAP-13#5
 export function nodeKind(n) {
   const t = String(n?.type ?? '').toLowerCase();
   if (n?.class_start || t === 'class_start' || t === 'classstart') return 'class_start';
@@ -30,14 +29,12 @@ export function nodeKind(n) {
 }
 
 /** Draw radius in pack units (ascendancy notables use the notable size). */
-// @spec CAP-13#5
 export function nodeRadius(n) {
   const k = nodeKind(n);
   return k === 'ascendancy' && String(n?.type ?? '').toLowerCase() === 'notable' ? NODE_RADIUS.notable : NODE_RADIUS[k];
 }
 
 /** Bounding box `{min_x, min_y, max_x, max_y}` of nodes with finite coordinates, or null. */
-// @spec CAP-13#5
 export function boundsOf(nodes) {
   let b = null;
   for (const n of nodes ?? []) {
@@ -54,7 +51,6 @@ export function boundsOf(nodes) {
 }
 
 /** Layout bounds: `layout.bounds` when complete, else computed from the nodes. */
-// @spec CAP-13#5
 export function layoutBounds(layout) {
   const b = layout?.bounds;
   if (b && ['min_x', 'min_y', 'max_x', 'max_y'].every((k) => Number.isFinite(b[k]))) {
@@ -64,16 +60,13 @@ export function layoutBounds(layout) {
 }
 
 /** Grow a bounding box by `m` pack units on every side. */
-// @spec CAP-13#5
 export function expandBounds(b, m) {
   return { min_x: b.min_x - m, min_y: b.min_y - m, max_x: b.max_x + m, max_y: b.max_y + m };
 }
 
-// @spec CAP-13#5
 export function clampScale(s) { return Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)); }
 
 /** Viewport `{cx, cy, scale, width, height}` (CSS px) that fits `bounds` with `pad` px margins. */
-// @spec CAP-13#5
 export function fitView(bounds, width, height, pad = 32) {
   const w = Math.max(bounds.max_x - bounds.min_x, 1);
   const hh = Math.max(bounds.max_y - bounds.min_y, 1);
@@ -82,19 +75,16 @@ export function fitView(bounds, width, height, pad = 32) {
 }
 
 /** Pack coordinates → canvas CSS pixels. */
-// @spec CAP-13#5
 export function project(view, x, y) {
   return { x: (x - view.cx) * view.scale + view.width / 2, y: (y - view.cy) * view.scale + view.height / 2 };
 }
 
 /** Canvas CSS pixels → pack coordinates. */
-// @spec CAP-13#5
 export function unproject(view, sx, sy) {
   return { x: (sx - view.width / 2) / view.scale + view.cx, y: (sy - view.height / 2) / view.scale + view.cy };
 }
 
 /** Zoom by `factor` keeping the pack point under `(sx, sy)` fixed on screen. */
-// @spec CAP-13#5
 export function zoomAt(view, sx, sy, factor) {
   const p = unproject(view, sx, sy);
   const scale = clampScale(view.scale * factor);
@@ -102,16 +92,13 @@ export function zoomAt(view, sx, sy, factor) {
 }
 
 /** Pan by a screen-pixel drag `(dx, dy)`. */
-// @spec CAP-13#5
 export function panBy(view, dx, dy) {
   return { ...view, cx: view.cx - dx / view.scale, cy: view.cy - dy / view.scale };
 }
 
-// @spec CAP-13#5
 export function screenRadius(n, view) { return Math.max(nodeRadius(n) * view.scale, MIN_NODE_PX); }
 
 /** Topmost-nearest node whose drawn disc (plus `slop` px) contains the screen point, or null. */
-// @spec CAP-13#5
 export function hitTest(nodes, view, sx, sy, slop = 4) {
   let best = null;
   let bestD = Infinity;
@@ -131,7 +118,6 @@ export function hitTest(nodes, view, sx, sy, slop = 4) {
  * Canvas sweep for an arc edge: angles taken from the endpoint nodes around `arc.{cx,cy}` (falling back
  * to `from_angle`/`to_angle` when a node lacks coordinates), drawn the short way round.
  */
-// @spec CAP-13#5
 export function arcSweep(arc, a, b) {
   const has = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
   let start;
@@ -150,13 +136,11 @@ export function arcSweep(arc, a, b) {
 }
 
 /** True when the weapon-set filter de-emphasises a node/edge of weapon set `ws` (highlighting only). */
-// @spec CAP-13#5, CAP-13#7
 export function weaponSetDimmed(ws, filter) {
   return (filter === 'I' && ws === 2) || (filter === 'II' && ws === 1);
 }
 
 /** Visual class of a node from its `tree_state` entry: fill (unalloc|alloc|ws1|ws2), source mark, dim. */
-// @spec CAP-13#5
 export function nodeVisual(st, filter = 'both') {
   if (!st || !st.allocated) return { fill: 'unalloc', mark: null, dim: false, unreachable: st?.reachable === false };
   const fill = st.weapon_set === 1 ? 'ws1' : st.weapon_set === 2 ? 'ws2' : 'alloc';
@@ -165,7 +149,6 @@ export function nodeVisual(st, filter = 'both') {
 }
 
 /** Visual class of an edge: allocated when both ends are; a weapon-set end colours it. */
-// @spec CAP-13#5
 export function edgeVisual(sa, sb, filter = 'both') {
   if (!sa?.allocated || !sb?.allocated) return { stroke: 'unalloc', dim: false };
   const ws = sa.weapon_set || sb.weapon_set || 0;
@@ -173,25 +156,21 @@ export function edgeVisual(sa, sb, filter = 'both') {
 }
 
 /** `tree_state.nodes` → Map(id → entry). */
-// @spec CAP-13#5
 export function indexState(state) {
   return new Map((state?.nodes ?? []).map((n) => [n.id, n]));
 }
 
 /** Allocated node ids absent from the layout (not drawn; `tree.unknown_node`, CAP-13 §7). */
-// @spec CAP-13#5, CAP-13#7
 export function missingCoordinates(layoutIdx, state) {
   return (state?.nodes ?? []).filter((n) => n.allocated && !layoutIdx.has(n.id)).map((n) => n.id);
 }
 
 /** Bounds of the allocated nodes that have coordinates (fit-to-build), or null. */
-// @spec CAP-13#5
 export function allocatedBounds(layoutIdx, state) {
   return boundsOf((state?.nodes ?? []).filter((n) => n.allocated).map((n) => layoutIdx.get(n.id)).filter(Boolean));
 }
 
 /** Node id from a number, `"59"` or a version-scoped `"0_5:59"` (README §5.1). */
-// @spec CAP-13#5
 export function normNodeId(x) {
   if (typeof x === 'number') return x;
   const s = String(x ?? '');
@@ -200,7 +179,6 @@ export function normNodeId(x) {
 }
 
 /** Ids of SDK `search` node results (`results` / `nodes` / `hits` / bare array). */
-// @spec CAP-13#5
 export function searchResultIds(result) {
   const list = Array.isArray(result) ? result : result?.results ?? result?.nodes ?? result?.hits ?? [];
   const ids = list.map((r) => normNodeId(r !== null && typeof r === 'object' ? r.id ?? r.node : r)).filter((x) => x !== null);
@@ -208,7 +186,6 @@ export function searchResultIds(result) {
 }
 
 /** Case-insensitive name match over layout nodes (used when the server has no `search` method). */
-// @spec CAP-13#5
 export function localSearch(nodes, query) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return new Set();
@@ -219,20 +196,17 @@ export const POINT_ROWS = [['normal', 'Passive'], ['ascendancy', 'Ascendancy'], 
   ['ws1', 'Weapon Set I'], ['ws2', 'Weapon Set II'], ['available', 'Available']];
 
 /** Points bar rows from `tree_state.points`, values verbatim. */
-// @spec CAP-13#5, CAP-13#6.2
 export function pointsRows(points) {
   return POINT_ROWS.filter(([k]) => points && points[k] !== undefined)
     .map(([key, label]) => ({ key, label, value: points[key], text: fmtNum(points[key]) }));
 }
 
 /** Badge class for a CAP-03 parse status (CAP-13 §6.5 inline highlighting). */
-// @spec CAP-13#6.5
 export function parseStatusClass(status) {
   return status === 'parsed' ? 'ok' : status === 'partial' ? 'warn' : status === 'unparsed' ? 'bad' : 'info';
 }
 
 /** Fetch what the canvas needs through the SDK; the layout is cached by `layout_hash` (CAP-13 §6.3). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 /** `read` adds `{session, revision}` to read an edit-session revision (CAP-11 §7.3). */
 export async function fetchTreeData(client, buildId, treeVersion, mode = 0, read = {}) {
   const [layout, state] = await Promise.all([client.treeLayout(treeVersion), client.treeState(buildId, { mode, ...read })]);
@@ -241,10 +215,8 @@ export async function fetchTreeData(client, buildId, treeVersion, mode = 0, read
 }
 
 /** SDK `layoutStore` over a Web Storage object; swallows quota/blocked errors (CAP-13 §6.3, §6.8). */
-// @spec CAP-13#6.3, CAP-11#5.5
 export function makeLayoutStore(storage, prefix = 'pob2.ui.layout.') {
   if (!storage) return null;
-  // @spec CAP-13#6.3
   function clearOurs() {
     const keys = [];
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(prefix)) keys.push(k); }

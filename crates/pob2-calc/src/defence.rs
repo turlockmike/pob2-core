@@ -58,13 +58,11 @@ pub const RESIST_TYPES: [&str; 4] = ["Fire", "Cold", "Lightning", "Chaos"];
 pub const ARMOUR_SLOTS: [&str; 6] = ["Helmet", "Gloves", "Boots", "Body Armour", "Weapon 2", "Weapon 3"];
 
 /// `isElemental[elem]`.
-// @spec CAP-08#6.5
 fn is_elemental(elem: &str) -> bool {
     matches!(elem, "Fire" | "Cold" | "Lightning")
 }
 
 /// `calcs.monsterHitChance(evasion, accuracy)`.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn monster_hit_chance(evasion: f64, accuracy: f64) -> f64 {
     if accuracy < 0.0 {
         return 5.0;
@@ -75,7 +73,6 @@ pub fn monster_hit_chance(evasion: f64, accuracy: f64) -> f64 {
 
 /// `x` clamped to `[lo, hi]`; NaN maps to `nan_to`, matching the nested `min` / `max` it
 /// replaces (`max(min(NaN, hi), lo) = hi`, `min(max(NaN, lo), hi) = lo`).
-// @spec CAP-08#6.9
 fn clamp_nan_to(x: f64, lo: f64, hi: f64, nan_to: f64) -> f64 {
     if x.is_nan() {
         nan_to
@@ -85,7 +82,6 @@ fn clamp_nan_to(x: f64, lo: f64, hi: f64, nan_to: f64) -> f64 {
 }
 
 /// `calcs.deflectChance(deflection, accuracy)` with `data.misc.DeflectionChanceCap`.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn deflect_chance(deflection: f64, accuracy: f64, cap: f64) -> f64 {
     if deflection < 1.0 {
         return 0.0;
@@ -95,7 +91,6 @@ pub fn deflect_chance(deflection: f64, accuracy: f64, cap: f64) -> f64 {
 }
 
 /// `calcs.actionSpeedMod(actor)`.
-// @spec CAP-08#6.5
 pub fn action_speed_mod(env: &Env<'_>) -> f64 {
     let minimum = env.max(&["MinimumActionSpeed"]).unwrap_or(0.0);
     let max_reduction = env.max(&["MaximumActionSpeedReduction"]);
@@ -119,13 +114,11 @@ pub fn action_speed_mod(env: &Env<'_>) -> f64 {
 
 /// `calcs.doActorLifeManaSpirit(actor)`: Life / Mana / Spirit with conversion, `Extra`, `Total`
 /// and override; `max(round(…), 1)`; Chaos Inoculation forces Life = 1.
-// @spec CAP-08#6.2, CAP-08#6.9
 pub fn life_mana_spirit(env: &mut Env<'_>) {
     life_mana_spirit_pools(env, [true, true, true]);
 }
 
 /// [`life_mana_spirit`] restricted to the pools marked `true` in `[Life, Mana, Spirit]`.
-// @spec CAP-08#6.2, CAP-08#6.9, CAP-09#6.2
 pub(crate) fn life_mana_spirit_pools(env: &mut Env<'_>, pools: [bool; 3]) {
     let ci = if pools[0] {
         let low = env.sum(ModKind::Base, &["LowLifePercentage"]);
@@ -167,13 +160,11 @@ pub(crate) fn life_mana_spirit_pools(env: &mut Env<'_>, pools: [bool; 3]) {
 /// `calcs.doActorLifeManaSpiritReservation`: `Extra<Pool>Reserved` percentages plus the skill
 /// reservations of the env ([`crate::reservation::apply_reservation`]), reserved / unreserved
 /// and the low pool conditions.
-// @spec CAP-08#6.2, CAP-06#6.6
 pub fn reservation(env: &mut Env<'_>) {
     crate::reservation::apply_reservation(env);
 }
 
 /// Pre-hashed stat group covering all resistance conversion keys (`RES_MAX_CONVERT_TO` + `RES_CONVERT_TO`).
-// @spec CAP-08#6.5, CAP-09#6.2
 fn res_conv_group() -> &'static StatGroup {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     GROUP.get_or_init(|| {
@@ -187,7 +178,6 @@ fn res_conv_group() -> &'static StatGroup {
 }
 
 /// Pre-hashed stat group covering all defence conversion / gain-as keys (`DEF_CONVERT_TO` + `DEF_GAIN_AS`).
-// @spec CAP-08#6.5, CAP-09#6.2
 fn def_conv_group() -> &'static StatGroup {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     GROUP.get_or_init(|| {
@@ -201,14 +191,12 @@ fn def_conv_group() -> &'static StatGroup {
 }
 
 /// Pre-hashed stat group covering all 9 resist-to-defence flags (`RESIST_TO_DEFENCE_RULES`).
-// @spec CAP-08#6.5, CAP-09#6.2
 fn resist_to_def_group() -> &'static StatGroup {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     GROUP.get_or_init(|| StatGroup::from_names(RESIST_TO_DEFENCE_RULES.iter().map(|&(f, _, _)| f)))
 }
 
 /// Resistance conversion mods (`<From>MaxResConvertTo<To>`, `<From>ResConvertTo<To>`).
-// @spec CAP-08#6.5
 fn resist_conversions(env: &mut Env<'_>) {
     if !ReadTrace::is_recording() && !env.player.has_any_in_group(res_conv_group()) {
         return;
@@ -262,7 +250,6 @@ fn resist_conversions(env: &mut Env<'_>) {
 /// Resistances: `total = modf(Σ BASE × max(calcLib.mod, 0))`, max = Override or
 /// `min(MaxResistCap, Σ <Elem>ResistMax [+ ElementalResistMax])`, final clamped to
 /// `[ResistFloor, max]`; overcap, missing, DoT and totem variants.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn resistances(env: &mut Env<'_>) {
     env.out("PhysicalResist", 0.0);
     resist_conversions(env);
@@ -341,7 +328,6 @@ pub fn resistances(env: &mut Env<'_>) {
 
 /// Block and spell block: max = `min(Override or base + mods, BlockChanceCap)`, chance =
 /// `round((shield base + Σ BASE) × (1 + INC/100) × MORE)` capped at max.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn block(env: &mut Env<'_>) {
     let cap = env.game.misc("BlockChanceCap");
     let block_max = if env.flag(&["MaxBlockChanceModsApplyMaxResist"]) {
@@ -460,14 +446,12 @@ pub(crate) struct Resource {
 /// conversion rates capped at 100 % in total, per-slot item bases, then the conversion / gain-as
 /// transfers between resources. [`primary_defences`] turns it into outputs; breakdown mode reads
 /// it to explain a defence pool.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub(crate) fn defence_resources(env: &Env<'_>, double_body: bool, es_to_ward: bool) -> [Resource; 6] {
     defence_resources_scoped(env, double_body, es_to_ward, true, None)
 }
 
 /// [`defence_resources`] that avoids reading `Mana`/`ManaTotal` when `compute_mana` is `false`
 /// and reuses pre-scanned per-slot raw armour values from [`defence_prelude_armour`] when given.
-// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
 fn defence_resources_scoped(env: &Env<'_>, double_body: bool, es_to_ward: bool, compute_mana: bool, raw_armour: Option<&[[f64; 4]; 6]>) -> [Resource; 6] {
     const AR_SLOT_COL: [Option<usize>; 6] = [Some(2), Some(3), Some(1), None, None, Some(0)];
     let level = env.level;
@@ -590,14 +574,12 @@ fn defence_resources_scoped(env: &Env<'_>, double_body: bool, es_to_ward: bool, 
 
 /// `calcs.defence` "primary defences": per-slot bases, global bases, the conversion / gain-as
 /// table across Armour, Evasion, ES, Life, Mana and Ward, then `max(round(x), 0)` per output.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn primary_defences(env: &mut Env<'_>) {
     primary_defences_core(env, [true, true, true]);
     evade_and_deflect(env);
 }
 
 /// [`primary_defences`] without [`evade_and_deflect`] and scoped to `pools`.
-// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
 pub(crate) fn primary_defences_core(env: &mut Env<'_>, pools: [bool; 3]) {
     let _ = primary_defences_core_with_armour(env, pools, None, false, false);
 }
@@ -606,7 +588,6 @@ pub(crate) fn primary_defences_core(env: &mut Env<'_>, pools: [bool; 3]) {
 /// [`defence_prelude_armour`] and optionally skipping the redundant leading `life_mana_spirit_pools`
 /// pass and unused non-scorecard outputs (`Gear:*`, `ArmourDefense`, `*Evasion` variants, `Ward`);
 /// returns `true` if any `Life`/`Mana` `Conversion` mod was inserted.
-// @spec CAP-08#6.5, CAP-08#6.9, CAP-09#6.2
 pub(crate) fn primary_defences_core_with_armour(
     env: &mut Env<'_>,
     pools: [bool; 3],
@@ -782,7 +763,6 @@ pub(crate) fn primary_defences_core_with_armour(
 
 /// Evade chances against the enemy's accuracy (`round(calcLib.val(enemyDB, "Accuracy"))`) and
 /// deflection.
-// @spec CAP-08#6.5, CAP-08#6.9
 pub(crate) fn evade_and_deflect(env: &mut Env<'_>) {
     let qe = env.qe();
     let mut enemy_acc = round0(env.enemy.val(&qe, "Accuracy"));
@@ -840,7 +820,6 @@ pub(crate) fn evade_and_deflect(env: &mut Env<'_>) {
 
 /// `MovementSpeedMod = Override or round((1 + Σ BASE) × calcLib.mod, 3)` and the effective
 /// value with action speed (`round(…, 3)`).
-// @spec CAP-08#6.5, CAP-08#6.9
 pub fn movement_speed(env: &mut Env<'_>) {
     let mut ms = env.override_num(&["MovementSpeed"]).unwrap_or_else(|| round((1.0 + env.sum(ModKind::Base, &["MovementSpeed"])) * env.calc_mod(&["MovementSpeed"]), 3));
     if env.flag(&["MovementSpeedCannotBeBelowBase"]) {
@@ -865,21 +844,18 @@ pub(crate) const RESIST_TO_DEFENCE_RULES: [(&str, &str, &str); 9] = [
 ];
 
 /// `ActionSpeedMod` and per-armour-slot base defence outputs of `calcs.defence`.
-// @spec CAP-08#6.1, CAP-08#6.5
 pub(crate) fn defence_prelude(env: &mut Env<'_>) {
     let _ = defence_prelude_armour(env);
 }
 
 /// [`defence_prelude`] returning the raw per-slot `[Ward, EnergyShield, Armour, Evasion]` values
 /// for reuse by [`primary_defences_core_with_armour`] without re-scanning equipped items.
-// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
 pub(crate) fn defence_prelude_armour(env: &mut Env<'_>) -> [[f64; 4]; 6] {
     defence_prelude_armour_scoped(env, false, false)
 }
 
 /// [`defence_prelude_armour`] with optional skipping of `ActionSpeedMod` and per-slot `*On*`
 /// output writes when [`crate::perform::OffDefPlan`] proves they are unobserved.
-// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
 pub(crate) fn defence_prelude_armour_scoped(env: &mut Env<'_>, skip_action_speed: bool, skip_slot_outputs: bool) -> [[f64; 4]; 6] {
     if !skip_action_speed {
         let asm = action_speed_mod(env);
@@ -940,7 +916,6 @@ pub(crate) fn defence_prelude_armour_scoped(env: &mut Env<'_>, skip_action_speed
 }
 
 /// Apply the 9 resist-to-defence INC mods (returning `true` if any flag was active).
-// @spec CAP-08#6.5, CAP-09#6.2
 pub(crate) fn apply_resist_to_defence(env: &mut Env<'_>) -> bool {
     if !ReadTrace::is_recording() && !env.player.has_any_in_group(resist_to_def_group()) {
         return false;
@@ -958,7 +933,6 @@ pub(crate) fn apply_resist_to_defence(env: &mut Env<'_>) -> bool {
 }
 
 /// Phase 1 part of `calcs.defence(env, env.player)`.
-// @spec CAP-08#6.1, CAP-08#6.5
 pub fn defence(env: &mut Env<'_>) {
     let raw_armour = defence_prelude_armour(env);
     resistances(env);
@@ -976,7 +950,6 @@ pub fn defence(env: &mut Env<'_>) {
 }
 
 /// Selector-scoped `calcs.defence` driven by [`crate::perform::OffDefPlan`].
-// @spec CAP-08#6.1, CAP-08#6.5, CAP-09#6.2
 pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan) {
     if plan.is_full() {
         defence(env);
@@ -1043,7 +1016,6 @@ pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan)
 /// Ally pools taken before the actor (CalcDefence "from spectres" … "from companions"): the
 /// `*AllyDamageMitigation` percentages and, when non-zero, the `Total*Life` pools (the spectre
 /// / companion totals of `calcMinionLifePool`, or their config overrides).
-// @spec CAP-07#6.4, CAP-08#6.5
 pub fn allies_taken_before_you(env: &mut Env<'_>) {
     let spectre = env.sum(ModKind::Base, &["TakenFromSpectresBeforeYou"]);
     env.out("SpectreAllyDamageMitigation", spectre);
@@ -1083,7 +1055,6 @@ pub fn allies_taken_before_you(env: &mut Env<'_>) {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.5, CAP-08#6.9
     #[test]
     fn hit_and_deflect_formulas_round_like_pob() {
         assert_eq!(monster_hit_chance(0.0, 100.0), 100.0);

@@ -52,13 +52,11 @@ thread_local! {
 }
 
 /// Breakdown rows built on the current thread since the last [`reset_rows_built`].
-// @spec CAP-08#6.7, CAP-08#10.8
 pub fn rows_built() -> u64 {
     ROWS_BUILT.with(Cell::get)
 }
 
 /// Reset the current thread's [`rows_built`] counter.
-// @spec CAP-08#6.7, CAP-08#10.8
 pub fn reset_rows_built() {
     ROWS_BUILT.with(|c| c.set(0));
 }
@@ -80,7 +78,6 @@ pub enum BreakdownSourceKind {
 
 impl BreakdownSourceKind {
     /// Wire tag (`tree_node`, `item`, …).
-    // @spec CAP-11#5.3
     pub fn as_str(self) -> &'static str {
         match self {
             Self::TreeNode => "tree_node",
@@ -136,7 +133,6 @@ pub struct BreakdownBuckets {
 
 impl BreakdownBuckets {
     /// The numeric value of a bucket (`None` = absent, `null` or rows).
-    // @spec CAP-08#4
     fn num(b: &Option<Option<BucketValue>>) -> Option<f64> {
         match b {
             Some(Some(BucketValue::Value(v))) => Some(*v),
@@ -145,25 +141,21 @@ impl BreakdownBuckets {
     }
 
     /// `base` as a number.
-    // @spec CAP-08#4
     pub fn base_value(&self) -> Option<f64> {
         Self::num(&self.base)
     }
 
     /// `inc` as a number.
-    // @spec CAP-08#4
     pub fn inc_value(&self) -> Option<f64> {
         Self::num(&self.inc)
     }
 
     /// `more` as a number.
-    // @spec CAP-08#4
     pub fn more_value(&self) -> Option<f64> {
         Self::num(&self.more)
     }
 
     /// `override` as a number.
-    // @spec CAP-08#4
     pub fn override_value(&self) -> Option<f64> {
         Self::num(&self.override_val)
     }
@@ -196,19 +188,16 @@ pub struct BreakdownNode {
 
 impl BreakdownNode {
     /// Direct child by label.
-    // @spec CAP-08#4
     pub fn child(&self, label: &str) -> Option<&BreakdownNode> {
         self.children.as_deref().unwrap_or_default().iter().find(|c| c.label == label)
     }
 
     /// Named input value.
-    // @spec CAP-08#4
     pub fn input(&self, name: &str) -> Option<f64> {
         self.inputs.as_deref().unwrap_or_default().iter().find(|i| i.name == name).and_then(|i| i.value)
     }
 
     /// Visit this node and every descendant depth-first, parents before children.
-    // @spec CAP-08#4
     pub fn walk<'n>(&'n self, f: &mut dyn FnMut(&'n BreakdownNode)) {
         f(self);
         for c in self.children.as_deref().unwrap_or_default() {
@@ -219,7 +208,6 @@ impl BreakdownNode {
     /// Re-evaluate this node's formula from its named inputs alone (CAP-08 §10.7): the value
     /// the engine produced when the breakdown explains it. `None` for formulas that only
     /// restate an output (`output`, `sum`, `source`) or when an input is missing.
-    // @spec CAP-08#6.7, CAP-08#10.7
     pub fn reconstruct(&self) -> Option<f64> {
         let i = |n: &str| self.input(n);
         let ov = i("override");
@@ -303,7 +291,6 @@ enum Actor {
 }
 
 impl Actor {
-    // @spec CAP-11#5.3
     fn as_str(self) -> &'static str {
         match self {
             Actor::Player => "player",
@@ -335,7 +322,6 @@ enum Plan {
 }
 
 /// The actor, bare output key and plan of a request.
-// @spec CAP-08#5, CAP-11#5.3
 fn plan_of(stat: &str, actor: Option<&str>) -> (Actor, String, Plan) {
     let (actor, key) = match stat.strip_prefix("Minion.") {
         Some(k) => (Actor::Minion, k.to_string()),
@@ -379,7 +365,6 @@ fn plan_of(stat: &str, actor: Option<&str>) -> (Actor, String, Plan) {
 const DMG_TYPES: [&str; 5] = ["Physical", "Lightning", "Cold", "Fire", "Chaos"];
 
 /// `true` for Lightning / Cold / Fire.
-// @spec CAP-08#6.3
 fn is_elemental(t: &str) -> bool {
     matches!(t, "Lightning" | "Cold" | "Fire")
 }
@@ -389,7 +374,6 @@ fn is_elemental(t: &str) -> bool {
 /// The breakdown of `stat` for `actor` (`player` default, `minion`; `Minion.<key>` and `IL`
 /// select the actor themselves) on one Phase 2 evaluation of `doc` with `opts` (main socket
 /// group, config, preset). `FullDPS` runs [`evaluate_full_dps`] over the saved selection.
-// @spec CAP-08#4, CAP-08#5, CAP-08#6.7, CAP-11#5.3
 #[allow(clippy::too_many_arguments)]
 pub fn breakdown(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> BreakdownEval {
     let (actor, key, plan) = plan_of(stat, actor);
@@ -426,14 +410,12 @@ struct Captured {
 }
 
 /// Input helper.
-// @spec CAP-08#4
 fn inp(name: &str, value: f64) -> BreakdownInput {
     BreakdownInput { name: name.to_string(), value: Some(value) }
 }
 
 /// The root node: captured children and probe inputs plus the post-evaluation inputs read from
 /// the engine outputs (offence and estimation keys are not in the probe's env).
-// @spec CAP-08#4, CAP-08#6.7
 fn finish_root(root_id: &str, key: &str, plan: &Plan, actor: Actor, value: f64, mut c: Captured, eval: &Phase2Evaluation) -> BreakdownNode {
     let out = |k: &str| -> Option<f64> {
         match actor {
@@ -529,7 +511,6 @@ struct Capture<'d> {
 }
 
 impl Phase2Probe for Capture<'_> {
-    // @spec CAP-08#6.7
     fn player(&mut self, env: &Env<'_>, set: &SkillSet<'_>, _config: &ConfigContext) {
         self.res.index_skills(set);
         if self.actor != Actor::Player {
@@ -559,7 +540,6 @@ impl Phase2Probe for Capture<'_> {
         };
     }
 
-    // @spec CAP-08#6.7, CAP-07#4.4
     fn minion(&mut self, env: &mut Env<'_>, skills: &[ActiveSkill<'_>]) {
         if self.actor == Actor::Player {
             return;
@@ -587,7 +567,6 @@ impl Phase2Probe for Capture<'_> {
 
 /// The hit pass cfg of a skill: the skill cfg for a non-attack; the main-hand cfg (skill cfg +
 /// `MainHandAttack` + weapon 1 flags) for an attack.
-// @spec CAP-08#6.3
 fn pass_cfg(s: &ActiveSkill<'_>) -> OCfg {
     let mut cfg = s.cfg.clone();
     if s.skill_flags.contains("attack") {
@@ -598,7 +577,6 @@ fn pass_cfg(s: &ActiveSkill<'_>) -> OCfg {
 }
 
 /// A query over a skill DB with the actor-side actors of `env`.
-// @spec CAP-08#6.7, CAP-03#5
 fn skill_query(res: &mut Resolver<'_>, env: &Env<'_>, db: &ModDB<'_>, cfg: &OCfg, label: &str, names: &[&str], parent: &str) -> BreakdownNode {
     cfg.with(|q| {
         let mut q = *q;
@@ -608,7 +586,6 @@ fn skill_query(res: &mut Resolver<'_>, env: &Env<'_>, db: &ModDB<'_>, cfg: &OCfg
 }
 
 /// A query over the enemy DB with the enemy-side actors of `env`.
-// @spec CAP-08#6.7, CAP-03#5
 fn enemy_query(res: &mut Resolver<'_>, env: &Env<'_>, cfg: &OCfg, label: &str, names: &[&str], parent: &str) -> BreakdownNode {
     cfg.with(|q| {
         let mut q = *q;
@@ -619,7 +596,6 @@ fn enemy_query(res: &mut Resolver<'_>, env: &Env<'_>, cfg: &OCfg, label: &str, n
 
 /// One query node: `Sum(BASE)`, `Sum(INC)`, `More`, `Override` as buckets, the tabulated rows,
 /// and per-bucket source children.
-// @spec CAP-08#4, CAP-08#6.7, CAP-03#5
 fn query_node(res: &mut Resolver<'_>, db: &ModDB<'_>, q: &QueryConfig<'_>, label: &str, names: &[&str], parent: &str) -> BreakdownNode {
     let node_id = format!("{parent}/{label}");
     let base = db.sum(ModKind::Base, q, names);
@@ -679,7 +655,6 @@ fn query_node(res: &mut Resolver<'_>, db: &ModDB<'_>, q: &QueryConfig<'_>, label
 }
 
 /// Mod type string.
-// @spec CAP-03#4.1
 fn kind_str(k: &ModKind) -> &str {
     match k {
         ModKind::Base => "BASE",
@@ -694,7 +669,6 @@ fn kind_str(k: &ModKind) -> &str {
 }
 
 /// Stable node-id fragment of a source (`node:116`, `item:Helmet`, `gem:4:2`, `config:Custom`).
-// @spec CAP-11#5.3
 fn src_key(s: &BreakdownSource) -> String {
     let kind = match s.kind {
         BreakdownSourceKind::TreeNode => "node",
@@ -711,7 +685,6 @@ fn src_key(s: &BreakdownSource) -> String {
 
 /// `calcs.doActorLifeManaSpirit` for one pool: queries `<Pool>`, `Extra<Pool>`, `<Pool>Total`,
 /// `<Pool>Convert` (the oracle's query labels) and the formula inputs.
-// @spec CAP-08#6.2, CAP-08#6.7
 fn pool_capture(res: &mut Resolver<'_>, env: &Env<'_>, p: &str, id: &str) -> Captured {
     let q = env.q();
     let (extra, total) = (format!("Extra{p}"), format!("{p}Total"));
@@ -741,7 +714,6 @@ fn pool_capture(res: &mut Resolver<'_>, env: &Env<'_>, p: &str, id: &str) -> Cap
 }
 
 /// A pool as a standalone node (EHP children).
-// @spec CAP-08#6.2, CAP-08#6.7
 fn pool_node(res: &mut Resolver<'_>, env: &Env<'_>, p: &str, id: &str) -> BreakdownNode {
     let c = pool_capture(res, env, p, id);
     let mut n = BreakdownNode {
@@ -761,7 +733,6 @@ fn pool_node(res: &mut Resolver<'_>, env: &Env<'_>, p: &str, id: &str) -> Breakd
 
 /// Armour / Evasion / ES / Ward from the defence conversion table: per-slot contributions
 /// (`slot:<Slot>`), the global base and the `<Name>Total` base, with one query node per mod name.
-// @spec CAP-08#6.5, CAP-08#6.7
 fn defence_capture(res: &mut Resolver<'_>, env: &Env<'_>, idx: usize, id: &str) -> Captured {
     let table = defence_resources(env, env.flag(&["DoubleBodyArmourDefence"]), env.flag(&["EnergyShieldToWard"]));
     let r = &table[idx];
@@ -801,7 +772,6 @@ fn defence_capture(res: &mut Resolver<'_>, env: &Env<'_>, idx: usize, id: &str) 
 }
 
 /// `Str` / `Dex` / `Int`: `max(round(calcLib.val), 0)`.
-// @spec CAP-08#6.2, CAP-08#6.7
 fn attribute_capture(res: &mut Resolver<'_>, env: &Env<'_>, a: &str, id: &str) -> Captured {
     let q = env.q();
     let children = vec![query_node(res, &env.player, &q, a, &[a], id)];
@@ -810,7 +780,6 @@ fn attribute_capture(res: &mut Resolver<'_>, env: &Env<'_>, a: &str, id: &str) -
 }
 
 /// `<Elem>Resist`: `trunc(Σ BASE × max(calcLib.mod, 0))` clamped to `[ResistFloor, max]`.
-// @spec CAP-08#6.5, CAP-08#6.7
 fn resist_capture(res: &mut Resolver<'_>, env: &Env<'_>, e: &str, id: &str) -> Captured {
     let (rk, mk) = (format!("{e}Resist"), format!("{e}ResistMax"));
     let mut rn: Vec<&str> = vec![&rk];
@@ -839,7 +808,6 @@ fn resist_capture(res: &mut Resolver<'_>, env: &Env<'_>, e: &str, id: &str) -> C
 
 /// Hit DPS of the main skill: per-type damage, `Speed`, `CritChance`, `CritMultiplier` and
 /// `DPS` over the pass cfg (the oracle's `hit_dps` queries).
-// @spec CAP-08#6.3, CAP-08#6.7
 fn hit_capture(res: &mut Resolver<'_>, env: &Env<'_>, s: &ActiveSkill<'_>, id: &str) -> Captured {
     let cfg = pass_cfg(s);
     let mut children = Vec::new();
@@ -863,7 +831,6 @@ fn hit_capture(res: &mut Resolver<'_>, env: &Env<'_>, s: &ActiveSkill<'_>, id: &
 
 /// A damaging ailment's DoT queries: `<Ailment>Damage`, `AilmentMagnitude`, `AilmentEffect` over
 /// the ailment DoT cfg and `Enemy<Type>DotTaken` on the enemy.
-// @spec CAP-08#6.4, CAP-08#6.7
 fn ailment_capture(res: &mut Resolver<'_>, env: &Env<'_>, s: &ActiveSkill<'_>, pass: &OCfg, a: &str, t: &str, id: &str) -> Captured {
     let dot = dot_cfg_of(&s.cfg, pass, a, t);
     let td = format!("{t}Damage");
@@ -885,7 +852,6 @@ fn ailment_capture(res: &mut Resolver<'_>, env: &Env<'_>, s: &ActiveSkill<'_>, p
 }
 
 /// Any other output key: its value plus the player / minion DB rows of a mod of the same name.
-// @spec CAP-08#6.7
 fn generic_capture(res: &mut Resolver<'_>, env: &Env<'_>, key: &str, id: &str) -> Captured {
     let q = env.q();
     let node = query_node(res, &env.player, &q, key, &[key], id);
@@ -895,7 +861,6 @@ fn generic_capture(res: &mut Resolver<'_>, env: &Env<'_>, key: &str, id: &str) -
 
 /// `FullDPS`: one child per pass actor (`TotalDPS × count`) and per best ailment, with the
 /// `calcFullDPS` roll-up as inputs.
-// @spec CAP-08#6.6, CAP-08#6.7
 fn full_dps_node(res: &mut Resolver<'_>, doc: &BuildDoc, id: &str, r: &FullDpsResult) -> BreakdownNode {
     let groups = doc.active_skill_set().map(|s| s.groups.as_slice()).unwrap_or_default();
     let mut children = Vec::new();
@@ -977,7 +942,6 @@ struct Resolver<'d> {
 }
 
 impl<'d> Resolver<'d> {
-    // @spec CAP-11#5.3, CAP-05#4.4
     fn new(doc: &'d BuildDoc, graph: &'d TreeGraph, game: &'d GameData, parser: &'d ModParser) -> Self {
         let mut slots = BTreeMap::new();
         if let Some(set) = doc.active_item_set() {
@@ -994,7 +958,6 @@ impl<'d> Resolver<'d> {
     }
 
     /// Index the skill set's gems: main group first so shared supports resolve to it.
-    // @spec CAP-06#4.3, CAP-11#5.3
     fn index_skills(&mut self, set: &SkillSet<'_>) {
         let main_group = set.main().map(|s| s.group);
         let mut order: Vec<&ActiveSkill<'_>> = set.skills.iter().filter(|s| Some(s.group) == main_group).collect();
@@ -1012,7 +975,6 @@ impl<'d> Resolver<'d> {
     }
 
     /// One breakdown row from a tabulated mod.
-    // @spec CAP-08#6.7, CAP-03#5
     fn row(&mut self, m: &Mod, value: Option<f64>, kind: &str) -> BreakdownRow {
         ROWS_BUILT.with(|c| c.set(c.get() + 1));
         let label = m.source_label.clone();
@@ -1025,7 +987,6 @@ impl<'d> Resolver<'d> {
     }
 
     /// Source of one mod from its label.
-    // @spec CAP-11#5.3, CAP-08#6.7
     fn resolve(&mut self, m: &Mod, label: &str) -> BreakdownSource {
         use BreakdownSourceKind as K;
         let src = |kind: K, r: Value, l: String| BreakdownSource { kind, ref_id: Some(r), label: Some(l) };
@@ -1078,7 +1039,6 @@ impl<'d> Resolver<'d> {
     /// The tree node a `Tree:<id>` label names: the node of that hash, else the node carrying a
     /// choice option of that id (ascendancy / notable options are labelled by the option id), as
     /// `(node hash, name)`.
-    // @spec CAP-04#4.1, CAP-11#5.3
     fn tree_node(&self, id: u32) -> Option<(u32, String)> {
         if let Some(g) = self.graph.by_hash(id) {
             return Some((g.hash, g.name.clone()));
@@ -1087,7 +1047,6 @@ impl<'d> Resolver<'d> {
     }
 
     /// The slot of the active set's item whose title / base / display name is `label`.
-    // @spec CAP-05#4.4
     fn item_titled(&self, label: &str) -> Option<String> {
         if label.is_empty() {
             return None;
@@ -1100,7 +1059,6 @@ impl<'d> Resolver<'d> {
 
     /// The rune (`<name>` of socket i) a row of item `id` comes from: its `(name, kind)` is on a
     /// socketed rune's parsed lines and on none of the item's own lines.
-    // @spec CAP-05#6.5, CAP-11#5.3
     fn rune_of(&mut self, id: u32, m: &Mod) -> Option<String> {
         let (doc, game, parser) = (self.doc, self.game, self.parser);
         let facts = self.runes.entry(id).or_insert_with(|| {
@@ -1131,7 +1089,6 @@ impl<'d> Resolver<'d> {
 }
 
 /// `<n>% <slot> Bonus Effect` (colour codes stripped) → `<slot>`.
-// @spec CAP-05#6.4
 fn bonus_slot(r: &str) -> Option<String> {
     let mut s = r.to_string();
     while let Some(p) = s.find("^x") {

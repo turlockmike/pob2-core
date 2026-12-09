@@ -8,7 +8,6 @@ use pob2_mods::Mod;
 use serde_json::{Map, Value as J};
 
 /// Rewrite one oracle mod object (and a wrapped `value.mod`) into PoB table form.
-// @spec CAP-03#4.1, CAP-08#4
 fn to_table_form(v: &J) -> J {
     let Some(o) = v.as_object() else { return v.clone() };
     let mut out = Map::new();
@@ -41,7 +40,6 @@ fn to_table_form(v: &J) -> J {
 }
 
 /// Decode one oracle-snapshot mod; `source` becomes the mod's source label.
-// @spec CAP-03#4.1, CAP-08#4
 pub fn mod_from_oracle_json(v: &J) -> Option<Mod> {
     let lit = Lit::from_json(&to_table_form(v));
     let mut m = Mod::from_lit(&lit)?;
@@ -52,7 +50,6 @@ pub fn mod_from_oracle_json(v: &J) -> Option<Mod> {
 }
 
 /// Decode a list of oracle-snapshot mods, skipping malformed entries.
-// @spec CAP-03#4.1, CAP-08#4
 pub fn mods_from_oracle_json(v: &J) -> Vec<Mod> {
     v.as_array().into_iter().flatten().filter_map(mod_from_oracle_json).collect()
 }
@@ -62,7 +59,6 @@ mod tests {
     use super::*;
     use pob2_mods::{ModKind, ModValue, TagKind};
 
-    // @spec CAP-03#4.1, CAP-08#4
     #[test]
     fn oracle_mod_json_decodes_tags_wrappers_and_sources() {
         let j = serde_json::json!({"flags": 0, "keywordFlags": 0, "name": "ManaCost", "source": "Tree:17788",

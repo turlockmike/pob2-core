@@ -10,7 +10,6 @@ use pob2_sdk::*;
 use serde_json::{json, Value};
 
 /// Quoted strings between `start` and the next `end` in `text`.
-// @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
     let from = text.find(start).unwrap_or_else(|| panic!("{start} not found")) + start.len();
     let body = &text[from..from + text[from..].find(end).unwrap()];
@@ -18,7 +17,6 @@ fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
 }
 
 /// `true` when every member of `want` survives in `got` (numbers compare by value).
-// @spec CAP-11#15.4
 fn preserves(got: &Value, want: &Value) -> bool {
     match (got, want) {
         (Value::Object(g), Value::Object(w)) => w.iter().all(|(k, wv)| g.get(k).is_some_and(|gv| preserves(gv, wv))),
@@ -29,7 +27,6 @@ fn preserves(got: &Value, want: &Value) -> bool {
 }
 
 /// Deserialize, re-serialize and require every member of `v` to survive unchanged.
-// @spec CAP-11#15.4
 fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> Value {
     let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("deserialize {v}: {e}"));
     let back = serde_json::to_value(&typed).unwrap();
@@ -37,7 +34,6 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> V
     back
 }
 
-// @spec CAP-11#5.2, CAP-11#7.2, CAP-11#15.4
 #[test]
 fn phase2_tables_match_the_ts_mock() {
     let mock = read("sdk/ts/test/mock-server.js");
@@ -62,7 +58,6 @@ fn phase2_tables_match_the_ts_mock() {
     assert!(!caps.supports("breakdown") && !caps.supports("whatif"));
 }
 
-// @spec CAP-11#6.4, CAP-11#15.4
 #[test]
 fn offence_keys_match_the_ts_player_summary() {
     let dts = read("sdk/ts/src/index.d.ts");
@@ -79,7 +74,6 @@ fn offence_keys_match_the_ts_player_summary() {
 }
 
 /// The M2 mock results (with the `schema` member every result carries).
-// @spec CAP-11#15.4
 fn m2_mock_results() -> Vec<(&'static str, Value)> {
     vec![
         ("SetMainResult", json!({"schema": "pob2/1", "build_id": "b1", "snapshot_id": "s2", "mainSocketGroup": 4})),
@@ -129,7 +123,6 @@ fn m2_mock_results() -> Vec<(&'static str, Value)> {
     ]
 }
 
-// @spec CAP-11#6.4, CAP-11#7.2, CAP-11#15.4
 #[test]
 fn m2_mock_results_validate_and_round_trip() {
     for (def, v) in m2_mock_results() {
@@ -152,7 +145,6 @@ fn m2_mock_results_validate_and_round_trip() {
     assert_eq!((p.bleed_dps, p.combined_dps, p.ignite_dps), (Some(312.5), Some(1715.0841234), None));
 }
 
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-11#9
 #[test]
 fn group_refs_resolve_on_moonlaif() {
     let doc = moonlaif();

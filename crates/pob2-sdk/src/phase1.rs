@@ -74,7 +74,6 @@ pub enum NodeRef {
 
 impl NodeRef {
     /// The node hash; `None` for a non-numeric string.
-    // @spec CAP-11#5.3
     pub fn id(&self) -> Option<u32> {
         match self {
             NodeRef::Id(n) => Some(*n),
@@ -98,7 +97,6 @@ pub struct NodeDetailParams {
 }
 
 /// `bad_args` unless an alloc mode is 0, 1 or 2 (TS `checkMode`).
-// @spec CAP-11#5.3, CAP-11#9
 pub fn check_mode(mode: Option<u8>, method: &str) -> Result<u8, crate::ErrorObject> {
     match mode {
         None => Ok(0),
@@ -446,7 +444,6 @@ pub struct InspectItemRune {
 // ---------------------------------------------------------------------------
 
 impl From<pob2_tree::BoundsView> for TreeBounds {
-    // @spec CAP-11#5.3
     fn from(b: pob2_tree::BoundsView) -> TreeBounds {
         TreeBounds { min_x: b.min_x, min_y: b.min_y, max_x: b.max_x, max_y: b.max_y }
     }
@@ -454,7 +451,6 @@ impl From<pob2_tree::BoundsView> for TreeBounds {
 
 impl TreeLayoutResult {
     /// `tree_layout` result of a layout view.
-    // @spec CAP-11#5.3, CAP-11#5.5
     pub fn from_view(v: pob2_tree::TreeLayoutView, pack_hash: Option<&str>) -> TreeLayoutResult {
         TreeLayoutResult {
             schema: schema_tag(),
@@ -505,7 +501,6 @@ impl TreeLayoutResult {
 
 impl TreeStateResult {
     /// `tree_state` result of a state view.
-    // @spec CAP-11#5.3
     pub fn from_view(v: pob2_tree::TreeStateView, identity: Identity, pack_hash: Option<&str>) -> TreeStateResult {
         let p = v.points;
         TreeStateResult {
@@ -546,7 +541,6 @@ impl TreeStateResult {
 
 impl NodeDetailResult {
     /// `node_detail` result of a detail view.
-    // @spec CAP-11#5.3
     pub fn from_view(v: pob2_tree::NodeDetailView, identity: Identity, pack_hash: Option<&str>) -> NodeDetailResult {
         NodeDetailResult {
             schema: schema_tag(),
@@ -572,7 +566,6 @@ impl NodeDetailResult {
 mod tests {
     use super::*;
 
-    // @spec CAP-11#5.3, CAP-11#9
     #[test]
     fn node_refs_and_modes() {
         assert_eq!(NodeRef::Id(7).id(), Some(7));

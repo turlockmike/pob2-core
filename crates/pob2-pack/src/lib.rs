@@ -22,7 +22,6 @@ pub struct Built {
 }
 
 /// Compile a Raw IR directory into pack bytes.
-// @spec CAP-01#5, CAP-01#6
 pub fn build_from_ir_dir(dir: &Path) -> Result<Built, String> {
     let ir = ir::load(dir)?;
     let out = compile::compile(&ir);
@@ -36,7 +35,6 @@ pub fn build_from_ir_dir(dir: &Path) -> Result<Built, String> {
     Ok(Built { bytes, pack_hash, coverage, diagnostics: out.diagnostics })
 }
 
-// @spec CAP-01#6
 fn maybe_inflate<'a>(name: &str, bytes: &'a [u8]) -> Result<Cow<'a, [u8]>, String> {
     let looks_plain = bytes.starts_with(pob2_mods::rules::POSTCARD_MAGIC)
         || bytes.starts_with(pob2_calc::config::CONFIG_RULES_POSTCARD_MAGIC)
@@ -53,7 +51,6 @@ fn maybe_inflate<'a>(name: &str, bytes: &'a [u8]) -> Result<Cow<'a, [u8]>, Strin
 /// Compile `parser-rules.json` and `config-rules.json` (or already-compiled postcard / `.deflate`
 /// bytes) into deterministic binary `postcard` payloads (`P2PR\x01` / `P2CR\x01`) for embedding
 /// in a schema 2 single-file Data Pack.
-// @spec CAP-01#6, CAP-03#6.1, CAP-10#6.2
 pub fn compile_rules(parser_rules: &[u8], config_rules: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     let p_raw = maybe_inflate("parser_rules", parser_rules)?;
     let c_raw = maybe_inflate("config_rules", config_rules)?;
@@ -69,7 +66,6 @@ pub fn compile_rules(parser_rules: &[u8], config_rules: &[u8]) -> Result<(Vec<u8
 /// Compile and fold `parser-rules.json` / `config-rules.json` bytes into a built pack (schema 2
 /// single-file pack, binary `postcard` + deflate); the coverage report's `pack_hash` /
 /// `pack_bytes` follow the new bytes.
-// @spec CAP-01#6, CAP-01#12.1
 pub fn embed_rules(built: Built, parser_rules: &[u8], config_rules: &[u8]) -> Result<Built, String> {
     let (p_bin, c_bin) = compile_rules(parser_rules, config_rules)?;
     let (bytes, hash) = pob2_data::format::with_optional_sections(&built.bytes, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).map_err(|e| e.to_string())?;
@@ -84,7 +80,6 @@ pub fn embed_rules(built: Built, parser_rules: &[u8], config_rules: &[u8]) -> Re
 }
 
 /// Run the LuaJIT exporter (offline only; never part of the `pob2` runtime, C1).
-// @spec CAP-01#5.1
 pub fn run_exporter(luajit: &str, exporter: &Path, fork: &Path, out: &Path) -> Result<(), String> {
     let status = Command::new(luajit)
         .arg(exporter)

@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 /// Section order PoB2 writes (sorted).
 pub const SECTION_ORDER: [&str; 10] = ["Build", "Calcs", "Config", "Import", "Items", "Notes", "Party", "Skills", "Tree", "TreeView"];
 
-// @spec CAP-02#5, CAP-02#7
 fn section_rank(name: &str) -> usize {
     SECTION_ORDER.iter().position(|s| *s == name).unwrap_or(SECTION_ORDER.len())
 }
@@ -23,20 +22,16 @@ struct Attrs {
 }
 
 impl Attrs {
-    // @spec CAP-02#6.2
     fn of(el: &XmlElement) -> Attrs {
         Attrs { list: el.attrs.clone() }
     }
-    // @spec CAP-02#6.2
     fn take(&mut self, key: &str) -> Option<String> {
         let pos = self.list.iter().position(|(k, _)| k == key)?;
         Some(self.list.remove(pos).1)
     }
-    // @spec CAP-02#6.2
     fn take_u32(&mut self, key: &str) -> Option<u32> {
         self.take(key).and_then(|v| v.trim().parse().ok())
     }
-    // @spec CAP-02#6.2
     fn take_bool(&mut self, key: &str, default: bool) -> bool {
         match self.take(key).as_deref() {
             Some("true") => true,
@@ -45,7 +40,6 @@ impl Attrs {
         }
     }
     /// Remaining attributes; those not in `known` raise `import.unknown_attribute` (info).
-    // @spec CAP-02#6.2
     fn rest(self, known: &[&str], path: &str, diags: &mut Vec<Diagnostic>) -> XmlAttrs {
         let mut out = BTreeMap::new();
         for (k, v) in self.list {
@@ -63,7 +57,6 @@ impl Attrs {
     }
 }
 
-// @spec CAP-02#6.2
 fn parse_id_list(s: &str) -> Vec<u32> {
     s.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).filter_map(|t| t.parse().ok()).collect()
 }
@@ -74,14 +67,12 @@ struct XCtx {
 }
 
 impl XCtx {
-    // @spec CAP-02#6.2
     fn pass(&mut self, parent: &str, el: &XmlElement) {
         self.doc.passthrough.elements.push((parent.to_owned(), el.clone()));
     }
 }
 
 /// Parse PoB2 XML text into a BuildDoc (no pack resolution; see [`crate::resolve`]).
-// @spec CAP-02#6.2
 pub fn import(text: &str, source: SourceFormat) -> Result<BuildDoc, ImportError> {
     let root = xmltree::parse(text)?;
     match root.name.as_str() {
@@ -117,7 +108,6 @@ pub fn import(text: &str, source: SourceFormat) -> Result<BuildDoc, ImportError>
 }
 
 impl XCtx {
-    // @spec CAP-02#6.2
     fn build(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         let c = &mut self.doc.character;
@@ -148,7 +138,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn tree(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         let active = a.take_u32("activeSpec").unwrap_or(1).max(1);
@@ -174,7 +163,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn spec(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         let p = &mut self.doc.passives;
@@ -255,7 +243,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn items(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         self.doc.selection.active_item_set = a.take_u32("activeItemSet").unwrap_or(1);
@@ -332,7 +319,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn skills(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         self.doc.selection.active_skill_set = a.take_u32("activeSkillSet").unwrap_or(1);
@@ -385,7 +371,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn group(&mut self, el: &XmlElement, set_idx: usize, idx: usize) -> SocketGroup {
         let path = format!("Skills/SkillSet[{set_idx}]/Skill[{idx}]");
         let mut a = Attrs::of(el);
@@ -470,7 +455,6 @@ impl XCtx {
         g
     }
 
-    // @spec CAP-02#6.2
     fn config(&mut self, el: &XmlElement) {
         let mut a = Attrs::of(el);
         self.doc.selection.active_config_set = a.take_u32("activeConfigSet").unwrap_or(1);
@@ -503,7 +487,6 @@ impl XCtx {
         }
     }
 
-    // @spec CAP-02#6.2
     fn config_set(&mut self, el: &XmlElement, id: u32, idx: usize, legacy: bool) -> ConfigSet {
         let path = format!("Config/ConfigSet[{idx}]");
         let mut set = ConfigSet {
@@ -554,7 +537,6 @@ struct W {
 }
 
 impl W {
-    // @spec CAP-02#7
     fn open(&mut self, depth: usize, name: &str, attrs: &[(&str, String)], extra: &XmlAttrs, empty: bool) {
         for _ in 0..depth {
             self.out.push('\t');
@@ -570,7 +552,6 @@ impl W {
         }
         self.out.push_str(if empty { "/>\n" } else { ">\n" });
     }
-    // @spec CAP-02#7
     fn close(&mut self, depth: usize, name: &str) {
         for _ in 0..depth {
             self.out.push('\t');
@@ -579,7 +560,6 @@ impl W {
         self.out.push_str(name);
         self.out.push_str(">\n");
     }
-    // @spec CAP-02#7
     fn text_elem(&mut self, depth: usize, name: &str, attrs: &[(&str, String)], text: &str) {
         for _ in 0..depth {
             self.out.push('\t');
@@ -592,7 +572,6 @@ impl W {
         self.out.push_str(name);
         self.out.push_str(">\n");
     }
-    // @spec CAP-02#7
     fn pass(&mut self, doc: &BuildDoc, parent: &str, depth: usize) {
         for e in doc.passthrough.children_of(parent) {
             write_element(e, depth, &mut self.out);
@@ -600,22 +579,18 @@ impl W {
     }
 }
 
-// @spec CAP-02#7
 fn opt(k: &'static str, v: &Option<String>) -> Option<(&'static str, String)> {
     v.as_ref().map(|v| (k, v.clone()))
 }
-// @spec CAP-02#7
 fn opt_n<T: ToString>(k: &'static str, v: Option<T>) -> Option<(&'static str, String)> {
     v.map(|v| (k, v.to_string()))
 }
-// @spec CAP-02#7
 fn join_ids<'a>(ids: impl Iterator<Item = &'a u32>) -> String {
     ids.map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
 /// Write `doc` as PoB2 XML (section order Build, Calcs, Config, Import, Items, Notes, Party,
 /// Skills, Tree, TreeView, then unknown sections).
-// @spec CAP-02#7
 pub fn export(doc: &BuildDoc) -> String {
     let mut w = W { out: String::with_capacity(64 * 1024) };
     w.out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -647,13 +622,11 @@ pub fn export(doc: &BuildDoc) -> String {
     w.out
 }
 
-// @spec CAP-02#7
 fn section_extra<'a>(doc: &'a BuildDoc, name: &str) -> &'a XmlAttrs {
     static EMPTY: XmlAttrs = BTreeMap::new();
     doc.passthrough.section_attrs.get(name).unwrap_or(&EMPTY)
 }
 
-// @spec CAP-02#7
 fn export_build(w: &mut W, doc: &BuildDoc) {
     let c = &doc.character;
     let mut attrs: Vec<(&str, String)> = vec![("level", c.level.to_string())];
@@ -675,7 +648,6 @@ fn export_build(w: &mut W, doc: &BuildDoc) {
     w.close(1, "Build");
 }
 
-// @spec CAP-02#7
 fn config_value_attr(v: &ConfigValue) -> (&'static str, String) {
     match v {
         ConfigValue::Bool(b) => ("boolean", b.to_string()),
@@ -684,7 +656,6 @@ fn config_value_attr(v: &ConfigValue) -> (&'static str, String) {
     }
 }
 
-// @spec CAP-02#7
 fn export_config(w: &mut W, doc: &BuildDoc) {
     w.open(1, "Config", &[("activeConfigSet", doc.selection.active_config_set.to_string())], section_extra(doc, "Config"), false);
     for (n, set) in doc.config.sets.iter().enumerate() {
@@ -714,7 +685,6 @@ fn export_config(w: &mut W, doc: &BuildDoc) {
     w.close(1, "Config");
 }
 
-// @spec CAP-02#7
 fn export_items(w: &mut W, doc: &BuildDoc) {
     let attrs = vec![
         ("activeItemSet", doc.selection.active_item_set.to_string()),
@@ -759,7 +729,6 @@ fn export_items(w: &mut W, doc: &BuildDoc) {
 /// string no longer names the item equipped in its [`SocketGroup::innate_slot`] (after a
 /// `replace_item` swap, or a GGG import that never had one) is re-pointed at the current item, so
 /// PoB2 keeps the group and its supports on load. Consistent strings round-trip unchanged.
-// @spec CAP-02#7, CAP-02#6.2
 fn innate_source(doc: &BuildDoc, g: &SocketGroup) -> Option<String> {
     let Some(slot) = g.innate() else { return g.source.clone() };
     let equipped = doc.active_item_set().and_then(|set| set.slots.iter().find(|s| s.name == slot)).and_then(|s| doc.items.get(&s.item_id).map(|it| (s.item_id, it)));
@@ -771,7 +740,6 @@ fn innate_source(doc: &BuildDoc, g: &SocketGroup) -> Option<String> {
     Some(format!("Item:{id}:{}", item.display_name()))
 }
 
-// @spec CAP-02#7
 fn export_skills(w: &mut W, doc: &BuildDoc) {
     w.open(1, "Skills", &[("activeSkillSet", doc.selection.active_skill_set.to_string())], section_extra(doc, "Skills"), false);
     for (si, set) in doc.skill_sets.iter().enumerate() {
@@ -825,7 +793,6 @@ fn export_skills(w: &mut W, doc: &BuildDoc) {
     w.close(1, "Skills");
 }
 
-// @spec CAP-02#7
 fn export_tree(w: &mut W, doc: &BuildDoc) {
     w.open(1, "Tree", &[("activeSpec", doc.selection.active_spec.to_string())], section_extra(doc, "Tree"), false);
     let others: Vec<&XmlElement> = doc.passthrough.children_of("Tree").collect();
@@ -848,7 +815,6 @@ fn export_tree(w: &mut W, doc: &BuildDoc) {
     w.close(1, "Tree");
 }
 
-// @spec CAP-02#7
 fn export_spec(w: &mut W, doc: &BuildDoc) {
     let p = &doc.passives;
     let mut attrs: Vec<(&str, String)> = Vec::new();

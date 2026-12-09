@@ -20,7 +20,6 @@ const DMG_TOTAL_POOL: [&str; 5] = ["PhysicalTotalPool", "LightningTotalPool", "C
 const DMG_TOTAL_HIT_POOL: [&str; 5] = ["PhysicalTotalHitPool", "LightningTotalHitPool", "ColdTotalHitPool", "FireTotalHitPool", "ChaosTotalHitPool"];
 
 /// `calcLifeHitPoolWithLossPrevention(life, maxLife, lifeLossPrevented, lifeLossBelowHalfPrevented)`.
-// @spec CAP-08#6.5
 pub fn life_hit_pool_with_loss_prevention(life: f64, max_life: f64, prevented: f64, below_half_prevented: f64) -> f64 {
     let half = max_life * 0.5;
     let above_low = f64::max(life - half, 0.0);
@@ -87,7 +86,6 @@ pub struct PoolCtx {
 
 impl PoolCtx {
     /// Read the facts from the actor's outputs and ModDB.
-    // @spec CAP-08#6.5
     pub(super) fn of(env: &Env<'_>) -> PoolCtx {
         let o = &env.output;
         let per = |keys: &[&str; 5]| -> [f64; 5] { std::array::from_fn(|i| o.num(keys[i])) };
@@ -135,7 +133,6 @@ impl PoolCtx {
     }
 
     /// The default pool table (`poolTable = nil`).
-    // @spec CAP-08#6.5
     pub fn fresh_pools(&self) -> Pools {
         Pools {
             allies: self.allies.clone(),
@@ -161,7 +158,6 @@ impl PoolCtx {
 /// Chaos back to Physical) Energy Shield (bypass, chaos double damage, Eternal Life, MoM / ES
 /// interplay), Mind over Matter, life loss prevention, life, Runic Ward and overkill.
 /// `damage[i] = None` is a type absent from the damage table.
-// @spec CAP-08#6.5
 pub fn reduce_pools_by_damage(ctx: &PoolCtx, pools: Option<Pools>, damage: &[Option<f64>; 5]) -> Pools {
     let mut p = pools.unwrap_or_else(|| ctx.fresh_pools());
     let mut overkill = 0.0;
@@ -302,7 +298,6 @@ pub(super) struct PoolLayerState {
 
 /// Recoverable life, life loss prevention, ES bypass, Mind over Matter, guard, aegis, frost
 /// shield / allies / soul link, and per-type total pools.
-// @spec CAP-08#6.5
 #[allow(clippy::manual_clamp)]
 pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> PoolLayerState {
     let o = |env: &Env<'_>, k: &str| env.output.num(k);

@@ -25,7 +25,6 @@ pub struct RedFlashSlamReport {
 }
 
 /// Evaluate Profile 1: Boss Red-Flash One-Shot Slam.
-// @spec CAP-08#6.11
 pub fn evaluate_red_flash_slam(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> RedFlashSlamReport {
     let guaranteed = PerTypeMaxHit {
         physical: solve_max_hit(PHYS, inp, false),
@@ -104,7 +103,6 @@ pub struct PackSwarmReport {
 }
 
 /// Evaluate Profile 2: Rapid Pack Swarm.
-// @spec CAP-08#6.11
 pub fn evaluate_pack_swarm(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> PackSwarmReport {
     // Monster hit chance vs player (CAP-08 §6.5): clamp(1 - 0.95*E/(E + 4*A_mon), 0.05, 1.0)
     let h_ev = if inp.evasion > 0.0 {
@@ -232,7 +230,6 @@ pub struct SustainedDoTReport {
     pub weakest_time_to_die_s: Option<f64>,
 }
 
-// @spec CAP-08#6.11
 fn eval_dot_channel(
     pool: f64,
     recovery: f64,
@@ -271,7 +268,6 @@ fn eval_dot_channel(
 }
 
 /// Evaluate Profile 3: Sustained DoT across 4 separate channels (never averaged).
-// @spec CAP-08#6.11
 pub fn evaluate_sustained_dot(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> SustainedDoTReport {
     let mom_eff = if inp.mom_share >= 1.0 {
         inp.mana_unreserved
@@ -385,7 +381,6 @@ pub struct PinnacleBossCycleReport {
 }
 
 /// Evaluate Profile 4: Pinnacle Boss Cycle (deterministic per-pool recovery between Red-Flash slams).
-// @spec CAP-08#6.11
 pub fn evaluate_pinnacle_boss_cycle(
     inp: &SurvivalInputs,
     cfg: &SurvivalConfig,

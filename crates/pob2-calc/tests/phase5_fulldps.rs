@@ -24,33 +24,28 @@ const MOONLAIF_4_8: f64 = 289312.36818375153;
 /// Oracle `FullDPS` of moonlaif with every enabled group in Full DPS.
 const MOONLAIF_ALL: f64 = 350997.65372848033;
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// The moonlaif Phase 1 case (BuildDoc, oracle tree, config) built once.
-// @spec CAP-12#4
 fn case() -> &'static Case {
     static C: OnceLock<Case> = OnceLock::new();
     C.get_or_init(moonlaif)
 }
 
 /// moonlaif Full DPS over `selection` on `threads` workers.
-// @spec CAP-08#6.6
 fn full_dps(selection: FullDpsSelection, threads: usize) -> FullDpsResult {
     evaluate_full_dps(pack(), game(), parser(), tree_data(), catalog(), &case().doc, &FullDpsOptions { selection, threads, ..Default::default() })
 }
 
 /// rel 1e-9 (abs 1e-9 near zero).
-// @spec CAP-08#10.4, README#5.5
 fn close(got: f64, want: f64) -> bool {
     (got - want).abs() <= 1e-9 * f64::max(1.0, want.abs())
 }
 
 /// Human-readable rows for failure messages.
-// @spec CAP-08#6.6
 fn rows(r: &FullDpsResult) -> String {
     let mut s: Vec<String> = r.skills.iter().map(|k| format!("g{} {} dps={} x{} part={:?} minion={} derived={}", k.group, k.name, k.dps, k.count, k.skill_part, k.is_minion, k.is_derived)).collect();
     s.extend(r.best_ailments.iter().map(|(k, b)| format!("best {k}={} ({})", b.dps, b.source)));
@@ -59,13 +54,11 @@ fn rows(r: &FullDpsResult) -> String {
 }
 
 /// One actor with the given harvested outputs.
-// @spec CAP-08#6.6
 fn actor(source: &str, count: f64, dot_scale: Option<f64>, out: &[(&str, f64)]) -> PassActor {
     PassActor { group: 1, name: source.into(), source: source.into(), count, dot_scale, out: out.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
 }
 
 /// Merge `passes` (one actor each) and finish under `cap`.
-// @spec CAP-08#6.6
 fn merged(passes: Vec<PassActor>, cap: f64) -> FullDpsResult {
     let mut t = FullDpsTotals::default();
     for a in passes {
@@ -74,7 +67,6 @@ fn merged(passes: Vec<PassActor>, cap: f64) -> FullDpsResult {
     t.finish(cap)
 }
 
-// @spec CAP-08#6.6, CAP-08#7, CAP-08#10.4, CAP-07#4.4
 #[test]
 fn moonlaif_groups_4_8_take_the_best_infernal_legion_ignite() {
     let r = full_dps(FullDpsSelection::Groups(vec![4, 8]), 1);
@@ -87,7 +79,6 @@ fn moonlaif_groups_4_8_take_the_best_infernal_legion_ignite() {
     assert!(close(r.full_dot_dps, 207688.32), "FullDotDPS = the single best ignite, not the sum with 152753.664: {}", r.full_dot_dps);
 }
 
-// @spec CAP-08#6.6, CAP-08#10.4
 #[test]
 fn moonlaif_all_groups_match_the_oracle() {
     let r = full_dps(FullDpsSelection::All, 1);
@@ -95,7 +86,6 @@ fn moonlaif_all_groups_match_the_oracle() {
     assert!(close(r.full_dps, MOONLAIF_ALL), "FullDPS all = {} want {MOONLAIF_ALL}\n{}", r.full_dps, rows(&r));
 }
 
-// @spec CAP-08#6.6, CAP-08#7
 #[test]
 fn moonlaif_none_and_saved_selections() {
     let r = full_dps(FullDpsSelection::None, 4);
@@ -109,7 +99,6 @@ fn moonlaif_none_and_saved_selections() {
     assert!(s.skills.is_empty());
 }
 
-// @spec CAP-08#6.8, CAP-08#10.6
 #[test]
 fn moonlaif_full_dps_is_bit_identical_across_thread_counts() {
     let one = full_dps(FullDpsSelection::All, 1);
@@ -128,7 +117,6 @@ fn moonlaif_full_dps_is_bit_identical_across_thread_counts() {
     }
 }
 
-// @spec CAP-08#6.6, CAP-08#8
 #[test]
 fn dot_dps_cap_binds_and_reports() {
     assert_eq!(DOT_DPS_CAP, 35_791_394.0);
@@ -145,7 +133,6 @@ fn dot_dps_cap_binds_and_reports() {
     assert_eq!(under.full_dot_dps, 1000.0);
 }
 
-// @spec CAP-08#6.6
 #[test]
 fn cull_multiplier_takes_the_maximum_above_one() {
     let r = merged(vec![actor("A", 1.0, Some(1.0), &[("TotalDPS", 100.0), ("CullMultiplier", 1.1)]), actor("B", 1.0, Some(1.0), &[("TotalDPS", 100.0), ("CullMultiplier", 1.25)]), actor("C", 1.0, Some(1.0), &[("CullMultiplier", 1.05)])], DOT_DPS_CAP);
@@ -156,7 +143,6 @@ fn cull_multiplier_takes_the_maximum_above_one() {
     assert_eq!(none.full_dps, 100.0);
 }
 
-// @spec CAP-08#6.6, CAP-07#4.4
 #[test]
 fn ailments_take_the_best_source_while_impale_and_decay_add() {
     let r = merged(
@@ -179,7 +165,6 @@ fn ailments_take_the_best_source_while_impale_and_decay_add() {
     assert!(r.skills.is_empty(), "no actor has TotalDPS > 0");
 }
 
-// @spec CAP-08#6.6
 #[test]
 fn group_count_multiplies_hit_dps_and_stacking_dot() {
     let r = merged(vec![actor("Skel", 4.0, Some(4.0), &[("TotalDPS", 250.0), ("TotalDot", 10.0)]), actor("Solo", 4.0, Some(1.0), &[("TotalDot", 10.0)])], DOT_DPS_CAP);

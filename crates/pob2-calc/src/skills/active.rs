@@ -43,14 +43,12 @@ pub struct MinionSkillCtx<'s> {
 /// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
 /// `minion` builds a minion's skill (summoning-skill types for support eligibility, no trigger
 /// supports, weapon types ignored, no support `addFlags`).
-// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.6, CAP-06#6.7, CAP-06#6.8, CAP-06#8, CAP-07#6.5
 pub(super) fn build_skill<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     build_skill_ex(cx, d, player, env, inherited_level, msk, None, diags)
 }
 
 /// [`build_skill`] with optional reservation pool mask `[life, mana, spirit]` (see
 /// [`reservation_with_pools`]).
-// @spec CAP-06#4.3, CAP-06#6.3, CAP-06#6.5, CAP-06#6.6, CAP-06#6.7, CAP-06#6.8, CAP-06#8, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Option<&'a ModDB<'a>>, env: &EnvFacts<'_>, inherited_level: Option<u32>, msk: Option<&MinionSkillCtx<'_>>, res_pools: Option<[bool; 3]>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     let cat = cx.catalog;
@@ -642,7 +640,6 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
 /// (eligibility against the summoning skill's types, minus trigger and gem-only supports),
 /// built over an empty parent — PoB builds it before the minion's ModDB is filled; offence
 /// re-layers its mods over the final minion ModDB.
-// @spec CAP-07#6.5, CAP-07#6.1, CAP-06#6.3, CAP-06#6.5
 pub fn build_minion_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, summoner: &ActiveSkill<'_>, effect: &'a GrantedEffect, ctx: &MinionSkillCtx<'_>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
     let level = crate::minions::minion_skill_level(effect, ctx.actor_level);
     let d = Draft {

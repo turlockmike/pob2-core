@@ -21,7 +21,6 @@ use super::supports::{acknowledged, NativeStat};
 pub const PARRY_MAGNITUDE_KEY: &str = "parryDebuffBaseMagnitude";
 
 /// A minion modifier granted as a Buff by the skill.
-// @spec CAP-06#6.5
 pub fn minion_buff(inner: Mod) -> Mod {
     super::supports::minion_modifier(inner)
         .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff"))
@@ -44,7 +43,6 @@ pub const STATS: &[NativeStat] = &[
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn bone_offering_is_a_minion_damage_taken_buff() {
         let m = &(STATS[0].map)(-30.0)[0];

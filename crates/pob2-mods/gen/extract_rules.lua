@@ -188,7 +188,6 @@ local NUM_PROBES = {
 local PROBE_BASE = { "qz", "kx", "wv", "jh" }
 local PROBE_A = { "a", "e", "i", "o", "u", "y" }
 local PROBE_B = { "b", "f", "j", "p", "v", "w" }
--- @spec CAP-03#6.2
 local function str_probe(k, i, word)
 	local w1 = PROBE_BASE[k] .. PROBE_A[i] .. PROBE_A[i]
 	local w2 = PROBE_BASE[k] .. PROBE_B[i] .. PROBE_B[i]
@@ -259,14 +258,12 @@ local function near_int(x) return math.abs(x - math.floor(x + 0.5)) < 1e-7 end
 -- Numeric templates: (Σ cᵢ·xᵢ + Σ cᵢⱼ·xᵢ·xⱼ + b) / d [/ x_div], optionally floored/ceiled, or the
 -- non-rational "mul" form b + Σ xᵢ·cᵢ. Terms are accumulated in sorted capture order (the Rust
 -- evaluator uses the same order, so results are bit-identical).
--- @spec CAP-03#6.2
 local function sorted_idx(c)
 	local ks = {}
 	for k in pairs(c) do ks[#ks + 1] = k end
 	t_sort(ks)
 	return ks
 end
--- @spec CAP-03#6.2
 local function eval_num(t, xs)
 	if t.op == "mul" then
 		local v = t.b
@@ -285,7 +282,6 @@ local function eval_num(t, xs)
 	return v
 end
 -- samples: { {xs = {..}, y = number, vary = nil | capIndex | {i, j} | "k2"}, ... }
--- @spec CAP-03#6.2
 local function fit_num(samples, numIdx)
 	local function get(vary)
 		for _, s in ipairs(samples) do
@@ -363,7 +359,6 @@ local function fit_num(samples, numIdx)
 				-- "mul" (b + Σ xᵢ·cᵢ, e.g. `0.01 * num`): coefficients snapped to short decimals
 				-- first (the slope of two samples is rarely the source literal bit-for-bit).
 				for _, digits in ipairs({ 6, 10, 15, false }) do
-					-- @spec CAP-03#6.2
 					local function snap(v)
 						if digits and math.abs(v) < 1e-9 then return 0 end
 						return digits and tonumber(s_format("%." .. digits .. "g", v)) or v
@@ -512,7 +507,6 @@ local function instantiate(t, caps, xs)
 end
 
 -- Compile one function rule (with some caps possibly fixed) into a template.
--- @spec CAP-03#6.2
 local function compile_plain(conv, f, spec, fixed)
 	local numIdx = {}
 	for i, s in ipairs(spec) do if s.kind == "num" and not fixed[i] then numIdx[#numIdx + 1] = i end end
@@ -553,7 +547,6 @@ end
 
 -- source literals of a function and of the helper functions it closes over (candidate switch
 -- keys for string captures, e.g. explodeFunc's "tenth" / "quarter")
--- @spec CAP-03#6.2
 local function fn_literals(f, lits, depth)
 	lits, depth = lits or {}, depth or 0
 	local info = debug.getinfo(f, "S")
@@ -587,7 +580,6 @@ local reasons = {}
 
 local compile_fn
 -- forceIdx: the string capture to switch on (default: the first unfixed one).
--- @spec CAP-03#6.2
 compile_fn = function(conv, f, spec, fixed, depth, reals, forceIdx)
 	local t, why, base = compile_plain(conv, f, spec, fixed)
 	-- string captures that are used as lookup keys / compared against literals -> switch
@@ -696,7 +688,6 @@ local function merge(cases, keys)
 	return { ["$tpl"] = "tbl", fields = fields }
 end
 
--- @spec CAP-03#6.2
 tpl_out = function(t)
 	if t == false or t == nil then return { ["$tpl"] = "fail" } end
 	if t.switch then
@@ -767,7 +758,6 @@ do
 end
 
 -- Distinct capture vectors `pattern` produces on the real lines.
--- @spec CAP-03#6.2, CAP-03#11.1
 local function real_caps(pattern)
 	local out, seen = {}, {}
 	for _, l in ipairs(realLines) do
@@ -790,14 +780,12 @@ end
 
 -- Evaluate a serialized template exactly like crates/pob2-mods/src/template.rs `eval` does
 -- (same operand order, same capture coercions), so verification checks what Rust will run.
--- @spec CAP-03#6.2
 local function cap_number(c)
 	if type(c) == "number" then return c end
 	if type(c) == "string" then return tonumber(c) end
 	return nil
 end
 local eval_out
--- @spec CAP-03#6.2
 eval_out = function(t, caps, key)
 	local kind = t["$tpl"]
 	if kind == "lit" then
@@ -858,7 +846,6 @@ eval_out = function(t, caps, key)
 end
 
 -- First real capture vector on which the template and the Lua function disagree (nil = none).
--- @spec CAP-03#6.2, CAP-03#11.1
 local function verify_real(conv, f, out, reals)
 	for _, rs in ipairs(reals) do
 		local r = run(conv, f, rs.caps)
@@ -870,7 +857,6 @@ local function verify_real(conv, f, out, reals)
 	return nil
 end
 
--- @spec CAP-03#6.2, CAP-03#11.1
 local function export_list(name, list, conv)
 	stderr:write("[extract_rules] list ", name, "\n")
 	local out = {}

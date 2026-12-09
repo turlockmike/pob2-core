@@ -7,7 +7,6 @@ use super::query::base_match;
 use super::{kind_bit, ModDB, QueryConfig, ReadTrace, StatId, ALL_KINDS};
 
 /// Deterministic xorshift for the soundness sweep.
-// @spec CAP-09#6.2
 fn next(s: &mut u64) -> u64 {
     *s ^= *s << 13;
     *s ^= *s >> 7;
@@ -15,7 +14,6 @@ fn next(s: &mut u64) -> u64 {
     *s
 }
 
-// @spec CAP-09#6.2
 #[test]
 fn cow_clone_is_isolated() {
     let mut a = ModDB::new();
@@ -32,7 +30,6 @@ fn cow_clone_is_isolated() {
     assert_eq!((a.len(), b.len()), (2, 3));
 }
 
-// @spec CAP-09#6.2
 #[test]
 fn replace_bucket_rebuilds_one_stat() {
     let mut a = ModDB::new();
@@ -52,7 +49,6 @@ fn replace_bucket_rebuilds_one_stat() {
     assert!(a.names().all(|n| n != "Mana"));
 }
 
-// @spec CAP-09#6.2
 #[test]
 fn trace_records_kinds_flags_and_raw_reads() {
     let mut db = ModDB::new();
@@ -87,7 +83,6 @@ fn trace_records_kinds_flags_and_raw_reads() {
 
 /// Zero false negatives: whenever a recorded query matches a mod (kind + `base_match`),
 /// `mod_can_affect` is `true` — over random flags, keyword flags (any / MATCH_ALL) and kinds.
-// @spec CAP-09#6.2
 #[test]
 fn mod_can_affect_has_no_false_negatives() {
     let kinds = [ModKind::Base, ModKind::Inc, ModKind::More, ModKind::Override, ModKind::Flag, ModKind::List, ModKind::Max];
@@ -147,7 +142,6 @@ fn mod_can_affect_has_no_false_negatives() {
 /// Only traced layers are recorded: whole-layer and raw reads of an untraced scratch DB or of
 /// an untraced child never set `queried_all`, while a query through a child whose parent is
 /// traced records the stat; `Clone` keeps the mark.
-// @spec CAP-09#6.2
 #[test]
 fn only_traced_layers_are_recorded() {
     let mut parent = ModDB::new();
@@ -179,7 +173,6 @@ fn only_traced_layers_are_recorded() {
 }
 
 /// An inert mod (by the trace) leaves every recorded query bit-identical.
-// @spec CAP-09#6.2
 #[test]
 fn inert_mod_leaves_queries_identical() {
     let mut db = ModDB::new();
@@ -201,7 +194,6 @@ fn inert_mod_leaves_queries_identical() {
 
 /// `StatId` lookup negative-caches misses, invalidates cleanly on cross-thread intern, promotes
 /// `BucketMap` past `Small` into `Large`, keeps `names()` sorted, and matches `*_ids` bit-for-bit.
-// @spec CAP-03#5, CAP-09#6.2
 #[test]
 fn stat_id_intern_lookup_promotion_and_id_queries() {
     let unique_stat = "Phase12_StatId_CrossThread_Unique_Test_Stat";
@@ -261,7 +253,6 @@ fn stat_id_intern_lookup_promotion_and_id_queries() {
 
 /// CoW `TagParams` and `CowFlatMap` preserve sorted iteration, copy-on-write isolation,
 /// Small->Large promotion, JSON round-trip, and `-0.0` vs `+0.0` sign bits.
-// @spec CAP-03#4.2, CAP-03#5
 #[test]
 fn cow_tag_params_and_flat_map_semantics() {
     use crate::lit::Lit;

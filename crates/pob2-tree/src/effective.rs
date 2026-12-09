@@ -29,7 +29,6 @@ pub struct TreeContext {
 
 impl TreeContext {
     /// Build the graph and parse every node of `version`.
-    // @spec CAP-04#4.1, CAP-04#8
     #[allow(clippy::result_large_err)]
     pub fn new(pack: &Pack, version: &str, parser: &ModParser) -> Result<TreeContext, Diagnostic> {
         let graph = Arc::new(TreeGraph::new(pack, version)?);
@@ -54,7 +53,6 @@ pub struct Allocation {
 
 impl Allocation {
     /// Allocation of a BuildDoc's passive section.
-    // @spec CAP-04#4.2
     pub fn from_doc(doc: &BuildDoc) -> Allocation {
         Allocation {
             tree_version: doc.tree_version.clone(),
@@ -80,7 +78,6 @@ pub struct TreeOptions {
 }
 
 impl Default for TreeOptions {
-    // @spec CAP-04#6.2
     fn default() -> Self {
         TreeOptions { weapon_set: 1, ignore_jewel_limits: false, radius_scale: None }
     }
@@ -96,7 +93,6 @@ pub struct TreeItems {
 }
 
 /// Equipment slots bound to a weapon set (`slot.weaponSet`).
-// @spec CAP-04#6.2
 fn slot_weapon_set(slot: &str) -> Option<u8> {
     match slot {
         "Weapon 1" | "Weapon 2" => Some(1),
@@ -107,7 +103,6 @@ fn slot_weapon_set(slot: &str) -> Option<u8> {
 
 impl TreeItems {
     /// Facts of the BuildDoc's active item set and its socketed jewels.
-    // @spec CAP-04#6.4, CAP-04#6.5
     pub fn from_doc(pack: &Pack, graph: &TreeGraph, parser: &ModParser, doc: &BuildDoc) -> TreeItems {
         let mut out = TreeItems::default();
         let get = |id: u32| -> Option<&Item> { doc.items.get(&id) };
@@ -149,7 +144,6 @@ pub enum NodeSource {
 }
 
 impl NodeSource {
-    // @spec CAP-04#4.3
     pub fn as_str(self) -> &'static str {
         match self {
             NodeSource::ClassStart => "class_start",
@@ -215,7 +209,6 @@ pub struct EffectiveTree {
 }
 
 /// `normalisePassiveName`.
-// @spec CAP-04#6.4
 fn norm(name: &str) -> String {
     name.trim().to_lowercase()
 }
@@ -224,7 +217,6 @@ fn norm(name: &str) -> String {
 const SINISTER_ALIASES: [&str; 5] = ["voices_jewel_slot1", "voices_jewel_slot2", "voices_jewel_slot3__", "voices_jewel_slot4", "voices_jewel_slot5"];
 
 /// `ResolveGrantedPassiveNodes`: notable map, then keystone map, then sockets by name.
-// @spec CAP-04#6.4
 pub fn resolve_granted(g: &TreeGraph, r: &GrantedRef) -> Vec<u32> {
     match r {
         GrantedRef::SinisterSockets(count) => SINISTER_ALIASES
@@ -243,7 +235,6 @@ pub fn resolve_granted(g: &TreeGraph, r: &GrantedRef) -> Vec<u32> {
 }
 
 /// `AllocateFromNodeRadius` records from a mod list.
-// @spec CAP-04#6.4
 fn leap_maps(mods: &[Mod]) -> Vec<LeapMap> {
     let mut out = Vec::new();
     for m in mods.iter().filter(|m| m.name == "AllocateFromNodeRadius") {
@@ -263,14 +254,12 @@ fn leap_maps(mods: &[Mod]) -> Vec<LeapMap> {
 }
 
 /// Untagged BASE sum of `name` over mod lists (`modDB:Sum("BASE", nil, name)` for point mods).
-// @spec CAP-04#6.1
 fn base_sum<'a>(mods: impl Iterator<Item = &'a Mod>, name: &str) -> f64 {
     mods.filter(|m| m.name == name && m.kind == ModKind::Base && m.tags.is_empty()).filter_map(Mod::number).sum()
 }
 
 impl EffectiveTree {
     /// `effective_tree` of a BuildDoc (CAP-04 §5).
-    // @spec CAP-04#5, CAP-04#4.3
     pub fn from_doc(ctx: &Arc<TreeContext>, pack: &Pack, parser: &ModParser, doc: &BuildDoc) -> EffectiveTree {
         let items = TreeItems::from_doc(pack, &ctx.graph, parser, doc);
         let ws = if doc.selection.use_second_weapon_set || doc.active_item_set().is_some_and(|s| s.use_second_weapon_set) { 2 } else { 1 };
@@ -278,7 +267,6 @@ impl EffectiveTree {
     }
 
     /// Build the effective tree of `alloc` with `items`.
-    // @spec CAP-04#5, CAP-04#4.3, CAP-04#6.1, CAP-04#6.2, CAP-04#6.4, CAP-04#6.5, CAP-04#6.6, CAP-04#7
     pub fn build(ctx: &Arc<TreeContext>, parser: &ModParser, alloc: Allocation, items: &TreeItems, options: TreeOptions) -> EffectiveTree {
         let g: &TreeGraph = &ctx.graph;
         let mut diags = Vec::new();
@@ -530,7 +518,6 @@ impl EffectiveTree {
 
     /// Timeless conquest per node: the last active timeless jewel (socket-hash order) whose radius
     /// holds it wins, as PoB overwrites `conqueredBy`.
-    // @spec CAP-04#6.6
     fn conquest_map(g: &TreeGraph, jewels: &[SocketedJewel], radius_scale: Option<f64>) -> BTreeMap<u32, Conquest> {
         let mut conquest: BTreeMap<u32, Conquest> = BTreeMap::new();
         for j in jewels.iter().filter(|j| j.active) {
@@ -552,7 +539,6 @@ impl EffectiveTree {
     /// node hash; `attr_edits` switch attribute nodes, `granted_add` adds item-granted passives.
     /// Paths, points, jewels and diagnostics stay those of the base allocation; unknown hashes are
     /// ignored.
-    // @spec CAP-04#6.2, CAP-04#6.3, CAP-09#6.2
     pub fn with_edited_nodes(&self, parser: &ModParser, add: &[u32], remove: &[u32], attr_edits: &[(u32, Attribute)], granted_add: &[u32]) -> EffectiveTree {
         self.with_edited_nodes_modes(parser, add, &[], remove, attr_edits, granted_add)
     }
@@ -560,7 +546,6 @@ impl EffectiveTree {
     /// [`Self::with_edited_nodes`] with weapon-set bound additions (`(hash, mode)`): removals
     /// clear active state and mode first, then `add` (mode 0) and `add_mode` (mode `0..=2`)
     /// activate nodes with their requested mode.
-    // @spec CAP-04#6.2, CAP-04#6.3, CAP-09#6.2
     pub fn with_edited_nodes_modes(&self, parser: &ModParser, add: &[u32], add_mode: &[(u32, u8)], remove: &[u32], attr_edits: &[(u32, Attribute)], granted_add: &[u32]) -> EffectiveTree {
         let g = &self.ctx.graph;
         let mut t = self.clone();
@@ -602,7 +587,6 @@ impl EffectiveTree {
     }
 
     /// Total `NonUniqueTimeLostJewelRadius` INC across active passives (e.g. Baryanic Leylines, PoB2 #1804).
-    // @spec CAP-04#6.5
     pub fn time_lost_radius_increase(&self) -> f64 {
         let mut total = 0.0;
         for &idx in self.active.keys() {
@@ -617,7 +601,6 @@ impl EffectiveTree {
 
     /// Effective 0-based `graph.radii` index of a jewel in this tree, applying non-unique
     /// Time-Lost Jewel radius upgrades (PoB2 #1804 / Baryanic Leylines).
-    // @spec CAP-04#6.5
     pub fn effective_jewel_radius(&self, facts: &ItemFacts) -> Option<usize> {
         let base = facts.radius?;
         if facts.sub_type.as_deref() == Some("Radius") && !matches!(facts.rarity, Rarity::Unique | Rarity::Relic) {
@@ -631,7 +614,6 @@ impl EffectiveTree {
 
     /// Socket indices of the active radius jewels whose radius holds node `idx` (the jewels whose
     /// functions can rewrite that node's mods), in socket order.
-    // @spec CAP-04#6.5
     pub fn affecting_radius_jewels(&self, idx: u32) -> Vec<u32> {
         let g = &self.ctx.graph;
         self.jewels
@@ -643,7 +625,6 @@ impl EffectiveTree {
     }
 
     /// `incSmallPassiveSkill` of the active node set (`SmallPassiveSkillEffect` INC over raw mods).
-    // @spec CAP-04#6.2
     pub fn small_passive_inc(&self) -> f64 {
         modlist::small_passive_inc(self)
     }
@@ -652,7 +633,6 @@ impl EffectiveTree {
     /// (`active`) in weapon set `mode` — what [`Self::with_edited_nodes`] would build for it —
     /// or `None` when a radius jewel covers it or it is a keystone (those lists depend on more
     /// than the node). `inc_small` is [`Self::small_passive_inc`] of the edited node set.
-    // @spec CAP-04#6.2, CAP-09#6.2
     pub fn isolated_node_mods(&self, idx: u32, active: bool, mode: u8, inc_small: f64) -> Option<Vec<Mod>> {
         if self.ctx.graph.node(idx).ntype == NodeType::Keystone || !self.affecting_radius_jewels(idx).is_empty() {
             return None;
@@ -661,7 +641,6 @@ impl EffectiveTree {
     }
 
     /// [`Self::affecting_radius_jewels`] for every node index (cache-key input for what-if sweeps).
-    // @spec CAP-04#6.5
     pub fn radius_jewel_coverage(&self) -> Vec<Vec<u32>> {
         let g = &self.ctx.graph;
         let mut out = vec![Vec::new(); g.len()];
@@ -678,7 +657,6 @@ impl EffectiveTree {
     }
 
     /// Jewels of allocated sockets in socket-hash order (`orderedSlots`), with `Limited to`.
-    // @spec CAP-04#6.5
     fn socket_jewels(g: &TreeGraph, alloc: &[bool], items: &TreeItems, opts: &TreeOptions, diags: &mut Vec<Diagnostic>) -> Vec<SocketedJewel> {
         let mut limits: BTreeMap<String, u32> = BTreeMap::new();
         let mut out = Vec::new();
@@ -707,7 +685,6 @@ impl EffectiveTree {
     }
 
     /// Item-granted socket nodes (`CollectGrantedPassiveNodesFromItems` only grants sockets).
-    // @spec CAP-04#6.4
     fn granted_sockets(g: &TreeGraph, alloc: &[bool], items: &TreeItems, jewels: &[SocketedJewel], opts: &TreeOptions) -> Vec<u32> {
         let mut out = Vec::new();
         let eq = items.equipped.iter().filter(|f| slot_weapon_set(&f.slot).is_none_or(|w| w == opts.weapon_set));
@@ -722,25 +699,21 @@ impl EffectiveTree {
     }
 
     /// Stat block of a node after replacement.
-    // @spec CAP-04#4.3, CAP-04#6.3
     pub fn stats(&self, idx: u32) -> &NodeStats {
         self.resolved.get(&idx).map_or_else(|| self.ctx.catalog.base(idx), |r| &r.stats)
     }
 
     /// Effective name (`node.dn`) of a node.
-    // @spec CAP-04#4.3
     pub fn name(&self, idx: u32) -> &str {
         self.resolved.get(&idx).map_or(self.ctx.graph.node(idx).name.as_str(), |r| r.name.as_str())
     }
 
     /// The node's raw mod list (`node.modList`) after replacement.
-    // @spec CAP-04#4.3, CAP-04#10.2
     pub fn raw_mods(&self, idx: u32) -> &[Mod] {
         &self.stats(idx).mods
     }
 
     /// `node.keystoneMod` of a keystone.
-    // @spec CAP-04#4.3
     pub fn keystone_mod(&self, idx: u32) -> Option<Mod> {
         let g = &self.ctx.graph;
         if g.node(idx).ntype != NodeType::Keystone {
@@ -750,7 +723,6 @@ impl EffectiveTree {
     }
 
     /// Environment of the radius jewels for the mod-list port.
-    // @spec CAP-04#6.5
     fn env(&self) -> TreeEnv<'_> {
         let g = &self.ctx.graph;
         let mut mults: BTreeMap<String, f64> = BTreeMap::new();
@@ -782,7 +754,6 @@ impl EffectiveTree {
 
     /// `buildModListForNodeList(env, allocNodes, true, includeKeystoneMods)`: per-node final lists
     /// (allocated, granted and extra radius nodes) and the jewel-finish mods.
-    // @spec CAP-04#6.2, CAP-04#6.5
     fn build_mod_lists(&self, include_keystone_mods: bool) -> (BTreeMap<u32, Vec<Mod>>, Vec<Mod>) {
         let env = self.env();
         modlist::build_mod_list_for_node_list(&env, include_keystone_mods)
@@ -791,7 +762,6 @@ impl EffectiveTree {
     /// The combined tree mod list pob2-calc consumes (`buildModListForNodeList(env, allocNodes,
     /// true, includeKeystoneMods)`): every active node's final list in hash order, then the
     /// radius-jewel finish mods.
-    // @spec CAP-04#6.2, CAP-04#6.5, CAP-04#4.3
     pub fn mod_list(&self, include_keystone_mods: bool) -> Vec<Mod> {
         let (nodes, jewel) = if include_keystone_mods { self.build_mod_lists(true) } else { (self.node_mods.clone(), self.jewel_mods.clone()) };
         let mut out = Vec::new();
@@ -805,69 +775,58 @@ impl EffectiveTree {
     }
 
     /// Effective mods of one node (`node.finalModList`), `None` for nodes outside the env.
-    // @spec CAP-04#4.3, CAP-04#6.5
     pub fn effective_mods(&self, idx: u32) -> Option<&[Mod]> {
         self.node_mods.get(&idx).map(Vec::as_slice)
     }
 
     /// `true` for an active node.
-    // @spec CAP-04#4.3
     pub fn is_active(&self, idx: u32) -> bool {
         self.active.contains_key(&idx)
     }
 
     /// `true` for a node allocated in the passive spec (granted notables are not).
-    // @spec CAP-04#6.1
     pub fn is_allocated(&self, idx: u32) -> bool {
         self.paths.alloc[idx as usize]
     }
 
     /// `true` for an item-granted passive (never a sweep candidate).
-    // @spec CAP-04#6.4
     pub fn is_granted(&self, idx: u32) -> bool {
         self.active.get(&idx) == Some(&NodeSource::Granted)
     }
 
     /// Item-granted passives in hash order.
-    // @spec CAP-04#6.4
     pub fn granted(&self) -> Vec<u32> {
         self.active.iter().filter(|(_, &s)| s == NodeSource::Granted).map(|(&i, _)| i).collect()
     }
 
     /// Allocated non-start nodes in hash order (PoB `allocNodes` minus starts).
-    // @spec CAP-04#6.1
     pub fn allocated(&self) -> Vec<u32> {
         self.active.iter().filter(|(_, &s)| s == NodeSource::Allocated).map(|(&i, _)| i).collect()
     }
 
     /// PoB `pathDist` of an unallocated node (`None` when unreachable).
-    // @spec CAP-04#5, CAP-04#6.7
     pub fn path_dist(&self, idx: u32) -> Option<u16> {
         let d = self.paths.dist[idx as usize];
         (d < UNREACHABLE).then_some(d)
     }
 
     /// Sweep candidates: reachable unallocated nodes with mods that are not item-granted.
-    // @spec CAP-04#6.4, CAP-04#5
     pub fn sweep_candidates(&self) -> Vec<u32> {
         (0..self.ctx.graph.len() as u32).filter(|&i| !self.is_allocated(i) && self.path_dist(i).is_some() && self.stats(i).has_mod_key && !self.is_granted(i)).collect()
     }
 
     /// `path_to(target, mode)` (CAP-04 §5).
-    // @spec CAP-04#5, CAP-04#6.2, CAP-04#6.7
     pub fn path_to(&self, target: u32, mode: u8) -> Option<NodePath> {
         self.paths.path_to(&self.ctx.graph, target, mode)
     }
 
     /// `orphans_if_removed(node)`: the node's dependency set (itself included).
-    // @spec CAP-04#5, CAP-04#6.7
     pub fn orphans_if_removed(&self, idx: u32) -> &[u32] {
         self.paths.depends(idx)
     }
 
     /// `allocate(nodes, mode)`: allocate each target with its path (`AllocNode`), path attribute
     /// nodes defaulting to `attribute` (PoB: Strength). Unreachable targets are reported.
-    // @spec CAP-04#5, CAP-04#6.2, CAP-04#6.3
     pub fn allocate(&self, targets: &[u32], mode: u8, attribute: Attribute) -> (Allocation, Vec<Diagnostic>) {
         let g = &self.ctx.graph;
         let mut out = self.alloc.clone();
@@ -902,7 +861,6 @@ impl EffectiveTree {
 
     /// `deallocate(nodes)` (`DeallocNode`): each node and everything that depends on it; attribute
     /// choices of removed nodes are reset.
-    // @spec CAP-04#5, CAP-04#7
     pub fn deallocate(&self, targets: &[u32]) -> (Allocation, Vec<Diagnostic>) {
         let g = &self.ctx.graph;
         let mut out = self.alloc.clone();
@@ -922,7 +880,6 @@ impl EffectiveTree {
     }
 
     /// `switch_attribute(node, Str|Dex|Int)` (`SwitchAttributeNode`).
-    // @spec CAP-04#5, CAP-04#6.3
     pub fn switch_attribute(&self, node: u32, attribute: Attribute) -> (Allocation, Vec<Diagnostic>) {
         let mut out = self.alloc.clone();
         match self.ctx.graph.by_hash(node) {
@@ -935,20 +892,17 @@ impl EffectiveTree {
     }
 
     /// Diagnostics of codes in `codes`.
-    // @spec CAP-04#8
     pub fn diagnostics_of(&self, code: &str) -> Vec<&Diagnostic> {
         self.diagnostics.iter().filter(|d| d.code == code).collect()
     }
 
     /// Active node hashes.
-    // @spec CAP-04#4.3
     pub fn active_hashes(&self) -> BTreeSet<u32> {
         self.active.keys().map(|&i| self.ctx.graph.hash(i)).collect()
     }
 }
 
 /// `item.rarity:gsub("(%a)(%u*)", capitaliseWord)`: `UNIQUE` → `Unique`.
-// @spec CAP-04#6.5
 fn rarity_word(r: pob2_model::Rarity) -> String {
     let s = r.as_str();
     let mut out = String::with_capacity(s.len());

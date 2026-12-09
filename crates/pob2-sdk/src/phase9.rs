@@ -99,7 +99,6 @@ pub struct EncyclopediaResult {
 }
 
 /// Answer one `encyclopedia` request against the embedded catalog (deterministic, offline).
-// @spec CAP-11#7.2, CAP-11#5
 pub fn encyclopedia(p: &EncyclopediaParams) -> Result<EncyclopediaResult, ErrorObject> {
     let enc = Encyclopedia::builtin();
     let modes = [p.query.is_some(), p.topic.is_some(), p.check_trap.is_some()].iter().filter(|x| **x).count();
@@ -171,7 +170,6 @@ mod tests {
     use super::*;
     use crate::ErrorCode;
 
-    // @spec CAP-11#7.2
     #[test]
     fn modes_and_errors() {
         let q = |v: serde_json::Value| encyclopedia(&serde_json::from_value(v).unwrap());

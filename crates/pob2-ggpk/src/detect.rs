@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 /// Return `true` if `path` looks like a PoE2 Steam install (`Bundles2/_.index.bin`) or standalone
 /// `Content.ggpk` install.
-// @spec CAP-01#4, CAP-01#5
 pub fn is_poe2_install(path: &Path) -> bool {
     if path.is_file() {
         return path
@@ -18,7 +17,6 @@ pub fn is_poe2_install(path: &Path) -> bool {
 }
 
 /// Extract Steam library root paths from a `libraryfolders.vdf` file (`"path" "..."` entries).
-// @spec CAP-01#4, CAP-01#5
 pub fn parse_steam_library_paths(vdf: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -44,7 +42,6 @@ pub fn parse_steam_library_paths(vdf: &str) -> Vec<PathBuf> {
     out
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn unescape_vdf_value(s: &str) -> Option<String> {
     let mut out = String::new();
     let mut chars = s.chars();
@@ -69,12 +66,10 @@ fn unescape_vdf_value(s: &str) -> Option<String> {
     None
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn env_nonempty(k: &str) -> Option<PathBuf> {
     std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn steam_vdf_candidates() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if cfg!(target_os = "windows") {
@@ -105,7 +100,6 @@ fn steam_vdf_candidates() -> Vec<PathBuf> {
     v
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn fallback_install_candidates() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if cfg!(target_os = "windows") {
@@ -134,7 +128,6 @@ fn fallback_install_candidates() -> Vec<PathBuf> {
 
 /// Auto-detect a local Path of Exile 2 install directory (`POE2_GAME_DIR`, Steam
 /// `libraryfolders.vdf`, or standard Steam/Standalone paths).
-// @spec CAP-01#4, CAP-01#5
 pub fn detect_poe2_dir() -> Result<PathBuf, String> {
     if let Some(env_dir) = env_nonempty("POE2_GAME_DIR") {
         if is_poe2_install(&env_dir) {
@@ -179,7 +172,6 @@ pub fn detect_poe2_dir() -> Result<PathBuf, String> {
 }
 
 /// Locate a committed schema/overlay/rules asset under `crates/pob2-ggpk/schemas/`.
-// @spec CAP-01#4, CAP-01#6
 pub fn resolve_schema_asset(filename: &str) -> Option<PathBuf> {
     let mut candidates = vec![
         PathBuf::from("crates/pob2-ggpk/schemas").join(filename),
@@ -202,7 +194,6 @@ pub fn resolve_schema_asset(filename: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn parses_steam_library_paths_from_vdf() {
         let vdf = r#"
@@ -237,7 +228,6 @@ mod tests {
         );
     }
 
-    // @spec CAP-01#4, CAP-01#6
     #[test]
     fn resolves_committed_schema_assets() {
         assert!(resolve_schema_asset("poe2-0.5.5h.schema.json").is_some());

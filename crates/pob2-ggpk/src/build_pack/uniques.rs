@@ -8,7 +8,6 @@ use pob2_data::model::Unique;
 use pob2_data::Interner;
 use std::collections::{BTreeSet, HashMap};
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub(super) fn build_uniques(
     tables: &HashMap<String, Dat64Table>,
     loaded_uniques: Option<&LoadedUniqueCatalog>,

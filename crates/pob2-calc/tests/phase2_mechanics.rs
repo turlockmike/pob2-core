@@ -12,26 +12,22 @@ use pob2_calc::config::ConfigValueIn;
 use pob2_calc::{evaluate_build_phase2, BuildOptions, ConfigOverrides, Phase2Evaluation, Phase2Options, SkillCatalog};
 use pob2_model::{import, BuildDoc, ConfigValue, ImportOptions};
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// One `<Gem>` element.
-// @spec CAP-02#5, CAP-06#5
 fn gem(game_id: &str, skill_id: &str, name: &str, level: u32) -> String {
     format!(r#"<Gem enabled="true" enableGlobal1="true" enableGlobal2="true" count="1" gemId="{game_id}" skillId="{skill_id}" nameSpec="{name}" level="{level}" quality="0" corrupted="false" corruptLevel="0"/>"#)
 }
 
 /// One `<Skill>` socket group.
-// @spec CAP-02#5, CAP-06#5
 fn group(label: &str, gems: &[String]) -> String {
     format!(r#"<Skill enabled="true" label="{label}" mainActiveSkill="1" includeInFullDPS="false" set1="true" set2="true">{}</Skill>"#, gems.concat())
 }
 
 /// A minimal PoB2 XML build: class, level, socket groups, items (text, slot) and custom block.
-// @spec CAP-02#5, CAP-12#4
 fn build_xml(class: &str, class_id: u32, groups: &[String], items: &[(&str, &str)], custom: &str) -> String {
     let mut item_xml = String::new();
     let mut slots = String::new();
@@ -53,25 +49,21 @@ fn build_xml(class: &str, class_id: u32, groups: &[String], items: &[(&str, &str
 }
 
 /// Import a hand-built XML.
-// @spec CAP-02#5
 fn doc(xml: &str) -> BuildDoc {
     import(xml, Some(pack()), &ImportOptions::default()).expect("hand-built XML imports")
 }
 
 /// Evaluate `group` of `doc` under `overrides`.
-// @spec CAP-08#5, CAP-10#6.7
 fn eval(doc: &BuildDoc, group: u32, overrides: ConfigOverrides) -> Phase2Evaluation {
     let opts = Phase2Options { build: BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(group), main_active_skill: None };
     evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &opts)
 }
 
 /// Offence output `k` (panics with the key when absent).
-// @spec CAP-08#5
 fn out(e: &Phase2Evaluation, k: &str) -> f64 {
     e.output(k).unwrap_or_else(|| panic!("output {k} missing"))
 }
 
-// @spec CAP-12#4
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * f64::max(1.0, b.abs())
 }
@@ -81,7 +73,6 @@ const TEMPER_WEAPON_HOOK: &str = "skills:skills.TemperWeaponPlayer.preDamageFunc
 const UNPORTED_HOOK: &str = "skills:test.SyntheticUnported.preDamageFunc";
 
 /// Witch with Essence Drain (group 1), Bonestorm (group 2) and Temper Weapon (group 3).
-// @spec CAP-02#5, CAP-12#4
 fn witch() -> BuildDoc {
     doc(&build_xml(
         "Witch",
@@ -97,7 +88,6 @@ fn witch() -> BuildDoc {
     ))
 }
 
-// @spec CAP-06#4.1, CAP-06#8
 #[test]
 fn bonestorm_hook_is_registered_natively() {
     assert!(pob2_calc::hooks::is_native(BONESTORM_HOOK));
@@ -109,7 +99,6 @@ fn bonestorm_hook_is_registered_natively() {
     assert!(pob2_calc::hooks::native("skills:skills.BonestormPlayer.initialFunc").is_none());
 }
 
-// @spec CAP-08#6.3, CAP-06#4.1, CAP-08#8
 #[test]
 fn bonestorm_pre_damage_sets_stage_hit_and_channel_times() {
     let e = eval(&witch(), 2, ConfigOverrides::default());
@@ -130,7 +119,6 @@ fn bonestorm_pre_damage_sets_stage_hit_and_channel_times() {
     assert!(e.diagnostics.iter().all(|d| !d.subject.contains(BONESTORM_HOOK) && !d.message.contains(BONESTORM_HOOK)));
 }
 
-// @spec CAP-06#8, CAP-08#8
 #[test]
 fn unsupported_hooks_attach_only_to_their_own_main_skill() {
     let doc = witch();
@@ -158,7 +146,6 @@ fn unsupported_hooks_attach_only_to_their_own_main_skill() {
     assert!(!has(&eval(&doc, 2, ConfigOverrides::default()), BONESTORM_HOOK));
 }
 
-// @spec CAP-08#6.1, CAP-08#6.4
 #[test]
 fn withered_stacks_raise_enemy_chaos_damage_taken() {
     let doc = witch();
@@ -175,7 +162,6 @@ fn withered_stacks_raise_enemy_chaos_damage_taken() {
 }
 
 /// Mercenary with a plain Sturdy Crossbow and Galvanic Shards.
-// @spec CAP-02#5, CAP-12#4
 fn mercenary() -> BuildDoc {
     let bow = "Rarity: NORMAL\nSturdy Crossbow\nQuality: 0\nImplicits: 0";
     doc(&build_xml(
@@ -187,7 +173,6 @@ fn mercenary() -> BuildDoc {
     ))
 }
 
-// @spec CAP-08#6.3, CAP-06#4.3, CAP-03#5
 #[test]
 fn crossbow_bolt_skill_reloads_from_its_ammo_skill() {
     let e = eval(&mercenary(), 1, ConfigOverrides::default());
@@ -206,7 +191,6 @@ fn crossbow_bolt_skill_reloads_from_its_ammo_skill() {
     assert!(out(&e, "Speed") < rate);
 }
 
-// @spec CAP-10#6.5, CAP-10#6.7
 #[test]
 fn per_query_custom_mods_override_merges_with_saved_blocks() {
     let mut saved: std::collections::BTreeMap<String, ConfigValueIn> = Default::default();
@@ -247,13 +231,11 @@ fn per_query_custom_mods_override_merges_with_saved_blocks() {
 }
 
 /// One `<Skill>` socket group with an explicit `enabled` state.
-// @spec CAP-02#5, CAP-06#5
 fn group_enabled(label: &str, enabled: bool, gems: &[String]) -> String {
     group(label, gems).replacen(r#"enabled="true""#, &format!(r#"enabled="{enabled}""#), 1)
 }
 
 /// Gem `game_id`'s stat requirements at `level` (`calcLib.getGemStatRequirement`).
-// @spec CAP-06#6.1
 fn gem_reqs(game_id: &str, level: u32) -> [f64; 3] {
     let g = catalog().gem_by_game_id(game_id).expect("gem");
     let e = catalog().effect(&g.granted_effect_id).expect("effect");
@@ -262,7 +244,6 @@ fn gem_reqs(game_id: &str, level: u32) -> [f64; 3] {
     [r(g.req_str), r(g.req_dex), r(g.req_int)]
 }
 
-// @spec CAP-08#6.1, CAP-06#6.1
 #[test]
 fn req_attributes_include_gem_and_support_gem_rows() {
     const ED: &str = "Metadata/Items/Gems/SkillGemEssenceDrain";
@@ -300,7 +281,6 @@ fn req_attributes_include_gem_and_support_gem_rows() {
     assert!(gem_reqs(ED, 20)[2] > 15.0, "level-20 Essence Drain must drive ReqInt above the support row");
 }
 
-// @spec CAP-06#6.7, CAP-08#6.3
 #[test]
 fn upfront_cost_per_second_is_cost_times_use_speed() {
     let e = eval(&witch(), 1, ConfigOverrides::default());

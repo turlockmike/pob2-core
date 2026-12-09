@@ -57,7 +57,6 @@ pub struct FlaskRecoveryIn {
 /// Flask<Type>Recovery INC/100) × MORE × (1 + FlaskDuration INC/100)` (with the low-life MORE
 /// counter-scaled by flask effect for Life), duration = `dur × (1 + FlaskDuration INC/100) / (1 +
 /// FlaskRecoveryRate INC/100) / (1 + Flask<Type>RecoveryRate INC/100)`.
-// @spec CAP-05#6.5
 #[allow(clippy::too_many_arguments)]
 pub fn flask_recovery_rate(f: FlaskRecoveryIn, rec_inc: f64, rec_more: f64, rate_inc: f64, dur_inc: f64, total_rate_inc: f64, low_life_more: f64, effect_inc: f64, life: bool) -> f64 {
     let mut total = f.base * (1.0 - f.instant_perc / 100.0) * (1.0 + rec_inc / 100.0) * rec_more * (1.0 + dur_inc / 100.0);
@@ -73,7 +72,6 @@ pub fn flask_recovery_rate(f: FlaskRecoveryIn, rec_inc: f64, rec_more: f64, rate
 /// `<Type>Recovery` BASE (rerouted by `<Type>FlaskAppliesToEnergyShield|Life`,
 /// `LifeFlaskRecoveryAppliesToWard`, suppressed by `<Type>FlaskDoesNotApply`), scaled by flask
 /// effect and merged per `LifeFlask` / `ManaFlask` key so the largest value wins.
-// @spec CAP-05#6.5, CAP-08#6.1
 pub fn merge_flask_recovery(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
@@ -134,7 +132,6 @@ pub fn merge_flask_recovery(env: &mut Env<'_>) {
 }
 
 /// `calcs.doActorDarkness`: `Darkness = BASE × (1 + INC/100)`, reserved capped by it.
-// @spec CAP-08#6.2
 pub fn darkness(env: &mut Env<'_>) {
     let d = env.sum(ModKind::Base, &["Darkness"]) * (1.0 + env.sum(ModKind::Inc, &["Darkness"]) / 100.0);
     env.out("Darkness", d);
@@ -145,7 +142,6 @@ pub fn darkness(env: &mut Env<'_>) {
 
 /// Arcane Surge (`AffectedByArcaneSurge` / `Condition:ArcaneSurge`): Mana (or Life) regeneration
 /// MORE and cast speed INC scaled by `ArcaneSurgeEffect` + `BuffEffectOnSelf`.
-// @spec CAP-08#6.5
 pub(crate) fn arcane_surge(env: &mut Env<'_>) {
     let q = env.q();
     if !(env.player.get_condition("AffectedByArcaneSurge", &q) || env.flag(&["Condition:ArcaneSurge"])) {
@@ -169,7 +165,6 @@ pub(crate) fn arcane_surge(env: &mut Env<'_>) {
 }
 
 /// Recovery rate modifiers and leech caps of `calcs.defence`.
-// @spec CAP-08#6.5
 fn recovery_rates_and_leech(env: &mut Env<'_>) {
     let life_rate = if env.flag(&["CannotRecoverLifeOutsideLeech"]) { 1.0 } else { env.calc_mod(&["LifeRecoveryRate"]) };
     env.out("LifeRecoveryRateMod", life_rate);
@@ -196,7 +191,6 @@ fn recovery_rates_and_leech(env: &mut Env<'_>) {
 
 /// Pre-hashed stat group of every modifier that can produce non-zero regeneration, degen,
 /// recovery, or overflow for resource `i`.
-// @spec CAP-08#6.5, CAP-09#6.2
 fn regen_group(i: usize) -> &'static StatGroup {
     static GROUPS: OnceLock<[StatGroup; 5]> = OnceLock::new();
     &GROUPS.get_or_init(|| {
@@ -213,7 +207,6 @@ fn regen_group(i: usize) -> &'static StatGroup {
 }
 
 /// Regeneration of one resource index `i` in [`REGEN_RESOURCES`].
-// @spec CAP-08#6.5, CAP-05#6.5
 fn regeneration_one(env: &mut Env<'_>, i: usize) {
     let rk = &REGEN_KEYS[i];
     if !ReadTrace::is_recording() && !env.player.has_any_in_group(regen_group(i)) {
@@ -281,7 +274,6 @@ fn regeneration_one(env: &mut Env<'_>, i: usize) {
 /// INC redirect `<R>RegenTo<Next>Regen`, Pious Path `<R>RegenerationRecovers<Next>`, degen,
 /// `<R>Recovery × <R>RecoveryRateMod`, overflow recovery, Zealot's Oath and `CanGain<R>`;
 /// `<R>RegenRecovery = regen (0 if UnaffectedBy<R>Regen) − degen + recovery + overflow`.
-// @spec CAP-08#6.5, CAP-05#6.5
 pub fn regeneration(env: &mut Env<'_>) {
     for i in 0..REGEN_RESOURCES.len() {
         regeneration_one(env, i);
@@ -290,7 +282,6 @@ pub fn regeneration(env: &mut Env<'_>) {
 
 /// `calcLib.getConvertedModTags(mod, multiplier)`: tag copies with a `limitTotal` tag's
 /// `limit` scaled by the conversion multiplier.
-// @spec CAP-08#6.5, CAP-03#4.2
 fn converted_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
     m.tags
         .iter()
@@ -304,7 +295,6 @@ fn converted_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
 /// Energy Shield recharge conversions of `calcs.defence`: Armour (`ArmourAppliesToEnergyShieldRecharge`,
 /// floored by the `ImprovedArmourAppliesToEnergyShieldRecharge` multiplier), Movement Speed
 /// and Mana Regeneration INC mods also become `EnergyShieldRecharge` INC.
-// @spec CAP-08#6.5
 fn energy_shield_recharge_conversions(env: &mut Env<'_>) {
     let mut add: Vec<Mod> = Vec::new();
     if env.flag(&["ArmourAppliesToEnergyShieldRecharge"]) {
@@ -334,7 +324,6 @@ fn energy_shield_recharge_conversions(env: &mut Env<'_>) {
 /// `EnergyShieldRechargeAppliesToLife`, else `EnergyShieldRecharge` (0 with
 /// `NoEnergyShieldRecharge` / `CannotGainEnergyShield`) — and the recharge delay
 /// `(override or 4 + BASE EnergyShieldRechargeFaster) / (1 + INC EnergyShieldRechargeFaster/100)`.
-// @spec CAP-08#6.5
 pub fn energy_shield_recharge(env: &mut Env<'_>) {
     let to_life = env.flag(&["EnergyShieldRechargeAppliesToLife"]) && !env.flag(&["CannotRecoverLifeOutsideLeech"]);
     let to_es = !(env.flag(&["NoEnergyShieldRecharge"]) || env.flag(&["CannotGainEnergyShield"]) || to_life);
@@ -357,7 +346,6 @@ pub fn energy_shield_recharge(env: &mut Env<'_>) {
 /// `-- Life Recoverable` of `calcs.defence`: the unreserved Life, capped at `Life ×
 /// LowLifePercentage / 100` when configured on Low Life, the cancellable reservation share
 /// with `DamageInsteadReservesLife`, and at least 1.
-// @spec CAP-08#6.2, CAP-08#6.5
 pub fn life_recoverable(env: &mut Env<'_>) {
     let unreserved = env.output.num("LifeUnreserved");
     let mut v = unreserved;
@@ -372,7 +360,6 @@ pub fn life_recoverable(env: &mut Env<'_>) {
 }
 
 /// The recovery block of `calcs.defence` after the pools and reservation.
-// @spec CAP-08#6.5, CAP-08#6.2
 pub fn recovery(env: &mut Env<'_>) {
     darkness(env);
     arcane_surge(env);
@@ -385,14 +372,12 @@ pub fn recovery(env: &mut Env<'_>) {
 
 /// Core recovery needed for `offence_defence` (`ArcaneSurge`, Life/ES recovery rates, and Life/ES
 /// regeneration). Returns `true` when Mana regeneration can redirect into Life or ES.
-// @spec CAP-08#6.5, CAP-09#6.2
 pub(crate) fn mana_regen_feeds_life_or_es(env: &Env<'_>) -> bool {
     env.flag(&["ManaRegenToLifeRegen", "ManaRegenToEnergyShieldRegen", "ManaRegenerationRecoversLife", "ManaRegenerationRecoversEnergyShield"])
 }
 
 /// Core recovery block for `offence_defence` sweeps: skips darkness, leech caps, ES recharge,
 /// and Mana/Rage/Ward regeneration unless Mana regeneration redirects into Life or ES.
-// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn recovery_offdef(env: &mut Env<'_>) {
     arcane_surge(env);
     recovery_offdef_after_arcane_surge(env);
@@ -400,7 +385,6 @@ pub(crate) fn recovery_offdef(env: &mut Env<'_>) {
 
 /// [`recovery_offdef`] after [`arcane_surge`] (so traced snapshot analysis can attach Arcane
 /// Surge's cast-speed/spell-damage reads directly to player offence).
-// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn recovery_offdef_after_arcane_surge(env: &mut Env<'_>) {
     let life_rate = if env.flag(&["CannotRecoverLifeOutsideLeech"]) { 1.0 } else { env.calc_mod(&["LifeRecoveryRate"]) };
     env.out("LifeRecoveryRateMod", life_rate);
@@ -417,7 +401,6 @@ pub(crate) fn recovery_offdef_after_arcane_surge(env: &mut Env<'_>) {
 
 /// Extra recovery outputs omitted by [`recovery_offdef`] (for separate tracing during snapshot
 /// backward-dataflow analysis).
-// @spec CAP-08#6.5, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn recovery_extra_after_offdef(env: &mut Env<'_>, ran_mana: bool) {
     darkness(env);
     if !ran_mana {
@@ -448,7 +431,6 @@ pub(crate) fn recovery_extra_after_offdef(env: &mut Env<'_>, ran_mana: bool) {
 mod tests {
     use super::*;
 
-    // @spec CAP-05#6.5
     #[test]
     fn flask_recovery_rate_matches_calc_flask_recovery() {
         let f = FlaskRecoveryIn { base: 1000.0, duration: 4.0, instant_perc: 25.0 };

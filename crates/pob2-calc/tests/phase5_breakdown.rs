@@ -41,48 +41,41 @@ const MOONLAIF_TOTAL_EHP: f64 = 30655.75203249933;
 /// Serialises the tests of this binary so the §10.8 timing runs on a quiet machine.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// moonlaif's Phase 5 oracle (parsed once).
-// @spec CAP-12#4
 fn moonlaif_oracle() -> &'static J {
     static M: OnceLock<J> = OnceLock::new();
     M.get_or_init(|| json("fixtures/snapshots/moonlaif.phase5.oracle.json"))
 }
 
 /// The Phase 5 adversarial oracle (parsed once).
-// @spec CAP-12#4
 fn adversarial5() -> &'static J {
     static A: OnceLock<J> = OnceLock::new();
     A.get_or_init(|| json("fixtures/adversarial/phase5_adversarial.oracle.json"))
 }
 
 /// `p5_06_breakdowns_multi_source`'s oracle record.
-// @spec CAP-12#4
 fn p5_06() -> &'static J {
     &adversarial5()["builds"]["p5_06_breakdowns_multi_source"]
 }
 
 /// The BuildDoc of an oracle `input` (PoB XML or GGG JSON).
-// @spec CAP-12#4, CAP-02#4
 fn load_doc(input: &J) -> BuildDoc {
     let rel = input["path"].as_str().expect("input path");
     import(&String::from_utf8(bytes(rel)).expect("utf8"), Some(pack()), &ImportOptions::default()).expect("build imports")
 }
 
 /// moonlaif's BuildDoc (imported once).
-// @spec CAP-12#4, CAP-02#4
 fn moonlaif_doc() -> &'static BuildDoc {
     static D: OnceLock<BuildDoc> = OnceLock::new();
     D.get_or_init(|| load_doc(&moonlaif_oracle()["input"]))
 }
 
 /// Build options of a variant: its config / custom mods / weapon set plus the boss preset.
-// @spec CAP-10#6.4, CAP-10#6.7
 fn build_options(variant: &J) -> BuildOptions {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(J::as_str) {
@@ -99,19 +92,16 @@ fn build_options(variant: &J) -> BuildOptions {
 }
 
 /// Phase 2 options with main socket group `group` and the variant's build options.
-// @spec CAP-10#6.4, CAP-08#5
 fn options(variant: &J, group: u32) -> Phase2Options {
     Phase2Options { build: build_options(variant), main_socket_group: Some(group), main_active_skill: None }
 }
 
 /// Breakdown of `stat` on `doc` with `opts`.
-// @spec CAP-08#4, CAP-08#6.7
 fn run(doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> BreakdownEval {
     breakdown(pack(), game(), parser(), tree_data(), catalog(), doc, opts, stat, actor)
 }
 
 /// rel `tol` (abs `tol` near zero).
-// @spec CAP-08#10.4, README#5.5
 fn close(got: f64, want: f64, tol: f64) -> bool {
     got == want || (got - want).abs() <= tol * f64::max(1.0, want.abs())
 }
@@ -125,7 +115,6 @@ struct Diff {
 
 impl Diff {
     /// One number at rel `tol`.
-    // @spec CAP-08#10.7
     fn num(&mut self, ctx: &str, what: &str, got: Option<f64>, want: Option<f64>, tol: f64) {
         self.compared += 1;
         match (got, want) {
@@ -135,7 +124,6 @@ impl Diff {
     }
 
     /// One condition.
-    // @spec CAP-08#10.7
     fn check(&mut self, ok: bool, msg: impl FnOnce() -> String) {
         self.compared += 1;
         if !ok {
@@ -145,7 +133,6 @@ impl Diff {
 }
 
 /// The breakdown request of an oracle entry: `IL` for an Infernal Legion ignite, else its stat.
-// @spec CAP-08#6.7, CAP-07#4.4
 fn entry_stat(entry: &J) -> &str {
     if entry["kind"].as_str().is_some_and(|k| k.starts_with("il_")) {
         "IL"
@@ -155,7 +142,6 @@ fn entry_stat(entry: &J) -> &str {
 }
 
 /// The rows of one bucket (`BASE` / `INC` / `MORE`) of a query node.
-// @spec CAP-08#6.7, CAP-03#5
 fn bucket_rows<'n>(node: &'n BreakdownNode, kind: &str) -> Vec<&'n BreakdownRow> {
     node.rows.as_deref().unwrap_or_default().iter().filter(|r| r.mod_type.as_deref() == Some(kind)).collect()
 }
@@ -163,7 +149,6 @@ fn bucket_rows<'n>(node: &'n BreakdownNode, kind: &str) -> Vec<&'n BreakdownRow>
 /// One oracle query against the breakdown child of the same label: the `BASE` / `INC` / `MORE`
 /// buckets equal the oracle sums, the rows sum / multiply to the buckets, and each bucket has
 /// the oracle's row count.
-// @spec CAP-08#6.7, CAP-08#10.7, CAP-11#15.7
 fn query_diff(d: &mut Diff, ctx: &str, root: &BreakdownNode, q: &J) {
     let label = q["label"].as_str().expect("query label");
     let ctx = format!("{ctx}/{label}");
@@ -195,13 +180,11 @@ fn query_diff(d: &mut Diff, ctx: &str, root: &BreakdownNode, q: &J) {
 }
 
 /// A row value as a comparison key (12 significant digits; `nil` for a valueless row).
-// @spec CAP-08#6.7
 fn lua(v: Option<f64>) -> String {
     v.map_or_else(|| "nil".to_string(), |v| format!("{:.12e}", v))
 }
 
 /// One oracle breakdown entry against the engine breakdown.
-// @spec CAP-08#6.7, CAP-08#10.7
 fn entry_diff(d: &mut Diff, ctx: &str, doc: &BuildDoc, variant: &J, entry: &J) -> BreakdownEval {
     let group = entry["mainSocketGroup"].as_u64().expect("entry mainSocketGroup") as u32;
     let stat = entry_stat(entry);
@@ -230,7 +213,6 @@ fn entry_diff(d: &mut Diff, ctx: &str, doc: &BuildDoc, variant: &J, entry: &J) -
 }
 
 /// Every breakdown entry of every variant of one oracle build; returns the entries compared.
-// @spec CAP-08#6.7, CAP-08#10.7
 fn build_breakdown_diff(d: &mut Diff, label: &str, b: &J, doc: &BuildDoc) -> Vec<String> {
     let mut seen = Vec::new();
     for vid in b["variant_order"].as_array().into_iter().flatten().filter_map(J::as_str) {
@@ -244,7 +226,6 @@ fn build_breakdown_diff(d: &mut Diff, label: &str, b: &J, doc: &BuildDoc) -> Vec
     seen
 }
 
-// @spec CAP-08#6.7, CAP-08#10.7, CAP-11#15.7
 #[test]
 fn oracle_breakdown_buckets_and_reconstruct_match_moonlaif_and_p5_06() {
     let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -265,7 +246,6 @@ fn oracle_breakdown_buckets_and_reconstruct_match_moonlaif_and_p5_06() {
 }
 
 /// Every source (node and row) of a breakdown tree.
-// @spec CAP-11#5.3, CAP-11#15.7
 fn sources(root: &BreakdownNode) -> Vec<BreakdownSource> {
     let mut out = Vec::new();
     root.walk(&mut |n| {
@@ -276,7 +256,6 @@ fn sources(root: &BreakdownNode) -> Vec<BreakdownSource> {
 }
 
 /// Why `s.ref` does not resolve against `doc` and the tree graph (`None` = it resolves).
-// @spec CAP-11#5.3, CAP-11#15.7
 fn ref_error(doc: &BuildDoc, s: &BreakdownSource) -> Option<String> {
     use BreakdownSourceKind as K;
     let slots: BTreeSet<String> = doc
@@ -301,14 +280,12 @@ fn ref_error(doc: &BuildDoc, s: &BreakdownSource) -> Option<String> {
 }
 
 /// Every node id of a tree in walk order.
-// @spec CAP-11#5.3
 fn node_ids(root: &BreakdownNode) -> Vec<String> {
     let mut ids = Vec::new();
     root.walk(&mut |n| ids.push(n.node_id.clone()));
     ids
 }
 
-// @spec CAP-11#15.7, CAP-11#5.3, CAP-08#6.7, CAP-08#6.8
 #[test]
 fn source_refs_resolve_and_node_ids_are_unique_and_deterministic() {
     let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -361,7 +338,6 @@ fn source_refs_resolve_and_node_ids_are_unique_and_deterministic() {
 }
 
 /// moonlaif with groups 4 and 8 flagged for Full DPS (the GGG import flags none).
-// @spec CAP-08#6.6, CAP-02#4
 fn moonlaif_full_dps_doc() -> BuildDoc {
     let mut doc = moonlaif_doc().clone();
     let active = doc.active_skill_set().map(|s| s.id).expect("active skill set");
@@ -372,7 +348,6 @@ fn moonlaif_full_dps_doc() -> BuildDoc {
     doc
 }
 
-// @spec CAP-08#6.7, CAP-08#10.3, CAP-08#10.4, CAP-07#4.4, CAP-08#8
 #[test]
 fn minion_il_full_dps_ehp_and_unknown_breakdowns() {
     let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -446,7 +421,6 @@ trait BaseNonZero {
 }
 
 impl BaseNonZero for BreakdownNode {
-    // @spec CAP-08#6.7
     fn base_value_nonzero(&self) -> bool {
         let b = self.buckets.as_ref().and_then(|b| b.base.clone());
         matches!(b, Some(Some(BucketValue::Value(v))) if v != 0.0) && !bucket_rows(self, "BASE").is_empty()
@@ -454,7 +428,6 @@ impl BaseNonZero for BreakdownNode {
 }
 
 /// Fastest of `n` runs of `f`, in seconds.
-// @spec CAP-08#10.8
 fn fastest(n: usize, mut f: impl FnMut()) -> f64 {
     (0..n)
         .map(|_| {
@@ -465,7 +438,6 @@ fn fastest(n: usize, mut f: impl FnMut()) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-// @spec CAP-08#6.7, CAP-08#10.8
 #[test]
 fn breakdown_off_builds_no_rows_and_adds_no_overhead() {
     let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

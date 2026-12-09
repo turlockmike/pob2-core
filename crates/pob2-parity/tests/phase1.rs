@@ -10,30 +10,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-// @spec CAP-12#11
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial: Option<PathBuf>) -> Options {
     Options { phase: 1, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
 }
 
-// @spec CAP-12#16.2
 fn read(rel: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo().join(rel)).unwrap()).unwrap()
 }
 
 /// The green run over the real fixtures (shared by the read-only tests).
-// @spec CAP-12#11
 fn green() -> &'static RunOutput {
     static G: OnceLock<RunOutput> = OnceLock::new();
     G.get_or_init(|| run(&opts(repo().join("fixtures/snapshots"), None)).unwrap())
 }
 
 /// A snapshots dir with the Phase 0 snapshot and a mutated copy of the moonlaif Phase 1 probe.
-// @spec CAP-12#16.2
 fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pob2-parity-p1-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -45,7 +40,6 @@ fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// A mutated copy of the adversarial oracle (input paths stay corpus-relative).
-// @spec CAP-12#16.2
 fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let p = std::env::temp_dir().join(format!("pob2-parity-adv-{tag}-{}.json", std::process::id()));
     let mut a = read("fixtures/adversarial/phase1_adversarial.oracle.json");
@@ -54,7 +48,6 @@ fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     p
 }
 
-// @spec CAP-12#16.2
 fn codes(out: &RunOutput) -> Vec<String> {
     match &out.report.verdict {
         pob2_sdk::ParityVerdict::Detail(d) => d.failing_codes.clone(),
@@ -63,7 +56,6 @@ fn codes(out: &RunOutput) -> Vec<String> {
 }
 
 /// The metric at `path` of the entry `(corpus id, variant, query id)`.
-// @spec CAP-12#12
 fn metric<'a>(out: &'a RunOutput, corpus: &str, variant: &str, query: &str, path: &str) -> &'a ParityMetric {
     out.report
         .entries
@@ -75,7 +67,6 @@ fn metric<'a>(out: &'a RunOutput, corpus: &str, variant: &str, query: &str, path
 }
 
 /// Failing metrics of a run as `corpus/variant path`.
-// @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
     out.report
         .entries
@@ -84,7 +75,6 @@ fn failures(out: &RunOutput) -> Vec<String> {
         .collect()
 }
 
-// @spec CAP-12#11, CAP-12#12, CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-12#16.5, CAP-08#10.1, CAP-04#10.3, CAP-05#10.1
 #[test]
 fn phase1_gate_is_green_complete_and_schema_valid() {
     let a = green();
@@ -156,7 +146,6 @@ fn phase1_gate_is_green_complete_and_schema_valid() {
     }
 }
 
-// @spec CAP-12#16.5, CAP-12#7.2, CAP-11#7.3
 #[test]
 fn phase1_reports_are_identical_outside_timing() {
     let a = green();
@@ -169,7 +158,6 @@ fn phase1_reports_are_identical_outside_timing() {
     assert_eq!(strip(&a.json), strip(&b.json));
 }
 
-// @spec CAP-12#16.2, CAP-12#7.1, CAP-12#12, CAP-08#10.1
 #[test]
 fn mutated_player_stat_turns_the_gate_red() {
     let dir = mutated_snapshots("life", |s| s["probe"]["player"]["Life"] = 1748.into());
@@ -185,7 +173,6 @@ fn mutated_player_stat_turns_the_gate_red() {
     assert_eq!(m.explain.as_ref().unwrap().stat, "player.Life");
 }
 
-// @spec CAP-12#16.2, CAP-12#7.1, README#5.5
 #[test]
 fn float_class_tolerates_1e10_and_fails_2e9() {
     let base = 1.484f64;
@@ -198,7 +185,6 @@ fn float_class_tolerates_1e10_and_fails_2e9() {
     assert_eq!(failures(&out), vec!["moonlaif/saved player.EffectiveMovementSpeedMod"]);
 }
 
-// @spec CAP-12#16.2, CAP-12#7.1, CAP-04#10.3, CAP-05#10.1
 #[test]
 fn tree_equipment_and_adversarial_faults_are_named() {
     let dir = mutated_snapshots("tree", |s| {
@@ -227,7 +213,6 @@ fn tree_equipment_and_adversarial_faults_are_named() {
     assert!(codes(&out).contains(&"parity.commit_mismatch".to_owned()), "{:?}", codes(&out));
 }
 
-// @spec CAP-12#11
 #[test]
 fn phase1_binary_exit_codes() {
     let exe = env!("CARGO_BIN_EXE_pob2-parity");

@@ -54,7 +54,6 @@ pub struct PathState {
 
 impl PathState {
     /// Empty state for a graph.
-    // @spec CAP-04#6.7
     pub fn new(g: &TreeGraph) -> PathState {
         PathState {
             alloc: vec![false; g.len()],
@@ -80,7 +79,6 @@ pub struct NodePath {
 }
 
 /// `CanPathThroughAllocMode`: mode 0 uses only mode-0 nodes; a weapon set also uses its own.
-// @spec CAP-04#6.2
 #[inline]
 pub fn can_path(mode: u8, other_mode: u8) -> bool {
     other_mode == 0 || (mode > 0 && other_mode == mode)
@@ -106,7 +104,6 @@ pub struct PathIndex {
 }
 
 impl Clone for PathIndex {
-    // @spec CAP-04#6.7
     fn clone(&self) -> Self {
         PathIndex {
             alloc: self.alloc.clone(),
@@ -146,13 +143,11 @@ struct LNode {
 
 impl LNode {
     /// Live and passable in weapon-set `mode` (`CanPathThroughAllocMode`).
-    // @spec CAP-04#6.1, CAP-04#6.2
     #[inline]
     fn pass(self, mode: u8) -> bool {
         self.flags & L_LIVE != 0 && can_path(mode, self.mode)
     }
 
-    // @spec CAP-04#6.1
     #[inline]
     fn has(self, flag: u8) -> bool {
         self.flags & flag != 0
@@ -172,7 +167,6 @@ struct Local {
 }
 
 impl Local {
-    // @spec CAP-04#6.7
     #[inline]
     fn neighbours(&self, l: u32) -> std::ops::Range<usize> {
         self.adj_off[l as usize] as usize..self.adj_off[l as usize + 1] as usize
@@ -181,7 +175,6 @@ impl Local {
 
 /// `PassiveSpec:FindStartFromNode`: depth-first search for a class/ascendancy start through
 /// allocated nodes passable in `mode`. Paths leaving an ascendancy for the main tree do not count.
-// @spec CAP-04#6.1, CAP-04#6.7
 fn find_start(lg: &mut Local, node: u32, no_ascend: bool, mode: u8) -> bool {
     lg.node[node as usize].flags |= L_VISITED;
     lg.list.push(node);
@@ -239,7 +232,6 @@ enum Verdict {
 
 impl Cut {
     /// Iterative DFS over the passable same-ascendancy local graph from the virtual root.
-    // @spec CAP-04#6.1, CAP-04#10.6
     fn new(lg: &Local, mode: u8) -> Cut {
         let ln = lg.global.len();
         let root = ln as u32;
@@ -323,7 +315,6 @@ impl Cut {
     /// subtree, or in a child subtree with a back edge above `x`); [`Verdict::Fails`] when `x`
     /// cuts `o`'s child subtree off from every start, so the search visits exactly that subtree
     /// (the caller checks it never steps outside this graph); otherwise [`Verdict::Unknown`].
-    // @spec CAP-04#6.1, CAP-04#10.6
     fn classify(&self, lg: &Local, x: u32, o: u32) -> Verdict {
         let (dx, d) = (self.disc[x as usize], self.disc[o as usize]);
         if dx == 0 || d == 0 {
@@ -343,7 +334,6 @@ impl Cut {
     }
 
     /// The DFS subtree of `c` as discovery times, with its `pre` weight.
-    // @spec CAP-04#6.1, CAP-04#10.6
     fn subtree(&self, c: u32) -> (std::ops::Range<usize>, u32) {
         let (a, b) = (self.disc[c as usize] as usize, self.last[c as usize] as usize + 1);
         (a..b, self.pre[b] - self.pre[a])
@@ -353,7 +343,6 @@ impl Cut {
 /// [`Cut::classify`] for `FindStartFromNode(o, mode)` with `x` visited, building the low-link
 /// tables of `mode` on first use. A start `x` is decided directly: `o` steps onto it unless that
 /// step leaves an ascendancy for the main tree.
-// @spec CAP-04#6.1, CAP-04#10.6
 fn classify<'c>(lg: &Local, cuts: &'c mut Vec<(u8, Cut)>, x: u32, o: u32, mode: u8) -> (Verdict, Option<&'c Cut>) {
     let (xn, on) = (lg.node[x as usize], lg.node[o as usize]);
     if xn.has(L_START) {
@@ -372,7 +361,6 @@ fn classify<'c>(lg: &Local, cuts: &'c mut Vec<(u8, Cut)>, x: u32, o: u32, mode: 
 }
 
 /// `true` when all `unlockConstraint` nodes are allocated.
-// @spec CAP-04#6.1
 #[inline]
 fn unlocked(g: &TreeGraph, alloc: &[bool], idx: u32) -> bool {
     !g.meta(idx).locked || g.unlock_nodes(idx).iter().all(|&c| alloc[c as usize])
@@ -382,13 +370,11 @@ fn unlocked(g: &TreeGraph, alloc: &[bool], idx: u32) -> bool {
 /// radius (own, or a From Nothing keystone's) holds the node, and allocated keystones named by an
 /// ascendancy `AllocateFromNodeRadius` record. Class starts, sockets and ascendancy nodes are never
 /// affected.
-// @spec CAP-04#6.4, CAP-04#6.5
 pub fn leap_providers(g: &TreeGraph, st: &PathState) -> BTreeMap<u32, Vec<u32>> {
     leap_providers_in(g, st, &st.alloc)
 }
 
 /// [`leap_providers`] against the allocation `alloc` (the pruned state of a rebuild round).
-// @spec CAP-04#6.4, CAP-04#6.5
 fn leap_providers_in(g: &TreeGraph, st: &PathState, alloc: &[bool]) -> BTreeMap<u32, Vec<u32>> {
     let mut out: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let eligible = |i: u32| {
@@ -432,21 +418,18 @@ fn leap_providers_in(g: &TreeGraph, st: &PathState, alloc: &[bool]) -> BTreeMap<
 impl PathIndex {
     /// Full rebuild: connectivity, pruning, dependency sets and `pathDist` (CAP-04 §10.6 budget).
     /// Pruning repeats until stable, which is the state PoB reaches after its next rebuild.
-    // @spec CAP-04#6.1, CAP-04#6.7, CAP-04#7
     pub fn build(g: &TreeGraph, st: &PathState) -> PathIndex {
         Self::build_with(g, st, true)
     }
 
     /// [`PathIndex::build`] without the articulation-point fast path and with the plain deque 0-1
     /// BFS: the line-for-line PoB port the fast rebuild is differential-tested against.
-    // @spec CAP-04#6.1, CAP-04#6.7, CAP-04#10.6
     #[doc(hidden)]
     pub fn build_reference(g: &TreeGraph, st: &PathState) -> PathIndex {
         Self::build_with(g, st, false)
     }
 
     /// Rebuild until no node is pruned (`fast` selects the §10.6 fast paths).
-    // @spec CAP-04#6.1, CAP-04#6.7
     fn build_with(g: &TreeGraph, st: &PathState, fast: bool) -> PathIndex {
         let mut idx = Self::build_once(g, st, &st.alloc, &st.mode, fast);
         let mut all_pruned = Vec::new();
@@ -461,7 +444,6 @@ impl PathIndex {
 
     /// One `BuildAllDependsAndPaths` pass over the allocation `alloc` / `mode` (the jewels,
     /// free nodes and alternate starts of `st`).
-    // @spec CAP-04#6.1, CAP-04#6.4, CAP-04#6.7
     fn build_once(g: &TreeGraph, st: &PathState, alloc: &[bool], mode: &[u8], fast: bool) -> PathIndex {
         let n = g.len();
         let mut mode: Vec<u8> = alloc.iter().zip(mode).map(|(&a, &m)| if a { m } else { 0 }).collect();
@@ -754,7 +736,6 @@ impl PathIndex {
     }
 
     /// Dependency set of an allocated node (itself included), sorted by hash order.
-    // @spec CAP-04#5, CAP-04#6.7
     pub fn depends(&self, idx: u32) -> &[u32] {
         match self.slot.get(idx as usize) {
             Some(&s) if s != NONE && self.alloc[idx as usize] => &self.deps[s as usize],
@@ -768,7 +749,6 @@ impl PathIndex {
     /// weapon-set allocation would start from the other set's branch, and extended by the
     /// promoted weapon-set branch when a normal allocation starts from one. Ties resolve to the
     /// lowest-hash predecessor at every step.
-    // @spec CAP-04#5, CAP-04#6.2, CAP-04#6.7, CAP-04#6.4
     pub fn path_to(&self, g: &TreeGraph, target: u32, mode: u8) -> Option<NodePath> {
         let ti = target as usize;
         if self.alloc[ti] {
@@ -801,7 +781,6 @@ impl PathIndex {
     }
 
     /// Edge `u → v` of the 0-1 BFS (`BuildNodePathsToRootNodes`).
-    // @spec CAP-04#6.7
     fn dist_edge(&self, g: &TreeGraph, u: u32, v: u32) -> bool {
         let (un, vn) = (g.node(u), g.node(v));
         let vi = v as usize;
@@ -814,7 +793,6 @@ impl PathIndex {
 
     /// `node.path` of the 0-1 BFS, walked back from `target` along `pathDist`: the unallocated
     /// nodes to allocate (target first) and the root reached.
-    // @spec CAP-04#6.7
     fn dist_path(&self, g: &TreeGraph, target: u32) -> Option<(Vec<u32>, Option<u32>)> {
         if self.dist[target as usize] >= UNREACHABLE {
             return None;
@@ -839,7 +817,6 @@ impl PathIndex {
 
     /// `GetAllocationPath(root, rootMode, allocatedOnly = true, skipRoot = root)`: the allocated
     /// weapon-set branch from a normal node to `root`, promoted to normal by a normal allocation.
-    // @spec CAP-04#6.2
     fn branch_to(&self, g: &TreeGraph, root: u32, root_mode: u8) -> Option<(Vec<u32>, Option<u32>)> {
         let n = g.len();
         let mut prev = vec![NONE; n];
@@ -880,7 +857,6 @@ impl PathIndex {
 
     /// `GetAllocationPath(target, mode)`: unweighted BFS from every allocated node passable in
     /// `mode`, allocated nodes of the other set blocking.
-    // @spec CAP-04#6.2, CAP-04#6.7
     pub fn allocation_path(&self, g: &TreeGraph, target: u32, mode: u8) -> Option<NodePath> {
         let ti = target as usize;
         let m = (mode as usize).min(2);
@@ -910,14 +886,12 @@ impl PathIndex {
     }
 
     /// Edge `u → v` of the per-mode BFS (`u_is_root`: `u` has no predecessor).
-    // @spec CAP-04#6.7
     fn mode_edge(&self, g: &TreeGraph, u: u32, v: u32, u_is_root: bool) -> bool {
         let (un, vn) = (g.node(u), g.node(v));
         unlocked(g, &self.alloc, u) && unlocked(g, &self.alloc, v) && !vn.ntype.is_start() && (un.asc == vn.asc || (u_is_root && vn.asc == 0))
     }
 
     /// BFS of `GetAllocationPath` for one mode (unweighted; allocated nodes of other sets block).
-    // @spec CAP-04#6.2, CAP-04#6.7
     fn mode_bfs(&self, g: &TreeGraph, mode: u8) -> Vec<u16> {
         let n = g.len();
         let mut dist = vec![u16::MAX; n];
@@ -952,7 +926,6 @@ impl PathIndex {
 }
 
 /// `NodesInIntuitiveLeapLikeRadius(n)`: allocated nodes held by a leap jewel socketed in `n`.
-// @spec CAP-04#6.4
 fn nodes_in_leap_radius(g: &TreeGraph, st: &PathState, alloc: &[bool], n: u32) -> Vec<u32> {
     let mut out = Vec::new();
     for j in st.leap_jewels.iter().filter(|j| j.socket == n) {
@@ -969,7 +942,6 @@ fn nodes_in_leap_radius(g: &TreeGraph, st: &PathState, alloc: &[bool], n: u32) -
 /// The leap follow-up of `BuildAllDependsAndPaths` as PoB writes it (linear `contains` scans):
 /// a leap-affected node joins `deps[x]` only when `x` also carries all of its providers, and nodes
 /// held by a leap source join the source's set. Reference for [`leap_follow_up`].
-// @spec CAP-04#6.4, CAP-04#6.7
 fn leap_follow_up_reference(
     leap: &BTreeMap<u32, Vec<u32>>,
     potential: &BTreeMap<u32, Vec<u32>>,
@@ -1017,13 +989,11 @@ struct DepBits {
 }
 
 impl DepBits {
-    // @spec CAP-04#10.6
     fn new(n: usize, slots: usize) -> DepBits {
         DepBits { words: n.div_ceil(64), sets: vec![None; slots] }
     }
 
     /// `deps[s]` contains `q`.
-    // @spec CAP-04#6.4, CAP-04#10.6
     fn contains(&mut self, deps: &[Vec<u32>], s: usize, q: u32) -> bool {
         let words = self.words;
         let set = self.sets[s].get_or_insert_with(|| {
@@ -1037,7 +1007,6 @@ impl DepBits {
     }
 
     /// `deps[s].push(p)`, keeping a built bitset current.
-    // @spec CAP-04#6.4, CAP-04#10.6
     fn push(&mut self, deps: &mut [Vec<u32>], s: usize, p: u32) {
         deps[s].push(p);
         if let Some(set) = &mut self.sets[s] {
@@ -1049,7 +1018,6 @@ impl DepBits {
 /// [`leap_follow_up_reference`] with bitset membership. Pushing an existing member again leaves
 /// every later membership test unchanged and is removed by the final dedup, so the `seen` lists
 /// of the reference are not needed.
-// @spec CAP-04#6.4, CAP-04#6.7, CAP-04#10.6
 fn leap_follow_up(
     n: usize,
     leap: &BTreeMap<u32, Vec<u32>>,
@@ -1092,7 +1060,6 @@ fn leap_follow_up(
 /// Sort and dedup every dependency set (CAP-04 §10.6): members that are local nodes are collected
 /// in a bitset over local ids (local order is hash order) and merged with the sorted non-local
 /// members (`unlockConstraint` targets), which equals `sort_unstable` + `dedup`.
-// @spec CAP-04#6.7, CAP-04#10.6
 fn sort_deps(deps: &mut [Vec<u32>], lid: &[u32], global: &[u32]) {
     let mut bits = vec![0u64; global.len().div_ceil(64)];
     let mut extra: Vec<u32> = Vec::new();
@@ -1157,7 +1124,6 @@ thread_local! {
 /// (allocated targets); weight-1 steps go to the next level. Entries whose distance improved
 /// after they were queued are skipped. Every shortest distance is unique, so the table equals
 /// the deque BFS of [`zero_one_bfs`] (differential-tested through `build_reference`).
-// @spec CAP-04#6.7, CAP-04#10.6
 fn level_dist(g: &TreeGraph, alloc: &[bool], mode: &[u8], dist: &mut [u16], seeds: impl Iterator<Item = u32>, alt_start: &[u32]) {
     DIST_SCRATCH.with(|cell| {
         let sc = &mut *cell.borrow_mut();
@@ -1207,7 +1173,6 @@ fn level_dist(g: &TreeGraph, alloc: &[bool], mode: &[u8], dist: &mut [u16], seed
 /// Relax every link `u → v` (`v` in `links`) at level `d` without data-dependent branches: an
 /// allocated target joins the current level (`cur[*clen]`), an unallocated one the next level
 /// (`next[*nlen]`); both slots are written every time and only the matching length advances.
-// @spec CAP-04#6.7, CAP-04#10.6
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn relax(word: &mut [u16], links: &[u16], d: u16, umode: u16, cur: &mut [u16], clen: &mut usize, next: &mut [u16], nlen: &mut usize) {
@@ -1231,7 +1196,6 @@ fn relax(word: &mut [u16], links: &[u16], d: u16, umode: u16, cur: &mut [u16], c
 /// Level loop of [`level_dist`]; `cur[..len]` holds the distance-0 sources. Levels are expanded
 /// in order with the weight-0 closure inside each level, so a node's distance improves at most
 /// once per pass and every level list fits the buffers.
-// @spec CAP-04#6.7, CAP-04#10.6
 fn level_bfs(g: &TreeGraph, word: &mut [u16], cur: &mut Vec<u16>, next: &mut Vec<u16>, len: usize) {
     let mut clen = len;
     let mut d: u16 = 0;
@@ -1259,7 +1223,6 @@ fn level_bfs(g: &TreeGraph, word: &mut [u16], cur: &mut Vec<u16>, next: &mut Vec
 }
 
 /// `BuildNodePathsToRootNodes` relaxation loop (deque: weight-0 pushes to the front).
-// @spec CAP-04#6.7
 fn zero_one_bfs(g: &TreeGraph, alloc: &[bool], mode: &[u8], dist: &mut [u16], dq: &mut VecDeque<u32>) {
     while let Some(u) = dq.pop_front() {
         if !unlocked(g, alloc, u) {

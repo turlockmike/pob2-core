@@ -31,7 +31,6 @@ const TOP_KEYS: [&str; 5] = ["name", "author", "ascendancy", "passives", "skills
 
 /// `true` when `root` is a `.build` document: `passives` is an array and none of the GGG
 /// character JSON keys (`character`, `class`, `equipment`) are present.
-// @spec CAP-02#5, CAP-02#6.3
 pub fn is_ggg_build(root: &Value) -> bool {
     let Some(obj) = root.as_object() else { return false };
     obj.get("passives").is_some_and(Value::is_array) && !obj.contains_key("character") && !obj.contains_key("class") && !obj.contains_key("equipment")
@@ -39,7 +38,6 @@ pub fn is_ggg_build(root: &Value) -> bool {
 
 /// Gem id with the `Metadata/Items/Gems/` prefix folded to `Metadata/Items/Gem/`, so both
 /// spellings GGG writes compare equal.
-// @spec CAP-02#6.3
 pub fn normalize_gem_id(id: &str) -> String {
     match id.trim().strip_prefix("Metadata/Items/Gems/") {
         Some(rest) => format!("Metadata/Items/Gem/{rest}"),
@@ -48,7 +46,6 @@ pub fn normalize_gem_id(id: &str) -> String {
 }
 
 /// Pack gems keyed by normalized `gameId`, then by normalized metadata id (first wins, pack order).
-// @spec CAP-02#6.3
 fn gem_index(pack: &Pack) -> HashMap<String, usize> {
     let gems = &pack.skills().gems;
     let mut idx = HashMap::with_capacity(gems.len() * 2);
@@ -62,7 +59,6 @@ fn gem_index(pack: &Pack) -> HashMap<String, usize> {
 }
 
 /// Tree node `stringId` → hash for one tree version (empty when the version is not in the pack).
-// @spec CAP-02#6.3
 pub fn string_id_index<'p>(pack: &'p Pack, version: &str) -> HashMap<&'p str, u32> {
     pack.tree(version)
         .map(|t| t.nodes.iter().filter_map(|n| pack.opt_str(n.string_id).map(|s| (s, n.hash))).collect())
@@ -70,14 +66,12 @@ pub fn string_id_index<'p>(pack: &'p Pack, version: &str) -> HashMap<&'p str, u3
 }
 
 /// Resolve one tree `stringId` to its node hash.
-// @spec CAP-02#6.3
 pub fn node_hash_for_string_id(pack: &Pack, version: &str, string_id: &str) -> Option<u32> {
     pack.tree(version)?.nodes.iter().find(|n| pack.opt_str(n.string_id) == Some(string_id)).map(|n| n.hash)
 }
 
 /// Import a `.build` document. Errors only when the text is not JSON or not a `.build` object
 /// (`import.json_malformed`, `import.unknown_format`); everything else becomes diagnostics.
-// @spec CAP-02#6.3, CAP-02#9
 pub fn import(text: &str, pack: &Pack) -> Result<BuildDoc, ImportError> {
     let root: Value = serde_json::from_str(text).map_err(|e| {
         ImportError::new("import.json_malformed", "json", format!("invalid JSON: {e}")).at(format!("line {} column {}", e.line(), e.column()))
@@ -234,7 +228,6 @@ pub fn import(text: &str, pack: &Pack) -> Result<BuildDoc, ImportError> {
 }
 
 /// JSON type name for diagnostics.
-// @spec CAP-02#6.3, CAP-02#9
 fn kind(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
@@ -247,7 +240,6 @@ fn kind(v: &Value) -> &'static str {
 }
 
 /// Optional string field; a non-string value is reported and ignored.
-// @spec CAP-02#6.3, CAP-02#9
 fn str_field(v: &Value, key: &str, loc: &str, d: &mut Vec<Diagnostic>) -> Option<String> {
     match v.get(key)? {
         Value::String(s) => Some(s.clone()),
@@ -260,7 +252,6 @@ fn str_field(v: &Value, key: &str, loc: &str, d: &mut Vec<Diagnostic>) -> Option
 }
 
 /// `weapon_set`: absent/null ⇒ 0 (both sets); 1 or 2 ⇒ that set; anything else ⇒ 0 + diagnostic.
-// @spec CAP-02#6.3
 fn weapon_set(p: &Value, loc: &str, d: &mut Vec<Diagnostic>) -> WeaponSet {
     match p.get("weapon_set") {
         None | Some(Value::Null) => 0,
@@ -280,7 +271,6 @@ fn weapon_set(p: &Value, loc: &str, d: &mut Vec<Diagnostic>) -> WeaponSet {
 }
 
 /// `ascendancy` (`Mercenary3` internal id, an ascendancy name, or a bare class name) → character.
-// @spec CAP-02#6.3
 fn character(doc: &mut BuildDoc, pack: &Pack, version: &str, asc: Option<String>, d: &mut Vec<Diagnostic>) {
     let raw = asc.unwrap_or_default();
     let c = &mut doc.character;
@@ -334,7 +324,6 @@ fn character(doc: &mut BuildDoc, pack: &Pack, version: &str, asc: Option<String>
 /// One `.build` gem entry (`{"id": "Metadata/Items/Gem/..."}`) → GemInstance. `in_support_list`
 /// is only the fallback support flag for unresolved gems; resolved gems take the pack's flag
 /// (a skill gem listed under `support_skills`, e.g. Tornado under Cast on Dodge, stays active).
-// @spec CAP-02#6.3
 fn gem(pack: &Pack, idx: &HashMap<String, usize>, v: &Value, in_support_list: bool, loc: &str, d: &mut Vec<Diagnostic>) -> GemInstance {
     let raw = v.get("id").and_then(Value::as_str).map(str::trim).unwrap_or("").to_owned();
     if let Some(o) = v.as_object() {
@@ -373,7 +362,6 @@ fn gem(pack: &Pack, idx: &HashMap<String, usize>, v: &Value, in_support_list: bo
 }
 
 /// Socket group around `.build` gems (the skill first, then its supports in file order).
-// @spec CAP-02#6.3
 fn group(gems: Vec<GemInstance>) -> SocketGroup {
     SocketGroup {
         label: String::new(),
@@ -425,7 +413,6 @@ struct OutGem {
 }
 
 /// Export `doc` as `.build` JSON (see [`export_with_diagnostics`]).
-// @spec CAP-02#7
 pub fn export(doc: &BuildDoc, pack: &Pack) -> String {
     export_with_diagnostics(doc, pack).0
 }
@@ -435,7 +422,6 @@ pub fn export(doc: &BuildDoc, pack: &Pack) -> String {
 /// unresolved `.build` passives from `passthrough` appended; `weapon_set` is written only for
 /// weapon-set nodes. Class-start roots, nodes without a `stringId`,
 /// item-granted socket groups and gems without an id are left out with a diagnostic.
-// @spec CAP-02#7
 pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diagnostic>) {
     let mut d = Vec::new();
     let version = doc.tree_version.as_str();
@@ -508,7 +494,6 @@ pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diag
 }
 
 /// Gem `gameId` (the id GGG writes), from the resolved pack gem, else the gem id as imported.
-// @spec CAP-02#7
 fn gem_id_for_export(pack: &Pack, gem: &GemInstance) -> Option<String> {
     if let Some(g) = gem.resolved_gem.as_deref().and_then(|id| pack.gem(id)) {
         return Some(pack.str(g.game_id).to_owned());
@@ -522,7 +507,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    // @spec CAP-02#6.3
     fn gem_ids_normalize_both_prefixes() {
         assert_eq!(normalize_gem_id("Metadata/Items/Gems/SupportGemPierce"), "Metadata/Items/Gem/SupportGemPierce");
         assert_eq!(normalize_gem_id(" Metadata/Items/Gem/SupportGemPierce "), "Metadata/Items/Gem/SupportGemPierce");
@@ -530,7 +514,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#5, CAP-02#6.3
     fn build_detection_is_distinct_from_character_json() {
         assert!(is_ggg_build(&json!({"ascendancy": "Mercenary3", "passives": [], "skills": []})));
         assert!(is_ggg_build(&json!({"passives": [{"id": "x"}]})));
@@ -542,7 +525,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#6.3, CAP-02#9
     fn weapon_set_values() {
         let mut d = Vec::new();
         assert_eq!(weapon_set(&json!({"id": "a"}), "p", &mut d), 0);
@@ -558,7 +540,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#6.3, CAP-02#9
     fn field_kinds_and_strings() {
         let mut d = Vec::new();
         assert_eq!(str_field(&json!({"name": "x"}), "name", "name", &mut d).as_deref(), Some("x"));

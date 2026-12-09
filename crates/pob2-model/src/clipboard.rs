@@ -48,7 +48,6 @@ const USAGE_PREFIXES: [&str; 9] = [
 
 /// `true` when `raw` looks like in-game clipboard text: a `--------` separator line and a first
 /// line of `Item Class:` or `Rarity:`. PoB item text never contains the separator.
-// @spec CAP-02#6.2
 pub fn is_clipboard(raw: &str) -> bool {
     let mut lines = raw.lines().map(str::trim).filter(|l| !l.is_empty());
     let first_ok = lines.next().is_some_and(|l| l.starts_with("Item Class:") || l.starts_with("Rarity:"));
@@ -56,7 +55,6 @@ pub fn is_clipboard(raw: &str) -> bool {
 }
 
 /// Strip `(augmented)` / `(unmet)` suffixes from a property value.
-// @spec CAP-02#6.2
 fn clean_value(v: &str) -> String {
     let mut v = v.trim();
     loop {
@@ -71,7 +69,6 @@ fn clean_value(v: &str) -> String {
 }
 
 /// Split trailing ` (tag)` markers off a mod line: (implicit?, PoB prefixes, text).
-// @spec CAP-02#6.2
 fn split_tags(line: &str) -> (bool, Vec<&'static str>, &str) {
     let mut text = line.trim_end();
     let mut implicit = false;
@@ -93,7 +90,6 @@ fn split_tags(line: &str) -> (bool, Vec<&'static str>, &str) {
 }
 
 /// Remove `Ctrl+Alt+C` roll ranges: `+124(100-129)` → `+124`, `1.5(1.2-1.8)%` → `1.5%`.
-// @spec CAP-02#6.2
 fn strip_ranges(line: &str) -> String {
     let b = line.as_bytes();
     let mut out = String::with_capacity(line.len());
@@ -135,7 +131,6 @@ enum Zone {
 /// Convert clipboard item text to PoB item text (`Rarity:` / name lines / headers /
 /// `Implicits: N` / `{tag}`-prefixed mods / trailing flags). Never panics; text that is not
 /// clipboard text is returned normalised and otherwise unchanged.
-// @spec CAP-02#6.2
 pub fn to_pob(raw: &str) -> String {
     if !is_clipboard(raw) {
         return crate::itemtext::normalise(raw);
@@ -292,7 +287,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec CAP-02#6.2
     fn detection() {
         assert!(is_clipboard("Item Class: Rings\nRarity: Rare\nX\nRuby Ring\n--------\nItem Level: 1"));
         assert!(is_clipboard("\r\n  Rarity: Magic\r\nX\r\n--------\r\n"));
@@ -302,7 +296,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#6.2
     fn tags_values_and_ranges() {
         assert_eq!(split_tags("+18% to Cold Resistance (rune)"), (false, vec!["rune"], "+18% to Cold Resistance"));
         assert_eq!(split_tags("+5 to Strength (implicit)"), (true, vec![], "+5 to Strength"));
@@ -319,7 +312,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#6.2, CAP-02#11.6
     fn malformed_clipboard_never_panics() {
         for raw in [
             "Rarity: Rare\n--------",

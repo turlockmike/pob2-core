@@ -89,7 +89,6 @@ pub struct MinionBuff {
 impl MinionBuff {
     /// The minion-side effect-on-self stat names (`BuffEffectOnSelf`, plus `AuraEffectOnSelf`
     /// for auras).
-    // @spec CAP-07#6.3
     pub fn on_self_names(&self) -> &'static [&'static str] {
         if self.kind == "Aura" {
             &["BuffEffectOnSelf", "AuraEffectOnSelf"]
@@ -115,7 +114,6 @@ pub struct ExposureSkill {
 pub const EXPOSURE_ELEMENTS: [&str; 3] = ["Fire", "Cold", "Lightning"];
 
 /// Exposure facts of a skill set (after the GlobalEffect split).
-// @spec CAP-08#6.1, CAP-06#4.3
 pub fn exposure_facts(env: &Env<'_>, set: &SkillSet<'_>) -> (Vec<ExposureSkill>, f64) {
     let mut out = Vec::new();
     let mut cap: f64 = 0.0;
@@ -142,7 +140,6 @@ pub fn exposure_facts(env: &Env<'_>, set: &SkillSet<'_>) -> (Vec<ExposureSkill>,
 }
 
 /// The GlobalEffect tag of a mod, if any.
-// @spec CAP-06#4.3
 fn global_tag(m: &Mod) -> Option<&pob2_mods::Tag> {
     m.tags.iter().find(|t| t.kind == Some(TagKind::GlobalEffect))
 }
@@ -150,7 +147,6 @@ fn global_tag(m: &Mod) -> Option<&pob2_mods::Tag> {
 /// Separate global effect modifiers from a skill ModDB (end of `buildActiveSkillModList`):
 /// every `GlobalEffect` mod leaves the skill DB; mods whose `modCond` fails are dropped, the
 /// rest are grouped by `(effectType, effectName)` with equal-param BASE / INC values summed.
-// @spec CAP-06#4.3, CAP-06#6.5, CAP-08#6.1
 pub fn split_global_effects<'a>(skill: &mut ActiveSkill<'a>) -> Vec<SkillBuff> {
     // A minion skill's layer is parentless (built over the minion's still-empty ModDB).
     let mut db = match skill.skill_mod_db.parent() {
@@ -224,7 +220,6 @@ pub fn split_global_effects<'a>(skill: &mut ActiveSkill<'a>) -> Vec<SkillBuff> {
 }
 
 /// `ScaleAddList(mods, scale, roundToNearest)` into a fresh list.
-// @spec CAP-03#5
 fn scaled(mods: &[Mod], scale: f64, round_to_nearest: bool) -> Vec<Mod> {
     let mut db = ModDB::new();
     db.scaled_insert_with(mods, scale, round_to_nearest, None);
@@ -247,7 +242,6 @@ struct Curse {
 }
 
 /// `determineCursePriority(curseName, activeSkill)`.
-// @spec CAP-08#6.1
 fn curse_priority(env: &Env<'_>, cat: &SkillCatalog, name: &str, s: &ActiveSkill<'_>) -> f64 {
     let p = |k: &str| env.game.combat.curse_priority.get(k).copied().unwrap_or(0.0);
     let socket = if s.gem.is_some_and(|g| g.name == name) { s.gem_index.clamp(1, 8) as f64 } else { 1.0 };
@@ -269,7 +263,6 @@ fn curse_priority(env: &Env<'_>, cat: &SkillCatalog, name: &str, s: &ActiveSkill
 
 /// `skill.curse_dropped` (info) for every limited curse / mark whose name holds no slot after
 /// the priority fill (`EnemyCurseLimit` hexes, `EnemyMarkLimit` marks).
-// @spec CAP-06#6.8, CAP-06#8
 fn dropped_curses(curses: &[Curse], slots: &[Curse], curse_limit: f64, mark_limit: f64) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = Vec::new();
     for c in curses.iter().filter(|c| !c.ignore_limit) {
@@ -290,7 +283,6 @@ struct SkillQ<'s, 'e> {
 
 impl SkillQ<'_, '_> {
     /// `skillModList:Sum(kind, skillCfg, names…)`.
-    // @spec CAP-03#5
     fn sum(&self, kind: ModKind, names: &[&str]) -> f64 {
         self.s.cfg.with(|q| {
             let mut q = *q;
@@ -300,7 +292,6 @@ impl SkillQ<'_, '_> {
     }
 
     /// `skillModList:More(skillCfg, names…)`.
-    // @spec CAP-03#5
     fn more(&self, names: &[&str]) -> f64 {
         self.s.cfg.with(|q| {
             let mut q = *q;
@@ -310,13 +301,11 @@ impl SkillQ<'_, '_> {
     }
 
     /// `calcLib.mod(skillModList, skillCfg, names…)`.
-    // @spec CAP-03#5
     fn calc_mod(&self, names: &[&str]) -> f64 {
         (1.0 + self.sum(ModKind::Inc, names) / 100.0) * self.more(names)
     }
 
     /// `skillModList:GetCondition(var, skillCfg)`.
-    // @spec CAP-03#5
     fn cond(&self, var: &str) -> bool {
         self.s.cfg.with(|q| {
             let mut q = *q;
@@ -326,20 +315,17 @@ impl SkillQ<'_, '_> {
     }
 
     /// `skillModList:Flag(nil, name)`.
-    // @spec CAP-03#5
     fn flag_nil(&self, name: &str) -> bool {
         self.s.skill_mod_db.flag(&QueryConfig { actors: Off::actors(self.env), ..QueryConfig::new() }, &[name])
     }
 
     /// `skillData[key]` truth.
-    // @spec CAP-06#6.5
     fn data(&self, key: &str) -> bool {
         self.s.skill_data.get(key).is_some_and(|v| *v != 0.0)
     }
 }
 
 /// `ExtraAuraEffect` / `ExtraAuraDebuffEffect` list payloads of the player, merged by params.
-// @spec CAP-08#6.1
 fn extra_aura_mods(env: &Env<'_>, s: &ActiveSkill<'_>, name: &str) -> Vec<Mod> {
     let mut out: Vec<Mod> = Vec::new();
     let vals = s.cfg.with(|q| {
@@ -364,7 +350,6 @@ fn extra_aura_mods(env: &Env<'_>, s: &ActiveSkill<'_>, name: &str) -> Vec<Mod> {
 }
 
 /// `mergeBuff(src, buffs, name)` into an insertion-ordered player buff table; `notBuff` sticks.
-// @spec CAP-08#6.1
 fn merge_player_buff(table: &mut BTreeMap<String, (usize, Vec<Mod>, bool)>, order: &mut usize, name: &str, src: Vec<Mod>, not_buff: bool) {
     *order += 1;
     let e = table.entry(name.to_string()).or_insert((*order, Vec::new(), false));
@@ -386,7 +371,6 @@ pub struct MinionSkillBuffs<'a> {
 /// enemy is Hexproof (marks ignore Hexproof). The effect scales by the minion skill's
 /// `CurseEffect`, the enemy's `CurseEffectOnSelf` and the skill's `Magnitude`; the curse holds
 /// no mark flag and never ignores the curse limit.
-// @spec CAP-08#6.1, CAP-07#6.5
 fn minion_curses(env: &Env<'_>, cat: &SkillCatalog, minion: &MinionSkillBuffs<'_>, enemy_q: &QueryConfig<'_>) -> Vec<Curse> {
     let mut out = Vec::new();
     for (s, buffs) in minion.skills.iter().zip(&minion.buffs) {
@@ -408,7 +392,6 @@ fn minion_curses(env: &Env<'_>, cat: &SkillCatalog, minion: &MinionSkillBuffs<'_
 /// AuraDebuff and Curse (limit + priority slots) on the enemy. `buffs[i]` belongs to
 /// `set.skills[i]`; `minions` are the minion skills of every summoning skill in skill order,
 /// whose curses fill the slots after the player's (`{curses, minionCurses}`).
-// @spec CAP-08#6.1, CAP-06#4.3, CAP-07#6.5
 pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, buffs: &[Vec<SkillBuff>], minions: &[MinionSkillBuffs<'_>]) -> SkillEffects {
     let mut fx = SkillEffects::default();
     let mut player_buffs: BTreeMap<String, (usize, Vec<Mod>, bool)> = BTreeMap::new();
@@ -655,7 +638,6 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
 /// per element the strongest `<Element>Exposure` (each source scaled by global plus that
 /// source skill's exposure effect, floored, times the enemy's `ExposureEffectOnSelf`) becomes a
 /// negative enemy resistance.
-// @spec CAP-08#6.1, CAP-08#6.3
 pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_cap: f64) {
     if frost_bomb_cap > 0.0 {
         env.new_mod(Mod::num("Multiplier:FrostBombExposureCap", ModKind::Base, frost_bomb_cap), "Frost Bomb");
@@ -723,7 +705,6 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
 }
 
 /// Non-wither body of [`apply_effects`]: player/enemy conditions, mods, multipliers, diagnostics.
-// @spec CAP-08#6.1, CAP-09#6.2
 pub(crate) fn apply_effects_non_wither(env: &mut Env<'_>, fx: &SkillEffects) {
     for c in &fx.player_conditions {
         env.player.set_condition(c, true);
@@ -744,7 +725,6 @@ pub(crate) fn apply_effects_non_wither(env: &mut Env<'_>, fx: &SkillEffects) {
 /// Deferred wither-stack half of [`apply_effects`] (`Condition:CanWither` / `WitherEffect` ->
 /// `WitherEffectStack`), separated so Fast Paths B & C can re-run it live in ~1 µs without
 /// invalidating the rest of `perform`.
-// @spec CAP-08#6.1, CAP-09#6.2
 pub(crate) fn apply_effects_wither(env: &mut Env<'_>, fx: &SkillEffects) {
     if fx.has_player_skill || fx.has_minion_skill {
         let need_player_can = (fx.has_player_skill && !fx.own_wither_player) || (fx.has_minion_skill && !fx.own_wither_minion);
@@ -761,7 +741,6 @@ pub(crate) fn apply_effects_wither(env: &mut Env<'_>, fx: &SkillEffects) {
 
 /// Apply skill effects to the env (`Apply buff/debuff modifiers` of `calcs.perform`): player
 /// and enemy mods, conditions and the `BuffOnSelf` / `CurseOnEnemy` multipliers.
-// @spec CAP-08#6.1
 pub fn apply_effects(env: &mut Env<'_>, fx: &SkillEffects) {
     for c in &fx.player_conditions {
         env.player.set_condition(c, true);
@@ -784,7 +763,6 @@ pub fn apply_effects(env: &mut Env<'_>, fx: &SkillEffects) {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#5, CAP-08#6.1
     #[test]
     fn scaled_lists_scale_numbers_and_round_on_request() {
         let m = Mod::num("Damage", ModKind::Inc, 15.0);

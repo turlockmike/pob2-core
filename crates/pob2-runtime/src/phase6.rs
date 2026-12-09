@@ -61,20 +61,17 @@ struct BaseQuery {
 }
 
 impl BaseQuery {
-    // @spec CAP-09#5, CAP-10#6.7
     fn parse(other: &BTreeMap<String, Value>) -> Result<BaseQuery, ErrorObject> {
         let v = Value::Object(other.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
         serde_json::from_value(v).map_err(|e| ErrorObject::bad_args(format!("invalid params: {e}")))
     }
 
-    // @spec CAP-11#6.4, CAP-10#6.7
     fn summary_params(&self) -> SummaryParams {
         SummaryParams { main: self.main.clone(), preset: self.preset.clone(), config: self.config.clone(), weapon_set: self.weapon_set, rules_version: self.rules_version.clone(), fulldps: self.fulldps_groups.clone(), ..Default::default() }
     }
 }
 
 /// CAP-09 overlay / selector failures as RPC errors (`data.diagnostic` carries the code).
-// @spec CAP-09#11, CAP-11#9
 fn overlay_error(d: Diagnostic) -> ErrorObject {
     let code = match d.code.as_str() {
         "sweep.unknown_node" | "overlay.unknown_item" => ErrorCode::NotFound,
@@ -83,7 +80,6 @@ fn overlay_error(d: Diagnostic) -> ErrorObject {
     ErrorObject::new(code, d.message.clone()).with_data(json!({ "diagnostic": d }))
 }
 
-// @spec CAP-09#5
 fn sdk_scorecard(s: &pob2_calc::Scorecard) -> Scorecard {
     Scorecard {
         dimensions: s
@@ -99,13 +95,11 @@ fn sdk_scorecard(s: &pob2_calc::Scorecard) -> Scorecard {
     }
 }
 
-// @spec CAP-09#5
 fn sdk_red_flag(f: &pob2_calc::RedFlag) -> RedFlag {
     RedFlag { code: f.code.clone(), severity: f.severity, message: f.message.clone(), subject: f.subject.clone(), stat: f.stat.clone(), value: f.value, limit: f.limit }
 }
 
 /// The wire node ids of node indices of `eff`.
-// @spec CAP-04#5
 fn hashes(eff: &pob2_tree::EffectiveTree, idx: &[u32]) -> Vec<u32> {
     idx.iter().map(|&i| eff.ctx.graph.hash(i)).collect()
 }
@@ -118,14 +112,12 @@ struct Evaluated {
 
 impl Engine {
     /// Number of [`BaseSnapshot`]s this engine has built (cache misses).
-    // @spec CAP-09#6.2
     pub fn snapshot_builds(&self) -> u64 {
         self.snap_builds.load(Ordering::SeqCst)
     }
 
     /// The cached (or freshly built) base snapshot of `b` under `q`; `fulldps = false` builds it
     /// without Full DPS.
-    // @spec CAP-09#5, CAP-09#6.2, CAP-11#7.3, CAP-10#6.7
     fn base_snapshot(&self, b: &BuildRef, q: &BaseQuery, fulldps: bool) -> Result<Arc<BaseSnapshot>, ErrorObject> {
         if let Some(ws) = q.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("weapon_set must be 1 or 2, got {ws}")));
@@ -163,7 +155,6 @@ impl Engine {
     }
 
     /// Evaluate the overlay `edits` on `b` (cancellable before and after the evaluation).
-    // @spec CAP-09#4, CAP-09#5, CAP-11#7.2, CAP-11#9
     #[allow(clippy::too_many_arguments)]
     fn evaluate_overlay(&self, b: &BuildRef, q: &BaseQuery, edits: &[Edit], stats: Option<&Vec<String>>, fulldps: bool, token: &CancelToken, method: &str) -> Result<Evaluated, ErrorObject> {
         let snap = self.base_snapshot(b, q, fulldps)?;
@@ -188,7 +179,6 @@ impl Engine {
     }
 
     /// CAP-09 DeltaResult of one evaluation.
-    // @spec CAP-09#5, CAP-11#5.3
     fn delta_result(&self, b: &BuildRef, e: Evaluated, edits: Vec<Edit>) -> DeltaResult {
         let r = e.result;
         DeltaResult {
@@ -209,7 +199,6 @@ impl Engine {
 
     /// `whatif`: a CAP-09 Edit overlay (or v0 `add` / `remove`) on the committed build or a
     /// session revision.
-    // @spec CAP-11#7.2, CAP-09#4, CAP-09#5, CAP-11#6.2
     pub fn whatif(&self, p: &WhatifParams, token: &CancelToken) -> Result<DeltaResult, ErrorObject> {
         let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
         let edits: Vec<Edit> = match &p.edits {
@@ -235,7 +224,6 @@ impl Engine {
 
     /// `hover_delta`: an unallocated node evaluates its shortest path (`add`), an allocated one
     /// itself plus its orphans (`remove`), an Edit list the swap (`edits`).
-    // @spec CAP-11#5.3, CAP-09#5, CAP-04#5, CAP-11#9
     pub fn hover_delta(&self, p: &HoverDeltaParams, token: &CancelToken) -> Result<HoverDeltaResult, ErrorObject> {
         let mode = p.mode.unwrap_or(0);
         if mode > 2 {
@@ -281,7 +269,6 @@ impl Engine {
 
     /// `search` over the pack (CAP-11 §8); node hits carry `alloc` / `dist` when `build` (or
     /// `session`) names a build.
-    // @spec CAP-11#8, CAP-11#7.2
     pub fn search(&self, p: &SearchParams) -> Result<SearchResult, ErrorObject> {
         let query = p.query.clone().unwrap_or_default();
         if query.trim().is_empty() {
@@ -316,7 +303,6 @@ impl Engine {
 
     /// `subscribe`: register this streaming connection for `snapshot_changed` of a build, a
     /// session or everything (`"*"` / no target); `unsupported` without a streaming transport.
-    // @spec CAP-11#5.3, CAP-11#7.1, CAP-11#9, CAP-13#6.4
     pub fn subscribe(&self, p: &SubscribeParams, ctx: &CallCtx) -> Result<SubscribeResult, ErrorObject> {
         let (Some(conn), Some(sink)) = (ctx.conn, ctx.sink.clone()) else {
             return Err(ErrorObject::new(ErrorCode::Unsupported, "subscribe needs a streaming transport (WebSocket)").with_data(json!({ "method": "subscribe" })));
@@ -344,7 +330,6 @@ impl Engine {
 
     /// Queue `snapshot_changed {build_id, snapshot_id, cause, session?, revision?, build_hash}`
     /// on `ctx` when anyone listens (`build_hash` = SHA-1 of the revision's PoB2 XML export).
-    // @spec CAP-11#5.3, CAP-11#7.3, CAP-13#6.4
     pub(crate) fn announce(&self, ctx: &CallCtx, cause: &str, build_id: &str, session: Option<&str>) {
         if !self.hub.has_subscribers(build_id, session) {
             return;
@@ -394,7 +379,6 @@ struct SweepExtra {
 }
 
 impl SweepExtra {
-    // @spec CAP-09#5, CAP-09#8
     fn parse(other: &BTreeMap<String, Value>) -> Result<SweepExtra, ErrorObject> {
         let v = Value::Object(other.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
         serde_json::from_value(v).map_err(|e| ErrorObject::bad_args(format!("invalid params: {e}")))
@@ -411,7 +395,6 @@ struct Progress {
 
 impl Progress {
     /// An emitter when the request asked for `stream` on a streaming transport.
-    // @spec CAP-11#5.3, CAP-11#7.1
     fn new(ctx: &CallCtx, id: Option<&Value>, stream: Option<bool>) -> Option<Progress> {
         if stream != Some(true) {
             return None;
@@ -421,7 +404,6 @@ impl Progress {
     }
 
     /// Worker-thread callback (`completed`, `total` evaluations).
-    // @spec CAP-11#5.3, CAP-09#5
     fn tick(&self, done: usize, total: usize) {
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let step = (total / PROGRESS_STEPS).max(1);
@@ -434,12 +416,10 @@ impl Progress {
 }
 
 /// CAP-09 sweep errors as RPC errors.
-// @spec CAP-09#11, CAP-11#9
 fn sweep_error(d: Diagnostic) -> ErrorObject {
     overlay_error(d)
 }
 
-// @spec CAP-09#7.1
 fn sdk_filters(f: Option<&NodePowerFilters>) -> Result<csweep::NodePowerFilters, ErrorObject> {
     let Some(f) = f else { return Ok(csweep::NodePowerFilters::default()) };
     if let Some(m) = f.mode.filter(|m| !(1..=2).contains(m)) {
@@ -456,13 +436,11 @@ fn sdk_filters(f: Option<&NodePowerFilters>) -> Result<csweep::NodePowerFilters,
     })
 }
 
-// @spec CAP-09#7.4
 fn sdk_step(s: &csweep::PowerReportPathStep) -> PowerReportPathStep {
     PowerReportPathStep { id: s.id, name: s.name.clone(), value: s.value, cumulative: s.cumulative, dist: s.dist }
 }
 
 /// One engine sweep row in wire shape (1:1).
-// @spec CAP-09#5, CAP-09#7.4
 fn sdk_row(r: &csweep::SweepRow) -> SweepRow {
     SweepRow {
         id: r.id,
@@ -489,7 +467,6 @@ fn sdk_row(r: &csweep::SweepRow) -> SweepRow {
 }
 
 /// An engine overlay edit as the wire `Edit` it came from (node ids by hash, 1-based rune index).
-// @spec CAP-09#4, CAP-11#5.3
 pub(crate) fn sdk_edit(e: &OverlayEdit) -> Edit {
     let ids = |v: &[u32]| v.iter().copied().map(NodeRef::Id).collect();
     match e {
@@ -527,7 +504,6 @@ pub(crate) fn sdk_edit(e: &OverlayEdit) -> Edit {
 }
 
 /// One engine upgrade row in wire shape (Scorecard + Red Flags 1:1).
-// @spec CAP-09#9, CAP-09#5
 fn sdk_upgrade_row(r: &csweep::UpgradeRow, identity: &Identity) -> UpgradeRow {
     UpgradeRow {
         id: r.id.clone(),
@@ -549,7 +525,6 @@ fn sdk_upgrade_row(r: &csweep::UpgradeRow, identity: &Identity) -> UpgradeRow {
 }
 
 /// The label of a PoB item text: its name line (the line after `Rarity:`), else the first line.
-// @spec CAP-09#9, CAP-05#10.1
 fn item_label(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     match lines.as_slice() {
@@ -561,7 +536,6 @@ fn item_label(raw: &str) -> String {
 
 /// `cancelled` once the request's token tripped, with the rows completed so far as
 /// `data.partial` (CAP-11 §9 `CancelledData`).
-// @spec CAP-11#7.2, CAP-11#9
 fn cancelled_with<T: serde::Serialize>(token: &CancelToken, method: &str, rows: &[T]) -> Result<(), ErrorObject> {
     token.check(method).map_err(|mut e| {
         if let Some(m) = e.data.as_mut().and_then(Value::as_object_mut) {
@@ -573,7 +547,6 @@ fn cancelled_with<T: serde::Serialize>(token: &CancelToken, method: &str, rows: 
 
 impl Engine {
     /// Sweep worker count: `threads`, else the server's `--workers`.
-    // @spec CAP-09#8, CAP-11#7.3
     fn sweep_threads(&self, threads: Option<u32>) -> usize {
         if self.is_wasm_mode() || cfg!(target_arch = "wasm32") {
             return 1;
@@ -582,7 +555,6 @@ impl Engine {
     }
 
     /// The Node Power / Power Report sweep shared by `nodepower` and `heatmap`.
-    // @spec CAP-09#7.1, CAP-09#7.4, CAP-09#8, CAP-11#5.3, CAP-11#7.2
     fn run_sweep(&self, p: &NodePowerParams, ctx: &CallCtx, id: Option<&Value>, method: &str) -> Result<(BuildRef, csweep::SweepResult), ErrorObject> {
         let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
         let q = BaseQuery::parse(&p.other)?;
@@ -631,7 +603,6 @@ impl Engine {
     }
 
     /// CAP-09 SweepResult in wire shape.
-    // @spec CAP-09#5, CAP-11#5.3
     fn sdk_sweep(&self, b: &BuildRef, r: &csweep::SweepResult) -> SweepResult {
         SweepResult {
             schema: SCHEMA.to_owned(),
@@ -651,7 +622,6 @@ impl Engine {
 
     /// `nodepower`: CAP-09 §7 Node Power over the cached base snapshot, or the §7.4 Power Report
     /// (`pathValue`, `path`, `path_steps`) with `path: true`.
-    // @spec CAP-11#7.2, CAP-09#7.1, CAP-09#7.3, CAP-09#7.4, CAP-09#8
     pub fn nodepower(&self, p: &NodePowerParams, ctx: &CallCtx, id: Option<&Value>) -> Result<SweepResult, ErrorObject> {
         let (b, r) = self.run_sweep(p, ctx, id, "nodepower")?;
         Ok(self.sdk_sweep(&b, &r))
@@ -659,7 +629,6 @@ impl Engine {
 
     /// `heatmap`: the Node Power sweep plus the engine's nearest-rank scale over the returned rows
     /// (`value`, or `perPoint` with `per_point: true`).
-    // @spec CAP-11#5.3, CAP-09#7.5
     pub fn heatmap(&self, p: &HeatmapParams, ctx: &CallCtx, id: Option<&Value>) -> Result<HeatmapResult, ErrorObject> {
         let (b, r) = self.run_sweep(p, ctx, id, "heatmap")?;
         let s = csweep::compute_heatmap_scale(&r.rows, p.per_point == Some(true));
@@ -668,7 +637,6 @@ impl Engine {
 
     /// `upgrade`: CAP-09 §9 ranking of anoint / support / item / rune / config candidates, each
     /// row with the 5-Dimension Scorecard and Red Flags (`scorecard: false` drops both).
-    // @spec CAP-11#7.2, CAP-09#9, CAP-09#5, CAP-09#8
     pub fn upgrade(&self, p: &UpgradeParams, ctx: &CallCtx, id: Option<&Value>) -> Result<UpgradeResult, ErrorObject> {
         let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
         let q = BaseQuery::parse(&p.other)?;
@@ -786,7 +754,6 @@ impl Engine {
     }
 }
 
-// @spec CAP-09#9
 fn engine_kind(k: UpgradeKind) -> csweep::UpgradeKind {
     match k {
         UpgradeKind::Anoint => csweep::UpgradeKind::Anoint,
@@ -797,7 +764,6 @@ fn engine_kind(k: UpgradeKind) -> csweep::UpgradeKind {
     }
 }
 
-// @spec CAP-09#9
 fn kind_name(k: UpgradeKind) -> &'static str {
     engine_kind(k).as_str()
 }
@@ -805,7 +771,6 @@ fn kind_name(k: UpgradeKind) -> &'static str {
 // ---- Phase 10: combo / optimize (CAP-08 §6.10, CAP-09 §14) ------------------------------------
 
 /// Engine combo options from `combo` params (DSL text is parsed here; `combo.apl_parse` → bad_args).
-// @spec CAP-08#6.10, CAP-11#7.2
 pub(crate) fn combo_options(p: &ComboParams, threads: usize) -> Result<pob2_calc::ComboOptions, ErrorObject> {
     let apl = match &p.apl {
         None => None,
@@ -817,7 +782,6 @@ pub(crate) fn combo_options(p: &ComboParams, threads: usize) -> Result<pob2_calc
 }
 
 /// The engine combo result as the wire report (same serde shape; `timeline: false` drops events).
-// @spec CAP-08#6.10, CAP-11#7.2
 pub(crate) fn combo_report(r: &pob2_calc::ComboResult, timeline: bool) -> ComboReport {
     let mut rep: ComboReport = serde_json::from_value(serde_json::to_value(r).unwrap_or_default()).unwrap_or_default();
     if !timeline {
@@ -827,7 +791,6 @@ pub(crate) fn combo_report(r: &pob2_calc::ComboResult, timeline: bool) -> ComboR
 }
 
 /// Links-solver result as the wire `OptimizeResult` body.
-// @spec CAP-09#14.1, CAP-11#7.2
 pub(crate) fn links_result(r: pob2_calc::LinkResult, edit: impl Fn(&OverlayEdit) -> Edit, flag: impl Fn(&pob2_calc::RedFlag) -> RedFlag) -> OptimizeResult {
     OptimizeResult {
         schema: SCHEMA.to_owned(),
@@ -855,7 +818,6 @@ pub(crate) fn links_result(r: pob2_calc::LinkResult, edit: impl Fn(&OverlayEdit)
 }
 
 /// Respec-solver result as the wire `OptimizeResult` body.
-// @spec CAP-09#14.2, CAP-11#7.2
 pub(crate) fn respec_result(r: pob2_calc::RespecResult, edit: impl Fn(&OverlayEdit) -> Edit, flag: impl Fn(&pob2_calc::RedFlag) -> RedFlag) -> OptimizeResult {
     let node = |n: pob2_calc::RespecNode| RespecNode { id: n.id, name: n.name, step: n.step };
     OptimizeResult {
@@ -877,7 +839,6 @@ pub(crate) fn respec_result(r: pob2_calc::RespecResult, edit: impl Fn(&OverlayEd
 
 impl Engine {
     /// `combo`: Auto-Combo graph + default / custom APL timeline (combo-aware what-if with `edits`).
-    // @spec CAP-08#6.10, CAP-11#7.2
     pub fn combo(&self, p: &ComboParams, token: &CancelToken) -> Result<ComboResult, ErrorObject> {
         let b = self.target(p.build.as_deref(), &Target { session: p.session.clone(), revision: p.revision })?;
         let q = BaseQuery::parse(&p.other)?;
@@ -902,7 +863,6 @@ impl Engine {
     }
 
     /// `optimize`: support-gem links (`kind: "links"`) or K-point respec (`kind: "respec"`).
-    // @spec CAP-09#14.1, CAP-09#14.2, CAP-11#7.2
     pub fn optimize(&self, p: &OptimizeParams, token: &CancelToken) -> Result<OptimizeResult, ErrorObject> {
         if !OPTIMIZE_KINDS.contains(&p.kind.as_str()) {
             return Err(ErrorObject::bad_args(format!("optimize: kind must be links or respec, got {:?}", p.kind)));

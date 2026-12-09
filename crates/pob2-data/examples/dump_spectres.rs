@@ -13,7 +13,6 @@ use pob2_data::Pack;
 use serde_json::json;
 use std::io::Write;
 
-// @spec CAP-01#4, CAP-01#6
 fn main() {
     let mut args = std::env::args().skip(1);
     let pack_path = args.next().unwrap_or_else(|| "packs/poe2-0_5.pack".into());

@@ -10,13 +10,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-// @spec CAP-12#6.4
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// An in-process engine with the repo pack, moonlaif loaded.
-// @spec CAP-11#4, CAP-12#6.4
 fn engine() -> Engine {
     let p = repo().join("packs/poe2-0_5.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
@@ -27,7 +25,6 @@ fn engine() -> Engine {
 }
 
 /// Run the `pob2` binary with the repo pack: `(exit code, stdout JSON)`.
-// @spec CAP-11#6.2, CAP-11#6.3
 fn pob2(args: &[&str]) -> (i32, Value) {
     let pp = repo().join("packs/poe2-0_5.pack").display().to_string();
     let out = Command::new(env!("CARGO_BIN_EXE_pob2")).current_dir(repo()).args(args).args(["--pack", pp.as_str()]).env_remove("POB2_PACK").output().unwrap();
@@ -36,7 +33,6 @@ fn pob2(args: &[&str]) -> (i32, Value) {
     (out.status.code().unwrap_or(-1), v)
 }
 
-// @spec CAP-08#6.10, CAP-11#7.2
 #[test]
 fn combo_rpc_reports_frost_bomb_exposure_and_custom_apl() {
     let e = engine();
@@ -78,7 +74,6 @@ fn combo_rpc_reports_frost_bomb_exposure_and_custom_apl() {
     assert!(cw.delta_sustained < 0.0 && cw.after.states.iter().all(|s| s.id != "exposure"));
 }
 
-// @spec CAP-09#14.1, CAP-09#14.2, CAP-11#7.2
 #[test]
 fn optimize_rpc_links_and_respec() {
     let e = engine();
@@ -104,7 +99,6 @@ fn optimize_rpc_links_and_respec() {
     assert!(e.call("optimize", json!({ "kind": "bogus" })).is_err());
 }
 
-// @spec CAP-11#6.2, CAP-08#6.10, CAP-09#14
 #[test]
 fn combo_and_optimize_commands() {
     let (c, v) = pob2(&["combo", "fixtures/moonlaif.char.json", "--window", "20", "--main", "4", "--fulldps", "4,8"]);

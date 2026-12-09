@@ -65,7 +65,6 @@ pub struct DamageIn {
 
 impl DamageIn {
     /// A fresh top-level damage table (`cycles = 1`, `iterations = 0`).
-    // @spec CAP-08#6.5
     pub fn new(damage: [f64; 5]) -> DamageIn {
         DamageIn { damage, cycles: 1.0, ..Default::default() }
     }
@@ -85,7 +84,6 @@ pub struct HitsTracking {
 /// accelerated by a recursive pass at `ehpCalcSpeedUp` (4 with `LimitEHPSpeedup`) times the
 /// damage, capped at `ehpCalcMaxIterationsToCalc` iterations shared across the recursion;
 /// `INFINITY` once a surviving hit reaches `ehpCalcMaxDamage`.
-// @spec CAP-08#6.5
 pub fn number_of_hits_to_die(ctx: &PoolCtx, din: &mut DamageIn, misc_speed_up: f64, max_damage: f64, max_iterations: u32, track: &mut HitsTracking) -> f64 {
     let mut num_hits: f64 = din.damage.iter().sum();
     if num_hits == 0.0 {
@@ -186,7 +184,6 @@ pub fn number_of_hits_to_die(ctx: &PoolCtx, din: &mut DamageIn, misc_speed_up: f
 }
 
 /// Damaging-hit simulation, Total EHP, survival time, recoup, life loss over time, and PvP scaling.
-// @spec CAP-08#6.5, CAP-08#8
 #[allow(clippy::too_many_arguments, clippy::manual_clamp)]
 pub(super) fn compute_ehp_and_recoup(
     env: &mut Env<'_>,
@@ -362,7 +359,6 @@ pub(super) fn compute_ehp_and_recoup(
 }
 
 /// Build self-degens, net regen, and enemy ailment/DoT degens.
-// @spec CAP-08#6.5
 pub(super) fn compute_degens(
     env: &mut Env<'_>,
     config: &ConfigContext,
@@ -448,7 +444,6 @@ struct EnemyDegenCtx {
 
 /// `output.Self<Ailment>Effect`, `<Ailment>AvoidChance` and `Self<Ailment>Duration`
 /// (CalcDefence.lua 1999–2061) for Ignite (elemental) or Poison (non-elemental).
-// @spec CAP-08#6.5
 fn self_ailment_stats(env: &Env<'_>, ailment: &str) -> (f64, f64, f64) {
     let elemental = ailment != "Poison";
     let (immune_k, avoid_k, dur_k, exp_k, mag_k, self_cond_k, eff_k) = match ailment {
@@ -494,7 +489,6 @@ fn self_ailment_stats(env: &Env<'_>, ailment: &str) -> (f64, f64, f64) {
 /// Enemy ailment / DoT degen and the comprehensive net regen (CalcDefence.lua 4025–4282):
 /// `<Type>EnemyDegen`, `TotalDegen`, `ComprehensiveNet{Life,Mana,EnergyShield,Ward}Regen`
 /// and `ComprehensiveTotalNetRegen`.
-// @spec CAP-08#6.5
 fn enemy_degen(env: &mut Env<'_>, config: &ConfigContext, c: &EnemyDegenCtx) {
     let o = |env: &Env<'_>, k: &str| env.output.num(k);
     let enemy_crit = o(env, "EnemyCritChance");
@@ -620,7 +614,6 @@ fn enemy_degen(env: &mut Env<'_>, config: &ConfigContext, c: &EnemyDegenCtx) {
 }
 
 /// Recoup and pseudo recoup recovery over the survival time (CalcDefence.lua 3440–3510).
-// @spec CAP-08#6.5
 fn recoup(env: &mut Env<'_>, _res: &EhpResult) {
     let o = |env: &Env<'_>, k: &str| env.output.num(k);
     let mut total = 0.0;

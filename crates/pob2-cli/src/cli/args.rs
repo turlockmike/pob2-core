@@ -92,7 +92,6 @@ pub enum DiagLevel {
 }
 
 impl DiagLevel {
-    // @spec CAP-11#6.3
     pub(super) fn keeps(self, s: Severity) -> bool {
         match self {
             DiagLevel::None => false,
@@ -225,7 +224,6 @@ pub struct Args {
 }
 
 /// Parse arguments (without argv\[0\]).
-// @spec CAP-11#6.2, CAP-11#6.3
 pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
         pos: Vec::new(),
@@ -462,7 +460,6 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
 }
 
 /// A flag value that must be an integer >= 1.
-// @spec CAP-11#6.2, CAP-11#6.3
 fn positive(v: &str, name: &str) -> Result<u32, String> {
     match v.trim().parse::<u32>() {
         Ok(n) if n >= 1 => Ok(n),
@@ -471,7 +468,6 @@ fn positive(v: &str, name: &str) -> Result<u32, String> {
 }
 
 /// The trimmed, non-empty items of a comma-separated flag value.
-// @spec CAP-11#6.2
 fn list(v: &str) -> impl Iterator<Item = String> + '_ {
     v.split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned)
 }

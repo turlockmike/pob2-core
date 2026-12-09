@@ -72,13 +72,11 @@ pub const MUTATIONS: [&str; 11] = [
 ];
 
 /// Feature gating `method`, if any.
-// @spec CAP-11#5.2
 pub fn method_feature(method: &str) -> Option<&'static str> {
     METHOD_FEATURES.iter().find(|(m, _)| *m == method).map(|(_, f)| *f)
 }
 
 /// Parse `"name/MAJOR[.minor…]"` (e.g. `pob2/1`) into `(name, major)`; same grammar as the TS SDK.
-// @spec CAP-11#5.2
 pub fn parse_version_tag(tag: &str) -> Option<(&str, u64)> {
     let (name, ver) = tag.split_once('/')?;
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
@@ -94,7 +92,6 @@ pub fn parse_version_tag(tag: &str) -> Option<(&str, u64)> {
 }
 
 /// True when `tag` and `want` name the same schema with the same major.
-// @spec CAP-11#5.2
 pub fn same_major(tag: &str, want: &str) -> bool {
     matches!((parse_version_tag(tag), parse_version_tag(want)), (Some(a), Some(b)) if a == b)
 }
@@ -155,7 +152,6 @@ impl ErrorCode {
         ErrorCode::Internal,
     ];
 
-    // @spec CAP-11#9
     pub fn as_str(self) -> &'static str {
         match self {
             ErrorCode::Parse => "parse",
@@ -175,14 +171,12 @@ impl ErrorCode {
         }
     }
 
-    // @spec CAP-11#9
     pub fn parse(s: &str) -> Option<ErrorCode> {
         ErrorCode::ALL.into_iter().find(|c| c.as_str() == s)
     }
 
     /// HTTP status on `POST /rpc`: errors travel in a 200 body except `unauthorized` (401).
     /// (403 for a rejected `Origin`/`Host` and 413 for oversized bodies are transport decisions.)
-    // @spec CAP-11#9
     pub fn http_status(self) -> u16 {
         match self {
             ErrorCode::Unauthorized => 401,
@@ -192,7 +186,6 @@ impl ErrorCode {
 }
 
 impl fmt::Display for ErrorCode {
-    // @spec CAP-11#9
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -209,35 +202,28 @@ pub struct ErrorObject {
 }
 
 impl ErrorObject {
-    // @spec CAP-11#9
     pub fn new(code: ErrorCode, message: impl Into<String>) -> ErrorObject {
         ErrorObject { code, message: message.into(), data: None }
     }
-    // @spec CAP-11#9
     pub fn with_data(mut self, data: serde_json::Value) -> ErrorObject {
         self.data = Some(data);
         self
     }
-    // @spec CAP-11#9
     pub fn bad_args(message: impl Into<String>) -> ErrorObject {
         ErrorObject::new(ErrorCode::BadArgs, message)
     }
-    // @spec CAP-11#9
     pub fn not_found(message: impl Into<String>) -> ErrorObject {
         ErrorObject::new(ErrorCode::NotFound, message)
     }
     /// v0 `need_build()`.
-    // @spec CAP-11#9
     pub fn no_build() -> ErrorObject {
         ErrorObject::new(ErrorCode::NoBuild, "no build loaded")
     }
-    // @spec CAP-11#9
     pub fn no_method(method: &str) -> ErrorObject {
         ErrorObject::new(ErrorCode::NoMethod, format!("unknown method {method}"))
             .with_data(serde_json::json!({ "method": method }))
     }
     /// A known method that needs `feature`, or a method this binary does not implement.
-    // @spec CAP-11#9, CAP-11#5.2
     pub fn unsupported(method: &str, feature: Option<&str>) -> ErrorObject {
         match feature {
             Some(f) => ErrorObject::new(ErrorCode::Unsupported, format!("{method} needs feature \"{f}\", which this server does not advertise"))
@@ -247,23 +233,19 @@ impl ErrorObject {
         }
     }
     /// `engine` error carrying a stable `trace_id` (never a bare panic message).
-    // @spec CAP-11#9
     pub fn engine(message: impl Into<String>, trace_id: impl Into<String>) -> ErrorObject {
         ErrorObject::new(ErrorCode::Engine, message).with_data(serde_json::json!({ "trace_id": trace_id.into() }))
     }
     /// `cancelled` with the rows completed before cancellation.
-    // @spec CAP-11#9
     pub fn cancelled(message: impl Into<String>, partial: Vec<serde_json::Value>) -> ErrorObject {
         ErrorObject::new(ErrorCode::Cancelled, message).with_data(serde_json::json!({ "partial": partial }))
     }
     /// `import` error from a CAP-02 import failure: `data = {code, diagnostics}`.
-    // @spec CAP-11#9, README#5.3
     pub fn from_import(e: &pob2_model::ImportError) -> ErrorObject {
         ErrorObject::new(ErrorCode::Import, e.message.clone())
             .with_data(serde_json::json!({ "code": e.code, "diagnostics": e.diagnostics }))
     }
     /// Diagnostics carried in `data.diagnostics` (import errors), if any.
-    // @spec CAP-11#9, README#5.3
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         self.data
             .as_ref()
@@ -274,7 +256,6 @@ impl ErrorObject {
 }
 
 impl fmt::Display for ErrorObject {
-    // @spec CAP-11#9
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.code, self.message)
     }
@@ -295,13 +276,11 @@ pub enum RpcId {
 }
 
 impl From<i64> for RpcId {
-    // @spec CAP-11#5.2
     fn from(n: i64) -> RpcId {
         RpcId::Number(n)
     }
 }
 
-// @spec CAP-11#5.2
 fn empty_object() -> serde_json::Value {
     serde_json::Value::Object(serde_json::Map::new())
 }
@@ -320,23 +299,19 @@ pub struct RpcRequest {
 }
 
 impl RpcRequest {
-    // @spec CAP-11#5.2
     pub fn new(id: impl Into<RpcId>, method: impl Into<String>, params: serde_json::Value) -> RpcRequest {
         RpcRequest { jsonrpc: None, id: Some(id.into()), method: method.into(), params }
     }
     /// Typed params, or a `bad_args` error naming the method.
-    // @spec CAP-11#5.2
     pub fn params_as<T: serde::de::DeserializeOwned>(&self) -> Result<T, ErrorObject> {
         let p = if self.params.is_null() { empty_object() } else { self.params.clone() };
         serde_json::from_value(p).map_err(|e| ErrorObject::bad_args(format!("{}: invalid params: {e}", self.method)))
     }
     /// Success response echoing this request's `id` and `jsonrpc`.
-    // @spec CAP-11#5.2
     pub fn respond(&self, result: serde_json::Value, ms: f64) -> RpcResponse {
         RpcResponse { jsonrpc: self.jsonrpc.clone(), id: self.id.clone(), result, ms }
     }
     /// Error response echoing this request's `id` and `jsonrpc`.
-    // @spec CAP-11#5.2
     pub fn fail(&self, error: ErrorObject) -> RpcError {
         RpcError { jsonrpc: self.jsonrpc.clone(), id: self.id.clone(), error }
     }
@@ -400,7 +375,6 @@ pub struct CliError {
 
 /// One CLI invocation's stdout object: a result object plus `wall_ms` (as v0), or a
 /// structured error. Non-object results are wrapped as `{"result": …, "wall_ms": …}`.
-// @spec CAP-11#6.3
 pub fn cli_envelope<T: Serialize>(result: &Result<T, ErrorObject>, wall_ms: f64) -> serde_json::Value {
     match result {
         Ok(r) => {
@@ -421,7 +395,6 @@ pub fn cli_envelope<T: Serialize>(result: &Result<T, ErrorObject>, wall_ms: f64)
 }
 
 /// Exit code for a CLI result.
-// @spec CAP-11#6.3
 pub fn cli_exit_code<T>(result: &Result<T, ErrorObject>) -> i32 {
     if result.is_ok() {
         exit::SUCCESS
@@ -431,7 +404,6 @@ pub fn cli_exit_code<T>(result: &Result<T, ErrorObject>) -> i32 {
 }
 
 /// Serialize as one compact UTF-8 JSON line terminated by `\n` (CLI stdout / JSON-lines framing).
-// @spec CAP-11#6.3
 pub fn to_json_line<T: Serialize>(value: &T) -> String {
     let mut s = serde_json::to_string(value).unwrap_or_else(|_| "null".into());
     s.push('\n');

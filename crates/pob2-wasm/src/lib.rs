@@ -19,19 +19,16 @@ pub struct WasmEngine(Engine);
 
 impl WasmEngine {
     /// Initialize from in-memory Data Pack and rule bytes (CAP-11 §5.4).
-    // @spec CAP-11#5.4, CAP-01#6
     pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Self, ErrorObject> {
         Engine::from_bytes(pack_bytes, parser_rules, config_rules).map(Self)
     }
 
     /// Handle one UTF-8 JSON-RPC request or batch payload on the `"wasm"` transport.
-    // @spec CAP-11#5.4, CAP-11#7.1
     pub fn handle_text(&self, text: &str) -> Option<Value> {
         self.0.handle_text(text, "wasm").map(|o| o.response)
     }
 
     /// Handle one parsed JSON-RPC request object or batch array on the `"wasm"` transport.
-    // @spec CAP-11#5.4, CAP-11#7.1
     pub fn handle_value(&self, v: Value) -> Value {
         self.0.handle_value(v, "wasm").response
     }
@@ -40,7 +37,6 @@ impl WasmEngine {
 impl Deref for WasmEngine {
     type Target = Engine;
 
-    // @spec CAP-11#5.4
     fn deref(&self) -> &Self::Target {
         &self.0
     }
@@ -50,21 +46,18 @@ static ENGINE: Mutex<Option<WasmEngine>> = Mutex::new(None);
 static RESULT_BUF: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 /// Replace the module-level result buffer with `bytes`.
-// @spec CAP-11#5.4
 fn set_result(bytes: Vec<u8>) {
     let mut guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
     *guard = bytes;
 }
 
 /// Write a serialized JSON value into the module-level result buffer.
-// @spec CAP-11#5.4
 fn set_result_json(v: &serde_json::Value) {
     let s = serde_json::to_vec(v).unwrap_or_else(|_| b"null".to_vec());
     set_result(s);
 }
 
 /// Safely read a host-supplied byte slice from linear memory.
-// @spec CAP-11#5.4
 unsafe fn read_slice<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], &'static str> {
     if len == 0 {
         return Ok(&[]);
@@ -72,12 +65,12 @@ unsafe fn read_slice<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], &'stati
     if ptr.is_null() {
         return Err("null pointer with non-zero length");
     }
-    Ok(std::slice::from_raw_parts(ptr, len))
+    // SAFETY: Caller guarantees `ptr` points to `len` valid, initialized bytes for `'a`.
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) })
 }
 
 /// Allocate `len` bytes in linear memory for the host to write into (CAP-11 §5.4).
 /// Returns null when `len == 0` or allocation fails.
-// @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
 pub extern "C" fn pob2_alloc(len: usize) -> *mut u8 {
     if len == 0 {
@@ -91,7 +84,6 @@ pub extern "C" fn pob2_alloc(len: usize) -> *mut u8 {
 }
 
 /// Free a buffer previously returned by [`pob2_alloc`] (CAP-11 §5.4).
-// @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn pob2_dealloc(ptr: *mut u8, len: usize) {
@@ -108,7 +100,6 @@ pub extern "C" fn pob2_dealloc(ptr: *mut u8, len: usize) {
 /// `config-rules.json` bytes (CAP-11 §5.4). Pass zero-length rule slices with a schema 2
 /// single-file pack to use its embedded rules. Returns `0` on success, non-zero on error; a JSON
 /// status / error object is written into the result buffer (`pob2_result_ptr` / `pob2_result_len`).
-// @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn pob2_init(
@@ -149,7 +140,6 @@ pub extern "C" fn pob2_init(
 /// Execute one JSON-RPC request (or batch array) UTF-8 JSON payload against the initialized engine
 /// (CAP-11 §5.4). Returns `0` when a JSON-RPC response envelope was written into the result buffer,
 /// `1` for malformed UTF-8 / empty request, or `2` when `pob2_init` has not been called yet.
-// @spec CAP-11#5.4, CAP-11#7.1, CAP-11#9
 #[no_mangle]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn pob2_call(req_ptr: *const u8, req_len: usize) -> i32 {
@@ -194,7 +184,6 @@ pub extern "C" fn pob2_call(req_ptr: *const u8, req_len: usize) -> i32 {
 }
 
 /// Pointer to the UTF-8 JSON bytes produced by the most recent [`pob2_init`] or [`pob2_call`].
-// @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
 pub extern "C" fn pob2_result_ptr() -> *const u8 {
     let guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
@@ -202,7 +191,6 @@ pub extern "C" fn pob2_result_ptr() -> *const u8 {
 }
 
 /// Byte length of the UTF-8 JSON bytes produced by the most recent [`pob2_init`] or [`pob2_call`].
-// @spec CAP-11#5.4, CAP-11#10.1
 #[no_mangle]
 pub extern "C" fn pob2_result_len() -> usize {
     let guard = RESULT_BUF.lock().unwrap_or_else(|e| e.into_inner());
@@ -218,12 +206,10 @@ mod tests {
     /// Serializes the tests that drive the process-global C ABI state (engine + result buffer).
     static ABI_LOCK: Mutex<()> = Mutex::new(());
 
-    // @spec CAP-11#5.4
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    // @spec CAP-11#5.4
     fn load_assets() -> (Vec<u8>, Vec<u8>, Vec<u8>, String) {
         let root = repo_root();
         let pack = std::fs::read(root.join("packs/poe2-0_5.pack")).expect("pack bytes");
@@ -233,7 +219,6 @@ mod tests {
         (pack, parser, config, moonlaif)
     }
 
-    // @spec CAP-11#5.4, CAP-11#10.1
     fn read_result_json() -> Value {
         let ptr = pob2_result_ptr();
         let len = pob2_result_len();
@@ -242,7 +227,6 @@ mod tests {
         serde_json::from_slice(slice).expect("valid JSON in result buffer")
     }
 
-    // @spec CAP-11#5.4, CAP-11#10.1, CAP-11#7.1, CAP-11#7.2
     fn abi_call(req: &Value) -> Value {
         let bytes = serde_json::to_vec(req).unwrap();
         let ptr = pob2_alloc(bytes.len());
@@ -258,7 +242,6 @@ mod tests {
     /// Phase 9: the WASM engine advertises `encyclopedia` and its results are byte-identical to
     /// the shared SDK handler the native server calls (`pob2-cli`
     /// `engine::tests::encyclopedia_rpc_matches_the_sdk_handler` checks the native side).
-    // @spec CAP-11#7.2, CAP-11#5.4
     #[test]
     fn wasm_encyclopedia_is_byte_identical_to_native() {
         let (pack, parser, config, _) = load_assets();
@@ -284,7 +267,6 @@ mod tests {
     /// Phase 8 innate item skills over the WASM session API (mirrors `pob2-cli`
     /// `tests/phase8_innate.rs`): `replace_item` on Weapon 1 keeps group 1 and its supports,
     /// reports re-bind / disable notices, and undo restores the imported build.
-    // @spec CAP-06#8, CAP-11#5.3, CAP-11#5.4, CAP-09#4
     #[test]
     fn wasm_session_replace_item_keeps_innate_group() {
         let (pack, parser, config, moonlaif) = load_assets();
@@ -328,7 +310,6 @@ Wooden Club", Some("skill.innate_unbound")),
         assert_eq!(group1(0), base);
     }
 
-    // @spec CAP-08#6.10, CAP-09#14.2, CAP-11#5.4, CAP-11#7.2
     #[test]
     fn wasm_engine_phase10_combo_and_optimize() {
         let (pack, parser, config, moonlaif) = load_assets();
@@ -358,7 +339,6 @@ Wooden Club", Some("skill.innate_unbound")),
         assert!(o.improved && r.connected && r.points_before == r.points_after);
     }
 
-    // @spec CAP-11#5.4, CAP-11#5.2, CAP-11#5.3, CAP-11#6.4, CAP-11#7.2, CAP-11#8, CAP-11#9, CAP-11#10.1, CAP-11#11
     #[test]
     fn wasm_engine_full_phase6_surface() {
         let (pack, parser, config, moonlaif) = load_assets();
@@ -506,7 +486,6 @@ Wooden Club", Some("skill.innate_unbound")),
         assert_eq!(de["build_id"], "b1");
     }
 
-    // @spec CAP-11#5.4, CAP-11#10.1, CAP-11#7.1, CAP-11#5.5
     #[test]
     fn c_abi_roundtrip_and_batch() {
         let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -535,7 +514,6 @@ Wooden Club", Some("skill.innate_unbound")),
     }
 
     /// Drop volatile keys (`ms`, `*_ms`, `pack_hash`) so results from two packs compare.
-    // @spec CAP-11#5.4
     fn strip_volatile(v: &mut Value) {
         match v {
             Value::Object(m) => {
@@ -547,7 +525,6 @@ Wooden Club", Some("skill.innate_unbound")),
         }
     }
 
-    // @spec CAP-11#5.4, CAP-01#6
     #[test]
     fn wasm_engine_single_file_pack_uses_embedded_rules() {
         let (pack, parser, config, moonlaif) = load_assets();
@@ -582,7 +559,6 @@ Wooden Club", Some("skill.innate_unbound")),
         assert_eq!(read_result_json()["pack_hash"], a.pack().pack_hash());
     }
 
-    // @spec CAP-08#6.11, CAP-11#5.4, CAP-11#7.2
     #[test]
     fn wasm_engine_realism_rpc_surface() {
         let (pack, parser, config, moonlaif) = load_assets();

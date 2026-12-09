@@ -35,7 +35,6 @@ pub(super) struct Measure {
 /// Validate selectors (`sweep.unknown_stat`, `sweep.stat_needs_fulldps`) and build the
 /// [`DeltaRequest`] exactly like [`crate::overlay::whatif`] does: `need_ehp` when a selector
 /// reads an EHP output or a key the EHP stage rewrites on this snapshot.
-// @spec CAP-09#4, CAP-09#5, CAP-09#7.3, CAP-09#11
 pub(super) fn stat_plan<'s>(snap: &'s BaseSnapshot, names: &[String], fulldps: bool) -> Result<StatPlan<'s>, Diagnostic> {
     let sels: Vec<StatSelector> = names.iter().map(|s| StatSelector::parse(s)).collect();
     let used_full_dps = snap.fulldps.as_ref().is_some_and(|f| f.result.has_rows());
@@ -67,7 +66,6 @@ pub(super) fn stat_plan<'s>(snap: &'s BaseSnapshot, names: &[String], fulldps: b
 
 /// `offence_defence` computed directly from a lightweight [`SweepOutputs`] (bit-identical to
 /// [`crate::overlay::offence_defence`]).
-// @spec CAP-09#7.3
 fn offence_defence_sweep(before: &Phase2Evaluation, after: &SweepOutputs) -> (f64, f64) {
     let nb = |k: &str| before.output(k).unwrap_or(0.0);
     let na = |k: &str| after.output(k).unwrap_or(0.0);
@@ -86,28 +84,24 @@ fn offence_defence_sweep(before: &Phase2Evaluation, after: &SweepOutputs) -> (f6
 
 impl StatPlan<'_> {
     /// Stage request needed by this plan.
-    // @spec CAP-09#7.3, CAP-09#7.4
     pub(super) fn req(&self) -> DeltaRequest {
         self.req
     }
 
     /// `true` when this plan requests ONLY the `offence/defence` scorecard pair (so the
     /// selector-scoped [`crate::perform::OffDefPlan`] and `main_offdef_read` trace apply).
-    // @spec CAP-09#7.3, CAP-09#7.4
     pub(super) fn is_offdef_only(&self) -> bool {
         self.sels.len() == 1 && matches!(self.sels[0], StatSelector::OffenceDefence)
     }
 
     /// `true` when this plan only needs `FullDPS` (no main-stage evaluation), so it can use
     /// [`BaseSnapshot::evaluate_fulldps_sweep`] and minimal per-pass offence-only traces.
-    // @spec CAP-09#7.3, CAP-09#7.4
     pub(super) fn is_fulldps_only(&self) -> bool {
         !self.req.need_main && self.req.need_fulldps
     }
 
     /// `true` when every selector in `self.sels` can be answered from [`SweepOutputs`] without
     /// `FullDPS`, `InfernalLegion`, minion defence, or `Minion.LifeInc`/`LifeMore`/`LifeNetScaling`.
-    // @spec CAP-09#7.3, CAP-09#7.4
     fn can_use_fast_sweep(&self) -> bool {
         self.req.need_main
             && !self.req.need_fulldps
@@ -121,7 +115,6 @@ impl StatPlan<'_> {
 
     /// Exact zero-delta measures for a provably-inert overlay (preserving `-0.0` on flipped
     /// `offence/defence` removals to match [`Self::measure`] bit for bit).
-    // @spec CAP-09#7.3, CAP-09#7.4
     pub(super) fn zero_measures(&self, flip: bool) -> Vec<Measure> {
         self.sels
             .iter()
@@ -140,14 +133,12 @@ impl StatPlan<'_> {
 
     /// Evaluate one tree overlay and measure every selector (`after − base`; the pair is
     /// `CalculateCombinedOffDefStat`, sign-flipped for removals when `flip`).
-    // @spec CAP-09#7.3, CAP-09#6.2
     pub(super) fn measure(&self, eng: &Engine<'_>, snap: &BaseSnapshot, edit: &TreeEdit, flip: bool) -> Vec<Measure> {
         self.measure_channel(eng, snap, edit, flip, crate::snapshot::SweepChannel::Both)
     }
 
     /// [`Self::measure`] scoped to [`crate::snapshot::SweepChannel`] for factored `offence/defence`
     /// evaluation.
-    // @spec CAP-09#7.3, CAP-09#7.4, CAP-09#6.2
     pub(super) fn measure_channel(
         &self,
         eng: &Engine<'_>,
@@ -239,7 +230,6 @@ impl StatPlan<'_> {
 }
 
 /// `(alloc ? remove_nodes : add_nodes)` over `ids` (added in weapon set `mode`).
-// @spec CAP-09#7.3, CAP-09#7.4
 pub(super) fn set_edit(alloc: bool, ids: &[u32], mode: u8) -> TreeEdit {
     if alloc {
         TreeEdit { remove: ids.to_vec(), ..Default::default() }
@@ -251,7 +241,6 @@ pub(super) fn set_edit(alloc: bool, ids: &[u32], mode: u8) -> TreeEdit {
 }
 
 /// `perPoint = value / dist` when `dist > 0`, else `value`.
-// @spec CAP-09#7.3, CAP-09#7.5
 fn per_point(v: f64, dist: u32) -> f64 {
     if dist > 0 {
         v / f64::from(dist)
@@ -261,7 +250,6 @@ fn per_point(v: f64, dist: u32) -> f64 {
 }
 
 /// Sort key of a value: NaN last, `-0.0 == 0.0` (Lua `>` semantics for the oracle's rows).
-// @spec CAP-09#7.5
 pub(super) fn rank_key(v: Option<f64>) -> f64 {
     match v {
         Some(x) if x.is_nan() => f64::NEG_INFINITY,
@@ -272,7 +260,6 @@ pub(super) fn rank_key(v: Option<f64>) -> f64 {
 }
 
 /// CAP-09 §7.5 total order (value DESC, id ASC), 1-based `rank`, then `limit`.
-// @spec CAP-09#7.5
 pub(super) fn rank_rows(rows: &mut Vec<SweepRow>, by: impl Fn(&SweepRow) -> Option<f64>, limit: Option<usize>) {
     rows.sort_by(|a, b| rank_key(by(b)).total_cmp(&rank_key(by(a))).then(a.id.cmp(&b.id)));
     for (i, r) in rows.iter_mut().enumerate() {
@@ -284,13 +271,11 @@ pub(super) fn rank_rows(rows: &mut Vec<SweepRow>, by: impl Fn(&SweepRow) -> Opti
 }
 
 /// The row skeleton of a candidate.
-// @spec CAP-09#4, CAP-09#7.3
 pub(super) fn base_row(c: &Candidate) -> SweepRow {
     SweepRow { id: c.id, name: c.name.clone(), node_type: Some(c.node_type.clone()), alloc: c.alloc, dist: c.dist, asc: Some(c.asc.clone().map(AscRef::Name)), ..Default::default() }
 }
 
 /// The selector names a spec asks for (`None` = the pair).
-// @spec CAP-09#7.3
 pub(super) fn spec_stat(spec: &SweepSpec<'_>) -> String {
     spec.stat.clone().unwrap_or_else(|| PAIR.to_string())
 }
@@ -298,7 +283,6 @@ pub(super) fn spec_stat(spec: &SweepSpec<'_>) -> String {
 // ---- Node Power -------------------------------------------------------------------------------
 
 /// CAP-09 §7 Node Power for one selector (`spec.stat`, default `offence/defence`).
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#7.3, CAP-09#7.5, CAP-09#8
 pub fn node_power(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<SweepResult, Diagnostic> {
     let eng = Engine { pack, game, parser, tree, cat };
     Ok(node_power_multi(&eng, snap, spec, &[spec_stat(spec)])?.remove(0))
@@ -306,7 +290,6 @@ pub fn node_power(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeD
 
 /// Node Power for several selectors sharing one evaluation per Patch-0002 cache key (one
 /// [`SweepResult`] per selector, in `stats` order).
-// @spec CAP-09#7.2, CAP-09#7.3, CAP-09#7.5, CAP-09#8
 pub fn node_power_multi(eng: &Engine<'_>, snap: &BaseSnapshot, spec: &SweepSpec<'_>, stats: &[String]) -> Result<Vec<SweepResult>, Diagnostic> {
     let t0 = clock_start();
     let plan = stat_plan(snap, stats, spec.fulldps)?;
@@ -353,7 +336,6 @@ pub fn node_power_multi(eng: &Engine<'_>, snap: &BaseSnapshot, spec: &SweepSpec<
 
 /// Heatmap scale over the rows' `value` (or `perPoint`): min, max and nearest-rank p50 / p95 of
 /// the finite values (`None` for an empty sweep).
-// @spec CAP-09#7.5, CAP-11#5.3
 pub fn compute_heatmap_scale(rows: &[SweepRow], per_point: bool) -> HeatmapScale {
     let mut v: Vec<f64> = rows.iter().filter_map(|r| if per_point { r.per_point } else { r.value }).filter(|x| x.is_finite()).collect();
     let field = Some(if per_point { "perPoint" } else { "value" }.to_string());

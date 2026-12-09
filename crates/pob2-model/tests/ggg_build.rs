@@ -11,18 +11,15 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 const FIXTURE: &str = "ggg-build/moon_blaster.poe-ninja.build";
 
-// @spec CAP-02#11.8
 fn moon() -> String {
     fixture(FIXTURE)
 }
 
-// @spec CAP-02#11.8
 fn import_build(text: &str) -> BuildDoc {
     import(text, Some(pack()), &ImportOptions::default()).expect(".build imports")
 }
 
 /// `(stringId, weapon_set)` set of a `.build` JSON value.
-// @spec CAP-02#11.8
 fn passive_set(v: &Value) -> BTreeSet<(String, u64)> {
     v["passives"]
         .as_array()
@@ -33,7 +30,6 @@ fn passive_set(v: &Value) -> BTreeSet<(String, u64)> {
 }
 
 /// Per skill: `[skill id, support ids...]` exactly as written.
-// @spec CAP-02#11.8
 fn skill_lists(v: &Value) -> Vec<Vec<String>> {
     v["skills"]
         .as_array()
@@ -48,13 +44,11 @@ fn skill_lists(v: &Value) -> Vec<Vec<String>> {
 }
 
 /// Gem identity per group: resolved pack gem key (raw id when unresolved).
-// @spec CAP-02#11.8
 fn group_gems(doc: &BuildDoc) -> Vec<Vec<String>> {
     doc.groups().iter().map(|g| g.gems.iter().map(|x| x.resolved_gem.clone().or_else(|| x.gem_id.clone()).unwrap_or_default()).collect()).collect()
 }
 
 #[test]
-// @spec CAP-02#6.3, CAP-02#11.8
 fn moon_blaster_imports() {
     let doc = import_build(&moon());
     assert_eq!(doc.source, SourceFormat::GggBuild);
@@ -106,7 +100,6 @@ fn moon_blaster_imports() {
 }
 
 #[test]
-// @spec CAP-02#7, CAP-02#11.8
 fn moon_blaster_round_trip() {
     let original: Value = serde_json::from_str(&moon()).unwrap();
     let d1 = import_build(&moon());
@@ -136,7 +129,6 @@ fn moon_blaster_round_trip() {
 }
 
 #[test]
-// @spec CAP-02#7, CAP-02#11.8
 fn export_is_deterministic_fixpoint() {
     let e1 = export_ggg_build(&import_build(&moon()), pack());
     let e2 = export_ggg_build(&import_build(&e1), pack());
@@ -145,7 +137,6 @@ fn export_is_deterministic_fixpoint() {
 }
 
 #[test]
-// @spec CAP-02#7, CAP-02#11.8
 fn exports_xml_and_character_builds() {
     // GGG character JSON (Witch/Lich, 128 nodes) → .build → back; class roots are implied.
     let d1 = import(&moonlaif_json(), Some(pack()), &ImportOptions::default()).unwrap();
@@ -179,7 +170,6 @@ fn exports_xml_and_character_builds() {
 }
 
 #[test]
-// @spec CAP-02#6.3, CAP-02#9, CAP-02#11.8
 fn unresolved_input_is_reported_and_kept() {
     let text = r#"{"name": 7, "ascendancy": "Mercenary9", "future": true,
         "passives": [{"id": "attributes107"}, {"id": "not_a_node", "weapon_set": 2}, {"id": "ailments38", "weapon_set": 3},
@@ -222,7 +212,6 @@ fn unresolved_input_is_reported_and_kept() {
 }
 
 #[test]
-// @spec CAP-02#6.3, CAP-02#9, CAP-02#11.6, CAP-02#11.8
 fn malformed_build_never_panics() {
     let cases = [
         "{\"passives\": []}",

@@ -97,19 +97,16 @@ const POB2_HIGH_PRECISION: &[(&str, &str, u32)] = &[
 
 impl HighPrecisionMods {
     /// Empty table (no high-precision stats) with `defaultHighPrecision = 1`.
-    // @spec CAP-03#5
     pub fn empty() -> Self {
         HighPrecisionMods { present: PresenceBloom::default(), by_stat: fx_map(), default_precision: 1 }
     }
 
     /// PoB2's built-in table (`Modules/Data.lua`).
-    // @spec CAP-03#5
     pub fn pob2_default() -> Self {
         Self::from_pairs(POB2_HIGH_PRECISION.iter().map(|&(n, k, p)| (n, k, p)), 1)
     }
 
     /// Build from `(name, type string, decimals)` rows, e.g. `RuleSet::high_precision`.
-    // @spec CAP-03#5
     pub fn from_pairs<N: AsRef<str>, K: AsRef<str>>(rows: impl IntoIterator<Item = (N, K, u32)>, default_precision: u32) -> Self {
         let mut t = HighPrecisionMods { present: PresenceBloom::default(), by_stat: fx_map(), default_precision };
         for (n, k, p) in rows {
@@ -119,7 +116,6 @@ impl HighPrecisionMods {
     }
 
     /// Set the precision of `name`/`kind`.
-    // @spec CAP-03#5
     pub fn insert(&mut self, name: &str, kind: ModKind, decimals: u32) {
         self.present.set(fx_hash_str(name));
         let row = self.by_stat.entry(name.to_string()).or_default();
@@ -130,13 +126,11 @@ impl HighPrecisionMods {
     }
 
     /// `data.highPrecisionMods[name][type]`.
-    // @spec CAP-03#5
     pub fn get(&self, name: &str, kind: &ModKind) -> Option<u32> {
         self.get_hash(fx_hash_str(name), name, kind)
     }
 
     /// `data.highPrecisionMods[name][type]` with precomputed hash + bloom fast-reject (1 ns).
-    // @spec CAP-03#5
     #[inline]
     pub(super) fn get_hash(&self, h: u64, name: &str, kind: &ModKind) -> Option<u32> {
         if !self.present.may_contain(h) {
@@ -158,7 +152,6 @@ pub enum HighPrecisionTable {
 impl std::ops::Deref for HighPrecisionTable {
     type Target = HighPrecisionMods;
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn deref(&self) -> &HighPrecisionMods {
         match self {
@@ -169,7 +162,6 @@ impl std::ops::Deref for HighPrecisionTable {
 }
 
 impl From<Arc<HighPrecisionMods>> for HighPrecisionTable {
-    // @spec CAP-03#5
     #[inline]
     fn from(a: Arc<HighPrecisionMods>) -> Self {
         HighPrecisionTable::Shared(a)
@@ -177,7 +169,6 @@ impl From<Arc<HighPrecisionMods>> for HighPrecisionTable {
 }
 
 impl From<HighPrecisionMods> for HighPrecisionTable {
-    // @spec CAP-03#5
     #[inline]
     fn from(t: HighPrecisionMods) -> Self {
         HighPrecisionTable::Shared(Arc::new(t))
@@ -185,7 +176,6 @@ impl From<HighPrecisionMods> for HighPrecisionTable {
 }
 
 /// Process-wide shared PoB2 default table (one allocation, zero-atomic `&'static` handle).
-// @spec CAP-03#5
 #[inline]
 fn default_high_precision() -> HighPrecisionTable {
     static DEFAULT: OnceLock<HighPrecisionMods> = OnceLock::new();
@@ -237,7 +227,6 @@ pub struct ActorCtx<'a> {
 
 impl<'a> ActorCtx<'a> {
     /// PoB `getActor(self, actorType)`.
-    // @spec CAP-03#4.2
     pub fn get(&self, actor: &str) -> Option<&'a ModDB<'a>> {
         match actor {
             "enemy" => self.enemy,
@@ -292,41 +281,35 @@ pub struct QueryConfig<'a> {
 
 impl<'a> QueryConfig<'a> {
     /// Empty cfg.
-    // @spec CAP-03#5
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Builder: damage-mode flags.
-    // @spec CAP-03#4.1
     pub fn with_flags(mut self, f: ModFlags) -> Self {
         self.flags = f;
         self
     }
 
     /// Builder: keyword flags.
-    // @spec CAP-03#4.1
     pub fn with_keywords(mut self, k: KeywordFlags) -> Self {
         self.keyword_flags = k;
         self
     }
 
     /// Builder: source-prefix filter.
-    // @spec CAP-03#4.3
     pub fn with_source(mut self, s: &'a str) -> Self {
         self.source = Some(s);
         self
     }
 
     /// Builder: skill name.
-    // @spec CAP-03#4.2
     pub fn with_skill_name(mut self, s: &'a str) -> Self {
         self.skill_name = Some(s);
         self
     }
 
     /// Builder: slot name.
-    // @spec CAP-03#4.2
     pub fn with_slot(mut self, s: &'a str) -> Self {
         self.slot_name = Some(s);
         self
@@ -355,7 +338,6 @@ struct BucketSlot {
 }
 
 impl BucketSlot {
-    // @spec CAP-03#5
     #[inline(always)]
     fn empty() -> Self {
         BucketSlot { hash: 0, mods: Vec::new() }
@@ -372,13 +354,11 @@ struct FlatTable {
 }
 
 impl FlatTable {
-    // @spec CAP-03#5
     fn with_capacity(pow2: usize) -> Self {
         debug_assert!(pow2.is_power_of_two() && pow2 >= 8);
         FlatTable { slots: vec![BucketSlot::empty(); pow2], len: 0 }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
         let mask = self.slots.len() - 1;
@@ -395,7 +375,6 @@ impl FlatTable {
         }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Vec<Mod>> {
         let mask = self.slots.len() - 1;
@@ -412,7 +391,6 @@ impl FlatTable {
         }
     }
 
-    // @spec CAP-03#5
     #[cold]
     fn grow(&mut self) {
         let new_cap = self.slots.len() * 2;
@@ -431,7 +409,6 @@ impl FlatTable {
     }
 
     /// Insert a bucket known not to exist yet.
-    // @spec CAP-03#5
     #[inline]
     fn insert_new(&mut self, h: u64, bucket: Vec<Mod>) {
         if self.len * 2 >= self.slots.len() {
@@ -447,7 +424,6 @@ impl FlatTable {
     }
 
     /// Backward-shift removal (no tombstones).
-    // @spec CAP-09#6.2
     fn remove(&mut self, name: &str, h: u64) -> usize {
         let mask = self.slots.len() - 1;
         let mut i = (h as usize) & mask;
@@ -490,13 +466,11 @@ enum BucketMap {
 }
 
 impl BucketMap {
-    // @spec CAP-03#5
     #[inline]
     fn new() -> Self {
         BucketMap::Small(Vec::new())
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
         match self {
@@ -505,7 +479,6 @@ impl BucketMap {
         }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut Vec<Mod>> {
         match self {
@@ -514,7 +487,6 @@ impl BucketMap {
         }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn push_new(&mut self, h: u64, bucket: Vec<Mod>) {
         match self {
@@ -534,7 +506,6 @@ impl BucketMap {
         }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn add(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) {
         if !bloom.may_contain(h) {
@@ -549,7 +520,6 @@ impl BucketMap {
         }
     }
 
-    // @spec CAP-09#6.2
     fn rebuild_bloom(&self) -> PresenceBloom {
         let mut rebuilt = PresenceBloom::default();
         match self {
@@ -569,7 +539,6 @@ impl BucketMap {
         rebuilt
     }
 
-    // @spec CAP-09#6.2
     fn replace_inner(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>, defer_bloom: bool) -> (usize, bool) {
         if mods.is_empty() {
             let old = match self {
@@ -595,7 +564,6 @@ impl BucketMap {
         }
     }
 
-    // @spec CAP-03#5
     fn sorted_names(&self) -> Vec<&str> {
         let mut out: Vec<&str> = match self {
             BucketMap::Small(v) => v.iter().map(|(_, b)| b[0].name.as_str()).collect(),
@@ -606,7 +574,6 @@ impl BucketMap {
     }
 
     /// Visit every non-empty `(hash, name, mods)` bucket (internal use only; never FP-sensitive).
-    // @spec CAP-09#6.2
     fn for_each_bucket<'a>(&'a self, mut f: impl FnMut(u64, &'a str, &'a [Mod])) {
         match self {
             BucketMap::Small(v) => {
@@ -634,7 +601,6 @@ enum OverlayVal {
 }
 
 impl OverlayVal {
-    // @spec CAP-09#6.2
     #[inline(always)]
     fn name(&self) -> &str {
         match self {
@@ -643,7 +609,6 @@ impl OverlayVal {
         }
     }
 
-    // @spec CAP-09#6.2
     #[inline(always)]
     fn as_slice(&self) -> &[Mod] {
         match self {
@@ -661,13 +626,11 @@ enum OverlayMap {
 }
 
 impl OverlayMap {
-    // @spec CAP-09#6.2
     #[inline]
     fn new() -> Self {
         OverlayMap::Small(Vec::new())
     }
 
-    // @spec CAP-09#6.2
     #[inline]
     fn is_empty(&self) -> bool {
         match self {
@@ -676,7 +639,6 @@ impl OverlayMap {
         }
     }
 
-    // @spec CAP-09#6.2
     #[inline]
     fn get(&self, name: &str, h: u64) -> Option<&OverlayVal> {
         match self {
@@ -702,7 +664,6 @@ impl OverlayMap {
         }
     }
 
-    // @spec CAP-09#6.2
     #[inline]
     fn get_mut(&mut self, name: &str, h: u64) -> Option<&mut OverlayVal> {
         match self {
@@ -724,7 +685,6 @@ impl OverlayMap {
         }
     }
 
-    // @spec CAP-09#6.2
     fn insert_new(&mut self, h: u64, val: OverlayVal) {
         match self {
             OverlayMap::Small(v) => {
@@ -772,7 +732,6 @@ impl OverlayMap {
         }
     }
 
-    // @spec CAP-09#6.2
     fn for_each<'a>(&'a self, mut f: impl FnMut(u64, &'a OverlayVal)) {
         match self {
             OverlayMap::Small(v) => {
@@ -806,13 +765,11 @@ enum BucketStore {
 }
 
 impl BucketStore {
-    // @spec CAP-03#5
     #[inline]
     fn new() -> Self {
         BucketStore::Owned(BucketMap::new())
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn get(&self, name: &str, h: u64) -> Option<&[Mod]> {
         match self {
@@ -829,7 +786,6 @@ impl BucketStore {
         }
     }
 
-    // @spec CAP-03#5
     #[inline]
     fn add(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) {
         match self {
@@ -862,7 +818,6 @@ impl BucketStore {
 
     /// Overwrite the first mod matching `(kind, flags, keyword_flags, source, source_label)` in
     /// place; returns `true` if replaced, `false` if appended as a new mod.
-    // @spec CAP-03#5
     fn replace_mod(&mut self, bloom: &mut PresenceBloom, h: u64, m: Mod) -> bool {
         let same = |c: &Mod, m: &Mod| c.kind == m.kind && c.flags == m.flags && c.keyword_flags == m.keyword_flags && c.source == m.source && c.source_label == m.source_label;
         match self {
@@ -916,7 +871,6 @@ impl BucketStore {
         }
     }
 
-    // @spec CAP-09#6.2
     fn rebuild_bloom(&self) -> PresenceBloom {
         match self {
             BucketStore::Owned(bm) => bm.rebuild_bloom(),
@@ -940,7 +894,6 @@ impl BucketStore {
         }
     }
 
-    // @spec CAP-09#6.2
     fn replace_inner(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>, defer_bloom: bool) -> (usize, bool) {
         match self {
             BucketStore::Owned(bm) => bm.replace_inner(bloom, name, h, mods, defer_bloom),
@@ -983,12 +936,10 @@ impl BucketStore {
         }
     }
 
-    // @spec CAP-09#6.2
     fn replace(&mut self, bloom: &mut PresenceBloom, name: &str, h: u64, mods: Vec<Mod>) -> usize {
         self.replace_inner(bloom, name, h, mods, false).0
     }
 
-    // @spec CAP-03#5
     fn sorted_names(&self) -> Vec<&str> {
         match self {
             BucketStore::Owned(bm) => bm.sorted_names(),
@@ -1015,7 +966,6 @@ impl BucketStore {
 
     /// Freeze this store into a single shared immutable `Arc<BucketMap>` with an empty overlay so
     /// subsequent `Clone`s do 1 `Arc::clone` and zero heap allocations.
-    // @spec CAP-09#6.2
     fn freeze(&mut self) {
         let taken = std::mem::replace(self, BucketStore::Owned(BucketMap::new()));
         *self = match taken {
@@ -1079,7 +1029,6 @@ pub struct ModDB<'p> {
 
 #[cfg(feature = "profile-counters")]
 impl<'p> Clone for ModDB<'p> {
-    // @spec CAP-03#5
     fn clone(&self) -> Self {
         profile::CNT_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ModDB {
@@ -1097,7 +1046,6 @@ impl<'p> Clone for ModDB<'p> {
 }
 
 impl Default for ModDB<'_> {
-    // @spec CAP-03#5
     fn default() -> Self {
         ModDB::new()
     }
@@ -1105,7 +1053,6 @@ impl Default for ModDB<'_> {
 
 impl<'p> ModDB<'p> {
     /// Empty root DB with PoB2's default `highPrecisionMods`.
-    // @spec CAP-03#5
     pub fn new() -> Self {
         #[cfg(feature = "profile-counters")]
         profile::CNT_NEW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1123,7 +1070,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Empty overlay on `parent` (PoB `new("ModDB", parent)`); shares the parent's precision table.
-    // @spec CAP-03#5
     pub fn with_parent(parent: &'p ModDB<'p>) -> Self {
         ModDB { high_precision_mods: parent.high_precision_mods.clone(), parent: Some(parent), ..ModDB::new() }
     }
@@ -1131,14 +1077,12 @@ impl<'p> ModDB<'p> {
     /// Freeze this DB's buckets into a single shared immutable snapshot so subsequent `Clone` /
     /// [`Self::clone_with_parent`] calls copy 1 `Arc` with zero heap allocations and zero
     /// per-bucket cross-core atomic contention.
-    // @spec CAP-09#6.2
     pub fn freeze(&mut self) {
         self.mods.freeze();
     }
 
     /// Cheap copy-on-write clone of this layer re-parented over `parent` (1 `Arc` clone when
     /// frozen, zero per-bucket atomics or `Mod` clones).
-    // @spec CAP-03#5, CAP-09#6.2
     pub fn clone_with_parent<'q>(&self, parent: Option<&'q ModDB<'q>>) -> ModDB<'q> {
         #[cfg(feature = "profile-counters")]
         profile::CNT_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1156,34 +1100,29 @@ impl<'p> ModDB<'p> {
     }
 
     /// The parent layer, if any.
-    // @spec CAP-03#5
     pub fn parent(&self) -> Option<&'p ModDB<'p>> {
         self.parent
     }
 
     /// Number of mods in this layer (parents excluded).
-    // @spec CAP-03#5
     pub fn len(&self) -> usize {
         self.trace_own_all();
         self.count
     }
 
     /// `true` when this layer holds no mods.
-    // @spec CAP-03#5
     pub fn is_empty(&self) -> bool {
         self.trace_own_all();
         self.count == 0
     }
 
     /// This layer's mods for `name`, in insertion order.
-    // @spec CAP-03#5
     pub fn mods(&self, name: &str) -> &[Mod] {
         self.trace_own_raw(name);
         self.bucket(name)
     }
 
     /// Untraced bucket access by precomputed `(name, hash)`, guarded by the 512-bit presence bloom.
-    // @spec CAP-03#5
     #[inline]
     #[allow(clippy::manual_unwrap_or_default)]
     pub(super) fn bucket_hash(&self, name: &str, h: u64) -> &[Mod] {
@@ -1212,7 +1151,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Untraced bucket access by stat name (queries hash once across layers).
-    // @spec CAP-03#5
     #[inline]
     pub(super) fn bucket(&self, name: &str) -> &[Mod] {
         self.bucket_hash(name, fx_hash_str(name))
@@ -1220,13 +1158,11 @@ impl<'p> ModDB<'p> {
 
     /// This layer's bucket for `name` (same as [`Self::mods`]): the slice a snapshot splices when
     /// it rebuilds one stat bucket with [`Self::replace_bucket`].
-    // @spec CAP-09#6.2
     pub fn bucket_slice(&self, name: &str) -> &[Mod] {
         self.mods(name)
     }
 
     /// Stat names present in this layer (sorted).
-    // @spec CAP-03#5
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.trace_own_all();
         self.mods.sorted_names().into_iter()
@@ -1235,7 +1171,6 @@ impl<'p> ModDB<'p> {
     /// Exact, untraced check for whether ANY stat in `group` has a non-empty bucket in this DB or
     /// any parent layer. Callers MUST gate use on `!ReadTrace::is_recording()` so traced runs
     /// still record every individual query.
-    // @spec CAP-03#5, CAP-09#6.2
     #[inline]
     pub fn has_any_in_group(&self, group: &StatGroup) -> bool {
         for l in self.layers() {
@@ -1279,7 +1214,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Own layer then parents.
-    // @spec CAP-03#5
     pub(super) fn layers(&self) -> impl Iterator<Item = &ModDB<'p>> + '_ {
         std::iter::successors(Some(self), |db| db.parent)
     }

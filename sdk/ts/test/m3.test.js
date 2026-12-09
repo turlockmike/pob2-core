@@ -7,11 +7,9 @@ import { Pob2Client } from '../src/index.js';
 import { startMockServer, M3_METHODS, M3_FEATURES, M3_SAMPLE_ITEMS, M3_SCORECARD, M3_ANOINTS, M3_SUPPORTS } from './mock-server.js';
 
 /** Resolve after `ms` milliseconds. */
-// @spec CAP-11#5.5
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Start an m3 mock (plus `opts`), connect a client on `transport`, load a build; `fn(c, build, srv)` runs, then cleanup. */
-// @spec CAP-11#7.1, CAP-11#7.2
 async function withM3(transport, opts, fn) {
   const srv = await startMockServer({ m3: true, ...opts });
   const c = new Pob2Client({ url: srv.url, token: srv.token, transport });
@@ -23,11 +21,9 @@ async function withM3(transport, opts, fn) {
 }
 
 /** Params of the last call to `method` the mock received. */
-// @spec CAP-11#7.2
 function lastParams(srv, method) { return srv.state.calls.filter((x) => x.method === method).at(-1)?.params; }
 
 /** A Scorecard has the five dimensions in order, each with metrics and an engine verdict. */
-// @spec CAP-09#5, CAP-13#6.7
 function assertScorecard(sc) {
   assert.deepEqual(sc.dimensions.map((d) => d.dimension), M3_SCORECARD.map((d) => d[0]));
   for (const d of sc.dimensions) {
@@ -40,7 +36,6 @@ function assertScorecard(sc) {
 }
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-11#8, CAP-11#7.2, CAP-11#9
   test(`search(query, opts) sends {query, in, limit, build}; rejects bad args locally (${transport})`, async () => {
     const srv = await startMockServer({
       extraMethods: ['search'],
@@ -62,7 +57,6 @@ for (const transport of ['http', 'ws']) {
     } finally { await srv.close(); }
   });
 
-  // @spec CAP-11#8, CAP-11#7.2
   test(`search against the m3 mock: node hits with match_spans, gem / rune domains (${transport})`, async () => {
     await withM3(transport, {}, async (c, b) => {
       const r = await c.search('spell', { build: b, in: 'nodes', limit: 10 });
@@ -74,7 +68,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#7.2, CAP-09#4, CAP-09#5
   test(`whatif: DeltaResult + 5-Dimension Scorecard + Red Flags; params object and local bad_args (${transport})`, async () => {
     await withM3(transport, {}, async (c, b, srv) => {
       const r = await c.whatif([{ kind: 'add_nodes', ids: [13], mode: 0 }], { build: b, stats: ['EnergyShield', 'TotalEHP'] });
@@ -102,7 +95,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#5.3, CAP-13#6.3, CAP-09#5
   test(`hoverDelta: path for an unallocated node, orphans for an allocated one, swap preview, unreachable (${transport})`, async () => {
     await withM3(transport, {}, async (c, b, srv) => {
       const add = await c.hoverDelta(14, { build: b, coalesce: 'hover' });
@@ -128,7 +120,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.3
   test(`hoverDelta coalesce "hover": a newer hover cancels the older in-flight one (${transport})`, async () => {
     await withM3(transport, { delays: { hover_delta: (p) => (p.node === 13 ? 120 : 5) } }, async (c, b, srv) => {
       const first = c.hoverDelta(13, { build: b, coalesce: 'hover' });
@@ -151,7 +142,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#5.5, CAP-13#6.3, README#5.3
   test(`hoverDelta: an answer for a superseded session revision is dropped as stale (${transport})`, async () => {
     await withM3(transport, { delays: { hover_delta: (p) => (p.node === 14 ? 80 : 0) } }, async (c, b) => {
       const diags = [];
@@ -170,7 +160,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#7.2, CAP-11#5.3, CAP-09#5, CAP-09#7.1
   test(`nodepower: ranked rows, per_point, max_depth, allocated, limit, Power Report path_steps (${transport})`, async () => {
     await withM3(transport, {}, async (c, b, srv) => {
       const r = await c.nodepower({ build: b, stat: 'FullDPS', path: true });
@@ -198,7 +187,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-11#5.3, CAP-09#9, CAP-09#5
   test(`upgrade: item / anoint / support / rune ranking with Scorecard + Red Flags (${transport})`, async () => {
     await withM3(transport, {}, async (c, b, srv) => {
       const it = await c.upgrade(M3_SAMPLE_ITEMS, { kind: 'item', stat: 'CombinedDPS', slot: 'Helmet', build: b });
@@ -237,7 +225,6 @@ for (const transport of ['http', 'ws']) {
   });
 }
 
-// @spec CAP-11#5.3, CAP-13#6.3, CAP-09#5
 test('heatmap streams progress with partial rows on the WebSocket; the final result equals a non-streamed HTTP run', async () => {
   const srv = await startMockServer({ m3: true });
   const ws = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
@@ -268,7 +255,6 @@ test('heatmap streams progress with partial rows on the WebSocket; the final res
   } finally { ws.close(); await srv.close(); }
 });
 
-// @spec CAP-11#5.3, CAP-11#7.2, CAP-11#9
 test('heatmap AbortSignal cancel: rejects cancelled, sends cancel {id}, the server stops and the client stays usable', async () => {
   await withM3('ws', { delays: { heatmap: 25 } }, async (c, b, srv) => {
     const ctl = new AbortController();
@@ -288,7 +274,6 @@ test('heatmap AbortSignal cancel: rejects cancelled, sends cancel {id}, the serv
   });
 });
 
-// @spec CAP-11#5.3, CAP-09#9
 test('upgrade streams progress over the WebSocket; explicit cancel(id) is accepted', async () => {
   await withM3('ws', {}, async (c, b) => {
     const done = [];
@@ -300,7 +285,6 @@ test('upgrade streams progress over the WebSocket; explicit cancel(id) is accept
   });
 });
 
-// @spec CAP-11#5.3, CAP-13#6.4, CAP-11#5.5
 test('subscribe: another client\'s commit broadcasts snapshot_changed; unsubscribe; HTTP is unsupported', async () => {
   const srv = await startMockServer({ m3: true });
   const a = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
@@ -341,7 +325,6 @@ test('subscribe: another client\'s commit broadcasts snapshot_changed; unsubscri
   } finally { a.close(); other.close(); await srv.close(); }
 });
 
-// @spec CAP-11#5.2, CAP-11#5.3, CAP-11#9, CAP-13#6.7
 test('M3 methods reject unsupported without a request on Phase 0, M1, M2 and M2-complete servers', async () => {
   for (const opts of [{}, { m1: true }, { m2: true }, { m2full: true }]) {
     for (const transport of ['http', 'ws']) {

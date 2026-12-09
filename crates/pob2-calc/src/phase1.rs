@@ -24,7 +24,6 @@ use crate::perform::{evaluate_phase1, PerformOptions, Phase1Result};
 use crate::tree::{apply_weapon_set_tags, NodeInput, NodeKind, TreeInput};
 
 /// Calculation node kind of a tree node type (`node.type`).
-// @spec CAP-08#4, CAP-04#4.1
 pub fn node_kind(t: NodeType) -> NodeKind {
     match t {
         NodeType::Normal => NodeKind::Normal,
@@ -37,7 +36,6 @@ pub fn node_kind(t: NodeType) -> NodeKind {
 
 /// `notableMap` then `keystoneMap` of a tree (lower-case names) with each node's base
 /// `node.modList`: the catalog item-granted passives and item-granted keystones resolve against.
-// @spec CAP-04#6.4, CAP-05#6.4, CAP-08#6.1
 pub fn passive_catalog(ctx: &TreeContext) -> BTreeMap<String, NodeInput> {
     let g = &ctx.graph;
     let mut out = BTreeMap::new();
@@ -66,7 +64,6 @@ pub struct TreeData {
 
 impl TreeData {
     /// Build the graph, parse every node of `version` and index its notables / keystones.
-    // @spec CAP-04#4.1, CAP-04#8, CAP-08#4
     #[allow(clippy::result_large_err)]
     pub fn new(pack: &Pack, version: &str, parser: &ModParser) -> Result<TreeData, Diagnostic> {
         let ctx = Arc::new(TreeContext::new(pack, version, parser)?);
@@ -78,7 +75,6 @@ impl TreeData {
 /// Mods the calculation receives for one active node: the effective `finalModList`; for a
 /// keystone, its `node.modList` (merged later through the `Keystone` marker, `mergeKeystones`)
 /// plus whatever radius jewels added besides the marker.
-// @spec CAP-08#6.1, CAP-04#6.2, CAP-04#6.5
 fn node_mods_for_calc(t: &EffectiveTree, idx: u32) -> Vec<Mod> {
     let effective = t.effective_mods(idx).unwrap_or(&[]);
     if t.ctx.graph.node(idx).ntype != NodeType::Keystone {
@@ -91,13 +87,11 @@ fn node_mods_for_calc(t: &EffectiveTree, idx: u32) -> Vec<Mod> {
 }
 
 /// `SocketedJewelEffect` INC of a node's mods (`containJewelSocket` nodes).
-// @spec CAP-04#6.5, CAP-08#6.1
 pub(crate) fn socketed_jewel_inc(mods: &[Mod]) -> f64 {
     mods.iter().filter(|m| m.name == "SocketedJewelEffect" && m.kind == ModKind::Inc).filter_map(Mod::number).sum()
 }
 
 /// The [`NodeInput`] of node index `i` with the given calculation mods.
-// @spec CAP-08#6.1, CAP-04#4.3
 pub(crate) fn node_input(t: &EffectiveTree, i: u32, granted: bool, alloc_mode: u8, mods: Vec<Mod>) -> NodeInput {
     let g = &t.ctx.graph;
     let n = g.node(i);
@@ -105,7 +99,6 @@ pub(crate) fn node_input(t: &EffectiveTree, i: u32, granted: bool, alloc_mode: u
 }
 
 /// The CAP-04 → CAP-08 adapter: [`TreeInput`] of an effective tree (node ids are tree hashes).
-// @spec CAP-08#6.1, CAP-04#4.3, CAP-04#6.2, CAP-04#6.4, CAP-04#6.5
 pub fn tree_input(t: &EffectiveTree, catalog: Arc<BTreeMap<String, NodeInput>>) -> TreeInput {
     let g = &t.ctx.graph;
     let mut nodes = Vec::with_capacity(t.active.len());
@@ -122,7 +115,6 @@ pub fn tree_input(t: &EffectiveTree, catalog: Arc<BTreeMap<String, NodeInput>>) 
 }
 
 /// Weapon set a BuildDoc evaluates with when none is requested (`useSecondWeaponSet`).
-// @spec CAP-05#6.1, CAP-04#6.2
 pub fn doc_weapon_set(doc: &BuildDoc) -> u8 {
     if doc.selection.use_second_weapon_set || doc.active_item_set().is_some_and(|s| s.use_second_weapon_set) {
         2
@@ -155,13 +147,11 @@ pub struct BuildEvaluation {
 
 impl BuildEvaluation {
     /// Player output value.
-    // @spec CAP-08#5
     pub fn output(&self, key: &str) -> Option<f64> {
         self.result.output.get(key)
     }
 
     /// Diagnostics of every stage: tree, then config / equipment / calculation.
-    // @spec CAP-08#5, CAP-04#8
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let mut out = self.tree.diagnostics.clone();
         out.extend(self.result.diagnostics.iter().cloned());
@@ -171,7 +161,6 @@ impl BuildEvaluation {
 
 /// One-call end-to-end Phase 1 evaluation of a BuildDoc (CAP-08 §5): config, effective tree,
 /// equipment and the player pipeline, with `tree` the parsed context of `doc.tree_version`.
-// @spec CAP-08#5, CAP-08#10.1, CAP-10#5, CAP-04#5, CAP-05#5
 pub fn evaluate_build_phase1(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, opts: &BuildOptions) -> BuildEvaluation {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.overrides, doc.character.level);
     let weapon_set = opts.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
@@ -190,7 +179,6 @@ pub fn evaluate_build_phase1(pack: &Pack, game: &GameData, parser: &ModParser, t
 mod tests {
     use super::*;
 
-    // @spec CAP-08#4, CAP-04#4.1
     #[test]
     fn node_kinds_map_tree_types() {
         assert_eq!(node_kind(NodeType::Notable), NodeKind::Notable);

@@ -39,7 +39,6 @@ pub struct WhatifOptions {
 }
 
 impl Default for WhatifOptions {
-    // @spec CAP-09#5
     fn default() -> Self {
         WhatifOptions { stats: Vec::new(), fulldps: true, ehp: None, scorecard: false, debug_verify: false }
     }
@@ -63,7 +62,6 @@ pub enum WhatifPath {
 /// because the item grants none) plus the `skill.support_ineligible` notices that are new — the
 /// kept supports that cannot support the re-bound skill. Shared by `whatif` and the session
 /// `replace_item` edit.
-// @spec CAP-06#8, CAP-09#4
 pub fn innate_swap_diagnostics(before: &[Diagnostic], after: &[Diagnostic]) -> Vec<Diagnostic> {
     let seen: BTreeSet<(&str, &str)> = before.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect();
     after.iter().filter(|d| d.code.starts_with("skill.innate_") || (d.code == "skill.support_ineligible" && !seen.contains(&(d.code.as_str(), d.message.as_str())))).cloned().collect()
@@ -119,7 +117,6 @@ struct OverlayEval<'s> {
 
 impl<'s> OverlayEval<'s> {
     /// Inputs of weapon set `ws` (built at most once).
-    // @spec CAP-09#6.1, CAP-09#6.2
     fn set(&self, ws: u8) -> &SetIn<'s> {
         let i = usize::from(ws.clamp(1, 2) - 1);
         self.sets[i].get_or_init(|| {
@@ -142,13 +139,11 @@ impl<'s> OverlayEval<'s> {
     }
 
     /// One Phase 2 evaluation (pass 1 + pass 2) over the overlay inputs.
-    // @spec CAP-09#6.1, CAP-08#5
     fn stage(&self, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
         self.stage_with(doc, opts, None)
     }
 
     /// [`Self::stage`] with an already computed pass 1 (`None`: run it).
-    // @spec CAP-09#6.1, CAP-08#5
     fn stage_with(&self, doc: &BuildDoc, opts: &Phase2Options, pass1: Option<Pass1Output>) -> Phase2Evaluation {
         let ws = eval_weapon_set(doc, opts);
         let cur = self.set(ws);
@@ -161,7 +156,6 @@ impl<'s> OverlayEval<'s> {
     }
 
     /// `calcs.calcFullDPS` over the overlay inputs (sequential, list order).
-    // @spec CAP-09#6.3, CAP-08#6.6
     fn fulldps(&self, build: &BuildOptions, sel: &FullDpsSelection) -> FullDpsResult {
         let dot_cap = self.eng.game.misc.get("DotDpsCap").copied().unwrap_or(DOT_DPS_CAP);
         if *sel == FullDpsSelection::None {
@@ -195,13 +189,11 @@ impl<'s> OverlayEval<'s> {
 }
 
 /// `opts` with `skip_ehp` set.
-// @spec CAP-09#5
 fn with_ehp(opts: &Phase2Options, ehp: bool) -> Phase2Options {
     Phase2Options { build: BuildOptions { skip_ehp: !ehp, ..opts.build.clone() }, ..opts.clone() }
 }
 
 /// Bit patterns of every computed output of a main evaluation.
-// @spec CAP-09#6.2
 fn eval_bits(e: &Phase2Evaluation) -> BTreeMap<String, Option<u64>> {
     let mut m = BTreeMap::new();
     for (k, v) in e.player.iter() {
@@ -219,7 +211,6 @@ fn eval_bits(e: &Phase2Evaluation) -> BTreeMap<String, Option<u64>> {
 }
 
 /// Bit patterns of a Full DPS result (totals and rows).
-// @spec CAP-09#6.3
 fn fulldps_bits(f: &FullDpsResult) -> BTreeMap<String, Option<u64>> {
     let mut m = BTreeMap::new();
     for (k, v) in [("FullDPS", f.full_dps), ("FullDotDPS", f.full_dot_dps), ("TotalDotDPS", f.total_dot_dps), ("dotDPS", f.dot_dps), ("cull", f.cull_multiplier), ("impale", f.impale_dps), ("decay", f.decay_dps)] {
@@ -236,7 +227,6 @@ fn fulldps_bits(f: &FullDpsResult) -> BTreeMap<String, Option<u64>> {
 }
 
 /// Keys whose bit patterns differ between two maps (presence counts).
-// @spec CAP-09#6.2
 fn diff_bits(a: &BTreeMap<String, Option<u64>>, b: &BTreeMap<String, Option<u64>>) -> Vec<String> {
     let keys: std::collections::BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     keys.into_iter().filter(|k| a.get(*k).copied().flatten() != b.get(*k).copied().flatten()).cloned().collect()
@@ -244,7 +234,6 @@ fn diff_bits(a: &BTreeMap<String, Option<u64>>, b: &BTreeMap<String, Option<u64>
 
 /// The BuildDoc an overlay produces (every non-tree edit applied; tree edits stay overlays),
 /// for callers that inspect the edited socket groups (CAP-08 §6.10 combo inventory).
-// @spec CAP-09#4, CAP-08#6.10
 #[allow(clippy::result_large_err)]
 pub fn overlay_doc(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<BuildDoc, Diagnostic> {
     if edits.is_empty() {
@@ -256,7 +245,6 @@ pub fn overlay_doc(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit])
 /// The full Full DPS result (per-actor rows and best ailments, not just the scalar selectors
 /// [`whatif`] reports) after an overlay, through the general overlay path. `None` when the
 /// snapshot was built without Full DPS.
-// @spec CAP-09#4, CAP-09#6.3, CAP-08#6.10
 #[allow(clippy::result_large_err)]
 pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Option<FullDpsResult>, Diagnostic> {
     let Some(base) = snap.fulldps.as_ref() else {
@@ -284,7 +272,6 @@ pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayE
 
 /// The main-skill evaluation after an overlay (EHP stage off) through the general overlay path
 /// (a `set_main` edit reads any group's outputs, CAP-08 §6.10 cadence).
-// @spec CAP-09#4, CAP-08#6.10
 #[allow(clippy::result_large_err)]
 pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]) -> Result<Phase2Evaluation, Diagnostic> {
     if edits.is_empty() {
@@ -312,7 +299,6 @@ pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[Overlay
 /// Errors (`Err`) are request-level: an invalid edit (`overlay.invalid_edit`,
 /// `overlay.unknown_item`, `sweep.unknown_node`), an unknown selector (`sweep.unknown_stat`) or
 /// a Full DPS selector without Full DPS (`sweep.stat_needs_fulldps`).
-// @spec CAP-09#4, CAP-09#5, CAP-09#6.1, CAP-09#6.2, CAP-09#10, CAP-09#11
 #[allow(clippy::result_large_err)]
 pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts: &WhatifOptions) -> Result<WhatifResult, Diagnostic> {
     let names: Vec<String> = if opts.stats.is_empty() { DEFAULT_STATS.iter().map(|s| s.to_string()).collect() } else { opts.stats.clone() };

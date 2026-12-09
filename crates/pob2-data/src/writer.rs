@@ -27,7 +27,6 @@ pub struct PackContents {
 
 impl PackContents {
     /// Encode to pack bytes; returns `(bytes, content_hash)`. Deterministic.
-    // @spec CAP-01#6, CAP-01#12.1
     pub fn encode(&self, meta: &HeaderMeta) -> Result<(Vec<u8>, [u8; 32]), PackError> {
         let sections: Vec<(&str, Vec<u8>)> = vec![
             ("symbols", format::encode_section("symbols", &self.symbols)?),

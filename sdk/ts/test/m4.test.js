@@ -9,7 +9,6 @@ import { Pob2Client, compareSummaries, exportPayload, loadMemberFor, ROUND_TRIP_
 import { startMockServer, DEFAULT_HANDLERS, M4_EXPORT_FORMATS, M4_FIXTURES, M4_CLIPBOARD_ITEMS, stripClipboardAnnotations } from './mock-server.js';
 
 /** Start an m4 mock (plus `opts`), connect a client on `transport`, load a build; `fn(c, build, srv)` runs, then cleanup. */
-// @spec CAP-11#7.1, CAP-11#7.2
 async function withM4(transport, opts, fn) {
   const srv = await startMockServer({ m4: true, ...opts });
   const c = new Pob2Client({ url: srv.url, token: srv.token, transport });
@@ -21,10 +20,8 @@ async function withM4(transport, opts, fn) {
 }
 
 /** Methods the mock received, in order. */
-// @spec CAP-11#7.2
 function methods(srv) { return srv.state.calls.map((x) => x.method); }
 
-// @spec CAP-13#6.2, CAP-13#10.4
 test('compareSummaries: exact leaf identity (Object.is), missing paths, ignore list, no arithmetic', () => {
   const a = { build_id: 'b1', snapshot_id: 's1', player: { Life: 1503, FullDotDPS: null, ChaosResist: -12, x: 0 }, fullDPS: [{ dps: 1.5 }], build: { name: 'a', level: 97 }, list: [] };
   const b = { build_id: 'b2', snapshot_id: 's9', player: { Life: 1503, FullDotDPS: null, ChaosResist: -12, x: -0 }, fullDPS: [{ dps: 1.5 }, { dps: 2 }], build: { name: 'b', level: 97 }, list: [] };
@@ -45,7 +42,6 @@ test('compareSummaries: exact leaf identity (Object.is), missing paths, ignore l
   assert.ok(ROUND_TRIP_IGNORE.includes('snapshot_id') && Object.isFrozen(ROUND_TRIP_IGNORE));
 });
 
-// @spec CAP-13#6.7, CAP-11#7.2
 test('exportPayload / loadMemberFor: payload by format, JSON objects stringified, load member per format', () => {
   assert.equal(exportPayload({ format: 'xml', xml: '<x/>' }), '<x/>');
   assert.equal(exportPayload({ format: 'code', code: 'abc' }), 'abc');
@@ -61,7 +57,6 @@ test('exportPayload / loadMemberFor: payload by format, JSON objects stringified
 });
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#6.7, CAP-11#5.2, CAP-11#7.2
   test(`exportFormats: advertised export_formats gate exportBuild; GGG JSON export (${transport})`, async () => {
     await withM4(transport, {}, async (c, build, srv) => {
       assert.deepEqual(c.exportFormats(), M4_EXPORT_FORMATS);
@@ -84,7 +79,6 @@ for (const transport of ['http', 'ws']) {
     } finally { c.close(); await srv.close(); }
   });
 
-  // @spec CAP-13#6.7, CAP-13#10.4, CAP-11#7.2
   test(`roundTrip: committed build in every advertised format reproduces the summary; temp build dropped (${transport})`, async () => {
     await withM4(transport, {}, async (c, build, srv) => {
       for (const format of M4_EXPORT_FORMATS) {
@@ -107,7 +101,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-13#6.4, CAP-13#10.4
   test(`roundTrip: an edit-session revision (incl. a pasted clipboard item) round-trips without committing; keep leaves the build (${transport})`, async () => {
     await withM4(transport, {}, async (c, build, srv) => {
       const s = await c.sessionOpen(build);
@@ -126,7 +119,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-13#10.4
   test(`roundTrip: a lossy re-import is reported leaf by leaf with both raw values (${transport})`, async () => {
     await withM4(transport, { lossy: ['code'] }, async (c, build) => {
       const s = await c.sessionOpen(build);
@@ -142,7 +134,6 @@ for (const transport of ['http', 'ws']) {
     });
   });
 
-  // @spec CAP-13#5, CAP-12#6.1
   test(`fixtures / fixtureText: corpus index with extra fields kept, raw text, null without a corpus (${transport})`, async () => {
     const extra = M4_FIXTURES.map((f, i) => (i === 0 ? { ...f, gating_phase: 0, archetype_tags: ['minion'] } : f));
     await withM4(transport, { fixtures: extra }, async (c) => {
@@ -158,7 +149,6 @@ for (const transport of ['http', 'ws']) {
     await withM4(transport, {}, async (c) => { assert.equal(await c.fixtures(), null); });
   });
 
-  // @spec CAP-13#5, CAP-02#7
   test(`clipboard items: Ctrl+C and Ctrl+Alt+C texts are sent verbatim to replace_item and preview real deltas (${transport})`, async () => {
     await withM4(transport, {}, async (c, build, srv) => {
       for (const [i, slot] of [[0, 'Helmet'], [1, 'Ring 1']]) {
@@ -173,7 +163,6 @@ for (const transport of ['http', 'ws']) {
   });
 }
 
-// @spec CAP-11#5.4, CAP-13#6.6
 test('wasm transport seam: a {call(req)} engine handle serves the handshake, load and info in-memory', async () => {
   const state = { builds: new Map(), nextBuild: 1, nextSnap: 1, calls: [], last: null };
   const ctx = { state, transport: 'wasm', notify: () => {}, opts: { features: ['export'] } };
@@ -200,12 +189,10 @@ test('wasm transport seam: a {call(req)} engine handle serves the handshake, loa
 });
 
 /** Real native `encyclopedia` results (checked against the Rust handler by pob2-cli tests/encyclopedia.rs). */
-// @spec CAP-11#7.2
 function encycFixture(name) {
   return JSON.parse(readFileSync(new URL(`./fixtures/encyclopedia-${name}.json`, import.meta.url), 'utf8'));
 }
 
-// @spec CAP-11#7.2
 test('encyclopedia: query / topic / check_trap reach the server unchanged; checkTrap returns the patch-stamped correction', async () => {
   const trap = encycFixture('check-trap');
   const topic = encycFixture('topic');
@@ -255,7 +242,6 @@ test('encyclopedia: query / topic / check_trap reach the server unchanged; check
   } finally { c.close(); await srv.close(); }
 });
 
-// @spec CAP-11#7.2, CAP-13#10.4
 test('encyclopedia: wasm transport passes the engine result through untouched', async () => {
   const trap = encycFixture('check-trap');
   const engine = {

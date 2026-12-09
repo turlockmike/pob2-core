@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 /// `escapeGGGString(text):lower()` trimmed, reduced to a numberless key and its value
 /// (`tradeHelpers.modLineTemplate` / `modLineValue`).
-// @spec CAP-10#6.6.1, CAP-02#6.1
 pub fn quest_stat_key(text: &str) -> (String, f64) {
     let t = strip_markup(text).to_lowercase();
     let t = t.trim();
@@ -61,12 +60,10 @@ pub struct QuestMapping {
     pub placeholders: BTreeMap<String, ConfigValue>,
 }
 
-// @spec CAP-02#6.1, CAP-10#6.6
 fn pack_str<'a>(pack: &'a Pack, v: &PackVal, key: &str) -> Option<&'a str> {
     v.get(pack.symbols(), key).and_then(PackVal::as_sym).map(|s| pack.str(s))
 }
 
-// @spec CAP-02#6.1, CAP-10#6.6
 fn default_list_option(pack: &Pack, var: &str) -> ConfigValue {
     let first = pack
         .config_option(var)
@@ -83,7 +80,6 @@ fn default_list_option(pack: &Pack, var: &str) -> ConfigValue {
 
 /// Map GGG `quest_stats` lines onto PoB2's native `<Config>` `Input` / `Placeholder` keys using
 /// the pack's `quest_rewards` table (`ImportTab:ImportQuestRewardConfig`).
-// @spec CAP-02#6.1, CAP-02#7, CAP-10#6.6, CAP-10#6.6.1, CAP-10#6.6.2, CAP-10#6.6.3, CAP-10#6.6.4
 pub fn map_quest_rewards(pack: &Pack, quest_stats: &[String]) -> QuestMapping {
     let mut out = QuestMapping::default();
     if quest_stats.is_empty() {
@@ -155,7 +151,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec CAP-10#6.6.1, CAP-02#6.1
     fn quest_stat_key_normalizes_markup_and_ranges() {
         assert_eq!(quest_stat_key("+30 to [Spirit|Spirit]"), ("+# to spirit".into(), 30.0));
         assert_eq!(quest_stat_key("59 [BrokenFace|Broken Boss Faces]"), ("# broken boss faces".into(), 59.0));

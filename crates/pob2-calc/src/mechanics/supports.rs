@@ -40,27 +40,23 @@ pub struct NativeStat {
     pub map: fn(f64) -> Vec<Mod>,
 }
 
-// @spec CAP-06#6.5
 fn damage_more(v: f64) -> Vec<Mod> {
     vec![Mod::num("Damage", ModKind::More, v)]
 }
 
 /// A stat the calculator recognises but deliberately does not model (cosmetic timing, totem
 /// life, area penalties on secondary instances): kept out of `unmapped_stat`.
-// @spec CAP-06#6.5
 pub(crate) fn acknowledged(_: f64) -> Vec<Mod> {
     Vec::new()
 }
 
 /// An intermediate value for [`combine_native`].
-// @spec CAP-06#6.5
 fn part(name: &str, v: f64) -> Vec<Mod> {
     vec![Mod::num(&format!("{PART_PREFIX}{name}"), ModKind::Base, v)]
 }
 
 /// A `skill(key, nil)` stat-map entry: the LIST `SkillData` mod `{key, value}` PoB2's `statMap`
 /// builds (collected by `skills.rs` into `skillData`).
-// @spec CAP-06#6.5
 pub fn skill_data(key: &str, value: f64) -> Mod {
     let mut t = LitTable::new();
     t.set("key", Lit::Str(key.to_string()));
@@ -69,13 +65,11 @@ pub fn skill_data(key: &str, value: f64) -> Mod {
 }
 
 /// A PoB2 `mod("MinionModifier", "LIST", { mod = inner })`.
-// @spec CAP-06#6.5
 pub fn minion_modifier(inner: Mod) -> Mod {
     wrap_list("MinionModifier", inner)
 }
 
 /// A PoB2 `mod(name, "LIST", { mod = inner })` (`MinionModifier`, `EnemyModifier`).
-// @spec CAP-06#6.5
 pub fn wrap_list(name: &str, inner: Mod) -> Mod {
     Mod::new(name, ModKind::List, ModValue::List(ListPayload::Wrapped { inner: Box::new(inner), fields: std::collections::BTreeMap::new() }))
 }
@@ -247,7 +241,6 @@ pub const NATIVE_STATS: &[NativeStat] = &[
 ];
 
 /// The native mapping of `stat` at `value`, when PoB2 has none.
-// @spec CAP-06#6.5
 pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
     super::native_stat_mods(stat, value)
 }
@@ -264,7 +257,6 @@ pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
 /// - Spectral Volley: each projectile hits at `(1+i)` and again as a Spectral Projectile at
 ///   `(1+f)`; per-hit `Damage` MORE is the stronger hit (it carries the highest-only ailments)
 ///   and `DPS` MORE scales the hit rate so hit DPS is `(1+i) + (1+f)`.
-// @spec CAP-06#6.5
 pub fn combine_native(mods: &mut Vec<Mod>) {
     if !mods.iter().any(|m| m.name.starts_with(PART_PREFIX)) {
         return;
@@ -308,7 +300,6 @@ pub fn combine_native(mods: &mut Vec<Mod>) {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn native_table_has_unique_stats_and_maps_values() {
         let mut seen = std::collections::BTreeSet::new();
@@ -321,12 +312,10 @@ mod tests {
         assert_eq!(&*cadence[0].name, "Speed");
     }
 
-    // @spec CAP-06#6.5
     fn total(mods: &[Mod], name: &str) -> f64 {
         mods.iter().filter(|m| &*m.name == name).map(|m| 1.0 + m.number().unwrap_or(0.0) / 100.0).product()
     }
 
-    // @spec CAP-06#6.5
     fn translate(stats: &[(&str, f64)]) -> Vec<Mod> {
         let mut mods: Vec<Mod> = stats.iter().flat_map(|(s, v)| native_stat_mods(s, *v).unwrap()).collect();
         combine_native(&mut mods);
@@ -334,7 +323,6 @@ mod tests {
         mods
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn multi_instance_supports_scale_by_instances_and_per_hit_modifier() {
         let splinter = translate(&[("support_splinter_totem_X_times", 2.0), ("support_splinter_totem_damage_+%_final_each_splinter", -20.0), ("support_splinter_totem_skill_speed_+%_final_each_splinter", -10.0)]);
@@ -353,7 +341,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn skill_data_mods_carry_key_and_value() {
         let m = skill_data("duration", 6.0);

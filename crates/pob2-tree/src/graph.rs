@@ -26,7 +26,6 @@ pub enum NodeType {
 
 impl NodeType {
     /// PoB's type string (`node.type`).
-    // @spec CAP-04#4.1
     pub fn as_str(self) -> &'static str {
         match self {
             NodeType::ClassStart => "ClassStart",
@@ -40,7 +39,6 @@ impl NodeType {
     }
 
     /// Parse a PoB type string (used by `AllocateFromNodeRadius` records).
-    // @spec CAP-04#4.1
     pub fn parse(s: &str) -> Option<NodeType> {
         Some(match s {
             "ClassStart" => NodeType::ClassStart,
@@ -55,14 +53,12 @@ impl NodeType {
     }
 
     /// Class / ascendancy start node.
-    // @spec CAP-04#4.1
     pub fn is_start(self) -> bool {
         matches!(self, NodeType::ClassStart | NodeType::AscendClassStart)
     }
 
     /// PoB's type from pack flags: classesStart, isAscendancyStart, isOnlyImage, isJewelSocket,
     /// isKeystone, isNotable, otherwise Normal.
-    // @spec CAP-04#4.1
     pub(crate) fn of(n: &Node) -> NodeType {
         if n.has(node_flags::CLASS_START) || !n.classes_start.is_empty() {
             NodeType::ClassStart
@@ -120,7 +116,6 @@ pub struct GraphNode {
 }
 
 impl GraphNode {
-    // @spec CAP-04#4.1
     pub fn has(&self, flag: u32) -> bool {
         self.flags & flag != 0
     }
@@ -217,7 +212,6 @@ pub const LINK_ROOT_ONLY: u16 = 1 << 15;
 pub const LINK_INDEX: u16 = LINK_ROOT_ONLY - 1;
 
 /// String of a pack symbol value.
-// @spec CAP-04#4.1
 fn vstr(pack: &Pack, v: &Value) -> Option<String> {
     v.as_sym().map(|s| pack.str(s).to_string())
 }
@@ -225,7 +219,6 @@ fn vstr(pack: &Pack, v: &Value) -> Option<String> {
 /// Flagged `pathDist` adjacency built from the full CSR (see [`TreeGraph::dist_links`]), or
 /// `None` when the tree is too large for the compact `u16` encoding (indices below
 /// [`LINK_ROOT_ONLY`], fewer than 65 536 links).
-// @spec CAP-04#6.7, CAP-04#10.6
 fn dist_links(meta: &[Meta], adj_off: &[u32], adj: &[u32]) -> Option<(Vec<u16>, Vec<u16>)> {
     if meta.len() > LINK_INDEX as usize + 1 {
         return None;
@@ -254,7 +247,6 @@ fn dist_links(meta: &[Meta], adj_off: &[u32], adj: &[u32]) -> Option<(Vec<u16>, 
 /// walk of the full adjacency per component (components and neighbours in index order). Linked
 /// nodes land close together, so the hot 0-1 BFS touches few cache lines per level instead of
 /// jumping across the hash-sorted index space. Returns `order` (position → node index).
-// @spec CAP-04#10.6
 fn bfs_order(adj_off: &[u32], adj: &[u32]) -> Vec<u32> {
     let n = adj_off.len().saturating_sub(1);
     let mut seen = vec![false; n];
@@ -285,7 +277,6 @@ fn bfs_order(adj_off: &[u32], adj: &[u32]) -> Vec<u32> {
 /// each node's span word packs its first link (low 16 bits), its normal-link count (next 8) and
 /// its root-only count (top 8) over the bare-position array (normal links first). `None` when a
 /// count overflows the packing.
-// @spec CAP-04#6.7, CAP-04#10.6
 #[allow(clippy::type_complexity)]
 fn bfs_tables(adj_off: &[u32], adj: &[u32], dist_off: &[u16], dist_adj: &[u16]) -> Option<(Vec<u16>, Vec<u16>, Vec<u32>, Vec<u16>)> {
     let order = bfs_order(adj_off, adj);
@@ -313,7 +304,6 @@ fn bfs_tables(adj_off: &[u32], adj: &[u32], dist_off: &[u16], dist_adj: &[u16]) 
 
 impl TreeGraph {
     /// Build the graph for `version` from the pack (`tree.unknown_version` when absent).
-    // @spec CAP-04#4.1, CAP-04#8
     #[allow(clippy::result_large_err)]
     pub fn new(pack: &Pack, version: &str) -> Result<TreeGraph, Diagnostic> {
         let tree = pack
@@ -584,50 +574,42 @@ impl TreeGraph {
     }
 
     /// Number of nodes.
-    // @spec CAP-04#4.1
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
     /// `true` for an empty tree.
-    // @spec CAP-04#4.1
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
     /// Node index of a hash.
-    // @spec CAP-04#4.1
     pub fn index(&self, hash: u32) -> Option<u32> {
         self.hashes.binary_search(&hash).ok().map(|i| i as u32)
     }
 
     /// Node by index.
-    // @spec CAP-04#4.1
     pub fn node(&self, idx: u32) -> &GraphNode {
         &self.nodes[idx as usize]
     }
 
     /// Node by hash.
-    // @spec CAP-04#4.1
     pub fn by_hash(&self, hash: u32) -> Option<&GraphNode> {
         self.index(hash).map(|i| self.node(i))
     }
 
     /// Compact facts of a node index.
-    // @spec CAP-04#6.7
     #[inline]
     pub fn meta(&self, idx: u32) -> Meta {
         self.meta[idx as usize]
     }
 
     /// Hash of a node index.
-    // @spec CAP-04#4.1
     pub fn hash(&self, idx: u32) -> u32 {
         self.hashes[idx as usize]
     }
 
     /// Linked nodes in ascending hash order.
-    // @spec CAP-04#4.1, CAP-04#6.7
     #[inline]
     pub fn neighbours(&self, idx: u32) -> &[u32] {
         let (a, b) = (self.adj_off[idx as usize] as usize, self.adj_off[idx as usize + 1] as usize);
@@ -638,7 +620,6 @@ impl TreeGraph {
     /// neighbours `BuildNodePathsToRootNodes` may ever step onto. Links into class / ascendancy
     /// starts and into another ascendancy are dropped; [`LINK_ROOT_ONLY`] marks a step from an
     /// ascendancy onto the main tree (index bits: [`LINK_INDEX`]).
-    // @spec CAP-04#6.7, CAP-04#10.6
     #[inline]
     pub fn dist_links(&self, idx: u32) -> &[u16] {
         let (a, b) = (self.dist_off[idx as usize] as usize, self.dist_off[idx as usize + 1] as usize);
@@ -650,7 +631,6 @@ impl TreeGraph {
     /// position `pos`. Normal links are taken from any node; root-only links (the
     /// [`LINK_ROOT_ONLY`] entries) only from a `pathDist == 0` node, so the inner loop of every
     /// later level runs without a per-link flag test.
-    // @spec CAP-04#6.7, CAP-04#10.6
     #[inline]
     pub(crate) fn bfs_links(&self, pos: u16) -> (&[u16], &[u16]) {
         let w = self.bfs_span[pos as usize];
@@ -662,40 +642,34 @@ impl TreeGraph {
 
     /// Locality order of the level BFS tables: position → node index (a Cuthill–McKee walk, so
     /// linked nodes sit close together).
-    // @spec CAP-04#10.6
     #[inline]
     pub(crate) fn bfs_order(&self) -> &[u16] {
         &self.bfs_order
     }
 
     /// Inverse of [`TreeGraph::bfs_order`]: node index → BFS position.
-    // @spec CAP-04#10.6
     #[inline]
     pub(crate) fn bfs_rank(&self) -> &[u16] {
         &self.bfs_rank
     }
 
     /// Total number of [`TreeGraph::dist_links`] entries.
-    // @spec CAP-04#10.6
     pub fn dist_link_count(&self) -> usize {
         self.dist_adj.len()
     }
 
     /// Nodes with `unlockConstraint` nodes, in ascending hash order.
-    // @spec CAP-04#6.1
     pub fn locked_nodes(&self) -> &[u32] {
         &self.locked
     }
 
     /// `unlockConstraint.nodes` of `idx` as node indices (same as [`GraphNode::unlock`]).
-    // @spec CAP-04#6.1, CAP-04#10.6
     #[inline]
     pub fn unlock_nodes(&self, idx: u32) -> &[u32] {
         &self.unlock_adj[self.unlock_off[idx as usize] as usize..self.unlock_off[idx as usize + 1] as usize]
     }
 
     /// Ascendancy name of a node (`None` on the main tree).
-    // @spec CAP-04#4.1
     pub fn ascendancy_name(&self, idx: u32) -> Option<&str> {
         match self.node(idx).asc {
             0 => None,
@@ -704,25 +678,21 @@ impl TreeGraph {
     }
 
     /// Ascendancy index of a name (0 when unknown / main tree).
-    // @spec CAP-04#4.1
     pub fn ascendancy_index(&self, name: &str) -> u16 {
         self.ascendancies.iter().position(|a| a == name).map(|i| i as u16).unwrap_or(0)
     }
 
     /// Nodes within radius ring `radius` (0-based `data.jewelRadius` index) of a socket or keystone.
-    // @spec CAP-04#6.5
     pub fn in_radius(&self, centre: u32, radius: usize) -> &[u32] {
         self.radius_sets.get(&centre).and_then(|r| r.get(radius)).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// `true` when `node` is inside ring `radius` of `centre`.
-    // @spec CAP-04#6.5
     pub fn is_in_radius(&self, centre: u32, radius: usize, node: u32) -> bool {
         self.in_radius(centre, radius).binary_search(&node).is_ok()
     }
 
     /// Nodes within radius ring `radius` scaled by `scale` (`None` or `1.0` = unscaled).
-    // @spec CAP-04#6.5
     pub fn in_radius_scaled(&self, centre: u32, radius: usize, scale: Option<f64>) -> std::borrow::Cow<'_, [u32]> {
         let base = self.in_radius(centre, radius);
         let Some(s) = scale.filter(|&s| (s - 1.0).abs() >= 1e-9 && s > 0.0) else {
@@ -778,26 +748,22 @@ impl TreeGraph {
     }
 
     /// `true` when the socket/keystone has precomputed radius sets.
-    // @spec CAP-04#6.5
     pub fn has_radius(&self, centre: u32) -> bool {
         self.radius_sets.contains_key(&centre)
     }
 
     /// 0-based `data.jewelRadius` index of the first ring with this label (`Item.lua` `Radius:`).
-    // @spec CAP-04#6.5
     pub fn radius_index(&self, label: &str) -> Option<usize> {
         self.radii.iter().position(|r| r.label == label)
     }
 
     /// Class by name.
-    // @spec CAP-04#4.1
     pub fn class(&self, name: &str) -> Option<&GraphClass> {
         self.classes.iter().find(|c| c.name == name)
     }
 
     /// Ascendancy start node of `asc`: the `isAscendancyStart` node of that ascendancy, or a
     /// switchable start whose options name it (`ascendClass.startNodeId`).
-    // @spec CAP-04#4.1
     pub fn ascendancy_start(&self, asc: &str) -> Option<u32> {
         self.nodes
             .iter()
@@ -809,7 +775,6 @@ impl TreeGraph {
     }
 
     /// Legion node by id (`<type>_keystone_<n>`, `abyss_small_tribute`, ...).
-    // @spec CAP-04#6.6
     pub fn legion_node(&self, id: &str) -> Option<&LegionNode> {
         self.legion.iter().find(|l| l.id == id)
     }
@@ -821,7 +786,6 @@ impl TreeGraph {
 /// Picks the largest supported upgrade tier at or below `upgrade_pct` (`40%`: Small..Very Large
 /// `0..=3` → `12..=15`, outer radii `1400/1610/1820/2100`); returns `base_index` unchanged when
 /// no tier applies.
-// @spec CAP-04#6.5
 pub fn resolve_time_lost_radius_index(base_index: usize, upgrade_pct: f64) -> usize {
     if upgrade_pct >= 40.0 && base_index <= 3 {
         12 + base_index
@@ -834,7 +798,6 @@ pub fn resolve_time_lost_radius_index(base_index: usize, upgrade_pct: f64) -> us
 mod tests {
     use super::resolve_time_lost_radius_index;
 
-    // @spec CAP-04#6.5
     #[test]
     fn resolve_time_lost_radius_tiers_match_pob2_1804() {
         assert_eq!(resolve_time_lost_radius_index(0, 40.0), 12);

@@ -45,25 +45,21 @@ pub const NATIVE_TABLES: &[&[NativeStat]] =
     &[supports::NATIVE_STATS, infusions::STATS, banners_glory::STATS, parry_offerings::STATS, meta_energy::STATS, active_skills::STATS, supports_stateful::STATS];
 
 /// Native mapping of a gem stat PoB2 has no `statMap` entry for (`None` = still unmapped).
-// @spec CAP-06#6.5
 pub fn native_stat_mods(stat: &str, value: f64) -> Option<Vec<Mod>> {
     NATIVE_TABLES.iter().flat_map(|t| t.iter()).find(|n| n.stat == stat).map(|n| (n.map)(value))
 }
 
 /// Number of gem stats the native tables consume (the Layer-C regression floor counts these).
-// @spec CAP-06#6.5
 pub fn native_stat_count() -> usize {
     NATIVE_TABLES.iter().map(|t| t.len()).sum()
 }
 
 /// PoE2-native config vars (not in PoB2's config schema) the mechanics modules read.
-// @spec CAP-10#6.7
 pub fn is_native_config_var(var: &str) -> bool {
     [conditions::NATIVE_CONFIG_VARS, infusions::CONFIG_VARS, active_skills::CONFIG_VARS, supports_stateful::CONFIG_VARS].iter().any(|l| l.contains(&var))
 }
 
 /// Player mods from the PoE2-native config vars (`V0_5` default).
-// @spec CAP-10#6.7
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     config_mods_for(config, crate::constants::RulesVersion::V0_5)
 }
@@ -78,7 +74,6 @@ pub fn config_mods_for(config: &ConfigContext, rules: crate::constants::RulesVer
 }
 
 /// Main-skill pre-damage hooks and outputs of the native modules.
-// @spec CAP-06#6.5
 pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.skip_display {
         // PoB2 CalcDefence: `output.AilmentThreshold = calcLib.val(modDB, "AilmentThreshold")` (the
@@ -96,7 +91,6 @@ pub fn skill_pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn native_stats_are_unique_across_tables() {
         let mut seen = std::collections::BTreeSet::new();

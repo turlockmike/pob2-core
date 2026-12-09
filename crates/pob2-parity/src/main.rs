@@ -56,12 +56,10 @@ the bounded ops and RPC facts (2 serial + N concurrent runs) and a 1- vs 4-threa
 byte-identity check.
 ";
 
-// @spec CAP-12#11
 fn main() {
     std::process::exit(real_main(std::env::args().skip(1).collect()));
 }
 
-// @spec CAP-12#11
 fn real_main(argv: Vec<String>) -> i32 {
     let mut phase = None;
     let (mut corpus, mut snapshots, mut pack, mut out) = (None, None, None, None);

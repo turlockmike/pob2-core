@@ -21,3 +21,6 @@ pob2-encyclopedia.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+
+[lints]
+workspace = true

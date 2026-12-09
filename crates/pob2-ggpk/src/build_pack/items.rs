@@ -11,7 +11,6 @@ use serde_json::{json, Map, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Map GGG `ItemClasses.Name` (often plural) to canonical PoB2 `Base::item_type` names.
-// @spec CAP-01#5.3
 pub(super) fn canonical_item_type(ic_name: &str) -> &str {
     match ic_name {
         "Amulets" => "Amulet",
@@ -54,7 +53,6 @@ pub(super) fn canonical_item_type(ic_name: &str) -> &str {
     }
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub(super) fn build_items_section(
     tables: &HashMap<String, Dat64Table>,
     csd_general: &CsdDatabase,

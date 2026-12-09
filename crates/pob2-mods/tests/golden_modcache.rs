@@ -11,13 +11,11 @@ use pob2_mods::lit::Lit;
 use pob2_mods::template::fmt_g14;
 use pob2_mods::{ModParser, ParseStatus};
 
-// @spec CAP-03#11.1
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Rules bytes from the schema-2 Data Pack (fallback: `packs/parser-rules.json`).
-// @spec CAP-03#6.1, CAP-03#11.1, CAP-01#6
 fn parser_for(pack: &Pack) -> ModParser {
     if pack.has_embedded_rules() {
         let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
@@ -30,7 +28,6 @@ fn parser_for(pack: &Pack) -> ModParser {
 }
 
 /// Structural equality with `%.14g` number comparison.
-// @spec CAP-03#11.1
 fn same14(a: &Lit, b: &Lit) -> bool {
     match (a, b) {
         (Lit::Num(x), Lit::Num(y)) => x == y || fmt_g14(*x) == fmt_g14(*y),
@@ -49,7 +46,6 @@ fn same14(a: &Lit, b: &Lit) -> bool {
 }
 
 #[test]
-// @spec CAP-03#11.1, CAP-03#6.2, CAP-03#6.3, CAP-03#7
 fn modcache_golden_parity() {
     let pack = Pack::open(repo().join("packs/poe2-0_5.pack")).expect("pack opens");
     let syms = pack.symbols();

@@ -10,7 +10,6 @@ use common::*;
 const KEYS: &[&str] = PHASE1_KEYS;
 
 /// Mismatches of every Phase 1 key the oracle reports for a case.
-// @spec CAP-08#10.1, README#5.5
 fn mismatches(c: &Case) -> Vec<String> {
     let (_, r) = c.evaluate();
     let mut out = Vec::new();
@@ -32,7 +31,6 @@ fn mismatches(c: &Case) -> Vec<String> {
     out
 }
 
-// @spec CAP-08#10.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.9, CAP-08#4, CAP-08#5, CAP-08#6.1, CAP-08#6.7, CAP-08#6.8, CAP-08#9, CAP-10#6, CAP-10#9, CAP-05#9
 #[test]
 fn moonlaif_phase1_pools_and_defences_are_exact() {
     let c = moonlaif();
@@ -51,7 +49,6 @@ fn moonlaif_phase1_pools_and_defences_are_exact() {
     assert_eq!((o("CharmLimit"), o("EmptyCharms")), (3.0, 3.0));
 }
 
-// @spec CAP-08#10.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.9, CAP-05#6.5, CAP-05#6.6, CAP-05#6.1.6, CAP-05#6.4, CAP-08#8
 #[test]
 fn adversarial_phase1_outputs_are_exact_for_every_variant() {
     let mut all = Vec::new();
@@ -63,7 +60,6 @@ fn adversarial_phase1_outputs_are_exact_for_every_variant() {
     assert!(all.is_empty(), "{} mismatches:\n{}", all.len(), all.join("\n"));
 }
 
-// @spec CAP-08#10.1, CAP-08#6.2, CAP-08#6.5
 #[test]
 fn adversarial_named_values() {
     let get = |b: &str, v: &str, k: &str| adversarial(b, v).evaluate().1.output.get(k).unwrap_or(f64::NAN);
@@ -94,7 +90,6 @@ fn adversarial_named_values() {
     assert_eq!(get("adv11_local_global_trap", "ws1", "EnergyShield"), 203.0);
 }
 
-// @spec CAP-02#6.2, CAP-08#10.1, CAP-10#6.1
 #[test]
 fn adv09_crlf_xml_matches_lf_charms_and_resists() {
     let lf_xml = std::fs::read_to_string(repo().join("fixtures/adversarial/adv09_flasks_charms_limits.xml")).unwrap();

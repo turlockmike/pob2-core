@@ -60,7 +60,6 @@ pub struct Slice4Tables<'a> {
     pub minion_stats: &'a Dat64Table,
 }
 
-// @spec CAP-01#6
 fn json_f64_map(v: Option<&J>) -> BTreeMap<String, f64> {
     v.and_then(J::as_object)
         .map(|m| {
@@ -71,7 +70,6 @@ fn json_f64_map(v: Option<&J>) -> BTreeMap<String, f64> {
         .unwrap_or_default()
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub fn decode_slice4(
     t: &Slice4Tables<'_>,
     idx: &BundleIndex,
@@ -133,7 +131,6 @@ pub fn decode_slice4(
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6
     #[test]
     fn extracts_json_f64_map_cleanly() {
         let j = serde_json::json!({"life": 12, "speed": 1.5, "label": "ignored"});

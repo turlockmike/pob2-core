@@ -41,7 +41,6 @@ pub const SUMMARY_MINION_KEYS: [&str; 25] = [
 mod tests {
     use super::*;
 
-    // @spec CAP-11#6.4, CAP-07#10
     #[test]
     fn minion_keys_are_distinct_and_cover_the_v0_minion_keys() {
         let all: std::collections::BTreeSet<&str> = SUMMARY_MINION_ID_KEYS.iter().chain(SUMMARY_MINION_KEYS.iter()).copied().collect();

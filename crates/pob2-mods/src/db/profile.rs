@@ -38,7 +38,6 @@ pub(crate) static CNT_CLONES: AtomicU64 = AtomicU64::new(0);
 pub(crate) static CNT_NEW: AtomicU64 = AtomicU64::new(0);
 
 /// Reset all `ModDB` profiling counters to zero.
-// @spec CAP-03#5
 pub fn reset_profile_counters() {
     for c in [
         &CNT_SUM,
@@ -61,7 +60,6 @@ pub fn reset_profile_counters() {
 }
 
 /// Read the current `ModDB` profiling counters.
-// @spec CAP-03#5
 pub fn snapshot_profile_counters() -> ProfileCounters {
     ProfileCounters {
         sum: CNT_SUM.load(Ordering::Relaxed),

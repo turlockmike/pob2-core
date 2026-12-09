@@ -11,7 +11,6 @@ use pob2_data::{Interner, Sym, Value};
 use serde_json::{json, Map, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_skills_and_details(
     tables: &HashMap<String, Dat64Table>,

@@ -14,13 +14,11 @@ use pob2_mods::{
 // ------------------------------------------------------------------ helpers
 
 /// Numeric mod.
-// @spec CAP-03#4.1
 fn n(name: &str, kind: ModKind, v: f64) -> Mod {
     Mod::num(name, kind, v)
 }
 
 /// Root DB holding `mods` in order.
-// @spec CAP-03#5
 fn db_of(mods: Vec<Mod>) -> ModDB<'static> {
     let mut db = ModDB::new();
     db.add_list(mods);
@@ -28,25 +26,21 @@ fn db_of(mods: Vec<Mod>) -> ModDB<'static> {
 }
 
 /// Empty query config.
-// @spec CAP-03#5
 fn cfg() -> QueryConfig<'static> {
     QueryConfig::new()
 }
 
 /// Lua array table of `items`.
-// @spec CAP-03#4.2
 fn arr(items: &[Lit]) -> Lit {
     Lit::Table(LitTable { seq: items.to_vec(), map: BTreeMap::new() })
 }
 
 /// Lua array of strings.
-// @spec CAP-03#4.2
 fn strs(items: &[&str]) -> Lit {
     arr(&items.iter().map(|s| Lit::Str((*s).to_string())).collect::<Vec<_>>())
 }
 
 /// `Damage INC 10` carrying `tag`, summed under `cfg` on `db` (10 when the tag passes).
-// @spec CAP-03#4.2
 fn passes(db: &ModDB<'_>, tag: Tag, cfg: &QueryConfig<'_>) -> bool {
     let probe = db_overlay_sum(db, n("Probe", ModKind::Inc, 10.0).tag(tag), cfg);
     assert!(probe == 0.0 || probe == 10.0, "unscaled probe expected, got {probe}");
@@ -54,7 +48,6 @@ fn passes(db: &ModDB<'_>, tag: Tag, cfg: &QueryConfig<'_>) -> bool {
 }
 
 /// Sum of `m` evaluated with `db` as the queried store (via a one-mod overlay).
-// @spec CAP-03#4.2, CAP-03#5
 fn db_overlay_sum(db: &ModDB<'_>, m: Mod, cfg: &QueryConfig<'_>) -> f64 {
     let kind = m.kind.clone();
     let name = m.name.clone();
@@ -64,14 +57,12 @@ fn db_overlay_sum(db: &ModDB<'_>, m: Mod, cfg: &QueryConfig<'_>) -> f64 {
 }
 
 /// Evaluated numeric value of `m` on `db` (`None` when a predicate fails).
-// @spec CAP-03#4.2
 fn eval_num(db: &ModDB<'_>, m: &Mod, cfg: &QueryConfig<'_>) -> Option<f64> {
     db.eval_mod(m, cfg).and_then(|v| v.as_f64())
 }
 
 // ------------------------------------------------------------------ Sum / layering
 
-// @spec CAP-03#5
 #[test]
 fn sum_adds_matching_kind_over_own_layer_and_parent_chain() {
     let root = db_of(vec![
@@ -99,7 +90,6 @@ fn sum_adds_matching_kind_over_own_layer_and_parent_chain() {
     assert!(ModDB::default().is_empty());
 }
 
-// @spec CAP-03#4.1, CAP-03#5
 #[test]
 fn mod_flags_need_superset_and_keywords_match_any_or_all() {
     let db = db_of(vec![
@@ -121,7 +111,6 @@ fn mod_flags_need_superset_and_keywords_match_any_or_all() {
 
 // ------------------------------------------------------------------ More rounding
 
-// @spec CAP-03#5, CAP-03#2.1
 #[test]
 fn more_rounds_each_layer_to_two_decimals_and_multiplies_parent() {
     let root = db_of(vec![n("Damage", ModKind::More, 33.0), n("Damage", ModKind::More, 33.0)]);
@@ -137,7 +126,6 @@ fn more_rounds_each_layer_to_two_decimals_and_multiplies_parent() {
     assert_eq!(ModDB::new().more(&cfg(), &["Damage"]), 1.0);
 }
 
-// @spec CAP-03#5
 #[test]
 fn more_multi_name_rounds_per_name_within_a_layer() {
     let db = db_of(vec![
@@ -150,7 +138,6 @@ fn more_multi_name_rounds_per_name_within_a_layer() {
     assert_eq!(db.more(&cfg(), &["Damage", "Missing", "FireDamage"]), 1.77 * 1.77);
 }
 
-// @spec CAP-03#5
 #[test]
 fn negative_more_is_less_with_the_same_rounding() {
     let less = db_of(vec![n("Damage", ModKind::More, -10.0), n("Damage", ModKind::More, -10.0)]);
@@ -163,7 +150,6 @@ fn negative_more_is_less_with_the_same_rounding() {
     assert_eq!(zero.more(&cfg(), &["Damage"]), 0.0);
 }
 
-// @spec CAP-03#5
 #[test]
 fn high_precision_more_floors_and_precision_sticks_across_names() {
     let v = 33.33333;
@@ -197,7 +183,6 @@ fn high_precision_more_floors_and_precision_sticks_across_names() {
 
 // ------------------------------------------------------------------ Flag / Override / List / Max
 
-// @spec CAP-03#5
 #[test]
 fn flag_is_any_truthy_flag_own_layer_then_parent() {
     let root = db_of(vec![Mod::flag("Onslaught")]);
@@ -215,7 +200,6 @@ fn flag_is_any_truthy_flag_own_layer_then_parent() {
     assert!(zero.flag(&cfg(), &["Z"]), "Lua: 0 is truthy");
 }
 
-// @spec CAP-03#5
 #[test]
 fn override_takes_first_match_child_before_parent() {
     let root = db_of(vec![n("FireResist", ModKind::Override, 75.0)]);
@@ -232,7 +216,6 @@ fn override_takes_first_match_child_before_parent() {
     assert_eq!(falsy.override_val(&cfg(), &["X"]), Some(ModValue::Number(2.0)));
 }
 
-// @spec CAP-03#5
 #[test]
 fn list_keeps_insertion_order_child_first_and_skips_falsy() {
     let s = |x: &str| ModValue::Str(x.to_string());
@@ -249,7 +232,6 @@ fn list_keeps_insertion_order_child_first_and_skips_falsy() {
     assert_eq!(child.list(&cfg(), &["GrantedPassive"]), vec![s("b"), s("gated"), s("c"), s("root-a")]);
 }
 
-// @spec CAP-03#5
 #[test]
 fn max_returns_largest_positive_or_none() {
     let root = db_of(vec![n("CharmLimit", ModKind::Max, 5.0), n("CharmLimit", ModKind::Max, 12.0)]);
@@ -267,7 +249,6 @@ fn max_returns_largest_positive_or_none() {
 
 // ------------------------------------------------------------------ Tabulate / val
 
-// @spec CAP-03#5, CAP-03#4.3
 #[test]
 fn tabulate_returns_value_mod_and_source_rows() {
     let mut st = SourceTable::new();
@@ -290,7 +271,6 @@ fn tabulate_returns_value_mod_and_source_rows() {
     assert_eq!(kinds, vec![("INC", 10.0), ("OVERRIDE", 0.0), ("BASE", 12.0), ("INC", 8.0)]);
 }
 
-// @spec CAP-03#5
 #[test]
 fn val_is_base_times_inc_times_more_and_zero_without_base() {
     let db = db_of(vec![n("Life", ModKind::Base, 100.0), n("Life", ModKind::Inc, 50.0), n("Life", ModKind::More, 20.0)]);
@@ -305,7 +285,6 @@ fn val_is_base_times_inc_times_more_and_zero_without_base() {
 
 // ------------------------------------------------------------------ scaled insertion
 
-// @spec CAP-03#5
 #[test]
 fn scaled_insert_truncates_after_two_decimal_round() {
     let mut db = ModDB::new();
@@ -323,7 +302,6 @@ fn scaled_insert_truncates_after_two_decimal_round() {
     assert_eq!(near.mods("ES")[0].number(), Some(-8.0), "roundSymmetric: half away from zero");
 }
 
-// @spec CAP-03#5
 #[test]
 fn scaled_insert_high_precision_default_precision_unscalable_and_unit_scale() {
     let mut db = ModDB::new();
@@ -350,7 +328,6 @@ fn scaled_insert_high_precision_default_precision_unscalable_and_unit_scale() {
     assert_eq!(doubled.mods("Damage")[0].number(), Some(5.0));
 }
 
-// @spec CAP-03#5, CAP-03#4.3
 #[test]
 fn scaled_insert_scales_payloads_and_overrides_source() {
     let wrapped = Mod::new(
@@ -396,7 +373,6 @@ fn scaled_insert_scales_payloads_and_overrides_source() {
 
 // ------------------------------------------------------------------ tag predicates
 
-// @spec CAP-03#4.2
 #[test]
 fn condition_tag_reads_conditions_flags_overrides_skill_cond_and_parent() {
     let low = || Tag::condition("LowLife");
@@ -427,7 +403,6 @@ fn condition_tag_reads_conditions_flags_overrides_skill_cond_and_parent() {
     assert!(!passes(&empty, Tag::new(TagKind::Condition), &cfg()), "a condition without var never holds");
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn condition_neg_respects_varunastra_added_markers() {
     let mut db = ModDB::new();
@@ -445,7 +420,6 @@ fn condition_neg_respects_varunastra_added_markers() {
     assert!(passes(&db, Tag::condition("UsingSword"), &c), "non-negated tags ignore the markers");
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn actor_condition_tag_targets_other_actor_or_cfg_actor() {
     let mut enemy = ModDB::new();
@@ -467,7 +441,6 @@ fn actor_condition_tag_targets_other_actor_or_cfg_actor() {
     assert!(ActorCtx::default().get("player").is_none() && ActorCtx::default().get("x").is_none());
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn stat_threshold_tag_compares_actor_stats() {
     let mut root = ModDB::new();
@@ -491,7 +464,6 @@ fn stat_threshold_tag_compares_actor_stats() {
     assert_eq!(db.get_stat("Unknown", &c), 0.0);
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn per_stat_tag_scales_by_floored_ratio_with_limits() {
     let mut db = ModDB::new();
@@ -516,7 +488,6 @@ fn per_stat_tag_scales_by_floored_ratio_with_limits() {
     assert_eq!(life(enemy_tag), Some(12.0), "a missing PerStat actor falls back to self");
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn percent_stat_tag_takes_ceiled_percentage() {
     let mut db = ModDB::new();
@@ -532,7 +503,6 @@ fn percent_stat_tag_takes_ceiled_percentage() {
     assert_eq!(es(pct().with("percent", 10.0).with("base", 0.5)), Some(124.0));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn multiplier_tag_scales_by_multiplier_with_div_limits_base_and_invert() {
     let mut db = ModDB::new();
@@ -561,7 +531,6 @@ fn multiplier_tag_scales_by_multiplier_with_div_limits_base_and_invert() {
     assert_eq!(eval_num(&db, &curse, &c), Some(10.0));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn get_multiplier_combines_override_own_parent_and_base_mods() {
     let mut root = db_of(vec![n("Multiplier:Charge", ModKind::Base, 2.0)]);
@@ -578,7 +547,6 @@ fn get_multiplier_combines_override_own_parent_and_base_mods() {
     assert_eq!(child.get_multiplier(&long, &cfg()), 0.0, "names longer than the stack buffer still work");
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn multiplier_threshold_tag_gates_on_multiplier_value() {
     let mut db = ModDB::new();
@@ -599,7 +567,6 @@ fn multiplier_threshold_tag_gates_on_multiplier_value() {
     assert!(!passes(&db, mt().with("thresholdVar", "T").with("thresholdActor", "enemy"), &cfg()));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn distance_ramp_and_limit_tags_shape_the_value() {
     let db = ModDB::new();
@@ -619,7 +586,6 @@ fn distance_ramp_and_limit_tags_shape_the_value() {
     assert_eq!(limit(50.0, Tag::new(TagKind::Limit).with("limitVar", "Cap")), Some(7.0));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn skill_name_tag_matches_case_insensitive_partial_list_summon_and_transfigured() {
     let db = ModDB::new();
@@ -643,7 +609,6 @@ fn skill_name_tag_matches_case_insensitive_partial_list_summon_and_transfigured(
     assert!(!passes(&db, sn("Spark").with("includeTransfigured", true), &tc));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn skill_id_part_and_type_tags() {
     let db = ModDB::new();
@@ -666,7 +631,6 @@ fn skill_id_part_and_type_tags() {
     assert!(!passes(&db, ty(1.0), &cfg()));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn gem_tag_and_base_flag_tags() {
     let db = ModDB::new();
@@ -686,7 +650,6 @@ fn gem_tag_and_base_flag_tags() {
     assert!(passes(&db, Tag::new(TagKind::BaseFlag).with("baseFlag", "area").with("neg", true), &c2));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn slot_name_tag_and_marker_tags_ignored_by_eval() {
     let db = ModDB::new();
@@ -703,7 +666,6 @@ fn slot_name_tag_and_marker_tags_ignored_by_eval() {
     assert!(passes(&db, untyped, &cfg()));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn socketed_in_tag_checks_slot_keyword_colour_and_sockets() {
     let db = ModDB::new();
@@ -732,7 +694,6 @@ fn socketed_in_tag_checks_slot_keyword_colour_and_sockets() {
     assert!(passes(&db, si().with("slotType", "Weapon"), &cfg()));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn mod_flag_or_keyword_flag_and_and_monster_tag_tags() {
     let db = ModDB::new();
@@ -751,7 +712,6 @@ fn mod_flag_or_keyword_flag_and_and_monster_tag_tags() {
     assert!(!passes(&db, Tag::new(TagKind::MonsterTag).with("monsterTag", "demon"), &c));
 }
 
-// @spec CAP-03#4.2
 #[test]
 fn item_condition_tag_checks_rarity_corruption_and_modifier_text() {
     let db = ModDB::new();
@@ -788,7 +748,6 @@ fn item_condition_tag_checks_rarity_corruption_and_modifier_text() {
     assert!(passes(&db, ic("ring 1").with("corruptedCond", true), &c3), "Kalandra's Touch reads Ring 2");
 }
 
-// @spec CAP-03#4.2, CAP-03#5
 #[test]
 fn global_limits_cap_a_layer_and_reset_per_layer() {
     let one = || Tag::new(TagKind::Multiplier).with("var", "One").with("globalLimit", 100.0).with("globalLimitKey", "K");
@@ -806,7 +765,6 @@ fn global_limits_cap_a_layer_and_reset_per_layer() {
     assert_eq!(top.more(&cfg(), &["Damage"]), round::round(1.8 * 1.2, 2));
 }
 
-// @spec CAP-03#4.2, CAP-03#7
 #[test]
 fn multiplier_scales_wrapped_and_table_payloads() {
     let mut db = ModDB::new();
@@ -837,7 +795,6 @@ fn multiplier_scales_wrapped_and_table_payloads() {
 
 // ------------------------------------------------------------------ source filtering
 
-// @spec CAP-03#4.3, CAP-03#5
 #[test]
 fn source_prefix_filtering_matches_part_before_colon() {
     let mut st = SourceTable::new();
@@ -881,12 +838,10 @@ fn source_prefix_filtering_matches_part_before_colon() {
 // ------------------------------------------------------------------ property / determinism
 
 /// Deterministic xorshift64* generator.
-// @spec CAP-03#11.2
 struct Rng(u64);
 
 impl Rng {
     /// Next raw value.
-    // @spec CAP-03#11.2
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
@@ -895,14 +850,12 @@ impl Rng {
     }
 
     /// Uniform in `0..n`.
-    // @spec CAP-03#11.2
     fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
 }
 
 /// Random untagged mod over a small stat/kind/flag space.
-// @spec CAP-03#11.2
 fn random_mod(r: &mut Rng) -> Mod {
     let names = ["Damage", "FireDamage", "SupportManaMultiplier"];
     let kinds = [ModKind::Base, ModKind::Inc, ModKind::More];
@@ -912,7 +865,6 @@ fn random_mod(r: &mut Rng) -> Mod {
 }
 
 /// Reference `Sum` for one layer list: plain loop, right-nested over layers.
-// @spec CAP-03#11.2
 fn ref_sum(layers: &[Vec<Mod>], kind: &ModKind, f: ModFlags, names: &[&str]) -> f64 {
     let Some((own, rest)) = layers.split_first() else { return 0.0 };
     let mut s = 0.0;
@@ -926,7 +878,6 @@ fn ref_sum(layers: &[Vec<Mod>], kind: &ModKind, f: ModFlags, names: &[&str]) -> 
 
 /// Reference `More`: per layer per name product, round 2 (or floor 4 once SupportManaMultiplier
 /// contributed), times the parent.
-// @spec CAP-03#11.2
 fn ref_more(layers: &[Vec<Mod>], f: ModFlags, names: &[&str]) -> f64 {
     let Some((own, rest)) = layers.split_first() else { return 1.0 };
     let mut result = 1.0;
@@ -942,7 +893,6 @@ fn ref_more(layers: &[Vec<Mod>], f: ModFlags, names: &[&str]) -> f64 {
     result * ref_more(rest, f, names)
 }
 
-// @spec CAP-03#11.2, CAP-03#5
 #[test]
 fn property_sum_and_more_match_reference_model_over_random_layers() {
     let mut r = Rng(0x9E37_79B9_7F4A_7C15);
@@ -976,7 +926,6 @@ fn property_sum_and_more_match_reference_model_over_random_layers() {
     }
 }
 
-// @spec CAP-03#5, CAP-03#11.5
 #[test]
 fn identical_insertion_sequences_give_identical_results() {
     let mut r1 = Rng(42);
@@ -994,7 +943,6 @@ fn identical_insertion_sequences_give_identical_results() {
     }
 }
 
-// @spec CAP-03#5
 #[test]
 fn replace_mod_overwrites_first_same_identity_mod_else_adds() {
     let src = |m: Mod, s: &str| Mod { source_label: Some(s.to_string()), ..m };
@@ -1017,7 +965,6 @@ fn replace_mod_overwrites_first_same_identity_mod_else_adds() {
     assert_eq!(child.sum(ModKind::Base, &cfg(), &["CrossbowBoltCount"]), 13.0);
 }
 
-// @spec CAP-03#5, CAP-03#11.5
 #[test]
 fn frozen_shared_bucket_store_overlay_and_tombstones() {
     let mut base = db_of(vec![
@@ -1065,7 +1012,6 @@ fn frozen_shared_bucket_store_overlay_and_tombstones() {
     assert_eq!(child.sum(ModKind::Base, &cfg(), &["EnergyShield"]), 0.0);
 }
 
-// @spec CAP-03#5, CAP-09#6.2
 #[test]
 fn stat_group_fast_reject_and_read_trace_helpers() {
     let group = StatGroup::from_names(["FireConvertToChaos", "ColdConvertToFire", "LightningGainAsChaos"]);

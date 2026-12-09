@@ -12,7 +12,6 @@ import { startMockServer, M2_GROUPS, M1_SUMMARY, PHASE0_METHODS, M1_METHODS, M2_
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 /** Start an m2full mock (or `opts`), connect a client and load a build; `fn(client, build, srv)` runs, then the server closes. */
-// @spec CAP-13#5, CAP-11#7.2
 async function withServer(opts, fn) {
   const srv = await startMockServer(opts);
   try {
@@ -24,7 +23,6 @@ async function withServer(opts, fn) {
 }
 
 /** Every binding `{field, raw, text, title}` is the SDK field at `field` verbatim, formatted only by fmtNum. */
-// @spec CAP-13#6.2, CAP-13#10.2
 function assertBound(obj, b, prec) {
   assert.ok(Object.is(app.getPath(obj, b.field), b.raw), `${b.field} bound verbatim`);
   assert.equal(b.text, app.fmtNum(b.raw, prec), `${b.field} formatted by fmtNum only`);
@@ -32,14 +30,12 @@ function assertBound(obj, b, prec) {
 }
 
 /** App source without comment lines (for the static zero-game-math scans). */
-// @spec CAP-13#6.2, CAP-13#10.2
 function codeOnly() {
   return fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
 }
 
 // ---- Full DPS ---------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-11#6.4
 test('Full DPS panel: totals and every summary.fullDPS row are SDK fields verbatim via fmtNum (zero game math)', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const s = await client.summary(b);
@@ -63,7 +59,6 @@ test('Full DPS panel: totals and every summary.fullDPS row are SDK fields verbat
   });
 });
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#7.2, CAP-11#5.3
 test('Full DPS group toggles: selection is set membership; routed as a set_fulldps session edit, else set_fulldps', async () => {
   const rows = app.skillGroupRows(M2_GROUPS);
   assert.deepEqual(app.fullDpsSelection(rows, 6, true), [1, 4, 6, 8]);
@@ -104,7 +99,6 @@ test('Full DPS group toggles: selection is set membership; routed as a set_fulld
 
 // ---- EHP & max hit -------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-11#6.4
 test('EHP & max-hit card binds TotalEHP, the five max hits, PDR and movement speed verbatim via fmtNum', async () => {
   const ehp = app.ehpBindings(M1_SUMMARY);
   assert.deepEqual(ehp.map((x) => x.field.slice(7)), app.EHP_KEYS, 'fixed order, every key present');
@@ -130,7 +124,6 @@ test('EHP & max-hit card binds TotalEHP, the five max hits, PDR and movement spe
 
 // ---- Provenance breakdown -------------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 test('breakdown drill-down: tree nodes, formula inputs, BASE/INC/MORE/override buckets and rows are verbatim', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const r = await client.breakdownTree('Life', { actor: 'player', build: b });
@@ -179,7 +172,6 @@ test('breakdown drill-down: tree nodes, formula inputs, BASE/INC/MORE/override b
   assert.ok(app.BREAKDOWN_STATS.includes('Minion.Life') && app.BREAKDOWN_STATS.includes('FullDPS') && app.BREAKDOWN_STATS.includes('Spirit'));
 });
 
-// @spec CAP-13#5, CAP-11#5.3
 test('breakdown source.ref is clickable: tree_node → canvas node, item → slot, gem → group/gem, config → var', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const flat = app.breakdownFlat(app.breakdownView(await client.breakdownTree('Life', { build: b })).root);
@@ -211,7 +203,6 @@ test('breakdown source.ref is clickable: tree_node → canvas node, item → slo
 
 // ---- Edit sessions & canvas click ----------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3, CAP-11#7.3, CAP-09#5
 test('edit session: canvas click allocate / deallocate, undo, redo, diff and commit against the m2full mock', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const committedBefore = client.latestSnapshot(b);
@@ -290,7 +281,6 @@ test('edit session: canvas click allocate / deallocate, undo, redo, diff and com
   });
 });
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 test('clickEdit: granted / class-start / unreachable nodes and failed details give no edit; Ctrl+Z / Ctrl+Y shortcuts', () => {
   const d = { path: [13, 14], orphans_if_removed: [11, 12] };
   assert.equal(app.clickEdit(1, { id: 1, allocated: true, source: 'class_start' }, d), null);
@@ -327,7 +317,6 @@ test('clickEdit: granted / class-start / unreachable nodes and failed details gi
   assert.match(src, /S\.client\.summary\(sessionReadParams\(tab\.build_id, tab\.session\)\)/, 'summary re-read on the session revision');
 });
 
-// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.3
 test('stale base revision is a conflict; a conflicting apply leaves the session record unchanged', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const a = await app.openEditSession(client, b);
@@ -342,7 +331,6 @@ test('stale base revision is a conflict; a conflicting apply leaves the session 
 
 // ---- Export ------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 test('export XML and share code of the committed build and of a session revision without committing', async () => {
   await withServer({ m2full: true }, async (client, b) => {
     const x = await app.runExport(client, 'xml', b, null, null);
@@ -379,7 +367,6 @@ test('export XML and share code of the committed build and of a session revision
 
 // ---- Feature gating ------------------------------------------------------------
 
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#5.3, CAP-11#7.2
 test('feature gating: breakdown / edit history / export panels show unavailable(feature) until advertised', async () => {
   const panels = ['breakdown', 'history', 'export'].map((id) => app.PANELS.find((p) => p.id === id));
   assert.ok(panels.every((p) => p && !p.future && p.milestone === 'M2'), 'drawn panels, not placeholders');
@@ -409,7 +396,6 @@ test('feature gating: breakdown / edit history / export panels show unavailable(
 
 // ---- Static zero-game-math scan over the new code ----------------------------------------
 
-// @spec CAP-13#6.2, CAP-13#10.2
 test('zero game math: no arithmetic on Full DPS, EHP / max-hit, delta, pct or breakdown values in app.js', () => {
   const src = codeOnly();
   const keys = ['FullDPS', 'FullDotDPS', 'TotalEHP', ...app.EHP_KEYS, 'dps', 'count', 'delta', 'pct', 'raw', 'summary_delta', 'output_deltas', 'buckets'].join('|');

@@ -11,7 +11,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// `ImportTab.lua` `slotMap`.
-// @spec CAP-02#6.1
 pub fn map_inventory_slot(inventory_id: &str) -> Option<&'static str> {
     Some(match inventory_id {
         "Weapon" => "Weapon 1",
@@ -58,7 +57,6 @@ const ONE_HAND_TYPES: [&str; 11] = [
 ];
 
 /// PoB `sanitiseText`: drop `<...>` markup and fold typographic dashes/bullets.
-// @spec CAP-02#6.1
 pub fn sanitise(text: &str) -> String {
     if text.is_ascii() && !text.contains('<') {
         return text.to_owned();
@@ -87,7 +85,6 @@ pub fn sanitise(text: &str) -> String {
 }
 
 /// `Allocates <Notable>` lines (anoints, Megalomaniac) → node references (resolved later).
-// @spec CAP-02#6.1
 pub fn anoints_of(mods: &[ModLine]) -> Vec<NodeRef> {
     mods.iter()
         .filter(|m| matches!(m.section, ModSection::Enchant | ModSection::Implicit | ModSection::Explicit))
@@ -96,45 +93,36 @@ pub fn anoints_of(mods: &[ModLine]) -> Vec<NodeRef> {
         .collect()
 }
 
-// @spec CAP-02#6.1
 fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
-// @spec CAP-02#6.1
 fn b(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
-// @spec CAP-02#6.1
 fn i(v: &Value, key: &str) -> Option<i64> {
     v.get(key).and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64)))
 }
-// @spec CAP-02#6.1
 fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
-// @spec CAP-02#6.1
 fn first_digits(s: &str) -> Option<u32> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
     s[start..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
 }
-// @spec CAP-02#6.1
 fn first_number(s: &str) -> Option<f64> {
     let start = s.find(|c: char| c.is_ascii_digit())?;
     s[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().ok()
 }
 /// First value string of a GGG property (`values[0][0]`).
-// @spec CAP-02#6.1
 fn prop_value(p: &Value) -> Option<&str> {
     p.get("values")?.as_array()?.first()?.as_array()?.first()?.as_str()
 }
 /// Mod line text: either a string or `{description, flags}`.
-// @spec CAP-02#6.1
 fn mod_text(v: &Value) -> Option<&str> {
     v.as_str().or_else(|| s(v, "description"))
 }
 
 /// `(count, "Level from Gem")` style matcher: number before `suffix` (`"20 Levels from Gem (Max)"`).
-// @spec CAP-02#6.1
 fn number_before(text: &str, suffix_singular: &str, suffix_plural: &str) -> Option<i32> {
     let idx = text.find(suffix_plural).or_else(|| text.find(suffix_singular))?;
     let head = text[..idx].trim_end();
@@ -156,7 +144,6 @@ struct Ctx<'p> {
 }
 
 /// Import GGG character JSON (`{"character": {...}}` or the bare character object).
-// @spec CAP-02#5, CAP-02#6.1, CAP-02#9
 pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
     let root: Value = serde_json::from_str(text).map_err(|e| {
         ImportError::new("import.json_malformed", "json", format!("invalid JSON: {e}")).at(format!("line {} column {}", e.line(), e.column()))
@@ -223,7 +210,6 @@ pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc,
 }
 
 impl Ctx<'_> {
-    // @spec CAP-02#6.1, CAP-02#8
     fn character(&mut self, ch: &Value) {
         let c = &mut self.doc.character;
         c.name = s(ch, "name").map(str::to_owned);
@@ -278,7 +264,6 @@ impl Ctx<'_> {
         }
     }
 
-    // @spec CAP-02#6.1
     fn alloc_item_id(&mut self) -> u32 {
         let id = self.next_item_id;
         self.next_item_id += 1;
@@ -286,7 +271,6 @@ impl Ctx<'_> {
     }
 
     /// `ImportTab.lua` `ImportItem`. `slot` is given for socketed jewels.
-    // @spec CAP-02#6.1
     fn item(&mut self, data: &Value, slot: Option<String>, loc: String) {
         let inv = s(data, "inventoryId").unwrap_or("");
         let x = i(data, "x").unwrap_or(0);
@@ -366,7 +350,6 @@ impl Ctx<'_> {
         self.doc.items.insert(id, item);
     }
 
-    // @spec CAP-02#6.1, CAP-02#8
     fn build_item(&mut self, data: &Value, slot: Option<&str>, loc: &str) -> Item {
         let frame = i(data, "frameType").unwrap_or(-1);
         let mut rarity = match Rarity::from_frame_type(frame) {
@@ -592,7 +575,6 @@ impl Ctx<'_> {
         item
     }
 
-    // @spec CAP-02#6.1
     fn passives(&mut self, p: &Value) {
         let ps = &mut self.doc.passives;
         for h in arr(p, "hashes") {
@@ -655,7 +637,6 @@ impl Ctx<'_> {
     }
 
     /// `funcGetGemInstance`.
-    // @spec CAP-02#6.1
     fn gem(&mut self, data: &Value, loc: &str) -> GemInstance {
         let support = b(data, "support");
         let type_line = sanitise(s(data, "typeLine").unwrap_or(""));
@@ -730,7 +711,6 @@ impl Ctx<'_> {
 
     /// Spectre / companion by name + reservation (Lua compares `spectreReservation` /
     /// `companionReservation` exactly; ties resolve by metadata id order).
-    // @spec CAP-02#6.1
     fn pick_minion(&mut self, g: &mut GemInstance, name: &str, companion: bool, loc: &str) {
         let cands = self.pack.spectres_by_name(name);
         let res_of = |m: &pob2_data::model::Monster| if companion { m.companion_reservation } else { m.spectre_reservation };
@@ -780,7 +760,6 @@ impl Ctx<'_> {
         }
     }
 
-    // @spec CAP-02#6.1
     fn skills(&mut self, skills: &[Value]) {
         let mut groups = Vec::new();
         for (n, sd) in skills.iter().enumerate() {
@@ -843,7 +822,6 @@ impl Ctx<'_> {
 }
 
 /// Energy Blade items keep only their rune lines (PoB clears implicit and explicit mods).
-// @spec CAP-02#8
 fn push_lines_rune_only(item: &mut Item, data: &Value) {
     for m in arr(data, "runeMods") {
         if let Some(t) = mod_text(m) {
@@ -859,7 +837,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec CAP-02#6.1
     fn helpers() {
         assert_eq!(sanitise("A\u{2013}B <b>x</b>"), "A-B x");
         assert_eq!(number_before("20 Levels from Gem (Max)", "Level from Gem", "Levels from Gem"), Some(20));

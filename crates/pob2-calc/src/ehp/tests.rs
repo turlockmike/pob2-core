@@ -3,12 +3,10 @@
 use super::*;
 
 /// A pool context with only life (and optional ES / MoM).
-// @spec CAP-08#6.5
 fn ctx(life: f64, es: f64) -> PoolCtx {
     PoolCtx { life, life_recoverable: life, es_recovery_cap: es, ward_applies: true, ..Default::default() }
 }
 
-// @spec CAP-08#6.5, CAP-12#8
 #[test]
 fn runic_ward_persists_through_accelerated_multi_hit_passes() {
     // 1000 Life + 600 Ward: Ward absorbs damage once Life is down to 1.
@@ -30,7 +28,6 @@ fn runic_ward_persists_through_accelerated_multi_hit_passes() {
     assert!((n - 10.0).abs() < 1e-9, "{n}");
 }
 
-// @spec CAP-08#6.5
 #[test]
 fn armour_reduction_matches_pob() {
     assert_eq!(armour_reduction_f(0.0, 0.0, 10.0), 0.0);
@@ -40,7 +37,6 @@ fn armour_reduction_matches_pob() {
     assert_eq!(life_hit_pool_with_loss_prevention(1000.0, 1000.0, 50.0, 0.0), 2000.0);
 }
 
-// @spec CAP-08#6.5
 #[test]
 fn pools_drain_es_before_life_and_chaos_doubles_es_damage() {
     let c = ctx(1000.0, 500.0);
@@ -56,7 +52,6 @@ fn pools_drain_es_before_life_and_chaos_doubles_es_damage() {
     assert_eq!(p.overkill, 500.0);
 }
 
-// @spec CAP-08#6.5
 #[test]
 fn number_of_hits_counts_overkill_fraction() {
     let c = ctx(1000.0, 0.0);
@@ -68,7 +63,6 @@ fn number_of_hits_counts_overkill_fraction() {
     assert_eq!(n, f64::INFINITY);
 }
 
-// @spec CAP-08#6.5, CAP-08#8
 #[test]
 fn iteration_cap_is_reported() {
     let c = ctx(1e7, 0.0);

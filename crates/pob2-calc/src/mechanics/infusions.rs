@@ -62,7 +62,6 @@ pub const STATS: &[NativeStat] = &[
 ];
 
 /// `Condition:ConsumedXInfusion` flags from the config.
-// @spec CAP-06#6.5
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     [(CFG_FIRE, FIRE), (CFG_COLD, COLD), (CFG_LIGHTNING, LIGHTNING)]
         .into_iter()
@@ -75,7 +74,6 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn infusion_bonuses_are_gated_on_the_consumed_infusion() {
         let dmg = (STATS[0].map)(100.0);

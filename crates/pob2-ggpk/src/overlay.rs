@@ -56,7 +56,6 @@ pub struct PassiveOverlayEntry {
     pub recipe: Vec<String>,
 }
 
-// @spec CAP-01#6
 fn default_passive_kind() -> String {
     "notable".into()
 }
@@ -133,7 +132,6 @@ pub struct SkillOverlayEntry {
     pub hooks: Vec<String>,
 }
 
-// @spec CAP-01#6
 fn default_cast_time() -> f64 {
     1.0
 }
@@ -234,7 +232,6 @@ pub struct OverlayApplySummary {
 }
 
 /// Load and validate one `pob2-overlay/1` JSON file from disk, computing its SHA-256 digest.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
 pub fn load_overlay(path: &Path) -> Result<LoadedOverlay, String> {
     let raw = fs::read(path).map_err(|e| format!("read overlay {}: {e}", path.display()))?;
     let sha256 = sha256_hex(&raw);
@@ -262,7 +259,6 @@ pub fn load_overlay(path: &Path) -> Result<LoadedOverlay, String> {
 }
 
 /// Parse an overlay passive `kind` string into `(NodeKind, node_flags)`.
-// @spec CAP-01#6
 fn parse_passive_kind(kind: &str) -> Result<(NodeKind, u32), String> {
     match kind.to_ascii_lowercase().as_str() {
         "normal" => Ok((NodeKind::Normal, 0)),
@@ -275,7 +271,6 @@ fn parse_passive_kind(kind: &str) -> Result<(NodeKind, u32), String> {
 }
 
 /// Resolve a `SkillTypeRef` against `SkillsSection::globals["SkillType"]`.
-// @spec CAP-01#6
 fn resolve_skill_type(
     r: &SkillTypeRef,
     st_by_name: &HashMap<String, u32>,
@@ -292,7 +287,6 @@ fn resolve_skill_type(
 
 /// Fill any missing integer keys `1..=max_key` in a level map so Lua `#levels` (`level_border`)
 /// resolves cleanly even when an overlay author specifies only sparse levels (e.g. `{"20": {...}}`).
-// @spec CAP-01#6
 fn ensure_contiguous_levels(lvls: &mut Map<String, J>) {
     let mut parsed: Vec<(u32, J)> = lvls
         .iter()
@@ -319,7 +313,6 @@ fn ensure_contiguous_levels(lvls: &mut Map<String, J>) {
 }
 
 /// Convert an `OverlayStatSet` into the exact JSON structure expected by `SkillCatalog`.
-// @spec CAP-01#6
 fn overlay_stat_set_to_json(ss: &OverlayStatSet, default_label: &str) -> J {
     let mut obj = Map::new();
     let label = if ss.label.is_empty() {
@@ -378,7 +371,6 @@ fn overlay_stat_set_to_json(ss: &OverlayStatSet, default_label: &str) -> J {
 
 /// Upsert one `(Skill, detail_json)` pair into `skills` + `skill_details.details` while preserving
 /// strict parallel alignment and sorted `id` ordering.
-// @spec CAP-01#6
 fn upsert_skill_with_detail(
     i: &mut Interner,
     skills: &mut Vec<Skill>,
@@ -405,7 +397,6 @@ fn upsert_skill_with_detail(
 }
 
 /// Upsert one `Gem` by `id` and re-sort `SkillsSection::gems` by `id`.
-// @spec CAP-01#6
 fn upsert_gem(i: &mut Interner, gems: &mut Vec<Gem>, gem: Gem) {
     if let Some(pos) = gems.iter().position(|g| g.id == gem.id) {
         gems[pos] = gem;
@@ -420,7 +411,6 @@ fn upsert_gem(i: &mut Interner, gems: &mut Vec<Gem>, gem: Gem) {
 ///
 /// Later overlays override earlier ones for matching unique names, passive hashes, skill IDs, or
 /// stat-map keys.
-// @spec CAP-01#4, CAP-01#5, CAP-01#5.4, CAP-01#6, CAP-01#12.1
 pub fn apply_overlays(
     contents: &mut PackContents,
     i: &mut Interner,
@@ -913,7 +903,6 @@ mod tests {
     use pob2_data::{HeaderMeta, Pack};
     use pob2_mods::ModParser;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.4, CAP-01#6, CAP-01#12.1
     #[test]
     fn custom_overlay_injects_unique_passive_skill_support_and_evaluates_in_calc_offline() {
         // Minimal synthetic base pack (1 class Witch, 1 start node hash=100, 1 Ring base, SkillType globals)

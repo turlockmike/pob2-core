@@ -32,7 +32,6 @@ const DMG_TAKEN_DOT_ELE_NAMES: [&[&str]; 5] = [
 pub const DAMAGING: [&str; 3] = ["Bleed", "Poison", "Ignite"];
 
 /// `KeywordFlag[<ailment>]`.
-// @spec CAP-08#6.4
 pub fn ailment_keyword(ailment: &str) -> KeywordFlags {
     match ailment {
         "Poison" => KeywordFlags::POISON,
@@ -44,7 +43,6 @@ pub fn ailment_keyword(ailment: &str) -> KeywordFlags {
 
 /// `calcAilmentDamage` without the breakdown: the inflict chance (written to
 /// `<ailment>Chance`) and the chance-weighted base damage of hit vs crit applications.
-// @spec CAP-08#6.4
 pub fn ailment_damage(chance_on_hit: f64, chance_on_crit: f64, crit_chance: f64, hit_dmg: f64, crit_dmg: f64) -> (f64, f64) {
     let from_hit = chance_on_hit * (1.0 - crit_chance / 100.0);
     let from_crit = chance_on_crit * crit_chance / 100.0;
@@ -55,7 +53,6 @@ pub fn ailment_damage(chance_on_hit: f64, chance_on_crit: f64, crit_chance: f64,
 
 /// Average roll of the strongest ailment (`ailmentRollAverage`): weighted towards the top of the
 /// range when more ailments are applied than can be active.
-// @spec CAP-08#6.4
 pub fn roll_average(stacks: f64, max_stacks: f64) -> f64 {
     if stacks / max_stacks > 1.0 {
         (stacks - (max_stacks - 1.0) / 2.0) / (stacks + 1.0) * 100.0
@@ -65,7 +62,6 @@ pub fn roll_average(stacks: f64, max_stacks: f64) -> f64 {
 }
 
 /// Chill magnitude for a hit (`ChillEffectMultiplier × damage / threshold × effectMod`).
-// @spec CAP-08#6.4
 pub fn chill_effect(multiplier: f64, damage: f64, threshold: f64, effect_mod: f64) -> f64 {
     multiplier * (damage / threshold) * effect_mod
 }
@@ -82,27 +78,23 @@ struct PassCtx {
 /// `skillModList:Sum(kind, nil, names…)`-style query helpers bound to an [`Off`].
 impl Off<'_, '_> {
     /// `skillModList:Max(nil, names…)`.
-    // @spec CAP-03#5
     fn max_nil(&self, names: &[&str]) -> Option<f64> {
         let q = QueryConfig { actors: Self::actors(self.env), ..QueryConfig::new() };
         self.skill.skill_mod_db.max_val(&q, names)
     }
 
     /// `enemyDB:Max(nil, names…)`.
-    // @spec CAP-03#5
     fn emax_nil(&self, names: &[&str]) -> Option<f64> {
         self.env.enemy.max_val(&QueryConfig { actors: Self::enemy_actors(self.env), ..QueryConfig::new() }, names)
     }
 
     /// `env.modDB:Override(nil, name)` on the player.
-    // @spec CAP-03#5
     fn poverride(&self, name: &str) -> Option<f64> {
         self.env.player.override_val(&self.env.q(), &[name]).and_then(|v| v.as_f64())
     }
 }
 
 /// `canDoAilment(ailmentType, damageType, defaultDamageTypes)` using a pre-bound [`QueryConfig`].
-// @spec CAP-08#6.4
 fn can_do_q(off: &Off<'_, '_>, q: &QueryConfig<'_>, ailment: &str, ti: usize, defaults: &[String]) -> bool {
     let t = DMG_TYPES[ti];
     if !off.can_deal[ti] {
@@ -123,14 +115,12 @@ fn can_do_q(off: &Off<'_, '_>, q: &QueryConfig<'_>, ailment: &str, ti: usize, de
 }
 
 /// `canDoAilment(ailmentType, damageType, defaultDamageTypes)`.
-// @spec CAP-08#6.4
 fn can_do(off: &Off<'_, '_>, cfg: &OCfg, ailment: &str, ti: usize, defaults: &[String]) -> bool {
     crate::offence::bind_q!(q = cfg, Off::actors(off.env));
     can_do_q(off, &q, ailment, ti, defaults)
 }
 
 /// `calcAverageUnmitigatedSourceDamage`: summed `<Type>HitAverage` / `<Type>CritAverage`.
-// @spec CAP-08#6.4
 fn average_source(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[String]) -> (f64, f64) {
     crate::offence::bind_q!(q = &pc.cfg, Off::actors(off.env));
     let can_crit = !off.skill.skill_mod_db.flag(&q, &["AilmentsAreNeverFromCrit"]);
@@ -148,7 +138,6 @@ fn average_source(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[St
 
 /// `calcMinMaxUnmitigatedAilmentSourceDamage`: stored hit / crit min and max per type scaled by
 /// `More(<Type><Ailment>Buildup)`.
-// @spec CAP-08#6.4
 fn minmax_source(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[String]) -> (f64, f64, f64, f64) {
     let mut mins = [None; 5];
     let (hmin, hmax, cmin, cmax) = {
@@ -189,7 +178,6 @@ fn minmax_source(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &
 }
 
 /// `calcMinMaxPoiseSourceDamage`: the crit-weighted average hit for poise buildup.
-// @spec CAP-08#6.4
 fn poise_source(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[String]) -> f64 {
     let cfg = &pc.cfg;
     let can_crit = !off.flag_q(cfg, &["AilmentsAreNeverFromCrit"]);
@@ -215,7 +203,6 @@ fn poise_source(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, defaults: &[Stri
 }
 
 /// `calcAilmentDamage` on a pass: writes `<ailment>Chance` and returns the base damage.
-// @spec CAP-08#6.4
 fn calc_ailment_damage(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, crit_chance: f64, hit: f64, crit: f64) -> f64 {
     let on_hit = with_concat(&[ailment, "ChanceOnHit"], |k| off.o[pc.p].num(k));
     let on_crit = with_concat(&[ailment, "ChanceOnCrit"], |k| off.o[pc.p].num(k));
@@ -226,14 +213,12 @@ fn calc_ailment_damage(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, crit_
 
 /// The DoT cfg of a damaging ailment (`activeSkill.<ailment>Cfg`): Dot | Ailment flags with the
 /// pass's weapon bits, the ailment / `<Type>Dot` keywords and `CriticalStrike` forced on.
-// @spec CAP-08#6.4
 fn ailment_dot_cfg(off: &Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str) -> OCfg {
     dot_cfg_of(&off.skill.cfg, &pc.cfg, ailment, dtype)
 }
 
 /// The DoT cfg of a damaging ailment from the skill cfg `scfg` and the hit pass cfg `cfg`
 /// (shared by the ailment section and breakdown mode's `<ailment>Cfg` queries).
-// @spec CAP-08#6.4, CAP-08#6.7
 pub(crate) fn dot_cfg_of(scfg: &OCfg, cfg: &OCfg, ailment: &str, dtype: &str) -> OCfg {
     let mut flags = ModFlags::DOT | ModFlags::AILMENT | ModFlags(cfg.flags.0 & ModFlags::WEAPON_MASK.0);
     if cfg.flags.0 & ModFlags::MELEE.0 != 0 {
@@ -268,7 +253,6 @@ pub(crate) fn dot_cfg_of(scfg: &OCfg, cfg: &OCfg, ailment: &str, dtype: &str) ->
 
 /// Enemy-side multiplier of an ailment of `dtype` (`effMult`): resistance, DamageTaken and
 /// DamageTakenOverTime INC / MORE.
-// @spec CAP-08#6.4, CAP-08#6.3
 fn ailment_eff_mult(off: &Off<'_, '_>, dot_cfg: &OCfg, dtype: &str, elemental_taken: bool) -> f64 {
     let resist = off.resist_for_type(dtype, Some(dot_cfg));
     if let Some(ti) = dmg_type_index(dtype) {
@@ -289,7 +273,6 @@ fn ailment_eff_mult(off: &Off<'_, '_>, dot_cfg: &OCfg, dtype: &str, elemental_ta
 }
 
 /// `calcDamagingAilmentOutputs(ailment, ailmentDamageType, defaultDamageTypes)`.
-// @spec CAP-08#6.4
 fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str, defaults: &[String]) {
     if off.flag_q(&pc.cfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]) {
         return;
@@ -448,7 +431,6 @@ fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &
 }
 
 /// The ailment section of `calcs.offence` (after the hit damage of every pass).
-// @spec CAP-08#6.4, CAP-08#6.9
 pub fn ailments(off: &mut Off<'_, '_>) {
     for a in ["bleed", "poison", "ignite", "chill", "freeze", "shock", "impale"] {
         off.flags.remove(a);
@@ -496,13 +478,11 @@ pub fn ailments(off: &mut Off<'_, '_>) {
 }
 
 /// Default damage types of an ailment (`data.defaultAilmentDamageTypes[a].ScalesFrom`).
-// @spec CAP-08#6.4
 fn scales_from<'a>(off: &Off<'_, 'a>, ailment: &str) -> &'a [String] {
     off.env.game.combat.ailment_scales_from.get(ailment).map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// One pass of the ailment loop.
-// @spec CAP-08#6.4, CAP-08#6.9
 fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     let p = pc.p;
     let cfg = pc.cfg.clone();
@@ -806,7 +786,6 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.4
     #[test]
     fn ailment_damage_weights_hit_and_crit_applications() {
         let (chance, base) = ailment_damage(10.0, 20.0, 25.0, 100.0, 200.0);
@@ -817,7 +796,6 @@ mod tests {
         assert!(b0.is_nan(), "0/0 like Lua: callers treat NaN as no damage");
     }
 
-    // @spec CAP-08#6.4
     #[test]
     fn roll_average_and_magnitudes() {
         assert_eq!(roll_average(0.5, 1.0), 50.0);

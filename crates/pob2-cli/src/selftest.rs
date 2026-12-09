@@ -19,7 +19,6 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Locate `fixtures/moonlaif.char.json`: `$POB2_FIXTURES`, `./fixtures`, next to the executable's
 /// repository (`target/<profile>/pob2` ⇒ `<repo>/fixtures`), then the source tree.
-// @spec CAP-11#11
 pub fn find_moonlaif() -> Option<PathBuf> {
     let name = "moonlaif.char.json";
     let mut c: Vec<PathBuf> = Vec::new();
@@ -36,7 +35,6 @@ pub fn find_moonlaif() -> Option<PathBuf> {
     c.into_iter().find(|p| p.is_file())
 }
 
-// @spec CAP-11#11
 fn check(name: &str, r: Result<Value, Value>) -> SelftestCheck {
     match r {
         Ok(d) => SelftestCheck::new(name, true, Some(d)),
@@ -45,7 +43,6 @@ fn check(name: &str, r: Result<Value, Value>) -> SelftestCheck {
 }
 
 /// Checks that need no child process: pack hash, sniffing, moonlaif.
-// @spec CAP-11#11
 pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) -> Vec<SelftestCheck> {
     let mut out = Vec::new();
     out.push(check(
@@ -112,7 +109,6 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
 /// `whatif` removing node 1433 drops Mana 912 → 903 with the 5-dimension Scorecard and the
 /// `attribute_unmet` red flag, `search` finds "Fire Attunement", and a 2-node `nodepower` sweep
 /// returns ranked rows. Bounded (`ids`, no Full DPS) so it stays fast.
-// @spec CAP-11#11, CAP-11#7.2, CAP-11#8, CAP-09#4, CAP-09#5, CAP-09#6.2
 fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let Some(pp) = path else {
         return Ok(json!({ "skipped": "pack path unknown" }));
@@ -154,7 +150,6 @@ pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249
 /// Phase 5 end-to-end: moonlaif's Full DPS over groups {4, 8} (rel 1e-9), `TotalEHP` (rel
 /// 1e-9) and `PhysicalMaximumHitTaken` (exact) match the oracle, the `Life` breakdown explains
 /// 1747, and the XML export re-imports to the same allocation, groups and Life.
-// @spec CAP-11#11, CAP-08#6.6, CAP-08#4, CAP-02#7
 fn phase5(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
@@ -196,7 +191,6 @@ pub const MOONLAIF_MINIONS: [(u32, &str, f64, f64, f64); 2] = [
 ];
 
 /// rel 1e-9 (abs 1e-9 near zero), the CAP-12 float tolerance.
-// @spec CAP-12#7.1, README#5.5
 fn close(got: f64, want: f64) -> bool {
     got == want || (got - want).abs() <= 1e-9 * want.abs().max(1.0)
 }
@@ -205,7 +199,6 @@ fn close(got: f64, want: f64) -> bool {
 /// through the minion actor, its skills, offence and the Infernal Legion derived actor to the
 /// oracle's minion Life (exact), CombinedDPS and IL IgniteDPS ([`MOONLAIF_MINIONS`]), with the
 /// IL ignite never part of the minion's CombinedDPS.
-// @spec CAP-11#11, CAP-07#10, CAP-07#6.5, CAP-07#6.6
 fn phase4(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
@@ -244,7 +237,6 @@ pub const MOONLAIF_SPIRIT_GROUPS: [(usize, f64); 6] = [(3, 12.0), (4, 54.0), (7,
 /// Phase 3 end-to-end: moonlaif (saved config, Frost Bomb main group 5) reserves the oracle's
 /// Spirit — 219 of 451, 232 unreserved — split over its minion, spectre and Blasphemy groups
 /// exactly as [`MOONLAIF_SPIRIT_GROUPS`], with no `skill.over_reserved` diagnostic.
-// @spec CAP-11#11, CAP-06#6.6, CAP-06#10.3, CAP-08#6.2
 fn phase3(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
@@ -279,7 +271,6 @@ pub const FROST_BOMB_DPS: [(&str, f64); 2] = [("saved", 575.6031666666668), ("ub
 /// Phase 2 end-to-end: the skill catalog decodes and moonlaif's Frost Bomb (group 5) evaluates
 /// through skills, offence and ailments to the oracle's CombinedDPS, bit for bit, under the saved
 /// config and the `uber` preset.
-// @spec CAP-11#11, CAP-08#10.2, CAP-10#6.7
 fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let c = crate::calc::CalcData::shared(pack, dir.as_deref()).map_err(|e| json!({ "error": e }))?;
@@ -309,7 +300,6 @@ fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
 
 /// Phase 1 end-to-end: the rule files beside the pack load, and moonlaif evaluates through the
 /// real tree, equipment and pipeline to the oracle's pools. Timings are reported in the detail.
-// @spec CAP-11#11, CAP-08#10.1
 fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let dir = crate::calc::resolve_rules(pack, path.map(Path::new), None).map_err(|e| json!({ "error": e }))?;
     let t0 = Instant::now();
@@ -345,7 +335,6 @@ struct Proc {
 }
 
 impl Proc {
-    // @spec CAP-11#11
     fn spawn(args: &[String]) -> Result<Proc, Value> {
         let exe = std::env::current_exe().map_err(|e| json!({ "error": format!("current_exe: {e}") }))?;
         let mut child = Command::new(exe)
@@ -373,7 +362,6 @@ impl Proc {
         Ok(Proc { child, stdin, out, err })
     }
 
-    // @spec CAP-11#11
     fn json_line(rx: &Receiver<String>, what: &str) -> Result<Value, Value> {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -385,13 +373,11 @@ impl Proc {
         }
     }
 
-    // @spec CAP-11#11
     fn send(&mut self, v: &Value) -> Result<(), Value> {
         let w = self.stdin.as_mut().ok_or_else(|| json!({ "error": "stdin closed" }))?;
         writeln!(w, "{v}").and_then(|_| w.flush()).map_err(|e| json!({ "error": format!("write: {e}") }))
     }
 
-    // @spec CAP-11#11
     fn wait(&mut self, timeout: Duration) -> Result<ExitStatus, Value> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -407,7 +393,6 @@ impl Proc {
 }
 
 impl Drop for Proc {
-    // @spec CAP-11#11
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
             let _ = self.child.kill();
@@ -416,7 +401,6 @@ impl Drop for Proc {
     }
 }
 
-// @spec CAP-11#11
 fn expect(cond: bool, what: &str, got: &Value) -> Result<(), Value> {
     if cond {
         Ok(())
@@ -425,12 +409,10 @@ fn expect(cond: bool, what: &str, got: &Value) -> Result<(), Value> {
     }
 }
 
-// @spec CAP-11#11
 fn pack_args(pack_path: &Path) -> Vec<String> {
     vec!["--pack".into(), pack_path.display().to_string()]
 }
 
-// @spec CAP-11#11
 fn stdio_round_trip(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--stdio".into()];
     args.extend(pack_args(pack_path));
@@ -464,7 +446,6 @@ fn stdio_round_trip(pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "ready": ready["result"], "xml": "ok", "code": "ok", "exit": status.code() }))
 }
 
-// @spec CAP-11#11
 #[cfg(unix)]
 fn socket_round_trip(pack_path: &Path) -> Result<Value, Value> {
     use std::os::unix::fs::PermissionsExt;
@@ -502,13 +483,11 @@ fn socket_round_trip(pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "endpoint": path.display().to_string(), "mode": "0600", "removed": true }))
 }
 
-// @spec CAP-11#11
 #[cfg(not(unix))]
 fn socket_round_trip(_pack_path: &Path) -> Result<Value, Value> {
     Ok(json!({ "skipped": "named pipes are not implemented in this build (platform.feature_unavailable)" }))
 }
 
-// @spec CAP-11#11
 fn http_round_trip(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--http".into(), "127.0.0.1:0".into()];
     args.extend(pack_args(pack_path));
@@ -549,7 +528,6 @@ fn http_round_trip(pack_path: &Path) -> Result<Value, Value> {
         "http": "ok", "ws": "ok" }))
 }
 
-// @spec CAP-11#11
 fn non_loopback_refused(pack_path: &Path) -> Result<Value, Value> {
     let mut args = vec!["serve".to_owned(), "--http".into(), "0.0.0.0:0".into()];
     args.extend(pack_args(pack_path));
@@ -560,7 +538,6 @@ fn non_loopback_refused(pack_path: &Path) -> Result<Value, Value> {
 }
 
 /// Every check: in-process plus the transport round trips (CLI `--selftest`).
-// @spec CAP-11#11
 pub fn full_checks(pack: &Pack, pack_path: &Path, step: &str) -> Vec<SelftestCheck> {
     let mut out = in_process_checks(pack, Some(&pack_path.display().to_string()), Some(step));
     out.push(check("stdio round trip (ready record, xml + code loads, ping, shutdown)", stdio_round_trip(pack_path)));

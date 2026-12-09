@@ -61,14 +61,12 @@ pub const PHASE3_PLAYER_FRAGMENTS: [&str; 6] = ["Reserved", "Unreserved", "Regen
 pub const OUTPUT_KEYS: [&str; 7] = ["LifeFlask1MaxCharges", "LifeFlask2MaxCharges", "ManaFlask1MaxCharges", "ManaFlask2MaxCharges", "SpiritReservedMod", "CurseEffectMod", "EnergyShieldRechargeDelay"];
 
 /// `true` for an output of the Phase 3 families ([`PHASE3_OUTPUT_FRAGMENTS`]).
-// @spec CAP-06#6.6, CAP-06#6.8, CAP-08#6.2
 pub fn is_phase3_key(k: &str) -> bool {
     PHASE3_OUTPUT_FRAGMENTS.iter().any(|f| k.contains(f))
 }
 
 /// `true` for a player output the Phase 3 gate compares: a Phase 1 pool / defence key or a
 /// Phase 3 player output ([`PHASE3_PLAYER_FRAGMENTS`]).
-// @spec CAP-08#6.2, CAP-08#6.5, CAP-06#6.6
 pub fn is_phase3_player_key(k: &str) -> bool {
     PLAYER_KEYS.contains(&k) || PHASE3_PLAYER_FRAGMENTS.iter().any(|f| k.contains(f))
 }
@@ -76,7 +74,6 @@ pub fn is_phase3_player_key(k: &str) -> bool {
 /// Canonical Rust facts of one evaluation: the Phase 2 facts ([`evaluation_facts`]: the whole
 /// `env.player.output` under `offence`, the main skill, error diagnostics) plus `reservation`:
 /// `{pool: {group: {flat, percent}}}` of every group reserving in that pool, in skill-list order.
-// @spec CAP-06#6.6, CAP-08#6.2, CAP-12#7.2
 pub fn evaluation_facts3(e: &Phase2Evaluation) -> Value {
     let mut f = evaluation_facts(e);
     let mut res = Map::new();
@@ -90,7 +87,6 @@ pub fn evaluation_facts3(e: &Phase2Evaluation) -> Value {
 
 /// Facts of every evaluated group of a case: `{group: facts}`. `Err` = import failure or a bad
 /// preset name.
-// @spec CAP-06#6.6, CAP-08#6.2, CAP-12#7.2
 pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObject> {
     let doc = c.doc.as_ref().map_err(|d| ErrorObject::engine(format!("import failed: {}", d.message), d.code.clone()))?;
     let mut out = Map::new();
@@ -105,7 +101,6 @@ pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObjec
 /// Per-group reservation metrics of one pool: each oracle group's `<Pool>` (Rust flat +
 /// `ceil(pool × percent / 100)`) and `<Pool>Percent`, then the Rust groups the oracle does not
 /// count.
-// @spec CAP-06#6.6, CAP-06#10.3, CAP-08#6.9, CAP-12#7.1
 fn reservation_metrics(rust: &Value, want: &Value, pool: &str, build: &str, metrics: &mut Vec<ParityMetric>, codes: &mut Codes) {
     let got = &rust["reservation"][pool];
     let max = rust["offence"].get(pool).and_then(Value::as_f64).unwrap_or(0.0);
@@ -126,7 +121,6 @@ fn reservation_metrics(rust: &Value, want: &Value, pool: &str, build: &str, metr
 
 /// Phase 3 metrics of one group (see the module docs): the Phase 2 offence / main-skill metrics,
 /// then player, named, output, absent, enemy, pool and per-group reservation metrics.
-// @spec CAP-06#6.6, CAP-06#6.8, CAP-06#10.3, CAP-08#6.2, CAP-08#6.5, CAP-05#6.5, CAP-12#7.1
 pub fn phase3_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let (mut metrics, offence_codes) = offence_metrics(rust, want, build);
     let mut codes = Codes(offence_codes);
@@ -167,32 +161,27 @@ pub fn phase3_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMet
 
 /// Evaluate and compare one case: one `phase3.outputs` entry per evaluated group, then the
 /// `phase3.coverage` entry (CAP-12 §6.3, §9).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-06#10.3
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     run_case_with(c, pack_fork, "phase3", "phase3.outputs", facts(calc, pack, c), phase3_metrics)
 }
 
 /// Canonical hash of the facts of every case, in case order (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(facts: &[Result<Value, ErrorObject>]) -> String {
     crate::phase1::facts_hash(facts)
 }
 
 /// Facts of every case from scratch (one determinism run).
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case]) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| facts(calc, pack, c)).collect()
 }
 
 /// Cases of a `pob2-oracle-phase3/1` adversarial file, in `build_order` × `variant_order`.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     crate::phase2::adversarial_cases_of(file, PHASE3_SCHEMA, 3, pack, resolve)
 }
 
 /// Number of oracle values a case set is compared against (the `phase3.outputs` metrics minus
 /// the absent-key lists): for the run summary.
-// @spec CAP-12#9, CAP-12#12
 pub fn oracle_values(cases: &[Case]) -> usize {
     let n = |v: &Value| v.as_object().map_or(0, |o| o.values().filter(|x| x.is_number()).count());
     cases
@@ -213,7 +202,6 @@ mod tests {
 
     /// A minimal oracle evaluation and the matching Rust facts: Spirit 451 reserved 219 by two
     /// groups (one flat, one flat + 10 % of a 1000 Mana pool) and one named charge output.
-    // @spec CAP-12#16.2
     fn fixture() -> (Value, Value) {
         let want = json!({
             "offence": { "TotalDPS": 575.6031666666668 }, "offence_absent": [], "main_skill": {},
@@ -236,7 +224,6 @@ mod tests {
         (want, rust)
     }
 
-    // @spec CAP-06#6.6, CAP-06#10.3, CAP-08#6.2, CAP-12#7.1
     #[test]
     fn phase3_metrics_pass_on_matching_facts() {
         let (want, rust) = fixture();
@@ -253,7 +240,6 @@ mod tests {
         assert!(m.iter().filter(|x| x.path.starts_with("reservation.g")).all(|x| x.class == Some(ToleranceClass::Float)));
     }
 
-    // @spec CAP-06#6.6, CAP-06#10.3, CAP-12#7.1, CAP-12#16.2
     #[test]
     fn phase3_metrics_fault_injection_flips_each_family() {
         let (want, rust) = fixture();
@@ -284,7 +270,6 @@ mod tests {
         assert!(phase3_metrics(&r, &want, "b").1.is_empty());
     }
 
-    // @spec CAP-06#6.6, CAP-06#6.8, CAP-08#6.2, CAP-08#6.5
     #[test]
     fn phase3_key_families() {
         for k in ["SpiritReserved", "ManaUnreserved", "LifeReservedPercent", "PowerChargesMax", "LifeFlask1MaxCharges", "LifeRegenRecovery", "EnemyCurseLimit", "EnemyMarkLimit", "SpiritReservedMod"] {

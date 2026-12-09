@@ -8,20 +8,17 @@ use pob2_sdk::*;
 use serde_json::{json, Value};
 
 /// Quoted strings between `start` and the next `end` in `text`.
-// @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
     let from = text.find(start).unwrap_or_else(|| panic!("{start} not found")) + start.len();
     let body = &text[from..from + text[from..].find(end).unwrap()];
     body.split('\'').skip(1).step_by(2).map(str::to_owned).collect()
 }
 
-// @spec CAP-11#15.4
 fn ts_const(text: &str, name: &str) -> String {
     let line = text.lines().find(|l| l.starts_with(&format!("export const {name} = '"))).unwrap_or_else(|| panic!("{name}"));
     line.split('\'').nth(1).unwrap().to_owned()
 }
 
-// @spec CAP-11#5.2, CAP-11#15.4
 #[test]
 fn version_tags_match_ts() {
     let js = read("sdk/ts/src/index.js");
@@ -30,7 +27,6 @@ fn version_tags_match_ts() {
     assert_eq!(ts_const(&js, "PARITY_SCHEMA"), PARITY_SCHEMA);
 }
 
-// @spec CAP-11#5.2, CAP-11#15.4
 #[test]
 fn feature_tables_match_ts() {
     let js = read("sdk/ts/src/index.js");
@@ -51,7 +47,6 @@ fn feature_tables_match_ts() {
     assert_eq!(mutations, MUTATIONS);
 }
 
-// @spec CAP-11#5.1, CAP-11#5.2, CAP-11#15.4
 #[test]
 fn phase0_methods_cover_the_mock_server() {
     let mock = read("sdk/ts/test/mock-server.js");
@@ -63,7 +58,6 @@ fn phase0_methods_cover_the_mock_server() {
     }
 }
 
-// @spec CAP-11#9, CAP-11#15.3
 #[test]
 fn error_codes_cover_ts_and_cap11() {
     let dts = read("sdk/ts/src/index.d.ts");
@@ -87,7 +81,6 @@ fn error_codes_cover_ts_and_cap11() {
 
 /// The mock server's Phase 0 results (sdk/ts/test/mock-server.js `DEFAULT_HANDLERS`, with the
 /// `schema` member the mock adds to every object result), as JSON.
-// @spec CAP-11#15.4
 fn mock_results() -> Vec<(&'static str, Value)> {
     vec![
         (
@@ -160,7 +153,6 @@ fn mock_results() -> Vec<(&'static str, Value)> {
 
 /// Deserialize `v` as `T`, re-serialize, and require the mock's members to survive unchanged
 /// (the typed side may add defaulted `schema` / `diagnostics`).
-// @spec CAP-11#15.4
 fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> Value {
     let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("deserialize {v}: {e}"));
     let back = serde_json::to_value(&typed).unwrap();
@@ -173,7 +165,6 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> V
     back
 }
 
-// @spec CAP-11#5.1, CAP-11#5.2, CAP-11#15.4
 #[test]
 fn mock_server_results_validate_and_round_trip() {
     for (def, v) in mock_results() {
@@ -204,7 +195,6 @@ fn mock_server_results_validate_and_round_trip() {
     assert!(caps.supports("inspect") && caps.supports("hello") && !caps.supports("breakdown") && !caps.supports("summary"));
 }
 
-// @spec CAP-11#5.2, CAP-11#6.3, CAP-11#11, CAP-11#15.4
 #[test]
 fn every_rust_result_carries_schema() {
     let doc = moonlaif();
@@ -227,7 +217,6 @@ fn every_rust_result_carries_schema() {
     }
 }
 
-// @spec CAP-11#6.2, CAP-13#5
 #[test]
 fn ui_info_keys_are_emitted() {
     // ui/src/app.js INFO_KEYS: the Info panel's ordered keys.

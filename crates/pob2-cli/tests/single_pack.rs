@@ -11,14 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-// @spec CAP-12#6.4
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// Write a schema 2 single-file pack (with binary `postcard` + deflate rules) and a schema 1
 /// rules-free pack into fresh temporary directories; returns `(dir, single_pack, schema1_pack)`.
-// @spec CAP-01#6
 fn test_packs(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let packs = repo().join("packs");
     let bytes = std::fs::read(packs.join("poe2-0_5.pack")).unwrap();
@@ -42,7 +40,6 @@ fn test_packs(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
 }
 
 /// Drop volatile keys (`ms`, `*_ms`, `pack_hash`) so results from two packs compare.
-// @spec CAP-11#7.1
 fn strip_volatile(v: &mut Value) {
     match v {
         Value::Object(m) => {
@@ -54,7 +51,6 @@ fn strip_volatile(v: &mut Value) {
     }
 }
 
-// @spec CAP-11#7.1
 fn summary_of(e: &Engine) -> Value {
     let text = std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap();
     e.load(&text, None).unwrap();
@@ -63,14 +59,12 @@ fn summary_of(e: &Engine) -> Value {
     s
 }
 
-// @spec CAP-12#10.1
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
 }
 
 #[test]
-// @spec CAP-01#6, CAP-11#10.3, CAP-03#6.1, CAP-10#9
 fn single_file_pack_loads_embedded_rules_with_identical_results() {
     let (dir, path, old_path) = test_packs("eq");
     let single_dir = path.parent().unwrap();
@@ -102,7 +96,6 @@ fn single_file_pack_loads_embedded_rules_with_identical_results() {
 }
 
 #[test]
-// @spec CAP-01#6, CAP-11#9, CAP-11#10.3
 fn schema1_pack_without_rule_files_is_a_rules_missing_error() {
     let (dir, _, path) = test_packs("norules");
     let s1_dir = path.parent().unwrap().to_path_buf();
@@ -116,7 +109,6 @@ fn schema1_pack_without_rule_files_is_a_rules_missing_error() {
 }
 
 #[test]
-// @spec CAP-01#6, CAP-12#10.1
 fn cold_open_and_rules_load_timing() {
     let (dir, path, old_path) = test_packs("time");
     let rules = repo().join("packs");

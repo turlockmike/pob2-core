@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// An empty scratch directory (no `packs/` to discover).
-// @spec CAP-11#6.2
 fn scratch() -> PathBuf {
     let d = std::env::temp_dir().join(format!("pob2-encyc-test-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
@@ -20,7 +19,6 @@ fn scratch() -> PathBuf {
 }
 
 /// Run `pob2 encyclopedia ARGS` without a pack: (exit code, stdout, stderr).
-// @spec CAP-11#6.2, CAP-11#6.3
 fn encyc(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_pob2"))
         .current_dir(scratch())
@@ -33,7 +31,6 @@ fn encyc(args: &[&str]) -> (i32, String, String) {
 }
 
 /// First path where two JSON values differ (for readable assertion messages).
-// @spec CAP-11#7.2
 fn first_diff(a: &Value, b: &Value, path: &str) -> Option<String> {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
@@ -48,7 +45,6 @@ fn first_diff(a: &Value, b: &Value, path: &str) -> Option<String> {
 }
 
 /// Parse CLI JSON output, dropping the one-shot envelope's `wall_ms` timing.
-// @spec CAP-11#6.3
 fn json(s: &str) -> Value {
     let mut v: Value = serde_json::from_str(s).unwrap_or_else(|e| panic!("not JSON ({e}): {s}"));
     if let Some(o) = v.as_object_mut() {
@@ -59,7 +55,6 @@ fn json(s: &str) -> Value {
 
 /// Agent-eval: the six PoE1 traps named in the Phase 9 brief are caught (exit 3, `ok: false`),
 /// ranked first, and corrected with a patch-stamped citation and an engine stat key.
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-12#8
 #[test]
 fn check_trap_catches_and_corrects_the_named_poe1_traps() {
     let cases = [
@@ -92,7 +87,6 @@ fn check_trap_catches_and_corrects_the_named_poe1_traps() {
 }
 
 /// Refusal accuracy: correct statements exit 0 with `ok: true` and no traps.
-// @spec CAP-11#6.2, CAP-12#8
 #[test]
 fn check_trap_passes_correct_statements() {
     for text in ["Chaos does not bypass ES in PoE2", "Runic Ward never breaks on hit", "Impale stores 30% per stack up to 20 stacks", "Deflect is live"] {
@@ -107,7 +101,6 @@ fn check_trap_passes_correct_statements() {
 }
 
 /// The CLI `--json` output is exactly the shared SDK handler's result (the RPC result).
-// @spec CAP-11#6.2, CAP-11#7.2
 #[test]
 fn json_output_is_the_rpc_result() {
     let cases: [(&[&str], EncyclopediaParams); 4] = [
@@ -125,7 +118,6 @@ fn json_output_is_the_rpc_result() {
     }
 }
 
-// @spec CAP-11#6.2, CAP-11#6.3
 #[test]
 fn topic_status_and_search_modes() {
     let (code, out, _) = encyc(&["--topic", "grim feast", "--json"]);
@@ -159,7 +151,6 @@ fn topic_status_and_search_modes() {
     assert!(lines[0].starts_with("block ") && lines.len() == 3 && lines[2].contains("--limit 0"), "{out}");
 }
 
-// @spec CAP-11#6.2, CAP-11#6.3
 #[test]
 fn usage_errors() {
     for args in [&[][..], &["--status", "nope"], &["x", "--topic", "y"], &["--check-trap", "  "]] {
@@ -174,7 +165,6 @@ fn usage_errors() {
 
 /// `sdk/ts/test/fixtures/encyclopedia-*.json` (served by the TS SDK tests' mock) are the
 /// current native results, so the TS client is tested against real payloads.
-// @spec CAP-11#7.2
 #[test]
 fn ts_fixtures_match_the_native_results() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/ts/test/fixtures");

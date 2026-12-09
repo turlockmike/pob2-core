@@ -52,7 +52,6 @@ const SUPERSEDED_LIMIT = 256;
 
 /** Error raised for every failed call. `code` is a CAP-11 §9 code, or `transport` / `stale`. */
 export class Pob2Error extends Error {
-  // @spec CAP-11#9
   constructor(code, message, extra = {}) {
     super(message);
     this.name = 'Pob2Error';
@@ -64,12 +63,10 @@ export class Pob2Error extends Error {
     if (extra.id !== undefined) this.id = extra.id;
   }
   /** True when the SDK dropped a response for a superseded snapshot/revision (`sdk.stale_response`). */
-  // @spec CAP-11#5.5
   get stale() { return this.code === 'stale'; }
 }
 
 /** Build a CAP-wide diagnostic record (docs/specs/README.md §5.3). */
-// @spec README#5.3
 export function makeDiagnostic(code, severity, subject, message, data) {
   const d = { code, severity, cap: 'CAP-11', subject, message };
   if (data !== undefined) d.data = data;
@@ -77,14 +74,12 @@ export function makeDiagnostic(code, severity, subject, message, data) {
 }
 
 /** Parse `"name/MAJOR"` (e.g. `pob2/1`) → `{name, major}` or null. */
-// @spec CAP-11#5.2
 export function parseVersionTag(tag) {
   if (typeof tag !== 'string') return null;
   const m = /^([A-Za-z0-9_.-]+)\/(\d+)(?:\.\d+)*$/.exec(tag);
   return m ? { name: m[1], major: Number(m[2]) } : null;
 }
 
-// @spec CAP-11#5.2
 function sameMajor(tag, want) {
   const a = parseVersionTag(tag);
   const b = parseVersionTag(want);
@@ -95,7 +90,6 @@ function sameMajor(tag, want) {
  * Check a `capabilities` result against this SDK's schema/protocol majors.
  * Returns null when compatible, else a Pob2Error(code `version`) carrying `sdk.schema_mismatch`.
  */
-// @spec CAP-11#5.2, README#5.3
 export function checkCompatibility(caps) {
   const schemas = Array.isArray(caps?.schemas) ? caps.schemas
     : typeof caps?.schema === 'string' ? [caps.schema] : [];
@@ -114,17 +108,14 @@ export function checkCompatibility(caps) {
   });
 }
 
-// @spec CAP-11#7.1
 function trimSlash(s) { return s.endsWith('/') ? s.slice(0, -1) : s; }
 
-// @spec CAP-11#7.1
 function defaultBaseUrl() {
   const loc = globalThis.location;
   if (loc && typeof loc.origin === 'string' && /^https?:/.test(loc.origin)) return loc.origin;
   return 'http://127.0.0.1';
 }
 
-// @spec CAP-11#5.5, README#5.3
 function transportError(message, extra = {}) {
   return new Pob2Error('transport', message, {
     ...extra,
@@ -137,7 +128,6 @@ function transportError(message, extra = {}) {
  * Construct, then `await client.connect()` (performs the capabilities handshake).
  */
 export class Pob2Client {
-  // @spec CAP-11#5.1, CAP-11#5.4, CAP-11#7.1
   constructor(opts = {}) {
     this.baseUrl = trimSlash(opts.url ?? defaultBaseUrl());
     this.token = opts.token ?? null;
@@ -175,14 +165,12 @@ export class Pob2Client {
   // ---- events -------------------------------------------------------------
 
   /** Subscribe to `notification`, `progress`, `snapshot_changed`, `diagnostic` or `close`. Returns an unsubscribe fn. */
-  // @spec CAP-11#5.3, CAP-11#5.5
   on(event, fn) {
     if (!this._listeners.has(event)) this._listeners.set(event, new Set());
     this._listeners.get(event).add(fn);
     return () => this._listeners.get(event)?.delete(fn);
   }
 
-  // @spec CAP-11#5.3, CAP-11#5.5
   _emit(event, payload) {
     for (const fn of this._listeners.get(event) ?? []) {
       try { fn(payload); } catch { /* listener errors never break the client */ }
@@ -192,7 +180,6 @@ export class Pob2Client {
   // ---- connection ---------------------------------------------------------
 
   /** Open the transport and run the capabilities handshake. Idempotent. */
-  // @spec CAP-11#5.2
   connect() {
     if (this.caps && (this.transport !== 'ws' || this._ws)) return Promise.resolve(this.caps);
     if (!this._connecting) {
@@ -205,7 +192,6 @@ export class Pob2Client {
   }
 
   /** Close the WebSocket (if any) and reject in-flight requests. */
-  // @spec CAP-11#5.5
   close() {
     const ws = this._ws;
     this._ws = null;
@@ -213,24 +199,20 @@ export class Pob2Client {
     this._failAll(transportError('client closed the connection'));
   }
 
-  // @spec CAP-11#5.2
   get connected() { return !!this.caps && (this.transport !== 'ws' || !!this._ws); }
 
   /** True when `capabilities.features` lists `feature`. */
-  // @spec CAP-11#5.2
   hasFeature(feature) {
     return !!this.caps && Array.isArray(this.caps.features) && this.caps.features.includes(feature);
   }
 
   /** True when the handshake advertised `method` (and its feature, if gated). */
-  // @spec CAP-11#5.2
   supports(method) {
     if (UNGATED.has(method)) return true;
     if (!this.caps) return false;
     return this._unavailable(method) === null;
   }
 
-  // @spec CAP-11#5.2, CAP-11#9
   _unavailable(method) {
     const feature = METHOD_FEATURES[method];
     if (feature && !this.hasFeature(feature)) {
@@ -243,7 +225,6 @@ export class Pob2Client {
     return null;
   }
 
-  // @spec CAP-11#7.1
   _wsUrl() {
     const u = new URL(this.baseUrl + '/ws');
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -251,7 +232,6 @@ export class Pob2Client {
     return u.toString();
   }
 
-  // @spec CAP-11#7.1, CAP-11#5.5
   _openWs() {
     if (this._ws) return Promise.resolve();
     if (this._wsOpening) return this._wsOpening;
@@ -276,7 +256,6 @@ export class Pob2Client {
     return this._wsOpening;
   }
 
-  // @spec CAP-11#5.5
   _failAll(err) {
     const pending = [...this._pending.values()];
     this._pending.clear();
@@ -284,7 +263,6 @@ export class Pob2Client {
     if (pending.length) this._emit('diagnostic', err.diagnostic);
   }
 
-  // @spec CAP-11#7.1
   _onWsMessage(text) {
     let msg;
     try { msg = JSON.parse(text); } catch { return; }
@@ -296,7 +274,6 @@ export class Pob2Client {
     }
   }
 
-  // @spec CAP-11#5.3, CAP-11#5.5
   _onNotification(m) {
     const method = m.method ?? Object.keys(m)[0];
     const params = m.params ?? m[method] ?? {};
@@ -321,7 +298,6 @@ export class Pob2Client {
    * Returns false when the observation is stale. Mutation responses are authoritative; a read is stale
    * when it returns a value already superseded, or a different value than a mutation issued after it.
    */
-  // @spec CAP-11#5.5
   _observe(key, value, seq, authoritative) {
     const st = this._identity.get(key);
     if (!st) { this._identity.set(key, { current: value, seq, superseded: new Set() }); return true; }
@@ -336,7 +312,6 @@ export class Pob2Client {
     return true;
   }
 
-  // @spec CAP-11#5.5, CAP-11#5.2
   _isFresh(method, params, result, seq) {
     if (result === null || typeof result !== 'object') return true;
     const auth = MUTATIONS.has(method);
@@ -354,11 +329,9 @@ export class Pob2Client {
   }
 
   /** Latest `snapshot_id` seen for a build, or undefined. */
-  // @spec CAP-11#5.5
   latestSnapshot(buildId) { return this._identity.get('b:' + buildId)?.current; }
 
   /** Latest revision seen for an edit session, or undefined. */
-  // @spec CAP-11#5.5
   latestRevision(session) { return this._identity.get('s:' + session)?.current; }
 
   // ---- core call path -----------------------------------------------------
@@ -367,7 +340,6 @@ export class Pob2Client {
    * Send one request. Options: `signal` (AbortSignal), `timeoutMs`, `onProgress`, `envelope`
    * (resolve with `{id, result, ms}` instead of the bare result).
    */
-  // @spec CAP-11#5.2
   async call(method, params, opts = {}) {
     if (!UNGATED.has(method)) {
       if (!this.caps) {
@@ -380,14 +352,12 @@ export class Pob2Client {
     return this._send(method, params, opts);
   }
 
-  // @spec CAP-11#5.2
   _envelope(id, method, params) {
     const msg = { id, method, params: params ?? {} };
     if (this.jsonrpc) msg.jsonrpc = '2.0';
     return msg;
   }
 
-  // @spec CAP-11#5.2, CAP-11#7.2, CAP-11#9
   _send(method, params, opts) {
     const id = this._nextId++;
     const seq = ++this._seq;
@@ -450,7 +420,6 @@ export class Pob2Client {
     });
   }
 
-  // @spec CAP-11#7.1
   _headers(json) {
     const h = {};
     if (json) h['Content-Type'] = 'application/json';
@@ -458,7 +427,6 @@ export class Pob2Client {
     return h;
   }
 
-  // @spec CAP-11#7.1, CAP-11#9
   async _postRpc(body, signal) {
     if (!this._fetch) throw transportError('no fetch implementation available');
     let res;
@@ -480,7 +448,6 @@ export class Pob2Client {
     }
   }
 
-  // @spec CAP-11#5.2, CAP-11#5.5, CAP-11#9
   _accept(method, params, resp, seq, opts) {
     if (!resp || typeof resp !== 'object') throw new Pob2Error('parse', `malformed response to ${method}`);
     if (resp.error) {
@@ -499,7 +466,6 @@ export class Pob2Client {
   }
 
   /** `stale` error carrying `sdk.stale_response` (also emitted as a `diagnostic` event). */
-  // @spec CAP-11#5.5, README#5.3
   _staleError(method, result) {
     const message = `dropped ${method} response for superseded snapshot/revision`;
     const diagnostic = makeDiagnostic('sdk.stale_response', 'info', method, message, {
@@ -513,7 +479,6 @@ export class Pob2Client {
    * Drop an M3 read answered for a revision (or Snapshot) other than the latest this client has seen, even when the
    * request named its `revision` explicitly: hover and sweep answers for an older revision are never shown (CAP-13 §6.3).
    */
-  // @spec CAP-11#5.5, CAP-13#6.3
   _dropSuperseded(method, result) {
     if (!this.dropStale || result === null || typeof result !== 'object') return result;
     let current;
@@ -525,7 +490,6 @@ export class Pob2Client {
   }
 
   /** `call` + {@link _dropSuperseded} (on `result` of an `envelope` answer). */
-  // @spec CAP-11#5.5, CAP-13#6.3
   async _m3Call(method, params, opts = {}) {
     const r = await this.call(method, params, opts);
     if (opts.envelope) { this._dropSuperseded(method, r?.result); return r; }
@@ -536,7 +500,6 @@ export class Pob2Client {
    * Sweep call (`nodepower` / `heatmap` / `upgrade`): with `opts.onProgress` on the WebSocket transport the request sets
    * `stream: true` so the server emits `progress {id, done, total, partial_rows?}`; the final result is identical either way.
    */
-  // @spec CAP-11#5.3, CAP-13#6.3
   _sweep(method, params, opts = {}) {
     const p = {};
     for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
@@ -548,7 +511,6 @@ export class Pob2Client {
    * Send several requests as one JSON array (CAP-11 §5.2 batches). Resolves with one
    * `{method, result}` or `{method, error}` per call, in input order.
    */
-  // @spec CAP-11#5.2
   async batch(calls, opts = {}) {
     if (!this.caps && this.autoConnect) await this.connect();
     const out = calls.map((c) => ({ method: c.method }));
@@ -611,7 +573,6 @@ export class Pob2Client {
    * GET a same-origin JSON asset (e.g. `/report.json`, `/fixtures`) with the session token.
    * Resolves null on 404; this is not an RPC method and carries no game data.
    */
-  // @spec CAP-11#7.1
   async getJson(path, opts = {}) {
     const text = await this.getText(path, opts);
     if (text === null) return null;
@@ -621,7 +582,6 @@ export class Pob2Client {
   }
 
   /** GET a same-origin text asset with the session token; null on 404. */
-  // @spec CAP-11#7.1
   async getText(path, opts = {}) {
     if (!this._fetch) throw transportError('no fetch implementation available');
     let res;
@@ -643,7 +603,6 @@ export class Pob2Client {
   // ---- Phase 0 methods ----------------------------------------------------
 
   /** Capabilities handshake (alias `hello`). Rejects a major mismatch with `sdk.schema_mismatch`. */
-  // @spec CAP-11#5.2
   async capabilities(opts = {}) {
     const caps = await this._send('capabilities', {}, opts);
     const err = checkCompatibility(caps);
@@ -657,13 +616,10 @@ export class Pob2Client {
     return caps;
   }
 
-  // @spec CAP-11#5.2
   hello(opts) { return this.capabilities(opts); }
-  // @spec CAP-11#7.2
   ping(opts) { return this.call('ping', {}, opts); }
 
   /** Import a build: exactly one of `xml`, `code` or `json` (string), plus optional `name`. */
-  // @spec CAP-11#7.2
   load(input, opts) {
     const members = ['xml', 'code', 'json', ...(this.loadFormats().includes('build') ? ['build'] : [])];
     const keys = members.filter((k) => input?.[k] !== undefined && input[k] !== null);
@@ -675,24 +631,18 @@ export class Pob2Client {
     return this.call('load', params, opts);
   }
 
-  // @spec CAP-11#7.2
   info(build, opts) { return this.call('info', buildParams(build), opts); }
-  // @spec CAP-11#7.2
   inspect(build, opts) { return this.call('inspect', buildParams(build), opts); }
   /** `groups` of `build`; a params object (`{build?, session?, revision?}`) reads an edit-session revision. */
-  // @spec CAP-11#7.2, CAP-11#7.3
   groups(build, opts) { return this.call('groups', isPlainObject(build) ? { ...build } : buildParams(build), opts); }
-  // @spec CAP-11#7.2
   builds(opts) { return this.call('builds', {}, opts); }
 
-  // @spec CAP-11#7.2
   async drop(build, opts) {
     const r = await this.call('drop', { build }, opts);
     this._identity.delete('b:' + build);
     return r;
   }
 
-  // @spec CAP-11#7.2
   selftest(opts) { return this.call('selftest', {}, opts); }
 
   // ---- later-phase methods (gated on capabilities.methods / features) -----
@@ -701,7 +651,6 @@ export class Pob2Client {
    * CAP-11 §6.4 summary of `build` (default: the server's last build). `params` adds v0 flags
    * (`main`, `fulldps`, `config`, `preset`, `fields`). A params object as the first argument is accepted.
    */
-  // @spec CAP-11#6.4, CAP-11#7.2
   summary(build, params, opts) {
     const a = buildArgs(build, params, opts);
     return this.call('summary', a.params, a.opts);
@@ -711,7 +660,6 @@ export class Pob2Client {
    * that never mutates the build (CAP-10 §6.7). `build` (string) may be given as the second argument;
    * an object there is taken as the call options.
    */
-  // @spec CAP-11#7.2, CAP-11#6.4, CAP-10#6.7
   evaluate(params = {}, build, opts) {
     const a = withBuildArg(params, build, opts);
     return this.call('evaluate', a.params, a.opts);
@@ -720,7 +668,6 @@ export class Pob2Client {
    * `set_main`: choose the main socket group (1-based index or gem/label substring) of `build`
    * (default: the last build). A params object (`{group, build?}`) as the first argument is accepted.
    */
-  // @spec CAP-11#7.2
   setMain(group, build, opts) {
     if (group !== null && typeof group === 'object' && !Array.isArray(group)) return this.call('set_main', group, build);
     if (group === undefined || group === null || group === '') {
@@ -734,7 +681,6 @@ export class Pob2Client {
    * `"all"` or `"none"` — on `build` (default: the last build). Publishes a new Snapshot.
    * A params object (`{groups, build?}`) as the first argument is accepted.
    */
-  // @spec CAP-11#7.2, CAP-11#5.3
   setFullDps(groups, build, opts) {
     if (isPlainObject(groups)) return this.call('set_fulldps', groups, build);
     const bad = checkFullDpsGroups(groups, 'set_fulldps');
@@ -743,16 +689,13 @@ export class Pob2Client {
     return this.call('set_fulldps', a.params, a.opts);
   }
   /** Older spelling of {@link setFullDps}; takes the params object (`{groups, build?}`). */
-  // @spec CAP-11#7.2
   setFulldps(params, opts) { return isPlainObject(params) ? this.call('set_fulldps', params, opts) : this.setFullDps(params, undefined, opts); }
-  // @spec CAP-11#7.2
   setConfig(params, opts) { return this.call('set_config', params, opts); }
   /**
    * `whatif`: CAP-09 DeltaResult (+ `scorecard`, `red_flags`) of `edits` (a non-empty Edit list) on the build or a
    * session revision, without committing. `opts` carries wire params (`build`, `session`, `revision`, `stats`, `fulldps`,
    * …) next to the call options. A params object (`{edits | add | remove, …}`) as the first argument is accepted.
    */
-  // @spec CAP-11#7.2, CAP-09#5
   whatif(edits, opts = {}) {
     if (isPlainObject(edits)) return this._m3Call('whatif', { ...edits }, opts);
     const bad = checkEdits(edits, 'whatif');
@@ -764,7 +707,6 @@ export class Pob2Client {
    * `nodepower` (feature `nodepower`): CAP-09 SweepResult for `spec` (`stat`, `max_depth`, `per_point`, `allocated`,
    * `limit`, `path`, filters, …). `opts.onProgress` streams `progress` (WebSocket); `opts.signal` cancels.
    */
-  // @spec CAP-11#7.2, CAP-11#5.3, CAP-09#5
   nodepower(spec = {}, opts = {}) {
     const bad = checkSweepSpec(spec, 'nodepower');
     return bad ? Promise.reject(bad) : this._sweep('nodepower', spec, opts);
@@ -773,12 +715,9 @@ export class Pob2Client {
    * `allocate`: allocate passive nodes `ids` (array of pack node ids, or one id) on the committed build.
    * `params` is a build id string or `{build?, …}`. A params object (`{ids, build?}`) as the first argument is accepted.
    */
-  // @spec CAP-11#7.2
   allocate(ids, params, opts) { return this._allocCall('allocate', ids, params, opts); }
   /** `deallocate`: the inverse of {@link allocate}, same arguments. */
-  // @spec CAP-11#7.2
   deallocate(ids, params, opts) { return this._allocCall('deallocate', ids, params, opts); }
-  // @spec CAP-11#7.2, CAP-11#9
   _allocCall(method, ids, params, opts) {
     if (isPlainObject(ids)) return this.call(method, ids, params);
     const list = Array.isArray(ids) ? ids : [ids];
@@ -792,7 +731,6 @@ export class Pob2Client {
    * `search` for `query` (CAP-11 §8); `opts` carries `in` (nodes | gems | items | uniques | bases | mods | runes | config),
    * `limit`, `build` next to the call options. Hits carry `match_spans`. A params object (`{query, …}`) is accepted.
    */
-  // @spec CAP-11#7.2, CAP-11#8
   search(query, opts = {}) {
     if (isPlainObject(query)) return this.call('search', { ...query }, opts);
     if (typeof query !== 'string' || !query.trim()) {
@@ -810,7 +748,6 @@ export class Pob2Client {
    * or `check_trap` (PoE1-trap check: `traps`, `ok`), plus the search filters `status`
    * (live | redesigned | 1.0 | poe1-only | unconfirmed), `category` and `limit` (0 = all, default 20).
    */
-  // @spec CAP-11#7.2
   encyclopedia(query, opts = {}) {
     const p = isPlainObject(query) ? { ...query } : { query };
     const fail = (message, data) => Promise.reject(new Pob2Error('bad_args', message, { method: 'encyclopedia', data }));
@@ -831,7 +768,6 @@ export class Pob2Client {
     return this.call('encyclopedia', p, opts);
   }
   /** `encyclopedia` `check_trap`: does `text` rely on a PoE1 rule, a known false claim or a PoE1-only mechanic? */
-  // @spec CAP-11#7.2
   checkTrap(text, opts) {
     if (typeof text !== 'string' || !text.trim()) {
       return Promise.reject(new Pob2Error('bad_args', 'checkTrap needs a non-empty term or statement', { method: 'encyclopedia', data: { check_trap: text ?? null } }));
@@ -843,7 +779,6 @@ export class Pob2Client {
    * Sustained Resource Economy & verified 0.5.5 Remnants, Hit Geometry & Cumulative Ailments, and Realism Red Flags.
    * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
    */
-  // @spec CAP-08#6.11, CAP-11#7.2
   realism(build, params, opts) {
     const a = buildArgs(build, params, opts);
     const p = a.params;
@@ -867,7 +802,6 @@ export class Pob2Client {
    * returning SustainedRotationDPS, BurstWindowDPS, and per-skill Direct vs Enabled DPS attribution.
    * Accepts `(params?, opts?)` or `(build, params?, opts?)`.
    */
-  // @spec CAP-08#6.10, CAP-11#7.2
   combo(build, params, opts) {
     const a = buildArgs(build, params, opts);
     if (a.params.apl !== undefined && a.params.apl !== null && typeof a.params.apl !== 'string' && !Array.isArray(a.params.apl)) {
@@ -879,7 +813,6 @@ export class Pob2Client {
    * `optimize` (feature `optimize`, CAP-09 §14): support-gem links optimizer (`kind: "links"`) or
    * K-point passive respec optimizer (`kind: "respec"`), returning CAP-09 edits, deltas, and red flags.
    */
-  // @spec CAP-09#14, CAP-11#7.2
   optimize(params = {}, opts) {
     if (!isPlainObject(params)) {
       return Promise.reject(new Pob2Error('bad_args', 'optimize needs a params object', { method: 'optimize', data: { params } }));
@@ -897,13 +830,11 @@ export class Pob2Client {
     }
     return this.call('optimize', p, opts);
   }
-  // @spec CAP-11#7.2
   export(params = {}, opts) { return this.call('export', params, opts); }
   /**
    * `export` (feature `export`): the PoB2 XML (`format: "xml"`, default) or share code (`format: "code"`) of
    * the committed build, or of an edit-session revision (`session`, optional `revision`) without committing.
    */
-  // @spec CAP-11#7.2, CAP-13#6.4
   exportBuild(params = {}, opts) {
     const p = {};
     for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== null) p[k] = v;
@@ -921,14 +852,12 @@ export class Pob2Client {
    * Export formats the server advertises: `capabilities.export_formats` when present (e.g. `["xml", "code", "json",
    * "build"]` once GGG JSON / `.build` export lands), otherwise `["xml", "code"]` when feature `export` is advertised.
    */
-  // @spec CAP-13#6.7, CAP-11#5.2, CAP-11#7.2
   exportFormats() {
     const f = this.caps?.export_formats;
     if (Array.isArray(f) && f.length) return f.filter((x) => typeof x === 'string');
     return this.hasFeature('export') ? ['xml', 'code'] : [];
   }
   /** `load` input members the server advertises in `capabilities.load_formats` (default xml / code / json; e.g. plus `build`). */
-  // @spec CAP-13#5, CAP-11#7.2
   loadFormats() {
     const f = this.caps?.load_formats;
     return Array.isArray(f) && f.length ? f.filter((x) => typeof x === 'string') : ['xml', 'code', 'json'];
@@ -940,7 +869,6 @@ export class Pob2Client {
    * or session explicitly, so the temporary build becoming the server's "last build" never leaks into a read.
    * Resolves `{format, text, member, export, original, reimported, loaded, comparison, ok, kept}`.
    */
-  // @spec CAP-13#6.7, CAP-13#10.4, CAP-11#7.2
   async roundTrip(params = {}, opts) {
     const { format = 'xml', build, session, revision, keep = false, ignore, name } = params ?? {};
     if ((build === undefined || build === null) && (session === undefined || session === null)) {
@@ -969,7 +897,6 @@ export class Pob2Client {
    * Corpus fixtures served by `pob2 ui --corpus DIR` (`GET /fixtures`): `{entries: [{id, label, format, …}]}` with any
    * extra manifest fields kept verbatim, or null when no corpus is mounted. Not an RPC method; carries no game data.
    */
-  // @spec CAP-13#5, CAP-12#6.1
   async fixtures(opts) {
     const f = await this.getJson('/fixtures', opts);
     if (f === null) return null;
@@ -978,7 +905,6 @@ export class Pob2Client {
     return { entries: entries.filter((e) => e && typeof e === 'object' && (typeof e.id === 'string' || typeof e.path === 'string')) };
   }
   /** Raw text of corpus fixture `id` (`GET /fixtures/<id>`), or null when it is not served. */
-  // @spec CAP-13#5
   fixtureText(id, opts) {
     if (typeof id !== 'string' || !id) return Promise.reject(new Pob2Error('bad_args', 'fixtureText needs a fixture id'));
     return this.getText(`/fixtures/${encodeURIComponent(id)}`, opts);
@@ -987,15 +913,12 @@ export class Pob2Client {
    * `breakdown` (feature `breakdown`) of output `stat` (e.g. `Life`, `CombinedDPS`). `params`: `{actor?, build?,
    * session?, revision?}`. A params object (`{stat, …}`) as the first argument is accepted.
    */
-  // @spec CAP-11#7.2, CAP-11#5.3
   breakdown(stat, params, opts) { return this._breakdownCall('breakdown', stat, params, opts); }
   /**
    * `breakdown_tree` (feature `breakdown`): CAP-08 Breakdown of `stat` as a tree with a stable `node_id` per
    * entry, `label`, `value`, `children[]` and `source: {kind, ref}`. Same arguments as {@link breakdown}.
    */
-  // @spec CAP-11#5.3
   breakdownTree(stat, params, opts) { return this._breakdownCall('breakdown_tree', stat, params, opts); }
-  // @spec CAP-11#5.3, CAP-11#9
   _breakdownCall(method, stat, params, opts) {
     if (isPlainObject(stat)) return this.call(method, stat, params);
     if (typeof stat !== 'string' || !stat) {
@@ -1005,10 +928,8 @@ export class Pob2Client {
     return this.call(method, { ...a.params, stat }, a.opts);
   }
   /** `config_schema`: the ConfigSchema options (CAP-10 §5); `params` may filter (section, keyword, build). */
-  // @spec CAP-11#7.2
   configSchema(params = {}, opts) { return this.call('config_schema', params, opts); }
   /** `config_get`: current config values of `build` (string, default: the last build) or a params object. */
-  // @spec CAP-11#7.2
   configGet(build, opts) {
     return this.call('config_get', buildArgs(build).params, opts);
   }
@@ -1019,23 +940,19 @@ export class Pob2Client {
    * `candidates` may be omitted for server-enumerated kinds (anoint, support). `opts.onProgress` streams; `opts.signal`
    * cancels. A params object (`{candidates?, kind, …}`) as the first argument is accepted (then the second is the options).
    */
-  // @spec CAP-11#7.2, CAP-09#9
   upgrade(candidates, spec, opts) {
     if (isPlainObject(candidates)) return this._sweep('upgrade', candidates, spec ?? {});
     const s = spec ?? {};
     const bad = checkUpgrade(candidates, s);
     return bad ? Promise.reject(bad) : this._sweep('upgrade', { ...s, ...(Array.isArray(candidates) ? { candidates: [...candidates] } : {}) }, opts ?? {});
   }
-  // @spec CAP-11#7.2
   cancel(id, opts) { return this.call('cancel', { id }, opts); }
-  // @spec CAP-11#7.2
   schema(type, opts) { return this.call('schema', type === undefined ? {} : { type }, opts); }
   /**
    * `tree_layout` for `treeVersion`, cached by content address (CAP-11 §5.5): the version index is keyed
    * by `(pack_hash, tree_version)` and layouts by `layout_hash`, in memory and in the optional
    * `layoutStore`. Concurrent calls share one request. `opts.refresh` bypasses the cache.
    */
-  // @spec CAP-11#5.3, CAP-11#5.5
   async treeLayout(treeVersion, opts = {}) {
     if (typeof treeVersion !== 'string' || !treeVersion) {
       throw new Pob2Error('bad_args', 'treeLayout needs a tree version such as "0_5"', { method: 'tree_layout' });
@@ -1068,7 +985,6 @@ export class Pob2Client {
   }
 
   /** A cached `tree_layout` by `layout_hash` (memory, then `layoutStore`), or undefined. */
-  // @spec CAP-11#5.5
   cachedLayout(layoutHash) {
     const mem = this._layouts.get(layoutHash);
     if (mem) return mem;
@@ -1077,7 +993,6 @@ export class Pob2Client {
     return undefined;
   }
 
-  // @spec CAP-11#5.5
   _cachedLayoutFor(key) {
     const hash = this._layoutIndex.get(key) ?? this._storeGet('idx:' + key);
     if (typeof hash !== 'string') return undefined;
@@ -1086,12 +1001,10 @@ export class Pob2Client {
     return layout;
   }
 
-  // @spec CAP-11#5.5
   _storeGet(k) {
     try { return this._layoutStore?.get(k) ?? undefined; } catch { return undefined; }
   }
 
-  // @spec CAP-11#5.5
   _storeSet(k, v) {
     try { this._layoutStore?.set(k, v); } catch { /* storage full or blocked: memory cache still serves */ }
   }
@@ -1100,7 +1013,6 @@ export class Pob2Client {
    * `tree_state` of `build` (default: last build): allocation, weapon_set, source, attribute_choice,
    * reachable, dist, path_cost, points, jewels, diagnostics. `params`: `{revision?, mode?: 0|1|2, session?}`.
    */
-  // @spec CAP-11#5.3
   treeState(build, params, opts) {
     const a = buildArgs(build, params, opts);
     const bad = checkMode(a.params.mode, 'tree_state');
@@ -1112,7 +1024,6 @@ export class Pob2Client {
    * `node_detail` for `node` (pack node id): stat lines with parse status, effective_stats, path,
    * path_cost and orphans_if_removed. `params`: `{build?, mode?: 0|1|2, revision?, session?}`.
    */
-  // @spec CAP-11#5.3
   nodeDetail(node, params = {}, opts) {
     if (node === undefined || node === null || node === '') {
       return Promise.reject(new Pob2Error('bad_args', 'nodeDetail needs a node id', { method: 'node_detail' }));
@@ -1133,7 +1044,6 @@ export class Pob2Client {
    * revision other than the latest seen is dropped (`stale`, `sdk.stale_response`). A params object (`{node | edits, …}`)
    * as the first argument is accepted (then `opts` holds call options only).
    */
-  // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.3
   hoverDelta(target, opts = {}) {
     let params;
     let callOpts;
@@ -1167,13 +1077,11 @@ export class Pob2Client {
    * `max_depth`, `per_point`, `allocated`, `filters`, `build`, `session`, `revision`). Raw values only; colour mapping is
    * the UI's job. `opts.onProgress` streams partial rows (WebSocket); `opts.signal` cancels (`cancelled`, `data.partial`).
    */
-  // @spec CAP-11#5.3, CAP-09#5
   heatmap(spec = {}, opts = {}) {
     const bad = checkSweepSpec(spec, 'heatmap');
     return bad ? Promise.reject(bad) : this._sweep('heatmap', spec, opts);
   }
   /** `session_open` (feature `edit_session`) on `build` (default: the last build) → `{session, revision: 0, snapshot_id}`. */
-  // @spec CAP-11#5.3, CAP-13#6.4
   sessionOpen(build, opts) {
     return this.call('session_open', isPlainObject(build) ? { ...build } : buildParams(build), opts);
   }
@@ -1183,7 +1091,6 @@ export class Pob2Client {
    * client has seen for the session (`latestRevision`). A params object (`{session, base_revision, edits}`) as the
    * first argument is accepted.
    */
-  // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.4
   sessionApply(session, baseRevision, edits, opts) {
     if (isPlainObject(session)) return this.call('session_apply', session, baseRevision);
     const bad = checkSession(session, 'session_apply');
@@ -1199,16 +1106,13 @@ export class Pob2Client {
     return this.call('session_apply', { session, base_revision: base, edits: [...edits] }, opts);
   }
   /** `session_undo`: move the session pointer back one revision → `{revision, snapshot_id}`. */
-  // @spec CAP-11#5.3, CAP-13#6.4
   sessionUndo(session, opts) { return this._sessionCall('session_undo', session, opts); }
   /** `session_redo`: move the session pointer forward one revision → `{revision, snapshot_id}`. */
-  // @spec CAP-11#5.3, CAP-13#6.4
   sessionRedo(session, opts) { return this._sessionCall('session_redo', session, opts); }
   /**
    * `session_diff` between revisions `from` and `to` → `{edits[], build_diff, output_deltas}`. A params object
    * (`{session, from, to}`) as the first argument is accepted.
    */
-  // @spec CAP-11#5.3, CAP-13#6.4
   sessionDiff(session, from, to, opts) {
     if (isPlainObject(session)) return this.call('session_diff', session, from);
     const bad = checkSession(session, 'session_diff');
@@ -1219,9 +1123,7 @@ export class Pob2Client {
     return this.call('session_diff', { session, from, to }, opts);
   }
   /** `session_commit`: publish the current revision as the build's Snapshot → `{build_id, snapshot_id}`. */
-  // @spec CAP-11#5.3, CAP-13#6.4
   sessionCommit(session, opts) { return this._sessionCall('session_commit', session, opts); }
-  // @spec CAP-11#5.3, CAP-11#9
   _sessionCall(method, session, opts) {
     if (isPlainObject(session)) return this.call(method, session, opts);
     const bad = checkSession(session, method);
@@ -1234,7 +1136,6 @@ export class Pob2Client {
    * called for each matching notification (also delivered via `on('snapshot_changed', fn)`); the resolved result has a
    * non-enumerable `unsubscribe()` that removes it. `(params, opts)` (no callback) is accepted.
    */
-  // @spec CAP-11#5.3, CAP-11#9, CAP-13#6.4
   async subscribe(target, onEvent, opts) {
     if (onEvent !== undefined && onEvent !== null && typeof onEvent !== 'function') { opts = onEvent; onEvent = undefined; }
     let params;
@@ -1261,18 +1162,15 @@ export class Pob2Client {
     return out;
   }
 
-  // @spec CAP-11#7.2
   shutdown(opts) { return this.call('shutdown', {}, opts); }
 }
 
-// @spec CAP-11#7.2
 function buildParams(build) { return build === undefined || build === null ? {} : { build }; }
 
 /**
  * `(params, build, opts)` → wire params: a string `build` is added as `params.build`; an object in the
  * `build` position is taken as the call options (the older `(params, opts)` form).
  */
-// @spec CAP-11#7.2
 function withBuildArg(params, build, opts) {
   const p = { ...(params ?? {}) };
   if (build !== null && typeof build === 'object') return { params: p, opts: build };
@@ -1284,7 +1182,6 @@ function withBuildArg(params, build, opts) {
  * `(build, params, opts)` → wire params. `build` is a build id (or absent); a plain object in its place
  * is taken as the whole params object and the next argument as the call options.
  */
-// @spec CAP-11#5.3, CAP-11#6.4
 function buildArgs(build, params, opts) {
   if (build !== null && typeof build === 'object') return { params: { ...build }, opts: params };
   const p = buildParams(build);
@@ -1293,26 +1190,21 @@ function buildArgs(build, params, opts) {
 }
 
 /** Alloc mode must be 0, 1 or 2 (CAP-11 §5.3); rejected locally, nothing is sent. */
-// @spec CAP-11#5.3, CAP-11#9
 function checkMode(mode, method) {
   if (mode === undefined || mode === 0 || mode === 1 || mode === 2) return null;
   return new Pob2Error('bad_args', `${method}: mode must be 0, 1 or 2, got ${JSON.stringify(mode)}`, { method, data: { mode } });
 }
 
 /** A plain `{…}` object (not an array or null): the params-object call form. */
-// @spec CAP-11#7.2
 function isPlainObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
 /** A pack node id: a non-negative integer, or its decimal string. */
-// @spec CAP-11#7.2
 function isNodeId(v) { return (Number.isInteger(v) && v >= 0) || (typeof v === 'string' && /^\d+$/.test(v)); }
 
 /** A session revision: a non-negative integer. */
-// @spec CAP-11#5.3
 function isRevision(v) { return Number.isInteger(v) && v >= 0; }
 
 /** `set_fulldps` groups: 1-based indices, `"all"` or `"none"` (CAP-11 §7.2); rejected locally, nothing is sent. */
-// @spec CAP-11#7.2, CAP-11#9
 function checkFullDpsGroups(groups, method) {
   if (groups === 'all' || groups === 'none') return null;
   if (Array.isArray(groups) && groups.every((g) => Number.isInteger(g) && g >= 1)) return null;
@@ -1321,7 +1213,6 @@ function checkFullDpsGroups(groups, method) {
 }
 
 /** Edit-session id must be a non-empty string (CAP-11 §5.3); rejected locally, nothing is sent. */
-// @spec CAP-11#5.3, CAP-11#9
 function checkSession(session, method) {
   if (typeof session === 'string' && session) return null;
   return new Pob2Error('bad_args', `${method} needs a session id`, { method, data: { session: session ?? null } });
@@ -1331,7 +1222,6 @@ function checkSession(session, method) {
 const CALL_KEYS = new Set(['signal', 'timeoutMs', 'onProgress', 'envelope']);
 
 /** Split `{build, stats, coalesce, signal, onProgress, …}` into wire `params` and call options (`call`). */
-// @spec CAP-11#5.3, CAP-11#7.2
 function splitCallOpts(opts) {
   const params = {};
   const call = {};
@@ -1343,14 +1233,12 @@ function splitCallOpts(opts) {
 }
 
 /** A non-empty list of CAP-09 edit objects (`whatif` / `hover_delta`); rejected locally, nothing is sent. */
-// @spec CAP-09#4, CAP-11#9
 function checkEdits(edits, method) {
   if (Array.isArray(edits) && edits.length && edits.every((e) => isPlainObject(e) && typeof e.kind === 'string' && e.kind)) return null;
   return new Pob2Error('bad_args', `${method} needs a non-empty list of edit objects ({kind, …})`, { method, data: { edits: edits ?? null } });
 }
 
 /** Sweep spec checks (`nodepower` / `heatmap`): a params object; `max_depth` ≥ 0 and `limit` ≥ 1 integers; `stat` a non-empty string. */
-// @spec CAP-09#4, CAP-09#7.1, CAP-11#9
 function checkSweepSpec(spec, method) {
   const s = spec ?? {};
   const fail = (message, data) => new Pob2Error('bad_args', `${method}: ${message}`, { method, data });
@@ -1363,7 +1251,6 @@ function checkSweepSpec(spec, method) {
 
 /** CAP-09 §5 / §9 upgrade sweep kinds. */
 /** The payload text of an `export` response: the member named by `format` (`xml`, `code`, `json`, `build`), stringified when an object. */
-// @spec CAP-13#6.7, CAP-11#7.2
 export function exportPayload(r) {
   if (!r || typeof r !== 'object') return '';
   const own = r.format && r[r.format] !== undefined && r[r.format] !== null ? r[r.format] : undefined;
@@ -1373,7 +1260,6 @@ export function exportPayload(r) {
 }
 
 /** The `load` member that re-imports an export format: xml → `xml`, code → `code`, `build` when loadable, otherwise `json`. */
-// @spec CAP-13#6.7, CAP-11#7.2
 export function loadMemberFor(format, loadFormats = ['xml', 'code', 'json']) {
   if (format === 'xml' || format === 'pob_xml') return 'xml';
   if (format === 'code' || format === 'share_code') return 'code';
@@ -1390,7 +1276,6 @@ export const ROUND_TRIP_IGNORE = Object.freeze(['schema', 'pack_hash', 'diagnost
  * identical under `Object.is` (so `null` matches `null`); no arithmetic is applied. Returns `{ok, total, matched, rows}`
  * with one row `{path, original, reimported, match, missing?}` per leaf; `missing` names the side lacking the path.
  */
-// @spec CAP-13#6.2, CAP-13#6.7, CAP-13#10.4
 export function compareSummaries(a, b, { ignore = ROUND_TRIP_IGNORE } = {}) {
   const skip = new Set(ignore);
   const rows = new Map();
@@ -1435,7 +1320,6 @@ export const REALISM_SCENARIOS = Object.freeze(['single-boss', 'boss-adds', 'pac
 export const UPGRADE_KINDS = Object.freeze(['anoint', 'support', 'item', 'rune', 'config']);
 
 /** `upgrade` checks: candidates a list of overlays (`{edits}` objects) or item-text strings; `item` / `rune` need candidates. */
-// @spec CAP-09#9, CAP-11#9
 function checkUpgrade(candidates, spec) {
   const fail = (message, data) => new Pob2Error('bad_args', `upgrade: ${message}`, { method: 'upgrade', data });
   if (!isPlainObject(spec)) return fail('spec must be a params object', { spec });
@@ -1455,7 +1339,6 @@ function checkUpgrade(candidates, spec) {
  * One CAP-09 `Edit` for `session_apply` / `hover_delta`: `{kind, ...fields}`, e.g.
  * `makeEdit('add_nodes', {ids: [13, 14], mode: 0})` or `makeEdit('set_fulldps', {groups: [1, 4]})`.
  */
-// @spec CAP-11#5.3, CAP-13#6.4
 export function makeEdit(kind, fields = {}) {
   if (typeof kind !== 'string' || !kind) throw new Pob2Error('bad_args', 'makeEdit needs an edit kind such as "add_nodes"');
   return { kind, ...(fields ?? {}) };
@@ -1465,13 +1348,10 @@ export function makeEdit(kind, fields = {}) {
 
 const TOLERANCE_CLASSES = new Set(['exact', 'float', 'iterative']);
 
-// @spec CAP-12#12
 function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-// @spec CAP-12#12
 function isNumOrNull(v) { return v === null || (typeof v === 'number' && Number.isFinite(v)); }
 
 /** Overall verdict (`green` | `red`) of a report's `verdict` section, which may be a string or an object. */
-// @spec CAP-12#12
 export function reportVerdict(v) {
   if (typeof v === 'string') return v;
   if (isObj(v)) return v.status ?? v.verdict ?? v.result ?? null;
@@ -1483,7 +1363,6 @@ export function reportVerdict(v) {
  * `{ok: false, errors: [{path, message}]}` (JSON paths like `$.entries[2].metrics[0].verdict`).
  * Unknown fields are tolerated (changes within pob2-parity/1 are additive).
  */
-// @spec CAP-12#12
 export function validateParityReport(r) {
   const errors = [];
   const err = (path, message) => { if (errors.length < 50) errors.push({ path, message }); };

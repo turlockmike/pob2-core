@@ -64,7 +64,6 @@ impl ListId {
     ];
 
     /// Table name in ModParser.lua / the rules JSON.
-    // @spec CAP-03#6.2
     pub fn json_name(self) -> &'static str {
         match self {
             ListId::JewelFunc => "jewelFuncList",
@@ -90,7 +89,6 @@ impl ListId {
     }
 
     /// Position in [`ListId::ALL`].
-    // @spec CAP-03#6.2
     pub fn index(self) -> usize {
         self as usize
     }
@@ -114,7 +112,6 @@ pub struct LazyTpl {
 }
 
 impl Clone for LazyTpl {
-    // @spec CAP-03#6.2
     fn clone(&self) -> Self {
         let decoded = OnceLock::new();
         if let Some(v) = self.decoded.get() {
@@ -125,7 +122,6 @@ impl Clone for LazyTpl {
 }
 
 impl PartialEq for LazyTpl {
-    // @spec CAP-03#6.2
     fn eq(&self, other: &Self) -> bool {
         self.offset == other.offset && self.len == other.len
     }
@@ -163,19 +159,16 @@ pub struct RuleList {
 
 impl RuleList {
     /// Direct table lookup (`list[key]`).
-    // @spec CAP-03#6.2
     pub fn get(&self, key: &str) -> Option<(usize, &Entry)> {
         self.by_key.get(key).map(|&i| (i, &self.entries[i]))
     }
 
     /// Number of entries.
-    // @spec CAP-03#6.2
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// `true` when empty.
-    // @spec CAP-03#6.2
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -186,7 +179,6 @@ impl RuleList {
 pub struct RulesError(pub String);
 
 impl std::fmt::Display for RulesError {
-    // @spec CAP-03#6.1
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "parser rules: {}", self.0)
     }
@@ -250,7 +242,6 @@ struct WireRuleSet {
 
 impl RuleSet {
     /// Resolve a [`LazyTpl`] entry's template, decoding from [`Self::tpl_blob`] once on first use.
-    // @spec CAP-03#6.2
     pub fn resolve_lazy_tpl<'a>(&'a self, lazy: &'a LazyTpl) -> Result<&'a Tpl, &'a str> {
         let res = lazy.decoded.get_or_init(|| {
             let start = lazy.offset as usize;
@@ -263,7 +254,6 @@ impl RuleSet {
 
     /// Serialize the compiled rule tables to deterministic binary `postcard` bytes prefixed with
     /// [`POSTCARD_MAGIC`] (CAP-01 §6, CAP-03 §6.1).
-    // @spec CAP-03#6.1, CAP-01#6
     pub fn to_postcard(&self) -> Result<Vec<u8>, RulesError> {
         let mut tpl_blob = Vec::new();
         let mut lists = Vec::with_capacity(self.lists.len());
@@ -317,7 +307,6 @@ impl RuleSet {
     }
 
     /// Decode binary `postcard` bytes produced by [`RuleSet::to_postcard`].
-    // @spec CAP-03#6.1, CAP-03#6.2, CAP-01#6
     pub fn from_postcard(bytes: &[u8]) -> Result<RuleSet, RulesError> {
         let Some(body) = bytes.strip_prefix(POSTCARD_MAGIC) else {
             return Err(RulesError("invalid binary parser rules header (bad magic or version)".into()));
@@ -371,7 +360,6 @@ impl RuleSet {
 
     /// Decode either binary `postcard` rules (prefixed with `P2PR`) or JSON `parser-rules.json`
     /// bytes.
-    // @spec CAP-03#6.1, CAP-03#6.2, CAP-01#6
     pub fn from_bytes(bytes: &[u8]) -> Result<RuleSet, RulesError> {
         if bytes.starts_with(b"P2PR") {
             RuleSet::from_postcard(bytes)
@@ -381,7 +369,6 @@ impl RuleSet {
     }
 
     /// Decode `parser-rules.json` bytes.
-    // @spec CAP-03#6.1, CAP-03#6.2
     pub fn from_json(bytes: &[u8]) -> Result<RuleSet, RulesError> {
         let doc: J = serde_json::from_slice(bytes).map_err(|e| RulesError(format!("invalid JSON: {e}")))?;
         let schema = doc.get("schema").and_then(J::as_str).unwrap_or("").to_string();
@@ -443,31 +430,26 @@ impl RuleSet {
     }
 
     /// One rule table.
-    // @spec CAP-03#6.2
     pub fn list(&self, id: ListId) -> &RuleList {
         &self.lists[id.index()]
     }
 
     /// The entry behind a rule id.
-    // @spec CAP-03#6.2
     pub fn entry(&self, id: RuleId) -> Option<&Entry> {
         self.lists.get(id.list.index())?.entries.get(id.index as usize)
     }
 
     /// `data.highPrecisionMods[name][type]`.
-    // @spec CAP-03#5
     pub fn precision(&self, name: &str, kind: &str) -> Option<u32> {
         self.high_precision.get(&(name.to_string(), kind.to_string())).copied()
     }
 
     /// `gemIdLookup[name] ~= nil`.
-    // @spec CAP-03#6.2
     pub fn is_gem_name(&self, name: &str) -> bool {
         self.gem_names.contains(name)
     }
 
     /// Unported function rules `(table, pattern, reason)`.
-    // @spec CAP-03#6.2, CAP-03#9
     pub fn unported(&self) -> Vec<(ListId, &str, &str)> {
         let mut out = Vec::new();
         for id in ListId::ALL {
@@ -485,7 +467,6 @@ impl RuleSet {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#6.1, CAP-03#6.2, CAP-03#5
     #[test]
     fn rules_json_loads_lists_tables_and_precision() {
         let doc = serde_json::json!({

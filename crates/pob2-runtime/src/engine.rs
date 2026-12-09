@@ -85,13 +85,11 @@ pub(crate) struct State {
 }
 
 impl State {
-    // @spec CAP-11#7.2
     fn key_of(&self, id: &str) -> Option<u64> {
         self.builds.iter().find(|(_, b)| b.id == id).map(|(k, _)| *k)
     }
 
     /// Key of `build` (default: the most recent build).
-    // @spec CAP-11#7.2, CAP-11#9
     fn key(&self, build: Option<&str>) -> Result<u64, ErrorObject> {
         match build {
             Some(id) => self.key_of(id).ok_or_else(|| ErrorObject::not_found(format!("no build {id}"))),
@@ -119,7 +117,6 @@ struct BreakdownExtra {
 }
 
 /// `conflict` for a stale `base_revision`.
-// @spec CAP-11#5.3, CAP-11#9
 fn conflict(session: &str, base: u64, current: u64) -> ErrorObject {
     ErrorObject::new(ErrorCode::Conflict, format!("base_revision {base} is not the current revision {current}")).with_data(json!({ "session": session, "base_revision": base, "current_revision": current }))
 }
@@ -142,7 +139,6 @@ pub struct EngineOptions {
 }
 
 impl Default for EngineOptions {
-    // @spec CAP-11#7.1
     fn default() -> EngineOptions {
         EngineOptions {
             pack_path: None,
@@ -188,18 +184,15 @@ pub struct Engine {
 }
 
 /// The JSON id of a request (`None` for a notification), echoed by `progress`.
-// @spec CAP-11#5.3, CAP-11#7.2
 fn req_id(req: &RpcRequest) -> Option<Value> {
     req.id.as_ref().and_then(|i| serde_json::to_value(i).ok())
 }
 
-// @spec CAP-11#7.2
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
     serde_json::to_value(v).map_err(|e| ErrorObject::new(ErrorCode::Internal, format!("serialization failed: {e}")))
 }
 
 impl Engine {
-    // @spec CAP-11#7.1
     pub fn new(pack: Arc<Pack>, opts: EngineOptions) -> Engine {
         #[cfg(not(target_arch = "wasm32"))]
         let rules_dir = opts.rules_dir.clone().or_else(|| calc::find_rules_dir(opts.pack_path.as_deref().map(std::path::Path::new)));
@@ -229,7 +222,6 @@ impl Engine {
     /// Initialize an in-memory WASM-mode [`Engine`] strictly from pack and rule bytes
     /// (zero filesystem, zero threads, `wasm32`-safe; CAP-11 §5.4). Pass empty rule slices with a
     /// schema 2 single-file pack to use its embedded rules.
-    // @spec CAP-11#5.4, CAP-01#6
     pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Engine, ErrorObject> {
         let pack = Pack::from_bytes(pack_bytes).map_err(|e| {
             ErrorObject::new(ErrorCode::Pack, format!("{}: {}", e.code, e.message)).with_data(json!({
@@ -255,26 +247,22 @@ impl Engine {
     }
 
     /// Install a custom RPC `selftest` check provider (used by native `pob2-cli`).
-    // @spec CAP-11#11
     pub fn with_selftest(mut self, hook: SelftestHook) -> Self {
         self.selftest_hook = Some(hook);
         self
     }
 
     /// `true` when constructed in pure in-memory WASM mode ([`Engine::from_bytes`]).
-    // @spec CAP-11#5.4
     pub fn is_wasm_mode(&self) -> bool {
         self.wasm_mode
     }
 
     /// Sweep worker threads (`--workers N`, reported by `ping.workers`).
-    // @spec CAP-11#7.3, CAP-09#8
     pub fn workers(&self) -> u32 {
         self.opts.workers
     }
 
     /// Connection-level state shared by the streaming transports.
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn hub(&self) -> &Hub {
         &self.hub
     }
@@ -282,7 +270,6 @@ impl Engine {
     /// Calculation data (parser rules, game data, trees), loaded on first use and shared
     /// process-wide: preloaded bytes first, else rules embedded in the pack, else the JSON files
     /// beside it; `pack` error with `pack.rules_missing` when neither exists.
-    // @spec CAP-11#7.1, CAP-11#10.3, CAP-11#9
     pub fn calc(&self) -> Result<Arc<CalcData>, ErrorObject> {
         if let Some(c) = &self.preloaded_calc {
             return Ok(Arc::clone(c));
@@ -306,7 +293,6 @@ impl Engine {
 
     /// Start loading the calculation data and the latest tree on a background thread so the first
     /// Phase 1 request does not pay for it; boot itself stays I/O-free.
-    // @spec CAP-11#7.1, CAP-11#7.3
     #[cfg(not(target_arch = "wasm32"))]
     pub fn warm_up(self: &Arc<Self>) {
         let e = Arc::clone(self);
@@ -317,18 +303,15 @@ impl Engine {
         });
     }
 
-    // @spec CAP-11#7.1
     pub fn pack(&self) -> &Pack {
         &self.pack
     }
 
-    // @spec CAP-11#7.1
     pub fn options(&self) -> &EngineOptions {
         &self.opts
     }
 
     /// Ready record for a listener (CAP-11 §7.1).
-    // @spec CAP-11#7.1
     pub fn ready_record(&self, transport: &str, endpoint: Option<String>, token: Option<String>, url: Option<String>) -> ReadyRecord {
         #[cfg(not(target_arch = "wasm32"))]
         let boot_s = self.opts.started.elapsed().as_secs_f64();
@@ -349,20 +332,17 @@ impl Engine {
 
     // -- shutdown -------------------------------------------------------------
 
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn request_shutdown(&self) {
         let (m, cv) = &self.shutdown;
         *m.lock().unwrap_or_else(|e| e.into_inner()) = true;
         cv.notify_all();
     }
 
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn is_shutdown(&self) -> bool {
         *self.shutdown.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Block until [`Engine::request_shutdown`] is called.
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn wait_shutdown(&self) {
         let (m, cv) = &self.shutdown;
         let mut down = m.lock().unwrap_or_else(|e| e.into_inner());
@@ -374,7 +354,6 @@ impl Engine {
     // -- framing --------------------------------------------------------------
 
     /// Handle one JSON-lines request (or batch). Blank lines yield `None`.
-    // @spec CAP-11#7.1, CAP-11#9
     pub fn handle_text(&self, text: &str, transport: &str) -> Option<Outcome> {
         let ctx = CallCtx::detached();
         let o = self.handle_text_in(text, transport, &ctx);
@@ -383,7 +362,6 @@ impl Engine {
     }
 
     /// Deliver the `snapshot_changed` notifications queued on `ctx` (after its response).
-    // @spec CAP-11#5.3, CAP-11#7.1
     pub fn publish(&self, ctx: &CallCtx) {
         for n in ctx.take_pending() {
             self.hub.publish(&n);
@@ -392,7 +370,6 @@ impl Engine {
 
     /// [`Engine::handle_text`] on a connection context: request ids are registered for
     /// `cancel` and notifications stay queued on `ctx` until [`Engine::publish`].
-    // @spec CAP-11#7.1, CAP-11#7.2, CAP-11#9
     pub fn handle_text_in(&self, text: &str, transport: &str, ctx: &CallCtx) -> Option<Outcome> {
         let t = text.trim();
         if t.is_empty() {
@@ -412,7 +389,6 @@ impl Engine {
     }
 
     /// Handle one parsed request object or a batch array.
-    // @spec CAP-11#5.2, CAP-11#7.1
     pub fn handle_value(&self, v: Value, transport: &str) -> Outcome {
         let ctx = CallCtx::detached();
         let o = self.handle_value_in(v, transport, &ctx);
@@ -421,7 +397,6 @@ impl Engine {
     }
 
     /// [`Engine::handle_value`] on a connection context.
-    // @spec CAP-11#5.2, CAP-11#7.1, CAP-11#7.2
     pub fn handle_value_in(&self, v: Value, transport: &str, ctx: &CallCtx) -> Outcome {
         match v {
             Value::Array(items) => {
@@ -453,7 +428,6 @@ impl Engine {
 
     /// One request of a line / batch: on a connection its id is registered as in flight (the
     /// token `preflight` created, if any) and unregistered once it has an answer.
-    // @spec CAP-11#7.1, CAP-11#7.2, CAP-11#9
     fn handle_one(&self, v: Value, transport: &str, ctx: &CallCtx) -> (Value, bool) {
         let raw_id = v.get("id").cloned().and_then(|id| serde_json::from_value::<RpcId>(id).ok());
         let key = v.get("id").filter(|i| !i.is_null()).map(id_key);
@@ -475,7 +449,6 @@ impl Engine {
     }
 
     /// Handle one typed request: `(response, shutdown_requested)`.
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn handle_request(&self, req: &RpcRequest, transport: &str) -> (Value, bool) {
         let ctx = CallCtx::detached();
         let out = self.handle_request_in(req, transport, &ctx);
@@ -484,7 +457,6 @@ impl Engine {
     }
 
     /// [`Engine::handle_request`] on a request context (its token and notification queue).
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn handle_request_in(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> (Value, bool) {
         let t0 = Timer::now();
         let result = self.dispatch(req, transport, ctx);
@@ -497,7 +469,6 @@ impl Engine {
 
     /// Call `method` with `params` in-process (the transport-free API used by `pob2-parity` and
     /// `pob2-wasm` tests).
-    // @spec CAP-11#4, CAP-11#7.2
     pub fn call(&self, method: &str, params: Value) -> Result<Value, ErrorObject> {
         let req = RpcRequest { jsonrpc: None, id: None, method: method.to_owned(), params };
         let ctx = CallCtx::detached();
@@ -509,7 +480,6 @@ impl Engine {
 
     // -- methods --------------------------------------------------------------
 
-    // @spec CAP-11#7.2, CAP-11#9, CAP-11#5.2
     fn dispatch(&self, req: &RpcRequest, transport: &str, ctx: &CallCtx) -> Result<Value, ErrorObject> {
         if req.method != "cancel" {
             ctx.token.check(&req.method)?;
@@ -774,7 +744,6 @@ impl Engine {
     /// (`whatif`, `hover_delta`, `nodepower`, `heatmap`, `upgrade`, `search`, `subscribe`), the
     /// Phase 5 features plus `hover_delta`, `heatmap`, `nodepower`, `upgrade` and `subscribe`, and
     /// `shutdown`.
-    // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#7.2
     pub fn capabilities(&self, transport: &str) -> CapabilitiesResult {
         let t = if self.wasm_mode { "wasm" } else { transport };
         let mut caps = CapabilitiesResult::phase2(&self.pack, t);
@@ -804,7 +773,6 @@ impl Engine {
     }
 
     /// Pure in-memory `selftest` checks (pack hash verification + micro-XML import; no filesystem).
-    // @spec CAP-11#11, CAP-11#5.4
     fn in_memory_selftest_checks(&self) -> Vec<SelftestCheck> {
         let mut checks = Vec::new();
         checks.push(match self.pack.verify() {
@@ -820,7 +788,6 @@ impl Engine {
 
     /// The build or edit-session revision a read method targets: `session` (+ `revision`,
     /// default the current one) reads that revision; otherwise the committed `build`.
-    // @spec CAP-11#5.3, CAP-11#7.3, CAP-11#9
     pub(crate) fn target(&self, build: Option<&str>, t: &Target) -> Result<BuildRef, ErrorObject> {
         let Some(sid) = t.session.as_deref() else {
             if t.revision.is_some() {
@@ -841,7 +808,6 @@ impl Engine {
     /// Publish a new Snapshot of `build` whose BuildDoc is the committed one changed by `f`
     /// (CAP-11 §7.3: serialized under the state write lock; in-flight reads keep their
     /// Snapshot). `keep_tree` shares the EffectiveTree when `f` cannot change the allocation.
-    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#5.5
     fn mutate(&self, build: Option<&str>, keep_tree: bool, f: impl FnOnce(&mut BuildDoc) -> Result<(), ErrorObject>) -> Result<BuildRef, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         let key = st.key(build)?;
@@ -861,7 +827,6 @@ impl Engine {
     }
 
     /// [`Engine::announce`] of a mutated committed build.
-    // @spec CAP-11#5.3, CAP-11#7.3
     fn announce_ref(&self, ctx: &CallCtx, cause: &str, b: &BuildRef) {
         if let Some(id) = b.identity.build_id.as_deref() {
             self.announce(ctx, cause, id, None);
@@ -870,7 +835,6 @@ impl Engine {
 
     /// `breakdown` / `breakdown_tree` of `stat` on `b` with the query's main group, weapon set,
     /// preset and config (never committed).
-    // @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7, CAP-10#6.7
     fn breakdown(&self, b: &BuildRef, p: &BreakdownParams, x: &BreakdownExtra, tree: bool) -> Result<Value, ErrorObject> {
         if p.stat.trim().is_empty() {
             return Err(ErrorObject::bad_args("breakdown needs stat"));
@@ -895,7 +859,6 @@ impl Engine {
     }
 
     /// `export` of `b` as PoB2 XML, a share code, or a GGG Build Planner `.build` JSON.
-    // @spec CAP-11#6.2, CAP-11#7.2, CAP-02#7
     fn export(&self, b: &BuildRef, format: ExportFormat) -> ExportResult {
         let (xml, code, build, diagnostics) = match format {
             ExportFormat::Xml => (Some(pob2_model::export_xml(&b.doc)), None, None, Vec::new()),
@@ -910,7 +873,6 @@ impl Engine {
 
     /// [`sessions::DELTA_STATS`] of a session revision (saved config, the revision's own main
     /// group), computed once per revision.
-    // @spec CAP-11#5.3, CAP-09#5
     fn rev_stats(&self, build_id: &str, sid: &str, r: &SessionRev) -> Result<BTreeMap<String, Option<f64>>, ErrorObject> {
         if let Some(s) = r.stats.get() {
             return Ok(s.clone());
@@ -924,7 +886,6 @@ impl Engine {
     /// The innate item-skill notices (CAP-06 §8) of a `replace_item` session edit: the group bound
     /// to the swapped item's granted skill re-bound (supports kept, ineligible ones reported) or
     /// disabled. Empty when the calc rules are unavailable (`summary_delta` reports that).
-    // @spec CAP-06#8, CAP-09#4, CAP-11#5.3
     fn innate_swap_diagnostics(&self, before: &BuildDoc, after: &BuildDoc) -> Vec<pob2_data::Diagnostic> {
         let Ok(c) = self.calc() else { return Vec::new() };
         let eval = |d: &BuildDoc| c.evaluate_phase2(&self.pack, d, &Phase2Options::default()).map(|e| e.diagnostics);
@@ -935,7 +896,6 @@ impl Engine {
     }
 
     /// `session_open`: a new edit session whose revision 0 is `build`'s committed Snapshot.
-    // @spec CAP-11#5.3, CAP-11#7.3
     pub fn session_open(&self, build: Option<&str>) -> Result<SessionOpenResult, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         let key = st.key(build)?;
@@ -950,7 +910,6 @@ impl Engine {
     /// `session_apply`: apply `edits` to a clone of the current revision (`conflict` unless
     /// `base_revision` is current), append the result as the next revision (discarding the redo
     /// tail; evicting past the history limit) and report the default-stat `summary_delta`.
-    // @spec CAP-11#5.3, CAP-09#3, CAP-09#5, CAP-11#9
     pub fn session_apply(&self, p: &SessionApplyParams) -> Result<SessionApplyResult, ErrorObject> {
         if p.edits.is_empty() {
             return Err(ErrorObject::bad_args("session_apply needs edits"));
@@ -999,7 +958,6 @@ impl Engine {
 
     /// `session_undo` (`back`) / `session_redo`: move the revision pointer (`not_found` at either
     /// end; `session.history_evicted` when undo reaches evicted history).
-    // @spec CAP-11#5.3, CAP-11#9
     pub fn session_step(&self, session: &str, back: bool) -> Result<SessionRevisionResult, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         let s = st.sessions.get_mut(session)?;
@@ -1018,7 +976,6 @@ impl Engine {
 
     /// `session_diff(from, to)`: the edits between the revisions in application order, the
     /// BuildDoc paths they change and the default-stat deltas.
-    // @spec CAP-11#5.3, CAP-09#5
     pub fn session_diff(&self, p: &SessionDiffParams) -> Result<SessionDiffResult, ErrorObject> {
         let (edits, from, to, build_id) = {
             let st = self.state.read().unwrap_or_else(|e| e.into_inner());
@@ -1042,7 +999,6 @@ impl Engine {
 
     /// `session_commit`: atomically publish the session's current revision as its build's
     /// committed BuildDoc under a new `snapshot_id` (`not_found` when the build was dropped).
-    // @spec CAP-11#5.3, CAP-11#7.3
     pub fn session_commit(&self, session: &str) -> Result<SessionCommitResult, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         let s = st.sessions.get(session)?;
@@ -1067,7 +1023,6 @@ impl Engine {
     }
 
     /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.
-    // @spec CAP-11#7.2, CAP-11#7.3
     pub(crate) fn build_ref(&self, build: Option<&str>) -> Result<BuildRef, ErrorObject> {
         self.with_build(build, |b| {
             Ok(BuildRef {
@@ -1081,7 +1036,6 @@ impl Engine {
     }
 
     /// The build's EffectiveTree (its own weapon set), built once per snapshot.
-    // @spec CAP-04#5, CAP-11#5.3
     pub(crate) fn effective_tree(&self, b: &BuildRef) -> Result<Arc<EffectiveTree>, ErrorObject> {
         if let Some(t) = b.tree.get() {
             return Ok(Arc::clone(t));
@@ -1093,7 +1047,6 @@ impl Engine {
     }
 
     /// `tree_layout` of a version (cached; `not_found` + `tree.unknown_version` when absent).
-    // @spec CAP-11#5.3, CAP-11#5.5
     pub fn tree_layout(&self, version: &str) -> Result<Arc<Value>, ErrorObject> {
         if let Some(v) = self.layouts.lock().unwrap_or_else(|e| e.into_inner()).get(version) {
             return Ok(Arc::clone(v));
@@ -1106,7 +1059,6 @@ impl Engine {
 
     /// `inspect`: the BuildDoc references plus, when the calculation data loads, each item's
     /// lines, scope, parse status and computed local values (`cli.rules_unavailable` otherwise).
-    // @spec CAP-11#6.2, CAP-13#5
     fn inspect(&self, b: &BuildRef) -> InspectResult {
         let mut r = build::inspect(&b.doc, b.identity(), Some(self.pack.pack_hash()));
         match self.calc().and_then(|c| c.evaluate(&self.pack, &b.doc, &BuildOptions::default()).map(|e| calc::items_of(&c, &b.doc, &e))) {
@@ -1117,7 +1069,6 @@ impl Engine {
     }
 
     /// CAP-11 §6.4 `summary` of a build with per-query overrides (never committed).
-    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7
     pub fn summary_of(&self, build: Option<&str>, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
         let b = self.build_ref(build)?;
         self.summary(&b, p)
@@ -1127,7 +1078,6 @@ impl Engine {
     /// substring), `preset` / `config` override the config, `weapon_set` the active set,
     /// `fulldps` (or the build's own Full DPS flags) selects the Full DPS groups; the build
     /// itself is never changed (CAP-10 §6.7).
-    // @spec CAP-11#6.4, CAP-11#7.2, CAP-10#6.7, CAP-08#5, CAP-08#6.6
     fn summary(&self, b: &BuildRef, p: &SummaryParams) -> Result<SummaryResult, ErrorObject> {
         if let Some(ws) = p.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
@@ -1163,7 +1113,6 @@ impl Engine {
 
     /// `set_main`: make `group` the main socket group of the build, publishing a new Snapshot
     /// (CAP-11 §7.3: serialized under the state write lock; in-flight reads keep their Snapshot).
-    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#5.5
     pub fn set_main(&self, build: Option<&str>, group: &GroupRef) -> Result<SetMainResult, ErrorObject> {
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         let key = st.key(build)?;
@@ -1190,12 +1139,10 @@ impl Engine {
         })
     }
 
-    // @spec CAP-11#5.2
     fn identity(&self, b: &Build) -> Identity {
         Identity::build(b.id.clone(), b.snapshot_id.clone())
     }
 
-    // @spec CAP-11#7.2
     fn with_build<T>(&self, build: Option<&str>, f: impl FnOnce(&Build) -> Result<T, ErrorObject>) -> Result<T, ErrorObject> {
         let st = self.state.read().unwrap_or_else(|e| e.into_inner());
         let b = match build {
@@ -1206,7 +1153,6 @@ impl Engine {
     }
 
     /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
-    // @spec CAP-11#7.2
     pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
         let t0 = Timer::now();
         let doc = pob2_model::import(text, Some(&self.pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
@@ -1238,14 +1184,12 @@ pub(crate) struct BuildRef {
 }
 
 impl BuildRef {
-    // @spec CAP-11#5.2
     pub(crate) fn identity(&self) -> Identity {
         self.identity.clone()
     }
 }
 
 /// The read view of a session revision (identity carries `session` / `revision`).
-// @spec CAP-11#5.3, CAP-11#7.3
 fn rev_ref(build_id: &str, sid: &str, r: &SessionRev, load_ms: f64) -> BuildRef {
     BuildRef {
         identity: Identity { build_id: Some(build_id.to_owned()), snapshot_id: Some(r.snapshot_id.clone()), session: Some(sid.to_owned()), revision: Some(r.revision) },
@@ -1257,7 +1201,6 @@ fn rev_ref(build_id: &str, sid: &str, r: &SessionRev, load_ms: f64) -> BuildRef 
 }
 
 /// `{id, error}` response value.
-// @spec CAP-11#7.1, CAP-11#9
 pub fn error_value(jsonrpc: Option<String>, id: Option<RpcId>, error: ErrorObject) -> Value {
     serde_json::to_value(RpcError { jsonrpc, id, error }).unwrap_or(Value::Null)
 }
@@ -1266,7 +1209,6 @@ pub fn error_value(jsonrpc: Option<String>, id: Option<RpcId>, error: ErrorObjec
 mod tests {
     use super::*;
 
-    // @spec CAP-12#6.4
     fn engine() -> Engine {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack");
         let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
@@ -1275,7 +1217,6 @@ mod tests {
 
     /// Phase 9: the `encyclopedia` RPC is advertised, schema-validated, byte-identical to the
     /// shared SDK handler (which the WASM engine also calls), and answers in under 5 ms.
-    // @spec CAP-11#7.2, CAP-11#5
     #[test]
     fn encyclopedia_rpc_matches_the_sdk_handler() {
         let e = engine();
@@ -1312,7 +1253,6 @@ mod tests {
         assert!(per.as_micros() < 5000, "encyclopedia RPC took {per:?} per call");
     }
 
-    // @spec CAP-11#4, CAP-11#7.2, CAP-11#9, CAP-11#5.2
     #[test]
     fn in_process_call_uses_the_transport_dispatch() {
         let e = engine();
@@ -1351,7 +1291,6 @@ mod tests {
     }
 
     /// An engine with the repo's rule files (Phase 1-2 methods).
-    // @spec CAP-12#6.4
     fn calc_engine() -> Engine {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let p = root.join("packs/poe2-0_5.pack");
@@ -1360,7 +1299,6 @@ mod tests {
         Engine::new(Arc::new(pack), opts)
     }
 
-    // @spec CAP-11#7.2, CAP-11#7.3, CAP-11#6.4, CAP-10#6.7, CAP-11#5.5
     #[test]
     fn phase2_set_main_evaluate_and_config_methods() {
         let e = calc_engine();
@@ -1404,7 +1342,6 @@ mod tests {
         assert_ne!(uber["context_hash"], cg["context_hash"]);
     }
 
-    // @spec CAP-11#7.1, CAP-11#5.2, CAP-11#9
     #[test]
     fn framing_ignores_blank_lines_and_rejects_bad_input() {
         let e = engine();

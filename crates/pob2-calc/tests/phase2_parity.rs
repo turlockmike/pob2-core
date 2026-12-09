@@ -14,14 +14,12 @@ use pob2_calc::{evaluate_build_phase2, Phase2Evaluation, Phase2Options, SkillCat
 use pob2_model::{import, BuildDoc, ConfigValue, ImportOptions};
 use serde_json::Value as J;
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// `PRESETS` of the oracle probe: variant preset → `enemyIsBoss` value.
-// @spec CAP-10#6.4, CAP-12#6.2
 fn preset_value(p: &str) -> &'static str {
     match p {
         "mapping" => "None",
@@ -33,7 +31,6 @@ fn preset_value(p: &str) -> &'static str {
 }
 
 /// Phase 2 options of one variant and main group: config / custom mods, preset → `enemyIsBoss`.
-// @spec CAP-10#6.4, CAP-10#6.7, CAP-06#5
 fn options(variant: &J, group: u32) -> Phase2Options {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(J::as_str) {
@@ -43,7 +40,6 @@ fn options(variant: &J, group: u32) -> Phase2Options {
 }
 
 /// BuildDoc of an oracle input (`ggg_json` or `pob_xml`).
-// @spec CAP-12#4, CAP-02#5
 fn load_doc(input: &J) -> BuildDoc {
     let rel = input["path"].as_str().expect("input path");
     let text = String::from_utf8(bytes(rel)).expect("utf8");
@@ -51,20 +47,17 @@ fn load_doc(input: &J) -> BuildDoc {
 }
 
 /// Evaluate one group of one variant.
-// @spec CAP-08#5, CAP-08#10.2
 fn evaluate(doc: &BuildDoc, variant: &J, group: u32) -> Phase2Evaluation {
     evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), doc, &options(variant, group))
 }
 
 /// rel 1e-9 (abs 1e-9 near zero).
-// @spec CAP-08#10.2, README#5.5
 fn close(got: f64, want: f64) -> bool {
     (got - want).abs() <= 1e-9 * f64::max(1.0, want.abs())
 }
 
 /// Mismatches of one evaluation against its oracle entry: every `offence` key, every
 /// `offence_absent` key, and the main skill's id / level / quality / applied supports.
-// @spec CAP-08#10.2, CAP-06#10.4, CAP-06#10.5
 fn mismatches(name: &str, r: &Phase2Evaluation, want: &J) -> Vec<String> {
     let mut out = Vec::new();
     for (k, w) in want["offence"].as_object().into_iter().flatten() {
@@ -108,7 +101,6 @@ fn mismatches(name: &str, r: &Phase2Evaluation, want: &J) -> Vec<String> {
 }
 
 /// Every `(variant, group)` mismatch of one oracle build (`variants` + `variant_order`).
-// @spec CAP-08#10.2, CAP-12#4
 fn build_mismatches(label: &str, b: &J) -> (usize, Vec<String>) {
     let doc = load_doc(&b["input"]);
     let mut out = Vec::new();
@@ -126,14 +118,12 @@ fn build_mismatches(label: &str, b: &J) -> (usize, Vec<String>) {
 }
 
 /// Assert a build has no mismatches.
-// @spec CAP-08#10.2
 fn assert_build(label: &str, b: &J, cases: usize) {
     let (n, m) = build_mismatches(label, b);
     assert_eq!(n, cases, "{label}: evaluated (variant, group) cases");
     assert!(m.is_empty(), "{label}: {} mismatches:\n{}", m.len(), m.join("\n"));
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3, CAP-08#6.4, CAP-08#6.6, CAP-08#6.9, CAP-06#10.4, CAP-10#6.4
 #[test]
 fn moonlaif_phase2_frost_bomb_and_zero_dps_groups_are_exact() {
     let s = json("fixtures/snapshots/moonlaif.phase2.oracle.json");
@@ -152,69 +142,58 @@ fn moonlaif_phase2_frost_bomb_and_zero_dps_groups_are_exact() {
     }
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3, CAP-08#6.9, CAP-06#10.4
 #[test]
 fn phase2_attack_corpus_is_exact() {
     assert_build("phase2_attack", &json("fixtures/snapshots/phase2_attack.phase2.oracle.json"), 8);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.4, CAP-08#6.3, CAP-06#10.4
 #[test]
 fn phase2_dot_corpus_is_exact() {
     assert_build("phase2_dot", &json("fixtures/snapshots/phase2_dot.phase2.oracle.json"), 12);
 }
 
 /// Phase 2 adversarial build by id.
-// @spec CAP-12#4
 fn adversarial2(id: &str, cases: usize) {
     static A: OnceLock<J> = OnceLock::new();
     let a = A.get_or_init(|| json("fixtures/adversarial/phase2_adversarial.oracle.json"));
     assert_build(id, &a["builds"][id], cases);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3, CAP-08#6.9
 #[test]
 fn p2_01_2h_melee_phys_is_exact() {
     adversarial2("p2_01_2h_melee_phys", 12);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3
 #[test]
 fn p2_02_bow_conversion_is_exact() {
     adversarial2("p2_02_bow_conversion", 12);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3
 #[test]
 fn p2_03_dual_wield_is_exact() {
     adversarial2("p2_03_dual_wield", 8);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.3, CAP-10#6.4
 #[test]
 fn p2_04_spell_crit_pen_exposure_is_exact() {
     adversarial2("p2_04_spell_crit_pen_exposure", 12);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.4
 #[test]
 fn p2_05_ignite_is_exact() {
     adversarial2("p2_05_ignite", 15);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.4
 #[test]
 fn p2_06_bleed_poison_is_exact() {
     adversarial2("p2_06_bleed_poison", 18);
 }
 
-// @spec CAP-08#10.2, CAP-08#6.4
 #[test]
 fn p2_07_ailment_buildup_is_exact() {
     adversarial2("p2_07_ailment_buildup", 15);
 }
 
-// @spec CAP-08#10.2, CAP-06#6.3, CAP-06#6.4, CAP-06#10.4
 #[test]
 fn p2_08_support_traps_is_exact() {
     adversarial2("p2_08_support_traps", 20);

@@ -22,7 +22,6 @@ use crate::perform::Env;
 pub const OVERFLOW_POOLS: [&str; 4] = ["Life", "Mana", "EnergyShield", "Ward"];
 
 /// Recoup duration under `inc`% increased speed of Recoup effects: `base / (1 + inc/100)`.
-// @spec CAP-08#6.5
 pub fn recoup_time(base: f64, inc: f64) -> f64 {
     let speed = 1.0 + inc / 100.0;
     if speed > 0.0 {
@@ -34,33 +33,28 @@ pub fn recoup_time(base: f64, inc: f64) -> f64 {
 
 /// Expected Bleed magnitude multiplier from a chance to Aggravate: Aggravated Bleeding deals the
 /// extra 100% damage of a moving target, so `1 + min(chance, 100)/100` (×2 at ≥ 100%).
-// @spec CAP-08#6.3
 pub fn aggravation_mult(chance: f64) -> f64 {
     1.0 + chance.clamp(0.0, 100.0) / 100.0
 }
 
 /// Expected Slam hits per use: the Slam plus its extra Aftershock with `chance`% probability.
-// @spec CAP-08#6.3
 pub fn aftershock_mult(chance: f64) -> f64 {
     1.0 + chance.clamp(0.0, 100.0) / 100.0
 }
 
 /// Expected Slam damage per use relative to the Slam alone: `1 + (chance/100 + count) × per`,
 /// where `per` is the Aftershock hits' own MORE multiplier.
-// @spec CAP-08#6.3, CAP-06#6.5
 pub fn aftershock_hits(chance: f64, count: f64, per: f64) -> f64 {
     1.0 + (aftershock_mult(chance) - 1.0 + count.max(0.0)) * per.max(0.0)
 }
 
 /// `RecoupSpeed` (INC) on the player.
-// @spec CAP-08#6.5
 pub fn recoup_speed_inc(env: &Env<'_>) -> f64 {
     env.sum(ModKind::Inc, &["RecoupSpeed"])
 }
 
 /// Bleed: the expected aggravation multiplier unless the enemy is already moving / aggravated
 /// (PoB2's `AilmentMagnitude` MORE 100 already covers that).
-// @spec CAP-08#6.3
 pub fn bleed_aggravation(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
     if off.eflag(None, &["Condition:Moving", "Condition:BleedAggravated"]) {
         return 1.0;
@@ -72,7 +66,6 @@ pub fn bleed_aggravation(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
 /// (`AdditionalAftershockCount`, each at the `AftershockDamage` MORE) scale
 /// `skillData.dpsMultiplier`; also published as `SlamAftershockChance` /
 /// `AftershockHitMultiplier`.
-// @spec CAP-08#6.3, CAP-06#6.5
 pub fn slam_aftershocks(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.has_type("Slam") {
         return;
@@ -91,7 +84,6 @@ pub fn slam_aftershocks(off: &mut Off<'_, '_>, scfg: &OCfg) {
 }
 
 /// Crit-pass luck from `LuckySpellCritDamageChance` (0..1).
-// @spec CAP-08#6.3
 pub fn lucky_spell_crit_chance(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
     off.sum(ModKind::Base, scfg, &["LuckySpellCritDamageChance"]).clamp(0.0, 100.0) / 100.0
 }
@@ -99,7 +91,6 @@ pub fn lucky_spell_crit_chance(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
 /// Player outputs of the resource-side stats (only when present, so other builds' outputs are
 /// unchanged): `<Pool>OverflowCap` (% of maximum, when `CanOverflow<Pool>`), `RemnantEffectMod`,
 /// `AdditionalRemnantChance`, `RecoupSpeedMod`, `MetaEnergyGainMod`.
-// @spec CAP-08#6.11
 pub fn player_outputs(env: &mut Env<'_>) {
     const OVERFLOW_KEYS: [(&str, &str); 3] = [
         ("CanOverflowLife", "LifeOverflowCap"),
@@ -132,13 +123,11 @@ pub fn player_outputs(env: &mut Env<'_>) {
 }
 
 /// Remnant recovery multiplier: `(1 + effect) × (1 + additional chance)`.
-// @spec CAP-08#6.11
 pub fn remnant_mult(effect_mod: f64, additional_chance: f64) -> f64 {
     effect_mod.max(0.0) * (1.0 + additional_chance.clamp(0.0, 100.0) / 100.0)
 }
 
 /// An overflow cap: the configured `% of maximum` when present, else the skill default.
-// @spec CAP-08#6.11
 pub fn overflow_cap(max: f64, default_mult: f64, cap_percent: Option<f64>) -> f64 {
     match cap_percent {
         Some(p) => max * (p / 100.0).max(default_mult),
@@ -150,7 +139,6 @@ pub fn overflow_cap(max: f64, default_mult: f64, cap_percent: Option<f64>) -> f6
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.3, CAP-08#6.5, CAP-08#6.11
     #[test]
     fn poe2_stat_formulas() {
         assert_eq!(recoup_time(4.0, 0.0), 4.0);

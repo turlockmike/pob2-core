@@ -48,13 +48,11 @@ pub enum MinionKind {
 
 impl MinionKind {
     /// Spectres and companions use monster damage and the hidden damage fixup.
-    // @spec CAP-07#6.2
     pub fn monster_damage(self) -> bool {
         matches!(self, MinionKind::Spectre | MinionKind::Companion)
     }
 
     /// The kind of a summoning effect by its name (`^Spectre` / `^Companion` with a minion list).
-    // @spec CAP-07#4.1, CAP-07#6.4
     pub fn of_effect(eff: &GrantedEffect) -> MinionKind {
         let listed = eff.minion_list_present || !eff.minion_list.is_empty();
         if listed && eff.name.starts_with("Spectre") {
@@ -98,14 +96,12 @@ pub struct MinionTemplate {
 }
 
 /// Number field of a template's `stats` JSON.
-// @spec CAP-07#4.2
 fn snum(stats: &J, key: &str) -> Option<f64> {
     stats.get(key).and_then(J::as_f64)
 }
 
 impl MinionTemplate {
     /// Decode a pack monster (`stats` JSON carries resists, armour, evasion, speeds, modList).
-    // @spec CAP-07#4.2, CAP-01#5.4
     pub fn from_monster(pack: &Pack, m: &Monster) -> MinionTemplate {
         let stats = m.stats.to_json(pack.symbols());
         let id = pack.str(m.id).to_string();
@@ -155,7 +151,6 @@ impl MinionTemplate {
     }
 
     /// `env.data.minions[id]`: a minion key, else a spectre metadata id.
-    // @spec CAP-07#4.2, CAP-07#6.4
     pub fn lookup(pack: &Pack, id: &str) -> Option<MinionTemplate> {
         pack.minion(id).or_else(|| pack.spectre(id)).map(|m| MinionTemplate::from_monster(pack, m))
     }
@@ -181,7 +176,6 @@ pub struct LevelInputs {
 /// Minion level (CAP-07 §6.1): enemy level, triggered-skill level, capped player level,
 /// explicit level, `minionLevelTable[gem level]`, else 1; clamped to 1..=100. A gem level past
 /// the table falls to 1 like the oracle and yields `minion.level_table_exhausted` (warning).
-// @spec CAP-07#6.1, CAP-07#8
 pub fn resolve_level(tables: &MinionTables, inp: &LevelInputs, subject: &str) -> (f64, Option<Diagnostic>) {
     let mut diag = None;
     let level = if inp.is_enemy_level {
@@ -202,7 +196,6 @@ pub fn resolve_level(tables: &MinionTables, inp: &LevelInputs, subject: &str) ->
 }
 
 /// Totem level: `minionLevelTable[totem skill level] or 1` (CAP-07 §4.1).
-// @spec CAP-07#4.1
 pub fn totem_level(tables: &MinionTables, skill_level: u32) -> f64 {
     tables.level_for_gem(skill_level).unwrap_or(1.0)
 }
@@ -210,7 +203,6 @@ pub fn totem_level(tables: &MinionTables, skill_level: u32) -> f64 {
 /// Minion skill level (CAP-07 §6.1): with more than one level row, the highest row whose
 /// `levelRequirement ≤ minion level` (PoB walks rows upward and stops at the first that is too
 /// high); a single-row skill stays at level 1.
-// @spec CAP-07#6.1
 pub fn minion_skill_level(effect: &GrantedEffect, minion_level: f64) -> u32 {
     let border = effect.level_border();
     if border <= 1 {
@@ -228,7 +220,6 @@ pub fn minion_skill_level(effect: &GrantedEffect, minion_level: f64) -> u32 {
 }
 
 /// `round(x, places)` (PoB `round`: half away from zero at the given precision).
-// @spec CAP-07#6.2
 fn round_to(x: f64, places: i32) -> f64 {
     let p = libm::pow(10.0, places as f64);
     libm::floor(x * p + 0.5) / p
@@ -237,7 +228,6 @@ fn round_to(x: f64, places: i32) -> f64 {
 /// Hidden damage fixup (CAP-07 §6.2): for monster-damage minions
 /// `round(monsterAllyDamageTable[level] / damageTable[level] × SpectreBeastDamageFixup, 2) − 1`,
 /// else 0.
-// @spec CAP-07#6.2
 pub fn hidden_damage_fixup(game: &GameData, level: f64, monster_damage: bool) -> f64 {
     if !monster_damage {
         return 0.0;
@@ -275,13 +265,11 @@ pub struct BaseStats {
 
 /// Pure base stats of a pack template (CAP-07 §6.2, §10.4): `template` is a minion key or a
 /// spectre metadata id. `None` when the pack has no such template.
-// @spec CAP-07#6.2, CAP-07#10.4
 pub fn template_base_stats(pack: &Pack, game: &GameData, kind: MinionKind, template: &str, level: f64, enemy_level: f64) -> Option<BaseStats> {
     MinionTemplate::lookup(pack, template).map(|t| base_stats(game, kind, &t, level, enemy_level))
 }
 
 /// [`template_base_stats`] over a decoded template.
-// @spec CAP-07#6.2
 pub fn base_stats(game: &GameData, kind: MinionKind, t: &MinionTemplate, level: f64, enemy_level: f64) -> BaseStats {
     let tb = &game.minion;
     let monster_damage = kind.monster_damage();
@@ -330,7 +318,6 @@ pub struct MinionWeapon {
 
 impl MinionWeapon {
     /// `minion.weaponData1` as the offence `source` table of an attack pass.
-    // @spec CAP-07#4.3, CAP-08#6.3
     pub fn source(&self) -> BTreeMap<String, f64> {
         let mut m = self.damage.clone();
         m.entry("PhysicalMin".into()).or_insert(self.physical_min);
@@ -464,7 +451,6 @@ pub struct MinionEvaluation {
 
 impl MinionEvaluation {
     /// `output.Minion[key]`.
-    // @spec CAP-07#10.1
     pub fn get(&self, key: &str) -> Option<f64> {
         self.output.get(key)
     }
@@ -472,7 +458,6 @@ impl MinionEvaluation {
     /// `minion.modDB:Sum(kind, nil, stat)` / `:More(nil, stat)`: a `cfg = nil` query that still
     /// sees the store's actor (`actor = "parent"` / `"enemy"` tags read the player / enemy
     /// ModDB, e.g. Muster's `Multiplier:PersistentMinionTypes` on the parent).
-    // @spec CAP-07#6.3, CAP-03#5
     pub fn query(&self, kind: ModKind, stat: &str) -> f64 {
         let q = minion_store_cfg(&self.parent_db, &self.enemy_db);
         match kind {
@@ -484,19 +469,16 @@ impl MinionEvaluation {
 
 /// The empty cfg of a minion ModDB query with the minion store's actor (`actor.parent` and
 /// `actor.player` = the player, `actor.enemy` = the enemy).
-// @spec CAP-07#6.3, CAP-03#5
 fn minion_store_cfg<'a>(player: &'a ModDB<'a>, enemy: &'a ModDB<'a>) -> QueryConfig<'a> {
     QueryConfig { actors: pob2_mods::ActorCtx { enemy: Some(enemy), parent: Some(player), player: Some(player), ..Default::default() }, ..QueryConfig::new() }
 }
 
 /// `skillData[key]` truth.
-// @spec CAP-07#6.1
 fn data_flag(s: &ActiveSkill<'_>, key: &str) -> bool {
     s.skill_data.get(key).is_some_and(|v| *v != 0.0)
 }
 
 /// Facts of a minion skill effect for the minion's combat conditions (`minion.mainSkill`).
-// @spec CAP-07#6.7, CAP-08#6.1
 pub fn minion_skill_facts(cat: &SkillCatalog, eff: &GrantedEffect) -> MainSkillFacts {
     let flags: Vec<&str> = eff.stat_sets.first().map(|s| s.base_flags.iter().map(String::as_str).collect()).unwrap_or_default();
     let f = |n: &str| flags.contains(&n);
@@ -521,7 +503,6 @@ pub fn minion_skill_facts(cat: &SkillCatalog, eff: &GrantedEffect) -> MainSkillF
 }
 
 /// The `MinionModifier` payloads of a value list, filtered by optional minion `type`.
-// @spec CAP-07#6.3
 pub fn minion_modifier_payloads(values: Vec<ModValue>, minion_type: &str) -> Vec<Mod> {
     values
         .into_iter()
@@ -542,7 +523,6 @@ pub fn minion_modifier_payloads(values: Vec<ModValue>, minion_type: &str) -> Vec
 /// `modList:List(skillCfg, "MinionModifier")` filtered by minion `type` over a skill ModDB and
 /// its parents, in `List` order: untagged payloads are type-checked in place and only the
 /// matching inner mods are cloned (CAP-07 §10.6); tagged rows go through the tag evaluator.
-// @spec CAP-07#6.3, CAP-07#10.6
 pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: &str) -> Vec<Mod> {
     let type_ok = |fields: &BTreeMap<String, Lit>| match fields.get("type") {
         None | Some(Lit::Nil) => true,
@@ -580,7 +560,6 @@ pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
 /// Own-layer-only [`skill_minion_modifiers`]: collects `MinionModifier` payloads from `db`'s
 /// own skill layer without reading `db.parent()` (the player ModDB), so Pass 1 does not depend
 /// on player/tree `MinionModifier`s; Pass 2 merges the player layer in [`perform_after_attribs`].
-// @spec CAP-07#6.3, CAP-09#6.2
 fn skill_minion_modifiers_own(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: &str) -> Vec<Mod> {
     if q.source.is_some() {
         return minion_modifier_payloads(db.list(q, &["MinionModifier"]), minion_type);
@@ -612,14 +591,12 @@ fn skill_minion_modifiers_own(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
 
 /// `addMinionModifiers(modList, skillCfg, minion)`: add every `MinionModifier` payload whose
 /// optional `type` matches the minion.
-// @spec CAP-07#6.3
 pub fn add_minion_modifiers(db: &mut ModDB<'_>, payloads: &[Mod]) {
     db.add_list(payloads.iter().cloned());
 }
 
 /// `modLib.setSource` also stamps the wrapped `value.mod`: a payload without its own source
 /// carries the outer mod's (e.g. a jewel's `Item:<slot>:<name>`).
-// @spec CAP-07#6.3
 fn inherit_source(mut inner: Mod, outer: &Mod) -> Mod {
     if inner.source_label.as_deref().is_none_or(str::is_empty) {
         inner.source_label = outer.source_label.clone();
@@ -629,7 +606,6 @@ fn inherit_source(mut inner: Mod, outer: &Mod) -> Mod {
 
 /// `MinionModifier` payloads inside a plain mod list (`modList:List(skillCfg, …)` over a list
 /// with no actor: outer tags see no conditions).
-// @spec CAP-07#6.3
 pub fn list_minion_modifiers(mods: &[Mod], cfg: &SkillCfg, minion_type: &str) -> Vec<Mod> {
     let mm: Vec<Mod> = mods.iter().filter(|m| m.name == "MinionModifier" && m.kind == ModKind::List).cloned().collect();
     if mm.is_empty() {
@@ -644,7 +620,6 @@ pub fn list_minion_modifiers(mods: &[Mod], cfg: &SkillCfg, minion_type: &str) ->
 /// entries the pack defines, then each `ExtraMinionSkill` grant of the summoning skill whose
 /// optional `minionList` names this minion type (in `List` order, duplicates kept like PoB);
 /// `MeleeAtAnimationSpeed` when nothing remains.
-// @spec CAP-07#5, CAP-07#6.5
 pub fn minion_skill_ids(cat: &SkillCatalog, template: &MinionTemplate, minion_type: &str, env: &Env<'_>, s: &ActiveSkill<'_>) -> Vec<String> {
     let mut ids: Vec<String> = template.skill_list.iter().filter(|id| cat.effect(id).is_some()).cloned().collect();
     let extra = s.cfg.with(|q| {
@@ -674,7 +649,6 @@ pub fn minion_skill_ids(cat: &SkillCatalog, template: &MinionTemplate, minion_ty
 /// The facts of one minion-summoning skill (pass 1; `env` is the pass-1 env whose player ModDB
 /// is the skill ModDB's parent). `Err` carries `minion.unknown_minion` / `minion.unknown_spectre`
 /// (error): the group yields no actor.
-// @spec CAP-07#5, CAP-07#6.1, CAP-07#6.3, CAP-07#6.4, CAP-07#8
 pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, s: &ActiveSkill<'_>) -> Option<Result<MinionSetup, Diagnostic>> {
     let minion_type = s.minion.as_deref()?;
     let kind = MinionKind::of_effect(s.effect);
@@ -793,7 +767,6 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
 /// `calcs.initModDB` for a minion plus `initMinionModDB` (CAP-07 §6.2) and the first four
 /// inheritance steps of §6.3 (template / extra skill mods, Necromantic Talisman and The Iron
 /// Mass, bow + quiver and `minionUses` items, rounded attribute grants), in PoB's order.
-// @spec CAP-07#6.2, CAP-07#6.3
 pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> {
     let a = &setup.actor;
     let t = &a.template;
@@ -882,7 +855,6 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
 /// Run `f` on a minion env using an explicit borrowed [`MinionSetup`] (zero `MinionSetup::clone`);
 /// when `move_enemy` is `true`, moves `env.enemy` into `menv` and back out afterward instead of
 /// cloning `env.enemy`.
-// @spec CAP-07#6.7, CAP-08#4, CAP-09#6.2
 fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: bool, f: impl FnOnce(&mut Env<'_>) -> R) -> Option<R> {
     let mut st = env.minion.take()?;
     let level = setup.actor.level;
@@ -945,7 +917,6 @@ fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: 
 /// Run `f` on a minion env: the ordinary CAP-08 stage functions see the minion ModDB as the
 /// actor, the player ModDB as `parent` (and `getActor("player")`), a copy of the enemy, the
 /// minion's level, weapon types and main skill, and no items / flasks / charms / skills.
-// @spec CAP-07#6.7, CAP-08#4
 pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) -> Option<R> {
     let mut st = env.minion.take()?;
     let (level, main_skill, actor_weapons) = {
@@ -1009,7 +980,6 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
 
 /// Keystones listed on a minion (`for name in minion.modDB:List(nil, "Keystone")`): each
 /// keystone's mod list is added (no dedup, as PoB).
-// @spec CAP-07#6.3
 fn minion_keystones(env: &mut Env<'_>) {
     let names: Vec<String> = env.player.list(&env.q(), &["Keystone"]).into_iter().filter_map(|v| if let ModValue::Str(s) = v { Some(s) } else { None }).collect();
     for name in names {
@@ -1020,7 +990,6 @@ fn minion_keystones(env: &mut Env<'_>) {
 }
 
 /// Start of `calcs.perform`: `env.minion = mainSkill.minion` with `initMinionModDB`.
-// @spec CAP-07#6.2, CAP-07#6.7
 pub fn perform_init(env: &mut Env<'_>) {
     let Some(i) = env.main_minion else { return };
     let Some(setup) = env.minion_setups.get(i) else { return };
@@ -1033,7 +1002,6 @@ pub fn perform_init(env: &mut Env<'_>) {
 
 /// `applyEnemyModifiers(env.minion)` (after the player's): the minion's `EnemyModifier`
 /// payloads go to the shared enemy ModDB.
-// @spec CAP-07#6.7, CAP-08#6.1
 pub fn perform_enemy_modifiers(env: &mut Env<'_>) {
     if let Some(mods) = with_minion_env(env, |m| crate::perform::enemy_modifier_mods(m)) {
         env.enemy.add_list(mods);
@@ -1044,7 +1012,6 @@ pub fn perform_enemy_modifiers(env: &mut Env<'_>) {
 /// `minionData.limit`, `output[limit] = max(Sum("BASE", nil, limit), floor(Override(nil, limit)
 /// or val(limit) × More("ActiveMinionLimit")), output[limit])`; the first skill of each limit
 /// adds `Multiplier:SummonedMinion` / `Multiplier:MinionPresenceCount` (`Condition:Combat`).
-// @spec CAP-07#6.4, CAP-07#6.7
 pub fn perform_minion_limits(env: &mut Env<'_>) {
     let mut seen = std::collections::BTreeSet::new();
     let limits: Vec<MinionLimit> = env.minion_setups.iter().filter(|s| !s.disabled).filter_map(|s| s.limit.clone()).collect();
@@ -1065,7 +1032,6 @@ pub fn perform_minion_limits(env: &mut Env<'_>) {
 /// After the player's `doActorAttribsConditions`: `addMinionModifiers` from the summoning skill
 /// (own layer from Pass 1, then the player layer on `env.player`), minion keystones and the
 /// minion's own `doActorAttribsConditions`.
-// @spec CAP-07#6.3, CAP-07#6.7
 pub fn perform_after_attribs(env: &mut Env<'_>) {
     let Some(setup_idx) = env.minion.as_ref().map(|st| st.setup) else { return };
     let Some(setup) = env.minion_setups.get(setup_idx) else { return };
@@ -1087,7 +1053,6 @@ pub fn perform_after_attribs(env: &mut Env<'_>) {
 /// `minionBuffs` (each scaled by skill-side and minion effect-on-self modifiers) and the
 /// `ExtraAura` couplings (`Allies in your Presence …`, `onlyAllies` or not) scaled by the
 /// minion's `BuffEffectOnSelf` / `AuraEffectOnSelf`.
-// @spec CAP-07#6.3, CAP-07#6.7
 pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
     let Some(st) = env.minion.as_ref() else { return };
     let Some(setup) = env.minion_setups.get(st.setup).cloned() else { return };
@@ -1143,7 +1108,6 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
 }
 
 /// After the player's `doActorCharges` / `doActorMisc`: the same for the minion.
-// @spec CAP-07#6.7, CAP-08#6.1
 pub fn perform_after_misc(env: &mut Env<'_>) {
     with_minion_env(env, |m| {
         crate::perform::charges(m);
@@ -1154,7 +1118,6 @@ pub fn perform_after_misc(env: &mut Env<'_>) {
 /// Minion Life / Mana / Spirit pools (`calcs.doActorLifeManaSpirit(minion)`) and the
 /// spectre / companion Life totals of the player (`TotalSpectreLife`, `TotalCompanionLife`)
 /// when the player takes damage from their Life before its own (CAP-07 §6.4, §6.7).
-// @spec CAP-07#6.4, CAP-07#6.7
 pub fn perform_pools(env: &mut Env<'_>) {
     with_minion_env(env, crate::defence::life_mana_spirit);
     let q = env.q();
@@ -1173,7 +1136,6 @@ pub fn perform_pools(env: &mut Env<'_>) {
 /// `calcMinionLifePool`: Life of every included minion group — the main minion's computed
 /// pool, other groups through `initMinionModDB`, their `MinionModifier`s, keystones and
 /// attributes.
-// @spec CAP-07#6.4
 pub fn minion_life_pool(env: &mut Env<'_>, include: impl Fn(&MinionSetup) -> bool) -> f64 {
     let main = env.minion.as_ref().map(|m| m.setup);
     let mut total = 0.0;
@@ -1209,7 +1171,6 @@ pub fn minion_life_pool(env: &mut Env<'_>, include: impl Fn(&MinionSetup) -> boo
 }
 
 /// `calcs.defence(env, env.minion)` (after the player's defence and offence inputs).
-// @spec CAP-07#6.7, CAP-08#6.5
 pub fn perform_defence(env: &mut Env<'_>) {
     with_minion_env(env, crate::defence::defence);
 }
@@ -1217,7 +1178,6 @@ pub fn perform_defence(env: &mut Env<'_>) {
 /// Minimal minion defence for offence-only sweeps: sets `ActionSpeedMod` (read by `offence_on`),
 /// falling back to full [`crate::defence::defence`] if the minion has any pool-conversion or
 /// resist-to-offence coupling flag that could alter `Life`/`Mana` or resist-scaled offence.
-// @spec CAP-07#6.7, CAP-08#6.5, CAP-09#6.2
 pub(crate) fn perform_defence_offence_only(env: &mut Env<'_>) {
     const COUPLING_FLAGS: &[&str] = &[
         "CritChanceIncreasedByOvercappedLightningRes",
@@ -1245,7 +1205,6 @@ pub(crate) fn perform_defence_offence_only(env: &mut Env<'_>) {
 /// minion skill per id of the actor's skill list, built from the summoning skill's support list
 /// over an empty parent (PoB builds them before the minion's ModDB is filled). Empty without a
 /// main-skill minion.
-// @spec CAP-07#6.5, CAP-07#5
 pub fn create_minion_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>, diags: &mut Vec<Diagnostic>) -> Vec<ActiveSkill<'a>> {
     let Some(setup) = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)) else { return Vec::new() };
     create_minion_skills_for(cx, doc, opts, env, summoner, setup, diags)
@@ -1254,7 +1213,6 @@ pub fn create_minion_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &Sk
 /// `calcs.createMinionSkills(env, summonSkill)` for the minion `setup` of any summoning skill
 /// (the `Build minion skills` loop at the start of `calcs.perform` runs it for every
 /// `activeSkill.minion`); `env.player` is the ModDB whose `SkillData` list the skills read.
-// @spec CAP-07#6.5, CAP-07#5
 pub fn create_minion_skills_for<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>, setup: &MinionSetup, diags: &mut Vec<Diagnostic>) -> Vec<ActiveSkill<'a>> {
     let a = &setup.actor;
     let ctx = MinionSkillCtx {
@@ -1275,7 +1233,6 @@ pub fn create_minion_skills_for<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts:
 /// A copy of the skill ModDB layer `db` over `parent` (mods per stat in insertion order,
 /// conditions, multipliers and stats): a minion skill's mods re-layered over the final minion
 /// ModDB (`activeSkill.skillModList` whose parent is `minion.modDB`).
-// @spec CAP-07#6.5, CAP-03#5
 pub fn relayer_mod_db<'p>(db: &ModDB<'_>, parent: &'p ModDB<'p>) -> ModDB<'p> {
     db.clone_with_parent(Some(parent))
 }
@@ -1346,7 +1303,6 @@ pub(crate) struct CachedMinionBase {
 
 /// `true` when an inner mod wrapped by a player `MinionModifier` does NOT reference minion pool
 /// stats/conditions (so skipping `life_mana_spirit` in [`install_fast_minion_ex`] is sound).
-// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_inner_mod_pool_skip_safe(inner: &Mod) -> bool {
     use pob2_mods::TagKind;
     let is_pool_cond = |v: &str| {
@@ -1395,7 +1351,6 @@ pub(crate) fn minion_inner_mod_pool_skip_safe(inner: &Mod) -> bool {
 
 /// `true` when a minion's own-DB `offence_on_ex` read trace (or skill types) observed any pool
 /// value written by `life_mana_spirit`.
-// @spec CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_off_reads_pools(tr: &pob2_mods::ReadTrace, skill_reservation_becomes_cost: bool) -> bool {
     if tr.queried_all || skill_reservation_becomes_cost {
         return true;
@@ -1426,7 +1381,6 @@ pub(crate) fn minion_off_reads_pools(tr: &pob2_mods::ReadTrace, skill_reservatio
 
 /// `true` when an inner mod wrapped by a player `MinionModifier` can be applied directly on top of
 /// `base` via [`install_fast_minion`] with bit-exact equivalence to full minion `perform`.
-// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_inner_mod_fast_safe(base: &CachedMinionBase, m: &Mod) -> bool {
     if m.name == "EnemyModifier" {
         return false;
@@ -1443,7 +1397,6 @@ pub(crate) fn minion_inner_mod_fast_safe(base: &CachedMinionBase, m: &Mod) -> bo
 /// Build a [`CachedMinionBase`] once during [`crate::snapshot::BaseSnapshot::build`] on a
 /// post-player-`perform` `env`. Returns `None` if there is no main minion or if any base
 /// player-layer `MinionModifier` / player-to-minion coupling fails fast-path invariants.
-// @spec CAP-07#6.2, CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffects>) -> Option<CachedMinionBase> {
     let setup_idx = env.main_minion?;
     let setup = env.minion_setups.get(setup_idx)?.clone();
@@ -1661,7 +1614,6 @@ pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffec
 
 /// Probe whether `main_skill` on `env.minion` reads any minion pool stat/condition written by
 /// `life_mana_spirit` (`Life`, `Mana`, `EnergyShield`, `Spirit`, `LowLife`, `FullLife`, etc.).
-// @spec CAP-07#6.7, CAP-09#6.2
 pub(crate) fn probe_minion_off_reads_pools(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, main_skill: Option<&ActiveSkill<'_>>) -> bool {
     let Some(s) = main_skill else { return false };
     if cat.skill_types.has(&s.skill_types, "ReservationBecomesCost") {
@@ -1693,7 +1645,6 @@ pub(crate) fn probe_minion_off_reads_pools(env: &mut Env<'_>, config: &ConfigCon
 /// Probe the exact `ReadTrace` on `minion.db` across the minion's main skill + optional Infernal
 /// Legion skill (plus `life_mana_spirit` if pools are read by offence or IL), returning
 /// `(off_reads_pools, inner_off_read)`.
-// @spec CAP-07#6.7, CAP-09#6.2
 pub(crate) fn probe_minion_inner_off_trace(
     env: &mut Env<'_>,
     config: &ConfigContext,
@@ -1746,7 +1697,6 @@ pub(crate) fn probe_minion_inner_off_trace(
 /// [`CachedMinionBase::post_base_db`] and appends ONLY the added `MinionModifier`s (skipping
 /// the full `skill_minion_modifiers` scan and ~100-mod replay). Otherwise replays
 /// `pre_buff_db -> player_minion_mods -> post_buff_*` in exact PoB2 insertion order.
-// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn install_fast_minion_ex(
     env: &mut Env<'_>,
     setup: &MinionSetup,
@@ -1874,14 +1824,12 @@ pub(crate) fn install_fast_minion_ex(
 }
 
 /// [`install_fast_minion_ex`] without pure-add node shortcut.
-// @spec CAP-07#6.3, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn install_fast_minion(env: &mut Env<'_>, setup: &MinionSetup, base: &CachedMinionBase, skip_pools: bool, skip_asm: bool) {
     install_fast_minion_ex(env, setup, base, skip_pools, skip_asm, None);
 }
 
 /// Fast sweep path step 1: build ONLY the main minion skill (skipping unused secondary minion
 /// skills and Infernal Legion).
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-09#6.2
 pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>) -> Option<ActiveSkill<'a>> {
     let setup = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup))?;
     let a = &setup.actor;
@@ -1909,7 +1857,6 @@ pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc
 
 /// Fast sweep path step 2: compute only the main minion skill's `OffenceResult` and move the
 /// merged minion [`Output`] out of `env.minion` with zero `ModDB` clones.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_offence_main_sweep(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, main_skill: Option<ActiveSkill<'_>>) -> Option<Output> {
     env.minion.as_ref()?;
     let main_out = main_skill.and_then(|s| {
@@ -1929,7 +1876,6 @@ pub(crate) fn minion_offence_main_sweep(env: &mut Env<'_>, config: &ConfigContex
 
 /// Fast sweep path step 1 for Full DPS: build ONLY the main minion skill and (when Infernal Legion
 /// is present as a derived actor) the Infernal Legion skill.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-09#6.2
 pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, summoner: &ActiveSkill<'_>) -> (Option<ActiveSkill<'a>>, Option<ActiveSkill<'a>>) {
     let Some(setup) = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)) else {
         return (None, None);
@@ -1965,7 +1911,6 @@ pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildD
 
 /// Fast sweep path step 2 for Full DPS (uncached skills): compute main minion skill + optional
 /// Infernal Legion derived actor output without cloning `MinionEvaluation` `ModDB`s.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_offence_fulldps_sweep(
     env: &mut Env<'_>,
     config: &ConfigContext,
@@ -2004,7 +1949,6 @@ pub(crate) fn minion_offence_fulldps_sweep(
 /// Fast sweep path step 2 for Full DPS with cached [`crate::skills::CachedActiveSkill`]s:
 /// evaluates the minion main skill + optional Infernal Legion derived actor directly over
 /// `&menv.player` without `relayer_mod_db` or `env.enemy` clones.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_offence_fulldps_sweep_cached(
     env: &mut Env<'_>,
     config: &ConfigContext,
@@ -2047,7 +1991,6 @@ pub(crate) fn minion_offence_fulldps_sweep_cached(
 /// Fast sweep path step 2 with a cached [`crate::skills::CachedActiveSkill`]: instantiates the
 /// minion skill directly over `&menv.player` without an intermediate `relayer_mod_db`, `MinionSetup`,
 /// or `env.enemy` clone.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-09#6.2
 pub(crate) fn minion_offence_main_sweep_cached(
     env: &mut Env<'_>,
     config: &ConfigContext,
@@ -2079,7 +2022,6 @@ pub(crate) fn minion_offence_main_sweep_cached(
 /// of the first Infernal Legion skill that is not the minion's main skill. Each runs on a copy
 /// of the minion skill re-layered over the final minion ModDB, in the minion env (the minion's
 /// output holds its pools and defences; the enemy is the env's after the player's offence).
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-08#6.3
 pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, skills: &[ActiveSkill<'_>]) -> Option<MinionOffence> {
     let main_index = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)).map(|s| s.actor.main_skill_index)?;
     let main_index = main_index.clamp(1, skills.len().max(1)) - 1;
@@ -2105,7 +2047,6 @@ pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCata
 /// carries into the Infernal Legion offence and that `calcs.offence` only writes inside its
 /// `if not output.CritEffect` block (`CalcOffence.lua` crit multiplier section). Empty when the
 /// main skill left no top-level `CritEffect`, so IL computes its own crit multiplier.
-// @spec CAP-07#4.4, CAP-08#6.3
 fn il_reused_output(main: &Output) -> Output {
     let mut prior = Output::default();
     if main.get("CritEffect").is_some() {
@@ -2122,7 +2063,6 @@ fn il_reused_output(main: &Output) -> Output {
 /// the minion offence merged into `output.Minion` and the Infernal Legion outputs on its
 /// derived actor (the minion's output overwritten by the IL offence, as `captureFields` sees
 /// it; never part of the minion's `CombinedDPS`).
-// @spec CAP-07#5, CAP-07#10.1, CAP-07#4.4
 pub fn evaluation(env: &Env<'_>, offence: Option<MinionOffence>) -> Option<MinionEvaluation> {
     let st = env.minion.as_ref()?;
     let setup = env.minion_setups.get(st.setup)?;
@@ -2153,7 +2093,6 @@ pub fn evaluation(env: &Env<'_>, offence: Option<MinionOffence>) -> Option<Minio
 mod tests {
     use super::*;
 
-    // @spec CAP-07#6.1, CAP-07#8
     #[test]
     fn level_precedence_and_exhausted_table() {
         let tables = MinionTables { level_table: (1..=40).map(|i| 2.0 * i as f64).collect(), ..Default::default() };
@@ -2170,7 +2109,6 @@ mod tests {
         assert_eq!(totem_level(&tables, 40), 80.0);
     }
 
-    // @spec CAP-07#6.2
     #[test]
     fn rounding_and_kind_helpers() {
         assert_eq!(round_to(1.244, 2), 1.24);
@@ -2180,7 +2118,6 @@ mod tests {
         assert!(!MinionKind::Minion.monster_damage() && !MinionKind::Totem.monster_damage());
     }
 
-    // @spec CAP-07#6.3
     #[test]
     fn minion_modifier_type_filter() {
         let wrap = |name: &str, ty: Option<&str>| {

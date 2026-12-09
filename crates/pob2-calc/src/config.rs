@@ -44,7 +44,6 @@ pub enum OptionType {
 
 impl OptionType {
     /// Parse the PoB type string.
-    // @spec CAP-10#4, CAP-10#5
     pub fn parse(s: &str) -> OptionType {
         match s {
             "check" => OptionType::Check,
@@ -59,7 +58,6 @@ impl OptionType {
     }
 
     /// `true` for the numeric types.
-    // @spec CAP-10#6.1
     pub fn is_numeric(&self) -> bool {
         matches!(self, OptionType::Count | OptionType::CountAllowZero | OptionType::Integer | OptionType::Float)
     }
@@ -99,13 +97,11 @@ pub struct QuestReward {
 
 impl QuestReward {
     /// Config var name: `"quest" .. Description .. Area .. Info`.
-    // @spec CAP-10#4
     pub fn var(&self) -> String {
         format!("quest{}{}{}", self.description, self.area, self.info)
     }
 
     /// Mod source: `Quest:<Description>: <Area>`.
-    // @spec CAP-10#5
     pub fn source(&self) -> String {
         format!("Quest:{}: {}", self.description, self.area)
     }
@@ -124,7 +120,6 @@ enum RuleValue {
 
 impl RuleValue {
     /// The mod value for an applied config value.
-    // @spec CAP-10#6.2
     fn apply(&self, val: &ConfigValueIn) -> ModValue {
         match (self, val) {
             (RuleValue::True, _) => ModValue::Bool(true),
@@ -162,7 +157,6 @@ struct RuleMod {
 
 impl RuleMod {
     /// Whether the rule's `if val <op> num` guard (if any) admits the applied value.
-    // @spec CAP-10#6.2
     fn admits(&self, val: &ConfigValueIn) -> bool {
         let Some((op, k)) = &self.when else { return true };
         let Some(v) = as_num(val) else { return false };
@@ -202,7 +196,6 @@ pub struct EnemyDefaults {
 }
 
 /// JSON scalar → config value.
-// @spec CAP-10#5
 fn cfg_value(v: &J) -> Option<ConfigValueIn> {
     match v {
         J::Bool(b) => Some(ConfigValue::Bool(*b)),
@@ -213,14 +206,12 @@ fn cfg_value(v: &J) -> Option<ConfigValueIn> {
 }
 
 /// Config value → Lua-literal for tag parameters.
-// @spec CAP-10#6.2
 fn json_lit(v: &J) -> Lit {
     Lit::from_json(v)
 }
 
 /// Decode `config-rules.json` bytes (template rules extracted from `Modules/ConfigOptions.lua`
 /// by `tools/pack-exporter/gen_config_rules.py`); the core never reads the filesystem.
-// @spec CAP-10#6, CAP-10#6.2
 fn load_rules(bytes: &[u8]) -> Result<BTreeMap<String, Vec<RuleMod>>, String> {
     let root: J = serde_json::from_slice(bytes).map_err(|e| format!("config rules: {e}"))?;
     if root.get("rules").and_then(J::as_object).is_none() {
@@ -276,14 +267,12 @@ pub struct ConfigRules {
 
 impl ConfigRules {
     /// Decode `config-rules.json` bytes.
-    // @spec CAP-10#6, CAP-10#6.2
     pub fn from_json(bytes: &[u8]) -> Result<ConfigRules, String> {
         Ok(ConfigRules { rules: load_rules(bytes)? })
     }
 
     /// Serialize to deterministic binary `postcard` bytes prefixed with
     /// [`CONFIG_RULES_POSTCARD_MAGIC`].
-    // @spec CAP-10#6.2, CAP-01#6
     pub fn to_postcard(&self) -> Result<Vec<u8>, String> {
         let mut out = Vec::with_capacity(CONFIG_RULES_POSTCARD_MAGIC.len() + 16 * 1024);
         out.extend_from_slice(CONFIG_RULES_POSTCARD_MAGIC);
@@ -293,7 +282,6 @@ impl ConfigRules {
     }
 
     /// Decode binary `postcard` bytes produced by [`ConfigRules::to_postcard`].
-    // @spec CAP-10#6.2, CAP-01#6
     pub fn from_postcard(bytes: &[u8]) -> Result<ConfigRules, String> {
         let Some(body) = bytes.strip_prefix(CONFIG_RULES_POSTCARD_MAGIC) else {
             return Err("config rules: invalid binary header (bad magic or version)".into());
@@ -302,7 +290,6 @@ impl ConfigRules {
     }
 
     /// Decode either binary `postcard` (`P2CR`) or JSON `config-rules.json` bytes.
-    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
     pub fn from_bytes(bytes: &[u8]) -> Result<ConfigRules, String> {
         if bytes.starts_with(b"P2CR") {
             ConfigRules::from_postcard(bytes)
@@ -312,13 +299,11 @@ impl ConfigRules {
     }
 
     /// Number of config options covered by template rules.
-    // @spec CAP-10#6.2
     pub fn len(&self) -> usize {
         self.rules.len()
     }
 
     /// `true` when no template rules are present.
-    // @spec CAP-10#6.2
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
     }
@@ -326,7 +311,6 @@ impl ConfigRules {
 
 impl ConfigSchema {
     /// Decode the pack's config section (schema order preserved).
-    // @spec CAP-10#4, CAP-10#5
     pub fn from_pack(pack: &Pack) -> ConfigSchema {
         let mut options = Vec::new();
         let mut section: Option<String> = None;
@@ -377,14 +361,12 @@ impl ConfigSchema {
 
     /// Build a schema from decoded options and quest rewards (no template rules yet; see
     /// [`ConfigSchema::with_rules_json`]).
-    // @spec CAP-10#5
     pub fn new(options: Vec<ConfigOption>, quests: Vec<QuestReward>) -> ConfigSchema {
         let by_var = options.iter().enumerate().map(|(i, o)| (o.var.clone(), i)).collect();
         ConfigSchema { options, by_var, quests, rules: BTreeMap::new(), enemy_defaults: EnemyDefaults::default() }
     }
 
     /// Attach the template rules from in-memory `config-rules.json` bytes.
-    // @spec CAP-10#6, CAP-10#6.2
     pub fn with_rules_json(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
         self.rules = load_rules(bytes)?;
         Ok(self)
@@ -392,45 +374,38 @@ impl ConfigSchema {
 
     /// Attach the template rules from binary `postcard` bytes produced by
     /// [`ConfigRules::to_postcard`].
-    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
     pub fn with_rules_postcard(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
         self.rules = ConfigRules::from_postcard(bytes)?.rules;
         Ok(self)
     }
 
     /// Attach the template rules from either binary `postcard` (`P2CR`) or JSON bytes.
-    // @spec CAP-10#6, CAP-10#6.2, CAP-01#6
     pub fn with_rules_bytes(mut self, bytes: &[u8]) -> Result<ConfigSchema, String> {
         self.rules = ConfigRules::from_bytes(bytes)?.rules;
         Ok(self)
     }
 
     /// Option by var.
-    // @spec CAP-10#5
     pub fn option(&self, var: &str) -> Option<&ConfigOption> {
         self.by_var.get(var).map(|i| &self.options[*i])
     }
 
     /// Static (non-generated) option count.
-    // @spec CAP-10#10.1
     pub fn static_count(&self) -> usize {
         self.options.iter().filter(|o| !o.generated).count()
     }
 
     /// Generated quest option count.
-    // @spec CAP-10#10.1
     pub fn generated_count(&self) -> usize {
         self.options.iter().filter(|o| o.generated).count()
     }
 
     /// Number of options with a template (compiled) apply rule.
-    // @spec CAP-10#6.2
     pub fn template_rule_count(&self) -> usize {
         self.rules.len()
     }
 
     /// Quest reward behind a generated option var.
-    // @spec CAP-10#6.6
     fn quest_for_var(&self, var: &str) -> Option<&QuestReward> {
         self.quests.iter().find(|q| q.use_config && q.var() == var)
     }
@@ -449,7 +424,6 @@ pub struct ConfigOverrides {
 
 impl ConfigOverrides {
     /// A named context preset (`mapping`, `boss`, `pinnacle`, `uber`) as an override bundle.
-    // @spec CAP-10#6.7
     #[allow(clippy::result_large_err)]
     pub fn preset(name: &str) -> Result<ConfigOverrides, Diagnostic> {
         let val = match name.to_ascii_lowercase().as_str() {
@@ -465,7 +439,6 @@ impl ConfigOverrides {
     }
 
     /// Builder: set one var.
-    // @spec CAP-10#6.7
     pub fn set(mut self, var: &str, v: ConfigValueIn) -> ConfigOverrides {
         self.values.insert(var.to_string(), Some(v));
         self
@@ -492,7 +465,6 @@ pub struct ConfigContext {
 }
 
 /// Numeric view of a config value.
-// @spec CAP-10#6.1
 pub(crate) fn as_num(v: &ConfigValueIn) -> Option<f64> {
     match v {
         ConfigValue::Number(n) => Some(*n),
@@ -501,7 +473,6 @@ pub(crate) fn as_num(v: &ConfigValueIn) -> Option<f64> {
 }
 
 /// Type check (CAP-10 §5 invariants).
-// @spec CAP-10#5
 fn value_ok(opt: &ConfigOption, v: &ConfigValueIn) -> bool {
     match (&opt.kind, v) {
         (OptionType::Check, ConfigValue::Bool(_)) => true,
@@ -514,7 +485,6 @@ fn value_ok(opt: &ConfigOption, v: &ConfigValueIn) -> bool {
 }
 
 /// `StripEscapes`: drop `^N` and `^xRRGGBB` colour codes.
-// @spec CAP-10#6.5
 pub fn strip_escapes(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
@@ -539,7 +509,6 @@ pub fn strip_escapes(s: &str) -> String {
 
 /// Parse lines and keep only fully parsed ones (`mods and not extra`), tagging their source;
 /// failures become `parse.*` diagnostics with `subject`.
-// @spec CAP-10#6.5
 fn parse_lines(parser: &ModParser, text: &str, source: &str, subject: &str, trim_q: bool, out: &mut Vec<Mod>, diags: &mut Vec<Diagnostic>) {
     for raw in text.split('\n') {
         let s = strip_escapes(raw);
@@ -580,7 +549,6 @@ pub struct QuestImport {
 }
 
 /// Port of `ImportTab:ImportQuestRewardConfig` (CAP-10 §6.6).
-// @spec CAP-10#6.6, CAP-10#6.6.1, CAP-10#6.6.2, CAP-10#6.6.3, CAP-10#6.6.4
 pub fn import_quest_rewards(schema: &ConfigSchema, quest_stats: &[String]) -> QuestImport {
     let mut out = QuestImport::default();
     let mut totals: BTreeMap<String, f64> = BTreeMap::new();
@@ -650,7 +618,6 @@ pub fn import_quest_rewards(schema: &ConfigSchema, quest_stats: &[String]) -> Qu
 }
 
 /// FNV-1a 64 over a canonical text (deterministic `context_hash`).
-// @spec CAP-10#2.3
 fn fnv1a(text: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {
@@ -661,7 +628,6 @@ fn fnv1a(text: &str) -> u64 {
 }
 
 /// Canonical text of a config value.
-// @spec CAP-10#2.3
 fn value_text(v: &ConfigValueIn) -> String {
     match v {
         ConfigValue::Bool(b) => b.to_string(),
@@ -673,7 +639,6 @@ fn value_text(v: &ConfigValueIn) -> String {
 /// The legacy single `customMods` text to apply after the custom blocks: a per-query override
 /// of the `customMods` var always applies (appended to the saved blocks, never dropped); the
 /// saved input applies only when no block has text (PoB converts it into a block on load).
-// @spec CAP-10#6.5, CAP-10#6.7
 pub fn legacy_custom_mods(ov: &ConfigOverrides, input: &BTreeMap<String, ConfigValueIn>, blocks_have_text: bool) -> Option<String> {
     match ov.values.get("customMods") {
         Some(Some(ConfigValue::String(t))) => Some(t.clone()),
@@ -686,7 +651,6 @@ pub fn legacy_custom_mods(ov: &ConfigOverrides, input: &BTreeMap<String, ConfigV
 }
 
 /// Mod with a text source label.
-// @spec CAP-10#5
 fn sourced(mut m: Mod, source: &str) -> Mod {
     m.source_label = Some(source.to_string());
     m
@@ -694,7 +658,6 @@ fn sourced(mut m: Mod, source: &str) -> Mod {
 
 impl ConfigContext {
     /// Resolve the active config set ⊕ GGG quest import ⊕ overrides (CAP-10 §6.1, §6.6, §6.7).
-    // @spec CAP-10#5, CAP-10#6.1, CAP-10#6.7, CAP-10#2.3
     pub fn resolve(
         schema: &ConfigSchema,
         parser: &ModParser,
@@ -801,7 +764,6 @@ impl ConfigContext {
     }
 
     /// `ConfigTab:BuildModList`: apply every option in schema order, then custom blocks.
-    // @spec CAP-10#6.1, CAP-10#6.2, CAP-10#6.5, CAP-10#6.6
     fn build_mod_lists(&mut self, schema: &ConfigSchema, parser: &ModParser, set: Option<&ConfigSet>, ov: &ConfigOverrides, user_set: &BTreeMap<String, bool>) {
         let mut player = Vec::new();
         let mut enemy = Vec::new();
@@ -917,7 +879,6 @@ impl ConfigContext {
 
     /// The value an option applies with (`check`: true; numeric: input when non-zero or not
     /// `count`, else the placeholder under the same rule; `list`/`text`: input), or `None`.
-    // @spec CAP-10#6.1
     fn applied_value(&self, o: &ConfigOption) -> Option<ConfigValueIn> {
         let input = self.input.get(&o.var);
         match o.kind {
@@ -934,20 +895,17 @@ impl ConfigContext {
     }
 
     /// `configInput[var]` as a number.
-    // @spec CAP-10#6.1
     pub fn number(&self, var: &str) -> Option<f64> {
         self.input.get(var).and_then(as_num)
     }
 
     /// `configInput[var] == true`.
-    // @spec CAP-10#6.1
     pub fn flag(&self, var: &str) -> bool {
         matches!(self.input.get(var), Some(ConfigValue::Bool(true)))
     }
 }
 
 /// `ConfigTab:UpdateLevel` plus the boss preset's level placeholder (CAP-10 §6.4).
-// @spec CAP-10#6.4
 fn enemy_level(cx: &ConfigContext, character_level: u32) -> f64 {
     let max = 85.0;
     let input = cx.number("enemyLevel").filter(|l| *l > 0.0);
@@ -966,7 +924,6 @@ fn enemy_level(cx: &ConfigContext, character_level: u32) -> f64 {
 
 /// Placeholders the `enemyIsBoss` closure sets (`SetPlaceholder`; `None` clears): enemy
 /// elemental / chaos resistances and the enemy armour / evasion at the preset's level.
-// @spec CAP-10#6.4
 pub fn boss_placeholders(boss: &str, enemy_level: f64, d: &EnemyDefaults) -> Vec<(&'static str, Option<f64>)> {
     let (ele, chaos) = match boss {
         "None" => (None, None),
@@ -994,7 +951,6 @@ pub fn boss_placeholders(boss: &str, enemy_level: f64, d: &EnemyDefaults) -> Vec
 }
 
 /// Enemy / player mods of the `enemyIsBoss` preset (CAP-10 §6.4 table).
-// @spec CAP-10#6.4
 fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
     if boss == "None" {
         return;
@@ -1027,7 +983,6 @@ fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
 /// `(stat, type, condition, source, enemy?)` of a configured ailment-effect option
 /// (`ConfigOptions.lua`): enemy Shock / Chill / Sap values apply while the enemy is configured
 /// with that ailment; the player's own Chill effect overrides `ChillVal` while Chilled.
-// @spec CAP-10#6.2, CAP-08#6.4
 fn ailment_value_rule(var: &str) -> (&'static str, ModKind, &'static str, &'static str, bool) {
     match var {
         "conditionShockEffect" => ("ShockVal", ModKind::Base, "ShockedConfig", "Shock", true),
@@ -1041,7 +996,6 @@ fn ailment_value_rule(var: &str) -> (&'static str, ModKind, &'static str, &'stat
 mod tests {
     use super::*;
 
-    // @spec CAP-10#6.6.1
     #[test]
     fn quest_stat_keys_match_trade_helper_templates() {
         assert_eq!(quest_stat_key("+30 to [Spirit|Spirit]"), ("+# to spirit".into(), 30.0));
@@ -1052,7 +1006,6 @@ mod tests {
         assert_eq!(quest_stat_key("-5% to all Elemental Resistances").0, "#% to all elemental resistances");
     }
 
-    // @spec CAP-10#6.6, CAP-10#6.6.2, CAP-10#6.6.3, CAP-10#6.6.4, CAP-10#10.4
     #[test]
     fn quest_import_disambiguates_spirit_totals() {
         let q = |info: &str, stat: &str| QuestReward { description: "Act".into(), area: info.into(), info: info.into(), stat: Some(stat.into()), options: vec![], use_config: true };
@@ -1076,14 +1029,12 @@ mod tests {
         assert_eq!(r.diagnostics[0].code, "config.quest_unmatched");
     }
 
-    // @spec CAP-10#6.5
     #[test]
     fn strip_escapes_removes_colour_codes() {
         assert_eq!(strip_escapes("^7+10 to ^xE05030Life"), "+10 to Life");
         assert_eq!(strip_escapes("a^b"), "a^b");
     }
 
-    // @spec CAP-10#6.4, CAP-10#6.7
     #[test]
     fn presets_and_enemy_level() {
         assert!(ConfigOverrides::preset("weird").is_err());
@@ -1104,7 +1055,6 @@ mod tests {
         assert!(p.is_empty() && e.is_empty());
     }
 
-    // @spec CAP-10#4, CAP-10#5, CAP-10#6, CAP-10#6.1, CAP-10#6.2, CAP-10#2.3, CAP-10#10.1
     #[test]
     fn value_checks_and_hash() {
         let o = ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::List, label: None, list: vec![ConfigValue::Number(0.0), ConfigValue::Number(-60.0)], default: None, default_placeholder: None, apply_hook: None, generated: false, gates: vec![] };

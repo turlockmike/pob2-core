@@ -326,7 +326,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-11#7.2, CAP-08#6.10, CAP-09#14
     #[test]
     fn phase10_tables_are_gated_and_known() {
         for (m, f) in PHASE10_METHODS.iter().zip(PHASE10_FEATURES) {
@@ -335,7 +334,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-08#6.10
     #[test]
     fn apl_spec_accepts_text_and_rules() {
         let t: ComboParams = serde_json::from_value(json!({ "apl": "cast \"Frost Bomb\"", "window": 20, "fulldps_groups": [4] })).unwrap();
@@ -347,7 +345,6 @@ mod tests {
         assert_eq!(serde_json::to_value(&rules[1]).unwrap(), json!({ "wait": 0.5 }));
     }
 
-    // @spec CAP-09#14
     #[test]
     fn optimize_result_carries_schema_and_kind() {
         let v = serde_json::to_value(OptimizeResult { schema: crate::SCHEMA.into(), kind: "links".into(), ..Default::default() }).unwrap();

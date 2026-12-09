@@ -35,19 +35,16 @@ pub enum SkillScope<'n> {
 
 /// `resolve_skills` (CAP-06 §5): the SkillSet of one env from BuildDoc groups, CAP-05
 /// equipment (granted skills, weapons) and the player ModDB (gem properties, attributes).
-// @spec CAP-06#5, CAP-06#6.1, CAP-06#6.2, CAP-06#6.4, CAP-06#4.3, CAP-06#8, CAP-06#2
 pub fn resolve_skills<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions) -> SkillSet<'a> {
     resolve_skills_scoped(cx, doc, eq, player, opts, SkillScope::All)
 }
 
 /// `true` when `m`, or a mod it wraps (`ExtraSkillMod`-style payloads), satisfies `pred`.
-// @spec CAP-09#6.2, CAP-06#6.5
 fn mod_any(m: &Mod, pred: &dyn Fn(&Mod) -> bool) -> bool {
     pred(m) || matches!(&m.value, ModValue::List(ListPayload::Wrapped { inner, .. }) if mod_any(inner, pred))
 }
 
 /// `true` when a stat map entry can emit a mod satisfying `pred` (any value).
-// @spec CAP-09#6.2, CAP-06#6.5
 fn entry_any(e: &StatMapEntry, pred: &dyn Fn(&Mod) -> bool) -> bool {
     e.items.iter().any(|it| match it {
         StatMapItem::Mod(m) => mod_any(m, pred),
@@ -58,7 +55,6 @@ fn entry_any(e: &StatMapEntry, pred: &dyn Fn(&Mod) -> bool) -> bool {
 /// Superset test: merging any instance of `eff` (any stat set, level or quality) could add a mod
 /// satisfying `pred` to a skill layer — a set-specific stat map entry or base mod that emits one,
 /// or a stat the effect can carry whose global `SkillStatMap` entry emits one.
-// @spec CAP-09#6.2, CAP-06#6.5
 fn effect_may_add(cat: &SkillCatalog, eff: &GrantedEffect, pred: &dyn Fn(&Mod) -> bool) -> bool {
     let global = |s: &String| cat.global_stat_map.get(s).is_some_and(|e| entry_any(e, pred));
     eff.quality_stats.iter().chain(&eff.alt_quality_stats).map(|(s, _)| s).any(global)
@@ -76,7 +72,6 @@ fn effect_may_add(cat: &SkillCatalog, eff: &GrantedEffect, pred: &dyn Fn(&Mod) -
 /// or an `ExtraSupport` whose effect may add one or the `CrossbowSkill` type; or when a built
 /// group may yield a `CrossbowSkill` (its ammo comes from the first matching skill of the whole
 /// list). The player reads are raw layer reads, so a snapshot trace covers this decision.
-// @spec CAP-09#6.2, CAP-06#5, CAP-06#6.5
 fn scoped_groups<'c>(cat: &SkillCatalog, player: &ModDB<'_>, groups: &[GroupPlan<'c>], main_group: usize, names: &[&str]) -> Option<BTreeSet<usize>> {
     let effects = |g: &GroupPlan<'c>| -> Vec<&'c GrantedEffect> { g.gems.iter().flat_map(|gp| gp.effects.iter().copied()).collect() };
     let all: Vec<&GrantedEffect> = groups.iter().flat_map(effects).collect();
@@ -144,13 +139,11 @@ pub(crate) struct GrantedAttrBounds {
 
 impl GrantedAttrBounds {
     /// Empty bounds (no item-granted skill depends on attributes).
-    // @spec CAP-09#6.2, CAP-06#6.2
     pub(crate) fn empty(base: [f64; 3]) -> Self {
         Self { base, min_req: [0.0; 3], next_req: [f64::INFINITY; 3], used: [false; 3], per_group: Vec::new(), group_levels: Vec::new() }
     }
 
     /// Fold one item-granted skill's `(Str, Dex, Int)` level thresholds into `self`.
-    // @spec CAP-09#6.2, CAP-06#6.2
     fn record(&mut self, group: usize, e: &GrantedEffect, gem: &crate::gem::GemData, max_level: u32, char_level: f64, chosen: u32) {
         let reqs_for = |lv: u32| -> Option<[f64; 3]> {
             let row = e.level(lv)?;
@@ -203,7 +196,6 @@ impl GrantedAttrBounds {
     }
 
     /// Rebuild bounds retaining only groups for which `keep(group)` is `true`.
-    // @spec CAP-09#6.2, CAP-06#6.2
     pub(crate) fn filter_groups(&self, keep: impl Fn(usize) -> bool) -> Self {
         let mut out = Self::empty(self.base);
         for &(g, gmin, gnext, gused) in &self.per_group {
@@ -229,7 +221,6 @@ impl GrantedAttrBounds {
 
     /// Compute the exact `(group, granted_skill_level)` vector for candidate player `attrs`
     /// (`[Str, Dex, Int]`), matching [`granted_skill_level`] identically.
-    // @spec CAP-09#6.2, CAP-06#6.2
     pub(crate) fn levels_for(&self, attrs: [f64; 3]) -> Vec<(usize, u32)> {
         self.group_levels
             .iter()
@@ -245,21 +236,18 @@ impl GrantedAttrBounds {
     }
 
     /// `true` if any item-granted skill depended on at least one attribute.
-    // @spec CAP-09#6.2
     pub(crate) fn any_used(&self) -> bool {
         self.used.iter().any(|&u| u)
     }
 }
 
 /// [`resolve_skills`] building only the groups `scope` selects (see [`SkillScope`]).
-// @spec CAP-06#5, CAP-09#6.2
 pub fn resolve_skills_scoped<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>) -> SkillSet<'a> {
     resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, None, false, None)
 }
 
 /// Collect every enabled or main-group `(GemData, corrupted)` pair in `doc` + `eq` so
 /// [`crate::snapshot::BaseSnapshot`] can soundly prune `GemProperty` mods matching zero gems.
-// @spec CAP-06#6.2, CAP-09#6.2
 pub(crate) fn build_gem_list(cat: &SkillCatalog, doc: &BuildDoc, eq: &EquipmentState, main_group_opt: Option<u32>) -> Vec<(crate::gem::GemData, bool)> {
     let mut diags = Vec::new();
     let groups = plan_groups(cat, doc, eq, &mut diags);
@@ -286,7 +274,6 @@ pub(crate) fn build_gem_list(cat: &SkillCatalog, doc: &BuildDoc, eq: &EquipmentS
 /// [`resolve_skills_scoped`] with optional pre-supplied attributes and [`GrantedAttrBounds`]
 /// recording (used by traced Pass 1 so item-granted skills do not unconditionally pull `Str` /
 /// `Dex` / `Int` into `Pass1Snapshot::read`).
-// @spec CAP-06#5, CAP-06#6.2, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_skills_scoped_with_bounds<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, bounds: Option<&mut GrantedAttrBounds>, res_pools: Option<[bool; 3]>) -> SkillSet<'a> {
     resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, bounds, false, res_pools)
@@ -295,13 +282,11 @@ pub(crate) fn resolve_skills_scoped_with_bounds<'a>(cx: &SkillContext<'a>, doc: 
 /// [`resolve_skills_scoped`] for Pass 2 sweep evaluations: skips diagnostic-only `SkillSlots`,
 /// `MaxLineageCount`, `GemRequirementRow` / `skill.gem_requirement_unmet` checks, and unused
 /// Pass-2 `reservation` calculations.
-// @spec CAP-06#5, CAP-06#6.1, CAP-09#6.2
 pub(crate) fn resolve_skills_sweep<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, bounds: Option<&mut GrantedAttrBounds>) -> SkillSet<'a> {
     resolve_skills_scoped_inner(cx, doc, eq, player, opts, scope, bounds, true, Some([false, false, false]))
 }
 
 /// Core implementation of [`resolve_skills_scoped`].
-// @spec CAP-06#5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &EquipmentState, player: &'a ModDB<'a>, opts: &SkillOptions, scope: SkillScope<'_>, mut bounds: Option<&mut GrantedAttrBounds>, skip_diags: bool, res_pools: Option<[bool; 3]>) -> SkillSet<'a> {
     let cat = cx.catalog;

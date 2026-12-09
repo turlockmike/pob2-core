@@ -1,5 +1,10 @@
 # pob2-core
 
+[![CI](https://github.com/turlockmike/pob2-core/actions/workflows/ci.yml/badge.svg)](https://github.com/turlockmike/pob2-core/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/turlockmike/pob2-core)](https://github.com/turlockmike/pob2-core/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
+
 A fast, standalone Path of Exile 2 (`0.5.5`+) build planner and calculation engine — **no Lua, no LuaJIT, no Python runtime, and no Path of Building installation required**.
 
 ---
@@ -104,6 +109,21 @@ python3 tools/pob2-fetch.py https://pobb.in/<id> | ./target/release/pob2 summary
 - **Full-tree passive sweeps:** `15.5 ms` (`offence/defence`) / `99.0 ms` (`FullDPS`) across 3,270 nodes on 16 threads; `3.3 ms` single-build evaluation; `4.5 µs` warm empty `whatif` ([Performance Report](docs/PERFORMANCE.md)).
 - **Oracle parity & coverage:** `pob2-parity --phase 6` is **GREEN** (`494,485` pass, `76` registered `oracle_bug.passive_spell_block_2609` divergences in [divergences.json](docs/divergences.json), `0` failures, `20/20` determinism checks passing), plus `100%` (`22,664 / 22,664`) combat modifier coverage across the `0.5.5h` pack and `16/16` native skill hooks ([Accuracy Report](docs/ACCURACY.md)).
 - **Architecture:** Pure offline Rust (`C1`), 0-ULP IEEE-754 determinism across OS/threads/WASM (`C2`), and structured provenance/diagnostics (`C3`) ([Architecture](docs/ARCHITECTURE.md)).
+
+---
+
+## Repository Layout
+
+| Path | Purpose |
+|---|---|
+| [crates/](crates/) | 13 pure-Rust workspace crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-sdk`, `pob2-runtime`, `pob2-cli`, `pob2-wasm`, `pob2-pack`, `pob2-ggpk`, `pob2-parity`, `pob2-encyclopedia`) |
+| [apps/pob-redux/](apps/pob-redux/README.md) | Opt-in Tauri 2 + Svelte 5 desktop UI powered by `pob2-core` (`pob2 ui --redux`) |
+| [sdk/ts/](sdk/ts/) | Typed TypeScript/JavaScript client SDK (HTTP, WebSocket, and WASM transports) |
+| [ui/](ui/) | Lightweight zero-dependency browser reference UI served by `pob2 ui` |
+| [docs/](docs/ARCHITECTURE.md) | Architecture map, fresh benchmarks ([PERFORMANCE.md](docs/PERFORMANCE.md)), parity/coverage report ([ACCURACY.md](docs/ACCURACY.md)), and [divergences.json](docs/divergences.json) |
+| [fixtures/](fixtures/) | Sample character builds and frozen PoB2 oracle parity snapshots |
+| [packs/](packs/) | Data pack directory (`poe2-0_5.pack` gitignored; includes patch-note JSON overlays) |
+| [tools/](tools/) | Stdlib Python helpers (`get-pack.py`, `pob2-fetch.py`), CI runner, and offline oracle capture scripts |
 
 ---
 

@@ -1,0 +1,34 @@
+name: Calculation Discrepancy
+description: Report a PoE2 skill, support, item, or defence number that differs from in-game or PoB2
+labels: ["calc", "accuracy"]
+body:
+  - type: dropdown
+    id: ruleset
+    attributes:
+      label: Ruleset
+      options:
+        - "0.5 / 0.5.5h (Early Access)"
+        - "1.0 / 1.0.0 (Conquerors of Wraeclast)"
+    validations:
+      required: true
+  - type: input
+    id: skill
+    attributes:
+      label: Skill / Support / Mechanic
+      placeholder: "e.g., Incinerate + Fire Infusion, Runic Ward EHP"
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: Build JSON / PoB share code / fixture
+      description: Paste a minimal build JSON, share code, or fixture name that reproduces the discrepancy.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Expected vs. Actual Output
+      description: Include `pob2` output, expected in-game / PoB2 value, and any `pob2 breakdown` lines.
+    validations:
+      required: true

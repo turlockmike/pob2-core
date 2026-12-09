@@ -119,14 +119,12 @@ pub struct VerifyPackReport {
     pub remaining_gaps: Vec<String>,
 }
 
-// @spec CAP-01#5.4
 fn sorted_index(interner: &Interner, mut v: Vec<(Sym, u32)>) -> NameIndex {
     v.sort_by(|a, b| (interner.get(a.0), a.1).cmp(&(interner.get(b.0), b.1)));
     v.dedup();
     v
 }
 
-// @spec CAP-01#5, CAP-01#6
 pub(crate) fn build_indexes(
     i: &mut Interner,
     trees: &[Tree],
@@ -214,7 +212,6 @@ pub(crate) fn build_indexes(
 }
 
 /// Compile a full `pob2_data::Pack` directly from a live PoE2 install (zero PoB2 files required).
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
 pub fn build_pack_from_client(
     poe2_dir: &Path,
     schema_path: &Path,
@@ -232,7 +229,6 @@ pub fn build_pack_from_client(
 
 /// Compile a full `pob2_data::Pack` directly from a live PoE2 install plus an optional standalone
 /// unique roll catalog (`pob2-uniques/1`) and repeatable custom JSON overlays (`pob2-overlay/1`).
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
 pub fn build_pack_from_client_with_overlays(
     poe2_dir: &Path,
     schema_path: &Path,
@@ -321,7 +317,6 @@ pub fn build_pack_from_client_with_overlays(
     })
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 #[allow(clippy::too_many_arguments)]
 fn assemble_pack_contents(
     game_version: &str,
@@ -499,7 +494,6 @@ mod tests {
     use pob2_data::Value;
     use std::f64::consts::PI;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#5.4, CAP-01#6, CAP-01#12.1, CAP-01#12.2
     #[test]
     fn encodes_and_verifies_minimal_zero_pob_pack_offline() {
         assert_eq!(canonical_item_type("Jewels"), "Jewel");

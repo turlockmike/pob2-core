@@ -5,13 +5,9 @@ import assert from 'node:assert/strict';
 import { Pob2Client, Pob2Error, makeEdit } from '../src/index.js';
 import { startMockServer, M2_FULL_METHODS, M2_FULL_FEATURES, M2_FULL_DELTA_STATS, M2_FULL_HANDLERS } from './mock-server.js';
 
-// @spec CAP-11#5.5
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
-// @spec CAP-11#5.5
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
-// @spec CAP-11#5.3
 const callsOf = (srv, method) => srv.state.calls.filter((c) => c.method === method);
-// @spec CAP-11#5.3
 const lastParams = (srv, method) => callsOf(srv, method).at(-1)?.params;
 
 for (const transport of ['http', 'ws']) {
@@ -24,14 +20,12 @@ for (const transport of ['http', 'ws']) {
     });
     after(async () => { c.close(); await srv.close(); });
 
-    // @spec CAP-11#5.2, CAP-11#5.3, CAP-13#6.7
     test('capabilities advertise breakdown, edit_session and export with every M2 method', () => {
       for (const f of ['breakdown', 'edit_session', 'export']) assert.equal(c.hasFeature(f), true, f);
       assert.deepEqual(c.caps.features, M2_FULL_FEATURES);
       for (const m of M2_FULL_METHODS) assert.equal(c.supports(m), true, m);
     });
 
-    // @spec CAP-11#7.2, CAP-11#6.4
     test('setFullDps: index list, "all", "none" and the params-object form; publishes a new Snapshot', async () => {
       const s0 = c.latestSnapshot(build);
       const r = await c.setFullDps([4, 8], build);
@@ -50,7 +44,6 @@ for (const transport of ['http', 'ws']) {
       assert.deepEqual(sum.fullDPS.map((x) => x.source), ['Raise Spectre (Infernal Legion)', 'Frost Bomb', 'Contagion']);
     });
 
-    // @spec CAP-11#7.2, CAP-11#9
     test('setFullDps rejects bad groups locally with bad_args; nothing is sent', async () => {
       const before = srv.state.calls.length;
       for (const g of [undefined, null, 'some', [0], [1.5], ['4']]) {
@@ -59,7 +52,6 @@ for (const transport of ['http', 'ws']) {
       assert.equal(srv.state.calls.length, before);
     });
 
-    // @spec CAP-11#7.2
     test('allocate / deallocate: id list or single id, build as string or params; info comes back on a new Snapshot', async () => {
       const a = await c.allocate([13, 14], build);
       assert.deepEqual(lastParams(srv, 'allocate'), { build, ids: [13, 14] });
@@ -78,7 +70,6 @@ for (const transport of ['http', 'ws']) {
       await assert.rejects(c.allocate([424242], build), (e) => e.code === 'bad_args' && e.data.diagnostic === 'tree.unknown_node', 'server-side errors surface verbatim');
     });
 
-    // @spec CAP-11#5.3, CAP-08#4
     test('breakdownTree: stat + actor/build params; stable node ids, values, buckets, rows and source refs', async () => {
       const r = await c.breakdownTree('Life', { build });
       assert.deepEqual(lastParams(srv, 'breakdown_tree'), { build, stat: 'Life' });
@@ -100,7 +91,6 @@ for (const transport of ['http', 'ws']) {
       await assert.rejects(c.breakdownTree('NoSuchStat', { build }), (e) => e.code === 'bad_args' && e.data.diagnostic === 'sweep.unknown_stat');
     });
 
-    // @spec CAP-11#7.2, CAP-11#5.3
     test('breakdown (flat) returns formula inputs and buckets; empty stat is rejected locally', async () => {
       const r = await c.breakdown('Life', { build });
       assert.deepEqual(lastParams(srv, 'breakdown'), { build, stat: 'Life' });
@@ -113,7 +103,6 @@ for (const transport of ['http', 'ws']) {
       assert.equal(srv.state.calls.length, before);
     });
 
-    // @spec CAP-11#7.2, CAP-13#6.4
     test('exportBuild: XML and share code of the committed build; format validated locally', async () => {
       const x = await c.exportBuild({ build });
       assert.deepEqual(lastParams(srv, 'export'), { build });
@@ -128,7 +117,6 @@ for (const transport of ['http', 'ws']) {
       assert.match((await c.export({ build })).xml, /<Spec/, 'raw export() still works');
     });
 
-    // @spec CAP-11#5.3, CAP-11#5.5, CAP-13#6.4
     test('edit session: open, apply, undo, redo, diff, commit; revisions keep their Snapshots', async () => {
       const committed = c.latestSnapshot(build);
       const o = await c.sessionOpen(build);
@@ -176,7 +164,6 @@ for (const transport of ['http', 'ws']) {
       assert.deepEqual(sum.fullDPS.map((row) => row.source), ['Frost Bomb']);
     });
 
-    // @spec CAP-11#5.3, CAP-11#9, CAP-13#6.4
     test('stale base_revision ⇒ conflict; apply after undo discards the redo tail', async () => {
       const o = await c.sessionOpen(build);
       await c.sessionApply(o.session, 0, [makeEdit('add_nodes', { ids: [13] })]);
@@ -191,7 +178,6 @@ for (const transport of ['http', 'ws']) {
       await assert.rejects(c.sessionDiff(o.session, 0, 1), { code: 'not_found' }, 'the discarded revision is gone');
     });
 
-    // @spec CAP-11#5.3, CAP-11#9
     test('session arguments are validated locally; nothing is sent', async () => {
       const before = srv.state.calls.length;
       await assert.rejects(c.sessionApply('', 0, [makeEdit('add_nodes', { ids: [13] })]), { code: 'bad_args' });
@@ -211,7 +197,6 @@ for (const transport of ['http', 'ws']) {
 }
 
 describe('M2 complete: gating and stale revisions', () => {
-  // @spec CAP-11#5.2, CAP-11#9, CAP-13#6.7
   test('Phase 0 / M1 / M2 servers: every M2-complete method is unsupported without a request', async () => {
     for (const opts of [{}, { m1: true }, { m2: true }]) {
       const srv = await startMockServer(opts);
@@ -235,7 +220,6 @@ describe('M2 complete: gating and stale revisions', () => {
     }
   });
 
-  // @spec CAP-11#5.2, CAP-11#9
   test('feature advertised but method missing from capabilities.methods ⇒ unsupported(method)', async () => {
     const srv = await startMockServer({ m2: true, features: ['tree_layout', 'breakdown', 'edit_session', 'export'] });
     try {
@@ -248,7 +232,6 @@ describe('M2 complete: gating and stale revisions', () => {
   });
 
   for (const transport of ['http', 'ws']) {
-    // @spec CAP-11#5.5, CAP-11#5.3, CAP-13#4
     test(`a session read answered after a newer revision is dropped as stale; pinned revisions pass (${transport})`, async () => {
       let gate = null;
       // Answers from the revision current when the read *started*, optionally after a gate.
@@ -288,7 +271,6 @@ describe('M2 complete: gating and stale revisions', () => {
     });
   }
 
-  // @spec CAP-11#5.5, CAP-11#5.3
   test('session_commit notifies snapshot_changed and is authoritative over older committed reads (WebSocket)', async () => {
     let gate = null;
     const srv = await startMockServer({

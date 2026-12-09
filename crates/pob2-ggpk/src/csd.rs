@@ -14,7 +14,6 @@ pub enum LimitBound {
 }
 
 impl LimitBound {
-    // @spec CAP-01#4, CAP-01#5
     pub fn matches(&self, val: i64) -> bool {
         match *self {
             LimitBound::Any => true,
@@ -51,7 +50,6 @@ pub struct CsdDatabase {
 }
 
 /// Decode UTF-16LE (with optional `FF FE` BOM) or UTF-8 bytes into a `String`.
-// @spec CAP-01#4
 pub fn decode_csd_text(bytes: &[u8]) -> String {
     if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
         let mut units = Vec::with_capacity((bytes.len() - 2) / 2);
@@ -66,7 +64,6 @@ pub fn decode_csd_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-// @spec CAP-01#4
 fn parse_limit_token(tok: &str) -> Option<LimitBound> {
     if tok == "#" {
         return Some(LimitBound::Any);
@@ -82,7 +79,6 @@ fn parse_limit_token(tok: &str) -> Option<LimitBound> {
     tok.parse::<i64>().ok().map(LimitBound::Eq)
 }
 
-// @spec CAP-01#4
 fn parse_rule_line(line: &str) -> Option<DescRule> {
     if line.contains("table_only") {
         return None;
@@ -148,7 +144,6 @@ fn parse_rule_line(line: &str) -> Option<DescRule> {
 
 impl CsdDatabase {
     /// Load a `.csd` file (and all transitive `include "..."` directives) from a `BundleIndex`.
-    // @spec CAP-01#4, CAP-01#5
     pub fn load_from_bundle(
         idx: &BundleIndex,
         file_name: &str,
@@ -160,7 +155,6 @@ impl CsdDatabase {
         Ok(db)
     }
 
-    // @spec CAP-01#4, CAP-01#5
     fn load_recursive(
         &mut self,
         idx: &BundleIndex,
@@ -195,7 +189,6 @@ impl CsdDatabase {
     }
 
     /// Parse one `.csd` document into this database; returns any `include` targets found.
-    // @spec CAP-01#4, CAP-01#5
     pub fn parse_text(&mut self, text: &str) -> Vec<String> {
         let mut includes = Vec::new();
         let mut cur_desc: Option<usize> = None;
@@ -271,7 +264,6 @@ impl CsdDatabase {
     }
 
     /// Render a map of `stat_id -> (min, max)` into human-readable English lines (matching PoB2 `statdesc.lua`).
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
     pub fn describe_stats(&self, stats: &BTreeMap<String, (i64, i64)>) -> Vec<String> {
         let mut active_descs: BTreeSet<usize> = BTreeSet::new();
         for (sid, &(mn, mx)) in stats {
@@ -329,7 +321,6 @@ impl CsdDatabase {
 
     /// Render a list of `(stat_id, min, max)` mod tuples (e.g. from `Mods.datc64`) into
     /// canonical English PoE2 mod text lines using this `.csd` database.
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
     pub fn describe_mod_stats(&self, stat_pairs: &[(String, i64, i64)]) -> Vec<String> {
         let mut smap: BTreeMap<String, (i64, i64)> = BTreeMap::new();
         for (sid, mn, mx) in stat_pairs {
@@ -349,7 +340,6 @@ impl CsdDatabase {
 
 /// Render passive/weapon skill point grant lines from `PassiveSkills.datc64` columns
 /// (`PassivePointsGranted` and `WeaponPointsGranted`).
-// @spec CAP-01#4, CAP-01#5.3
 pub fn describe_passive_points(passive_points_granted: i32, weapon_points_granted: i32) -> Vec<String> {
     let mut out = Vec::new();
     if passive_points_granted > 0 {
@@ -363,7 +353,6 @@ pub fn describe_passive_points(passive_points_granted: i32, weapon_points_grante
     out
 }
 
-// @spec CAP-01#4
 fn match_rule<'a>(rules: &'a [DescRule], vals: &[(i64, i64)]) -> Option<&'a DescRule> {
     rules.iter().find(|r| {
         r.limits.len() == vals.len()
@@ -374,13 +363,11 @@ fn match_rule<'a>(rules: &'a [DescRule], vals: &[(i64, i64)]) -> Option<&'a Desc
     })
 }
 
-// @spec CAP-01#5.3
 fn round_dp(v: f64, dp: i32) -> f64 {
     let m = 10f64.powi(dp);
     (v * m).round() / m
 }
 
-// @spec CAP-01#5.3
 fn format_num(v: f64, is_float: bool) -> String {
     if !is_float || (v - v.round()).abs() < 1e-9 {
         format!("{}", v.round() as i64)
@@ -390,7 +377,6 @@ fn format_num(v: f64, is_float: bool) -> String {
     }
 }
 
-// @spec CAP-01#5.3
 fn render_rule(rule: &DescRule, raw_vals: &[(i64, i64)]) -> String {
     let mut vals: Vec<(f64, f64, bool)> = raw_vals
         .iter()
@@ -570,7 +556,6 @@ pub struct CsdPassiveParityReport {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
     #[test]
     fn parses_utf16le_csd_and_renders_handlers() {
         let sample = "\
@@ -615,7 +600,6 @@ description
         );
     }
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
     #[test]
     fn csd_strips_bullets_renders_mod_ranges_and_passive_points() {
         let sample = "\

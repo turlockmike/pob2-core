@@ -14,13 +14,11 @@ import { T, detailKey, ensureTreeDom, fitTo, loadTree, readTreeColors, renderTre
 // ---------------------------------------------------------------------------
 
 /** True when canvas hovers request live deltas (hover_delta advertised, connected, toolbar toggle on). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.7
 function hoverDeltaOn(tab) {
   return S.conn === 'ready' && tab?.tree?.liveDelta !== false && hoverDeltaState(S.caps).state === 'ready';
 }
 
 /** hover_delta for a hovered node, cached per (build, snapshot, mode, node); skipped nodes are cached as such. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.5
 async function requestHoverDelta(tab, id) {
   const tv = tab.tree;
   const key = detailKey(tab, id);
@@ -42,7 +40,6 @@ async function requestHoverDelta(tab, id) {
 }
 
 /** Red Flag badges verbatim (`code: subject value / limit`, message on hover); "no red flags" when the list is empty. */
-// @spec CAP-13#6.2, CAP-13#6.5
 export function redFlagBadges(flags) {
   if (!flags.length) return h('div', { class: 'row flags' }, badge('no red flags', 'ok'));
   return h('div', { class: 'row flags' }, flags.map((f) => h('span', { class: `badge flag ${redFlagClass(f)}`, 'data-flag': f.code, title: f.message || null },
@@ -51,7 +48,6 @@ export function redFlagBadges(flags) {
 }
 
 /** 5-Dimension Scorecard: compact (one line per dimension) for tooltips, full before/after/delta/pct table otherwise. */
-// @spec CAP-13#6.2, CAP-09#5
 function scorecardTable(dims, compact) {
   if (!dims.length) return null;
   const verdictClass = (v) => (v === 'better' ? 'ok' : v === 'worse' ? 'bad' : v === 'mixed' ? 'warn' : 'info');
@@ -72,7 +68,6 @@ function scorecardTable(dims, compact) {
 }
 
 /** A what-if answer (hover or swap preview): action, path cost, engine deltas, Red Flags, Scorecard. */
-// @spec CAP-13#5, CAP-13#6.2
 function whatIfView(v, compact) {
   if (!v) return null;
   const act = v.action === 'remove' ? 'remove with orphans' : v.action === 'add' ? 'allocate path' : 'swap preview';
@@ -85,7 +80,6 @@ function whatIfView(v, compact) {
 }
 
 /** Tooltip / side-panel live-delta block for node `id` (status only for nodes hover_delta is not asked about). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
 function hoverSection(tab, id, compact) {
   const tv = tab.tree;
   const plan = hoverPlan(tv.data.stateIdx.get(id), tv.data.index.get(id));
@@ -96,21 +90,18 @@ function hoverSection(tab, id, compact) {
   return whatIfView(out.view, compact);
 }
 
-// @spec CAP-13#4, CAP-13#5
 function heatVS(tab) {
   if (!tab.heat) tab.heat = { ...defaultHeat(), ctl: null, progress: null, partial: [], result: null, status: '', error: null, selected: null, path: null, open: new Set() };
   return tab.heat;
 }
 
 /** The tab's heatmap / nodepower result when it belongs to the Snapshot shown (CAP-13 §7: older sweeps are discarded). */
-// @spec CAP-13#4, CAP-13#6.3, CAP-13#7
 function freshHeat(tab) {
   const r = tab?.heat?.result;
   return r && isCurrentResult(r, currentSnapshot(tab)) ? r : null;
 }
 
 /** Canvas overlay: node colour steps from the SDK scale and the ids of streamed partial rows; null when off. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3
 function heatOverlay(tab) {
   const hs = tab.heat;
   if (!hs || !hs.overlay) return null;
@@ -121,7 +112,6 @@ function heatOverlay(tab) {
 }
 
 /** Run the Node Power sweep (heatmap, else nodepower) for the tab's current revision; streams partial rows. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
 async function runHeat(tab) {
   const hs = heatVS(tab);
   const method = sweepMethod(S.caps);
@@ -161,7 +151,6 @@ async function runHeat(tab) {
 }
 
 /** Power Report row click: highlight its full path on the canvas and fit the view to it. */
-// @spec CAP-13#5
 function selectPowerRow(tab, row) {
   const hs = heatVS(tab);
   const ids = powerPathIds(row);
@@ -172,14 +161,12 @@ function selectPowerRow(tab, row) {
 }
 
 /** Streaming progress: a native `<progress>` bound to `done` / `total` plus the `done / total` text. */
-// @spec CAP-13#6.2, CAP-13#6.3
 function progressBar(p, running) {
   if (!p) return running ? h('span', { class: 'muted' }, 'running…') : null;
   return h('span', { class: 'progress-wrap' }, h('progress', { class: 'sweep-progress', max: String(p.total ?? 0), value: p.done ?? 0 }), ' ', h('span', { class: 'num' }, p.text));
 }
 
 /** Path-steps sub-table of a Power Report row (step-by-step power along the path, verbatim). */
-// @spec CAP-13#5, CAP-13#6.2
 function stepsTable(steps) {
   if (!steps.length) return h('p', { class: 'muted' }, 'No path_steps in the response.');
   return h('table', { class: 'grid steps' }, h('thead', null, h('tr', null, ['step', 'node', 'value', 'cumulative'].map((c) => h('th', null, c)))),
@@ -188,7 +175,6 @@ function stepsTable(steps) {
 }
 
 /** Power Report table; rows in the given order; clicking a row highlights its path, the toggle expands path_steps. */
-// @spec CAP-13#5, CAP-13#6.2
 function powerTable(tab, rows, live) {
   const hs = tab.heat;
   const extra = rows.some((r) => r.offence || r.defence);
@@ -206,7 +192,6 @@ function powerTable(tab, rows, live) {
     ])));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3, CAP-13#6.7
 export function viewHeatmap() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Node Power heatmap', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -262,7 +247,6 @@ export function viewHeatmap() {
   return out;
 }
 
-// @spec CAP-13#5
 function upVS(tab) {
   if (!tab.up) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : undefined;
@@ -272,7 +256,6 @@ function upVS(tab) {
 }
 
 /** Swap preview of the first pasted candidate through hover_delta (delta only; nothing is applied). */
-// @spec CAP-13#5, CAP-13#6.3
 async function runSwapPreview(tab) {
   const up = upVS(tab);
   const cand = parseCandidates(up.kind, up.text)[0];
@@ -287,7 +270,6 @@ async function runSwapPreview(tab) {
 }
 
 /** Rank every pasted (or server-enumerated) candidate with `upgrade`, streaming progress; Cancel aborts. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-09#9
 async function runUpgradeRank(tab) {
   const up = upVS(tab);
   up.ctl?.abort();
@@ -316,7 +298,6 @@ async function runUpgradeRank(tab) {
 }
 
 /** "Apply to session": the candidate's CAP-09 edits as one session edit (CAP-13 §6.4); previews and rankings go stale. */
-// @spec CAP-13#5, CAP-13#6.4
 async function applySwap(tab, edits, label) {
   if (!edits.length) return;
   await sessionEdit(tab, edits, `apply ${label}`);
@@ -325,7 +306,6 @@ async function applySwap(tab, edits, label) {
 }
 
 /** Upgrade ranking table: rank, label, engine value, deltas, Red Flags, expandable Scorecard, Apply to Session. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
 function upgradeTable(tab, rows, live) {
   const up = tab.up;
   const canApply = S.conn === 'ready' && editSessionState(S.caps).state === 'ready';
@@ -342,7 +322,6 @@ function upgradeTable(tab, rows, live) {
     ])));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
 export function viewUpgrade() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Swap tester & upgrades', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -399,7 +378,6 @@ export function viewUpgrade() {
 }
 
 /** Subscribe to snapshot_changed after connecting (WebSocket + `subscribe` advertised). */
-// @spec CAP-13#6.4, CAP-13#6.7
 async function startSubscription() {
   try { S.subscription?.unsubscribe?.(); } catch { /* ignore */ }
   S.subscription = null;
@@ -413,7 +391,6 @@ async function startSubscription() {
 }
 
 /** snapshot_changed from another client: flag every affected tab; edits are never overwritten or merged. */
-// @spec CAP-13#6.4
 function onSnapshotChanged(n) {
   let hit = false;
   for (const tab of S.tabs) {
@@ -426,7 +403,6 @@ function onSnapshotChanged(n) {
 }
 
 /** Banner action: start a new edit session on the latest committed Snapshot (the old session stays on the server). */
-// @spec CAP-13#6.4, CAP-11#5.3
 async function openLatestSession(tab) {
   tab.elsewhere = null;
   tab.session = null;
@@ -440,7 +416,6 @@ async function openLatestSession(tab) {
 }
 
 /** "Build changed elsewhere" banner (CAP-13 §6.4) for the active tab, or null. */
-// @spec CAP-13#6.4
 export function elsewhereSection(tab) {
   const b = elsewhereBanner(tab);
   if (!b) return null;
@@ -459,14 +434,12 @@ export function elsewhereSection(tab) {
 // M4 · corpus browser, export round-trip check, clipboard swap paste, transport / WASM status (SDK calls only)
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-12#6.1
 function corpusVS() {
   if (!S.corpus) S.corpus = { manifest: null, source: '', errors: null, f: { tag: '', phase: '', text: '', gate: '' } };
   return S.corpus;
 }
 
 /** Read a picked corpus.json and merge it into the browser (tags, gating phase, expected facts). */
-// @spec CAP-13#5, CAP-12#6.1
 async function pickManifest(file) {
   const cv = corpusVS();
   let m;
@@ -486,7 +459,6 @@ async function pickManifest(file) {
 }
 
 /** Corpus browser: server fixtures + optional manifest, archetype / phase / gate filters, gate status, one-click load. */
-// @spec CAP-13#5, CAP-13#6.7, CAP-12#6.1, CAP-12#12
 export function viewCorpus() {
   const cv = corpusVS();
   const ready = S.conn === 'ready';
@@ -539,7 +511,6 @@ export function viewCorpus() {
 }
 
 /** Round-trip check of the export panel's format and source: export → load → compare summaries via the SDK. */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
 async function doRoundTrip(tab) {
   const ex = tab.exp;
   const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
@@ -553,7 +524,6 @@ async function doRoundTrip(tab) {
 }
 
 /** Round-trip result section: verdict, counts, mismatching rows first (raw original / re-imported values). */
-// @spec CAP-13#6.2, CAP-13#10.4
 function roundTripSection(tab) {
   const ex = tab.exp;
   if (!ex.rt) return null;
@@ -574,7 +544,6 @@ function roundTripSection(tab) {
 }
 
 /** Swap tester: apply the pasted clipboard item's slot hint (unless the user chose a slot) and preview instantly. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-02#7
 async function onSwapPaste(tab, text) {
   const up = upVS(tab);
   up.text = text;
@@ -588,7 +557,6 @@ async function onSwapPaste(tab, text) {
 }
 
 /** "Paste from clipboard": read the system clipboard (PoE2 Ctrl+C / Ctrl+Alt+C text) into the swap tester. */
-// @spec CAP-13#5, CAP-02#7
 async function pasteFromClipboard(tab) {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch (e) {
@@ -601,7 +569,6 @@ async function pasteFromClipboard(tab) {
 }
 
 /** Clipboard detection hint row under the swap tester text box. */
-// @spec CAP-13#5, CAP-02#7
 function clipboardHint(up) {
   if (up.kind !== 'item' || !up.text.trim()) return h('p', { class: 'muted' }, 'Copy an item in game with Ctrl+C (or Ctrl+Alt+C for the advanced view) and press Paste from clipboard, or paste with Ctrl+V. The slot is detected from "Item Class:".');
   const cands = splitItemCandidates(up.text);
@@ -616,20 +583,17 @@ function clipboardHint(up) {
 }
 
 /** In-page engine handle for WASM mode (provided by the `pob2 ui --wasm` page), or null. */
-// @spec CAP-13#5, CAP-11#5.4
 export function wasmEngine() {
   const e = globalThis.pob2Engine;
   return e && typeof e.call === 'function' ? e : null;
 }
 
-// @spec CAP-13#6.6
 export function currentTransportStatus() {
   return transportStatus(S.caps, S.client?.transport ?? S.transport,
     { hasWasm: typeof WebAssembly === 'object', engine: wasmEngine(), isolated: globalThis.crossOriginIsolated === true });
 }
 
 /** Switch transport in place (the launch token stays in memory; tabs reopen from the new engine's builds). */
-// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
 async function switchTransport(t) {
   if (t === (S.client?.transport ?? S.transport)) return;
   const st = currentTransportStatus();
@@ -648,7 +612,6 @@ async function switchTransport(t) {
 }
 
 /** Connection bar: transport selector, WASM readiness chip, pack hash and tree versions from capabilities. */
-// @spec CAP-13#4, CAP-13#6.6
 export function transportBar() {
   const st = currentTransportStatus();
   const cur = S.client?.transport ?? S.transport ?? 'http';

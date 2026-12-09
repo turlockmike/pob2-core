@@ -44,7 +44,6 @@ impl Status {
     pub const ALL: [Status; 5] = [Status::Live, Status::Redesigned, Status::Coming1_0, Status::PoE1Only, Status::Unconfirmed];
 
     /// Canonical serialized name.
-    // @spec CAP-11#5
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Live => "Live",
@@ -57,7 +56,6 @@ impl Status {
 }
 
 impl fmt::Display for Status {
-    // @spec CAP-11#5
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -67,7 +65,6 @@ impl FromStr for Status {
     type Err = String;
 
     /// Case-insensitive; also accepts `coming`, `1.0`, `poe1`, `redesign`.
-    // @spec CAP-11#5
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match normalize(s).replace(' ', "").as_str() {
             "live" => Ok(Status::Live),
@@ -199,7 +196,6 @@ pub struct TrapWarning {
 pub struct Error(pub String);
 
 impl fmt::Display for Error {
-    // @spec CAP-01#4
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -209,7 +205,6 @@ impl std::error::Error for Error {}
 
 /// Lowercase, map every non-alphanumeric char to a space, collapse runs of spaces.
 /// `"Aldur's  6-Link"` -> `"aldur s 6 link"`.
-// @spec CAP-11#5
 pub fn normalize(s: &str) -> String {
     let mapped: String = s.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect();
     mapped.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -239,7 +234,6 @@ const NEGATIONS: [&str; 17] =
     ["not", "never", "no", "nor", "cannot", "doesn", "don", "isn", "aren", "won", "didn", "wasn", "shouldn", "unlike", "instead", "myth", "false"];
 
 /// Split `|`-separated phrases into normalized words; `Err` on an empty phrase.
-// @spec CAP-11#5
 fn phrases(group: &str) -> Result<Vec<Phrase>, String> {
     group
         .split('|')
@@ -255,7 +249,6 @@ fn phrases(group: &str) -> Result<Vec<Phrase>, String> {
 }
 
 /// Phrase word `p` matches text word `w`: equal for 1-3 chars, else a prefix.
-// @spec CAP-11#5
 fn word_matches(w: &str, p: &str) -> bool {
     if p.chars().count() <= 3 {
         w == p
@@ -265,13 +258,11 @@ fn word_matches(w: &str, p: &str) -> bool {
 }
 
 /// `phrase` occurs as consecutive words of `words`.
-// @spec CAP-11#5
 fn phrase_in(words: &[&str], phrase: &[String]) -> bool {
     !phrase.is_empty() && words.windows(phrase.len()).any(|win| win.iter().zip(phrase).all(|(w, p)| word_matches(w, p)))
 }
 
 /// Normalized entry name `name` occurs as consecutive, exactly equal words of `words`.
-// @spec CAP-11#5
 fn name_in(words: &[&str], name: &str) -> bool {
     let n: Vec<&str> = name.split(' ').collect();
     words.windows(n.len()).any(|win| win == n.as_slice())
@@ -279,13 +270,11 @@ fn name_in(words: &[&str], name: &str) -> bool {
 
 /// A name specific enough to flag inside free text: two or more words, or one word of 8+ chars
 /// (`dodge`, `bench`, `oak` are ordinary PoE2 words; `spell dodge`, `masteries` are not).
-// @spec CAP-11#5
 fn distinctive(name: &str) -> bool {
     name.contains(' ') || name.chars().count() >= 8
 }
 
 /// The text denies something (see [`NEGATIONS`]).
-// @spec CAP-11#5
 fn negated(words: &[&str]) -> bool {
     words.iter().any(|w| NEGATIONS.contains(w))
         || words.windows(2).any(|p| p[1] == "t" && matches!(p[0], "can" | "couldn" | "wouldn" | "haven" | "hasn"))
@@ -301,7 +290,6 @@ pub struct Encyclopedia {
 
 impl Encyclopedia {
     /// The embedded 0.5.5 catalog, parsed once per process.
-    // @spec CAP-11#5, CAP-01#4
     pub fn builtin() -> &'static Encyclopedia {
         static BUILTIN: OnceLock<Encyclopedia> = OnceLock::new();
         BUILTIN.get_or_init(|| Encyclopedia::from_json(BUILTIN_JSON).expect("embedded encyclopedia catalog is valid"))
@@ -309,14 +297,12 @@ impl Encyclopedia {
 
     /// Parse and validate a catalog: unique ids, no name (id/title/alias) shared between entries,
     /// non-empty required strings, entries sorted by nothing in particular (order is not semantic).
-    // @spec CAP-01#4
     pub fn from_json(json: &str) -> Result<Encyclopedia, Error> {
         let catalog: Catalog = serde_json::from_str(json).map_err(|e| Error(format!("catalog JSON: {e}")))?;
         Encyclopedia::from_catalog(catalog)
     }
 
     /// Validate and index an already-parsed catalog.
-    // @spec CAP-01#4
     pub fn from_catalog(catalog: Catalog) -> Result<Encyclopedia, Error> {
         let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
         let mut indexed = Vec::with_capacity(catalog.entries.len());
@@ -373,38 +359,32 @@ impl Encyclopedia {
     }
 
     /// Catalog patch (e.g. `0.5.5`).
-    // @spec CAP-11#5
     pub fn patch(&self) -> &str {
         &self.catalog.patch
     }
 
     /// Catalog verification date.
-    // @spec CAP-11#5
     pub fn verified(&self) -> &str {
         &self.catalog.verified
     }
 
     /// The whole catalog (for `--json` export).
-    // @spec CAP-11#5
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
     }
 
     /// All entries in catalog order.
-    // @spec CAP-11#5
     pub fn entries(&self) -> &[EncyclopediaEntry] {
         &self.catalog.entries
     }
 
     /// Exact lookup by id, title or alias; case-, space- and punctuation-insensitive.
-    // @spec CAP-11#5
     pub fn lookup(&self, id_or_alias: &str) -> Option<&EncyclopediaEntry> {
         self.by_name.get(&normalize(id_or_alias)).map(|&i| &self.catalog.entries[i])
     }
 
     /// Ranked search: exact name -> name prefix -> name keywords -> body text, ties by `id` asc.
     /// `category` matches case-insensitively; `limit == 0` means no limit.
-    // @spec CAP-11#5
     pub fn search(&self, query: &str, category: Option<&str>, status: Option<Status>, limit: usize) -> Vec<SearchHit<'_>> {
         let q = normalize(query);
         let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
@@ -442,7 +422,6 @@ impl Encyclopedia {
 
     /// Resolve a free-text term to one entry: exact lookup, else the best name-based search hit
     /// (exact/prefix/keyword; body-text matches are too loose to attribute a term).
-    // @spec CAP-11#5
     pub fn resolve(&self, term: &str) -> Option<&EncyclopediaEntry> {
         self.lookup(term).or_else(|| {
             let hit = self.search(term, None, None, 1).into_iter().next()?;
@@ -452,7 +431,6 @@ impl Encyclopedia {
 
     /// Anti-hallucination check of a term: the first of [`Encyclopedia::check_poe1_traps`];
     /// `None` for live/unknown terms and correct statements.
-    // @spec CAP-11#5
     pub fn check_poe1_trap(&self, term: &str) -> Option<TrapWarning> {
         self.check_poe1_traps(term).into_iter().next()
     }
@@ -462,7 +440,6 @@ impl Encyclopedia {
     /// - `claim`: the text states a known false claim ([`TrapClaim`]) and does not deny it;
     /// - `name`: the whole text names a PoE1-only or redesigned mechanic;
     /// - `poe1_term`: the text mentions a PoE1-only mechanic by name (not in a denial).
-    // @spec CAP-11#5
     pub fn check_poe1_traps(&self, text: &str) -> Vec<TrapWarning> {
         let norm = normalize(text);
         let words: Vec<&str> = norm.split(' ').filter(|w| !w.is_empty()).collect();
@@ -495,7 +472,6 @@ impl Encyclopedia {
     }
 
     /// The warning for entry `e` matched by `m` (claim index `k`).
-    // @spec CAP-11#5
     fn warning(&self, term: &str, e: &EncyclopediaEntry, m: TrapMatch, k: Option<usize>) -> TrapWarning {
         let claim = k.map(|k| &e.traps[k]);
         let summary = match &e.poe2_formula {
@@ -544,7 +520,6 @@ impl Encyclopedia {
     }
 
     /// Every PoE1-only and redesigned entry, sorted by `id`.
-    // @spec CAP-11#5
     pub fn traps(&self) -> Vec<&EncyclopediaEntry> {
         let mut v: Vec<&EncyclopediaEntry> =
             self.catalog.entries.iter().filter(|e| matches!(e.status, Status::PoE1Only | Status::Redesigned)).collect();
@@ -554,7 +529,6 @@ impl Encyclopedia {
 }
 
 /// JSON Schema of the catalog file.
-// @spec CAP-11#5
 pub fn catalog_schema() -> serde_json::Value {
     serde_json::to_value(schemars::schema_for!(Catalog)).expect("schema serializes")
 }
@@ -564,7 +538,6 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    // @spec CAP-01#4
     #[test]
     fn builtin_catalog_is_patch_stamped_and_large_enough() {
         let enc = Encyclopedia::builtin();
@@ -577,7 +550,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-01#4
     #[test]
     fn every_status_bucket_is_populated() {
         let enc = Encyclopedia::builtin();
@@ -591,7 +563,6 @@ mod tests {
 
     /// Structural guard: every `engine_stats` key must be a real `pob2-calc` stat key (it appears
     /// as a string literal in the calc sources), so the catalog cannot drift from the engine.
-    // @spec CAP-01#4
     #[test]
     fn engine_stats_exist_in_pob2_calc() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pob2-calc/src");
@@ -617,7 +588,6 @@ mod tests {
         assert!(missing.is_empty(), "engine_stats not found in pob2-calc: {missing:?}");
     }
 
-    // @spec CAP-01#4
     #[test]
     fn validation_rejects_duplicate_names_and_bad_ids() {
         let base: Catalog = serde_json::from_str(BUILTIN_JSON).unwrap();
@@ -639,7 +609,6 @@ mod tests {
         assert!(Encyclopedia::from_json("{}").unwrap_err().to_string().contains("catalog JSON"));
     }
 
-    // @spec CAP-11#5
     #[test]
     fn lookup_is_case_and_punctuation_insensitive() {
         let enc = Encyclopedia::builtin();
@@ -652,7 +621,6 @@ mod tests {
         assert_eq!(normalize("Aldur's  6-Link"), "aldur s 6 link");
     }
 
-    // @spec CAP-11#5
     #[test]
     fn search_ranks_exact_then_prefix_then_keyword_then_text() {
         let enc = Encyclopedia::builtin();
@@ -684,7 +652,6 @@ mod tests {
         assert_eq!((t3[0].id, t3[0].match_kind), ("evasion", MatchKind::Text));
     }
 
-    // @spec CAP-11#5
     #[test]
     fn search_filters_and_limit() {
         let enc = Encyclopedia::builtin();
@@ -698,7 +665,6 @@ mod tests {
         assert!(enc.search("block", Some("Damage"), None, 0).is_empty());
     }
 
-    // @spec CAP-11#5
     #[test]
     fn search_is_deterministic() {
         let enc = Encyclopedia::builtin();
@@ -708,7 +674,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-11#5
     #[test]
     fn poe1_trap_check_flags_poe1_only_and_redesigned() {
         let enc = Encyclopedia::builtin();
@@ -731,7 +696,6 @@ mod tests {
         assert!(traps.windows(2).all(|w| w[0].id < w[1].id));
     }
 
-    // @spec CAP-11#5
     #[test]
     fn status_parse_and_display_round_trip() {
         for s in Status::ALL {
@@ -744,7 +708,6 @@ mod tests {
         assert!("nope".parse::<Status>().is_err());
     }
 
-    // @spec CAP-11#5
     #[test]
     fn json_round_trip_and_schema() {
         let enc = Encyclopedia::builtin();
@@ -756,7 +719,6 @@ mod tests {
         assert!(s.contains("engine_stats") && s.contains("PoE1Only") && s.contains("Coming1_0"));
     }
 
-    // @spec CAP-11#5
     #[test]
     fn queries_run_under_one_millisecond() {
         let enc = Encyclopedia::builtin();
@@ -799,7 +761,6 @@ mod tests {
         ("Stack Volatility in my build", "volatility-removed", "removed in PoE2 1.0.0", None),
     ];
 
-    // @spec CAP-11#5, CAP-12#8
     #[test]
     fn agent_eval_common_poe1_traps_are_caught_and_corrected() {
         let enc = Encyclopedia::builtin();
@@ -821,7 +782,6 @@ mod tests {
 
     /// Refusal accuracy: correct PoE2 statements (including denials of the traps) and ordinary
     /// PoE2 vocabulary raise no warning.
-    // @spec CAP-11#5, CAP-12#8
     #[test]
     fn agent_eval_correct_statements_raise_no_warning() {
         let enc = Encyclopedia::builtin();
@@ -850,7 +810,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-11#5
     #[test]
     fn poe1_terms_inside_free_text_are_flagged() {
         let enc = Encyclopedia::builtin();
@@ -865,7 +824,6 @@ mod tests {
         assert_eq!(enc.check_poe1_traps("Chaos bypasses ES"), Encyclopedia::from_json(BUILTIN_JSON).unwrap().check_poe1_traps("Chaos bypasses ES"));
     }
 
-    // @spec CAP-01#4
     #[test]
     fn audit_sync_entries_are_present() {
         let enc = Encyclopedia::builtin();
@@ -882,7 +840,6 @@ mod tests {
         assert!(enc.lookup("runic ward").unwrap().summary.contains("never interrupt"));
     }
 
-    // @spec CAP-01#4
     #[test]
     fn validation_rejects_bad_trap_claims() {
         let base: Catalog = serde_json::from_str(BUILTIN_JSON).unwrap();

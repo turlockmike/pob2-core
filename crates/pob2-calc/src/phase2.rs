@@ -76,7 +76,6 @@ pub struct Phase2Evaluation {
 impl Phase2Evaluation {
     /// `env.player.output[key]`: the offence value, else the player (perform) value — PoB
     /// writes both stages into one output table.
-    // @spec CAP-08#5
     pub fn output(&self, key: &str) -> Option<f64> {
         self.offence.output.get(key).or_else(|| self.player.get(key))
     }
@@ -86,7 +85,6 @@ impl Phase2Evaluation {
     /// `skill.unsupported_hook`s of the main skill itself. Hooks of other socket groups' skills
     /// stay in [`Self::diagnostics`] under their own `group N <effect>` subject but are not
     /// attributed to the main skill.
-    // @spec CAP-06#8, CAP-08#8
     pub fn unsupported_hooks(&self) -> Vec<Diagnostic> {
         self.diagnostics.iter().filter(|d| is_hook_of(d, self.main_skill.as_ref())).cloned().collect()
     }
@@ -94,7 +92,6 @@ impl Phase2Evaluation {
 
 /// `true` when `d` is an unsupported-hook diagnostic attributable to `main` (see
 /// [`Phase2Evaluation::unsupported_hooks`]).
-// @spec CAP-06#8, CAP-08#8
 pub fn is_hook_of(d: &Diagnostic, main: Option<&MainSkillSummary>) -> bool {
     match d.code.as_str() {
         "calc.unsupported_hook" => true,
@@ -109,7 +106,6 @@ pub fn is_hook_of(d: &Diagnostic, main: Option<&MainSkillSummary>) -> bool {
 }
 
 /// `actor.mainSkill.skillFlags` / `skillTypes` facts PoB reads in `calcs.perform` (§6.1).
-// @spec CAP-08#6.1, CAP-06#4.3
 pub fn main_skill_facts(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> MainSkillFacts {
     let t = |n: &str| s.has_type(cat, n);
     let f = |n: &str| s.flag(n);
@@ -133,7 +129,6 @@ pub fn main_skill_facts(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> MainSkillFac
 }
 
 /// `hasActiveSkillExposureSource` over the skill list, per element (Fire, Cold, Lightning).
-// @spec CAP-08#6.1, CAP-06#4.3
 pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
     let mut out = [false; 3];
     for (i, e) in ["Fire", "Cold", "Lightning"].iter().enumerate() {
@@ -152,7 +147,6 @@ pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
 /// The skill loop's distinct granted-effect counts over the skill list (`activeSkillList`,
 /// incl. other-set skills of a paired env): `Minion` + `Persistent` skills, `CrossbowAmmoSkill`
 /// and `Grenade` skills, each counted once per granted effect id.
-// @spec CAP-08#6.1, CAP-06#4.3
 pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCounts {
     skill_type_counts_for(cat, set, crate::constants::RulesVersion::V0_5)
 }
@@ -181,11 +175,9 @@ pub fn skill_type_counts_for(cat: &SkillCatalog, set: &SkillSet<'_>, rules: crat
 /// ailment data plus the skills' `<Ailment>Max`, `Current<Ailment>` from configured / player
 /// sources floored to the ailment precision, and the enemy mods of the current Chill / Shock
 /// (`ActionSpeed` / `DamageTaken` while Chilled / Shocked) and their effect multipliers.
-// @spec CAP-08#6.4, CAP-08#6.1
 pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut ModDB<'static>, output: &mut Output, set: &SkillSet<'_>) {
     // `modDB` queries see the enemy actor (`ActorCondition enemy …` tags, e.g. the base
     // `ShockBase` / `ChillBase` that apply while the enemy is Shocked / Chilled).
-    // @spec CAP-08#6.4
     fn pq<'q>(player: &'q ModDB<'q>, enemy: &'q ModDB<'q>) -> QueryConfig<'q> {
         QueryConfig { actors: ActorCtx { enemy: Some(enemy), player: Some(player), ..Default::default() }, ..QueryConfig::new() }
     }
@@ -285,7 +277,6 @@ pub fn non_damaging_ailments(game: &GameData, player: &ModDB<'_>, enemy: &mut Mo
 }
 
 /// Skill options of an evaluation.
-// @spec CAP-06#5
 pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &ConfigContext) -> SkillOptions {
     let enemy_distance = config.input.get("enemyDistance").or_else(|| config.placeholder.get("enemyDistance")).and_then(crate::config::as_num);
     SkillOptions { weapon_set: Some(weapon_set), main_socket_group: opts.main_socket_group, main_active_skill: opts.main_active_skill, enemy_distance, ..Default::default() }
@@ -293,7 +284,6 @@ pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &Confi
 
 /// Effective tree and CAP-04 tree input of one weapon set. With `edit`, the built tree is
 /// replaced by its what-if copy ([`TreeEdit::apply`]).
-// @spec CAP-04#4.1, CAP-06#6.1, CAP-09#6.2
 #[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput) {
     set_tree_for(pack, parser, tree, doc, config, weapon_set, edit, None)
@@ -313,7 +303,6 @@ pub(crate) fn set_tree_for(pack: &Pack, parser: &ModParser, tree: &TreeData, doc
 
 /// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
 /// With `edit`, the built tree is replaced by its what-if copy ([`TreeEdit::apply`]).
-// @spec CAP-04#4.1, CAP-05#6.1, CAP-06#6.1
 #[allow(dead_code, clippy::too_many_arguments)]
 pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput, EquipmentState) {
     set_inputs_for(pack, game, parser, tree, doc, config, weapon_set, edit, None)
@@ -330,7 +319,6 @@ pub(crate) fn set_inputs_for(pack: &Pack, game: &GameData, parser: &ModParser, t
 
 /// The weapon set an evaluation runs in: the forced one, else the main socket group's
 /// (`env.weaponSet = override.weaponSet or GetSocketGroupWeaponSet(mainSocketGroup)`).
-// @spec CAP-08#6.3, CAP-06#6.1
 pub(crate) fn eval_weapon_set(doc: &BuildDoc, opts: &Phase2Options) -> u8 {
     opts.build.weapon_set.unwrap_or_else(|| main_group_weapon_set(doc, opts.main_socket_group)).clamp(1, 2)
 }
@@ -344,7 +332,6 @@ pub(crate) fn eval_weapon_set(doc: &BuildDoc, opts: &Phase2Options) -> u8 {
 /// weapon set and that group as main skill) and swaps every other-set group's skills into this
 /// env's skill list: their buffs, debuffs and curses are computed over the other set's player
 /// and applied here, while their reservation counts only with `reservesInAllWeaponSets`.
-// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#10.2, CAP-06#5, CAP-06#6.1, CAP-06#6.6, CAP-10#6.4
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_build_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options) -> Phase2Evaluation {
     run_phase2(pack, game, parser, tree, cat, doc, opts, None, None)
@@ -362,7 +349,6 @@ pub(crate) trait Phase2Probe {
 }
 
 /// [`evaluate_build_phase2`] with an optional [`Phase2Probe`].
-// @spec CAP-08#5, CAP-08#6.7, CAP-08#10.8
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, probe: Option<&mut dyn Phase2Probe>, edit: Option<&TreeEdit>) -> Phase2Evaluation {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
@@ -397,7 +383,6 @@ pub(crate) struct Pass1Output {
 /// Pass 1: skill facts, buffs / debuffs / curses and exposure sources for perform, over the
 /// weapon set's tree input and equipment; `other` yields the other set's inputs, called only
 /// when the env has a paired other-set env.
-// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> Pass1Output {
     pass1_core(pack, game, cat, doc, opts, config, weapon_set, tinput, equipment, other, false, false, None, None, None, false).0
@@ -431,7 +416,6 @@ struct PlayerWrites {
 
 impl PlayerWrites {
     /// Merge another [`PlayerWrites`] into `self`.
-    // @spec CAP-09#6.2
     fn extend(&mut self, other: PlayerWrites) {
         self.mods.extend(other.mods);
         self.stats.extend(other.stats);
@@ -439,7 +423,6 @@ impl PlayerWrites {
     }
 
     /// `true` when `consumer` could have observed anything written by this block.
-    // @spec CAP-09#6.2
     fn observed_by(&self, consumer: &ReadTrace) -> bool {
         consumer.queried_all
             || self.mods.iter().any(|m| consumer.stats.contains_key(m.as_str()))
@@ -451,7 +434,6 @@ impl PlayerWrites {
 /// Run `f(env)` inside its own [`ReadTrace::scope`] while recording every mod bucket, actor stat,
 /// and actor condition written to `env.player` (diffing outside the scope so `.names()` never sets
 /// `queried_all`).
-// @spec CAP-09#6.2
 fn trace_env_block<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) -> (R, ReadTrace, PlayerWrites) {
     let (mod_counts, stats_before, conds_before) = ReadTrace::isolated(|| {
         let mod_counts: pob2_mods::db::FxHashMap<String, usize> = env.player.names().map(|n| (n.to_string(), env.player.mods(n).len())).collect();
@@ -506,7 +488,6 @@ pub(crate) struct CachedPass1StageA {
 
 /// Re-run ONLY Stage B (`collect_effects`) of Pass 1 using a cached [`CachedPass1StageA`],
 /// skipping full skill resolution, minion setups, and minion skill buff construction.
-// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_effects_only(
     game: &GameData,
@@ -593,7 +574,6 @@ pub(crate) fn run_pass1_effects_only(
 
 /// Traced [`run_pass1`] for [`crate::snapshot::BaseSnapshot::build`]: traces pre-defence blocks,
 /// defence tail, and Pass-1 consumers separately so dead reads never pollute `Pass1Snapshot::read`.
-// @spec CAP-09#6.2, CAP-08#5, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_traced<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> (Pass1Output, ReadTrace, Option<Pass1AttrGuard>, bool, Option<CachedPass1StageA>) {
     let (out, _, trace, guard, def_needed, stage_a) = pass1_core(pack, game, cat, doc, opts, config, weapon_set, tinput, equipment, other, false, true, None, None, None, true);
@@ -603,7 +583,6 @@ pub(crate) fn run_pass1_traced<'o>(pack: &Pack, game: &GameData, cat: &SkillCata
 /// Traced [`run_pass1`] restricted to reservation pools `[life, mana, spirit]` (for
 /// `offence_defence` sweeps where Spirit/Mana pools are provably unread), returning both the
 /// restricted [`ReadTrace`] and the group-filtered [`Pass1AttrGuard`].
-// @spec CAP-09#6.2, CAP-08#5, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_traced_pools<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState), res_pools: [bool; 3]) -> (ReadTrace, Option<Pass1AttrGuard>, bool, Option<CachedPass1StageA>) {
     let (_, _, trace, guard, def_needed, stage_a) = pass1_core(pack, game, cat, doc, opts, config, weapon_set, tinput, equipment, other, false, true, Some(res_pools), None, None, true);
@@ -612,7 +591,6 @@ pub(crate) fn run_pass1_traced_pools<'o>(pack: &Pack, game: &GameData, cat: &Ski
 
 /// [`run_pass1_traced_pools`] also returning [`Pass1Output`] (for `p1_overlay_cache`), with
 /// optional `forced_attrs` supplied solely to `granted_skill_level` and optional [`InitEnvCache`].
-// @spec CAP-09#6.2, CAP-08#5, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_traced_pools_out<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState), res_pools: [bool; 3], forced_attrs: Option<[f64; 3]>, init_cache: Option<(&InitEnvCache, bool, Option<&crate::snapshot::NodePatch>)>) -> (Pass1Output, ReadTrace, Option<Pass1AttrGuard>) {
     let (out, _, trace, guard, _, _) = pass1_core(pack, game, cat, doc, opts, config, weapon_set, tinput, equipment, other, false, true, Some(res_pools), forced_attrs, init_cache, false);
@@ -620,7 +598,6 @@ pub(crate) fn run_pass1_traced_pools_out<'o>(pack: &Pack, game: &GameData, cat: 
 }
 
 /// Run Pass 1 using [`init_env_cached`] when `init_cache` is provided (bit-identical to [`run_pass1`]).
-// @spec CAP-08#5, CAP-08#6.1, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_cached<'o>(
     pack: &Pack,
@@ -696,7 +673,6 @@ pub(crate) fn run_pass1_cached<'o>(
 /// Run Pass 1 on base inputs with `forced_attrs` (`[Str, Dex, Int]`) supplied solely to
 /// `granted_skill_level` (for deterministic, overlay-independent [`crate::snapshot::BaseSnapshot`]
 /// `AttrLevelCache` entries).
-// @spec CAP-09#6.2, CAP-06#6.2, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_forced_attrs<'o>(
     pack: &Pack,
@@ -767,7 +743,6 @@ impl SharedPass1 {
     /// `main_socket_group` / `main_active_skill`), or `None` when that choice changes the skill
     /// list (a disabled canonical main group, a group without active skills); the caller then
     /// runs [`run_pass1`].
-    // @spec CAP-08#6.6, CAP-08#6.1, CAP-06#6.1
     pub(crate) fn for_skill(&self, group: u32, active_skill: u32) -> Option<Pass1Output> {
         let group = group as usize;
         if group == 0 || (group != self.main_group && !self.main_enabled) {
@@ -786,13 +761,11 @@ impl SharedPass1 {
     }
 
     /// The canonical pass-1 output (the BuildDoc main group's).
-    // @spec CAP-08#6.6
     pub(crate) fn base(&self) -> &Pass1Output {
         &self.base
     }
 
     /// Clone `self` replacing only `base.effects` (used by `CachedPass1StageA` effects-only fast path).
-    // @spec CAP-08#6.6, CAP-09#6.2
     pub(crate) fn with_effects(&self, effects: SkillEffects) -> Self {
         let mut out = self.clone();
         out.base.effects = effects;
@@ -802,7 +775,6 @@ impl SharedPass1 {
 
 /// [`SharedPass1`] of weapon set `weapon_set`: pass 1 resolved with the BuildDoc's main group
 /// (`build` with the weapon set forced, no main-group override).
-// @spec CAP-08#6.6, CAP-08#6.1, CAP-06#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_shared<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState)) -> SharedPass1 {
     let opts = Phase2Options { build: BuildOptions { weapon_set: Some(weapon_set), ..build.clone() }, main_socket_group: None, main_active_skill: None };
@@ -813,7 +785,6 @@ pub(crate) fn run_pass1_shared<'o>(pack: &Pack, game: &GameData, cat: &SkillCata
 
 /// Traced [`run_pass1_shared`] also returning `def_tail_needed` and [`CachedPass1StageA`] for
 /// fast Full DPS sweeps.
-// @spec CAP-09#6.2, CAP-08#6.6, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_shared_traced_full<'o>(
     pack: &Pack,
@@ -835,7 +806,6 @@ pub(crate) fn run_pass1_shared_traced_full<'o>(
 
 /// Traced [`run_pass1_shared`] with optional `forced_attrs` and `InitEnvCache` for Full DPS
 /// Pass-1 overlay / attribute-level cache entries.
-// @spec CAP-09#6.2, CAP-08#6.6, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_shared_traced_overlay<'o>(
     pack: &Pack,
@@ -859,7 +829,6 @@ pub(crate) fn run_pass1_shared_traced_overlay<'o>(
 
 /// Fast cached [`run_pass1_shared`] using [`init_env_cached`] and optional `skip_def_tail`
 /// (isolating dead defence-tail / attribute reads when `ReadTrace::is_recording()`).
-// @spec CAP-09#6.2, CAP-08#6.6, CAP-08#6.1
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass1_shared_cached<'o>(
     pack: &Pack,
@@ -946,7 +915,6 @@ struct SharedExtra {
 /// `true` when the skill plan enables 1-based `group`: the BuildDoc group's `enabled` (an innate
 /// group disabled by `skill.innate_unbound` is not), item-granted groups appended past the
 /// BuildDoc's are.
-// @spec CAP-06#6.1, CAP-06#8
 fn plan_group_enabled(doc: &BuildDoc, set: &SkillSet<'_>, group: usize) -> bool {
     let Some(g) = group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return group > 0 };
     let loc = format!("groups[{group}]");
@@ -957,7 +925,6 @@ fn plan_group_enabled(doc: &BuildDoc, set: &SkillSet<'_>, group: usize) -> bool 
 /// `traced`, returns a minimal sound [`ReadTrace`] (dropping reads of dead pre-defence / defence
 /// blocks that downstream consumers never observe) plus an optional [`Pass1AttrGuard`] for
 /// item-granted skill levels.
-// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 fn pass1_core<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: &ConfigContext, weapon_set: u8, tinput: &TreeInput, equipment: &EquipmentState, other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState), shared: bool, traced: bool, res_pools: Option<[bool; 3]>, forced_attrs: Option<[f64; 3]>, init_cache: Option<(&InitEnvCache, bool, Option<&crate::snapshot::NodePatch>)>, capture_stage_a: bool) -> (Pass1Output, Option<SharedExtra>, Option<ReadTrace>, Option<Pass1AttrGuard>, bool, Option<CachedPass1StageA>) {
     let cx = SkillContext { catalog: cat, game };
@@ -1099,7 +1066,6 @@ fn pass1_core<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildD
 /// [`pass1_consumers`] tracing Stage A (skill resolution, minion setups, exposure facts,
 /// reservations) and Stage B (`collect_effects`) separately, returning cached Stage-A skill/buff
 /// data when `!has_paired_env`.
-// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn pass1_consumers_split<'o>(
     pack: &Pack,
@@ -1270,7 +1236,6 @@ fn pass1_consumers_split<'o>(
 
 /// Pass-1 consumers over an evaluated `env0`: skill resolution, paired env, buffs, minion setups,
 /// effects, exposure facts, reservations, and gem requirements.
-// @spec CAP-08#5, CAP-08#6.1, CAP-06#6.1, CAP-07#6.5
 #[allow(clippy::too_many_arguments)]
 fn pass1_consumers<'o>(
     pack: &Pack,
@@ -1396,7 +1361,6 @@ fn pass1_consumers<'o>(
 
 /// Final-list position of every skill of `own` after [`SkillSet::with_paired_env`] with `other`
 /// (`None` = replaced by the paired env's skills of its group).
-// @spec CAP-06#6.1
 fn paired_positions(own: &SkillSet<'_>, other: &SkillSet<'_>) -> Vec<(usize, Option<usize>)> {
     let other_set = other.weapon_set;
     let mut replacements: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
@@ -1439,7 +1403,6 @@ pub(crate) enum Pass2Skills {
 
 /// Pass 2: final env, skills over its player ModDB, offence of the main skill (and its minion's)
 /// from a pass-1 result. `tree_diagnostics` are the effective tree's.
-// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-08#6.7, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass2_with_pass1(game: &GameData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, config: Cow<'_, ConfigContext>, weapon_set: u8, tree_diagnostics: &[Diagnostic], tinput: &TreeInput, equipment: &EquipmentState, pass1: Cow<'_, Pass1Output>, mut probe: Option<&mut dyn Phase2Probe>, skills: Pass2Skills) -> Phase2Evaluation {
     let cx = SkillContext { catalog: cat, game };
@@ -1538,13 +1501,11 @@ pub(crate) struct SweepOutputs {
 
 impl SweepOutputs {
     /// `env.player.output[key]`: offence output, else player output.
-    // @spec CAP-08#5, CAP-09#7.3
     pub(crate) fn output(&self, key: &str) -> Option<f64> {
         self.offence.get(key).or_else(|| self.player.get(key))
     }
 
     /// Minion `output[key]`.
-    // @spec CAP-07#4.4, CAP-09#7.3
     pub(crate) fn minion_output(&self, key: &str) -> Option<f64> {
         self.minion.as_ref().and_then(|m| m.get(key))
     }
@@ -1563,7 +1524,6 @@ pub(crate) struct CachedAilments {
 
 impl CachedAilments {
     /// Capture the delta written to `enemy` and `output` by running `f`.
-    // @spec CAP-08#6.4, CAP-09#6.2
     fn capture(enemy: &mut ModDB<'static>, output: &mut Output, f: impl FnOnce(&mut ModDB<'static>, &mut Output)) -> Self {
         let (mod_counts, conds_before, mults_before, stats_before, out_before) = ReadTrace::isolated(|| {
             let mod_counts: BTreeMap<String, usize> = enemy.names().map(|n| (n.to_string(), enemy.mods(n).len())).collect();
@@ -1613,7 +1573,6 @@ impl CachedAilments {
     }
 
     /// `true` when `non_damaging_ailments` wrote nothing to `enemy` or `output`.
-    // @spec CAP-08#6.4, CAP-09#6.2
     pub(crate) fn is_empty(&self) -> bool {
         self.enemy_mods.is_empty()
             && self.enemy_conds.is_empty()
@@ -1623,7 +1582,6 @@ impl CachedAilments {
     }
 
     /// Replay the captured [`non_damaging_ailments`] writes onto `enemy` and `output`.
-    // @spec CAP-08#6.4, CAP-09#6.2
     pub(crate) fn apply(&self, enemy: &mut ModDB<'static>, output: &mut Output) {
         if !self.enemy_mods.is_empty() {
             enemy.add_list(self.enemy_mods.iter().cloned());
@@ -1674,7 +1632,6 @@ struct EnvSnap {
 impl EnvDelta {
     /// Snapshot `env` before running a sub-stage (tracing temporarily disabled so `names()` never
     /// sets `ReadTrace::queried_all`).
-    // @spec CAP-08#6.1, CAP-09#6.2
     fn snap(env: &mut Env<'_>) -> EnvSnap {
         let pt = env.player.is_traced();
         let et = env.enemy.is_traced();
@@ -1697,7 +1654,6 @@ impl EnvDelta {
     }
 
     /// Compute the exact delta written to `env` since `before`.
-    // @spec CAP-08#6.1, CAP-09#6.2
     fn finish(env: &mut Env<'_>, before: &EnvSnap) -> Self {
         let pt = env.player.is_traced();
         let et = env.enemy.is_traced();
@@ -1733,7 +1689,6 @@ impl EnvDelta {
     /// Compute the exact delta written to `env` since `before`, excluding any player-bucket index
     /// ranges `(lo, hi)` in `excl_player_ranges` (used to exclude separable `wither`/`exposure`
     /// mods from `full_perform_no_wither_exp_player_delta`).
-    // @spec CAP-08#6.1, CAP-09#6.2
     #[allow(clippy::type_complexity)]
     fn finish_excluding(env: &mut Env<'_>, before: &EnvSnap, excl_player_ranges: &[(&BTreeMap<String, usize>, &BTreeMap<String, usize>)]) -> Self {
         let pt = env.player.is_traced();
@@ -1772,7 +1727,6 @@ impl EnvDelta {
     }
 
     /// Snapshot current player mod-bucket lengths (untraced).
-    // @spec CAP-08#6.1, CAP-09#6.2
     fn player_mod_counts(env: &mut Env<'_>) -> BTreeMap<String, usize> {
         let pt = env.player.is_traced();
         env.player.set_traced(false);
@@ -1782,7 +1736,6 @@ impl EnvDelta {
     }
 
     /// Replay only the player-side writes onto `player`.
-    // @spec CAP-08#6.1, CAP-09#6.2
     pub(crate) fn apply_player(&self, player: &mut ModDB<'static>) {
         if !self.player_mods.is_empty() {
             player.add_list(self.player_mods.iter().cloned());
@@ -1799,7 +1752,6 @@ impl EnvDelta {
     }
 
     /// Replay all player, enemy, and output writes onto `env`.
-    // @spec CAP-08#6.1, CAP-09#6.2
     pub(crate) fn apply_env(&self, env: &mut Env<'_>) {
         self.apply_player(&mut env.player);
         if !self.enemy_mods.is_empty() {
@@ -1821,7 +1773,6 @@ impl EnvDelta {
 
     /// `true` when `trace` observed any player or enemy mod, condition, multiplier, or stat
     /// written by this delta.
-    // @spec CAP-09#6.2
     pub(crate) fn observed_by(&self, trace: &ReadTrace) -> bool {
         if trace.queried_all {
             return true;
@@ -1907,7 +1858,6 @@ pub(crate) struct OffDefAnalysis {
 
 /// Fast sweep Pass 2: computes only the numeric outputs needed by CAP-09 sweeps without cloning
 /// `ConfigContext`, diagnostics, `MainSkillSummary`, or minion `ModDB`s, driven by [`SweepRunOpts`].
-// @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass2_sweep(
     game: &GameData,
@@ -2209,7 +2159,6 @@ pub(crate) fn run_pass2_sweep(
 /// Run Pass 2 once during [`crate::snapshot::BaseSnapshot::build`] with per-block tracing and a
 /// backward-dataflow fixed point to derive the minimal sound [`OffDefAnalysis`] (`OffDefPlan`,
 /// full `offence_defence` trace, plus independent `poff_read` and `minion_read` sub-traces).
-// @spec CAP-08#5, CAP-08#6.5, CAP-09#6.2, CAP-09#7.3
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_pass2_offdef_traced(
     game: &GameData,
@@ -3040,7 +2989,6 @@ pub(crate) fn run_pass2_offdef_traced(
 /// inputs for a cached granted-skill level tuple (`AttrLevelCache`), reusing the snapshot's
 /// closed `perform_read`, `skill_build_read`, and `ailments_read` traces (augmented with this
 /// level's own skill / ailment reads).
-// @spec CAP-08#5, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_sweep_p2_cache_for_level(
     game: &GameData,
@@ -3229,13 +3177,11 @@ pub(crate) fn build_sweep_p2_cache_for_level(
 }
 
 /// `true` when `m` carries a `GlobalEffect` tag with `effectType == "Curse"`.
-// @spec CAP-07#6.5, CAP-09#6.2
 fn mod_may_curse(m: &Mod) -> bool {
     m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect) && t.str("effectType") == Some("Curse"))
 }
 
 /// `true` when a stat-map entry can emit a `Curse` global effect.
-// @spec CAP-07#6.5, CAP-09#6.2
 fn entry_may_curse(e: &StatMapEntry) -> bool {
     e.items.iter().any(|it| match it {
         StatMapItem::Mod(m) => mod_may_curse(m),
@@ -3244,7 +3190,6 @@ fn entry_may_curse(e: &StatMapEntry) -> bool {
 }
 
 /// Sound superset test: `true` when `eff` could emit a `Curse` global effect (`minionCurses`).
-// @spec CAP-07#6.5, CAP-09#6.2
 fn effect_may_curse(cat: &SkillCatalog, eff: &GrantedEffect) -> bool {
     if cat.skill_types.has(&eff.skill_types, "Curse") {
         return true;
@@ -3262,7 +3207,6 @@ fn effect_may_curse(cat: &SkillCatalog, eff: &GrantedEffect) -> bool {
 /// order (`Build minion skills` at the start of `calcs.perform`, then the GlobalEffect split of
 /// `buildActiveSkillModList`), for the `minionCurses` of the buff section. Skill-build
 /// diagnostics are left to the main minion's pass-2 build.
-// @spec CAP-07#6.5, CAP-08#6.1
 fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, env: &Env<'_>, set: &SkillSet<'_>, setups: &[MinionSetup]) -> Vec<MinionSkillBuffs<'a>> {
     if !env.mode_effective || setups.is_empty() {
         return Vec::new();
@@ -3291,7 +3235,6 @@ fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOpt
 /// index of the main skill's (`env.minion = mainSkill.minion`). Unknown templates
 /// (`minion.unknown_minion` / `minion.unknown_spectre`) and every actor diagnostic
 /// (`minion.level_table_exhausted`, `minion.inheritance_unmodelled`) go to `diagnostics`.
-// @spec CAP-07#5, CAP-07#6.4, CAP-07#6.7, CAP-07#8
 pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
     let (setups, index) = minion_setups_indexed(pack, game, cat, env, set, diagnostics);
     let main = set.main_skill.and_then(|m| index.iter().position(|&i| i == m));
@@ -3299,7 +3242,6 @@ pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env
 }
 
 /// [`minion_setups`] with the skill-list index of each setup's summoning skill.
-// @spec CAP-07#5, CAP-07#6.4, CAP-07#8
 fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
     let mut setups = Vec::new();
     let mut index = Vec::new();
@@ -3418,7 +3360,6 @@ pub(crate) struct FullDpsGroupEnvOpts<'a> {
 /// 4-tier sweep fast path (Fast Path A post-perform COW → Fast Path B `full_perform_player_delta`
 /// → Fast Path C `before_attr_delta`/`after_req_delta` + `perform_defence_core_plan` → `perform_plan`).
 /// `env.main_minion` is left `None`; each minion pass installs its own minion via `install_fast_minion`.
-// @spec CAP-08#6.6, CAP-08#5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_fulldps_group_env<'a>(
     game: &'a GameData,
@@ -3591,7 +3532,6 @@ pub(crate) fn build_fulldps_group_env<'a>(
 /// Evaluate one Full DPS pass directly on top of a shared post-perform [`Env`] (installing its
 /// minion via `install_fast_minion` when applicable and reusing cached skills/ailments).
 /// Returns `None` if the pass cannot use the fast minion path and must fall back to full Pass 2.
-// @spec CAP-08#6.6, CAP-07#4.4, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_fulldps_pass_on_env(
     env: &mut Env<'_>,
@@ -3772,7 +3712,6 @@ pub(crate) struct FullDpsGroupMember<'a> {
 /// `perform` once for the group, traces each pass's skills/ailments/offence/minion/IL on top of
 /// the shared post-perform state, computes minimal offence-only traces + `off_plan`, and verifies
 /// every pass bit-for-bit against its ground-truth `base_pass` across Fast Paths A/B/C and `off_plan`.
-// @spec CAP-08#6.6, CAP-08#5, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze_fulldps_group(
     game: &GameData,
@@ -4520,7 +4459,6 @@ pub(crate) fn analyze_fulldps_group(
 /// Build per-group [`SweepPass2Cache`] and per-pass [`FullDpsPassP2Override`]s for a repeated
 /// Full DPS Pass-1 overlay (`shared` + optional `forced_attrs`) on top of base tree/equipment.
 /// Only groups/passes whose `Pass1Output` or `forced_attrs` changed from base are rebuilt.
-// @spec CAP-08#6.6, CAP-08#5, CAP-07#6.5, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_fulldps_p1_overlay_p2(
     game: &GameData,

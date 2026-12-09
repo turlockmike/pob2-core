@@ -14,7 +14,6 @@ const AILMENT_ROLLUP: [(&str, &str, &str, &str, &str, &str); 3] = [
     ("ignite", "igniteCanStack", "IgniteDamage", "IgniteDPS", "TotalIgniteDPS", "WithIgniteDPS"),
 ];
 
-// @spec CAP-08#6.3, CAP-08#6.4, CAP-08#6.6
 pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
@@ -183,7 +182,6 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
 }
 
 /// `KeywordFlag[<Type>Dot]`.
-// @spec CAP-08#6.4
 pub fn dot_keyword(t: &str) -> KeywordFlags {
     match t {
         "Physical" => KeywordFlags::PHYSICAL_DOT,

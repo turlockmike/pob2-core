@@ -80,7 +80,6 @@ pub enum EvalError {
 }
 
 /// Decode a template from the rules JSON.
-// @spec CAP-03#6.2
 pub fn decode(v: &J) -> Result<Tpl, String> {
     let o = v.as_object().ok_or("template is not an object")?;
     let kind = o.get("$tpl").and_then(J::as_str).ok_or("template without $tpl")?;
@@ -171,7 +170,6 @@ pub fn decode(v: &J) -> Result<Tpl, String> {
 }
 
 /// `"$nil"` → nil, otherwise the exporter's JSON convention.
-// @spec CAP-03#6.2
 pub fn lit_value(v: &J) -> Lit {
     match v {
         J::String(s) if s == "$nil" => Lit::Nil,
@@ -179,7 +177,6 @@ pub fn lit_value(v: &J) -> Lit {
     }
 }
 
-// @spec CAP-03#6.2
 fn num(v: &J) -> Result<f64, String> {
     match v {
         J::Number(n) => n.as_f64().ok_or_else(|| "bad number".to_string()),
@@ -188,7 +185,6 @@ fn num(v: &J) -> Result<f64, String> {
     }
 }
 
-// @spec CAP-03#6.2
 fn fields(v: &J) -> Result<Vec<(Key, Tpl)>, String> {
     let mut out = Vec::new();
     match v {
@@ -213,7 +209,6 @@ fn fields(v: &J) -> Result<Vec<(Key, Tpl)>, String> {
 }
 
 /// Lua `tonumber` on a capture string (decimal forms accepted by `strtod`, surrounding spaces ok).
-// @spec CAP-03#6.2
 pub fn lua_tonumber(s: &str) -> Option<f64> {
     let t = s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
     if t.is_empty() {
@@ -233,7 +228,6 @@ pub fn lua_tonumber(s: &str) -> Option<f64> {
 }
 
 /// Number value of a capture (Lua `tonumber(cap)`).
-// @spec CAP-03#6.2
 pub fn cap_number(c: Option<&Lit>) -> Option<f64> {
     match c? {
         Lit::Num(n) => Some(*n),
@@ -243,7 +237,6 @@ pub fn cap_number(c: Option<&Lit>) -> Option<f64> {
 }
 
 /// `str:gsub("^%l", string.upper)`.
-// @spec CAP-03#6.2
 pub fn first_to_upper(s: &str) -> String {
     let mut b = s.as_bytes().to_vec();
     if let Some(c) = b.first_mut() {
@@ -255,13 +248,11 @@ pub fn first_to_upper(s: &str) -> String {
 }
 
 /// PoB `combineToUpper(str)`: split on whitespace runs, upper-case each word's first letter, join.
-// @spec CAP-03#6.2
 pub fn combine_to_upper(s: &str) -> String {
     s.split([' ', '\t', '\n', '\r', '\x0b', '\x0c']).filter(|w| !w.is_empty()).map(first_to_upper).collect()
 }
 
 /// Apply a capture transform.
-// @spec CAP-03#6.2
 pub fn transform(s: &str, tr: StrTr) -> String {
     match tr {
         StrTr::Id => s.to_string(),
@@ -290,19 +281,16 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     /// Capture `i` (1-based).
-    // @spec CAP-03#6.2
     fn cap(&self, i: usize) -> Option<&Lit> {
         self.caps.get(i.wrapping_sub(1)).filter(|c| !c.is_nil())
     }
 }
 
 /// Evaluate a template against captures.
-// @spec CAP-03#6.2
 pub fn eval(t: &Tpl, cx: &Ctx<'_>) -> Result<Lit, EvalError> {
     eval_in(t, cx, None)
 }
 
-// @spec CAP-03#6.2
 fn eval_in(t: &Tpl, cx: &Ctx<'_>, key: Option<&str>) -> Result<Lit, EvalError> {
     match t {
         Tpl::Lit(l) => Ok(l.clone()),
@@ -413,7 +401,6 @@ fn eval_in(t: &Tpl, cx: &Ctx<'_>, key: Option<&str>) -> Result<Lit, EvalError> {
 }
 
 /// Lua's `tostring(number)` (`%.14g`).
-// @spec CAP-03#6.2
 pub fn lua_num_str(n: f64) -> String {
     if n.is_nan() {
         return if n.is_sign_negative() { "-nan".into() } else { "nan".into() };
@@ -428,7 +415,6 @@ pub fn lua_num_str(n: f64) -> String {
 }
 
 /// C `printf("%.14g")`.
-// @spec CAP-03#6.2, CAP-03#11.1
 pub fn fmt_g14(n: f64) -> String {
     if n == 0.0 {
         return if n.is_sign_negative() { "-0".into() } else { "0".into() };
@@ -452,7 +438,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-03#6.2
     #[test]
     fn templates_decode_and_evaluate_like_the_lua_rules() {
         let tables: HashMap<String, Lit> = [
@@ -504,7 +489,6 @@ mod tests {
         assert!(matches!(eval(&Tpl::Map("ids".into()), &cx), Err(EvalError::Malformed(_))));
     }
 
-    // @spec CAP-03#6.2, CAP-03#11.1
     #[test]
     fn lua_string_and_number_helpers() {
         assert_eq!(lua_tonumber(" +5 "), Some(5.0));

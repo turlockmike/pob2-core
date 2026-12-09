@@ -14,33 +14,28 @@ use pob2_tree::{node_detail, tree_layout, tree_state, EffectiveTree, TreeLayoutV
 use serde_json::Value as J;
 
 /// Moonlaif's effective tree (built once).
-// @spec CAP-04#10.1, CAP-11#5.3
 fn tree() -> &'static EffectiveTree {
     static T: OnceLock<EffectiveTree> = OnceLock::new();
     T.get_or_init(|| EffectiveTree::from_doc(ctx(), pack(), parser(), &doc("fixtures/moonlaif.char.json")))
 }
 
 /// The 0_5 layout (built once).
-// @spec CAP-11#5.3
 fn layout() -> &'static TreeLayoutView {
     static L: OnceLock<TreeLayoutView> = OnceLock::new();
     L.get_or_init(|| tree_layout(pack(), "0_5").expect("layout 0_5"))
 }
 
 /// Node hash of an index.
-// @spec CAP-04#10.1
 fn h(i: u32) -> u32 {
     ctx().graph.hash(i)
 }
 
 /// Object keys of a JSON value.
-// @spec CAP-11#5.3
 fn keys(v: &J) -> BTreeSet<&str> {
     v.as_object().expect("JSON object").keys().map(String::as_str).collect()
 }
 
 /// Assert `v` has every key in `required` and only keys from `required ∪ optional`.
-// @spec CAP-11#5.3
 fn assert_fields(what: &str, v: &J, required: &[&str], optional: &[&str]) {
     let k = keys(v);
     for r in required {
@@ -52,12 +47,10 @@ fn assert_fields(what: &str, v: &J, required: &[&str], optional: &[&str]) {
 }
 
 /// Oracle hash list.
-// @spec CAP-04#10.1
 fn hashes(v: &J) -> Vec<u32> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
 }
 
-// @spec CAP-11#5.3, CAP-04#4.1, CAP-04#6.7
 #[test]
 fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
     let l = layout();
@@ -88,7 +81,6 @@ fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
     assert!(l.bounds.min_x <= l.bounds.max_x && l.bounds.min_y <= l.bounds.max_y);
 }
 
-// @spec CAP-11#5.3, CAP-04#4.1
 #[test]
 fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
     let l = layout();
@@ -116,7 +108,6 @@ fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
     assert_eq!(arcs, 1731);
 }
 
-// @spec CAP-11#5.3, CAP-04#4.1, CAP-04#8
 #[test]
 fn tree_layout_groups_ascendancies_classes_and_content_address() {
     let l = layout();
@@ -146,7 +137,6 @@ fn tree_layout_groups_ascendancies_classes_and_content_address() {
     assert_eq!(err.code, "tree.unknown_version");
 }
 
-// @spec CAP-11#5.3
 #[test]
 fn tree_layout_json_fields_match_sdk() {
     let j = serde_json::to_value(layout()).unwrap();
@@ -173,7 +163,6 @@ fn tree_layout_json_fields_match_sdk() {
     assert_fields("class", &j["classes"][0], &["name", "start_node"], &[]);
 }
 
-// @spec CAP-11#5.3, CAP-04#4.3, CAP-04#6.1, CAP-04#6.3, CAP-04#6.4, CAP-04#10.1
 #[test]
 fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
     let t = tree();
@@ -236,7 +225,6 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
     assert!(s.diagnostics.is_empty(), "{:?}", s.diagnostics);
 }
 
-// @spec CAP-11#5.3, CAP-04#5, CAP-04#6.4, CAP-04#6.7, CAP-04#10.3
 #[test]
 fn tree_state_dist_matches_oracle_path_dist() {
     let t = tree();
@@ -261,7 +249,6 @@ fn tree_state_dist_matches_oracle_path_dist() {
     assert!(checked > 3700, "{checked} reachable nodes checked");
 }
 
-// @spec CAP-11#5.3, CAP-04#6.2, CAP-04#5
 #[test]
 fn tree_state_modes_use_path_to_of_that_mode() {
     let t = tree();
@@ -278,7 +265,6 @@ fn tree_state_modes_use_path_to_of_that_mode() {
     assert_eq!(tree_state(t, 7).mode, 2, "mode clamps to 2");
 }
 
-// @spec CAP-11#5.3, CAP-04#6.3, CAP-04#5, CAP-04#10.2
 #[test]
 fn node_detail_allocated_node_parse_status_and_orphans() {
     let t = tree();
@@ -307,7 +293,6 @@ fn node_detail_allocated_node_parse_status_and_orphans() {
     assert_eq!(root.orphans_if_removed.len(), 119);
 }
 
-// @spec CAP-11#5.3, CAP-04#5, CAP-04#6.7, CAP-04#6.3, CAP-04#6.4
 #[test]
 fn node_detail_unallocated_path_attribute_and_granted_nodes() {
     let t = tree();
@@ -340,7 +325,6 @@ fn node_detail_unallocated_path_attribute_and_granted_nodes() {
     }
 }
 
-// @spec CAP-11#5.3
 #[test]
 fn tree_state_and_node_detail_json_fields_match_sdk() {
     let t = tree();

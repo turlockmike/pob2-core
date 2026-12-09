@@ -37,7 +37,6 @@ pub enum TargetScenario {
 }
 
 impl TargetScenario {
-    // @spec CAP-08#6.11
     pub fn single_boss() -> Self {
         Self::SingleBoss {
             boss_radius_m: 1.2,
@@ -48,7 +47,6 @@ impl TargetScenario {
         }
     }
 
-    // @spec CAP-08#6.11
     pub fn boss_plus_adds() -> Self {
         Self::BossPlusAdds {
             add_count: 3,
@@ -58,7 +56,6 @@ impl TargetScenario {
         }
     }
 
-    // @spec CAP-08#6.11
     pub fn pack_clear(pack_size: u32) -> Self {
         Self::PackClear {
             pack_size: pack_size.max(1),
@@ -68,7 +65,6 @@ impl TargetScenario {
     }
 
     /// Parse canonical CLI / RPC scenario string (`single-boss` | `boss-adds` | `pack-clear`).
-    // @spec CAP-08#6.11
     pub fn parse_name(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "single-boss" | "single_boss" | "boss" => Some(Self::single_boss()),
@@ -78,7 +74,6 @@ impl TargetScenario {
         }
     }
 
-    // @spec CAP-08#6.11
     pub fn kills_per_sec(self) -> f64 {
         match self {
             Self::SingleBoss { kills_per_sec, .. }
@@ -87,7 +82,6 @@ impl TargetScenario {
         }
     }
 
-    // @spec CAP-08#6.11
     pub fn boss_es_pool(self) -> f64 {
         match self {
             Self::SingleBoss { boss_has_es: true, boss_es_pool, .. } => boss_es_pool.max(0.0),
@@ -97,7 +91,6 @@ impl TargetScenario {
 }
 
 impl Default for TargetScenario {
-    // @spec CAP-08#6.11
     fn default() -> Self {
         Self::single_boss()
     }
@@ -142,7 +135,6 @@ pub struct HitGeometry {
 }
 
 impl Default for HitGeometry {
-    // @spec CAP-08#6.11
     fn default() -> Self {
         Self {
             shotgun_mode: ShotgunMode::NoPrimaryShotgun,
@@ -163,7 +155,6 @@ impl Default for HitGeometry {
 
 impl HitGeometry {
     /// Infer [`HitGeometry`] directly from the resolved [`Phase2Evaluation`] and [`BuildDoc`].
-    // @spec CAP-08#6.11
     pub fn from_eval(eval: &Phase2Evaluation, doc: &BuildDoc) -> Self {
         let mut geom = Self::default();
         let proj = eval.output("ProjectileCount").unwrap_or(1.0).max(1.0);
@@ -257,7 +248,6 @@ impl HitGeometry {
 }
 
 /// Deterministic effective hit multiplier per skill use under `scenario`.
-// @spec CAP-08#6.11
 pub fn effective_hits_per_use(scenario: TargetScenario, geom: &HitGeometry) -> f64 {
     let payload_mult = 1.0 + geom.payload_double_chance.clamp(0.0, 1.0);
     let proj = geom.proj_count.max(1.0);
@@ -351,7 +341,6 @@ pub struct FlammabilityReport {
 }
 
 /// Compute exact cumulative Flammability (`8 s` rolling window, zero RNG).
-// @spec CAP-08#6.11
 pub fn evaluate_flammability(
     per_hit_flam_pct: f64,
     hit_rate: f64,
@@ -437,7 +426,6 @@ pub struct LightStunReport {
 }
 
 /// Compute PoE2 Light Stun probability (`POE2-BEYOND-POB-AUDIT.md §1.1.B`).
-// @spec CAP-08#6.11
 pub fn evaluate_light_stun(
     hit_damage: f64,
     stun_threshold: f64,
@@ -476,7 +464,6 @@ pub struct PoiseCycleReport {
 }
 
 /// Evaluate one poise buildup ailment with `8 s` decay delay (`5%/s`) and `+500%` (6x) escalation.
-// @spec CAP-08#6.11
 pub fn evaluate_poise_cycle(
     per_hit_buildup_pct: f64,
     hit_rate: f64,
@@ -563,7 +550,6 @@ pub struct GeometryAilmentsReport {
 
 /// Evaluate `HitGeometry`, scenario DPS scaling, cumulative Flammability, Light Stun, Poise
 /// escalation cycles, Chill/Shock/Poison, and Bleed `TimeToStripES` for a [`Phase2Evaluation`].
-// @spec CAP-08#6.11
 pub fn evaluate_geometry_and_ailments(
     eval: &Phase2Evaluation,
     doc: &BuildDoc,
@@ -719,7 +705,6 @@ pub fn evaluate_geometry_and_ailments(
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.11
     #[test]
     fn hit_geometry_scales_multishot_split_chain_fork_payload_across_scenarios() {
         let geom = HitGeometry {
@@ -759,7 +744,6 @@ mod tests {
         assert!((g_st - 4.5).abs() < 1e-6);
     }
 
-    // @spec CAP-08#6.11
     #[test]
     fn cumulative_flammability_distinguishes_slow_slam_vs_fast_multi_hit() {
         // Slow slam: 10% per hit @ 0.8 APS -> 6 hits in 8s -> F_ss = 60%, E[N_ign] ~ 4.16 -> ~5.20s
@@ -779,7 +763,6 @@ mod tests {
         assert!((nh.nonhit_ignite_time_s.unwrap() - 2.5).abs() < 1e-6);
     }
 
-    // @spec CAP-08#6.11
     #[test]
     fn light_stun_threshold_and_poise_escalation_cycles_match_0_5_5_constants() {
         // Below 15% raw -> clamped to 0%

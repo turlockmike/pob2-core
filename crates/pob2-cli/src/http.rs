@@ -40,7 +40,6 @@ pub struct HttpOptions {
 
 /// Parse a `--http` value and refuse non-loopback addresses.
 /// Accepts `127.0.0.1:PORT`, `[::1]:PORT`, `localhost:PORT` and a bare `PORT`.
-// @spec CAP-11#7.1, CAP-11#12
 pub fn parse_loopback_addr(s: &str) -> Result<SocketAddr, String> {
     let s = s.trim();
     if let Ok(port) = s.parse::<u16>() {
@@ -58,7 +57,6 @@ pub fn parse_loopback_addr(s: &str) -> Result<SocketAddr, String> {
 }
 
 /// A fresh 256-bit session token from the OS CSPRNG, hex-encoded.
-// @spec CAP-11#7.1
 pub fn new_token() -> io::Result<String> {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).map_err(|e| io::Error::other(format!("OS random source failed: {e}")))?;
@@ -66,7 +64,6 @@ pub fn new_token() -> io::Result<String> {
 }
 
 /// Start the accept loop on its own thread.
-// @spec CAP-11#7.1
 pub fn spawn(listener: TcpListener, engine: Arc<Engine>, opts: Arc<HttpOptions>) -> io::Result<SocketAddr> {
     let addr = listener.local_addr()?;
     std::thread::Builder::new().name("pob2-http".into()).spawn(move || {
@@ -84,7 +81,6 @@ pub fn spawn(listener: TcpListener, engine: Arc<Engine>, opts: Arc<HttpOptions>)
 const LOOPBACK_NAMES: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
 
 /// Hostname part of a `Host` header / origin authority (`[::1]:80` ⇒ `[::1]`).
-// @spec CAP-11#7.1
 fn host_name(authority: &str) -> &str {
     if authority.starts_with('[') {
         return authority.find(']').map(|i| &authority[..=i]).unwrap_or(authority);
@@ -92,14 +88,12 @@ fn host_name(authority: &str) -> &str {
     authority.rsplit_once(':').map(|(h, _)| h).unwrap_or(authority)
 }
 
-// @spec CAP-11#7.1
 fn host_port(authority: &str) -> Option<u16> {
     let rest = if authority.starts_with('[') { &authority[authority.find(']')? + 1..] } else { authority };
     rest.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).or(Some(80))
 }
 
 /// `Host` is a loopback name.
-// @spec CAP-11#7.1
 pub fn host_ok(host: Option<&str>) -> bool {
     host.is_some_and(|h| LOOPBACK_NAMES.iter().any(|n| host_name(h).eq_ignore_ascii_case(n)))
 }
@@ -114,7 +108,6 @@ pub enum OriginCheck {
     Rejected,
 }
 
-// @spec CAP-11#7.1
 pub fn check_origin(origin: Option<&str>, port: u16, allow: &[String]) -> OriginCheck {
     let Some(o) = origin else { return OriginCheck::Absent };
     if allow.iter().any(|a| a == o) {
@@ -128,7 +121,6 @@ pub fn check_origin(origin: Option<&str>, port: u16, allow: &[String]) -> Origin
     OriginCheck::Rejected
 }
 
-// @spec CAP-11#7.1
 fn bearer(m: &wire::Message) -> Option<&str> {
     let v = m.header("authorization")?;
     let (scheme, tok) = v.split_once(' ')?;
@@ -145,13 +137,11 @@ struct Reply {
 }
 
 impl Reply {
-    // @spec CAP-11#7.1
     fn json(status: u16, v: &Value) -> Reply {
         let mut body = serde_json::to_vec(v).unwrap_or_default();
         body.push(b'\n');
         Reply { status, content_type: "application/json", body, extra: Vec::new(), shutdown: false, close: false }
     }
-    // @spec CAP-11#9
     fn error(status: u16, code: &str, message: &str, diag: Option<&str>) -> Reply {
         let mut e = json!({ "code": code, "message": message });
         if let Some(d) = diag {
@@ -159,17 +149,14 @@ impl Reply {
         }
         Reply::json(status, &json!({ "error": e }))
     }
-    // @spec CAP-11#9, CAP-11#13
     fn unauthorized() -> Reply {
         Reply::error(401, "unauthorized", "missing or wrong session token", Some("rpc.unauthorized"))
     }
-    // @spec CAP-11#9
     fn not_found(what: &str) -> Reply {
         Reply::error(404, "not_found", what, None)
     }
 }
 
-// @spec CAP-11#7.1, CAP-11#9, CAP-13#6.6
 fn handle_conn(stream: TcpStream, engine: &Engine, opts: &HttpOptions, port: u16) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(300)));
@@ -265,7 +252,6 @@ fn handle_conn(stream: TcpStream, engine: &Engine, opts: &HttpOptions, port: u16
     }
 }
 
-// @spec CAP-11#7.1
 fn send(w: &mut TcpStream, r: Reply, close: bool, cors: &[(&'static str, String)]) -> io::Result<()> {
     let mut headers: Vec<(&str, String)> = vec![
         ("Content-Type", r.content_type.to_owned()),
@@ -278,7 +264,6 @@ fn send(w: &mut TcpStream, r: Reply, close: bool, cors: &[(&'static str, String)
     wire::write_response(w, r.status, &headers, &r.body)
 }
 
-// @spec CAP-11#7.1
 fn rpc(engine: &Engine, body: &[u8]) -> Reply {
     let text = match std::str::from_utf8(body) {
         Ok(t) => t,
@@ -295,7 +280,6 @@ fn rpc(engine: &Engine, body: &[u8]) -> Reply {
     }
 }
 
-// @spec CAP-13#5
 fn report(opts: &HttpOptions) -> Reply {
     let Some(p) = &opts.report else { return Reply::not_found("no report mounted (pob2 ui --report FILE)") };
     match std::fs::read(p) {
@@ -304,14 +288,12 @@ fn report(opts: &HttpOptions) -> Reply {
     }
 }
 
-// @spec CAP-13#5
 fn fixtures_index(opts: &HttpOptions) -> Reply {
     let Some(c) = &opts.corpus else { return Reply::not_found("no corpus mounted (--corpus DIR)") };
     let entries: Vec<Value> = c.iter().map(|f| json!({ "id": f.id, "label": f.label, "format": f.format })).collect();
     Reply::json(200, &json!({ "entries": entries }))
 }
 
-// @spec CAP-13#5
 fn fixture(opts: &HttpOptions, id: &str) -> Reply {
     let Some(c) = &opts.corpus else { return Reply::not_found("no corpus mounted (--corpus DIR)") };
     // Only listed entries are served: the id never becomes a path.
@@ -323,7 +305,6 @@ fn fixture(opts: &HttpOptions, id: &str) -> Reply {
 }
 
 /// Write one WebSocket frame through the connection's shared writer.
-// @spec CAP-11#7.1
 fn ws_send(w: &Mutex<TcpStream>, op: u8, payload: &[u8]) -> io::Result<()> {
     let mut w = w.lock().unwrap_or_else(|e| e.into_inner());
     w.write_all(&wire::encode_frame(op, payload, None))?;
@@ -334,7 +315,6 @@ fn ws_send(w: &Mutex<TcpStream>, op: u8, payload: &[u8]) -> io::Result<()> {
 /// [`server::preflight`] on every request (registering it for `cancel`, applying `hover_delta`
 /// coalescing, answering a `cancel` at once) and queues the rest for an ordered worker that
 /// writes the responses and then publishes the `snapshot_changed` notifications they caused.
-// @spec CAP-11#7.1, CAP-11#7.2, CAP-11#5.3, CAP-11#12
 fn websocket(msg: wire::Message, mut reader: BufReader<TcpStream>, mut w: TcpStream, engine: &Engine) -> io::Result<()> {
     if msg.header("sec-websocket-version") != Some("13") {
         let r = Reply { extra: vec![("Sec-WebSocket-Version", "13".into())], ..Reply::error(426, "bad_args", "WebSocket version 13 required", None) };
@@ -387,7 +367,6 @@ fn websocket(msg: wire::Message, mut reader: BufReader<TcpStream>, mut w: TcpStr
 }
 
 /// The reader half of [`websocket`]: frames in, requests queued on `tx`.
-// @spec CAP-11#7.1, CAP-11#7.2
 fn ws_read_loop(reader: &mut BufReader<TcpStream>, w: &Mutex<TcpStream>, hub: &server::Hub, conn: u64, tx: &mpsc::Sender<String>) -> io::Result<()> {
     let max = Limits::default().max_request_bytes;
     let mut partial: Vec<u8> = Vec::new();
@@ -442,7 +421,6 @@ fn ws_read_loop(reader: &mut BufReader<TcpStream>, w: &Mutex<TcpStream>, hub: &s
 mod tests {
     use super::*;
 
-    // @spec CAP-11#7.1, CAP-11#12, CAP-11#15.8
     #[test]
     fn loopback_addresses_only() {
         assert_eq!(parse_loopback_addr("127.0.0.1:0").unwrap().port(), 0);
@@ -454,7 +432,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-11#7.1, CAP-11#15.8
     #[test]
     fn host_and_origin_rules() {
         assert!(host_ok(Some("127.0.0.1:1234")));
@@ -473,7 +450,6 @@ mod tests {
         assert_eq!(check_origin(Some("null"), 9, &allow), OriginCheck::Rejected);
     }
 
-    // @spec CAP-11#7.1, CAP-11#15.8
     #[test]
     fn tokens_are_random_hex() {
         let (a, b) = (new_token().unwrap(), new_token().unwrap());

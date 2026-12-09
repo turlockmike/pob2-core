@@ -16,7 +16,6 @@ pub const GLORY_KEY: &str = "gloryRequired";
 pub const GLORY_MORE_KEY: &str = "gloryRequiredMorePct";
 
 /// A Banner Aura mod (PoB2's War / Dread Banner `statMap` pattern).
-// @spec CAP-06#6.5
 pub fn banner_aura(m: Mod) -> Mod {
     m.tag(Tag::condition("BannerPlanted")).tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Aura"))
 }
@@ -63,7 +62,6 @@ pub const STATS: &[NativeStat] = &[
 ];
 
 /// `GloryRequired` when the main skill is a Glory skill (× Daresso's Passion's more / less).
-// @spec CAP-06#6.5
 pub fn outputs(off: &mut Off<'_, '_>) {
     if let Some(g) = off.sd(GLORY_KEY) {
         let more = 1.0 + off.sd(GLORY_MORE_KEY).unwrap_or(0.0) / 100.0;
@@ -72,7 +70,6 @@ pub fn outputs(off: &mut Off<'_, '_>) {
 }
 
 /// Glory cost after a MORE multiplier (never negative).
-// @spec CAP-06#6.5
 pub fn glory_required(base: f64, more: f64) -> f64 {
     (base * more).max(0.0)
 }
@@ -81,7 +78,6 @@ pub fn glory_required(base: f64, more: f64) -> f64 {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn banner_aura_stats_are_gated_on_the_planted_banner() {
         assert_eq!(glory_required(20.0, 0.5), 10.0, "Daresso's Passion halves the Glory cost");

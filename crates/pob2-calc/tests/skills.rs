@@ -5,13 +5,11 @@ use pob2_calc::skills::*;
 use pob2_calc::{evaluate_env, PerformOptions, SkillCatalog};
 use std::sync::OnceLock;
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("catalog"))
 }
 
-// @spec CAP-06#10.1, CAP-06#2, CAP-06#6.1, CAP-06#6.4, CAP-06#6.7, CAP-06#6.8, CAP-06#7, CAP-06#8, CAP-06#9
 #[test]
 fn moonlaif_skill_set() {
     let t = std::time::Instant::now();

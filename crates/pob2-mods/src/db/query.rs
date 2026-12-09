@@ -28,7 +28,6 @@ enum SourceMode {
 
 /// Precompute `(&str, fx_hash_str)` once on the stack (register-only for 1–2 stats, stack array
 /// for `<= 16` stats) before walking `self` and parent layers.
-// @spec CAP-03#5
 #[inline]
 fn with_hashed<'a, R>(stats: &[&'a str], f: impl FnOnce(&[(&'a str, u64)]) -> R) -> R {
     match stats {
@@ -50,7 +49,6 @@ fn with_hashed<'a, R>(stats: &[&'a str], f: impl FnOnce(&[(&'a str, u64)]) -> R)
 }
 
 /// Resolve pre-interned [`StatId`]s to `(&'static str, u64)` once on the stack.
-// @spec CAP-03#5
 #[inline]
 fn with_resolved_stat_ids<R>(stats: &[StatId], f: impl FnOnce(&[(&'static str, u64)]) -> R) -> R {
     match stats {
@@ -74,7 +72,6 @@ impl<'p> ModDB<'p> {
     // ---------------------------------------------------------------- queries (CAP-03 §5)
 
     /// `Sum(kind, cfg, stats…)`: matching values (tags evaluated) over own layer and parents.
-    // @spec CAP-03#5
     pub fn sum(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_SUM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -83,7 +80,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Sum(kind, cfg, stats…)` using pre-interned [`StatId`]s (zero string hashing).
-    // @spec CAP-03#5
     pub fn sum_ids(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[StatId]) -> f64 {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_SUM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -92,7 +88,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `ModDB:SumInternalMulti` for one layer, nesting right into the parent (`own + parent`).
-    // @spec CAP-03#5
     fn sum_layer_hashed(&self, ctx: &ModDB<'_>, kind: &ModKind, cfg: &QueryConfig<'_>, stats: &[(&str, u64)]) -> f64 {
         let mut result = 0.0;
         let mut limits: GlobalLimits<'_> = Vec::new();
@@ -117,7 +112,6 @@ impl<'p> ModDB<'p> {
     /// `More(cfg, stats…)`: per layer, the product of `(1 + v/100)` per name is rounded to 2
     /// decimals — or floored to `p` decimals once any matching mod has a `highPrecisionMods`
     /// precision `p` — and the layer result multiplies the parent's.
-    // @spec CAP-03#5
     pub fn more(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_MORE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -126,7 +120,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `More(cfg, stats…)` using pre-interned [`StatId`]s (zero string hashing).
-    // @spec CAP-03#5
     pub fn more_ids(&self, cfg: &QueryConfig<'_>, stats: &[StatId]) -> f64 {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_MORE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -135,7 +128,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `ModDB:MoreInternalMulti` for one layer.
-    // @spec CAP-03#5
     fn more_layer_hashed(&self, ctx: &ModDB<'_>, cfg: &QueryConfig<'_>, stats: &[(&str, u64)]) -> f64 {
         let hp = &ctx.high_precision_mods;
         let mut result = 1.0;
@@ -172,7 +164,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Flag(cfg, stats…)`: any matching truthy FLAG (own layer first).
-    // @spec CAP-03#5
     pub fn flag(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_FLAG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -181,7 +172,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Flag(cfg, stats…)` using pre-interned [`StatId`]s (zero string hashing).
-    // @spec CAP-03#5
     pub fn flag_ids(&self, cfg: &QueryConfig<'_>, stats: &[StatId]) -> bool {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_FLAG.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -189,7 +179,6 @@ impl<'p> ModDB<'p> {
         with_resolved_stat_ids(stats, |pairs| self.flag_hashed(cfg, pairs))
     }
 
-    // @spec CAP-03#5
     fn flag_hashed(&self, cfg: &QueryConfig<'_>, pairs: &[(&str, u64)]) -> bool {
         let mode = if cfg.ignore_source_in_check_conditions { SourceMode::Ignore } else { SourceMode::Prefix };
         for db in self.layers() {
@@ -212,7 +201,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Override(cfg, stats…)`: first matching truthy OVERRIDE, own layer before parents.
-    // @spec CAP-03#5
     pub fn override_val(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Option<ModValue> {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_OVERRIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -221,7 +209,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Override(cfg, stats…)` using pre-interned [`StatId`]s (zero string hashing).
-    // @spec CAP-03#5
     pub fn override_val_ids(&self, cfg: &QueryConfig<'_>, stats: &[StatId]) -> Option<ModValue> {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_OVERRIDE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -229,7 +216,6 @@ impl<'p> ModDB<'p> {
         with_resolved_stat_ids(stats, |pairs| self.override_val_hashed(cfg, pairs))
     }
 
-    // @spec CAP-03#5
     fn override_val_hashed(&self, cfg: &QueryConfig<'_>, pairs: &[(&str, u64)]) -> Option<ModValue> {
         for db in self.layers() {
             for &(name, h) in pairs {
@@ -250,7 +236,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `List(cfg, stats…)`: every matching truthy LIST payload, in insertion order, own layer first.
-    // @spec CAP-03#5
     pub fn list(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<ModValue> {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_LIST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -278,7 +263,6 @@ impl<'p> ModDB<'p> {
 
     /// `Tabulate(kind, cfg, stats…)`: matching `(value, mod, source)` rows with a truthy value that
     /// is non-zero (zero is kept for OVERRIDE); `kind = None` matches every kind.
-    // @spec CAP-03#5, CAP-03#4.3
     pub fn tabulate(&self, kind: Option<ModKind>, cfg: &QueryConfig<'_>, stats: &[&str]) -> Vec<TabulateRow<'_>> {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_TABULATE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -310,7 +294,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Max(cfg, stats…)`: the largest positive matching MAX value (`None` when none is > 0).
-    // @spec CAP-03#5
     pub fn max_val(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> Option<f64> {
         let mut max: Option<f64> = None;
         for row in self.tabulate(Some(ModKind::Max), cfg, stats) {
@@ -323,7 +306,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `HasMod(kind, cfg, stats…)`: whether any mod matches flags/keywords/source (tags ignored).
-    // @spec CAP-03#5
     pub fn has_mod(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[&str]) -> bool {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_HAS_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -332,7 +314,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `HasMod(kind, cfg, stats…)` using pre-interned [`StatId`]s (zero string hashing).
-    // @spec CAP-03#5
     pub fn has_mod_ids(&self, kind: ModKind, cfg: &QueryConfig<'_>, stats: &[StatId]) -> bool {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_HAS_MOD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -340,7 +321,6 @@ impl<'p> ModDB<'p> {
         with_resolved_stat_ids(stats, |pairs| self.has_mod_hashed(&kind, cfg, pairs))
     }
 
-    // @spec CAP-03#5
     fn has_mod_hashed(&self, kind: &ModKind, cfg: &QueryConfig<'_>, pairs: &[(&str, u64)]) -> bool {
         self.layers().any(|db| {
             pairs.iter().any(|&(name, h)| {
@@ -350,7 +330,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `calcLib.mod`: `(1 + INC/100) × MORE`.
-    // @spec CAP-03#5
     pub fn mod_mult(&self, cfg: &QueryConfig<'_>, stats: &[&str]) -> f64 {
         #[cfg(feature = "profile-counters")]
         {
@@ -365,7 +344,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `calcLib.val`: `BASE × (1 + INC/100) × MORE`, or `0` when `BASE == 0`.
-    // @spec CAP-03#5
     pub fn val(&self, cfg: &QueryConfig<'_>, stat: &str) -> f64 {
         #[cfg(feature = "profile-counters")]
         super::profile::CNT_SUM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -390,13 +368,11 @@ impl<'p> ModDB<'p> {
 
     /// `GetCondition(var, cfg)`: `cfg.overrideCond`, own/parent conditions, then a
     /// `Condition:<var>` FLAG query.
-    // @spec CAP-03#4.2
     pub fn get_condition(&self, var: &str, cfg: &QueryConfig<'_>) -> bool {
         self.condition_inner(var, cfg, false)
     }
 
     /// `GetCondition(var, cfg, noMod)`.
-    // @spec CAP-03#4.2
     fn condition_inner(&self, var: &str, cfg: &QueryConfig<'_>, no_mod: bool) -> bool {
         if let Some(v) = cfg.override_cond.and_then(|m| m.get(var)) {
             return *v;
@@ -415,13 +391,11 @@ impl<'p> ModDB<'p> {
 
     /// `GetMultiplier(var, cfg)`: a `Multiplier:<var>` OVERRIDE, else own + parents' multipliers
     /// plus the `Multiplier:<var>` BASE sum.
-    // @spec CAP-03#4.2
     pub fn get_multiplier(&self, var: &str, cfg: &QueryConfig<'_>) -> f64 {
         self.multiplier_inner(var, cfg, false)
     }
 
     /// `GetMultiplier(var, cfg, noMod)`.
-    // @spec CAP-03#4.2
     fn multiplier_inner(&self, var: &str, cfg: &QueryConfig<'_>, no_mod: bool) -> f64 {
         let own = self.multipliers.get(var).copied().unwrap_or(0.0);
         let parent = self.parent.map_or(0.0, |p| p.multiplier_inner(var, cfg, true));
@@ -445,7 +419,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `GetStat(stat, cfg)`: actor output (own layer, then parents), then `cfg.skillStats`, else 0.
-    // @spec CAP-03#4.2
     pub fn get_stat(&self, stat: &str, cfg: &QueryConfig<'_>) -> f64 {
         self.trace_actor_stat(stat);
         self.layers()
@@ -456,13 +429,11 @@ impl<'p> ModDB<'p> {
 }
 
 /// `band(flags, mod.flags) == mod.flags and MatchKeywordFlags(keywordFlags, mod.keywordFlags)`.
-// @spec CAP-03#4.1, CAP-03#5
 pub(super) fn base_match(m: &Mod, cfg: &QueryConfig<'_>) -> bool {
     cfg.flags.contains(m.flags) && KeywordFlags::matches(cfg.keyword_flags, m.keyword_flags)
 }
 
 /// Lua `s:match("[^:]+")`: the first run of non-colon characters.
-// @spec CAP-03#4.3
 fn first_segment(s: &str) -> Option<&str> {
     let s = s.trim_start_matches(':');
     let seg = s.split(':').next().unwrap_or("");
@@ -470,7 +441,6 @@ fn first_segment(s: &str) -> Option<&str> {
 }
 
 /// PoB source-string prefix of a source kind (`Source::label` before `:`).
-// @spec CAP-03#4.3
 fn kind_prefix(k: SourceKind) -> Option<&'static str> {
     Some(match k {
         SourceKind::Base => "Base",
@@ -488,7 +458,6 @@ fn kind_prefix(k: SourceKind) -> Option<&'static str> {
 
 /// The mod's whole PoB source string when known without a table lookup (`mod.source` text).
 /// An env-assigned `SourceId` overrides the parser's label, as PoB's `modLib.setSource` does.
-// @spec CAP-03#4.3
 fn source_text(m: &Mod) -> Option<&str> {
     match m.source.kind() {
         SourceKind::None | SourceKind::Text => m.source_label.as_deref(),
@@ -497,13 +466,11 @@ fn source_text(m: &Mod) -> Option<&str> {
 }
 
 /// The part of the mod's source before `:`.
-// @spec CAP-03#4.3
 pub fn source_prefix(m: &Mod) -> Option<&str> {
     kind_prefix(m.source.kind()).or_else(|| source_text(m).and_then(first_segment))
 }
 
 /// `cfg.source` filter; a mod without a source never matches a set filter.
-// @spec CAP-03#4.3
 fn source_ok(m: &Mod, cfg: &QueryConfig<'_>, mode: SourceMode) -> bool {
     let Some(want) = cfg.source else { return true };
     match mode {
@@ -514,7 +481,6 @@ fn source_ok(m: &Mod, cfg: &QueryConfig<'_>, mode: SourceMode) -> bool {
 }
 
 /// Run `f` on `prefix ++ var` built in a stack buffer (PoB's cached `"Condition:"..var` names).
-// @spec CAP-03#4.2
 pub(super) fn with_prefixed<R>(prefix: &str, var: &str, f: impl FnOnce(&str) -> R) -> R {
     let mut buf = [0u8; 128];
     let n = prefix.len() + var.len();

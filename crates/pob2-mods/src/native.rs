@@ -11,7 +11,6 @@ use crate::template::lua_tonumber;
 pub const GEM_PROPERTY_ALL: &str = "^([%+%-]%d+)%%? to (%a+) of all ?([%a%-' ]*) skills? ?w?i?t?h? ?a?n? ?(%a+) ?r?e?q?u?i?r?e?m?e?n?t?$";
 
 /// Evaluate an unported rule natively; `None` when no handler exists.
-// @spec CAP-03#6.2
 pub fn handle(list: ListId, pattern: &str, caps: &[Lit], rules: &RuleSet) -> Option<Lit> {
     match (list, pattern) {
         (ListId::Special, GEM_PROPERTY_ALL) => Some(gem_property_all(caps, rules)),
@@ -20,13 +19,11 @@ pub fn handle(list: ListId, pattern: &str, caps: &[Lit], rules: &RuleSet) -> Opt
 }
 
 /// String capture `i` (1-based); missing / non-string captures read as `""`.
-// @spec CAP-03#6.2
 fn cap_str(caps: &[Lit], i: usize) -> &str {
     caps.get(i - 1).and_then(Lit::as_str).unwrap_or("")
 }
 
 /// ModParser `mod(name, type, value)` without tags (`modLib.createMod`).
-// @spec CAP-03#4.1, CAP-03#6.2
 fn create_mod(name: &str, kind: &str, value: Lit) -> Lit {
     let mut t = LitTable::new();
     t.set("name", Lit::Str(name.into()));
@@ -40,7 +37,6 @@ fn create_mod(name: &str, kind: &str, value: Lit) -> Lit {
 /// `function(num, _, property, type, gemReq)` of [`GEM_PROPERTY_ALL`]:
 /// a `GemProperty` LIST keyed by a whole gem name (`keyword = type`, `key = "level"`), a single
 /// keyword, or a keyword list, with optional `gemRequirements = { req<Attr> = 1 }`.
-// @spec CAP-03#6.2, CAP-03#7
 fn gem_property_all(caps: &[Lit], rules: &RuleSet) -> Lit {
     // parseMod calls special functions with `tonumber(cap1)` first
     let num = caps.first().and_then(Lit::as_str).and_then(lua_tonumber).map_or(Lit::Nil, Lit::Num);
@@ -81,7 +77,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-03#6.2
     fn rules() -> RuleSet {
         let doc = json!({
             "schema": "pob2-mods-rules/1",
@@ -91,12 +86,10 @@ mod tests {
         RuleSet::from_json(doc.to_string().as_bytes()).unwrap()
     }
 
-    // @spec CAP-03#6.2
     fn caps(xs: &[&str]) -> Vec<Lit> {
         xs.iter().map(|s| Lit::Str((*s).into())).collect()
     }
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn gem_level_rule_reproduces_the_lua_function() {
         let rs = rules();

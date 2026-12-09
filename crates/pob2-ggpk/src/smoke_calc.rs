@@ -92,7 +92,6 @@ pub const SMOKE_METRICS: &[&str] = &[
 
 /// Load parser and config rule bytes from `--rules-dir`, sidecar JSON beside `--ref-pack`,
 /// embedded sections inside `ref_pack`, or the committed `crates/pob2-ggpk/schemas/*.deflate` files.
-// @spec CAP-01#4, CAP-01#6, CAP-01#12.2
 fn resolve_rules_bytes(
     explicit: Option<&Path>,
     ref_pack: &Pack,
@@ -128,7 +127,6 @@ fn resolve_rules_bytes(
 
 /// Locate `parser-rules.json` and `config-rules.json` (preferring `--rules-dir`, then beside
 /// `--ref-pack`, then `./packs`).
-// @spec CAP-01#4, CAP-01#12.2
 pub fn resolve_rules_dir(explicit: Option<&Path>, ref_pack: &Path) -> Result<PathBuf, String> {
     let mut candidates = Vec::new();
     if let Some(d) = explicit {
@@ -154,7 +152,6 @@ pub fn resolve_rules_dir(explicit: Option<&Path>, ref_pack: &Path) -> Result<Pat
 /// Evaluate one build JSON string against one `Pack` through Phase 1, Phase 2 (Frost Bomb group 5
 /// plus minion/spectre groups 4 and 8), and Phase 5 (`FullDPS {4,8}` + `TotalEHP`), collecting
 /// values and diagnostics without panicking on incomplete zero-PoB sections.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.2
 pub fn evaluate_pack_on_build(
     pack: &Pack,
     build_text: &str,
@@ -416,7 +413,6 @@ pub struct CorpusParityReport {
 }
 
 /// Build side-by-side metric diffs from two `EvalMetrics` maps for an explicit metric list.
-// @spec CAP-01#5, CAP-01#12.2
 pub fn compute_metric_diffs_for(
     metrics: &[&str],
     zero: &EvalMetrics,
@@ -459,7 +455,6 @@ pub fn compute_metric_diffs_for(
 
 /// Evaluate a general PoE2 build (XML or JSON) against one `Pack` across Phase 1, Phase 2 (using
 /// the build's own active main socket group, plus minion stats if present), and Phase 5 `FullDPS`.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.2
 pub fn evaluate_pack_on_archetype(
     pack: &Pack,
     build_text: &str,
@@ -638,7 +633,6 @@ pub fn evaluate_pack_on_archetype(
 }
 
 /// Build side-by-side metric diffs from two `EvalMetrics` maps.
-// @spec CAP-01#5, CAP-01#12.2
 pub fn compute_metric_diffs(zero: &EvalMetrics, refm: &EvalMetrics) -> Vec<MetricDiff> {
     SMOKE_METRICS
         .iter()
@@ -674,7 +668,6 @@ pub fn compute_metric_diffs(zero: &EvalMetrics, refm: &EvalMetrics) -> Vec<Metri
 }
 
 /// Rank the top structural and numeric gaps between the zero-PoB pack and reference pack.
-// @spec CAP-01#5, CAP-01#12.2
 pub fn diagnose_top_gaps(
     zero_pack: &Pack,
     zero: &EvalMetrics,
@@ -779,7 +772,6 @@ pub fn diagnose_top_gaps(
 
 /// Run end-to-end live `smoke-calc`: build zero-PoB pack from `--poe2`, evaluate `--build` on BOTH
 /// zero-PoB pack and `--ref-pack`, and return the full comparison report.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1, CAP-01#12.2
 #[allow(clippy::too_many_arguments)]
 pub fn run_smoke_calc(
     poe2_dir: &Path,
@@ -839,7 +831,6 @@ pub fn run_smoke_calc(
 }
 
 /// Format a compact, human-readable side-by-side table for stdout.
-// @spec CAP-01#5, CAP-01#12.2
 pub fn format_smoke_report(rep: &SmokeCalcReport) -> String {
     let mut out = String::new();
     out.push_str("=== pob2-ggpk smoke-calc (zero-PoB 0.5.5h Pack vs reference Pack) ===\n");
@@ -928,7 +919,6 @@ pub fn format_smoke_report(rep: &SmokeCalcReport) -> String {
 
 /// Run end-to-end zero-PoB parity across `moonlaif` + all Phase 7 corpus archetypes against ONE
 /// freshly compiled zero-PoB `0.5.5h` `Pack` vs `--ref-pack`.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1, CAP-01#12.2
 #[allow(clippy::too_many_arguments)]
 pub fn run_corpus_parity(
     poe2_dir: &Path,
@@ -1038,7 +1028,6 @@ pub fn run_corpus_parity(
 }
 
 /// Format a compact multi-build parity report table for stdout.
-// @spec CAP-01#5, CAP-01#12.2
 pub fn format_corpus_report(rep: &CorpusParityReport) -> String {
     let mut out = String::new();
     out.push_str("=== pob2-ggpk verify-corpus (zero-PoB 0.5.5h Pack vs reference Pack) ===\n");
@@ -1098,7 +1087,6 @@ pub fn format_corpus_report(rep: &CorpusParityReport) -> String {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1, CAP-01#12.2
     #[test]
     fn computes_side_by_side_diffs_and_formats_report_offline() {
         let mut z = EvalMetrics {

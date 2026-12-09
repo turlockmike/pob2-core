@@ -33,7 +33,6 @@ pub const SKILL_ID: &str = "InfernalLegion";
 /// `InfernalLegion.preDamageFunc`: `skillData.FireBonusMin = FireBonusMax = output.Life ×
 /// skillData.selfFireExplosionLifeMultiplier`, then the minion's increased critical hit chance
 /// and damage bonus are half-effective (`INC = -0.5 × Sum(INC)` for each, in that order).
-// @spec CAP-07#4.4, CAP-06#4.1, CAP-08#6.3
 pub fn pre_damage(off: &mut Off<'_, '_>) {
     let life = off.env.output.num("Life");
     let mult = off.sd("selfFireExplosionLifeMultiplier").unwrap_or(0.0);

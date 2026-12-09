@@ -33,7 +33,6 @@ pub struct ResourceScenario {
 }
 
 impl Default for ResourceScenario {
-    // @spec CAP-08#6.11
     fn default() -> Self {
         Self {
             kills_per_sec: 0.0,
@@ -70,7 +69,6 @@ pub struct RemnantSources {
 
 impl RemnantSources {
     /// Inspect enabled socket groups (and ascendancy) on a [`BuildDoc`] to detect `0.5.5` Remnants.
-    // @spec CAP-08#6.11
     pub fn detect(doc: &BuildDoc) -> Self {
         let mut out = Self::default();
         if doc
@@ -156,7 +154,6 @@ pub struct ResourceInputs {
 
 impl ResourceInputs {
     /// Extract resource economy inputs from a [`Phase2Evaluation`], [`BuildDoc`], and [`GameData`].
-    // @spec CAP-08#6.11
     pub fn from_eval(eval: &Phase2Evaluation, doc: &BuildDoc, game: &GameData) -> Self {
         let g = |k: &str| eval.output(k).unwrap_or(0.0);
         let mana_max = g("Mana").max(0.0);
@@ -357,7 +354,6 @@ pub struct ResourceEconomyReport {
 
 /// Evaluate sustained resource economy, verified `0.5.5` Remnants, Overflow buffers, `TimeToOOM`,
 /// `SustainableDPS`, and emit any `resource_deficit` Red Flags.
-// @spec CAP-08#6.11
 pub fn evaluate_resource_economy(
     inp: &ResourceInputs,
     scenario: &ResourceScenario,
@@ -573,7 +569,6 @@ pub fn evaluate_resource_economy(
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.11
     fn oom_caster() -> ResourceInputs {
         ResourceInputs {
             mana_max: 800.0,
@@ -609,7 +604,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-08#6.11
     #[test]
     fn oom_caster_triggers_resource_deficit_and_mana_remnants_fix_pack_clear() {
         let mut inp = oom_caster();
@@ -642,7 +636,6 @@ mod tests {
         assert_eq!(rep_pack.remnants.mana_overflow_cap, 1600.0);
     }
 
-    // @spec CAP-08#6.11
     #[test]
     fn remnants_of_kalguur_and_meditate_compute_exact_0_5_overflow() {
         let mut inp = oom_caster();

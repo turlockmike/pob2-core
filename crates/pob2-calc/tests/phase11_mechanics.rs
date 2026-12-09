@@ -11,7 +11,6 @@ use pob2_model::{import, BuildDoc, ImportOptions};
 
 /// The rule parser with the PoE2 0.5.5 extensions (`pob2_mods::poe2_ext*`) enabled, as the
 /// product surfaces use it.
-// @spec CAP-03#4.2, CAP-01#6
 fn parser() -> &'static pob2_mods::ModParser {
     static P: OnceLock<pob2_mods::ModParser> = OnceLock::new();
     P.get_or_init(|| {
@@ -25,24 +24,20 @@ fn parser() -> &'static pob2_mods::ModParser {
     })
 }
 
-// @spec CAP-06#4.1
 fn skill_catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(common::pack()).expect("skill catalog"))
 }
 
 /// One `<Gem>` with optional extra attributes (`skillStageCount="4"`, `statSetIndex="2"`).
-// @spec CAP-02#5, CAP-06#5
 fn gem(game_id: &str, skill_id: &str, name: &str, extra: &str) -> String {
     format!(r#"<Gem enabled="true" enableGlobal1="true" enableGlobal2="true" count="1" gemId="{game_id}" skillId="{skill_id}" nameSpec="{name}" level="20" quality="0" corrupted="false" corruptLevel="0" {extra}/>"#)
 }
 
-// @spec CAP-02#5, CAP-06#5
 fn group(gems: &[String]) -> String {
     format!(r#"<Skill enabled="true" label="" mainActiveSkill="1" includeInFullDPS="false" set1="true" set2="true">{}</Skill>"#, gems.concat())
 }
 
-// @spec CAP-02#5, CAP-12#4
 fn eval(class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, overrides: ConfigOverrides) -> Phase2Evaluation {
     let mut item_xml = String::new();
     let mut slots = String::new();
@@ -82,7 +77,6 @@ const MFD1: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemSingleOut", "Sup
 const MFD2: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemSingleOutTwo", "SupportMarkForDeathPlayerTwo", "Mark for Death II");
 
 /// One socket group of `active` plus optional supports.
-// @spec CAP-02#5
 fn skill(active: (&str, &str, &str), sups: &[(&str, &str, &str)], extra: &str) -> String {
     let mut g = vec![gem(active.0, active.1, active.2, extra)];
     g.extend(sups.iter().map(|s| gem(s.0, s.1, s.2, "")));
@@ -90,7 +84,6 @@ fn skill(active: (&str, &str, &str), sups: &[(&str, &str, &str)], extra: &str) -
 }
 
 /// A Warrior with a mace (and optional shield) and enough Strength for level 20 gems.
-// @spec CAP-02#5
 fn warrior(group: String, shield: bool, custom: &str) -> Phase2Evaluation {
     let mut items = vec![(MACE, "Weapon 1")];
     if shield {
@@ -99,12 +92,10 @@ fn warrior(group: String, shield: bool, custom: &str) -> Phase2Evaluation {
     eval("Warrior", &[group], &items, &format!("+300 to Strength\n{custom}"), ConfigOverrides::default())
 }
 
-// @spec CAP-08#6.3
 fn out(e: &Phase2Evaluation, k: &str) -> f64 {
     e.output(k).unwrap_or_else(|| panic!("output {k} missing"))
 }
 
-// @spec CAP-08#6.3
 #[test]
 fn arc_publishes_chain_max_and_remaining_chains_that_scale_with_chain_mods() {
     let base = eval("Sorceress", &[skill(ARC, &[], "")], &[], "", ConfigOverrides::default());
@@ -118,7 +109,6 @@ fn arc_publishes_chain_max_and_remaining_chains_that_scale_with_chain_mods() {
     assert!(warrior(skill(BONESHATTER, &[], ""), false, "").output("ChainMax").is_none());
 }
 
-// @spec CAP-08#6.3, CAP-08#6.11
 #[test]
 fn area_of_effect_radius_scales_with_increased_area() {
     let base = warrior(skill(SC, &[], ""), true, "");
@@ -131,7 +121,6 @@ fn area_of_effect_radius_scales_with_increased_area() {
     assert_eq!(out(&huge, "AreaOfEffectRadius"), 48.0, "+300% area doubles the radius");
 }
 
-// @spec CAP-08#6.3, CAP-06#4.1
 #[test]
 fn detonating_arrow_gains_480_percent_fire_at_four_stages() {
     let e = eval("Ranger", &[skill(DA, &[], r#"skillStageCount="4""#)], &[(BOW, "Weapon 1")], "", ConfigOverrides::default());
@@ -142,7 +131,6 @@ fn detonating_arrow_gains_480_percent_fire_at_four_stages() {
     assert!((r1 - 1.2).abs() < 0.01, "1 stage = 120%, got {r1}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn shield_charge_distance_bonus_is_100_percent_more_damage() {
     use pob2_calc::gem::{build_instance_stats, translate_stats, InstanceInput, MergeOptions};
@@ -159,7 +147,6 @@ fn shield_charge_distance_bonus_is_100_percent_more_damage() {
     assert!(out(&warrior(skill(SC, &[], ""), true, ""), "AverageDamage") > 0.0);
 }
 
-// @spec CAP-06#6.5, CAP-08#6.3
 #[test]
 fn mark_for_death_two_at_least_matches_tier_one() {
     let unmapped = |e: &Phase2Evaluation| e.diagnostics.iter().filter(|d| d.code == "skill.unmapped_stat").map(|d| d.message.clone()).collect::<Vec<_>>();
@@ -169,7 +156,6 @@ fn mark_for_death_two_at_least_matches_tier_one() {
     assert_eq!(unmapped(&t1), unmapped(&t2), "Mark for Death II maps its armour-break stat like tier I");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn uruks_smelting_breaks_70_percent_more_armour() {
     let base = out(&warrior(skill(ARMOUR_BREAKER, &[], ""), false, ""), "ArmourBreakPerHit");
@@ -178,7 +164,6 @@ fn uruks_smelting_breaks_70_percent_more_armour() {
     assert!((uruk / base - 1.7).abs() < 0.01, "Uruk's Smelting: 70% more armour break, {base} → {uruk}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn combo_finisher_and_cadence_have_a_nonzero_effect() {
     let base = warrior(skill(BONESHATTER, &[], ""), false, "");
@@ -195,28 +180,23 @@ const ROLLING_SLAM: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemRollingSl
 const TECTONIC: (&str, &str, &str) = ("Metadata/Items/Gems/SupportGemSlamAftershocks", "SupportSlamAftershocksPlayer", "Tectonic Slams");
 const MALADY: (&str, &str, &str) = ("Metadata/Items/Gem/SupportGemMalady", "SupportMaladyPlayer", "Malady");
 
-// @spec CAP-10#6.7
 fn cfg(pairs: &[(&str, pob2_model::ConfigValue)]) -> ConfigOverrides {
     pairs.iter().fold(ConfigOverrides::default(), |o, (k, v)| o.set(k, v.clone()))
 }
 
-// @spec CAP-08#6.1
 fn yes() -> pob2_model::ConfigValue {
     pob2_model::ConfigValue::Bool(true)
 }
 
-// @spec CAP-08#6.1
 fn num(v: f64) -> pob2_model::ConfigValue {
     pob2_model::ConfigValue::Number(v)
 }
 
 /// A Warrior with a mace, custom lines and config overrides.
-// @spec CAP-02#5
 fn warrior_cfg(group: String, custom: &str, ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Warrior", &[group], &[(MACE, "Weapon 1")], &format!("+300 to Strength\n{custom}"), ov)
 }
 
-// @spec CAP-08#6.1
 #[test]
 fn archon_buff_condition_is_wired_from_config() {
     let line = "Archon Buffs also grant +20% to all Elemental Resistances";
@@ -226,7 +206,6 @@ fn archon_buff_condition_is_wired_from_config() {
     assert!(!on.diagnostics.iter().any(|d| d.code == "config.unknown_option" && d.message.contains("conditionArchonBuff")));
 }
 
-// @spec CAP-08#6.1
 #[test]
 fn invocation_spell_condition_is_wired_from_config() {
     let line = "Invocation Spells have 100% increased Critical Damage Bonus";
@@ -235,7 +214,6 @@ fn invocation_spell_condition_is_wired_from_config() {
     assert!(out(&on, "CritMultiplier") > out(&off, "CritMultiplier"), "{} -> {}", out(&off, "CritMultiplier"), out(&on, "CritMultiplier"));
 }
 
-// @spec CAP-08#6.1
 #[test]
 fn banner_active_and_parrying_alias_pob2_config_state() {
     let banner = "Banners also grant 2% of life regenerated per second to affected targets";
@@ -248,7 +226,6 @@ fn banner_active_and_parrying_alias_pob2_config_state() {
     assert!(out(&on, "StunThreshold") > out(&off, "StunThreshold"), "Parrying <= ParriedRecently");
 }
 
-// @spec CAP-08#6.1
 #[test]
 fn undead_minion_and_missing_life_multipliers_are_wired() {
     let gain = "Gain 10% of Damage as Chaos Damage per Undead Minion";
@@ -262,7 +239,6 @@ fn undead_minion_and_missing_life_multipliers_are_wired() {
     assert!((out(&low, "LifeRecoveryRateMod") - 1.6).abs() < 1e-9, "Low Life = 65% missing -> floor(65/10) x 10%");
 }
 
-// @spec CAP-08#6.5, CAP-08#6.11
 #[test]
 fn poe2_resource_stats_publish_outputs_only_when_present() {
     let base = warrior_cfg(skill(BONESHATTER, &[], ""), "", ConfigOverrides::default());
@@ -278,7 +254,6 @@ fn poe2_resource_stats_publish_outputs_only_when_present() {
     assert!((out(&e, "MetaEnergyGainMod") - 1.2).abs() < 1e-9);
 }
 
-// @spec CAP-08#6.3
 #[test]
 fn slam_aftershock_chance_and_tectonic_slams_raise_slam_dps() {
     let base = warrior(skill(ROLLING_SLAM, &[], ""), false, "");
@@ -296,7 +271,6 @@ fn slam_aftershock_chance_and_tectonic_slams_raise_slam_dps() {
     assert!(!tect.diagnostics.iter().any(|d| d.code == "skill.unmapped_stat" && d.message.contains("aftershock")));
 }
 
-// @spec CAP-08#6.3
 #[test]
 fn lucky_spell_crit_damage_and_bleed_aggravation_have_nonzero_effect() {
     let crit = "+50% to Critical Hit Chance";
@@ -309,7 +283,6 @@ fn lucky_spell_crit_damage_and_bleed_aggravation_have_nonzero_effect() {
     assert!((out(&agg, "BleedDPS") / out(&b, "BleedDPS") - 2.0).abs() < 0.01, "{} -> {}", out(&b, "BleedDPS"), out(&agg, "BleedDPS"));
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn malady_swaps_base_bleed_and_poison_chance() {
     let line = "40% chance to Poison on Hit";
@@ -323,7 +296,6 @@ fn malady_swaps_base_bleed_and_poison_chance() {
 }
 
 /// Translates every stat set of `effect` at level 20 and returns (mods, unmapped stats).
-// @spec CAP-06#6.5
 fn translate_effect(effect: &str) -> (Vec<pob2_mods::Mod>, Vec<String>) {
     use pob2_calc::gem::{build_instance_stats, translate_stats, InstanceInput, MergeOptions};
     let cat = skill_catalog();
@@ -340,12 +312,10 @@ fn translate_effect(effect: &str) -> (Vec<pob2_mods::Mod>, Vec<String>) {
     (mods, unmapped)
 }
 
-// @spec CAP-06#6.5
 fn more_product(mods: &[pob2_mods::Mod], name: &str) -> f64 {
     mods.iter().filter(|m| &*m.name == name && m.kind == pob2_mods::ModKind::More && m.tags.is_empty()).map(|m| 1.0 + m.number().unwrap_or(0.0) / 100.0).product()
 }
 
-// @spec CAP-06#6.5
 fn skill_data_value(mods: &[pob2_mods::Mod], key: &str) -> Option<f64> {
     mods.iter().find_map(|m| match &m.value {
         pob2_mods::ModValue::List(pob2_mods::ListPayload::Custom(t)) if &*m.name == "SkillData" && t.get("key").and_then(pob2_mods::Lit::as_str) == Some(key) => t.get("value").and_then(pob2_mods::Lit::as_f64),
@@ -353,7 +323,6 @@ fn skill_data_value(mods: &[pob2_mods::Mod], key: &str) -> Option<f64> {
     })
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn sibling_skill_stats_are_mapped_like_their_pob2_siblings() {
     for eff in ["WeaponGrantedChaosboltPlayer", "WitherPlayer"] {
@@ -373,7 +342,6 @@ fn sibling_skill_stats_are_mapped_like_their_pob2_siblings() {
     assert!(mods.iter().any(|m| &*m.name == "AreaOfEffect" && m.kind == pob2_mods::ModKind::Base && m.number() == Some(3.0)), "nova radius");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn whirling_slash_nova_radius_follows_whirlwind_stages() {
     // The 0.5 pack gives Whirling Slash no base `radius`, so no AreaOfEffectRadius output exists
@@ -391,7 +359,6 @@ fn whirling_slash_nova_radius_follows_whirlwind_stages() {
     assert_eq!(at(5.0), 6.0, "limited to 2 stages after the first");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn multi_instance_supports_are_never_falsely_penalised() {
     let cases: &[(&str, f64)] = &[
@@ -419,7 +386,6 @@ fn multi_instance_supports_are_never_falsely_penalised() {
     assert_eq!(mal.iter().filter(|m| m.name.starts_with("Base") && m.name.ends_with("Chance")).count(), 2);
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn spectral_volley_never_lowers_hit_or_ailment_damage() {
     let la = ("Metadata/Items/Gems/SkillGemLightningArrow", "LightningArrowPlayer", "Lightning Arrow");
@@ -433,7 +399,6 @@ fn spectral_volley_never_lowers_hit_or_ailment_damage() {
     assert!(bleed >= 1.2 - 0.01, "the Spectral hit (20% more) carries the strongest Bleed, got x{bleed}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn hailstorm_rounds_hits_each_target_every_0_2_seconds() {
     let xbow = "Rarity: RARE\nTest Crossbow\nMakeshift Crossbow\nAdds 100 to 200 Physical Damage";
@@ -444,7 +409,6 @@ fn hailstorm_rounds_hits_each_target_every_0_2_seconds() {
     assert!(out(&h, "TotalDPS") > 0.0);
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn wither_now_withers_the_enemy() {
     let wither = ("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither");
@@ -480,22 +444,18 @@ const DRUID: &str = "+300 to Strength\n+300 to Intelligence";
 const STR: &str = "+300 to Strength\n+300 to Dexterity";
 
 /// `group` with its `n`-th active skill as the main one.
-// @spec CAP-02#5
 fn main_active(group: String, n: u32) -> String {
     group.replacen(r#"mainActiveSkill="1""#, &format!(r#"mainActiveSkill="{n}""#), 1)
 }
 
-// @spec CAP-08#6.3
 fn ratio(a: &Phase2Evaluation, b: &Phase2Evaluation, k: &str) -> f64 {
     out(a, k) / out(b, k)
 }
 
-// @spec CAP-02#5
 fn warrior_cfg_groups(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Warrior", groups, &[(MACE, "Weapon 1")], STR, ov)
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn firestorm_fire_infusion_doubles_damage_and_bolt_frequency() {
     let base = eval("Sorceress", &[skill(FIRESTORM, &[], "")], &[], INT, ConfigOverrides::default());
@@ -507,7 +467,6 @@ fn firestorm_fire_infusion_doubles_damage_and_bolt_frequency() {
     assert_eq!(out(&cold, "TotalDPS"), out(&base, "TotalDPS"), "only the Fire Infusion carries these stats");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted() {
     let groups = |b: (&str, &str, &str)| vec![skill(ROLLING_SLAM, &[], ""), skill(b, &[], "")];
@@ -526,7 +485,6 @@ fn war_banner_grants_attack_speed_and_dread_banner_max_resistances_when_planted(
     }
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn glory_skills_publish_glory_required() {
     let e = warrior_cfg_groups(&[skill(HAMMER_OF_THE_GODS, &[], "")], ConfigOverrides::default());
@@ -537,7 +495,6 @@ fn glory_skills_publish_glory_required() {
     assert!(slam.output("GloryRequired").is_none(), "only Glory skills publish it");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn parry_debuff_raises_attack_damage_taken_by_its_magnitude() {
     let groups = vec![skill(ROLLING_SLAM, &[], ""), skill(PARRY, &[], "")];
@@ -549,7 +506,6 @@ fn parry_debuff_raises_attack_damage_taken_by_its_magnitude() {
     assert!((r - 1.5).abs() < 0.01, "Parried enemies take 50% more Attack damage, got x{r}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn cast_on_critical_publishes_meta_energy_for_the_socketed_spell() {
     let g = main_active(skill(CAST_ON_CRIT, &[SPARK], ""), 2);
@@ -562,7 +518,6 @@ fn cast_on_critical_publishes_meta_energy_for_the_socketed_spell() {
     assert!(alone.output("MetaEnergyMax").is_none());
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn volcano_eruption_scales_with_channelled_stages() {
     let one = warrior_cfg_groups(&[skill(VOLCANO, &[], "")], ConfigOverrides::default());
@@ -574,7 +529,6 @@ fn volcano_eruption_scales_with_channelled_stages() {
     assert_eq!(out(&nine, "AverageHit"), out(&four, "AverageHit"), "capped at 4 Stages");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn rolling_magma_and_frostbolt_scale_with_chains_and_pierces() {
     let rm = |n: f64| eval("Druid", &[skill(ROLLING_MAGMA, &[], "").replacen(r#"quality="0""#, r#"quality="20""#, 1)], &[(TALISMAN, "Weapon 1")], DRUID, cfg(&[("skillChainCount", num(n))]));
@@ -589,7 +543,6 @@ fn rolling_magma_and_frostbolt_scale_with_chains_and_pierces() {
     assert!((p - 1.2).abs() < 0.01, "20% more Projectile damage after Piercing, got x{p}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_poison() {
     let fb = |ov| eval("Druid", &[skill(FLAME_BREATH, &[], "")], &[(TALISMAN, "Weapon 1")], DRUID, ov);
@@ -611,7 +564,6 @@ fn empowered_flame_breath_gains_lightning_and_toxic_growth_scales_with_stored_po
     assert!(half >= 2.5 - 1e-9 && half < t, "monotonic in stored Poison, got x{half}");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn blood_hunt_publishes_its_blood_loss_explosion_ratio() {
     // The Explosion stat set (PoB `<StatSetIndex grantedEffect index>` child of the gem).
@@ -620,7 +572,6 @@ fn blood_hunt_publishes_its_blood_loss_explosion_ratio() {
     assert_eq!(out(&e, "BloodHuntExplosionPctBloodLoss"), 25.0);
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn batch3_state_stats_translate_without_unmapped_leftovers() {
     for (eff, stat) in [
@@ -642,7 +593,6 @@ fn batch3_state_stats_translate_without_unmapped_leftovers() {
 
 /// Layer-C regression floor: the number of PoE2 stats / vars the native mechanics consume can only
 /// grow. Raise the floor when adding entries; never lower it.
-// @spec CAP-06#6.5, CAP-08#6.1
 #[test]
 fn native_stat_consumption_never_drops() {
     use pob2_calc::mechanics;
@@ -676,24 +626,20 @@ const STEADFAST_II: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSteadfast
 const SKELETAL_REAVER: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemSkeletalReaver", "SummonSkeletalReaversPlayer", "Skeletal Reaver");
 const THRILL_II: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemThrillOfTheKillSupportTwo", "SupportThrillOfTheKillPlayerTwo", "Thrill of the Kill II");
 
-// @spec CAP-08#6.3
 fn minion_out(e: &Phase2Evaluation, k: &str) -> f64 {
     e.minion.as_ref().and_then(|m| m.output.get(k)).unwrap_or_else(|| panic!("minion output {k}"))
 }
 
-// @spec CAP-02#5, CAP-12#4
 fn druid(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Druid", groups, &[(TALISMAN, "Weapon 1")], DRUID, ov)
 }
 
-// @spec CAP-02#5, CAP-12#4
 fn sorc(groups: &[String], ov: ConfigOverrides) -> Phase2Evaluation {
     eval("Sorceress", groups, &[], INT, ov)
 }
 
 /// Arctic Howl's ally buff reaches minions, scales per 5 Warcry Power up to 50 and needs a
 /// Frozen enemy; the player gets none of it.
-// @spec CAP-06#6.5
 #[test]
 fn arctic_howl_ally_cold_damage_reaches_minions_up_to_its_power_cap() {
     let groups = [skill(ZOMBIE, &[], ""), skill(ARCTIC_HOWL, &[], "")];
@@ -724,7 +670,6 @@ fn arctic_howl_ally_cold_damage_reaches_minions_up_to_its_power_cap() {
 /// Bone Offering's "Minions take N% less damage" lands in the minion's own modDB as
 /// `DamageTakenWhenHit` MORE. Rust publishes no minion EHP / damage-taken outputs yet, so the
 /// minion modDB (what a minion defence pass reads) is the end of the chain tested here.
-// @spec CAP-06#6.5
 #[test]
 fn bone_offering_reduces_minion_damage_taken() {
     let taken = |groups: &[String]| -> f64 {
@@ -740,7 +685,6 @@ fn bone_offering_reduces_minion_damage_taken() {
 
 /// Dread Banner's "60% more Elemental Ailment Threshold" Aura moves the player's published
 /// `AilmentThreshold` (PoB2 CalcDefence `calcLib.val(modDB, "AilmentThreshold")`).
-// @spec CAP-06#6.5
 #[test]
 fn dread_banner_raises_the_published_ailment_threshold() {
     let groups = [skill(ROLLING_SLAM, &[], ""), skill(DREAD_BANNER, &[], "")];
@@ -752,7 +696,6 @@ fn dread_banner_raises_the_published_ailment_threshold() {
 }
 
 /// Volcano's stage cap is read from the gem (`volcano_maximum_number_of_stages`), not hardcoded.
-// @spec CAP-06#6.5
 #[test]
 fn volcano_stage_cap_comes_from_the_gem() {
     let (mods, unmapped) = translate_effect("VolcanoPlayer");
@@ -763,7 +706,6 @@ fn volcano_stage_cap_comes_from_the_gem() {
     assert_eq!(cap, stages - 1.0);
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn batch4_projectile_and_spell_supports_scale_spark() {
     let spark = |sups: &[(&str, &str, &str)], ov| sorc(&[skill(SPARK, sups, "")], ov);
@@ -783,7 +725,6 @@ fn batch4_projectile_and_spell_supports_scale_spark() {
     assert!((r(&pm1) - 1.3).abs() < 0.005, "Practical Magic I: 30% increased Spell damage");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn batch4_attack_supports_need_their_enemy_state() {
     let slam = |sups: &[(&str, &str, &str)], ov| warrior_cfg_groups(&[skill(ROLLING_SLAM, sups, "")], ov);
@@ -815,7 +756,6 @@ Gain 25% of Damage as Extra Lightning Damage"), ConfigOverrides::default());
     assert!(r(&broken_base) > 1.0, "PoB2's Fully Broken config zeroes enemy Armour");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn batch4_minion_supports_reach_the_minion() {
     let z = |sups: &[(&str, &str, &str)], ov| druid(&[skill(SKELETAL_REAVER, sups, "")], ov);
@@ -832,7 +772,6 @@ fn batch4_minion_supports_reach_the_minion() {
     assert!((m(&tc1, "Speed") - 1.4).abs() < 1e-9, "Tecrod's Revenge: 40% increased attack and cast speed while undying");
 }
 
-// @spec CAP-06#6.5
 #[test]
 fn batch4_steadfast_and_frostfire() {
     let inc = |sups: &[(&str, &str, &str)], ov| sorc(&[skill(INCINERATE, sups, "")], ov);
@@ -855,7 +794,6 @@ fn batch4_steadfast_and_frostfire() {
 }
 
 /// Every batch 4 support stat translates (no unmapped leftovers) into the documented mod.
-// @spec CAP-06#6.5
 #[test]
 fn batch4_support_stats_translate() {
     for (eff, stat, name) in [
@@ -887,7 +825,6 @@ fn batch4_support_stats_translate() {
 }
 
 /// The skill type ids the vs-unique gate hardcodes match the pack's catalog.
-// @spec CAP-06#6.5
 #[test]
 fn hardcoded_skill_type_ids_match_the_catalog() {
     use pob2_calc::mechanics::active_skills::{SKILL_TYPE_ATTACK, SKILL_TYPE_GRANTED_BY_SUPPORT};
@@ -898,7 +835,6 @@ fn hardcoded_skill_type_ids_match_the_catalog() {
 
 /// PoB2 PR #2609: ordinary passive block chance and max block chance apply to blockable spell
 /// hits, while unblockable enemy hits still zero spell block.
-// @spec CAP-08#6.5, CAP-08#6.9
 #[test]
 fn passive_block_applies_to_blockable_spell_hits_pob2_2609() {
     let spell_cfg = ConfigOverrides::default()
@@ -959,7 +895,6 @@ fn passive_block_applies_to_blockable_spell_hits_pob2_2609() {
 
 /// PoB2 PR #2607: Drillneck per-pierce projectile mods ("for each time they have Pierced") scale
 /// damage and critical hit chance monotonically with `skillPierceCount` / `PiercedCount`.
-// @spec CAP-03#6.2, CAP-08#6.3
 #[test]
 fn drillneck_per_pierce_mods_scale_with_pierced_count_pob2_2607() {
     const DRILLNECK: &str = "Rarity: UNIQUE\nDrillneck\nPenetrating Quiver\nImplicits: 0\n100% chance to Pierce an Enemy\nProjectiles Pierce an additional Target\nProjectiles deal 50% increased Damage with Hits for each time they have Pierced\nProjectiles have 50% increased Critical Hit chance for each time they have Pierced";

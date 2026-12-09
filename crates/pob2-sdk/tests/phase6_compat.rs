@@ -14,13 +14,11 @@ use serde_json::{json, Value};
 
 /// A repo text file with CRLF line endings normalized to LF, so the `"\n}"` / `";\n\n"` /
 /// `"}\n"` declaration anchors hold on a Windows (`core.autocrlf`) checkout too.
-// @spec CAP-11#15.4
 fn read_lf(rel: &str) -> String {
     read(rel).replace("\r\n", "\n")
 }
 
 /// Quoted strings between `start` and the next `end` in `text`.
-// @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
     let from = text.find(start).unwrap_or_else(|| panic!("{start} not found")) + start.len();
     let body = &text[from..from + text[from..].find(end).unwrap()];
@@ -28,7 +26,6 @@ fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
 }
 
 /// Body of `export interface NAME …{ … }` (or `export type NAME = …;`) in index.d.ts.
-// @spec CAP-11#15.4
 fn dts_decl(dts: &str, head: &str, end: &str) -> String {
     let from = dts.find(head).unwrap_or_else(|| panic!("{head} not in index.d.ts"));
     dts[from..from + dts[from..].find(end).unwrap()].to_owned()
@@ -36,7 +33,6 @@ fn dts_decl(dts: &str, head: &str, end: &str) -> String {
 
 /// Top-level members of `export interface NAME` as `(name, optional, type text)`, comments and
 /// nested `{…}` member types collapsed, index signatures skipped.
-// @spec CAP-11#15.4
 fn dts_members(dts: &str, name: &str) -> Vec<(String, bool, String)> {
     let head = format!("export interface {name} ");
     let from = dts.find(&head).unwrap_or_else(|| panic!("{head} not in index.d.ts"));
@@ -86,7 +82,6 @@ fn dts_members(dts: &str, name: &str) -> Vec<(String, bool, String)> {
 }
 
 /// Member names of TS interface `name` plus its parents (by name, with `Omit` keys removed).
-// @spec CAP-11#15.4
 fn ts_member_set(dts: &str, name: &str, parents: &[&str], omit: &[&str]) -> BTreeSet<String> {
     let mut all: BTreeSet<String> = dts_members(dts, name).into_iter().map(|m| m.0).collect();
     for p in parents {
@@ -97,7 +92,6 @@ fn ts_member_set(dts: &str, name: &str, parents: &[&str], omit: &[&str]) -> BTre
 }
 
 /// `properties` / `required` of `$defs/<def>` in the full schema.
-// @spec CAP-11#5.1, CAP-11#15.4
 fn rust_members(def: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let s = &full_schema()["$defs"][def];
     let props = s["properties"].as_object().unwrap_or_else(|| panic!("$defs/{def} has no properties")).keys().cloned().collect();
@@ -106,7 +100,6 @@ fn rust_members(def: &str) -> (BTreeSet<String>, BTreeSet<String>) {
 }
 
 /// `true` when every member of `want` survives in `got` (numbers compare by value).
-// @spec CAP-11#15.4
 fn preserves(got: &Value, want: &Value) -> bool {
     match (got, want) {
         (Value::Object(g), Value::Object(w)) => w.iter().all(|(k, wv)| g.get(k).is_some_and(|gv| preserves(gv, wv))),
@@ -118,7 +111,6 @@ fn preserves(got: &Value, want: &Value) -> bool {
 
 /// Validate `v` against `$defs/<def>`, deserialize as `T`, re-serialize, and require every member
 /// of `v` to survive unchanged and the output to validate too.
-// @spec CAP-11#5.1, CAP-11#15.4
 fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(def: &str, v: &Value) -> T {
     assert_valid(def, v);
     let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{def}: deserialize {v}: {e}"));
@@ -129,18 +121,15 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(def: &str, v: &
 }
 
 /// The captured M3 mock shapes.
-// @spec CAP-11#15.4
 fn shapes() -> Value {
     read_json("crates/pob2-sdk/tests/data/m3_mock_shapes.json")
 }
 
 /// Captured params of every call to `method`.
-// @spec CAP-11#15.4
 fn sent(shapes: &Value, method: &str) -> Vec<Value> {
     shapes["params"].as_array().unwrap().iter().filter(|c| c["method"] == method).map(|c| c["params"].clone()).collect()
 }
 
-// @spec CAP-11#5.2, CAP-11#7.2, CAP-11#15.4
 #[test]
 fn phase6_tables_match_the_ts_mock() {
     let mock = read_lf("sdk/ts/test/mock-server.js");
@@ -177,7 +166,6 @@ fn phase6_tables_match_the_ts_mock() {
     }
 }
 
-// @spec CAP-09#5, CAP-09#9, CAP-11#15.4
 #[test]
 fn scorecard_red_flag_and_upgrade_tables_match_ts() {
     let dts = read_lf("sdk/ts/src/index.d.ts");
@@ -218,7 +206,6 @@ fn scorecard_red_flag_and_upgrade_tables_match_ts() {
     assert_eq!(rust_members("NodePowerFilters").0, ["type", "ascendancy", "keyword", "mode"].map(String::from).into());
 }
 
-// @spec CAP-11#5.3, CAP-09#4, CAP-09#5, CAP-09#9, CAP-11#8, CAP-11#15.4
 #[test]
 fn member_sets_equal_index_dts() {
     let dts = read_lf("sdk/ts/src/index.d.ts");
@@ -281,7 +268,6 @@ fn member_sets_equal_index_dts() {
     }
 }
 
-// @spec CAP-11#7.2, CAP-09#4, CAP-09#5
 #[test]
 fn whatif_round_trips_with_the_m3_shapes() {
     let s = shapes();
@@ -317,7 +303,6 @@ fn whatif_round_trips_with_the_m3_shapes() {
     assert!(serde_json::from_value::<DeltaResult>(json!({ "delta": {} })).is_err(), "pct required");
 }
 
-// @spec CAP-11#5.3, CAP-09#5
 #[test]
 fn hover_delta_round_trips_with_the_m3_shapes() {
     let s = shapes();
@@ -339,7 +324,6 @@ fn hover_delta_round_trips_with_the_m3_shapes() {
     assert_eq!(swap.delta.red_flags.as_ref().unwrap()[0].code, "resist_uncapped");
 }
 
-// @spec CAP-09#5, CAP-09#7.1, CAP-11#5.3
 #[test]
 fn nodepower_and_heatmap_round_trip_with_the_m3_shapes() {
     let s = shapes();
@@ -387,7 +371,6 @@ fn nodepower_and_heatmap_round_trip_with_the_m3_shapes() {
         "asc": true, "value": 1, "perPoint": 1 }))).unwrap()["asc"], true);
 }
 
-// @spec CAP-09#9
 #[test]
 fn upgrade_round_trips_with_the_m3_shapes() {
     let s = shapes();
@@ -427,7 +410,6 @@ fn upgrade_round_trips_with_the_m3_shapes() {
     assert!(serde_json::from_value::<UpgradeRow>(json!({ "label": "x", "value": 1, "delta": {}, "pct": {} })).is_err(), "edits required");
 }
 
-// @spec CAP-11#8, CAP-11#5.3, CAP-11#9
 #[test]
 fn search_subscribe_and_cancel_round_trip_with_the_m3_shapes() {
     let s = shapes();
@@ -464,7 +446,6 @@ fn search_subscribe_and_cancel_round_trip_with_the_m3_shapes() {
     assert_eq!(partial.partial.unwrap().len(), 1);
 }
 
-// @spec CAP-11#5.1
 #[test]
 fn phase6_schemas_are_exported_by_name() {
     for t in [

@@ -30,7 +30,6 @@ const PLAYER = {
 const MINION_POOL_KEYS = ['Life', 'EnergyShield', 'Armour', 'Evasion', 'LifeRegenRecovery', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'];
 const MINION_OFFENCE_KEYS = ['CombinedDPS', 'TotalDPS', 'TotalDotDPS', 'AverageHit', 'Speed', 'CritChance', 'CritMultiplier', 'HitChance', 'IgniteDPS', 'BleedDPS', 'PoisonDPS'];
 
-// @spec CAP-13#6.2, CAP-13#10.2
 function assertVerbatim(summary, binds) {
   for (const b of binds) {
     assert.ok(Object.is(app.getPath(summary, b.field), b.raw), `${b.field} bound verbatim`);
@@ -39,7 +38,6 @@ function assertVerbatim(summary, binds) {
   }
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-13#10
 test('minion & spectre summary: moonlaif PlagueBringer and BogCorpse values shown as fmtNum(field) verbatim', () => {
   for (const minion of [PLAGUE_BRINGER, BOG_CORPSE]) {
     const summary = { player: PLAYER, minion, infernalLegionIgniteDPS: 812.05 };
@@ -79,7 +77,6 @@ test('minion & spectre summary: moonlaif PlagueBringer and BogCorpse values show
   assert.equal(app.minionHeader({ minion: { MinionLevel: null } }).level.text, '—');
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 test('player pools card shows Phase 3 reservation and regen recovery fields verbatim', () => {
   const summary = { player: PLAYER };
   const binds = app.summaryBindings(summary);
@@ -94,7 +91,6 @@ test('player pools card shows Phase 3 reservation and regen recovery fields verb
   assert.equal(by['player.EnergyShieldRegenRecovery'].text, '0');
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-13#10
 test('Infernal Legion Ignite DPS is its own binding, distinct from minion.CombinedDPS', () => {
   const summary = { player: PLAYER, minion: BOG_CORPSE, infernalLegionIgniteDPS: 812.05 };
   const il = app.infernalLegionBinding(summary);
@@ -109,7 +105,6 @@ test('Infernal Legion Ignite DPS is its own binding, distinct from minion.Combin
   assert.equal(app.infernalLegionBinding(undefined), null);
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-13#10
 test('preset comparison shows minion.CombinedDPS and infernalLegionIgniteDPS verbatim per preset', () => {
   const at = (cd, il) => ({ player: { ...PLAYER }, minion: { ...BOG_CORPSE, CombinedDPS: cd }, infernalLegionIgniteDPS: il });
   const results = { saved: at(22826.430764461387, 812.05), boss: at(19403.25, 700.125), uber: at(15012.75, null) };
@@ -133,7 +128,6 @@ test('preset comparison shows minion.CombinedDPS and infernalLegionIgniteDPS ver
   assert.ok(!noMinion.rows.some((r) => r.field === 'minion.CombinedDPS' || r.field === 'infernalLegionIgniteDPS'), 'rows omitted when absent everywhere');
 });
 
-// @spec CAP-13#5, CAP-13#6.7
 test('no summary.minion: minion section omitted cleanly, no errors', () => {
   for (const s of [{ player: PLAYER }, { player: PLAYER, minion: null }, { player: PLAYER, minion: [] }, {}, null, undefined]) {
     assert.equal(app.hasMinion(s), false);
@@ -145,7 +139,6 @@ test('no summary.minion: minion section omitted cleanly, no errors', () => {
   assert.deepEqual(app.summaryBindings({ minion: {} }), [], 'an empty minion object yields no rows');
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-13#10
 test('mock server summary: minion bindings and Infernal Legion binding come straight from the SDK response', async () => {
   const srv = await startMockServer({ m1: true });
   try {
@@ -163,7 +156,6 @@ test('mock server summary: minion bindings and Infernal Legion binding come stra
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#6.2, CAP-13#6.7, CAP-13#10
 test('dist app.js renders the minion section and Infernal Legion row only through the binding helpers', () => {
   const src = fs.readFileSync(path.join(dist, 'app.js'), 'utf8');
   assert.match(src, /function minionSection\(/);

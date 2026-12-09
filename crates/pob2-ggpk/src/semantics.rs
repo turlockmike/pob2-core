@@ -142,7 +142,6 @@ pub struct SemanticBundle {
 
 impl SemanticBundle {
     /// Load a `SemanticBundle` from a JSON file on disk.
-    // @spec CAP-01#4, CAP-01#6
     pub fn load(path: &Path) -> Result<Self, String> {
         let txt = fs::read_to_string(path)
             .map_err(|e| format!("read semantics {}: {e}", path.display()))?;
@@ -151,7 +150,6 @@ impl SemanticBundle {
 }
 
 /// Helper: extract string list from JSON array or object-with-true-flags.
-// @spec CAP-01#6
 fn json_str_list(v: Option<&J>) -> Vec<String> {
     match v {
         Some(J::Array(a)) => a
@@ -176,7 +174,6 @@ fn json_str_list(v: Option<&J>) -> Vec<String> {
 /// numeric tables, trees, bases, gem level tables, and quest rewards) into a standalone versioned
 /// JSON file owned by `pob2-core`. `known_ggpk_skill_ids` identifies which skills exist in live
 /// `GrantedEffects.datc64` so any remaining synthetic skills (e.g. `InfernalLegion`) are preserved.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
 pub fn export_semantics_from_pack(
     pack: &Pack,
     game_version: &str,
@@ -401,7 +398,6 @@ pub fn export_semantics_from_pack(
 }
 
 /// Apply one `SkillSemanticOverlay` on top of a live-extracted `GrantedEffect` JSON object.
-// @spec CAP-01#5, CAP-01#6
 pub fn apply_skill_overlay(detail: &mut Map<String, J>, ov: &SkillSemanticOverlay) -> Vec<String> {
     if let Some(nm) = &ov.name_override {
         detail.insert("name".into(), J::String(nm.clone()));
@@ -495,7 +491,6 @@ pub fn apply_skill_overlay(detail: &mut Map<String, J>, ov: &SkillSemanticOverla
 }
 
 /// Merge extra skills from a `SpectreSemanticOverlay` into a live-extracted skill list without dupes.
-// @spec CAP-01#5, CAP-01#6
 pub fn merge_spectre_skills(base: Vec<String>, extra: &[String]) -> Vec<String> {
     let mut seen: BTreeSet<String> = base.iter().cloned().collect();
     let mut out = base;
@@ -512,7 +507,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
     #[test]
     fn applies_skill_overlay_and_roundtrips_bundle_offline() {
         let mut detail = Map::new();

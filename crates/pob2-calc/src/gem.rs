@@ -34,7 +34,6 @@ pub struct SkillTypeTable {
 
 impl SkillTypeTable {
     /// Build from a `name → id` table (`SkillType` of the pack globals).
-    // @spec CAP-06#4.1, CAP-06#6.3
     pub fn from_pairs(pairs: impl IntoIterator<Item = (String, u32)>) -> SkillTypeTable {
         let mut t = SkillTypeTable::default();
         for (name, id) in pairs {
@@ -48,19 +47,16 @@ impl SkillTypeTable {
     }
 
     /// Id of a skill type by enum name.
-    // @spec CAP-06#4.1
     pub fn id(&self, name: &str) -> Option<u32> {
         self.by_name.get(name).copied()
     }
 
     /// Enum name of a skill type id.
-    // @spec CAP-06#4.1
     pub fn name(&self, id: u32) -> Option<&str> {
         self.by_id.get(&id).map(String::as_str)
     }
 
     /// `true` when `types` contains the named type.
-    // @spec CAP-06#4.3
     pub fn has(&self, types: &BTreeSet<u32>, name: &str) -> bool {
         self.id(name).is_some_and(|id| types.contains(&id))
     }
@@ -68,7 +64,6 @@ impl SkillTypeTable {
 
 /// `calcLib.doesTypeExpressionMatch`: evaluate a pre-tokenised postfix expression over
 /// `AND` / `OR` / `NOT`; a leftover stack value that is true makes the expression match.
-// @spec CAP-06#6.3
 pub fn does_type_expression_match(check: &[u32], types: &BTreeSet<u32>, minion: Option<&BTreeSet<u32>>, t: &SkillTypeTable) -> bool {
     let mut stack: Vec<bool> = Vec::with_capacity(check.len());
     for &ty in check {
@@ -125,7 +120,6 @@ impl GemData {
     /// `gem.grantedEffectList` ids: the granted effect then the additional ones, reordered by
     /// `grantedEffectDisplayOrder` exactly as `Data.lua` does (an out-of-range or reused
     /// position keeps the effect at that slot; unused effects are appended in order).
-    // @spec CAP-06#4.2, CAP-06#6.1
     pub fn granted_effect_list(&self) -> Vec<&str> {
         let list: Vec<&str> = std::iter::once(self.granted_effect_id.as_str()).chain(self.additional_granted_effects.iter().map(String::as_str)).collect();
         if self.granted_effect_display_order.is_empty() {
@@ -151,7 +145,6 @@ impl GemData {
     }
 
     /// `gemData.tags[tag]`.
-    // @spec CAP-06#6.2
     pub fn has_tag(&self, tag: &str) -> bool {
         self.tags.iter().any(|t| t == tag)
     }
@@ -171,7 +164,6 @@ pub struct LevelRow {
 
 impl LevelRow {
     /// Numeric field of the row.
-    // @spec CAP-06#4.1
     pub fn get(&self, key: &str) -> Option<f64> {
         if key == "levelRequirement" {
             return Some(self.level_requirement);
@@ -213,7 +205,6 @@ pub struct StatMapEntry {
 
 impl StatMapEntry {
     /// Scaled value of a stat through this entry (`value or stat × mult × scalar / div + base`).
-    // @spec CAP-06#6.5
     pub fn scale(&self, stat: f64, scalar: f64) -> f64 {
         self.value.unwrap_or(stat * self.mult.unwrap_or(1.0) * scalar / self.div.unwrap_or(1.0) + self.base.unwrap_or(0.0))
     }
@@ -284,13 +275,11 @@ pub struct GrantedEffect {
 
 impl GrantedEffect {
     /// `grantedEffect.levels[level]`.
-    // @spec CAP-06#6.2
     pub fn level(&self, level: u32) -> Option<&LevelRow> {
         self.levels.get(&level)
     }
 
     /// `#grantedEffect.levels` (largest contiguous key from 1, Lua border).
-    // @spec CAP-06#6.2
     pub fn level_border(&self) -> u32 {
         let mut n = 0;
         while self.levels.contains_key(&(n + 1)) {
@@ -352,19 +341,16 @@ pub struct SkillCatalog {
 // ---------------------------------------------------------------------------
 
 /// Number field.
-// @spec CAP-06#4.1
 fn num(v: Option<&J>) -> Option<f64> {
     v.and_then(J::as_f64)
 }
 
 /// Boolean field (absent = false).
-// @spec CAP-06#4.1
 fn flag(o: &J, key: &str) -> bool {
     o.get(key).and_then(J::as_bool).unwrap_or(false)
 }
 
 /// Skill-type set: `{ "12": true, … }` or an array of ids.
-// @spec CAP-06#4.1
 fn type_set(v: Option<&J>) -> BTreeSet<u32> {
     match v {
         Some(J::Object(o)) => o.iter().filter(|(_, x)| x.as_bool().unwrap_or(true)).filter_map(|(k, _)| k.parse().ok()).collect(),
@@ -374,13 +360,11 @@ fn type_set(v: Option<&J>) -> BTreeSet<u32> {
 }
 
 /// Ordered skill-type token list (postfix expressions).
-// @spec CAP-06#4.1, CAP-06#6.3
 fn type_list(v: Option<&J>) -> Vec<u32> {
     crate::constants::jseq(v).iter().filter_map(J::as_u64).map(|x| x as u32).collect()
 }
 
 /// String list: an array of strings, a single string, or the true keys of an object.
-// @spec CAP-06#4.1
 fn str_list(v: Option<&J>) -> Vec<String> {
     match v {
         Some(J::Array(a)) => a.iter().filter_map(J::as_str).map(str::to_string).collect(),
@@ -391,7 +375,6 @@ fn str_list(v: Option<&J>) -> Vec<String> {
 }
 
 /// `[[stat, value, …], …]` pairs (`qualityStats`, `constantStats`).
-// @spec CAP-06#4.1
 fn stat_pairs(v: Option<&J>) -> Vec<(String, f64)> {
     v.and_then(J::as_array)
         .into_iter()
@@ -401,7 +384,6 @@ fn stat_pairs(v: Option<&J>) -> Vec<(String, f64)> {
 }
 
 /// Lua level table: an array (1-based) or an object keyed by level number.
-// @spec CAP-06#4.1
 fn level_table(v: Option<&J>) -> Vec<(u32, &J)> {
     match v {
         Some(J::Array(a)) => a.iter().enumerate().map(|(i, x)| (i as u32 + 1, x)).collect(),
@@ -416,7 +398,6 @@ fn level_table(v: Option<&J>) -> Vec<(u32, &J)> {
 
 /// Raw IR mod constructor → the oracle mod JSON form (`$ctor` `skill` → `SkillData {key,value}`,
 /// `flag` → value `true`), recursively for wrapped `value.mod`.
-// @spec CAP-06#6.5, CAP-03#4.1
 fn ir_mod_json(v: &J) -> J {
     let Some(o) = v.as_object() else { return v.clone() };
     let mut x: Map<String, J> = o.clone();
@@ -445,7 +426,6 @@ fn ir_mod_json(v: &J) -> J {
 }
 
 /// Decode one Raw IR mod constructor into a [`Mod`] sourced `Skill:<id>` (`processMod`).
-// @spec CAP-06#6.5, CAP-03#4.1
 pub fn mod_from_ir(v: &J, effect_id: &str) -> Option<Mod> {
     let mut m = mod_from_oracle_json(&ir_mod_json(v))?;
     let src = format!("Skill:{effect_id}");
@@ -457,13 +437,11 @@ pub fn mod_from_ir(v: &J, effect_id: &str) -> Option<Mod> {
 }
 
 /// `true` when a JSON value is a mod constructor.
-// @spec CAP-06#6.5
 fn is_ctor(v: &J) -> bool {
     v.get("$ctor").is_some()
 }
 
 /// Decode one `statMap[stat]` value (list, `{[1]=…, div=…}` table, `skillFlag` or hook).
-// @spec CAP-06#6.5
 pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
     let mut e = StatMapEntry::default();
     let item = |x: &J, e: &mut StatMapEntry| {
@@ -503,7 +481,6 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
 }
 
 /// Decode one stat set.
-// @spec CAP-06#4.1, CAP-06#6.5
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
     let mut levels = BTreeMap::new();
     for (n, row) in level_table(v.get("levels")) {
@@ -544,13 +521,11 @@ fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
 }
 
 /// `true` when a mod carries a `GlobalEffect` tag.
-// @spec CAP-06#6.5, CAP-06#6.8
 pub fn is_global_mod(m: &Mod) -> bool {
     m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect))
 }
 
 /// `isGlobalEffect(modOrGroup)` for a stat map item.
-// @spec CAP-06#6.5
 fn item_is_global(item: &StatMapItem) -> bool {
     match item {
         StatMapItem::Mod(m) => is_global_mod(m),
@@ -559,7 +534,6 @@ fn item_is_global(item: &StatMapItem) -> bool {
 }
 
 /// Decode one granted effect from its Raw IR detail object.
-// @spec CAP-06#4.1
 pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
     let mut levels = BTreeMap::new();
     for (n, row) in level_table(v.get("levels")) {
@@ -638,7 +612,6 @@ pub fn decode_granted_effect(id: &str, v: &J) -> GrantedEffect {
 
 impl SkillCatalog {
     /// Decode gems, granted effects, the global stat map, skill types, hooks and costs.
-    // @spec CAP-06#4.1, CAP-06#9
     pub fn from_pack(pack: &Pack) -> Result<SkillCatalog, String> {
         let syms = pack.symbols();
         let s = |x| pack.str(x).to_string();
@@ -728,43 +701,36 @@ impl SkillCatalog {
     }
 
     /// Pre-decoded minion / spectre template by id (`env.data.minions[id]`).
-    // @spec CAP-07#4.2, CAP-07#10.6
     pub fn template(&self, id: &str) -> Option<&std::sync::Arc<crate::minions::MinionTemplate>> {
         self.templates.get(id)
     }
 
     /// Granted effect by id.
-    // @spec CAP-06#4.1
     pub fn effect(&self, id: &str) -> Option<&GrantedEffect> {
         self.effects.get(id)
     }
 
     /// Gem by pack key.
-    // @spec CAP-06#4.1
     pub fn gem(&self, id: &str) -> Option<&GemData> {
         self.gems.get(id)
     }
 
     /// `data.gemForSkill[grantedEffect]`.
-    // @spec CAP-06#4.1
     pub fn gem_for_effect(&self, effect_id: &str) -> Option<&GemData> {
         self.gem_by_effect.get(effect_id).and_then(|k| self.gems.get(k))
     }
 
     /// Gem by variant id.
-    // @spec CAP-06#4.1
     pub fn gem_by_variant(&self, variant: &str) -> Option<&GemData> {
         self.gem_by_variant.get(variant).and_then(|k| self.gems.get(k))
     }
 
     /// Gem by game id (`Metadata/Items/Gem/...`).
-    // @spec CAP-06#4.1
     pub fn gem_by_game_id(&self, game_id: &str) -> Option<&GemData> {
         self.gem_by_game_id.get(game_id).and_then(|k| self.gems.get(k))
     }
 
     /// First gem with this display name (case-insensitive).
-    // @spec CAP-06#4.1
     pub fn gem_by_name(&self, name: &str) -> Option<&GemData> {
         self.gem_by_name.get(&name.to_lowercase()).and_then(|v| v.first()).and_then(|k| self.gems.get(k))
     }
@@ -773,7 +739,6 @@ impl SkillCatalog {
     /// unique display name is that gem; a name several gems share (`Unleash`: the support and the
     /// staff skill) resolves through `data.gemForBaseName[name]`, where support base names carry a
     /// ` Support` suffix, so the bare name is the non-support gem.
-    // @spec CAP-09#9, CAP-06#4.2, CAP-06#6.2
     pub fn gem_for_display_name(&self, name: &str) -> Option<&GemData> {
         let key = name.to_lowercase();
         let ids = self.gem_by_name.get(&key)?;
@@ -785,20 +750,17 @@ impl SkillCatalog {
     }
 
     /// `calcLib.getGameIdFromGemName(name, true)`.
-    // @spec CAP-06#6.2
     pub fn game_id_for_base_name(&self, name: &str) -> Option<&str> {
         self.gem_by_base_name.get(&name.to_lowercase()).and_then(|k| self.gems.get(k)).map(|g| g.game_id.as_str())
     }
 
     /// Stat map entry of `stat` in a stat set, falling back to the global SkillStatMap.
-    // @spec CAP-06#6.5
     pub fn stat_map<'s>(&'s self, set: &'s StatSet, stat: &str) -> Option<&'s StatMapEntry> {
         set.stat_map.get(stat).or_else(|| self.global_stat_map.get(stat))
     }
 
     /// `true` when the engine implements a hook natively (pack registry flag or a hook
     /// registered in [`crate::hooks`]).
-    // @spec CAP-06#4.1, CAP-06#8
     pub fn hook_implemented(&self, hook: &str) -> bool {
         self.hooks.get(hook).copied().unwrap_or(false) || crate::hooks::is_native(hook)
     }
@@ -810,13 +772,11 @@ impl SkillCatalog {
 
 /// The runtime gem name after `Data/Uniques/Special/Generated.lua`
 /// (`gsub("Spectre: {0}", "Summon Spectre"):gsub("Companion: {0}", "Tamed Companion")`).
-// @spec CAP-06#6.2, CAP-07#6.4
 pub fn generated_gem_name(name: &str) -> String {
     name.replace("Spectre: {0}", "Summon Spectre").replace("Companion: {0}", "Tamed Companion")
 }
 
 /// `calcLib.gemIsType(gem, type, includeTransfigured)`.
-// @spec CAP-06#6.2
 pub fn gem_is_type(cat: &SkillCatalog, gem: &GemData, keyword: &str, corrupted: bool, include_transfigured: bool) -> bool {
     let name = gem.name.to_lowercase();
     let active_kw = matches!(keyword, "active skill" | "grants_active_skill" | "skill");
@@ -837,7 +797,6 @@ pub fn gem_is_type(cat: &SkillCatalog, gem: &GemData, keyword: &str, corrupted: 
 }
 
 /// `calcLib.getGemStatRequirement(level, multi, isSupport)`.
-// @spec CAP-06#6.2
 pub fn gem_stat_requirement(level: f64, multi: f64, is_support: bool) -> f64 {
     if multi == 0.0 || is_support {
         return 0.0;
@@ -860,7 +819,6 @@ pub struct Attributes {
 
 /// `getGrantedSkillLevel`: the highest level ≤ `max_level` whose level requirement and
 /// (when `attrs` is given) attribute requirements are met; else the lowest defined level.
-// @spec CAP-06#6.2, CAP-06#6.1
 pub fn granted_skill_level(effect: &GrantedEffect, gem: &GemData, max_level: u32, character_level: f64, attrs: Option<Attributes>) -> u32 {
     for level in (1..=max_level).rev() {
         let Some(row) = effect.level(level) else { continue };
@@ -877,7 +835,6 @@ pub fn granted_skill_level(effect: &GrantedEffect, gem: &GemData, max_level: u32
 
 /// `calcLib.validateGemLevel`: the level the oracle evaluates when `level` has no row
 /// (clamp to `[1, #levels]`, then `naturalMaxLevel`, then any defined level).
-// @spec CAP-06#6.2
 pub fn validate_gem_level(effect: &GrantedEffect, level: u32, natural_max: Option<u32>) -> u32 {
     if effect.level(level).is_some() {
         return level;
@@ -910,7 +867,6 @@ pub struct StatTable {
 
 impl StatTable {
     /// Add `v` to `stat`.
-    // @spec CAP-06#6.5
     pub fn add(&mut self, stat: &str, v: f64) {
         match self.entries.iter_mut().find(|(k, _)| k == stat) {
             Some((_, x)) => *x += v,
@@ -919,7 +875,6 @@ impl StatTable {
     }
 
     /// Value of `stat`.
-    // @spec CAP-06#6.5
     pub fn get(&self, stat: &str) -> Option<f64> {
         self.entries.iter().find(|(k, _)| k == stat).map(|(_, v)| *v)
     }
@@ -936,7 +891,6 @@ pub struct InstanceInput {
 }
 
 /// `calcLib.buildSkillInstanceStats` for one stat set.
-// @spec CAP-06#6.5
 pub fn build_instance_stats(cat: &SkillCatalog, effect: &GrantedEffect, set: &StatSet, inp: InstanceInput) -> StatTable {
     let cap = set.stats.len() + set.constant_stats.len() + if inp.quality > 0.0 { effect.quality_stats.len() } else { 0 };
     let mut stats = StatTable { entries: Vec::with_capacity(cap) };
@@ -980,7 +934,6 @@ pub fn build_instance_stats(cat: &SkillCatalog, effect: &GrantedEffect, set: &St
 }
 
 /// Interpolation 2: linear between the neighbouring defined levels by `levelRequirement`.
-// @spec CAP-06#6.5
 fn interpolate_linear(effect: &GrantedEffect, set: &StatSet, level: u32, idx: usize, actor_level: f64) -> f64 {
     let ordered: Vec<u32> = effect.levels.keys().copied().collect();
     let stat_at = |l: u32| set.levels.get(&l).and_then(|r| r.values.get(&idx)).copied().unwrap_or(0.0);
@@ -1001,7 +954,6 @@ fn interpolate_linear(effect: &GrantedEffect, set: &StatSet, level: u32, idx: us
 
 /// `mergeLevelMod`: copy of `m` carrying `value` (wrapped `value.mod.value`, table `value.value`,
 /// else the mod value itself).
-// @spec CAP-06#6.5
 pub fn with_level_value(m: &Mod, value: f64) -> Mod {
     let mut out = m.clone();
     match &mut out.value {
@@ -1013,7 +965,6 @@ pub fn with_level_value(m: &Mod, value: f64) -> Mod {
 }
 
 /// `checkForScalarMultiplier`: `1 + Multiplier:<scalar> / 100` for the first tag naming a scalar.
-// @spec CAP-06#6.5
 pub fn scalar_multiplier(m: &Mod, db: &ModDB<'_>) -> f64 {
     match m.tags.iter().find_map(|t| t.str("scalar")) {
         Some(s) => 1.0 + crate::stat_keys::with_concat(&["Multiplier:", s], |k| db.sum(ModKind::Base, &QueryConfig::new(), &[k])) / 100.0,
@@ -1045,7 +996,6 @@ pub struct MergeOptions<'a> {
 /// `mergeStatSet`: translate `stats` through the stat map of `set` (falling back to the
 /// global SkillStatMap), applying `div` / `mult` / `base` / `value`, group scales, scalar
 /// multipliers and `notMinionStat`; `selected` carries the GlobalEffect stats already merged.
-// @spec CAP-06#6.5
 pub fn translate_stats(cat: &SkillCatalog, set: &StatSet, stats: &StatTable, db: &ModDB<'_>, opts: MergeOptions<'_>, selected: &mut BTreeSet<String>) -> StatTranslation {
     let mut out = StatTranslation::default();
     for (stat, value) in &stats.entries {
@@ -1103,12 +1053,10 @@ mod tests {
     use super::*;
 
     /// A tiny type table: Attack=1, Spell=2, Minion=6, OR=73, AND=74, NOT=75.
-    // @spec CAP-06#6.3
     fn types() -> SkillTypeTable {
         SkillTypeTable::from_pairs([("Attack".into(), 1), ("Spell".into(), 2), ("Minion".into(), 6), ("OR".into(), 73), ("AND".into(), 74), ("NOT".into(), 75)])
     }
 
-    // @spec CAP-06#6.3, CAP-06#6.3.7
     #[test]
     fn postfix_type_expressions_follow_the_oracle_stack() {
         let t = types();
@@ -1127,7 +1075,6 @@ mod tests {
         assert!(t.has(&spell, "Spell"));
     }
 
-    // @spec CAP-06#6.2
     #[test]
     fn gem_requirement_formula_matches_get_gem_stat_requirement() {
         assert_eq!(gem_stat_requirement(90.0, 100.0, false), libm::floor(5.0 + 87.0 * 1.7 + 0.5) + 4.0);
@@ -1139,7 +1086,6 @@ mod tests {
     }
 
     /// Effect with levels 1..=3 at requirements 1, 10, 20.
-    // @spec CAP-06#6.2
     fn three_levels() -> GrantedEffect {
         let mut e = GrantedEffect { id: "X".into(), ..Default::default() };
         for (n, r) in [(1, 1.0), (2, 10.0), (3, 20.0)] {
@@ -1148,7 +1094,6 @@ mod tests {
         e
     }
 
-    // @spec CAP-06#6.2, CAP-06#6.1
     #[test]
     fn granted_skill_level_and_validate_gem_level() {
         let e = three_levels();
@@ -1168,7 +1113,6 @@ mod tests {
         assert_eq!(sparse.level_border(), 0);
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn instance_stats_quality_levels_constants_and_effectiveness() {
         let cat = SkillCatalog { base_effectiveness: 3.885209, ..Default::default() };
@@ -1194,7 +1138,6 @@ mod tests {
         assert_eq!(st1.get("q"), None);
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn interpolation_two_is_linear_by_level_requirement() {
         let e = three_levels();
@@ -1210,7 +1153,6 @@ mod tests {
         assert_eq!(st.get("a"), Some(10.0));
     }
 
-    // @spec CAP-06#6.5, CAP-03#4.1
     #[test]
     fn stat_map_entries_decode_and_scale() {
         let j = serde_json::json!({"1": {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ManaCost", "tags": [], "type": "INC"}, "mult": -1});
@@ -1234,7 +1176,6 @@ mod tests {
         assert!(matches!(g.items[1], StatMapItem::Mod(_)));
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn translate_stats_applies_div_groups_globals_and_unmapped() {
         let mut cat = SkillCatalog::default();
@@ -1263,7 +1204,6 @@ mod tests {
         assert!(r2.unmapped.is_empty());
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn scalar_multiplier_reads_the_named_multiplier() {
         let mut db = ModDB::new();
@@ -1273,7 +1213,6 @@ mod tests {
         assert_eq!(scalar_multiplier(&Mod::num("Y", ModKind::Base, 1.0), &db), 1.0);
     }
 
-    // @spec CAP-06#4.1
     #[test]
     fn granted_effect_decodes_levels_types_and_hooks() {
         let j = serde_json::json!({"name": "T", "support": true, "gemFamily": ["F"], "requireSkillTypes": [2, 6, 73], "addSkillTypes": [24],

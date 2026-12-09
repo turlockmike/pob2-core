@@ -15,7 +15,6 @@ pub enum Severity {
 }
 
 impl Severity {
-    // @spec README#5.3
     pub fn as_str(self) -> &'static str {
         match self {
             Severity::Error => "error",
@@ -46,7 +45,6 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    // @spec README#5.3
     pub fn new(
         code: impl Into<String>,
         severity: Severity,
@@ -64,36 +62,29 @@ impl Diagnostic {
             data: None,
         }
     }
-    // @spec README#5.3
     pub fn error(code: impl Into<String>, cap: impl Into<String>, subject: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(code, Severity::Error, cap, subject, message)
     }
-    // @spec README#5.3
     pub fn warning(code: impl Into<String>, cap: impl Into<String>, subject: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(code, Severity::Warning, cap, subject, message)
     }
-    // @spec README#5.3
     pub fn info(code: impl Into<String>, cap: impl Into<String>, subject: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(code, Severity::Info, cap, subject, message)
     }
-    // @spec README#5.3
     pub fn at(mut self, location: impl Into<String>) -> Self {
         self.location = Some(location.into());
         self
     }
-    // @spec README#5.3
     pub fn with_data(mut self, data: serde_json::Value) -> Self {
         self.data = Some(data);
         self
     }
-    // @spec README#5.3
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }
 }
 
 /// Count diagnostics by severity: `(errors, warnings, infos)`.
-// @spec README#5.3
 pub fn severity_counts(diags: &[Diagnostic]) -> (usize, usize, usize) {
     let mut c = (0, 0, 0);
     for d in diags {
@@ -111,7 +102,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec README#5.3
     fn serializes_spec_shape() {
         let d = Diagnostic::warning("data.duplicate_key", "CAP-01", "gems:X", "dup").at("Data/Gems.lua");
         let s = serde_json::to_string(&d).unwrap();

@@ -12,7 +12,6 @@ use crate::constants::{BaseInfo, GameData};
 use crate::CAP05;
 
 /// Augment placement / level legality (`ItemsTab` rune filter), reported as warnings only.
-// @spec CAP-05#6.3
 fn augment_placement(game: &GameData, item: &Item, base: &BaseInfo, categories: &(Option<&'static str>, String), character_level: u32, subject: &str, diags: &mut Vec<Diagnostic>) {
     let (base_type, specific) = (categories.0, &categories.1);
     let jewellery = matches!(base.item_type.as_str(), "Ring" | "Amulet");
@@ -30,7 +29,6 @@ fn augment_placement(game: &GameData, item: &Item, base: &BaseInfo, categories: 
 }
 
 /// Parse one item into its slot-independent state (`ParseRaw` + `BuildModList`).
-// @spec CAP-05#4.2, CAP-05#6.3, CAP-05#6.5, CAP-05#6.6
 #[allow(clippy::result_large_err)]
 pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_level: u32) -> Result<ParsedItem, Diagnostic> {
     let name = item.display_name();
@@ -219,13 +217,11 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
 
 impl ParsedItem {
     /// `GetActiveModListForSlotNum` base list: bonded lines (per state) prepended.
-    // @spec CAP-05#6.3
     pub fn active_base_list(&self, can_use_bonded: bool) -> Vec<Mod> {
         self.active_base_iter(can_use_bonded).cloned().collect()
     }
 
     /// `active_base_list` by reference (no copies).
-    // @spec CAP-05#6.3
     pub fn active_base_iter(&self, can_use_bonded: bool) -> impl Iterator<Item = &Mod> + '_ {
         let state = if can_use_bonded {
             BondedState::All
@@ -243,14 +239,12 @@ impl ParsedItem {
 
     /// `true` when the item builds one list per slot number (weapons, wands, sceptres, staves,
     /// rings), `BuildModListsForSlots`.
-    // @spec CAP-05#6.2
     pub fn per_slot_lists(&self) -> bool {
         let t = self.base.item_type.as_str();
         self.base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff" | "Ring")
     }
 
     /// `item:GetPrimarySlot()`.
-    // @spec CAP-05#6.2
     pub fn primary_slot(&self) -> String {
         let t = self.base.item_type.as_str();
         if self.base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff") {
@@ -271,7 +265,6 @@ impl ParsedItem {
     }
 
     /// Resolve for an equipped slot number (`GetActiveModListForSlotNum` + local math).
-    // @spec CAP-05#5, CAP-05#6.2
     pub fn resolve(&self, slot_num: Option<u32>, can_use_bonded: bool) -> ResolvedItem {
         self.resolve_with_cap(slot_num, can_use_bonded, None)
     }
@@ -284,7 +277,6 @@ impl ParsedItem {
 }
 
 /// CAP-05 §5 `resolve_item`: parse and resolve one item for a slot number and bonded state.
-// @spec CAP-05#5, CAP-05#4.4
 #[allow(clippy::result_large_err)]
 pub fn resolve_item(game: &GameData, parser: &ModParser, item: &Item, slot_num: Option<u32>, can_use_bonded: bool, character_level: u32) -> Result<ResolvedItem, Diagnostic> {
     Ok(parse_item(game, parser, item, character_level)?.resolve(slot_num, can_use_bonded))
@@ -301,7 +293,6 @@ pub enum ItemEdit {
 }
 
 /// Apply an edit to a copy of the item (the original is never mutated).
-// @spec CAP-05#5, CAP-05#2.4
 #[allow(clippy::result_large_err)]
 pub fn edit_item(item: &Item, edit: &ItemEdit) -> Result<Item, Diagnostic> {
     let mut out = item.clone();

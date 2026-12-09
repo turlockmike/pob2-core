@@ -41,12 +41,10 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    // @spec CAP-08#6.10
     fn state_active(&self, i: usize, t: f64) -> bool {
         let (a, e) = self.windows[i];
         a <= t + EPS && t < e - EPS
     }
-    // @spec CAP-08#6.10
     fn remaining(&self, i: usize) -> f64 {
         if self.states[i].persistent {
             return f64::INFINITY;
@@ -54,7 +52,6 @@ impl Walk<'_> {
         // Active or pending (cast, waiting out a curse delay): time until it lapses.
         (self.windows[i].1 - self.t).max(0.0)
     }
-    // @spec CAP-08#6.10
     fn mask(&self, t: f64) -> u64 {
         let mut m = 0;
         for (i, s) in self.states.iter().enumerate() {
@@ -66,11 +63,9 @@ impl Walk<'_> {
         }
         m
     }
-    // @spec CAP-08#6.10
     fn ready_uses(&self, k: usize) -> usize {
         self.uses[k].iter().filter(|r| **r <= self.t + EPS).count()
     }
-    // @spec CAP-08#6.10
     fn cd_remaining(&self, k: usize) -> f64 {
         if self.ready_uses(k) > 0 {
             0.0
@@ -79,7 +74,6 @@ impl Walk<'_> {
         }
     }
     /// Variable lookup (`None` = unknown name → 0).
-    // @spec CAP-08#6.10
     fn var(&self, path: &[String], rule_skill: Option<usize>) -> f64 {
         let b = |v: bool| if v { 1.0 } else { 0.0 };
         let head = path[0].as_str();
@@ -126,7 +120,6 @@ impl Walk<'_> {
         };
         self.counters.get(counter).copied().unwrap_or(0.0)
     }
-    // @spec CAP-08#6.10
     fn eval(&self, e: &Expr, rule_skill: Option<usize>) -> f64 {
         let b = |v: bool| if v { 1.0 } else { 0.0 };
         match e {
@@ -151,7 +144,6 @@ impl Walk<'_> {
 }
 
 /// Event-driven deterministic walk of the APL over the window.
-// @spec CAP-08#6.10
 pub(super) fn run_timeline(opts: &ComboOptions, skills: &[ComboSkill], states: &[ComboState], rules: &[Compiled], raws: &[Raw], continuous_of: &dyn Fn(u64) -> f64, n: usize) -> Timeline {
     let w = opts.window;
     let start_ws = 1u8;
@@ -349,13 +341,11 @@ pub(super) fn run_timeline(opts: &ComboOptions, skills: &[ComboSkill], states: &
     tl
 }
 
-// @spec CAP-08#6.10
 fn tl_events(tl: &mut Timeline) -> &mut Vec<ComboEvent> {
     &mut tl.events
 }
 
 /// Append an event (rounded to µs; consecutive idles merge; capped at [`MAX_EVENTS`]).
-// @spec CAP-08#6.10
 fn push_event(ev: &mut Vec<ComboEvent>, t: f64, action: &str, skill: Option<String>, duration: f64) {
     let r = |v: f64| (v * 1e6).round() / 1e6;
     if action == "idle" {
@@ -372,7 +362,6 @@ fn push_event(ev: &mut Vec<ComboEvent>, t: f64, action: &str, skill: Option<Stri
 }
 
 /// Best burst window: max over windows starting or ending at every segment boundary or hit.
-// @spec CAP-08#6.10
 pub(super) fn best_window(tl: &Timeline, len: f64, continuous_of: &dyn Fn(u64) -> f64) -> (f64, f64) {
     let end = tl.segments.last().map_or(0.0, |s| s.t1);
     if len <= 0.0 || end <= 0.0 {

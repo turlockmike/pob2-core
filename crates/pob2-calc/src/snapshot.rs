@@ -68,14 +68,12 @@ pub struct TreeEdit {
 
 impl TreeEdit {
     /// `true` when the edit changes nothing.
-    // @spec CAP-09#6.2
     pub fn is_empty(&self) -> bool {
         self.add.is_empty() && self.add_mode.is_empty() && self.remove.is_empty() && self.attr.is_empty() && self.grant.is_empty()
     }
 
     /// The what-if copy of `tree` ([`EffectiveTree::with_edited_nodes_modes`]): removals run first
     /// (clearing any prior mode), then `add` (mode 0) and `add_mode` (weapon-set bound modes).
-    // @spec CAP-09#6.2, CAP-09#4, CAP-04#6.2
     pub fn apply(&self, parser: &ModParser, tree: &EffectiveTree) -> EffectiveTree {
         tree.with_edited_nodes_modes(parser, &self.add, &self.add_mode, &self.remove, &self.attr, &self.grant)
     }
@@ -83,14 +81,12 @@ impl TreeEdit {
 
 /// Fresh [`crate::phase2::evaluate_build_phase2`] over the what-if tree of `edit` (the reference
 /// the snapshot's fast path must equal bit for bit).
-// @spec CAP-09#6.2, CAP-08#5
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_build_phase2_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, edit: &TreeEdit) -> Phase2Evaluation {
     run_phase2(pack, game, parser, tree, cat, doc, opts, None, Some(edit))
 }
 
 /// Fresh [`crate::fulldps::evaluate_full_dps`] over the what-if tree of `edit` (sequential).
-// @spec CAP-09#6.2, CAP-08#6.6
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_full_dps_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions, edit: &TreeEdit) -> FullDpsResult {
     crate::fulldps::evaluate_full_dps_reference(pack, game, parser, tree, cat, doc, opts, Some(edit))
@@ -181,7 +177,6 @@ pub struct Pass1Snapshot {
 
 impl Pass1Snapshot {
     /// The env had a paired other-weapon-set env.
-    // @spec CAP-09#6.2
     pub fn has_paired_env(&self) -> bool {
         self.output.has_paired_env
     }
@@ -366,7 +361,6 @@ pub struct FastEvalResult {
 
 impl FastEvalResult {
     /// `true` when nothing was re-evaluated.
-    // @spec CAP-09#6.2
     pub fn fully_reused(&self) -> bool {
         self.main_reused && self.passes_reused == self.passes_total
     }
@@ -422,7 +416,6 @@ pub enum NodePatch {
 
 impl NodePatch {
     /// The base tree input with this patch applied.
-    // @spec CAP-09#6.2, CAP-08#6.1
     pub fn apply(&self, base: &TreeInput) -> TreeInput {
         let mut nodes = match self {
             NodePatch::Insert { pos, node } => {
@@ -471,14 +464,12 @@ impl NodePatch {
 
 impl TreeDiff {
     /// `true` when the edited tree input equals the base one.
-    // @spec CAP-09#6.2
     pub fn is_empty(&self) -> bool {
         !self.structural && self.mods.is_empty() && self.nodes.is_empty() && self.removed_node_pos.is_empty() && self.removed_jewels.is_empty() && self.patch.is_none()
     }
 
     /// Short-circuit predicate over every mod touched by this diff (including zero-clone borrowed
     /// removed nodes, removed plain jewels, and `alloc_mode == 0` inserted patch nodes).
-    // @spec CAP-09#6.2
     pub(crate) fn any_mod(&self, set: &SetSnapshot, mut f: impl FnMut(&Mod) -> bool) -> bool {
         if self.mods.iter().any(&mut f) {
             return true;
@@ -549,7 +540,6 @@ struct DeltaCtx<'s> {
 
 impl<'s> DeltaCtx<'s> {
     /// Short-circuit predicate over every delta mod across all active weapon-set diffs.
-    // @spec CAP-09#6.2
     fn any_diff_mod(&self, mut f: impl FnMut(&Mod) -> bool) -> bool {
         for (i, d_opt) in self.diffs.iter().enumerate() {
             if let Some(d) = d_opt {
@@ -562,14 +552,12 @@ impl<'s> DeltaCtx<'s> {
     }
 
     /// `true` when the edit may change a stage with trace `read`.
-    // @spec CAP-09#6.2
     fn affects(&self, read: &ReadTrace) -> bool {
         self.structural || self.any_diff_mod(|m| self.snap.mod_can_affect(self.cat, read, m))
     }
 
     /// `true` when the edit may change a cached [`Pass1Snapshot`] under `read` and `guard`,
     /// checking both the read trace and `Pass1AttrGuard` (supporting both `Base` and `Inc`).
-    // @spec CAP-09#6.2, CAP-06#6.2
     fn pass1_affects_with(&self, read: &ReadTrace, guard: Option<&Pass1AttrGuard>) -> bool {
         if self.affects(read) {
             return true;
@@ -644,7 +632,6 @@ impl<'s> DeltaCtx<'s> {
     /// Compute the exact new `(Str, Dex, Int)` when every attribute mod touching a `guard`-used
     /// axis is a plain untagged non-negative `Base` or `Inc` mod under a pure add or pure remove,
     /// returning `Some(new_attrs)` only if it actually crosses `guard.bounds`.
-    // @spec CAP-09#6.2, CAP-06#6.2
     fn pass1_attr_delta(&self, g: &Pass1AttrGuard) -> Option<[f64; 3]> {
         let pure_add = self.edit.remove.is_empty() && self.edit.attr.is_empty();
         let pure_rem = self.edit.add.is_empty() && self.edit.add_mode.is_empty() && self.edit.attr.is_empty() && self.edit.grant.is_empty();
@@ -720,14 +707,12 @@ impl<'s> DeltaCtx<'s> {
     }
 
     /// [`Self::pass1_affects_with`] using `p1.read` and `p1.attr_guard`.
-    // @spec CAP-09#6.2, CAP-06#6.2
     fn pass1_affects(&self, p1: &Pass1Snapshot) -> bool {
         self.pass1_affects_with(&p1.read, p1.attr_guard.as_ref())
     }
 
     /// `true` when `self` may safely check `main_pass1_offdef_read` (which omits Spirit/Mana
     /// reservation pool queries when those pools are unread by `offence_defence`).
-    // @spec CAP-09#6.2, CAP-09#7.3
     fn p1_offdef_safe(&self) -> bool {
         if self.structural {
             return false;
@@ -737,14 +722,12 @@ impl<'s> DeltaCtx<'s> {
 
     /// `true` when every delta mod in `self.diffs` is safe to evaluate under `plan` without
     /// introducing a new dependency on any skipped defence/attribute/recovery block.
-    // @spec CAP-09#6.2, CAP-09#7.3
     fn offdef_plan_safe(&self, plan: &OffDefPlan) -> bool {
         self.offdef_plan_safe_with(plan, &self.snap.main_offdef_read)
     }
 
     /// `true` when no changed mod in this edit can read or feed a stage skipped by `plan`
     /// relative to base trace `offdef_read`.
-    // @spec CAP-09#6.2
     fn offdef_plan_safe_with(&self, plan: &OffDefPlan, offdef_read: &ReadTrace) -> bool {
         if plan.is_full() {
             return true;
@@ -855,14 +838,12 @@ impl<'s> DeltaCtx<'s> {
     }
 
     /// Edited inputs of weapon set `ws` (always materializing `tree_input` for general callers).
-    // @spec CAP-09#6.2
     fn set(&self, ws: u8) -> &EditedSet<'s> {
         self.set_ex(ws, None)
     }
 
     /// Materialized [`TreeInput`] for weapon set `ws`, applying its [`NodePatch`] if `cells[i]`
     /// was previously initialized via [`Self::set_ex`] with `tree_borrowed_for_patch = true`.
-    // @spec CAP-09#6.2
     fn materialized_tree_input(&self, ws: u8) -> Cow<'_, TreeInput> {
         let i = usize::from(ws.clamp(1, 2) - 1);
         let cur = self.set(ws);
@@ -877,7 +858,6 @@ impl<'s> DeltaCtx<'s> {
     /// Edited inputs of weapon set `ws`; when `sweep_buff_mode` is `Some(bm)` and the diff has a
     /// bucket-diff-safe plain [`NodePatch`], borrows `&set.tree_input` directly to avoid cloning
     /// all ~115 `NodeInput`s.
-    // @spec CAP-09#6.2
     fn set_ex(&self, ws: u8, sweep_buff_mode: Option<crate::perform::BuffMode>) -> &EditedSet<'s> {
         let i = usize::from(ws.clamp(1, 2) - 1);
         self.cells[i].get_or_init(|| {
@@ -984,7 +964,6 @@ impl BaseSnapshot {
     /// Evaluate `doc` once and keep every stage with its read trace (every stage runs on one
     /// thread so its thread-local trace sees that stage's reads only; Full DPS passes run in
     /// parallel and are kept in pass index order).
-    // @spec CAP-09#6.2
     #[allow(clippy::too_many_arguments)]
     pub fn build(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, fulldps_sel: FullDpsSelection) -> Arc<BaseSnapshot> {
         let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
@@ -1399,7 +1378,6 @@ impl BaseSnapshot {
 
     /// `true` when a `GemProperty` LIST mod matches at least one gem in this build (non-`GemProperty`
     /// mods always return `true`).
-    // @spec CAP-09#6.2, CAP-06#6.2
     pub(crate) fn gem_property_can_affect(&self, cat: &SkillCatalog, m: &Mod) -> bool {
         if m.name != "GemProperty" || m.kind != ModKind::List {
             return true;
@@ -1424,13 +1402,11 @@ impl BaseSnapshot {
     }
 
     /// Sound trace check augmented with build-gem pruning for `GemProperty` mods.
-    // @spec CAP-09#6.2, CAP-06#6.2
     pub(crate) fn mod_can_affect(&self, cat: &SkillCatalog, trace: &ReadTrace, m: &Mod) -> bool {
         trace.mod_can_affect(m) && (m.name != "GemProperty" || self.gem_property_can_affect(cat, m))
     }
 
     /// Equipment of weapon set `ws` over tree input `tin` (cached parsed items and config).
-    // @spec CAP-09#6.2, CAP-05#10.6
     fn equipment_for(&self, game: &GameData, parser: &ModParser, tin: &TreeInput, ws: u8) -> EquipmentState {
         equipment_state_parsed(game, parser, &self.doc, &self.parsed_items, tin, &self.config, &EquipmentOptions { weapon_set: ws, ..Default::default() })
     }
@@ -1438,7 +1414,6 @@ impl BaseSnapshot {
     /// The tree mods and structural facts `edit` changes in weapon set `ws` (1 or 2). A single
     /// plain node add / remove outside every radius jewel is diffed from its isolated mod list
     /// without rebuilding the tree; anything else falls back to [`Self::tree_diff_full`].
-    // @spec CAP-09#6.2
     pub fn tree_diff(&self, parser: &ModParser, ws: u8, edit: &TreeEdit) -> TreeDiff {
         let set = &self.sets[usize::from(ws.clamp(1, 2) - 1)];
         self.fast_node_diff(set, edit, false).unwrap_or_else(|| self.tree_diff_full(parser, ws, edit))
@@ -1446,7 +1421,6 @@ impl BaseSnapshot {
 
     /// Zero-clone sweep variant of [`Self::tree_diff`]: keeps removed-node, plain-jewel, and
     /// `alloc_mode == 0` inserted mods borrowed via `removed_node_pos`/`removed_jewels`/`patch`.
-    // @spec CAP-09#6.2
     fn tree_diff_sweep(&self, parser: &ModParser, ws: u8, edit: &TreeEdit) -> TreeDiff {
         let set = &self.sets[usize::from(ws.clamp(1, 2) - 1)];
         self.fast_node_diff(set, edit, true).unwrap_or_else(|| self.tree_diff_full(parser, ws, edit))
@@ -1455,14 +1429,12 @@ impl BaseSnapshot {
     /// The edited tree input of weapon set `ws` from the single-node fast path ([`NodePatch`]), or
     /// `None` when the edit needs a tree rebuild (or changes nothing). Equals
     /// `tree_input(&edit.apply(parser, &effective))` exactly.
-    // @spec CAP-09#6.2
     pub fn fast_tree_input(&self, ws: u8, edit: &TreeEdit) -> Option<TreeInput> {
         let set = &self.sets[usize::from(ws.clamp(1, 2) - 1)];
         self.fast_node_diff(set, edit, false)?.patch.map(|p| p.apply(&set.tree_input))
     }
 
     /// [`Self::tree_diff`] by applying the edit and diffing the full tree inputs (the reference).
-    // @spec CAP-09#6.2
     pub fn tree_diff_full(&self, parser: &ModParser, ws: u8, edit: &TreeEdit) -> TreeDiff {
         let set = &self.sets[usize::from(ws.clamp(1, 2) - 1)];
         let edited = edit.apply(parser, &set.effective);
@@ -1475,7 +1447,6 @@ impl BaseSnapshot {
     /// Plain-node fast diff for any add / remove / add_mode edit touching only plain nodes
     /// (outside radius jewels, not keystones, not socketed jewels, not granted passives, no
     /// non-local mods), or `None` when the edit needs [`Self::tree_diff_full`].
-    // @spec CAP-09#6.2, CAP-04#6.2
     fn fast_node_diff(&self, set: &SetSnapshot, edit: &TreeEdit, borrow_mods: bool) -> Option<TreeDiff> {
         if !edit.attr.is_empty() || !edit.grant.is_empty() {
             return None;
@@ -1666,7 +1637,6 @@ impl BaseSnapshot {
     }
 
     /// Diff two tree inputs (see [`TreeDiff`]).
-    // @spec CAP-09#6.2
     pub fn diff_inputs(&self, base: &TreeInput, edited: &TreeInput) -> TreeDiff {
         let mut d = TreeDiff::default();
         let by_id = |t: &'_ TreeInput| -> BTreeMap<u32, usize> { t.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect() };
@@ -1702,7 +1672,6 @@ impl BaseSnapshot {
 
     /// Fold one changed node into `d`: its mods as `initEnv` / `flag_db` add them, and the
     /// non-ModDB facts the engine reads by id, name or kind.
-    // @spec CAP-09#6.2
     fn note_node(&self, n: &NodeInput, d: &mut TreeDiff) {
         if n.alloc_mode == 0 && n.kind != NodeKind::Keystone {
             d.mods.extend(n.mods.iter().cloned());
@@ -1721,7 +1690,6 @@ impl BaseSnapshot {
     }
 
     /// The diffs a delta call checks: set I, plus set II when some stage reads it.
-    // @spec CAP-09#6.2
     pub fn diffs(&self, parser: &ModParser, edit: &TreeEdit) -> Vec<TreeDiff> {
         let mut v = vec![self.tree_diff(parser, 1, edit)];
         if self.uses_ws2 {
@@ -1731,13 +1699,11 @@ impl BaseSnapshot {
     }
 
     /// `true` when `diffs` are provably inert for a stage with trace `read`.
-    // @spec CAP-09#6.2
     pub fn stage_inert(diffs: &[TreeDiff], read: &ReadTrace) -> bool {
         !diffs.iter().any(|d| d.structural || read.any_can_affect(&d.mods))
     }
 
     /// [`Self::evaluate_tree_delta_req`] with the main stage requested.
-    // @spec CAP-09#6.2
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_tree_delta(&self, pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, edit: &TreeEdit, need_ehp: bool, need_fulldps: bool) -> FastEvalResult {
         self.evaluate_tree_delta_req(pack, game, parser, tree, cat, edit, DeltaRequest { need_main: true, need_ehp, need_fulldps })
@@ -1746,7 +1712,6 @@ impl BaseSnapshot {
     /// Evaluate the build with `edit` applied: each stage is reused when the edit is provably
     /// inert for it, else re-run over the edited tree input (reusing equipment and pass 1 when
     /// their own reads are inert). See [`FastEvalResult`] for the bit-exactness guarantee.
-    // @spec CAP-09#6.2
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_tree_delta_req(&self, pack: &Pack, game: &GameData, parser: &ModParser, _tree: &TreeData, cat: &SkillCatalog, edit: &TreeEdit, req: DeltaRequest) -> FastEvalResult {
         let mut diffs = [Some(self.tree_diff(parser, 1, edit)), self.uses_ws2.then(|| self.tree_diff(parser, 2, edit))];
@@ -1845,7 +1810,6 @@ impl BaseSnapshot {
     /// Lazily look up or build the deterministic [`AttrLevelEntry`] for a granted-skill level
     /// tuple `lv_key` on base inputs (only called ~10 times per build even when 1,500+ overlays
     /// cross `Pass1AttrGuard`).
-    // @spec CAP-09#6.2, CAP-06#6.2
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_attr_level(
         &self,
@@ -1904,7 +1868,6 @@ impl BaseSnapshot {
 
     /// Lazily build and cache [`P1OverlayP2`] on an [`AttrLevelEntry`] starting on its 2nd hit so
     /// 1-hit attribute-level tuples skip Pass-2 cache + minion-base construction.
-    // @spec CAP-09#6.2, CAP-08#5
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_attr_level_p2<'a>(
         &self,
@@ -1987,7 +1950,6 @@ impl BaseSnapshot {
 
     /// Lazily look up or build the deterministic [`P1OverlayEntry`] for `(p1_key, lv_key)` on
     /// `base + p1_key` (with optional `forced_attrs` supplied solely to `granted_skill_level`).
-    // @spec CAP-09#6.2, CAP-08#6.1
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_p1_overlay(
         &self,
@@ -2070,7 +2032,6 @@ impl BaseSnapshot {
 
     /// Lazily build and cache [`P1OverlayP2`] on `entry` once a `!same_as_base` Pass-1 overlay key
     /// is hit repeatedly (`>= 2` times), skipping cache construction for 1-hit keys.
-    // @spec CAP-09#6.2, CAP-08#5
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_p1_overlay_p2<'a>(
         &self,
@@ -2157,7 +2118,6 @@ impl BaseSnapshot {
     /// `DefenceOnly` for factored `offence_defence` Power Report evaluation): returns `None` when
     /// the base evaluation is provably reused (zero work), else returns [`SweepOutputs`] computed
     /// via [`run_pass2_sweep`] with zero `ConfigContext` / diagnostics / `MinionEvaluation` `ModDB` clones.
-    // @spec CAP-09#6.2, CAP-09#7.3, CAP-09#7.4
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn evaluate_tree_delta_sweep_ex(
         &self,
@@ -2677,7 +2637,6 @@ impl BaseSnapshot {
 
     /// Lazily look up or build the deterministic [`FullDpsP1Entry`] for a granted-skill level tuple
     /// `lv_key` on weapon set `ws` (for Full DPS overlays that only cross `Pass1AttrGuard`).
-    // @spec CAP-09#6.2, CAP-08#6.6, CAP-06#6.2
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_fulldps_shared_attr_level(
         &self,
@@ -2742,7 +2701,6 @@ impl BaseSnapshot {
 
     /// Lazily look up or build the deterministic [`FullDpsP1Entry`] for a repeated Pass-1 overlay
     /// `(p1_key, lv_key)` on `base + p1_key` (with optional `forced_attrs`).
-    // @spec CAP-09#6.2, CAP-08#6.6, CAP-08#6.1
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_fulldps_p1_overlay(
         &self,
@@ -2841,7 +2799,6 @@ impl BaseSnapshot {
 
     /// Lazily build and cache [`FullDpsP1OverlayP2`] on a repeated [`FullDpsP1Entry`] starting on
     /// its 2nd hit so 1-hit Pass-1 keys skip Pass-2 cache construction.
-    // @spec CAP-09#6.2, CAP-08#6.6, CAP-08#5
     #[allow(clippy::too_many_arguments)]
     fn get_or_build_fulldps_p1_p2<'a>(
         &self,
@@ -2929,7 +2886,6 @@ impl BaseSnapshot {
     /// post-perform `Env`s with offence-only `off_plan` (`skip_defence_core`), and per-pass
     /// minimal traces + `CachedActiveSkill` / `CachedAilments` / `CachedMinionBase` + cached
     /// `InfernalLegion`. Returns `None` when the base [`FullDpsResult`] is provably reused.
-    // @spec CAP-09#6.2, CAP-09#7.3, CAP-09#7.4, CAP-08#6.6
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn evaluate_fulldps_sweep(
         &self,
@@ -3775,7 +3731,6 @@ impl BaseSnapshot {
 
     /// `true` when `edit` is provably inert for the main evaluation (and, with `need_fulldps`,
     /// for the Full DPS skill list and every pass): its result would be the base result.
-    // @spec CAP-09#6.2
     pub fn is_inert(&self, parser: &ModParser, edit: &TreeEdit, need_ehp: bool, need_fulldps: bool) -> bool {
         let diffs = self.diffs(parser, edit);
         let inert = |r: &ReadTrace| Self::stage_inert(&diffs, r);
@@ -3783,7 +3738,6 @@ impl BaseSnapshot {
     }
 
     /// `true` when `diffs` are inert for the Full DPS skill list and every pass.
-    // @spec CAP-09#6.2
     pub fn fulldps_inert(&self, diffs: &[TreeDiff]) -> bool {
         self.fulldps.as_ref().is_none_or(|f| Self::stage_inert(diffs, &f.skills_read) && f.passes.iter().all(|p| Self::stage_inert(diffs, &p.read)))
     }
@@ -3792,7 +3746,6 @@ impl BaseSnapshot {
 /// Record the attribute stats guarded by `g` into the active [`ReadTrace::scope`] so callers
 /// verifying stripped plain nodes against the recorded trace (without access to `g`) see every
 /// attribute axis that could cross a Pass-1 granted-skill level threshold.
-// @spec CAP-09#6.2
 fn record_attr_guard_axes(g: &Pass1AttrGuard) {
     if !ReadTrace::is_recording() || !g.bounds.used.iter().any(|&u| u) {
         return;
@@ -3813,7 +3766,6 @@ fn record_attr_guard_axes(g: &Pass1AttrGuard) {
 /// conditions (preventing offence-only `skip_perform` / `skip_defence_core` fast paths).
 /// Tags on stats never queried by `read` (e.g. `StunThreshold` / `AilmentThreshold` carrying
 /// `PerStat("EnergyShield")`) are never evaluated and remain safe.
-// @spec CAP-09#6.2
 fn is_off_unsafe_mod_for(m: &Mod, read: &ReadTrace) -> bool {
     let n = m.name.as_str();
     let is_def_cond = |v: &str| {
@@ -3894,7 +3846,6 @@ enum AttrGuardCheck {
 
 /// Evaluate whether plain attribute mods in `mods` stay within `g`'s granted-skill bounds or
 /// cross to a known exact `(Str, Dex, Int)` tuple under a pure add or pure remove.
-// @spec CAP-09#6.2, CAP-06#6.2
 fn check_mods_attr_guard(g: &Pass1AttrGuard, mods: &[&Mod], pure_add: bool, pure_rem: bool) -> AttrGuardCheck {
     let mut flat = [0.0f64; 3];
     let mut inc = [0.0f64; 3];
@@ -3964,7 +3915,6 @@ fn check_mods_attr_guard(g: &Pass1AttrGuard, mods: &[&Mod], pure_add: bool, pure
 }
 
 /// `true` when a mod tag never reads an output of any block skipped by `plan`.
-// @spec CAP-09#6.2, CAP-09#7.3
 fn tag_safe_for_offdef(t: &pob2_mods::Tag, plan: &OffDefPlan) -> bool {
     use pob2_mods::TagKind;
     let cond_skipped = |var: &str| {
@@ -4042,7 +3992,6 @@ fn tag_safe_for_offdef(t: &pob2_mods::Tag, plan: &OffDefPlan) -> bool {
 
 /// Strip removed plain (non-radius) jewel slots directly from a base [`EquipmentState`] in O(items)
 /// instead of re-running [`equipment_state_parsed`] over all 15+ equipped slots.
-// @spec CAP-09#6.2, CAP-05#6.4
 fn equipment_without_plain_jewels(base: &EquipmentState, plain_jewels: &BTreeMap<u32, PlainJewelInfo>, removed: &[u32]) -> Option<EquipmentState> {
     let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(removed.len());
     for &h in removed {
@@ -4080,7 +4029,6 @@ fn equipment_without_plain_jewels(base: &EquipmentState, plain_jewels: &BTreeMap
 /// Identify allocated non-radius socketed jewels whose removal only disables their `Jewel <hash>`
 /// equipment slot (and any unique unallocated `GrantedPassive` they carry) without affecting any
 /// other tree node or item disabler / jewel-limit interaction.
-// @spec CAP-09#6.2, CAP-05#6.4
 fn compute_plain_jewels(effective: &EffectiveTree, tree_input: &TreeInput, equipment: &EquipmentState, config: &ConfigContext) -> BTreeMap<u32, PlainJewelInfo> {
     let mut out = BTreeMap::new();
     if equipment.diagnostics.iter().any(|d| d.code == "item.jewel_limit_exceeded" || d.code == "item.disabled_by_item") {
@@ -4206,7 +4154,6 @@ fn compute_plain_jewels(effective: &EffectiveTree, tree_input: &TreeInput, equip
 
 /// `items.iter().map(f)` on up to `available_parallelism` scoped workers (interleaved), results
 /// in item order; sequential on `wasm32` or with one item / one core.
-// @spec CAP-09#6.2, CAP-08#10.6
 fn par_ordered<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     #[cfg(target_arch = "wasm32")]
     let threads = 1;

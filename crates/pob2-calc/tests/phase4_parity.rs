@@ -42,14 +42,12 @@ const PHASE5_KEYS: [&str; 3] = ["TotalEHP", "FullDPS", "FullDotDPS"];
 /// output never holds them; they are compared against `queries.Life`.
 const PROBE_KEYS: [&str; 3] = ["LifeInc", "LifeMore", "LifeNetScaling"];
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// rel 1e-9 (abs 1e-9 near zero); equal values (ids, integers) compare exactly through it.
-// @spec CAP-07#10.2, CAP-08#10.2, README#5.5
 fn close(got: f64, want: f64) -> bool {
     got == want || (got - want).abs() <= 1e-9 * f64::max(1.0, want.abs())
 }
@@ -63,7 +61,6 @@ struct Diff {
 
 impl Diff {
     /// One numeric comparison (`want` from the oracle, `got` from the engine).
-    // @spec CAP-07#10.2, CAP-08#10.2
     fn num(&mut self, ctx: &str, k: &str, got: Option<f64>, want: f64) {
         self.compared += 1;
         match got {
@@ -73,7 +70,6 @@ impl Diff {
     }
 
     /// One oracle JSON scalar: numbers through [`Diff::num`], booleans as 0 / 1.
-    // @spec CAP-07#10.2
     fn json(&mut self, ctx: &str, k: &str, got: Option<f64>, want: &J) {
         match want {
             J::Number(n) => self.num(ctx, k, got, n.as_f64().unwrap_or(f64::NAN)),
@@ -83,7 +79,6 @@ impl Diff {
     }
 
     /// An exact equality of ids / strings / counts.
-    // @spec CAP-07#10.1
     fn eq<T: PartialEq + std::fmt::Debug>(&mut self, ctx: &str, k: &str, got: T, want: T) {
         self.compared += 1;
         if got != want {
@@ -92,7 +87,6 @@ impl Diff {
     }
 
     /// A key PoB did not produce must be absent from the engine's output too.
-    // @spec CAP-07#10.1, CAP-08#10.2
     fn absent(&mut self, ctx: &str, k: &str, got: Option<f64>) {
         self.compared += 1;
         if let Some(g) = got {
@@ -102,7 +96,6 @@ impl Diff {
 }
 
 /// Config overrides and weapon set of a variant, with the boss preset of `preset`.
-// @spec CAP-10#6.4, CAP-10#6.7
 fn options(variant: &J, group: u32) -> Phase2Options {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(J::as_str) {
@@ -113,7 +106,6 @@ fn options(variant: &J, group: u32) -> Phase2Options {
 }
 
 /// The BuildDoc of an oracle `input` (PoB XML or GGG JSON).
-// @spec CAP-12#4, CAP-02#4
 fn load_doc(input: &J) -> BuildDoc {
     let rel = input["path"].as_str().expect("input path");
     import(&String::from_utf8(bytes(rel)).expect("utf8"), Some(pack()), &ImportOptions::default()).expect("build imports")
@@ -121,7 +113,6 @@ fn load_doc(input: &J) -> BuildDoc {
 
 /// `Sum` / `More` of one minion ModDB stat with `cfg = nil` (the probe's `minion_queries`):
 /// the store's actor still resolves `actor = "parent"` / `"enemy"` tags.
-// @spec CAP-07#6.3, CAP-03#5
 fn query(m: &MinionEvaluation, kind: &str, stat: &str) -> f64 {
     match kind {
         "BASE" => m.query(ModKind::Base, stat),
@@ -131,7 +122,6 @@ fn query(m: &MinionEvaluation, kind: &str, stat: &str) -> f64 {
 }
 
 /// The minion actor and `output.Minion` of one evaluation against the oracle's minion record.
-// @spec CAP-07#4.3, CAP-07#6.1, CAP-07#6.2, CAP-07#6.3, CAP-07#10.1, CAP-07#10.2
 fn minion_diff(d: &mut Diff, ctx: &str, m: Option<&MinionEvaluation>, want: &J) {
     let Some(m) = m else {
         d.out.push(format!("{ctx}: no minion actor, oracle has {:?}", want["type"].as_str()));
@@ -196,7 +186,6 @@ fn minion_diff(d: &mut Diff, ctx: &str, m: Option<&MinionEvaluation>, want: &J) 
 }
 
 /// Infernal Legion derived actors (CAP-07 §4.4, §6.5): ids, counts, `IL_KEYS` and absences.
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#10.3
 fn derived_diff(d: &mut Diff, ctx: &str, m: Option<&MinionEvaluation>, want: &J) {
     let actors = want["actors"].as_array().cloned().unwrap_or_default();
     let got = m.map(|m| m.derived.as_slice()).unwrap_or_default();
@@ -219,7 +208,6 @@ fn derived_diff(d: &mut Diff, ctx: &str, m: Option<&MinionEvaluation>, want: &J)
 
 /// Player outputs that depend on minion groups (`PLAYER_KEYS` minus the Phase 5 keys), the
 /// summoning skill's reservation inputs and the totem record.
-// @spec CAP-07#4.1, CAP-07#6.4, CAP-06#6.6, CAP-08#6.6, CAP-08#10.2
 fn player_diff(d: &mut Diff, ctx: &str, r: &Phase2Evaluation, e: &J) {
     let pctx = &format!("{ctx} player");
     for (k, v) in e["player"].as_object().into_iter().flatten() {
@@ -248,7 +236,6 @@ fn player_diff(d: &mut Diff, ctx: &str, r: &Phase2Evaluation, e: &J) {
 }
 
 /// Every evaluated group of every variant of one Phase 4 oracle build.
-// @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-08#10.2
 fn build_diff(d: &mut Diff, label: &str, b: &J) -> usize {
     let doc = load_doc(&b["input"]);
     let mut evals = 0;
@@ -277,7 +264,6 @@ fn build_diff(d: &mut Diff, label: &str, b: &J) -> usize {
 }
 
 /// Mismatches grouped by key with a few examples (the failure message of a parity test).
-// @spec CAP-12#6.3
 fn report(d: &Diff) -> String {
     let mut by_key: BTreeMap<String, Vec<&String>> = BTreeMap::new();
     for m in &d.out {
@@ -296,7 +282,6 @@ fn report(d: &Diff) -> String {
     s
 }
 
-// @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-08#10.2
 #[test]
 fn moonlaif_phase4_oracle_is_exact() {
     let snap = json("fixtures/snapshots/moonlaif.phase4.oracle.json");
@@ -309,7 +294,6 @@ fn moonlaif_phase4_oracle_is_exact() {
     assert!(d.out.is_empty(), "{}", report(&d));
 }
 
-// @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-07#10.5, CAP-07#6.3, CAP-07#6.4, CAP-07#6.5, CAP-07#7, CAP-08#10.2
 #[test]
 fn phase4_adversarial_builds_are_exact() {
     let a = json("fixtures/adversarial/phase4_adversarial.oracle.json");
@@ -329,7 +313,6 @@ fn phase4_adversarial_builds_are_exact() {
 
 /// The sweep host's game data with `minionLevelTable[gem]` patched to `level` (`None` = the
 /// exhausted table: the entry is removed, as the oracle's `nil`).
-// @spec CAP-07#6.1, CAP-07#10.4
 fn patched_game(gem: usize, level: Option<f64>) -> GameData {
     let mut g = game().clone();
     match level {
@@ -341,7 +324,6 @@ fn patched_game(gem: usize, level: Option<f64>) -> GameData {
 
 /// The base-stat ModDB rows `initMinionModDB` wrote (`<stat>:<TYPE>:<source>` for sources
 /// `Base` / `Hidden Level Scaling`, the probe's `base_rows`).
-// @spec CAP-07#6.2, CAP-07#10.4
 fn base_rows(m: &MinionEvaluation) -> BTreeMap<String, f64> {
     let stats = ["Life", "LifeConvertToEnergyShield", "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "CritMultiplier", "ProjectileCount", "Damage"];
     // Raw rows (`db.mods[stat]`, no tag evaluation) in PoB's insertion order: the shared
@@ -374,7 +356,6 @@ fn base_rows(m: &MinionEvaluation) -> BTreeMap<String, f64> {
 }
 
 /// One sweep evaluation (template × level) against the oracle record.
-// @spec CAP-07#6.1, CAP-07#6.2, CAP-07#4.3, CAP-07#10.4
 fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want: &J) {
     let Some(m) = r.minion.as_ref() else {
         d.out.push(format!("{ctx}: no minion actor"));
@@ -426,7 +407,6 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
     d.eq(ctx, "level_table_exhausted", exhausted, want["level_table_exhausted"].as_bool() == Some(true));
 }
 
-// @spec CAP-07#10.4, CAP-07#6.1, CAP-07#6.2, CAP-07#6.4, CAP-07#4.2, CAP-07#4.3
 #[test]
 fn template_sweep_matches_the_oracle() {
     let o = json("fixtures/adversarial/phase4_templates.oracle.json");

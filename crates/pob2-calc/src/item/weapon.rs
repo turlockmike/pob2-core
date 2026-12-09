@@ -13,7 +13,6 @@ use super::{
 };
 
 /// `calcLocal` match rule: name, type, exact flags, no keyword flags, no tag but `InSlot`.
-// @spec CAP-05#6.2, CAP-03#6.4
 fn is_local_match(m: &Mod, name: &str, kind: &ModKind, flags: u64) -> bool {
     m.name == name
         && m.kind == *kind
@@ -23,7 +22,6 @@ fn is_local_match(m: &Mod, name: &str, kind: &ModKind, flags: u64) -> bool {
 }
 
 /// `calcLocal(modList, name, type, flags)` for BASE / INC: sum and remove.
-// @spec CAP-05#6.2
 pub fn calc_local(list: &mut Vec<Mod>, name: &str, kind: ModKind, flags: u64) -> f64 {
     let mut result = 0.0;
     list.retain(|m| {
@@ -38,7 +36,6 @@ pub fn calc_local(list: &mut Vec<Mod>, name: &str, kind: ModKind, flags: u64) ->
 }
 
 /// `calcLocal(…, "MORE", …)`: product of `(100 + v) / 100`, removed.
-// @spec CAP-05#6.2
 pub fn calc_local_more(list: &mut Vec<Mod>, name: &str, flags: u64) -> f64 {
     let mut result = 1.0;
     list.retain(|m| {
@@ -53,7 +50,6 @@ pub fn calc_local_more(list: &mut Vec<Mod>, name: &str, flags: u64) -> f64 {
 }
 
 /// `calcLocal(…, "FLAG", …)`: any truthy flag, removed.
-// @spec CAP-05#6.2
 pub fn calc_local_flag(list: &mut Vec<Mod>, name: &str) -> bool {
     let mut result = false;
     list.retain(|m| {
@@ -68,13 +64,11 @@ pub fn calc_local_flag(list: &mut Vec<Mod>, name: &str) -> bool {
 }
 
 /// `calcLocal(…, "FLAG", …)` read on a throw-away copy of `list`: any truthy matching flag.
-// @spec CAP-05#6.2
 pub fn has_local_flag(list: &[Mod], name: &str) -> bool {
     list.iter().any(|m| is_local_match(m, name, &ModKind::Flag, 0) && m.value.truthy())
 }
 
 /// `ScaleAddMod(mod, scale)` result for one mod (PoB2 scaled-insertion rounding).
-// @spec CAP-05#6.3, CAP-03#5
 pub fn scale_mod(m: &Mod, scale: f64) -> Mod {
     scale_mods(std::slice::from_ref(m), scale).pop().unwrap_or_else(|| m.clone())
 }
@@ -82,7 +76,6 @@ pub fn scale_mod(m: &Mod, scale: f64) -> Mod {
 /// `ScaleAddList(list, scale)` into a fresh list: one `ModDB::scaled_insert` for the whole list,
 /// read back in the input order (scaling never renames a mod, so the `n`-th mod named `x` in
 /// the input is the `n`-th entry of the DB's `x` bucket).
-// @spec CAP-05#6.3, CAP-05#6.1.6, CAP-03#5
 pub fn scale_mods(list: &[Mod], scale: f64) -> Vec<Mod> {
     if list.is_empty() {
         return Vec::new();
@@ -101,7 +94,6 @@ pub fn scale_mods(list: &[Mod], scale: f64) -> Vec<Mod> {
 }
 
 /// `{key, value}` payloads of `<name>` LIST mods in a list (`modList:List(nil, name)`).
-// @spec CAP-05#6.2
 fn list_payloads<'a>(list: impl IntoIterator<Item = &'a Mod>, name: &str) -> Vec<(String, ModValue)> {
     let mut out = Vec::new();
     for m in list.into_iter().filter(|m| m.name == name && m.kind == ModKind::List && m.tags.is_empty()) {
@@ -121,7 +113,6 @@ fn list_payloads<'a>(list: impl IntoIterator<Item = &'a Mod>, name: &str) -> Vec
 }
 
 /// Substitute `{SlotName}` / `{Hand}` / `{OtherSlotNum}` in string tag parameters.
-// @spec CAP-05#6.2
 fn substitute_templates(tag: &mut Tag, slot_name: &str, slot_num: Option<u32>) {
     for v in tag.params.values_mut() {
         if let Lit::Str(s) = v {
@@ -136,7 +127,6 @@ fn substitute_templates(tag: &mut Tag, slot_name: &str, slot_num: Option<u32>) {
 }
 
 /// Every stat name `build_for_slot` reads through `calcLocal`.
-// @spec CAP-05#6.2
 pub(super) fn is_local_name(name: &str) -> bool {
     matches!(
         name,
@@ -167,7 +157,6 @@ pub(super) struct LocalSplit<'a> {
 
 impl<'a> LocalSplit<'a> {
     /// Append a mod (classified once).
-    // @spec CAP-05#6.2
     pub(super) fn push(&mut self, m: Cow<'a, Mod>) {
         let i = self.next;
         self.next += 1;
@@ -184,13 +173,11 @@ impl<'a> LocalSplit<'a> {
     }
 
     /// Non-candidate mods in input order (LIST payload reads).
-    // @spec CAP-05#6.2
     pub(super) fn global_mods(&self) -> impl Iterator<Item = &Mod> + '_ {
         self.global.iter().map(|m| &**m)
     }
 
     /// Remove every mod matching `calcLocal(name, kind, flags)`, visiting each in input order.
-    // @spec CAP-05#6.2
     fn consume(&mut self, name: &str, kind: ModKind, flags: u64, mut visit: impl FnMut(&Mod)) {
         self.local.retain(|(_, m)| {
             if is_local_match(m, name, &kind, flags) {
@@ -217,7 +204,6 @@ impl<'a> LocalSplit<'a> {
     }
 
     /// `calcLocal` for BASE / INC: sum and remove.
-    // @spec CAP-05#6.2
     pub(super) fn calc(&mut self, name: &str, kind: ModKind, flags: u64) -> f64 {
         let mut result = 0.0;
         self.consume(name, kind, flags, |m| result += m.number().unwrap_or(0.0));
@@ -225,7 +211,6 @@ impl<'a> LocalSplit<'a> {
     }
 
     /// `calcLocal(…, "MORE", …)`: product of `(100 + v) / 100`, removed.
-    // @spec CAP-05#6.2
     pub(super) fn more(&mut self, name: &str, flags: u64) -> f64 {
         let mut result = 1.0;
         self.consume(name, ModKind::More, flags, |m| result *= (100.0 + m.number().unwrap_or(0.0)) / 100.0);
@@ -233,7 +218,6 @@ impl<'a> LocalSplit<'a> {
     }
 
     /// The remaining mods in input order (pushed mods last, in push order).
-    // @spec CAP-05#6.2
     pub(super) fn into_vec(self) -> Vec<Mod> {
         let mut out = Vec::with_capacity(self.local.len() + self.global.len());
         let mut local = self.local.into_iter().peekable();
@@ -249,7 +233,6 @@ impl<'a> LocalSplit<'a> {
 }
 
 /// `BuildModListForSlotNum(baseList, slotNum)`.
-// @spec CAP-05#6.2, CAP-05#6.5, CAP-05#6.6, CAP-05#4.4
 #[allow(dead_code)]
 pub(super) fn build_for_slot<'a>(p: &'a ParsedItem, base_list: impl Iterator<Item = &'a Mod>, slot_num: Option<u32>) -> ResolvedItem {
     build_for_slot_with_cap(p, base_list, slot_num, None)

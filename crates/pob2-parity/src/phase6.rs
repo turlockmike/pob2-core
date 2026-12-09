@@ -102,13 +102,11 @@ pub struct Unit {
 
 impl Unit {
     /// `corpus id/unit` (the `explain.build` of a metric).
-    // @spec CAP-12#12
     pub fn build(&self) -> String {
         format!("{}/{}", self.corpus_id, self.unit)
     }
 
     /// The unit's ops (`unit.ops`).
-    // @spec CAP-12#6.2
     pub fn ops(&self) -> &[Value] {
         self.oracle.pointer("/unit/ops").and_then(Value::as_array).map_or(&[], Vec::as_slice)
     }
@@ -120,7 +118,6 @@ impl Unit {
 
 /// Oracle tolerance of a selector: `iterative` 1e-6 for EHP / maximum-hit selectors, else
 /// `float` 1e-9.
-// @spec CAP-12#6.3, README#5.5
 pub fn tol_of(stat: &str) -> f64 {
     if stat.contains("EHP") || stat.ends_with("MaximumHitTaken") {
         ITERATIVE_REL
@@ -130,13 +127,11 @@ pub fn tol_of(stat: &str) -> f64 {
 }
 
 /// Numeric oracle value (`null` = 0, as the probe's `P.stat_value`).
-// @spec CAP-12#6.3
 fn f(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
 /// Oracle id of a row as a string (anoint node ids are numbers, config ids strings).
-// @spec CAP-09#9
 fn id_str(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -146,7 +141,6 @@ fn id_str(v: &Value) -> String {
 
 /// A numeric metric: passes when `|rust − oracle| ≤ tol · max(|scale|, 1)` (README §5.5); `tol`
 /// above [`FLOAT_REL`] is the `iterative` class. A missing Rust value is `parity.missing_key`.
-// @spec CAP-12#7.1, README#5.5
 pub fn num_metric(path: &str, rust: Option<f64>, oracle: f64, tol: f64, scale: f64, build: &str) -> (ParityMetric, Option<&'static str>) {
     let sc = scale.abs().max(1.0);
     let abs = rust.map(|a| (a - oracle).abs());
@@ -173,7 +167,6 @@ pub fn num_metric(path: &str, rust: Option<f64>, oracle: f64, tol: f64, scale: f
 
 /// An `exact` check whose pass rule is `ok` (a ranked-order position that may hold a value tie,
 /// a `>=` bound, a bit-identity): `rust` / `oracle` are recorded as given.
-// @spec CAP-12#7.1
 pub fn check_metric(path: &str, kind: &str, rust: Value, oracle: Value, ok: bool, build: &str) -> (ParityMetric, Option<&'static str>) {
     let m = ParityMetric {
         path: path.to_owned(),
@@ -192,7 +185,6 @@ pub fn check_metric(path: &str, kind: &str, rust: Value, oracle: Value, ok: bool
 
 /// `pct` of a delta: absent on both sides passes; present on one side only is
 /// `parity.missing_key`; else [`num_metric`] at `scale`.
-// @spec CAP-09#4, CAP-12#7.1
 fn pct_metric(path: &str, rust: Option<f64>, oracle: Option<f64>, tol: f64, scale: f64, build: &str) -> (ParityMetric, Option<&'static str>) {
     match (rust, oracle) {
         (Some(_), Some(o)) => num_metric(path, rust, o, tol, scale, build),
@@ -208,33 +200,27 @@ struct Acc<'a> {
 }
 
 impl<'a> Acc<'a> {
-    // @spec CAP-12#12
     fn new(build: &'a str) -> Acc<'a> {
         Acc { build, metrics: Vec::new(), codes: Codes::default() }
     }
 
-    // @spec CAP-12#7.1, README#5.5
     fn num(&mut self, path: &str, rust: Option<f64>, oracle: f64, tol: f64, scale: f64) {
         push(&mut self.metrics, &mut self.codes, num_metric(path, rust, oracle, tol, scale, self.build));
     }
 
-    // @spec CAP-12#7.1
     fn exact(&mut self, path: &str, rust: &Value, oracle: &Value) {
         push(&mut self.metrics, &mut self.codes, compare_exact(path, Some(rust), Some(oracle), self.build));
     }
 
-    // @spec CAP-12#7.1
     fn check(&mut self, path: &str, kind: &str, rust: Value, oracle: Value, ok: bool) {
         push(&mut self.metrics, &mut self.codes, check_metric(path, kind, rust, oracle, ok, self.build));
     }
 
-    // @spec CAP-09#4, CAP-12#7.1
     fn pct(&mut self, path: &str, rust: Option<f64>, oracle: Option<f64>, tol: f64, scale: f64) {
         push(&mut self.metrics, &mut self.codes, pct_metric(path, rust, oracle, tol, scale, self.build));
     }
 
     /// An op that failed to evaluate (`facts.error`) against the oracle's success.
-    // @spec CAP-12#7.1, CAP-12#9
     fn op_error(&mut self, path: &str, facts: &Value) -> bool {
         match facts.get("error") {
             Some(e) => {
@@ -250,7 +236,6 @@ impl<'a> Acc<'a> {
 /// against a Rust result in the same shape (`before` / `after` / `delta` / `pct` maps):
 /// `before` / `after` relative to their own magnitude, `delta` / `pct` to the magnitude of the
 /// values they are computed from (CAP-09 §4).
-// @spec CAP-09#4, CAP-09#9, CAP-12#6.3
 fn compare_stats(acc: &mut Acc, prefix: &str, ours: &Value, theirs: &Value) {
     for (stat, o) in theirs.as_object().into_iter().flatten() {
         let tol = tol_of(stat);
@@ -268,7 +253,6 @@ fn compare_stats(acc: &mut Acc, prefix: &str, ours: &Value, theirs: &Value) {
 /// One ranked Node Power table (oracle `tables[stat]`) against our wire rows of that selector:
 /// row count, rows matched by id (`value`, `perPoint`, and for the pair `offence` / `defence` /
 /// `defencePerPoint`) and the ranked order (same id at the same position, or a value tie).
-// @spec CAP-09#7.3, CAP-09#7.5, CAP-12#6.3
 fn compare_table(acc: &mut Acc, prefix: &str, stat: &str, ours: &[Value], theirs: &[Value]) {
     let tol = tol_of(stat);
     let by_id: BTreeMap<u64, &Value> = ours.iter().filter_map(|r| Some((r["id"].as_u64()?, r))).collect();
@@ -300,7 +284,6 @@ fn compare_table(acc: &mut Acc, prefix: &str, stat: &str, ours: &[Value], theirs
 /// An upgrade sweep (our wire-shaped rows) against the oracle rows: row count, ranked order
 /// (same id, or a tie on the ranking selector) and per row and selector `before` / `after` /
 /// `delta` / `pct`.
-// @spec CAP-09#9, CAP-09#7.5, CAP-12#6.3
 fn compare_upgrade(acc: &mut Acc, prefix: &str, ours: &Value, theirs: &[Value]) {
     let rows = ours["rows"].as_array().map_or(&[][..], Vec::as_slice);
     acc.exact(&format!("{prefix}.rows"), &json!(rows.len()), &json!(theirs.len()));
@@ -333,14 +316,12 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    // @spec CAP-09#5
     fn eng(&self) -> pob2_calc::Engine<'_> {
         pob2_calc::Engine { pack: self.pack, game: &self.calc.game, parser: &self.calc.parser, tree: &self.tree, cat: &self.cat }
     }
 
     /// The base snapshot of an oracle unit `setup`: main group, `enemyIsBoss` preset, Full DPS
     /// groups (weapon set left to the BuildDoc, as the oracle probe does).
-    // @spec CAP-09#6.2, CAP-10#6.7
     fn snapshot(&self, doc: &BuildDoc, setup: &Value) -> Result<Arc<BaseSnapshot>, String> {
         let main = setup["main"].as_u64().ok_or("setup without main")? as u32;
         let boss = setup["enemyIsBoss"].as_str().unwrap_or("Pinnacle");
@@ -353,37 +334,31 @@ impl Ctx<'_> {
 }
 
 /// A diagnostic as `{code, message}`.
-// @spec CAP-09#11
 fn diag(d: &Diagnostic) -> Value {
     json!({ "code": d.code, "message": d.message })
 }
 
 /// Selector list of an oracle op (`stats`, default the `offence/defence` pair).
-// @spec CAP-09#7.3
 fn op_stats(op: &Value) -> Vec<String> {
     op["stats"].as_array().map_or_else(|| vec![PAIR.to_owned()], |a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect())
 }
 
 /// SweepSpec of an oracle `nodepower` / `candidates` op.
-// @spec CAP-09#5, CAP-09#7.1
 fn op_spec(op: &Value, threads: usize) -> SweepSpec<'static> {
     SweepSpec { max_depth: op["max_depth"].as_u64().map(|d| d as u32), allocated: op["allocated"].as_bool().unwrap_or(false), threads, ..Default::default() }
 }
 
 /// `UpgradeSpec` of an oracle upgrade op (its `stats`, rank `AllDPS`).
-// @spec CAP-09#9
 fn upgrade_spec(stats: Vec<String>, rank: Option<&str>, threads: usize) -> UpgradeSpec<'static> {
     UpgradeSpec { stats, rank_stat: rank.unwrap_or("AllDPS").to_owned(), threads, ..Default::default() }
 }
 
 /// A selector map as JSON (`null` = no value).
-// @spec CAP-09#4
 fn stat_map(m: &BTreeMap<String, Option<f64>>) -> Value {
     Value::Object(m.iter().map(|(k, v)| (k.clone(), v.map_or(Value::Null, |x| json!(x)))).collect())
 }
 
 /// An upgrade result in wire shape (rows with `before` / `after` / `delta` / `pct`).
-// @spec CAP-09#9
 pub fn upgrade_json(r: &UpgradeResult) -> Value {
     let rows: Vec<Value> = r
         .rows
@@ -397,14 +372,12 @@ pub fn upgrade_json(r: &UpgradeResult) -> Value {
 }
 
 /// A what-if result's selector maps, overlay path and `cache.reuse_mismatch` count.
-// @spec CAP-09#4, CAP-09#6.2
 fn whatif_json(r: &WhatifResult) -> Value {
     json!({ "path": r.path.map(|p| format!("{p:?}")), "before": stat_map(&r.before), "after": stat_map(&r.after), "delta": stat_map(&r.delta), "pct": stat_map(&r.pct),
         "reuse_mismatch": r.diagnostics.iter().filter(|d| d.code == "cache.reuse_mismatch").count() })
 }
 
 /// The overlay edits of one oracle row (`edits` list or single `edit`).
-// @spec CAP-09#4
 fn row_edits(row: &Value) -> Result<Vec<OverlayEdit>, Diagnostic> {
     let list: Vec<&Value> = match row.get("edits").and_then(Value::as_array) {
         Some(a) => a.iter().collect(),
@@ -421,7 +394,6 @@ fn row_edits(row: &Value) -> Result<Vec<OverlayEdit>, Diagnostic> {
 /// candidates fall into more than one cache key, ordered by first member id; per cache key the
 /// suffix, member ids and measured values; `differs_stats` = selectors whose value differs from
 /// the first cache key's.
-// @spec CAP-09#7.2, CAP-04#10.5
 fn split_report(set: &CandidateSet, results: &[SweepResult], stats: &[String]) -> Vec<Value> {
     let value_of: Vec<BTreeMap<u32, &pob2_calc::SweepRow>> = results.iter().map(|r| r.rows.iter().map(|x| (x.id, x)).collect()).collect();
     let mut order: Vec<&str> = Vec::new();
@@ -479,7 +451,6 @@ fn split_report(set: &CandidateSet, results: &[SweepResult], stats: &[String]) -
 /// Score one unallocated node set the way the Power Report does: the `whatif(add_nodes)` delta of
 /// a plain selector; for the `offence/defence` pair `CalculateCombinedOffDefStat` of the tree
 /// delta against the no-EHP base.
-// @spec CAP-09#7.3, CAP-09#7.4
 fn score_added_set(ctx: &Ctx, s: &BaseSnapshot, stat: &str, ids: &[u32]) -> Result<f64, Diagnostic> {
     let eng = ctx.eng();
     if stat == PAIR {
@@ -493,7 +464,6 @@ fn score_added_set(ctx: &Ctx, s: &BaseSnapshot, stat: &str, ids: &[u32]) -> Resu
 }
 
 /// Facts of an oracle `candidates` op.
-// @spec CAP-09#7.1, CAP-09#7.2
 fn candidates_facts(s: &BaseSnapshot, op: &Value, threads: usize) -> Result<Value, Diagnostic> {
     let set = select_candidates(s, &op_spec(op, threads))?;
     let mut hist: BTreeMap<String, u64> = BTreeMap::new();
@@ -508,7 +478,6 @@ fn candidates_facts(s: &BaseSnapshot, op: &Value, threads: usize) -> Result<Valu
 /// Facts of an oracle `nodepower` op: counts, every table, the split report, the `verify_keys`
 /// re-evaluations (the last member of a multi-member cache key alone reproduces the shared value
 /// bit for bit) and the number of cache keys carrying radius-jewel indices.
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#7.3, CAP-09#8
 fn nodepower_facts(ctx: &Ctx, s: &BaseSnapshot, op: &Value, threads: usize) -> Result<Value, Diagnostic> {
     let eng = ctx.eng();
     let spec = op_spec(op, threads);
@@ -541,7 +510,6 @@ fn nodepower_facts(ctx: &Ctx, s: &BaseSnapshot, op: &Value, threads: usize) -> R
 /// Facts of an oracle `path_power` op (the Full Power Report with `path_steps` over the oracle's
 /// targets) plus the equal-length tie-break re-scores: for every target whose Rust path differs
 /// from the oracle's but has its length and dist, both paths re-scored with [`score_added_set`].
-// @spec CAP-09#7.4, CAP-09#7.3
 fn path_power_facts(ctx: &Ctx, s: &BaseSnapshot, op: &Value, res: &[Value], threads: usize) -> Result<Value, Diagnostic> {
     let stats = op_stats(op);
     let ids: Vec<u32> = res.iter().filter_map(|r| r["id"].as_u64().map(|i| i as u32)).collect();
@@ -568,7 +536,6 @@ fn path_power_facts(ctx: &Ctx, s: &BaseSnapshot, op: &Value, res: &[Value], thre
 
 /// Facts of an oracle `whatif_batch` op: every row with `debug_verify`, and Node Power with
 /// explicit ids for the single-node `add_nodes` / `remove_nodes` rows.
-// @spec CAP-09#4, CAP-09#6.2, CAP-09#13
 fn whatif_facts(ctx: &Ctx, s: &BaseSnapshot, rows: &[Value], threads: usize) -> Result<Value, Diagnostic> {
     let eng = ctx.eng();
     let mut out = Vec::new();
@@ -604,7 +571,6 @@ fn whatif_facts(ctx: &Ctx, s: &BaseSnapshot, rows: &[Value], threads: usize) -> 
 
 /// The socket group of an oracle support op: a number, or a socket-group label of the unit's
 /// `setup.labels` (index + 1).
-// @spec CAP-09#9
 fn op_group(op: &Value, setup: &Value) -> Option<u32> {
     match &op["group"] {
         Value::Number(n) => n.as_u64().map(|g| g as u32),
@@ -614,7 +580,6 @@ fn op_group(op: &Value, setup: &Value) -> Option<u32> {
 }
 
 /// A config value from JSON (`null` = unset).
-// @spec CAP-10#6.4
 fn config_value(v: &Value) -> Option<ConfigValue> {
     match v {
         Value::Bool(b) => Some(ConfigValue::Bool(*b)),
@@ -626,7 +591,6 @@ fn config_value(v: &Value) -> Option<ConfigValue> {
 
 /// The oracle's request-error cases of a build (moonlaif `g4_sweeps.errors`, p6_03
 /// `spark.errors`): `(name, edits, stats, fulldps)`.
-// @spec CAP-09#4, CAP-09#11
 fn error_cases(unalloc: u32, plain: u32, group: u32) -> Vec<(&'static str, Value, Vec<&'static str>, bool)> {
     vec![
         ("unknown_stat", json!([]), vec!["NoSuchStat"], true),
@@ -648,7 +612,6 @@ fn error_cases(unalloc: u32, plain: u32, group: u32) -> Vec<(&'static str, Value
 }
 
 /// Facts of an oracle `errors` op: every case's `{code, message}` (`<ok>` when no error is raised).
-// @spec CAP-09#4, CAP-09#11
 fn errors_facts(ctx: &Ctx, s: &BaseSnapshot, corpus_id: &str) -> Result<Value, Diagnostic> {
     let Some(&(_, unalloc, plain, group)) = ERROR_REQUESTS.iter().find(|r| r.0 == corpus_id) else {
         return Err(Diagnostic::error("parity.no_request", "CAP-12", corpus_id, format!("no errors-op request ids for {corpus_id}")));
@@ -674,7 +637,6 @@ fn errors_facts(ctx: &Ctx, s: &BaseSnapshot, corpus_id: &str) -> Result<Value, D
 /// Facts of an oracle `invariants` op: the no-op overlay delta is exactly 0; the top depth-1
 /// AllDPS candidate's Node Power, `whatif(add)` delta and the AllDPS change of a real allocation
 /// (rebuilt snapshot).
-// @spec CAP-09#13, CAP-09#7.3
 fn invariants_facts(ctx: &Ctx, doc: &BuildDoc, setup: &Value, s: &BaseSnapshot, threads: usize) -> Result<Value, Diagnostic> {
     let eng = ctx.eng();
     let noop = whatif(&eng, s, &[], &WhatifOptions::default())?;
@@ -693,7 +655,6 @@ fn invariants_facts(ctx: &Ctx, doc: &BuildDoc, setup: &Value, s: &BaseSnapshot, 
 }
 
 /// Facts of an upgrade op (`anoint_sweep`, `support_sweep`, `config_sweep`).
-// @spec CAP-09#9
 fn upgrade_facts(ctx: &Ctx, s: &BaseSnapshot, op: &Value, setup: &Value, threads: usize) -> Result<Value, Diagnostic> {
     let eng = ctx.eng();
     let spec = upgrade_spec(op_stats(op), op["rank_stat"].as_str(), threads);
@@ -728,7 +689,6 @@ type ItemRow = (ItemCandidate, Value);
 /// The single-edit `replace_rune` / `replace_item` rows of a `whatif_batch` result, as rune and
 /// item sweep candidates with the oracle row each one reproduces (row `id` rewritten to the sweep
 /// candidate id): `(rune rows, item rows)`.
-// @spec CAP-09#9, CAP-05#10.1
 fn replacement_rows(rows: &[Value]) -> (Vec<RuneRow>, Vec<ItemRow>) {
     let (mut runes, mut items) = (Vec::new(), Vec::new());
     for r in rows {
@@ -754,14 +714,12 @@ fn replacement_rows(rows: &[Value]) -> (Vec<RuneRow>, Vec<ItemRow>) {
 }
 
 /// Oracle rows sorted as an upgrade sweep ranks them (AllDPS delta descending, then id).
-// @spec CAP-09#9, CAP-09#7.5
 fn ranked(mut rows: Vec<Value>) -> Vec<Value> {
     rows.sort_by(|a, b| f(&b["stats"]["AllDPS"]["delta"]).total_cmp(&f(&a["stats"]["AllDPS"]["delta"])).then(id_str(&a["id"]).cmp(&id_str(&b["id"]))));
     rows
 }
 
 /// Facts of the rune and item sweeps derived from a `whatif_batch` op's replacement rows.
-// @spec CAP-09#9, CAP-05#10.1
 fn replacement_facts(ctx: &Ctx, s: &BaseSnapshot, rows: &[Value], threads: usize) -> Result<(Option<Value>, Option<Value>), Diagnostic> {
     let eng = ctx.eng();
     let (runes, items) = replacement_rows(rows);
@@ -779,14 +737,12 @@ fn replacement_facts(ctx: &Ctx, s: &BaseSnapshot, rows: &[Value], threads: usize
 
 /// `true` for a full-tree Node Power op (no `max_depth`): run once by the comparison pass, never
 /// by the determinism reruns.
-// @spec CAP-09#8, CAP-12#7.2
 pub fn is_full_sweep(op: &Value) -> bool {
     op["op"] == "nodepower" && op.get("max_depth").is_none_or(Value::is_null)
 }
 
 /// Canonical facts of one unit (op id → facts; `{error}` for an op that failed), the ops kept by
 /// `keep` only, sweeps on `threads` workers; `snaps` caches base snapshots by setup within a run.
-// @spec CAP-09#4, CAP-09#7, CAP-09#9, CAP-09#13, CAP-12#7.2
 fn unit_facts_with(calc: &CalcData, pack: &Pack, u: &Unit, threads: usize, keep: &dyn Fn(&Value) -> bool, snaps: &mut BTreeMap<(String, String), Arc<BaseSnapshot>>) -> Value {
     let doc = match u.doc.as_ref() {
         Ok(d) => d,
@@ -841,14 +797,12 @@ fn unit_facts_with(calc: &CalcData, pack: &Pack, u: &Unit, threads: usize, keep:
 }
 
 /// Canonical facts of every unit (see [`unit_facts_with`]); one snapshot cache per run.
-// @spec CAP-12#7.2, CAP-09#6.2
 pub fn all_facts(calc: &CalcData, pack: &Pack, units: &[Unit], threads: usize, keep: &dyn Fn(&Unit, &Value) -> bool) -> Vec<Value> {
     let mut snaps = BTreeMap::new();
     units.iter().map(|u| unit_facts_with(calc, pack, u, threads, &|op| keep(u, op), &mut snaps)).collect()
 }
 
 /// Canonical facts of one unit, every op.
-// @spec CAP-12#7.2
 pub fn unit_facts(calc: &CalcData, pack: &Pack, u: &Unit, threads: usize) -> Value {
     unit_facts_with(calc, pack, u, threads, &|_| true, &mut BTreeMap::new())
 }
@@ -864,7 +818,6 @@ pub struct UnitOutput {
 }
 
 /// The entry id of an oracle op kind.
-// @spec CAP-12#12
 fn entry_id(kind: &str) -> &'static str {
     match kind {
         "candidates" => "phase6.candidates",
@@ -879,7 +832,6 @@ fn entry_id(kind: &str) -> &'static str {
 }
 
 /// `candidates` op metrics (moonlaif's `anchor` counts on its unallocated candidate op).
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-12#6.3
 fn compare_candidates(acc: &mut Acc, u: &Unit, op: &Value, r: &Value, res: &Value) {
     let want = json!([res["candidates"], res["unique_keys"], res["unique_cache_keys"]]);
     acc.exact("candidates.counts", &r["counts"], &want);
@@ -897,7 +849,6 @@ fn compare_candidates(acc: &mut Acc, u: &Unit, op: &Value, r: &Value, res: &Valu
 }
 
 /// `nodepower` op metrics.
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#7.3, CAP-09#7.5, CAP-09#8, CAP-04#10.5, CAP-12#6.3
 fn compare_nodepower(acc: &mut Acc, u: &Unit, op: &Value, r: &Value, res: &Value) {
     acc.exact("nodepower.counts", &r["counts"], &json!([res["candidates"], res["unique_keys"], res["unique_cache_keys"], res["evals"]]));
     for st in op_stats(op) {
@@ -936,7 +887,6 @@ fn compare_nodepower(acc: &mut Acc, u: &Unit, op: &Value, r: &Value, res: &Value
 }
 
 /// `path_power` op metrics (see the module docs for the tie-break rule).
-// @spec CAP-09#7.4, CAP-12#6.3
 fn compare_path_power(acc: &mut Acc, op: &Value, r: &Value, res: &[Value]) {
     for t in res {
         let id = t["id"].as_u64().unwrap_or_default();
@@ -983,7 +933,6 @@ fn compare_path_power(acc: &mut Acc, op: &Value, r: &Value, res: &[Value]) {
 }
 
 /// `whatif_batch` op metrics: every row, zero `cache.reuse_mismatch`, `whatif == nodepower`.
-// @spec CAP-09#4, CAP-09#6.2, CAP-09#13, CAP-12#6.3
 fn compare_whatif(acc: &mut Acc, r: &Value, res: &[Value]) {
     let ours = r["rows"].as_array().map_or(&[][..], Vec::as_slice);
     acc.exact("whatif.rows", &json!(ours.len()), &json!(res.len()));
@@ -1010,7 +959,6 @@ fn compare_whatif(acc: &mut Acc, r: &Value, res: &[Value]) {
 }
 
 /// Upgrade op metrics: the ranked rows plus the pools / counts / recipes of the op kind.
-// @spec CAP-09#9, CAP-12#6.3
 fn compare_upgrade_op(acc: &mut Acc, kind: &str, r: &Value, res: &Value) {
     let rows = res["rows"].as_array().map_or(&[][..], Vec::as_slice);
     compare_upgrade(acc, kind, r, rows);
@@ -1037,7 +985,6 @@ fn compare_upgrade_op(acc: &mut Acc, kind: &str, r: &Value, res: &Value) {
 }
 
 /// `invariants` op metrics.
-// @spec CAP-09#13, CAP-09#7.3, CAP-12#6.3
 fn compare_invariants(acc: &mut Acc, r: &Value, res: &Value) {
     let w = &res["whatif_equals_nodepower"];
     acc.exact("invariants.noop_exact", &r["noop_exact"], &res["noop"]["ok"]);
@@ -1053,7 +1000,6 @@ fn compare_invariants(acc: &mut Acc, r: &Value, res: &Value) {
 
 /// Compare one unit's facts with its oracle: one entry per op (plus the rune / item sweeps derived
 /// from replacement rows), then the `phase6.coverage` entry.
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-09#4, CAP-09#7, CAP-09#9, CAP-09#13
 pub fn compare_unit(u: &Unit, pack_fork: &str, facts: &Value) -> UnitOutput {
     let build = u.build();
     let mut codes = BTreeSet::new();
@@ -1172,7 +1118,6 @@ pub struct RpcPlan {
 /// The RPC plan of a Phase 6 corpus oracle: its first unit with a depth-1 single-node
 /// `whatif_batch` row and a depth-2 AllDPS Node Power table, and a unit with a `config_sweep`
 /// on the same setup. `None` when the oracle has no such units.
-// @spec CAP-11#5.3, CAP-09#4, CAP-09#7.3, CAP-09#9
 pub fn rpc_plan(id: &str, p6: &Value, text: &str, member: &'static str, file_hash: &str) -> Option<RpcPlan> {
     let units = p6["units"].as_object()?;
     for u in units.values() {
@@ -1203,7 +1148,6 @@ pub fn rpc_plan(id: &str, p6: &Value, text: &str, member: &'static str, file_has
 }
 
 /// Merge the plan's base selectors into `params`.
-// @spec CAP-11#5.3, CAP-10#6.7
 fn with_base(plan: &RpcPlan, mut params: Value) -> Value {
     for (k, v) in plan.base.as_object().into_iter().flatten() {
         params[k] = v.clone();
@@ -1214,7 +1158,6 @@ fn with_base(plan: &RpcPlan, mut params: Value) -> Value {
 /// Canonical RPC facts of one fresh engine (CAP-11 §5.3): `load`, then `whatif` (Scorecard + Red
 /// Flags), `hover_delta`, `nodepower`, `heatmap`, `upgrade` (config) and `search`, timing fields
 /// removed (CAP-12 §7.2); a failed call records `{error}`.
-// @spec CAP-11#5.3, CAP-11#7.2, CAP-09#4, CAP-09#5, CAP-09#7.3, CAP-09#7.5, CAP-09#9, CAP-12#7.2
 pub fn rpc_facts(pack: &Arc<Pack>, eopts: &EngineOptions, plan: &RpcPlan) -> Value {
     let eng = Engine::new(pack.clone(), eopts.clone());
     let call = |method: &str, params: Value| -> Value {
@@ -1239,7 +1182,6 @@ pub fn rpc_facts(pack: &Arc<Pack>, eopts: &EngineOptions, plan: &RpcPlan) -> Val
 }
 
 /// The `phase6.rpc` entry: every RPC result against the oracle rows of the plan.
-// @spec CAP-11#5.3, CAP-09#4, CAP-09#5, CAP-09#7.3, CAP-09#7.5, CAP-09#9, CAP-12#6.3
 pub fn compare_rpc(plan: &RpcPlan, facts: &Value) -> (ParityEntry, BTreeSet<String>) {
     let build = format!("{}/rpc", plan.corpus_id);
     let mut acc = Acc::new(&build);
@@ -1299,13 +1241,11 @@ pub fn compare_rpc(plan: &RpcPlan, facts: &Value) -> (ParityEntry, BTreeSet<Stri
 // ---------------------------------------------------------------------------
 
 /// Canonical hash of a facts document (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(v: &Value) -> String {
     sha256_hex(serde_json::to_string(v).unwrap_or_default().as_bytes())
 }
 
 /// `true` for the ops the determinism reruns repeat: every op but the full-tree sweeps.
-// @spec CAP-12#7.2, CAP-09#8
 pub fn bounded(_u: &Unit, op: &Value) -> bool {
     !is_full_sweep(op)
 }
@@ -1313,13 +1253,11 @@ pub fn bounded(_u: &Unit, op: &Value) -> bool {
 /// `true` for the ops of the 1- vs [`SWEEP_THREADS`]-thread byte-identity check: every op of
 /// moonlaif's `g4_sweeps` (Power Report, anoint / support / config sweeps) and the depth-2 Node
 /// Power ops of `g4_whatif`.
-// @spec CAP-09#8, CAP-12#7.2
 pub fn thread_check(u: &Unit, op: &Value) -> bool {
     u.corpus_id == "moonlaif" && (u.unit == "g4_sweeps" || (u.unit == "g4_whatif" && op["op"] == "nodepower"))
 }
 
 /// The ops of `facts` (one document per unit) that `keep` selects, as one document.
-// @spec CAP-12#7.2
 pub fn subset(units: &[Unit], facts: &[Value], keep: impl Fn(&Unit, &Value) -> bool) -> Value {
     let mut out = Map::new();
     for (u, f) in units.iter().zip(facts) {
@@ -1346,7 +1284,6 @@ pub fn subset(units: &[Unit], facts: &[Value], keep: impl Fn(&Unit, &Value) -> b
 /// [`thread_check`] ops re-run at 1 sweep thread against the [`SWEEP_THREADS`] reference, byte
 /// for byte. `reference` is the comparison pass (every op at [`SWEEP_THREADS`]). Returns the
 /// entry and whether any run differed.
-// @spec CAP-12#7.1, CAP-12#7.2, CAP-11#7.3, CAP-09#8
 pub fn determinism(calc: &CalcData, pack: &Arc<Pack>, eopts: &EngineOptions, units: &[Unit], reference: &[Value], rpc: Option<(&RpcPlan, &Value)>, threads: usize) -> (ParityEntry, bool) {
     let bounded_ref = json!({ "units": subset(units, reference, bounded), "rpc": rpc.map(|r| r.1.clone()) });
     let ops: usize = units.iter().map(|u| u.ops().iter().filter(|op| bounded(u, op)).count()).sum();
@@ -1375,13 +1312,11 @@ pub fn determinism(calc: &CalcData, pack: &Arc<Pack>, eopts: &EngineOptions, uni
 // ---------------------------------------------------------------------------
 
 /// Oracle-side failure count of a Phase 6 file.
-// @spec CAP-12#4, CAP-12#9
 fn oracle_failures(file: &Value) -> usize {
     ["build_failures", "anchor_failures", "invariant_failures", "unparsed_failures"].iter().map(|k| file[k].as_array().map_or(0, Vec::len)).sum()
 }
 
 /// Units of one Phase 6 build (`unit_order` × `units`) whose input text was already read.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 #[allow(clippy::too_many_arguments)]
 pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: Option<String>, fork: &str, failures: usize, anchor: &Value, pack: &Pack) -> Result<Vec<Unit>, String> {
     let doc = Arc::new(pob2_model::import(text, Some(pack), &Default::default()).map_err(|e| Diagnostic::error(e.code.clone(), "CAP-02", id, e.to_string())));
@@ -1411,7 +1346,6 @@ pub fn build_units(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
 }
 
 /// Units of a corpus Phase 6 snapshot (`pob2-oracle-phase6/1`, one build).
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn corpus_units(id: &str, p6: &Value, text: &str, file_hash: &str, want_hash: Option<String>, pack: &Pack) -> Result<Vec<Unit>, String> {
     let fork = p6.get("fork_commit").and_then(Value::as_str).unwrap_or_default();
     build_units(id, p6, text, file_hash, want_hash, fork, oracle_failures(p6), &p6["anchor"], pack)
@@ -1419,7 +1353,6 @@ pub fn corpus_units(id: &str, p6: &Value, text: &str, file_hash: &str, want_hash
 
 /// Units of a `pob2-oracle-phase6/1` adversarial file, in `build_order` × `unit_order`. Input
 /// paths resolve through `resolve`; a missing input is a harness setup error.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_units(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Unit>, String> {
     if file.get("schema").and_then(Value::as_str) != Some(PHASE6_SCHEMA) {
         return Err(format!("phase 6 adversarial oracle is not {PHASE6_SCHEMA}"));
@@ -1441,7 +1374,6 @@ pub fn adversarial_units(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Op
 }
 
 /// Number of metrics in the Phase 6 comparison entries, by entry id: for the run summary.
-// @spec CAP-12#9, CAP-12#12
 pub fn comparisons(entries: &[ParityEntry]) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for e in entries {
@@ -1453,7 +1385,6 @@ pub fn comparisons(entries: &[ParityEntry]) -> BTreeMap<String, usize> {
 }
 
 /// Op counts of a unit set, by oracle op kind (plus the derived rune / item sweeps).
-// @spec CAP-12#9, CAP-12#12
 pub fn op_counts(units: &[Unit]) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for u in units {
@@ -1473,7 +1404,6 @@ pub fn op_counts(units: &[Unit]) -> BTreeMap<String, usize> {
 mod tests {
     use super::*;
 
-    // @spec CAP-12#7.1, README#5.5, CAP-12#16.2
     #[test]
     fn num_metric_classes_and_tolerances() {
         let (m, c) = num_metric("x", Some(1.0 + 5e-10), 1.0, FLOAT_REL, 1.0, "b");
@@ -1491,7 +1421,6 @@ mod tests {
         assert_eq!(c, Some("parity.value_mismatch"));
     }
 
-    // @spec CAP-09#7.3, CAP-09#7.5, CAP-12#6.3
     #[test]
     fn ranked_tables_allow_value_ties_only() {
         let row = |id: u64, v: f64| json!({ "id": id, "value": v, "perPoint": v, "dist": 1 });

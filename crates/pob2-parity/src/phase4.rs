@@ -67,7 +67,6 @@ pub const BASE_ROW_STATS: [&str; 11] = ["Life", "LifeConvertToEnergyShield", "Ar
 
 /// `float` comparison of an engine number against an oracle scalar (booleans as 0 / 1); `None`
 /// when the oracle holds no number there (nothing to compare).
-// @spec CAP-07#10.2, CAP-12#7.1
 fn float(path: &str, rust: Option<&Value>, want: &Value, build: &str) -> Option<(ParityMetric, Option<&'static str>)> {
     let w = match want {
         Value::Number(_) => want.clone(),
@@ -82,7 +81,6 @@ fn float(path: &str, rust: Option<&Value>, want: &Value, build: &str) -> Option<
 }
 
 /// Push `float` when the oracle holds a number.
-// @spec CAP-07#10.2, CAP-12#7.1
 fn push_float(metrics: &mut Vec<ParityMetric>, codes: &mut Codes, path: &str, rust: Option<&Value>, want: &Value, build: &str) {
     if let Some(r) = float(path, rust, want, build) {
         push(metrics, codes, r);
@@ -90,7 +88,6 @@ fn push_float(metrics: &mut Vec<ParityMetric>, codes: &mut Codes, path: &str, ru
 }
 
 /// `actor.kind` as the oracle names it.
-// @spec CAP-07#4.1
 pub fn kind_name(k: MinionKind) -> &'static str {
     match k {
         MinionKind::Minion => "minion",
@@ -101,7 +98,6 @@ pub fn kind_name(k: MinionKind) -> &'static str {
 }
 
 /// `Sum` / `More` of one minion ModDB stat with `cfg = nil` (the probe's `minion_queries`).
-// @spec CAP-07#6.3, CAP-03#5
 fn query(m: &MinionEvaluation, kind: &str, stat: &str) -> f64 {
     match kind {
         "BASE" => m.query(ModKind::Base, stat),
@@ -111,7 +107,6 @@ fn query(m: &MinionEvaluation, kind: &str, stat: &str) -> f64 {
 }
 
 /// An engine output map as canonical JSON numbers.
-// @spec CAP-12#7.2
 fn output_json<'a>(it: impl Iterator<Item = (&'a str, f64)>) -> Value {
     Value::Object(it.map(|(k, v)| (k.to_owned(), num(v))).collect())
 }
@@ -121,7 +116,6 @@ fn output_json<'a>(it: impl Iterator<Item = (&'a str, f64)>) -> Value {
 /// `minion` (actor, weapon, `output.Minion`, the ModDB queries `want` requests, the summoning
 /// template's reservation inputs; `null` without a main-skill minion), `derived` (the Infernal
 /// Legion actors with their outputs) and `minion_errors` (`minion.*` error codes).
-// @spec CAP-07#4.3, CAP-07#4.4, CAP-07#6.3, CAP-07#10.1, CAP-12#7.2
 pub fn evaluation_facts4(e: &Phase2Evaluation, want: &Value) -> Value {
     let mut f = evaluation_facts(e);
     f["minion"] = match &e.minion {
@@ -156,7 +150,6 @@ pub fn evaluation_facts4(e: &Phase2Evaluation, want: &Value) -> Value {
 
 /// Facts of every evaluated group of a case: `{group: facts}`. `Err` = import failure or a bad
 /// preset name.
-// @spec CAP-07#10.1, CAP-12#7.2
 pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObject> {
     let doc = c.doc.as_ref().map_err(|d| ErrorObject::engine(format!("import failed: {}", d.message), d.code.clone()))?;
     let mut out = Map::new();
@@ -170,7 +163,6 @@ pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObjec
 }
 
 /// Minion actor metrics of one group (see the module docs).
-// @spec CAP-07#4.3, CAP-07#6.1, CAP-07#6.2, CAP-07#6.3, CAP-07#10.1, CAP-07#10.2
 fn minion_metrics(m: &Value, want: &Value, build: &str, metrics: &mut Vec<ParityMetric>, codes: &mut Codes) {
     let present = |v: &Value| json!(v.is_object());
     push(metrics, codes, compare_exact("minion.present", Some(&present(m)), Some(&present(want)), build));
@@ -226,7 +218,6 @@ fn minion_metrics(m: &Value, want: &Value, build: &str, metrics: &mut Vec<Parity
 }
 
 /// Infernal Legion derived actor metrics (CAP-07 §4.4, §6.5, §10.3).
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#10.3
 fn derived_metrics(got: &Value, want: &Value, build: &str, metrics: &mut Vec<ParityMetric>, codes: &mut Codes) {
     let actors = want["actors"].as_array().cloned().unwrap_or_default();
     let got = got.as_array().cloned().unwrap_or_default();
@@ -250,7 +241,6 @@ fn derived_metrics(got: &Value, want: &Value, build: &str, metrics: &mut Vec<Par
 /// Phase 4 metrics of one group (see the module docs): minion actor, derived actors, player
 /// outputs depending on minion groups, reservation inputs, the totem record and the `minion.*`
 /// error diagnostics.
-// @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-07#4.1, CAP-07#6.4, CAP-06#6.6, CAP-08#6.6, CAP-08#10.2, CAP-12#7.1
 pub fn phase4_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -281,26 +271,22 @@ pub fn phase4_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMet
 
 /// Evaluate and compare one case: one `phase4.minions` entry per evaluated group, then the
 /// `phase4.coverage` entry (CAP-12 §6.3, §9).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-07#10.1
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     run_case_with(c, pack_fork, "phase4", "phase4.minions", facts(calc, pack, c), phase4_metrics)
 }
 
 /// Facts of every case from scratch (one determinism run).
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case]) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| facts(calc, pack, c)).collect()
 }
 
 /// Cases of a `pob2-oracle-phase4/1` adversarial file, in `build_order` × `variant_order`.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     crate::phase2::adversarial_cases_of(file, PHASE4_SCHEMA, 4, pack, resolve)
 }
 
 /// Number of oracle values a case set is compared against (minion `named`, queries, derived
 /// actor outputs, player outputs): for the run summary.
-// @spec CAP-12#9, CAP-12#12
 pub fn oracle_values(cases: &[Case]) -> usize {
     let n = |v: &Value| v.as_object().map_or(0, |o| o.values().filter(|x| x.is_number() || x.is_boolean()).count());
     cases
@@ -359,13 +345,11 @@ pub struct Sweep {
 
 impl Sweep {
     /// Swept evaluations (template × level).
-    // @spec CAP-07#10.4
     pub fn evaluations(&self) -> usize {
         self.sections.iter().flat_map(|s| &s.templates).map(|t| t.levels.len()).sum()
     }
 
     /// Swept templates.
-    // @spec CAP-07#10.4
     pub fn templates(&self) -> usize {
         self.sections.iter().map(|s| s.templates.len()).sum()
     }
@@ -373,7 +357,6 @@ impl Sweep {
 
 /// Decode a `pob2-oracle-phase4/1` template-sweep file; the host input resolves through
 /// `resolve` (a missing input is a harness setup error).
-// @spec CAP-07#10.4, CAP-12#6.1, CAP-12#4
 pub fn sweep_from(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Sweep, String> {
     if file.get("schema").and_then(Value::as_str) != Some(PHASE4_SCHEMA) {
         return Err(format!("phase 4 template oracle is not {PHASE4_SCHEMA}"));
@@ -436,7 +419,6 @@ pub fn sweep_from(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<st
 
 /// The game data with `minionLevelTable[gem]` patched to `level` (`None` = the exhausted table:
 /// the entry and every later one removed, as the oracle's `nil`).
-// @spec CAP-07#6.1, CAP-07#10.4
 pub fn patched_game(game: &GameData, gem: usize, level: Option<f64>) -> GameData {
     let mut g = game.clone();
     match level {
@@ -453,7 +435,6 @@ pub fn patched_game(game: &GameData, gem: usize, level: Option<f64>) -> GameData
 /// The base-stat ModDB rows `initMinionModDB` wrote (`<stat>:<TYPE>:<source>` for sources
 /// `Base` / `Hidden Level Scaling`): raw rows in insertion order, base layer first; a repeated
 /// key keeps the last.
-// @spec CAP-07#6.2, CAP-07#10.4
 fn base_rows(m: &MinionEvaluation) -> Map<String, Value> {
     let mut layers = vec![&m.mod_db];
     while let Some(p) = layers.last().and_then(|l| l.parent()) {
@@ -485,7 +466,6 @@ fn base_rows(m: &MinionEvaluation) -> Map<String, Value> {
 /// Canonical facts of one swept evaluation (template × level): the minion's level tables, base
 /// rows, derived base stats, weapon, skills, the swept outputs `want` requests and the
 /// `level_table_exhausted` flag; `{"minion": null}` without a minion actor.
-// @spec CAP-07#6.1, CAP-07#6.2, CAP-07#4.3, CAP-07#10.4, CAP-12#7.2
 pub fn sweep_eval_facts(g: &GameData, r: &Phase2Evaluation, want: &Value) -> Value {
     let Some(m) = r.minion.as_ref() else { return json!({ "minion": null }) };
     let lvl = m.actor.level;
@@ -511,7 +491,6 @@ pub fn sweep_eval_facts(g: &GameData, r: &Phase2Evaluation, want: &Value) -> Val
 /// through the spectre / beast list or the host skill's `minionList` (restored afterwards) and
 /// the host gem's `skillMinion`; each level through a patched `minionLevelTable[host gem level]`
 /// (`games`, in level order).
-// @spec CAP-07#10.4, CAP-07#6.1, CAP-07#6.4
 fn template_facts(calc: &CalcData, pack: &Pack, tree: &pob2_calc::TreeData, cat: &mut SkillCatalog, host: &BuildDoc, t: &SweepTemplate, games: &[GameData]) -> Value {
     let saved = cat.effects.get(&t.host_skill).map(|e| e.minion_list.clone());
     let mut doc = host.clone();
@@ -546,7 +525,6 @@ fn template_facts(calc: &CalcData, pack: &Pack, tree: &pob2_calc::TreeData, cat:
 /// take every `workers`-th template, each with its own skill catalog (the `minionList` swap
 /// mutates it), and the results are reassembled in template order, so the output does not
 /// depend on `workers`.
-// @spec CAP-07#10.4, CAP-07#6.1, CAP-07#6.4, CAP-12#7.2, CAP-11#7.3
 pub fn sweep_facts(calc: &CalcData, pack: &Pack, sweep: &Sweep, workers: usize) -> Vec<Result<Value, ErrorObject>> {
     let host = match &sweep.host_doc {
         Ok(d) => d,
@@ -579,7 +557,6 @@ pub fn sweep_facts(calc: &CalcData, pack: &Pack, sweep: &Sweep, workers: usize) 
 }
 
 /// The `@<level>` label of a swept level record (`@1`, `@exhausted`).
-// @spec CAP-07#10.4
 fn level_label(want: &Value) -> String {
     match &want["level"] {
         Value::Number(n) => format!("@{n}"),
@@ -589,7 +566,6 @@ fn level_label(want: &Value) -> String {
 }
 
 /// Metrics of one swept template against its oracle levels (see the module docs).
-// @spec CAP-07#10.4, CAP-07#6.1, CAP-07#6.2, CAP-07#4.2, CAP-07#4.3, CAP-12#7.1
 pub fn sweep_metrics(rust: &Value, levels: &[Value], build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -650,7 +626,6 @@ pub struct SweepOutput {
 /// Evaluate (on `workers` threads, [`sweep_facts`]) and compare the sweep: one
 /// `phase4.templates` entry per swept template, then the `phase4.templates_coverage` entry
 /// (oracle section errors, counts, input hash, fork commit).
-// @spec CAP-07#10.4, CAP-12#6.3, CAP-12#7.1, CAP-12#9
 pub fn run_sweep(calc: &CalcData, pack: &Pack, pack_fork: &str, sweep: &Sweep, workers: usize) -> SweepOutput {
     let facts = sweep_facts(calc, pack, sweep, workers);
     let mut entries = Vec::new();
@@ -700,7 +675,6 @@ pub fn run_sweep(calc: &CalcData, pack: &Pack, pack_fork: &str, sweep: &Sweep, w
 
 /// Canonical hash of the Phase 4 facts: the per-case facts, then the per-template sweep facts
 /// (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(cases: &[Result<Value, ErrorObject>], sweep: &[Result<Value, ErrorObject>]) -> String {
     let all: Vec<Result<Value, ErrorObject>> = cases.iter().chain(sweep).cloned().collect();
     crate::phase1::facts_hash(&all)
@@ -708,20 +682,17 @@ pub fn facts_hash(cases: &[Result<Value, ErrorObject>], sweep: &[Result<Value, E
 
 /// Facts of every case and swept template from scratch (one determinism run; the sweep on
 /// `workers` threads).
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts_hash(calc: &CalcData, pack: &Pack, cases: &[Case], sweep: Option<&Sweep>, workers: usize) -> String {
     let s = sweep.map(|s| sweep_facts(calc, pack, s, workers)).unwrap_or_default();
     facts_hash(&all_facts(calc, pack, cases), &s)
 }
 
 /// Comparison count of a set of entries (for the run summary).
-// @spec CAP-12#12
 pub fn comparisons(entries: &[ParityEntry]) -> usize {
     entries.iter().map(|e| e.metrics.len()).sum()
 }
 
 /// Per-key count of the sweep levels compared (section → `(templates, evaluations)`).
-// @spec CAP-07#10.4, CAP-12#12
 pub fn sweep_counts(sweep: &Sweep) -> BTreeMap<String, (usize, usize)> {
     sweep.sections.iter().map(|s| (s.name.clone(), (s.templates.len(), s.templates.iter().map(|t| t.levels.len()).sum()))).collect()
 }
@@ -731,7 +702,6 @@ mod tests {
     use super::*;
 
     /// A minimal oracle evaluation (spectre with one IL actor) and the matching Rust facts.
-    // @spec CAP-12#16.2
     fn fixture() -> (Value, Value) {
         let want = json!({
             "minion": { "type": "Metadata/Monsters/X", "kind": "spectre", "level": 76, "count": 1, "hiddenDamageFixup": 0, "main_skill_id": "MeleeAtAnimationSpeed",
@@ -755,7 +725,6 @@ mod tests {
         (want, rust)
     }
 
-    // @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-12#7.1
     #[test]
     fn phase4_metrics_pass_on_matching_facts() {
         let (want, rust) = fixture();
@@ -772,7 +741,6 @@ mod tests {
         assert_eq!(m.iter().find(|x| x.path == "minion.output.CombinedDPS").unwrap().class, Some(ToleranceClass::Float));
     }
 
-    // @spec CAP-07#10.1, CAP-07#10.3, CAP-12#7.1, CAP-12#16.2
     #[test]
     fn phase4_metrics_fault_injection_flips_each_family() {
         let (want, rust) = fixture();
@@ -804,7 +772,6 @@ mod tests {
         assert!(phase4_metrics(&r, &want, "b").1.is_empty());
     }
 
-    // @spec CAP-07#10.4, CAP-12#7.1, CAP-12#16.2
     #[test]
     fn sweep_metrics_compare_levels_and_flip_on_a_nudged_row() {
         let want = vec![json!({ "level": 40, "minion_level": 40, "hiddenDamageFixup": 0, "lifeTableValue": 51, "tables": { "monsterLifeTable": 15 }, "base": { "Life:BASE:Base": 27 },

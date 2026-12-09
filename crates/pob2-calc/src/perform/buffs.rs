@@ -10,7 +10,6 @@ use super::Env;
 use crate::CAP08;
 
 /// `mergeKeystones(env)`: add the mods of every newly listed keystone once.
-// @spec CAP-08#6.1
 pub fn merge_keystones(env: &mut Env<'_>) {
     let rows: Vec<(String, Option<String>)> = env
         .player
@@ -39,13 +38,11 @@ pub fn merge_keystones(env: &mut Env<'_>) {
 }
 
 /// Same mod parameters (`modLib.compareModParams`): name, type, flags, keyword flags, tags.
-// @spec CAP-08#6.1
 pub(crate) fn same_params(a: &Mod, b: &Mod) -> bool {
     a.name == b.name && a.kind == b.kind && a.flags == b.flags && a.keyword_flags == b.keyword_flags && a.tags == b.tags
 }
 
 /// `mergeBuff(src, destTable, destKey)`: non-LIST mods with equal params keep the larger value.
-// @spec CAP-05#6.5, CAP-05#6.6
 pub(crate) fn merge_buff(dest: &mut Vec<Mod>, src: Vec<Mod>) {
     for m in src {
         if m.kind != ModKind::List {
@@ -71,7 +68,6 @@ pub(super) struct BuffTable {
 
 impl BuffTable {
     /// `mergeBuff(src, self, key)`.
-    // @spec CAP-05#6.5, CAP-05#6.6
     pub(super) fn merge(&mut self, key: &str, src: Vec<Mod>) {
         if !self.lists.contains_key(key) {
             self.keys.push(key.to_string());
@@ -80,7 +76,6 @@ impl BuffTable {
     }
 
     /// Every buff list in first-insertion order.
-    // @spec CAP-05#6.5, CAP-05#6.6
     pub(super) fn into_mods(mut self) -> Vec<Mod> {
         let mut out = Vec::new();
         for k in &self.keys {
@@ -91,7 +86,6 @@ impl BuffTable {
 }
 
 /// `modLib.formatModParams` stand-in used as a buff key for non-unique flasks / charms.
-// @spec CAP-05#6.5
 pub(super) fn params_key(mods: &[Mod]) -> String {
     let mut key = String::new();
     for m in mods {
@@ -101,7 +95,6 @@ pub(super) fn params_key(mods: &[Mod]) -> String {
 }
 
 /// Scaled copy of a list (`ModList:ScaleAddList` into a fresh list).
-// @spec CAP-05#6.5, CAP-05#6.6
 pub(super) fn scaled(mods: &[Mod], scale: f64) -> Vec<Mod> {
     if scale == 1.0 {
         mods.to_vec()
@@ -113,7 +106,6 @@ pub(super) fn scaled(mods: &[Mod], scale: f64) -> Vec<Mod> {
 /// The flask outputs `calcs.perform` writes before merging flasks: `FlaskEffect` (player
 /// `FlaskEffect` INC) and the charge generation per second, `FlaskChargeGen` = BASE
 /// `FlaskChargesGenerated`, plus the Life / Mana / Utility specific BASE for each flask type.
-// @spec CAP-05#6.5, CAP-08#6.1
 pub(super) fn flask_outputs(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["FlaskEffect"]);
@@ -131,7 +123,6 @@ pub(super) fn flask_outputs(env: &mut Env<'_>) {
 }
 
 /// `mergeFlasks(env.flasks, false, true)` for the player (minion sharing is CAP-07).
-// @spec CAP-05#6.5, CAP-08#6.1
 pub(super) fn merge_flasks(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["FlaskEffect"]);
@@ -176,7 +167,6 @@ pub(super) fn merge_flasks(env: &mut Env<'_>) {
 }
 
 /// `mergeCharms(env.charms)` with `CharmLimit = min(Override or Σ BASE, 3)`.
-// @spec CAP-05#6.6, CAP-08#6.1
 pub(super) fn merge_charms(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["CharmEffect"]);
@@ -223,7 +213,6 @@ pub(super) fn merge_charms(env: &mut Env<'_>) {
 
 /// `doActorCharges` for the player: Power, Frenzy, Endurance, alternate charges, conversions,
 /// totals / removable counts and the `<Type>Charge` multipliers per-charge mods read.
-// @spec CAP-08#6.1, CAP-08#6.2
 pub fn charges(env: &mut Env<'_>) {
     let pos = |v: f64| f64::max(v, 0.0);
     let sum = |env: &Env<'_>, n: &str| env.sum(ModKind::Base, &[n]);
@@ -385,7 +374,6 @@ pub fn charges(env: &mut Env<'_>) {
 
 /// `output.EnemyCurseLimit` (maximum Power Charges with `CurseLimitIsMaximumPowerCharges`,
 /// else Σ BASE `EnemyCurseLimit`) and `output.EnemyMarkLimit` (Σ BASE `EnemyMarkLimit`).
-// @spec CAP-06#6.8, CAP-08#6.1
 pub fn curse_limits(env: &Env<'_>) -> (f64, f64) {
     let curse = if env.flag(&["CurseLimitIsMaximumPowerCharges"]) { env.output.num("PowerChargesMax") } else { env.sum(ModKind::Base, &["EnemyCurseLimit"]) };
     (curse, env.sum(ModKind::Base, &["EnemyMarkLimit"]))
@@ -395,10 +383,8 @@ pub fn curse_limits(env: &Env<'_>) -> (f64, f64) {
 /// physical damage reduction): Onslaught, Adrenaline, Her Embrace, Elusive, Withered (on the
 /// enemy from `WitherEffectStack`, on self from `CanBeWithered`), Blind, Chill and Freeze on
 /// self, Maddening Presence.
-// @spec CAP-08#6.1
 /// Withered-enemy half of [`misc_buffs`] (`WitherEffectStack` -> `Condition:CanWither` +
 /// enemy `ChaosDamageTaken` / `FireDamageTaken`), separated so Fast Paths B & C can run it live.
-// @spec CAP-08#6.1, CAP-09#6.2
 pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
@@ -444,7 +430,6 @@ fn apply_critical_weakness(env: &mut Env<'_>) {
 }
 
 /// Non-wither body of [`misc_buffs`].
-// @spec CAP-08#6.1, CAP-09#6.2
 pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
@@ -525,7 +510,6 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
 
 /// Combat misc buffs (`calcs.perform` stage 14: Onslaught, Unholy Might, Tailwind, Arcane Surge
 /// setup, Wither, etc.).
-// @spec CAP-08#6.1
 pub fn misc_buffs(env: &mut Env<'_>) {
     if !env.mode_combat {
         return;
@@ -609,7 +593,6 @@ pub fn misc_buffs(env: &mut Env<'_>) {
 /// whatever else the table holds, so a payload with positional members (Blackened Heart's
 /// `{ mod = …, { type = "GlobalEffect", … } }`, kept lossless as `ListPayload::Custom`) yields
 /// its inner mod exactly like a plain `Wrapped` one.
-// @spec CAP-03#7, CAP-08#6.1
 pub(crate) fn payload_mod(v: &ModValue) -> Option<(Mod, BTreeMap<String, Lit>)> {
     match v {
         ModValue::List(ListPayload::Wrapped { inner, fields }) => Some(((**inner).clone(), fields.clone())),
@@ -627,7 +610,6 @@ pub(crate) fn payload_mod(v: &ModValue) -> Option<(Mod, BTreeMap<String, Lit>)> 
 /// `onlyAllies` is added scaled by `BuffEffectOnSelf` / `AuraEffectOnSelf` (counting towards
 /// `BuffOnSelf` unless `notBuff`); with a totem main skill a `Totem`-renamed copy is added too
 /// (except Speed / CritMultiplier / CritChance), unless self auras cannot affect allies.
-// @spec CAP-08#6.1
 pub(super) fn extra_auras(env: &mut Env<'_>) {
     let rows: Vec<(Mod, bool, bool)> = env
         .player
@@ -668,7 +650,6 @@ pub(super) fn extra_auras(env: &mut Env<'_>) {
 /// The Rage part of `doActorMisc`: `MinimumRage` raises the raw Rage multiplier; with
 /// `Condition:CanGainRage` or `RageRegen` the configured Rage stacks (clamped to
 /// `[MinimumRage, MaximumRage]`) give `RageEffect` (floored) as MORE attack (or spell) Damage.
-// @spec CAP-08#6.1
 pub(super) fn rage(env: &mut Env<'_>) {
     let min_rage = env.sum(ModKind::Base, &["MinimumRage"]);
     if min_rage > env.player.multipliers.get("Rage").copied().unwrap_or(0.0) {

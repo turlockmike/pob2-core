@@ -12,3 +12,6 @@ pob2-model.workspace = true
 pob2-mods.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

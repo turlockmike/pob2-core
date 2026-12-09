@@ -38,7 +38,6 @@ pub struct PsgGraph {
 
 impl PsgGraph {
     /// Parse `metadata/passiveskillgraph.psg` (version 3 binary format).
-    // @spec CAP-01#4, CAP-01#5
     pub fn parse(b: &[u8]) -> Result<Self, String> {
         if b.len() < 17 {
             return Err(format!("psg too small: {} bytes", b.len()));
@@ -102,7 +101,6 @@ impl PsgGraph {
         Ok(PsgGraph { version, root_passives, groups })
     }
 
-    // @spec CAP-01#4
     pub fn node_ids(&self) -> BTreeSet<u32> {
         let mut s = BTreeSet::new();
         for g in &self.groups {
@@ -113,7 +111,6 @@ impl PsgGraph {
         s
     }
 
-    // @spec CAP-01#4
     pub fn undirected_edges(&self) -> BTreeSet<(u32, u32)> {
         let mut s = BTreeSet::new();
         for g in &self.groups {
@@ -132,7 +129,6 @@ impl PsgGraph {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn parses_synthetic_psg_v3() {
         let mut b = Vec::new();

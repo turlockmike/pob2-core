@@ -22,35 +22,29 @@ use pob2_calc::{BuildOptions, OffenceResult, Output, Phase2Evaluation, Phase2Opt
 const MAIN: DeltaRequest = DeltaRequest { need_main: true, need_ehp: false, need_fulldps: false };
 const FULLDPS: DeltaRequest = DeltaRequest { need_main: false, need_ehp: false, need_fulldps: true };
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
-// @spec CAP-12#4
 fn case() -> &'static Case {
     static C: OnceLock<Case> = OnceLock::new();
     C.get_or_init(moonlaif)
 }
 
-// @spec CAP-09#6.2
 fn opts() -> Phase2Options {
     Phase2Options { main_socket_group: Some(4), ..Default::default() }
 }
 
-// @spec CAP-09#6.2
 fn no_ehp() -> Phase2Options {
     Phase2Options { build: BuildOptions { skip_ehp: true, ..Default::default() }, ..opts() }
 }
 
-// @spec CAP-09#6.2
 fn fopts(groups: &[u32]) -> FullDpsOptions {
     FullDpsOptions { build: BuildOptions::default(), selection: FullDpsSelection::Groups(groups.to_vec()), threads: 1 }
 }
 
 /// Snapshot with Full DPS groups {4} (`wide = false`) or {4, 8} (`wide = true`).
-// @spec CAP-09#6.2
 fn snap(wide: bool) -> &'static BaseSnapshot {
     static S: [OnceLock<Arc<BaseSnapshot>>; 2] = [OnceLock::new(), OnceLock::new()];
     S[usize::from(wide)].get_or_init(|| {
@@ -63,7 +57,6 @@ fn snap(wide: bool) -> &'static BaseSnapshot {
 }
 
 /// The oracle file's candidate rows: (node hash, Patch-0002 cache key).
-// @spec CAP-09#6.2
 fn candidates() -> &'static Vec<(u32, String)> {
     static C: OnceLock<Vec<(u32, String)>> = OnceLock::new();
     C.get_or_init(|| {
@@ -75,13 +68,11 @@ fn candidates() -> &'static Vec<(u32, String)> {
     })
 }
 
-// @spec CAP-09#6.2
 fn add(h: u32) -> TreeEdit {
     TreeEdit { add: vec![h], ..Default::default() }
 }
 
 /// The 40 unallocated (add) + 5 allocated (remove) oracle what-if nodes.
-// @spec CAP-09#6.2
 fn oracle_edits() -> Vec<TreeEdit> {
     let o = json("fixtures/snapshots/moonlaif.phase6.oracle.json");
     let wi = &o["units"]["g4_whatif"]["results"];
@@ -93,30 +84,25 @@ fn oracle_edits() -> Vec<TreeEdit> {
 }
 
 /// 200 candidates at an even deterministic stride over the 3,270.
-// @spec CAP-09#6.2
 fn sample_edits() -> Vec<TreeEdit> {
     let c = candidates();
     (0..200).map(|i| add(c[i * c.len() / 200].0)).collect()
 }
 
-// @spec CAP-09#6.2
 fn pct(mut v: Vec<f64>, p: f64) -> f64 {
     v.sort_by(f64::total_cmp);
     v[((v.len() - 1) as f64 * p).round() as usize]
 }
 
-// @spec CAP-09#6.2
 fn out_bits(o: &Output) -> Vec<(String, u64)> {
     o.iter().map(|(k, v)| (k.to_string(), v.to_bits())).collect()
 }
 
-// @spec CAP-09#6.2
 fn off_fp(o: &OffenceResult) -> String {
     format!("{:?}|{:?}|{:?}|{:?}", out_bits(&o.output), o.main_hand.as_ref().map(out_bits), o.off_hand.as_ref().map(out_bits), o.skill_flags)
 }
 
 /// Every computed output of a Phase 2 evaluation, floats as bit patterns.
-// @spec CAP-09#6.2
 fn eval_fp(e: &Phase2Evaluation) -> String {
     let minion = e.minion.as_ref().map(|m| {
         let derived: Vec<_> = m.derived.iter().map(|d| (d.id.clone(), d.count.to_bits(), out_bits(&d.outputs))).collect();
@@ -126,7 +112,6 @@ fn eval_fp(e: &Phase2Evaluation) -> String {
 }
 
 /// Every computed output of a Full DPS result, floats as bit patterns.
-// @spec CAP-09#6.2
 fn fd_fp(f: &FullDpsResult) -> String {
     let nums = [f.full_dps, f.full_dot_dps, f.total_dot_dps, f.dot_dps, f.cull_multiplier, f.impale_dps, f.decay_dps].map(f64::to_bits);
     let rows: Vec<_> = f.skills.iter().map(|r| (r.group, r.name.clone(), r.dps.to_bits(), r.count.to_bits(), r.source.clone(), r.skill_part.clone(), r.is_minion, r.is_derived)).collect();
@@ -134,13 +119,11 @@ fn fd_fp(f: &FullDpsResult) -> String {
     format!("{nums:?}|{rows:?}|{best:?}")
 }
 
-// @spec CAP-09#6.2
 fn delta(s: &BaseSnapshot, e: &TreeEdit, req: DeltaRequest) -> FastEvalResult {
     s.evaluate_tree_delta_req(pack(), game(), parser(), tree_data(), catalog(), e, req)
 }
 
 /// Run `f` over `items` on `threads` workers (interleaved), results in item order.
-// @spec CAP-09#6.2
 fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let mut slots: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
     std::thread::scope(|scope| {
@@ -157,12 +140,10 @@ fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + 
     slots.into_iter().map(|r| r.expect("every item ran")).collect()
 }
 
-// @spec CAP-09#6.2
 fn threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get()).min(8)
 }
 
-// @spec CAP-09#6.2, CAP-04#6.2
 #[test]
 fn fast_diff_matches_full_diff_all_3270() {
     let (s4, s48) = (snap(false), snap(true));
@@ -204,7 +185,6 @@ fn fast_diff_matches_full_diff_all_3270() {
 
 /// The single-node `TreeInput` patch equals a full rebuild (`tree_input(&edit.apply(…))`) exactly
 /// — `==` and float bits via `Debug` — for every candidate add and every allocated-node remove.
-// @spec CAP-09#6.2, CAP-08#6.1
 #[test]
 fn fast_tree_input_patch_matches_rebuild() {
     let s = snap(false);
@@ -233,7 +213,6 @@ fn fast_tree_input_patch_matches_rebuild() {
     assert!(patched >= candidates().len() / 2, "fast patch rarely applies: {patched}");
 }
 
-// @spec CAP-09#6.2, CAP-08#5, CAP-08#6.6
 #[test]
 fn bit_exact_45_oracle_and_200_sample() {
     let (s4, s48) = (snap(false), snap(true));
@@ -267,7 +246,6 @@ fn bit_exact_45_oracle_and_200_sample() {
     assert_eq!(total, 4 * 245);
 }
 
-// @spec CAP-09#6.2, CAP-08#6.8
 #[test]
 fn skip_rates_and_n150_timings() {
     let (s4, s48) = (snap(false), snap(true));

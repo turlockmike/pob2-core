@@ -23,14 +23,12 @@ const P4_BUILDS: [&str; 8] = [
     "p4_08_minion_level_sources",
 ];
 
-// @spec CAP-12#11
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// Gate options. `threads` = concurrent determinism runs: 4 for the green run; the fault-injection
 /// runs use the minimum 2 (determinism still runs in full, 2 serial + 2 concurrent).
-// @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial4: Option<PathBuf>, templates4: Option<PathBuf>, threads: usize) -> Options {
     Options {
         phase: 4,
@@ -48,20 +46,17 @@ fn opts(snapshots: PathBuf, adversarial4: Option<PathBuf>, templates4: Option<Pa
     }
 }
 
-// @spec CAP-12#16.2
 fn read(rel: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo().join(rel)).unwrap()).unwrap()
 }
 
 /// The green run over the real fixtures.
-// @spec CAP-12#11
 fn green() -> &'static RunOutput {
     static G: OnceLock<RunOutput> = OnceLock::new();
     G.get_or_init(|| run(&opts(repo().join("fixtures/snapshots"), None, None, 4)).unwrap())
 }
 
 /// A temp copy of every snapshot with the moonlaif Phase 4 oracle mutated by `f`.
-// @spec CAP-12#16.2
 fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pob2-parity-p4-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -76,7 +71,6 @@ fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// A temp mutated copy of a Phase 4 oracle file (input paths stay corpus-relative).
-// @spec CAP-12#16.2
 fn mutated_file(rel: &str, tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let p = std::env::temp_dir().join(format!("pob2-parity-p4file-{tag}-{}.json", std::process::id()));
     let mut a = read(rel);
@@ -86,12 +80,10 @@ fn mutated_file(rel: &str, tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// Multiply the number at `v` by `1 + rel`.
-// @spec CAP-12#16.2
 fn nudge(v: &mut Value, rel: f64) {
     *v = json!(v.as_f64().unwrap() * (1.0 + rel));
 }
 
-// @spec CAP-12#16.2
 fn codes(out: &RunOutput) -> Vec<String> {
     match &out.report.verdict {
         ParityVerdict::Detail(d) => d.failing_codes.clone(),
@@ -100,13 +92,11 @@ fn codes(out: &RunOutput) -> Vec<String> {
 }
 
 /// Entries whose query id is `id`.
-// @spec CAP-12#12
 fn entries_of<'a>(out: &'a RunOutput, id: &'a str) -> impl Iterator<Item = &'a pob2_sdk::ParityEntry> + 'a {
     out.report.entries.iter().filter(move |e| e.query.as_ref().is_some_and(|q| q["id"] == id))
 }
 
 /// The metric at `path` of the `phase4.minions` entry of `(corpus id, variant, group)`.
-// @spec CAP-12#12
 fn minion_metric<'a>(out: &'a RunOutput, corpus: &str, variant: &str, group: u64, path: &str) -> &'a ParityMetric {
     entries_of(out, "phase4.minions")
         .filter(|e| e.corpus_id.as_deref() == Some(corpus) && e.variant.as_deref() == Some(variant))
@@ -117,7 +107,6 @@ fn minion_metric<'a>(out: &'a RunOutput, corpus: &str, variant: &str, group: u64
 }
 
 /// The metric at `path` of the `phase4.templates` entry of swept template `template`.
-// @spec CAP-12#12, CAP-07#10.4
 fn template_metric<'a>(out: &'a RunOutput, section: &str, template: &str, path: &str) -> &'a ParityMetric {
     entries_of(out, "phase4.templates")
         .filter(|e| e.query.as_ref().is_some_and(|q| q["section"] == section && q["template"] == template))
@@ -127,7 +116,6 @@ fn template_metric<'a>(out: &'a RunOutput, section: &str, template: &str, path: 
 }
 
 /// Failing metrics of a run as `corpus/variant[ gN][ template] path`.
-// @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
     out.report
         .entries
@@ -142,7 +130,6 @@ fn failures(out: &RunOutput) -> Vec<String> {
 }
 
 /// A red, schema-valid run whose failing codes include `parity.value_mismatch`.
-// @spec CAP-12#16.2, CAP-12#14
 fn assert_red_value_mismatch(out: &RunOutput) {
     assert!(out.validation.is_ok(), "{:?}", out.validation);
     assert_eq!(out.report.verdict.status(), VerdictStatus::Red);
@@ -150,7 +137,6 @@ fn assert_red_value_mismatch(out: &RunOutput) {
     assert!(codes(out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(out));
 }
 
-// @spec CAP-12#11, CAP-12#12, CAP-12#6.3, CAP-12#7.1, CAP-12#7.2, CAP-12#9, CAP-12#16.5, CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-07#10.4, CAP-08#10.2
 #[test]
 fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
     let a = green();
@@ -236,7 +222,6 @@ fn phase4_gate_is_green_complete_deterministic_and_schema_valid() {
     assert_eq!(a.json["platforms"][0]["verdict"], "green");
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-07#10.1, CAP-07#10.2
 #[test]
 fn nudged_minion_life_turns_the_gate_red() {
     let dir = mutated_snapshots("life", |s| {
@@ -254,7 +239,6 @@ fn nudged_minion_life_turns_the_gate_red() {
     assert_eq!(m.explain.as_ref().map(|x| x.build.as_str()), Some("moonlaif/saved"));
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-07#4.4, CAP-07#10.3
 #[test]
 fn nudged_infernal_legion_ignite_dps_turns_the_gate_red() {
     let adv = mutated_file("fixtures/adversarial/phase4_adversarial.oracle.json", "il", |a| {
@@ -270,7 +254,6 @@ fn nudged_infernal_legion_ignite_dps_turns_the_gate_red() {
     assert_eq!((m.verdict, m.rust.as_ref().and_then(Value::as_f64), m.class), (MetricVerdict::Fail, Some(21.900000000000002), Some(ToleranceClass::Float)));
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-07#10.4
 #[test]
 fn nudged_template_sweep_row_turns_the_gate_red() {
     let id = "Metadata/Monsters/Anchorite/AnchoriteFlathead";

@@ -8,7 +8,6 @@ import { applySessionEdits, canRedo, canUndo, clickEdit, commitEditSession, edit
 // DOM helpers
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#6.1
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
@@ -23,7 +22,6 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
-// @spec CAP-13#6.1
 function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
@@ -32,12 +30,9 @@ function append(el, children) {
   return el;
 }
 
-// @spec CAP-13#6.1
 export const badge = (text, kind) => h('span', { class: `badge ${kind ?? ''}` }, text);
-// @spec CAP-13#6.1, CAP-13#6.2
 export const num = (v, prec = 2) => h('span', { class: 'num', title: typeof v === 'number' ? fullNum(v) : null }, fmtNum(v, prec));
 
-// @spec CAP-13#6.1, CAP-13#6.2
 export function cell(v, key) {
   if (key && /^(status|resolution)$/.test(key) && typeof v === 'string') {
     return badge(v, /^(resolved|ok|parsed)$/.test(v) ? 'ok' : /unresolved|unknown|missing|unparsed|error/.test(v) ? 'bad' : 'warn');
@@ -51,13 +46,11 @@ export function cell(v, key) {
   return String(v);
 }
 
-// @spec CAP-13#6.1
 export function kvTable(obj, keys) {
   const ks = keys ?? Object.keys(obj);
   return h('table', { class: 'kv' }, h('tbody', null, ks.filter((k) => obj[k] !== undefined).map((k) => h('tr', null, h('th', null, k), h('td', null, cell(obj[k], k))))));
 }
 
-// @spec CAP-13#6.1, CAP-13#6.5
 export function rowsTable(rows, opts = {}) {
   const cols = opts.columns ?? [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : ['value'])))];
   return h('table', { class: 'grid' },
@@ -70,7 +63,6 @@ export function rowsTable(rows, opts = {}) {
     })));
 }
 
-// @spec CAP-13#6.1
 export function section(title, ...body) {
   return h('section', { class: 'card' }, h('h2', null, title), ...body);
 }
@@ -108,12 +100,10 @@ export const S = {
 };
 
 /** Remember a Snapshot this UI published (commit, set_main, set_fulldps) so its own snapshot_changed is not "elsewhere". */
-// @spec CAP-13#6.4
 export function ownSnapshot(r) {
   if (r && r.snapshot_id !== undefined && r.snapshot_id !== null) S.own.add(r.snapshot_id);
 }
 
-// @spec CAP-13#6.5
 export function uiDiag(code, severity, subject, message, data) {
   const d = { code, severity, cap: 'CAP-13', subject, message, origin: 'ui' };
   if (data !== undefined) d.data = data;
@@ -122,25 +112,21 @@ export function uiDiag(code, severity, subject, message, data) {
   (severity === 'error' ? console.error : console.info)(`[${code}] ${subject}: ${message}`);
 }
 
-// @spec CAP-13#5
 export function tabLabel(t) {
   const i = t.info ?? {};
   const who = [i.class, i.ascendancy].filter(Boolean).join('/');
   return `${t.label}${who ? ` · ${who}` : ''}${i.level !== undefined ? ` ${i.level}` : ''}`;
 }
 
-// @spec CAP-13#6.5
 export function tabDiags(t) {
   return Object.entries(t.diagsBy).flatMap(([method, list]) => list.map((d) => ({ ...d, origin: `${t.label} · ${method}` })));
 }
 
-// @spec CAP-13#6.5
 export function allDiags() {
   const tabs = S.diagF.scope === 'active' && S.tabs[S.active] ? [S.tabs[S.active]] : S.tabs;
   return [...S.uiDiags, ...tabs.flatMap(tabDiags)];
 }
 
-// @spec CAP-13#6.5
 export function record(tab, method, result) {
   tab.diagsBy[method] = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
 }
@@ -149,7 +135,6 @@ export function record(tab, method, result) {
 // SDK interactions
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#6.5, CAP-11#5.5
 export async function guarded(label, fn) {
   S.busy = label; UI.render();
   try { return await fn(); } catch (e) {
@@ -160,7 +145,6 @@ export async function guarded(label, fn) {
   } finally { S.busy = ''; UI.render(); }
 }
 
-// @spec CAP-13#5
 export async function refreshTab(tab) {
   const c = S.client;
   tab.summary = undefined;
@@ -177,7 +161,6 @@ export async function refreshTab(tab) {
   }
 }
 
-// @spec CAP-13#5
 export function openTab(buildId, label, loadResult) {
   let tab = S.tabs.find((t) => t.build_id === buildId);
   if (!tab) {
@@ -189,7 +172,6 @@ export function openTab(buildId, label, loadResult) {
   return tab;
 }
 
-// @spec CAP-13#5
 export async function loadBuild(text, format, name) {
   const fmt = format === 'auto' || !format ? sniffFormat(text) : format;
   await guarded(`load ${name || fmt}`, async () => {
@@ -203,13 +185,11 @@ export async function loadBuild(text, format, name) {
   });
 }
 
-// @spec CAP-13#5
 export async function refreshServerBuilds() {
   if (!S.client?.supports('builds')) return;
   try { S.serverBuilds = (await S.client.builds()).builds ?? []; } catch (e) { if (!e?.stale) S.serverBuilds = []; }
 }
 
-// @spec CAP-13#5
 export async function closeTab(i) {
   const tab = S.tabs[i];
   if (!tab) return;
@@ -220,12 +200,10 @@ export async function closeTab(i) {
   UI.render();
 }
 
-// @spec CAP-13#5
 export async function runSelftest() {
   await guarded('selftest', async () => { S.selftest = await S.client.selftest(); });
 }
 
-// @spec CAP-13#7
 export function onLost(detail) {
   if (S.conn === 'lost') return;
   S.conn = 'lost';
@@ -235,7 +213,6 @@ export function onLost(detail) {
   UI.render();
 }
 
-// @spec CAP-13#7, CAP-13#6.7, CAP-11#5.2
 export async function connect() {
   S.conn = 'connecting'; UI.render();
   const c = S.client;
@@ -284,13 +261,11 @@ export async function connect() {
   UI.render();
 }
 
-// @spec CAP-13#5
 export async function loadFixtures() {
   if (S.client?.transport === 'wasm') { S.fixtures = null; return; }
   try { S.fixtures = (await S.client.fixtures())?.entries ?? null; } catch { S.fixtures = null; }
 }
 
-// @spec CAP-13#5, CAP-13#7
 async function loadServerReport() {
   if (S.client?.transport === 'wasm') return;
   try {
@@ -301,7 +276,6 @@ async function loadServerReport() {
   }
 }
 
-// @spec CAP-13#5
 export async function loadFixture(entry) {
   const id = entry.id ?? entry.path ?? entry.file;
   await guarded(`fixture ${id}`, async () => {
@@ -312,7 +286,6 @@ export async function loadFixture(entry) {
   });
 }
 
-// @spec CAP-13#5, CAP-13#7, CAP-12#12
 export function setParityReport(report, source) {
   const v = validateParityReport(report);
   S.parity.source = source;
@@ -329,14 +302,12 @@ export function setParityReport(report, source) {
   UI.render();
 }
 
-// @spec CAP-13#7
 export function packMismatch(report) {
   const rh = report?.header?.pack_hash;
   if (!S.caps || !rh || rh === S.caps.pack_hash) return null;
   return `report pack ${rh} ≠ loaded pack ${S.caps.pack_hash}; Explain links disabled`;
 }
 
-// @spec CAP-13#5
 export function readFile(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -346,13 +317,11 @@ export function readFile(file) {
   });
 }
 
-// @spec CAP-13#6.5
 export function trustBadge(tab) {
   const errs = tabDiags(tab).filter((d) => d.severity === 'error');
   return errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok');
 }
 
-// @spec CAP-13#6.5
 export function diagTable(list, withOrigin = true) {
   const subjects = untrustworthySubjects(list);
   return h('table', { class: 'grid diags' },
@@ -367,36 +336,30 @@ export function diagTable(list, withOrigin = true) {
       withOrigin ? h('td', { class: 'muted' }, d.origin ?? '') : null))));
 }
 
-// @spec CAP-13#5
 export function wsBadge(ws) {
   return ws === 1 ? badge('Weapon Set I', 'ws1') : ws === 2 ? badge('Weapon Set II', 'ws2') : null;
 }
 
 /** The tab's committed Snapshot: the SDK's latest observation for the build, else the last info. */
-// @spec CAP-13#4, CAP-11#5.5
 export function committedSnapshot(tab) {
   return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
 }
 
 /** The Snapshot the tab shows: the open edit session's current revision, else the committed Snapshot (CAP-13 §4). */
-// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.5
 export function currentSnapshot(tab) {
   return tab.session ? tab.session.snapshot_id : committedSnapshot(tab);
 }
 
 /** `{session, revision}` of the tab's open edit session (empty without one): added to every read. */
-// @spec CAP-13#6.4, CAP-11#7.3
 export function sessionPart(tab) {
   return tab.session ? { session: tab.session.id, revision: tab.session.revision } : {};
 }
 
-// @spec CAP-13#6.7
 export function unavailableChip(st) {
   return st.state === 'unavailable' ? badge(unavailableLabel(st), 'warn') : null;
 }
 
 /** Re-read everything the tab shows for its current revision (session) or committed Snapshot. */
-// @spec CAP-13#4, CAP-13#6.3, CAP-13#6.4
 export async function afterRevisionChange(tab) {
   tab.summary = undefined;
   tab.evals = null;
@@ -416,7 +379,6 @@ export async function afterRevisionChange(tab) {
 }
 
 /** Apply CAP-09 `edits` in the tab's edit session (opened on first use), then re-read the new revision. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export async function sessionEdit(tab, edits, label) {
   await guarded(label, async () => {
     if (!tab.session) tab.session = await openEditSession(S.client, tab.build_id);
@@ -428,7 +390,6 @@ export async function sessionEdit(tab, edits, label) {
 }
 
 /** Open an edit session explicitly (History panel). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function openSessionFor(tab) {
   await guarded(`session_open ${tab.label}`, async () => {
     tab.session = await openEditSession(S.client, tab.build_id);
@@ -438,7 +399,6 @@ export async function openSessionFor(tab) {
 }
 
 /** Undo / redo one revision (buttons and Ctrl+Z / Ctrl+Y). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export async function sessionStep(tab, dir) {
   if (!tab.session || (dir === 'undo' ? !canUndo(tab.session) : !canRedo(tab.session))) return;
   await guarded(`session_${dir}`, async () => {
@@ -449,7 +409,6 @@ export async function sessionStep(tab, dir) {
 }
 
 /** Commit the current revision to the server build (CAP-13 §6.4: the only way the committed build changes). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function sessionCommitFor(tab) {
   await guarded(`session_commit ${tab.label}`, async () => {
     const r = await commitEditSession(S.client, tab.session);
@@ -462,7 +421,6 @@ export async function sessionCommitFor(tab) {
 }
 
 /** Forget the session locally and return the tab to the committed build. */
-// @spec CAP-13#6.4
 export async function closeSession(tab) {
   tab.session = null;
   tab.diff = null;
@@ -470,7 +428,6 @@ export async function closeSession(tab) {
 }
 
 /** Diff two revisions of the open session. */
-// @spec CAP-13#5, CAP-11#5.3
 export async function sessionDiffFor(tab, from, to) {
   await guarded(`session_diff ${from}→${to}`, async () => {
     tab.diff = { from, to, result: await S.client.sessionDiff(tab.session.id, from, to) };
@@ -478,7 +435,6 @@ export async function sessionDiffFor(tab, from, to) {
 }
 
 /** Skills panel Full DPS checkbox: session edit or `set_fulldps` along fullDpsRoute. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 export async function toggleFullDps(tab, rows, index, on) {
   const groups = fullDpsSelection(rows, index, on);
   await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
@@ -493,13 +449,11 @@ export async function toggleFullDps(tab, rows, index, on) {
 }
 
 /** True when a plain canvas click edits allocation (edit sessions advertised and the toolbar toggle on). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
 export function clickEditsOn(tab) {
   return S.conn === 'ready' && tab.tree?.clickEdits !== false && editSessionState(S.caps).state === 'ready';
 }
 
 /** Canvas click: allocate the path to an unallocated node / deallocate a node with its orphans as a session edit. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export async function treeClickEdit(tab, id) {
   UI.pinNode(tab, id);
   const tv = tab.tree;
@@ -516,7 +470,6 @@ export async function treeClickEdit(tab, id) {
 }
 
 /** Follow a breakdown `source.ref`: select the node on the canvas, the item or the gem, or the config var. */
-// @spec CAP-13#5
 export function focusSource(tab, target) {
   if (!tab || !target) return;
   if (target.panel === 'tree') {
@@ -532,7 +485,6 @@ export function focusSource(tab, target) {
 }
 
 /** True when `target` (from focusSource) names this item / group / gem / config row. */
-// @spec CAP-13#5
 export function isFocused(tab, kind, a, b) {
   const f = tab?.focus;
   if (!f || f.panel !== kind) return false;
@@ -542,26 +494,22 @@ export function isFocused(tab, kind, a, b) {
   return false;
 }
 
-// @spec CAP-13#5, CAP-11#5.3
 export function bdState(tab) {
   if (!tab.bd) tab.bd = { choice: 'Life', actor: 'player', result: undefined, open: new Set(), tried: '', loading: false };
   return tab.bd;
 }
 
-// @spec CAP-13#5, CAP-13#6.2
 export function deltaList(cells) {
   return cells.length ? cells.map((c) => h('span', { class: 'chip delta', 'data-stat': c.stat }, `${c.stat} `,
     h('strong', { class: 'num', title: c.delta.title || null }, c.delta.text), ' ', h('span', { class: 'muted', title: c.pct.title || null }, `(${c.pct.text}%)`))) : '';
 }
 
-// @spec CAP-13#5
 export async function copyText(text, ta) {
   try { await navigator.clipboard.writeText(text); return true; } catch {
     try { ta?.select(); return document.execCommand('copy'); } catch { return false; }
   }
 }
 
-// @spec CAP-13#5
 export function downloadText(text, name, format) {
   const url = URL.createObjectURL(new Blob([text], { type: format === 'code' || format === 'build' ? 'text/plain' : format === 'json' ? 'application/json' : 'application/xml' }));
   const a = h('a', { href: url, download: name });

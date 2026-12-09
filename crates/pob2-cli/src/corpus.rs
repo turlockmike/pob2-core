@@ -14,7 +14,6 @@ pub struct Fixture {
     pub path: PathBuf,
 }
 
-// @spec CAP-13#5, CAP-12#6.1
 fn load_member(format: &str) -> &'static str {
     match format {
         "xml" | "pob_xml" => "xml",
@@ -24,7 +23,6 @@ fn load_member(format: &str) -> &'static str {
 }
 
 /// Load fixtures from a corpus directory or a `corpus.json` file.
-// @spec CAP-13#5, CAP-12#6.1
 pub fn load(path: &Path) -> Result<Vec<Fixture>, String> {
     let (dir, manifest) = if path.is_file() {
         (path.parent().map(Path::to_path_buf).unwrap_or_default(), Some(path.to_path_buf()))
@@ -40,7 +38,6 @@ pub fn load(path: &Path) -> Result<Vec<Fixture>, String> {
     }
 }
 
-// @spec CAP-13#5, CAP-12#6.1
 fn from_manifest(dir: &Path, manifest: &Path) -> Result<Vec<Fixture>, String> {
     let text = std::fs::read_to_string(manifest).map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
     let v: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", manifest.display()))?;
@@ -76,7 +73,6 @@ fn from_manifest(dir: &Path, manifest: &Path) -> Result<Vec<Fixture>, String> {
     Ok(out)
 }
 
-// @spec CAP-13#5, CAP-12#6.1
 fn from_dir(dir: &Path) -> Result<Vec<Fixture>, String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
     let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_file()).collect();
@@ -100,7 +96,6 @@ fn from_dir(dir: &Path) -> Result<Vec<Fixture>, String> {
 mod tests {
     use super::*;
 
-    // @spec CAP-13#5, CAP-12#6.1
     #[test]
     fn repo_corpus_lists_moonlaif_and_the_phase2_builds() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");

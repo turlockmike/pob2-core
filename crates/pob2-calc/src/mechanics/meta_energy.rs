@@ -41,7 +41,6 @@ pub const STATS: &[NativeStat] = &[
 ];
 
 /// Maximum Energy a socketed Spell of `cast_time` seconds contributes.
-// @spec CAP-06#6.5
 pub fn max_energy(ms_per_block: f64, cast_time: f64) -> f64 {
     if ms_per_block > 0.0 {
         ENERGY_PER_BLOCK * cast_time * 100.0 / ms_per_block
@@ -52,7 +51,6 @@ pub fn max_energy(ms_per_block: f64, cast_time: f64) -> f64 {
 
 /// Publishes the Meta outputs when the main skill carries the Energy stat (only then, so other
 /// builds' outputs are unchanged).
-// @spec CAP-06#6.5
 pub fn outputs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let Some(ms) = off.sd(ENERGY_MS_KEY) else { return };
     let cast = off.sd("castTimeOverride").or(off.skill.effect.cast_time).unwrap_or(1.0);
@@ -64,7 +62,6 @@ pub fn outputs(off: &mut Off<'_, '_>, scfg: &OCfg) {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn max_energy_is_ten_per_block_of_cast_time() {
         assert_eq!(max_energy(10.0, 0.75), 75.0, "Cast on Critical: 10 Energy per 0.1 s");

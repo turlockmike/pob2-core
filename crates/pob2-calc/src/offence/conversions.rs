@@ -7,7 +7,6 @@ use pob2_mods::{KeywordFlags, Mod, ModFlags, ModKind, ModValue, QueryConfig, Rea
 use super::Off;
 use crate::stat_keys::{DMG_MAX, DMG_MIN};
 
-// @spec CAP-08#6.3, CAP-03#4.2
 fn converted_mod_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
     m.tags
         .iter()
@@ -19,7 +18,6 @@ fn converted_mod_tags(m: &Mod, mult: f64) -> Vec<pob2_mods::Tag> {
 }
 
 /// Pre-hashed stat group covering all 29 conversion flags checked by [`apply_offence_conversions`].
-// @spec CAP-08#6.3, CAP-09#6.2
 fn offence_conv_group() -> &'static StatGroup {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     GROUP.get_or_init(|| {
@@ -63,7 +61,6 @@ fn offence_conv_group() -> &'static StatGroup {
 /// red/green/blue support bonuses, `MinionDamageAppliesToPlayer`, `MinionAttackSpeedAppliesToPlayer`,
 /// `SpellDamageAppliesToAttacks`, `CastSpeedAppliesToProjectileSpeed`,
 /// `CritChanceIncreasedByOvercappedLightningRes`, and `FarShot`; CalcOffence.lua:791–1447).
-// @spec CAP-08#6.3
 pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
     if !ReadTrace::is_recording() && !off.skill.skill_mod_db.has_any_in_group(offence_conv_group()) {
         return;
@@ -608,7 +605,6 @@ pub(super) fn apply_offence_conversions(off: &mut Off<'_, '_>) {
 /// Acceleration III, bow mastery): every INC `ProjectileSpeed` mod (tabulated with `{ flags = Bow }`
 /// / `{ }`) is re-added as INC `Damage` with flags `Bow | Hit` / `Projectile`, keeping its raw
 /// value, keyword flags and tags (CalcOffence.lua:953, 997).
-// @spec CAP-08#6.3
 pub(super) fn projectile_speed_to_damage(off: &mut Off<'_, '_>) {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     let group = GROUP.get_or_init(|| StatGroup::from_names(["ProjectileSpeedAppliesToBowDamage", "ProjectileSpeedAppliesToProjectileDamage"]));

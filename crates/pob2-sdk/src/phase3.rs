@@ -30,7 +30,6 @@ mod tests {
     use super::*;
     use crate::{SUMMARY_OFFENCE_KEYS, SUMMARY_PLAYER_KEYS};
 
-    // @spec CAP-11#6.4, CAP-06#6.6, CAP-08#6.2
     #[test]
     fn phase3_keys_are_distinct_and_extend_the_v0_regen_and_unreserved_keys() {
         assert_eq!(SUMMARY_PHASE3_KEYS.iter().collect::<std::collections::BTreeSet<_>>().len(), SUMMARY_PHASE3_KEYS.len());

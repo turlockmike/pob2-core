@@ -15,7 +15,6 @@ import { startMockServer, M4_FIXTURES, M4_MANIFEST, M4_REPORT, M4_CLIPBOARD_ITEM
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 /** Start a mock (m4 by default), connect a client on `transport`, load a build; `fn(client, build, srv)` runs, then cleanup. */
-// @spec CAP-13#5, CAP-11#7.2
 async function withMock(transport, opts, fn) {
   const srv = await startMockServer({ m4: true, ...opts });
   const client = new Pob2Client({ url: srv.url, token: srv.token, transport });
@@ -27,20 +26,17 @@ async function withMock(transport, opts, fn) {
 }
 
 /** App source without comment lines. */
-// @spec CAP-13#6.2, CAP-13#10.2
 function codeOnly() {
   return fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
 }
 
 /** The M4 sections of the built app.js (pure helpers + views). */
-// @spec CAP-13#6.7
 function m4Code() {
   return fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('// M4 · ').slice(1).map((x) => x.split('\n// ----')[1] ?? x).join('\n');
 }
 
 // ---- Corpus browser ---------------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-12#6.1
 test('corpus: manifest validation and merge with /fixtures by id (tags, gating phase, expected facts; manifest-only not loadable)', () => {
   assert.equal(app.validateManifest(M4_MANIFEST).ok, true);
   assert.equal(app.validateManifest({ ...M4_MANIFEST, schema: 'pob2-corpus/1.2' }).ok, true, 'minor bumps accepted');
@@ -68,7 +64,6 @@ test('corpus: manifest validation and merge with /fixtures by id (tags, gating p
   assert.deepEqual(app.corpusArchetypes(rows), ['attack', 'crit', 'dot', 'infernal_legion', 'minion', 'spectre', 'spell', 'totem']);
 });
 
-// @spec CAP-13#6.7, CAP-12#12
 test('corpus: phase-gate status counts ParityReport verdicts per corpus id; filters by archetype, phase, text and gate', () => {
   const rows = app.mergeCorpus(M4_FIXTURES.map(({ content, ...e }) => e), M4_MANIFEST);
   const ml = app.corpusGateStatus(M4_REPORT, 'moonlaif');
@@ -93,7 +88,6 @@ test('corpus: phase-gate status counts ParityReport verdicts per corpus id; filt
 });
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#5, CAP-12#6.1
   test(`corpus: /fixtures through the SDK feeds the browser; one-click load of a corpus build (${transport})`, async () => {
     await withMock(transport, { fixtures: M4_FIXTURES }, async (client, _b, srv) => {
       const f = await client.fixtures();
@@ -111,7 +105,6 @@ for (const transport of ['http', 'ws']) {
 
 // ---- Export & round-trip ------------------------------------------------------------------------------
 
-// @spec CAP-13#6.7, CAP-11#5.2
 test('export formats: GGG JSON / .build only when advertised; params, file names and payload text per format', () => {
   const m3 = { features: ['export'] };
   const m4 = { features: ['export'], export_formats: M4_EXPORT_FORMATS };
@@ -129,7 +122,6 @@ test('export formats: GGG JSON / .build only when advertised; params, file names
 });
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
   test(`round trip: committed build and session revision in every advertised format; view binds raw values verbatim (${transport})`, async () => {
     await withMock(transport, {}, async (client, build, srv) => {
       for (const format of app.advertisedExportFormats(client.caps)) {
@@ -162,7 +154,6 @@ for (const transport of ['http', 'ws']) {
   });
 }
 
-// @spec CAP-13#10.4
 test('round trip: a lossy re-import lists the differing fields first with both raw values', async () => {
   await withMock('http', { lossy: ['code'] }, async (client, build) => {
     const sess = await app.openEditSession(client, build);
@@ -181,7 +172,6 @@ test('round trip: a lossy re-import lists the differing fields first with both r
 
 // ---- Clipboard item paste ------------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-02#7
 test('clipboard: Item Class → slot hint, rarity / name / base, advanced-copy detection, candidate split and labels', () => {
   const helm = app.parseClipboardItem(M4_CLIPBOARD_ITEMS[0]);
   assert.deepEqual({ ...helm, lines: undefined }, { clipboard: true, advanced: false, itemClass: 'Helmets', rarity: 'Rare', name: 'Gale Crown', base: 'Hubris Circlet', slot: 'Helmet', lines: undefined });
@@ -205,7 +195,6 @@ test('clipboard: Item Class → slot hint, rarity / name / base, advanced-copy d
 });
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#5, CAP-13#6.3, CAP-13#6.4, CAP-09#5
   test(`clipboard: pasted item previews instantly with Scorecard + Red Flags verbatim, then applies to the session (${transport})`, async () => {
     await withMock(transport, {}, async (client, build, srv) => {
       for (const text of M4_CLIPBOARD_ITEMS) {
@@ -231,7 +220,6 @@ for (const transport of ['http', 'ws']) {
 
 // ---- Transport / WASM -------------------------------------------------------------------------------------
 
-// @spec CAP-13#4, CAP-13#6.6, CAP-11#5.4
 test('transport status: launch param, WASM readiness (WebAssembly, engine handle, cross-origin isolation), caps facts', () => {
   assert.equal(app.launchTransport(new URLSearchParams('transport=wasm')), 'wasm');
   assert.equal(app.launchTransport(new URLSearchParams('transport=ws')), 'ws');
@@ -256,7 +244,6 @@ test('transport status: launch param, WASM readiness (WebAssembly, engine handle
 
 // ---- Wiring and zero game math ------------------------------------------------------------------------------
 
-// @spec CAP-13#6.1, CAP-13#6.7
 test('M4 wiring: corpus panel, export & round-trip, clipboard paste, transport bar are in the bundle', () => {
   const src = codeOnly();
   assert.ok(app.PANELS.some((p) => p.id === 'corpus' && p.milestone === 'M4'));
@@ -272,7 +259,6 @@ test('M4 wiring: corpus panel, export & round-trip, clipboard paste, transport b
   assert.match(src, /'platform\.feature_unavailable'/, 'single-threaded WASM info diagnostic');
 });
 
-// @spec CAP-13#6.2, CAP-13#10.2
 test('zero game math: M4 code never does arithmetic on summary / comparison values and never compares them itself', () => {
   const m4 = m4Code().split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
   assert.ok(m4.includes('function roundTripView') && m4.includes('function viewCorpus') && m4.includes('function transportBar'), 'M4 sections found');

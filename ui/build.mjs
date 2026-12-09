@@ -18,7 +18,6 @@ const LOCAL_IMPORT_RE = /^import\s+[^;]*?from\s*['"]\.\/[^'"]+['"];\s*$/gm;
 const LOCAL_REEXPORT_RE = /^export\s+(?:\*|\{[^}]*\})\s+from\s*['"]\.\/[^'"]+['"];\s*$/gm;
 
 /** Bundle all ui/src/*.js modules into a single ES module importing only `./sdk.js`. */
-// @spec CAP-13#6.1, CAP-13#10.1
 export function bundleApp(dir = srcDir) {
   const onDisk = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort();
   const listed = [...MODULE_ORDER].sort();

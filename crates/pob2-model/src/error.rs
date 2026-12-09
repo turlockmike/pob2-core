@@ -15,12 +15,10 @@ pub struct ImportError {
 }
 
 impl ImportError {
-    // @spec CAP-02#9, README#5.3
     pub fn new(code: &str, subject: &str, message: impl Into<String>) -> ImportError {
         let message = message.into();
         ImportError { code: code.to_owned(), diagnostics: vec![Diagnostic::error(code, CAP, subject, message.clone())], message }
     }
-    // @spec CAP-02#9, README#5.3
     pub fn at(mut self, location: impl Into<String>) -> ImportError {
         if let Some(d) = self.diagnostics.last_mut() {
             d.location = Some(location.into());
@@ -30,7 +28,6 @@ impl ImportError {
 }
 
 impl fmt::Display for ImportError {
-    // @spec CAP-02#9, README#5.3
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.code, self.message)
     }
@@ -43,15 +40,12 @@ pub(crate) mod diag {
     use super::CAP;
     use pob2_data::Diagnostic;
 
-    // @spec CAP-02#9, README#5.3
     pub fn error(code: &str, subject: impl Into<String>, msg: impl Into<String>, loc: impl Into<String>) -> Diagnostic {
         Diagnostic::error(code, CAP, subject, msg).at(loc)
     }
-    // @spec CAP-02#9, README#5.3
     pub fn warning(code: &str, subject: impl Into<String>, msg: impl Into<String>, loc: impl Into<String>) -> Diagnostic {
         Diagnostic::warning(code, CAP, subject, msg).at(loc)
     }
-    // @spec CAP-02#9, README#5.3
     pub fn info(code: &str, subject: impl Into<String>, msg: impl Into<String>, loc: impl Into<String>) -> Diagnostic {
         Diagnostic::info(code, CAP, subject, msg).at(loc)
     }

@@ -7,7 +7,6 @@ use std::collections::HashMap;
 
 /// Build `SkillsSection::globals` (`SkillType` from `ActiveSkillType.datc64` + standard `ModFlag`
 /// / `KeywordFlag` bitmasks).
-// @spec CAP-01#5, CAP-01#6
 pub(super) fn build_skills_globals(ast_tbl: &Dat64Table, i: &mut Interner) -> Value {
     let mut skill_type_map = Map::new();
     for r in 0..ast_tbl.row_count {
@@ -54,7 +53,6 @@ pub(super) fn build_skills_globals(ast_tbl: &Dat64Table, i: &mut Interner) -> Va
 }
 
 /// Decode `CostTypes.datc64` into `(cost_resources, costs_json_arr)` matching `costs.lua`.
-// @spec CAP-01#5, CAP-01#6
 pub(super) fn build_cost_types(
     ct_tbl: &Dat64Table,
     stats_tbl: &Dat64Table,
@@ -92,7 +90,6 @@ pub(super) fn build_cost_types(
 }
 
 /// Assemble one StatSet JSON from `GrantedEffectStatSets` + `GrantedEffectStatSetsPerLevel`.
-// @spec CAP-01#5, CAP-01#6
 pub(super) fn build_stat_set_json(
     gess_tbl: &Dat64Table,
     gesspl_tbl: &Dat64Table,

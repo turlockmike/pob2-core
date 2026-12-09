@@ -12,7 +12,6 @@ use crate::offence::Off;
 /// `skillData.hitTimeMultiplier = skillData.channelTimeMultiplier = ceil(stage /
 /// output.ProjectileCount)` and `skillData.dpsMultiplier = stage`. (Lua's `/ … or 1` binds to
 /// the quotient, which is never nil, so the fallback is dead; a missing count reads as 1.)
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn bonestorm_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:BonestormStage"]);
@@ -33,7 +32,6 @@ pub const DETONATING_ARROW_FIRE_GAIN_PER_STAGE: f64 = 120.0;
 ///
 /// `DetonatingArrowPlayer.preDamageFunc`: `hitTimeMultiplier = channelTimeMultiplier =
 /// Σ BASE Multiplier:DetonatingArrowStage` (Fire gain: [`DETONATING_ARROW_FIRE_GAIN_PER_STAGE`]).
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn detonating_arrow_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:DetonatingArrowStage"]);
@@ -45,7 +43,6 @@ pub fn detonating_arrow_pre_damage(off: &mut Off<'_, '_>) {
 /// devastating explosion that is larger and more intense the longer you Channel for."
 ///
 /// `FlameblastPlayer.preDamageFunc`: `channelTimeMultiplier = Σ BASE Multiplier:FlameblastStage`.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn flameblast_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:FlameblastStage"]);
@@ -62,7 +59,6 @@ pub fn flameblast_pre_damage(off: &mut Off<'_, '_>) {
 ///
 /// Shared `preDamageFunc` of `GatheringStormPlayer`, `PerfectStrikePlayer`, and `SnipePlayer`:
 /// sets `hitTimeMultiplier = channelTimeMultiplier = skillData.channelPercentOfAttackTime`.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn channel_percent_of_attack_time_pre_damage(off: &mut Off<'_, '_>) {
     if let Some(pct) = off.sd("channelPercentOfAttackTime") {
         off.data.insert("hitTimeMultiplier".into(), pct);
@@ -80,7 +76,6 @@ pub fn channel_percent_of_attack_time_pre_damage(off: &mut Off<'_, '_>) {
 /// caps the configured stage, so a legacy multi-stage configuration no longer stretches the
 /// channel past the fuel-limited single stage (`incinerate_damage_+%_final_per_stage` is 0).
 /// Without a max-stage stat (pre-0.5.5 data) the configured stage applies as before.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn incinerate_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:IncinerateStage"]);
@@ -89,7 +84,6 @@ pub fn incinerate_pre_damage(off: &mut Off<'_, '_>) {
 }
 
 /// The effective Incinerate stage: the configured stage capped at the gem's maximum (when set).
-// @spec CAP-08#6.3
 pub fn incinerate_stage(stage: f64, max: f64) -> f64 {
     if max > 0.0 {
         stage.min(max)
@@ -103,7 +97,6 @@ pub fn incinerate_stage(stage: f64, max: f64) -> f64 {
 /// Projectiles are fired in a spread, unlike other Crossbow Skills."
 ///
 /// `PlasmaBlastPlayer.preDamageFunc`: `channelTimeMultiplier = 1`.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn plasma_blast_pre_damage(off: &mut Off<'_, '_>) {
     off.data.insert("channelTimeMultiplier".into(), 1.0);
 }
@@ -115,7 +108,6 @@ pub fn plasma_blast_pre_damage(off: &mut Off<'_, '_>) {
 ///
 /// `SuperchargedSlamPlayer.preDamageFunc`: `hitTimeMultiplier = channelTimeMultiplier =
 /// Σ BASE Multiplier:SuperchargedSlamStage`.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn supercharged_slam_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:SuperchargedSlamStage"]);
@@ -128,7 +120,6 @@ pub fn supercharged_slam_pre_damage(off: &mut Off<'_, '_>) {
 ///
 /// `TemperWeaponPlayer.preDamageFunc` (Smith of Kitava):
 /// `channelTimeMultiplier = Σ BASE Multiplier:TemperWeaponStage`.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn temper_weapon_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = off.sum(ModKind::Base, &scfg, &["Multiplier:TemperWeaponStage"]);
@@ -139,7 +130,6 @@ pub fn temper_weapon_pre_damage(off: &mut Off<'_, '_>) {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.3
     #[test]
     fn incinerate_stage_is_capped_by_the_fuel_rework_max() {
         assert_eq!(incinerate_stage(5.0, 1.0), 1.0);

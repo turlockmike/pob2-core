@@ -19,7 +19,6 @@ use crate::offence::{OCfg, Off};
 
 /// `output.ChainMax / Chain / ChainRemaining` of a chaining skill (projectiles or `chaining`
 /// base flag); `ChainRemaining` is also published as an actor stat for `PerStat` tags.
-// @spec CAP-08#6.3
 pub fn chains(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.flag("chaining") || off.flag_q(scfg, &["CannotChain", "NoAdditionalChains"]) {
         return;
@@ -42,13 +41,11 @@ pub fn chains(off: &mut Off<'_, '_>, scfg: &OCfg) {
 }
 
 /// `(ChainMax, Chain, ChainRemaining = max(0, ChainMax − Chain))`.
-// @spec CAP-08#6.3
 pub fn chain_counts(max: f64, chain: f64) -> (f64, f64, f64) {
     (max, chain, (max - chain).max(0.0))
 }
 
 /// `calcAreaMod`: client integer rounding of `inc × more` as an area multiplier.
-// @spec CAP-08#6.3
 pub fn area_mod(inc: f64, more: f64) -> f64 {
     let base = round_symmetric(inc * 100.0);
     let fin = round_symmetric(more.max(0.0) * 100.0);
@@ -59,7 +56,6 @@ pub fn area_mod(inc: f64, more: f64) -> f64 {
 
 /// `calcRadius`: radius (tenths of a metre) from the base radius, area multiplier and final
 /// radius multiplier.
-// @spec CAP-08#6.3
 pub fn radius(base: f64, area_mod: f64, radius_mod: f64) -> f64 {
     let pct = (100.0 * area_mod.sqrt()).floor();
     let pct = (pct * radius_mod).floor();
@@ -69,7 +65,6 @@ pub fn radius(base: f64, area_mod: f64, radius_mod: f64) -> f64 {
 /// `calcAreaOfEffect` (primary radius): `output.AreaOfEffectMod`, and for skills with a base
 /// radius `output.AreaOfEffectRadius` / `AreaOfEffectRadiusMetres` (also published as actor
 /// stats). Secondary radii keep their skill data only.
-// @spec CAP-08#6.3, CAP-08#6.11
 pub fn area_of_effect(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let names = ["AreaOfEffect", "AreaOfEffectPrimary"];
     let inc = 1.0 + off.sum(ModKind::Inc, scfg, &names) / 100.0;
@@ -88,7 +83,6 @@ pub fn area_of_effect(off: &mut Off<'_, '_>, scfg: &OCfg) {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.3
     #[test]
     fn radius_scales_with_the_square_root_of_area() {
         assert_eq!(area_mod(1.0, 1.0), 1.0);
@@ -101,7 +95,6 @@ mod tests {
         assert_eq!(area_mod(0.2, 0.0), 0.0);
     }
 
-    // @spec CAP-08#6.3
     #[test]
     fn remaining_chains_never_go_negative() {
         assert_eq!(chain_counts(10.0, 0.0), (10.0, 0.0, 10.0));

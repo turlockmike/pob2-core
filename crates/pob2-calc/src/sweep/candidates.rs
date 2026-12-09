@@ -19,7 +19,6 @@ const UNREACHABLE_DIST: u32 = 1000;
 // ---- modKey / cache key -----------------------------------------------------------------------
 
 /// Lua `tostring(number)` (`%.14g`).
-// @spec CAP-09#7.2
 pub(super) fn lua_num(v: f64) -> String {
     if v.is_finite() && v == v.trunc() && v.abs() < 1e15 {
         return format!("{}", v as i64);
@@ -46,7 +45,6 @@ pub(super) fn lua_num(v: f64) -> String {
 }
 
 /// Lua `tostring` of a scalar literal (tables fall back to [`fmt_lit`]).
-// @spec CAP-09#7.2
 fn lit_scalar(l: &Lit) -> String {
     match l {
         Lit::Nil => "nil".into(),
@@ -65,7 +63,6 @@ enum LuaKey {
 }
 
 impl LuaKey {
-    // @spec CAP-09#7.2
     fn render(&self) -> String {
         match self {
             LuaKey::Index(i) => i.to_string(),
@@ -76,7 +73,6 @@ impl LuaKey {
 
 /// The `(key, value)` pairs of a table, `type` first, then indices ascending, then names
 /// ascending (the `formatValue` / `formatTag` parameter order).
-// @spec CAP-09#7.2
 fn table_entries(t: &LitTable) -> Vec<(LuaKey, &Lit)> {
     let mut e: Vec<(LuaKey, &Lit)> = t.seq.iter().enumerate().filter(|(_, v)| !v.is_nil()).map(|(i, v)| (LuaKey::Index(i + 1), v)).collect();
     e.extend(t.map.iter().filter(|(_, v)| !v.is_nil()).map(|(k, v)| (LuaKey::Name(k.clone()), v)));
@@ -90,7 +86,6 @@ fn table_entries(t: &LitTable) -> Vec<(LuaKey, &Lit)> {
 
 /// `modLib.formatValue` of a literal: scalars via `tostring`; tables as `{k=v/…}` with a `mod`
 /// field rendered `mod=[formatMod]`.
-// @spec CAP-09#7.2
 fn fmt_lit(l: &Lit) -> String {
     let Lit::Table(t) = l else { return lit_scalar(l) };
     let parts: Vec<String> = table_entries(t)
@@ -105,7 +100,6 @@ fn fmt_lit(l: &Lit) -> String {
 
 /// `modLib.formatMod` of a mod still held as a Lua table (`value`, `name`, `type`, `flags`,
 /// `keywordFlags`, tags in the array part).
-// @spec CAP-09#7.2
 fn format_lit_mod(t: &LitTable) -> String {
     let field = |k: &str| t.get(k).map(lit_scalar).unwrap_or_else(|| "nil".into());
     let bits = |k: &str| match t.get(k) {
@@ -120,7 +114,6 @@ fn format_lit_mod(t: &LitTable) -> String {
 
 /// A `formatTag` parameter value: tables become `{…}` — an array of tables via `formatTags`,
 /// an array of scalars comma-joined, otherwise the table formatted as a tag.
-// @spec CAP-09#7.2
 fn fmt_tag_param(v: &Lit) -> String {
     let Lit::Table(t) = v else { return lit_scalar(v) };
     let inner = match t.seq.first() {
@@ -132,13 +125,11 @@ fn fmt_tag_param(v: &Lit) -> String {
 }
 
 /// `modLib.formatTag` of a tag held as a Lua table.
-// @spec CAP-09#7.2
 fn fmt_tag_table(t: &LitTable) -> String {
     table_entries(t).into_iter().map(|(k, v)| format!("{}={}", k.render(), fmt_tag_param(v))).collect::<Vec<_>>().join("/")
 }
 
 /// `modLib.formatTag`: `type=<kind>` then the parameters by key.
-// @spec CAP-09#7.2
 fn fmt_tag(t: &Tag) -> String {
     let mut parts = Vec::new();
     if let Some(k) = &t.kind {
@@ -149,7 +140,6 @@ fn fmt_tag(t: &Tag) -> String {
 }
 
 /// `modLib.formatValue` of a mod value (nested mods formatted without their source).
-// @spec CAP-09#7.2
 fn fmt_value(v: &ModValue) -> String {
     match v {
         ModValue::Nil => "nil".into(),
@@ -244,7 +234,6 @@ const KEYWORD_FLAG_NAMES: [(&str, u64); 30] = [
 
 /// `modLib.formatFlags`: every named flag whose bits are all set, sorted by name and
 /// comma-joined (`-` when none).
-// @spec CAP-09#7.2
 fn fmt_flags(flags: u64, names: &[(&str, u64)]) -> String {
     let mut hit: Vec<&str> = names.iter().filter(|(_, v)| flags & v == *v).map(|(n, _)| *n).collect();
     hit.sort_unstable();
@@ -257,7 +246,6 @@ fn fmt_flags(flags: u64, names: &[(&str, u64)]) -> String {
 
 /// `modLib.formatMod`: `value = name|TYPE|flags|keywordFlags|tags` (flag names via
 /// `formatFlags`; tags `type=…/key=value`, comma-separated; `-` when empty).
-// @spec CAP-09#7.2
 pub fn format_mod(m: &Mod) -> String {
     let tags = if m.tags.is_empty() { "-".to_string() } else { m.tags.iter().map(fmt_tag).collect::<Vec<_>>().join(",") };
     format!("{} = {}|{}|{}|{}|{}", fmt_value(&m.value), m.name, m.kind.as_str(), fmt_flags(m.flags.0, &MOD_FLAG_NAMES), fmt_flags(m.keyword_flags.0, &KEYWORD_FLAG_NAMES), tags)
@@ -266,14 +254,12 @@ pub fn format_mod(m: &Mod) -> String {
 /// `true` for the class-start `Condition:ConnectedTo<Class>Start` FLAG that PoB adds to
 /// `node.modList` *after* `ProcessStats` built `node.modKey` (`PassiveTree.lua`), so it never
 /// takes part in the key.
-// @spec CAP-09#7.2, CAP-04#4.1
 fn is_connected_flag(m: &Mod) -> bool {
     m.name.starts_with("Condition:ConnectedTo") && m.name.ends_with("Start") && m.kind.as_str() == "FLAG"
 }
 
 /// PoB `node.modKey`: `[formatMod(mod)]` over the node's parsed-line mods (`""` = no mods); the
 /// class-start `ConnectedTo` flag is excluded as in PoB.
-// @spec CAP-09#7.1, CAP-09#7.2
 pub fn mod_key(mods: &[Mod]) -> String {
     mods.iter().filter(|m| !is_connected_flag(m)).map(|m| format!("[{}]", format_mod(m))).collect()
 }
@@ -281,7 +267,6 @@ pub fn mod_key(mods: &[Mod]) -> String {
 /// `env.radiusJewelList` coverage: for every node index, the 1-based list indices of the radius
 /// jewel functions whose radius holds it (one list entry per jewel function, a function-less
 /// radius jewel counting once, active non-sinister sockets in socket order).
-// @spec CAP-09#7.2, CAP-04#6.5
 pub fn radius_jewel_indices(t: &EffectiveTree) -> Vec<Vec<u32>> {
     let g = &t.ctx.graph;
     let mut out = vec![Vec::new(); g.len()];
@@ -326,13 +311,11 @@ pub struct Candidate {
 
 impl Candidate {
     /// Patch-0002 cache key (`effect_key .. key_suffix`).
-    // @spec CAP-09#7.2, CAP-09#8
     pub fn cache_key(&self) -> String {
         format!("{}{}", self.effect_key, self.key_suffix)
     }
 
     /// The single-node overlay (`add_nodes` / `remove_nodes`).
-    // @spec CAP-09#7.3
     pub fn tree_edit(&self) -> TreeEdit {
         set_edit(self.alloc, &[self.id], self.add_mode)
     }
@@ -352,13 +335,11 @@ pub struct CandidateSet {
 
 impl CandidateSet {
     /// Distinct Patch-0002 cache keys.
-    // @spec CAP-09#7.2
     pub fn unique_cache_keys(&self) -> usize {
         self.cache_keys.len()
     }
 
     /// Per cache key: the rows sharing it (id ASC).
-    // @spec CAP-09#7.2, CAP-09#8
     pub fn members(&self) -> Vec<Vec<usize>> {
         let mut m = vec![Vec::new(); self.cache_keys.len()];
         for (r, &k) in self.key_of.iter().enumerate() {
@@ -368,7 +349,6 @@ impl CandidateSet {
     }
 
     /// Restrict to the cache keys of [`shard`] `(index, count)`; key indices are renumbered.
-    // @spec CAP-09#8
     pub fn sharded(&self, index: u32, count: u32) -> CandidateSet {
         let own = shard(self.cache_keys.len(), index, count);
         let remap: BTreeMap<usize, usize> = own.iter().enumerate().map(|(n, &o)| (o, n)).collect();
@@ -388,20 +368,17 @@ impl CandidateSet {
 
 /// Key indices owned by shard `index` of `count` over `n` sorted keys (`i % count == index`):
 /// the shards of `0..count` partition `0..n` exactly.
-// @spec CAP-09#8
 pub fn shard(n: usize, index: u32, count: u32) -> Vec<usize> {
     let count = count.max(1) as usize;
     (0..n).filter(|i| i % count == index as usize).collect()
 }
 
 /// The effective tree the candidates are read from (the main env's weapon set).
-// @spec CAP-09#7.1
 pub(super) fn main_tree(snap: &BaseSnapshot) -> &EffectiveTree {
     &snap.sets[usize::from(snap.weapon_set.clamp(1, 2) - 1)].effective
 }
 
 /// `sweep.unknown_node` error.
-// @spec CAP-09#11
 fn unknown_node(h: u32) -> Diagnostic {
     Diagnostic::error("sweep.unknown_node", CAP09, h.to_string(), format!("no passive node {h}"))
 }
@@ -409,7 +386,6 @@ fn unknown_node(h: u32) -> Diagnostic {
 /// PowerBuilder distance (oracle `distance`): allocated = 0, else `pathDist` (1000 =
 /// unreachable) lowered by allocated intuitive-leap-like providers to `max(min(leap.pathDist,
 /// dist), 1)`.
-// @spec CAP-09#7.1, CAP-04#10.3
 fn distance(t: &EffectiveTree, idx: u32) -> u32 {
     if t.is_allocated(idx) {
         return 0;
@@ -426,14 +402,12 @@ fn distance(t: &EffectiveTree, idx: u32) -> u32 {
 
 /// `true` when an `unlockConstraint` ascendancy node is not allocated (oracle
 /// `hidden_by_locked_ascendancy`).
-// @spec CAP-09#7.1
 fn hidden_by_locked_ascendancy(t: &EffectiveTree, idx: u32) -> bool {
     let g = &t.ctx.graph;
     g.node(idx).unlock.iter().any(|&u| g.node(u).asc != 0 && !t.is_allocated(u))
 }
 
 /// Rust candidate filters (CAP-09 §7.1 item 7).
-// @spec CAP-09#7.1
 fn passes_filters(t: &EffectiveTree, idx: u32, f: &NodePowerFilters) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
@@ -467,7 +441,6 @@ fn passes_filters(t: &EffectiveTree, idx: u32, f: &NodePowerFilters) -> bool {
 
 /// CAP-09 §7.1 candidate selection (oracle `phase6_probe.candidate_list`), id ASC, with the §7.2
 /// effect keys and the Patch-0002 cache keys.
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#10
 pub fn select_candidates(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<CandidateSet, Diagnostic> {
     select_candidates_inner(snap, spec, true)
 }
@@ -475,13 +448,11 @@ pub fn select_candidates(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<Ca
 /// [`select_candidates`] for [`super::power_report_multi`]: when `spec.shard` is `None`, skips
 /// unused radius-jewel suffix / Patch-0002 `cache_keys` / `key_of` construction while keeping
 /// `rows` (id ASC) and `unique_keys` identical.
-// @spec CAP-09#7.1, CAP-09#7.4
 pub(super) fn select_candidates_for_report(snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<CandidateSet, Diagnostic> {
     select_candidates_inner(snap, spec, spec.shard.is_some())
 }
 
 /// Core implementation of [`select_candidates`].
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#10
 fn select_candidates_inner(snap: &BaseSnapshot, spec: &SweepSpec<'_>, need_cache_keys: bool) -> Result<CandidateSet, Diagnostic> {
     let t = main_tree(snap);
     let g = &t.ctx.graph;

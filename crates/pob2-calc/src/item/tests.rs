@@ -8,7 +8,6 @@ use pob2_mods::{Mod, ModDB, ModFlags, ModKind, Tag, TagKind};
 
 use super::*;
 
-// @spec CAP-05#6.2, CAP-03#6.4
 #[test]
 fn calc_local_consumes_exact_matches_only() {
     let mut list = vec![
@@ -27,7 +26,6 @@ fn calc_local_consumes_exact_matches_only() {
     assert_eq!(list.len(), 2);
 }
 
-// @spec CAP-05#6.3, CAP-05#6.1.6, CAP-03#5
 #[test]
 fn scale_mods_match_per_mod_scaling_in_order() {
     let list = vec![
@@ -55,7 +53,6 @@ fn scale_mods_match_per_mod_scaling_in_order() {
     assert!(scale_mods(&[], 2.0).is_empty());
 }
 
-// @spec CAP-05#6.2
 #[test]
 fn local_split_consumes_like_calc_local_and_keeps_order() {
     let list = vec![
@@ -83,7 +80,6 @@ fn local_split_consumes_like_calc_local_and_keeps_order() {
 }
 
 #[test]
-// @spec CAP-05#6.3
 fn rune_reverse_lookup_finds_the_fewest_exact_runes() {
     assert_eq!(rune_line_parts("+18% to Cold Resistance"), ("+#% to Cold Resistance".to_string(), vec![18.0]));
     assert_eq!(rune_line_parts("Adds 9 to 15 Cold Damage"), ("Adds # to # Cold Damage".to_string(), vec![9.0, 15.0]));
@@ -104,7 +100,6 @@ fn rune_reverse_lookup_finds_the_fewest_exact_runes() {
     assert_eq!(find_rune_combination(&group, &[0.0], 0), Some(vec![0, 0, 0]));
 }
 
-// @spec CAP-05#6.3
 #[test]
 fn rune_numbers_stack_like_pob() {
     assert_eq!(combine_rune_numbers("18% increased Armour, Evasion and Energy Shield", "18% increased Armour, Evasion and Energy Shield"), "36% increased Armour, Evasion and Energy Shield");
@@ -114,7 +109,6 @@ fn rune_numbers_stack_like_pob() {
     assert_eq!(lua_number(0.25), "0.25");
 }
 
-// @spec CAP-05#6.3
 #[test]
 fn augment_categories_follow_get_socketed_augment_types() {
     let sceptre = BaseInfo { item_type: "Sceptre".into(), tags: vec!["sceptre".into()], ..Default::default() };
@@ -127,7 +121,6 @@ fn augment_categories_follow_get_socketed_augment_types() {
     assert_eq!(augment_categories(&ring), (None, "ring".into()));
 }
 
-// @spec CAP-05#6.2
 #[test]
 fn armour_data_per_level_and_overrides() {
     let mut a = ArmourData { energy_shield: 100.0, energy_shield_per_level: 1.5, ..Default::default() };
@@ -141,7 +134,6 @@ fn armour_data_per_level_and_overrides() {
     assert_eq!(w.get("PhysicalMin"), Some(3.0));
 }
 
-// @spec CAP-05#5, CAP-05#2.4
 #[test]
 fn edit_item_never_mutates_the_original() {
     let base = pob2_model::itemtext::parse(1, "Rarity: RARE\nX\nIron Cuirass\nQuality: 5\nSockets: S S\nImplicits: 0\n+10 to Armour");

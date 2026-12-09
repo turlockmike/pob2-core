@@ -11,20 +11,17 @@ use pob2_model::clipboard::{is_clipboard, to_pob};
 use pob2_model::itemtext::{build, parse};
 use pob2_model::{Item, ModSection, Rarity};
 
-// @spec CAP-02#6.2
 fn clip(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/clipboard/{name}.txt"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
-// @spec CAP-02#6.2
 fn item(name: &str) -> Item {
     let raw = clip(name);
     assert!(is_clipboard(&raw), "{name} is clipboard text");
     parse(1, &raw)
 }
 
-// @spec CAP-02#6.2
 fn mods(it: &Item) -> Vec<(ModSection, &str)> {
     it.mods.iter().map(|m| (m.section, m.text.as_str())).collect()
 }
@@ -50,7 +47,6 @@ const ALL: [&str; 16] = [
 
 /// Rare armour: `[Tag|Display]` markup, `(augmented)` quality, `(unmet)` requirement,
 /// sockets, `(rune)` / `(fractured)` / `(desecrated)` lines and `Corrupted`.
-// @spec CAP-02#6.2
 #[test]
 fn rare_armour_with_markup_and_tags() {
     let it = item("rare_body_armour");
@@ -74,7 +70,6 @@ fn rare_armour_with_markup_and_tags() {
 
 /// Unique belt: `Charm Slots` property, one-line `Requires:`, implicit, and the flavour text
 /// after the explicit block is not read as mods.
-// @spec CAP-02#6.2
 #[test]
 fn unique_belt_skips_flavour() {
     let it = item("unique_belt");
@@ -88,7 +83,6 @@ fn unique_belt_skips_flavour() {
 }
 
 /// Unique ring: flavour and a trailing `Note:` are dropped.
-// @spec CAP-02#6.2
 #[test]
 fn unique_ring_drops_flavour_and_note() {
     let it = item("unique_ring");
@@ -100,7 +94,6 @@ fn unique_ring_drops_flavour_and_note() {
 
 /// Weapon: weapon-class line and damage properties dropped, `Quality: +20% (augmented)`,
 /// `Requires: Level 79, 89 (unmet) Str, …`, a (combined) rune line, implicit and a `(crafted)` explicit.
-// @spec CAP-02#6.2
 #[test]
 fn weapon_with_runes_and_augmented_quality() {
     let it = item("rare_crossbow");
@@ -114,7 +107,6 @@ fn weapon_with_runes_and_augmented_quality() {
 }
 
 /// Amulet: `Allocates X (enchant)` becomes an enchant line and an anoint; `Sanctified` flag.
-// @spec CAP-02#6.2
 #[test]
 fn amulet_enchant_allocates() {
     let it = item("rare_amulet");
@@ -125,7 +117,6 @@ fn amulet_enchant_allocates() {
 }
 
 /// Charm and flask (magic): charm/flask property text and usage instructions are not mods.
-// @spec CAP-02#6.2
 #[test]
 fn charm_and_flask() {
     let c = item("magic_charm");
@@ -137,7 +128,6 @@ fn charm_and_flask() {
 }
 
 /// Jewels: no requirements, `Radius` / `Limited to` on Time-Lost jewels, usage text skipped.
-// @spec CAP-02#6.2
 #[test]
 fn jewels() {
     let s = item("rare_jewel");
@@ -152,7 +142,6 @@ fn jewels() {
 
 /// `Ctrl+Alt+C` advanced text: `{ … }` modifier headers skipped (an `Implicit Modifier` header
 /// puts its lines in the implicit zone, a `Fractured` header tags them), `25(20-30)` ranges reduced.
-// @spec CAP-02#6.2
 #[test]
 fn advanced_copy_strips_headers_and_ranges() {
     let it = item("advanced_ring");
@@ -169,7 +158,6 @@ fn advanced_copy_strips_headers_and_ranges() {
 }
 
 /// The task's sample, verbatim: same item as `rare_body_armour` without markup.
-// @spec CAP-02#6.2
 #[test]
 fn task_example_verbatim() {
     let a = item("alfred_example");
@@ -180,7 +168,6 @@ fn task_example_verbatim() {
 }
 
 /// Shield: block / armour properties dropped, rune, and a `Grants Skill:` section is implicit.
-// @spec CAP-02#6.2
 #[test]
 fn shield_with_granted_skill() {
     let it = item("rare_shield");
@@ -192,7 +179,6 @@ fn shield_with_granted_skill() {
 }
 
 /// Diamond jewel and an unidentified rare (one name line, implicit only).
-// @spec CAP-02#6.2
 #[test]
 fn diamond_and_unidentified() {
     let d = item("rare_diamond");
@@ -204,7 +190,6 @@ fn diamond_and_unidentified() {
 
 /// PoB2 spec sample "Pasted separated base granted skills stay implicit": two implicits
 /// (the second from the separate `Grants Skill:` section), explicits start at `Adds 39 to 62`.
-// @spec CAP-02#6.2
 #[test]
 fn pob_spec_spear_granted_skill_stays_implicit() {
     let it = item("pob_spec_spear");
@@ -218,7 +203,6 @@ fn pob_spec_spear_granted_skill_stays_implicit() {
 
 /// PoB2 spec sample (advanced copy of Darkness Enthroned): three rune lines, implicits from
 /// `{ Implicit Modifier }` headers, `— Unscalable Value` stripped, flavour and note dropped.
-// @spec CAP-02#6.2
 #[test]
 fn pob_spec_advanced_unique() {
     let it = item("pob_spec_darkness_enthroned");
@@ -239,7 +223,6 @@ fn pob_spec_advanced_unique() {
 }
 
 /// Clipboard text and the equivalent hand-written PoB text give the same item.
-// @spec CAP-02#6.2
 #[test]
 fn clipboard_equals_pob_text() {
     let pob = "Rarity: RARE\nDread Shell\nHexer's Robe\nQuality: 20\nSockets: S S\nItem Level: 82\nLevelReq: 78\nImplicits: 1\n\
@@ -254,7 +237,6 @@ fn clipboard_equals_pob_text() {
 
 /// Every fixture: the stored raw text is PoB text, and `build` → `parse` is stable, so XML
 /// export of an item imported from the clipboard round-trips. CRLF clipboard text parses the same.
-// @spec CAP-02#6.2
 #[test]
 fn every_fixture_round_trips_as_pob_text() {
     for name in ALL {
@@ -274,7 +256,6 @@ fn every_fixture_round_trips_as_pob_text() {
 
 /// Every rare/unique fixture base (and the magic bases after longest-base resolution) is in
 /// the 0.5 pack, so the calc engine can look it up.
-// @spec CAP-02#6.2
 #[test]
 fn every_fixture_base_is_in_the_pack() {
     for name in ALL.into_iter().filter(|n| *n != "alfred_example") {

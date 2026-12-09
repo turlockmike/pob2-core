@@ -23,7 +23,6 @@ pub enum LineScope {
 }
 
 impl LineScope {
-    // @spec CAP-03#6.4, CAP-11#6.2
     pub fn as_str(self) -> &'static str {
         match self {
             LineScope::Local => "local",
@@ -57,7 +56,6 @@ pub struct ItemDetail {
 }
 
 /// SDK parse status of a parse result.
-// @spec CAP-03#6.1, CAP-11#6.2
 pub fn parse_status_str(s: &ParseStatus) -> &'static str {
     match s {
         ParseStatus::Parsed => "parsed",
@@ -67,7 +65,6 @@ pub fn parse_status_str(s: &ParseStatus) -> &'static str {
 }
 
 /// Section name of a line.
-// @spec CAP-05#4.2, CAP-11#6.2
 fn section_str(s: LineSection) -> &'static str {
     match s {
         LineSection::Enchant => "enchant",
@@ -79,7 +76,6 @@ fn section_str(s: LineSection) -> &'static str {
 }
 
 /// CAP-03 §6.1 line context of a resolved item (its `calcLocal` category).
-// @spec CAP-03#6.4, CAP-05#4.4
 pub fn line_context(it: &ResolvedItem) -> LineContext {
     let item = if it.weapon_data.is_some() {
         ItemKind::Weapon
@@ -102,7 +98,6 @@ pub fn line_context(it: &ResolvedItem) -> LineContext {
 }
 
 /// A line is local when it produced mods and `calcLocal` consumes every one of them.
-// @spec CAP-03#6.4, CAP-05#4.2
 pub fn line_detail(line: &ItemLine, cx: LineContext) -> LineDetail {
     let mods = line.mods();
     let local = !mods.is_empty() && mods.iter().all(|m| is_local(m, cx));
@@ -115,7 +110,6 @@ pub fn line_detail(line: &ItemLine, cx: LineContext) -> LineDetail {
 }
 
 /// Engine-computed local values of a resolved item, keyed by PoB field names.
-// @spec CAP-05#4.4, CAP-05#6.2, CAP-05#6.3, CAP-05#6.5, CAP-05#6.6
 pub fn computed_values(it: &ResolvedItem) -> BTreeMap<String, f64> {
     let mut out = BTreeMap::new();
     let mut put = |k: &str, v: f64| {
@@ -170,7 +164,6 @@ pub fn computed_values(it: &ResolvedItem) -> BTreeMap<String, f64> {
 
 /// Item details of every equipped slot of the active item set and every socketed jewel, in
 /// slot order. Slots whose item fails to parse are omitted (their diagnostic is in `eq`).
-// @spec CAP-11#6.2, CAP-05#4.2, CAP-05#4.4, CAP-05#6.1, CAP-03#6.4
 pub fn item_details(game: &GameData, parser: &ModParser, doc: &BuildDoc, eq: &EquipmentState) -> Vec<ItemDetail> {
     let mut slots: Vec<(String, u32)> = doc.active_item_set().map(|s| s.slots.iter().filter(|s| s.item_id != 0).map(|s| (s.name.clone(), s.item_id)).collect()).unwrap_or_default();
     for (&node, &id) in &doc.passives.jewel_sockets {
@@ -199,7 +192,6 @@ pub fn item_details(game: &GameData, parser: &ModParser, doc: &BuildDoc, eq: &Eq
 }
 
 /// Item lines in `details` that are not fully parsed (`unparsed_count` of a summary).
-// @spec CAP-11#6.4, CAP-03#6.1
 pub fn unparsed_line_count(details: &[ItemDetail]) -> usize {
     details.iter().flat_map(|d| &d.lines).filter(|l| l.parse_status != "parsed").count()
 }
@@ -208,7 +200,6 @@ pub fn unparsed_line_count(details: &[ItemDetail]) -> usize {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#6.1, CAP-05#4.2, CAP-11#6.2
     #[test]
     fn statuses_sections_and_scopes_have_wire_names() {
         assert_eq!(parse_status_str(&ParseStatus::Parsed), "parsed");

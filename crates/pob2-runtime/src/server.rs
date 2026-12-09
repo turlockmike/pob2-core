@@ -34,33 +34,28 @@ pub struct CancelToken {
 
 impl CancelToken {
     /// A fresh, untripped token.
-    // @spec CAP-11#7.2
     pub fn new() -> Arc<CancelToken> {
         Arc::new(CancelToken::default())
     }
 
     /// `true` once cancelled or superseded.
-    // @spec CAP-11#7.2, CAP-11#9
     pub fn is_cancelled(&self) -> bool {
         self.flag.load(Ordering::SeqCst)
     }
 
     /// The shared flag itself, for engine loops that poll an `Arc<AtomicBool>` (CAP-09
     /// `SweepControl::cancel`).
-    // @spec CAP-11#7.2, CAP-09#5
     pub fn flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.flag)
     }
 
     /// Trip the token; the first reason wins.
-    // @spec CAP-11#7.2, CAP-11#9
     fn trip(&self, reason: u8) {
         let _ = self.reason.compare_exchange(REASON_NONE, reason, Ordering::SeqCst, Ordering::SeqCst);
         self.flag.store(true, Ordering::SeqCst);
     }
 
     /// `CancelledData.reason` of a tripped token (`cancelled` | `coalesced`).
-    // @spec CAP-11#9
     pub fn reason(&self) -> &'static str {
         match self.reason.load(Ordering::SeqCst) {
             REASON_COALESCED => "coalesced",
@@ -69,7 +64,6 @@ impl CancelToken {
     }
 
     /// `Err(cancelled)` once tripped: the request must not return a result.
-    // @spec CAP-11#7.2, CAP-11#9
     pub fn check(&self, method: &str) -> Result<(), ErrorObject> {
         if !self.is_cancelled() {
             return Ok(());
@@ -90,7 +84,6 @@ struct Subscriber {
 
 impl Subscriber {
     /// `true` when this subscriber wants a `snapshot_changed` for (`build_id`, `session`).
-    // @spec CAP-11#5.3, CAP-13#6.4
     fn wants(&self, build_id: &str, session: Option<&str>) -> bool {
         let wild = |f: &Option<String>| f.as_deref().is_none_or(|s| s == "*");
         match (&self.build, &self.session) {
@@ -102,7 +95,6 @@ impl Subscriber {
 }
 
 /// The registry key of a request id (its canonical JSON text).
-// @spec CAP-11#7.2
 pub fn id_key(id: &Value) -> String {
     id.to_string()
 }
@@ -121,27 +113,23 @@ pub struct Hub {
     subs: Mutex<Vec<Subscriber>>,
 }
 
-// @spec CAP-11#7.3
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Hub {
     /// A fresh connection id.
-    // @spec CAP-11#7.1
     pub fn new_conn(&self) -> u64 {
         self.next_conn.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// Register request `id` of `conn` as in flight (idempotent: an existing token is kept).
-    // @spec CAP-11#7.2
     pub fn register(&self, conn: u64, id: &str) -> Arc<CancelToken> {
         Arc::clone(lock(&self.inflight).entry((conn, id.to_owned())).or_default())
     }
 
     /// Latest-wins: make request `id` the owner of coalesce `key` on `conn`, superseding the
     /// previous owner (its token trips with `reason: "coalesced"`).
-    // @spec CAP-11#5.3, CAP-11#7.2, CAP-11#12
     pub fn coalesce(&self, conn: u64, key: &str, id: &str) {
         let token = self.register(conn, id);
         let prev = lock(&self.coalesce).insert((conn, key.to_owned()), (id.to_owned(), token));
@@ -152,7 +140,6 @@ impl Hub {
 
     /// `cancel {id}` on `conn`: trips the token of a queued or running request. `true` when
     /// one was in flight.
-    // @spec CAP-11#7.2, CAP-11#9
     pub fn cancel(&self, conn: u64, id: &str) -> bool {
         match lock(&self.inflight).get(&(conn, id.to_owned())) {
             Some(t) => {
@@ -165,7 +152,6 @@ impl Hub {
 
     /// Request `id` of `conn` finished: drop its registry entries (only if they still hold
     /// `token`, so a reused id is never unregistered by an older request).
-    // @spec CAP-11#7.2
     pub fn finish(&self, conn: u64, id: &str, token: &Arc<CancelToken>) {
         let mut m = lock(&self.inflight);
         if m.get(&(conn, id.to_owned())).is_some_and(|t| Arc::ptr_eq(t, token)) {
@@ -176,31 +162,26 @@ impl Hub {
     }
 
     /// Number of in-flight requests (all connections).
-    // @spec CAP-11#7.2
     pub fn inflight_len(&self) -> usize {
         lock(&self.inflight).len()
     }
 
     /// Add a `snapshot_changed` subscriber.
-    // @spec CAP-11#5.3, CAP-13#6.4
     pub fn subscribe(&self, conn: u64, build: Option<String>, session: Option<String>, sink: Sink) {
         lock(&self.subs).push(Subscriber { conn, build, session, sink });
     }
 
     /// `true` when anyone listens for (`build_id`, `session`).
-    // @spec CAP-11#5.3
     pub fn has_subscribers(&self, build_id: &str, session: Option<&str>) -> bool {
         lock(&self.subs).iter().any(|s| s.wants(build_id, session))
     }
 
     /// Number of subscribers (all connections).
-    // @spec CAP-11#5.3
     pub fn subscriber_count(&self) -> usize {
         lock(&self.subs).len()
     }
 
     /// Forget everything of a closed connection (tokens trip so queued work stops).
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn drop_conn(&self, conn: u64) {
         lock(&self.subs).retain(|s| s.conn != conn);
         lock(&self.inflight).retain(|(c, _), t| {
@@ -214,7 +195,6 @@ impl Hub {
 
     /// Deliver one `snapshot_changed` notification (`params` carries `build_id` and optional
     /// `session`) to every matching subscriber; dead sinks are dropped.
-    // @spec CAP-11#5.3, CAP-11#7.1, CAP-13#6.4
     pub fn publish(&self, params: &Value) {
         let build_id = params.get("build_id").and_then(Value::as_str).unwrap_or("");
         let session = params.get("session").and_then(Value::as_str);
@@ -243,38 +223,32 @@ pub struct CallCtx {
 
 impl CallCtx {
     /// Context of a transport-free or sequential call.
-    // @spec CAP-11#4, CAP-11#7.2
     pub fn detached() -> CallCtx {
         CallCtx { conn: None, token: CancelToken::new(), sink: None, pending: Mutex::new(Vec::new()) }
     }
 
     /// Context of a request on connection `conn` (streaming transports pass their `sink`).
-    // @spec CAP-11#7.1, CAP-11#7.2
     pub fn on(conn: u64, sink: Option<Sink>) -> CallCtx {
         CallCtx { conn: Some(conn), token: CancelToken::new(), sink, pending: Mutex::new(Vec::new()) }
     }
 
     /// The same connection / sink / pending queue with another request's token.
-    // @spec CAP-11#7.2
     pub fn with_token(&self, token: Arc<CancelToken>) -> CallCtx {
         CallCtx { conn: self.conn, token, sink: self.sink.clone(), pending: Mutex::new(Vec::new()) }
     }
 
     /// Queue a `snapshot_changed` payload (published after the response).
-    // @spec CAP-11#5.3
     pub fn notify(&self, params: Value) {
         lock(&self.pending).push(params);
     }
 
     /// Move the queued notifications of `other` into this context.
-    // @spec CAP-11#5.3
     pub fn absorb(&self, other: CallCtx) {
         let v = other.pending.into_inner().unwrap_or_else(|e| e.into_inner());
         lock(&self.pending).extend(v);
     }
 
     /// Take the queued notifications.
-    // @spec CAP-11#5.3
     pub fn take_pending(&self) -> Vec<Value> {
         std::mem::take(&mut *lock(&self.pending))
     }
@@ -283,7 +257,6 @@ impl CallCtx {
 /// Arrival-time handling of one raw request on a streaming connection, before it is queued:
 /// registers every request id as in flight, applies `hover_delta` coalescing and answers a
 /// single `cancel` immediately (its response is returned to be written in request order).
-// @spec CAP-11#5.3, CAP-11#7.2, CAP-11#12
 pub fn preflight(hub: &Hub, conn: u64, text: &str) -> Option<Value> {
     let v: Value = serde_json::from_str(text.trim()).ok()?;
     let items: Vec<&Value> = match &v {
@@ -319,7 +292,6 @@ pub fn preflight(hub: &Hub, conn: u64, text: &str) -> Option<Value> {
 mod tests {
     use super::*;
 
-    // @spec CAP-11#7.2, CAP-11#9, CAP-11#12
     #[test]
     fn cancel_and_coalesce_trip_tokens_with_reasons() {
         let hub = Hub::default();
@@ -345,7 +317,6 @@ mod tests {
         assert_eq!(hub.inflight_len(), 1);
     }
 
-    // @spec CAP-11#5.3, CAP-13#6.4
     #[test]
     fn subscribers_filter_by_build_and_session() {
         let hub = Hub::default();
@@ -366,7 +337,6 @@ mod tests {
         assert_eq!(hub.subscriber_count(), 4);
     }
 
-    // @spec CAP-11#7.2, CAP-11#12
     #[test]
     fn preflight_registers_coalesces_and_answers_cancel() {
         let hub = Hub::default();

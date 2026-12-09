@@ -52,7 +52,6 @@ struct Stats {
     p95_us: f64,
 }
 
-// @spec CAP-08#10.2
 fn measure<T>(iters: usize, mut f: impl FnMut() -> T) -> (Stats, T) {
     for _ in 0..WARMUP.min(iters.max(1)) {
         std::hint::black_box(f());
@@ -74,19 +73,16 @@ fn measure<T>(iters: usize, mut f: impl FnMut() -> T) -> (Stats, T) {
     (Stats { mean_us, median_us, p95_us }, last.expect("iters >= 1"))
 }
 
-// @spec CAP-08#10.2
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-// @spec CAP-08#10.2
 fn load_doc(rel: &str, pack: &Pack) -> BuildDoc {
     let raw = std::fs::read_to_string(repo().join(rel)).expect("read fixture");
     import(&raw, Some(pack), &ImportOptions::default()).expect("import fixture")
 }
 
 #[cfg(feature = "profile-counters")]
-// @spec CAP-03#5
 fn print_counters(label: &str, c: pob2_mods::ProfileCounters) {
     let total_q = c.sum + c.more + c.flag + c.override_val + c.list + c.tabulate + c.has_mod;
     let hit_pct = if c.bucket_lookups > 0 {
@@ -113,7 +109,6 @@ fn print_counters(label: &str, c: pob2_mods::ProfileCounters) {
     );
 }
 
-// @spec CAP-08#10.2
 #[allow(clippy::too_many_arguments)]
 fn profile_build(
     name: &str,
@@ -511,7 +506,6 @@ fn profile_build(
     }
 }
 
-// @spec CAP-09#6.2, CAP-09#8
 fn profile_sweeps_moonlaif(
     pack: &Pack,
     game: &GameData,
@@ -799,7 +793,6 @@ fn profile_sweeps_moonlaif(
     }
 }
 
-// @spec CAP-08#10.2
 fn main() {
     let r = repo();
     let pack = Pack::open(r.join("packs/poe2-0_5.pack")).expect("open pack");
