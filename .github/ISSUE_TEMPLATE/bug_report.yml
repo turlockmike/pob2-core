@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a crash, CLI/RPC/UI defect, or build failure
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `pob2 ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, git commit/release version, and pack version.
+      placeholder: "Windows 11 / commit ... / packs/poe2-0_5.pack"
+    validations:
+      required: true

@@ -42,7 +42,6 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
-    // @spec CAP-01#6
     pub fn as_str(self) -> &'static str {
         match self {
             NodeKind::Normal => "normal",
@@ -105,7 +104,6 @@ pub struct Node {
 }
 
 impl Node {
-    // @spec CAP-01#6
     pub fn has(&self, flag: u32) -> bool {
         self.flags & flag != 0
     }
@@ -130,7 +128,6 @@ pub enum EdgeKind {
 }
 
 impl EdgeKind {
-    // @spec CAP-01#6
     pub fn as_str(self) -> &'static str {
         match self {
             EdgeKind::Line => "line",
@@ -229,11 +226,9 @@ pub struct Tree {
 }
 
 impl Tree {
-    // @spec CAP-01#6
     pub fn node(&self, hash: u32) -> Option<&Node> {
         self.nodes.binary_search_by_key(&hash, |n| n.hash).ok().map(|i| &self.nodes[i])
     }
-    // @spec CAP-01#6
     pub fn group(&self, id: u32) -> Option<&Group> {
         self.groups.binary_search_by_key(&id, |g| g.id).ok().map(|i| &self.groups[i])
     }

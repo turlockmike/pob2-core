@@ -39,7 +39,6 @@ enum Tok {
 }
 
 /// Tokenize one DSL line.
-// @spec CAP-08#6.10
 fn lex(src: &str) -> Result<Vec<Tok>, String> {
     let c: Vec<char> = src.chars().collect();
     let mut i = 0;
@@ -110,21 +109,17 @@ struct Parser {
 }
 
 impl Parser {
-    // @spec CAP-08#6.10
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
-    // @spec CAP-08#6.10
     fn next(&mut self) -> Option<Tok> {
         let t = self.toks.get(self.pos).cloned();
         self.pos += 1;
         t
     }
-    // @spec CAP-08#6.10
     fn is_word(&self, w: &str) -> bool {
         matches!(self.peek(), Some(Tok::Ident(s)) if s == w)
     }
-    // @spec CAP-08#6.10
     fn expr(&mut self) -> Result<Expr, String> {
         let mut l = self.and()?;
         while self.is_word("or") || matches!(self.peek(), Some(Tok::Op(o)) if o == "||") {
@@ -133,7 +128,6 @@ impl Parser {
         }
         Ok(l)
     }
-    // @spec CAP-08#6.10
     fn and(&mut self) -> Result<Expr, String> {
         let mut l = self.not()?;
         while self.is_word("and") || matches!(self.peek(), Some(Tok::Op(o)) if o == "&&") {
@@ -142,7 +136,6 @@ impl Parser {
         }
         Ok(l)
     }
-    // @spec CAP-08#6.10
     fn not(&mut self) -> Result<Expr, String> {
         if self.is_word("not") || matches!(self.peek(), Some(Tok::Op(o)) if o == "!") {
             self.next();
@@ -150,7 +143,6 @@ impl Parser {
         }
         self.cmp()
     }
-    // @spec CAP-08#6.10
     fn cmp(&mut self) -> Result<Expr, String> {
         let l = self.atom()?;
         let op = match self.peek() {
@@ -173,7 +165,6 @@ impl Parser {
             None => Ok(l),
         }
     }
-    // @spec CAP-08#6.10
     fn atom(&mut self) -> Result<Expr, String> {
         match self.next() {
             Some(Tok::Num(n)) => Ok(Expr::Num(n)),
@@ -204,7 +195,6 @@ impl Parser {
 }
 
 /// Parse a condition expression.
-// @spec CAP-08#6.10
 fn parse_cond(src: &str) -> Result<Expr, String> {
     let mut p = Parser { toks: lex(src)?, pos: 0 };
     let e = p.expr()?;
@@ -228,7 +218,6 @@ fn parse_cond(src: &str) -> Result<Expr, String> {
 /// and variables: `<state>.remaining|active|duration`, `<skill>.cooldown|charges|remaining|
 /// active|casts`, rule-local `cooldown.remaining|charges`, `weapon_set`, `time`, and counters
 /// (`combo`, `charges`, `infusions`, `seals`, `broken_armour`, or `<counter>.stacks`).
-// @spec CAP-08#6.10
 pub fn parse_apl(text: &str) -> Result<Vec<AplRule>, Diagnostic> {
     let mut rules = Vec::new();
     for (n, raw) in text.lines().enumerate() {
@@ -294,7 +283,6 @@ pub fn parse_apl(text: &str) -> Result<Vec<AplRule>, Diagnostic> {
 }
 
 /// Byte offset of the ` if ` keyword outside quotes.
-// @spec CAP-08#6.10
 fn find_if(line: &str) -> Option<usize> {
     let b = line.as_bytes();
     let mut quoted = false;
@@ -310,7 +298,6 @@ fn find_if(line: &str) -> Option<usize> {
 }
 
 /// The APL rules in DSL form (round-trips through [`parse_apl`]).
-// @spec CAP-08#6.10
 pub fn apl_to_text(rules: &[AplRule]) -> String {
     let mut out = String::new();
     for r in rules {
@@ -334,7 +321,6 @@ pub fn apl_to_text(rules: &[AplRule]) -> String {
 }
 
 /// Compact number formatting for the DSL (`1`, `0.25`, `1.142`).
-// @spec CAP-08#6.10
 fn fmt_num(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
@@ -346,7 +332,6 @@ fn fmt_num(v: f64) -> String {
 }
 
 /// `Frost Bomb` → `frost_bomb`.
-// @spec CAP-08#6.10
 pub fn slug(name: &str) -> String {
     let mut s = String::new();
     let mut gap = false;
@@ -367,7 +352,6 @@ pub fn slug(name: &str) -> String {
 /// Default APL: refresh each timed producer just before its state expires (strongest measured
 /// enabled DPS first; curse delay included; producers that enable nothing are left out), then
 /// player payoff skills by damage per action second; persistent skills need no action.
-// @spec CAP-08#6.10
 pub fn default_apl(skills: &[ComboSkill], states: &[ComboState]) -> Vec<AplRule> {
     let mut prod: Vec<&ComboState> = states.iter().filter(|s| !s.persistent && s.enabled_dps_static > 0.0).collect();
     prod.sort_by(|a, b| b.enabled_dps_static.total_cmp(&a.enabled_dps_static).then(a.group.cmp(&b.group)).then(a.index.cmp(&b.index)));
@@ -405,7 +389,6 @@ pub(super) enum CAction {
 }
 
 /// Resolve skill names and parse conditions.
-// @spec CAP-08#6.10
 pub(super) fn compile_apl(rules: &[AplRule], skills: &[ComboSkill]) -> Result<Vec<Compiled>, Diagnostic> {
     let mut out = Vec::new();
     for (i, r) in rules.iter().enumerate() {
@@ -434,7 +417,6 @@ pub(super) fn compile_apl(rules: &[AplRule], skills: &[ComboSkill]) -> Result<Ve
     Ok(out)
 }
 
-// @spec CAP-08#6.10
 fn collect_consts(e: &Expr, out: &mut Vec<f64>) {
     match e {
         Expr::Num(v) => out.push(*v),

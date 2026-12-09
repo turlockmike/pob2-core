@@ -13,7 +13,6 @@ import { startMockServer, M3_SAMPLE_ITEMS } from '../../sdk/ts/test/mock-server.
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 /** Start an m3 mock, connect a client on `transport`, load a build; `fn(client, build, srv)` runs, then cleanup. */
-// @spec CAP-13#5, CAP-11#7.2
 async function withM3(transport, opts, fn) {
   const srv = await startMockServer({ m3: true, ...opts });
   const client = new Pob2Client({ url: srv.url, token: srv.token, transport });
@@ -25,7 +24,6 @@ async function withM3(transport, opts, fn) {
 }
 
 /** Every binding is the SDK field at `field` verbatim, formatted only by fmtNum. */
-// @spec CAP-13#6.2, CAP-13#10.2
 function assertBound(obj, b, prec) {
   assert.ok(Object.is(app.getPath(obj, b.field) ?? null, b.raw), `${b.field} bound verbatim`);
   if (prec !== undefined) assert.equal(b.text, app.fmtNum(b.raw, prec));
@@ -33,7 +31,6 @@ function assertBound(obj, b, prec) {
 }
 
 /** Scorecard and Red Flag bindings of a view resolve verbatim against `obj`. */
-// @spec CAP-13#6.2, CAP-09#5
 function assertWhatIf(obj, dims, flags) {
   assert.equal(dims.length, 5, 'five dimensions');
   for (const d of dims) for (const m of d.metrics) for (const k of ['before', 'after', 'delta', 'pct']) assertBound(obj, m[k]);
@@ -42,12 +39,10 @@ function assertWhatIf(obj, dims, flags) {
 }
 
 /** App source without comment lines. */
-// @spec CAP-13#6.2, CAP-13#10.2
 function codeOnly() {
   return fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
 }
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
 test('live hover: unreachable / granted / class-start nodes skip hover_delta; plan for allocated vs unallocated', async () => {
   assert.deepEqual(app.hoverPlan({ allocated: false, reachable: false }), { call: false, reason: 'unreachable' });
   assert.deepEqual(app.hoverPlan({ allocated: true, source: 'granted' }), { call: false, reason: 'granted' });
@@ -63,7 +58,6 @@ test('live hover: unreachable / granted / class-start nodes skip hover_delta; pl
   });
 });
 
-// @spec CAP-13#6.2, CAP-13#6.3, CAP-11#5.3, CAP-09#5
 test('live hover: coalesce "hover" supersedes the older request; deltas, Scorecard and Red Flags verbatim; path / orphan sets', async () => {
   for (const transport of ['http', 'ws']) {
     await withM3(transport, { delays: { hover_delta: (p) => (p.node === 13 ? 120 : 5) } }, async (client, build, srv) => {
@@ -87,7 +81,6 @@ test('live hover: coalesce "hover" supersedes the older request; deltas, Scoreca
   assert.deepEqual(app.hoverDeltaParams('b1', { id: 'S1', revision: 2 }, 1), { coalesce: 'hover', build: 'b1', session: 'S1', revision: 2, mode: 1 });
 });
 
-// @spec CAP-13#6.2
 test('heatmap colour ramp: monotone over [scale.min, scale.max] (p95 clamp), scale.field selects the row field', () => {
   const scale = { min: 10, max: 90, p50: 40, p95: 50, field: 'value' };
   const xs = [-5, 10, 11, 25, 40, 49, 50, 70, 89, 90, 500];
@@ -106,7 +99,6 @@ test('heatmap colour ramp: monotone over [scale.min, scale.max] (p95 clamp), sca
   assert.deepEqual(app.heatLegend(scale, 'Life').map((x) => [x.key, x.text]), [['min', '10'], ['p50', '40'], ['p95', '50'], ['max', '90']]);
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3, CAP-11#5.3
 test('heatmap + Power Report: streamed partial rows, final rows verbatim in engine order, depth / per-point / allocated controls, row path highlight', async () => {
   await withM3('ws', { delays: { heatmap: 5 } }, async (client, build, srv) => {
     const ctl = { ...app.defaultHeat(), stat: 'AllDPS', max_depth: 2, per_point: true, allocated: true };
@@ -137,7 +129,6 @@ test('heatmap + Power Report: streamed partial rows, final rows verbatim in engi
   });
 });
 
-// @spec CAP-13#6.3, CAP-13#7
 test('heatmap cancel: AbortController keeps the streamed partial rows; mergePartialRows keeps arrival order', async () => {
   await withM3('ws', { delays: { heatmap: 40 } }, async (client, build) => {
     const ac = new AbortController();
@@ -153,7 +144,6 @@ test('heatmap cancel: AbortController keeps the streamed partial rows; mergePart
   assert.equal(app.progressView({ done: 2, total: 7 }).text, '2 / 7');
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-09#9
 test('swap tester + upgrade ranker: item preview and batch ranking carry all three Red Flags verbatim', async () => {
   assert.deepEqual(app.parseCandidates('item', `${M3_SAMPLE_ITEMS[0]}\n\n${M3_SAMPLE_ITEMS[1]}\n`), M3_SAMPLE_ITEMS.slice(0, 2));
   assert.deepEqual(app.swapEdits('rune', 'Greater Storm Rune', { slot: 'Helmet', index: 1 }), [{ kind: 'replace_rune', slot: 'Helmet', index: 1, rune: 'Greater Storm Rune' }]);
@@ -196,7 +186,6 @@ test('swap tester + upgrade ranker: item preview and batch ranking carry all thr
   });
 });
 
-// @spec CAP-13#6.4, CAP-11#5.3
 test('snapshot_changed banner: another client commits during an open session; own commits are ignored', async () => {
   const srv = await startMockServer({ m3: true });
   const a = new Pob2Client({ url: srv.url, token: srv.token, transport: 'ws' });
@@ -235,7 +224,6 @@ test('snapshot_changed banner: another client commits during an open session; ow
   } finally { a.close(); other.close(); await srv.close(); }
 });
 
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#5.3
 test('feature gating: heatmap / swap panels, hover_delta and subscribe are unavailable(feature) before M3', async () => {
   const probe = async (opts) => {
     const srv = await startMockServer(opts);
@@ -253,7 +241,6 @@ test('feature gating: heatmap / swap panels, hover_delta and subscribe are unava
   assert.ok(!p.future && p.milestone === 'M3');
 });
 
-// @spec CAP-13#6.2, CAP-13#10.2
 test('zero game math: no arithmetic on M3 values (value, perPoint, pathValue, delta, pct, before, after, cumulative) in app.js', () => {
   const src = codeOnly();
   const keys = ['value', 'perPoint', 'pathValue', 'delta', 'pct', 'before', 'after', 'cumulative', 'raw', 'offence', 'defence', 'done', 'total'].join('|');

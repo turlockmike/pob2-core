@@ -61,7 +61,6 @@ pub struct SnapCache {
 }
 
 impl Default for SnapCache {
-    // @spec CAP-09#6.2
     fn default() -> SnapCache {
         SnapCache::with_capacity(REV_SNAP_CAP)
     }
@@ -69,13 +68,11 @@ impl Default for SnapCache {
 
 impl SnapCache {
     /// An empty cache holding at most `cap` snapshots.
-    // @spec CAP-09#6.2
     pub fn with_capacity(cap: usize) -> SnapCache {
         SnapCache { cap: cap.max(1), entries: Mutex::new(Vec::new()) }
     }
 
     /// The snapshot of `key`, marked most recently used.
-    // @spec CAP-09#6.2, CAP-11#7.3
     pub fn get(&self, key: &SnapKey) -> Option<Arc<BaseSnapshot>> {
         let mut e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let i = e.iter().position(|(k, _)| k == key)?;
@@ -87,7 +84,6 @@ impl SnapCache {
 
     /// Insert `snap` under `key` (the least recently used entry is evicted past the capacity);
     /// returns the cached snapshot (an existing one wins, so concurrent builders converge).
-    // @spec CAP-09#6.2, CAP-11#7.3
     pub fn insert(&self, key: SnapKey, snap: Arc<BaseSnapshot>) -> Arc<BaseSnapshot> {
         let mut e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, s)) = e.iter().find(|(k, _)| *k == key) {
@@ -102,7 +98,6 @@ impl SnapCache {
 
     /// A copy whose entries are re-keyed to `snapshot_id` (a committed session revision becomes
     /// the build's new Snapshot without rebuilding its base snapshots).
-    // @spec CAP-09#6.2, CAP-11#7.3
     pub fn rekeyed(&self, snapshot_id: &str) -> SnapCache {
         let e = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let entries = e.iter().map(|(k, s)| (SnapKey { snapshot_id: snapshot_id.to_owned(), ..k.clone() }, Arc::clone(s))).collect();
@@ -110,20 +105,17 @@ impl SnapCache {
     }
 
     /// Number of cached snapshots.
-    // @spec CAP-09#6.2
     pub fn len(&self) -> usize {
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     /// `true` when nothing is cached.
-    // @spec CAP-09#6.2
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
 impl std::fmt::Debug for SessionRev {
-    // @spec CAP-11#5.3
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SessionRev").field("revision", &self.revision).field("snapshot_id", &self.snapshot_id).field("edits", &self.edits).finish_non_exhaustive()
     }
@@ -131,13 +123,11 @@ impl std::fmt::Debug for SessionRev {
 
 impl SessionRev {
     /// A fresh revision of `doc`.
-    // @spec CAP-11#5.3
     pub fn new(revision: u64, snapshot_id: String, doc: Arc<BuildDoc>, edits: Vec<Edit>, tree: Arc<OnceLock<Arc<EffectiveTree>>>) -> SessionRev {
         SessionRev { revision, snapshot_id, doc, edits, tree, stats: Arc::new(OnceLock::new()), snaps: Arc::default() }
     }
 
     /// A cheap copy sharing the document, tree and stats.
-    // @spec CAP-11#5.3, CAP-11#7.3
     pub fn share(&self) -> SessionRev {
         SessionRev {
             revision: self.revision,
@@ -167,27 +157,23 @@ pub struct Session {
 }
 
 /// `session.history_evicted` diagnostic for `revision` of `session`.
-// @spec CAP-11#5.3, CAP-11#9
 pub fn evicted_diag(session: &str, revision: u64) -> Diagnostic {
     Diagnostic::warning("session.history_evicted", "CAP-11", format!("{session}@{revision}"), format!("revision {revision} of session {session} was evicted from the history"))
 }
 
 impl Session {
     /// A session whose revision 0 is the build's committed snapshot.
-    // @spec CAP-11#5.3
     pub fn open(id: String, build_id: String, base: SessionRev, limit: usize) -> Session {
         let mut revs = VecDeque::new();
         revs.push_back(base);
         Session { id, build_id, revs, ptr: 0, last: 0, floor: 0, limit: limit.max(1) }
     }
 
-    // @spec CAP-11#5.3
     fn index(&self, revision: u64) -> Option<usize> {
         self.revs.iter().position(|r| r.revision == revision)
     }
 
     /// The current revision.
-    // @spec CAP-11#5.3
     pub fn current(&self) -> &SessionRev {
         let i = self.index(self.ptr).unwrap_or(self.revs.len() - 1);
         &self.revs[i]
@@ -195,7 +181,6 @@ impl Session {
 
     /// Revision `revision` (`None` = current); `not_found` (with `session.history_evicted` when
     /// it was evicted) otherwise.
-    // @spec CAP-11#5.3, CAP-11#9
     pub fn rev(&self, revision: Option<u64>) -> Result<&SessionRev, ErrorObject> {
         let want = revision.unwrap_or(self.ptr);
         match self.index(want) {
@@ -208,7 +193,6 @@ impl Session {
 
     /// Append `doc` as the next revision after the current one: the redo tail is discarded and
     /// the oldest revisions beyond the limit are evicted (`session.history_evicted`).
-    // @spec CAP-11#5.3
     pub fn push(&mut self, doc: Arc<BuildDoc>, edits: Vec<Edit>) -> (&SessionRev, Vec<Diagnostic>) {
         if let Some(i) = self.index(self.ptr) {
             self.revs.truncate(i + 1);
@@ -229,7 +213,6 @@ impl Session {
 
     /// Move the pointer one revision back (`-1`) or forward (`+1`); `not_found` at either end
     /// (with `session.history_evicted` when undo reaches the eviction floor).
-    // @spec CAP-11#5.3, CAP-11#9
     pub fn step(&mut self, back: bool) -> Result<&SessionRev, ErrorObject> {
         let i = self.index(self.ptr).unwrap_or(self.revs.len() - 1);
         let to = if back { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < self.revs.len()) };
@@ -246,7 +229,6 @@ impl Session {
 
     /// The edits between revisions `from` and `to` in application order (`from > to` lists the
     /// span backwards, newest first).
-    // @spec CAP-11#5.3
     pub fn edits_between(&self, from: u64, to: u64) -> Result<Vec<Edit>, ErrorObject> {
         let i = self.index(self.rev(Some(from))?.revision).unwrap_or(0);
         let j = self.index(self.rev(Some(to))?.revision).unwrap_or(0);
@@ -264,7 +246,6 @@ pub struct Sessions {
 
 impl Sessions {
     /// Open a session over `build_id` with `base` as revision 0; returns its id (`x1`, `x2`, …).
-    // @spec CAP-11#5.3
     pub fn open(&mut self, build_id: String, base: SessionRev) -> String {
         self.next += 1;
         let id = format!("x{}", self.next);
@@ -272,12 +253,10 @@ impl Sessions {
         id
     }
 
-    // @spec CAP-11#5.3, CAP-11#9
     pub fn get(&self, id: &str) -> Result<&Session, ErrorObject> {
         self.map.get(id).ok_or_else(|| ErrorObject::not_found(format!("no session {id}")).with_data(json!({ "session": id })))
     }
 
-    // @spec CAP-11#5.3, CAP-11#9
     pub fn get_mut(&mut self, id: &str) -> Result<&mut Session, ErrorObject> {
         self.map.get_mut(id).ok_or_else(|| ErrorObject::not_found(format!("no session {id}")).with_data(json!({ "session": id })))
     }
@@ -288,7 +267,6 @@ impl Sessions {
 // ---------------------------------------------------------------------------
 
 /// `not_found` + `tree.unknown_node` for a node that is not in the build's tree.
-// @spec CAP-11#9, CAP-04#8
 fn unknown_node(node: &str, version: &str) -> ErrorObject {
     let msg = format!("node {node} is not in tree {version}");
     ErrorObject::not_found(msg.clone()).with_data(json!({ "diagnostic": Diagnostic::error("tree.unknown_node", "CAP-04", node.to_owned(), msg) }))
@@ -296,7 +274,6 @@ fn unknown_node(node: &str, version: &str) -> ErrorObject {
 
 /// The tree node a reference names in `doc`'s tree version: a node id, or (when `by_name`) a
 /// node name (notables first).
-// @spec CAP-11#5.3, CAP-04#8
 pub(crate) fn node_of(pack: &Pack, doc: &BuildDoc, r: &NodeRef, by_name: bool) -> Result<(u32, String), ErrorObject> {
     let v = &doc.tree_version;
     if let Some(id) = r.id() {
@@ -319,7 +296,6 @@ pub(crate) fn node_of(pack: &Pack, doc: &BuildDoc, r: &NodeRef, by_name: bool) -
 }
 
 /// The active skill set's groups, mutably.
-// @spec CAP-02#4
 fn groups_mut(doc: &mut BuildDoc) -> &mut Vec<SocketGroup> {
     let want = doc.selection.active_skill_set;
     if doc.skill_sets.is_empty() {
@@ -330,7 +306,6 @@ fn groups_mut(doc: &mut BuildDoc) -> &mut Vec<SocketGroup> {
 }
 
 /// The active config set, mutably (created when the build has none).
-// @spec CAP-02#4, CAP-10#6.7
 fn config_set_mut(doc: &mut BuildDoc) -> &mut ConfigSet {
     let want = doc.selection.active_config_set;
     if doc.config.sets.is_empty() {
@@ -341,7 +316,6 @@ fn config_set_mut(doc: &mut BuildDoc) -> &mut ConfigSet {
 }
 
 /// Index of the active item set (created when the build has none).
-// @spec CAP-02#4
 fn item_set_index(doc: &mut BuildDoc) -> usize {
     let want = doc.selection.active_item_set;
     if doc.item_sets.is_empty() {
@@ -351,14 +325,12 @@ fn item_set_index(doc: &mut BuildDoc) -> usize {
 }
 
 /// The item equipped in `slot` of the active item set; `not_found` when the slot is empty.
-// @spec CAP-11#9, CAP-05#4.4
 fn slot_item(doc: &mut BuildDoc, slot: &str) -> Result<u32, ErrorObject> {
     let si = item_set_index(doc);
     doc.item_sets[si].slot(slot).filter(|id| *id != 0 && doc.items.contains_key(id)).ok_or_else(|| ErrorObject::not_found(format!("no item in slot {slot}")).with_data(json!({ "slot": slot })))
 }
 
 /// Mark `group`'s gem `index` (1-based) unresolved so [`pob2_model::resolve::resolve`] looks it up again.
-// @spec CAP-02#6.2
 fn reset_gem(g: &mut GemInstance) {
     g.gem_id = None;
     g.variant_id = None;
@@ -368,7 +340,6 @@ fn reset_gem(g: &mut GemInstance) {
 }
 
 /// A new gem instance named `name` (PoB defaults: level 20 for supports' level-less entry, quality 0).
-// @spec CAP-02#4
 fn new_gem(name: &str, support: bool) -> GemInstance {
     GemInstance {
         name_spec: name.to_owned(),
@@ -394,7 +365,6 @@ fn new_gem(name: &str, support: bool) -> GemInstance {
 }
 
 /// A socket group of the active skill set by 1-based index, mutably; `not_found` otherwise.
-// @spec CAP-11#9
 fn group_mut(doc: &mut BuildDoc, group: u32) -> Result<&mut SocketGroup, ErrorObject> {
     let groups = groups_mut(doc);
     let n = groups.len();
@@ -403,7 +373,6 @@ fn group_mut(doc: &mut BuildDoc, group: u32) -> Result<&mut SocketGroup, ErrorOb
 
 /// Set the `includeInFullDPS` flags of the active skill set: `all`, `none` or exactly the given
 /// 1-based groups (`not_found` for an index outside the set).
-// @spec CAP-11#7.2, CAP-08#6.6
 pub fn set_fulldps(doc: &mut BuildDoc, groups: &FullDpsGroups) -> Result<(), ErrorObject> {
     let n = doc.groups().len() as u32;
     let pick: Box<dyn Fn(u32) -> bool> = match groups {
@@ -425,7 +394,6 @@ pub fn set_fulldps(doc: &mut BuildDoc, groups: &FullDpsGroups) -> Result<(), Err
 
 /// Allocate `ids` on weapon set `mode` (0 = both, 1, 2); `not_found` for a node outside the
 /// build's tree, `bad_args` for an empty list or a bad mode.
-// @spec CAP-11#7.2, CAP-04#5
 pub fn allocate(doc: &mut BuildDoc, pack: &Pack, ids: &[NodeRef], mode: Option<u8>) -> Result<(), ErrorObject> {
     if ids.is_empty() {
         return Err(ErrorObject::bad_args("ids must name at least one node"));
@@ -440,7 +408,6 @@ pub fn allocate(doc: &mut BuildDoc, pack: &Pack, ids: &[NodeRef], mode: Option<u
 
 /// Deallocate `ids` (and their attribute choices / mastery effects); nodes not allocated are
 /// left alone. `not_found` for a node outside the build's tree.
-// @spec CAP-11#7.2, CAP-04#5
 pub fn deallocate(doc: &mut BuildDoc, pack: &Pack, ids: &[NodeRef]) -> Result<(), ErrorObject> {
     if ids.is_empty() {
         return Err(ErrorObject::bad_args("ids must name at least one node"));
@@ -455,7 +422,6 @@ pub fn deallocate(doc: &mut BuildDoc, pack: &Pack, ids: &[NodeRef]) -> Result<()
 }
 
 /// Attribute choice from its wire name (`Str` / `Dex` / `Int` or the full attribute name).
-// @spec CAP-09#3, CAP-02#4
 fn attribute(s: &str) -> Option<Attribute> {
     match s.trim().to_ascii_lowercase().as_str() {
         "str" | "strength" => Some(Attribute::Str),
@@ -466,7 +432,6 @@ fn attribute(s: &str) -> Option<Attribute> {
 }
 
 /// Toggle the `active` flag of the flask / charm slot `slot` (`prefix` = `Flask` / `Charm`).
-// @spec CAP-09#3, CAP-05#6.1
 fn toggle_slot(doc: &mut BuildDoc, slot: &str, prefix: &str) -> Result<(), ErrorObject> {
     if !slot.starts_with(prefix) {
         return Err(ErrorObject::bad_args(format!("{slot} is not a {} slot", prefix.to_lowercase())));
@@ -480,7 +445,6 @@ fn toggle_slot(doc: &mut BuildDoc, slot: &str, prefix: &str) -> Result<(), Error
 }
 
 /// Apply one edit to `doc`.
-// @spec CAP-09#3, CAP-11#5.3, CAP-11#9
 fn apply_one(doc: &mut BuildDoc, pack: &Pack, e: &Edit) -> Result<(), ErrorObject> {
     match e {
         Edit::AddNodes { ids, mode } => allocate(doc, pack, ids, *mode),
@@ -613,7 +577,6 @@ fn apply_one(doc: &mut BuildDoc, pack: &Pack, e: &Edit) -> Result<(), ErrorObjec
 /// Apply `edits` in order to `doc`, then resolve new references against `pack`. Returns the
 /// resolution diagnostics of the new references (`import.unknown_gem`, …); the first failing
 /// edit aborts with its error (the caller discards the partially edited clone).
-// @spec CAP-09#3, CAP-11#5.3, CAP-11#9
 pub fn apply_edits(doc: &mut BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Vec<Diagnostic>, ErrorObject> {
     for (i, e) in edits.iter().enumerate() {
         apply_one(doc, pack, e).map_err(|err| {
@@ -637,7 +600,6 @@ pub fn apply_edits(doc: &mut BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Ve
 /// The CAP-09 overlay of wire [`Edit`]s on `doc` (never applied to it): node references and
 /// group selectors are resolved against `doc` (`not_found` / `bad_args` as `session_apply`), the
 /// 1-based `replace_rune.index` becomes the 0-based socket, `set_fulldps all` lists every group.
-// @spec CAP-09#3, CAP-09#4, CAP-11#5.3, CAP-11#9
 pub fn overlay_edits(doc: &BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Vec<OverlayEdit>, ErrorObject> {
     let ids = |refs: &[NodeRef]| -> Result<Vec<u32>, ErrorObject> { refs.iter().map(|r| node_of(pack, doc, r, false).map(|(id, _)| id)).collect() };
     let mut out = Vec::new();
@@ -697,7 +659,6 @@ pub fn overlay_edits(doc: &BuildDoc, pack: &Pack, edits: &[Edit]) -> Result<Vec<
 }
 
 /// BuildDoc path an edit changes (`session_diff.build_diff`).
-// @spec CAP-11#5.3
 pub fn edit_path(e: &Edit) -> String {
     match e {
         Edit::AddNodes { .. } | Edit::RemoveNodes { .. } => "passives.hashes".into(),
@@ -715,14 +676,12 @@ pub fn edit_path(e: &Edit) -> String {
 }
 
 /// Sorted, de-duplicated BuildDoc paths of `edits`.
-// @spec CAP-11#5.3
 pub fn build_diff(edits: &[Edit]) -> Vec<BuildDiffEntry> {
     edits.iter().map(edit_path).collect::<BTreeSet<_>>().into_iter().map(BuildDiffEntry::Path).collect()
 }
 
 /// `{from, to, delta, pct}` of one stat (`delta` / `pct` `null` unless both values are numbers;
 /// `pct` also `null` when `from` is 0).
-// @spec CAP-11#5.3, CAP-09#5
 pub fn stat_delta(before: Option<f64>, after: Option<f64>) -> StatDelta {
     let delta = before.zip(after).map(|(a, z)| z - a);
     let pct = before.zip(delta).filter(|(a, _)| *a != 0.0).map(|(a, d)| d / a * 100.0);
@@ -730,13 +689,11 @@ pub fn stat_delta(before: Option<f64>, after: Option<f64>) -> StatDelta {
 }
 
 /// Per-stat deltas of [`DELTA_STATS`] between two stat maps.
-// @spec CAP-11#5.3, CAP-09#5
 pub fn output_deltas(before: &BTreeMap<String, Option<f64>>, after: &BTreeMap<String, Option<f64>>) -> BTreeMap<String, StatDelta> {
     DELTA_STATS.iter().map(|k| ((*k).to_owned(), stat_delta(before.get(*k).copied().flatten(), after.get(*k).copied().flatten()))).collect()
 }
 
 /// `session_apply.summary_delta` of two stat maps.
-// @spec CAP-11#5.3, CAP-09#5
 pub fn summary_delta(before: &BTreeMap<String, Option<f64>>, after: &BTreeMap<String, Option<f64>>) -> SummaryDelta {
     let d = output_deltas(before, after);
     SummaryDelta {
@@ -750,12 +707,10 @@ pub fn summary_delta(before: &BTreeMap<String, Option<f64>>, after: &BTreeMap<St
 mod tests {
     use super::*;
 
-    // @spec CAP-11#5.3
     fn rev(n: u64) -> SessionRev {
         SessionRev::new(n, format!("s{n}"), Arc::new(BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5")), Vec::new(), Arc::new(OnceLock::new()))
     }
 
-    // @spec CAP-11#5.3, CAP-11#9
     #[test]
     fn history_is_linear_with_redo_tail_discard_and_eviction() {
         let mut s = Session::open("x1".into(), "b1".into(), rev(0), 3);
@@ -784,7 +739,6 @@ mod tests {
         assert_eq!((floor.code, floor.data.unwrap()["diagnostic"]["code"].clone()), (ErrorCode::NotFound, json!("session.history_evicted")));
     }
 
-    // @spec CAP-11#5.3, CAP-09#5
     #[test]
     fn deltas_and_build_diff_are_deterministic() {
         assert_eq!(stat_delta(Some(100.0), Some(150.0)), StatDelta { before: Some(100.0), after: Some(150.0), delta: Some(50.0), pct: Some(50.0) });
@@ -804,7 +758,6 @@ mod tests {
         assert_eq!(output_deltas(&b, &a).len(), DELTA_STATS.len());
     }
 
-    // @spec CAP-09#3, CAP-11#7.2, CAP-08#6.6
     #[test]
     fn edits_mutate_a_cloned_build_doc() {
         let pack = Pack::open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack")).unwrap();

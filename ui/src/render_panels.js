@@ -11,7 +11,6 @@ import { S, UI, badge, bdState, cell, closeSession, committedSnapshot, copyText,
 // M1 views: pools & defences summary, items & runes
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-11#6.4
 async function loadSummary(tab) {
   try {
     const r = await S.client.summary(sessionReadParams(tab.build_id, tab.session));
@@ -30,14 +29,12 @@ async function loadSummary(tab) {
   }
 }
 
-// @spec CAP-13#6.5
 function unparsedBadge(n) {
   if (typeof n !== 'number') return null;
   return n > 0 ? badge(`${n} unparsed line${n > 1 ? 's' : ''}`, 'warn') : badge('0 unparsed lines', 'ok');
 }
 
 /** One stat card: a `<th>label</th><td>fmtNum(field)</td>` row per binding (values verbatim). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5
 function statCard(title, rows, untrusted, nonFinite) {
   if (!rows.length) return null;
   return h('section', { class: `card stat-card${untrusted ? ' untrusted' : ''}` }, h('h2', null, title),
@@ -49,7 +46,6 @@ function statCard(title, rows, untrusted, nonFinite) {
 }
 
 /** Minion / Spectre section: verbatim header (name, type, level) over the minion stat cards; null without a minion. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 function minionSection(s, minionCards) {
   const hd = minionHeader(s);
   if (!hd) return null;
@@ -61,7 +57,6 @@ function minionSection(s, minionCards) {
     minionCards.length ? h('div', { class: 'stat-grid' }, minionCards) : h('p', { class: 'muted' }, 'The engine reported no minion stats.'));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5, CAP-13#10.2
 export function viewSummary() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('DPS & defence summary', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -115,7 +110,6 @@ export function viewSummary() {
   return out;
 }
 
-// @spec CAP-13#6.5
 function lineList(lines) {
   if (!lines.length) return h('p', { class: 'muted' }, 'none');
   return h('ul', { class: 'lines' }, lines.map((l) => h('li', { class: `line ps-${l.parse_status || 'none'}` },
@@ -123,7 +117,6 @@ function lineList(lines) {
     l.kind ? h('span', { class: 'muted' }, ` (${l.kind})`) : null)));
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 export function itemCard(item, ins, subjects) {
   const lines = itemLines(item);
   const local = lines.filter((l) => l.scope === 'local');
@@ -143,7 +136,6 @@ export function itemCard(item, ins, subjects) {
       itemLines(r).length ? lineList(itemLines(r)) : null)))] : null);
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 export function viewItems() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Items & runes', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -166,7 +158,6 @@ export function viewItems() {
 // ---------------------------------------------------------------------------
 
 /** Evaluate `preset` for the tab without mutating the build (CAP-10 §6.7); stale answers are dropped. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-10#6.7, CAP-11#7.2
 async function loadEvaluation(tab, preset) {
   if (preset === 'saved' || !S.client?.supports('evaluate')) return;
   const snap = currentSnapshot(tab);
@@ -188,7 +179,6 @@ async function loadEvaluation(tab, preset) {
 }
 
 /** Select a preset in the bar; evaluates it once per Snapshot. */
-// @spec CAP-13#5, CAP-10#6.7
 async function selectPreset(tab, preset) {
   tab.preset = preset;
   const have = presetSummary(tab.summary, tab.evals?.by, preset, currentSnapshot(tab));
@@ -201,7 +191,6 @@ async function selectPreset(tab, preset) {
 }
 
 /** Evaluate every preset for the side-by-side comparison. */
-// @spec CAP-13#5, CAP-10#6.7
 async function compareAllPresets(tab) {
   S.busy = 'evaluate presets'; UI.render();
   for (const [id] of PRESET_BAR) {
@@ -211,7 +200,6 @@ async function compareAllPresets(tab) {
 }
 
 /** Make `index` the main socket group (a `set_main` session edit when a session is open, else `set_main`); then re-read. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function chooseMainGroup(tab, index) {
   if (tab.session) { await sessionEdit(tab, [makeEdit('set_main', { group: index })], `set_main ${index}`); return; }
   await guarded(`set_main ${index}`, async () => {
@@ -224,7 +212,6 @@ async function chooseMainGroup(tab, index) {
 }
 
 /** Load the ConfigSchema (once per connection) and the tab's current config values. */
-// @spec CAP-13#5, CAP-11#7.2
 async function loadConfig(tab) {
   try {
     const [schema, cur] = await Promise.all([S.configSchema ? Promise.resolve(S.configSchema) : S.client.configSchema(), S.client.configGet(tab.build_id)]);
@@ -245,7 +232,6 @@ async function loadConfig(tab) {
 }
 
 /** Preset bar + side-by-side comparison for the summary panel. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-10#6.7
 function presetBar(tab) {
   const ev = methodState(S.caps, 'evaluate');
   const ready = S.conn === 'ready' && ev.state === 'ready';
@@ -272,7 +258,6 @@ function presetBar(tab) {
     table);
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 function gemChip(g, focused) {
   return h('span', { class: `gem ${g.support ? 'support' : 'active'}${focused ? ' focused' : ''}` }, g.name,
     g.level !== undefined ? h('span', { class: 'muted' }, ` L${fmtNum(g.level)}`) : null,
@@ -281,7 +266,6 @@ function gemChip(g, focused) {
     g.status && g.status !== 'resolved' ? [' ', cell(g.status, 'status')] : null);
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7, CAP-11#7.2
 export function viewSkills() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Skills & socket groups', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -326,7 +310,6 @@ export function viewSkills() {
   return [head, h('div', { class: 'group-grid' }, cards)];
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7
 export function viewConfig() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Config inspector', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -369,7 +352,6 @@ export function viewConfig() {
 // ---------------------------------------------------------------------------
 
 /** Load `breakdown_tree` for the picker's stat/actor on the tab's current revision. */
-// @spec CAP-13#5, CAP-11#5.3
 async function loadBreakdown(tab) {
   const bd = bdState(tab);
   const { stat, actor } = parseStatChoice(bd.choice, bd.actor);
@@ -396,7 +378,6 @@ async function loadBreakdown(tab) {
   }
 }
 
-// @spec CAP-13#5
 function sourceChip(tab, src) {
   if (!src) return null;
   const text = `${src.kind}${src.refText ? `: ${src.refText}` : ''}`;
@@ -407,7 +388,6 @@ function sourceChip(tab, src) {
 }
 
 /** One expandable breakdown node: label, value, formula inputs, buckets, contributing rows, then children. */
-// @spec CAP-13#5, CAP-13#6.2
 function bdNodeView(tab, n) {
   const bd = tab.bd;
   const det = h('details', { class: 'bd-node', open: bd.open.has(n.node_id), 'data-node-id': n.node_id,
@@ -424,7 +404,6 @@ function bdNodeView(tab, n) {
   return det;
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-11#5.3
 export function viewBreakdown() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Provenance breakdown', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -463,7 +442,6 @@ export function viewBreakdown() {
 }
 
 /** Full DPS section of the summary: totals and rows, verbatim (no client-side sums). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 function fullDpsSection(s) {
   const fd = fullDpsView(s);
   if (!fd.rows.length && !fd.totals.length) return null;
@@ -480,7 +458,6 @@ function fullDpsSection(s) {
     h('p', { class: 'muted' }, 'Choose the groups counted in Full DPS with the checkboxes in Skills & socket groups.'));
 }
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
 export function viewHistory() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Edit history', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -522,7 +499,6 @@ export function viewHistory() {
   return out;
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 function diffSection(df) {
   const v = diffView(df.result);
   return h('div', { class: 'diff' },
@@ -536,7 +512,6 @@ function diffSection(df) {
 }
 
 /** Run an export for the Export panel; the result text is kept on the tab. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function doExport(tab) {
   const ex = tab.exp;
   const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
@@ -548,7 +523,6 @@ async function doExport(tab) {
   });
 }
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
 export function viewExport() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Export', h('p', { class: 'muted' }, 'No build open. Import one first.'))];

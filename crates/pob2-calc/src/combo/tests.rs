@@ -7,7 +7,6 @@ use super::inventory::Raw;
 use super::timeline::{best_window, run_timeline};
 use super::*;
 
-// @spec CAP-08#6.10
 #[test]
 fn cadence_formulas_match_the_audit() {
     assert_eq!(sustained_rate(2.0, 4.0, 1.0), 0.25);
@@ -31,7 +30,6 @@ fn cadence_formulas_match_the_audit() {
     assert_eq!(combo_spender_rate(4.0, 2.0, 3.0, 0.5), 0.25);
 }
 
-// @spec CAP-08#6.10
 #[test]
 fn apl_dsl_parses_and_round_trips() {
     let text = "# opener\ncast \"Frost Bomb\" if exposure.remaining < 1.0\ncast \"Armour Breaker\" gain broken_armour 1\ncast Consume spend broken_armour all if broken_armour >= 1 and not (weapon_set == 2)\nswap 2 if time > 3 || cooldown.charges >= 1\nwait 0.25\n";
@@ -60,7 +58,6 @@ fn apl_dsl_parses_and_round_trips() {
     assert_eq!(slug("Spectre: Gargantuan Wasp"), "spectre_gargantuan_wasp");
 }
 
-// @spec CAP-08#6.10
 #[test]
 fn timeline_refreshes_states_and_weighs_attribution() {
     // One producer (4 s state, 1 s cast, 3 s cooldown) and a constant 100 / 300 DPS actor.

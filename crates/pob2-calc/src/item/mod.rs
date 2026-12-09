@@ -73,7 +73,6 @@ pub struct WeaponData {
 
 impl WeaponData {
     /// `weaponData[<Type>Min|Max]`.
-    // @spec CAP-05#6.2
     pub fn get(&self, key: &str) -> Option<f64> {
         self.damage.get(key).copied()
     }
@@ -98,7 +97,6 @@ pub struct ArmourData {
 
 impl ArmourData {
     /// `item:GetArmourDataValue(name, level)`: value + `round(perLevel × level)`.
-    // @spec CAP-05#6.2
     pub fn value(&self, name: &str, level: f64) -> f64 {
         let (v, per) = match name {
             "Armour" => (self.armour, 0.0),
@@ -111,7 +109,6 @@ impl ArmourData {
     }
 
     /// Apply an `ArmourData` LIST override (`{key, value}`).
-    // @spec CAP-05#6.2
     fn set(&mut self, key: &str, v: f64) {
         match key {
             "Armour" => self.armour = v,
@@ -209,20 +206,17 @@ pub struct ItemLine {
 
 impl ItemLine {
     /// Line of `section` from a parse result (`applied` when it parsed fully).
-    // @spec CAP-05#4.2, CAP-03#6.1
     pub fn new(section: LineSection, result: Arc<ParseResult>) -> ItemLine {
         let applied = result.is_parsed() && result.extra.is_none();
         ItemLine { section, result, applied, bonded: false, augment_type: None, order: 0.0 }
     }
 
     /// The line text.
-    // @spec CAP-05#4.2
     pub fn text(&self) -> &str {
         &self.result.line
     }
 
     /// The line's parsed mods (untagged, unsourced).
-    // @spec CAP-05#4.2
     pub fn mods(&self) -> &[Mod] {
         &self.result.mods
     }
@@ -298,13 +292,11 @@ pub struct ResolvedItem {
 
 impl ResolvedItem {
     /// `base.weapon` present (martial weapon).
-    // @spec CAP-05#4.4
     pub fn is_weapon(&self) -> bool {
         self.weapon_data.is_some()
     }
 
     /// `item:GetArmourDataValue(name, level)` (0 without armour data).
-    // @spec CAP-05#6.2
     pub fn armour_value(&self, name: &str, level: f64) -> f64 {
         self.armour_data.as_ref().map_or(0.0, |a| a.value(name, level))
     }

@@ -20,14 +20,12 @@ const P5_BUILDS: [&str; 6] = [
     "p5_06_breakdowns_multi_source",
 ];
 
-// @spec CAP-12#11
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// Gate options: 4 concurrent determinism runs for the green run, the minimum 2 for the
 /// fault-injection runs (determinism still runs in full).
-// @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial5: Option<PathBuf>, threads: usize) -> Options {
     Options {
         phase: 5,
@@ -45,20 +43,17 @@ fn opts(snapshots: PathBuf, adversarial5: Option<PathBuf>, threads: usize) -> Op
     }
 }
 
-// @spec CAP-12#16.2
 fn read(rel: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo().join(rel)).unwrap()).unwrap()
 }
 
 /// The green run over the real fixtures.
-// @spec CAP-12#11
 fn green() -> &'static RunOutput {
     static G: OnceLock<RunOutput> = OnceLock::new();
     G.get_or_init(|| run(&opts(repo().join("fixtures/snapshots"), None, 4)).unwrap())
 }
 
 /// A temp copy of every snapshot with the moonlaif Phase 5 oracle mutated by `f`.
-// @spec CAP-12#16.2
 fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pob2-parity-p5-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -73,7 +68,6 @@ fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// A temp mutated copy of the Phase 5 adversarial oracle (input paths stay corpus-relative).
-// @spec CAP-12#16.2
 fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let p = std::env::temp_dir().join(format!("pob2-parity-p5adv-{tag}-{}.json", std::process::id()));
     let mut a = read("fixtures/adversarial/phase5_adversarial.oracle.json");
@@ -83,12 +77,10 @@ fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// Multiply the number at `v` by `1 + rel`.
-// @spec CAP-12#16.2
 fn nudge(v: &mut Value, rel: f64) {
     *v = json!(v.as_f64().unwrap() * (1.0 + rel));
 }
 
-// @spec CAP-12#16.2
 fn codes(out: &RunOutput) -> Vec<String> {
     match &out.report.verdict {
         ParityVerdict::Detail(d) => d.failing_codes.clone(),
@@ -97,14 +89,12 @@ fn codes(out: &RunOutput) -> Vec<String> {
 }
 
 /// Entries whose query id is `id`.
-// @spec CAP-12#12
 fn entries_of<'a>(out: &'a RunOutput, id: &'a str) -> impl Iterator<Item = &'a pob2_sdk::ParityEntry> + 'a {
     out.report.entries.iter().filter(move |e| e.query.as_ref().is_some_and(|q| q["id"] == id))
 }
 
 /// The metric at `path` of the `id` entry of `(corpus id, variant)` whose query has `key = val`
 /// (`key` empty = any).
-// @spec CAP-12#12
 fn metric<'a>(out: &'a RunOutput, id: &'a str, corpus: &str, variant: &str, key: &str, val: &str, path: &str) -> &'a ParityMetric {
     entries_of(out, id)
         .filter(|e| e.corpus_id.as_deref() == Some(corpus) && e.variant.as_deref() == Some(variant))
@@ -115,13 +105,11 @@ fn metric<'a>(out: &'a RunOutput, id: &'a str, corpus: &str, variant: &str, key:
 }
 
 /// Failing metrics of a run as `corpus/variant path`.
-// @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
     out.report.entries.iter().flat_map(|e| e.metrics.iter().filter(|m| matches!(m.verdict, MetricVerdict::Fail | MetricVerdict::OracleError)).map(move |m| format!("{}/{} {}", e.corpus_id.as_deref().unwrap_or("?"), e.variant.as_deref().unwrap_or("?"), m.path))).collect()
 }
 
 /// A red, schema-valid run whose failing codes include `parity.value_mismatch`.
-// @spec CAP-12#16.2, CAP-12#14
 fn assert_red_value_mismatch(out: &RunOutput) {
     assert!(out.validation.is_ok(), "{:?}", out.validation);
     assert_eq!(out.report.verdict.status(), VerdictStatus::Red);
@@ -129,7 +117,6 @@ fn assert_red_value_mismatch(out: &RunOutput) {
     assert!(codes(out).contains(&"parity.value_mismatch".to_owned()), "{:?}", codes(out));
 }
 
-// @spec CAP-12#11, CAP-12#12, CAP-12#6.3, CAP-12#7.1, CAP-12#7.2, CAP-12#9, CAP-08#6.5, CAP-08#6.6, CAP-08#6.7, CAP-08#10.2, CAP-08#10.4, CAP-08#10.7
 #[test]
 fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
     let a = green();
@@ -190,7 +177,6 @@ fn phase5_gate_is_green_complete_deterministic_and_schema_valid() {
     assert_eq!(a.json["platforms"][0]["verdict"], "green");
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-08#6.6, CAP-08#10.4
 #[test]
 fn nudged_full_dps_turns_the_gate_red() {
     let dir = mutated_snapshots("fulldps", |s| {
@@ -207,7 +193,6 @@ fn nudged_full_dps_turns_the_gate_red() {
     assert!(m.rel_err.unwrap() > 1e-9);
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-08#6.5, CAP-08#10.2
 #[test]
 fn nudged_total_ehp_turns_the_gate_red() {
     let adv = mutated_adversarial("ehp", |a| {
@@ -223,7 +208,6 @@ fn nudged_total_ehp_turns_the_gate_red() {
     assert_eq!((m.verdict, m.class), (MetricVerdict::Fail, Some(ToleranceClass::Iterative)));
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-08#6.7, CAP-08#10.7
 #[test]
 fn nudged_breakdown_bucket_turns_the_gate_red() {
     let dir = mutated_snapshots("bucket", |s| {

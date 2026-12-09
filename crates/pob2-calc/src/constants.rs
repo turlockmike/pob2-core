@@ -86,7 +86,6 @@ pub struct BaseInfo {
 
 impl BaseInfo {
     /// `base.tags[tag]`.
-    // @spec CAP-05#4.2
     pub fn has_tag(&self, tag: &str) -> bool {
         self.tags.iter().any(|t| t == tag)
     }
@@ -141,7 +140,6 @@ pub struct GameData {
 
 impl GameData {
     /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple (built on first use).
-    // @spec CAP-08#6.1, CAP-07#6.2, CAP-07#10.6
     pub fn init_db(&self, modes: (bool, bool, bool)) -> &'static pob2_mods::ModDB<'static> {
         let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2;
         self.init_db_cache[i].get_or_init(|| {
@@ -173,7 +171,6 @@ pub struct MinionTables {
 
 impl MinionTables {
     /// Decode from the pack's `misc_data` JSON.
-    // @spec CAP-07#6.1, CAP-07#6.2, CAP-01#6
     pub fn decode(misc_data: &J) -> MinionTables {
         let map_level_life_mult = misc_data
             .get("mapLevelLifeMult")
@@ -194,7 +191,6 @@ impl MinionTables {
     }
 
     /// `data.minionLevelTable[gem_level]`, `None` past the table (Lua `nil`).
-    // @spec CAP-07#6.1
     pub fn level_for_gem(&self, gem_level: u32) -> Option<f64> {
         if gem_level == 0 {
             return None;
@@ -203,13 +199,11 @@ impl MinionTables {
     }
 
     /// `data.monsterConstants[key]` (0 when absent).
-    // @spec CAP-07#6.2
     pub fn monster_const(&self, key: &str) -> f64 {
         self.monster_constants.get(key).copied().unwrap_or(0.0)
     }
 
     /// `data.playerMinionIntrinsicStats[key]` (0 when absent).
-    // @spec CAP-07#6.2
     pub fn intrinsic(&self, key: &str) -> f64 {
         self.player_minion_intrinsic.get(key).copied().unwrap_or(0.0)
     }
@@ -261,7 +255,6 @@ pub struct CombatData {
 
 impl CombatData {
     /// `table[level]` of a 1-based monster table (0 outside the table).
-    // @spec CAP-08#6.3, CAP-08#6.4
     pub fn at(table: &[f64], level: f64) -> f64 {
         let i = level as usize;
         if i == 0 {
@@ -271,7 +264,6 @@ impl CombatData {
     }
 
     /// Decode from the pack's `misc_data`, `data_lua` and `world.bosses` JSON.
-    // @spec CAP-08#6.3, CAP-08#6.4, CAP-10#6.4
     pub fn decode(misc_data: &J, data_lua: &J, bosses: &J) -> CombatData {
         let set_keys = |v: Option<&J>| -> Vec<String> { v.and_then(J::as_object).map(|o| o.iter().filter(|(_, x)| x.as_bool() == Some(true)).map(|(k, _)| k.clone()).collect()).unwrap_or_default() };
         let mut out = CombatData {
@@ -350,19 +342,16 @@ pub struct ClassBase {
 }
 
 /// Number from a JSON value.
-// @spec CAP-01#6
 pub(crate) fn jnum(v: Option<&J>) -> Option<f64> {
     v.and_then(J::as_f64)
 }
 
 /// String from a JSON value.
-// @spec CAP-01#6
 pub(crate) fn jstr(v: Option<&J>) -> Option<String> {
     v.and_then(J::as_str).map(str::to_string)
 }
 
 /// Lua-style sequence: a JSON array, or an object with `"1".."n"` keys.
-// @spec CAP-01#6
 pub(crate) fn jseq(v: Option<&J>) -> Vec<J> {
     match v {
         Some(J::Array(a)) => a.clone(),
@@ -380,20 +369,17 @@ pub(crate) fn jseq(v: Option<&J>) -> Vec<J> {
 }
 
 /// `Vec<f64>` from a JSON array / sequence.
-// @spec CAP-01#6
 fn jnums(v: Option<&J>) -> Vec<f64> {
     jseq(v).iter().filter_map(J::as_f64).collect()
 }
 
 /// Numeric map from a JSON object (non-numbers skipped).
-// @spec CAP-01#6
 fn jmap(v: Option<&J>) -> BTreeMap<String, f64> {
     v.and_then(J::as_object).map(|o| o.iter().filter_map(|(k, x)| x.as_f64().map(|n| (k.clone(), n))).collect()).unwrap_or_default()
 }
 
 impl GameData {
     /// Decode the engine's static data from a pack.
-    // @spec CAP-05#9, CAP-10#9, CAP-08#9
     pub fn from_pack(pack: &Pack) -> Result<GameData, String> {
         let syms = pack.symbols();
         let constants = pack.constants().map_err(|e| format!("pack constants: {e}"))?.to_json(syms);
@@ -477,28 +463,24 @@ impl GameData {
     }
 
     /// Attach the config template rules (`packs/config-rules.json` bytes) to the schema.
-    // @spec CAP-10#6, CAP-10#9
     pub fn with_config_rules(mut self, bytes: &[u8]) -> Result<GameData, String> {
         self.config = std::mem::take(&mut self.config).with_rules_json(bytes)?;
         Ok(self)
     }
 
     /// Attach binary `postcard` config template rules (`P2CR`) to the schema.
-    // @spec CAP-10#6, CAP-10#9, CAP-01#6
     pub fn with_config_rules_postcard(mut self, bytes: &[u8]) -> Result<GameData, String> {
         self.config = std::mem::take(&mut self.config).with_rules_postcard(bytes)?;
         Ok(self)
     }
 
     /// Attach config template rules from either binary `postcard` (`P2CR`) or JSON bytes.
-    // @spec CAP-10#6, CAP-10#9, CAP-01#6
     pub fn with_config_rules_bytes(mut self, bytes: &[u8]) -> Result<GameData, String> {
         self.config = std::mem::take(&mut self.config).with_rules_bytes(bytes)?;
         Ok(self)
     }
 
     /// Base attributes of `class` in tree `version` (any version as a fallback).
-    // @spec CAP-08#6.2
     pub fn class_base(&self, version: &str, class: &str) -> Option<ClassBase> {
         self.classes
             .get(&(version.to_string(), class.to_string()))
@@ -507,19 +489,16 @@ impl GameData {
     }
 
     /// `data.characterConstants[key]` (0 when absent).
-    // @spec CAP-08#6.2
     pub fn char_const(&self, key: &str) -> f64 {
         self.character.get(key).copied().unwrap_or(0.0)
     }
 
     /// `data.gameConstants[key]` (0 when absent).
-    // @spec CAP-08#6.2
     pub fn game_const(&self, key: &str) -> f64 {
         self.game.get(key).copied().unwrap_or(0.0)
     }
 
     /// `data.misc[key]`, falling back to the documented PoB2 default when the pack lacks it.
-    // @spec CAP-08#6.5, CAP-08#6.9
     pub fn misc(&self, key: &str) -> f64 {
         if let Some(v) = self.misc.get(key) {
             return *v;
@@ -538,33 +517,28 @@ impl GameData {
     }
 
     /// Item base by exact name.
-    // @spec CAP-05#4.2
     pub fn base(&self, name: &str) -> Option<&BaseInfo> {
         self.bases.get(name).map(|b| &**b)
     }
 
     /// Shared handle of an item base (no deep copy).
-    // @spec CAP-05#4.2
     pub fn base_arc(&self, name: &str) -> Option<Arc<BaseInfo>> {
         self.bases.get(name).cloned()
     }
 
     /// `data.itemMods.Runes[name]` (all categories), if known.
-    // @spec CAP-05#4.3
     pub fn rune(&self, name: &str) -> Option<&BTreeMap<String, RuneInfo>> {
         self.runes.get(name)
     }
 
     /// Augment type of a rune (`Rune` / `SoulCore` / `Idol` / …): the type of its first entry,
     /// mirroring the oracle's `pairs` scan (every category of one augment shares a type).
-    // @spec CAP-05#6.3
     pub fn rune_kind(&self, name: &str) -> Option<&str> {
         self.runes.get(name).and_then(|m| m.values().next()).map(|r| r.kind.as_str())
     }
 }
 
 /// Decode one pack base into [`BaseInfo`].
-// @spec CAP-05#4.2
 fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
     let extra = b.extra.to_json(pack.symbols());
     let req = extra.get("req");
@@ -630,7 +604,6 @@ fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
 }
 
 /// Convert a pack value to JSON (helper for config option metadata).
-// @spec CAP-01#6
 pub(crate) fn value_json(pack: &Pack, v: &Value) -> J {
     v.to_json(pack.symbols())
 }
@@ -640,7 +613,6 @@ pub(crate) mod tests_support {
     use super::*;
 
     /// A `GameData` with no pack content (unit tests of pipeline helpers).
-    // @spec CAP-08#9
     pub(crate) fn empty_game() -> GameData {
         GameData {
             pack_hash: String::new(),
@@ -664,7 +636,6 @@ pub(crate) mod tests_support {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#6
     #[test]
     fn json_sequence_helpers_follow_lua_tables() {
         let a = serde_json::json!([1, 2, 3]);
@@ -679,7 +650,6 @@ mod tests {
         assert!(b.has_tag("sceptre") && !b.has_tag("wand"));
     }
 
-    // @spec CAP-08#6.3, CAP-08#6.4, CAP-10#6.4
     #[test]
     fn combat_data_decodes_tables_ailments_and_boss_means() {
         let misc = serde_json::json!({"monsterArmourTable": [10, 20, 30], "monsterPoiseThresholdTable": [5]});

@@ -27,7 +27,6 @@ use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve
 use sweeps::{phase10_cmd, search_cmd, sweep_cmd, upgrade_cmd};
 
 /// Process outcome: exit code (stdout/stderr already written).
-// @spec CAP-11#6.2, CAP-11#6.3
 pub fn run(argv: &[String], started: Instant) -> i32 {
     let args = match parse_args(argv) {
         Ok(a) => a,
@@ -74,33 +73,28 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     }
 }
 
-// @spec CAP-11#6.3
 pub(super) fn usage(msg: &str) -> i32 {
     eprintln!("pob2: {msg}\n\n{USAGE}");
     exit::USAGE
 }
 
 /// Usage error about an argument's value (no usage dump).
-// @spec CAP-11#6.3
 pub(super) fn bad_input(msg: &str) -> i32 {
     eprintln!("pob2: {msg}");
     exit::USAGE
 }
 
-// @spec CAP-11#6.3
 pub(super) fn wall_ms(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
 }
 
 /// Apply `--diagnostics` to the top-level `diagnostics` list of a result object.
-// @spec CAP-11#6.3
 pub fn filter_diagnostics(v: &mut Value, level: DiagLevel) {
     if let Some(Value::Array(list)) = v.get_mut("diagnostics") {
         list.retain(|d| serde_json::from_value::<Diagnostic>(d.clone()).map(|d| level.keeps(d.severity)).unwrap_or(true));
     }
 }
 
-// @spec CAP-11#6.3
 pub(super) fn emit(v: &Value, args: &Args, code: i32) -> i32 {
     let mut v = v.clone();
     filter_diagnostics(&mut v, args.diagnostics);
@@ -112,19 +106,16 @@ pub(super) fn emit(v: &Value, args: &Args, code: i32) -> i32 {
     code
 }
 
-// @spec CAP-11#6.3
 pub(super) fn emit_result<T: serde::Serialize>(r: Result<T, ErrorObject>, args: &Args, started: Instant) -> i32 {
     let code = cli_exit_code(&r);
     emit(&cli_envelope(&r, wall_ms(started)), args, code)
 }
 
-// @spec CAP-11#10.3
 pub(super) fn discover(args: &Args) -> Result<Chosen, ErrorObject> {
     let mut d = discovery::discover(args.pack.as_deref());
     d.chosen.take().ok_or_else(|| d.not_found_error())
 }
 
-// @spec CAP-11#6.1
 pub(super) fn read_build(path: &str) -> Result<String, String> {
     if path == "." {
         return Err("BUILD '.' needs a running server (--socket forwarding is not implemented in this build)".into());
@@ -138,7 +129,6 @@ pub(super) fn read_build(path: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("BUILD file {path} is not UTF-8"))
 }
 
-// @spec CAP-11#6.2
 fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
     let text = match read_build(build) {

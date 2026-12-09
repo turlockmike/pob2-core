@@ -40,7 +40,6 @@ const FIXTURES: [&str; 15] = [
 const NOT_STAT_LINES: [&str; 2] = ["When you kill a Rare monster, you gain its Modifiers for 60 seconds", "Used when you become Frozen"];
 
 /// Parse one clipboard fixture through the model and the engine.
-// @spec CAP-02#6.2
 fn parsed(name: &str) -> (pob2_model::Item, ParsedItem) {
     let raw = String::from_utf8(bytes(&format!("crates/pob2-model/tests/fixtures/clipboard/{name}.txt"))).unwrap();
     let mut item = itemtext::parse(1, &raw);
@@ -52,7 +51,6 @@ fn parsed(name: &str) -> (pob2_model::Item, ParsedItem) {
     (item, p)
 }
 
-// @spec CAP-02#6.2
 #[test]
 fn clipboard_items_parse_with_zero_unparsed_lines() {
     let mut failures = Vec::new();
@@ -92,7 +90,6 @@ const RUNE_CASES: [RuneCase; 3] = [
     ("rare_shield", &["Greater Storm Rune"], "+18% to Lightning Resistance", ("LightningResist", 18.0), &["+20 to maximum Life", "+20 to maximum Mana"]),
 ];
 
-// @spec CAP-02#6.2, CAP-05#6.3
 #[test]
 fn clipboard_rune_lines_resolve_socketed_runes_and_apply_their_stats() {
     for (name, runes, line, (stat, value), bonded) in RUNE_CASES {
@@ -127,7 +124,6 @@ fn clipboard_rune_lines_resolve_socketed_runes_and_apply_their_stats() {
 
 /// A unique belt has no rune category in the pack (Darkness Enthroned's "as though it was a
 /// Helmet" slot override is not modelled), so nothing is inferred and the pasted lines apply.
-// @spec CAP-02#6.2, CAP-05#6.3
 #[test]
 fn unmatched_clipboard_rune_lines_apply_as_written() {
     let (_, p) = parsed("pob_spec_darkness_enthroned");
@@ -140,7 +136,6 @@ fn unmatched_clipboard_rune_lines_apply_as_written() {
 
 /// Adversarial clipboard text with dozens of rune sockets and an unreachable rune total must
 /// terminate immediately (bounded DFS) and fall back to applying the pasted rune line as written.
-// @spec CAP-02#6.2, CAP-05#6.3
 #[test]
 fn adversarial_many_sockets_rune_inference_is_bounded() {
     let sockets = vec!["S"; 64].join(" ");

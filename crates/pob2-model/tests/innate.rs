@@ -8,13 +8,11 @@ mod common;
 use common::*;
 use pob2_model::*;
 
-// @spec CAP-02#11.2
 fn opts() -> ImportOptions {
     ImportOptions::default()
 }
 
 /// Put `raw` item text into `slot` of the active item set; returns the new item id.
-// @spec CAP-02#6.2
 fn swap(doc: &mut BuildDoc, slot: &str, raw: &str) -> u32 {
     let id = doc.items.keys().next_back().copied().unwrap_or(0) + 1;
     doc.items.insert(id, itemtext::parse(id, raw));
@@ -23,7 +21,6 @@ fn swap(doc: &mut BuildDoc, slot: &str, raw: &str) -> u32 {
     id
 }
 
-// @spec CAP-02#6.2
 #[test]
 fn ggg_import_marks_the_sceptre_group_innate() {
     let doc = import(&moonlaif_json(), Some(pack()), &opts()).unwrap();
@@ -33,7 +30,6 @@ fn ggg_import_marks_the_sceptre_group_innate() {
     assert_eq!(doc.groups()[0].innate(), Some("Weapon 1"));
 }
 
-// @spec CAP-02#6.2, CAP-02#3
 #[test]
 fn old_json_without_innate_slot_defaults_to_none() {
     let doc = import(&moonlaif_json(), Some(pack()), &opts()).unwrap();
@@ -47,7 +43,6 @@ fn old_json_without_innate_slot_defaults_to_none() {
     assert_eq!(serde_json::from_value::<SocketGroup>(v0).unwrap().innate_slot.as_deref(), Some("Weapon 1"));
 }
 
-// @spec CAP-02#6.2, CAP-02#7
 #[test]
 fn pob_xml_import_sets_innate_slot_and_round_trips_source() {
     let xml = fixture("adversarial/p3_01_spirit_reservation_stacking.xml");
@@ -58,7 +53,6 @@ fn pob_xml_import_sets_innate_slot_and_round_trips_source() {
     assert!(out.contains(r#"source="Item:1:Spirit Rattle, Rattling Sceptre""#), "consistent source kept verbatim");
 }
 
-// @spec CAP-02#6.2, CAP-02#7
 #[test]
 fn pob_xml_export_follows_the_swapped_item() {
     let xml = fixture("adversarial/p3_01_spirit_reservation_stacking.xml");

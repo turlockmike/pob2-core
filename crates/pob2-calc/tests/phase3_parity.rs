@@ -12,13 +12,11 @@ use pob2_calc::{evaluate_build_phase2, Phase2Evaluation, Phase2Options, SkillCat
 use pob2_model::{import, BuildDoc, ConfigValue, ImportOptions};
 use serde_json::Value as J;
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
-// @spec CAP-10#6.4
 fn options(variant: &J, group: u32) -> Phase2Options {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(J::as_str) {
@@ -28,18 +26,15 @@ fn options(variant: &J, group: u32) -> Phase2Options {
     Phase2Options { build, main_socket_group: Some(group), main_active_skill: None }
 }
 
-// @spec CAP-12#4
 fn load_doc(input: &J) -> BuildDoc {
     let rel = input["path"].as_str().expect("input path");
     import(&String::from_utf8(bytes(rel)).unwrap(), Some(pack()), &ImportOptions::default()).unwrap()
 }
 
-// @spec CAP-08#10.2
 fn close(got: f64, want: f64) -> bool {
     (got - want).abs() <= 1e-9 * f64::max(1.0, want.abs())
 }
 
-// @spec CAP-08#10.2
 fn cmp(out: &mut Vec<String>, cat: &str, name: &str, k: &str, got: Option<f64>, want: f64) {
     match got {
         Some(g) if close(g, want) => {}
@@ -47,7 +42,6 @@ fn cmp(out: &mut Vec<String>, cat: &str, name: &str, k: &str, got: Option<f64>, 
     }
 }
 
-// @spec CAP-08#10.2
 fn mismatches(name: &str, r: &Phase2Evaluation, e: &J) -> Vec<String> {
     let mut out = Vec::new();
     for (k, w) in e["player"].as_object().into_iter().flatten() {
@@ -109,7 +103,6 @@ fn mismatches(name: &str, r: &Phase2Evaluation, e: &J) -> Vec<String> {
     out
 }
 
-// @spec CAP-06#10.3, CAP-06#6.1, CAP-06#6.6, CAP-06#6.8, CAP-08#6.1, CAP-08#6.2, CAP-08#6.5, CAP-08#10.2, CAP-05#6.5
 #[test]
 fn phase3_oracle_builds_are_exact() {
     let mut builds: Vec<(String, J)> = vec![("moonlaif".into(), json("fixtures/snapshots/moonlaif.phase3.oracle.json"))];

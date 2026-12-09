@@ -37,31 +37,26 @@ const THREADS: usize = 4;
 
 // ---- Fixtures ---------------------------------------------------------------------------------
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
-// @spec CAP-09#5
 fn engine() -> Engine<'static> {
     Engine { pack: pack(), game: game(), parser: parser(), tree: tree_data(), cat: catalog() }
 }
 
-// @spec CAP-12#4
 fn moonlaif_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(MOONLAIF_ORACLE))
 }
 
-// @spec CAP-12#4
 fn adv_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(ADV_ORACLE))
 }
 
 /// Oracle unit options: main group, `enemyIsBoss` preset (weapon set left to the BuildDoc).
-// @spec CAP-09#6.2, CAP-10#6.7
 fn unit_opts(main: u32, boss: &str) -> Phase2Options {
     let mut build = BuildOptions::default();
     build.overrides = build.overrides.set("enemyIsBoss", ConfigValue::String(boss.to_string()));
@@ -69,7 +64,6 @@ fn unit_opts(main: u32, boss: &str) -> Phase2Options {
 }
 
 /// Snapshot of a BuildDoc with an oracle unit's `setup`.
-// @spec CAP-09#6.2
 fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     let main = setup["main"].as_u64().expect("setup.main") as u32;
     let boss = setup["enemyIsBoss"].as_str().unwrap_or("Pinnacle");
@@ -77,7 +71,6 @@ fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
 }
 
-// @spec CAP-12#4
 fn moonlaif_doc() -> &'static BuildDoc {
     static D: OnceLock<BuildDoc> = OnceLock::new();
     D.get_or_init(|| {
@@ -87,14 +80,12 @@ fn moonlaif_doc() -> &'static BuildDoc {
 }
 
 /// Moonlaif snapshot: main group 4, `enemyIsBoss = Pinnacle`, Full DPS groups {4}.
-// @spec CAP-09#6.2
 fn snap() -> &'static BaseSnapshot {
     static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
     S.get_or_init(|| snapshot_of(moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
 }
 
 /// The BuildDoc of one adversarial Phase 6 build.
-// @spec CAP-12#4
 fn adv_doc(build: &str) -> BuildDoc {
     let rel = adv_oracle()["builds"][build]["input"]["path"].as_str().expect("input path");
     let text = String::from_utf8(bytes(rel)).expect("utf8");
@@ -104,13 +95,11 @@ fn adv_doc(build: &str) -> BuildDoc {
 // ---- Comparison helpers -----------------------------------------------------------------------
 
 /// `true` when `a` and `b` agree within `tol` relative to `max(|b|, 1)`.
-// @spec CAP-12#6.3
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol * b.abs().max(1.0) || (a.is_nan() && b.is_nan())
 }
 
 /// Oracle tolerance of a selector: `1e-6` for EHP / max-hit selectors, else `1e-9`.
-// @spec CAP-12#6.3
 fn tol_of(stat: &str) -> f64 {
     if stat.contains("EHP") || stat.ends_with("MaximumHitTaken") {
         1e-6
@@ -120,25 +109,21 @@ fn tol_of(stat: &str) -> f64 {
 }
 
 /// Numeric oracle value (`null` = 0, as the probe's `P.stat_value`).
-// @spec CAP-12#6.3
 fn f(v: &J) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
 /// Selector list of an oracle op (`stats`, default the `offence/defence` pair).
-// @spec CAP-09#7.3
 fn op_stats(op: &J) -> Vec<String> {
     op["stats"].as_array().map_or_else(|| vec![PAIR.to_string()], |a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect())
 }
 
 /// SweepSpec of an oracle `nodepower` / `candidates` op.
-// @spec CAP-09#5, CAP-09#7.1
 fn op_spec(op: &J) -> SweepSpec<'static> {
     SweepSpec { max_depth: op["max_depth"].as_u64().map(|d| d as u32), allocated: op["allocated"].as_bool().unwrap_or(false), threads: THREADS, ..Default::default() }
 }
 
 /// Oracle id of a row as a string (anoint node ids are numbers, config ids strings).
-// @spec CAP-09#9
 fn id_str(v: &J) -> String {
     match v {
         J::String(s) => s.clone(),
@@ -150,7 +135,6 @@ fn id_str(v: &J) -> String {
 /// Rows are matched by id; the ranked order must agree except inside value ties (`tol`). With
 /// `subset`, only the oracle rows whose id we produced are compared (a depth-limited sweep
 /// against a full-tree table).
-// @spec CAP-09#7.3, CAP-09#7.5, CAP-12#6.3
 fn compare_table(tag: &str, stat: &str, ours: &[SweepRow], theirs: &[J], subset: bool) -> Vec<String> {
     let tol = tol_of(stat);
     let mut bad = Vec::new();
@@ -192,7 +176,6 @@ fn compare_table(tag: &str, stat: &str, ours: &[SweepRow], theirs: &[J], subset:
 /// candidates fall into more than one cache key, ordered by first member id; per cache key the
 /// suffix, member ids and measured values; `differs_stats` = selectors whose value differs from
 /// the first cache key's.
-// @spec CAP-09#7.2, CAP-04#10.5
 fn split_report(set: &CandidateSet, results: &[SweepResult], stats: &[String]) -> Vec<J> {
     let value_of: Vec<BTreeMap<u32, &SweepRow>> = results.iter().map(|r| r.rows.iter().map(|x| (x.id, x)).collect()).collect();
     let mut order: Vec<&str> = Vec::new();
@@ -245,7 +228,6 @@ fn split_report(set: &CandidateSet, results: &[SweepResult], stats: &[String]) -
 
 /// Compare our split report with the oracle's `split_keys` (keys, suffixes, member ids,
 /// `differs` / `differs_stats`, values within tolerance).
-// @spec CAP-09#7.2, CAP-12#6.3
 fn compare_splits(tag: &str, ours: &[J], theirs: &[J]) -> Vec<String> {
     let mut bad = Vec::new();
     if ours.len() != theirs.len() {
@@ -276,7 +258,6 @@ fn compare_splits(tag: &str, ours: &[J], theirs: &[J]) -> Vec<String> {
 
 /// Compare an upgrade sweep with the oracle rows: same ids in ranked order (ties allowed), and
 /// per row and selector `before` / `after` / `delta` / `pct`.
-// @spec CAP-09#9, CAP-09#7.5, CAP-12#6.3
 fn compare_upgrade(tag: &str, ours: &UpgradeResult, theirs: &[J]) -> Vec<String> {
     let mut bad = Vec::new();
     if ours.rows.len() != theirs.len() {
@@ -321,7 +302,6 @@ fn compare_upgrade(tag: &str, ours: &UpgradeResult, theirs: &[J]) -> Vec<String>
 }
 
 /// `UpgradeSpec` for an oracle upgrade op (its `stats`, rank `AllDPS`, 4 threads).
-// @spec CAP-09#9
 fn upgrade_spec(op: &J) -> UpgradeSpec<'static> {
     UpgradeSpec { stats: op_stats(op), rank_stat: op["rank_stat"].as_str().unwrap_or("AllDPS").to_string(), threads: THREADS, ..Default::default() }
 }
@@ -337,7 +317,6 @@ struct Replay {
 }
 
 impl Replay {
-    // @spec CAP-12#6.3
     fn note(&mut self, op: &str, rows: usize, diffs: Vec<String>) {
         *self.ops.entry(op.to_string()).or_default() += 1;
         self.rows += rows;
@@ -347,7 +326,6 @@ impl Replay {
 
 /// `candidates` op: counts, dist histogram and every reported row (modKey text, suffix, dist,
 /// alloc, type, name, ascendancy).
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-12#6.3
 fn replay_candidates(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Replay) {
     let set = select_candidates(s, &op_spec(op)).expect("candidates");
     let mut bad = Vec::new();
@@ -385,7 +363,6 @@ fn replay_candidates(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Rep
 /// `nodepower` op: counts, every ranked table, the split report and the `verify_keys`
 /// re-evaluations (the last member of a multi-member cache key alone reproduces the shared
 /// value bit for bit). Returns our results (selector order).
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#7.3, CAP-09#7.5, CAP-09#8, CAP-12#6.3
 fn replay_nodepower(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Replay) -> Vec<SweepResult> {
     let eng = engine();
     let spec = op_spec(op);
@@ -438,7 +415,6 @@ fn replay_nodepower(tag: &str, s: &BaseSnapshot, op: &J, res: &J, out: &mut Repl
 /// Score one unallocated node set the way the Power Report does: `whatif(add_nodes)` delta for a
 /// plain selector; for the `offence/defence` pair, `CalculateCombinedOffDefStat` of the tree
 /// delta against the no-EHP base (the pair's stat plan never needs the EHP stage).
-// @spec CAP-09#7.3, CAP-09#7.4
 fn score_added_set(s: &BaseSnapshot, stat: &str, ids: &[u32]) -> f64 {
     let eng = engine();
     if stat == PAIR {
@@ -459,7 +435,6 @@ fn score_added_set(s: &BaseSnapshot, stat: &str, ids: &[u32]) -> f64 {
 /// and length but different nodes, the oracle's path is re-scored with `whatif` (must equal
 /// `pathValue`) and ours must equal its own `whatif` score bit for bit (`pathValue` and the
 /// last `path_steps` cumulative). Identical paths keep the direct `pathValue` comparison.
-// @spec CAP-09#7.4, CAP-12#6.3
 fn replay_path_power(tag: &str, s: &BaseSnapshot, op: &J, res: &[J], out: &mut Replay) {
     let eng = engine();
     let stats = op_stats(op);
@@ -526,7 +501,6 @@ fn replay_path_power(tag: &str, s: &BaseSnapshot, op: &J, res: &[J], out: &mut R
 
 /// Single-node `add_nodes` / `remove_nodes` what-if rows against Node Power with explicit ids
 /// (`whatif == nodepower`, CAP-09 §13.2): every selector's delta matches the oracle.
-// @spec CAP-09#7.3, CAP-09#13, CAP-12#6.3
 fn replay_whatif_nodes(tag: &str, s: &BaseSnapshot, rows: &[J], out: &mut Replay) {
     let single: Vec<(u32, &J)> = rows
         .iter()
@@ -559,7 +533,6 @@ fn replay_whatif_nodes(tag: &str, s: &BaseSnapshot, rows: &[J], out: &mut Replay
 /// The live invariants: the no-op overlay is exact, and for the top depth-1 AllDPS candidate
 /// `whatif(add) == nodepower` bit for bit and a real allocation (rebuilt snapshot) changes AllDPS
 /// by the same amount (`1e-6`, the oracle's `allocate_delta` at `1e-9`).
-// @spec CAP-09#13, CAP-09#7.3, CAP-12#6.3
 fn replay_invariants(tag: &str, doc: &BuildDoc, setup: &J, s: &BaseSnapshot, res: &J, out: &mut Replay) {
     let eng = engine();
     let mut bad = Vec::new();
@@ -593,7 +566,6 @@ fn replay_invariants(tag: &str, doc: &BuildDoc, setup: &J, s: &BaseSnapshot, res
 }
 
 /// Replay every sweep op of one oracle unit on its snapshot.
-// @spec CAP-09#7, CAP-09#9, CAP-09#13, CAP-12#6.3
 fn replay_unit(tag: &str, doc: &BuildDoc, unit: &J, out: &mut Replay) -> Arc<BaseSnapshot> {
     let s = snapshot_of(doc, &unit["setup"]);
     let eng = engine();
@@ -663,7 +635,6 @@ fn replay_unit(tag: &str, doc: &BuildDoc, unit: &J, out: &mut Replay) -> Arc<Bas
 
 // ---- Tests ------------------------------------------------------------------------------------
 
-// @spec CAP-09#7.1, CAP-09#7.2, CAP-09#7.3, CAP-09#7.4, CAP-09#7.5, CAP-09#8, CAP-09#9, CAP-09#5, CAP-09#13
 #[test]
 fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
     let o = moonlaif_oracle();
@@ -817,12 +788,10 @@ fn moonlaif_candidates_dedupe_and_nodepower_match_oracle() {
 }
 
 /// Rows of a sweep (heatmap input).
-// @spec CAP-09#7.5
 fn o_rows(r: &SweepResult) -> Vec<SweepRow> {
     r.rows.clone()
 }
 
-// @spec CAP-09#7.2, CAP-09#7.3, CAP-09#7.4, CAP-09#9, CAP-04#10.5, CAP-12#6.3
 #[test]
 fn adversarial_p6_sweeps_match_oracle() {
     let o = adv_oracle();
@@ -883,7 +852,6 @@ fn adversarial_p6_sweeps_match_oracle() {
 }
 
 /// Median wall time of `runs` executions of `f` (ms) and the last result.
-// @spec CAP-09#8
 fn timed<R>(runs: usize, mut f: impl FnMut() -> R) -> (f64, R) {
     let mut ms = Vec::new();
     let mut last = None;
@@ -898,7 +866,6 @@ fn timed<R>(runs: usize, mut f: impl FnMut() -> R) -> (f64, R) {
 
 /// PoB item text of a pack unique (`Rarity: UNIQUE`, name, base, header lines, variants with the
 /// newest selected, `Implicits: n`, modifier lines).
-// @spec CAP-05#10.1
 fn unique_text(p: &pob2_calc::data::Pack, u: &pob2_calc::data::model::Unique) -> String {
     let mut lines = vec!["Rarity: UNIQUE".to_string(), p.str(u.name).to_string(), p.str(u.base).to_string()];
     lines.extend(u.meta.iter().map(|(k, v)| format!("{}: {}", p.str(*k), p.str(*v))));
@@ -911,7 +878,6 @@ fn unique_text(p: &pob2_calc::data::Pack, u: &pob2_calc::data::model::Unique) ->
     lines.join("\n")
 }
 
-// @spec CAP-09#8, CAP-09#7.4, CAP-09#9, CAP-09#5
 #[test]
 fn sweep_benchmarks_and_unique_catalog_n150() {
     let eng = engine();
@@ -987,7 +953,6 @@ fn sweep_benchmarks_and_unique_catalog_n150() {
     println!("    {flagged} / {} uniques raise at least one red flag", r.rows.len());
 }
 
-// @spec CAP-09#5, CAP-09#7.3, CAP-09#7.4, CAP-09#9
 #[test]
 fn red2_b2_b3_w1_w2_sweep_regressions() {
     let eng = engine();
@@ -1051,7 +1016,6 @@ fn red2_b2_b3_w1_w2_sweep_regressions() {
 
 /// Compare two `power_report_multi` [`SweepResult`]s bit-for-bit across all rows, values, paths,
 /// and path steps (independent of thread count and wall-clock `ms`).
-// @spec CAP-09#7.4, CAP-09#8, CAP-09#6.2
 fn assert_sweep_rows_bit_exact(label: &str, a: &SweepResult, b: &SweepResult) {
     assert_eq!(a.rows.len(), b.rows.len(), "{label}: row count mismatch");
     let opt_bits = |x: Option<f64>| x.map(f64::to_bits);
@@ -1069,7 +1033,6 @@ fn assert_sweep_rows_bit_exact(label: &str, a: &SweepResult, b: &SweepResult) {
 
 /// Verify one [`SweepRow`] (`value`, `defence`, `path_value`) bit-for-bit against ground-truth
 /// [`pob2_calc::evaluate_build_phase2_edited`] with zero sweep fast paths.
-// @spec CAP-09#6.2, CAP-09#7.4
 fn assert_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, row: &SweepRow) {
     let base_eval = snap.base_eval.as_ref();
     let eval_ids = |ids: &[u32]| {
@@ -1109,7 +1072,6 @@ fn assert_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, row: &Sweep
     }
 }
 
-// @spec CAP-09#6.2, CAP-09#7.4, CAP-09#8
 #[test]
 fn factored_power_report_bit_exact_across_threads_and_ground_truth() {
     let eng = engine();
@@ -1164,7 +1126,6 @@ fn factored_power_report_bit_exact_across_threads_and_ground_truth() {
 
 /// Verify one `FullDPS` [`SweepRow`] (`value` and `path_value`) bit-for-bit against ground-truth
 /// [`evaluate_full_dps_reference`] with zero sweep fast paths.
-// @spec CAP-08#6.6, CAP-09#6.2, CAP-09#7.4
 fn assert_fulldps_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, opts: &FullDpsOptions, row: &SweepRow) {
     let base_fd = snap.fulldps.as_ref().expect("fulldps").result.full_dps;
     let eval_ids = |ids: &[u32]| {
@@ -1195,7 +1156,6 @@ fn assert_fulldps_row_matches_ground_truth(label: &str, snap: &BaseSnapshot, opt
     }
 }
 
-// @spec CAP-08#6.6, CAP-09#6.2, CAP-09#7.4, CAP-09#8
 #[test]
 fn fulldps_power_report_bit_exact_across_threads_and_ground_truth() {
     let eng = engine();

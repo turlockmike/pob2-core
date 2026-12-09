@@ -10,13 +10,11 @@ use common::*;
 use pob2_tree::{EffectiveTree, PathIndex};
 
 /// Median of nanosecond samples.
-// @spec CAP-04#10.6
 fn median(mut v: Vec<u128>) -> u128 {
     v.sort_unstable();
     v[v.len() / 2]
 }
 
-// @spec CAP-04#10.6, CAP-04#6.7
 #[test]
 fn moonlaif_full_rebuild_under_200us_and_path_to_under_10us() {
     let t = EffectiveTree::from_doc(ctx(), pack(), parser(), &doc("fixtures/moonlaif.char.json"));

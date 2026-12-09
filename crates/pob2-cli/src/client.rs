@@ -16,22 +16,18 @@ pub struct HttpResponse {
 }
 
 impl HttpResponse {
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn header(&self, name: &str) -> Option<&str> {
         let name = name.to_ascii_lowercase();
         self.headers.iter().find(|(k, _)| *k == name).map(|(_, v)| v.as_str())
     }
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn json(&self) -> io::Result<serde_json::Value> {
         serde_json::from_slice(&self.body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{e}: {}", self.text())))
     }
 }
 
-// @spec CAP-11#7.1, CAP-11#11
 fn connect(addr: SocketAddr) -> io::Result<TcpStream> {
     let s = TcpStream::connect_timeout(&addr, TIMEOUT)?;
     s.set_read_timeout(Some(TIMEOUT))?;
@@ -40,7 +36,6 @@ fn connect(addr: SocketAddr) -> io::Result<TcpStream> {
     Ok(s)
 }
 
-// @spec CAP-11#7.1, CAP-11#11
 fn head(method: &str, path: &str, addr: SocketAddr, headers: &[(&str, &str)]) -> String {
     let mut h = format!("{method} {path} HTTP/1.1\r\n");
     if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
@@ -53,7 +48,6 @@ fn head(method: &str, path: &str, addr: SocketAddr, headers: &[(&str, &str)]) ->
 }
 
 /// One request on a fresh connection (`Connection: close`). `headers` may override `Host`.
-// @spec CAP-11#7.1, CAP-11#11
 pub fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> io::Result<HttpResponse> {
     let mut s = connect(addr)?;
     let mut req = head(method, path, addr, headers);
@@ -70,7 +64,6 @@ pub fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)]
 }
 
 /// `POST /rpc` with a bearer token and a JSON body.
-// @spec CAP-11#7.1, CAP-11#11
 pub fn post_rpc(addr: SocketAddr, token: Option<&str>, body: &serde_json::Value) -> io::Result<HttpResponse> {
     let auth = token.map(|t| format!("Bearer {t}"));
     let mut h = vec![("Content-Type", "application/json")];
@@ -87,7 +80,6 @@ pub struct WsClient {
 }
 
 /// Open `GET path` as a WebSocket. `Ok(Err(status))` when the server refuses the upgrade.
-// @spec CAP-11#7.1, CAP-11#11
 pub fn ws_connect(addr: SocketAddr, path: &str, headers: &[(&str, &str)]) -> io::Result<Result<WsClient, u16>> {
     let mut s = connect(addr)?;
     let mut key_bytes = [0u8; 16];
@@ -113,19 +105,16 @@ pub fn ws_connect(addr: SocketAddr, path: &str, headers: &[(&str, &str)]) -> io:
 }
 
 impl WsClient {
-    // @spec CAP-11#7.1, CAP-11#11
     fn mask() -> [u8; 4] {
         let mut k = [0u8; 4];
         let _ = getrandom::fill(&mut k);
         k
     }
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn send_text(&mut self, text: &str) -> io::Result<()> {
         self.stream.write_all(&wire::encode_frame(wire::OP_TEXT, text.as_bytes(), Some(Self::mask())))?;
         self.stream.flush()
     }
     /// Next text message (answers pings; `UnexpectedEof` on close).
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn recv_text(&mut self) -> io::Result<String> {
         loop {
             let f = wire::read_frame(&mut self.reader, 1 << 30)
@@ -142,13 +131,11 @@ impl WsClient {
         }
     }
     /// Send a request object and parse the reply.
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn call(&mut self, req: &serde_json::Value) -> io::Result<serde_json::Value> {
         self.send_text(&req.to_string())?;
         let t = self.recv_text()?;
         serde_json::from_str(&t).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
     }
-    // @spec CAP-11#7.1, CAP-11#11
     pub fn close(mut self) -> io::Result<()> {
         self.stream.write_all(&wire::encode_frame(wire::OP_CLOSE, &1000u16.to_be_bytes(), Some(Self::mask())))?;
         self.stream.flush()

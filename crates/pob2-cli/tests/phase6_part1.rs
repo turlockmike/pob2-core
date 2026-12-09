@@ -24,23 +24,19 @@ const INT_NODE: u32 = 1433;
 /// An allocated leaf (no orphans).
 const LEAF: u32 = 17229;
 
-// @spec CAP-12#6.4
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#6.4
 fn pack_path() -> String {
     repo().join("packs/poe2-0_5.pack").display().to_string()
 }
 
-// @spec CAP-12#6.4
 fn moonlaif() -> String {
     std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap()
 }
 
 /// An in-process engine with the repo pack and rule files, moonlaif loaded as `b1`.
-// @spec CAP-11#4, CAP-12#6.4
 fn engine() -> Engine {
     let p = repo().join("packs/poe2-0_5.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
@@ -51,7 +47,6 @@ fn engine() -> Engine {
 }
 
 /// Run the `pob2` binary with the repo pack: `(exit code, stdout JSON)`.
-// @spec CAP-11#6.2, CAP-11#6.3
 fn pob2(args: &[&str]) -> (i32, Value) {
     let pp = pack_path();
     let out = Command::new(env!("CARGO_BIN_EXE_pob2")).current_dir(repo()).args(args).args(["--pack", pp.as_str()]).env_remove("POB2_PACK").output().unwrap();
@@ -60,12 +55,10 @@ fn pob2(args: &[&str]) -> (i32, Value) {
     (out.status.code().unwrap_or(-1), v)
 }
 
-// @spec CAP-11#9
 fn code(r: &Result<Value, pob2_sdk::ErrorObject>) -> String {
     serde_json::to_value(r.as_ref().unwrap_err().code).unwrap().as_str().unwrap().to_owned()
 }
 
-// @spec CAP-11#7.1
 fn result(r: &Value) -> &Value {
     assert!(r.get("error").is_none(), "unexpected error: {r}");
     &r["result"]
@@ -75,7 +68,6 @@ fn result(r: &Value) -> &Value {
 // whatif
 // ---------------------------------------------------------------------------
 
-// @spec CAP-11#7.2, CAP-09#4, CAP-09#5, CAP-09#6.2, CAP-11#7.3
 #[test]
 fn whatif_rpc_scorecard_red_flags_and_snapshot_reuse() {
     let e = engine();
@@ -151,7 +143,6 @@ fn whatif_rpc_scorecard_red_flags_and_snapshot_reuse() {
     assert_eq!(code(&e.call("whatif", json!({ "remove": [ALLOC], "revision": 1 }))), "bad_args");
 }
 
-// @spec CAP-11#7.2, CAP-11#9, CAP-11#12
 #[test]
 fn whatif_and_cancel_honour_tokens() {
     let e = engine();
@@ -181,7 +172,6 @@ fn whatif_and_cancel_honour_tokens() {
     assert_eq!(e.call("cancel", json!({ "id": 42 })).unwrap()["ok"], false);
 }
 
-// @spec CAP-11#6.2, CAP-11#6.3, CAP-09#5
 #[test]
 fn whatif_cli_one_shot() {
     let (c, v) = pob2(&["whatif", "fixtures/moonlaif.char.json", "--remove", &INT_NODE.to_string(), "--stat", "Life,Mana", "--no-fulldps", "--scorecard"]);
@@ -208,7 +198,6 @@ fn whatif_cli_one_shot() {
 // hover_delta
 // ---------------------------------------------------------------------------
 
-// @spec CAP-11#5.3, CAP-09#5, CAP-04#5, CAP-09#6.2
 #[test]
 fn hover_delta_path_orphans_and_swap() {
     let e = engine();
@@ -239,7 +228,6 @@ fn hover_delta_path_orphans_and_swap() {
     assert_eq!(code(&e.call("hover_delta", json!({ "edits": [] }))), "bad_args");
 }
 
-// @spec CAP-11#5.3, CAP-11#7.2, CAP-11#12
 #[test]
 fn hover_delta_latest_wins_coalescing() {
     let e = engine();
@@ -271,7 +259,6 @@ fn hover_delta_latest_wins_coalescing() {
 // search
 // ---------------------------------------------------------------------------
 
-// @spec CAP-11#8, CAP-11#7.2
 #[test]
 fn search_rpc_domains_and_spans() {
     let e = engine();
@@ -302,7 +289,6 @@ fn search_rpc_domains_and_spans() {
     assert_eq!(code(&e.call("search", json!({ "query": "x", "in": "mods" }))), "bad_args");
 }
 
-// @spec CAP-11#6.2, CAP-11#8
 #[test]
 fn search_cli_one_shot() {
     let (c, v) = pob2(&["search", "fire", "--in", "gems", "--limit", "1"]);
@@ -321,7 +307,6 @@ fn search_cli_one_shot() {
 // ---------------------------------------------------------------------------
 
 /// A `pob2 serve --http 127.0.0.1:0` child: `(child, addr, token)`.
-// @spec CAP-11#7.1
 fn http_server() -> (Child, SocketAddr, String) {
     let pp = pack_path();
     let mut child = Command::new(env!("CARGO_BIN_EXE_pob2"))
@@ -340,17 +325,14 @@ fn http_server() -> (Child, SocketAddr, String) {
     (child, r["endpoint"].as_str().unwrap().parse().unwrap(), r["token"].as_str().unwrap().to_owned())
 }
 
-// @spec CAP-11#7.1
 fn ws(addr: SocketAddr, token: &str) -> client::WsClient {
     client::ws_connect(addr, &format!("/ws?token={token}"), &[]).unwrap().unwrap()
 }
 
-// @spec CAP-11#7.1
 fn recv(w: &mut client::WsClient) -> Value {
     serde_json::from_str(&w.recv_text().unwrap()).unwrap()
 }
 
-// @spec CAP-11#5.3, CAP-11#7.1, CAP-11#7.2, CAP-11#7.3, CAP-11#9, CAP-11#12, CAP-13#6.4
 #[test]
 fn subscribe_snapshot_changed_and_cancel_over_websocket() {
     let (mut child, addr, token) = http_server();
@@ -424,7 +406,6 @@ fn subscribe_snapshot_changed_and_cancel_over_websocket() {
     }
 }
 
-// @spec CAP-09#3, CAP-09#5, CAP-11#5.3, CAP-11#9
 #[test]
 fn red2_b1_b3_w6_session_and_whatif_regressions() {
     let e = engine();

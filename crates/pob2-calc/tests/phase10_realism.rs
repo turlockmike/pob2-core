@@ -14,12 +14,10 @@ use pob2_calc::{
 use pob2_data::{Pack, Severity};
 use pob2_mods::ModParser;
 
-// @spec CAP-08#6.11
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-// @spec CAP-08#6.11
 fn load_engine_assets() -> (Pack, GameData, ModParser, TreeData, SkillCatalog) {
     let root = repo_root();
     let pack = Pack::open(root.join("packs/poe2-0_5.pack")).expect("open poe2-0_5.pack");
@@ -46,7 +44,6 @@ fn load_engine_assets() -> (Pack, GameData, ModParser, TreeData, SkillCatalog) {
     (pack, game, parser, tree, catalog)
 }
 
-// @spec CAP-08#6.11
 fn load_doc(pack: &Pack, rel: &str) -> pob2_model::BuildDoc {
     let path = repo_root().join(rel);
     let txt = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
@@ -54,7 +51,6 @@ fn load_doc(pack: &Pack, rel: &str) -> pob2_model::BuildDoc {
         .unwrap_or_else(|e| panic!("import {rel}: {e}"))
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn moonlaif_and_all_8_archetypes_evaluate_4_profile_survival_deterministically() {
     let (pack, game, parser, tree, catalog) = load_engine_assets();
@@ -136,7 +132,6 @@ fn moonlaif_and_all_8_archetypes_evaluate_4_profile_survival_deterministically()
     assert!(runic_ward_persisted_seen);
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn red_flash_slam_ignores_evasion_and_block_on_tri_defence_titan_and_deadeye() {
     let (pack, game, parser, tree, catalog) = load_engine_assets();
@@ -165,7 +160,6 @@ fn red_flash_slam_ignores_evasion_and_block_on_tri_defence_titan_and_deadeye() {
     );
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes() {
     let (pack, game, parser, tree, catalog) = load_engine_assets();
@@ -283,7 +277,6 @@ fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes(
     assert!(pf_rep.geometry.flammability.fight_window_ignite_uptime > 0.0);
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn chaos_inoculation_survival_matrix_and_realism_report_serde_roundtrip() {
     let (pack, game, parser, tree, catalog) = load_engine_assets();

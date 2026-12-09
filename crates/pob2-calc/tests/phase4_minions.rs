@@ -39,40 +39,34 @@ const EXACT_KEYS: [&str; 11] = ["Life", "EnergyShield", "Armour", "Evasion", "Fi
 /// Baseline keys compared at rel 1e-9 (Life MORE product and the net scaling).
 const FLOAT_KEYS: [&str; 2] = ["LifeMore", "LifeNetScaling"];
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// The moonlaif Phase 1 case (BuildDoc, oracle tree, config) built once.
-// @spec CAP-12#4
 fn case() -> &'static Case {
     static C: OnceLock<Case> = OnceLock::new();
     C.get_or_init(moonlaif)
 }
 
 /// `fixtures/moonlaif.baseline.json` (`minions.<type>.<key>`).
-// @spec CAP-07#10.1, CAP-12#4
 fn baseline() -> &'static J {
     static B: OnceLock<J> = OnceLock::new();
     B.get_or_init(|| json("fixtures/moonlaif.baseline.json"))
 }
 
 /// End-to-end evaluation with `group` as the main socket group.
-// @spec CAP-08#5, CAP-07#6.7
 fn eval(group: u32) -> Phase2Evaluation {
     evaluate_build_phase2(pack(), game(), parser(), tree_data(), catalog(), &case().doc, &Phase2Options { main_socket_group: Some(group), ..Default::default() })
 }
 
 /// rel 1e-9 (abs 1e-9 near zero).
-// @spec CAP-07#10.2, README#5.5
 fn close(got: f64, want: f64) -> bool {
     (got - want).abs() <= 1e-9 * f64::max(1.0, want.abs())
 }
 
 /// Run `f` over the pass-1 env and skill set of moonlaif (the inputs [`minion_setups`] reads).
-// @spec CAP-07#5, CAP-06#4.3
 fn with_pass1<R>(eq: &EquipmentState, f: impl FnOnce(&Env<'_>, &mut SkillSet<'_>) -> R) -> R {
     let c = case();
     let env = evaluate_env(game(), &c.doc, &c.tree, &c.config, eq, &PerformOptions::default());
@@ -81,26 +75,22 @@ fn with_pass1<R>(eq: &EquipmentState, f: impl FnOnce(&Env<'_>, &mut SkillSet<'_>
 }
 
 /// Index of the summoning skill of `group` in a skill set.
-// @spec CAP-07#5
 fn summoner(set: &SkillSet<'_>, group: u32) -> usize {
     set.skills.iter().position(|s| s.group == group as usize && s.minion.is_some()).unwrap_or_else(|| panic!("group {group} summons a minion"))
 }
 
 /// The minion setup of `group` from the pass-1 skill set.
-// @spec CAP-07#5
 fn setup_of(env: &Env<'_>, set: &SkillSet<'_>, group: u32) -> MinionSetup {
     let s = &set.skills[summoner(set, group)];
     build_minion_setup(pack(), game(), catalog(), env, s).expect("a summoning skill").expect("a known template")
 }
 
 /// `Sum(kind, stat)` over the BASE / INC rows of a minion ModDB whose source is `label`.
-// @spec CAP-07#6.3
 fn sourced_sum(db: &ModDB<'_>, kind: ModKind, stat: &str, label: &str) -> f64 {
     db.tabulate(Some(kind), &QueryConfig::new(), &[stat]).iter().filter(|r| r.modifier.source_label.as_deref() == Some(label)).filter_map(|r| r.value.as_f64()).sum()
 }
 
 /// A `MinionModifier` LIST mod wrapping `inner`, with an optional minion `type`.
-// @spec CAP-07#6.3, CAP-03#5
 fn minion_modifier(inner: Mod, ty: Option<&str>) -> Mod {
     let mut fields = BTreeMap::new();
     if let Some(t) = ty {
@@ -112,7 +102,6 @@ fn minion_modifier(inner: Mod, ty: Option<&str>) -> Mod {
     m
 }
 
-// @spec CAP-07#10.1, CAP-07#10.2, CAP-07#2, CAP-07#5, CAP-07#6.1, CAP-07#6.2, CAP-07#6.3, CAP-07#6.4, CAP-07#6.7, CAP-07#7, CAP-08#6.5, CAP-06#6.2
 #[test]
 fn moonlaif_minions_match_the_baseline_exactly() {
     let snap = json("fixtures/snapshots/moonlaif.phase2.oracle.json");
@@ -154,7 +143,6 @@ fn moonlaif_minions_match_the_baseline_exactly() {
     assert!(mismatches.is_empty(), "{} mismatches:\n{}", mismatches.len(), mismatches.join("\n"));
 }
 
-// @spec CAP-07#4.1, CAP-07#4.2, CAP-07#4.3, CAP-07#4.4, CAP-07#6.2, CAP-07#6.4, CAP-07#6.5, CAP-07#7
 #[test]
 fn moonlaif_actors_templates_weapons_and_derived_actors() {
     let eq = case().equipment();
@@ -199,7 +187,6 @@ fn moonlaif_actors_templates_weapons_and_derived_actors() {
     });
 }
 
-// @spec CAP-07#6.1, CAP-07#7, CAP-07#8, CAP-07#4.1
 #[test]
 fn level_rule_clamps_and_reports_an_exhausted_table() {
     let t = &game().minion;
@@ -246,7 +233,6 @@ fn level_rule_clamps_and_reports_an_exhausted_table() {
     });
 }
 
-// @spec CAP-07#6.2, CAP-07#10.4
 #[test]
 fn hidden_damage_fixup_follows_the_table_formula() {
     let t = &game().minion;
@@ -272,7 +258,6 @@ fn hidden_damage_fixup_follows_the_table_formula() {
     assert_eq!(w.base_damage, libm::floor(t.ally_damage[63]) * warriors.damage * speed);
 }
 
-// @spec CAP-07#6.4, CAP-07#8, CAP-07#5
 #[test]
 fn unknown_templates_yield_errors_and_no_actor() {
     let eq = case().equipment();
@@ -295,7 +280,6 @@ fn unknown_templates_yield_errors_and_no_actor() {
     });
 }
 
-// @spec CAP-07#6.3, CAP-07#10.5, CAP-05#6.6
 #[test]
 fn talisman_iron_mass_and_minion_modifier_type_filter() {
     let eq = case().equipment();
@@ -344,7 +328,6 @@ fn talisman_iron_mass_and_minion_modifier_type_filter() {
     assert_eq!(minion_modifier_payloads(vec![wrap(None), wrap(Some("A")), wrap(Some("B"))], "A").len(), 2);
 }
 
-// @spec CAP-07#6.2, CAP-07#6.4, CAP-07#4.2
 #[test]
 fn companions_use_the_companion_resist_columns() {
     // Data/Spectres.lua: fireResist 75, companionFireResist 50.
@@ -365,7 +348,6 @@ fn companions_use_the_companion_resist_columns() {
     });
 }
 
-// @spec CAP-07#10.6, CAP-08#10.8
 #[test]
 fn building_all_moonlaif_minion_actors_is_fast() {
     let slack = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
@@ -392,7 +374,6 @@ fn building_all_moonlaif_minion_actors_is_fast() {
 /// Minion offence keys compared against `minion.output` of the Phase 4 oracle (rel 1e-9).
 const OFFENCE_KEYS: [&str; 9] = ["CombinedDPS", "TotalDPS", "TotalDotDPS", "Speed", "AverageHit", "CritChance", "CritMultiplier", "HitChance", "IgniteDPS"];
 
-// @spec CAP-07#4.4, CAP-07#6.5, CAP-07#6.7, CAP-07#10.1, CAP-07#10.2
 #[test]
 fn moonlaif_minion_offence_and_infernal_legion_match_the_oracle() {
     let snap = json("fixtures/snapshots/moonlaif.phase4.oracle.json");
@@ -438,7 +419,6 @@ fn moonlaif_minion_offence_and_infernal_legion_match_the_oracle() {
 /// them and the ignite.
 const IL_REUSE_KEYS: [&str; 6] = ["CritChance", "CritMultiplier", "CritEffect", "FireCritAverage", "IgniteDPS", "TotalDPS"];
 
-// @spec CAP-07#4.4, CAP-08#6.3, CAP-07#10.1, CAP-07#10.2
 #[test]
 fn infernal_legion_on_spell_minions_reuses_the_minion_crit_output() {
     // P4-Red-2 unseen build u4_il_edge_cases: `calcFullDPS` runs the IL offence on the minion's

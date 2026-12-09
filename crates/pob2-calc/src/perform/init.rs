@@ -20,7 +20,6 @@ const ARITHMETIC_TAG_PARAMS: [&str; 6] = ["percent", "div", "limit", "base", "th
 /// (`value = "100"`), which `ModStore:Sum` / `More` add as numbers. Numeric (non-FLAG,
 /// non-LIST) mods whose string parses as a number carry that number; likewise numeric-string
 /// arithmetic tag parameters (`{ type = "PercentStat", percent = "6" }` from a parser capture).
-// @spec CAP-03#5, CAP-08#6.5
 pub(crate) fn lua_coerce(mut m: Mod) -> Mod {
     if !matches!(m.kind, ModKind::Flag | ModKind::List) {
         if let ModValue::Str(v) = &m.value {
@@ -42,14 +41,12 @@ pub(crate) fn lua_coerce(mut m: Mod) -> Mod {
 }
 
 /// Mod with a text source (`modLib.createMod(…, source)`).
-// @spec CAP-08#4
 pub(crate) fn sourced(mut m: Mod, source: &str) -> Mod {
     m.source_label = Some(source.to_string());
     m
 }
 
 /// `{ type = "Condition", var = v [, neg = true] }`.
-// @spec CAP-08#4
 pub(super) fn cond(var: &str, neg: bool) -> Tag {
     let t = Tag::condition(var);
     if neg {
@@ -60,7 +57,6 @@ pub(super) fn cond(var: &str, neg: bool) -> Tag {
 }
 
 /// `{ type = "Multiplier", var = v, … }` with extra numeric / string fields.
-// @spec CAP-08#4
 pub(super) fn mult(var: &str, extra: &[(&str, Lit)]) -> Tag {
     let mut t = Tag::new(TagKind::Multiplier).with("var", var);
     for (k, v) in extra {
@@ -70,7 +66,6 @@ pub(super) fn mult(var: &str, extra: &[(&str, Lit)]) -> Tag {
 }
 
 /// `calcs.initModDB(env, modDB)`: stats and conditions common to the player and the enemy.
-// @spec CAP-08#6.1, CAP-08#6.5
 pub fn init_mod_db(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, bool)) {
     let c = |k: &str| game.char_const(k);
     let base = |name: &str, v: f64| sourced(Mod::num(name, ModKind::Base, v), "Base");
@@ -181,7 +176,6 @@ pub fn init_mod_db(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, bool
 }
 
 /// The player-only base mods of `calcs.initEnv` (after `initModDB`).
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-08#6.5
 fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext) {
     let c = |k: &str| game.char_const(k);
     let base = |name: &str, v: f64| sourced(Mod::num(name, ModKind::Base, v), "Base");
@@ -309,7 +303,6 @@ pub(crate) struct PlainJewelInitCache {
 impl InitEnvCache {
     /// `true` when [`init_env_cached`] can apply `patch` via its O(touched-stats) bucket-diff
     /// fast path without touching `tree.nodes` (so callers can skip `NodePatch::apply`).
-    // @spec CAP-08#4, CAP-09#6.2
     pub(crate) fn can_bucket_diff_patch(
         &self,
         patch: &crate::snapshot::NodePatch,
@@ -347,7 +340,6 @@ impl InitEnvCache {
 }
 
 /// Build an [`InitEnvCache`] once per weapon set in [`crate::snapshot::BaseSnapshot::build`].
-// @spec CAP-08#4, CAP-08#6.1, CAP-09#6.2
 pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeInput, config: &ConfigContext, equipment: &EquipmentState, buff_mode: super::BuffMode) -> InitEnvCache {
     let modes = buff_mode.flags();
     let weapon_set = equipment.weapon_set.max(1);
@@ -487,7 +479,6 @@ pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeI
 }
 
 /// Compute the Quiver / Amulet bonus-effect scaled tail mods grouped by stat name.
-// @spec CAP-08#4, CAP-08#6.1, CAP-09#6.2
 fn compute_qa_by_stat(player: &ModDB<'static>, equipment: &EquipmentState) -> pob2_mods::db::FxHashMap<String, Vec<Mod>> {
     let mut out: pob2_mods::db::FxHashMap<String, Vec<Mod>> = Default::default();
     let q0 = pob2_mods::QueryConfig::new();
@@ -512,7 +503,6 @@ fn compute_qa_by_stat(player: &ModDB<'static>, equipment: &EquipmentState) -> po
 
 /// Build a [`PlainJewelInitCache`] for a plain-jewel-stripped `equipment` once per distinct
 /// removed jewel subset, using COW-cloning from `cache.pre_jewels_player`.
-// @spec CAP-08#4, CAP-09#6.2
 pub(crate) fn build_plain_jewel_init_cache(
     cache: &InitEnvCache,
     base_tree: &TreeInput,
@@ -571,7 +561,6 @@ pub(crate) fn build_plain_jewel_init_cache(
 
 /// Build a `pre_tree_player` `ModDB` for a plain-jewel-stripped `equipment` by COW-cloning
 /// `cache.pre_jewels_player` and inserting only the remaining jewels' mods/multipliers.
-// @spec CAP-08#4, CAP-09#6.2
 pub(crate) fn build_pre_tree_for_plain_jewels(cache: &InitEnvCache, equipment: &EquipmentState) -> ModDB<'static> {
     if let Some((pre_jewels, non_jewel_len)) = &cache.pre_jewels_player {
         if equipment.item_mods.len() >= *non_jewel_len {
@@ -602,7 +591,6 @@ pub(crate) fn build_pre_tree_for_plain_jewels(cache: &InitEnvCache, equipment: &
 /// - `pure_add_nodes`: appends order-invariant added mods directly onto `cache.post_init_player`.
 /// - `node_patch` (on either `equip_reused` or a `PlainJewelInitCache`): COW-clones `post_init`
 ///   and rebuilds ONLY the ~5–15 distinct buckets touched by the patch in exact PoB2 insertion order.
-// @spec CAP-08#4, CAP-08#6.1, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn init_env_cached<'a>(
     cache: &InitEnvCache,
@@ -623,7 +611,6 @@ pub(crate) fn init_env_cached<'a>(
 /// [`init_env_cached`] with optional `skip_pre_def_vecs` (omitting `flasks`/`charms`/`granted`
 /// clones when pre-defence is replayed from cache) and `skip_enemy_clone` (leaving `env.enemy`
 /// empty when the caller replaces it from `post_perform_enemy` / `pre_wither_exp_enemy`).
-// @spec CAP-08#4, CAP-08#6.1, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn init_env_cached_ex<'a>(
     cache: &InitEnvCache,
@@ -948,7 +935,6 @@ pub(crate) fn init_env_cached_ex<'a>(
 }
 
 /// Port of the player / enemy part of `calcs.initEnv` on top of a CAP-05 equipment state.
-// @spec CAP-08#4, CAP-08#6.1, CAP-08#6.2, CAP-05#6.1.6, CAP-05#6.4
 pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, config: &ConfigContext, equipment: &'a EquipmentState, opts: &PerformOptions) -> Env<'a> {
     let modes = opts.buff_mode.flags();
     let mut env = Env {
@@ -1075,7 +1061,6 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
 }
 
 /// Lua `tostring(number)` for integral and simple decimal values (source labels only).
-// @spec CAP-08#6.7
 pub(crate) fn lua_num(v: f64) -> String {
     if v == libm::trunc(v) && v.abs() < 1e15 {
         format!("{}", v as i64)

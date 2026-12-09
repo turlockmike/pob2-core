@@ -95,7 +95,6 @@ struct ExtendedReport {
     csd_passive_parity: CsdPassiveParityReport,
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> {
     let mut a = CliArgs {
         poe2_path: PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2"),
@@ -166,7 +165,6 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
 }
 
 /// Resolve `--poe2` if given, else auto-detect via `POE2_GAME_DIR` / Steam `libraryfolders.vdf` / standard paths.
-// @spec CAP-01#4, CAP-01#5
 fn resolve_poe2_path(args: &CliArgs) -> Result<PathBuf, String> {
     if args.poe2_explicit {
         return Ok(args.poe2_path.clone());
@@ -175,7 +173,6 @@ fn resolve_poe2_path(args: &CliArgs) -> Result<PathBuf, String> {
 }
 
 /// Resolve schema file (explicit `--schema` or default `crates/pob2-ggpk/schemas/poe2-0.5.5h.schema.json`).
-// @spec CAP-01#4, CAP-01#6
 fn resolve_schema_path(args: &CliArgs) -> Result<PathBuf, String> {
     if args.schema_explicit {
         return Ok(args.schema_path.clone());
@@ -185,7 +182,6 @@ fn resolve_schema_path(args: &CliArgs) -> Result<PathBuf, String> {
 }
 
 /// Load parser or config rule bytes (raw JSON, raw postcard, or `.deflate` compressed stream).
-// @spec CAP-01#6
 fn load_rule_payload(path: &Path, section: &str) -> Result<Vec<u8>, String> {
     let raw = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let is_deflate = path.extension().is_some_and(|ext| ext == "deflate")
@@ -200,7 +196,6 @@ fn load_rule_payload(path: &Path, section: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Fold parser & config rules into raw pack bytes and verify the resulting schema-2 pack.
-// @spec CAP-01#6
 fn embed_rules_into_pack(
     pack_bytes: &[u8],
     parser_path: &Path,
@@ -224,7 +219,6 @@ fn embed_rules_into_pack(
     Ok(packed)
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#6
 fn run_csd_passive_parity(
     csd: &CsdDatabase,
     passive_rows: &[PassiveSkillRow],
@@ -323,7 +317,6 @@ fn run_csd_passive_parity(
     })
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10, CAP-01#12.1, CAP-01#12.2
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
     if args.help {
@@ -926,7 +919,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn parses_cli_flags() {
         let a = parse_cli(
@@ -1026,7 +1018,6 @@ mod tests {
         assert!(parse_cli(["--help".to_string()]).expect("parse --help").help);
     }
 
-    // @spec CAP-01#6
     #[test]
     fn loads_and_embeds_minimal_deflated_rules() {
         let dir = std::env::temp_dir().join(format!("pob2-ggpk-rules-{}", std::process::id()));

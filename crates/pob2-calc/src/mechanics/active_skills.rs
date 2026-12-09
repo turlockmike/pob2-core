@@ -52,7 +52,6 @@ pub const ARCTIC_HOWL_ALLY_BUFF: &str = "Arctic Howl Ally Buff";
 /// Skill data key for Blood Hunt's explosion.
 pub const BLOOD_HUNT_KEY: &str = "bloodHuntLifeLossPctOfBloodLoss";
 
-// @spec CAP-06#6.5
 fn multiplier(var: &str, limit: f64) -> Tag {
     Tag::new(TagKind::Multiplier).with("var", var).with("limit", limit)
 }
@@ -60,7 +59,6 @@ fn multiplier(var: &str, limit: f64) -> Tag {
 /// Arctic Howl's ally buff: added Cold damage to Attacks per 5 of the player's (`parent`)
 /// Warcry Power up to the cap, while the enemy is Frozen, granted to Allies (minions) only:
 /// `applyNotPlayer` keeps it off the player, `applyMinions` sends it to the minions.
-// @spec CAP-06#6.5
 fn arctic_howl(name: &str, v: f64) -> Vec<Mod> {
     vec![Mod::num(name, ModKind::Base, v)
         .with_keywords(KeywordFlags::ATTACK)
@@ -86,7 +84,6 @@ pub const SKILL_TYPE_ATTACK: f64 = 1.0;
 /// PoB2 `SkillType.SkillGrantedBySupport` (Data/Global.lua; pinned by a phase11 test).
 pub const SKILL_TYPE_GRANTED_BY_SUPPORT: f64 = 115.0;
 
-// @spec CAP-06#6.5
 /// `SkillType` tag matching any of `types` (keeps a stat off minion skills that share it).
 fn player_skill_types(types: &[f64]) -> Tag {
     let mut list = pob2_mods::LitTable::new();
@@ -180,7 +177,6 @@ pub const STATS: &[NativeStat] = &[
 ];
 
 /// Config-derived conditions and multipliers.
-// @spec CAP-06#6.5
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     let mut out = Vec::new();
     for (var, cond) in [(CFG_HEAT, "ConsumedCrossbowHeat"), (CFG_EMPOWERED, "SkillEmpowered")] {
@@ -203,7 +199,6 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 /// Pre-damage: `PiercedCount` actor stat (PoB2 `output.PiercedCount`) from the "# of times Skill
 /// has Pierced" config, and `Chain` (PoB2 `output.Chain`) for `PerStat` tags; Blood Hunt output.
 /// Only set when non-zero / present, so other builds are unchanged.
-// @spec CAP-06#6.5
 pub fn pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
     // PoB2 CalcOffence: `PiercedCount = min(PierceCount, Sum PiercedCount)`, 0 if CannotPierce.
     let pierce_count = if off.flag_q(scfg, &["CannotPierce"]) {
@@ -231,7 +226,6 @@ pub fn pre_damage(off: &mut Off<'_, '_>, scfg: &OCfg) {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn state_dependent_skill_stats_are_off_by_default() {
         assert!(config_mods(&ConfigContext::default()).is_empty());

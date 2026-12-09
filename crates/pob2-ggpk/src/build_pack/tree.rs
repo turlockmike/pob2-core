@@ -16,7 +16,6 @@ use std::f64::consts::PI;
 pub(super) const ORBIT_RADII: [f64; 10] = [0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0];
 pub(super) const SKILLS_PER_ORBIT: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 40, 72, 144];
 
-// @spec CAP-01#5.3
 pub(super) fn calc_orbit_angles(n: u32) -> Vec<f64> {
     let degs: Vec<f64> = match n {
         16 => vec![
@@ -35,7 +34,6 @@ pub(super) fn calc_orbit_angles(n: u32) -> Vec<f64> {
     degs.into_iter().map(|d| d * PI / 180.0).collect()
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_trees_section(
     tables: &HashMap<String, Dat64Table>,

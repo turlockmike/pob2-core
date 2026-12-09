@@ -10,7 +10,6 @@ use crate::model::{Mod, ModKind, Tag, TagKind};
 
 /// Try to parse a PoE2 0.5.5 modifier line that PoB2's base rule tables left unparsed or partial.
 /// Returns `Some(mods)` only on an exact full-line match; never emits partial remainders.
-// @spec CAP-03#6.2, CAP-03#7
 pub fn try_parse(line: &str) -> Option<Vec<Mod>> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -32,7 +31,6 @@ pub fn try_parse(line: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- parsing primitives
 
 /// Parse a leading number (`+15`, `-20`, `3.5`, `50`) and return `(value, remainder)`.
-// @spec CAP-03#6.2
 pub(crate) fn take_num(s: &str) -> Option<(f64, &str)> {
     let b = s.as_bytes();
     if b.is_empty() {
@@ -60,7 +58,6 @@ pub(crate) fn take_num(s: &str) -> Option<(f64, &str)> {
 }
 
 /// Parse a leading percentage (`15%`, `+20%`, `3.5%`) and return `(value, remainder)`.
-// @spec CAP-03#6.2
 pub(crate) fn take_pct(s: &str) -> Option<(f64, &str)> {
     let (n, rest) = take_num(s)?;
     let rest = rest.strip_prefix('%')?;
@@ -69,7 +66,6 @@ pub(crate) fn take_pct(s: &str) -> Option<(f64, &str)> {
 
 /// Parse a leading polarity word (`increased` / `reduced` or `more` / `less` or `faster` / `slower`),
 /// returning `(sign, remainder)`.
-// @spec CAP-03#6.2
 pub(crate) fn take_inc_red(s: &str) -> Option<(f64, &str)> {
     if let Some(r) = s.strip_prefix("increased") {
         Some((1.0, r))
@@ -81,7 +77,6 @@ pub(crate) fn take_inc_red(s: &str) -> Option<(f64, &str)> {
 }
 
 /// Parse leading `more` (`+1.0`) or `less` (`-1.0`).
-// @spec CAP-03#6.2
 pub(crate) fn take_more_less(s: &str) -> Option<(f64, &str)> {
     if let Some(r) = s.strip_prefix("more") {
         Some((1.0, r))
@@ -94,7 +89,6 @@ pub(crate) fn take_more_less(s: &str) -> Option<(f64, &str)> {
 
 /// Canonical resource pool name (`life` -> `Life`, `mana` -> `Mana`, `energy shield` -> `EnergyShield`,
 /// `runic ward` / `ward` -> `Ward`).
-// @spec CAP-03#6.2
 pub(crate) fn take_pool(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [
         ("energy shield", "EnergyShield"),
@@ -113,7 +107,6 @@ pub(crate) fn take_pool(s: &str) -> Option<(&'static str, &str)> {
 }
 
 /// Canonical charge name (`endurance` / `frenzy` / `power`).
-// @spec CAP-03#6.2
 pub(crate) fn take_charge(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [("endurance", "Endurance"), ("frenzy", "Frenzy"), ("power", "Power")] {
         if let Some(rest) = s.strip_prefix(pat) {
@@ -126,7 +119,6 @@ pub(crate) fn take_charge(s: &str) -> Option<(&'static str, &str)> {
 }
 
 /// Canonical damage type name (`physical` / `fire` / `cold` / `lightning` / `chaos`).
-// @spec CAP-03#6.2
 pub(crate) fn take_dmg_type(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [
         ("physical", "Physical"),
@@ -145,7 +137,6 @@ pub(crate) fn take_dmg_type(s: &str) -> Option<(&'static str, &str)> {
 }
 
 /// Keyword flag corresponding to a canonical damage type.
-// @spec CAP-03#6.2
 pub(crate) fn dmg_keyword(ty: &str) -> KeywordFlags {
     match ty {
         "Physical" => KeywordFlags::PHYSICAL,
@@ -158,7 +149,6 @@ pub(crate) fn dmg_keyword(ty: &str) -> KeywordFlags {
 }
 
 /// Strip `"second"` or `"seconds"`.
-// @spec CAP-03#6.2
 pub(crate) fn strip_seconds(s: &str) -> Option<&str> {
     s.strip_prefix("seconds").or_else(|| s.strip_prefix("second"))
 }
@@ -167,7 +157,6 @@ pub(crate) fn strip_seconds(s: &str) -> Option<&str> {
 
 /// Overflow modifier lines (needed by Mana Remnants, Life Remnants, Remnants of Kalguur,
 /// Meditate, unique flasks, armours, and belts).
-// @spec CAP-03#6.2, CAP-03#7
 fn parse_overflow(s: &str) -> Option<Vec<Mod>> {
     // "Can Overflow maximum <Pool> up to <N>%"
     if let Some(r) = s.strip_prefix("can overflow ") {
@@ -234,7 +223,6 @@ fn parse_overflow(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 2. Slow & Debuff
 
 /// Slowing potency, enemy slow magnitude, and self curse duration lines.
-// @spec CAP-03#6.2
 fn parse_slow_and_debuff(s: &str) -> Option<Vec<Mod>> {
     // "<N>% reduced/increased Slowing Potency of Debuffs on You"
     if let Some((n, r)) = take_pct(s) {
@@ -264,7 +252,6 @@ fn parse_slow_and_debuff(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 3. Meta, Remnants, Glory, Banners, Seals, Invocations
 
 /// Meta Energy, Remnants pickup/effect, Glory generation, Banners, Seals, and Invocations.
-// @spec CAP-03#6.2
 fn parse_meta_remnant_glory_banner(s: &str) -> Option<Vec<Mod>> {
     // "Meta Skills gain <N>% increased/reduced Energy"
     if let Some(r) = s.strip_prefix("meta skills gain ") {
@@ -373,7 +360,6 @@ fn parse_meta_remnant_glory_banner(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 4. Archon & Infusions
 
 /// Archon Buff modifiers and Elemental Infusion modifiers.
-// @spec CAP-03#6.2
 fn parse_archon_and_infusion(s: &str) -> Option<Vec<Mod>> {
     // "Skills have <N>% chance to not remove Elemental Infusions but still count as consuming them"
     if let Some(r) = s.strip_prefix("skills have ") {
@@ -451,7 +437,6 @@ fn parse_archon_and_infusion(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 5. Charges, Combo, Volatility, Parry, Offerings, Recoup
 
 /// Charges, Combo, Volatility, Parry, Offerings, Armour Break Duration, and Recoup Speed lines.
-// @spec CAP-03#6.2
 fn parse_charges_combo_parry_recoup(s: &str) -> Option<Vec<Mod>> {
     if let Some((n, r)) = take_pct(s) {
         // "<N>% increased/reduced ..."
@@ -598,7 +583,6 @@ fn parse_charges_combo_parry_recoup(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 6. Unique & Rune Combat Lines
 
 /// High-frequency unique item and rune/soul core/idol combat lines.
-// @spec CAP-03#6.2, CAP-03#7
 fn parse_unique_and_rune_combat(s: &str) -> Option<Vec<Mod>> {
     // "Take <N>% less/more Damage from Hits"
     if let Some(r) = s.strip_prefix("take ") {
@@ -827,7 +811,6 @@ fn parse_unique_and_rune_combat(s: &str) -> Option<Vec<Mod>> {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn overflow_rules_cover_all_poe2_pools_and_sources() {
         let m = try_parse("Can Overflow maximum Mana up to 200%").expect("mana overflow cap");
@@ -867,7 +850,6 @@ mod tests {
         assert!(try_parse("Life Recovery from Flasks can Overflow maximum Mana").is_none());
     }
 
-    // @spec CAP-03#6.2
     #[test]
     fn passive_and_unique_top_combat_lines_parse_deterministically() {
         let m = try_parse("5% reduced Slowing Potency of Debuffs on You").unwrap();

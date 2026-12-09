@@ -37,7 +37,6 @@ struct Args {
 }
 
 /// Parse argv (without the program name).
-// @spec CAP-11#5
 fn parse(argv: &[String]) -> Result<Option<Args>, String> {
     let mut a = Args { limit: 20, ..Args::default() };
     let mut it = argv.iter();
@@ -61,7 +60,6 @@ fn parse(argv: &[String]) -> Result<Option<Args>, String> {
 }
 
 /// Human-readable rendering of one entry.
-// @spec CAP-11#5
 fn render(e: &EncyclopediaEntry) -> String {
     let mut s = format!("{} [{}] — {} · {} · patch {}\n  {}\n", e.title, e.id, e.category, e.status, e.patch, e.summary);
     if let Some(f) = &e.poe2_formula {
@@ -81,13 +79,11 @@ fn render(e: &EncyclopediaEntry) -> String {
 }
 
 /// Serialize to pretty JSON (infallible for our types).
-// @spec CAP-11#5
 fn json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string_pretty(v).expect("serializable")
 }
 
 /// Execute the command; returns (stdout text, exit code).
-// @spec CAP-11#5
 fn run(a: &Args) -> (String, u8) {
     let enc = Encyclopedia::builtin();
     if a.schema {
@@ -138,7 +134,6 @@ fn run(a: &Args) -> (String, u8) {
     (lines.join("\n"), 0)
 }
 
-// @spec CAP-11#5
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match parse(&argv) {
@@ -166,12 +161,10 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    // @spec CAP-11#5
     fn args(s: &str) -> Args {
         parse(&s.split_whitespace().map(String::from).collect::<Vec<_>>()).unwrap().unwrap()
     }
 
-    // @spec CAP-11#5
     #[test]
     fn cli_parses_and_runs_every_mode() {
         assert!(parse(&["--help".into()]).unwrap().is_none());

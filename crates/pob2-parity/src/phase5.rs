@@ -86,14 +86,12 @@ pub struct Case {
 
 impl Case {
     /// `corpus id/variant` (the `explain.build` of a metric).
-    // @spec CAP-12#12
     pub fn build(&self) -> String {
         format!("{}/{}", self.corpus_id, self.variant)
     }
 
     /// Engine evaluations one facts run performs: the main-group evaluation, one Full DPS per
     /// selection and one breakdown per anchor.
-    // @spec CAP-12#7.2, CAP-12#9
     pub fn evaluations(&self) -> usize {
         let n = |k: &str| self.evaluation[k].as_object().map_or(0, Map::len);
         1 + n("fulldps") + n("breakdowns")
@@ -105,7 +103,6 @@ impl Case {
 // ---------------------------------------------------------------------------
 
 /// `exact` comparison relaxed to `|a−b| ≤ rel · max(1, |b|)` and tagged `class`.
-// @spec CAP-12#7.1, README#5.5
 pub fn compare_rel(path: &str, rust: Option<&Value>, oracle: Option<&Value>, build: &str, class: ToleranceClass, rel: f64) -> (ParityMetric, Option<&'static str>) {
     let (mut m, code) = compare_exact(path, rust, oracle, build);
     m.class = Some(class);
@@ -124,7 +121,6 @@ pub fn compare_rel(path: &str, rust: Option<&Value>, oracle: Option<&Value>, bui
 
 /// A value PoB left nil (`math.huge` is omitted by the oracle, CAP-12 §7.1): passes when the engine
 /// value is absent or non-finite (`null` in the facts), or — for a `boolean` flag — 0 (false).
-// @spec CAP-12#7.1, CAP-08#6.5
 pub fn compare_absent(path: &str, rust: Option<&Value>, boolean: bool, build: &str) -> (ParityMetric, Option<&'static str>) {
     let ok = match rust {
         None | Some(Value::Null) => true,
@@ -148,7 +144,6 @@ pub fn compare_absent(path: &str, rust: Option<&Value>, boolean: bool, build: &s
 
 /// One defence value at `iterative` (rel 1e-6): an oracle `null` is [`compare_absent`], a Lua
 /// boolean compares as 1 / 0.
-// @spec CAP-08#6.5, CAP-08#10.2, README#5.5
 pub fn compare_iterative(path: &str, rust: Option<&Value>, oracle: &Value, build: &str) -> (ParityMetric, Option<&'static str>) {
     match oracle {
         Value::Null => compare_absent(path, rust, false, build),
@@ -163,7 +158,6 @@ pub fn compare_iterative(path: &str, rust: Option<&Value>, oracle: &Value, build
 
 /// The Full DPS selection of an oracle `fulldps` record: `saved`, `all`, `none`, a group list, or
 /// `list` with its `requested` groups.
-// @spec CAP-08#6.6, CAP-12#6.2
 pub fn selection(want: &Value) -> Result<FullDpsSelection, String> {
     let groups = |v: &Value| -> Option<FullDpsSelection> { Some(FullDpsSelection::Groups(v.as_array()?.iter().map(|g| g.as_u64().map(|g| g as u32)).collect::<Option<Vec<_>>>()?)) };
     let mode = &want["mode"];
@@ -177,13 +171,11 @@ pub fn selection(want: &Value) -> Result<FullDpsSelection, String> {
 }
 
 /// Error diagnostics as JSON.
-// @spec CAP-12#9
 fn errors_of(d: &[Diagnostic]) -> Vec<Value> {
     d.iter().filter(|d| d.is_error()).map(|d| json!(d)).collect()
 }
 
 /// `SkillDPS` row key: `name`, plus ` [skillPart]` when the row names one.
-// @spec CAP-08#6.6, CAP-12#7.1
 pub fn skill_key(name: &str, skill_part: Option<&str>) -> String {
     match skill_part.filter(|p| !p.is_empty()) {
         Some(p) => format!("{name} [{p}]"),
@@ -193,7 +185,6 @@ pub fn skill_key(name: &str, skill_part: Option<&str>) -> String {
 
 /// Canonical facts of one Full DPS result: the totals, the summary keys, the best-of ailments, the
 /// `SkillDPS` rows in pass order and the error diagnostics.
-// @spec CAP-08#6.6, CAP-08#10.4, CAP-12#7.2
 pub fn full_dps_facts(r: &FullDpsResult) -> Value {
     let mut summary = Map::new();
     for (k, v) in [("TotalDotDPS", r.total_dot_dps), ("FullDoTComponentDPS", r.dot_dps), ("ImpaleDPS", r.impale_dps), ("DecayDPS", r.decay_dps), ("CullMultiplier", r.cull_multiplier)] {
@@ -215,13 +206,11 @@ pub fn full_dps_facts(r: &FullDpsResult) -> Value {
 }
 
 /// A breakdown row value as a comparison key (12 significant digits; `nil` for a valueless row).
-// @spec CAP-08#6.7
 pub fn row_value(v: Option<f64>) -> String {
     v.map_or_else(|| "nil".to_owned(), |v| format!("{v:.12e}"))
 }
 
 /// Sorted `(source label, value)` rows of one bucket of a query node.
-// @spec CAP-08#6.7, CAP-12#7.1
 fn bucket_rows(node: &BreakdownNode, kind: &str) -> Vec<(String, String)> {
     let mut rows: Vec<(String, String)> = node.rows.as_deref().unwrap_or_default().iter().filter(|r: &&BreakdownRow| r.mod_type.as_deref() == Some(kind)).map(|r| (r.label.clone().unwrap_or_default(), row_value(r.value))).collect();
     rows.sort();
@@ -231,7 +220,6 @@ fn bucket_rows(node: &BreakdownNode, kind: &str) -> Vec<(String, String)> {
 /// Canonical facts of one breakdown: value, root value, `reconstruct()`, root formula and inputs,
 /// every bucketed child (`BASE` / `INC` / `MORE` totals and sorted rows) by label, the sha256 of
 /// the whole SDK breakdown tree and the error diagnostics.
-// @spec CAP-08#6.7, CAP-08#10.7, CAP-12#7.2
 pub fn breakdown_facts(b: &BreakdownEval) -> Value {
     let opt = |v: Option<f64>| v.map_or(Value::Null, num);
     let root = b.root.as_ref();
@@ -250,7 +238,6 @@ pub fn breakdown_facts(b: &BreakdownEval) -> Value {
 }
 
 /// The breakdown request of an oracle anchor: `IL` for an Infernal Legion ailment, else its stat.
-// @spec CAP-08#6.7, CAP-07#4.4
 pub fn entry_stat(entry: &Value) -> Option<&str> {
     if entry["kind"].as_str().is_some_and(|k| k.starts_with("il_")) {
         Some("IL")
@@ -260,7 +247,6 @@ pub fn entry_stat(entry: &Value) -> Option<&str> {
 }
 
 /// The EHP solver constants of the loaded game data (`ehpMisc`), CAP-08 §6.5 defaults when unset.
-// @spec CAP-08#6.5
 fn ehp_misc(calc: &CalcData) -> Value {
     let get = |k: &str, d: f64| num(calc.game.misc.get(k).copied().unwrap_or(d));
     json!({
@@ -272,14 +258,12 @@ fn ehp_misc(calc: &CalcData) -> Value {
 }
 
 /// The imported document of a case (`Err` = import failure).
-// @spec CAP-12#9, CAP-02#4
 fn doc_of(c: &Case) -> Result<&BuildDoc, ErrorObject> {
     c.doc.as_ref().map_err(|d| ErrorObject::engine(format!("import failed: {}", d.message), d.code.clone()))
 }
 
 /// Full DPS facts of every oracle selection of a case, `{selection id: facts}`, each evaluated
 /// with `threads` pass threads.
-// @spec CAP-08#6.6, CAP-08#10.4, CAP-12#7.2
 pub fn fulldps_facts(calc: &CalcData, pack: &Pack, c: &Case, threads: usize) -> Result<Value, ErrorObject> {
     let doc = doc_of(c)?;
     let group = c.evaluation["mainSocketGroup"].as_u64().unwrap_or(1) as u32;
@@ -295,7 +279,6 @@ pub fn fulldps_facts(calc: &CalcData, pack: &Pack, c: &Case, threads: usize) -> 
 
 /// Canonical facts of one case (see the module docs). `fulldps_threads` = Full DPS pass threads.
 /// `Err` = import failure, a bad preset / selection or a missing main group.
-// @spec CAP-08#6.5, CAP-08#6.6, CAP-08#6.7, CAP-12#7.2
 pub fn facts(calc: &CalcData, pack: &Pack, c: &Case, fulldps_threads: usize) -> Result<Value, ErrorObject> {
     let doc = doc_of(c)?;
     let group = c.evaluation["mainSocketGroup"].as_u64().ok_or_else(|| ErrorObject::bad_args(format!("{}: oracle evaluation has no mainSocketGroup", c.build())))? as u32;
@@ -318,7 +301,6 @@ pub fn facts(calc: &CalcData, pack: &Pack, c: &Case, fulldps_threads: usize) -> 
 
 /// Defence metrics of one variant (`iterative`, see the module docs): `rust` = the case facts,
 /// `want` = the oracle `evaluation.defence`, `anchor` = the oracle headline values.
-// @spec CAP-08#6.5, CAP-08#10.2, CAP-12#7.1
 pub fn defence_metrics(rust: &Value, want: &Value, anchor: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -350,7 +332,6 @@ pub fn defence_metrics(rust: &Value, want: &Value, anchor: &Value, build: &str) 
 }
 
 /// `SkillDPS` rows of a list by key, each key's `(dps, count)` ranked by DPS descending.
-// @spec CAP-08#6.6, CAP-12#7.1
 fn rows_by_key<'a>(rows: impl Iterator<Item = (String, &'a Value)>) -> BTreeMap<String, Vec<(Value, Value)>> {
     let mut out: BTreeMap<String, Vec<(Value, Value)>> = BTreeMap::new();
     for (k, r) in rows {
@@ -364,7 +345,6 @@ fn rows_by_key<'a>(rows: impl Iterator<Item = (String, &'a Value)>) -> BTreeMap<
 
 /// Full DPS metrics of one selection (`float` rel 1e-9; sources and row keys `exact`): `rust` =
 /// the selection's [`full_dps_facts`], `want` = the oracle `fulldps.<id>` record.
-// @spec CAP-08#6.6, CAP-08#10.4, CAP-12#7.1
 pub fn fulldps_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -402,7 +382,6 @@ pub fn fulldps_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMe
 
 /// Breakdown metrics of one anchor (`float` rel 1e-9 values and buckets, `exact` rows and source
 /// counts): `rust` = the anchor's [`breakdown_facts`], `want` = the oracle `breakdowns.<id>`.
-// @spec CAP-08#6.7, CAP-08#10.7, CAP-12#7.1
 pub fn breakdown_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -441,13 +420,11 @@ pub fn breakdown_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<Parity
 /// Evaluate and compare one case: the `phase5.defence` entry, one `phase5.fulldps` entry per
 /// selection, one `phase5.breakdown` entry per anchor, then the `phase5.coverage` entry (CAP-12
 /// §6.3, §9). The facts are the 1-thread reference run.
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-08#6.5, CAP-08#6.6, CAP-08#6.7
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     compare_case(c, pack_fork, facts(calc, pack, c, 1))
 }
 
 /// The entries of one case from its `facts` (see [`run_case`]).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-12#12
 pub fn compare_case(c: &Case, pack_fork: &str, facts: Result<Value, ErrorObject>) -> CaseOutput {
     let build = c.build();
     let mut codes = BTreeSet::new();
@@ -529,27 +506,23 @@ pub fn compare_case(c: &Case, pack_fork: &str, facts: Result<Value, ErrorObject>
 }
 
 /// Canonical hash of the facts of every case, in case order (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(facts: &[Result<Value, ErrorObject>]) -> String {
     crate::phase1::facts_hash(facts)
 }
 
 /// Canonical hash of the Full DPS facts alone (the `fulldps` member of full case facts, or
 /// [`fulldps_facts`] results), in case order.
-// @spec CAP-12#7.2, CAP-08#10.4
 pub fn fulldps_hash(facts: &[Result<Value, ErrorObject>]) -> String {
     let only: Vec<Result<Value, ErrorObject>> = facts.iter().map(|f| f.as_ref().map(|v| v.get("fulldps").cloned().unwrap_or_else(|| v.clone())).map_err(Clone::clone)).collect();
     facts_hash(&only)
 }
 
 /// Facts of every case from scratch (one determinism run), Full DPS at `fulldps_threads`.
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case], fulldps_threads: usize) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| facts(calc, pack, c, fulldps_threads)).collect()
 }
 
 /// Full DPS facts of every case from scratch at `threads` pass threads.
-// @spec CAP-12#7.2, CAP-08#10.4
 pub fn all_fulldps(calc: &CalcData, pack: &Pack, cases: &[Case], threads: usize) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| fulldps_facts(calc, pack, c, threads)).collect()
 }
@@ -558,7 +531,6 @@ pub fn all_fulldps(calc: &CalcData, pack: &Pack, cases: &[Case], threads: usize)
 /// serial run and `threads` concurrent runs ([`crate::determinism_entry`]), plus the reference
 /// Full DPS facts (1 pass thread) against a fresh run at [`FULLDPS_THREADS_CHECK`] pass threads,
 /// bit for bit. Returns the entry and whether any run differed.
-// @spec CAP-12#7.1, CAP-12#7.2, CAP-11#7.3, CAP-08#10.4
 pub fn determinism(calc: &CalcData, pack: &Pack, cases: &[Case], reference: &[Result<Value, ErrorObject>], threads: usize) -> (ParityEntry, bool) {
     let evaluations: usize = cases.iter().map(Case::evaluations).sum();
     let (mut entry, mut nondeterministic) = crate::determinism_entry("phase5", &facts_hash(reference), threads, cases.len(), evaluations, || facts_hash(&all_facts(calc, pack, cases, 1)));
@@ -578,7 +550,6 @@ pub fn determinism(calc: &CalcData, pack: &Pack, cases: &[Case], reference: &[Re
 
 /// Cases of one Phase 5 oracle build (`input`, `variant_order`, `variants`, optional
 /// `anchor_values`) whose input text was already read.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: Option<String>, fork: &str, pack: &Pack) -> Result<Vec<Case>, String> {
     let doc = pob2_model::import(text, Some(pack), &Default::default()).map_err(|e| Diagnostic::error(e.code.clone(), "CAP-02", id, e.to_string()));
     let mut out = Vec::new();
@@ -604,7 +575,6 @@ pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
 
 /// Cases of a `pob2-oracle-phase5/1` adversarial file, in `build_order` × `variant_order`. Input
 /// paths resolve through `resolve`; a missing input is a harness setup error.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     if file.get("schema").and_then(Value::as_str) != Some(PHASE5_SCHEMA) {
         return Err(format!("phase 5 adversarial oracle is not {PHASE5_SCHEMA}"));
@@ -625,7 +595,6 @@ pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Op
 }
 
 /// Per-surface counts of a case set: `(defence variants, Full DPS selections, breakdown anchors)`.
-// @spec CAP-12#9, CAP-12#12
 pub fn surface_counts(cases: &[Case]) -> (usize, usize, usize) {
     let n = |c: &Case, k: &str| c.evaluation[k].as_object().map_or(0, Map::len);
     (cases.len(), cases.iter().map(|c| n(c, "fulldps")).sum(), cases.iter().map(|c| n(c, "breakdowns")).sum())
@@ -633,7 +602,6 @@ pub fn surface_counts(cases: &[Case]) -> (usize, usize, usize) {
 
 /// Number of metrics in the Phase 5 comparison entries (`phase5.defence` / `.fulldps` /
 /// `.breakdown`), by entry id: for the run summary.
-// @spec CAP-12#9, CAP-12#12
 pub fn comparisons(entries: &[ParityEntry]) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for e in entries {
@@ -651,7 +619,6 @@ mod tests {
     /// A minimal oracle defence record and the matching Rust facts: a finite physical maximum hit,
     /// a Chaos maximum hit PoB left nil (CI ⇒ `math.huge`), a Lua boolean, a nil estimation key
     /// and the absent `ChaosInoculation` flag.
-    // @spec CAP-12#16.2
     fn defence_fixture() -> (Value, Value) {
         let want = json!({
             "named": { "TotalEHP": 30655.75203249933, "PhysicalDamageReduction": 0 },
@@ -669,7 +636,6 @@ mod tests {
         (want, rust)
     }
 
-    // @spec CAP-08#6.5, CAP-08#10.2, CAP-12#7.1, README#5.5
     #[test]
     fn defence_metrics_are_iterative_with_nil_and_boolean_rules() {
         let (want, rust) = defence_fixture();
@@ -697,7 +663,6 @@ mod tests {
         assert_eq!(failed, vec!["defence.named.TotalEHP", "defence.estimation.AnyBypass", "defence.maximum_hit.ChaosMaximumHitTaken", "defence.absent.ChaosInoculation"]);
     }
 
-    // @spec CAP-08#6.6, CAP-08#10.4, CAP-12#7.1
     #[test]
     fn fulldps_metrics_key_rows_and_flag_extra_best_sources() {
         let want = json!({
@@ -741,7 +706,6 @@ mod tests {
         assert_eq!(failed, vec!["fulldps.FullDPS", "fulldps.best.IgniteDPS.source", "fulldps.best.keys_not_in_oracle", "fulldps.skills.keys", "fulldps.skills[Poisonburst Arrow]#1.dps", "fulldps.skills[Poisonburst Arrow]#1.count"]);
     }
 
-    // @spec CAP-08#6.7, CAP-08#10.7, CAP-12#7.1
     #[test]
     fn breakdown_metrics_compare_buckets_rows_sources_and_reconstruct() {
         let want = json!({
@@ -777,7 +741,6 @@ mod tests {
         assert!(breakdown_metrics(&r, &want, "b").1.contains("parity.missing_key"));
     }
 
-    // @spec CAP-08#6.6, CAP-12#6.2
     #[test]
     fn oracle_fulldps_modes_become_selections() {
         assert_eq!(selection(&json!({ "mode": "saved" })), Ok(FullDpsSelection::Saved));

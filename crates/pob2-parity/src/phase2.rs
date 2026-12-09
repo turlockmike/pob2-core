@@ -49,7 +49,6 @@ pub struct Case {
 
 impl Case {
     /// `corpus id/variant` (the `explain.build` of a metric).
-    // @spec CAP-12#12
     pub fn build(&self) -> String {
         format!("{}/{}", self.corpus_id, self.variant)
     }
@@ -57,7 +56,6 @@ impl Case {
 
 /// Phase 2 options of a variant and main group: its config / custom modifiers / weapon set, plus
 /// the named preset (CAP-10 §6.7) as an `enemyIsBoss` override.
-// @spec CAP-10#6.4, CAP-10#6.7, CAP-06#5, CAP-12#6.2
 pub fn options(variant: &Value, group: u32) -> Result<Phase2Options, String> {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(Value::as_str) {
@@ -67,7 +65,6 @@ pub fn options(variant: &Value, group: u32) -> Result<Phase2Options, String> {
 }
 
 /// Accepted, non-superseded supports of an oracle main skill, sorted.
-// @spec CAP-06#10.4, CAP-06#10.5
 fn oracle_supports(ms: &Value) -> Vec<String> {
     let mut v: Vec<String> = ms["supports"]
         .as_array()
@@ -84,7 +81,6 @@ fn oracle_supports(ms: &Value) -> Vec<String> {
 /// outputs (pools, defences, the non-damaging ailment step's `Current*` / `Maximum*`) overlaid
 /// with the main skill's offence outputs ([`Phase2Evaluation::output`]) — and the resolved main
 /// skill.
-// @spec CAP-08#10.2, CAP-08#6.4, CAP-06#10.4, CAP-12#7.2
 pub fn evaluation_facts(e: &Phase2Evaluation) -> Value {
     let mut offence: Map<String, Value> = e.player.iter().map(|(k, v)| (k.to_owned(), num(v))).collect();
     offence.extend(e.offence.output.iter().map(|(k, v)| (k.to_owned(), num(v))));
@@ -99,7 +95,6 @@ pub fn evaluation_facts(e: &Phase2Evaluation) -> Value {
 
 /// Facts of every evaluated group of a case: `{group: facts}`. `Err` = import failure or a bad
 /// preset name.
-// @spec CAP-08#10.2, CAP-12#7.2
 pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObject> {
     let doc = c.doc.as_ref().map_err(|d| ErrorObject::engine(format!("import failed: {}", d.message), d.code.clone()))?;
     let mut out = Map::new();
@@ -113,7 +108,6 @@ pub fn facts(calc: &CalcData, pack: &Pack, c: &Case) -> Result<Value, ErrorObjec
 
 /// Offence metrics of one group: oracle `offence` keys (`float`), `offence_absent` keys and the
 /// main skill (`exact`).
-// @spec CAP-08#10.2, CAP-06#10.4, CAP-06#10.5, CAP-12#7.1
 pub fn offence_metrics(rust: &Value, want: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -142,7 +136,6 @@ pub struct CaseOutput {
 
 /// Evaluate and compare one case: one `phase2.offence` entry per evaluated group, then the
 /// `phase2.coverage` entry (CAP-12 §6.3, §9).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-08#10.2
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     run_case_with(c, pack_fork, "phase2", "phase2.offence", facts(calc, pack, c), offence_metrics)
 }
@@ -151,7 +144,6 @@ pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> Case
 /// comparing the group's Rust facts (`facts[group]`) with its oracle evaluation through
 /// `metrics`, then the `<phase>.coverage` entry — import errors, calculation errors (the facts'
 /// `errors`), input hash and fork commit (CAP-12 §6.3, §9).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9
 pub fn run_case_with(
     c: &Case,
     pack_fork: &str,
@@ -223,20 +215,17 @@ pub fn run_case_with(
 }
 
 /// Canonical hash of the facts of every case, in case order (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(facts: &[Result<Value, ErrorObject>]) -> String {
     crate::phase1::facts_hash(facts)
 }
 
 /// Facts of every case from scratch (one determinism run).
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case]) -> Vec<Result<Value, ErrorObject>> {
     cases.iter().map(|c| facts(calc, pack, c)).collect()
 }
 
 /// Cases of one Phase 2 oracle build (`input`, `variant_order`, `variants`) whose input text was
 /// already read.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 #[allow(clippy::too_many_arguments)]
 pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: Option<String>, fork: &str, pack: &Pack) -> Result<Vec<Case>, String> {
     let doc = pob2_model::import(text, Some(pack), &Default::default()).map_err(|e| Diagnostic::error(e.code.clone(), "CAP-02", id, e.to_string()));
@@ -265,7 +254,6 @@ pub fn build_cases(id: &str, b: &Value, text: &str, file_hash: &str, want_hash: 
 
 /// Cases of a `pob2-oracle-phase2/1` adversarial file, in `build_order` × `variant_order`. Input
 /// paths resolve through `resolve`; a missing input is a harness setup error.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     adversarial_cases_of(file, PHASE2_SCHEMA, 2, pack, resolve)
 }
@@ -273,7 +261,6 @@ pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Op
 /// Cases of a per-group adversarial oracle of `schema` (`pob2-oracle-phase2/1` or
 /// `pob2-oracle-phase3/1`: the same `build_order` / `builds.<id>.{input, variant_order,
 /// variants}` layout), in `build_order` × `variant_order`.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases_of(file: &Value, schema: &str, phase: u32, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     if file.get("schema").and_then(Value::as_str) != Some(schema) {
         return Err(format!("phase {phase} adversarial oracle is not {schema}"));
@@ -297,7 +284,6 @@ pub fn adversarial_cases_of(file: &Value, schema: &str, phase: u32, pack: &Pack,
 mod tests {
     use super::*;
 
-    // @spec CAP-10#6.4, CAP-10#6.7, CAP-12#6.2
     #[test]
     fn variant_presets_become_enemy_is_boss_with_config_kept() {
         let o = options(&json!({ "id": "uber_exposed", "preset": "uber", "config": { "conditionEnemyColdExposure": true } }), 2).unwrap();
@@ -310,7 +296,6 @@ mod tests {
         assert_eq!(low.build.overrides.custom_mods.as_deref(), Some("-400 to Accuracy Rating"));
     }
 
-    // @spec CAP-08#10.2, CAP-06#10.4, CAP-12#7.1, CAP-12#16.2
     #[test]
     fn offence_metrics_compare_float_absent_keys_and_main_skill() {
         let want = json!({

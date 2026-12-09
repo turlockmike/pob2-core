@@ -23,7 +23,6 @@ struct KvSlot<V> {
 }
 
 impl<V> KvSlot<V> {
-    // @spec CAP-03#4.2
     #[inline(always)]
     fn empty() -> Self {
         KvSlot { hash: 0, entry: None }
@@ -37,13 +36,11 @@ struct FlatKVTable<V> {
 }
 
 impl<V: Clone> FlatKVTable<V> {
-    // @spec CAP-03#4.2
     fn with_capacity(pow2: usize) -> Self {
         debug_assert!(pow2.is_power_of_two() && pow2 >= 8);
         FlatKVTable { slots: vec![KvSlot::empty(); pow2], len: 0 }
     }
 
-    // @spec CAP-03#4.2
     #[inline]
     fn get(&self, key: &str, h: u64) -> Option<&V> {
         let mask = self.slots.len() - 1;
@@ -64,7 +61,6 @@ impl<V: Clone> FlatKVTable<V> {
         }
     }
 
-    // @spec CAP-03#4.2
     #[cold]
     fn grow(&mut self) {
         let new_cap = self.slots.len() * 2;
@@ -82,7 +78,6 @@ impl<V: Clone> FlatKVTable<V> {
         self.slots = next;
     }
 
-    // @spec CAP-03#4.2
     fn insert_new(&mut self, h: u64, key: Box<str>, val: V) {
         if self.len * 2 >= self.slots.len() {
             self.grow();
@@ -96,7 +91,6 @@ impl<V: Clone> FlatKVTable<V> {
         self.len += 1;
     }
 
-    // @spec CAP-03#4.2
     fn set(&mut self, key: &str, h: u64, val: V) -> Option<V> {
         let mask = self.slots.len() - 1;
         let mut i = (h as usize) & mask;
@@ -124,7 +118,6 @@ enum FlatKV<V> {
 }
 
 impl<V: Clone> FlatKV<V> {
-    // @spec CAP-03#4.2
     #[inline]
     fn len(&self) -> usize {
         match self {
@@ -133,7 +126,6 @@ impl<V: Clone> FlatKV<V> {
         }
     }
 
-    // @spec CAP-03#4.2
     #[inline]
     fn get(&self, key: &str, h: u64) -> Option<&V> {
         match self {
@@ -142,7 +134,6 @@ impl<V: Clone> FlatKV<V> {
         }
     }
 
-    // @spec CAP-03#4.2
     fn set(&mut self, key: &str, h: u64, val: V) -> Option<V> {
         match self {
             FlatKV::Small(v) => {
@@ -165,7 +156,6 @@ impl<V: Clone> FlatKV<V> {
         }
     }
 
-    // @spec CAP-03#4.2
     fn sorted_entries(&self) -> Vec<(&str, &V)> {
         let mut out: Vec<(&str, &V)> = match self {
             FlatKV::Small(v) => v.iter().map(|(_, k, val)| (&**k, val)).collect(),
@@ -182,7 +172,6 @@ pub trait ExactEq {
 }
 
 impl ExactEq for bool {
-    // @spec CAP-03#4.2
     #[inline(always)]
     fn exact_eq(&self, other: &Self) -> bool {
         *self == *other
@@ -190,7 +179,6 @@ impl ExactEq for bool {
 }
 
 impl ExactEq for f64 {
-    // @spec CAP-03#4.2
     #[inline(always)]
     fn exact_eq(&self, other: &Self) -> bool {
         self.to_bits() == other.to_bits()
@@ -202,7 +190,6 @@ impl ExactEq for f64 {
 pub struct CowFlatMap<V>(Option<Arc<FlatKV<V>>>);
 
 impl<V> Default for CowFlatMap<V> {
-    // @spec CAP-03#4.2
     #[inline]
     fn default() -> Self {
         CowFlatMap(None)
@@ -211,28 +198,24 @@ impl<V> Default for CowFlatMap<V> {
 
 impl<V: Clone> CowFlatMap<V> {
     /// Empty map (zero heap allocations).
-    // @spec CAP-03#4.2
     #[inline]
     pub fn new() -> Self {
         CowFlatMap(None)
     }
 
     /// Number of stored entries.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn len(&self) -> usize {
         self.0.as_ref().map_or(0, |m| m.len())
     }
 
     /// `true` when empty.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Lookup by string key (0.5 ns when empty, ~2 ns via `fx_hash_str` when populated).
-    // @spec CAP-03#4.2
     #[inline]
     pub fn get(&self, key: &str) -> Option<&V> {
         let inner = self.0.as_ref()?;
@@ -240,7 +223,6 @@ impl<V: Clone> CowFlatMap<V> {
     }
 
     /// Whether `key` is present.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn contains_key(&self, key: &str) -> bool {
         self.get(key).is_some()
@@ -248,7 +230,6 @@ impl<V: Clone> CowFlatMap<V> {
 
     /// Set `key = val` without allocating a key string on overwrite (and skipping CoW clone when
     /// `key` already holds a bit-identical value).
-    // @spec CAP-03#4.2
     #[inline]
     pub fn set(&mut self, key: &str, val: V) -> Option<V>
     where
@@ -267,7 +248,6 @@ impl<V: Clone> CowFlatMap<V> {
     }
 
     /// `BTreeMap`-compatible insert taking an owned `String` key.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn insert(&mut self, key: String, val: V) -> Option<V>
     where
@@ -277,7 +257,6 @@ impl<V: Clone> CowFlatMap<V> {
     }
 
     /// Deterministically sorted `(&str, &V)` iterator (C2).
-    // @spec CAP-03#4.2
     pub fn iter(&self) -> std::vec::IntoIter<(&str, &V)> {
         match &self.0 {
             Some(inner) => inner.sorted_entries().into_iter(),
@@ -287,7 +266,6 @@ impl<V: Clone> CowFlatMap<V> {
 }
 
 impl<V: Clone + PartialEq> PartialEq for CowFlatMap<V> {
-    // @spec CAP-03#4.2
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (None, None) => true,
@@ -301,7 +279,6 @@ impl<V: Clone + PartialEq> PartialEq for CowFlatMap<V> {
 impl<V: Clone> Index<&str> for CowFlatMap<V> {
     type Output = V;
 
-    // @spec CAP-03#4.2
     fn index(&self, key: &str) -> &V {
         self.get(key).expect("no entry found for key")
     }

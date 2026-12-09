@@ -4,7 +4,6 @@
 use pob2_sdk::*;
 use serde_json::{json, Value};
 
-// @spec CAP-12#12
 fn metric(path: &str, class: ToleranceClass, rel: f64, verdict: MetricVerdict) -> ParityMetric {
     ParityMetric {
         path: path.to_owned(),
@@ -20,12 +19,10 @@ fn metric(path: &str, class: ToleranceClass, rel: f64, verdict: MetricVerdict) -
     }
 }
 
-// @spec CAP-12#12
 fn input(corpus: &str, query: &str) -> ParityInput {
     ParityInput { corpus_id: Some(corpus.into()), file_hash: None, variant: Some("saved".into()), query: Some(json!(query)) }
 }
 
-// @spec CAP-12#12, README#5.5, CAP-12#16.5
 #[test]
 fn new_report_is_ordered_with_verdict_and_worst() {
     let entries = vec![
@@ -57,7 +54,6 @@ fn new_report_is_ordered_with_verdict_and_worst() {
     assert_eq!(report_verdict(&red.to_value()["verdict"]), Some("red"));
 }
 
-// @spec CAP-12#12, CAP-12#16.5
 #[test]
 fn validator_names_each_contract_violation() {
     let paths = |v: Value| -> Vec<String> { validate_parity_report(&v).unwrap_err().into_iter().map(|e| e.path).collect() };

@@ -12,13 +12,11 @@ use serde_json::{json, Value};
 
 /// A repo text file with CRLF line endings normalized to LF, so the `"\n}"` / `";\n\n"` /
 /// `"}\n"` declaration anchors hold on a Windows (`core.autocrlf`) checkout too.
-// @spec CAP-11#15.4
 fn read_lf(rel: &str) -> String {
     read(rel).replace("\r\n", "\n")
 }
 
 /// Quoted strings between `start` and the next `end` in `text`.
-// @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
     let from = text.find(start).unwrap_or_else(|| panic!("{start} not found")) + start.len();
     let body = &text[from..from + text[from..].find(end).unwrap()];
@@ -26,14 +24,12 @@ fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
 }
 
 /// Body of `export interface NAME …{ … }` (or `export type NAME = …;`) in index.d.ts.
-// @spec CAP-11#15.4
 fn dts_decl(dts: &str, head: &str, end: &str) -> String {
     let from = dts.find(head).unwrap_or_else(|| panic!("{head} not in index.d.ts"));
     dts[from..from + dts[from..].find(end).unwrap()].to_owned()
 }
 
 /// `true` when every member of `want` survives in `got` (numbers compare by value).
-// @spec CAP-11#15.4
 fn preserves(got: &Value, want: &Value) -> bool {
     match (got, want) {
         (Value::Object(g), Value::Object(w)) => w.iter().all(|(k, wv)| g.get(k).is_some_and(|gv| preserves(gv, wv))),
@@ -45,7 +41,6 @@ fn preserves(got: &Value, want: &Value) -> bool {
 
 /// Validate `v` against `$defs/<def>`, deserialize as `T`, re-serialize, and require every member
 /// of `v` to survive unchanged and the output to validate too.
-// @spec CAP-11#5.1, CAP-11#15.4
 fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(def: &str, v: &Value) -> T {
     assert_valid(def, v);
     let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{def}: deserialize {v}: {e}"));
@@ -55,7 +50,6 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(def: &str, v: &
     typed
 }
 
-// @spec CAP-11#5.2, CAP-11#7.2, CAP-11#15.4
 #[test]
 fn phase5_tables_match_the_ts_mock() {
     let mock = read_lf("sdk/ts/test/mock-server.js");
@@ -81,7 +75,6 @@ fn phase5_tables_match_the_ts_mock() {
     assert_eq!(full["x-pob2-methods"]["session_undo"]["result"]["$ref"], "#/$defs/SessionRevisionResult");
 }
 
-// @spec CAP-11#6.4, CAP-11#15.4
 #[test]
 fn phase5_keys_match_the_ts_player_summary() {
     let dts = read_lf("sdk/ts/src/index.d.ts");
@@ -98,7 +91,6 @@ fn phase5_keys_match_the_ts_player_summary() {
     }
 }
 
-// @spec CAP-11#5.3, CAP-08#4, CAP-11#15.4
 #[test]
 fn breakdown_and_fulldps_names_match_index_dts() {
     let dts = read_lf("sdk/ts/src/index.d.ts");
@@ -148,7 +140,6 @@ fn breakdown_and_fulldps_names_match_index_dts() {
     }
 }
 
-// @spec CAP-11#5.3, CAP-09#3, CAP-11#15.4
 #[test]
 fn edit_kinds_and_session_members_match_index_dts() {
     let dts = read_lf("sdk/ts/src/index.d.ts");
@@ -186,7 +177,6 @@ fn edit_kinds_and_session_members_match_index_dts() {
     assert!(js.contains("return { kind, ...(fields ?? {}) };"), "makeEdit shape");
 }
 
-// @spec CAP-11#5.3, CAP-09#3
 #[test]
 fn every_edit_kind_round_trips_as_make_edit() {
     let all = [
@@ -217,7 +207,6 @@ fn every_edit_kind_round_trips_as_make_edit() {
     assert!(!validate_def(full_schema(), "Edit", &json!({ "kind": "warp_drive" })).is_empty());
 }
 
-// @spec CAP-11#7.2, CAP-11#6.4
 #[test]
 fn fulldps_and_allocation_round_trip() {
     for g in [json!([1, 4]), json!("all"), json!("none")] {
@@ -245,7 +234,6 @@ fn fulldps_and_allocation_round_trip() {
     assert!(serde_json::from_value::<AllocateParams>(json!({ "build": "b1" })).is_err(), "ids required");
 }
 
-// @spec CAP-11#5.3, CAP-08#4
 #[test]
 fn breakdown_round_trips_with_the_mock_shapes() {
     round_trip::<BreakdownParams>(
@@ -303,7 +291,6 @@ fn breakdown_round_trips_with_the_mock_shapes() {
     assert!(serde_json::from_value::<BreakdownSource>(json!({ "kind": "spaceship" })).is_err());
 }
 
-// @spec CAP-11#6.2, CAP-11#7.2
 #[test]
 fn export_round_trips() {
     for p in [json!({}), json!({ "format": "xml", "build": "b1" }), json!({ "format": "code", "session": "x1", "revision": 2 }), json!({ "format": "build", "build": "b1" })] {
@@ -329,7 +316,6 @@ fn export_round_trips() {
     assert_eq!(ExportFormat::default(), ExportFormat::Xml, "v0 default");
 }
 
-// @spec CAP-11#5.3, CAP-09#5, CAP-11#7.3
 #[test]
 fn session_methods_round_trip_with_the_mock_shapes() {
     round_trip::<SessionOpenParams>("SessionOpenParams", &json!({ "build": "b1" }));
@@ -379,7 +365,6 @@ fn session_methods_round_trip_with_the_mock_shapes() {
     assert!(serde_json::from_value::<SessionCommitResult>(json!({ "snapshot_id": "s4" })).is_err(), "build_id required");
 }
 
-// @spec CAP-11#5.1
 #[test]
 fn phase5_schemas_are_exported_by_name() {
     for t in [

@@ -3,12 +3,10 @@
 use std::path::PathBuf;
 use super::*;
 
-// @spec CAP-11#6.2
 fn p(a: &[&str]) -> Result<Args, String> {
     parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
 }
 
-// @spec CAP-11#6.2, CAP-11#6.3
 #[test]
 fn parses_flags_anywhere_and_inline_values() {
     let a = p(&["info", "--pretty", "x.json", "--pack=foo.pack", "--diagnostics", "full"]).unwrap();
@@ -28,7 +26,6 @@ fn parses_flags_anywhere_and_inline_values() {
     assert_eq!(a.allow_origin, vec!["http://localhost:5173"]);
 }
 
-// @spec CAP-11#6.2, CAP-11#6.4, CAP-10#6.7
 #[test]
 fn summary_flags_become_summary_params() {
     let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--fields", "Life, Mana"]).unwrap();
@@ -53,7 +50,6 @@ fn summary_flags_become_summary_params() {
     assert_eq!((c.section.as_deref(), c.keyword.as_deref()), (Some("Enemy Stats"), Some("boss")));
 }
 
-// @spec CAP-11#6.2, CAP-09#4, CAP-11#8
 #[test]
 fn phase10_flags_build_params() {
     let a = p(&["combo", "b.xml", "--window", "20", "--main", "4"]).unwrap();
@@ -67,7 +63,6 @@ fn phase10_flags_build_params() {
     assert!(p(&["optimize", "b.xml", "--points", "0"]).is_err());
 }
 
-// @spec CAP-11#6.2, CAP-09#5
 #[test]
 fn whatif_and_search_flags() {
     let a = p(&["whatif", "b.xml", "--add", "1, 2", "--add=Heart of the Warrior", "--remove", "3", "--anoint", "Overkill", "--stat", "Life,CombinedDPS", "--stat", "Mana", "--fulldps", "4,8", "--scorecard", "--config", "x=1"]).unwrap();
@@ -89,7 +84,6 @@ fn whatif_and_search_flags() {
     assert!(p(&["search", "x", "--limit", "-1"]).is_err());
 }
 
-// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#9, CAP-09#8
 #[test]
 fn sweep_and_upgrade_flags() {
     let a = p(&["nodepower", "b.xml", "--stat", "Life", "--max-depth", "2", "--per-point", "--allocated", "--limit", "5", "--threads", "2", "--shard", "1/3", "--type", "notable", "--keyword", "minion", "--fulldps", "4,8", "--main", "4", "--workers", "3"]).unwrap();
@@ -117,7 +111,6 @@ fn sweep_and_upgrade_flags() {
     assert_eq!((cf.other["var"].clone(), cf.other["values"].clone()), (json!("enemyIsBoss"), json!(["None", "Uber"])));
 }
 
-// @spec CAP-11#6.2, CAP-11#6.3
 #[test]
 fn rejects_bad_flags() {
     assert!(p(&["--bogus"]).is_err());
@@ -127,7 +120,6 @@ fn rejects_bad_flags() {
     assert!(p(&["--allow-origin", "*"]).is_err());
 }
 
-// @spec CAP-11#6.3
 #[test]
 fn diagnostics_filter_levels() {
     let mk = |sev: &str| json!({ "code": "x", "severity": sev, "cap": "CAP-02", "subject": "s", "message": "m" });
@@ -143,7 +135,6 @@ fn diagnostics_filter_levels() {
     assert_eq!(count(DiagLevel::Full), 3);
 }
 
-// @spec CAP-11#6.2, CAP-13#5, CAP-13#6.6
 #[test]
 fn ui_redux_flag_and_binary_discovery() {
     let a = p(&["ui", "--redux", "build.xml", "--no-open", "--pack", "foo.pack"]).unwrap();

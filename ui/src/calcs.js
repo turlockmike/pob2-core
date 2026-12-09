@@ -40,7 +40,6 @@ export const SUMMARY_CARDS = [
 ];
 
 /** Value at a dotted path (`player.Life`). */
-// @spec CAP-13#10.2
 export function getPath(obj, path) {
   return String(path).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
 }
@@ -49,7 +48,6 @@ export function getPath(obj, path) {
  * One binding per displayed summary number: `{card, field, label, unit, prec, raw, text, title}` where
  * `raw` is the SDK field verbatim, `text = fmtNum(raw, prec)` and `title` the 17-digit value.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-11#6.4
 export function summaryBindings(summary) {
   const out = [];
   for (const card of SUMMARY_CARDS) {
@@ -65,7 +63,6 @@ export function summaryBindings(summary) {
 }
 
 /** True when the response carries a minion / spectre actor (`summary.minion` is a non-null object). */
-// @spec CAP-13#5, CAP-13#6.7
 export function hasMinion(summary) {
   return !!summary && typeof summary.minion === 'object' && summary.minion !== null && !Array.isArray(summary.minion);
 }
@@ -74,7 +71,6 @@ export function hasMinion(summary) {
  * Minion section header, verbatim: `name` = `MinionName`, `type` = `MinionType` (legacy `type`), `level` =
  * `{raw, text, title}` over `MinionLevel`. Null when there is no minion.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 export function minionHeader(summary) {
   if (!hasMinion(summary)) return null;
   const m = summary.minion;
@@ -86,7 +82,6 @@ export function minionHeader(summary) {
 }
 
 /** Title line of the minion section built only from the verbatim header strings (no numbers derived). */
-// @spec CAP-13#5, CAP-13#6.7
 export function minionTitle(hd) {
   if (!hd) return '';
   const who = hd.name && hd.type && hd.name !== hd.type ? `${hd.name} (${hd.type})` : hd.name ?? hd.type ?? 'minion';
@@ -98,7 +93,6 @@ export function minionTitle(hd) {
  * verbatim, or null when the field is absent or null. It is a separate engine number, never combined with
  * `minion.CombinedDPS` (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 export function infernalLegionBinding(summary) {
   if (!summary || typeof summary !== 'object' || !('infernalLegionIgniteDPS' in summary)) return null;
   const raw = summary.infernalLegionIgniteDPS;
@@ -107,7 +101,6 @@ export function infernalLegionBinding(summary) {
 }
 
 /** Error-severity diagnostics of a response (CAP-13 §6.5: any marks the panel untrustworthy). */
-// @spec CAP-13#6.5
 export function errorDiagnostics(result) {
   return (Array.isArray(result?.diagnostics) ? result.diagnostics : []).filter((d) => d?.severity === 'error');
 }
@@ -129,13 +122,11 @@ export const COMPARE_FIELDS = [
 ];
 
 /** `ready` or `unavailable(method)` for one SDK method from capabilities.methods (gates M2 controls). */
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#7.2
 export function methodState(caps, method) {
   return panelState({ id: method, feature: null, methods: [method] }, caps);
 }
 
 /** True when `result` belongs to `snapshot` (CAP-13 §4: a response older than the current Snapshot is never shown). */
-// @spec CAP-13#4, CAP-13#6.3, CAP-11#5.5
 export function isCurrentResult(result, snapshot) {
   if (!result || typeof result !== 'object') return false;
   if (snapshot === undefined || snapshot === null || result.snapshot_id === undefined || result.snapshot_id === null) return true;
@@ -143,7 +134,6 @@ export function isCurrentResult(result, snapshot) {
 }
 
 /** The summary shown for `preset`: the saved `summary`, or the `evaluate` result cached for the current Snapshot. */
-// @spec CAP-13#4, CAP-13#5, CAP-10#6.7
 export function presetSummary(saved, evals, preset, snapshot) {
   const r = preset === 'saved' ? saved : evals?.[preset];
   return isCurrentResult(r, snapshot) ? r : undefined;
@@ -154,7 +144,6 @@ export function presetSummary(saved, evals, preset, snapshot) {
  * PRESET_BAR order that has a result. Each cell is `{preset, raw, text, title}` with `raw` the SDK field
  * verbatim; the UI computes no deltas (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-10#6.7
 export function presetCompare(results, fields = COMPARE_FIELDS) {
   const presets = PRESET_BAR.map(([id]) => id).filter((id) => results?.[id] && typeof results[id] === 'object');
   const rows = [];
@@ -172,14 +161,12 @@ export function presetCompare(results, fields = COMPARE_FIELDS) {
 }
 
 /** A socket-group gem from `groups` (string or object) → `{name, level, quality, support, status}`. */
-// @spec CAP-13#5
 export function normalizeGem(g) {
   if (typeof g === 'string') return { name: g, level: undefined, quality: undefined, support: undefined, status: undefined };
   return { name: String(g?.name ?? g?.nameSpec ?? g?.id ?? ''), level: g?.level, quality: g?.quality, support: g?.support, status: g?.status };
 }
 
 /** Diagnostics naming socket group `index` (`group:<index>` subjects or `data.group`). */
-// @spec CAP-13#6.5
 export function groupDiagnostics(list, index) {
   return (Array.isArray(list) ? list : []).filter((d) => d && (String(d.subject) === `group:${index}` || d.data?.group === index));
 }
@@ -189,7 +176,6 @@ export function groupDiagnostics(list, index) {
  * from the group or its item slot, and unsupported-hook warnings (`summary.unsupported_hooks` plus any
  * `*.unsupported_hook` diagnostic) for the group (CAP-13 §6.5).
  */
-// @spec CAP-13#5, CAP-13#6.5, CAP-11#6.2
 export function skillGroupRows(groups, inspect, diags = []) {
   const gems = Array.isArray(inspect?.gems) ? inspect.gems : [];
   const items = Array.isArray(inspect?.items) ? inspect.items : [];
@@ -212,7 +198,6 @@ export function skillGroupRows(groups, inspect, diags = []) {
 }
 
 /** `config_get.values` as a list of `{var, value, …}` (accepts a list or a var → value map). */
-// @spec CAP-13#5
 export function configValues(cur) {
   const v = cur?.values ?? cur?.config;
   if (Array.isArray(v)) return v.filter((x) => x && typeof x === 'object');
@@ -224,7 +209,6 @@ export function configValues(cur) {
  * Config inspector rows: every ConfigSchema option joined with its current value (schema order), then any
  * current value whose var the schema does not know. Values, defaults, status and gate are verbatim.
  */
-// @spec CAP-13#5, CAP-13#6.5
 export function configRows(schema, cur) {
   const opts = Array.isArray(schema?.options) ? schema.options : [];
   const vals = new Map(configValues(cur).map((v) => [v.var, v]));
@@ -246,7 +230,6 @@ export function configRows(schema, cur) {
 // ---------------------------------------------------------------------------
 
 /** One item line → `{text, scope, kind, parse_status}`; `scope` from the line or the containing list. */
-// @spec CAP-13#5, CAP-13#6.5
 export function normalizeLine(l, scope = '') {
   if (typeof l === 'string') return { text: l, scope: scope || 'global', kind: '', parse_status: '' };
   const sc = l?.scope ?? (l?.local === true ? 'local' : l?.local === false ? 'global' : scope || 'global');
@@ -254,7 +237,6 @@ export function normalizeLine(l, scope = '') {
 }
 
 /** All lines of an item (`lines`, `local_lines`, `global_lines`), normalised, in that order. */
-// @spec CAP-13#5, CAP-13#6.5
 export function itemLines(item) {
   const out = [];
   for (const l of Array.isArray(item?.lines) ? item.lines : []) out.push(normalizeLine(l));
@@ -264,7 +246,6 @@ export function itemLines(item) {
 }
 
 /** Split `inspect` into equipment, flasks and charms (separate arrays or `Flask N` / `Charm N` slots). */
-// @spec CAP-13#5
 export function inspectSections(ins) {
   const items = Array.isArray(ins?.items) ? ins.items : [];
   const isFlask = (i) => /^flask/i.test(String(i?.slot ?? ''));
@@ -277,7 +258,6 @@ export function inspectSections(ins) {
 }
 
 /** Runes/augments of an item: its own `runes`, else `inspect.runes` for the same slot. */
-// @spec CAP-13#5
 export function runesFor(item, ins) {
   if (Array.isArray(item?.runes)) return item.runes;
   return (Array.isArray(ins?.runes) ? ins.runes : []).filter((r) => r && r.slot === item?.slot);
@@ -288,7 +268,6 @@ export function runesFor(item, ins) {
 // ---------------------------------------------------------------------------
 
 /** `{field, raw, text, title}` for one engine number: `raw` verbatim, `text = fmtNum(raw, prec)`, 17-digit `title`. */
-// @spec CAP-13#6.2, CAP-13#10.2
 export function bindValue(field, raw, prec = 2) {
   return { field, raw, text: fmtNum(raw, prec), title: typeof raw === 'number' ? fullNum(raw) : '' };
 }
@@ -301,7 +280,6 @@ export const FULL_DPS_TOTALS = [['FullDPS', 'Full DPS', '', 1], ['FullDotDPS', '
  * `summary.fullDPS` entry (`name`, `part`, `source` strings; `dps`, `count` bindings). Every number is the SDK
  * field verbatim; the UI never sums rows (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 export function fullDpsView(summary) {
   const p = summary?.player && typeof summary.player === 'object' ? summary.player : {};
   const totals = FULL_DPS_TOTALS.filter(([k]) => k in p).map(([k, label, unit, prec]) => ({ ...bindValue(`player.${k}`, p[k], prec), label, unit, prec }));
@@ -314,13 +292,11 @@ export function fullDpsView(summary) {
 }
 
 /** Group indices counted in Full DPS after setting `index` to `on` (set membership only; `rows` order). */
-// @spec CAP-13#5, CAP-11#7.2
 export function fullDpsSelection(rows, index, on) {
   return (Array.isArray(rows) ? rows : []).filter((r) => (r.index === index ? on : r.fullDPS)).map((r) => r.index);
 }
 
 /** `ready` when every edit-session method and the `edit_session` feature are advertised, else `unavailable(…)`. */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
 export function editSessionState(caps) {
   return panelState({ id: 'edit_session', feature: 'edit_session', methods: SESSION_METHODS }, caps);
 }
@@ -329,7 +305,6 @@ export function editSessionState(caps) {
  * How a Full DPS change is sent: as a `set_fulldps` session edit when edit sessions are advertised (CAP-13 §6.4),
  * else through the direct `set_fulldps` method, else `{via: null, state: 'unavailable', method: 'set_fulldps'}`.
  */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
 export function fullDpsRoute(caps) {
   if (editSessionState(caps).state === 'ready') return { via: 'session' };
   const st = methodState(caps, 'set_fulldps');
@@ -342,7 +317,6 @@ export const EHP_KEYS = ['TotalEHP', 'PhysicalMaximumHitTaken', 'FireMaximumHitT
   'ChaosMaximumHitTaken', 'PhysicalDamageReduction', 'EffectiveMovementSpeedMod'];
 
 /** Bindings of the EHP & max-hit card (present keys only, verbatim via fmtNum). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 export function ehpBindings(summary) {
   return summaryBindings(summary).filter((b) => b.card === EHP_CARD);
 }
@@ -355,7 +329,6 @@ export const BREAKDOWN_ACTORS = ['player', 'minion'];
 export const BREAKDOWN_BUCKETS = [['base', 'BASE'], ['inc', 'INC'], ['more', 'MORE'], ['override', 'override']];
 
 /** Picker value → `{stat, actor}`: `Minion.Life` → `{stat: 'Life', actor: 'minion'}`; otherwise `actor` as chosen. */
-// @spec CAP-13#5, CAP-11#5.3
 export function parseStatChoice(choice, actor = 'player') {
   const s = String(choice ?? '').trim();
   const m = /^minion\.(.+)$/i.exec(s);
@@ -363,7 +336,6 @@ export function parseStatChoice(choice, actor = 'player') {
 }
 
 /** Display precision for a stat (CAP-13 §6.2): DPS and hits 1 decimal, everything else 2. */
-// @spec CAP-13#6.2
 export function statPrec(stat) {
   return /(DPS|AverageHit)$/.test(String(stat ?? '')) ? 1 : 2;
 }
@@ -372,7 +344,6 @@ export function statPrec(stat) {
  * Where a breakdown `source` points (CAP-13 §5: click a source to select the node, item or gem):
  * `{panel: 'tree', node}` | `{panel: 'items', slot}` | `{panel: 'skills', group, index}` | `{panel: 'config', var}` | null.
  */
-// @spec CAP-13#5
 export function sourceTarget(kind, ref) {
   if (ref === null || ref === undefined || ref === '') return null;
   const k = String(kind ?? '').toLowerCase();
@@ -393,7 +364,6 @@ export function sourceTarget(kind, ref) {
 }
 
 /** A breakdown `source: {kind, ref}` → `{kind, ref, refText, target}`; null when absent. */
-// @spec CAP-13#5
 export function sourceInfo(src) {
   if (!src || typeof src !== 'object') return null;
   const kind = String(src.kind ?? '');
@@ -408,7 +378,6 @@ export function sourceInfo(src) {
 }
 
 /** `inputs` as `[{name, value}]` from a list or a name → value map. */
-// @spec CAP-13#5
 function breakdownInputs(inputs) {
   if (Array.isArray(inputs)) return inputs.map((x) => (x && typeof x === 'object' ? { name: String(x.name ?? x.key ?? ''), value: x.value } : { name: '', value: x }));
   if (inputs && typeof inputs === 'object') return Object.entries(inputs).map(([name, value]) => ({ name, value }));
@@ -419,7 +388,6 @@ function breakdownInputs(inputs) {
  * One `breakdown_tree` node for display: `{node_id, label, depth, formula, value, inputs, buckets, rows, source,
  * children}`. Values are bindings over the response fields verbatim; buckets keep CAP-08 BASE/INC/MORE/override.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function breakdownNode(n, prec = 2, depth = 0) {
   const id = String(n?.node_id ?? n?.id ?? n?.label ?? '');
   const b = n?.buckets && typeof n.buckets === 'object' ? n.buckets : null;
@@ -436,7 +404,6 @@ export function breakdownNode(n, prec = 2, depth = 0) {
 }
 
 /** `breakdown_tree` response → `{stat, actor, value, root}` with the root converted by {@link breakdownNode}. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function breakdownView(result) {
   if (!result || typeof result !== 'object') return null;
   const root = result.root ?? result.tree ?? (result.node_id !== undefined ? result : null);
@@ -446,7 +413,6 @@ export function breakdownView(result) {
 }
 
 /** Every node of a converted breakdown tree, depth first (for search / expand-all / tests). */
-// @spec CAP-13#5
 export function breakdownFlat(node) {
   return node ? [node, ...node.children.flatMap(breakdownFlat)] : [];
 }
@@ -457,7 +423,6 @@ export function breakdownFlat(node) {
  * `orphans_if_removed`. Granted / instilled / jewel / class-start nodes, unreachable nodes and nodes without a
  * detail give null.
  */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export function clickEdit(id, st, detail, mode = 0) {
   if (!st || !detail || detail.error) return null;
   if (st.allocated) {
@@ -471,35 +436,29 @@ export function clickEdit(id, st, detail, mode = 0) {
 }
 
 /** Read params for the build or the session's current revision (`{build}` / `{build, session, revision}`). */
-// @spec CAP-13#6.4, CAP-11#7.3
 export function sessionReadParams(build, sess) {
   return sess ? { build, session: sess.id, revision: sess.revision } : { build };
 }
 
 /** Open an edit session → `{id, build, revision, snapshot_id, committed, history: [{revision, snapshot_id, edits, summary_delta}]}`. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function openEditSession(client, build) {
   const r = await client.sessionOpen(build);
   return { id: r.session, build: r.build_id ?? build, revision: r.revision, snapshot_id: r.snapshot_id, committed: null,
     history: [{ revision: r.revision, snapshot_id: r.snapshot_id, edits: [], summary_delta: null, diagnostics: [] }] };
 }
 
-// @spec CAP-13#6.4
 function historyIndex(sess) { return sess ? sess.history.findIndex((x) => x.revision === sess.revision) : -1; }
 
 /** True when the session pointer can move back (a revision before the current one is in the history). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export function canUndo(sess) { return historyIndex(sess) > 0; }
 
 /** True when the session pointer can move forward (an undone revision is still in the redo tail). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export function canRedo(sess) {
   const i = historyIndex(sess);
   return i >= 0 && i < sess.history.length - 1;
 }
 
 /** `session_apply` of `edits` on the current revision; applying after an undo drops the redo tail (CAP-11 §5.3). */
-// @spec CAP-13#6.4, CAP-11#5.3, CAP-11#5.5
 export async function applySessionEdits(client, sess, edits) {
   const r = await client.sessionApply(sess.id, sess.revision, edits);
   sess.history.splice(historyIndex(sess) + 1);
@@ -510,7 +469,6 @@ export async function applySessionEdits(client, sess, edits) {
 }
 
 /** `session_undo` / `session_redo` (`dir`): pointer move only; the history list is kept. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function stepSession(client, sess, dir) {
   const r = dir === 'redo' ? await client.sessionRedo(sess.id) : await client.sessionUndo(sess.id);
   sess.revision = r.revision;
@@ -519,7 +477,6 @@ export async function stepSession(client, sess, dir) {
 }
 
 /** `session_commit`: publish the current revision as the build's Snapshot; remembers what was committed. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function commitEditSession(client, sess) {
   const r = await client.sessionCommit(sess.id);
   sess.committed = { revision: r.revision ?? sess.revision, snapshot_id: r.snapshot_id };
@@ -530,7 +487,6 @@ export async function commitEditSession(client, sess) {
  * Send a Full DPS group choice along {@link fullDpsRoute}: a `set_fulldps` session edit on `sess` (opened on
  * demand) or the direct `set_fulldps` method → `{via, session, result}`.
  */
-// @spec CAP-13#6.4, CAP-11#7.2, CAP-11#5.3
 export async function sendFullDps(client, build, sess, groups) {
   const route = fullDpsRoute(client.caps);
   if (route.via === 'session') {
@@ -542,7 +498,6 @@ export async function sendFullDps(client, build, sess, groups) {
 }
 
 /** Ctrl/Cmd+Z → `undo`; Ctrl/Cmd+Y and Ctrl/Cmd+Shift+Z → `redo`; anything else → null. */
-// @spec CAP-13#5, CAP-13#6.4
 export function historyShortcut(ev) {
   if (!ev || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return null;
   const k = String(ev.key ?? '').toLowerCase();
@@ -552,7 +507,6 @@ export function historyShortcut(ev) {
 }
 
 /** One CAP-09 edit as text: `add_nodes ids=13,14 mode=0`. */
-// @spec CAP-13#5
 export function editSummary(e) {
   if (!e || typeof e !== 'object') return String(e ?? '');
   const { kind, ...rest } = e;
@@ -561,7 +515,6 @@ export function editSummary(e) {
 }
 
 /** `DeltaResult` (`{delta, pct}`) → `[{stat, delta, pct}]` bindings in response order; `pct = null` shows "—" (CAP-13 §6.2). */
-// @spec CAP-13#6.2, CAP-09#5
 export function deltaCells(dr) {
   const d = dr?.delta && typeof dr.delta === 'object' ? dr.delta : {};
   const p = dr?.pct && typeof dr.pct === 'object' ? dr.pct : {};
@@ -569,7 +522,6 @@ export function deltaCells(dr) {
 }
 
 /** History table rows: revision, current / committed flags, edit summaries and the engine's `summary_delta`. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
 export function historyRows(sess) {
   if (!sess) return [];
   return sess.history.map((x) => ({
@@ -579,7 +531,6 @@ export function historyRows(sess) {
 }
 
 /** `session_diff` → `{edits, paths, rows: [{stat, from, to, delta, pct}]}` with every number verbatim. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function diffView(diff) {
   const od = diff?.output_deltas && typeof diff.output_deltas === 'object' ? diff.output_deltas : {};
   return {
@@ -597,7 +548,6 @@ export function diffView(diff) {
 export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code'], ['json', 'GGG JSON'], ['build', 'GGG .build']];
 
 /** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed); unknown formats fall back to xml. */
-// @spec CAP-13#6.4, CAP-11#7.2
 export function exportParams(format, build, sess, revision) {
   const p = { format: EXPORT_FORMATS.some(([f]) => f === format) ? format : 'xml', build };
   if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
@@ -605,13 +555,11 @@ export function exportParams(format, build, sess, revision) {
 }
 
 /** The exported text of an `export` response (`xml`, `code`, or GGG `json` / `build` when advertised). */
-// @spec CAP-13#5, CAP-11#7.2
 export function exportText(r) {
   return exportPayload(r);
 }
 
 /** Download file name: `<label>[-rN].xml`, `.txt` (share code), `.json` (GGG JSON) or `.build`, filesystem-safe. */
-// @spec CAP-13#5
 export function exportFileName(label, format, revision) {
   const base = String(label ?? 'build').replace(/\.(xml|txt|json|pob)$/i, '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'build';
   const rev = revision === null || revision === undefined ? '' : `-r${revision}`;
@@ -619,7 +567,6 @@ export function exportFileName(label, format, revision) {
 }
 
 /** Run `export` through the SDK → `{format, text, revision, result}`. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 export async function runExport(client, format, build, sess, revision) {
   const r = await client.exportBuild(exportParams(format, build, sess, revision));
   return { format: r?.format ?? format, text: exportText(r), revision: r?.revision ?? null, session: r?.session ?? null, result: r };

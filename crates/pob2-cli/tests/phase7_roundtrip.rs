@@ -35,13 +35,11 @@ const ROUNDTRIP_FIELDS: &[&str] = &[
     "TotalEHP",
 ];
 
-// @spec CAP-12#6.1
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
 /// Shared pack + rules engine so all round-trip tests run in milliseconds.
-// @spec CAP-11#4, CAP-12#6.1
 fn make_engine() -> Engine {
     static PACK: OnceLock<Arc<Pack>> = OnceLock::new();
     let p = repo().join("packs/poe2-0_5.pack");
@@ -65,7 +63,6 @@ struct EvalSnapshot {
 }
 
 /// Evaluate `build_id` via the real `summary` RPC with `fulldps: "all"` and optional `weapon_set`.
-// @spec CAP-02#7, CAP-12#7.2
 fn eval_snapshot(e: &Engine, build_id: &str, weapon_set: Option<u8>, main_group: Option<u32>) -> EvalSnapshot {
     let mut params = json!({
         "build": build_id,
@@ -108,13 +105,11 @@ fn eval_snapshot(e: &Engine, build_id: &str, weapon_set: Option<u8>, main_group:
 }
 
 /// Look up one player stat from an [`EvalSnapshot`].
-// @spec CAP-12#7.2
 fn stat(s: &EvalSnapshot, key: &str) -> f64 {
     s.player.iter().find(|(k, _)| k == key).map(|(_, v)| *v).unwrap_or_else(|| panic!("missing stat {key}"))
 }
 
 /// Assert two [`EvalSnapshot`]s are bit-for-bit identical (`to_bits()`) across every tracked metric.
-// @spec CAP-02#7, CAP-02#11.2, CAP-02#11.4, CAP-12#7.2
 fn assert_bit_identical(label: &str, a: &EvalSnapshot, b: &EvalSnapshot) {
     assert_eq!(a.player.len(), b.player.len(), "{label}: player field count");
     for ((ka, va), (kb, vb)) in a.player.iter().zip(b.player.iter()) {
@@ -136,7 +131,6 @@ fn assert_bit_identical(label: &str, a: &EvalSnapshot, b: &EvalSnapshot) {
 }
 
 /// Assert a snapshot contains zero `import.*` errors and zero unparsed/partial mod lines.
-// @spec CAP-02#6.2, CAP-12#9
 fn assert_zero_parse_or_import_issues(label: &str, s: &EvalSnapshot) {
     let bad: Vec<_> = s
         .diagnostics
@@ -153,7 +147,6 @@ fn assert_zero_parse_or_import_issues(label: &str, s: &EvalSnapshot) {
 }
 
 /// Export `build_id` via the `export` RPC in `format` ("xml" | "code") and reload it as a new handle.
-// @spec CAP-02#5, CAP-02#7
 fn export_and_reload(e: &Engine, build_id: &str, format: &str) -> String {
     let exp = e
         .call("export", json!({ "build": build_id, "format": format }))
@@ -169,7 +162,6 @@ fn export_and_reload(e: &Engine, build_id: &str, format: &str) -> String {
 }
 
 #[test]
-// @spec CAP-12#6.1, CAP-13#5
 fn archetype_corpus_loads_through_cli_corpus_loader() {
     let dir = repo().join("fixtures/archetypes");
     let list = corpus::load(&dir).expect("load fixtures/archetypes");
@@ -193,7 +185,6 @@ fn archetype_corpus_loads_through_cli_corpus_loader() {
 }
 
 #[test]
-// @spec CAP-02#5, CAP-02#6.2, CAP-02#7, CAP-02#11.2, CAP-02#11.4, CAP-12#6.1, CAP-12#7.2, CAP-12#9
 fn all_archetypes_xml_and_share_code_round_trip_bit_identical() {
     let e = make_engine();
     let list = corpus::load(&repo().join("fixtures/archetypes")).unwrap();
@@ -271,7 +262,6 @@ fn all_archetypes_xml_and_share_code_round_trip_bit_identical() {
 }
 
 #[test]
-// @spec CAP-02#5, CAP-02#7, CAP-02#11.2, CAP-02#11.4, CAP-12#6.4, CAP-12#7.2
 fn moonlaif_xml_and_share_code_round_trip_bit_identical() {
     let e = make_engine();
     let json_text = std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap();
@@ -301,7 +291,6 @@ fn moonlaif_xml_and_share_code_round_trip_bit_identical() {
 }
 
 #[test]
-// @spec CAP-02#5, CAP-02#6.3, CAP-02#7, CAP-11#5.2, CAP-11#7.2
 fn capabilities_advertise_formats_and_ggg_build_rpc_round_trip() {
     let e = make_engine();
     let caps = e.call("capabilities", json!({})).unwrap();

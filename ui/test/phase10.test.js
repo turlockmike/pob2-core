@@ -16,7 +16,6 @@ import { startMockServer, M4_CLIPBOARD_ITEMS } from '../../sdk/ts/test/mock-serv
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 /** Start a Phase 10 mock, connect a client on `transport`, load a build, run `fn(client, build, srv)`, then cleanup. */
-// @spec CAP-13#5, CAP-11#7.2
 async function withP10(transport, opts, fn) {
   const srv = await startMockServer({ phase10: true, ...opts });
   const client = new Pob2Client({ url: srv.url, token: srv.token, transport });
@@ -28,13 +27,11 @@ async function withP10(transport, opts, fn) {
 }
 
 /** Built app.js source without comment lines. */
-// @spec CAP-13#6.2, CAP-13#10.2
 function codeOnly() {
   return fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
 }
 
 /** Phase 10 sections of the built app.js (pure helpers + views). */
-// @spec CAP-13#6.2, CAP-13#6.7
 function phase10Code() {
   const src = fs.readFileSync(path.join(dist, 'app.js'), 'utf8');
   return src.split('// Phase 10 · ').slice(1).map((seg) => seg.split('\n// ----')[1] ?? seg).join('\n');
@@ -42,7 +39,6 @@ function phase10Code() {
 
 // ---- Capability gating -------------------------------------------------------------------------------
 
-// @spec CAP-13#6.7
 test('Phase 10 capability gating: realism, encyclopedia, authoring, and combo/optimize degrade cleanly when absent', () => {
   const pRealism = app.PANELS.find((p) => p.id === 'realism');
   const pEnc = app.PANELS.find((p) => p.id === 'encyclopedia');
@@ -73,7 +69,6 @@ test('Phase 10 capability gating: realism, encyclopedia, authoring, and combo/op
 // ---- Panel 1: PoE2 Realism (CAP-08 §6.11) ------------------------------------------------------------
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
   test(`realism panel: 4-profile survival, OOM/remnants, HitGeometry & red flags bind SDK values verbatim (${transport})`, async () => {
     await withP10(transport, {}, async (client, build) => {
       // Single Boss, 4s slam
@@ -130,7 +125,6 @@ for (const transport of ['http', 'ws']) {
   });
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 test('realism views handle exact Rust wire shapes (numeric probabilities/ratios, CI nulls, tagged shotgun_mode, poise cycles)', () => {
   const rustWire = {
     scenario: 'single-boss',
@@ -217,7 +211,6 @@ test('realism views handle exact Rust wire shapes (numeric probabilities/ratios,
 
 // ---- Panel 2: PoE2 Encyclopedia ----------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-11#7.2
 test('encyclopedia panel: search, status/category filters, topic details & PoE1 trap checker with [PoE2 0.5.5] citations', async () => {
   assert.deepEqual(app.encyclopediaQueryParams({}), { status: 'live' });
   assert.deepEqual(app.encyclopediaQueryParams({ query: 'ward', status: 'live', category: 'defences' }), { query: 'ward', status: 'live', category: 'defences' });
@@ -250,7 +243,6 @@ test('encyclopedia panel: search, status/category filters, topic details & PoE1 
 
 // ---- Panel 3: Build Authoring (CAP-11 Edit Sessions) -------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 test('authoring panel: pure edit builders, config parsing & advertised quick-export formats', () => {
   const itemEdit = app.buildAuthoringEdit('item', { slot: 'Boots', slotManual: false, item: M4_CLIPBOARD_ITEMS[0] });
   assert.deepEqual(itemEdit, { kind: 'replace_item', slot: 'Helmet', item: M4_CLIPBOARD_ITEMS[0] }, 'clipboard slot auto-detected');
@@ -268,7 +260,6 @@ test('authoring panel: pure edit builders, config parsing & advertised quick-exp
 });
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
   test(`authoring panel: live edit session (item, support, gem, custom mod, config), undo/redo/commit & .build/code export (${transport})`, async () => {
     await withP10(transport, {}, async (client, build) => {
       const sess = await app.openEditSession(client, build);
@@ -311,7 +302,6 @@ for (const transport of ['http', 'ws']) {
 // ---- Panel 4: Combo / APL & Optimizer ----------------------------------------------------------------
 
 for (const transport of ['http', 'ws']) {
-  // @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-11#7.2
   test(`combo & optimizer panel: auto-combo graph, custom APL attribution, 5-link & respec optimizer apply to session (${transport})`, async () => {
     await withP10(transport, {}, async (client, build) => {
       // Auto-Combo
@@ -395,7 +385,6 @@ for (const transport of ['http', 'ws']) {
 
 // ---- Wiring & Zero-Game-Math Audit -------------------------------------------------------------------
 
-// @spec CAP-13#6.1, CAP-13#6.2, CAP-13#6.7, CAP-13#10.2
 test('Phase 10 wiring & zero game math: all 4 panels wired in dist/app.js with zero engine arithmetic or innerHTML', () => {
   const src = codeOnly();
   assert.match(src, /panel\.id === 'realism' \? viewRealism\(\)/);

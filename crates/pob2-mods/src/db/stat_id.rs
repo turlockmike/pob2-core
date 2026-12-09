@@ -23,7 +23,6 @@ const FX_K: u64 = 0x517c_c1b7_2722_0a95;
 
 /// Fast deterministic 64-bit FxHash of a stat name (`>= 1`, never `0`, so `0` can serve as an
 /// empty-slot sentinel in open-addressed tables). Pure ALU, zero allocations, zero TLS.
-// @spec CAP-03#5
 #[inline(always)]
 pub(super) fn fx_hash_str(s: &str) -> u64 {
     let mut bytes = s.as_bytes();
@@ -60,7 +59,6 @@ pub struct FxHasher {
 }
 
 impl FxHasher {
-    // @spec CAP-03#5
     #[inline(always)]
     fn mix(&mut self, word: u64) {
         self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(FX_K);
@@ -68,13 +66,11 @@ impl FxHasher {
 }
 
 impl Hasher for FxHasher {
-    // @spec CAP-03#5
     #[inline(always)]
     fn finish(&self) -> u64 {
         self.hash ^ (self.hash >> 32)
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn write(&mut self, mut bytes: &[u8]) {
         while bytes.len() >= 8 {
@@ -97,25 +93,21 @@ impl Hasher for FxHasher {
         }
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn write_u8(&mut self, i: u8) {
         self.mix(i as u64);
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn write_u32(&mut self, i: u32) {
         self.mix(i as u64);
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn write_u64(&mut self, i: u64) {
         self.mix(i);
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn write_usize(&mut self, i: usize) {
         self.mix(i as u64);
@@ -129,7 +121,6 @@ pub struct FxBuildHasher;
 impl BuildHasher for FxBuildHasher {
     type Hasher = FxHasher;
 
-    // @spec CAP-03#5
     #[inline(always)]
     fn build_hasher(&self) -> FxHasher {
         FxHasher::default()
@@ -140,14 +131,12 @@ impl BuildHasher for FxBuildHasher {
 pub type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
 
 /// Create an empty [`FxHashMap`] with zero initial heap allocation.
-// @spec CAP-03#5
 #[inline]
 pub(super) fn fx_map<K, V>() -> FxHashMap<K, V> {
     HashMap::with_hasher(FxBuildHasher)
 }
 
 /// Create an [`FxHashMap`] with reserved capacity.
-// @spec CAP-03#5
 #[inline]
 pub(super) fn fx_map_with_capacity<K, V>(cap: usize) -> FxHashMap<K, V> {
     HashMap::with_capacity_and_hasher(cap, FxBuildHasher)
@@ -160,7 +149,6 @@ struct GlobalInterner {
 }
 
 impl GlobalInterner {
-    // @spec CAP-03#5
     fn new() -> Self {
         GlobalInterner { by_str: fx_map_with_capacity(512), entries: Vec::with_capacity(512) }
     }
@@ -169,7 +157,6 @@ impl GlobalInterner {
 static GLOBAL: OnceLock<RwLock<GlobalInterner>> = OnceLock::new();
 static GLOBAL_GEN: AtomicUsize = AtomicUsize::new(0);
 
-// @spec CAP-03#5
 #[inline]
 fn global() -> &'static RwLock<GlobalInterner> {
     GLOBAL.get_or_init(|| RwLock::new(GlobalInterner::new()))
@@ -182,7 +169,6 @@ enum CachedKey {
 }
 
 impl CachedKey {
-    // @spec CAP-03#5
     #[inline(always)]
     fn as_str(&self) -> &str {
         match self {
@@ -193,7 +179,6 @@ impl CachedKey {
 }
 
 impl Borrow<str> for CachedKey {
-    // @spec CAP-03#5
     #[inline(always)]
     fn borrow(&self) -> &str {
         self.as_str()
@@ -201,7 +186,6 @@ impl Borrow<str> for CachedKey {
 }
 
 impl PartialEq for CachedKey {
-    // @spec CAP-03#5
     #[inline(always)]
     fn eq(&self, other: &Self) -> bool {
         self.as_str() == other.as_str()
@@ -209,7 +193,6 @@ impl PartialEq for CachedKey {
 }
 
 impl Hash for CachedKey {
-    // @spec CAP-03#5
     #[inline(always)]
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.as_str().hash(state);
@@ -224,7 +207,6 @@ struct LocalIntern {
 }
 
 impl LocalIntern {
-    // @spec CAP-03#5
     fn new() -> Self {
         LocalIntern { by_str: fx_map_with_capacity(128), by_id: Vec::new(), seen_gen: 0 }
     }
@@ -237,7 +219,6 @@ thread_local! {
 impl StatId {
     /// Intern `name`, returning its process-wide [`StatId`]. Steady-state calls hit the
     /// thread-local cache with zero locks, zero atomics, and zero allocations.
-    // @spec CAP-03#5
     #[inline]
     pub fn intern(name: &str) -> StatId {
         if let Some(id) = LOCAL.with(|c| c.borrow().by_str.get(name).copied().flatten()) {
@@ -246,7 +227,6 @@ impl StatId {
         Self::intern_slow(name)
     }
 
-    // @spec CAP-03#5
     #[cold]
     fn intern_slow(name: &str) -> StatId {
         let existing: Option<(&'static str, StatId)> = {
@@ -278,7 +258,6 @@ impl StatId {
     }
 
     /// Look up `name` without interning or allocating on unknown stats.
-    // @spec CAP-03#5
     #[inline]
     pub fn lookup(name: &str) -> Option<StatId> {
         let fast = LOCAL.with(|c| {
@@ -295,7 +274,6 @@ impl StatId {
         }
     }
 
-    // @spec CAP-03#5
     #[cold]
     fn lookup_slow(name: &str) -> Option<StatId> {
         let (found, gen_now) = {
@@ -324,7 +302,6 @@ impl StatId {
 
     /// Resolve `(name, hash)` for a known [`StatId`] via a flat thread-local `Vec` mirror (1 array
     /// read after sync, zero locks).
-    // @spec CAP-03#5
     #[inline]
     pub(super) fn resolve(self) -> (&'static str, u64) {
         let idx = self.0 as usize;
@@ -335,7 +312,6 @@ impl StatId {
         }
     }
 
-    // @spec CAP-03#5
     #[cold]
     fn resolve_slow(idx: usize) -> (&'static str, u64) {
         let snapshot: Vec<(&'static str, u64)> = {
@@ -350,7 +326,6 @@ impl StatId {
     }
 
     /// The interned stat name string.
-    // @spec CAP-03#5
     #[inline]
     pub fn as_str(self) -> &'static str {
         self.resolve().0
@@ -366,7 +341,6 @@ pub(super) struct PresenceBloom {
 }
 
 impl PresenceBloom {
-    // @spec CAP-03#5
     #[inline(always)]
     fn bits(h: u64) -> (usize, u64, usize, u64) {
         let h1 = h as u32;
@@ -374,7 +348,6 @@ impl PresenceBloom {
         (((h1 >> 6) & 7) as usize, 1u64 << (h1 & 63), ((h2 >> 6) & 7) as usize, 1u64 << (h2 & 63))
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     pub(super) fn set(&mut self, h: u64) {
         let (w1, m1, w2, m2) = Self::bits(h);
@@ -382,7 +355,6 @@ impl PresenceBloom {
         self.words[w2] |= m2;
     }
 
-    // @spec CAP-03#5
     #[inline(always)]
     pub(super) fn may_contain(&self, h: u64) -> bool {
         let (w1, m1, w2, m2) = Self::bits(h);
@@ -401,7 +373,6 @@ pub struct StatGroup {
 
 impl StatGroup {
     /// Build a deduplicated [`StatGroup`] from static stat names.
-    // @spec CAP-03#5
     pub fn from_names(names: impl IntoIterator<Item = &'static str>) -> Self {
         let mut unique: Vec<&'static str> = names.into_iter().collect();
         unique.sort_unstable();
@@ -417,7 +388,6 @@ impl StatGroup {
     }
 
     /// `true` when `(name, h)` belongs to this group.
-    // @spec CAP-03#5
     #[inline]
     pub(super) fn contains(&self, name: &str, h: u64) -> bool {
         if !self.bloom.may_contain(h) {
@@ -427,7 +397,6 @@ impl StatGroup {
     }
 
     /// Pre-hashed `(name, hash)` entries in this group.
-    // @spec CAP-03#5
     #[inline]
     pub(super) fn entries(&self) -> &[(&'static str, u64)] {
         &self.entries

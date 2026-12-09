@@ -10,7 +10,6 @@ pub struct Timer(std::time::Instant);
 pub struct Timer;
 
 impl Timer {
-    // @spec CAP-11#5.4
     #[inline]
     pub fn now() -> Self {
         #[cfg(not(target_arch = "wasm32"))]
@@ -23,7 +22,6 @@ impl Timer {
         }
     }
 
-    // @spec CAP-11#5.4
     #[inline]
     pub fn elapsed_ms(&self) -> f64 {
         #[cfg(not(target_arch = "wasm32"))]

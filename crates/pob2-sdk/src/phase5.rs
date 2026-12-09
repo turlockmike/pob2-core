@@ -242,7 +242,6 @@ pub struct BreakdownBuckets {
 pub(crate) mod nullable {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    // @spec CAP-08#4
     pub fn serialize<T: Serialize, S: Serializer>(v: &Option<Option<T>>, s: S) -> Result<S::Ok, S::Error> {
         match v {
             Some(inner) => inner.serialize(s),
@@ -250,14 +249,12 @@ pub(crate) mod nullable {
         }
     }
 
-    // @spec CAP-08#4
     pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
         Option::<T>::deserialize(d).map(Some)
     }
 }
 
 /// A present member (including `null`) deserializes to `Some(value)`.
-// @spec CAP-11#5.3
 fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
     Value::deserialize(d).map(Some)
 }
@@ -466,7 +463,6 @@ pub enum Edit {
 
 impl Edit {
     /// The wire `kind` tag.
-    // @spec CAP-11#5.3, CAP-09#3
     pub fn kind(&self) -> &'static str {
         match self {
             Edit::AddNodes { .. } => "add_nodes",
@@ -666,7 +662,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-11#6.4, CAP-11#7.2
     #[test]
     fn phase5_keys_and_tables_are_distinct() {
         let set = |xs: &[&str]| xs.iter().collect::<std::collections::BTreeSet<_>>().len();
@@ -682,7 +677,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-11#5.3, CAP-09#3
     #[test]
     fn edit_kind_matches_the_serde_tag() {
         let e = Edit::SetFullDps { groups: FullDpsGroups::Keyword(FullDpsKeyword::All) };
@@ -691,7 +685,6 @@ mod tests {
         assert_eq!(v["kind"], e.kind());
     }
 
-    // @spec CAP-08#4
     #[test]
     fn buckets_keep_absent_and_null_apart() {
         let b: BreakdownBuckets = serde_json::from_value(json!({ "base": 3, "override": null })).unwrap();

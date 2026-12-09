@@ -11,9 +11,7 @@ import {
   startMockServer, M1_LAYOUT, PHASE0_METHODS, M1_METHODS, M2_METHODS, M2_OFFENCE, M2_GROUPS, M2_CONFIG_SCHEMA,
 } from '../../sdk/ts/test/mock-server.js';
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
-// @spec CAP-13#6.1, CAP-13#10.1
 test('static checks pass on dist', () => assert.equal(runChecks(dist), true));
-// @spec CAP-13#6.2, CAP-13#10.2
 test('fmtNum: integers as given, floats half-even, null → —', () => {
   assert.equal(app.fmtNum(128), '128');
   assert.equal(app.fmtNum(0.125), '0.12');
@@ -25,19 +23,16 @@ test('fmtNum: integers as given, floats half-even, null → —', () => {
   assert.equal(app.fmtNum(NaN), '—');
   assert.equal(app.fmtNum(1e-9), '0.00');
 });
-// @spec CAP-13#6.6
 test('parseFragment strips the token and keeps other params', () => {
   const f = app.parseFragment('#token=abc&panel=parity');
   assert.equal(f.token, 'abc');
   assert.equal(f.rest, 'panel=parity');
 });
-// @spec CAP-13#5
 test('sniffFormat', () => {
   assert.equal(app.sniffFormat('  <PathOfBuilding2>'), 'xml');
   assert.equal(app.sniffFormat('{"character":{}}'), 'json');
   assert.equal(app.sniffFormat('eNrtXQ'), 'code');
 });
-// @spec CAP-13#6.5
 test('diagnostic filters and untrustworthy subjects', () => {
   const d = [{ code: 'import.unknown_base', severity: 'error', cap: 'CAP-02', subject: 'item:Weapon 1', message: 'x' },
     { code: 'tree.unknown_node', severity: 'warning', cap: 'CAP-04', subject: 'node:9', message: 'y' }];
@@ -48,13 +43,11 @@ test('diagnostic filters and untrustworthy subjects', () => {
   assert.equal(app.rowIsUntrustworthy({ slot: 'Weapon 1' }, s), true);
   assert.equal(app.rowIsUntrustworthy({ slot: 'Helmet' }, s), false);
 });
-// @spec CAP-13#6.7, CAP-13#7
 test('panelState gates Phase 1+ panels on capabilities.features', () => {
   const tree = app.PANELS.find((p) => p.id === 'tree');
   assert.deepEqual(app.panelState(tree, { features: [] }), { state: 'unavailable', feature: 'tree_layout' });
   assert.deepEqual(app.panelState(tree, { features: ['tree_layout'] }), { state: 'ready' });
 });
-// @spec CAP-13#5, CAP-12#12
 test('flattenParity + filters', () => {
   const rows = app.flattenParity({ entries: [{ corpus_id: 'moonlaif', variant: 'saved', query: 'summary', metrics: [
     { path: 'player.Life', class: 'exact', verdict: 'pass' }, { path: 'minion.CombinedDPS', class: 'float', verdict: 'fail' }] }] });
@@ -65,7 +58,6 @@ test('flattenParity + filters', () => {
 
 // ---- M1: panel gating ------------------------------------------------------
 
-// @spec CAP-13#6.7, CAP-13#7
 test('M1 panels gate on features and methods; unavailable names what is missing', () => {
   const [tree, summary, items] = ['tree', 'summary', 'items'].map((id) => app.PANELS.find((p) => p.id === id));
   const all = [...PHASE0_METHODS, 'summary', 'tree_layout', 'tree_state', 'node_detail'];
@@ -81,7 +73,6 @@ test('M1 panels gate on features and methods; unavailable names what is missing'
   assert.equal(app.unavailableLabel({ state: 'ready' }), 'ready');
 });
 
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#5.2
 test('panel gating against real mock capabilities (Phase 0, M1, M1 without tree_layout)', async () => {
   const states = async (opts) => {
     const srv = await startMockServer(opts);
@@ -97,7 +88,6 @@ test('panel gating against real mock capabilities (Phase 0, M1, M1 without tree_
 
 // ---- M1: tree geometry -----------------------------------------------------
 
-// @spec CAP-13#5
 test('fitView centres and fits bounds; project/unproject round-trip', () => {
   const b = { min_x: -1000, min_y: -700, max_x: 1200, max_y: 500 };
   const v = app.fitView(b, 1164, 664, 32);
@@ -116,7 +106,6 @@ test('fitView centres and fits bounds; project/unproject round-trip', () => {
   assert.deepEqual(app.expandBounds({ min_x: 0, min_y: 0, max_x: 10, max_y: 10 }, 5), { min_x: -5, min_y: -5, max_x: 15, max_y: 15 });
 });
 
-// @spec CAP-13#5
 test('zoomAt keeps the point under the cursor fixed and clamps; panBy moves by screen pixels', () => {
   const v = app.fitView({ min_x: -1000, min_y: -700, max_x: 1200, max_y: 500 }, 1164, 664, 32);
   const before = app.unproject(v, 300, 200);
@@ -130,7 +119,6 @@ test('zoomAt keeps the point under the cursor fixed and clamps; panBy moves by s
   assert.deepEqual(app.project(p, 100, -100), { x: 632, y: 312 });
 });
 
-// @spec CAP-13#5
 test('hitTest picks the node under the pointer by drawn radius, nearest wins, misses return null', () => {
   const v = app.fitView(M1_LAYOUT.bounds, 1164, 664, 32);
   const at = (id) => { const n = M1_LAYOUT.nodes.find((x) => x.id === id); return app.project(v, n.x, n.y); };
@@ -149,7 +137,6 @@ test('hitTest picks the node under the pointer by drawn radius, nearest wins, mi
   assert.equal(app.screenRadius(close[0], tiny), app.MIN_NODE_PX, 'minimum on-screen radius keeps nodes hittable');
 });
 
-// @spec CAP-13#5
 test('arcSweep draws arc edges the short way from the endpoint nodes', () => {
   const e = M1_LAYOUT.edges.find((x) => x.kind === 'arc');
   const a = M1_LAYOUT.nodes.find((x) => x.id === e.a);
@@ -164,7 +151,6 @@ test('arcSweep draws arc edges the short way from the endpoint nodes', () => {
   assert.deepEqual([fb.start, fb.end, fb.anticlockwise], [0.5, 1, false]);
 });
 
-// @spec CAP-13#5
 test('nodeKind / nodeRadius give distinct shapes and sizes per node type', () => {
   const kinds = Object.fromEntries(M1_LAYOUT.nodes.map((n) => [n.id, app.nodeKind(n)]));
   assert.deepEqual([kinds[1], kinds[10], kinds[12], kinds[14], kinds[15], kinds[20], kinds[21]],
@@ -176,7 +162,6 @@ test('nodeKind / nodeRadius give distinct shapes and sizes per node type', () =>
   assert.equal(app.nodeKind({ type: 'mastery' }), 'normal');
 });
 
-// @spec CAP-13#5, CAP-13#7
 test('nodeVisual / edgeVisual: allocation, Weapon Set I/II, source marks, filter only dims', () => {
   const ws0 = { allocated: true, weapon_set: 0, source: 'allocated' };
   const ws1 = { allocated: true, weapon_set: 1, source: 'allocated' };
@@ -197,7 +182,6 @@ test('nodeVisual / edgeVisual: allocation, Weapon Set I/II, source marks, filter
   assert.deepEqual(app.FILTER_MODE, { both: 0, I: 1, II: 2 });
 });
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
 test('fetchTreeData binds layout + tree_state from the SDK; layout fetched once per layout_hash', async () => {
   const srv = await startMockServer({ m1: true });
   try {
@@ -224,7 +208,6 @@ test('fetchTreeData binds layout + tree_state from the SDK; layout fetched once 
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#6.3, CAP-11#5.5
 test('makeLayoutStore: JSON round trip, corrupt entries ignored, quota clears only our keys and retries', () => {
   assert.equal(app.makeLayoutStore(null), null);
   const store = new Map([['other.app', 'keep'], ['pob2.ui.layout.layout:old', '{"big":1}'], ['pob2.ui.layout.idx:x', '"bad']]);
@@ -246,7 +229,6 @@ test('makeLayoutStore: JSON round trip, corrupt entries ignored, quota clears on
   dead.set('a', 1);
 });
 
-// @spec CAP-13#5
 test('search highlight: SDK search result ids, version-scoped ids, local name fallback', () => {
   assert.deepEqual([...app.searchResultIds({ results: [{ id: 12 }, { node: '0_5:14' }, { id: 'x' }] })], [12, 14]);
   assert.deepEqual([...app.searchResultIds([10, '11'])], [10, 11]);
@@ -257,7 +239,6 @@ test('search highlight: SDK search result ids, version-scoped ids, local name fa
   assert.equal(app.localSearch(M1_LAYOUT.nodes, ' ').size, 0);
 });
 
-// @spec CAP-13#5, CAP-13#6.2
 test('points bar shows tree_state.points verbatim in fixed order', () => {
   const rows = app.pointsRows({ available: 3, ws2: 2, normal: 6, ascendancy: 2, ws1: 1, secondary: 0, extra: 9 });
   assert.deepEqual(rows.map((r) => r.key), ['normal', 'ascendancy', 'secondary', 'ws1', 'ws2', 'available']);
@@ -265,7 +246,6 @@ test('points bar shows tree_state.points verbatim in fixed order', () => {
   assert.deepEqual(app.pointsRows(undefined), []);
 });
 
-// @spec CAP-13#6.5
 test('parse status → inline highlight class; error diagnostics mark untrustworthy', () => {
   assert.deepEqual(['parsed', 'partial', 'unparsed', 'unknown', undefined].map(app.parseStatusClass), ['ok', 'warn', 'bad', 'info', 'info']);
   assert.equal(app.errorDiagnostics({ diagnostics: [{ severity: 'error' }, { severity: 'warning' }] }).length, 1);
@@ -274,7 +254,6 @@ test('parse status → inline highlight class; error diagnostics mark untrustwor
 
 // ---- M1: summary bindings (zero game math) ----------------------------------
 
-// @spec CAP-13#6.2, CAP-13#10.2, CAP-13#10.3, CAP-11#6.4
 test('summary: every displayed number is bound to one SDK field and equals fmtNum(field) (zero game math)', async () => {
   const srv = await startMockServer({ m1: true });
   try {
@@ -310,7 +289,6 @@ test('summary: every displayed number is bound to one SDK field and equals fmtNu
 
 // ---- M1: items & runes ------------------------------------------------------
 
-// @spec CAP-13#5, CAP-13#6.5
 test('items: local vs global lines with parse status, computed values, runes, flasks and charms', async () => {
   const srv = await startMockServer({ m1: true });
   try {
@@ -331,7 +309,6 @@ test('items: local vs global lines with parse status, computed values, runes, fl
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#5, CAP-13#6.5
 test('item line normalisation accepts strings, local flags and split local/global lists', () => {
   assert.deepEqual(app.normalizeLine('+5 to Strength'), { text: '+5 to Strength', scope: 'global', kind: '', parse_status: '' });
   assert.deepEqual(app.normalizeLine({ line: 'x', local: true, status: 'partial' }), { text: 'x', scope: 'local', kind: '', parse_status: 'partial' });
@@ -348,7 +325,6 @@ test('item line normalisation accepts strings, local flags and split local/globa
 const OFFENCE = ['CombinedDPS', 'TotalDPS', 'TotalDotDPS', 'AverageHit', 'Speed', 'CritChance', 'CritMultiplier', 'HitChance'];
 const AILMENTS = ['IgniteDPS', 'BleedDPS', 'PoisonDPS'];
 
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#7.2
 test('M2 panels and controls gate on capabilities.methods (Phase 0, M1, M2 mock servers)', async () => {
   const [skills, config] = ['skills', 'config'].map((id) => app.PANELS.find((p) => p.id === id));
   const probe = async (opts) => {
@@ -370,7 +346,6 @@ test('M2 panels and controls gate on capabilities.methods (Phase 0, M1, M2 mock 
   assert.deepEqual(app.PRESET_BAR.map(([id]) => id), ['saved', 'mapping', 'boss', 'pinnacle', 'uber']);
 });
 
-// @spec CAP-13#6.2, CAP-13#10.2, CAP-13#10.3, CAP-11#6.4, CAP-10#6.7
 test('offence & ailments: every displayed number is bound to one SDK field across main groups and presets (zero game math)', async () => {
   const srv = await startMockServer({ m2: true });
   try {
@@ -416,7 +391,6 @@ test('offence & ailments: every displayed number is bound to one SDK field acros
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-10#6.7
 test('preset comparison: cells are SDK fields verbatim in Saved/Mapping/Boss/Pinnacle/Uber order; no deltas', async () => {
   const srv = await startMockServer({ m2: true });
   try {
@@ -445,7 +419,6 @@ test('preset comparison: cells are SDK fields verbatim in Saved/Mapping/Boss/Pin
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#4, CAP-13#6.3, CAP-11#5.5, CAP-10#6.7
 test('preset results are keyed by snapshot: an evaluation from before set_main is never shown', async () => {
   const srv = await startMockServer({ m2: true });
   try {
@@ -469,7 +442,6 @@ test('preset results are keyed by snapshot: an evaluation from before set_main i
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.5, CAP-11#6.2, CAP-11#7.2
 test('skills panel rows: badges, weapon set, gem level/quality/support, unsupported hooks; set_main moves the main badge', async () => {
   const srv = await startMockServer({ m2: true });
   try {
@@ -500,7 +472,6 @@ test('skills panel rows: badges, weapon set, gem level/quality/support, unsuppor
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-11#7.2
 test('config inspector rows join config_schema with config_get verbatim; unknown vars appended', async () => {
   const srv = await startMockServer({ m2: true });
   try {
@@ -526,7 +497,6 @@ test('config inspector rows join config_schema with config_get verbatim; unknown
   } finally { await srv.close(); }
 });
 
-// @spec CAP-13#6.2, CAP-13#10.2
 test('zero game math: app.js applies no arithmetic to offence, ailment or summary fields', () => {
   const src = fs.readFileSync(path.join(dist, 'app.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
   const keys = [...OFFENCE, ...AILMENTS, 'FullDPS', 'FullDotDPS', 'TotalEHP', 'infernalLegionIgniteDPS', 'dps', 'raw'].join('|');
@@ -540,7 +510,6 @@ test('zero game math: app.js applies no arithmetic to offence, ailment or summar
   assert.deepEqual(hits, [], `arithmetic on engine values: ${hits.join(' | ')}`);
 });
 
-// @spec CAP-13#6.1, CAP-13#10.1
 test('modular ui/src/app.js exports match bundled ui/dist/app.js verbatim with zero drift', async () => {
   const srcApp = await import('../src/app.js');
   const srcKeys = Object.keys(srcApp).sort();

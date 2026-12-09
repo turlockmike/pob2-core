@@ -6,7 +6,6 @@
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder('utf-8');
 
-// @spec CAP-11#5.4
 function toBytes(input, label) {
   if (input instanceof Uint8Array) return input;
   if (input instanceof ArrayBuffer) return new Uint8Array(input);
@@ -15,7 +14,6 @@ function toBytes(input, label) {
   throw new TypeError(`${label} must be a Uint8Array, ArrayBuffer or string`);
 }
 
-// @spec CAP-11#5.4
 function writeBytes(exports, bytes) {
   const len = bytes.length;
   if (len === 0) return { ptr: 0, len: 0 };
@@ -25,12 +23,10 @@ function writeBytes(exports, bytes) {
   return { ptr, len };
 }
 
-// @spec CAP-11#5.4
 function freeBytes(exports, buf) {
   if (buf && buf.ptr !== 0 && buf.len > 0) exports.pob2_dealloc(buf.ptr, buf.len);
 }
 
-// @spec CAP-11#5.4
 function readResultJson(exports) {
   const ptr = exports.pob2_result_ptr() >>> 0;
   const len = exports.pob2_result_len() >>> 0;
@@ -44,7 +40,6 @@ function readResultJson(exports) {
  * Returns a transport handle `{ packHash, treeVersions, call(reqObj), dispose() }` suitable for
  * `new Pob2Client({ transport: 'wasm', wasm })`.
  */
-// @spec CAP-11#5.4, CAP-11#10.1
 export async function createWasmEngine(opts) {
   if (!opts || typeof opts !== 'object') throw new TypeError('createWasmEngine needs an options object');
   const { wasm, pack, parserRules, configRules } = opts;
@@ -92,7 +87,6 @@ export async function createWasmEngine(opts) {
 
   let disposed = false;
 
-  // @spec CAP-11#5.4, CAP-11#7.1
   function call(reqObj) {
     if (disposed) throw new Error('WASM engine has been disposed');
     const text = typeof reqObj === 'string' ? reqObj : JSON.stringify(reqObj);
@@ -107,7 +101,6 @@ export async function createWasmEngine(opts) {
     }
   }
 
-  // @spec CAP-11#5.4
   function dispose() {
     disposed = true;
   }

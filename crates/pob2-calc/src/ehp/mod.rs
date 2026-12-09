@@ -45,19 +45,16 @@ pub const EHP_CALC_MAX_ITERATIONS: u32 = 50;
 pub const MAX_HIT_SMOOTHING_PASSES: u32 = 8;
 
 /// `isElemental[dmgTypeList[i]]`.
-// @spec CAP-08#6.5
 fn is_ele(i: usize) -> bool {
     (1..=3).contains(&i)
 }
 
 /// A Lua boolean output (`output.AnyBypass = true`) as 1 / 0, like `ChaosInoculation`.
-// @spec CAP-08#6.5
 fn out_bool(env: &mut Env<'_>, key: &'static str, v: bool) {
     env.out(key, if v { 1.0 } else { 0.0 });
 }
 
 /// `tonumber(v)` of a config value.
-// @spec CAP-10#5
 fn tonum(v: Option<&ConfigValue>) -> Option<f64> {
     match v? {
         ConfigValue::Number(n) => Some(*n),
@@ -78,7 +75,6 @@ struct Misc {
 }
 
 impl Misc {
-    // @spec CAP-08#6.5
     fn of(env: &Env<'_>) -> Misc {
         let m = |k: &str, d: f64| env.game.misc.get(k).copied().unwrap_or(d);
         Misc {
@@ -109,7 +105,6 @@ pub struct EhpResult {
 /// `calcs.buildDefenceEstimations(env, env.player)` (CalcDefence.lua 2222–3990): writes the EHP
 /// / maximum hit outputs into `env.output`. Emits `calc.ehp_iteration_limit` when
 /// `numberOfHitsToDie` stops at its iteration cap with the actor alive.
-// @spec CAP-08#6.5, CAP-08#8
 pub fn build_defence_estimations(env: &mut Env<'_>, config: &ConfigContext) -> EhpResult {
     let mut res = EhpResult::default();
     let specific_avoid = mitigation::defence_prerequisites(env);

@@ -67,6 +67,17 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 
 ## 2. Building & Testing
 
+### Cargo Aliases (`.cargo/config.toml`)
+
+| Alias | Command |
+|---|---|
+| `cargo lint` | `cargo clippy --workspace --all-targets -- -D warnings` |
+| `cargo check-wasm` | `cargo check` across all 7 `wasm32-unknown-unknown` core crates |
+| `cargo build-wasm` | `cargo build --release --target wasm32-unknown-unknown -p pob2-wasm` |
+| `cargo parity` | Run the full Phase 0–6 differential oracle parity gate (`packs/poe2-0_5.pack`) |
+| `cargo coverage` | Run the pack-wide modifier, hook, and flag coverage audit |
+| `cargo profile-calc` | Run the `--release` stage and sweep micro-profiler |
+
 ### Linux / macOS
 
 ```bash
@@ -157,7 +168,7 @@ Before opening a PR or pushing, all of the following must pass with **0 warnings
 
 ## 4. `docs/divergences.json` Policy
 
-[docs/divergences.json](docs/divergences.json) (`CAP-12 §8`) is the binding ledger of every intentional difference between `pob2-core` and the legacy Lua PoB2 oracle:
+[docs/divergences.json](docs/divergences.json) is the binding ledger of every intentional difference between `pob2-core` and the legacy Lua PoB2 oracle:
 
 - **Never silently loosen a parity tolerance or ignore a diff.**
 - Whenever a change alters any metric that PoB2 also computes — either fixing a PoB2 bug (`"kind": "oracle_bug"`, e.g. PoE1 breaking Ward vs. PoE2 Runic Ward) or implementing a real PoE2 `0.5.5` mechanic PoB2 leaves blank/unmapped (`"kind": "beyond_pob"`, e.g. Shield Charge distance `MORE`, unmapped `0.5.5` support gems, Incinerate Fuel max-stage cap) — add an entry to `docs/divergences.json` with:
@@ -166,7 +177,7 @@ Before opening a PR or pushing, all of the following must pass with **0 warnings
   - Clear `justification` citing the `0.5.5` rule,
   - Concrete `evidence` (upstream Lua location, Rust file/symbol, Rust test name),
   - `allowed` policy, `parity_impact`, `introduced_in`, and `review_by`.
-- Unregistered diffs fail the CAP-12 parity gate by design.
+- Unregistered diffs fail the parity gate by design.
 
 ## 5. Feature Recipes ("How Do I Add X?")
 

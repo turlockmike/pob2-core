@@ -609,7 +609,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // @spec CAP-11#5.2, CAP-11#7.2
     #[test]
     fn phase6_tables_are_distinct_and_gated() {
         let set = |xs: &[&str]| xs.iter().collect::<std::collections::BTreeSet<_>>().len();
@@ -626,7 +625,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-09#5
     #[test]
     fn sweep_row_keeps_v0_names_and_null_asc() {
         let v = json!({ "id": 14, "name": "Eldritch Battery", "type": "keystone", "alloc": false, "dist": 2, "asc": null,

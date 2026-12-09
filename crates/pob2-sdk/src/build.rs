@@ -5,7 +5,6 @@ use crate::results::*;
 use pob2_model::{BuildDoc, ConfigValue, SourceFormat};
 
 /// v0 `info.source` for a document's input format.
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn source_label(source: SourceFormat) -> &'static str {
     match source {
         SourceFormat::Xml => "xml",
@@ -16,7 +15,6 @@ pub fn source_label(source: SourceFormat) -> &'static str {
 }
 
 /// `info` for `doc`. `load_ms` is the import time; `pack_hash` the pack it resolved against.
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn info(doc: &BuildDoc, identity: Identity, load_ms: f64, pack_hash: Option<&str>) -> InfoResult {
     let main = doc.selection.main_socket_group;
     InfoResult {
@@ -41,7 +39,6 @@ pub fn info(doc: &BuildDoc, identity: Identity, load_ms: f64, pack_hash: Option<
 /// the pack's tree for `doc.tree_version`, minus the class / ascendancy start nodes a PoB XML lists
 /// in `Spec@nodes` (GGG JSON never lists them). Falls back to every BuildDoc node when the tree
 /// version is not in the pack.
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-02#4
 pub fn allocated_nodes(doc: &BuildDoc, pack: &pob2_data::Pack) -> u32 {
     use pob2_data::model::NodeKind;
     let Some(tree) = pack.tree(&doc.tree_version) else { return doc.passives.allocated_count() as u32 };
@@ -51,7 +48,6 @@ pub fn allocated_nodes(doc: &BuildDoc, pack: &pob2_data::Pack) -> u32 {
 
 /// [`info`] resolved against the Data Pack the build was imported with: `pack_hash` set and
 /// `allocatedNodes` counted by [`allocated_nodes`] (the v0 / oracle count).
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn info_in(doc: &BuildDoc, identity: Identity, load_ms: f64, pack: &pob2_data::Pack) -> InfoResult {
     let mut i = info(doc, identity, load_ms, Some(pack.pack_hash()));
     i.allocated_nodes = allocated_nodes(doc, pack);
@@ -59,7 +55,6 @@ pub fn info_in(doc: &BuildDoc, identity: Identity, load_ms: f64, pack: &pob2_dat
 }
 
 /// `groups` for `doc` (oracle shape: `label`/`slot` are `""` when absent).
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn groups(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> GroupsResult {
     let main = doc.selection.main_socket_group as usize;
     GroupsResult {
@@ -84,7 +79,6 @@ pub fn groups(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> Gr
     }
 }
 
-// @spec CAP-11#6.2, CAP-11#7.2
 fn config_json(v: &ConfigValue) -> serde_json::Value {
     match v {
         ConfigValue::Bool(b) => serde_json::Value::Bool(*b),
@@ -94,7 +88,6 @@ fn config_json(v: &ConfigValue) -> serde_json::Value {
 }
 
 /// `inspect` for `doc`: every pack reference with its resolution status, plus all diagnostics.
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn inspect(doc: &BuildDoc, identity: Identity, pack_hash: Option<&str>) -> InspectResult {
     let mut items = Vec::new();
     let mut runes = Vec::new();

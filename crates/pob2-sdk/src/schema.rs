@@ -31,17 +31,14 @@ struct TypeEntry {
     root: fn() -> Schema,
 }
 
-// @spec CAP-11#5.1
 fn sub<T: JsonSchema>(g: &mut SchemaGenerator) -> Schema {
     g.subschema_for::<T>()
 }
 
-// @spec CAP-11#5.1
 fn root<T: JsonSchema>() -> Schema {
     settings().into_generator().into_root_schema_for::<T>()
 }
 
-// @spec CAP-11#5.1
 fn settings() -> SchemaSettings {
     SchemaSettings::draft2020_12()
 }
@@ -142,18 +139,15 @@ const METHODS: &[(&str, &str, &str)] = &[
 /// Notification method → params type.
 const NOTIFICATIONS: &[(&str, &str)] = &[("progress", "ProgressParams"), ("snapshot_changed", "SnapshotChanged")];
 
-// @spec CAP-11#5.1
 fn short_name(full: &str) -> &str {
     full.rsplit("::").next().unwrap_or(full)
 }
 
-// @spec CAP-11#5.1
 fn def_ref(name: &str) -> Value {
     json!({ "$ref": format!("#/$defs/{name}") })
 }
 
 /// Names accepted by [`generate_schema`]'s filter: type names and method names.
-// @spec CAP-11#5.1
 pub fn schema_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = TYPES.iter().map(|t| short_name(t.name)).collect();
     v.extend(METHODS.iter().map(|(m, _, _)| *m));
@@ -161,12 +155,10 @@ pub fn schema_names() -> Vec<&'static str> {
     v
 }
 
-// @spec CAP-11#5.1
 fn type_entry(name: &str) -> Option<&'static TypeEntry> {
     TYPES.iter().find(|t| short_name(t.name).eq_ignore_ascii_case(name))
 }
 
-// @spec CAP-11#5.1
 fn stamp(mut doc: Map<String, Value>, title: &str) -> Value {
     doc.insert("$schema".into(), json!(JSON_SCHEMA_DIALECT));
     doc.insert("title".into(), json!(title));
@@ -177,7 +169,6 @@ fn stamp(mut doc: Map<String, Value>, title: &str) -> Value {
     Value::Object(doc)
 }
 
-// @spec CAP-11#5.1
 fn full_document() -> Value {
     let mut g = settings().into_generator();
     let mut kinds: Map<String, Value> = Map::new();
@@ -215,7 +206,6 @@ fn full_document() -> Value {
     stamp(doc, "pob2/1")
 }
 
-// @spec CAP-11#5.1
 fn method_document(method: &str, params: &str, result: &str) -> Value {
     let (p, r) = (type_entry(params).expect("params type"), type_entry(result).expect("result type"));
     let mut g = settings().into_generator();
@@ -239,7 +229,6 @@ fn method_document(method: &str, params: &str, result: &str) -> Value {
 ///   type's root schema with the `$defs` it references.
 /// - `Some(method name)` (e.g. `load`, `progress`): `{params, result}` for that method.
 /// - Unknown name: `Value::Null` (the server maps it to `not_found`).
-// @spec CAP-11#5.1
 pub fn generate_schema(filter: Option<&str>) -> Value {
     let Some(name) = filter.map(str::trim).filter(|s| !s.is_empty()) else {
         return full_document();

@@ -34,13 +34,11 @@ pub struct StartupError {
 }
 
 impl StartupError {
-    // @spec CAP-11#12
     fn new(code: &'static str, message: impl Into<String>, exit: i32) -> StartupError {
         StartupError { code, message: message.into(), exit }
     }
 }
 
-// @spec CAP-11#7.1
 fn eprint_line(v: &serde_json::Value) {
     let mut e = io::stderr().lock();
     let _ = e.write_all(to_json_line(v).as_bytes());
@@ -48,7 +46,6 @@ fn eprint_line(v: &serde_json::Value) {
 }
 
 /// Run until shutdown. Returns the process exit code.
-// @spec CAP-11#7.1, CAP-13#6.6
 pub fn run(engine: Arc<Engine>, opts: ServeOptions) -> Result<i32, StartupError> {
     #[cfg(unix)]
     let unix = match &opts.socket {
@@ -134,7 +131,6 @@ pub fn run(engine: Arc<Engine>, opts: ServeOptions) -> Result<i32, StartupError>
 }
 
 /// JSON lines on stdin/stdout. Returns true when a `shutdown` request ended the loop.
-// @spec CAP-11#7.1
 fn stdio_loop(engine: &Engine) -> bool {
     let stdin = io::stdin();
     let mut input = stdin.lock();
@@ -158,7 +154,6 @@ fn stdio_loop(engine: &Engine) -> bool {
 }
 
 /// Open `url` with the platform's URL handler (non-fatal on failure, CAP-13 §6.6).
-// @spec CAP-13#6.6
 pub fn open_browser(url: &str) -> io::Result<()> {
     use std::process::{Command, Stdio};
     let mut candidates: Vec<Command> = Vec::new();
@@ -202,7 +197,6 @@ mod unix_socket {
     use std::sync::Arc;
 
     /// Bind with mode 0600, unlinking a stale socket; a live server ⇒ `ipc.endpoint_in_use`.
-    // @spec CAP-11#7.1, CAP-11#12
     pub fn bind(path: &Path) -> Result<UnixListener, StartupError> {
         if let Ok(meta) = std::fs::symlink_metadata(path) {
             if !meta.file_type().is_socket() {
@@ -223,7 +217,6 @@ mod unix_socket {
         Ok(l)
     }
 
-    // @spec CAP-11#7.1
     pub fn spawn(listener: UnixListener, engine: Arc<Engine>) {
         std::thread::spawn(move || {
             for conn in listener.incoming() {
@@ -234,7 +227,6 @@ mod unix_socket {
         });
     }
 
-    // @spec CAP-11#7.1
     fn serve_conn(stream: UnixStream, engine: &Engine) {
         let Ok(mut w) = stream.try_clone() else { return };
         let mut r = BufReader::new(stream);
@@ -266,13 +258,11 @@ mod signals {
 
     static CLEANUP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-    // @spec CAP-11#7.1
     #[cfg(unix)]
     pub fn register_cleanup(p: PathBuf) {
         CLEANUP.lock().unwrap_or_else(|e| e.into_inner()).push(p);
     }
 
-    // @spec CAP-11#7.1
     pub fn cleanup() {
         for p in CLEANUP.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
             let _ = std::fs::remove_file(p);
@@ -282,14 +272,12 @@ mod signals {
     #[cfg(unix)]
     static SIGNALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    // @spec CAP-11#7.1
     #[cfg(unix)]
     extern "C" fn on_signal(_sig: libc::c_int) {
         // Async-signal-safe: only an atomic store; the watcher thread does the rest.
         SIGNALLED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    // @spec CAP-11#7.1
     #[cfg(unix)]
     pub fn install(engine: Arc<Engine>) {
         let handler = on_signal as extern "C" fn(libc::c_int) as *const () as libc::sighandler_t;
@@ -311,7 +299,6 @@ mod signals {
     }
 
     /// Windows: Ctrl+C terminates the process; there are no endpoint files to remove.
-    // @spec CAP-11#7.1
     #[cfg(not(unix))]
     pub fn install(_engine: Arc<Engine>) {}
 }

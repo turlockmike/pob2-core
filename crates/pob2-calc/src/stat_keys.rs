@@ -9,7 +9,6 @@ pub const POOLS: [&str; 3] = ["Life", "Mana", "Spirit"];
 
 /// Build a prefixed/concatenated key on the stack (falling back to heap only if > 160 bytes)
 /// and pass `&str` to `f`. Zero heap allocation for all normal PoB stat/condition/multiplier names.
-// @spec CAP-08#6.3
 #[inline]
 pub fn with_concat<R>(parts: &[&str], f: impl FnOnce(&str) -> R) -> R {
     let total: usize = parts.iter().map(|s| s.len()).sum();
@@ -34,7 +33,6 @@ pub fn with_concat<R>(parts: &[&str], f: impl FnOnce(&str) -> R) -> R {
 }
 
 /// Map a damage type name to its index in `["Physical", "Lightning", "Cold", "Fire", "Chaos"]` (`0..5`).
-// @spec CAP-08#6.3
 #[inline]
 pub fn dmg_type_index(name: &str) -> Option<usize> {
     match name {

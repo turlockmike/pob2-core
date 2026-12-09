@@ -17,3 +17,6 @@ schemars.workspace = true
 
 [dev-dependencies]
 pob2-mods.workspace = true
+
+[lints]
+workspace = true

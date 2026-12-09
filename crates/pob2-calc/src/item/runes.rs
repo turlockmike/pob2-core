@@ -11,7 +11,6 @@ use crate::CAP05;
 
 /// PoB rune-line stacking: every number of `existing` is summed with the matching number of
 /// `new` (`gsub("(%d%.?%d*)", …)`), formatted like Lua's `tostring`.
-// @spec CAP-05#6.3
 pub fn combine_rune_numbers(existing: &str, new: &str) -> String {
     let nums_new = scan_numbers(new);
     let mut out = String::with_capacity(existing.len());
@@ -42,7 +41,6 @@ pub fn combine_rune_numbers(existing: &str, new: &str) -> String {
 }
 
 /// Numbers matched by Lua `(%d%.?%d*)` in order.
-// @spec CAP-05#6.3
 pub(super) fn scan_numbers(s: &str) -> Vec<f64> {
     let b = s.as_bytes();
     let mut out = Vec::new();
@@ -66,7 +64,6 @@ pub(super) fn scan_numbers(s: &str) -> Vec<f64> {
 }
 
 /// Lua `tostring` of a number (integers without a fraction, else `%.14g`).
-// @spec CAP-05#6.3
 pub(super) fn lua_number(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
@@ -77,7 +74,6 @@ pub(super) fn lua_number(n: f64) -> String {
 }
 
 /// `item:GetSocketedAugmentTypes()`: (`weapon` | `armour` | `caster` | none, specific type).
-// @spec CAP-05#6.3
 pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     let base_type = if base.weapon.is_some() {
         Some("weapon")
@@ -102,7 +98,6 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
 
 /// `item:UpdateRunes()`: rune lines from the pack by slot category, combined per
 /// `type:bonded:statOrder`, ordered by stat order.
-// @spec CAP-05#6.3, CAP-05#4.3
 pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories: &(Option<&'static str>, String), runes: &[String], socket_count: usize, subject: &str, diags: &mut Vec<Diagnostic>) -> Vec<ItemLine> {
     let (base_type, specific) = (categories.0, &categories.1);
     // Combined lines as text first (`type`, bonded, stat order, text); each final text is parsed
@@ -165,7 +160,6 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
 
 /// `getRuneLineParts`: a rune line with every Lua `(%d%.?%d*)` number replaced by `#`, plus the
 /// numbers (`[1]` when the line has none).
-// @spec CAP-05#6.3
 pub(super) fn rune_line_parts(line: &str) -> (String, Vec<f64>) {
     let b = line.as_bytes();
     let mut stripped = String::with_capacity(line.len());
@@ -200,13 +194,11 @@ pub(super) struct RuneCandidate<'k> {
 }
 
 /// `addRuneValueSets`.
-// @spec CAP-05#6.3
 fn add_values(a: &[f64], b: &[f64]) -> Vec<f64> {
     (0..a.len().max(b.len())).map(|i| a.get(i).copied().unwrap_or(0.0) + b.get(i).copied().unwrap_or(0.0)).collect()
 }
 
 /// `runeValueSetsEqual` (`eq`) / `runeValueSetExceeds` (`!eq`), 1e-9 tolerance like the oracle.
-// @spec CAP-05#6.3
 fn values_cmp(a: &[f64], b: &[f64], eq: bool) -> bool {
     let n = a.len().max(b.len());
     let at = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
@@ -220,7 +212,6 @@ fn values_cmp(a: &[f64], b: &[f64], eq: bool) -> bool {
 /// `findRuneCombination`: the fewest augments (at most `max_runes`, repeats allowed) whose
 /// summed values equal `target` exactly; per-candidate counts, or `None`. Bounded in depth and
 /// recursive visits so adversarial clipboard items with dozens of sockets cannot stall search.
-// @spec CAP-05#6.3
 pub(super) fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64], max_runes: usize) -> Option<Vec<usize>> {
     const MAX_RUNE_SEARCH_DEPTH: usize = 8;
     const MAX_RUNE_SEARCH_NODES: usize = 10_000;
@@ -233,7 +224,6 @@ pub(super) fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64],
         best: Option<(usize, Vec<usize>)>,
     }
     impl Search<'_, '_> {
-        // @spec CAP-05#6.3
         fn run(&mut self, start: usize, count: usize, sum: &[f64]) {
             if self.remaining_nodes == 0 {
                 return;
@@ -286,7 +276,6 @@ pub(super) fn find_rune_combination(group: &[RuneCandidate<'_>], target: &[f64],
 /// `pairs` order is unspecified). Not ported: rescaling candidates by the item's own "increased
 /// effect of Socketed …" mods (needs `itemLib.applyRange` scalability data) and soul-core slot
 /// overrides; those lines find no match and stay as pasted text (see [`parse_item`]).
-// @spec CAP-05#6.3, CAP-02#6.2
 pub fn infer_runes(game: &GameData, categories: &(Option<&'static str>, String), rune_texts: &[&str], socket_count: usize) -> Vec<String> {
     let (base_type, specific) = (categories.0, categories.1.as_str());
     let mut grouped: BTreeMap<String, Vec<RuneCandidate<'_>>> = BTreeMap::new();

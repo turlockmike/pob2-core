@@ -8,12 +8,10 @@ use std::time::Instant;
 const PACK_BUDGET_MS: f64 = 100.0;
 const IMPORT_BUDGET_MS: f64 = 50.0;
 
-// @spec CAP-01#12.6, CAP-02#11.7
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
 }
 
-// @spec CAP-01#12.6, CAP-02#11.7
 fn main() {
     let pack_path = std::env::args().nth(1).unwrap_or_else(|| "packs/poe2-0_5.pack".into());
     let json_path = std::env::args().nth(2).unwrap_or_else(|| "fixtures/moonlaif.char.json".into());

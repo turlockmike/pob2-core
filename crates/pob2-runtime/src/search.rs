@@ -20,7 +20,6 @@ pub const DEFAULT_LIMIT: u32 = 20;
 
 /// Simple case folding of one code point (multi-char lowercase mappings keep the original, so
 /// offsets stay code-point exact on every platform and locale).
-// @spec CAP-11#8
 fn fold(c: char) -> char {
     let mut l = c.to_lowercase();
     match (l.next(), l.next()) {
@@ -30,13 +29,11 @@ fn fold(c: char) -> char {
 }
 
 /// Folded code points of `s`.
-// @spec CAP-11#8
 pub fn folded(s: &str) -> Vec<char> {
     s.chars().map(fold).collect()
 }
 
 /// First code-point span of `needle` in `hay` (both folded).
-// @spec CAP-11#8
 pub fn find_span(hay: &[char], needle: &[char]) -> Option<(u32, u32)> {
     if needle.is_empty() || needle.len() > hay.len() {
         return None;
@@ -58,7 +55,6 @@ struct Ranked {
 }
 
 /// The `name` span and rank of a name (0 exact, 1 prefix, 2 substring).
-// @spec CAP-11#8
 fn name_match(name: &str, q: &[char]) -> Option<(u32, MatchSpan)> {
     let f = folded(name);
     let (start, end) = find_span(&f, q)?;
@@ -67,19 +63,16 @@ fn name_match(name: &str, q: &[char]) -> Option<(u32, MatchSpan)> {
 }
 
 /// Spans of the text lines that contain `q` (`<prefix>.<i>`).
-// @spec CAP-11#8
 fn line_spans<'a>(lines: impl Iterator<Item = &'a str>, prefix: &str, q: &[char]) -> Vec<MatchSpan> {
     lines.enumerate().filter_map(|(i, l)| find_span(&folded(l), q).map(|(start, end)| MatchSpan { field: format!("{prefix}.{i}"), start, end })).collect()
 }
 
 /// A plain hit.
-// @spec CAP-11#8
 fn hit(id: NodeRef, name: &str, domain: &str, spans: Vec<MatchSpan>, other: BTreeMap<String, Value>) -> SearchHit {
     SearchHit { id, name: name.to_owned(), node_type: None, alloc: None, dist: None, stats: None, domain: Some(domain.to_owned()), match_spans: Some(spans), other }
 }
 
 /// Domains named by `in` (default `nodes`); `bad_args` for an unknown one.
-// @spec CAP-11#8, CAP-11#9
 pub fn domains(domain: Option<&str>) -> Result<Vec<&'static str>, ErrorObject> {
     match domain.unwrap_or("nodes").trim() {
         "all" => Ok(SEARCH_DOMAINS.to_vec()),
@@ -91,7 +84,6 @@ pub fn domains(domain: Option<&str>) -> Result<Vec<&'static str>, ErrorObject> {
 
 /// Search `query` in `domains` of `pack` (`tree_version`: node tree, default the latest).
 /// `annot` annotates node hits with the build's `alloc` / `dist`.
-// @spec CAP-11#8
 pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: Option<&str>, limit: usize, annot: Option<NodeAnnot<'_>>) -> Vec<SearchHit> {
     let q = folded(query.trim());
     if q.is_empty() || limit == 0 {
@@ -203,7 +195,6 @@ pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: 
 mod tests {
     use super::*;
 
-    // @spec CAP-11#8
     #[test]
     fn spans_are_code_point_offsets_with_simple_folding() {
         assert_eq!(find_span(&folded("Éclair Dü"), &folded("dü")), Some((7, 9)));

@@ -3,7 +3,6 @@
 use super::math::binomial_quantile;
 use super::*;
 
-// @spec CAP-08#6.11
 fn base_inputs() -> SurvivalInputs {
     SurvivalInputs {
         life: 2000.0,
@@ -48,7 +47,6 @@ fn base_inputs() -> SurvivalInputs {
     }
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn red_flash_slam_zeroes_evasion_and_block_and_bounds_deflect() {
     let mut inp = base_inputs();
@@ -71,7 +69,6 @@ fn red_flash_slam_zeroes_evasion_and_block_and_bounds_deflect() {
     assert!((r.one_shot_risk - 0.05).abs() < 1e-9);
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn binomial_quantile_is_underflow_safe_for_large_n_and_high_p() {
     // q = 0.01 -> q^200 = 1e-400 underflows f64, yet median of Bin(200, 0.99) is 198!
@@ -83,7 +80,6 @@ fn binomial_quantile_is_underflow_safe_for_large_n_and_high_p() {
     assert!((193..=196).contains(&q01), "expected p01 ~194-195, got {q01}");
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn pack_swarm_interrupts_es_recharge_while_runic_ward_persists() {
     let mut es_build = base_inputs();
@@ -108,7 +104,6 @@ fn pack_swarm_interrupts_es_recharge_while_runic_ward_persists() {
     assert_eq!(ward_rep.ward_recovery_per_sec, 100.0);
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn sustained_dot_splits_chaos_2x_es_and_poison_bypass_and_ci_immunity() {
     let mut es_build = base_inputs();
@@ -139,7 +134,6 @@ fn sustained_dot_splits_chaos_2x_es_and_poison_bypass_and_ci_immunity() {
     assert!(ci_rep.bleed_aggravated.time_to_die_s.is_none());
 }
 
-// @spec CAP-08#6.11
 #[test]
 fn pinnacle_boss_cycle_tracks_recovery_stability_and_slams_in_row() {
     let mut tank = base_inputs();

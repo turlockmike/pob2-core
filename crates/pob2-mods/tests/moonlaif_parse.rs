@@ -11,13 +11,11 @@ use pob2_mods::lit::Lit;
 use pob2_mods::{ModParser, ParseResult, ParseStatus};
 use serde_json::{Map, Value as J};
 
-// @spec CAP-03#11.3
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Rules bytes from `packs/poe2-0_5.pack` embedded rules (fallback: `packs/parser-rules.json`).
-// @spec CAP-03#6.1, CAP-03#11.3, CAP-01#6
 fn parser() -> ModParser {
     let pack_path = repo().join("packs/poe2-0_5.pack");
     if let Ok(pack) = Pack::open(&pack_path) {
@@ -31,7 +29,6 @@ fn parser() -> ModParser {
     ModParser::from_rules_json(&bytes).expect("rules load")
 }
 
-// @spec CAP-03#11.3
 fn load(rel: &str) -> J {
     let path = repo().join(rel);
     serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).expect("fixture JSON")
@@ -48,7 +45,6 @@ struct OracleLine {
 }
 
 /// Item lines (`items.slots[].item.lines`) and custom modifier lines of an oracle probe.
-// @spec CAP-03#11.3
 fn oracle_item_lines(probe: &J) -> Vec<OracleLine> {
     let mut out = Vec::new();
     for slot in probe.pointer("/items/slots").and_then(J::as_array).into_iter().flatten() {
@@ -86,7 +82,6 @@ fn oracle_item_lines(probe: &J) -> Vec<OracleLine> {
 /// * PoB2 produced mods → Rust parses the line fully into the same number of mods.
 /// * PoB2 produced nothing without a remainder (display lines such as "Reflects opposite Ring"
 ///   that the item class handles) → Rust must not invent mods for it.
-// @spec CAP-03#11.3, CAP-03#8, CAP-03#9
 fn check_item_line(p: &ModParser, l: &OracleLine) -> Option<String> {
     let r = p.parse_item_line(&l.line.replace('\n', " "));
     let item_extra = if r.raw.is_none() && !l.rune { Some(l.line.clone()) } else { r.extra.clone() };
@@ -101,7 +96,6 @@ fn check_item_line(p: &ModParser, l: &OracleLine) -> Option<String> {
 }
 
 /// PoB2's verdict for every ModCache line: `true` = parsed fully (mods, no remainder).
-// @spec CAP-03#11.1, CAP-03#11.3
 fn modcache_verdicts() -> HashMap<String, bool> {
     let pack = Pack::open(repo().join("packs/poe2-0_5.pack")).expect("pack opens");
     let syms = pack.symbols();
@@ -111,7 +105,6 @@ fn modcache_verdicts() -> HashMap<String, bool> {
 /// PoB2 `PassiveTree:ProcessNode` line handling: a line that does not parse fully is retried
 /// combined with the following lines; fully parsed lines contribute their mods in order.
 /// Returns `(mods, unparsed lines)`.
-// @spec CAP-03#11.3
 fn node_mods(p: &ModParser, stats: &[String]) -> (Vec<Lit>, Vec<String>) {
     let lines: Vec<String> = stats.iter().flat_map(|s| s.split('\n').map(str::to_string)).collect();
     let full = |r: &ParseResult| r.raw.is_some() && r.extra.is_none();
@@ -146,7 +139,6 @@ fn node_mods(p: &ModParser, stats: &[String]) -> (Vec<Lit>, Vec<String>) {
 /// Oracle serialisation of a mod (`phase1_probe.lua` `ser_mod`): tags in a `tags` array,
 /// `source` attached by `modLib.setSource`. Normalised to the ModCache table shape (tags as
 /// `"1"`, `"2"`, …), without sources, numbers as floats.
-// @spec CAP-03#11.3
 fn canon_oracle_mod(m: &J) -> J {
     let mut o = m.as_object().cloned().unwrap_or_default();
     if let Some(J::Array(tags)) = o.remove("tags") {
@@ -158,7 +150,6 @@ fn canon_oracle_mod(m: &J) -> J {
 }
 
 /// Strip `source` keys recursively and make every number a float.
-// @spec CAP-03#11.3
 fn canon(v: &J) -> J {
     match v {
         J::Number(n) => J::from(n.as_f64().expect("finite number")),
@@ -168,13 +159,11 @@ fn canon(v: &J) -> J {
     }
 }
 
-// @spec CAP-03#11.3
 fn strings(v: &J) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(J::as_str).map(str::to_string).collect()
 }
 
 #[test]
-// @spec CAP-03#11.3, CAP-03#7, CAP-03#9
 fn moonlaif_item_lines_match_oracle_parse_status() {
     let p = parser();
     let snap = load("fixtures/snapshots/moonlaif.phase1.oracle.json");
@@ -187,7 +176,6 @@ fn moonlaif_item_lines_match_oracle_parse_status() {
 }
 
 #[test]
-// @spec CAP-03#11.3, CAP-03#8
 fn moonlaif_char_json_lines_parse_unless_pob_cannot() {
     let p = parser();
     let ch = load("fixtures/moonlaif.char.json");
@@ -222,7 +210,6 @@ fn moonlaif_char_json_lines_parse_unless_pob_cannot() {
 }
 
 #[test]
-// @spec CAP-03#11.3, CAP-03#4.1
 fn moonlaif_passive_nodes_match_oracle_mods() {
     let p = parser();
     let snap = load("fixtures/snapshots/moonlaif.phase1.oracle.json");
@@ -248,7 +235,6 @@ fn moonlaif_passive_nodes_match_oracle_mods() {
 }
 
 #[test]
-// @spec CAP-03#11.3, CAP-03#6.4
 fn adversarial_builds_match_oracle_parse_status() {
     let p = parser();
     let verdict = modcache_verdicts();
@@ -283,7 +269,6 @@ fn adversarial_builds_match_oracle_parse_status() {
 }
 
 #[test]
-// @spec CAP-03#6.2, CAP-03#7
 fn upstream_pob2_2607_and_1804_rules_parse_with_poe2_extensions() {
     use pob2_mods::{ModKind, TagKind};
 

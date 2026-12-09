@@ -52,13 +52,11 @@ impl ModFlags {
     pub const WEAPON_MASK: ModFlags = ModFlags(0x0000_000F_5FFF_0000);
 
     /// `true` when every bit of `required` is set in `self` (`band(flags, mod.flags) == mod.flags`).
-    // @spec CAP-03#4.1, CAP-03#5
     pub fn contains(self, required: ModFlags) -> bool {
         self.0 & required.0 == required.0
     }
 
     /// `true` when any bit is shared (PoB `ModFlagOr` tag).
-    // @spec CAP-03#4.2
     pub fn intersects(self, other: ModFlags) -> bool {
         self.0 & other.0 != 0
     }
@@ -99,7 +97,6 @@ impl KeywordFlags {
 
     /// PoB2 `MatchKeywordFlags(query, mod)`: with `MatchAll` every mod bit must be present,
     /// otherwise a mod with no bits always matches and one with bits needs any shared bit.
-    // @spec CAP-03#4.1, CAP-03#5
     pub fn matches(query: KeywordFlags, module: KeywordFlags) -> bool {
         let mask = !Self::MATCH_ALL.0;
         let mod_masked = module.0 & mask;
@@ -112,7 +109,6 @@ impl KeywordFlags {
     }
 
     /// `true` when every bit of `required` is set (PoB `KeywordFlagAnd` tag).
-    // @spec CAP-03#4.2
     pub fn contains(self, required: KeywordFlags) -> bool {
         self.0 & required.0 == required.0
     }
@@ -122,20 +118,17 @@ macro_rules! bitops {
     ($t:ty) => {
         impl BitOr for $t {
             type Output = $t;
-            // @spec CAP-03#4.1
             fn bitor(self, o: $t) -> $t {
                 Self(self.0 | o.0)
             }
         }
         impl BitOrAssign for $t {
-            // @spec CAP-03#4.1
             fn bitor_assign(&mut self, o: $t) {
                 self.0 |= o.0;
             }
         }
         impl BitAnd for $t {
             type Output = $t;
-            // @spec CAP-03#4.1
             fn bitand(self, o: $t) -> $t {
                 Self(self.0 & o.0)
             }
@@ -146,7 +139,6 @@ bitops!(ModFlags);
 bitops!(KeywordFlags);
 
 /// PoB2 `OR64` on 53-bit doubles: the parser combines flags stored as Lua numbers.
-// @spec CAP-03#4.1, CAP-03#6.2
 pub fn or64(a: f64, b: f64) -> f64 {
     ((a as u64) | (b as u64)) as f64
 }
@@ -155,7 +147,6 @@ pub fn or64(a: f64, b: f64) -> f64 {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#4.1, CAP-03#5
     #[test]
     fn keyword_matching_follows_match_all_semantics() {
         let q = KeywordFlags::FIRE | KeywordFlags::SPELL;
@@ -169,7 +160,6 @@ mod tests {
         assert_eq!((q & KeywordFlags::FIRE), KeywordFlags::FIRE);
     }
 
-    // @spec CAP-03#4.1, CAP-03#4.2, CAP-03#6.2
     #[test]
     fn mod_flags_superset_rule_and_or64() {
         let q = ModFlags::ATTACK | ModFlags::HIT | ModFlags::MELEE;

@@ -14,27 +14,23 @@ impl<'p> ModDB<'p> {
     /// Mark this layer as holding what-if-variable mods (see [`ReadTrace`]): only queries whose
     /// layer chain contains a traced layer, and raw / whole-layer reads of a traced layer, are
     /// recorded. Every DB a tree mod (or a copy of one) enters must be marked.
-    // @spec CAP-09#6.2
     pub fn set_traced(&mut self, v: bool) {
         self.traced = u8::from(v);
     }
 
     /// Mark this layer as traced with the tagged bit set so [`ReadTrace::tagged_read`] reports
     /// whether any query observed this specific layer.
-    // @spec CAP-09#6.2
     pub fn set_traced_tagged(&mut self) {
         self.traced = 2;
     }
 
     /// Whether this layer is traced ([`Self::set_traced`]).
-    // @spec CAP-09#6.2
     pub fn is_traced(&self) -> bool {
         self.traced != 0
     }
 
     /// Returns `0` when untraced on this thread, `1` when traced, or `2` when any layer in the
     /// chain carries the tagged trace mark.
-    // @spec CAP-09#6.2
     #[inline]
     fn chain_trace_level(&self) -> u8 {
         if TRACE_DEPTH.with(Cell::get) == 0 {
@@ -53,7 +49,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record a filtered query when the layer chain is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_q(&self, kinds: u8, cfg: &QueryConfig<'_>, stats: &[&str]) {
         let lvl = self.chain_trace_level();
@@ -66,7 +61,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record a filtered query by [`StatId`] when the layer chain is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_q_ids(&self, kinds: u8, cfg: &QueryConfig<'_>, stats: &[StatId]) {
         let lvl = self.chain_trace_level();
@@ -80,7 +74,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record an unfiltered own-layer bucket read when this layer is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_own_raw(&self, name: &str) {
         if self.traced != 0 && TRACE_DEPTH.with(Cell::get) != 0 {
@@ -92,7 +85,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record a whole-layer read when this layer is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_own_all(&self) {
         if self.traced != 0 && TRACE_DEPTH.with(Cell::get) != 0 {
@@ -104,7 +96,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record an actor `stats[stat]` read (`PerStat` / `StatThreshold`) when the chain is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_actor_stat(&self, stat: &str) {
         let lvl = self.chain_trace_level();
@@ -121,7 +112,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Record an actor `conditions[var]` read when the chain is traced.
-    // @spec CAP-09#6.2
     #[inline]
     pub(super) fn trace_actor_condition(&self, var: &str) {
         let lvl = self.chain_trace_level();
@@ -148,7 +138,6 @@ thread_local! {
 }
 
 /// Mark `tagged_read = true` on every open recorder of the current thread.
-// @spec CAP-09#6.2
 #[inline]
 fn mark_tagged() {
     with_recorders(|t| t.tagged_read = true);
@@ -158,7 +147,6 @@ fn mark_tagged() {
 pub const ALL_KINDS: u8 = 0xFF;
 
 /// Bit of a [`ModKind`] in [`ReadEntry::kinds_mask`]; every `Other` kind shares the top bit.
-// @spec CAP-09#6.2
 pub fn kind_bit(k: &ModKind) -> u8 {
     match k {
         ModKind::Base => 1,
@@ -209,7 +197,6 @@ pub struct ReadTrace {
 }
 
 impl PartialEq for ReadTrace {
-    // @spec CAP-09#6.2
     fn eq(&self, other: &Self) -> bool {
         self.queried_all == other.queried_all
             && self.tagged_read == other.tagged_read
@@ -225,7 +212,6 @@ impl Eq for ReadTrace {}
 struct ScopeGuard;
 
 impl Drop for ScopeGuard {
-    // @spec CAP-09#6.2
     fn drop(&mut self) {
         TRACE_STACK.with(|s| {
             s.borrow_mut().pop();
@@ -236,7 +222,6 @@ impl Drop for ScopeGuard {
 
 impl ReadTrace {
     /// Run `f`, recording every ModDB read it makes on this thread.
-    // @spec CAP-09#6.2
     pub fn scope<T>(f: impl FnOnce() -> T) -> (T, ReadTrace) {
         TRACE_STACK.with(|s| s.borrow_mut().push(ReadTrace::default()));
         TRACE_DEPTH.with(|d| d.set(d.get() + 1));
@@ -247,21 +232,18 @@ impl ReadTrace {
     }
 
     /// `true` while at least one scope records on this thread.
-    // @spec CAP-09#6.2
     pub fn is_recording() -> bool {
         TRACE_DEPTH.with(Cell::get) != 0
     }
 
     /// Run `f` on this thread with any outer [`ReadTrace::scope`]s temporarily suspended so
     /// internal cache construction (e.g. `ModDB::names()`) cannot pollute an enclosing trace.
-    // @spec CAP-09#6.2
     pub fn isolated<T>(f: impl FnOnce() -> T) -> T {
         struct Restore {
             saved: Vec<ReadTrace>,
             depth: usize,
         }
         impl Drop for Restore {
-            // @spec CAP-09#6.2
             fn drop(&mut self) {
                 TRACE_STACK.with(|s| *s.borrow_mut() = std::mem::take(&mut self.saved));
                 TRACE_DEPTH.with(|d| d.set(self.depth));
@@ -279,7 +261,6 @@ impl ReadTrace {
 
     /// Merge `src` into every currently open [`ReadTrace::scope`] on this thread (used when a
     /// cached sub-computation is replayed inside a traced evaluation).
-    // @spec CAP-09#6.2
     pub fn record_merge(src: &ReadTrace) {
         if TRACE_DEPTH.with(Cell::get) == 0 {
             return;
@@ -288,7 +269,6 @@ impl ReadTrace {
     }
 
     /// Fold `other` into `self` (the union of two traced computations).
-    // @spec CAP-09#6.2
     pub fn merge(&mut self, other: &ReadTrace) {
         self.queried_all |= other.queried_all;
         self.tagged_read |= other.tagged_read;
@@ -306,7 +286,6 @@ impl ReadTrace {
     }
 
     /// Whether adding or removing `m` could change any recorded read (no false negatives).
-    // @spec CAP-09#6.2
     #[inline]
     pub fn mod_can_affect(&self, m: &Mod) -> bool {
         if self.queried_all {
@@ -340,13 +319,11 @@ impl ReadTrace {
     }
 
     /// `true` when any mod of `mods` could change a recorded read.
-    // @spec CAP-09#6.2
     pub fn any_can_affect<'m>(&self, mods: impl IntoIterator<Item = &'m Mod>) -> bool {
         mods.into_iter().any(|m| self.mod_can_affect(m))
     }
 
     /// Record one read in this recorder.
-    // @spec CAP-09#6.2
     fn record(&mut self, kinds: u8, flags: u64, kw: u64, raw: bool, stats: &[&str]) {
         for name in stats {
             let e = match self.stats.get_mut(*name) {
@@ -366,7 +343,6 @@ impl ReadTrace {
 }
 
 /// Apply `f` to every open recorder of this thread (no-op on the fast path).
-// @spec CAP-09#6.2
 #[inline]
 fn with_recorders(f: impl Fn(&mut ReadTrace)) {
     if TRACE_DEPTH.with(Cell::get) == 0 {
@@ -382,21 +358,18 @@ fn with_recorders(f: impl Fn(&mut ReadTrace)) {
 }
 
 /// Record a filtered query (`Sum` / `More` / `Flag` / `Override` / `List` / `Tabulate` / `HasMod`).
-// @spec CAP-09#6.2
 #[inline]
 fn trace_query(kinds: u8, cfg: &QueryConfig<'_>, stats: &[&str]) {
     with_recorders(|t| t.record(kinds, cfg.flags.0, cfg.keyword_flags.0 & !KeywordFlags::MATCH_ALL.0, false, stats));
 }
 
 /// Record an unfiltered read of one bucket (`mods()`, `ReplaceMod`).
-// @spec CAP-09#6.2
 #[inline]
 fn trace_raw(name: &str) {
     with_recorders(|t| t.record(ALL_KINDS, 0, 0, true, &[name]));
 }
 
 /// Record a whole-DB read.
-// @spec CAP-09#6.2
 #[inline]
 fn trace_all() {
     with_recorders(|t| t.queried_all = true);

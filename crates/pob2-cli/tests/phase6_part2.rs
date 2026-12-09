@@ -20,23 +20,19 @@ const HELMET: &str = "Rarity: Rare\nDoom Crown\nTwig Circlet\n--------\n+80 to m
 /// Allocated moonlaif node whose removal leaves the gear's Int requirement unmet.
 const INT_NODE: u32 = 1433;
 
-// @spec CAP-12#6.4
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#6.4
 fn pack_path() -> String {
     repo().join("packs/poe2-0_5.pack").display().to_string()
 }
 
-// @spec CAP-12#6.4
 fn moonlaif() -> String {
     std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap()
 }
 
 /// An in-process engine with the repo pack and rule files, moonlaif loaded as `b1`.
-// @spec CAP-11#4, CAP-12#6.4
 fn engine() -> Engine {
     let p = repo().join("packs/poe2-0_5.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
@@ -47,7 +43,6 @@ fn engine() -> Engine {
 }
 
 /// Run the `pob2` binary with the repo pack: `(exit code, stdout JSON)`.
-// @spec CAP-11#6.2, CAP-11#6.3
 fn pob2(args: &[&str]) -> (i32, Value) {
     let pp = pack_path();
     let out = Command::new(env!("CARGO_BIN_EXE_pob2")).current_dir(repo()).args(args).args(["--pack", pp.as_str()]).env_remove("POB2_PACK").output().unwrap();
@@ -56,14 +51,12 @@ fn pob2(args: &[&str]) -> (i32, Value) {
     (out.status.code().unwrap_or(-1), v)
 }
 
-// @spec CAP-11#7.1
 fn result(r: &Value) -> &Value {
     assert!(r.get("error").is_none(), "unexpected error: {r}");
     &r["result"]
 }
 
 /// Ranks are 1..=n in order and `value` never increases down the table.
-// @spec CAP-09#6.2
 fn assert_ranked(rows: &[Value]) {
     for (i, r) in rows.iter().enumerate() {
         assert_eq!(r["rank"].as_u64(), Some(i as u64 + 1), "{r}");
@@ -77,7 +70,6 @@ fn assert_ranked(rows: &[Value]) {
 // nodepower / power-report
 // ---------------------------------------------------------------------------
 
-// @spec CAP-09#6, CAP-09#6.2, CAP-11#7.2
 #[test]
 fn nodepower_rpc_depth_per_point_allocated_and_shard() {
     let e = engine();
@@ -101,7 +93,6 @@ fn nodepower_rpc_depth_per_point_allocated_and_shard() {
     assert_eq!(ids(&s0).union(&ids(&s1)).copied().collect::<std::collections::BTreeSet<_>>(), ids(&full));
 }
 
-// @spec CAP-09#6, CAP-09#7, CAP-11#6.2
 #[test]
 fn nodepower_and_power_report_cli_one_shot() {
     let (c, v) = pob2(&["nodepower", "fixtures/moonlaif.char.json", "--stat", "Life", "--max-depth", "1", "--per-point", "--allocated", "--limit", "3", "--fulldps", "none"]);
@@ -130,7 +121,6 @@ fn nodepower_and_power_report_cli_one_shot() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("sweeps take one --stat"));
 }
 
-// @spec CAP-09#7, CAP-11#7.2
 #[test]
 fn power_report_rpc_path_steps() {
     let e = engine();
@@ -146,7 +136,6 @@ fn power_report_rpc_path_steps() {
 // heatmap
 // ---------------------------------------------------------------------------
 
-// @spec CAP-09#8, CAP-11#7.2
 #[test]
 fn heatmap_scale_quantiles() {
     let e = engine();
@@ -168,7 +157,6 @@ fn heatmap_scale_quantiles() {
 // ---------------------------------------------------------------------------
 
 /// Every row carries the 5-dimension scorecard and a red-flag list.
-// @spec CAP-09#9, CAP-09#4, CAP-09#5
 fn assert_upgrade(u: &UpgradeResult, kind: &str) {
     assert_eq!((u.kind.as_str(), u.stat.as_str()), (kind, "Life"));
     assert!(!u.rows.is_empty(), "{kind}");
@@ -179,7 +167,6 @@ fn assert_upgrade(u: &UpgradeResult, kind: &str) {
     }
 }
 
-// @spec CAP-09#9, CAP-09#4, CAP-09#5, CAP-11#7.2
 #[test]
 fn upgrade_rpc_anoint_support_item() {
     let e = engine();
@@ -201,7 +188,6 @@ fn upgrade_rpc_anoint_support_item() {
     assert_eq!(w.red_flags.unwrap()[0].code, "attribute_unmet");
 }
 
-// @spec CAP-09#9, CAP-11#6.2
 #[test]
 fn upgrade_cli_item_swap() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
@@ -223,7 +209,6 @@ fn upgrade_cli_item_swap() {
 // ---------------------------------------------------------------------------
 
 /// A `pob2 serve --http 127.0.0.1:0` child: `(child, addr, token)`.
-// @spec CAP-11#7.1
 fn http_server() -> (Child, SocketAddr, String) {
     let pp = pack_path();
     let mut child = Command::new(env!("CARGO_BIN_EXE_pob2"))
@@ -242,18 +227,15 @@ fn http_server() -> (Child, SocketAddr, String) {
     (child, r["endpoint"].as_str().unwrap().parse().unwrap(), r["token"].as_str().unwrap().to_owned())
 }
 
-// @spec CAP-11#7.1
 fn ws(addr: SocketAddr, token: &str) -> client::WsClient {
     client::ws_connect(addr, &format!("/ws?token={token}"), &[]).unwrap().unwrap()
 }
 
-// @spec CAP-11#7.1
 fn recv(w: &mut client::WsClient) -> Value {
     serde_json::from_str(&w.recv_text().unwrap()).unwrap()
 }
 
 /// Shut the server down over WebSocket and wait for exit.
-// @spec CAP-11#7.1
 fn shutdown(w: &mut client::WsClient, child: &mut Child) {
     assert_eq!(result(&w.call(&json!({ "id": 999, "method": "shutdown" })).unwrap())["bye"], true);
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -264,12 +246,10 @@ fn shutdown(w: &mut client::WsClient, child: &mut Child) {
 }
 
 /// Typed decode of a successful response.
-// @spec CAP-11#7.1
 fn typed<T: serde::de::DeserializeOwned>(r: &Value) -> T {
     serde_json::from_value(result(r).clone()).unwrap_or_else(|e| panic!("{e}: {r}"))
 }
 
-// @spec CAP-11#7.1, CAP-11#7.2, CAP-11#7.3, CAP-11#5.3, CAP-11#8, CAP-09#6, CAP-09#8, CAP-09#9
 #[test]
 fn live_http_capabilities_and_every_phase6_method() {
     let (mut child, addr, token) = http_server();
@@ -301,7 +281,6 @@ fn live_http_capabilities_and_every_phase6_method() {
     shutdown(&mut w, &mut child);
 }
 
-// @spec CAP-11#7.1, CAP-11#7.3, CAP-09#6, CAP-09#9
 #[test]
 fn streamed_progress_over_websocket() {
     let (mut child, addr, token) = http_server();
@@ -339,7 +318,6 @@ fn streamed_progress_over_websocket() {
 // --selftest
 // ---------------------------------------------------------------------------
 
-// @spec CAP-11#11
 #[test]
 fn selftest_reports_13_of_13() {
     let pp = pack_path();

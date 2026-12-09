@@ -96,7 +96,6 @@ pub struct Slice5Tables<'a> {
     pub passive_rows: &'a [PassiveSkillRow],
 }
 
-// @spec CAP-01#4, CAP-01#5
 pub fn decode_slice5(t: &Slice5Tables<'_>) -> Slice5Report {
     let mut bp_invs = Vec::with_capacity(t.bp_inv.row_count);
     for r in 0..t.bp_inv.row_count {
@@ -252,7 +251,6 @@ pub fn decode_slice5(t: &Slice5Tables<'_>) -> Slice5Report {
 }
 
 /// Deterministic summary map of inventory slot index -> GGG inventory ID for `.build` validation.
-// @spec CAP-01#4, CAP-01#5
 pub fn build_planner_inventory_map(r: &Slice5Report) -> BTreeMap<usize, String> {
     r.build_planner_inventories
         .iter()
@@ -264,7 +262,6 @@ pub fn build_planner_inventory_map(r: &Slice5Report) -> BTreeMap<usize, String> 
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn builds_deterministic_inventory_map() {
         let rep = Slice5Report {

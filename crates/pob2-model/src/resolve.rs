@@ -10,7 +10,6 @@ use pob2_data::{Diagnostic, Pack};
 
 /// Find a gem following PoB's identity order: `gemId` (gameId or metadata id) → `variantId` →
 /// `skillId` → `nameSpec` (display name, then `gemForBaseName`).
-// @spec CAP-02#6.2
 pub fn find_gem<'p>(pack: &'p Pack, g: &GemInstance) -> Option<&'p Gem> {
     if let Some(id) = g.gem_id.as_deref().filter(|s| !s.is_empty()) {
         if let Some(gem) = pack.gem(id) {
@@ -43,7 +42,6 @@ pub fn find_gem<'p>(pack: &'p Pack, g: &GemInstance) -> Option<&'p Gem> {
 }
 
 /// Longest base name contained in `name` → (base, byte offset).
-// @spec CAP-02#8
 pub fn longest_base_in<'p>(pack: &'p Pack, name: &str) -> Option<(&'p str, usize)> {
     let mut best: Option<(&str, usize)> = None;
     for base in &pack.items().bases {
@@ -60,14 +58,12 @@ pub fn longest_base_in<'p>(pack: &'p Pack, name: &str) -> Option<(&'p str, usize
     best
 }
 
-// @spec CAP-02#4, CAP-02#6.1
 fn anoint_node(pack: &Pack, version: &str, name: &str) -> Option<u32> {
     let nodes = pack.nodes_by_name(version, name);
     nodes.iter().find(|n| n.has(node_flags::NOTABLE)).or(nodes.first()).map(|n| n.hash)
 }
 
 /// Resolve `doc` against `pack`, appending diagnostics.
-// @spec CAP-02#4, CAP-02#9
 pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
     let mut d: Vec<Diagnostic> = Vec::new();
     let version = doc.tree_version.clone();

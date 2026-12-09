@@ -88,14 +88,12 @@ pub struct Case {
 
 impl Case {
     /// `corpus id/variant` (the `explain.build` of a metric).
-    // @spec CAP-12#12
     pub fn build(&self) -> String {
         format!("{}/{}", self.corpus_id, self.variant)
     }
 }
 
 /// End-to-end options of a variant: its config values, custom modifier text and weapon set.
-// @spec CAP-10#6.7, CAP-05#6.1, CAP-12#6.2
 pub fn variant_options(variant: &Value) -> BuildOptions {
     let mut ov = ConfigOverrides::default();
     for (k, v) in variant.get("config").and_then(Value::as_object).into_iter().flatten() {
@@ -115,7 +113,6 @@ pub fn variant_options(variant: &Value) -> BuildOptions {
 
 /// JSON number of an engine value: integral values as integers (byte-stable, oracle-shaped),
 /// non-finite values as `null` (CAP-12 §7.1).
-// @spec CAP-12#7.1, CAP-12#12
 pub fn num(v: f64) -> Value {
     if !v.is_finite() {
         Value::Null
@@ -128,7 +125,6 @@ pub fn num(v: f64) -> Value {
 
 /// The canonical Rust facts of one evaluation: every player output, the tree facts and every
 /// equipped slot's computed values. `Err` carries the failure (unknown tree version).
-// @spec CAP-08#10.1, CAP-04#10.3, CAP-05#10.1, CAP-12#7.2
 pub fn facts(calc: &CalcData, pack: &Pack, doc: &BuildDoc, variant: &Value) -> Result<Value, ErrorObject> {
     let tree = calc.tree(pack, &doc.tree_version)?;
     let e = evaluate_build_phase1(pack, &calc.game, &calc.parser, &tree, doc, &variant_options(variant));
@@ -189,7 +185,6 @@ pub fn facts(calc: &CalcData, pack: &Pack, doc: &BuildDoc, variant: &Value) -> R
 }
 
 /// `float` comparison (README §5.5): `|a − b| ≤ 1e-9 · max(1, |b|)`.
-// @spec CAP-12#7.1, README#5.5
 pub fn compare_float(path: &str, rust: Option<&Value>, oracle: Option<&Value>, explain_build: &str) -> (ParityMetric, Option<&'static str>) {
     let (mut m, code) = compare_exact(path, rust, oracle, explain_build);
     m.class = Some(ToleranceClass::Float);
@@ -207,7 +202,6 @@ pub fn compare_float(path: &str, rust: Option<&Value>, oracle: Option<&Value>, e
 }
 
 /// `exact` under PoB's `or 0` reading: a value absent on one side equals a 0 on the other.
-// @spec CAP-05#10.1, CAP-12#7.1
 fn compare_or_zero(path: &str, rust: Option<&Value>, oracle: Option<&Value>, build: &str) -> Option<(ParityMetric, Option<&'static str>)> {
     let zero = json!(0);
     let is_zero = |v: Option<&Value>| v.and_then(Value::as_f64) == Some(0.0);
@@ -220,7 +214,6 @@ fn compare_or_zero(path: &str, rust: Option<&Value>, oracle: Option<&Value>, bui
 }
 
 /// Canonical hash of a `pathDist` map (sorted `id:dist` lines).
-// @spec CAP-04#10.3, CAP-12#7.2
 fn path_dist_hash(m: &Map<String, Value>) -> String {
     let mut rows: Vec<(u64, u64)> = m.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_u64()?))).collect();
     rows.sort_unstable();
@@ -229,7 +222,6 @@ fn path_dist_hash(m: &Map<String, Value>) -> String {
 }
 
 /// Player metrics of a case.
-// @spec CAP-08#10.1, CAP-12#6.3, CAP-12#7.1
 pub fn player_metrics(rust: &Value, probe: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -247,13 +239,11 @@ pub fn player_metrics(rust: &Value, probe: &Value, build: &str) -> (Vec<ParityMe
 pub const OPTIONAL_TREE_KEYS: [&str; 2] = ["pathDist", "depends"];
 
 /// [`OPTIONAL_TREE_KEYS`] absent from a tree probe (listed in the entry's query, never compared).
-// @spec CAP-04#10.4, CAP-12#7.1
 pub fn uncaptured(probe_tree: &Value) -> Vec<&'static str> {
     OPTIONAL_TREE_KEYS.into_iter().filter(|k| probe_tree.get(*k).is_none()).collect()
 }
 
 /// Tree metrics of a case.
-// @spec CAP-04#10.3, CAP-04#10.4, CAP-12#7.1
 pub fn tree_metrics(rust: &Value, probe: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -295,7 +285,6 @@ pub fn tree_metrics(rust: &Value, probe: &Value, build: &str) -> (Vec<ParityMetr
 }
 
 /// `depends`: one set per allocated node, keyed by node id (never by position).
-// @spec CAP-04#10.3, CAP-12#7.1
 fn depends_metrics(rust: &Value, probe: &Value, build: &str, skip: &[&str], mut metrics: Vec<ParityMetric>, mut codes: Codes) -> (Vec<ParityMetric>, BTreeSet<String>) {
     if skip.contains(&"depends") {
         return (metrics, codes.0);
@@ -314,7 +303,6 @@ fn depends_metrics(rust: &Value, probe: &Value, build: &str, skip: &[&str], mut 
 }
 
 /// Equipment metrics of a case: every oracle slot holding an item, keyed by slot name.
-// @spec CAP-05#10.1, CAP-12#7.1
 pub fn equipment_metrics(rust: &Value, items: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -354,7 +342,6 @@ pub fn equipment_metrics(rust: &Value, items: &Value, build: &str) -> (Vec<Parit
 }
 
 /// The probe's `info` keys against the engine's `info` (only keys the probe records).
-// @spec CAP-12#6.3.1, CAP-12#7.1
 pub fn info_metrics(rust: Option<&Value>, oracle: &Value, build: &str) -> (Vec<ParityMetric>, BTreeSet<String>) {
     let mut metrics = Vec::new();
     let mut codes = Codes::default();
@@ -372,7 +359,6 @@ pub struct CaseOutput {
 }
 
 /// Evaluate and compare one case (CAP-12 §6.3 items 1 and 3, §9).
-// @spec CAP-12#6.3, CAP-12#7.1, CAP-12#9, CAP-08#10.1, CAP-04#10.3, CAP-05#10.1
 pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> CaseOutput {
     let build = c.build();
     let mut codes = BTreeSet::new();
@@ -455,7 +441,6 @@ pub fn run_case(calc: &CalcData, pack: &Pack, pack_fork: &str, c: &Case) -> Case
 }
 
 /// Canonical hash of the facts of every case, in case order (CAP-12 §7.2).
-// @spec CAP-12#7.2
 pub fn facts_hash(facts: &[Result<Value, ErrorObject>]) -> String {
     let mut text = String::new();
     for f in facts {
@@ -470,7 +455,6 @@ pub fn facts_hash(facts: &[Result<Value, ErrorObject>]) -> String {
 }
 
 /// Facts of every case from scratch (one determinism run).
-// @spec CAP-12#7.2, CAP-11#7.3
 pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case]) -> Vec<Result<Value, ErrorObject>> {
     cases
         .iter()
@@ -483,7 +467,6 @@ pub fn all_facts(calc: &CalcData, pack: &Pack, cases: &[Case]) -> Vec<Result<Val
 
 /// Cases of a `pob2-oracle-phase1/1` adversarial file, in `build_order` × `variant_order`.
 /// Input paths resolve through `resolve`; a missing input is a harness setup error.
-// @spec CAP-12#6.1, CAP-12#6.2, CAP-12#4
 pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Result<Vec<Case>, String> {
     if file.get("schema").and_then(Value::as_str) != Some(PHASE1_SCHEMA) {
         return Err(format!("adversarial oracle is not {PHASE1_SCHEMA}"));
@@ -526,7 +509,6 @@ pub fn adversarial_cases(file: &Value, pack: &Pack, resolve: impl Fn(&str) -> Op
 }
 
 /// Input text of an adversarial build (for the engine `info` call).
-// @spec CAP-12#6.1
 pub fn adversarial_text(file: &Value, build: &str, resolve: impl Fn(&str) -> Option<std::path::PathBuf>) -> Option<String> {
     let rel = file["builds"][build].pointer("/input/path")?.as_str()?;
     std::fs::read_to_string(resolve(rel)?).ok()
@@ -536,7 +518,6 @@ pub fn adversarial_text(file: &Value, build: &str, resolve: impl Fn(&str) -> Opt
 mod tests {
     use super::*;
 
-    // @spec CAP-12#7.1, README#5.5, CAP-12#16.2
     #[test]
     fn float_class_passes_within_1e9_and_fails_beyond() {
         let (m, c) = compare_float("player.EffectiveMovementSpeedMod", Some(&json!(1.484 + 1e-12)), Some(&json!(1.484)), "b/saved");
@@ -550,7 +531,6 @@ mod tests {
         assert_eq!((m.verdict, c), (MetricVerdict::Fail, Some("parity.missing_key")));
     }
 
-    // @spec CAP-05#10.1, CAP-12#7.1
     #[test]
     fn or_zero_treats_absent_as_zero_only_against_zero() {
         assert!(compare_or_zero("x", None, None, "b").is_none());
@@ -564,7 +544,6 @@ mod tests {
         assert_eq!(c, Some("parity.value_mismatch"));
     }
 
-    // @spec CAP-12#7.1, CAP-12#12
     #[test]
     fn numbers_are_oracle_shaped() {
         assert_eq!(num(1747.0), json!(1747));
@@ -573,7 +552,6 @@ mod tests {
         assert_eq!(num(-3.0), json!(-3));
     }
 
-    // @spec CAP-10#6.7, CAP-05#6.1, CAP-12#6.2
     #[test]
     fn variant_options_carry_weapon_set_config_and_custom_mods() {
         let o = variant_options(&json!({ "id": "x", "weapon_set": 2, "config": { "resistancePenalty": -30 }, "custom_mods": "+12% to Cold Resistance" }));
@@ -584,7 +562,6 @@ mod tests {
         assert_eq!((d.weapon_set, d.overrides.custom_mods), (None, None));
     }
 
-    // @spec CAP-04#10.4, CAP-12#7.1
     #[test]
     fn uncaptured_tree_keys_are_listed_not_compared() {
         let rust = json!({ "pathDist": { "1": 2 }, "depends": { "5": [5] }, "points": {} });
@@ -600,7 +577,6 @@ mod tests {
         assert!(!c.contains("parity.value_mismatch") || m.iter().any(|x| x.verdict == MetricVerdict::Fail && !x.path.starts_with("tree.p") && !x.path.starts_with("tree.d")));
     }
 
-    // @spec CAP-04#10.3, CAP-12#7.1
     #[test]
     fn path_dist_mismatches_are_counted_and_listed() {
         let rust = json!({ "pathDist": { "1": 2, "3": 4 }, "depends": {}, "points": {} });

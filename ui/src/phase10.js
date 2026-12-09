@@ -35,7 +35,6 @@ export const AUTHORING_SLOTS = Object.freeze([
 export const OPTIMIZER_STATS = Object.freeze(['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield']);
 
 /** Wire params for `client.realism(...)` from panel controls and active build / edit session. */
-// @spec CAP-13#5, CAP-08#6.11
 export function realismParams(ctl, build, sess) {
   const scenario = REALISM_SCENARIOS_UI.some(([k]) => k === ctl?.scenario) ? ctl.scenario : 'single-boss';
   const slam = REALISM_SLAM_INTERVALS.includes(ctl?.slam_interval) ? ctl.slam_interval : 4;
@@ -43,7 +42,6 @@ export function realismParams(ctl, build, sess) {
 }
 
 /** Format a single Realism engine field verbatim with `bindValue` (zero arithmetic). */
-// @spec CAP-13#6.2, CAP-08#6.11
 function bindRealism(field, v, prec = 2) {
   return bindValue(field, v === undefined ? null : v, prec);
 }
@@ -52,7 +50,6 @@ function bindRealism(field, v, prec = 2) {
  * Presentation model for the 4-Profile Survival Matrix (CAP-08 §6.11).
  * Every displayed number is an SDK response leaf bound verbatim via `bindValue`.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismSurvivalView(res) {
   const sv = res?.survival ?? {};
   const rf = sv.red_flash_slam ?? {};
@@ -140,7 +137,6 @@ export function realismSurvivalView(res) {
 }
 
 /** Presentation model for TimeToOOM, SustainableDPS, and PoE2 0.5.5 Remnants (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismResourcesView(res) {
   const r = res?.resources ?? {};
   const rem = r.remnants ?? {};
@@ -192,7 +188,6 @@ export function realismResourcesView(res) {
 }
 
 /** Presentation model for HitGeometry, Flammability, Light Stun & Poise Escalation (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismGeometryView(res) {
   const g = res?.geometry ?? {};
   const desc = g.geometry ?? {};
@@ -262,7 +257,6 @@ export function realismGeometryView(res) {
 }
 
 /** Realism Red Flags view reusing CAP-09 `redFlagsView` with Phase 10 labels. */
-// @spec CAP-13#6.2, CAP-13#6.5, CAP-08#6.11
 export function realismRedFlagsView(res) {
   return redFlagView(res?.red_flags).map((f) => ({
     ...f,
@@ -271,7 +265,6 @@ export function realismRedFlagsView(res) {
 }
 
 /** Build params for `client.encyclopedia(...)` from the Encyclopedia panel filters. */
-// @spec CAP-13#5, CAP-11#7.2
 export function encyclopediaQueryParams(f = {}) {
   const p = {};
   const q = String(f.query ?? '').trim();
@@ -286,7 +279,6 @@ export function encyclopediaQueryParams(f = {}) {
 }
 
 /** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `Coming1_0`, `PoE1Only`, `Unconfirmed`). */
-// @spec CAP-13#5
 export function encyclopediaStatusBadge(status) {
   const s = String(status ?? '');
   if (s === 'Live') return { text: 'Live', kind: 'ok' };
@@ -297,7 +289,6 @@ export function encyclopediaStatusBadge(status) {
 }
 
 /** Normalize an `encyclopedia` search response for rendering (verbatim fields & citations). */
-// @spec CAP-13#5, CAP-11#7.2
 export function encyclopediaHitsView(res) {
   const hits = Array.isArray(res?.results) ? res.results : [];
   return {
@@ -319,7 +310,6 @@ export function encyclopediaHitsView(res) {
 }
 
 /** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 0.5.5]` citations). */
-// @spec CAP-13#5, CAP-11#7.2
 export function trapCheckView(res) {
   const traps = Array.isArray(res?.traps) ? res.traps : [];
   return {
@@ -342,7 +332,6 @@ export function trapCheckView(res) {
 }
 
 /** Parse a config value string typed in the Build Authoring panel (`true`/`false`, finite number, or string). */
-// @spec CAP-13#5
 export function parseAuthoringConfigValue(raw) {
   if (typeof raw !== 'string') return raw;
   const s = raw.trim();
@@ -356,7 +345,6 @@ export function parseAuthoringConfigValue(raw) {
  * Build one CAP-09 `Edit` object for the interactive Build Authoring panel.
  * Returns null when required input is empty or invalid.
  */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export function buildAuthoringEdit(kind, input = {}) {
   if (kind === 'item') {
     const item = String(input.item ?? '').trim();
@@ -401,7 +389,6 @@ export function buildAuthoringEdit(kind, input = {}) {
 }
 
 /** One-click export formats offered in the Build Authoring panel (`build`, `code`, `xml`) filtered by capabilities. */
-// @spec CAP-13#6.4, CAP-13#6.7
 export function authoringExportFormats(caps) {
   const adv = advertisedExportFormats(caps);
   const preferred = ['build', 'code', 'xml'];
@@ -409,13 +396,10 @@ export function authoringExportFormats(caps) {
 }
 
 /** Sub-capability gates for the Combo / APL & Optimizer panel (`combo` and `optimize` independently). */
-// @spec CAP-13#6.7
 export function comboMethodState(caps) { return panelState({ id: 'combo', feature: null, methods: ['combo'] }, caps); }
-// @spec CAP-13#6.7
 export function optimizeMethodState(caps) { return panelState({ id: 'optimize', feature: null, methods: ['optimize'] }, caps); }
 
 /** Presentation model for `combo` results: Producer → Consumer graph & per-skill attribution verbatim (zero math). */
-// @spec CAP-13#5, CAP-13#6.2
 export function comboView(res) {
   if (!res || typeof res !== 'object') return null;
   const nodeLabels = new Map(
@@ -483,7 +467,6 @@ export function comboView(res) {
 }
 
 /** Presentation model for `optimize` (`links` / `respec`) ranked rows verbatim (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2
 export function optimizerView(res) {
   if (!res || typeof res !== 'object') return null;
   let rows;

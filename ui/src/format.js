@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------
 
 /** Split a URL fragment into the launch token and the remaining params. */
-// @spec CAP-13#6.6
 export function parseFragment(hash) {
   const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
   const token = params.get('token');
@@ -14,7 +13,6 @@ export function parseFragment(hash) {
 }
 
 /** Round a plain decimal string half-even to `prec` fractional digits (presentation only). */
-// @spec CAP-13#6.2
 export function roundHalfEven(str, prec) {
   let s = String(str);
   const neg = s.startsWith('-');
@@ -49,7 +47,6 @@ export function roundHalfEven(str, prec) {
  * CAP-13 §6.2 display rule: integers as given; floats rounded half-even to `prec`;
  * null / non-finite → "—". Never changes the underlying value.
  */
-// @spec CAP-13#6.2
 export function fmtNum(v, prec = 2) {
   if (v === null || v === undefined) return '—';
   if (typeof v !== 'number') return String(v);
@@ -61,20 +58,17 @@ export function fmtNum(v, prec = 2) {
 }
 
 /** Full-precision rendering for tooltips/copy (17 significant digits). */
-// @spec CAP-13#6.2
 export function fullNum(v) {
   return typeof v === 'number' && Number.isFinite(v) && !Number.isInteger(v) ? v.toPrecision(17) : String(v);
 }
 
 /** Exact shortest round-trip rendering (parity viewer: precision is the point). */
-// @spec CAP-13#6.2
 export function exactNum(v) {
   if (v === null || v === undefined) return '—';
   return typeof v === 'number' ? String(v) : JSON.stringify(v);
 }
 
 /** CAP-02 sniffing, mirrored for the paste box: `<` ⇒ xml, JSON object/array ⇒ json, else share code. */
-// @spec CAP-13#5
 export function sniffFormat(text) {
   const t = String(text ?? '').replace(/^﻿/, '').trimStart();
   if (t.startsWith('<')) return 'xml';
@@ -85,7 +79,6 @@ export function sniffFormat(text) {
 export const SEVERITIES = ['error', 'warning', 'info'];
 
 /** Filter diagnostics by `{severities: Set, code, cap, text}`; never aggregates. */
-// @spec CAP-13#6.5
 export function filterDiagnostics(list, f = {}) {
   const code = (f.code ?? '').toLowerCase();
   const text = (f.text ?? '').toLowerCase();
@@ -96,13 +89,11 @@ export function filterDiagnostics(list, f = {}) {
 }
 
 /** Subjects that carry at least one error-severity diagnostic (CAP-13 §6.5 "untrustworthy"). */
-// @spec CAP-13#6.5
 export function untrustworthySubjects(list) {
   return new Set(list.filter((d) => d.severity === 'error').map((d) => String(d.subject)));
 }
 
 /** True when a table row refers to one of `subjects` (`item:Weapon 1` matches slot `Weapon 1`). */
-// @spec CAP-13#6.5
 export function rowIsUntrustworthy(row, subjects) {
   if (!subjects.size || !row || typeof row !== 'object') return false;
   const bare = new Set([...subjects].map((s) => (s.includes(':') ? s.slice(s.indexOf(':') + 1) : s)));
@@ -115,14 +106,12 @@ export function rowIsUntrustworthy(row, subjects) {
 }
 
 /** Group diagnostics by code → [[code, [diag…]]] in first-seen order. */
-// @spec CAP-13#6.5
 export function groupByCode(list) {
   const m = new Map();
   for (const d of list) { if (!m.has(d.code)) m.set(d.code, []); m.get(d.code).push(d); }
   return [...m.entries()];
 }
 
-// @spec CAP-13#5, CAP-12#12
 export function entryRef(e, i) {
   const input = e.input ?? e;
   const query = input.query ?? e.query;
@@ -134,7 +123,6 @@ export function entryRef(e, i) {
 }
 
 /** One row per (entry, variant, query, metric) of a validated ParityReport. */
-// @spec CAP-13#5, CAP-12#12
 export function flattenParity(report) {
   const rows = [];
   (report.entries ?? []).forEach((e, i) => {
@@ -150,7 +138,6 @@ export function flattenParity(report) {
 }
 
 /** Filter parity rows by `{verdict, class, entry, path}` (exact match except path substring). */
-// @spec CAP-13#5
 export function filterParityRows(rows, f = {}) {
   const path = (f.path ?? '').toLowerCase();
   return rows.filter((r) => (!f.verdict || r.verdict === f.verdict)
@@ -160,7 +147,6 @@ export function filterParityRows(rows, f = {}) {
 }
 
 /** Count-like coverage value: a number as given, an array's length, or an object's `count`. */
-// @spec CAP-13#5, CAP-12#12
 export function coverageCount(v) {
   if (typeof v === 'number') return v;
   if (Array.isArray(v)) return v.length;
@@ -221,7 +207,6 @@ export const PANELS = [
  * with the missing `method` (checked only when the server lists methods, as the SDK does). A panel with
  * `anyOf` gates is ready when any gate is; otherwise it reports the first gate's missing feature / method.
  */
-// @spec CAP-13#6.7, CAP-13#7
 export function panelState(panel, caps) {
   if (Array.isArray(panel.anyOf) && panel.anyOf.length) {
     const states = panel.anyOf.map((g) => panelState({ id: panel.id, feature: g.feature ?? null, methods: g.methods }, caps));
@@ -237,7 +222,6 @@ export function panelState(panel, caps) {
 }
 
 /** `unavailable(<feature or method>)` label for a panel state. */
-// @spec CAP-13#6.7
 export function unavailableLabel(st) {
   return st.state === 'unavailable' ? `unavailable(${st.feature ?? st.method})` : st.state;
 }

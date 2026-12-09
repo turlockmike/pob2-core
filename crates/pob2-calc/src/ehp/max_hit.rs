@@ -44,7 +44,6 @@ pub(super) struct TakenCtx {
 /// `calcs.takenHitFromDamage(rawDamage, damageType, actor)`: the taken parts after taken-as
 /// conversion, armour / flat DR / overwhelm, resistance, flat taken and the after-reduction
 /// multiplier (each part rounded).
-// @spec CAP-08#6.5
 fn taken_hit_from_damage(t: &TakenCtx, raw: f64, from: usize) -> (f64, [Option<f64>; 5]) {
     let mut sum = 0.0;
     let mut parts: [Option<f64>; 5] = [None; 5];
@@ -66,7 +65,6 @@ fn taken_hit_from_damage(t: &TakenCtx, raw: f64, from: usize) -> (f64, [Option<f
 }
 
 /// Maximum hit taken per damage type (with multi-type conversion smoothing) and DoT EHP.
-// @spec CAP-08#6.5
 #[allow(clippy::manual_clamp)]
 pub(super) fn compute_max_hit_taken(
     env: &mut Env<'_>,

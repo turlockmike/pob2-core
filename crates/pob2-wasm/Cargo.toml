@@ -20,3 +20,6 @@ serde_json.workspace = true
 pob2-data.workspace = true
 pob2-mods.workspace = true
 pob2-calc.workspace = true
+
+[lints]
+workspace = true

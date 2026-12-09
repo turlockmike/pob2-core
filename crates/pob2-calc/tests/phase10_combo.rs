@@ -16,7 +16,6 @@ use pob2_calc::{
 };
 
 /// The moonlaif snapshot used by every test here.
-// @spec CAP-08#6.10, CAP-09#14
 fn moonlaif(cat: &SkillCatalog) -> std::sync::Arc<BaseSnapshot> {
     let text = String::from_utf8(bytes("fixtures/moonlaif.char.json")).unwrap();
     let doc = import(&text, Some(pack()), &ImportOptions::default()).unwrap();
@@ -26,13 +25,11 @@ fn moonlaif(cat: &SkillCatalog) -> std::sync::Arc<BaseSnapshot> {
     BaseSnapshot::build(pack(), game(), parser(), tree_data(), cat, &doc, &opts, FullDpsSelection::Groups(vec![4, 8]))
 }
 
-// @spec CAP-08#6.10, CAP-09#14
 fn engine(cat: &SkillCatalog) -> Engine<'_> {
     Engine { pack: pack(), game: game(), parser: parser(), tree: tree_data(), cat }
 }
 
 /// Serialized result without the wall-clock timings (the only non-deterministic fields).
-// @spec CAP-08#6.10
 fn stable_json(r: &ComboResult) -> String {
     let mut v = serde_json::to_value(r).unwrap();
     v["memo"]["cold_ms"] = serde_json::Value::Null;
@@ -40,7 +37,6 @@ fn stable_json(r: &ComboResult) -> String {
     serde_json::to_string(&v).unwrap()
 }
 
-// @spec CAP-08#6.10
 #[test]
 fn moonlaif_auto_combo_detects_frost_bomb_exposure_and_minion_uptime() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
@@ -85,7 +81,6 @@ fn moonlaif_auto_combo_detects_frost_bomb_exposure_and_minion_uptime() {
     assert!(r.memo.timeline_ms < 5.0, "timeline {} ms", r.memo.timeline_ms);
 }
 
-// @spec CAP-08#6.10
 #[test]
 fn custom_apl_changes_rotation_deterministically() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
@@ -112,7 +107,6 @@ fn custom_apl_changes_rotation_deterministically() {
     assert_eq!(stable_json(&base), stable_json(&d));
 }
 
-// @spec CAP-08#6.10
 #[test]
 fn combo_whatif_reports_rotation_deltas() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
@@ -126,7 +120,6 @@ fn combo_whatif_reports_rotation_deltas() {
     assert!((w.delta_sustained - (w.after.sustained_dps - w.before.sustained_dps)).abs() < 1e-9);
 }
 
-// @spec CAP-09#14.1
 #[test]
 fn links_solver_finds_a_strictly_better_legal_set() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
@@ -152,7 +145,6 @@ fn links_solver_finds_a_strictly_better_legal_set() {
     assert_eq!(r1, r);
 }
 
-// @spec CAP-09#14.1
 #[test]
 fn links_solver_never_returns_a_worse_set() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();
@@ -170,7 +162,6 @@ fn links_solver_never_returns_a_worse_set() {
     assert!(optimize_links(&eng, &snap, &LinkOptions { group: 99, ..Default::default() }, &SweepControl::default()).is_err());
 }
 
-// @spec CAP-09#14.2
 #[test]
 fn respec_solver_is_strictly_better_connected_and_deterministic() {
     let cat = SkillCatalog::from_pack(pack()).unwrap();

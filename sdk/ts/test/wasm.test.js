@@ -20,7 +20,6 @@ const ROOT = path.resolve(HERE, '../../..');
 
 const TIMING_KEYS = new Set(['ms', 'wall_ms', 'load_ms', 'boot_ms', 'cold_ms', 'timeline_ms']);
 
-// @spec CAP-11#5.4, CAP-11#10.1
 function resolveWasmPath() {
   const candidates = [
     path.join(ROOT, 'target-wasm/wasm32-unknown-unknown/release/pob2_wasm.wasm'),
@@ -32,7 +31,6 @@ function resolveWasmPath() {
   throw new Error(`pob2_wasm.wasm not found; checked: ${candidates.join(', ')}`);
 }
 
-// @spec CAP-11#5.5, CAP-11#15
 function stripTiming(value) {
   if (Array.isArray(value)) return value.map(stripTiming);
   if (value !== null && typeof value === 'object') {
@@ -46,12 +44,10 @@ function stripTiming(value) {
   return value;
 }
 
-// @spec CAP-11#5.5, CAP-11#15
 function canonicalJson(value) {
   return JSON.stringify(stripTiming(value));
 }
 
-// @spec CAP-11#5.5, CAP-11#15
 function assertByteIdentical(label, wasmValue, nativeValue) {
   const a = canonicalJson(wasmValue);
   const b = canonicalJson(nativeValue);
@@ -66,7 +62,6 @@ function assertByteIdentical(label, wasmValue, nativeValue) {
 }
 
 /** Persistent JSON-lines stdio driver for native `./target/release/pob2 serve --stdio`. */
-// @spec CAP-11#7.1, CAP-11#15
 function startNativeServer(packPath) {
   const bin = path.join(ROOT, 'target/release/pob2');
   const child = spawn(bin, ['--pack', packPath, 'serve', '--stdio', '--workers', '1'], {
@@ -104,7 +99,6 @@ function startNativeServer(packPath) {
     }
   });
 
-  // @spec CAP-11#7.1
   function call(method, params = {}) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
@@ -113,7 +107,6 @@ function startNativeServer(packPath) {
     });
   }
 
-  // @spec CAP-11#7.1
   async function close() {
     try { await call('shutdown', {}); } catch { /* ignore */ }
     rl.close();
@@ -124,7 +117,6 @@ function startNativeServer(packPath) {
   return { ready, call, close };
 }
 
-// @spec CAP-11#5.4, CAP-11#5.5, CAP-11#10.1
 test('WASM transport validation, capabilities handshake, batching and error handling', async () => {
   assert.throws(
     () => new Pob2Client({ transport: 'wasm' }),
@@ -180,7 +172,6 @@ test('WASM transport validation, capabilities handshake, batching and error hand
   await assert.rejects(() => client.ping(), (err) => err instanceof Pob2Error && err.code === 'transport');
 });
 
-// @spec CAP-11#5.4, CAP-11#5.5, CAP-11#15
 test('CAP-11 §15 scripted session: WASM vs native pob2 100% byte-identical JSON', async () => {
   const packPath = path.join(ROOT, 'packs/poe2-0_5.pack');
   const wasmBytes = fs.readFileSync(resolveWasmPath());

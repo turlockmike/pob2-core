@@ -112,7 +112,6 @@ const SPIRIT: &[(&str, &str, u64)] = &[("Spirit", "BASE", 0), ("Spirit", "INC", 
 const BELT: &[(&str, &str, u64)] = &[("CharmLimit", "BASE", 0)];
 
 /// `true` when `calcLocal` on an item of this kind would consume the mod (CAP-03 §6.4).
-// @spec CAP-03#6.4
 pub fn is_local(m: &Mod, cx: LineContext) -> bool {
     if m.keyword_flags.0 != 0 {
         return false;
@@ -153,7 +152,6 @@ mod tests {
     use super::*;
     use crate::model::Tag;
 
-    // @spec CAP-03#6.4
     #[test]
     fn local_classification_follows_calc_local() {
         let w = LineContext { item: ItemKind::Weapon, has_block: false };

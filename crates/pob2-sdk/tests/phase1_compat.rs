@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 /// Quoted strings between `start` and the next `end` in `text`.
-// @spec CAP-11#15.4
 fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
     let from = text.find(start).unwrap_or_else(|| panic!("{start} not found")) + start.len();
     let body = &text[from..from + text[from..].find(end).unwrap()];
@@ -20,7 +19,6 @@ fn quoted_between(text: &str, start: &str, end: &str) -> Vec<String> {
 
 /// `true` when every member of `want` survives in `got` (recursively; the typed side may add
 /// defaulted members, numbers compare by value).
-// @spec CAP-11#15.4
 fn preserves(got: &Value, want: &Value) -> bool {
     match (got, want) {
         (Value::Object(g), Value::Object(w)) => w.iter().all(|(k, wv)| g.get(k).is_some_and(|gv| preserves(gv, wv))),
@@ -31,7 +29,6 @@ fn preserves(got: &Value, want: &Value) -> bool {
 }
 
 /// Deserialize, re-serialize and require every member of `v` to survive unchanged.
-// @spec CAP-11#15.4
 fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> Value {
     let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("deserialize {v}: {e}"));
     let back = serde_json::to_value(&typed).unwrap();
@@ -42,7 +39,6 @@ fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(v: &Value) -> V
     back
 }
 
-// @spec CAP-11#5.2, CAP-11#5.3, CAP-11#15.4
 #[test]
 fn phase1_tables_match_the_ts_mock() {
     let mock = read("sdk/ts/test/mock-server.js");
@@ -66,7 +62,6 @@ fn phase1_tables_match_the_ts_mock() {
 }
 
 /// The M1 mock results (with the `schema` member every result carries).
-// @spec CAP-11#15.4
 fn m1_mock_results() -> Vec<(&'static str, Value)> {
     vec![
         (
@@ -147,7 +142,6 @@ fn m1_mock_results() -> Vec<(&'static str, Value)> {
     ]
 }
 
-// @spec CAP-11#5.3, CAP-11#6.4, CAP-11#6.2, CAP-11#15.4
 #[test]
 fn m1_mock_results_validate_and_round_trip() {
     for (def, v) in m1_mock_results() {
@@ -164,7 +158,6 @@ fn m1_mock_results_validate_and_round_trip() {
     }
 }
 
-// @spec CAP-11#5.3, CAP-04#4.3, CAP-11#15.4
 #[test]
 fn real_tree_views_convert_to_schema_valid_results() {
     let rules = std::fs::read(repo_root().join("packs/parser-rules.json")).expect("packs/parser-rules.json");

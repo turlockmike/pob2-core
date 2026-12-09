@@ -55,13 +55,11 @@ pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
     ("EnemyParried", "player", "ParryActive"),
 ];
 
-// @spec CAP-08#6.1
 fn sourced(m: Mod) -> Mod {
     label(m, "PoE2 0.5.5 condition wiring")
 }
 
 /// The lazy alias FLAG mods of [`CONDITION_ALIASES`].
-// @spec CAP-08#6.1, CAP-03#4.2
 pub fn alias_mods() -> Vec<Mod> {
     CONDITION_ALIASES
         .iter()
@@ -73,7 +71,6 @@ pub fn alias_mods() -> Vec<Mod> {
 }
 
 /// The config-derived condition and multiplier mods.
-// @spec CAP-08#6.1, CAP-10#6.7
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     let mut out = Vec::new();
     for (var, cond) in [(CFG_ARCHON_BUFF, "ArchonBuff"), (CFG_INVOCATION_SPELL, "InvocationSpell")] {
@@ -101,7 +98,6 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 /// `conditionEnemyArmourBroken`, `multiplierArmourBreak`), whose `ArmourBreak` source keeps
 /// them out of the generated Config rules. They write the enemy ModDB, so they are carried as
 /// player `EnemyModifier` payloads (`applyEnemyModifiers`).
-// @spec CAP-08#6.1, CAP-10#6.7
 pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
     if !config.flag(CFG_ENEMY_ARMOUR_BROKEN) {
         return Vec::new();
@@ -121,7 +117,6 @@ pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
 }
 
 /// `100 − current %`, clamped to 0..100 (no configured value = full pool).
-// @spec CAP-08#6.1
 pub fn missing_percent(current: Option<f64>) -> f64 {
     (100.0 - current.unwrap_or(100.0)).clamp(0.0, 100.0)
 }
@@ -130,7 +125,6 @@ pub fn missing_percent(current: Option<f64>) -> f64 {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.1
     #[test]
     fn missing_percent_reads_the_current_pool_percentage() {
         assert_eq!(missing_percent(None), 0.0);
@@ -138,7 +132,6 @@ mod tests {
         assert_eq!(missing_percent(Some(150.0)), 0.0);
     }
 
-    // @spec CAP-08#6.1
     #[test]
     fn every_alias_is_a_gated_condition_flag() {
         let mods = alias_mods();
@@ -146,7 +139,6 @@ mod tests {
         assert!(mods.iter().all(|m| m.name.starts_with("Condition:") && m.tags.len() == 1));
     }
 
-    // @spec CAP-08#6.1, CAP-03#4.2
     #[test]
     fn aliases_follow_the_modelled_state_and_config_sets_multipliers() {
         use pob2_mods::{ActorCtx, ModDB, QueryConfig};

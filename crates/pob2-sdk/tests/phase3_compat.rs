@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use pob2_sdk::*;
 
-// @spec CAP-11#6.4, CAP-11#15.4, CAP-06#6.6
 #[test]
 fn phase3_keys_match_the_ts_player_summary() {
     let dts = read("sdk/ts/src/index.d.ts");

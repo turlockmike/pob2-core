@@ -86,7 +86,6 @@ pub struct Slice3Tables<'a> {
     pub passive_rows: &'a [PassiveSkillRow],
 }
 
-// @spec CAP-01#4, CAP-01#5
 pub fn decode_slice3(
     t: &Slice3Tables<'_>,
     idx: &BundleIndex,
@@ -203,7 +202,6 @@ pub fn decode_slice3(
 }
 
 /// Format an Instill recipe list deterministically (`"Emotion1, Emotion2, Emotion3"`).
-// @spec CAP-01#4, CAP-01#5.3
 pub fn format_anoint_recipe(emotions: &[String]) -> String {
     emotions.join(", ")
 }
@@ -212,7 +210,6 @@ pub fn format_anoint_recipe(emotions: &[String]) -> String {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3
     #[test]
     fn formats_anoint_recipe() {
         let r = format_anoint_recipe(&["Distilled Ire".into(), "Distilled Guilt".into(), "Distilled Paranoia".into()]);

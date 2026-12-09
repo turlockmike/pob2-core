@@ -19,7 +19,6 @@ use crate::serve::{self, ServeOptions};
 pub const EXIT_TRAP_FOUND: i32 = 3;
 
 /// The `encyclopedia` params of a `pob2 encyclopedia` command line (positional words = query).
-// @spec CAP-11#6.2, CAP-11#7.2
 pub fn encyclopedia_params(args: &Args) -> EncyclopediaParams {
     let words = args.pos.get(1..).unwrap_or_default().join(" ");
     EncyclopediaParams {
@@ -34,7 +33,6 @@ pub fn encyclopedia_params(args: &Args) -> EncyclopediaParams {
 
 /// `pob2 encyclopedia`: offline PoE2 mechanics lookup through the same handler as the
 /// `encyclopedia` RPC method (no pack, no engine).
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-11#6.3
 pub(super) fn encyclopedia_cmd(args: &Args, started: Instant) -> i32 {
     let r = encyclopedia(&encyclopedia_params(args));
     let trap = matches!(&r, Ok(EncyclopediaResult { ok: Some(false), .. }));
@@ -69,7 +67,6 @@ pub(super) fn encyclopedia_cmd(args: &Args, started: Instant) -> i32 {
 }
 
 /// Human-readable text of an `encyclopedia` result.
-// @spec CAP-11#6.3
 pub fn render_encyclopedia(r: &EncyclopediaResult) -> String {
     let mut s = String::new();
     if let Some(e) = &r.entry {
@@ -120,7 +117,6 @@ pub fn render_encyclopedia(r: &EncyclopediaResult) -> String {
 }
 
 /// `pob2 tree-layout [VERSION]`: the CAP-11 §5.3 layout (no rules needed).
-// @spec CAP-11#6.2, CAP-11#5.3
 pub(super) fn tree_layout_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 2 {
         return usage("tree-layout takes at most one VERSION");
@@ -135,7 +131,6 @@ pub(super) fn tree_layout_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
-// @spec CAP-11#6.2, CAP-11#10.3
 pub(super) fn pack_cmd(args: &Args, started: Instant) -> i32 {
     match args.pos.get(1).map(String::as_str) {
         Some("which") if args.pos.len() == 2 => {
@@ -176,7 +171,6 @@ pub(super) fn pack_cmd(args: &Args, started: Instant) -> i32 {
     }
 }
 
-// @spec CAP-11#6.2, CAP-11#5.1
 pub(super) fn schema_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 2 {
         return usage("schema takes at most one TYPE");
@@ -192,7 +186,6 @@ pub(super) fn schema_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
-// @spec CAP-11#11
 pub(super) fn selftest(args: &Args, started: Instant) -> i32 {
     let mut d = discovery::discover(args.pack.as_deref());
     let result = match d.chosen.take() {
@@ -207,7 +200,6 @@ pub(super) fn selftest(args: &Args, started: Instant) -> i32 {
     emit(&v, args, code)
 }
 
-// @spec CAP-11#7.1, CAP-11#10.3
 pub(super) fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, ErrorObject> {
     let c = discover(args)?;
     let workers = args.workers.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1));
@@ -215,7 +207,6 @@ pub(super) fn engine_for(args: &Args, started: Instant) -> Result<Arc<Engine>, E
     Ok(Arc::new(Engine::new(Arc::new(c.pack), opts).with_selftest(Arc::new(crate::selftest::in_process_checks))))
 }
 
-// @spec CAP-11#12, CAP-11#13
 fn startup_error(e: serve::StartupError) -> i32 {
     let v = json!({ "error": { "code": if e.exit == exit::USAGE { "bad_args" } else { "internal" }, "message": e.message,
         "data": { "diagnostic": Diagnostic::error(e.code, "CAP-11", "serve", e.message.clone()) } } });
@@ -223,7 +214,6 @@ fn startup_error(e: serve::StartupError) -> i32 {
     e.exit
 }
 
-// @spec CAP-11#12, CAP-11#13
 fn non_loopback(msg: &str) -> i32 {
     let v = json!({ "error": { "code": "bad_args", "message": msg,
         "data": { "diagnostic": Diagnostic::error("cli.non_loopback_bind", "CAP-11", "serve", msg) } } });
@@ -231,12 +221,10 @@ fn non_loopback(msg: &str) -> i32 {
     exit::USAGE
 }
 
-// @spec CAP-13#5
 fn load_corpus(p: &std::path::Path) -> Result<Vec<crate::corpus::Fixture>, String> {
     crate::corpus::load(p)
 }
 
-// @spec CAP-11#7.1
 pub(super) fn serve_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 1 {
         return usage("serve takes no positional arguments");
@@ -287,7 +275,6 @@ const REDUX_BIN_NAME: &str = if cfg!(windows) { "pob-redux.exe" } else { "pob-re
 /// 2. Sibling next to `current_exe`.
 /// 3. Repo-relative `apps/pob-redux/target/{release,debug}/pob-redux(.exe)` from `current_exe`
 ///    ancestors (`target/<profile>/pob2` or `target/<triple>/<profile>/pob2`) and `cwd`.
-// @spec CAP-13#5
 pub(super) fn find_redux_binary(
     env_override: Option<&Path>,
     current_exe: Option<&Path>,
@@ -325,7 +312,6 @@ pub(super) fn find_redux_binary(
 }
 
 /// Launch the opt-in PoB Redux desktop UI (`pob2 ui --redux [BUILD]`).
-// @spec CAP-13#5, CAP-13#6.6
 fn ui_redux_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 2 {
         return usage("ui --redux takes at most one BUILD file path");
@@ -409,7 +395,6 @@ fn ui_redux_cmd(args: &Args, started: Instant) -> i32 {
     }
 }
 
-// @spec CAP-13#5, CAP-13#6.6
 pub(super) fn ui_cmd(args: &Args, started: Instant) -> i32 {
     if args.redux {
         return ui_redux_cmd(args, started);

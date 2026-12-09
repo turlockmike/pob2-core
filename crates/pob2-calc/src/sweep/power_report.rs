@@ -18,7 +18,6 @@ use super::{cancelled, clock_elapsed_ms, clock_start, par_run, par_run_chunked, 
 struct FxHasher(u64);
 
 impl Hasher for FxHasher {
-    // @spec CAP-09#7.4
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
         const K: u64 = 0x517cc1b727220a95;
@@ -34,25 +33,21 @@ impl Hasher for FxHasher {
         self.0 = h;
     }
 
-    // @spec CAP-09#7.4
     #[inline]
     fn write_u32(&mut self, i: u32) {
         self.0 = (self.0.rotate_left(5) ^ u64::from(i)).wrapping_mul(0x517cc1b727220a95);
     }
 
-    // @spec CAP-09#7.4
     #[inline]
     fn write_u64(&mut self, i: u64) {
         self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517cc1b727220a95);
     }
 
-    // @spec CAP-09#7.4
     #[inline]
     fn write_usize(&mut self, i: usize) {
         self.0 = (self.0.rotate_left(5) ^ (i as u64)).wrapping_mul(0x517cc1b727220a95);
     }
 
-    // @spec CAP-09#7.4
     #[inline]
     fn finish(&self) -> u64 {
         self.0
@@ -87,7 +82,6 @@ pub struct PathTarget {
 }
 
 /// CAP-09 §7.4 path set of a candidate (oracle `path_power`).
-// @spec CAP-09#7.4
 pub fn path_target(snap: &BaseSnapshot, c: &Candidate) -> PathTarget {
     let t = main_tree(snap);
     let g = &t.ctx.graph;
@@ -115,14 +109,12 @@ pub fn path_target(snap: &BaseSnapshot, c: &Candidate) -> PathTarget {
 /// CAP-09 §7.4 Power Report for one selector: per target `value` (node alone), `pathValue` (whole
 /// path / orphan set), `perPoint = pathValue / |path|`, `path` (sorted ids) and, with
 /// `spec.path_steps`, the cumulative `path_steps`. Targets: `spec.ids`, else every candidate.
-// @spec CAP-09#7.4, CAP-09#8
 pub fn power_report(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<SweepResult, Diagnostic> {
     let eng = Engine { pack, game, parser, tree, cat };
     Ok(power_report_multi(&eng, snap, spec, &[spec_stat(spec)])?.remove(0))
 }
 
 /// Alias of [`power_report`] for explicit targets (CAP-09 §5 `path_power`).
-// @spec CAP-09#7.4
 pub fn path_power(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, snap: &BaseSnapshot, spec: &SweepSpec<'_>) -> Result<SweepResult, Diagnostic> {
     power_report(pack, game, parser, tree, cat, snap, spec)
 }
@@ -194,7 +186,6 @@ enum DedupKey {
 }
 
 /// Collect the [`ReadTrace`] slices that a [`DeltaRequest`] can observe.
-// @spec CAP-09#7.4, CAP-09#6.2
 fn plan_traces(snap: &BaseSnapshot, req: DeltaRequest, offdef_only: bool) -> Vec<&ReadTrace> {
     let mut traces = Vec::new();
     if req.need_main {
@@ -224,7 +215,6 @@ fn plan_traces(snap: &BaseSnapshot, req: DeltaRequest, offdef_only: bool) -> Vec
 }
 
 /// Precompute [`PlainNodeInfo`] for every touched node of weapon set 1's graph once per sweep.
-// @spec CAP-09#7.4, CAP-09#6.2
 fn precompute_plain_nodes(
     snap: &BaseSnapshot,
     cat: &crate::gem::SkillCatalog,
@@ -445,7 +435,6 @@ fn precompute_plain_nodes(
 /// Build a [`DedupKey::PlainActive`] and representative [`TreeEdit`] from optional sorted
 /// `non_plain_ids` and a sorted, deduplicated list of plain `(graph_idx, hash)` pairs (zero
 /// `String` or `BTreeMap` heap allocations).
-// @spec CAP-09#7.4, CAP-09#6.2
 fn build_plain_key_edit(table: &[PlainNodeInfo], alloc: bool, non_plain_ids: &[u32], idxs: &[(u32, u32)]) -> (DedupKey, TreeEdit) {
     let mut int_scalars: Vec<(u32, bool, bool, i64)> = Vec::new();
     let mut other_mods: Vec<u32> = Vec::new();
@@ -489,7 +478,6 @@ fn build_plain_key_edit(table: &[PlainNodeInfo], alloc: bool, non_plain_ids: &[u
 }
 
 /// `true` when cumulative flat attribute deltas `flat` cross `g`'s exact requirement bounds.
-// @spec CAP-09#7.4, CAP-09#6.2
 fn crosses_attr_guard(g: &crate::phase2::Pass1AttrGuard, alloc: bool, flat: [f64; 3]) -> bool {
     for (a, &df) in flat.iter().enumerate() {
         if df == 0.0 {
@@ -548,7 +536,6 @@ enum ClassifiedOverlay {
 /// representative [`TreeEdit`], and stripped nodes for dynamic trace verification.
 /// When `offdef_factor && !needs_defence`, only `offence` is needed (multi-node `path_value` /
 /// `path_steps` never read `defence`), so defence-only nodes are stripped and verified dynamically.
-// @spec CAP-09#7.4, CAP-09#6.2
 #[allow(clippy::too_many_arguments)]
 fn classify_overlay(
     snap: &BaseSnapshot,
@@ -701,7 +688,6 @@ fn classify_overlay(
 /// Power Report for several selectors. Every overlay a target needs (the node alone, each path
 /// prefix, the whole path) is deduplicated by its active mod-delta signature (inert overlays need
 /// zero evaluations; equivalent plain overlays share one evaluation in parallel).
-// @spec CAP-09#7.4, CAP-09#8
 pub fn power_report_multi(eng: &Engine<'_>, snap: &BaseSnapshot, spec: &SweepSpec<'_>, stats: &[String]) -> Result<Vec<SweepResult>, Diagnostic> {
     let t0 = clock_start();
     let threads = thread_count(spec.threads);

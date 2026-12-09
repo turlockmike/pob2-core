@@ -11,14 +11,12 @@ use pob2_calc::{evaluate_build_phase1, BuildEvaluation, BuildOptions};
 use serde_json::Value as J;
 
 /// End-to-end evaluation of a case's BuildDoc with its variant's options.
-// @spec CAP-08#5, CAP-08#10.1
 fn run(c: &Case) -> BuildEvaluation {
     evaluate_build_phase1(pack(), game(), parser(), tree_data(), &c.doc, &variant_options(&c.variant))
 }
 
 /// Mismatches of every Phase 1 key the oracle reports for a case (README §5.5 `exact`, `float`
 /// 1e-9 for the movement multiplier).
-// @spec CAP-08#10.1, README#5.5
 fn mismatches(c: &Case, e: &BuildEvaluation) -> (Vec<String>, usize) {
     let mut out = Vec::new();
     let mut compared = 0;
@@ -44,7 +42,6 @@ fn mismatches(c: &Case, e: &BuildEvaluation) -> (Vec<String>, usize) {
 /// Tree-side facts of the adapter that must hold for every build: the spec allocation equals the
 /// oracle's, granted passives are flagged, every node list is already weapon-set tagged
 /// (re-tagging is a no-op) and the active weapon set is the oracle's.
-// @spec CAP-08#6.1, CAP-04#4.3, CAP-04#6.2, CAP-04#6.4
 fn adapter_mismatches(c: &Case, e: &BuildEvaluation) -> Vec<String> {
     let mut out = Vec::new();
     let t = &e.tree_input;
@@ -74,7 +71,6 @@ fn adapter_mismatches(c: &Case, e: &BuildEvaluation) -> Vec<String> {
     out
 }
 
-// @spec CAP-08#10.1, CAP-08#5, CAP-08#6.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.9, CAP-04#5, CAP-05#5, CAP-10#5
 #[test]
 fn moonlaif_end_to_end_is_exact_with_the_real_effective_tree() {
     let c = moonlaif();
@@ -97,7 +93,6 @@ fn moonlaif_end_to_end_is_exact_with_the_real_effective_tree() {
     assert!(e.diagnostics().iter().all(|d| !d.is_error()), "{:?}", e.diagnostics().iter().filter(|d| d.is_error()).collect::<Vec<_>>());
 }
 
-// @spec CAP-08#10.1, CAP-08#6.2, CAP-08#6.5, CAP-08#6.9, CAP-05#6.5, CAP-05#6.6, CAP-05#6.1.6, CAP-05#6.4, CAP-04#6.2, CAP-04#6.5, CAP-10#6.7
 #[test]
 fn adversarial_end_to_end_is_exact_for_all_19_variants() {
     let vs = adversarial_variants();
@@ -118,7 +113,6 @@ fn adversarial_end_to_end_is_exact_for_all_19_variants() {
     assert!(all.is_empty(), "{} mismatches:\n{}", all.len(), all.join("\n"));
 }
 
-// @spec CAP-08#10.1, CAP-08#7, CAP-04#6.7
 #[test]
 fn end_to_end_is_deterministic_and_never_mutates_the_build() {
     let c = adversarial("adv05_dual_weapon_sets", "ws2");
@@ -134,7 +128,6 @@ fn end_to_end_is_deterministic_and_never_mutates_the_build() {
     assert_eq!((ws1.output("Spirit"), a.output("Spirit")), (Some(248.0), Some(251.0)));
 }
 
-// @spec CAP-11#6.2, CAP-05#4.2, CAP-05#4.4, CAP-03#6.4, CAP-13#5
 #[test]
 fn moonlaif_item_details_split_local_and_global_lines_with_computed_values() {
     let c = moonlaif();

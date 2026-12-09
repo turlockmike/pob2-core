@@ -14,12 +14,10 @@ use pob2_calc::PerformOptions;
 static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Best-of-n wall time in microseconds.
-// @spec CAP-08#10.8
 fn best_us<T>(n: usize, mut f: impl FnMut() -> T) -> f64 {
     (0..n).map(|_| { let t = std::time::Instant::now(); std::hint::black_box(f()); t.elapsed().as_secs_f64() * 1e6 }).fold(f64::INFINITY, f64::min)
 }
 
-// @spec CAP-08#10.8, CAP-05#10.6, CAP-05#5, CAP-05#4
 #[test]
 fn moonlaif_equipment_state_and_phase1_are_fast() {
     let _serial = TIMING.lock().unwrap_or_else(|e| e.into_inner());
@@ -55,7 +53,6 @@ fn moonlaif_equipment_state_and_phase1_are_fast() {
     assert!(full_us < 5000.0 * slack, "equipment_state + phase 1 {full_us:.1} us exceeds {} us", 5000.0 * slack);
 }
 
-// @spec CAP-08#10.8, CAP-08#5, CAP-04#10.6
 #[test]
 fn end_to_end_phase1_and_cold_start_costs() {
     let _serial = TIMING.lock().unwrap_or_else(|e| e.into_inner());

@@ -50,7 +50,6 @@ pub struct RealismReport {
 
 /// Evaluate the complete Phase 10 Realism Layer over an already-computed [`Phase2Evaluation`].
 /// Strictly deterministic (zero RNG, `< 0.5 ms`), never mutating Static PoB2 outputs.
-// @spec CAP-08#6.11
 pub fn evaluate_realism_from_eval(
     eval: &Phase2Evaluation,
     doc: &BuildDoc,
@@ -156,7 +155,6 @@ pub fn evaluate_realism_from_eval(
 }
 
 /// Full one-shot entry point: runs [`evaluate_build_phase2`] and layers [`evaluate_realism_from_eval`].
-// @spec CAP-08#6.11
 pub fn evaluate_realism(
     pack: &Pack,
     game: &GameData,

@@ -27,7 +27,6 @@ pub struct CrossbowAmmo {
 /// `calcCrossbowAmmoStats` inputs for `skills[i]`: the first `CrossbowAmmoSkill` in the active
 /// skill list from the same gem (`skillCfg.skillGem` equality, so two gem-less skills match),
 /// else the fallback single base bolt sourced to the skill's name.
-// @spec CAP-08#6.3, CAP-06#4.2
 pub fn crossbow_ammo_for(cat: &SkillCatalog, skills: &[ActiveSkill<'_>], i: usize) -> Option<CrossbowAmmo> {
     let s = &skills[i];
     if !s.has_type(cat, "CrossbowSkill") || s.has_type(cat, "Grenade") || s.has_type(cat, "CrossbowAmmoSkill") {
@@ -101,7 +100,6 @@ pub struct Reservation {
 
 impl Reservation {
     /// The pool by name (`Spirit`, `Mana`, `Life`).
-    // @spec CAP-06#6.6
     pub fn pool(&self, name: &str) -> &PoolReservation {
         match name {
             "Mana" => &self.mana,
@@ -112,7 +110,6 @@ impl Reservation {
 }
 
 /// Source-labelled numeric mod.
-// @spec CAP-06#6.5
 pub(super) fn smod(name: &str, kind: ModKind, v: f64, source: &str) -> Mod {
     let mut m = Mod::num(name, kind, v);
     m.source_label = Some(source.to_string());
@@ -123,7 +120,6 @@ pub(super) fn smod(name: &str, kind: ModKind, v: f64, source: &str) -> Mod {
 /// effects of the others (active effect), with `baseMods`. Returns unmapped stats and hooks.
 /// When `precomputed_selected` is provided for `selected_set`, avoids rebuilding that set's
 /// [`StatTable`] a second time.
-// @spec CAP-06#6.5
 #[allow(clippy::too_many_arguments)]
 pub(super) fn merge_instance_mods(
     cat: &SkillCatalog,
@@ -193,7 +189,6 @@ pub(super) fn merge_instance_mods(
 /// Global `SkillStatMap` mods are sourced `Skill:<grantedEffect.id>` of the merging effect
 /// (`mergeStatSet` adds every translated mod with the effect's source), on the outer mod and
 /// on a wrapped `{ mod = … }` payload.
-// @spec CAP-06#6.5
 fn relabel_global_stat_map(mods: &mut [Mod], effect_id: &str) {
     const GLOBAL: &str = "Skill:SkillStatMap";
     let mut src: Option<String> = None;
@@ -212,7 +207,6 @@ fn relabel_global_stat_map(mods: &mut [Mod], effect_id: &str) {
 }
 
 /// Numeric value of a `SkillData` / `ExtraSkillStat` payload field.
-// @spec CAP-06#6.5
 pub(super) fn payload_num(v: &ModValue, field: &str) -> Option<f64> {
     let ModValue::List(ListPayload::Custom(t)) = v else { return None };
     match t.get(field)? {
@@ -223,14 +217,12 @@ pub(super) fn payload_num(v: &ModValue, field: &str) -> Option<f64> {
 }
 
 /// String value of a `SkillData` payload field (`skill("pseudoHitAilment", "Ignite")`).
-// @spec CAP-06#6.5
 pub(crate) fn payload_str(v: &ModValue, field: &str) -> Option<String> {
     let ModValue::List(ListPayload::Custom(t)) = v else { return None };
     t.get(field).and_then(Lit::as_str).map(str::to_string)
 }
 
 /// String key of a `SkillData` / `ExtraSkillStat` payload.
-// @spec CAP-06#6.5
 pub(super) fn payload_key(v: &ModValue) -> Option<String> {
     let ModValue::List(ListPayload::Custom(t)) = v else { return None };
     t.get("key").and_then(Lit::as_str).map(str::to_string)
@@ -238,7 +230,6 @@ pub(super) fn payload_key(v: &ModValue) -> Option<String> {
 
 /// The skill ModDB layer: over `parent`, or a parentless list (a minion skill is built over the
 /// minion's still-empty ModDB, CAP-07 §6.5).
-// @spec CAP-06#4.3, CAP-07#6.5
 pub(super) fn skill_layer<'a>(parent: Option<&'a ModDB<'a>>) -> ModDB<'a> {
     match parent {
         Some(p) => ModDB::with_parent(p),
@@ -247,7 +238,6 @@ pub(super) fn skill_layer<'a>(parent: Option<&'a ModDB<'a>>) -> ModDB<'a> {
 }
 
 /// Upper-case the first letter (`key:gsub("^%l", string.upper)`).
-// @spec CAP-06#6.2
 pub(super) fn upper_first(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -259,7 +249,6 @@ pub(super) fn upper_first(s: &str) -> String {
 /// Per-resource costs (§6.7): `base = round(levelCost / Divisor, 2) + <Res>CostBase`,
 /// `final = floor(base × floor(More(SupportManaMultiplier), 4) + <Res>CostNoMult)`, then the
 /// generic INC / MORE / efficiency rounding of `CalcOffence` and flat `Cost` / `<Res>Cost`.
-// @spec CAP-06#6.7, CAP-06#5
 pub fn skill_costs(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Vec<SkillCost> {
     let db = &s.skill_mod_db;
     s.cfg.with(|q| {
@@ -319,7 +308,6 @@ pub fn skill_costs(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Vec<SkillCost> {
 }
 
 /// `calcLib.mod(skillModList, cfg, "<Kind>CostEfficiency", "CostEfficiency")`.
-// @spec CAP-06#6.7
 fn cost_efficiency(db: &ModDB<'_>, q: &QueryConfig<'_>, kind: &str) -> f64 {
     with_concat(&[kind, "CostEfficiency"], |ke| {
         let n = [ke, "CostEfficiency"];
@@ -330,7 +318,6 @@ fn cost_efficiency(db: &ModDB<'_>, q: &QueryConfig<'_>, kind: &str) -> f64 {
 /// One pool of `doActorLifeManaSpiritReservation` (§6.6):
 /// `max(round(base × mult × (100 + INC)/100 × MORE / (1 + eff/100) / effMore, dec), 0)`,
 /// zero when `MORE ≤ 0` or `INC ≤ −100`.
-// @spec CAP-06#6.6
 pub fn reserve(base: f64, mult: f64, inc: f64, more: f64, efficiency: f64, efficiency_more: f64, decimals: u32) -> f64 {
     let b = base * mult;
     if more > 0.0 && inc > -100.0 && b != 0.0 {
@@ -344,7 +331,6 @@ pub fn reserve(base: f64, mult: f64, inc: f64, more: f64, efficiency: f64, effic
 /// skill data, `ExtraSpirit`, spectre / companion minion reservation, cost-as-reservation,
 /// `BloodMagicReserved`, `LifeReservePercentPerSpirit` and forced values. Blasphemy's
 /// per-curse reservation needs the whole skill set and is added by [`reservation_with`].
-// @spec CAP-06#6.6, CAP-06#5
 pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
     reservation_with(cat, s, 0.0)
 }
@@ -354,7 +340,6 @@ pub fn reservation(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Reservation {
 /// each adds `blasphemyReservationFlat<Pool>` to the pool's flat base. Mines multiply by
 /// `activeMineCount`, `MultipleReservation` (and totems with Ancestral Bond) multiply flat by
 /// `max(activeSkillCount − MinionFreeSpiritCount, 0)`, Blood Sacrament by stages + 1.
-// @spec CAP-06#6.6, CAP-06#5
 pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_instances: f64) -> Reservation {
     reservation_with_pools(cat, s, blasphemy_instances, None)
 }
@@ -362,7 +347,6 @@ pub fn reservation_with(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_insta
 /// [`reservation_with`] optionally restricted to active pools `[life, mana, spirit]` (used by
 /// traced `offence_defence` Pass 1 so skipped/zero pools do not pull `ReservationEfficiency` into
 /// the read trace).
-// @spec CAP-06#6.6, CAP-06#5, CAP-09#6.2
 pub(crate) fn reservation_with_pools(cat: &SkillCatalog, s: &ActiveSkill<'_>, blasphemy_instances: f64, active_pools: Option<[bool; 3]>) -> Reservation {
     let has = |n: &str| cat.skill_types.has(&s.skill_types, n);
     let db = &s.skill_mod_db;
@@ -462,7 +446,6 @@ pub(crate) fn reservation_with_pools(cat: &SkillCatalog, s: &ActiveSkill<'_>, bl
 
 /// `supportEffect.isSupporting` count of a Blasphemy skill: skills of its group whose applied
 /// supports include the support instance of the Blasphemy skill's own gem.
-// @spec CAP-06#6.6, CAP-06#6.8
 pub fn blasphemy_instances(skills: &[ActiveSkill<'_>], i: usize) -> f64 {
     let b = &skills[i];
     skills.iter().enumerate().filter(|(j, t)| *j != i && t.group == b.group && t.supports.iter().any(|sp| sp.group == b.group && sp.gem_index == b.gem_index && !sp.superseded)).count() as f64

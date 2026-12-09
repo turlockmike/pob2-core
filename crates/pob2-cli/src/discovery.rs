@@ -24,7 +24,6 @@ pub struct Searched {
 }
 
 impl Searched {
-    // @spec CAP-11#10.3
     pub fn to_json(&self) -> Value {
         json!({ "step": self.step, "path": self.path.display().to_string(), "status": self.status })
     }
@@ -45,13 +44,11 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    // @spec CAP-11#10.3
     pub fn searched_json(&self) -> Value {
         Value::Array(self.searched.iter().map(Searched::to_json).collect())
     }
 
     /// The `pack` error for "no pack anywhere" (`pack.not_found` listing every searched path).
-    // @spec CAP-11#10.3, CAP-11#9
     pub fn not_found_error(&self) -> ErrorObject {
         let paths: Vec<String> = self.searched.iter().map(|s| s.path.display().to_string()).collect();
         let msg = "no Data Pack found; download packs/poe2-0_5.pack with `python3 tools/get-pack.py` (or from https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h), build from a local PoE2 install with `cargo run --release -p pob2-ggpk -- build-pack`, or pass --pack PATH / set POB2_PACK";
@@ -63,7 +60,6 @@ impl Discovery {
 }
 
 /// Every location in discovery order: `(step, path, is_dir_scan)`.
-// @spec CAP-11#10.3
 pub fn locations(explicit: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
     let mut v: Vec<(&'static str, PathBuf)> = Vec::new();
     if let Some(p) = explicit {
@@ -87,12 +83,10 @@ pub fn locations(explicit: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
     v
 }
 
-// @spec CAP-11#10.3.5
 fn env_path(k: &str) -> Option<PathBuf> {
     std::env::var_os(k).filter(|s| !s.is_empty()).map(PathBuf::from)
 }
 
-// @spec CAP-11#10.3.5
 fn user_data_dirs() -> Vec<PathBuf> {
     if cfg!(target_os = "windows") {
         env_path("LOCALAPPDATA").map(|p| p.join("pob2").join("packs")).into_iter().collect()
@@ -107,7 +101,6 @@ fn user_data_dirs() -> Vec<PathBuf> {
     }
 }
 
-// @spec CAP-11#10.3.6
 fn system_data_dirs() -> Vec<PathBuf> {
     if cfg!(target_os = "windows") {
         env_path("ProgramData").map(|p| p.join("pob2").join("packs")).into_iter().collect()
@@ -119,19 +112,16 @@ fn system_data_dirs() -> Vec<PathBuf> {
 }
 
 /// Numeric sort key of a tree version label (`0_5` ⇒ `[0, 5]`).
-// @spec CAP-11#10.3
 fn version_key(v: &str) -> Vec<u64> {
     v.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap_or(0)).collect()
 }
 
-// @spec CAP-11#10.3
 fn skip_diag(path: &Path, e: &pob2_data::format::PackError) -> Diagnostic {
     let code = if e.code == "pack.schema_mismatch" { "pack.schema_mismatch" } else { e.code };
     Diagnostic::warning(code, "CAP-11", path.display().to_string(), format!("skipped {}: {}", path.display(), e.message))
 }
 
 /// Open every `*.pack` directly in `dir`, sorted by file name.
-// @spec CAP-11#10.3
 fn packs_in_dir(dir: &Path) -> Vec<(PathBuf, Result<Pack, pob2_data::format::PackError>)> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut files: Vec<PathBuf> =
@@ -141,7 +131,6 @@ fn packs_in_dir(dir: &Path) -> Vec<(PathBuf, Result<Pack, pob2_data::format::Pac
 }
 
 /// Run discovery. With `explicit`, a missing or unreadable `--pack` is final (no fallback).
-// @spec CAP-11#10.3, CAP-11#10.3.1
 pub fn discover(explicit: Option<&Path>) -> Discovery {
     let mut d = Discovery { chosen: None, searched: Vec::new(), diagnostics: Vec::new() };
     for (step, path) in locations(explicit) {
@@ -211,7 +200,6 @@ pub fn discover(explicit: Option<&Path>) -> Discovery {
 }
 
 /// Every readable pack in every location (`pob2 pack list`).
-// @spec CAP-11#10.3
 pub fn list(explicit: Option<&Path>) -> (Vec<(&'static str, PackInfo)>, Vec<Searched>, Vec<Diagnostic>) {
     let mut packs = Vec::new();
     let mut searched = Vec::new();
@@ -253,7 +241,6 @@ pub fn list(explicit: Option<&Path>) -> (Vec<(&'static str, PackInfo)>, Vec<Sear
 mod tests {
     use super::*;
 
-    // @spec CAP-11#10.3
     #[test]
     fn version_keys_order_numerically() {
         assert!(version_key("0_10") > version_key("0_5"));
@@ -261,7 +248,6 @@ mod tests {
         assert_eq!(version_key("0_5"), vec![0, 5]);
     }
 
-    // @spec CAP-11#10.3, CAP-11#10.3.1, CAP-11#9
     #[test]
     fn explicit_missing_pack_is_final() {
         let d = discover(Some(Path::new("/definitely/not/here.pack")));
@@ -273,7 +259,6 @@ mod tests {
         assert_eq!(e.data.unwrap()["diagnostic"]["code"], "pack.not_found");
     }
 
-    // @spec CAP-11#10.3, CAP-11#10.3.1, CAP-11#10.3.5, CAP-11#10.3.6
     #[test]
     fn locations_follow_spec_order() {
         let l = locations(Some(Path::new("x.pack")));

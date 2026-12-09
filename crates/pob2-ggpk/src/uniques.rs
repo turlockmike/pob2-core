@@ -50,7 +50,6 @@ pub struct LoadedUniqueCatalog {
 }
 
 /// Compute lowercase hex SHA-256 digest of raw bytes.
-// @spec CAP-01#4, CAP-01#12.1
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|b| format!("{b:02x}")).collect()
@@ -60,7 +59,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 ///
 /// Accepts both the versioned `pob2-uniques/1` object schema AND legacy bare JSON arrays of
 /// `UniqueOverlayEntry` (e.g. `uniques-moonlaif-overlay.json`) for backwards compatibility.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub fn load_unique_catalog(path: &Path) -> Result<LoadedUniqueCatalog, String> {
     let raw = fs::read(path).map_err(|e| format!("read unique catalog {}: {e}", path.display()))?;
     let sha256 = sha256_hex(&raw);
@@ -107,7 +105,6 @@ pub fn load_unique_catalog(path: &Path) -> Result<LoadedUniqueCatalog, String> {
 
 /// Export a standalone versioned `UniqueCatalog` (`pob2-uniques/1`) by combining all unique roll
 /// entries in a reference `Pack` with live `.datc64` `UniqueStashLayout -> Words` names.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
 pub fn export_unique_catalog_from_pack(
     pack: &Pack,
     client_unique_names: &BTreeSet<String>,
@@ -166,7 +163,6 @@ mod tests {
     use pob2_data::model::{ItemsSection, Unique};
     use pob2_data::{HeaderMeta, Interner, PackContents};
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.1
     #[test]
     fn unique_catalog_exports_loads_v1_and_legacy_array_offline() {
         let mut i = Interner::new();

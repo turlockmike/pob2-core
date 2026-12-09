@@ -68,7 +68,6 @@ pub struct LivePackDiff {
 }
 
 /// Strip GGG inline markup `[Tag|Display]` -> `Display` and `[Word]` -> `Word`.
-// @spec CAP-01#5.3
 pub fn strip_ggg_markup(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let bytes = s.as_bytes();
@@ -93,12 +92,10 @@ pub fn strip_ggg_markup(s: &str) -> String {
     out
 }
 
-// @spec CAP-01#5.3
 fn sample_vec(set: &BTreeSet<String>, n: usize) -> Vec<String> {
     set.iter().take(n).cloned().collect()
 }
 
-// @spec CAP-01#5.3
 fn normalize_gem_path(lower: &str) -> String {
     if lower.contains("/gem/") {
         lower.replacen("/gem/", "/gems/", 1)
@@ -110,7 +107,6 @@ fn normalize_gem_path(lower: &str) -> String {
 }
 
 /// Build the deterministic GGG `BaseItemTypes` gem metadata ID -> `poe2-0_5.pack` gem ID map.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub fn build_ggg_gem_id_map(
     game_version: &str,
     gem_rows: &[SkillGemRow],
@@ -282,7 +278,6 @@ pub struct DiffInputs<'a> {
 }
 
 /// Compute quantitative diffs across passive graph, gems, item bases, and uniques.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#10
 pub fn compute_live_pack_diff(inp: &DiffInputs<'_>, pack: &Pack) -> Result<LivePackDiff, String> {
     let psg = inp.psg;
     let passive_rows = inp.passive_rows;
@@ -517,7 +512,6 @@ pub fn compute_live_pack_diff(inp: &DiffInputs<'_>, pack: &Pack) -> Result<LiveP
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#5.3, CAP-01#6, CAP-01#10
     #[test]
     fn strip_markup_and_normalize_gem_paths() {
         assert_eq!(strip_ggg_markup("[Jewel] Socket"), "Jewel Socket");

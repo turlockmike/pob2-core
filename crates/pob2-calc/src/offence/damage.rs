@@ -47,7 +47,6 @@ const DMG_COND_IS_HIGHEST: [&str; 5] = [
 
 /// `processDamageConversion`: per destination share (0..1) and the total percent, scaled to
 /// 100 % when over.
-// @spec CAP-08#6.3
 pub fn scale_conversion(raw: [f64; 5]) -> ([f64; 5], f64) {
     let mut conv = [0.0; 5];
     let mut total = 0.0;
@@ -76,7 +75,6 @@ pub struct ConversionTable {
 /// The conversion step of `calcs.offence`: skill conversion first, then global conversion of the
 /// unconverted part and of every skill-converted destination, with each final destination
 /// stored as a whole percent. `skill[from]` / `global[from]` are raw BASE sums per destination.
-// @spec CAP-08#6.3
 pub fn conversion_table(skill: &[[f64; 5]; 5], global: &[[f64; 5]; 5]) -> ConversionTable {
     let mut t = ConversionTable::default();
     for (from, row) in skill.iter().enumerate() {
@@ -136,7 +134,6 @@ pub fn conversion_table(skill: &[[f64; 5]; 5], global: &[[f64; 5]; 5]) -> Conver
     t
 }
 
-// @spec CAP-08#6.3, CAP-06#6.5
 pub(super) fn corpse_explosion(off: &mut Off<'_, '_>) {
     let is_monster_explode = off.flag("monsterExplode");
     if !off.sd_true("explodeCorpse") && !is_monster_explode {
@@ -165,7 +162,6 @@ pub(super) fn corpse_explosion(off: &mut Off<'_, '_>) {
     off.data.insert(format!("{t}BonusMax"), v);
 }
 
-// @spec CAP-08#6.3, CAP-08#6.9
 fn calc_damage(off: &Off<'_, '_>, cfg: &OCfg, p: usize, ti: usize) -> (f64, f64) {
     let smin = off.o[p].num(DMG_SUMMED_MIN_BASE[ti]);
     let smax = off.o[p].num(DMG_SUMMED_MAX_BASE[ti]);
@@ -184,7 +180,6 @@ fn calc_damage(off: &Off<'_, '_>, cfg: &OCfg, p: usize, ti: usize) -> (f64, f64)
 
 /// Crit, double / triple damage, culling, base / converted / gained damage, per-type hit damage
 /// with enemy mitigation, averages and DPS for every pass, then the hand combination.
-// @spec CAP-08#6.3, CAP-08#6.9
 pub(super) fn damage(off: &mut Off<'_, '_>) {
     let env = off.env;
     let scfg = off.skill_cfg();
@@ -629,7 +624,6 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
     }
 }
 
-// @spec CAP-08#6.3
 fn converted(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
     let (mut mn, mut mx) = (0.0, 0.0);
     for f in 0..5 {
@@ -643,7 +637,6 @@ fn converted(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
 }
 
 /// Damage gained as extra `damageType` (`calcGainedDamage`).
-// @spec CAP-08#6.3
 fn gained(off: &Off<'_, '_>, p: usize, to: usize) -> (f64, f64) {
     let (mut mn, mut mx) = (0.0, 0.0);
     for f in 0..5 {

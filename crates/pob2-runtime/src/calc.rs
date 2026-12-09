@@ -36,7 +36,6 @@ pub const CONFIG_RULES: &str = "config-rules.json";
 
 /// Directories searched for the rule files, in order: the pack's directory, `./packs`, then the
 /// executable's `packs/` and own directory.
-// @spec CAP-11#10.3
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rules_candidates(pack_path: Option<&Path>) -> Vec<PathBuf> {
     let mut v = Vec::new();
@@ -53,7 +52,6 @@ pub fn rules_candidates(pack_path: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// First candidate directory holding `parser-rules.json`.
-// @spec CAP-11#10.3
 #[cfg(not(target_arch = "wasm32"))]
 pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
     rules_candidates(pack_path).into_iter().find(|d| d.join(PARSER_RULES).is_file())
@@ -62,7 +60,6 @@ pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
 /// Where the rules for `pack` come from: `Ok(None)` when the pack embeds them (schema 2,
 /// preferred), else the first directory beside the pack holding the JSON files; `Err` with the
 /// searched directories when neither exists.
-// @spec CAP-11#10.3, CAP-01#6
 #[cfg(not(target_arch = "wasm32"))]
 pub fn resolve_rules(pack: &Pack, pack_path: Option<&Path>, explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
     if pack.has_embedded_rules() {
@@ -91,7 +88,6 @@ pub struct CalcData {
 }
 
 /// `pack` error for missing / unreadable rule files (`pack.rules_missing`).
-// @spec CAP-11#9, CAP-11#10.3
 pub fn rules_error(msg: String, dir: Option<&Path>) -> ErrorObject {
     ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({
         "diagnostic": Diagnostic::error("pack.rules_missing", "CAP-11", "rules", msg),
@@ -106,7 +102,6 @@ impl CalcData {
     /// Load parser and config rules strictly from in-memory bytes (zero filesystem, `wasm32`-safe).
     /// When `parser_bytes` and `config_bytes` are both empty, reads the embedded rules from a
     /// schema 2 single-file Data Pack (CAP-11 §5.4, CAP-01 §6).
-    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6, CAP-11#5.4
     pub fn from_bytes(pack: &Pack, parser_bytes: &[u8], config_bytes: &[u8]) -> Result<CalcData, ErrorObject> {
         let t0 = Timer::now();
         let (pb, cb) = if parser_bytes.is_empty() && config_bytes.is_empty() {
@@ -152,7 +147,6 @@ impl CalcData {
 
     /// Load parser and config rules for `pack`: binary `postcard` (or JSON) rules embedded in the
     /// pack itself (schema 2 single-file pack), else external JSON files from `dir` (older packs).
-    // @spec CAP-03#6.1, CAP-10#9, CAP-08#9, CAP-01#6
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
         let t0 = Timer::now();
@@ -180,7 +174,6 @@ impl CalcData {
 
     /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use (`dir` is ignored
     /// when the pack embeds its rules).
-    // @spec CAP-11#7.3, CAP-08#7
     #[cfg(not(target_arch = "wasm32"))]
     pub fn shared(pack: &Pack, dir: Option<&Path>) -> Result<Arc<CalcData>, ErrorObject> {
         static CACHE: OnceLock<Cache> = OnceLock::new();
@@ -197,13 +190,11 @@ impl CalcData {
     }
 
     /// `"embedded"` or the rules directory, for diagnostics and selftest output.
-    // @spec CAP-11#10.3
     pub fn rules_source(&self) -> String {
         self.rules_dir.as_ref().map_or_else(|| "embedded".to_owned(), |d| d.display().to_string())
     }
 
     /// The parsed tree context of `version` (built once).
-    // @spec CAP-04#4.1, CAP-04#8
     pub fn tree(&self, pack: &Pack, version: &str) -> Result<Arc<TreeData>, ErrorObject> {
         let mut trees = self.trees.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = trees.get(version) {
@@ -217,7 +208,6 @@ impl CalcData {
     }
 
     /// End-to-end Phase 1 evaluation of `doc`.
-    // @spec CAP-08#5, CAP-11#6.4
     pub fn evaluate(&self, pack: &Pack, doc: &BuildDoc, opts: &BuildOptions) -> Result<BuildEvaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         Ok(evaluate_build_phase1(pack, &self.game, &self.parser, &tree, doc, opts))
@@ -225,7 +215,6 @@ impl CalcData {
 
     /// The pack's skill catalog (decoded once; `pack` error with `pack.skills_invalid` when the
     /// pack's skill section does not decode).
-    // @spec CAP-06#4.1, CAP-11#9
     pub fn catalog(&self, pack: &Pack) -> Result<Arc<SkillCatalog>, ErrorObject> {
         self.catalog.get_or_init(|| SkillCatalog::from_pack(pack).map(Arc::new)).clone().map_err(|e| {
             let msg = format!("skill catalog: {e}");
@@ -235,7 +224,6 @@ impl CalcData {
 
     /// End-to-end Phase 2 evaluation of `doc`: pools, defences and the main skill's offence and
     /// ailments ([`evaluate_build_phase2`]).
-    // @spec CAP-08#5, CAP-08#6.3, CAP-08#6.4, CAP-11#6.4
     pub fn evaluate_phase2(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options) -> Result<Phase2Evaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
@@ -244,7 +232,6 @@ impl CalcData {
 
     /// Full DPS of `doc` (`calcs.calcFullDPS`): every selected socket group's active skills
     /// evaluated as their own pass and merged in list order ([`pob2_calc::evaluate_full_dps`]).
-    // @spec CAP-08#6.6, CAP-08#6.8, CAP-11#6.4
     pub fn evaluate_full_dps(&self, pack: &Pack, doc: &BuildDoc, opts: &FullDpsOptions) -> Result<FullDpsResult, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
@@ -254,7 +241,6 @@ impl CalcData {
     /// Breakdown of `stat` for `actor` (`player` default, `minion`) on one Phase 2 evaluation of
     /// `doc` ([`pob2_calc::breakdown::breakdown`]): the formula tree with its CAP-03 rows and
     /// provenance.
-    // @spec CAP-08#4, CAP-08#6.7, CAP-11#5.3
     pub fn evaluate_breakdown(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> Result<bd::BreakdownEval, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
@@ -263,7 +249,6 @@ impl CalcData {
 }
 
 /// v0 `--config k=v` coercion: `true` / `false`, numbers, else the string.
-// @spec CAP-11#6.2, CAP-10#6.7
 pub fn coerce_config(s: &str) -> ConfigValue {
     match s {
         "true" => ConfigValue::Bool(true),
@@ -276,7 +261,6 @@ pub fn coerce_config(s: &str) -> ConfigValue {
 }
 
 /// JSON config value → BuildDoc config value (`null` resets the var to its default).
-// @spec CAP-10#6.7
 pub fn json_config(v: &Value) -> Result<Option<ConfigValue>, String> {
     Ok(match v {
         Value::Null => None,
@@ -288,7 +272,6 @@ pub fn json_config(v: &Value) -> Result<Option<ConfigValue>, String> {
 }
 
 /// Per-query config overrides of a summary: the preset bundle, then `config` vars.
-// @spec CAP-10#6.7, CAP-11#6.4
 pub fn summary_overrides(p: &SummaryParams) -> Result<ConfigOverrides, ErrorObject> {
     let mut ov = match &p.preset {
         Some(name) => ConfigOverrides::preset(name).map_err(|d| ErrorObject::bad_args(d.message.clone()).with_data(json!({ "diagnostic": d })))?,
@@ -303,7 +286,6 @@ pub fn summary_overrides(p: &SummaryParams) -> Result<ConfigOverrides, ErrorObje
 
 /// The main socket group a summary evaluates: `main` (index or gem / label substring) resolved
 /// against `doc`, else the BuildDoc's own.
-// @spec CAP-11#6.2, CAP-11#6.4, CAP-11#7.2
 pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObject> {
     match &p.main {
         Some(v) => GroupRef::from_value(v)?.resolve(doc),
@@ -316,7 +298,6 @@ pub fn summary_main(doc: &BuildDoc, p: &SummaryParams) -> Result<u32, ErrorObjec
 /// ([`SUMMARY_OFFENCE_KEYS`]), the remaining Phase 3 reservation / recovery / charge keys
 /// ([`SUMMARY_PHASE3_KEYS`]) and the remaining Phase 5 EHP / max-hit / Full DPS keys
 /// ([`SUMMARY_PHASE5_KEYS`]), each key once.
-// @spec CAP-11#6.4, CAP-11#6.5, CAP-06#6.6, CAP-08#6.6
 pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
     match &p.fields {
         Some(f) => f.clone(),
@@ -333,7 +314,6 @@ pub fn summary_keys(p: &SummaryParams) -> Vec<String> {
 }
 
 /// Active-node stat lines of the effective tree that are not fully parsed.
-// @spec CAP-11#6.4, CAP-04#6.3
 fn unparsed_tree_lines(e: &BuildEvaluation) -> usize {
     e.tree.active.keys().map(|&i| e.tree.stats(i).parse.iter().filter(|p| p.status != pob2_mods::ParseStatus::Parsed).count()).sum()
 }
@@ -344,7 +324,6 @@ fn unparsed_tree_lines(e: &BuildEvaluation) -> usize {
 /// Infernal Legion derived actors, reported beside and never added to `minion.CombinedDPS`.
 /// `None` / `None` when the main skill summons no minion. A non-finite value is `null` (the IL
 /// member omitted) with `output.non_finite`.
-// @spec CAP-11#6.4, CAP-11#6.3, CAP-07#6.5, CAP-07#6.6, CAP-07#10
 pub fn minion_summary(e2: &Phase2Evaluation, diagnostics: &mut Vec<Diagnostic>) -> (Option<BTreeMap<String, Value>>, Option<f64>) {
     let Some(m) = &e2.minion else { return (None, None) };
     let mut non_finite = |path: String| diagnostics.push(Diagnostic::warning("output.non_finite", "CAP-11", path, "non-finite value emitted as null"));
@@ -390,7 +369,6 @@ pub fn minion_summary(e2: &Phase2Evaluation, diagnostics: &mut Vec<Diagnostic>) 
 /// `fields` key the engine does not produce is reported as `output.field_unknown`; absent v0
 /// keys as one `calc.output_unavailable` info. A non-finite value is `null` with
 /// `output.non_finite`.
-// @spec CAP-11#6.4, CAP-11#6.3, CAP-11#6.5, CAP-08#5, CAP-08#8, CAP-08#6.6
 #[allow(clippy::too_many_arguments)]
 pub fn summary(
     e1: &BuildEvaluation,
@@ -464,7 +442,6 @@ pub fn summary(
 
 /// A JSON Full DPS selector (`summary.fulldps`): `"all"`, `"none"`, an array of 1-based group
 /// indices (numbers or digit strings) or a comma-separated string of them; `bad_args` otherwise.
-// @spec CAP-11#6.2, CAP-11#6.4, CAP-08#6.6
 pub fn fulldps_selection(v: &Value) -> Result<FullDpsSelection, ErrorObject> {
     let bad = || ErrorObject::bad_args(format!("fulldps must be \"all\", \"none\" or 1-based group indices, got {v}"));
     let index = |x: &Value| -> Result<u32, ErrorObject> {
@@ -485,7 +462,6 @@ pub fn fulldps_selection(v: &Value) -> Result<FullDpsSelection, ErrorObject> {
 }
 
 /// `not_found` when a selected group index is not a socket group of `doc`.
-// @spec CAP-11#7.2, CAP-11#9
 pub fn check_fulldps_groups(doc: &BuildDoc, sel: &FullDpsSelection) -> Result<(), ErrorObject> {
     let n = doc.groups().len() as u32;
     match sel {
@@ -499,7 +475,6 @@ pub fn check_fulldps_groups(doc: &BuildDoc, sel: &FullDpsSelection) -> Result<()
 
 /// The Full DPS selection of a summary query: `fulldps` when given, else the build's own
 /// `includeInFullDPS` flags when any group sets one, else `None` (Full DPS is not computed).
-// @spec CAP-11#6.4, CAP-08#6.6
 pub fn summary_fulldps(doc: &BuildDoc, p: &SummaryParams) -> Result<Option<FullDpsSelection>, ErrorObject> {
     match &p.fulldps {
         Some(v) => {
@@ -513,7 +488,6 @@ pub fn summary_fulldps(doc: &BuildDoc, p: &SummaryParams) -> Result<Option<FullD
 }
 
 /// Display label of a non-stacking ailment output key (`IgniteDPS` → `Ignite`).
-// @spec CAP-08#6.6
 fn ailment_label(key: &str) -> String {
     let base = key.strip_suffix("DPS").unwrap_or(key);
     let mut out = String::new();
@@ -529,7 +503,6 @@ fn ailment_label(key: &str) -> String {
 /// `summary.fullDPS` rows of a Full DPS result (`fullDPS.skills` of `calcs.calcFullDPS`): one row
 /// per pass actor, then the derived roll-ups (`Best <Ailment> DPS` with its source, `Full Impale
 /// DPS`, `Full Decay DPS`, `Full DoT DPS`), ordered by DPS descending (stable; `null` last).
-// @spec CAP-11#6.4, CAP-08#6.6
 pub fn full_dps_rows(r: &FullDpsResult) -> Vec<FullDpsRow> {
     let finite = |v: f64| v.is_finite().then_some(v);
     let mut rows: Vec<FullDpsRow> = r
@@ -566,7 +539,6 @@ pub fn full_dps_rows(r: &FullDpsResult) -> Vec<FullDpsRow> {
 // ---------------------------------------------------------------------------
 
 /// Wire form of a breakdown source.
-// @spec CAP-11#5.3, CAP-08#6.7
 pub fn breakdown_source(s: &bd::BreakdownSource) -> BreakdownSource {
     let kind = match s.kind {
         bd::BreakdownSourceKind::TreeNode => BreakdownSourceKind::TreeNode,
@@ -582,13 +554,11 @@ pub fn breakdown_source(s: &bd::BreakdownSource) -> BreakdownSource {
 }
 
 /// Wire form of a breakdown row; a non-finite value is `null`.
-// @spec CAP-11#5.3, CAP-08#4
 pub fn breakdown_row(r: &bd::BreakdownRow) -> BreakdownRow {
     BreakdownRow { value: r.value.filter(|v| v.is_finite()), mod_text: r.mod_text.clone(), mod_type: r.mod_type.clone(), source: r.source.as_ref().map(breakdown_source), label: r.label.clone() }
 }
 
 /// Wire form of one multiplier bucket (absent / `null` / value / rows kept apart).
-// @spec CAP-08#4
 fn bucket(b: &Option<Option<bd::BucketValue>>) -> Option<Option<BucketValue>> {
     b.as_ref().map(|inner| {
         inner.as_ref().and_then(|v| match v {
@@ -600,13 +570,11 @@ fn bucket(b: &Option<Option<bd::BucketValue>>) -> Option<Option<BucketValue>> {
 }
 
 /// Wire form of the CAP-08 multiplier buckets.
-// @spec CAP-08#4
 pub fn breakdown_buckets(b: &bd::BreakdownBuckets) -> BreakdownBuckets {
     BreakdownBuckets { base: bucket(&b.base), inc: bucket(&b.inc), more: bucket(&b.more), override_val: bucket(&b.override_val), flags: b.flags.clone() }
 }
 
 /// Wire form of a breakdown node and its children (recursively); non-finite values are `null`.
-// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
 pub fn breakdown_node(n: &bd::BreakdownNode) -> BreakdownTreeNode {
     BreakdownTreeNode {
         node_id: n.node_id.clone(),
@@ -624,7 +592,6 @@ pub fn breakdown_node(n: &bd::BreakdownNode) -> BreakdownTreeNode {
 
 /// The root of a breakdown, or `bad_args` with `calc.output_unavailable` when the key is not
 /// produced for the actor / main skill.
-// @spec CAP-11#5.3, CAP-11#9, CAP-08#4
 fn breakdown_root(e: &bd::BreakdownEval) -> Result<&bd::BreakdownNode, ErrorObject> {
     e.root.as_ref().ok_or_else(|| {
         let msg = format!("{} is not produced for the {} actor of this evaluation", e.stat, e.actor);
@@ -633,7 +600,6 @@ fn breakdown_root(e: &bd::BreakdownEval) -> Result<&bd::BreakdownNode, ErrorObje
 }
 
 /// `breakdown_tree` result of a breakdown evaluation.
-// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
 pub fn breakdown_tree_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownTreeResult, ErrorObject> {
     let root = breakdown_node(breakdown_root(e)?);
     Ok(BreakdownTreeResult {
@@ -649,7 +615,6 @@ pub fn breakdown_tree_result(e: &bd::BreakdownEval, identity: Identity, pack_has
 }
 
 /// `breakdown` result (the flat root, children kept) of a breakdown evaluation.
-// @spec CAP-11#5.3, CAP-08#4, CAP-08#6.7
 pub fn breakdown_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &str) -> Result<BreakdownResult, ErrorObject> {
     let r = breakdown_node(breakdown_root(e)?);
     Ok(BreakdownResult {
@@ -675,7 +640,6 @@ pub fn breakdown_result(e: &bd::BreakdownEval, identity: Identity, pack_hash: &s
 // ---------------------------------------------------------------------------
 
 /// JSON form of a config value.
-// @spec CAP-11#7.2, CAP-10#5
 pub fn config_value_json(v: &ConfigValue) -> Value {
     match v {
         ConfigValue::Bool(b) => json!(b),
@@ -685,7 +649,6 @@ pub fn config_value_json(v: &ConfigValue) -> Value {
 }
 
 /// PoB type string of an option.
-// @spec CAP-10#4, CAP-10#5
 fn option_type(t: &OptionType) -> String {
     match t {
         OptionType::Check => "check".into(),
@@ -702,7 +665,6 @@ fn option_type(t: &OptionType) -> String {
 /// Gate status of an option for `doc` (CAP-10 §6.1): `active` when it has no visibility gate,
 /// `active` / `inactive` when its only gates are `ifSkill` (a gem name in the build's socket
 /// groups), `None` when a gate depends on facts not decided here (conditions, flags, …).
-// @spec CAP-10#6.1, CAP-10#7
 pub fn gate_status(o: &ConfigOption, doc: &BuildDoc) -> Option<&'static str> {
     let gates: Vec<&(String, Value)> = o.gates.iter().filter(|(k, _)| k.starts_with("if")).collect();
     if gates.is_empty() {
@@ -725,7 +687,6 @@ pub fn gate_status(o: &ConfigOption, doc: &BuildDoc) -> Option<&'static str> {
 
 /// `config_schema`: every ConfigSchema option passing the filters (schema order); with `doc`,
 /// options whose gate is `inactive` for that build are left out (relevant-to-build).
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5
 pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc>, pack_hash: &str) -> ConfigSchemaResult {
     let options = c
         .game
@@ -753,7 +714,6 @@ pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc
 /// config overrides (input, else placeholder, else default) with its status and gate, then
 /// every set var the schema does not know (`unknown`). The `ConfigContext` diagnostics
 /// (`config.unknown_option`, `config.invalid_value`, …) are carried; nothing is written back.
-// @spec CAP-11#6.2, CAP-11#7.2, CAP-10#5, CAP-10#6.1, CAP-10#6.6, CAP-10#6.7
 pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: Identity, pack_hash: &str) -> Result<ConfigGetResult, ErrorObject> {
     let sp = p.summary_params();
     let ov = summary_overrides(&sp)?;
@@ -813,14 +773,12 @@ pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: I
 }
 
 /// Item facts of an evaluation's BuildDoc.
-// @spec CAP-11#6.2, CAP-05#4.4
 pub fn items_of(c: &CalcData, doc: &BuildDoc, e: &BuildEvaluation) -> Vec<ItemDetail> {
     item_details(&c.game, &c.parser, doc, &e.equipment)
 }
 
 /// Phase 1 `inspect` growth: per-item weapon set, env activity, lines (scope / section / parse
 /// status), computed local values and per-item augments.
-// @spec CAP-11#6.2, CAP-13#5
 pub fn enrich_inspect(r: &mut InspectResult, details: &[ItemDetail]) {
     let runes = r.runes.clone();
     for it in &mut r.items {
@@ -839,7 +797,6 @@ pub fn enrich_inspect(r: &mut InspectResult, details: &[ItemDetail]) {
 }
 
 /// Evaluate the Phase 10 PoE2-Native Realism Layer (`CAP-08 §6.11`, `CAP-11 §7.2`).
-// @spec CAP-08#6.11, CAP-11#7.2
 pub fn realism(
     data: &CalcData,
     pack: &Pack,
@@ -941,7 +898,6 @@ pub fn realism(
 mod tests {
     use super::*;
 
-    // @spec CAP-11#6.2, CAP-10#6.7
     #[test]
     fn config_coercion_and_overrides() {
         assert_eq!(coerce_config("true"), ConfigValue::Bool(true));
@@ -958,7 +914,6 @@ mod tests {
         assert_eq!(summary_overrides(&bad).unwrap_err().code, ErrorCode::BadArgs);
     }
 
-    // @spec CAP-11#6.4, CAP-11#6.5, CAP-08#8, CAP-10#6.1, CAP-10#7, CAP-06#6.6
     #[test]
     fn summary_keys_and_gate_status() {
         let k = summary_keys(&SummaryParams::default());
@@ -978,7 +933,6 @@ mod tests {
         assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!(["Raise Zombie", "Other"]))]), &doc), Some("active"));
     }
 
-    // @spec CAP-11#10.3
     #[test]
     fn rules_are_searched_beside_the_pack_first() {
         let c = rules_candidates(Some(Path::new("/opt/pob2/poe2-0_5.pack")));

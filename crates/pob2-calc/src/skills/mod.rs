@@ -93,7 +93,6 @@ pub struct SkillCfg {
 
 impl SkillCfg {
     /// Run `f` with the borrowed [`QueryConfig`] view of this cfg.
-    // @spec CAP-06#4.3, CAP-03#5
     pub fn with<R>(&self, f: impl FnOnce(&QueryConfig<'_>) -> R) -> R {
         let mut tbuf = [""; 24];
         let tvec: Vec<&str>;
@@ -281,7 +280,6 @@ pub(crate) struct CachedActiveSkill {
 
 impl CachedActiveSkill {
     /// Capture an owned snapshot of `s` (detaching its `skill_mod_db` parent).
-    // @spec CAP-06#4.3, CAP-09#6.2
     pub(crate) fn from_active(s: &ActiveSkill<'_>) -> Self {
         let mut skill_mod_db = s.skill_mod_db.clone_with_parent(None);
         skill_mod_db.set_traced(false);
@@ -348,7 +346,6 @@ impl CachedActiveSkill {
     /// Lightweight [`Self::instantiate`] for `offence_on_ex(..., skip_display = true)` sweeps:
     /// omits display/diagnostic/support-list fields that `offence_on_ex` never reads when
     /// `skip_display` is `true` (retaining `supports` only for totem skills).
-    // @spec CAP-06#4.3, CAP-08#6.3, CAP-09#6.2
     pub(crate) fn instantiate_for_offence<'a>(&self, cat: &'a SkillCatalog, parent: Option<&'a ModDB<'a>>) -> Option<ActiveSkill<'a>> {
         let effect = cat.effect(&self.effect_id)?;
         let gem = match &self.gem_id {
@@ -416,7 +413,6 @@ impl CachedActiveSkill {
     }
 
     /// Instantiate an [`ActiveSkill`] borrowing `cat` and `parent` via COW `ModDB::clone_with_parent`.
-    // @spec CAP-06#4.3, CAP-09#6.2
     pub(crate) fn instantiate<'a>(&self, cat: &'a SkillCatalog, parent: Option<&'a ModDB<'a>>) -> Option<ActiveSkill<'a>> {
         let effect = cat.effect(&self.effect_id)?;
         let gem = match &self.gem_id {
@@ -485,25 +481,21 @@ impl CachedActiveSkill {
 
 impl ActiveSkill<'_> {
     /// `skillTypes[SkillType.<name>]`.
-    // @spec CAP-06#4.3
     pub fn has_type(&self, cat: &SkillCatalog, name: &str) -> bool {
         cat.skill_types.has(&self.skill_types, name)
     }
 
     /// `skillFlags[name]`.
-    // @spec CAP-06#4.3
     pub fn flag(&self, name: &str) -> bool {
         self.skill_flags.contains(name)
     }
 
     /// Applied support effect ids.
-    // @spec CAP-06#4.3
     pub fn support_ids(&self) -> Vec<&str> {
         self.supports.iter().map(|s| s.effect_id.as_str()).collect()
     }
 
     /// Cost of one resource, if the skill has it.
-    // @spec CAP-06#6.7
     pub fn cost(&self, resource: &str) -> Option<&SkillCost> {
         self.costs.iter().find(|c| c.resource == resource)
     }
@@ -549,26 +541,22 @@ pub struct SkillSet<'a> {
 
 impl<'a> SkillSet<'a> {
     /// The main skill.
-    // @spec CAP-06#6.1
     pub fn main(&self) -> Option<&ActiveSkill<'a>> {
         self.main_skill.and_then(|i| self.skills.get(i))
     }
 
     /// Active skills of a 1-based group, in creation order.
-    // @spec CAP-06#4.3
     pub fn group(&self, group: usize) -> Vec<&ActiveSkill<'a>> {
         self.skills.iter().filter(|s| s.group == group).collect()
     }
 
     /// Diagnostics with this code.
-    // @spec CAP-06#8
     pub fn diagnostics_with(&self, code: &str) -> Vec<&Diagnostic> {
         self.diagnostics.iter().filter(|d| d.code == code).collect()
     }
 
     /// `true` when the env has a paired other-weapon-set env (`env.weaponSetEnvs`): some
     /// enabled group bound to the other set is more than a bare default attack.
-    // @spec CAP-06#6.1
     pub fn has_paired_env(&self) -> bool {
         !self.other_set_groups.is_empty()
     }
@@ -579,7 +567,6 @@ impl<'a> SkillSet<'a> {
     /// parent). Replaced skills are marked `in_env_set = false` — their actor is the paired
     /// env's player, so they buff / debuff here but reserve only with
     /// `reservesInAllWeaponSets`.
-    // @spec CAP-06#6.1, CAP-06#6.6, CAP-08#6.1
     pub fn with_paired_env<'b>(self, other: SkillSet<'b>) -> SkillSet<'b>
     where
         'a: 'b,
@@ -619,7 +606,6 @@ mod tests {
     use crate::gem::SkillTypeTable;
 
     /// Catalog with types Attack=1, Spell=2, Minion=6, Triggered=37, OR=73, AND=74, NOT=75.
-    // @spec CAP-06#6.3
     fn cat() -> SkillCatalog {
         SkillCatalog {
             skill_types: SkillTypeTable::from_pairs(
@@ -630,12 +616,10 @@ mod tests {
     }
 
     /// Effect with the given types.
-    // @spec CAP-06#4.1
     fn eff(id: &str, types: &[u32]) -> GrantedEffect {
         GrantedEffect { id: id.into(), name: id.into(), skill_types: types.iter().copied().collect(), ..Default::default() }
     }
 
-    // @spec CAP-06#6.3, CAP-06#6.3.1, CAP-06#6.3.2, CAP-06#6.3.3, CAP-06#6.3.4, CAP-06#6.3.5, CAP-06#6.3.6, CAP-06#6.3.7
     #[test]
     fn eligibility_steps_in_oracle_order() {
         let c = cat();
@@ -670,7 +654,6 @@ mod tests {
         assert_eq!(IneligibleReason::ExcludedType.code(), "excluded_skill_type");
     }
 
-    // @spec CAP-06#6.3, CAP-06#6.4
     #[test]
     fn support_passes_add_types_before_rechecking() {
         let mut c = cat();
@@ -689,12 +672,10 @@ mod tests {
     }
 
     /// Support instance shorthand.
-    // @spec CAP-06#6.4
     fn inst(id: &str, gem_index: usize, level: u32, quality: f64) -> SupportInstance {
         SupportInstance { effect_id: id.into(), gem_id: None, name: id.into(), group: 1, gem_index, authored_level: level, level, quality, from_item: false, superseded: false, level_clamped_from: None }
     }
 
-    // @spec CAP-06#6.4
     #[test]
     fn precedence_same_effect_family_and_plus_version() {
         let mut c = cat();
@@ -728,7 +709,6 @@ mod tests {
         assert_eq!(list.iter().filter(|s| s.effect_id == "Plus").count(), 1);
     }
 
-    // @spec CAP-06#6.1, CAP-06#4.2
     #[test]
     fn weapon_set_bindings() {
         assert_eq!(WeaponSetBinding::from_flags(true, true), WeaponSetBinding::Both);
@@ -742,7 +722,6 @@ mod tests {
         assert_eq!(slot_weapon_set("Helmet"), None);
     }
 
-    // @spec CAP-06#6.6
     #[test]
     fn reservation_pool_formula() {
         assert_eq!(reserve(30.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0), 30.0);

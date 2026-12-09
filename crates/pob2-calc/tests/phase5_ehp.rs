@@ -53,28 +53,24 @@ const EHP_ONLY: &[&str] = &[
     "ehpSectionAnySpecificTypes",
 ];
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// moonlaif's Phase 5 oracle (parsed once).
-// @spec CAP-12#4
 fn moonlaif_oracle() -> &'static J {
     static M: OnceLock<J> = OnceLock::new();
     M.get_or_init(|| json("fixtures/snapshots/moonlaif.phase5.oracle.json"))
 }
 
 /// The Phase 5 adversarial oracle (parsed once).
-// @spec CAP-12#4
 fn adversarial5() -> &'static J {
     static A: OnceLock<J> = OnceLock::new();
     A.get_or_init(|| json("fixtures/adversarial/phase5_adversarial.oracle.json"))
 }
 
 /// Every oracle build as `(label, build record)`: moonlaif first, then `build_order`.
-// @spec CAP-12#4
 fn builds() -> Vec<(String, &'static J)> {
     let mut out = vec![("moonlaif".to_string(), moonlaif_oracle())];
     let a = adversarial5();
@@ -85,7 +81,6 @@ fn builds() -> Vec<(String, &'static J)> {
 }
 
 /// The BuildDoc of an oracle `input` (PoB XML or GGG JSON).
-// @spec CAP-12#4, CAP-02#4
 fn load_doc(input: &J) -> BuildDoc {
     let rel = input["path"].as_str().expect("input path");
     import(&String::from_utf8(bytes(rel)).expect("utf8"), Some(pack()), &ImportOptions::default()).expect("build imports")
@@ -93,7 +88,6 @@ fn load_doc(input: &J) -> BuildDoc {
 
 /// Build options of a variant: its config / custom mods / weapon set plus the boss preset
 /// (`mapping` → `enemyIsBoss = None`, …).
-// @spec CAP-10#6.4, CAP-10#6.7
 fn build_options(variant: &J) -> BuildOptions {
     let mut build = variant_options(variant);
     if let Some(p) = variant.get("preset").and_then(J::as_str) {
@@ -111,14 +105,12 @@ fn build_options(variant: &J) -> BuildOptions {
 
 /// Phase 2 options of one oracle variant record: the oracle's main socket group (`main`
 /// selects it by label in the probe) with the variant's build options.
-// @spec CAP-10#6.4, CAP-08#5
 fn options(v: &J) -> Phase2Options {
     let group = v["evaluation"]["mainSocketGroup"].as_u64().expect("mainSocketGroup") as u32;
     Phase2Options { build: build_options(&v["variant"]), main_socket_group: Some(group), main_active_skill: None }
 }
 
 /// rel `tol` (abs `tol` near zero).
-// @spec CAP-08#10.4, README#5.5
 fn close(got: f64, want: f64, tol: f64) -> bool {
     got == want || (got - want).abs() <= tol * f64::max(1.0, want.abs())
 }
@@ -133,7 +125,6 @@ struct Diff {
 impl Diff {
     /// One oracle value (number / bool / null) against the engine's output at rel 1e-6.
     /// A Lua boolean is 1 / 0; null is PoB's `math.huge` or nil.
-    // @spec CAP-08#6.5, CAP-08#10.2
     fn value(&mut self, ctx: &str, k: &str, got: Option<f64>, want: &J) {
         self.compared += 1;
         let ok = match (want, got) {
@@ -148,7 +139,6 @@ impl Diff {
     }
 
     /// One Full DPS number at rel 1e-9 (oracle absent = 0).
-    // @spec CAP-08#6.6, CAP-08#10.4
     fn num(&mut self, ctx: &str, k: &str, got: f64, want: Option<f64>) {
         self.compared += 1;
         let w = want.unwrap_or(0.0);
@@ -158,7 +148,6 @@ impl Diff {
     }
 
     /// A key PoB left nil: absent, non-finite (`math.huge`) or a false boolean.
-    // @spec CAP-08#6.5, CAP-08#10.2
     fn absent(&mut self, ctx: &str, k: &str, got: Option<f64>, boolean: bool) {
         self.compared += 1;
         match got {
@@ -171,7 +160,6 @@ impl Diff {
 }
 
 /// Every `evaluation.defence` key of one variant against the engine evaluation.
-// @spec CAP-08#6.5, CAP-08#10.2
 fn defence_diff(d: &mut Diff, ctx: &str, r: &Phase2Evaluation, def: &J) {
     // PoB2 PR #2609 (oracle_bug.passive_spell_block_2609): frozen 0a0f8e4ff oracle recorded
     // SpellBlockChance = 0 on shielded builds (p5_03_ehp_armour_evasion_block_deflect, BlockChance = 42).
@@ -240,7 +228,6 @@ fn defence_diff(d: &mut Diff, ctx: &str, r: &Phase2Evaluation, def: &J) {
 }
 
 /// Defence diff of every variant of one oracle build.
-// @spec CAP-08#6.5, CAP-08#10.2
 fn build_defence_diff(d: &mut Diff, label: &str, b: &J) -> Vec<(String, Phase2Evaluation)> {
     let doc = load_doc(&b["input"]);
     let mut evals = Vec::new();
@@ -254,7 +241,6 @@ fn build_defence_diff(d: &mut Diff, label: &str, b: &J) -> Vec<(String, Phase2Ev
 }
 
 /// Headline numbers of one evaluation for the test log.
-// @spec CAP-08#6.5
 fn headline(r: &Phase2Evaluation) -> String {
     let o = |k: &str| r.output(k).map_or("nil".to_string(), |v| format!("{v}"));
     format!(
@@ -272,7 +258,6 @@ fn headline(r: &Phase2Evaluation) -> String {
     )
 }
 
-// @spec CAP-08#6.5, CAP-08#10.1, CAP-08#10.2, CAP-10#6.4
 #[test]
 fn moonlaif_ehp_and_maximum_hit_match_the_oracle() {
     let m = moonlaif_oracle();
@@ -294,7 +279,6 @@ fn moonlaif_ehp_and_maximum_hit_match_the_oracle() {
     assert!(d.out.is_empty(), "{} mismatches:\n{}", d.out.len(), d.out.join("\n"));
 }
 
-// @spec CAP-08#6.5, CAP-08#10.2, CAP-10#6.4, CAP-10#6.7
 #[test]
 fn phase5_adversarial_ehp_and_maximum_hit_match_the_oracle() {
     let a = adversarial5();
@@ -321,7 +305,6 @@ fn phase5_adversarial_ehp_and_maximum_hit_match_the_oracle() {
 /// build) makes the enemy ignite the actor: `FireEnemyDegen`, `TotalDegen` and the five
 /// `Comprehensive*Regen` outputs (CalcDefence.lua 4025–4282) match PoB2, along with the rest of
 /// the variant's defence record.
-// @spec CAP-08#6.5, CAP-08#10.2, CAP-10#6.4
 #[test]
 fn enemy_crit_ignite_degen_and_comprehensive_regen_match_the_oracle() {
     let a = json("fixtures/adversarial/p5_red2_u3_crit.oracle.json");
@@ -347,7 +330,6 @@ fn enemy_crit_ignite_degen_and_comprehensive_regen_match_the_oracle() {
 }
 
 /// An oracle `fulldps` mode as a selection.
-// @spec CAP-08#6.6
 fn selection(mode: &J) -> FullDpsSelection {
     match mode {
         J::String(s) if s == "saved" => FullDpsSelection::Saved,
@@ -358,7 +340,6 @@ fn selection(mode: &J) -> FullDpsSelection {
 }
 
 /// One Full DPS result against the oracle record at rel 1e-9.
-// @spec CAP-08#6.6, CAP-08#10.4
 fn full_dps_diff(d: &mut Diff, ctx: &str, r: &FullDpsResult, want: &J) {
     d.num(ctx, "FullDPS", r.full_dps, want["FullDPS"].as_f64());
     d.num(ctx, "FullDotDPS", r.full_dot_dps, want["FullDotDPS"].as_f64());
@@ -379,7 +360,6 @@ fn full_dps_diff(d: &mut Diff, ctx: &str, r: &FullDpsResult, want: &J) {
     }
 }
 
-// @spec CAP-08#6.6, CAP-08#7, CAP-08#10.4, CAP-07#4.4
 #[test]
 fn phase5_full_dps_matches_the_oracle() {
     let mut d = Diff::default();
@@ -402,7 +382,6 @@ fn phase5_full_dps_matches_the_oracle() {
     assert!(d.out.is_empty(), "{} mismatches:\n{}", d.out.len(), d.out.join("\n"));
 }
 
-// @spec CAP-08#6.5, CAP-08#5
 #[test]
 fn skip_ehp_omits_estimations_and_keeps_phase1_to_4_outputs() {
     let m = moonlaif_oracle();
@@ -434,14 +413,12 @@ fn skip_ehp_omits_estimations_and_keeps_phase1_to_4_outputs() {
 }
 
 /// Game data whose `ehpCalcMaxIterationsToCalc` is `n`.
-// @spec CAP-08#6.5
 fn game_with_iterations(n: f64) -> GameData {
     let mut g = game().clone();
     g.misc.insert("ehpCalcMaxIterationsToCalc".into(), n);
     g
 }
 
-// @spec CAP-08#6.5, CAP-08#8
 #[test]
 fn ehp_iteration_limit_warns_when_the_cap_is_exhausted() {
     let m = moonlaif_oracle();

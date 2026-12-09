@@ -10,7 +10,6 @@ use crate::constants::GameData;
 use crate::stat_keys::with_concat;
 use crate::CAP08;
 
-// @spec CAP-08#6.2, CAP-08#6.9
 pub fn calculate_attributes(env: &mut Env<'_>) {
     for _ in 0..2 {
         for stat in ["Str", "Dex", "Int"] {
@@ -38,7 +37,6 @@ pub fn calculate_attributes(env: &mut Env<'_>) {
 }
 
 /// `calcBuffRadius(actor, key)` for `Presence` / `Surrounded`.
-// @spec CAP-08#6.2
 fn calc_buff_radius(env: &mut Env<'_>, radius_key: &'static str, area_key: &'static str, metres_key: &'static str, mod_key: &'static str) {
     let base = env.sum(ModKind::Base, &[radius_key]);
     let inc = env.sum(ModKind::Inc, &[radius_key]);
@@ -57,7 +55,6 @@ fn calc_buff_radius(env: &mut Env<'_>, radius_key: &'static str, area_key: &'sta
 }
 
 /// `doActorAttribsConditions(env, env.player)`.
-// @spec CAP-08#6.1, CAP-08#6.2
 pub fn attribs_conditions(env: &mut Env<'_>) {
     attribs_conditions_pre(env);
     attribs_bonuses(env);
@@ -65,7 +62,6 @@ pub fn attribs_conditions(env: &mut Env<'_>) {
 }
 
 /// Weapon and combat condition half of [`attribs_conditions`] (before `calculate_attributes`).
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn attribs_conditions_pre(env: &mut Env<'_>) {
     let (set, owned) = match env.actor_weapons.clone() {
         Some(aw) => actor_weapon_conditions(env.game, &aw),
@@ -83,7 +79,6 @@ pub(crate) fn attribs_conditions_pre(env: &mut Env<'_>) {
 /// Weapon conditions of an actor without items (`doActorAttribsConditions` for a minion: no
 /// item slots, so `OffHandIsEmpty`, no martial-weapon / armour-slot conditions, and
 /// `weaponData2` only when it has a type).
-// @spec CAP-07#6.7, CAP-08#6.1
 pub fn actor_weapon_conditions(game: &GameData, aw: &ActorWeapons) -> (Vec<(&'static str, bool)>, Vec<String>) {
     let mut set: Vec<(&'static str, bool)> = vec![("OffHandIsEmpty", true)];
     let mut owned: Vec<String> = Vec::new();
@@ -124,7 +119,6 @@ pub fn actor_weapon_conditions(game: &GameData, aw: &ActorWeapons) -> (Vec<(&'st
 }
 
 /// Weapon / armour-slot conditions of the player from its item slots.
-// @spec CAP-08#6.1, CAP-08#6.2
 fn item_weapon_conditions(env: &Env<'_>) -> (Vec<(&'static str, bool)>, Vec<String>) {
     let mut set: Vec<(&'static str, bool)> = Vec::new();
     let w1 = env.item("Weapon 1");
@@ -194,7 +188,6 @@ fn item_weapon_conditions(env: &Env<'_>) -> (Vec<(&'static str, bool)>, Vec<Stri
 
 /// `doActorAttribsConditions` after the weapon conditions: combat conditions of the main skill,
 /// shrines, exposure, attributes and their bonuses, Presence / Surrounded radii.
-// @spec CAP-08#6.1, CAP-08#6.2
 fn attribs_conditions_rest(env: &mut Env<'_>) {
     if env.mode_combat {
         if let Some(ms) = env.main_skill {
@@ -312,7 +305,6 @@ fn attribs_conditions_rest(env: &mut Env<'_>) {
 }
 
 /// Attribute calculation and inherent Str/Dex/Int bonuses (middle of [`attribs_conditions`]).
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn attribs_bonuses(env: &mut Env<'_>) {
     calculate_attributes(env);
     let total = env.output.num("Str") + env.output.num("Dex") + env.output.num("Int");
@@ -341,7 +333,6 @@ pub(crate) fn attribs_bonuses(env: &mut Env<'_>) {
 
 /// Scoped [`attribs_bonuses`] for `offence_defence` sweeps: skips `Str` / `Dex` / `Int` / attribute
 /// comparison conditions when proven unread by the build's backward-dataflow trace.
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn attribs_bonuses_scoped(env: &mut Env<'_>, compute_str: bool, compute_dex: bool, compute_int: bool, compute_meta: bool) {
     if compute_str && compute_dex && compute_int && compute_meta {
         attribs_bonuses(env);
@@ -385,7 +376,6 @@ pub(crate) fn attribs_bonuses_scoped(env: &mut Env<'_>, compute_str: bool, compu
 
 /// Run full [`attribs_bonuses`] while tracing `Str`, `Dex`, `Int`, and meta/comparison reads into
 /// 4 separate [`pob2_mods::ReadTrace`]s for snapshot backward-dataflow analysis.
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn attribs_bonuses_traced(env: &mut Env<'_>) -> [pob2_mods::ReadTrace; 4] {
     let mut tr_str = pob2_mods::ReadTrace::default();
     let mut tr_dex = pob2_mods::ReadTrace::default();
@@ -467,7 +457,6 @@ pub(crate) fn attribs_bonuses_traced(env: &mut Env<'_>) -> [pob2_mods::ReadTrace
 }
 
 /// Presence and Surrounded radius calculations + conditions (tail of [`attribs_conditions`]).
-// @spec CAP-08#6.1, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn buff_radii(env: &mut Env<'_>) {
     calc_buff_radius(env, "PresenceRadius", "PresenceArea", "PresenceRadiusMetres", "PresenceMod");
     calc_buff_radius(env, "SurroundedRadius", "SurroundedArea", "SurroundedRadiusMetres", "SurroundedMod");
@@ -484,7 +473,6 @@ pub(crate) fn buff_radii(env: &mut Env<'_>) {
 /// rows scale by the item / weapon multiplier, gem rows by `GlobalGemAttributeRequirements`
 /// (compared against the highest attribute under
 /// `GemAttributeRequirementsSatisfiedByHighestAttribute`), the "Support Gems" row is unscaled.
-// @spec CAP-08#6.1, CAP-08#8, CAP-06#6.1
 pub fn requirements(env: &mut Env<'_>) {
     let item_mult = env.calc_mod(&["GlobalAttributeRequirements", "GlobalItemAttributeRequirements"]);
     let gem_mult = env.calc_mod(&["GlobalAttributeRequirements", "GlobalGemAttributeRequirements"]);

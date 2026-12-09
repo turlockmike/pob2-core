@@ -20,7 +20,6 @@ import {
 // ---------------------------------------------------------------------------
 
 /** Split a URL fragment into the launch token and the remaining params. */
-// @spec CAP-13#6.6
 export function parseFragment(hash) {
   const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
   const token = params.get('token');
@@ -29,7 +28,6 @@ export function parseFragment(hash) {
 }
 
 /** Round a plain decimal string half-even to `prec` fractional digits (presentation only). */
-// @spec CAP-13#6.2
 export function roundHalfEven(str, prec) {
   let s = String(str);
   const neg = s.startsWith('-');
@@ -64,7 +62,6 @@ export function roundHalfEven(str, prec) {
  * CAP-13 §6.2 display rule: integers as given; floats rounded half-even to `prec`;
  * null / non-finite → "—". Never changes the underlying value.
  */
-// @spec CAP-13#6.2
 export function fmtNum(v, prec = 2) {
   if (v === null || v === undefined) return '—';
   if (typeof v !== 'number') return String(v);
@@ -76,20 +73,17 @@ export function fmtNum(v, prec = 2) {
 }
 
 /** Full-precision rendering for tooltips/copy (17 significant digits). */
-// @spec CAP-13#6.2
 export function fullNum(v) {
   return typeof v === 'number' && Number.isFinite(v) && !Number.isInteger(v) ? v.toPrecision(17) : String(v);
 }
 
 /** Exact shortest round-trip rendering (parity viewer: precision is the point). */
-// @spec CAP-13#6.2
 export function exactNum(v) {
   if (v === null || v === undefined) return '—';
   return typeof v === 'number' ? String(v) : JSON.stringify(v);
 }
 
 /** CAP-02 sniffing, mirrored for the paste box: `<` ⇒ xml, JSON object/array ⇒ json, else share code. */
-// @spec CAP-13#5
 export function sniffFormat(text) {
   const t = String(text ?? '').replace(/^﻿/, '').trimStart();
   if (t.startsWith('<')) return 'xml';
@@ -100,7 +94,6 @@ export function sniffFormat(text) {
 export const SEVERITIES = ['error', 'warning', 'info'];
 
 /** Filter diagnostics by `{severities: Set, code, cap, text}`; never aggregates. */
-// @spec CAP-13#6.5
 export function filterDiagnostics(list, f = {}) {
   const code = (f.code ?? '').toLowerCase();
   const text = (f.text ?? '').toLowerCase();
@@ -111,13 +104,11 @@ export function filterDiagnostics(list, f = {}) {
 }
 
 /** Subjects that carry at least one error-severity diagnostic (CAP-13 §6.5 "untrustworthy"). */
-// @spec CAP-13#6.5
 export function untrustworthySubjects(list) {
   return new Set(list.filter((d) => d.severity === 'error').map((d) => String(d.subject)));
 }
 
 /** True when a table row refers to one of `subjects` (`item:Weapon 1` matches slot `Weapon 1`). */
-// @spec CAP-13#6.5
 export function rowIsUntrustworthy(row, subjects) {
   if (!subjects.size || !row || typeof row !== 'object') return false;
   const bare = new Set([...subjects].map((s) => (s.includes(':') ? s.slice(s.indexOf(':') + 1) : s)));
@@ -130,14 +121,12 @@ export function rowIsUntrustworthy(row, subjects) {
 }
 
 /** Group diagnostics by code → [[code, [diag…]]] in first-seen order. */
-// @spec CAP-13#6.5
 export function groupByCode(list) {
   const m = new Map();
   for (const d of list) { if (!m.has(d.code)) m.set(d.code, []); m.get(d.code).push(d); }
   return [...m.entries()];
 }
 
-// @spec CAP-13#5, CAP-12#12
 export function entryRef(e, i) {
   const input = e.input ?? e;
   const query = input.query ?? e.query;
@@ -149,7 +138,6 @@ export function entryRef(e, i) {
 }
 
 /** One row per (entry, variant, query, metric) of a validated ParityReport. */
-// @spec CAP-13#5, CAP-12#12
 export function flattenParity(report) {
   const rows = [];
   (report.entries ?? []).forEach((e, i) => {
@@ -165,7 +153,6 @@ export function flattenParity(report) {
 }
 
 /** Filter parity rows by `{verdict, class, entry, path}` (exact match except path substring). */
-// @spec CAP-13#5
 export function filterParityRows(rows, f = {}) {
   const path = (f.path ?? '').toLowerCase();
   return rows.filter((r) => (!f.verdict || r.verdict === f.verdict)
@@ -175,7 +162,6 @@ export function filterParityRows(rows, f = {}) {
 }
 
 /** Count-like coverage value: a number as given, an array's length, or an object's `count`. */
-// @spec CAP-13#5, CAP-12#12
 export function coverageCount(v) {
   if (typeof v === 'number') return v;
   if (Array.isArray(v)) return v.length;
@@ -236,7 +222,6 @@ export const PANELS = [
  * with the missing `method` (checked only when the server lists methods, as the SDK does). A panel with
  * `anyOf` gates is ready when any gate is; otherwise it reports the first gate's missing feature / method.
  */
-// @spec CAP-13#6.7, CAP-13#7
 export function panelState(panel, caps) {
   if (Array.isArray(panel.anyOf) && panel.anyOf.length) {
     const states = panel.anyOf.map((g) => panelState({ id: panel.id, feature: g.feature ?? null, methods: g.methods }, caps));
@@ -252,7 +237,6 @@ export function panelState(panel, caps) {
 }
 
 /** `unavailable(<feature or method>)` label for a panel state. */
-// @spec CAP-13#6.7
 export function unavailableLabel(st) {
   return st.state === 'unavailable' ? `unavailable(${st.feature ?? st.method})` : st.state;
 }
@@ -275,7 +259,6 @@ export const MIN_NODE_PX = 2.5;
 export const SOURCE_MARKS = ['granted', 'instilled', 'jewel', 'class_start'];
 
 /** Shape kind of a layout node: class_start | jewel_socket | keystone | ascendancy | notable | normal. */
-// @spec CAP-13#5
 export function nodeKind(n) {
   const t = String(n?.type ?? '').toLowerCase();
   if (n?.class_start || t === 'class_start' || t === 'classstart') return 'class_start';
@@ -287,14 +270,12 @@ export function nodeKind(n) {
 }
 
 /** Draw radius in pack units (ascendancy notables use the notable size). */
-// @spec CAP-13#5
 export function nodeRadius(n) {
   const k = nodeKind(n);
   return k === 'ascendancy' && String(n?.type ?? '').toLowerCase() === 'notable' ? NODE_RADIUS.notable : NODE_RADIUS[k];
 }
 
 /** Bounding box `{min_x, min_y, max_x, max_y}` of nodes with finite coordinates, or null. */
-// @spec CAP-13#5
 export function boundsOf(nodes) {
   let b = null;
   for (const n of nodes ?? []) {
@@ -311,7 +292,6 @@ export function boundsOf(nodes) {
 }
 
 /** Layout bounds: `layout.bounds` when complete, else computed from the nodes. */
-// @spec CAP-13#5
 export function layoutBounds(layout) {
   const b = layout?.bounds;
   if (b && ['min_x', 'min_y', 'max_x', 'max_y'].every((k) => Number.isFinite(b[k]))) {
@@ -321,16 +301,13 @@ export function layoutBounds(layout) {
 }
 
 /** Grow a bounding box by `m` pack units on every side. */
-// @spec CAP-13#5
 export function expandBounds(b, m) {
   return { min_x: b.min_x - m, min_y: b.min_y - m, max_x: b.max_x + m, max_y: b.max_y + m };
 }
 
-// @spec CAP-13#5
 export function clampScale(s) { return Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)); }
 
 /** Viewport `{cx, cy, scale, width, height}` (CSS px) that fits `bounds` with `pad` px margins. */
-// @spec CAP-13#5
 export function fitView(bounds, width, height, pad = 32) {
   const w = Math.max(bounds.max_x - bounds.min_x, 1);
   const hh = Math.max(bounds.max_y - bounds.min_y, 1);
@@ -339,19 +316,16 @@ export function fitView(bounds, width, height, pad = 32) {
 }
 
 /** Pack coordinates → canvas CSS pixels. */
-// @spec CAP-13#5
 export function project(view, x, y) {
   return { x: (x - view.cx) * view.scale + view.width / 2, y: (y - view.cy) * view.scale + view.height / 2 };
 }
 
 /** Canvas CSS pixels → pack coordinates. */
-// @spec CAP-13#5
 export function unproject(view, sx, sy) {
   return { x: (sx - view.width / 2) / view.scale + view.cx, y: (sy - view.height / 2) / view.scale + view.cy };
 }
 
 /** Zoom by `factor` keeping the pack point under `(sx, sy)` fixed on screen. */
-// @spec CAP-13#5
 export function zoomAt(view, sx, sy, factor) {
   const p = unproject(view, sx, sy);
   const scale = clampScale(view.scale * factor);
@@ -359,16 +333,13 @@ export function zoomAt(view, sx, sy, factor) {
 }
 
 /** Pan by a screen-pixel drag `(dx, dy)`. */
-// @spec CAP-13#5
 export function panBy(view, dx, dy) {
   return { ...view, cx: view.cx - dx / view.scale, cy: view.cy - dy / view.scale };
 }
 
-// @spec CAP-13#5
 export function screenRadius(n, view) { return Math.max(nodeRadius(n) * view.scale, MIN_NODE_PX); }
 
 /** Topmost-nearest node whose drawn disc (plus `slop` px) contains the screen point, or null. */
-// @spec CAP-13#5
 export function hitTest(nodes, view, sx, sy, slop = 4) {
   let best = null;
   let bestD = Infinity;
@@ -388,7 +359,6 @@ export function hitTest(nodes, view, sx, sy, slop = 4) {
  * Canvas sweep for an arc edge: angles taken from the endpoint nodes around `arc.{cx,cy}` (falling back
  * to `from_angle`/`to_angle` when a node lacks coordinates), drawn the short way round.
  */
-// @spec CAP-13#5
 export function arcSweep(arc, a, b) {
   const has = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
   let start;
@@ -407,13 +377,11 @@ export function arcSweep(arc, a, b) {
 }
 
 /** True when the weapon-set filter de-emphasises a node/edge of weapon set `ws` (highlighting only). */
-// @spec CAP-13#5, CAP-13#7
 export function weaponSetDimmed(ws, filter) {
   return (filter === 'I' && ws === 2) || (filter === 'II' && ws === 1);
 }
 
 /** Visual class of a node from its `tree_state` entry: fill (unalloc|alloc|ws1|ws2), source mark, dim. */
-// @spec CAP-13#5
 export function nodeVisual(st, filter = 'both') {
   if (!st || !st.allocated) return { fill: 'unalloc', mark: null, dim: false, unreachable: st?.reachable === false };
   const fill = st.weapon_set === 1 ? 'ws1' : st.weapon_set === 2 ? 'ws2' : 'alloc';
@@ -422,7 +390,6 @@ export function nodeVisual(st, filter = 'both') {
 }
 
 /** Visual class of an edge: allocated when both ends are; a weapon-set end colours it. */
-// @spec CAP-13#5
 export function edgeVisual(sa, sb, filter = 'both') {
   if (!sa?.allocated || !sb?.allocated) return { stroke: 'unalloc', dim: false };
   const ws = sa.weapon_set || sb.weapon_set || 0;
@@ -430,25 +397,21 @@ export function edgeVisual(sa, sb, filter = 'both') {
 }
 
 /** `tree_state.nodes` → Map(id → entry). */
-// @spec CAP-13#5
 export function indexState(state) {
   return new Map((state?.nodes ?? []).map((n) => [n.id, n]));
 }
 
 /** Allocated node ids absent from the layout (not drawn; `tree.unknown_node`, CAP-13 §7). */
-// @spec CAP-13#5, CAP-13#7
 export function missingCoordinates(layoutIdx, state) {
   return (state?.nodes ?? []).filter((n) => n.allocated && !layoutIdx.has(n.id)).map((n) => n.id);
 }
 
 /** Bounds of the allocated nodes that have coordinates (fit-to-build), or null. */
-// @spec CAP-13#5
 export function allocatedBounds(layoutIdx, state) {
   return boundsOf((state?.nodes ?? []).filter((n) => n.allocated).map((n) => layoutIdx.get(n.id)).filter(Boolean));
 }
 
 /** Node id from a number, `"59"` or a version-scoped `"0_5:59"` (README §5.1). */
-// @spec CAP-13#5
 export function normNodeId(x) {
   if (typeof x === 'number') return x;
   const s = String(x ?? '');
@@ -457,7 +420,6 @@ export function normNodeId(x) {
 }
 
 /** Ids of SDK `search` node results (`results` / `nodes` / `hits` / bare array). */
-// @spec CAP-13#5
 export function searchResultIds(result) {
   const list = Array.isArray(result) ? result : result?.results ?? result?.nodes ?? result?.hits ?? [];
   const ids = list.map((r) => normNodeId(r !== null && typeof r === 'object' ? r.id ?? r.node : r)).filter((x) => x !== null);
@@ -465,7 +427,6 @@ export function searchResultIds(result) {
 }
 
 /** Case-insensitive name match over layout nodes (used when the server has no `search` method). */
-// @spec CAP-13#5
 export function localSearch(nodes, query) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return new Set();
@@ -476,20 +437,17 @@ export const POINT_ROWS = [['normal', 'Passive'], ['ascendancy', 'Ascendancy'], 
   ['ws1', 'Weapon Set I'], ['ws2', 'Weapon Set II'], ['available', 'Available']];
 
 /** Points bar rows from `tree_state.points`, values verbatim. */
-// @spec CAP-13#5, CAP-13#6.2
 export function pointsRows(points) {
   return POINT_ROWS.filter(([k]) => points && points[k] !== undefined)
     .map(([key, label]) => ({ key, label, value: points[key], text: fmtNum(points[key]) }));
 }
 
 /** Badge class for a CAP-03 parse status (CAP-13 §6.5 inline highlighting). */
-// @spec CAP-13#6.5
 export function parseStatusClass(status) {
   return status === 'parsed' ? 'ok' : status === 'partial' ? 'warn' : status === 'unparsed' ? 'bad' : 'info';
 }
 
 /** Fetch what the canvas needs through the SDK; the layout is cached by `layout_hash` (CAP-13 §6.3). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 /** `read` adds `{session, revision}` to read an edit-session revision (CAP-11 §7.3). */
 export async function fetchTreeData(client, buildId, treeVersion, mode = 0, read = {}) {
   const [layout, state] = await Promise.all([client.treeLayout(treeVersion), client.treeState(buildId, { mode, ...read })]);
@@ -498,10 +456,8 @@ export async function fetchTreeData(client, buildId, treeVersion, mode = 0, read
 }
 
 /** SDK `layoutStore` over a Web Storage object; swallows quota/blocked errors (CAP-13 §6.3, §6.8). */
-// @spec CAP-13#6.3, CAP-11#5.5
 export function makeLayoutStore(storage, prefix = 'pob2.ui.layout.') {
   if (!storage) return null;
-  // @spec CAP-13#6.3
   function clearOurs() {
     const keys = [];
     for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k && k.startsWith(prefix)) keys.push(k); }
@@ -558,7 +514,6 @@ export const SUMMARY_CARDS = [
 ];
 
 /** Value at a dotted path (`player.Life`). */
-// @spec CAP-13#10.2
 export function getPath(obj, path) {
   return String(path).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
 }
@@ -567,7 +522,6 @@ export function getPath(obj, path) {
  * One binding per displayed summary number: `{card, field, label, unit, prec, raw, text, title}` where
  * `raw` is the SDK field verbatim, `text = fmtNum(raw, prec)` and `title` the 17-digit value.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-11#6.4
 export function summaryBindings(summary) {
   const out = [];
   for (const card of SUMMARY_CARDS) {
@@ -583,7 +537,6 @@ export function summaryBindings(summary) {
 }
 
 /** True when the response carries a minion / spectre actor (`summary.minion` is a non-null object). */
-// @spec CAP-13#5, CAP-13#6.7
 export function hasMinion(summary) {
   return !!summary && typeof summary.minion === 'object' && summary.minion !== null && !Array.isArray(summary.minion);
 }
@@ -592,7 +545,6 @@ export function hasMinion(summary) {
  * Minion section header, verbatim: `name` = `MinionName`, `type` = `MinionType` (legacy `type`), `level` =
  * `{raw, text, title}` over `MinionLevel`. Null when there is no minion.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 export function minionHeader(summary) {
   if (!hasMinion(summary)) return null;
   const m = summary.minion;
@@ -604,7 +556,6 @@ export function minionHeader(summary) {
 }
 
 /** Title line of the minion section built only from the verbatim header strings (no numbers derived). */
-// @spec CAP-13#5, CAP-13#6.7
 export function minionTitle(hd) {
   if (!hd) return '';
   const who = hd.name && hd.type && hd.name !== hd.type ? `${hd.name} (${hd.type})` : hd.name ?? hd.type ?? 'minion';
@@ -616,7 +567,6 @@ export function minionTitle(hd) {
  * verbatim, or null when the field is absent or null. It is a separate engine number, never combined with
  * `minion.CombinedDPS` (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 export function infernalLegionBinding(summary) {
   if (!summary || typeof summary !== 'object' || !('infernalLegionIgniteDPS' in summary)) return null;
   const raw = summary.infernalLegionIgniteDPS;
@@ -625,7 +575,6 @@ export function infernalLegionBinding(summary) {
 }
 
 /** Error-severity diagnostics of a response (CAP-13 §6.5: any marks the panel untrustworthy). */
-// @spec CAP-13#6.5
 export function errorDiagnostics(result) {
   return (Array.isArray(result?.diagnostics) ? result.diagnostics : []).filter((d) => d?.severity === 'error');
 }
@@ -647,13 +596,11 @@ export const COMPARE_FIELDS = [
 ];
 
 /** `ready` or `unavailable(method)` for one SDK method from capabilities.methods (gates M2 controls). */
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#7.2
 export function methodState(caps, method) {
   return panelState({ id: method, feature: null, methods: [method] }, caps);
 }
 
 /** True when `result` belongs to `snapshot` (CAP-13 §4: a response older than the current Snapshot is never shown). */
-// @spec CAP-13#4, CAP-13#6.3, CAP-11#5.5
 export function isCurrentResult(result, snapshot) {
   if (!result || typeof result !== 'object') return false;
   if (snapshot === undefined || snapshot === null || result.snapshot_id === undefined || result.snapshot_id === null) return true;
@@ -661,7 +608,6 @@ export function isCurrentResult(result, snapshot) {
 }
 
 /** The summary shown for `preset`: the saved `summary`, or the `evaluate` result cached for the current Snapshot. */
-// @spec CAP-13#4, CAP-13#5, CAP-10#6.7
 export function presetSummary(saved, evals, preset, snapshot) {
   const r = preset === 'saved' ? saved : evals?.[preset];
   return isCurrentResult(r, snapshot) ? r : undefined;
@@ -672,7 +618,6 @@ export function presetSummary(saved, evals, preset, snapshot) {
  * PRESET_BAR order that has a result. Each cell is `{preset, raw, text, title}` with `raw` the SDK field
  * verbatim; the UI computes no deltas (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#10.2, CAP-10#6.7
 export function presetCompare(results, fields = COMPARE_FIELDS) {
   const presets = PRESET_BAR.map(([id]) => id).filter((id) => results?.[id] && typeof results[id] === 'object');
   const rows = [];
@@ -690,14 +635,12 @@ export function presetCompare(results, fields = COMPARE_FIELDS) {
 }
 
 /** A socket-group gem from `groups` (string or object) → `{name, level, quality, support, status}`. */
-// @spec CAP-13#5
 export function normalizeGem(g) {
   if (typeof g === 'string') return { name: g, level: undefined, quality: undefined, support: undefined, status: undefined };
   return { name: String(g?.name ?? g?.nameSpec ?? g?.id ?? ''), level: g?.level, quality: g?.quality, support: g?.support, status: g?.status };
 }
 
 /** Diagnostics naming socket group `index` (`group:<index>` subjects or `data.group`). */
-// @spec CAP-13#6.5
 export function groupDiagnostics(list, index) {
   return (Array.isArray(list) ? list : []).filter((d) => d && (String(d.subject) === `group:${index}` || d.data?.group === index));
 }
@@ -707,7 +650,6 @@ export function groupDiagnostics(list, index) {
  * from the group or its item slot, and unsupported-hook warnings (`summary.unsupported_hooks` plus any
  * `*.unsupported_hook` diagnostic) for the group (CAP-13 §6.5).
  */
-// @spec CAP-13#5, CAP-13#6.5, CAP-11#6.2
 export function skillGroupRows(groups, inspect, diags = []) {
   const gems = Array.isArray(inspect?.gems) ? inspect.gems : [];
   const items = Array.isArray(inspect?.items) ? inspect.items : [];
@@ -730,7 +672,6 @@ export function skillGroupRows(groups, inspect, diags = []) {
 }
 
 /** `config_get.values` as a list of `{var, value, …}` (accepts a list or a var → value map). */
-// @spec CAP-13#5
 export function configValues(cur) {
   const v = cur?.values ?? cur?.config;
   if (Array.isArray(v)) return v.filter((x) => x && typeof x === 'object');
@@ -742,7 +683,6 @@ export function configValues(cur) {
  * Config inspector rows: every ConfigSchema option joined with its current value (schema order), then any
  * current value whose var the schema does not know. Values, defaults, status and gate are verbatim.
  */
-// @spec CAP-13#5, CAP-13#6.5
 export function configRows(schema, cur) {
   const opts = Array.isArray(schema?.options) ? schema.options : [];
   const vals = new Map(configValues(cur).map((v) => [v.var, v]));
@@ -764,7 +704,6 @@ export function configRows(schema, cur) {
 // ---------------------------------------------------------------------------
 
 /** One item line → `{text, scope, kind, parse_status}`; `scope` from the line or the containing list. */
-// @spec CAP-13#5, CAP-13#6.5
 export function normalizeLine(l, scope = '') {
   if (typeof l === 'string') return { text: l, scope: scope || 'global', kind: '', parse_status: '' };
   const sc = l?.scope ?? (l?.local === true ? 'local' : l?.local === false ? 'global' : scope || 'global');
@@ -772,7 +711,6 @@ export function normalizeLine(l, scope = '') {
 }
 
 /** All lines of an item (`lines`, `local_lines`, `global_lines`), normalised, in that order. */
-// @spec CAP-13#5, CAP-13#6.5
 export function itemLines(item) {
   const out = [];
   for (const l of Array.isArray(item?.lines) ? item.lines : []) out.push(normalizeLine(l));
@@ -782,7 +720,6 @@ export function itemLines(item) {
 }
 
 /** Split `inspect` into equipment, flasks and charms (separate arrays or `Flask N` / `Charm N` slots). */
-// @spec CAP-13#5
 export function inspectSections(ins) {
   const items = Array.isArray(ins?.items) ? ins.items : [];
   const isFlask = (i) => /^flask/i.test(String(i?.slot ?? ''));
@@ -795,7 +732,6 @@ export function inspectSections(ins) {
 }
 
 /** Runes/augments of an item: its own `runes`, else `inspect.runes` for the same slot. */
-// @spec CAP-13#5
 export function runesFor(item, ins) {
   if (Array.isArray(item?.runes)) return item.runes;
   return (Array.isArray(ins?.runes) ? ins.runes : []).filter((r) => r && r.slot === item?.slot);
@@ -806,7 +742,6 @@ export function runesFor(item, ins) {
 // ---------------------------------------------------------------------------
 
 /** `{field, raw, text, title}` for one engine number: `raw` verbatim, `text = fmtNum(raw, prec)`, 17-digit `title`. */
-// @spec CAP-13#6.2, CAP-13#10.2
 export function bindValue(field, raw, prec = 2) {
   return { field, raw, text: fmtNum(raw, prec), title: typeof raw === 'number' ? fullNum(raw) : '' };
 }
@@ -819,7 +754,6 @@ export const FULL_DPS_TOTALS = [['FullDPS', 'Full DPS', '', 1], ['FullDotDPS', '
  * `summary.fullDPS` entry (`name`, `part`, `source` strings; `dps`, `count` bindings). Every number is the SDK
  * field verbatim; the UI never sums rows (CAP-13 §6.2).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 export function fullDpsView(summary) {
   const p = summary?.player && typeof summary.player === 'object' ? summary.player : {};
   const totals = FULL_DPS_TOTALS.filter(([k]) => k in p).map(([k, label, unit, prec]) => ({ ...bindValue(`player.${k}`, p[k], prec), label, unit, prec }));
@@ -832,13 +766,11 @@ export function fullDpsView(summary) {
 }
 
 /** Group indices counted in Full DPS after setting `index` to `on` (set membership only; `rows` order). */
-// @spec CAP-13#5, CAP-11#7.2
 export function fullDpsSelection(rows, index, on) {
   return (Array.isArray(rows) ? rows : []).filter((r) => (r.index === index ? on : r.fullDPS)).map((r) => r.index);
 }
 
 /** `ready` when every edit-session method and the `edit_session` feature are advertised, else `unavailable(…)`. */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
 export function editSessionState(caps) {
   return panelState({ id: 'edit_session', feature: 'edit_session', methods: SESSION_METHODS }, caps);
 }
@@ -847,7 +779,6 @@ export function editSessionState(caps) {
  * How a Full DPS change is sent: as a `set_fulldps` session edit when edit sessions are advertised (CAP-13 §6.4),
  * else through the direct `set_fulldps` method, else `{via: null, state: 'unavailable', method: 'set_fulldps'}`.
  */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
 export function fullDpsRoute(caps) {
   if (editSessionState(caps).state === 'ready') return { via: 'session' };
   const st = methodState(caps, 'set_fulldps');
@@ -860,7 +791,6 @@ export const EHP_KEYS = ['TotalEHP', 'PhysicalMaximumHitTaken', 'FireMaximumHitT
   'ChaosMaximumHitTaken', 'PhysicalDamageReduction', 'EffectiveMovementSpeedMod'];
 
 /** Bindings of the EHP & max-hit card (present keys only, verbatim via fmtNum). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 export function ehpBindings(summary) {
   return summaryBindings(summary).filter((b) => b.card === EHP_CARD);
 }
@@ -873,7 +803,6 @@ export const BREAKDOWN_ACTORS = ['player', 'minion'];
 export const BREAKDOWN_BUCKETS = [['base', 'BASE'], ['inc', 'INC'], ['more', 'MORE'], ['override', 'override']];
 
 /** Picker value → `{stat, actor}`: `Minion.Life` → `{stat: 'Life', actor: 'minion'}`; otherwise `actor` as chosen. */
-// @spec CAP-13#5, CAP-11#5.3
 export function parseStatChoice(choice, actor = 'player') {
   const s = String(choice ?? '').trim();
   const m = /^minion\.(.+)$/i.exec(s);
@@ -881,7 +810,6 @@ export function parseStatChoice(choice, actor = 'player') {
 }
 
 /** Display precision for a stat (CAP-13 §6.2): DPS and hits 1 decimal, everything else 2. */
-// @spec CAP-13#6.2
 export function statPrec(stat) {
   return /(DPS|AverageHit)$/.test(String(stat ?? '')) ? 1 : 2;
 }
@@ -890,7 +818,6 @@ export function statPrec(stat) {
  * Where a breakdown `source` points (CAP-13 §5: click a source to select the node, item or gem):
  * `{panel: 'tree', node}` | `{panel: 'items', slot}` | `{panel: 'skills', group, index}` | `{panel: 'config', var}` | null.
  */
-// @spec CAP-13#5
 export function sourceTarget(kind, ref) {
   if (ref === null || ref === undefined || ref === '') return null;
   const k = String(kind ?? '').toLowerCase();
@@ -911,7 +838,6 @@ export function sourceTarget(kind, ref) {
 }
 
 /** A breakdown `source: {kind, ref}` → `{kind, ref, refText, target}`; null when absent. */
-// @spec CAP-13#5
 export function sourceInfo(src) {
   if (!src || typeof src !== 'object') return null;
   const kind = String(src.kind ?? '');
@@ -926,7 +852,6 @@ export function sourceInfo(src) {
 }
 
 /** `inputs` as `[{name, value}]` from a list or a name → value map. */
-// @spec CAP-13#5
 function breakdownInputs(inputs) {
   if (Array.isArray(inputs)) return inputs.map((x) => (x && typeof x === 'object' ? { name: String(x.name ?? x.key ?? ''), value: x.value } : { name: '', value: x }));
   if (inputs && typeof inputs === 'object') return Object.entries(inputs).map(([name, value]) => ({ name, value }));
@@ -937,7 +862,6 @@ function breakdownInputs(inputs) {
  * One `breakdown_tree` node for display: `{node_id, label, depth, formula, value, inputs, buckets, rows, source,
  * children}`. Values are bindings over the response fields verbatim; buckets keep CAP-08 BASE/INC/MORE/override.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function breakdownNode(n, prec = 2, depth = 0) {
   const id = String(n?.node_id ?? n?.id ?? n?.label ?? '');
   const b = n?.buckets && typeof n.buckets === 'object' ? n.buckets : null;
@@ -954,7 +878,6 @@ export function breakdownNode(n, prec = 2, depth = 0) {
 }
 
 /** `breakdown_tree` response → `{stat, actor, value, root}` with the root converted by {@link breakdownNode}. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function breakdownView(result) {
   if (!result || typeof result !== 'object') return null;
   const root = result.root ?? result.tree ?? (result.node_id !== undefined ? result : null);
@@ -964,7 +887,6 @@ export function breakdownView(result) {
 }
 
 /** Every node of a converted breakdown tree, depth first (for search / expand-all / tests). */
-// @spec CAP-13#5
 export function breakdownFlat(node) {
   return node ? [node, ...node.children.flatMap(breakdownFlat)] : [];
 }
@@ -975,7 +897,6 @@ export function breakdownFlat(node) {
  * `orphans_if_removed`. Granted / instilled / jewel / class-start nodes, unreachable nodes and nodes without a
  * detail give null.
  */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export function clickEdit(id, st, detail, mode = 0) {
   if (!st || !detail || detail.error) return null;
   if (st.allocated) {
@@ -989,35 +910,29 @@ export function clickEdit(id, st, detail, mode = 0) {
 }
 
 /** Read params for the build or the session's current revision (`{build}` / `{build, session, revision}`). */
-// @spec CAP-13#6.4, CAP-11#7.3
 export function sessionReadParams(build, sess) {
   return sess ? { build, session: sess.id, revision: sess.revision } : { build };
 }
 
 /** Open an edit session → `{id, build, revision, snapshot_id, committed, history: [{revision, snapshot_id, edits, summary_delta}]}`. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function openEditSession(client, build) {
   const r = await client.sessionOpen(build);
   return { id: r.session, build: r.build_id ?? build, revision: r.revision, snapshot_id: r.snapshot_id, committed: null,
     history: [{ revision: r.revision, snapshot_id: r.snapshot_id, edits: [], summary_delta: null, diagnostics: [] }] };
 }
 
-// @spec CAP-13#6.4
 function historyIndex(sess) { return sess ? sess.history.findIndex((x) => x.revision === sess.revision) : -1; }
 
 /** True when the session pointer can move back (a revision before the current one is in the history). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export function canUndo(sess) { return historyIndex(sess) > 0; }
 
 /** True when the session pointer can move forward (an undone revision is still in the redo tail). */
-// @spec CAP-13#6.4, CAP-11#5.3
 export function canRedo(sess) {
   const i = historyIndex(sess);
   return i >= 0 && i < sess.history.length - 1;
 }
 
 /** `session_apply` of `edits` on the current revision; applying after an undo drops the redo tail (CAP-11 §5.3). */
-// @spec CAP-13#6.4, CAP-11#5.3, CAP-11#5.5
 export async function applySessionEdits(client, sess, edits) {
   const r = await client.sessionApply(sess.id, sess.revision, edits);
   sess.history.splice(historyIndex(sess) + 1);
@@ -1028,7 +943,6 @@ export async function applySessionEdits(client, sess, edits) {
 }
 
 /** `session_undo` / `session_redo` (`dir`): pointer move only; the history list is kept. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function stepSession(client, sess, dir) {
   const r = dir === 'redo' ? await client.sessionRedo(sess.id) : await client.sessionUndo(sess.id);
   sess.revision = r.revision;
@@ -1037,7 +951,6 @@ export async function stepSession(client, sess, dir) {
 }
 
 /** `session_commit`: publish the current revision as the build's Snapshot; remembers what was committed. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function commitEditSession(client, sess) {
   const r = await client.sessionCommit(sess.id);
   sess.committed = { revision: r.revision ?? sess.revision, snapshot_id: r.snapshot_id };
@@ -1048,7 +961,6 @@ export async function commitEditSession(client, sess) {
  * Send a Full DPS group choice along {@link fullDpsRoute}: a `set_fulldps` session edit on `sess` (opened on
  * demand) or the direct `set_fulldps` method → `{via, session, result}`.
  */
-// @spec CAP-13#6.4, CAP-11#7.2, CAP-11#5.3
 export async function sendFullDps(client, build, sess, groups) {
   const route = fullDpsRoute(client.caps);
   if (route.via === 'session') {
@@ -1060,7 +972,6 @@ export async function sendFullDps(client, build, sess, groups) {
 }
 
 /** Ctrl/Cmd+Z → `undo`; Ctrl/Cmd+Y and Ctrl/Cmd+Shift+Z → `redo`; anything else → null. */
-// @spec CAP-13#5, CAP-13#6.4
 export function historyShortcut(ev) {
   if (!ev || !(ev.ctrlKey || ev.metaKey) || ev.altKey) return null;
   const k = String(ev.key ?? '').toLowerCase();
@@ -1070,7 +981,6 @@ export function historyShortcut(ev) {
 }
 
 /** One CAP-09 edit as text: `add_nodes ids=13,14 mode=0`. */
-// @spec CAP-13#5
 export function editSummary(e) {
   if (!e || typeof e !== 'object') return String(e ?? '');
   const { kind, ...rest } = e;
@@ -1079,7 +989,6 @@ export function editSummary(e) {
 }
 
 /** `DeltaResult` (`{delta, pct}`) → `[{stat, delta, pct}]` bindings in response order; `pct = null` shows "—" (CAP-13 §6.2). */
-// @spec CAP-13#6.2, CAP-09#5
 export function deltaCells(dr) {
   const d = dr?.delta && typeof dr.delta === 'object' ? dr.delta : {};
   const p = dr?.pct && typeof dr.pct === 'object' ? dr.pct : {};
@@ -1087,7 +996,6 @@ export function deltaCells(dr) {
 }
 
 /** History table rows: revision, current / committed flags, edit summaries and the engine's `summary_delta`. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
 export function historyRows(sess) {
   if (!sess) return [];
   return sess.history.map((x) => ({
@@ -1097,7 +1005,6 @@ export function historyRows(sess) {
 }
 
 /** `session_diff` → `{edits, paths, rows: [{stat, from, to, delta, pct}]}` with every number verbatim. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 export function diffView(diff) {
   const od = diff?.output_deltas && typeof diff.output_deltas === 'object' ? diff.output_deltas : {};
   return {
@@ -1115,7 +1022,6 @@ export function diffView(diff) {
 export const EXPORT_FORMATS = [['xml', 'PoB2 XML'], ['code', 'Share code'], ['json', 'GGG JSON'], ['build', 'GGG .build']];
 
 /** `export` params for the committed build (`revision` null) or a session revision (CAP-13 §6.4: no commit needed); unknown formats fall back to xml. */
-// @spec CAP-13#6.4, CAP-11#7.2
 export function exportParams(format, build, sess, revision) {
   const p = { format: EXPORT_FORMATS.some(([f]) => f === format) ? format : 'xml', build };
   if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
@@ -1123,13 +1029,11 @@ export function exportParams(format, build, sess, revision) {
 }
 
 /** The exported text of an `export` response (`xml`, `code`, or GGG `json` / `build` when advertised). */
-// @spec CAP-13#5, CAP-11#7.2
 export function exportText(r) {
   return exportPayload(r);
 }
 
 /** Download file name: `<label>[-rN].xml`, `.txt` (share code), `.json` (GGG JSON) or `.build`, filesystem-safe. */
-// @spec CAP-13#5
 export function exportFileName(label, format, revision) {
   const base = String(label ?? 'build').replace(/\.(xml|txt|json|pob)$/i, '').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'build';
   const rev = revision === null || revision === undefined ? '' : `-r${revision}`;
@@ -1137,7 +1041,6 @@ export function exportFileName(label, format, revision) {
 }
 
 /** Run `export` through the SDK → `{format, text, revision, result}`. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 export async function runExport(client, format, build, sess, revision) {
   const r = await client.exportBuild(exportParams(format, build, sess, revision));
   return { format: r?.format ?? format, text: exportText(r), revision: r?.revision ?? null, session: r?.session ?? null, result: r };
@@ -1154,17 +1057,14 @@ export const RED_FLAG_CODES = ['resist_uncapped', 'attribute_unmet', 'spirit_ove
 export const RED_FLAG_LABELS = Object.freeze({ resist_uncapped: 'resist uncapped', attribute_unmet: 'attribute unmet', spirit_over_reserved: 'Spirit over-reserved' });
 
 /** `ready` / `unavailable(feature | method)` for one M3 capability: `feature` advertised and every `methods` entry listed. */
-// @spec CAP-13#6.7, CAP-13#7, CAP-11#5.3
 export function featureState(caps, feature, methods = [feature]) {
   return panelState({ id: feature, feature, methods }, caps);
 }
 
 /** Live hover delta gate (`hover_delta` feature + method). */
-// @spec CAP-13#6.3, CAP-13#6.7
 export function hoverDeltaState(caps) { return featureState(caps, 'hover_delta'); }
 
 /** "Build changed elsewhere" gate (`subscribe` feature + method). */
-// @spec CAP-13#6.4, CAP-13#6.7
 export function subscribeState(caps) { return featureState(caps, 'subscribe'); }
 
 /**
@@ -1172,7 +1072,6 @@ export function subscribeState(caps) { return featureState(caps, 'subscribe'); }
  * reachable unallocated node or a user-allocated one; `{call: false, reason}` for class-start, granted / instilled /
  * jewel nodes, unreachable nodes and nodes without a tree_state entry (their status is shown, no hover_delta is sent).
  */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
 export function hoverPlan(st, layoutNode) {
   if (layoutNode && nodeKind(layoutNode) === 'class_start') return { call: false, reason: 'class_start' };
   if (!st) return { call: false, reason: 'not_in_state' };
@@ -1185,7 +1084,6 @@ export function hoverPlan(st, layoutNode) {
 }
 
 /** Wire params of a canvas hover: `{coalesce: 'hover', build, mode}` plus `{session, revision}` of an open session. */
-// @spec CAP-13#6.3, CAP-13#6.4, CAP-11#5.3
 export function hoverDeltaParams(build, sess, mode = 0) {
   return { coalesce: 'hover', ...sessionReadParams(build, sess), mode };
 }
@@ -1194,7 +1092,6 @@ export function hoverDeltaParams(build, sess, mode = 0) {
  * The 5-Dimension Scorecard verbatim: one entry per `scorecard.dimensions[]` (`dimension`, `label`, engine `verdict`,
  * `weakest` tag) with metric bindings (`before`, `after`, `delta`, `pct`) at `<base>.dimensions.i.metrics.j.*`.
  */
-// @spec CAP-13#6.2, CAP-13#10.2, CAP-09#5
 export function scorecardView(sc, base = 'scorecard') {
   const dims = Array.isArray(sc?.dimensions) ? sc.dimensions : [];
   return dims.map((d, i) => ({
@@ -1209,7 +1106,6 @@ export function scorecardView(sc, base = 'scorecard') {
 }
 
 /** Red Flags verbatim: `{code, known, severity, subject, message, value, limit}` with bindings at `<base>.i.value` / `.limit`. */
-// @spec CAP-13#6.2, CAP-13#6.5, CAP-09#5
 export function redFlagView(flags, base = 'red_flags') {
   return (Array.isArray(flags) ? flags : []).map((f, i) => ({
     code: String(f?.code ?? ''), known: RED_FLAG_CODES.includes(f?.code), severity: String(f?.severity ?? 'warning'),
@@ -1219,14 +1115,12 @@ export function redFlagView(flags, base = 'red_flags') {
 }
 
 /** Badge class of a Red Flag: `error` severity → bad, anything else → warn. */
-// @spec CAP-13#6.5
 export function redFlagClass(f) { return f?.severity === 'error' ? 'bad' : 'warn'; }
 
 /**
  * A `hover_delta` / `whatif` answer for display: `{node, action, path, orphans, path_cost, deltas, scorecard, flags,
  * edits}`; every number is a binding over the response (deltas via {@link deltaCells}).
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-09#5
 export function hoverDeltaView(r) {
   if (!r || typeof r !== 'object') return null;
   return {
@@ -1237,14 +1131,12 @@ export function hoverDeltaView(r) {
 }
 
 /** Canvas sets from a hover answer: the path preview (allocate) or the orphan set (remove). */
-// @spec CAP-13#5, CAP-13#7
 export function hoverHighlightSets(v) {
   if (!v) return { preview: new Set(), orphans: new Set() };
   return v.action === 'remove' ? { preview: new Set(), orphans: new Set(v.orphans) } : { preview: new Set(v.path), orphans: new Set() };
 }
 
 /** `superseded` outcome for a coalesced / aborted / stale M3 answer (never displayed, CAP-13 §6.3); other errors rethrow. */
-// @spec CAP-13#6.3, CAP-11#5.5
 function supersededOr(e) {
   if (e?.stale) return { status: 'superseded', reason: 'stale' };
   if (e?.code === 'cancelled') return { status: 'superseded', reason: String(e.data?.reason ?? 'cancelled') };
@@ -1256,7 +1148,6 @@ function supersededOr(e) {
  * `hoverDelta(id, {coalesce: 'hover', build, session, revision, mode})` → `{status: 'ok', result, view}`; a newer hover
  * (coalesced) or a newer revision (stale) gives `{status: 'superseded', reason}`.
  */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
 export async function fetchHoverDelta(client, ctx, id, plan) {
   if (!plan?.call) return { status: 'skipped', reason: plan?.reason ?? 'not_in_state' };
   try {
@@ -1271,13 +1162,11 @@ export const HEAT_STATS = ['AllDPS', 'IL', 'FullDPS', 'TotalEHP', 'Life', 'Energ
 export const HEAT_STEPS = 8;
 
 /** Default heatmap controls (CAP-13 §4 `ViewState.heatmap`). */
-// @spec CAP-13#4, CAP-13#5
 export function defaultHeat() {
   return { stat: 'AllDPS', max_depth: 3, per_point: false, allocated: false, clampP95: false, overlay: true };
 }
 
 /** Which sweep feeds the heatmap panel: `heatmap` (rows + colour scale) when advertised, else `nodepower` (rows only), else null. */
-// @spec CAP-13#5, CAP-13#6.7
 export function sweepMethod(caps) {
   if (featureState(caps, 'heatmap').state === 'ready') return 'heatmap';
   if (featureState(caps, 'nodepower').state === 'ready') return 'nodepower';
@@ -1285,7 +1174,6 @@ export function sweepMethod(caps) {
 }
 
 /** CAP-09 sweep spec from the controls and the tab's read params; `max_depth` null / non-integer is omitted; `path: true` asks for path_steps. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export function sweepSpec(ctl, build, sess) {
   const spec = { stat: String(ctl?.stat || 'AllDPS'), per_point: !!ctl?.per_point, allocated: !!ctl?.allocated, path: true, ...sessionReadParams(build, sess) };
   if (Number.isInteger(ctl?.max_depth) && ctl.max_depth >= 0) spec.max_depth = ctl.max_depth;
@@ -1293,7 +1181,6 @@ export function sweepSpec(ctl, build, sess) {
 }
 
 /** Row field the colour binds to: the SDK's `scale.field` (`value` | `perPoint`), else the per-point toggle's field. */
-// @spec CAP-13#6.2
 export function heatField(scale, perPoint = false) {
   if (scale?.field === 'value' || scale?.field === 'perPoint') return scale.field;
   return perPoint ? 'perPoint' : 'value';
@@ -1304,7 +1191,6 @@ export function heatField(scale, perPoint = false) {
  * p95 clamp — from the SDK response (CAP-13 §6.2); −1 (grey) for null / non-finite values or a missing scale. Presentation
  * only: nothing is re-ranked, normalised per point or summed.
  */
-// @spec CAP-13#6.2
 export function heatRampIndex(x, scale, clampP95 = false) {
   if (typeof x !== 'number' || !Number.isFinite(x) || !scale || typeof scale !== 'object') return -1;
   const lo = scale.min;
@@ -1317,7 +1203,6 @@ export function heatRampIndex(x, scale, clampP95 = false) {
 }
 
 /** Node id → colour step for every row, bound to `row[heatField(scale)]`; response order kept, nothing re-ranked. */
-// @spec CAP-13#5, CAP-13#6.2
 export function heatColorMap(rows, scale, perPoint = false, clampP95 = false) {
   const field = heatField(scale, perPoint);
   const out = new Map();
@@ -1329,7 +1214,6 @@ export function heatColorMap(rows, scale, perPoint = false, clampP95 = false) {
 }
 
 /** Legend stops of the SDK `scale` (`min`, `p50`, `p95`, `max`), each a binding at `scale.<key>`. */
-// @spec CAP-13#5, CAP-13#6.2
 export function heatLegend(scale, stat) {
   if (!scale || typeof scale !== 'object') return [];
   const prec = statPrec(stat);
@@ -1337,7 +1221,6 @@ export function heatLegend(scale, stat) {
 }
 
 /** Streamed `progress.partial_rows` appended in arrival order (a repeated id replaces its row); never sorted or ranked. */
-// @spec CAP-13#6.3, CAP-11#5.3
 export function mergePartialRows(rows, progress) {
   const add = Array.isArray(progress?.partial_rows) ? progress.partial_rows : [];
   if (!add.length) return Array.isArray(rows) ? rows : [];
@@ -1346,7 +1229,6 @@ export function mergePartialRows(rows, progress) {
 }
 
 /** `progress {done, total}` → `{done, total, text}` (text via fmtNum; the bar is a native `<progress max=total value=done>`). */
-// @spec CAP-13#6.2, CAP-13#6.3
 export function progressView(p) {
   if (!p || typeof p !== 'object') return null;
   return { done: p.done ?? null, total: p.total ?? null, text: `${fmtNum(p.done)} / ${fmtNum(p.total)}` };
@@ -1356,7 +1238,6 @@ export function progressView(p) {
  * Power Report rows verbatim in the given (engine) order: `{id, name, type, alloc, rank, dist, value, perPoint, pathValue,
  * offence, defence, path, steps}` with bindings at `<base>.i.*` and `path_steps` at `<base>.i.path_steps.j.{value, cumulative}`.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-09#5
 export function powerRowsView(rows, stat, base = 'rows') {
   const prec = statPrec(stat);
   return (Array.isArray(rows) ? rows : []).map((r, i) => {
@@ -1377,11 +1258,9 @@ export function powerRowsView(rows, stat, base = 'rows') {
 }
 
 /** Power Report of a `heatmap` / `nodepower` result (rows in the engine's rank order). */
-// @spec CAP-13#5, CAP-13#6.2
 export function powerReportRows(result) { return powerRowsView(result?.rows, result?.stat); }
 
 /** Node ids a Power Report row highlights on the canvas: its `path` (the node and the steps to it), else the node alone. */
-// @spec CAP-13#5
 export function powerPathIds(row) {
   if (row?.path?.length) return [...row.path];
   return row?.id !== null && row?.id !== undefined ? [row.id] : [];
@@ -1392,7 +1271,6 @@ export function powerPathIds(row) {
  * reported through `onUpdate({rows, progress})`; the final answer replaces them. → `{status: 'done', result, rows}`, or
  * `{status: 'cancelled' | 'stale', rows}` keeping the partial rows (CAP-13 §6.3, §7).
  */
-// @spec CAP-13#6.3, CAP-13#7, CAP-11#5.3
 export async function runStreamed(start, onUpdate) {
   let rows = [];
   let progress = null;
@@ -1411,7 +1289,6 @@ export async function runStreamed(start, onUpdate) {
 }
 
 /** `heatmap` / `nodepower` through {@link runStreamed} with an AbortSignal (Cancel button) and streamed progress. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 export function runSweep(client, method, spec, { signal, onUpdate } = {}) {
   return runStreamed((onProgress) => (method === 'nodepower' ? client.nodepower(spec, { signal, onProgress }) : client.heatmap(spec, { signal, onProgress })), onUpdate);
 }
@@ -1422,14 +1299,12 @@ export const SWAP_KINDS = [['item', 'Item (paste rare / unique text)'], ['rune',
 export const UPGRADE_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield', 'IL', 'AllDPS'];
 
 /** Candidates from the paste box: item texts split on PoE2 `Item Class:` headers or blank lines; other kinds one name per line. */
-// @spec CAP-13#5
 export function parseCandidates(kind, text) {
   const t = String(text ?? '').replace(/\r\n?/g, '\n');
   return kind === 'item' ? splitItemCandidates(t) : t.split('\n').map((x) => x.trim()).filter(Boolean);
 }
 
 /** CAP-09 edits that swap in one candidate: `replace_item` / `replace_rune` / `grant_passive` / `add_support`. */
-// @spec CAP-13#5, CAP-09#4
 export function swapEdits(kind, cand, o = {}) {
   if (kind === 'item') return [makeEdit('replace_item', { slot: o.slot || 'Helmet', item: cand })];
   if (kind === 'rune') return [makeEdit('replace_rune', { slot: o.slot || 'Helmet', index: Number.isInteger(o.index) ? o.index : 1, rune: cand })];
@@ -1439,7 +1314,6 @@ export function swapEdits(kind, cand, o = {}) {
 }
 
 /** `upgrade` candidates: item / rune texts as given; anoint / support overlays `{label, edits}`, or undefined (server-enumerated). */
-// @spec CAP-13#5, CAP-09#9
 export function upgradeCandidates(kind, list, o = {}) {
   const l = Array.isArray(list) ? list : [];
   if (kind === 'item' || kind === 'rune') return [...l];
@@ -1447,7 +1321,6 @@ export function upgradeCandidates(kind, list, o = {}) {
 }
 
 /** `upgrade` spec: `{kind, stat, slot?, index?, group?}` plus the tab's read params. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-09#9
 export function upgradeSpec(kind, o, build, sess) {
   const s = { kind, stat: String(o?.stat || 'CombinedDPS'), ...sessionReadParams(build, sess) };
   if (kind === 'item' || kind === 'rune') s.slot = o?.slot || 'Helmet';
@@ -1460,7 +1333,6 @@ export function upgradeSpec(kind, o, build, sess) {
  * Upgrade ranking rows verbatim in the engine's order: `{id, label, rank, value, deltas, scorecard, flags, edits,
  * requirementsFailed}`; `value` / `rank` / scorecard / flag bindings resolve against the result at `<base>.i.*`.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-09#9
 export function upgradeRowsView(rows, stat, base = 'rows') {
   return (Array.isArray(rows) ? rows : []).map((r, i) => {
     const f = `${base}.${i}`;
@@ -1474,13 +1346,11 @@ export function upgradeRowsView(rows, stat, base = 'rows') {
 }
 
 /** `upgrade` through {@link runStreamed} with an AbortSignal and streamed progress. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-09#9
 export function runUpgrade(client, candidates, spec, { signal, onUpdate } = {}) {
   return runStreamed((onProgress) => client.upgrade(candidates, spec, { signal, onProgress }), onUpdate);
 }
 
 /** Swap preview: `hoverDelta(edits, {coalesce: 'swap', …read params})` → `{status: 'ok', result, view}` or `superseded`. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 export async function previewSwap(client, ctx, edits) {
   try {
     const result = await client.hoverDelta(edits, { coalesce: 'swap', ...sessionReadParams(ctx.build, ctx.session) });
@@ -1489,13 +1359,11 @@ export async function previewSwap(client, ctx, edits) {
 }
 
 /** True when the UI can subscribe to `snapshot_changed`: `subscribe` advertised and the WebSocket transport in use. */
-// @spec CAP-13#6.4, CAP-13#6.7
 export function shouldSubscribe(client) {
   return !!client && client.transport === 'ws' && subscribeState(client.caps).state === 'ready';
 }
 
 /** Subscribe to `snapshot_changed` for every build (`onChange(notification)`); null when not available. */
-// @spec CAP-13#6.4, CAP-11#5.3
 export async function subscribeChanges(client, onChange) {
   if (!shouldSubscribe(client)) return null;
   return client.subscribe({ events: ['snapshot_changed'] }, onChange);
@@ -1506,7 +1374,6 @@ export async function subscribeChanges(client, onChange) {
  * `build_id`, not an uncommitted edit-session notification (`n.session == null`), a Snapshot this UI did not publish
  * itself (`own`), and not the tab's own session commit (CAP-13 §6.4).
  */
-// @spec CAP-13#6.4
 export function foreignChange(n, tab, own) {
   if (!n || !tab || n.build_id !== tab.build_id || n.snapshot_id === undefined || n.snapshot_id === null) return false;
   if (n.session != null) return false;
@@ -1515,7 +1382,6 @@ export function foreignChange(n, tab, own) {
 }
 
 /** Banner model for a tab whose build changed elsewhere: offers a new session on the latest Snapshot; never merges. */
-// @spec CAP-13#6.4
 export function elsewhereBanner(tab) {
   const e = tab?.elsewhere;
   if (!e) return null;
@@ -1532,7 +1398,6 @@ export function elsewhereBanner(tab) {
 export const CORPUS_SCHEMA = 'pob2-corpus/1';
 
 /** Validate a picked `corpus.json`: `{ok, errors}`; only the schema major and an `entries` array are required. */
-// @spec CAP-13#5, CAP-12#6.1
 export function validateManifest(m) {
   const errors = [];
   if (!m || typeof m !== 'object' || Array.isArray(m)) errors.push({ path: '$', message: 'manifest must be a JSON object' });
@@ -1550,7 +1415,6 @@ export function validateManifest(m) {
  * gating phase, expected facts, coverage reason). Manifest-only entries are listed but not loadable. Order: server
  * order, then manifest-only entries in manifest order.
  */
-// @spec CAP-13#5, CAP-13#6.7, CAP-12#6.1
 export function mergeCorpus(fixtures, manifest) {
   const man = new Map((Array.isArray(manifest?.entries) ? manifest.entries : []).filter((e) => e && typeof e.id === 'string').map((e) => [e.id, e]));
   const row = (f, m) => {
@@ -1572,13 +1436,11 @@ export function mergeCorpus(fixtures, manifest) {
 }
 
 /** Sorted unique archetype tags across corpus rows (for the archetype filter). */
-// @spec CAP-13#6.7
 export function corpusArchetypes(rows) {
   return [...new Set((rows ?? []).flatMap((r) => r.archetype_tags ?? []))].sort();
 }
 
 /** Filter corpus rows by `{tag, phase, text, gate}`: archetype tag, gating phase, id/label substring, gate state. */
-// @spec CAP-13#6.7
 export function filterCorpus(rows, f = {}, report = null) {
   const text = String(f.text ?? '').toLowerCase();
   return (rows ?? []).filter((r) => (!f.tag || r.archetype_tags.includes(f.tag))
@@ -1591,7 +1453,6 @@ export function filterCorpus(rows, f = {}, report = null) {
  * Phase-gate status of corpus entry `id` from a loaded ParityReport: `no_report`, `not_in_report`, `pass` (every metric
  * verdict passes) or `fail`, with verdict counts, the report phase and the failing metric paths. Counting only.
  */
-// @spec CAP-13#5, CAP-13#6.7, CAP-12#12
 export function corpusGateStatus(report, id) {
   if (!report || !Array.isArray(report.entries)) return { state: 'no_report', pass: 0, fail: 0, total: 0, phase: null, failing: [] };
   const phase = report.header?.phase ?? null;
@@ -1607,7 +1468,6 @@ export function corpusGateStatus(report, id) {
 export const PASS_VERDICTS = new Set(['pass', 'ok', 'green', 'registered', 'known_divergence']);
 
 /** Gate-status badge model: `{text, kind}`. */
-// @spec CAP-13#6.7
 export function gateBadge(st) {
   if (st.state === 'pass') return { text: `gate pass · ${st.pass}/${st.total} metrics`, kind: 'ok' };
   if (st.state === 'fail') return { text: `gate FAIL · ${st.fail} of ${st.total} metrics`, kind: 'bad' };
@@ -1616,7 +1476,6 @@ export function gateBadge(st) {
 }
 
 /** Export formats advertised by `caps` (mirrors `Pob2Client#exportFormats`): `export_formats`, else xml + code with feature `export`. */
-// @spec CAP-13#6.7, CAP-11#5.2
 export function advertisedExportFormats(caps) {
   const f = caps?.export_formats;
   if (Array.isArray(f) && f.length) return f.filter((x) => typeof x === 'string');
@@ -1624,7 +1483,6 @@ export function advertisedExportFormats(caps) {
 }
 
 /** Format selector rows `{format, label, available}`: every known format, unadvertised ones shown disabled. */
-// @spec CAP-13#6.7
 export function exportFormatOptions(caps) {
   const adv = advertisedExportFormats(caps);
   const known = EXPORT_FORMATS.map(([format, label]) => ({ format, label, available: adv.includes(format) }));
@@ -1636,7 +1494,6 @@ export function exportFormatOptions(caps) {
  * Round-trip result view: verdict, counts and the comparison rows (mismatches first, then matches in engine order);
  * each value is the raw SDK field, formatted by fmtNum only (no differences are computed).
  */
-// @spec CAP-13#6.2, CAP-13#6.7, CAP-13#10.4
 export function roundTripView(rt) {
   const cmp = rt?.comparison ?? { ok: false, total: 0, matched: 0, rows: [] };
   const cellOf = (v) => (v === undefined ? { text: 'absent', title: '' } : typeof v === 'number' ? { text: fmtNum(v, 2), title: fullNum(v) } : { text: v === null ? '—' : String(v), title: '' });
@@ -1649,7 +1506,6 @@ export function roundTripView(rt) {
 }
 
 /** `roundTrip` through the SDK for the committed build (`revision` null) or a session revision. */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
 export function runRoundTrip(client, format, build, sess, revision, o = {}) {
   const p = { format, build, keep: !!o.keep };
   if (sess && revision !== null && revision !== undefined) { p.session = sess.id; p.revision = revision; }
@@ -1671,7 +1527,6 @@ export const CLIPBOARD_SLOTS = Object.freeze({
  * base, slot, lines}`. `slot` is a hint from `Item Class:` (null when unknown). The text itself is sent to the engine
  * unchanged; this only labels it.
  */
-// @spec CAP-13#5, CAP-02#7
 export function parseClipboardItem(text) {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
   const cls = /^Item Class:\s*(.+)$/i.exec(lines[0] ?? '');
@@ -1691,7 +1546,6 @@ export function parseClipboardItem(text) {
  * Split pasted item text into candidates: on each `Item Class:` header when the paste holds PoE2 clipboard items (they
  * contain no blank lines), else on blank lines as before. Each candidate text is kept verbatim (trimmed).
  */
-// @spec CAP-13#5, CAP-02#7
 export function splitItemCandidates(text) {
   const t = String(text ?? '').replace(/\r\n?/g, '\n');
   const heads = [...t.matchAll(/^Item Class:/gim)].map((m) => m.index);
@@ -1702,7 +1556,6 @@ export function splitItemCandidates(text) {
 }
 
 /** Display label of a pasted item: its name line (after `Rarity:` for clipboard text, else the second line). */
-// @spec CAP-13#5
 export function itemCandidateLabel(text) {
   const info = parseClipboardItem(text);
   if (info.clipboard && info.name) return info.name;
@@ -1711,7 +1564,6 @@ export function itemCandidateLabel(text) {
 }
 
 /** Launch transport from fragment params: `transport=ws` / `transport=wasm`, else `http`. */
-// @spec CAP-13#5, CAP-13#6.6
 export function launchTransport(params) {
   const t = params?.get?.('transport');
   return t === 'ws' || t === 'wasm' ? t : 'http';
@@ -1722,7 +1574,6 @@ export function launchTransport(params) {
  * `capabilities`, and WASM readiness `{state: 'ready' | 'unavailable', reason, threads}` from the environment
  * (`hasWasm`: WebAssembly present, `engine`: an in-page engine handle with `call()`, `isolated`: crossOriginIsolated).
  */
-// @spec CAP-13#4, CAP-13#6.6, CAP-11#5.4
 export function transportStatus(caps, transport, env = {}) {
   const wasm = !env.hasWasm ? { state: 'unavailable', reason: 'WebAssembly is not available in this browser' }
     : !(env.engine && typeof env.engine.call === 'function') ? { state: 'unavailable', reason: 'no in-page engine loaded (start with `pob2 ui --wasm`)' }
@@ -1767,7 +1618,6 @@ export const AUTHORING_SLOTS = Object.freeze([
 export const OPTIMIZER_STATS = Object.freeze(['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life', 'EnergyShield']);
 
 /** Wire params for `client.realism(...)` from panel controls and active build / edit session. */
-// @spec CAP-13#5, CAP-08#6.11
 export function realismParams(ctl, build, sess) {
   const scenario = REALISM_SCENARIOS_UI.some(([k]) => k === ctl?.scenario) ? ctl.scenario : 'single-boss';
   const slam = REALISM_SLAM_INTERVALS.includes(ctl?.slam_interval) ? ctl.slam_interval : 4;
@@ -1775,7 +1625,6 @@ export function realismParams(ctl, build, sess) {
 }
 
 /** Format a single Realism engine field verbatim with `bindValue` (zero arithmetic). */
-// @spec CAP-13#6.2, CAP-08#6.11
 function bindRealism(field, v, prec = 2) {
   return bindValue(field, v === undefined ? null : v, prec);
 }
@@ -1784,7 +1633,6 @@ function bindRealism(field, v, prec = 2) {
  * Presentation model for the 4-Profile Survival Matrix (CAP-08 §6.11).
  * Every displayed number is an SDK response leaf bound verbatim via `bindValue`.
  */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismSurvivalView(res) {
   const sv = res?.survival ?? {};
   const rf = sv.red_flash_slam ?? {};
@@ -1872,7 +1720,6 @@ export function realismSurvivalView(res) {
 }
 
 /** Presentation model for TimeToOOM, SustainableDPS, and PoE2 0.5.5 Remnants (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismResourcesView(res) {
   const r = res?.resources ?? {};
   const rem = r.remnants ?? {};
@@ -1924,7 +1771,6 @@ export function realismResourcesView(res) {
 }
 
 /** Presentation model for HitGeometry, Flammability, Light Stun & Poise Escalation (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-08#6.11
 export function realismGeometryView(res) {
   const g = res?.geometry ?? {};
   const desc = g.geometry ?? {};
@@ -1994,7 +1840,6 @@ export function realismGeometryView(res) {
 }
 
 /** Realism Red Flags view reusing CAP-09 `redFlagsView` with Phase 10 labels. */
-// @spec CAP-13#6.2, CAP-13#6.5, CAP-08#6.11
 export function realismRedFlagsView(res) {
   return redFlagView(res?.red_flags).map((f) => ({
     ...f,
@@ -2003,7 +1848,6 @@ export function realismRedFlagsView(res) {
 }
 
 /** Build params for `client.encyclopedia(...)` from the Encyclopedia panel filters. */
-// @spec CAP-13#5, CAP-11#7.2
 export function encyclopediaQueryParams(f = {}) {
   const p = {};
   const q = String(f.query ?? '').trim();
@@ -2018,7 +1862,6 @@ export function encyclopediaQueryParams(f = {}) {
 }
 
 /** Badge styling for PoE2 Encyclopedia entry status (`Live`, `Redesigned`, `Coming1_0`, `PoE1Only`, `Unconfirmed`). */
-// @spec CAP-13#5
 export function encyclopediaStatusBadge(status) {
   const s = String(status ?? '');
   if (s === 'Live') return { text: 'Live', kind: 'ok' };
@@ -2029,7 +1872,6 @@ export function encyclopediaStatusBadge(status) {
 }
 
 /** Normalize an `encyclopedia` search response for rendering (verbatim fields & citations). */
-// @spec CAP-13#5, CAP-11#7.2
 export function encyclopediaHitsView(res) {
   const hits = Array.isArray(res?.results) ? res.results : [];
   return {
@@ -2051,7 +1893,6 @@ export function encyclopediaHitsView(res) {
 }
 
 /** Normalize a `checkTrap` response for rendering (verbatim warnings, corrections, `[PoE2 0.5.5]` citations). */
-// @spec CAP-13#5, CAP-11#7.2
 export function trapCheckView(res) {
   const traps = Array.isArray(res?.traps) ? res.traps : [];
   return {
@@ -2074,7 +1915,6 @@ export function trapCheckView(res) {
 }
 
 /** Parse a config value string typed in the Build Authoring panel (`true`/`false`, finite number, or string). */
-// @spec CAP-13#5
 export function parseAuthoringConfigValue(raw) {
   if (typeof raw !== 'string') return raw;
   const s = raw.trim();
@@ -2088,7 +1928,6 @@ export function parseAuthoringConfigValue(raw) {
  * Build one CAP-09 `Edit` object for the interactive Build Authoring panel.
  * Returns null when required input is empty or invalid.
  */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 export function buildAuthoringEdit(kind, input = {}) {
   if (kind === 'item') {
     const item = String(input.item ?? '').trim();
@@ -2133,7 +1972,6 @@ export function buildAuthoringEdit(kind, input = {}) {
 }
 
 /** One-click export formats offered in the Build Authoring panel (`build`, `code`, `xml`) filtered by capabilities. */
-// @spec CAP-13#6.4, CAP-13#6.7
 export function authoringExportFormats(caps) {
   const adv = advertisedExportFormats(caps);
   const preferred = ['build', 'code', 'xml'];
@@ -2141,13 +1979,10 @@ export function authoringExportFormats(caps) {
 }
 
 /** Sub-capability gates for the Combo / APL & Optimizer panel (`combo` and `optimize` independently). */
-// @spec CAP-13#6.7
 export function comboMethodState(caps) { return panelState({ id: 'combo', feature: null, methods: ['combo'] }, caps); }
-// @spec CAP-13#6.7
 export function optimizeMethodState(caps) { return panelState({ id: 'optimize', feature: null, methods: ['optimize'] }, caps); }
 
 /** Presentation model for `combo` results: Producer → Consumer graph & per-skill attribution verbatim (zero math). */
-// @spec CAP-13#5, CAP-13#6.2
 export function comboView(res) {
   if (!res || typeof res !== 'object') return null;
   const nodeLabels = new Map(
@@ -2215,7 +2050,6 @@ export function comboView(res) {
 }
 
 /** Presentation model for `optimize` (`links` / `respec`) ranked rows verbatim (zero game math). */
-// @spec CAP-13#5, CAP-13#6.2
 export function optimizerView(res) {
   if (!res || typeof res !== 'object') return null;
   let rows;
@@ -2282,7 +2116,6 @@ export function optimizerView(res) {
 // DOM helpers
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#6.1
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs ?? {})) {
@@ -2297,7 +2130,6 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
-// @spec CAP-13#6.1
 function append(el, children) {
   for (const c of children.flat(Infinity)) {
     if (c === null || c === undefined || c === false) continue;
@@ -2306,12 +2138,9 @@ function append(el, children) {
   return el;
 }
 
-// @spec CAP-13#6.1
 const badge = (text, kind) => h('span', { class: `badge ${kind ?? ''}` }, text);
-// @spec CAP-13#6.1, CAP-13#6.2
 const num = (v, prec = 2) => h('span', { class: 'num', title: typeof v === 'number' ? fullNum(v) : null }, fmtNum(v, prec));
 
-// @spec CAP-13#6.1, CAP-13#6.2
 function cell(v, key) {
   if (key && /^(status|resolution)$/.test(key) && typeof v === 'string') {
     return badge(v, /^(resolved|ok|parsed)$/.test(v) ? 'ok' : /unresolved|unknown|missing|unparsed|error/.test(v) ? 'bad' : 'warn');
@@ -2325,13 +2154,11 @@ function cell(v, key) {
   return String(v);
 }
 
-// @spec CAP-13#6.1
 function kvTable(obj, keys) {
   const ks = keys ?? Object.keys(obj);
   return h('table', { class: 'kv' }, h('tbody', null, ks.filter((k) => obj[k] !== undefined).map((k) => h('tr', null, h('th', null, k), h('td', null, cell(obj[k], k))))));
 }
 
-// @spec CAP-13#6.1, CAP-13#6.5
 function rowsTable(rows, opts = {}) {
   const cols = opts.columns ?? [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : ['value'])))];
   return h('table', { class: 'grid' },
@@ -2344,7 +2171,6 @@ function rowsTable(rows, opts = {}) {
     })));
 }
 
-// @spec CAP-13#6.1
 function section(title, ...body) {
   return h('section', { class: 'card' }, h('h2', null, title), ...body);
 }
@@ -2382,12 +2208,10 @@ const S = {
 };
 
 /** Remember a Snapshot this UI published (commit, set_main, set_fulldps) so its own snapshot_changed is not "elsewhere". */
-// @spec CAP-13#6.4
 function ownSnapshot(r) {
   if (r && r.snapshot_id !== undefined && r.snapshot_id !== null) S.own.add(r.snapshot_id);
 }
 
-// @spec CAP-13#6.5
 function uiDiag(code, severity, subject, message, data) {
   const d = { code, severity, cap: 'CAP-13', subject, message, origin: 'ui' };
   if (data !== undefined) d.data = data;
@@ -2396,25 +2220,21 @@ function uiDiag(code, severity, subject, message, data) {
   (severity === 'error' ? console.error : console.info)(`[${code}] ${subject}: ${message}`);
 }
 
-// @spec CAP-13#5
 function tabLabel(t) {
   const i = t.info ?? {};
   const who = [i.class, i.ascendancy].filter(Boolean).join('/');
   return `${t.label}${who ? ` · ${who}` : ''}${i.level !== undefined ? ` ${i.level}` : ''}`;
 }
 
-// @spec CAP-13#6.5
 function tabDiags(t) {
   return Object.entries(t.diagsBy).flatMap(([method, list]) => list.map((d) => ({ ...d, origin: `${t.label} · ${method}` })));
 }
 
-// @spec CAP-13#6.5
 function allDiags() {
   const tabs = S.diagF.scope === 'active' && S.tabs[S.active] ? [S.tabs[S.active]] : S.tabs;
   return [...S.uiDiags, ...tabs.flatMap(tabDiags)];
 }
 
-// @spec CAP-13#6.5
 function record(tab, method, result) {
   tab.diagsBy[method] = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
 }
@@ -2423,7 +2243,6 @@ function record(tab, method, result) {
 // SDK interactions
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#6.5, CAP-11#5.5
 async function guarded(label, fn) {
   S.busy = label; UI.render();
   try { return await fn(); } catch (e) {
@@ -2434,7 +2253,6 @@ async function guarded(label, fn) {
   } finally { S.busy = ''; UI.render(); }
 }
 
-// @spec CAP-13#5
 async function refreshTab(tab) {
   const c = S.client;
   tab.summary = undefined;
@@ -2451,7 +2269,6 @@ async function refreshTab(tab) {
   }
 }
 
-// @spec CAP-13#5
 function openTab(buildId, label, loadResult) {
   let tab = S.tabs.find((t) => t.build_id === buildId);
   if (!tab) {
@@ -2463,7 +2280,6 @@ function openTab(buildId, label, loadResult) {
   return tab;
 }
 
-// @spec CAP-13#5
 async function loadBuild(text, format, name) {
   const fmt = format === 'auto' || !format ? sniffFormat(text) : format;
   await guarded(`load ${name || fmt}`, async () => {
@@ -2477,13 +2293,11 @@ async function loadBuild(text, format, name) {
   });
 }
 
-// @spec CAP-13#5
 async function refreshServerBuilds() {
   if (!S.client?.supports('builds')) return;
   try { S.serverBuilds = (await S.client.builds()).builds ?? []; } catch (e) { if (!e?.stale) S.serverBuilds = []; }
 }
 
-// @spec CAP-13#5
 async function closeTab(i) {
   const tab = S.tabs[i];
   if (!tab) return;
@@ -2494,12 +2308,10 @@ async function closeTab(i) {
   UI.render();
 }
 
-// @spec CAP-13#5
 async function runSelftest() {
   await guarded('selftest', async () => { S.selftest = await S.client.selftest(); });
 }
 
-// @spec CAP-13#7
 function onLost(detail) {
   if (S.conn === 'lost') return;
   S.conn = 'lost';
@@ -2509,7 +2321,6 @@ function onLost(detail) {
   UI.render();
 }
 
-// @spec CAP-13#7, CAP-13#6.7, CAP-11#5.2
 async function connect() {
   S.conn = 'connecting'; UI.render();
   const c = S.client;
@@ -2558,13 +2369,11 @@ async function connect() {
   UI.render();
 }
 
-// @spec CAP-13#5
 async function loadFixtures() {
   if (S.client?.transport === 'wasm') { S.fixtures = null; return; }
   try { S.fixtures = (await S.client.fixtures())?.entries ?? null; } catch { S.fixtures = null; }
 }
 
-// @spec CAP-13#5, CAP-13#7
 async function loadServerReport() {
   if (S.client?.transport === 'wasm') return;
   try {
@@ -2575,7 +2384,6 @@ async function loadServerReport() {
   }
 }
 
-// @spec CAP-13#5
 async function loadFixture(entry) {
   const id = entry.id ?? entry.path ?? entry.file;
   await guarded(`fixture ${id}`, async () => {
@@ -2586,7 +2394,6 @@ async function loadFixture(entry) {
   });
 }
 
-// @spec CAP-13#5, CAP-13#7, CAP-12#12
 function setParityReport(report, source) {
   const v = validateParityReport(report);
   S.parity.source = source;
@@ -2603,14 +2410,12 @@ function setParityReport(report, source) {
   UI.render();
 }
 
-// @spec CAP-13#7
 function packMismatch(report) {
   const rh = report?.header?.pack_hash;
   if (!S.caps || !rh || rh === S.caps.pack_hash) return null;
   return `report pack ${rh} ≠ loaded pack ${S.caps.pack_hash}; Explain links disabled`;
 }
 
-// @spec CAP-13#5
 function readFile(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -2620,13 +2425,11 @@ function readFile(file) {
   });
 }
 
-// @spec CAP-13#6.5
 function trustBadge(tab) {
   const errs = tabDiags(tab).filter((d) => d.severity === 'error');
   return errs.length ? badge(`untrustworthy: ${errs.length} error diagnostic${errs.length > 1 ? 's' : ''}`, 'bad') : badge('no error diagnostics', 'ok');
 }
 
-// @spec CAP-13#6.5
 function diagTable(list, withOrigin = true) {
   const subjects = untrustworthySubjects(list);
   return h('table', { class: 'grid diags' },
@@ -2641,36 +2444,30 @@ function diagTable(list, withOrigin = true) {
       withOrigin ? h('td', { class: 'muted' }, d.origin ?? '') : null))));
 }
 
-// @spec CAP-13#5
 function wsBadge(ws) {
   return ws === 1 ? badge('Weapon Set I', 'ws1') : ws === 2 ? badge('Weapon Set II', 'ws2') : null;
 }
 
 /** The tab's committed Snapshot: the SDK's latest observation for the build, else the last info. */
-// @spec CAP-13#4, CAP-11#5.5
 function committedSnapshot(tab) {
   return S.client?.latestSnapshot(tab.build_id) ?? tab.info?.snapshot_id;
 }
 
 /** The Snapshot the tab shows: the open edit session's current revision, else the committed Snapshot (CAP-13 §4). */
-// @spec CAP-13#4, CAP-13#6.4, CAP-11#5.5
 function currentSnapshot(tab) {
   return tab.session ? tab.session.snapshot_id : committedSnapshot(tab);
 }
 
 /** `{session, revision}` of the tab's open edit session (empty without one): added to every read. */
-// @spec CAP-13#6.4, CAP-11#7.3
 function sessionPart(tab) {
   return tab.session ? { session: tab.session.id, revision: tab.session.revision } : {};
 }
 
-// @spec CAP-13#6.7
 function unavailableChip(st) {
   return st.state === 'unavailable' ? badge(unavailableLabel(st), 'warn') : null;
 }
 
 /** Re-read everything the tab shows for its current revision (session) or committed Snapshot. */
-// @spec CAP-13#4, CAP-13#6.3, CAP-13#6.4
 async function afterRevisionChange(tab) {
   tab.summary = undefined;
   tab.evals = null;
@@ -2690,7 +2487,6 @@ async function afterRevisionChange(tab) {
 }
 
 /** Apply CAP-09 `edits` in the tab's edit session (opened on first use), then re-read the new revision. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 async function sessionEdit(tab, edits, label) {
   await guarded(label, async () => {
     if (!tab.session) tab.session = await openEditSession(S.client, tab.build_id);
@@ -2702,7 +2498,6 @@ async function sessionEdit(tab, edits, label) {
 }
 
 /** Open an edit session explicitly (History panel). */
-// @spec CAP-13#6.4, CAP-11#5.3
 async function openSessionFor(tab) {
   await guarded(`session_open ${tab.label}`, async () => {
     tab.session = await openEditSession(S.client, tab.build_id);
@@ -2712,7 +2507,6 @@ async function openSessionFor(tab) {
 }
 
 /** Undo / redo one revision (buttons and Ctrl+Z / Ctrl+Y). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 async function sessionStep(tab, dir) {
   if (!tab.session || (dir === 'undo' ? !canUndo(tab.session) : !canRedo(tab.session))) return;
   await guarded(`session_${dir}`, async () => {
@@ -2723,7 +2517,6 @@ async function sessionStep(tab, dir) {
 }
 
 /** Commit the current revision to the server build (CAP-13 §6.4: the only way the committed build changes). */
-// @spec CAP-13#6.4, CAP-11#5.3
 async function sessionCommitFor(tab) {
   await guarded(`session_commit ${tab.label}`, async () => {
     const r = await commitEditSession(S.client, tab.session);
@@ -2736,7 +2529,6 @@ async function sessionCommitFor(tab) {
 }
 
 /** Forget the session locally and return the tab to the committed build. */
-// @spec CAP-13#6.4
 async function closeSession(tab) {
   tab.session = null;
   tab.diff = null;
@@ -2744,7 +2536,6 @@ async function closeSession(tab) {
 }
 
 /** Diff two revisions of the open session. */
-// @spec CAP-13#5, CAP-11#5.3
 async function sessionDiffFor(tab, from, to) {
   await guarded(`session_diff ${from}→${to}`, async () => {
     tab.diff = { from, to, result: await S.client.sessionDiff(tab.session.id, from, to) };
@@ -2752,7 +2543,6 @@ async function sessionDiffFor(tab, from, to) {
 }
 
 /** Skills panel Full DPS checkbox: session edit or `set_fulldps` along fullDpsRoute. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function toggleFullDps(tab, rows, index, on) {
   const groups = fullDpsSelection(rows, index, on);
   await guarded(`set_fulldps ${groups.join(',') || 'none'}`, async () => {
@@ -2767,13 +2557,11 @@ async function toggleFullDps(tab, rows, index, on) {
 }
 
 /** True when a plain canvas click edits allocation (edit sessions advertised and the toolbar toggle on). */
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
 function clickEditsOn(tab) {
   return S.conn === 'ready' && tab.tree?.clickEdits !== false && editSessionState(S.caps).state === 'ready';
 }
 
 /** Canvas click: allocate the path to an unallocated node / deallocate a node with its orphans as a session edit. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#5.3
 async function treeClickEdit(tab, id) {
   UI.pinNode(tab, id);
   const tv = tab.tree;
@@ -2790,7 +2578,6 @@ async function treeClickEdit(tab, id) {
 }
 
 /** Follow a breakdown `source.ref`: select the node on the canvas, the item or the gem, or the config var. */
-// @spec CAP-13#5
 function focusSource(tab, target) {
   if (!tab || !target) return;
   if (target.panel === 'tree') {
@@ -2806,7 +2593,6 @@ function focusSource(tab, target) {
 }
 
 /** True when `target` (from focusSource) names this item / group / gem / config row. */
-// @spec CAP-13#5
 function isFocused(tab, kind, a, b) {
   const f = tab?.focus;
   if (!f || f.panel !== kind) return false;
@@ -2816,26 +2602,22 @@ function isFocused(tab, kind, a, b) {
   return false;
 }
 
-// @spec CAP-13#5, CAP-11#5.3
 function bdState(tab) {
   if (!tab.bd) tab.bd = { choice: 'Life', actor: 'player', result: undefined, open: new Set(), tried: '', loading: false };
   return tab.bd;
 }
 
-// @spec CAP-13#5, CAP-13#6.2
 function deltaList(cells) {
   return cells.length ? cells.map((c) => h('span', { class: 'chip delta', 'data-stat': c.stat }, `${c.stat} `,
     h('strong', { class: 'num', title: c.delta.title || null }, c.delta.text), ' ', h('span', { class: 'muted', title: c.pct.title || null }, `(${c.pct.text}%)`))) : '';
 }
 
-// @spec CAP-13#5
 async function copyText(text, ta) {
   try { await navigator.clipboard.writeText(text); return true; } catch {
     try { ta?.select(); return document.execCommand('copy'); } catch { return false; }
   }
 }
 
-// @spec CAP-13#5
 function downloadText(text, name, format) {
   const url = URL.createObjectURL(new Blob([text], { type: format === 'code' || format === 'build' ? 'text/plain' : format === 'json' ? 'application/json' : 'application/xml' }));
   const a = h('a', { href: url, download: name });
@@ -2860,7 +2642,6 @@ const TREE_COLOR_VARS = {
   granted: '--tree-granted', instilled: '--tree-instilled', jewel: '--tree-jewel', class_start: '--tree-start', partial: '--tree-partial',
 };
 
-// @spec CAP-13#5
 function readTreeColors() {
   const cs = getComputedStyle(document.documentElement);
   const out = {};
@@ -2870,20 +2651,17 @@ function readTreeColors() {
   return out;
 }
 
-// @spec CAP-13#5
 function treeTab() {
   const tab = S.tabs[S.active];
   return (S.panel === 'tree' || S.panel === 'heatmap') && tab?.tree?.data ? tab : null;
 }
 
-// @spec CAP-13#5
 function treeVS(tab) {
   if (!tab.tree) tab.tree = { data: null, loading: false, error: null, filter: 'both', view: null, hover: null, pinned: null, details: new Map(), hovers: new Map(), hits: new Set(), search: '', searchSource: '' };
   if (!tab.tree.hovers) tab.tree.hovers = new Map();
   return tab.tree;
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 function ensureTreeDom() {
   if (T.root) return T.root;
   T.canvas = h('canvas', { class: 'tree-canvas', tabindex: 0, 'aria-label': 'Passive tree: drag to pan, wheel to zoom, click a node to allocate/deallocate it (edit session) or pin it; Shift+click pins only' });
@@ -2903,7 +2681,6 @@ function ensureTreeDom() {
   return T.root;
 }
 
-// @spec CAP-13#5
 function currentView(tab) {
   const tv = tab.tree;
   const w = T.wrap?.clientWidth || 800;
@@ -2913,7 +2690,6 @@ function currentView(tab) {
   return tv.view;
 }
 
-// @spec CAP-13#5
 function fitTo(tab, bounds) {
   if (!bounds) return;
   const v = currentView(tab);
@@ -2921,20 +2697,17 @@ function fitTo(tab, bounds) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 function scheduleTreePaint() {
   if (T.raf || typeof requestAnimationFrame === 'undefined') return;
   T.raf = requestAnimationFrame(() => { T.raf = 0; paintTree(); });
 }
 
-// @spec CAP-13#5, CAP-13#7
 function detailKey(tab, id) {
   const d = tab.tree.data;
   return `${tab.build_id}|${d?.state?.snapshot_id ?? ''}|${d?.mode ?? 0}|${id}`;
 }
 
 /** Sets to emphasise: search hits, path preview (unallocated focus), orphans (allocated focus). */
-// @spec CAP-13#5, CAP-13#7
 function treeHighlights(tab) {
   const tv = tab.tree;
   const focus = tv.hover ?? tv.pinned;
@@ -2952,7 +2725,6 @@ function treeHighlights(tab) {
   };
 }
 
-// @spec CAP-13#5
 function traceEdge(ctx, view, e, a, b) {
   if (e.kind === 'arc' && e.arc && Number.isFinite(e.arc.r) && Number.isFinite(e.arc.cx) && Number.isFinite(e.arc.cy)) {
     const sw = arcSweep(e.arc, a, b);
@@ -2968,7 +2740,6 @@ function traceEdge(ctx, view, e, a, b) {
   ctx.lineTo(pb.x, pb.y);
 }
 
-// @spec CAP-13#5
 function traceNode(ctx, kind, p, r) {
   if (kind === 'keystone') {
     for (let i = 0; i < 6; i++) {
@@ -2991,7 +2762,6 @@ function traceNode(ctx, kind, p, r) {
 const EDGE_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2', 'path', 'orphan'];
 const FILL_ORDER = ['unalloc', 'alloc', 'ws1', 'ws2'];
 
-// @spec CAP-13#5, CAP-13#6.3
 function paintTree() {
   const tab = treeTab();
   if (!tab || !T.canvas?.isConnected) return;
@@ -3115,13 +2885,11 @@ function paintTree() {
   }
 }
 
-// @spec CAP-13#5
 function canvasPoint(ev) {
   const r = T.canvas.getBoundingClientRect();
   return { x: ev.clientX - r.left, y: ev.clientY - r.top };
 }
 
-// @spec CAP-13#5
 function onTreePointerDown(ev) {
   if (!treeTab() || ev.button !== 0) return;
   const p = canvasPoint(ev);
@@ -3130,7 +2898,6 @@ function onTreePointerDown(ev) {
   T.canvas.focus?.({ preventScroll: true });
 }
 
-// @spec CAP-13#5
 function onTreePointerMove(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -3151,7 +2918,6 @@ function onTreePointerMove(ev) {
   setHover(tab, n ? n.id : null, p);
 }
 
-// @spec CAP-13#5
 function onTreePointerUp(ev) {
   const tab = treeTab();
   const d = T.drag;
@@ -3164,13 +2930,11 @@ function onTreePointerUp(ev) {
   pinNode(tab, n ? n.id : null);
 }
 
-// @spec CAP-13#5
 function onTreePointerLeave() {
   const tab = treeTab();
   if (tab && !T.drag) setHover(tab, null);
 }
 
-// @spec CAP-13#5
 function onTreeWheel(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -3182,7 +2946,6 @@ function onTreeWheel(ev) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5
 function onTreeKey(ev) {
   const tab = treeTab();
   if (!tab) return;
@@ -3198,7 +2961,6 @@ function onTreeKey(ev) {
   scheduleTreePaint();
 }
 
-// @spec CAP-13#5, CAP-13#6.3
 function setHover(tab, id, p) {
   const tv = tab.tree;
   if (tv.hover === id) { if (id !== null && p) placeTip(p); return; }
@@ -3220,7 +2982,6 @@ function setHover(tab, id, p) {
   }, 60);
 }
 
-// @spec CAP-13#5
 function pinNode(tab, id) {
   tab.tree.pinned = id;
   renderTreeSide(tab);
@@ -3232,7 +2993,6 @@ function pinNode(tab, id) {
 }
 
 /** node_detail through the SDK, cached per (build, snapshot, mode, node); hover requests are latest-wins. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.5
 async function requestDetail(tab, id, hover) {
   const tv = tab.tree;
   const key = detailKey(tab, id);
@@ -3257,7 +3017,6 @@ async function requestDetail(tab, id, hover) {
   }
 }
 
-// @spec CAP-13#5
 function stateBadges(st) {
   if (!st) return [badge('not in tree_state', 'info')];
   if (!st.allocated) return [badge('unallocated'), st.reachable === false ? badge('unreachable', 'warn') : null];
@@ -3265,13 +3024,11 @@ function stateBadges(st) {
     st.attribute_choice ? badge(`attribute: ${st.attribute_choice}`, 'info') : null];
 }
 
-// @spec CAP-13#6.5
 function statLine(s) {
   const status = s?.parse_status ?? '';
   return h('li', { class: `line ps-${status || 'none'}` }, status ? badge(status, parseStatusClass(status)) : null, ' ', String(s?.line ?? s?.text ?? ''));
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#7
 function nodeDetailView(tab, id, compact) {
   const tv = tab.tree;
   const ln = tv.data.index.get(id);
@@ -3300,13 +3057,11 @@ function nodeDetailView(tab, id, compact) {
   return out;
 }
 
-// @spec CAP-13#5
 function showTip(tab, id) {
   T.tip.replaceChildren(...nodeDetailView(tab, id, true).flat().filter(Boolean));
   T.tip.hidden = false;
 }
 
-// @spec CAP-13#5
 function placeTip(p) {
   const w = T.wrap.clientWidth;
   const ht = T.wrap.clientHeight;
@@ -3317,10 +3072,8 @@ function placeTip(p) {
   T.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 
-// @spec CAP-13#5
 function hideTip() { if (T.tip) T.tip.hidden = true; }
 
-// @spec CAP-13#5, CAP-13#7
 function renderTreeSide(tab) {
   if (!T.side) return;
   const tv = tab.tree;
@@ -3344,7 +3097,6 @@ function renderTreeSide(tab) {
   T.side.replaceChildren(...body.flat().filter(Boolean));
 }
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-11#5.3
 async function loadTree(tab) {
   const tv = treeVS(tab);
   tv.loading = true;
@@ -3371,7 +3123,6 @@ async function loadTree(tab) {
 }
 
 /** Re-read tree_state only (new alloc mode or refresh); the cached layout is untouched (CAP-13 §6.3). */
-// @spec CAP-13#5, CAP-13#6.3
 async function reloadTreeState(tab) {
   const tv = tab.tree;
   if (!tv.data) return;
@@ -3388,7 +3139,6 @@ async function reloadTreeState(tab) {
   UI.render();
 }
 
-// @spec CAP-13#5
 async function runTreeSearch(tab, query) {
   const tv = tab.tree;
   tv.search = query;
@@ -3411,7 +3161,6 @@ async function runTreeSearch(tab, query) {
   UI.render();
 }
 
-// @spec CAP-13#5
 function treeLegend() {
   const sw = (cls, text) => h('span', { class: 'legend-item' }, h('span', { class: `swatch ${cls}` }), text);
   return h('div', { class: 'row legend' }, sw('unalloc', 'unallocated'), sw('alloc', 'allocated'), sw('ws1', 'Weapon Set I'), sw('ws2', 'Weapon Set II'),
@@ -3419,7 +3168,6 @@ function treeLegend() {
     h('span', { class: 'muted' }, ' shapes: ○ normal · ◯ notable · ⬡ keystone · ◇ jewel socket · □ ascendancy'));
 }
 
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.5, CAP-13#7
 function viewTree() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Passive tree canvas', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3483,7 +3231,6 @@ Object.assign(UI, { pinNode, reloadTreeState, requestDetail, treeVS });
 // M1 views: pools & defences summary, items & runes
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-11#6.4
 async function loadSummary(tab) {
   try {
     const r = await S.client.summary(sessionReadParams(tab.build_id, tab.session));
@@ -3502,14 +3249,12 @@ async function loadSummary(tab) {
   }
 }
 
-// @spec CAP-13#6.5
 function unparsedBadge(n) {
   if (typeof n !== 'number') return null;
   return n > 0 ? badge(`${n} unparsed line${n > 1 ? 's' : ''}`, 'warn') : badge('0 unparsed lines', 'ok');
 }
 
 /** One stat card: a `<th>label</th><td>fmtNum(field)</td>` row per binding (values verbatim). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5
 function statCard(title, rows, untrusted, nonFinite) {
   if (!rows.length) return null;
   return h('section', { class: `card stat-card${untrusted ? ' untrusted' : ''}` }, h('h2', null, title),
@@ -3521,7 +3266,6 @@ function statCard(title, rows, untrusted, nonFinite) {
 }
 
 /** Minion / Spectre section: verbatim header (name, type, level) over the minion stat cards; null without a minion. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7
 function minionSection(s, minionCards) {
   const hd = minionHeader(s);
   if (!hd) return null;
@@ -3533,7 +3277,6 @@ function minionSection(s, minionCards) {
     minionCards.length ? h('div', { class: 'stat-grid' }, minionCards) : h('p', { class: 'muted' }, 'The engine reported no minion stats.'));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.5, CAP-13#10.2
 function viewSummary() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('DPS & defence summary', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3587,7 +3330,6 @@ function viewSummary() {
   return out;
 }
 
-// @spec CAP-13#6.5
 function lineList(lines) {
   if (!lines.length) return h('p', { class: 'muted' }, 'none');
   return h('ul', { class: 'lines' }, lines.map((l) => h('li', { class: `line ps-${l.parse_status || 'none'}` },
@@ -3595,7 +3337,6 @@ function lineList(lines) {
     l.kind ? h('span', { class: 'muted' }, ` (${l.kind})`) : null)));
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 function itemCard(item, ins, subjects) {
   const lines = itemLines(item);
   const local = lines.filter((l) => l.scope === 'local');
@@ -3615,7 +3356,6 @@ function itemCard(item, ins, subjects) {
       itemLines(r).length ? lineList(itemLines(r)) : null)))] : null);
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 function viewItems() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Items & runes', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3638,7 +3378,6 @@ function viewItems() {
 // ---------------------------------------------------------------------------
 
 /** Evaluate `preset` for the tab without mutating the build (CAP-10 §6.7); stale answers are dropped. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-10#6.7, CAP-11#7.2
 async function loadEvaluation(tab, preset) {
   if (preset === 'saved' || !S.client?.supports('evaluate')) return;
   const snap = currentSnapshot(tab);
@@ -3660,7 +3399,6 @@ async function loadEvaluation(tab, preset) {
 }
 
 /** Select a preset in the bar; evaluates it once per Snapshot. */
-// @spec CAP-13#5, CAP-10#6.7
 async function selectPreset(tab, preset) {
   tab.preset = preset;
   const have = presetSummary(tab.summary, tab.evals?.by, preset, currentSnapshot(tab));
@@ -3673,7 +3411,6 @@ async function selectPreset(tab, preset) {
 }
 
 /** Evaluate every preset for the side-by-side comparison. */
-// @spec CAP-13#5, CAP-10#6.7
 async function compareAllPresets(tab) {
   S.busy = 'evaluate presets'; UI.render();
   for (const [id] of PRESET_BAR) {
@@ -3683,7 +3420,6 @@ async function compareAllPresets(tab) {
 }
 
 /** Make `index` the main socket group (a `set_main` session edit when a session is open, else `set_main`); then re-read. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function chooseMainGroup(tab, index) {
   if (tab.session) { await sessionEdit(tab, [makeEdit('set_main', { group: index })], `set_main ${index}`); return; }
   await guarded(`set_main ${index}`, async () => {
@@ -3696,7 +3432,6 @@ async function chooseMainGroup(tab, index) {
 }
 
 /** Load the ConfigSchema (once per connection) and the tab's current config values. */
-// @spec CAP-13#5, CAP-11#7.2
 async function loadConfig(tab) {
   try {
     const [schema, cur] = await Promise.all([S.configSchema ? Promise.resolve(S.configSchema) : S.client.configSchema(), S.client.configGet(tab.build_id)]);
@@ -3717,7 +3452,6 @@ async function loadConfig(tab) {
 }
 
 /** Preset bar + side-by-side comparison for the summary panel. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-10#6.7
 function presetBar(tab) {
   const ev = methodState(S.caps, 'evaluate');
   const ready = S.conn === 'ready' && ev.state === 'ready';
@@ -3744,7 +3478,6 @@ function presetBar(tab) {
     table);
 }
 
-// @spec CAP-13#5, CAP-13#6.5
 function gemChip(g, focused) {
   return h('span', { class: `gem ${g.support ? 'support' : 'active'}${focused ? ' focused' : ''}` }, g.name,
     g.level !== undefined ? h('span', { class: 'muted' }, ` L${fmtNum(g.level)}`) : null,
@@ -3753,7 +3486,6 @@ function gemChip(g, focused) {
     g.status && g.status !== 'resolved' ? [' ', cell(g.status, 'status')] : null);
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7, CAP-11#7.2
 function viewSkills() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Skills & socket groups', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3798,7 +3530,6 @@ function viewSkills() {
   return [head, h('div', { class: 'group-grid' }, cards)];
 }
 
-// @spec CAP-13#5, CAP-13#6.5, CAP-13#6.7
 function viewConfig() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Config inspector', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3841,7 +3572,6 @@ function viewConfig() {
 // ---------------------------------------------------------------------------
 
 /** Load `breakdown_tree` for the picker's stat/actor on the tab's current revision. */
-// @spec CAP-13#5, CAP-11#5.3
 async function loadBreakdown(tab) {
   const bd = bdState(tab);
   const { stat, actor } = parseStatChoice(bd.choice, bd.actor);
@@ -3868,7 +3598,6 @@ async function loadBreakdown(tab) {
   }
 }
 
-// @spec CAP-13#5
 function sourceChip(tab, src) {
   if (!src) return null;
   const text = `${src.kind}${src.refText ? `: ${src.refText}` : ''}`;
@@ -3879,7 +3608,6 @@ function sourceChip(tab, src) {
 }
 
 /** One expandable breakdown node: label, value, formula inputs, buckets, contributing rows, then children. */
-// @spec CAP-13#5, CAP-13#6.2
 function bdNodeView(tab, n) {
   const bd = tab.bd;
   const det = h('details', { class: 'bd-node', open: bd.open.has(n.node_id), 'data-node-id': n.node_id,
@@ -3896,7 +3624,6 @@ function bdNodeView(tab, n) {
   return det;
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-11#5.3
 function viewBreakdown() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Provenance breakdown', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3935,7 +3662,6 @@ function viewBreakdown() {
 }
 
 /** Full DPS section of the summary: totals and rows, verbatim (no client-side sums). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#6.4
 function fullDpsSection(s) {
   const fd = fullDpsView(s);
   if (!fd.rows.length && !fd.totals.length) return null;
@@ -3952,7 +3678,6 @@ function fullDpsSection(s) {
     h('p', { class: 'muted' }, 'Choose the groups counted in Full DPS with the checkboxes in Skills & socket groups.'));
 }
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#5.3
 function viewHistory() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Edit history', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -3994,7 +3719,6 @@ function viewHistory() {
   return out;
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-11#5.3
 function diffSection(df) {
   const v = diffView(df.result);
   return h('div', { class: 'diff' },
@@ -4008,7 +3732,6 @@ function diffSection(df) {
 }
 
 /** Run an export for the Export panel; the result text is kept on the tab. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-11#7.2
 async function doExport(tab) {
   const ex = tab.exp;
   const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
@@ -4020,7 +3743,6 @@ async function doExport(tab) {
   });
 }
 
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7, CAP-11#7.2
 function viewExport() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Export', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -4062,13 +3784,11 @@ Object.assign(UI, { loadSummary });
 // ---------------------------------------------------------------------------
 
 /** True when canvas hovers request live deltas (hover_delta advertised, connected, toolbar toggle on). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#6.7
 function hoverDeltaOn(tab) {
   return S.conn === 'ready' && tab?.tree?.liveDelta !== false && hoverDeltaState(S.caps).state === 'ready';
 }
 
 /** hover_delta for a hovered node, cached per (build, snapshot, mode, node); skipped nodes are cached as such. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.5
 async function requestHoverDelta(tab, id) {
   const tv = tab.tree;
   const key = detailKey(tab, id);
@@ -4090,7 +3810,6 @@ async function requestHoverDelta(tab, id) {
 }
 
 /** Red Flag badges verbatim (`code: subject value / limit`, message on hover); "no red flags" when the list is empty. */
-// @spec CAP-13#6.2, CAP-13#6.5
 function redFlagBadges(flags) {
   if (!flags.length) return h('div', { class: 'row flags' }, badge('no red flags', 'ok'));
   return h('div', { class: 'row flags' }, flags.map((f) => h('span', { class: `badge flag ${redFlagClass(f)}`, 'data-flag': f.code, title: f.message || null },
@@ -4099,7 +3818,6 @@ function redFlagBadges(flags) {
 }
 
 /** 5-Dimension Scorecard: compact (one line per dimension) for tooltips, full before/after/delta/pct table otherwise. */
-// @spec CAP-13#6.2, CAP-09#5
 function scorecardTable(dims, compact) {
   if (!dims.length) return null;
   const verdictClass = (v) => (v === 'better' ? 'ok' : v === 'worse' ? 'bad' : v === 'mixed' ? 'warn' : 'info');
@@ -4120,7 +3838,6 @@ function scorecardTable(dims, compact) {
 }
 
 /** A what-if answer (hover or swap preview): action, path cost, engine deltas, Red Flags, Scorecard. */
-// @spec CAP-13#5, CAP-13#6.2
 function whatIfView(v, compact) {
   if (!v) return null;
   const act = v.action === 'remove' ? 'remove with orphans' : v.action === 'add' ? 'allocate path' : 'swap preview';
@@ -4133,7 +3850,6 @@ function whatIfView(v, compact) {
 }
 
 /** Tooltip / side-panel live-delta block for node `id` (status only for nodes hover_delta is not asked about). */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7
 function hoverSection(tab, id, compact) {
   const tv = tab.tree;
   const plan = hoverPlan(tv.data.stateIdx.get(id), tv.data.index.get(id));
@@ -4144,21 +3860,18 @@ function hoverSection(tab, id, compact) {
   return whatIfView(out.view, compact);
 }
 
-// @spec CAP-13#4, CAP-13#5
 function heatVS(tab) {
   if (!tab.heat) tab.heat = { ...defaultHeat(), ctl: null, progress: null, partial: [], result: null, status: '', error: null, selected: null, path: null, open: new Set() };
   return tab.heat;
 }
 
 /** The tab's heatmap / nodepower result when it belongs to the Snapshot shown (CAP-13 §7: older sweeps are discarded). */
-// @spec CAP-13#4, CAP-13#6.3, CAP-13#7
 function freshHeat(tab) {
   const r = tab?.heat?.result;
   return r && isCurrentResult(r, currentSnapshot(tab)) ? r : null;
 }
 
 /** Canvas overlay: node colour steps from the SDK scale and the ids of streamed partial rows; null when off. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3
 function heatOverlay(tab) {
   const hs = tab.heat;
   if (!hs || !hs.overlay) return null;
@@ -4169,7 +3882,6 @@ function heatOverlay(tab) {
 }
 
 /** Run the Node Power sweep (heatmap, else nodepower) for the tab's current revision; streams partial rows. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-13#7, CAP-11#5.3
 async function runHeat(tab) {
   const hs = heatVS(tab);
   const method = sweepMethod(S.caps);
@@ -4209,7 +3921,6 @@ async function runHeat(tab) {
 }
 
 /** Power Report row click: highlight its full path on the canvas and fit the view to it. */
-// @spec CAP-13#5
 function selectPowerRow(tab, row) {
   const hs = heatVS(tab);
   const ids = powerPathIds(row);
@@ -4220,14 +3931,12 @@ function selectPowerRow(tab, row) {
 }
 
 /** Streaming progress: a native `<progress>` bound to `done` / `total` plus the `done / total` text. */
-// @spec CAP-13#6.2, CAP-13#6.3
 function progressBar(p, running) {
   if (!p) return running ? h('span', { class: 'muted' }, 'running…') : null;
   return h('span', { class: 'progress-wrap' }, h('progress', { class: 'sweep-progress', max: String(p.total ?? 0), value: p.done ?? 0 }), ' ', h('span', { class: 'num' }, p.text));
 }
 
 /** Path-steps sub-table of a Power Report row (step-by-step power along the path, verbatim). */
-// @spec CAP-13#5, CAP-13#6.2
 function stepsTable(steps) {
   if (!steps.length) return h('p', { class: 'muted' }, 'No path_steps in the response.');
   return h('table', { class: 'grid steps' }, h('thead', null, h('tr', null, ['step', 'node', 'value', 'cumulative'].map((c) => h('th', null, c)))),
@@ -4236,7 +3945,6 @@ function stepsTable(steps) {
 }
 
 /** Power Report table; rows in the given order; clicking a row highlights its path, the toggle expands path_steps. */
-// @spec CAP-13#5, CAP-13#6.2
 function powerTable(tab, rows, live) {
   const hs = tab.heat;
   const extra = rows.some((r) => r.offence || r.defence);
@@ -4254,7 +3962,6 @@ function powerTable(tab, rows, live) {
     ])));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.3, CAP-13#6.7
 function viewHeatmap() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Node Power heatmap', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -4310,7 +4017,6 @@ function viewHeatmap() {
   return out;
 }
 
-// @spec CAP-13#5
 function upVS(tab) {
   if (!tab.up) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : undefined;
@@ -4320,7 +4026,6 @@ function upVS(tab) {
 }
 
 /** Swap preview of the first pasted candidate through hover_delta (delta only; nothing is applied). */
-// @spec CAP-13#5, CAP-13#6.3
 async function runSwapPreview(tab) {
   const up = upVS(tab);
   const cand = parseCandidates(up.kind, up.text)[0];
@@ -4335,7 +4040,6 @@ async function runSwapPreview(tab) {
 }
 
 /** Rank every pasted (or server-enumerated) candidate with `upgrade`, streaming progress; Cancel aborts. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-09#9
 async function runUpgradeRank(tab) {
   const up = upVS(tab);
   up.ctl?.abort();
@@ -4364,7 +4068,6 @@ async function runUpgradeRank(tab) {
 }
 
 /** "Apply to session": the candidate's CAP-09 edits as one session edit (CAP-13 §6.4); previews and rankings go stale. */
-// @spec CAP-13#5, CAP-13#6.4
 async function applySwap(tab, edits, label) {
   if (!edits.length) return;
   await sessionEdit(tab, edits, `apply ${label}`);
@@ -4373,7 +4076,6 @@ async function applySwap(tab, edits, label) {
 }
 
 /** Upgrade ranking table: rank, label, engine value, deltas, Red Flags, expandable Scorecard, Apply to Session. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4
 function upgradeTable(tab, rows, live) {
   const up = tab.up;
   const canApply = S.conn === 'ready' && editSessionState(S.caps).state === 'ready';
@@ -4390,7 +4092,6 @@ function upgradeTable(tab, rows, live) {
     ])));
 }
 
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
 function viewUpgrade() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Swap tester & upgrades', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -4447,7 +4148,6 @@ function viewUpgrade() {
 }
 
 /** Subscribe to snapshot_changed after connecting (WebSocket + `subscribe` advertised). */
-// @spec CAP-13#6.4, CAP-13#6.7
 async function startSubscription() {
   try { S.subscription?.unsubscribe?.(); } catch { /* ignore */ }
   S.subscription = null;
@@ -4461,7 +4161,6 @@ async function startSubscription() {
 }
 
 /** snapshot_changed from another client: flag every affected tab; edits are never overwritten or merged. */
-// @spec CAP-13#6.4
 function onSnapshotChanged(n) {
   let hit = false;
   for (const tab of S.tabs) {
@@ -4474,7 +4173,6 @@ function onSnapshotChanged(n) {
 }
 
 /** Banner action: start a new edit session on the latest committed Snapshot (the old session stays on the server). */
-// @spec CAP-13#6.4, CAP-11#5.3
 async function openLatestSession(tab) {
   tab.elsewhere = null;
   tab.session = null;
@@ -4488,7 +4186,6 @@ async function openLatestSession(tab) {
 }
 
 /** "Build changed elsewhere" banner (CAP-13 §6.4) for the active tab, or null. */
-// @spec CAP-13#6.4
 function elsewhereSection(tab) {
   const b = elsewhereBanner(tab);
   if (!b) return null;
@@ -4507,14 +4204,12 @@ function elsewhereSection(tab) {
 // M4 · corpus browser, export round-trip check, clipboard swap paste, transport / WASM status (SDK calls only)
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5, CAP-12#6.1
 function corpusVS() {
   if (!S.corpus) S.corpus = { manifest: null, source: '', errors: null, f: { tag: '', phase: '', text: '', gate: '' } };
   return S.corpus;
 }
 
 /** Read a picked corpus.json and merge it into the browser (tags, gating phase, expected facts). */
-// @spec CAP-13#5, CAP-12#6.1
 async function pickManifest(file) {
   const cv = corpusVS();
   let m;
@@ -4534,7 +4229,6 @@ async function pickManifest(file) {
 }
 
 /** Corpus browser: server fixtures + optional manifest, archetype / phase / gate filters, gate status, one-click load. */
-// @spec CAP-13#5, CAP-13#6.7, CAP-12#6.1, CAP-12#12
 function viewCorpus() {
   const cv = corpusVS();
   const ready = S.conn === 'ready';
@@ -4587,7 +4281,6 @@ function viewCorpus() {
 }
 
 /** Round-trip check of the export panel's format and source: export → load → compare summaries via the SDK. */
-// @spec CAP-13#6.4, CAP-13#6.7, CAP-13#10.4
 async function doRoundTrip(tab) {
   const ex = tab.exp;
   const revision = ex.source === 'committed' ? null : ex.source === 'current' ? tab.session?.revision : Number(ex.source);
@@ -4601,7 +4294,6 @@ async function doRoundTrip(tab) {
 }
 
 /** Round-trip result section: verdict, counts, mismatching rows first (raw original / re-imported values). */
-// @spec CAP-13#6.2, CAP-13#10.4
 function roundTripSection(tab) {
   const ex = tab.exp;
   if (!ex.rt) return null;
@@ -4622,7 +4314,6 @@ function roundTripSection(tab) {
 }
 
 /** Swap tester: apply the pasted clipboard item's slot hint (unless the user chose a slot) and preview instantly. */
-// @spec CAP-13#5, CAP-13#6.3, CAP-02#7
 async function onSwapPaste(tab, text) {
   const up = upVS(tab);
   up.text = text;
@@ -4636,7 +4327,6 @@ async function onSwapPaste(tab, text) {
 }
 
 /** "Paste from clipboard": read the system clipboard (PoE2 Ctrl+C / Ctrl+Alt+C text) into the swap tester. */
-// @spec CAP-13#5, CAP-02#7
 async function pasteFromClipboard(tab) {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch (e) {
@@ -4649,7 +4339,6 @@ async function pasteFromClipboard(tab) {
 }
 
 /** Clipboard detection hint row under the swap tester text box. */
-// @spec CAP-13#5, CAP-02#7
 function clipboardHint(up) {
   if (up.kind !== 'item' || !up.text.trim()) return h('p', { class: 'muted' }, 'Copy an item in game with Ctrl+C (or Ctrl+Alt+C for the advanced view) and press Paste from clipboard, or paste with Ctrl+V. The slot is detected from "Item Class:".');
   const cands = splitItemCandidates(up.text);
@@ -4664,20 +4353,17 @@ function clipboardHint(up) {
 }
 
 /** In-page engine handle for WASM mode (provided by the `pob2 ui --wasm` page), or null. */
-// @spec CAP-13#5, CAP-11#5.4
 function wasmEngine() {
   const e = globalThis.pob2Engine;
   return e && typeof e.call === 'function' ? e : null;
 }
 
-// @spec CAP-13#6.6
 function currentTransportStatus() {
   return transportStatus(S.caps, S.client?.transport ?? S.transport,
     { hasWasm: typeof WebAssembly === 'object', engine: wasmEngine(), isolated: globalThis.crossOriginIsolated === true });
 }
 
 /** Switch transport in place (the launch token stays in memory; tabs reopen from the new engine's builds). */
-// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
 async function switchTransport(t) {
   if (t === (S.client?.transport ?? S.transport)) return;
   const st = currentTransportStatus();
@@ -4696,7 +4382,6 @@ async function switchTransport(t) {
 }
 
 /** Connection bar: transport selector, WASM readiness chip, pack hash and tree versions from capabilities. */
-// @spec CAP-13#4, CAP-13#6.6
 function transportBar() {
   const st = currentTransportStatus();
   const cur = S.client?.transport ?? S.transport ?? 'http';
@@ -4719,25 +4404,21 @@ Object.assign(UI, { doRoundTrip, freshHeat, heatOverlay, hoverDeltaOn, hoverSect
 // ---------------------------------------------------------------------------
 
 /** Bind a single number cell with full 17-digit tooltip. */
-// @spec CAP-13#6.2
 function p10NumCell(b, unit = '') {
   return h('td', { class: 'num', 'data-field': b.field, title: b.title || null }, b.text, unit && b.text !== '—' ? h('span', { class: 'unit' }, unit) : null);
 }
 
 /** Bind a single metric row (`label`, bound value, optional unit). */
-// @spec CAP-13#6.2
 function p10MetricRow(label, b, unit = '') {
   return h('tr', null, h('th', null, label), p10NumCell(b, unit));
 }
 
-// @spec CAP-13#5, CAP-08#6.11
 function realismVS(tab) {
   if (!tab.realism) tab.realism = { scenario: 'single-boss', slam_interval: 4, result: undefined, tried: '', loading: false, error: null };
   return tab.realism;
 }
 
 /** Load `realism` for the active build / session revision and current scenario / slam interval. */
-// @spec CAP-13#5, CAP-08#6.11
 async function loadRealism(tab) {
   const rv = realismVS(tab);
   const params = realismParams(rv, tab.build_id, tab.session);
@@ -4762,7 +4443,6 @@ async function loadRealism(tab) {
 }
 
 /** Panel 1: 4-Profile Survival Matrix, TimeToOOM / Remnants, HitGeometry / Flammability / Light Stun, Red Flags. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-08#6.11
 function viewRealism() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('PoE2 Realism', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -4927,14 +4607,12 @@ function viewRealism() {
   return out;
 }
 
-// @spec CAP-13#5
 function encVS() {
   if (!S.enc) S.enc = { query: '', status: '', category: '', result: null, loading: false, error: null, trapText: '', trapResult: null, trapLoading: false, topics: new Map(), openTopic: '' };
   return S.enc;
 }
 
 /** Query the offline PoE2 Encyclopedia through the SDK. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runEncyclopediaSearch() {
   const ev = encVS();
   ev.loading = true;
@@ -4953,7 +4631,6 @@ async function runEncyclopediaSearch() {
 }
 
 /** Load a full Encyclopedia topic card (with `poe2_formula`, `poe1_difference`, `sources`). */
-// @spec CAP-13#5, CAP-11#7.2
 async function loadEncyclopediaTopic(id) {
   const ev = encVS();
   ev.openTopic = ev.openTopic === id ? '' : id;
@@ -4969,7 +4646,6 @@ async function loadEncyclopediaTopic(id) {
 }
 
 /** Run the PoE1 Trap Checker (`client.checkTrap`). */
-// @spec CAP-13#5, CAP-11#7.2
 async function runTrapCheck() {
   const ev = encVS();
   const text = ev.trapText.trim();
@@ -4988,7 +4664,6 @@ async function runTrapCheck() {
 }
 
 /** Jump from an Encyclopedia engine stat chip straight to the Provenance Breakdown panel when available. */
-// @spec CAP-13#5
 function openEngineStat(stat) {
   const tab = S.tabs[S.active];
   if (!tab || panelState(PANELS.find((p) => p.id === 'breakdown'), S.caps).state !== 'ready') return;
@@ -5000,7 +4675,6 @@ function openEngineStat(stat) {
 }
 
 /** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
-// @spec CAP-13#5, CAP-13#6.7, CAP-11#7.2
 function viewEncyclopedia() {
   const ev = encVS();
   const ready = S.conn === 'ready';
@@ -5069,7 +4743,6 @@ function viewEncyclopedia() {
   return [section('PoE2 Encyclopedia', searchBar, statusChips), trapBar, results];
 }
 
-// @spec CAP-13#5
 function authVS(tab) {
   if (!tab.auth) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
@@ -5084,7 +4757,6 @@ function authVS(tab) {
 }
 
 /** One-click export from the Build Authoring panel (`.build`, share code, or XML) for the active session revision. */
-// @spec CAP-13#5, CAP-13#6.4
 async function authoringExport(tab, format) {
   const au = authVS(tab);
   await guarded(`export ${format}`, async () => {
@@ -5099,7 +4771,6 @@ async function authoringExport(tab, format) {
 }
 
 /** Panel 3: Interactive Build Authoring Drawer / Panel over CAP-11 Edit Sessions. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
 function viewAuthoring() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Build authoring', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -5221,7 +4892,6 @@ function viewAuthoring() {
   ];
 }
 
-// @spec CAP-13#5
 function comboVS(tab) {
   if (!tab.combo) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
@@ -5234,7 +4904,6 @@ function comboVS(tab) {
 }
 
 /** Run Auto-Combo or custom APL evaluation through `client.combo`. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runComboEval(tab, useApl) {
   const cv = comboVS(tab);
   cv.loading = true;
@@ -5261,7 +4930,6 @@ async function runComboEval(tab, useApl) {
 }
 
 /** Run 5-Link support optimizer or K-Point passive respec optimizer through `client.optimize`. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runOptimizer(tab, kind) {
   const cv = comboVS(tab);
   cv.optLoading = true;
@@ -5290,7 +4958,6 @@ async function runOptimizer(tab, kind) {
 }
 
 /** Panel 4: Combo / APL & Optimizer (gracefully capability-gated on `combo` and `optimize`). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
 function viewCombo() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Combo / APL & Optimizer', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -5382,7 +5049,6 @@ function viewCombo() {
 // Views
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5
 function viewImport() {
   const ready = S.conn === 'ready';
   const fileInput = h('input', { type: 'file', multiple: true, accept: '.xml,.json,.txt,.pob', disabled: !ready,
@@ -5433,7 +5099,6 @@ function viewImport() {
 const INFO_KEYS = ['class', 'ascendancy', 'level', 'treeVersion', 'allocatedNodes', 'mainSocketGroup', 'mainSkill', 'source', 'load_ms', 'name', 'build_id', 'snapshot_id', 'pack_hash', 'schema'];
 const META_KEYS = new Set(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision']);
 
-// @spec CAP-13#5, CAP-13#6.5
 function viewInfo() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Info & inspect', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -5464,7 +5129,6 @@ function viewInfo() {
   return out;
 }
 
-// @spec CAP-13#6.5
 function viewDiagnostics() {
   const f = S.diagF;
   const all = allDiags();
@@ -5484,7 +5148,6 @@ function viewDiagnostics() {
     controls, shown.length ? diagTable(shown) : h('p', { class: 'muted' }, 'No diagnostics match.'))];
 }
 
-// @spec CAP-13#5, CAP-13#7
 function viewParity() {
   const P = S.parity;
   const fileInput = h('input', { type: 'file', accept: '.json,application/json',
@@ -5592,7 +5255,6 @@ function viewParity() {
   return out;
 }
 
-// @spec CAP-13#5
 async function explain(row) {
   await guarded(`explain ${row.path}`, async () => {
     const r = await S.client.breakdownTree(row.explain);
@@ -5612,7 +5274,6 @@ async function explain(row) {
   });
 }
 
-// @spec CAP-13#5
 function viewAbout() {
   const caps = S.caps ?? S.rejectedCaps;
   const sdk = { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL, transport: S.client?.transport ?? '' };
@@ -5635,7 +5296,6 @@ function viewAbout() {
   return out;
 }
 
-// @spec CAP-13#6.7
 function viewUnavailable(p, st) {
   const why = st.feature
     ? `It is enabled when the server advertises the "${st.feature}" feature in capabilities.features.`
@@ -5645,7 +5305,6 @@ function viewUnavailable(p, st) {
     p.blurb ? h('p', { class: 'muted' }, p.blurb) : null)];
 }
 
-// @spec CAP-13#6.7
 function viewFuture(p) {
   return [h('section', { class: 'card' }, h('h2', null, p.title), h('p', null, badge(`feature ${p.feature} advertised`, 'ok')),
     h('p', null, `This bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
@@ -5664,7 +5323,6 @@ const CONN_TEXT = {
   unauthorized: ['unauthorized', 'bad'], lost: ['ui.connection_lost', 'bad'], offline: ['server unreachable', 'bad'],
 };
 
-// @spec CAP-13#6.7, CAP-13#7
 function render() {
   if (typeof document === 'undefined') return;
   const [text, kind] = CONN_TEXT[S.conn];
@@ -5728,7 +5386,6 @@ function render() {
 }
 
 /** Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo / redo the active tab's edit session, outside text fields. */
-// @spec CAP-13#5, CAP-13#6.4
 function onGlobalKey(ev) {
   const act = historyShortcut(ev);
   if (!act) return;
@@ -5745,7 +5402,6 @@ function onGlobalKey(ev) {
 // ---------------------------------------------------------------------------
 
 /** SDK client for `transport` (`http` / `ws` against this origin with the launch token, or `wasm` on the in-page engine). */
-// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
 function makeClient(transport) {
   const c = transport === 'wasm'
     ? new Pob2Client({ transport: 'wasm', wasm: wasmEngine(), layoutStore: makeLayoutStore(S.storage) })
@@ -5755,7 +5411,6 @@ function makeClient(transport) {
   return c;
 }
 
-// @spec CAP-13#6.6
 function main() {
   const { token, params, rest } = parseFragment(location.hash);
   // Remove the token from the address bar and history (CAP-13 §6.6); keep other fragment params.

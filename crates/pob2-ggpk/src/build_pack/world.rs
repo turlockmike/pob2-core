@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Convert live `QuestStaticRewards` rows into `ConfigSection::quest_rewards` + generated
 /// `ConfigOption` entries compatible with `pob2_calc::config::ConfigSchema` & `TreeGraph`.
-// @spec CAP-01#5, CAP-01#6
 fn build_quest_rewards_and_options(
     qsr: &[QuestStaticRewardEntry],
     csd_general: &CsdDatabase,
@@ -196,7 +195,6 @@ fn build_quest_rewards_and_options(
     (Value::from_json(&J::Array(entries), i), options)
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub(super) fn build_monsters_section(
     tables: &HashMap<String, Dat64Table>,
     ge_rows: &[GrantedEffectRow],
@@ -353,7 +351,6 @@ pub(super) fn build_monsters_section(
     MonstersSection { minions, spectres }
 }
 
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_constants_config_world_hooks(
     s1: &Slice1Data,

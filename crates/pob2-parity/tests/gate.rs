@@ -7,23 +7,19 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// @spec CAP-12#11
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#11
 fn opts(snapshots: PathBuf) -> Options {
     Options { phase: 0, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2: None, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
 }
 
-// @spec CAP-12#16.2
 fn snapshot() -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo().join("fixtures/snapshots/moonlaif.phase0.oracle.json")).unwrap()).unwrap()
 }
 
 /// A snapshots dir holding a mutated copy of the moonlaif snapshot.
-// @spec CAP-12#16.2
 fn mutated(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pob2-parity-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -33,12 +29,10 @@ fn mutated(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     dir
 }
 
-// @spec CAP-12#16.2
 fn query_mut<'a>(s: &'a mut Value, id: &str) -> &'a mut Value {
     s["queries"].as_array_mut().unwrap().iter_mut().find(|q| q["id"] == id).unwrap()
 }
 
-// @spec CAP-12#16.2
 fn codes(out: &pob2_parity::RunOutput) -> Vec<String> {
     match &out.report.verdict {
         pob2_sdk::ParityVerdict::Detail(d) => d.failing_codes.clone(),
@@ -46,7 +40,6 @@ fn codes(out: &pob2_parity::RunOutput) -> Vec<String> {
     }
 }
 
-// @spec CAP-12#11, CAP-12#12, CAP-12#5, CAP-12#6.1, CAP-12#7.1, CAP-12#7.2, CAP-12#9, CAP-12#16.5
 #[test]
 fn phase0_gate_is_green_valid_and_reproducible() {
     let a = run(&opts(repo().join("fixtures/snapshots"))).unwrap();
@@ -73,7 +66,6 @@ fn phase0_gate_is_green_valid_and_reproducible() {
     assert_eq!(strip(&a.json), strip(&b.json));
 }
 
-// @spec CAP-12#16.2, CAP-12#7.1, CAP-12#12
 #[test]
 fn value_fault_turns_the_gate_red() {
     let dir = mutated("value", |s| query_mut(s, "info")["outputs"]["level"] = 98.into());
@@ -87,7 +79,6 @@ fn value_fault_turns_the_gate_red() {
     assert_eq!(m.explain.as_ref().unwrap().build, "moonlaif/saved", "non-pass numeric metrics carry explain");
 }
 
-// @spec CAP-12#16.2, CAP-12#7.1, CAP-12#4
 #[test]
 fn missing_key_and_commit_faults_are_named() {
     let dir = mutated("missing", |s| {
@@ -104,7 +95,6 @@ fn missing_key_and_commit_faults_are_named() {
     assert!(codes(&out).contains(&"parity.commit_mismatch".to_owned()), "{:?}", codes(&out));
 }
 
-// @spec CAP-12#11
 #[test]
 fn binary_exit_codes() {
     let exe = env!("CARGO_BIN_EXE_pob2-parity");

@@ -10,30 +10,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-// @spec CAP-12#11
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#11
 fn opts(snapshots: PathBuf, adversarial2: Option<PathBuf>) -> Options {
     Options { phase: 2, corpus: repo().join("fixtures/corpus.json"), snapshots, pack: repo().join("packs/poe2-0_5.pack"), threads: 4, adversarial: None, adversarial2, adversarial3: None, adversarial4: None, templates4: None, adversarial5: None, adversarial6: None }
 }
 
-// @spec CAP-12#16.2
 fn read(rel: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(repo().join(rel)).unwrap()).unwrap()
 }
 
 /// The green run over the real fixtures (shared by the read-only tests).
-// @spec CAP-12#11
 fn green() -> &'static RunOutput {
     static G: OnceLock<RunOutput> = OnceLock::new();
     G.get_or_init(|| run(&opts(repo().join("fixtures/snapshots"), None)).unwrap())
 }
 
 /// A copy of every snapshot with the moonlaif Phase 2 oracle mutated by `f`.
-// @spec CAP-12#16.2
 fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pob2-parity-p2-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -48,7 +43,6 @@ fn mutated_snapshots(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
 }
 
 /// A mutated copy of the Phase 2 adversarial oracle (input paths stay corpus-relative).
-// @spec CAP-12#16.2
 fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     let p = std::env::temp_dir().join(format!("pob2-parity-adv2-{tag}-{}.json", std::process::id()));
     let mut a = read("fixtures/adversarial/phase2_adversarial.oracle.json");
@@ -57,7 +51,6 @@ fn mutated_adversarial(tag: &str, f: impl FnOnce(&mut Value)) -> PathBuf {
     p
 }
 
-// @spec CAP-12#16.2
 fn codes(out: &RunOutput) -> Vec<String> {
     match &out.report.verdict {
         ParityVerdict::Detail(d) => d.failing_codes.clone(),
@@ -66,7 +59,6 @@ fn codes(out: &RunOutput) -> Vec<String> {
 }
 
 /// The metric at `path` of the `phase2.offence` entry of `(corpus id, variant, group)`.
-// @spec CAP-12#12
 fn offence<'a>(out: &'a RunOutput, corpus: &str, variant: &str, group: u64, path: &str) -> &'a ParityMetric {
     out.report
         .entries
@@ -79,7 +71,6 @@ fn offence<'a>(out: &'a RunOutput, corpus: &str, variant: &str, group: u64, path
 }
 
 /// Failing metrics of a run as `corpus/variant path`.
-// @spec CAP-12#12
 fn failures(out: &RunOutput) -> Vec<String> {
     out.report
         .entries
@@ -91,7 +82,6 @@ fn failures(out: &RunOutput) -> Vec<String> {
         .collect()
 }
 
-// @spec CAP-12#11, CAP-12#12, CAP-12#6.3, CAP-12#7.1, CAP-12#7.2, CAP-12#9, CAP-12#16.5, CAP-08#10.2, CAP-06#10.4
 #[test]
 fn phase2_gate_is_green_complete_and_schema_valid() {
     let a = green();
@@ -141,7 +131,6 @@ fn phase2_gate_is_green_complete_and_schema_valid() {
     }
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-08#10.2
 #[test]
 fn nudged_frost_bomb_dps_turns_the_gate_red() {
     let dir = mutated_snapshots("frostbomb", |s| {
@@ -161,7 +150,6 @@ fn nudged_frost_bomb_dps_turns_the_gate_red() {
     assert_eq!(m.explain.as_ref().map(|x| x.build.as_str()), Some("moonlaif/saved"));
 }
 
-// @spec CAP-12#16.2, CAP-12#14, CAP-08#10.2, CAP-08#6.4, CAP-06#10.4
 #[test]
 fn nudged_adversarial_ignite_and_wrong_support_turn_the_gate_red() {
     let adv = mutated_adversarial("ignite", |a| {
@@ -188,7 +176,6 @@ fn nudged_adversarial_ignite_and_wrong_support_turn_the_gate_red() {
     assert!(codes(&out).contains(&"parity.value_mismatch".to_owned()));
 }
 
-// @spec CAP-12#11
 #[test]
 fn phase2_binary_exit_codes() {
     let exe = env!("CARGO_BIN_EXE_pob2-parity");

@@ -18,14 +18,12 @@ const SCEPTRE: &str = "Rarity: NORMAL\nRattling Sceptre\nImplicits: 1\nGrants Sk
 const STAFF: &str = "Rarity: NORMAL\nAshen Staff\nImplicits: 1\nGrants Skill: Level 19 Firebolt";
 const CLUB: &str = "Rarity: NORMAL\nWooden Club";
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("catalog"))
 }
 
 /// Put `raw` item text into `slot` of the active item set (what `Edit::ReplaceItem` does).
-// @spec CAP-06#8
 fn swap(doc: &mut BuildDoc, slot: &str, raw: &str) {
     let id = doc.items.keys().next_back().copied().unwrap_or(0) + 1;
     doc.items.insert(id, itemtext::parse(id, raw));
@@ -34,7 +32,6 @@ fn swap(doc: &mut BuildDoc, slot: &str, raw: &str) {
 }
 
 /// (group-1 active effect ids, applied supports, applied + rejected + superseded supports, codes).
-// @spec CAP-06#8
 fn group1(case: &Case) -> (Vec<String>, usize, usize, Vec<String>) {
     let eq = case.equipment();
     let env = evaluate_env(game(), &case.doc, &case.tree, &case.config, &eq, &PerformOptions::default());
@@ -48,7 +45,6 @@ fn group1(case: &Case) -> (Vec<String>, usize, usize, Vec<String>) {
     (ids, kept, all, codes)
 }
 
-// @spec CAP-06#8, CAP-02#6.2
 #[test]
 fn moonlaif_innate_group_is_bound_to_weapon_1() {
     let case = moonlaif();
@@ -60,7 +56,6 @@ fn moonlaif_innate_group_is_bound_to_weapon_1() {
     assert!(!codes.iter().any(|c| c.starts_with("skill.innate_")), "no innate notices on the imported build: {codes:?}");
 }
 
-// @spec CAP-06#8, CAP-09#4
 #[test]
 fn same_skill_swap_preserves_supports() {
     let mut case = moonlaif();
@@ -72,7 +67,6 @@ fn same_skill_swap_preserves_supports() {
     assert!(!codes.iter().any(|c| c.starts_with("skill.innate_")), "{codes:?}");
 }
 
-// @spec CAP-06#8, CAP-06#6.3, CAP-09#4
 #[test]
 fn different_skill_swap_rebinds_and_keeps_supports() {
     let mut case = moonlaif();
@@ -89,7 +83,6 @@ fn different_skill_swap_rebinds_and_keeps_supports() {
     assert_eq!(case.doc.groups()[0].gems.len(), 5, "the BuildDoc group is untouched");
 }
 
-// @spec CAP-06#8, CAP-09#4
 #[test]
 fn no_innate_swap_disables_group_and_keeps_supports() {
     let mut case = moonlaif();

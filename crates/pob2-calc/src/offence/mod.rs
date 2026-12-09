@@ -98,7 +98,6 @@ use crate::skills::{ActiveSkill, SkillCfg};
 pub const DMG_TYPES: [&str; 5] = ["Physical", "Lightning", "Cold", "Fire", "Chaos"];
 
 /// `isElemental[type]`.
-// @spec CAP-08#6.3
 pub fn is_elemental(t: &str) -> bool {
     matches!(t, "Lightning" | "Cold" | "Fire")
 }
@@ -112,7 +111,6 @@ pub const UNMODELLED_FLAGS: &[&str] = &[
 ];
 
 /// Lua `a or b` on an optional output value.
-// @spec CAP-08#5
 fn or0(v: Option<f64>) -> f64 {
     v.unwrap_or(0.0)
 }
@@ -120,7 +118,6 @@ fn or0(v: Option<f64>) -> f64 {
 /// `calcAreaMod`-free owned query cfg: a [`SkillCfg`] whose flags / conditions offence edits.
 pub type OCfg = SkillCfg;
 
-// @spec CAP-08#6.3, CAP-05#6.2, CAP-07#4.3
 fn weapon_source(env: &Env<'_>, slot: &str, class_id: Option<u32>) -> Option<BTreeMap<String, f64>> {
     if let Some(aw) = &env.actor_weapons {
         return if slot == "Weapon 1" { aw.data1.clone() } else { None };
@@ -151,7 +148,6 @@ fn weapon_source(env: &Env<'_>, slot: &str, class_id: Option<u32>) -> Option<BTr
 /// `-- set flask scaling` of `calcs.offence`: `LifeFlaskRecovery` (largest Life flask total)
 /// and `<Life|Mana>Flask<1|2>MaxCharges` from the item multipliers of the active flasks; a key
 /// PoB leaves nil (no such flask) stays absent.
-// @spec CAP-05#6.5, CAP-08#6.3
 fn flask_scaling(off: &mut Off<'_, '_>) {
     for k in ["LifeFlaskRecovery", "LifeFlask1MaxCharges", "LifeFlask2MaxCharges", "ManaFlask1MaxCharges", "ManaFlask2MaxCharges"] {
         if let Some(v) = off.env.equipment.multipliers.get(k) {
@@ -164,7 +160,6 @@ fn flask_scaling(off: &mut Off<'_, '_>) {
 /// `mod(SpiritReserved, Reserved) × floor(mod(ReservationMultiplier), 4) / max(0,
 /// mod(SpiritReservationEfficiency, ReservationEfficiency))`, 0 unless both the multiplier and
 /// the reserved mod are positive; `CurseEffectMod = mod(CurseEffect)` of a curse skill.
-// @spec CAP-06#6.6, CAP-06#6.8, CAP-08#6.3
 fn reserved_and_curse_mods(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if off.has_type("HasReservation") && !off.has_type("ReservationBecomesCost") {
         let mult = off.calc_mod(scfg, &["ReservationMultiplier"]);
@@ -183,7 +178,6 @@ fn reserved_and_curse_mods(off: &mut Off<'_, '_>, scfg: &OCfg) {
 }
 
 /// Port of `calcs.offence(env, env.player, mainSkill)` for one active skill.
-// @spec CAP-08#6.3, CAP-08#6.1, CAP-08#6.9, CAP-08#5, CAP-08#8
 pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>) -> OffenceResult {
     offence_on(env, config, cat, skill, class_id, Output::default())
 }
@@ -191,13 +185,11 @@ pub fn offence<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, sk
 /// `calcs.offence` run on an actor `output` table that already holds `prior` (not cleared
 /// first), as `calcFullDPS` does for a minion's Infernal Legion derived actor: the top-level
 /// fields PoB2 only computes when absent (`if not output.CritEffect`) keep their prior values.
-// @spec CAP-08#6.3, CAP-07#4.4
 pub fn offence_on<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>, prior: Output) -> OffenceResult {
     offence_on_ex(env, config, cat, skill, class_id, prior, false)
 }
 
 /// [`offence_on`] with `skip_display` for `offence_defence` sweeps.
-// @spec CAP-08#6.3, CAP-07#4.4, CAP-09#6.2
 pub(crate) fn offence_on_ex<'a>(env: &Env<'a>, config: &ConfigContext, cat: &SkillCatalog, skill: &mut ActiveSkill<'a>, class_id: Option<u32>, prior: Output, skip_display: bool) -> OffenceResult {
     let (flags, data) = if skip_display {
         (std::mem::take(&mut skill.skill_flags), std::mem::take(&mut skill.skill_data))
@@ -236,7 +228,6 @@ pub(crate) fn offence_on_ex<'a>(env: &Env<'a>, config: &ConfigContext, cat: &Ski
 }
 
 /// Package the offence state.
-// @spec CAP-08#5
 fn finish(off: Off<'_, '_>) -> OffenceResult {
     let [output, mh, oh] = off.o;
     let has_mh = off.passes.iter().any(|p| p.idx == 1);
@@ -245,7 +236,6 @@ fn finish(off: Off<'_, '_>) -> OffenceResult {
 }
 
 /// The body of `calcs.offence` after the disabled check.
-// @spec CAP-08#6.3, CAP-08#6.9
 fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     let env = off.env;
     if !off.skip_display {

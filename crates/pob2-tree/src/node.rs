@@ -43,7 +43,6 @@ pub struct NodeStats {
 }
 
 /// `true` when PoB2 would use the parse (`list and not extra`).
-// @spec CAP-04#6.3
 fn full(status: &ParseStatus) -> bool {
     *status == ParseStatus::Parsed
 }
@@ -51,7 +50,6 @@ fn full(status: &ParseStatus) -> bool {
 /// `PassiveTree:ProcessStats(node)`: parse each line, retrying a line that does not parse fully
 /// joined (with spaces) to one or more following lines; every mod of a fully parsed line is
 /// sourced `source` (`Tree:<id>`, the wrapped inner mod included).
-// @spec CAP-04#6.3, CAP-04#4.1
 pub fn process_stats(parser: &ModParser, stats: &[String], source: &str) -> NodeStats {
     let mut lines: Vec<String> = Vec::with_capacity(stats.len());
     for s in stats {
@@ -112,7 +110,6 @@ pub fn process_stats(parser: &ModParser, stats: &[String], source: &str) -> Node
 }
 
 /// `Condition:ConnectedTo<Class>Start` FLAG sourced `source`.
-// @spec CAP-04#4.1
 fn connected_flag(class: &str, source: &str) -> Mod {
     let mut m = Mod::flag(&format!("Condition:ConnectedTo{class}Start"));
     m.source_label = Some(source.to_string());
@@ -120,7 +117,6 @@ fn connected_flag(class: &str, source: &str) -> Mod {
 }
 
 /// PoB's `keystoneMod`: `createMod("Keystone", "LIST", dn, "Tree"..id)` (no colon, as in PoB).
-// @spec CAP-04#4.1
 pub fn keystone_mod(name: &str, id: &str) -> Mod {
     let mut m = Mod::new("Keystone", ModKind::List, ModValue::Str(name.to_string()));
     m.source_label = Some(format!("Tree{id}"));
@@ -141,7 +137,6 @@ pub struct NodeCatalog {
 
 impl NodeCatalog {
     /// Parse every node, option and legion node of `graph`.
-    // @spec CAP-04#4.1, CAP-04#6.3, CAP-04#6.6
     pub fn new(graph: Arc<TreeGraph>, parser: &ModParser) -> NodeCatalog {
         let mut base = Vec::with_capacity(graph.len());
         let mut options = Vec::with_capacity(graph.len());
@@ -171,19 +166,16 @@ impl NodeCatalog {
     }
 
     /// Tree node stat block.
-    // @spec CAP-04#4.1
     pub fn base(&self, idx: u32) -> &NodeStats {
         &self.base[idx as usize]
     }
 
     /// Option stat block.
-    // @spec CAP-04#6.3
     pub fn option(&self, idx: u32, opt: usize) -> &NodeStats {
         &self.options[idx as usize][opt]
     }
 
     /// Legion node stat block by index into `graph.legion`.
-    // @spec CAP-04#6.6
     pub fn legion(&self, i: usize) -> &NodeStats {
         &self.legion[i]
     }
@@ -240,7 +232,6 @@ const ABYSS_SMALL_TRIBUTE: &str = "abyss_small_tribute";
 /// Resolve one node in PoB order: switchable → attribute choice → timeless conquest. Returns
 /// `None` when nothing replaces the tree node; diagnostics collect the timeless-notable gap.
 #[allow(clippy::too_many_arguments)]
-// @spec CAP-04#6.3, CAP-04#6.6
 pub fn resolve_node(
     cat: &NodeCatalog,
     parser: &ModParser,
@@ -342,7 +333,6 @@ pub fn resolve_node(
 }
 
 /// `ReplaceNode(node, legionNode)`: name, lines and mod list of the legion node.
-// @spec CAP-04#6.6
 fn replace_with_legion(cat: &NodeCatalog, r: &mut ResolvedNode, li: usize) {
     r.name = cat.graph.legion[li].name.clone();
     r.stats = cat.legion(li).clone();
@@ -352,7 +342,6 @@ fn replace_with_legion(cat: &NodeCatalog, r: &mut ResolvedNode, li: usize) {
 mod tests {
     use super::*;
 
-    // @spec CAP-04#6.3, CAP-04#4.1
     #[test]
     fn keystone_mod_uses_pob_source_without_colon() {
         let m = keystone_mod("Chaos Inoculation", "56349");

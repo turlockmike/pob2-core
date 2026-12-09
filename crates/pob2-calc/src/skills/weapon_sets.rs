@@ -17,7 +17,6 @@ pub enum WeaponSetBinding {
 
 impl WeaponSetBinding {
     /// From the group flags (`set1 ~= false and set2 ~= false` = both).
-    // @spec CAP-06#6.1, CAP-06#4.2
     pub fn from_flags(set1: bool, set2: bool) -> WeaponSetBinding {
         match (set1, set2) {
             (true, true) | (false, false) => WeaponSetBinding::Both,
@@ -27,7 +26,6 @@ impl WeaponSetBinding {
     }
 
     /// `GetSocketGroupWeaponSet`: the set a group evaluates in (`both` → the item set's).
-    // @spec CAP-06#6.1
     pub fn using_set(self, item_set_second: bool) -> u8 {
         match self {
             WeaponSetBinding::Both => {
@@ -44,7 +42,6 @@ impl WeaponSetBinding {
 }
 
 /// `itemsTab.slots[slot].weaponSet`: 1 for `Weapon 1|2`, 2 for their ` Swap` slots.
-// @spec CAP-06#6.1, CAP-05#6.1
 pub fn slot_weapon_set(slot: &str) -> Option<u8> {
     if !slot.starts_with("Weapon") {
         return None;
@@ -55,7 +52,6 @@ pub fn slot_weapon_set(slot: &str) -> Option<u8> {
 /// `env.weaponSet = override.weaponSet or GetSocketGroupWeaponSet(mainSocketGroup)`: the set
 /// the main socket group is bound to (a group bound to both sets, or a generated group past
 /// the BuildDoc's list, evaluates in the item set's own weapon set).
-// @spec CAP-06#6.1, CAP-05#6.1
 pub fn main_group_weapon_set(doc: &BuildDoc, main_socket_group: Option<u32>) -> u8 {
     let groups = doc.groups();
     let idx = main_socket_group.unwrap_or(doc.selection.main_socket_group).max(1) as usize;
@@ -68,7 +64,6 @@ pub fn main_group_weapon_set(doc: &BuildDoc, main_socket_group: Option<u32>) -> 
 
 /// `getWeaponFlags`: weapon mod flags (or `None` with the type info when the skill's weapon
 /// types exclude the weapon).
-// @spec CAP-06#4.3, CAP-05#6.1
 pub(super) fn weapon_flags(cat: &SkillCatalog, game: &GameData, wtype: Option<&str>, tables: &[&Vec<String>]) -> (Option<ModFlags>, bool) {
     let Some(t) = wtype else { return (None, false) };
     let Some(info) = game.weapon_types.get(t) else { return (None, false) };

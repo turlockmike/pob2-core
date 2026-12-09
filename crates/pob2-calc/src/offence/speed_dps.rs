@@ -11,7 +11,6 @@ use crate::skills::ActiveSkill;
 
 /// `calcSkillCooldown`: `(base + added) / CooldownRecovery mod`, tick-rounded unless the skill
 /// stores extra uses. Returns `(cooldown, added)`.
-// @spec CAP-08#6.3, CAP-06#6.7, CAP-08#6.9
 pub fn skill_cooldown(override_cd: Option<f64>, base: Option<f64>, added: f64, recovery_mod: f64, stores_uses: bool, tick_rate: f64) -> f64 {
     let cd_base = base.unwrap_or(0.0) + added;
     let cd = override_cd.unwrap_or(cd_base / f64::max(0.0, recovery_mod));
@@ -28,7 +27,6 @@ pub fn skill_cooldown(override_cd: Option<f64>, base: Option<f64>, added: f64, r
 /// `<Res>Cost × useSpeed` to `<Res>PerSecondCost` (Mana → ES under `EnergyShieldProtectsMana`),
 /// where `useSpeed` is the trap/mine, totem, full-unleash, crossbow-reload or plain
 /// `(Speed or 1/Cooldown) / Repeats` rate.
-// @spec CAP-06#6.7, CAP-08#6.3
 pub(crate) fn cost_per_second(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let eb = off.pflag(None, &["EnergyShieldProtectsMana"]);
     for c in COST_ORDER.iter() {
@@ -99,7 +97,6 @@ pub(crate) fn cost_per_second(off: &mut Off<'_, '_>, scfg: &OCfg) {
 /// `output.ProjectileCount` of a projectile skill: 1 under `NoAdditionalProjectiles`, else
 /// `(Σ BASE ProjectileCount + 2 × TwoAdditionalProjectilesChance/100 +
 /// SurpassingProjectileChance/100) × MORE ProjectileCount`.
-// @spec CAP-08#6.3
 pub(super) fn projectile_count(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.flag("projectile") {
         return;
@@ -115,7 +112,6 @@ pub(super) fn projectile_count(off: &mut Off<'_, '_>, scfg: &OCfg) {
 
 /// `runSkillFunc(kind)`: run the skill's natively registered hooks of that kind
 /// ([`crate::hooks`]); unported ones were reported at the top of [`run`].
-// @spec CAP-06#4.1, CAP-08#6.3
 pub(super) fn run_hooks(off: &mut Off<'_, '_>, kind: &str) {
     for h in off.skill.hooks.clone() {
         if crate::hooks::kind(&h) == kind {
@@ -128,7 +124,6 @@ pub(super) fn run_hooks(off: &mut Off<'_, '_>, kind: &str) {
 
 /// `skillData.channelTimeMultiplier`: `ChannelTime = max(mult / rate, minChannelTime)` with
 /// `rate = Speed` (or `1 / channelTimeOverride`), and `ChannelSpeed = Speed`.
-// @spec CAP-08#6.3
 pub(super) fn channel_time(off: &mut Off<'_, '_>, p: usize, speed: f64) {
     let Some(mult) = off.sd("channelTimeMultiplier") else { return };
     let min_time = off.sd("minChannelTime").unwrap_or(0.0);
@@ -144,7 +139,6 @@ pub(super) fn channel_time(off: &mut Off<'_, '_>, p: usize, speed: f64) {
 /// `calcCrossbowReloadTime`): `ReplaceMod` the parent ammo skill's bolt-count / reload mods
 /// into the bolt skill, inherit the ammo skill's base cost, and set `skillData.boltCount` /
 /// `skillData.reloadTime` (weapon 1 `ReloadTime` / `calcLib.mod(ReloadSpeed, Speed)`).
-// @spec CAP-08#6.3
 pub(super) fn crossbow_ammo_stats(off: &mut Off<'_, '_>) {
     let Some(ammo) = off.skill.crossbow_ammo.clone() else { return };
     for m in ammo.mods {
@@ -171,7 +165,6 @@ pub(super) fn crossbow_ammo_stats(off: &mut Off<'_, '_>) {
 /// Crossbow reload adjustment of one pass's speed (after the server-tick clamp): firing rate,
 /// effective bolt count, firing / reload times and the reload-averaged `Speed`; also the
 /// `Multiplier:BoltsReloadedPast{Six,Eight}Seconds` the Fresh Clip mods read.
-// @spec CAP-08#6.3
 pub(super) fn crossbow_reload_speed(off: &mut Off<'_, '_>, p: usize, speed: f64) -> f64 {
     let reload = match off.sd("reloadTime") {
         Some(r) if r > 0.0 => r,
@@ -275,7 +268,6 @@ const COST_ORDER: [CostSpec; 16] = [
 
 /// Pre-hashed stat group covering every modifier that can introduce a non-zero skill cost when
 /// `level_row.cost` is empty and `ReservationBecomesCost` is absent.
-// @spec CAP-06#6.7, CAP-08#6.3, CAP-09#6.2
 fn costs_base_group() -> &'static StatGroup {
     static GROUP: OnceLock<StatGroup> = OnceLock::new();
     GROUP.get_or_init(|| {
@@ -293,7 +285,6 @@ fn costs_base_group() -> &'static StatGroup {
 /// `<Res>HasCost`. Each `<Res>Cost` is `actor.output[<Res>Cost]`, so it is also mirrored into
 /// the skill's stat layer for the `PerStat` tags that run later in the damage pass (Atalui's
 /// Bloodletting: `DamageGainAsPhysical` per 20 `LifeCost`).
-// @spec CAP-06#6.7, CAP-08#6.3, CAP-08#6.9, CAP-03#4.2
 pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let reservation_cost = off.has_type("ReservationBecomesCost");
     if off.skip_display
@@ -480,7 +471,6 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
 /// `GemLevel` / `GemQuality` of the main skill (`calcs.perform` after offence): the skill's
 /// `GemLevel` plus support / item / corruption levels (only the base when it inherits its
 /// level), and `GemQuality` plus support / global quality.
-// @spec CAP-06#6.2, CAP-08#5
 pub fn gem_level_quality(env: &Env<'_>, skill: &ActiveSkill<'_>) -> (f64, f64) {
     bind_q!(q = &skill.cfg, Off::actors(env));
     let s = |n: &str| skill.skill_mod_db.sum(ModKind::Base, &q, &[n]);
@@ -492,14 +482,12 @@ pub fn gem_level_quality(env: &Env<'_>, skill: &ActiveSkill<'_>) -> (f64, f64) {
 }
 
 /// `skillModFlags` without the weapon bits (the cfg flags minus `weapon1Flags`).
-// @spec CAP-06#4.3
 pub(super) fn base_mod_flags(off: &Off<'_, '_>) -> ModFlags {
     let f = off.skill.cfg.flags;
     ModFlags(f.0 & !(off.skill.weapon1_flags.0))
 }
 
 /// Repeats (`RepeatCount`) and the repeat damage / area multipliers of `calcs.offence`.
-// @spec CAP-08#6.3
 pub(super) fn repeats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let excluded = ["Instant", "Channel", "Triggered", "Retaliation", "NonRepeatable"].iter().any(|t| off.has_type(t));
     let can = !excluded && !off.flag_nil(&["CannotRepeat"]) && (off.has_type("Attack") || off.has_type("Spell"));

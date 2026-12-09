@@ -14,13 +14,11 @@ use super::{ModDB, QueryConfig};
 
 impl<'p> ModDB<'p> {
     /// `EvalMod(mod, cfg)`: the mod's value after every tag, or `None` when a predicate fails.
-    // @spec CAP-03#4.2
     pub fn eval_mod(&self, m: &Mod, cfg: &QueryConfig<'_>) -> Option<ModValue> {
         self.eval_inner(m, cfg, None).map(Cow::into_owned)
     }
 
     /// `ModStore:EvalMod(mod, cfg, globalLimits)` with `self` as the evaluating store.
-    // @spec CAP-03#4.2
     pub(super) fn eval_inner<'m>(&self, m: &'m Mod, cfg: &QueryConfig<'_>, limits: Option<&mut GlobalLimits<'m>>) -> Option<Cow<'m, ModValue>> {
         let mut value: Cow<'m, ModValue> = Cow::Borrowed(&m.value);
         let check_limits = limits.is_some();
@@ -153,13 +151,11 @@ impl<'p> ModDB<'p> {
     }
 
     /// `GetMultiplier` for an optional var (a missing var reads 0).
-    // @spec CAP-03#4.2
     fn multiplier_opt(&self, var: Option<&str>, cfg: &QueryConfig<'_>) -> f64 {
         var.map_or(0.0, |v| self.get_multiplier(v, cfg))
     }
 
     /// `Multiplier` tag: scale by `floor(var / div + 0.0001)` with limits, `base` and `invert`.
-    // @spec CAP-03#4.2
     fn tag_multiplier(&self, tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Cow<'_, ModValue>) -> Option<()> {
         let limit_target: &ModDB<'_> = match tag.str("limitActor") {
             Some(a) => cfg.actors.get(a)?,
@@ -209,7 +205,6 @@ impl<'p> ModDB<'p> {
 
     /// `MultiplierThreshold` tag: pass when the multiplier is ≥ (or `upper` ≤, `equals` ==) the
     /// threshold.
-    // @spec CAP-03#4.2
     fn tag_multiplier_threshold(&self, tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
         let threshold_target: &ModDB<'_> = match tag.str("thresholdActor") {
             Some(a) => cfg.actors.get(a)?,
@@ -239,7 +234,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// Sum of `GetStat` over `statList` (or `stat`) on `target`.
-    // @spec CAP-03#4.2
     fn stat_base(target: &ModDB<'_>, tag: &Tag, cfg: &QueryConfig<'_>) -> f64 {
         if tag.get("statList").is_some() {
             str_items(tag, "statList").fold(0.0, |acc, s| acc + target.get_stat(s, cfg))
@@ -249,7 +243,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `PerStat` tag: scale by `floor(stat / div + 0.0001)` (actor falls back to self).
-    // @spec CAP-03#4.2
     fn tag_per_stat(&self, tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Cow<'_, ModValue>) {
         let target: &ModDB<'_> = tag.str("actor").and_then(|a| cfg.actors.get(a)).unwrap_or(self);
         let base = Self::stat_base(target, tag, cfg);
@@ -275,7 +268,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `PercentStat` tag: value = `ceil(value × stat × percent/100 + base)`.
-    // @spec CAP-03#4.2
     fn tag_percent_stat(&self, tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Cow<'_, ModValue>) {
         let target: &ModDB<'_> = tag.str("actor").and_then(|a| cfg.actors.get(a)).unwrap_or(self);
         let base = Self::stat_base(target, tag, cfg);
@@ -301,7 +293,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `StatThreshold` tag: pass when the stat is ≥ (`upper`: ≤) the threshold.
-    // @spec CAP-03#4.2
     fn tag_stat_threshold(&self, tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
         let stat = Self::stat_base(self, tag, cfg);
         let mut threshold = tag.num("threshold").unwrap_or_else(|| tag.str("thresholdStat").map_or(0.0, |s| self.get_stat(s, cfg)));
@@ -317,7 +308,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `Condition` tag (`var`/`varList`, `neg`, `cfg.skillCond`, Varunastra markers).
-    // @spec CAP-03#4.2
     fn tag_condition(&self, tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
         let neg = tag.flag("neg");
         let added = |var: &str| cfg.actors.all_one_h_added.and_then(|m| with_prefixed("Added", var, |k| m.get(k).copied()));
@@ -354,7 +344,6 @@ impl<'p> ModDB<'p> {
     }
 
     /// `ActorCondition` tag: a condition on another actor, or `cfg.actor == actor`.
-    // @spec CAP-03#4.2
     fn tag_actor_condition(&self, tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
         let actor = tag.str("actor");
         let target: Option<&ModDB<'_>> = match actor {
@@ -377,7 +366,6 @@ impl<'p> ModDB<'p> {
 }
 
 /// Array-then-hash items of a table parameter (Lua `pairs` over a list).
-// @spec CAP-03#4.2
 pub(super) fn list_items<'t>(tag: &'t Tag, key: &str) -> impl Iterator<Item = &'t Lit> + 't {
     let t = match tag.get(key) {
         Some(Lit::Table(t)) => Some(t),
@@ -387,19 +375,16 @@ pub(super) fn list_items<'t>(tag: &'t Tag, key: &str) -> impl Iterator<Item = &'
 }
 
 /// String items of a list parameter.
-// @spec CAP-03#4.2
 pub(super) fn str_items<'t>(tag: &'t Tag, key: &str) -> impl Iterator<Item = &'t str> + 't {
     list_items(tag, key).filter_map(Lit::as_str)
 }
 
 /// Apply `neg` and fail the mod when the predicate does not hold.
-// @spec CAP-03#4.2
 pub(super) fn negate_check(tag: &Tag, matched: bool) -> Option<()> {
     (matched != tag.flag("neg")).then_some(())
 }
 
 /// LuaJIT `math.min(a, b)`.
-// @spec CAP-03#4.2
 pub(super) fn lua_min(a: f64, b: f64) -> f64 {
     if b < a {
         b
@@ -409,7 +394,6 @@ pub(super) fn lua_min(a: f64, b: f64) -> f64 {
 }
 
 /// LuaJIT `math.max(a, b)`.
-// @spec CAP-03#4.2
 pub(super) fn lua_max(a: f64, b: f64) -> f64 {
     if b > a {
         b
@@ -420,7 +404,6 @@ pub(super) fn lua_max(a: f64, b: f64) -> f64 {
 
 /// Scale a numeric value in place: a plain number, a wrapper's `value.mod.value`, or a table's
 /// `value.value` (EvalMod's table branch). Other values are left unchanged.
-// @spec CAP-03#4.2
 pub(super) fn map_number(value: &mut Cow<'_, ModValue>, f: impl Fn(f64) -> f64) {
     match value.as_ref() {
         ModValue::Number(n) => {

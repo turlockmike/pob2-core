@@ -17,14 +17,12 @@ use crate::snapshot::BaseSnapshot;
 use crate::sweep::{clock_elapsed_ms, clock_start, par_run, SweepControl};
 
 /// Evaluate the combo engine over `snap` (which must carry Full DPS).
-// @spec CAP-08#6.10
 pub fn evaluate_combo(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &ComboOptions) -> Result<ComboResult, Diagnostic> {
     evaluate_combo_with(eng, snap, &[], opts, &SweepControl::default())
 }
 
 /// Combo-aware what-if: the combo result without and with `edits` (every state evaluation of
 /// the "after" side carries the overlay).
-// @spec CAP-08#6.10, CAP-09#4
 pub fn combo_whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts: &ComboOptions) -> Result<ComboWhatif, Diagnostic> {
     let before = evaluate_combo(eng, snap, opts)?;
     let after = evaluate_combo_with(eng, snap, edits, opts, &SweepControl::default())?;
@@ -32,7 +30,6 @@ pub fn combo_whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit]
 }
 
 /// [`evaluate_combo`] over the overlay `base` (combo-aware what-ifs) with sweep control.
-// @spec CAP-08#6.10
 pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[OverlayEdit], opts: &ComboOptions, ctl: &SweepControl<'_>) -> Result<ComboResult, Diagnostic> {
     if snap.fulldps.is_none() {
         return Err(Diagnostic::error("combo.needs_fulldps", CAP08, "combo", "combo evaluation needs a snapshot built with Full DPS"));
@@ -194,12 +191,10 @@ pub fn evaluate_combo_with(eng: &Engine<'_>, snap: &BaseSnapshot, base: &[Overla
 }
 
 /// Overlay edit disabling a state's producer gem.
-// @spec CAP-08#6.10
 fn disable(s: &ComboState) -> OverlayEdit {
     OverlayEdit::SetGem { group: s.group, index: s.index, gem: None, level: None, quality: None, enabled: Some(false) }
 }
 
-// @spec CAP-08#6.10, CAP-09#5
 fn cancelled() -> Diagnostic {
     Diagnostic::error("sweep.cancelled", CAP08, "combo", "combo evaluation was cancelled")
 }
@@ -207,7 +202,6 @@ fn cancelled() -> Diagnostic {
 type Lookup = Box<dyn Fn(u64) -> f64>;
 
 /// Graph, APL, timeline and attribution over the memoized states.
-// @spec CAP-08#6.10
 #[allow(clippy::too_many_arguments)]
 fn finish(
     _eng: &Engine<'_>,

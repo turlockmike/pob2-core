@@ -69,7 +69,6 @@ pub struct SweepControl<'a> {
 }
 
 impl std::fmt::Debug for SweepControl<'_> {
-    // @spec CAP-09#5
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SweepControl").field("cancel", &self.cancel).field("deadline", &self.deadline).field("progress", &self.progress.is_some()).finish()
     }
@@ -77,7 +76,6 @@ impl std::fmt::Debug for SweepControl<'_> {
 
 impl SweepControl<'_> {
     /// `true` once the cancel flag is set or the deadline has passed.
-    // @spec CAP-09#5, CAP-09#11
     pub fn stopped(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
@@ -91,7 +89,6 @@ impl SweepControl<'_> {
 }
 
 /// Start a wall-clock timer (`None` on `wasm32`, where `std::time::Instant::now` is unavailable).
-// @spec CAP-09#5
 pub(crate) fn clock_start() -> Option<Instant> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -104,7 +101,6 @@ pub(crate) fn clock_start() -> Option<Instant> {
 }
 
 /// Elapsed milliseconds since [`clock_start`] (`0.0` on `wasm32`).
-// @spec CAP-09#5
 pub(crate) fn clock_elapsed_ms(t0: Option<Instant>) -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
@@ -118,7 +114,6 @@ pub(crate) fn clock_elapsed_ms(t0: Option<Instant>) -> f64 {
 }
 
 /// Worker count: `0` = the available cores (always `1` on `wasm32`).
-// @spec CAP-09#8
 pub(super) fn thread_count(threads: usize) -> usize {
     #[cfg(target_arch = "wasm32")]
     {
@@ -139,7 +134,6 @@ pub(super) fn thread_count(threads: usize) -> usize {
 /// keep `(index, result)` pairs; after the join every result is written into its pre-sized slot,
 /// so the output order never depends on scheduling. Returns the slots (`None` = not run because
 /// the sweep was stopped).
-// @spec CAP-09#8, CAP-09#5
 pub(crate) fn par_run<R: Send>(n: usize, threads: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
     par_run_chunked(n, threads, 1, ctl, f)
 }
@@ -177,7 +171,6 @@ mod worker_pool {
 
     /// Process-wide persistent worker pool for CAP-09 parallel sweeps (spawns OS threads once,
     /// keeping thread-local `pob2-mods` stat interners and allocator arenas warm across stages).
-    // @spec CAP-09#8, CAP-09#5
     pub(super) fn global() -> &'static SweepPool {
         POOL.get_or_init(|| {
             let capacity = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1);
@@ -227,7 +220,6 @@ mod worker_pool {
         /// Run `worker_fn(worker_id)` on `threads` threads (`0` on the calling thread, `1..threads`
         /// on pooled workers). Returns `false` if the pool is already busy or has fewer workers
         /// than requested so the caller falls back cleanly to `std::thread::scope`.
-        // @spec CAP-09#8, CAP-09#5
         pub(super) fn try_run<F: Fn(usize) + Sync>(&self, threads: usize, worker_fn: &F) -> bool {
             let need = threads.saturating_sub(1);
             if need == 0 || need > self.capacity {
@@ -236,7 +228,6 @@ mod worker_pool {
             let Ok(_guard) = self.run_lock.try_lock() else {
                 return false;
             };
-            // @spec CAP-09#8, CAP-09#5
             unsafe fn trampoline<F: Fn(usize) + Sync>(ctx: *const (), id: usize) {
                 let f = unsafe { &*(ctx as *const F) };
                 f(id);
@@ -277,7 +268,6 @@ mod worker_pool {
 
 /// Chunked work-stealing map over `0..n` (same deterministic slot ordering as [`par_run`], with
 /// reduced atomic contention on cheap setup loops and the calling thread acting as worker #0).
-// @spec CAP-09#8, CAP-09#5
 pub(crate) fn par_run_chunked<R: Send>(n: usize, threads: usize, chunk: usize, ctl: &SweepControl<'_>, f: impl Fn(usize) -> R + Sync) -> Vec<Option<R>> {
     let chunk = chunk.max(1);
     let next = AtomicUsize::new(0);
@@ -348,7 +338,6 @@ pub(crate) fn par_run_chunked<R: Send>(n: usize, threads: usize, chunk: usize, c
 }
 
 /// `sweep.cancelled` warning for a sweep that stopped with `done` of `total` units.
-// @spec CAP-09#5, CAP-09#11
 pub(super) fn cancelled(done: usize, total: usize) -> Diagnostic {
     Diagnostic::warning("sweep.cancelled", CAP09, "sweep", format!("sweep stopped after {done} of {total} evaluations; rows are partial"))
 }
@@ -404,7 +393,6 @@ pub struct SweepSpec<'a> {
 }
 
 impl Default for SweepSpec<'_> {
-    // @spec CAP-09#5, CAP-09#7.1
     fn default() -> Self {
         SweepSpec { stat: None, max_depth: None, per_point: false, allocated: false, limit: None, path: false, path_steps: false, filters: NodePowerFilters::default(), ids: None, shard: None, fulldps: true, threads: 0, control: SweepControl::default() }
     }
@@ -486,7 +474,6 @@ pub enum UpgradeKind {
 
 impl UpgradeKind {
     /// Wire name (`anoint`, `support`, …).
-    // @spec CAP-09#9
     pub fn as_str(self) -> &'static str {
         match self {
             UpgradeKind::Anoint => "anoint",
@@ -546,7 +533,6 @@ pub struct UpgradeSpec<'a> {
 }
 
 impl Default for UpgradeSpec<'_> {
-    // @spec CAP-09#9
     fn default() -> Self {
         UpgradeSpec { stats: Vec::new(), rank_stat: "AllDPS".into(), scorecard: false, fulldps: true, limit: None, threads: 0, control: SweepControl::default() }
     }
@@ -564,13 +550,11 @@ pub struct UpgradeCandidate {
 // ---- JSON (wire names; byte-identical across thread counts) -----------------------------------
 
 /// Number or JSON null.
-// @spec CAP-09#8
 fn num(v: Option<f64>) -> J {
     v.map_or(J::Null, |x| json!(x))
 }
 
 /// One row in wire shape (`type`, `perPoint`, `pathValue`; absent options omitted).
-// @spec CAP-09#4, CAP-09#8
 pub fn row_json(r: &SweepRow) -> J {
     let mut m = serde_json::Map::new();
     m.insert("id".into(), json!(r.id));
@@ -615,7 +599,6 @@ pub fn row_json(r: &SweepRow) -> J {
 
 /// A SweepResult in wire shape; `with_timing = false` drops `ms` (CAP-09 §8: byte-identical
 /// minus timing fields).
-// @spec CAP-09#8, CAP-09#4
 pub fn sweep_json(r: &SweepResult, with_timing: bool) -> J {
     let mut m = serde_json::Map::new();
     m.insert("stat".into(), json!(r.stat));

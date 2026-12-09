@@ -31,7 +31,6 @@ pub enum ModKind {
 
 impl ModKind {
     /// Parse PoB's type string.
-    // @spec CAP-03#4.1
     pub fn parse(s: &str) -> ModKind {
         match s {
             "BASE" => ModKind::Base,
@@ -46,7 +45,6 @@ impl ModKind {
     }
 
     /// PoB's type string.
-    // @spec CAP-03#4.1
     pub fn as_str(&self) -> &str {
         match self {
             ModKind::Base => "BASE",
@@ -151,7 +149,6 @@ pub enum TagKind {
 
 impl TagKind {
     /// Parse PoB's tag type string.
-    // @spec CAP-03#4.2
     pub fn parse(s: &str) -> TagKind {
         match s {
             "Multiplier" => TagKind::Multiplier,
@@ -185,7 +182,6 @@ impl TagKind {
     }
 
     /// PoB's tag type string.
-    // @spec CAP-03#4.2
     pub fn as_str(&self) -> &str {
         match self {
             TagKind::Multiplier => "Multiplier",
@@ -228,13 +224,11 @@ pub struct TagParams(Option<Arc<Vec<(String, Lit)>>>);
 
 impl TagParams {
     /// Empty parameter map (zero allocation).
-    // @spec CAP-03#4.2
     #[inline]
     pub fn new() -> Self {
         TagParams(None)
     }
 
-    // @spec CAP-03#4.2
     #[inline]
     fn slice(&self) -> &[(String, Lit)] {
         match &self.0 {
@@ -244,21 +238,18 @@ impl TagParams {
     }
 
     /// Number of stored parameters.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn len(&self) -> usize {
         self.slice().len()
     }
 
     /// `true` when no parameters are set.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.slice().is_empty()
     }
 
     /// Lookup by parameter key.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn get(&self, key: &str) -> Option<&Lit> {
         let s = self.slice();
@@ -270,7 +261,6 @@ impl TagParams {
     }
 
     /// Insert or replace `key` while keeping entries sorted by key (copy-on-write).
-    // @spec CAP-03#4.2
     pub fn insert(&mut self, key: String, val: Lit) -> Option<Lit> {
         let v = Arc::make_mut(self.0.get_or_insert_with(|| Arc::new(Vec::with_capacity(2))));
         match v.binary_search_by(|(k, _)| k.as_str().cmp(key.as_str())) {
@@ -283,7 +273,6 @@ impl TagParams {
     }
 
     /// Remove `key`, returning its previous value if present.
-    // @spec CAP-03#4.2
     pub fn remove(&mut self, key: &str) -> Option<Lit> {
         let arc = self.0.as_mut()?;
         let idx = arc.binary_search_by(|(k, _)| k.as_str().cmp(key)).ok()?;
@@ -296,21 +285,18 @@ impl TagParams {
     }
 
     /// Sorted `(key, value)` iterator (exact `BTreeMap` order).
-    // @spec CAP-03#4.2
     #[inline]
     pub fn iter(&self) -> impl Iterator<Item = (&String, &Lit)> {
         self.slice().iter().map(|(k, v)| (k, v))
     }
 
     /// Values in sorted key order.
-    // @spec CAP-03#4.2
     #[inline]
     pub fn values(&self) -> impl Iterator<Item = &Lit> {
         self.slice().iter().map(|(_, v)| v)
     }
 
     /// Mutable values in sorted key order (triggers copy-on-write only when non-empty).
-    // @spec CAP-03#4.2
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Lit> {
         let slice: &mut [(String, Lit)] = match self.0.as_mut() {
             Some(arc) => Arc::make_mut(arc).as_mut_slice(),
@@ -321,7 +307,6 @@ impl TagParams {
 }
 
 impl PartialEq for TagParams {
-    // @spec CAP-03#4.2
     #[inline]
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
@@ -335,10 +320,8 @@ impl<'a> IntoIterator for &'a TagParams {
     type Item = (&'a String, &'a Lit);
     type IntoIter = std::iter::Map<std::slice::Iter<'a, (String, Lit)>, fn(&'a (String, Lit)) -> (&'a String, &'a Lit)>;
 
-    // @spec CAP-03#4.2
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        // @spec CAP-03#4.2
         fn pair((k, v): &(String, Lit)) -> (&String, &Lit) {
             (k, v)
         }
@@ -347,7 +330,6 @@ impl<'a> IntoIterator for &'a TagParams {
 }
 
 impl From<BTreeMap<String, Lit>> for TagParams {
-    // @spec CAP-03#4.2
     fn from(m: BTreeMap<String, Lit>) -> Self {
         if m.is_empty() {
             TagParams(None)
@@ -358,7 +340,6 @@ impl From<BTreeMap<String, Lit>> for TagParams {
 }
 
 impl Serialize for TagParams {
-    // @spec CAP-03#4.2
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let s = self.slice();
         let mut map = serializer.serialize_map(Some(s.len()))?;
@@ -370,7 +351,6 @@ impl Serialize for TagParams {
 }
 
 impl<'de> Deserialize<'de> for TagParams {
-    // @spec CAP-03#4.2
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let m = BTreeMap::<String, Lit>::deserialize(deserializer)?;
         Ok(TagParams::from(m))
@@ -388,50 +368,42 @@ pub struct Tag {
 
 impl Tag {
     /// New tag of `kind` with no parameters.
-    // @spec CAP-03#4.2
     pub fn new(kind: TagKind) -> Tag {
         Tag { kind: Some(kind), params: TagParams::new() }
     }
 
     /// Builder: set a parameter.
-    // @spec CAP-03#4.2
     pub fn with(mut self, key: &str, v: impl Into<Lit>) -> Tag {
         self.params.insert(key.to_string(), v.into());
         self
     }
 
     /// `Condition` tag on `var` (PoB `{ type = "Condition", var = var }`).
-    // @spec CAP-03#4.2, CAP-03#7
     pub fn condition(var: &str) -> Tag {
         Tag::new(TagKind::Condition).with("var", var)
     }
 
     /// Parameter lookup.
-    // @spec CAP-03#4.2
     pub fn get(&self, key: &str) -> Option<&Lit> {
         self.params.get(key).filter(|v| !v.is_nil())
     }
 
     /// Numeric parameter.
-    // @spec CAP-03#4.2
     pub fn num(&self, key: &str) -> Option<f64> {
         self.get(key).and_then(Lit::as_f64)
     }
 
     /// String parameter.
-    // @spec CAP-03#4.2
     pub fn str(&self, key: &str) -> Option<&str> {
         self.get(key).and_then(Lit::as_str)
     }
 
     /// Lua truthiness of a parameter (`tag.neg`, `tag.limitTotal`, …).
-    // @spec CAP-03#4.2
     pub fn flag(&self, key: &str) -> bool {
         self.get(key).is_some_and(Lit::truthy)
     }
 
     /// String list parameter (`varList`, `statList`, …), in array order.
-    // @spec CAP-03#4.2
     pub fn str_list(&self, key: &str) -> Vec<&str> {
         match self.get(key) {
             Some(Lit::Table(t)) => {
@@ -444,7 +416,6 @@ impl Tag {
     }
 
     /// Decode from a PoB tag table.
-    // @spec CAP-03#4.2
     pub fn from_lit(l: &Lit) -> Option<Tag> {
         let t = l.as_table()?;
         let mut params = t.map.clone();
@@ -456,7 +427,6 @@ impl Tag {
     }
 
     /// Encode as a PoB tag table.
-    // @spec CAP-03#4.2
     pub fn to_lit(&self) -> Lit {
         let mut t = LitTable::new();
         for (k, v) in &self.params {
@@ -510,7 +480,6 @@ impl SourceId {
     pub const NONE: SourceId = SourceId(0);
 
     /// The kind encoded in the id.
-    // @spec CAP-03#4.3
     pub fn kind(self) -> SourceKind {
         match self.0 >> 28 {
             1 => SourceKind::Base,
@@ -528,7 +497,6 @@ impl SourceId {
     }
 
     /// Index into the owning `SourceTable`.
-    // @spec CAP-03#4.3
     pub fn index(self) -> usize {
         (self.0 & 0x0FFF_FFFF) as usize
     }
@@ -536,7 +504,6 @@ impl SourceId {
 
 impl Source {
     /// Kind of this source.
-    // @spec CAP-03#4.3
     pub fn kind(&self) -> SourceKind {
         match self {
             Source::Base => SourceKind::Base,
@@ -553,7 +520,6 @@ impl Source {
     }
 
     /// Human label in PoB's `Kind:detail` form; resolved only when a breakdown is requested.
-    // @spec CAP-03#4.3
     pub fn label(&self) -> String {
         match self {
             Source::Base => "Base".into(),
@@ -579,13 +545,11 @@ pub struct SourceTable {
 
 impl SourceTable {
     /// Empty table.
-    // @spec CAP-03#4.3
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Intern a source, returning its compact id (same source ⇒ same id).
-    // @spec CAP-03#4.3
     pub fn intern(&mut self, s: Source) -> SourceId {
         if let Some(id) = self.index.get(&s) {
             return *id;
@@ -599,7 +563,6 @@ impl SourceTable {
     }
 
     /// Resolve an id (None for `SourceId::NONE` or foreign ids).
-    // @spec CAP-03#4.3
     pub fn get(&self, id: SourceId) -> Option<&Source> {
         let i = id.index();
         if i == 0 {
@@ -609,13 +572,11 @@ impl SourceTable {
     }
 
     /// Number of interned sources.
-    // @spec CAP-03#4.3
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// `true` when nothing is interned.
-    // @spec CAP-03#4.3
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -637,7 +598,6 @@ pub struct Mod {
 
 impl Mod {
     /// New mod with no flags, tags or source.
-    // @spec CAP-03#4.1
     pub fn new(name: &str, kind: ModKind, value: ModValue) -> Mod {
         Mod {
             name: name.to_string(),
@@ -652,47 +612,40 @@ impl Mod {
     }
 
     /// Numeric mod shorthand.
-    // @spec CAP-03#4.1
     pub fn num(name: &str, kind: ModKind, v: f64) -> Mod {
         Mod::new(name, kind, ModValue::Number(v))
     }
 
     /// FLAG mod shorthand (`flag(name)` in PoB).
-    // @spec CAP-03#4.1
     pub fn flag(name: &str) -> Mod {
         Mod::new(name, ModKind::Flag, ModValue::Bool(true))
     }
 
     /// Builder: add a tag.
-    // @spec CAP-03#4.1, CAP-03#4.2
     pub fn tag(mut self, t: Tag) -> Mod {
         self.tags.push(t);
         self
     }
 
     /// Builder: set damage-mode flags.
-    // @spec CAP-03#4.1
     pub fn with_flags(mut self, f: ModFlags) -> Mod {
         self.flags = f;
         self
     }
 
     /// Builder: set keyword flags.
-    // @spec CAP-03#4.1
     pub fn with_keywords(mut self, k: KeywordFlags) -> Mod {
         self.keyword_flags = k;
         self
     }
 
     /// Builder: set the source id.
-    // @spec CAP-03#4.3
     pub fn with_source(mut self, s: SourceId) -> Mod {
         self.source = s;
         self
     }
 
     /// Numeric value, if any.
-    // @spec CAP-03#4.1
     pub fn number(&self) -> Option<f64> {
         match self.value {
             ModValue::Number(n) => Some(n),
@@ -701,7 +654,6 @@ impl Mod {
     }
 
     /// Typed role of this mod's payload (CAP-03 §7 wrappers).
-    // @spec CAP-03#7
     pub fn payload_kind(&self) -> Option<PayloadKind> {
         match (&self.value, self.name.as_str()) {
             (ModValue::List(ListPayload::JewelFunc { .. }), _) => Some(PayloadKind::JewelFunc),
@@ -718,7 +670,6 @@ impl Mod {
     }
 
     /// Inner mod of a wrapper payload (`value.mod`).
-    // @spec CAP-03#7
     pub fn inner(&self) -> Option<&Mod> {
         match &self.value {
             ModValue::List(ListPayload::Wrapped { inner, .. }) => Some(inner),
@@ -728,7 +679,6 @@ impl Mod {
 
     /// Decode a conversion / gain-as-extra stat name (`PhysicalDamageConvertToFire`,
     /// `LightningDamageGainAsChaos`, `SkillPhysicalDamageConvertToCold`, …).
-    // @spec CAP-03#7
     pub fn conversion(&self) -> Option<Conversion> {
         let pct = self.number()?;
         let (skill_scope, rest) = match self.name.strip_prefix("Skill") {
@@ -750,7 +700,6 @@ impl Mod {
     }
 
     /// Decode a PoB mod table (`{name, type, value, flags, keywordFlags, source?, [1..n] = tags}`).
-    // @spec CAP-03#4.1, CAP-03#11.1
     pub fn from_lit(l: &Lit) -> Option<Mod> {
         let t = l.as_table()?;
         let name = t.get("name")?.as_str()?.to_string();
@@ -764,7 +713,6 @@ impl Mod {
     }
 
     /// Encode as a PoB mod table (the inverse of `from_lit`).
-    // @spec CAP-03#4.1, CAP-03#11.1
     pub fn to_lit(&self) -> Lit {
         let mut t = LitTable::new();
         t.set("name", Lit::Str(self.name.clone()));
@@ -782,7 +730,6 @@ impl Mod {
 
 impl ModValue {
     /// Decode a Lua mod value.
-    // @spec CAP-03#4.1
     pub fn from_lit(l: &Lit) -> ModValue {
         match l {
             Lit::Nil => ModValue::Nil,
@@ -810,7 +757,6 @@ impl ModValue {
     }
 
     /// Encode as a Lua value.
-    // @spec CAP-03#4.1
     pub fn to_lit(&self) -> Lit {
         match self {
             ModValue::Nil => Lit::Nil,
@@ -833,7 +779,6 @@ impl ModValue {
     }
 
     /// Numeric value (`None` for non-numbers).
-    // @spec CAP-03#4.1
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             ModValue::Number(n) => Some(*n),
@@ -842,7 +787,6 @@ impl ModValue {
     }
 
     /// Lua truthiness of the value.
-    // @spec CAP-03#4.1, CAP-03#5
     pub fn truthy(&self) -> bool {
         !matches!(self, ModValue::Nil | ModValue::Bool(false))
     }
@@ -852,7 +796,6 @@ impl ModValue {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#4.1, CAP-03#4.2, CAP-03#11.1
     #[test]
     fn mod_lit_roundtrip_is_lossless() {
         let j = serde_json::json!({"1": {"globalLimit": 100, "globalLimitKey": "DamageDoubledLimit", "type": "Multiplier", "var": "DamageDoubled"},
@@ -873,7 +816,6 @@ mod tests {
         assert_eq!(TagKind::parse("Weird").as_str(), "Weird");
     }
 
-    // @spec CAP-03#7
     #[test]
     fn conversion_view_decodes_pob_stat_names() {
         let c = Mod::num("PhysicalDamageConvertToFire", ModKind::Base, 40.0).conversion().unwrap();
@@ -888,7 +830,6 @@ mod tests {
         assert_eq!(Mod::flag("X").tag(Tag::condition("CanUseBonded")).tags[0].str("var"), Some("CanUseBonded"));
     }
 
-    // @spec CAP-03#4.3
     #[test]
     fn source_table_interns_with_kind_in_id() {
         let mut st = SourceTable::new();

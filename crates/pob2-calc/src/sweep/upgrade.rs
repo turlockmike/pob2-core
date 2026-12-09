@@ -18,7 +18,6 @@ use crate::CAP09;
 
 /// Tie-break key of an upgrade row: numeric ids compare as numbers (anoint node ids), else as
 /// strings (oracle `id ASC`).
-// @spec CAP-09#7.5, CAP-09#9
 fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
     match (a.parse::<u64>(), b.parse::<u64>()) {
         (Ok(x), Ok(y)) => x.cmp(&y),
@@ -28,7 +27,6 @@ fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// Evaluate upgrade candidates in parallel (one [`whatif`] each), rank by `rank_stat` delta
 /// (value DESC, id ASC). Rejected overlays are reported as diagnostics and counted in `skipped`.
-// @spec CAP-09#9, CAP-09#7.5, CAP-09#8
 pub fn upgrade_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, kind: UpgradeKind, cands: &[UpgradeCandidate], spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let mut stats: Vec<String> = if spec.stats.is_empty() { crate::overlay::DEFAULT_STATS.iter().map(|s| s.to_string()).collect() } else { spec.stats.clone() };
     if !stats.contains(&spec.rank_stat) {
@@ -86,7 +84,6 @@ pub fn upgrade_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, kind: UpgradeKind, c
 
 /// Instill notables (non-empty `recipe`) that are neither allocated nor granted, id ASC (oracle
 /// `anoint_pool`).
-// @spec CAP-09#9, CAP-04#10.6
 pub fn anoint_pool(snap: &BaseSnapshot) -> Vec<u32> {
     let t = main_tree(snap);
     let g = &t.ctx.graph;
@@ -97,7 +94,6 @@ pub fn anoint_pool(snap: &BaseSnapshot) -> Vec<u32> {
 
 /// CAP-09 §9 anoint ranking: one `grant_passive` per pool notable (or the explicit `ids`, or
 /// `sample` evenly spaced over the id-sorted pool: `pool[floor(k · |pool| / n)]`).
-// @spec CAP-09#9, CAP-04#10.6
 pub fn anoint_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, ids: Option<&[u32]>, sample: Option<usize>, spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let pool = anoint_pool(snap);
     let ids: Vec<u32> = match ids {
@@ -131,7 +127,6 @@ pub struct SupportPool {
 
 /// Support gems the gem selector lists (support effect, not item- or tree-granted, not legacy), name ASC,
 /// with CAP-06 eligibility (`can_support`) against the group's active skills.
-// @spec CAP-09#9, CAP-06#6.3
 pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Option<usize>) -> Result<SupportPool, Diagnostic> {
     let doc = &snap.doc;
     let groups = doc.groups();
@@ -175,7 +170,6 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
 
 /// CAP-09 §9 support ranking: one `add_support` per eligible support of `group`; ineligible
 /// supports are counted in `skipped` (never evaluated as zero).
-// @spec CAP-09#9, CAP-06#6.3
 pub fn support_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let pool = support_pool(eng, snap, group, None)?;
     let cands: Vec<UpgradeCandidate> = pool.names.iter().map(|n| UpgradeCandidate { id: n.clone(), label: n.clone(), edits: vec![OverlayEdit::AddSupport { group, gem: n.clone(), level: None }], recipe: None }).collect();
@@ -193,14 +187,12 @@ pub struct ItemCandidate {
 }
 
 /// CAP-09 §9 item comparison: one `replace_item` per candidate (requirement failures per row).
-// @spec CAP-09#9, CAP-05#10.1
 pub fn item_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, items: &[ItemCandidate], spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let cands: Vec<UpgradeCandidate> = items.iter().enumerate().map(|(i, it)| UpgradeCandidate { id: format!("{i:04}"), label: it.label.clone(), edits: vec![OverlayEdit::ReplaceItem { slot: it.slot.clone(), raw: it.raw.clone() }], recipe: None }).collect();
     upgrade_sweep(eng, snap, UpgradeKind::Item, &cands, spec)
 }
 
 /// CAP-09 §9 rune comparison: `(slot, 0-based socket, rune)` per candidate.
-// @spec CAP-09#9, CAP-05#10.1
 pub fn rune_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, runes: &[(String, usize, String)], spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let cands: Vec<UpgradeCandidate> = runes
         .iter()
@@ -210,7 +202,6 @@ pub fn rune_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, runes: &[(String, usize
 }
 
 /// Lua `tostring` of a config value (the oracle's config row id).
-// @spec CAP-09#9, CAP-10#6.4
 fn config_id(v: &Option<ConfigValue>) -> String {
     match v {
         None => "nil".into(),
@@ -222,7 +213,6 @@ fn config_id(v: &Option<ConfigValue>) -> String {
 
 /// CAP-09 §9 config sensitivity: one `set_config` per value of `var` (default `enemyIsBoss` ×
 /// [`BOSS_VALUES`]).
-// @spec CAP-09#9, CAP-10#6.4
 pub fn config_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, var: Option<&str>, values: Option<&[Option<ConfigValue>]>, spec: &UpgradeSpec<'_>) -> Result<UpgradeResult, Diagnostic> {
     let var = var.unwrap_or("enemyIsBoss");
     let default: Vec<Option<ConfigValue>> = BOSS_VALUES.iter().map(|s| Some(ConfigValue::String(s.to_string()))).collect();

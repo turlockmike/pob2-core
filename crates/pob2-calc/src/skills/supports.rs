@@ -26,7 +26,6 @@ pub enum IneligibleReason {
 
 impl IneligibleReason {
     /// Stable reason code (diagnostic `data.reason`).
-    // @spec CAP-06#6.3, CAP-06#8
     pub fn code(self) -> &'static str {
         match self {
             IneligibleReason::CannotBeSupported => "cannot_be_supported",
@@ -39,7 +38,6 @@ impl IneligibleReason {
     }
 
     /// Step number of §6.3 that rejected the pair.
-    // @spec CAP-06#6.3
     pub fn step(self) -> u8 {
         match self {
             IneligibleReason::CannotBeSupported => 1,
@@ -70,7 +68,6 @@ pub struct SupportTarget<'s> {
 }
 
 /// `calcLib.canGrantedEffectSupportActiveSkill` in its exact step order (§6.3).
-// @spec CAP-06#6.3, CAP-06#6.3.1, CAP-06#6.3.2, CAP-06#6.3.3, CAP-06#6.3.4, CAP-06#6.3.5, CAP-06#6.3.6, CAP-06#6.3.7, CAP-06#5
 pub fn can_support(cat: &SkillCatalog, support: &GrantedEffect, support_from_item: bool, t: &SupportTarget<'_>) -> Result<(), IneligibleReason> {
     if t.effect.cannot_be_supported {
         return Err(IneligibleReason::CannotBeSupported);
@@ -123,7 +120,6 @@ pub struct SupportInstance {
 /// `addBestSupport`: add `s` to `list` by CAP-06 §6.4 (same effect: higher level then quality
 /// wins; shared `gemFamily`: the later replaces the earlier; `plusVersionOf`: the plus version
 /// wins). Returns the instances that lost, marked `superseded`.
-// @spec CAP-06#6.4
 #[allow(clippy::needless_range_loop)]
 pub fn add_best_support(cat: &SkillCatalog, list: &mut Vec<SupportInstance>, mut s: SupportInstance) -> Vec<SupportInstance> {
     let mut losers = Vec::new();
@@ -182,7 +178,6 @@ pub struct Eligibility {
 /// The support passes of `calcs.createActiveSkill`: pass 1 adds the types of compatible
 /// supports, the repeat loop re-checks rejected ones (stopping at the first removed slot like
 /// Lua's `ipairs`), pass 2 applies every support compatible with the final types.
-// @spec CAP-06#6.3, CAP-06#6.4
 pub fn support_passes(cat: &SkillCatalog, supports: &[(&GrantedEffect, bool)], base: &SupportTarget<'_>) -> Eligibility {
     let mut types = base.skill_types.clone();
     let check = |types: &BTreeSet<u32>, s: &GrantedEffect, from_item: bool| {
@@ -249,7 +244,6 @@ pub struct GemProperty {
 }
 
 /// Decode one property payload.
-// @spec CAP-06#6.2
 pub(crate) fn gem_property(v: &ModValue, m: &Mod) -> Option<GemProperty> {
     let ModValue::List(ListPayload::Custom(t)) = v else { return None };
     let keywords = match (t.get("keywordList"), t.get("keyword")) {
@@ -272,7 +266,6 @@ pub(crate) fn gem_property(v: &ModValue, m: &Mod) -> Option<GemProperty> {
 }
 
 /// `env.modDB:Tabulate("LIST", {slotName}, "GemProperty")` for a group slot.
-// @spec CAP-06#6.2
 pub fn gem_property_list(db: &ModDB<'_>, slot: Option<&str>, stat: &str) -> Vec<GemProperty> {
     let mut cfg = QueryConfig::new();
     cfg.slot_name = slot;
@@ -280,7 +273,6 @@ pub fn gem_property_list(db: &ModDB<'_>, slot: Option<&str>, stat: &str) -> Vec<
 }
 
 /// `applyGemMods`: matching properties add to the effect's level / quality; returns the matches.
-// @spec CAP-06#6.2
 pub fn apply_gem_mods(cat: &SkillCatalog, gem: &GemData, corrupted: bool, props: &[GemProperty], level: &mut i64, quality: &mut f64) -> Vec<GemProperty> {
     let mut applied = Vec::new();
     for p in props {

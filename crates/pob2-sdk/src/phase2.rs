@@ -89,7 +89,6 @@ pub struct SummaryPlayer {
 
 impl SummaryPlayer {
     /// Typed view of a `summary.player` map.
-    // @spec CAP-11#6.4
     pub fn from_map(player: &BTreeMap<String, Option<f64>>) -> SummaryPlayer {
         serde_json::to_value(player).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
     }
@@ -105,7 +104,6 @@ pub enum GroupRef {
 
 impl GroupRef {
     /// A JSON group selector (`5`, `"5"`, `"Frost Bomb"`); `bad_args` for anything else.
-    // @spec CAP-11#6.2, CAP-11#7.2, CAP-11#9
     pub fn from_value(v: &Value) -> Result<GroupRef, ErrorObject> {
         match v {
             Value::Number(n) => n.as_u64().map(GroupRef::Index).ok_or_else(|| ErrorObject::bad_args(format!("group must be a 1-based index or a gem/label substring, got {n}"))),
@@ -117,7 +115,6 @@ impl GroupRef {
     /// Resolve against the active skill set of `doc`: an index (number or all-digit string) must
     /// name an existing group; text matches the first group whose label or any gem name contains
     /// it, case-insensitively. `not_found` otherwise.
-    // @spec CAP-11#6.2, CAP-11#7.2, CAP-11#9
     pub fn resolve(&self, doc: &BuildDoc) -> Result<u32, ErrorObject> {
         let groups = doc.groups();
         let index = match self {
@@ -178,7 +175,6 @@ pub struct EvaluateParams {
 
 impl EvaluateParams {
     /// The equivalent `summary` params: `overrides` layered over `config` (overrides win).
-    // @spec CAP-11#7.2, CAP-10#6.7
     pub fn summary_params(&self) -> SummaryParams {
         let mut p = self.summary.clone();
         if let Some(ov) = &self.overrides {
@@ -202,7 +198,6 @@ pub struct ConfigSchemaParams {
 
 impl ConfigSchemaParams {
     /// True when an option with these facts passes the filters.
-    // @spec CAP-11#6.2, CAP-10#5
     pub fn matches(&self, var: &str, label: Option<&str>, section: Option<&str>) -> bool {
         let sec_ok = self.section.as_deref().is_none_or(|s| section.is_some_and(|x| x.eq_ignore_ascii_case(s)));
         let kw_ok = self.keyword.as_deref().is_none_or(|k| {
@@ -281,7 +276,6 @@ pub struct ConfigGetParams {
 
 impl ConfigGetParams {
     /// The same per-query context as `summary` params.
-    // @spec CAP-11#7.2, CAP-10#6.7
     pub fn summary_params(&self) -> SummaryParams {
         SummaryParams { build: self.build.clone(), preset: self.preset.clone(), config: self.config.clone(), ..Default::default() }
     }
@@ -327,7 +321,6 @@ pub struct ConfigGetResult {
 mod tests {
     use super::*;
 
-    // @spec CAP-11#6.2, CAP-11#7.2, CAP-11#9
     #[test]
     fn group_refs_parse_and_reject() {
         assert_eq!(GroupRef::from_value(&json!(5)).unwrap(), GroupRef::Index(5));
@@ -339,7 +332,6 @@ mod tests {
         assert_eq!(p.group, GroupRef::Text("5".into()));
     }
 
-    // @spec CAP-11#7.2, CAP-10#6.7
     #[test]
     fn evaluate_overrides_win_over_config() {
         let p: EvaluateParams = serde_json::from_value(json!({ "preset": "uber", "main": 5, "config": { "a": 1, "b": 2 }, "overrides": { "b": 3, "c": null } })).unwrap();
@@ -349,7 +341,6 @@ mod tests {
         assert_eq!((c["a"].clone(), c["b"].clone(), c["c"].clone()), (json!(1), json!(3), Value::Null));
     }
 
-    // @spec CAP-11#6.2, CAP-10#5
     #[test]
     fn config_schema_filters() {
         let all = ConfigSchemaParams::default();
@@ -362,7 +353,6 @@ mod tests {
         assert!(!kw.matches("usePowerCharges", Some("Do you use Power Charges?"), Some("When In Combat")));
     }
 
-    // @spec CAP-11#6.4
     #[test]
     fn summary_player_view_splits_offence_keys() {
         let map: BTreeMap<String, Option<f64>> = [("Life", Some(1747.0)), ("TotalDPS", Some(575.5)), ("IgniteDPS", Some(12.0)), ("FullDotDPS", None)].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();

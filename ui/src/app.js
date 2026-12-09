@@ -26,7 +26,6 @@ import { viewAuthoring, viewCombo, viewEncyclopedia, viewRealism } from './rende
 // Views
 // ---------------------------------------------------------------------------
 
-// @spec CAP-13#5
 function viewImport() {
   const ready = S.conn === 'ready';
   const fileInput = h('input', { type: 'file', multiple: true, accept: '.xml,.json,.txt,.pob', disabled: !ready,
@@ -77,7 +76,6 @@ function viewImport() {
 const INFO_KEYS = ['class', 'ascendancy', 'level', 'treeVersion', 'allocatedNodes', 'mainSocketGroup', 'mainSkill', 'source', 'load_ms', 'name', 'build_id', 'snapshot_id', 'pack_hash', 'schema'];
 const META_KEYS = new Set(['schema', 'pack_hash', 'diagnostics', 'build_id', 'snapshot_id', 'session', 'revision']);
 
-// @spec CAP-13#5, CAP-13#6.5
 function viewInfo() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Info & inspect', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -108,7 +106,6 @@ function viewInfo() {
   return out;
 }
 
-// @spec CAP-13#6.5
 function viewDiagnostics() {
   const f = S.diagF;
   const all = allDiags();
@@ -128,7 +125,6 @@ function viewDiagnostics() {
     controls, shown.length ? diagTable(shown) : h('p', { class: 'muted' }, 'No diagnostics match.'))];
 }
 
-// @spec CAP-13#5, CAP-13#7
 function viewParity() {
   const P = S.parity;
   const fileInput = h('input', { type: 'file', accept: '.json,application/json',
@@ -236,7 +232,6 @@ function viewParity() {
   return out;
 }
 
-// @spec CAP-13#5
 async function explain(row) {
   await guarded(`explain ${row.path}`, async () => {
     const r = await S.client.breakdownTree(row.explain);
@@ -256,7 +251,6 @@ async function explain(row) {
   });
 }
 
-// @spec CAP-13#5
 function viewAbout() {
   const caps = S.caps ?? S.rejectedCaps;
   const sdk = { version: SDK_VERSION, schema: SDK_SCHEMA, protocol: SDK_PROTOCOL, transport: S.client?.transport ?? '' };
@@ -279,7 +273,6 @@ function viewAbout() {
   return out;
 }
 
-// @spec CAP-13#6.7
 function viewUnavailable(p, st) {
   const why = st.feature
     ? `It is enabled when the server advertises the "${st.feature}" feature in capabilities.features.`
@@ -289,7 +282,6 @@ function viewUnavailable(p, st) {
     p.blurb ? h('p', { class: 'muted' }, p.blurb) : null)];
 }
 
-// @spec CAP-13#6.7
 function viewFuture(p) {
   return [h('section', { class: 'card' }, h('h2', null, p.title), h('p', null, badge(`feature ${p.feature} advertised`, 'ok')),
     h('p', null, `This bundle does not draw this view yet (${p.milestone}); the server is ready for it.`), h('p', { class: 'muted' }, p.blurb))];
@@ -308,7 +300,6 @@ const CONN_TEXT = {
   unauthorized: ['unauthorized', 'bad'], lost: ['ui.connection_lost', 'bad'], offline: ['server unreachable', 'bad'],
 };
 
-// @spec CAP-13#6.7, CAP-13#7
 function render() {
   if (typeof document === 'undefined') return;
   const [text, kind] = CONN_TEXT[S.conn];
@@ -372,7 +363,6 @@ function render() {
 }
 
 /** Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo / redo the active tab's edit session, outside text fields. */
-// @spec CAP-13#5, CAP-13#6.4
 function onGlobalKey(ev) {
   const act = historyShortcut(ev);
   if (!act) return;
@@ -389,7 +379,6 @@ function onGlobalKey(ev) {
 // ---------------------------------------------------------------------------
 
 /** SDK client for `transport` (`http` / `ws` against this origin with the launch token, or `wasm` on the in-page engine). */
-// @spec CAP-13#5, CAP-13#6.6, CAP-11#5.4
 function makeClient(transport) {
   const c = transport === 'wasm'
     ? new Pob2Client({ transport: 'wasm', wasm: wasmEngine(), layoutStore: makeLayoutStore(S.storage) })
@@ -399,7 +388,6 @@ function makeClient(transport) {
   return c;
 }
 
-// @spec CAP-13#6.6
 function main() {
   const { token, params, rest } = parseFragment(location.hash);
   // Remove the token from the address bar and history (CAP-13 §6.6); keep other fragment params.

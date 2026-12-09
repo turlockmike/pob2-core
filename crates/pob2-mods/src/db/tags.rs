@@ -11,7 +11,6 @@ use super::{GemInfo, ItemInfo, QueryConfig};
 
 /// `DistanceRamp` tag: piecewise-linear factor over `ramp = {{dist, factor}, …}` at
 /// `cfg.skillDist`; fails without a distance.
-// @spec CAP-03#4.2
 pub(super) fn tag_distance_ramp(tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Cow<'_, ModValue>) -> Option<()> {
     let dist = cfg.skill_dist?;
     let ramp = match tag.get("ramp") {
@@ -41,7 +40,6 @@ pub(super) fn tag_distance_ramp(tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Co
 }
 
 /// `calcLib.gemIsType(gem, type)` (without transfigured matching), zero heap allocations.
-// @spec CAP-03#4.2
 fn gem_is_type(gem: &GemInfo<'_>, ty: &str) -> bool {
     let has = |t: &str| gem.tags.iter().any(|x| x.eq_ignore_ascii_case(t));
     let active = matches!(ty, "active skill" | "grants_active_skill" | "skill");
@@ -63,7 +61,6 @@ fn gem_is_type(gem: &GemInfo<'_>, ty: &str) -> bool {
 }
 
 /// `SocketedIn` tag: slot / gem keyword / socket colour / socket count predicates.
-// @spec CAP-03#4.2
 pub(super) fn tag_socketed_in(tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
     let slot_name = tag.str("slotName");
     let keyword = tag.str("keyword");
@@ -111,14 +108,12 @@ pub(super) fn tag_socketed_in(tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
 }
 
 /// ASCII case-insensitive substring test (Lua `lower():find(x, 1, true)`).
-// @spec CAP-03#4.2
 fn contains_ci(hay: &str, needle: &str) -> bool {
     let (h, n) = (hay.as_bytes(), needle.as_bytes());
     n.is_empty() || h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
 }
 
 /// `SkillName` tag: exact / partial (case-insensitive) or transfigured-aware game-id match.
-// @spec CAP-03#4.2
 pub(super) fn tag_skill_name(tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
     let summon = tag.flag("summonSkill");
     let matched = if tag.flag("includeTransfigured") {
@@ -144,7 +139,6 @@ pub(super) fn tag_skill_name(tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
 }
 
 /// PoB `itemSlot:lower():gsub("(%l)(%w*)", upperFirst)` + trim: title-case each word.
-// @spec CAP-03#4.2
 fn title_slot(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     let mut out = String::with_capacity(lower.len());
@@ -163,7 +157,6 @@ fn title_slot(s: &str) -> String {
 /// `Item:FindModifierSubstring(substring)`: an active line contains `substring` but not
 /// `substring .. " modifier"`; `explicit ` restricts the search to explicit lines.
 /// PoB's tag-special tables (`data.itemTagSpecial*`) are applied by CAP-05 item setup.
-// @spec CAP-03#4.2
 fn find_modifier_substring(item: &ItemInfo<'_>, substring: &str) -> bool {
     let explicit = substring.contains("explicit ");
     let sub_owned;
@@ -203,7 +196,6 @@ fn find_modifier_substring(item: &ItemInfo<'_>, substring: &str) -> bool {
 }
 
 /// `ItemCondition` tag: rarity / corruption / modifier-substring predicates on equipped items.
-// @spec CAP-03#4.2
 pub(super) fn tag_item_condition(tag: &Tag, cfg: &QueryConfig<'_>) -> Option<()> {
     let slot = title_slot(tag.str("itemSlot").unwrap_or(""));
     let all_slots = tag.flag("allSlots");

@@ -17,7 +17,6 @@ export const MOCK_DIAGNOSTICS = [
   { code: 'parse.unparsed_line', severity: 'info', cap: 'CAP-03', subject: 'item:Helmet', message: 'line not parsed: "+1 to nothing"' },
 ];
 
-// @spec CAP-11#7.1
 function frame(text) {
   const payload = Buffer.from(text, 'utf8');
   const n = payload.length;
@@ -29,7 +28,6 @@ function frame(text) {
 }
 
 /** Parse complete client frames from `buf`; returns {frames:[{op, data}], rest}. */
-// @spec CAP-11#7.1
 function parseFrames(buf) {
   const frames = [];
   let off = 0;
@@ -51,12 +49,10 @@ function parseFrames(buf) {
   return { frames, rest: buf.subarray(off) };
 }
 
-// @spec CAP-11#7.2
 function defaultState() {
   return { builds: new Map(), nextBuild: 1, nextSnap: 1, calls: [] };
 }
 
-// @spec CAP-11#7.2
 function buildInfo(b) {
   return {
     build_id: b.id, snapshot_id: b.snapshot_id, name: b.name, class: 'Witch', ascendancy: 'Lich', level: 97,
@@ -115,7 +111,6 @@ export const DEFAULT_HANDLERS = {
   cancel: () => ({ ok: true }),
 };
 
-// @spec CAP-11#7.2, CAP-11#9
 function withBuild(p, ctx, fn) {
   const id = p.build ?? ctx.state.last;
   const b = ctx.state.builds.get(id);
@@ -164,7 +159,6 @@ export const M1_LAYOUT = {
   classes: [{ name: 'Witch', start_node: 1 }],
 };
 
-// @spec CAP-11#5.3
 function m1TreeNodes(mode) {
   const n = (id, allocated, weapon_set, source, extra = {}) => ({ id, allocated, weapon_set, source, reachable: true, dist: allocated ? 0 : null, path_cost: allocated ? 0 : null, ...extra });
   return [
@@ -189,7 +183,6 @@ const M1_NODE_STATS = {
   ] },
 };
 
-// @spec CAP-11#5.3
 function m1NodeDetail(id, mode) {
   const node = M1_LAYOUT.nodes.find((x) => x.id === id);
   if (!node) return null;
@@ -345,7 +338,6 @@ export const M2_CONFIG_SCHEMA = {
 /** Saved config input of every M2 mock build. */
 const M2_CONFIG_INPUT = { enemyIsBoss: 'Pinnacle', usePowerCharges: true, conditionEnemyIgnited: true, demonFormStacks: 3, legacyMysteryToggle: true };
 
-// @spec CAP-11#6.4, CAP-10#6.7
 function m2Summary(b, preset, overrides) {
   const main = b.main ?? 8;
   const scale = M2_PRESET_SCALE[preset ?? 'saved'];
@@ -365,7 +357,6 @@ function m2Summary(b, preset, overrides) {
   };
 }
 
-// @spec CAP-10#6.7, CAP-11#9
 function presetError(preset) {
   if (preset === undefined || preset === null || M2_PRESETS.includes(preset)) return null;
   return { error: { code: 'bad_args', message: `unknown preset ${JSON.stringify(preset)}`, data: { diagnostic: 'config.preset_unknown', presets: M2_PRESETS } } };
@@ -428,24 +419,19 @@ export const M2_FULL_DELTA_STATS = ['CombinedDPS', 'FullDPS', 'TotalEHP', 'Life'
 const BASE_ALLOCATED = new Set(m1TreeNodes(0).filter((n) => n.allocated).map((n) => n.id));
 const DEFAULT_FULLDPS = M2_GROUPS.filter((g) => g.includeInFullDPS).map((g) => g.index);
 
-// @spec CAP-11#5.3, CAP-13#6.4
 function buildDoc(b) {
   return { alloc: new Map(b.alloc ?? []), fulldps: new Set(b.fulldps ?? DEFAULT_FULLDPS), main: b.main ?? 8, m3: !!b.m3, p10: !!b.p10, ext: structuredClone(b.ext ?? emptyExt()) };
 }
 
-// @spec CAP-11#5.3, CAP-13#6.4
 function cloneDoc(d) { return { alloc: new Map(d.alloc), fulldps: new Set(d.fulldps), main: d.main, m3: !!d.m3, p10: !!d.p10, ext: structuredClone(d.ext ?? emptyExt()) }; }
 
-// @spec CAP-11#5.3
 function isAlloc(doc, id) { return doc.alloc.has(id) ? doc.alloc.get(id) : BASE_ALLOCATED.has(id); }
 
-// @spec CAP-11#5.3
 function allocatedIds(doc) {
   return [...new Set([...BASE_ALLOCATED, ...doc.alloc.keys()])].filter((id) => isAlloc(doc, id)).sort((a, b) => a - b);
 }
 
 /** Resolve `{build?, session?, revision?}` → `{b, doc, ident}` or `{error}` (reads run on the named revision, CAP-11 §7.3). */
-// @spec CAP-11#7.3, CAP-11#5.3, CAP-11#9
 function target(p, ctx) {
   if (p.session !== undefined && p.session !== null) {
     const s = ctx.state.sessions?.get(p.session);
@@ -463,7 +449,6 @@ function target(p, ctx) {
 }
 
 /** Mock Full DPS rows for the selected groups (fixture values; the mock plays the engine). */
-// @spec CAP-11#6.4
 function m2FullDpsRows(doc) {
   const rows = [];
   for (const g of M2_GROUPS) {
@@ -475,7 +460,6 @@ function m2FullDpsRows(doc) {
   return rows;
 }
 
-// @spec CAP-11#6.4, CAP-13#6.4
 function m2FullSummary(t, preset, overrides) {
   const s = m2Summary({ ...t.b, main: t.doc.main }, preset, overrides);
   const rows = m2FullDpsRows(t.doc);
@@ -489,7 +473,6 @@ function m2FullSummary(t, preset, overrides) {
   return { ...s, ...t.ident };
 }
 
-// @spec CAP-11#5.3, CAP-09#5
 function m2Delta(before, after) {
   const delta = {}; const pct = {};
   for (const k of M2_FULL_DELTA_STATS) {
@@ -501,7 +484,6 @@ function m2Delta(before, after) {
 }
 
 /** Apply CAP-09 edits to a doc; returns an error object or null. */
-// @spec CAP-11#5.3, CAP-09#5, CAP-11#9
 function applyEdits(doc, edits) {
   for (const e of edits) {
     if (e?.kind === 'add_nodes' || e?.kind === 'remove_nodes') {
@@ -527,14 +509,12 @@ function applyEdits(doc, edits) {
 }
 
 /** BuildDoc paths an edit changes (session_diff.build_diff). */
-// @spec CAP-11#5.3
 function editPaths(e) {
   return { add_nodes: 'passives.hashes', remove_nodes: 'passives.hashes', set_fulldps: 'skills.fullDPS', set_main: 'skills.mainSocketGroup', set_attribute_choice: 'passives.attributeChoices',
     replace_item: 'items', replace_rune: 'items.runes', grant_passive: 'passives.granted', add_support: 'skills.gems', set_gem: 'skills.gems', add_custom_mod: 'config.customMods', set_config: 'config' }[e.kind] ?? `edit.${e.kind}`;
 }
 
 /** The mock CAP-08 breakdown tree for `stat` of `actor` (fixture shape; values are not game math). */
-// @spec CAP-11#5.3, CAP-08#4
 function m2BreakdownTree(stat, actor, summary) {
   const value = summary?.[actor]?.[stat];
   if (stat === 'Life' && actor === 'player') {
@@ -690,14 +670,12 @@ export const M2_FULL_HANDLERS = {
   }),
 };
 
-// @spec CAP-11#5.3, CAP-11#9
 function withSession(p, ctx, fn) {
   const s = ctx.state.sessions?.get(p.session);
   return s ? fn(s) : { error: { code: 'not_found', message: `no session ${p.session}` } };
 }
 
 /** Undo (-1) / redo (+1): pointer move only (CAP-11 §5.3). */
-// @spec CAP-11#5.3, CAP-11#9
 function m2Move(s, ctx, step) {
   const at = s.revs.findIndex((r) => r.revision === s.ptr);
   const to = s.revs[at + step];
@@ -706,7 +684,6 @@ function m2Move(s, ctx, step) {
   return { build_id: s.build, session: s.id, revision: to.revision, snapshot_id: to.snapshot_id };
 }
 
-// @spec CAP-11#7.2, CAP-11#9
 function m2Alloc(p, ctx, on) {
   return withBuild(p, ctx, (b) => {
     const ids = Array.isArray(p.ids) ? p.ids : [];
@@ -797,11 +774,9 @@ export const M3_SCORECARD = [
 ];
 const MAX_HITS = ['PhysicalMaximumHitTaken', 'FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken', 'ChaosMaximumHitTaken'];
 
-// @spec CAP-09#4
 function emptyExt() { return { items: {}, runes: {}, anoints: [], supports: [], gems: [], customMods: [], config: {} }; }
 
 /** Fixture item parser: resistances, flat pools, attributes, spell damage and `Requires N Attr`. */
-// @spec CAP-09#4, CAP-09#9
 export function parseItemGains(text) {
   const g = {}; const req = {};
   const add = (k, v) => { g[k] = (g[k] ?? 0) + v; };
@@ -816,13 +791,11 @@ export function parseItemGains(text) {
   return { gains: g, req };
 }
 
-// @spec CAP-09#4
 function addGains(acc, gains, k = 1) {
   for (const [s, v] of Object.entries(gains ?? {})) acc[s] = (acc[s] ?? 0) + k * v;
 }
 
 /** Apply one M3 edit kind to a doc's ext; returns an error object or null. */
-// @spec CAP-09#4, CAP-11#9
 function applyM3Edit(doc, e) {
   const bad = (message) => ({ error: { code: 'bad_args', message, data: { diagnostic: 'session.bad_edit' } } });
   if (e.kind === 'replace_item') {
@@ -846,7 +819,6 @@ function applyM3Edit(doc, e) {
 }
 
 /** Fold node gains and ext (items, runes, anoints, supports) into a summary — the mock's "engine" for M3 docs. */
-// @spec CAP-09#4, CAP-11#6.4
 function applyM3Gains(s, doc) {
   const acc = {};
   for (const [id, gains] of Object.entries(M3_NODE_GAINS)) {
@@ -888,7 +860,6 @@ function applyM3Gains(s, doc) {
 }
 
 /** Value of a CAP-09 stat selector in a mock summary. */
-// @spec CAP-09#5
 function statOf(s, sel) {
   if (sel === 'IL') return s.infernalLegionIgniteDPS ?? 0;
   if (sel === 'AllDPS') return (s.player.FullDPS ?? 0) + (s.minion?.CombinedDPS ?? 0);
@@ -897,13 +868,10 @@ function statOf(s, sel) {
   return typeof v === 'number' ? v : null;
 }
 
-// @spec CAP-09#4
 function diffOf(a, z) { return typeof a === 'number' && typeof z === 'number' ? z - a : null; }
-// @spec CAP-09#4
 function pctOf(a, z) { return typeof a === 'number' && typeof z === 'number' && a !== 0 ? ((z - a) / Math.abs(a)) * 100 : null; }
 
 /** The 5-Dimension Scorecard of before → after (engine verdicts; `weakest` marks the lowest max hit after). */
-// @spec CAP-09#5
 function m3Scorecard(before, after) {
   return { dimensions: M3_SCORECARD.map(([dimension, label, stats]) => {
     const metrics = stats.map((stat) => {
@@ -922,7 +890,6 @@ function m3Scorecard(before, after) {
 }
 
 /** Red Flags of an evaluated summary: uncapped elemental resistance, unmet attribute requirement, over-reserved Spirit. */
-// @spec CAP-09#5
 function m3RedFlags(after) {
   const out = [];
   for (const r of ['FireResist', 'ColdResist', 'LightningResist']) {
@@ -939,7 +906,6 @@ function m3RedFlags(after) {
 }
 
 /** CAP-09 DeltaResult (+ scorecard, red flags) of `edits` on target `t`, or `{error}`. */
-// @spec CAP-09#4, CAP-09#5
 function m3Delta(t, edits, stats) {
   const doc = cloneDoc(t.doc);
   const bad = applyEdits(doc, edits);
@@ -958,7 +924,6 @@ function m3Delta(t, edits, stats) {
 }
 
 /** Configured artificial latency (`opts.delays[method]`: ms or `(params) => ms`). */
-// @spec CAP-11#7.2
 function delayFor(ctx, method, p) {
   const d = ctx.opts.delays?.[method];
   const ms = typeof d === 'function' ? d(p) : d ?? 0;
@@ -966,13 +931,11 @@ function delayFor(ctx, method, p) {
 }
 
 /** True when this connection sent `cancel {id}` for request `id` (CAP-11 §7.2). */
-// @spec CAP-11#7.2, CAP-11#9
 function wasCancelled(ctx) {
   return ctx.state.cancelled?.get(ctx.notify)?.has(ctx.id) ?? false;
 }
 
 /** `snapshot_changed`: broadcast to every subscribed connection in m3 mode (after the response), else notify the caller. */
-// @spec CAP-11#5.3, CAP-13#6.4
 function publish(ctx, params) {
   if (!ctx.state.subs) { ctx.notify('snapshot_changed', params); return; }
   setImmediate(() => {
@@ -984,7 +947,6 @@ function publish(ctx, params) {
 }
 
 /** `hover_delta` target: the path to an unallocated node, or the node and its orphans for an allocated one. */
-// @spec CAP-11#5.3, CAP-09#5
 function hoverTarget(t, id, mode) {
   const d = m1NodeDetail(id, mode);
   if (!d) return { error: { code: 'not_found', message: `no node ${id}`, data: { diagnostic: 'tree.unknown_node' } } };
@@ -1004,7 +966,6 @@ function hoverTarget(t, id, mode) {
 }
 
 /** Node Power candidates: reachable unallocated nodes (their path) and, with `allocated`, user-allocated ones (removal). */
-// @spec CAP-09#5, CAP-09#7.1
 function m3PowerCandidates(t, p) {
   const mode = p.filters?.mode ?? 0;
   const out = [];
@@ -1023,7 +984,6 @@ function m3PowerCandidates(t, p) {
 }
 
 /** One SweepRow for a candidate (value: the node alone; pathValue: its whole path; path_steps cumulative). */
-// @spec CAP-09#5
 function m3PowerRow(t, c, p) {
   const stat = p.stat ?? 'offence/defence';
   const val = (edits) => {
@@ -1055,11 +1015,9 @@ function m3PowerRow(t, c, p) {
 }
 
 /** Nearest-rank quantile over ascending `xs` (CAP-11 §5.3 heatmap scale rule). */
-// @spec CAP-11#5.3
 function nearestRank(xs, q) { return xs.length ? xs[Math.max(0, Math.ceil(q * xs.length) - 1)] : null; }
 
 /** Shared nodepower / heatmap sweep: optional streaming `progress {id, done, total, partial_rows}` and `cancel`. */
-// @spec CAP-09#5, CAP-11#5.3, CAP-11#7.2
 async function m3Sweep(method, p, ctx) {
   const t = target(p, ctx);
   if (t.error) return t;
@@ -1086,7 +1044,6 @@ async function m3Sweep(method, p, ctx) {
 }
 
 /** Upgrade candidates → `{label, edits}` overlays (caller-supplied, or server-enumerated anoints / supports). */
-// @spec CAP-09#9
 function m3UpgradeCandidates(p, t) {
   const kind = p.kind ?? 'item';
   const given = Array.isArray(p.candidates) ? p.candidates : null;
@@ -1233,7 +1190,6 @@ export const M4_CLIPBOARD_ITEMS = [
 ];
 
 /** Strip in-game annotations (`{ … }` header lines, trailing `(implicit)` / `(rune)` / `(crafted)` tags) before the mock parses gains. */
-// @spec CAP-02#7, CAP-09#4
 export function stripClipboardAnnotations(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n').split('\n').filter((l) => !/^\s*\{.*\}\s*$/.test(l))
     .map((l) => l.replace(/\s+\((implicit|rune|crafted|enchant|desecrated|fractured)\)\s*$/i, '')).join('\n');
@@ -1288,7 +1244,6 @@ export const PHASE10_EXPORT_FORMATS = ['xml', 'code', 'json', 'build'];
 const PHASE10_EDIT_KINDS = ['set_gem', 'add_custom_mod'];
 
 /** Apply one Phase 10 authoring edit (`set_gem` or `add_custom_mod`); returns an error object or null. */
-// @spec CAP-09#4, CAP-11#9
 function applyPhase10Edit(doc, e) {
   const bad = (message) => ({ error: { code: 'bad_args', message, data: { diagnostic: 'session.bad_edit' } } });
   if (e.kind === 'set_gem') {
@@ -1399,7 +1354,6 @@ export const PHASE10_ENCYCLOPEDIA = [
 ];
 
 /** Build a deterministic CAP-08 §6.11 RealismResult from a target summary and params (fixture math only). */
-// @spec CAP-08#6.11, CAP-11#7.2
 function phase10Realism(t, p) {
   const s = m2FullSummary(t);
   const scenario = p.scenario ?? 'single-boss';
@@ -1558,7 +1512,6 @@ function phase10Realism(t, p) {
 }
 
 /** Phase 10 encyclopedia handler (search / topic / check_trap). */
-// @spec CAP-11#7.2
 function phase10Encyclopedia(p) {
   const norm = (x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (p.topic) {
@@ -1626,7 +1579,6 @@ function phase10Encyclopedia(p) {
 }
 
 /** Phase 10 Combo / APL mock handler. */
-// @spec CAP-11#7.2
 function phase10Combo(t, p) {
   const s = m2FullSummary(t);
   const base = s.player.CombinedDPS ?? 575.6;
@@ -1658,7 +1610,6 @@ function phase10Combo(t, p) {
 }
 
 /** Phase 10 Optimizer mock handler (`five_link` support optimizer & `respec` K-point passive respec). */
-// @spec CAP-11#7.2
 function phase10Optimize(t, p) {
   const kind = p.kind ?? 'links';
   const stat = p.stat ?? 'CombinedDPS';
@@ -1757,7 +1708,6 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
  * handlers{method: (params, ctx) => result | {error} | Promise}, staticDir, report (object served at
  * /report.json), fixtures ([{id, label, format, content}] served at /fixtures and /fixtures/<id>), port.
  */
-// @spec CAP-11#7.1, CAP-11#7.2
 export async function startMockServer(opts = {}) {
   const token = opts.token ?? crypto.randomBytes(16).toString('hex');
   const state = defaultState();
@@ -1778,7 +1728,6 @@ export async function startMockServer(opts = {}) {
     ...(opts.m2full ? M2_FULL_HANDLERS : {}), ...(opts.m3 ? M3_HANDLERS : {}), ...(opts.m4 ? M4_HANDLERS : {}), ...(opts.phase10 ? PHASE10_HANDLERS : {}), ...(opts.handlers ?? {}) };
   const sockets = new Set();
 
-  // @spec CAP-11#5.2, CAP-11#9
   async function dispatch(msg, transport, notify) {
     state.calls.push({ transport, method: msg?.method, params: msg?.params });
     if (!msg || typeof msg !== 'object' || typeof msg.method !== 'string') {

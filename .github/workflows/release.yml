@@ -1,10 +1,10 @@
-# Release packaging (CAP-11 §10.1/§10.2): self-contained `pob2` archives per target plus
-# SHA256SUMS.txt. A `v*` tag creates a DRAFT GitHub release with the archives attached (a
-# maintainer reviews and publishes it); workflow_dispatch only uploads workflow artifacts.
+# Release packaging: self-contained `pob2` archives per target plus SHA256SUMS.txt.
+# A `v*` tag creates a DRAFT GitHub release with the archives attached (a maintainer reviews
+# and publishes it); workflow_dispatch only uploads workflow artifacts.
 #
-# Not yet covered (CAP-11 §10.1): the Data Pack is gitignored and not bundled (users pass
-# --pack / point at one), no `pob2-full` flavour, no detached signatures or macOS
-# notarization, Linux binaries link glibc (built on Ubuntu 22.04) rather than fully static.
+# Note: the Data Pack is gitignored and not bundled (users download via `tools/get-pack.py` or
+# build via `pob2-ggpk build-pack`), no detached signatures or macOS notarization, and Linux
+# binaries link glibc (built on Ubuntu 22.04).
 name: Release
 
 on:
@@ -44,7 +44,7 @@ jobs:
             cross: false
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -87,7 +87,7 @@ jobs:
             archive="$name.tar.gz"
           fi
           echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pob2-${{ matrix.target }}
           path: ${{ steps.pkg.outputs.archive }}
@@ -100,7 +100,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: pob2-*
@@ -110,7 +110,7 @@ jobs:
         run: |
           sha256sum pob2-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pob2-release
           path: dist/*

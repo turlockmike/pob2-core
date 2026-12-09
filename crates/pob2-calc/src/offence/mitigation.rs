@@ -43,7 +43,6 @@ const DMG_PEN_MIN_NAMES: [&[&str]; 5] = [
 ];
 
 /// `calcs.armourReductionF(armour, raw)` (negative armour mirrored).
-// @spec CAP-08#6.3
 pub fn armour_reduction_f(armour: f64, raw: f64, ratio: f64) -> f64 {
     if armour == 0.0 && raw == 0.0 {
         0.0
@@ -56,7 +55,6 @@ pub fn armour_reduction_f(armour: f64, raw: f64, ratio: f64) -> f64 {
 }
 
 /// `calcHitResist(resist, minPen, pen, cannotElePenIgnore, ignoreNonNegativeEleRes)`.
-// @spec CAP-08#6.3
 pub fn calc_hit_resist(resist: f64, min_pen: f64, pen: f64, cannot_pen: bool, ignore_non_negative: bool) -> f64 {
     if !cannot_pen && ignore_non_negative && resist >= 0.0 {
         return 0.0;
@@ -70,7 +68,6 @@ pub fn calc_hit_resist(resist: f64, min_pen: f64, pen: f64, cannot_pen: bool, ig
     }
 }
 
-// @spec CAP-08#6.3
 pub(super) fn seal_repeat_penalty(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
     if off.flag_nil(&["HasSeals"]) && off.flag_nil(&["DamageSeal"]) && !off.flag_nil(&["NoRepeatBonuses"]) {
         off.calc_mod(scfg, &["SealRepeatPenalty"])
@@ -81,7 +78,6 @@ pub(super) fn seal_repeat_penalty(off: &Off<'_, '_>, scfg: &OCfg) -> f64 {
 
 /// The name of the gem granting `flag` (`getSkillNameFromFlag`: the first FLAG mod's
 /// `Skill:<effect id>` source), else `Support`.
-// @spec CAP-08#6.3
 fn skill_name_from_flag(off: &Off<'_, '_>, flag: &str) -> String {
     let q = QueryConfig { actors: Off::actors(off.env), ..QueryConfig::new() };
     let rows = off.skill.skill_mod_db.tabulate(Some(ModKind::Flag), &q, &[flag]);
@@ -95,7 +91,6 @@ fn skill_name_from_flag(off: &Off<'_, '_>, flag: &str) -> String {
 /// `SealMax`, `TimeMaxSeals`; a damage seal sets `AverageBurstHits = SealMax` and adds the
 /// seal-repeat DPS MORE (or, with `UseMaxUnleash`, the max-seal crit / DPS and
 /// `hitTimeOverride`); an area seal adds INC `AreaOfEffect`.
-// @spec CAP-08#6.3
 pub(super) fn seals(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if !off.flag_nil(&["HasSeals"]) || off.flag_nil(&["NoRepeatBonuses"]) {
         return;
@@ -151,7 +146,6 @@ pub(super) fn seals(off: &mut Off<'_, '_>, scfg: &OCfg) {
 
 /// `DamageGainAsRandom` / `PhysicalDamageGainAsRandom` / `PhysicalDamageConvertToRandom` /
 /// `PhysicalDamageGainAsColdOrLightning` re-expressed per element (`physMode`, default AVERAGE).
-// @spec CAP-08#6.3
 pub(super) fn random_gains(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if off.sum(ModKind::Base, scfg, &["PhysicalDamageGainAsRandom", "PhysicalDamageConvertToRandom", "PhysicalDamageGainAsColdOrLightning", "DamageGainAsRandom"]) <= 0.0 {
         return;
@@ -200,7 +194,6 @@ pub(super) fn random_gains(off: &mut Off<'_, '_>, scfg: &OCfg) {
 /// `getTotemBaseStats(activeSkill).skillLevel`: the summoning skill's level for `SummonsTotem`
 /// / innate `UsedByTotem` skills, else the level of the first (non-superseded) support that adds
 /// `UsedByTotem`.
-// @spec CAP-07#4.1, CAP-06#6.5
 fn totem_base(off: &Off<'_, '_>) -> (Option<u32>, Option<f64>) {
     let eff = off.skill.effect;
     let types = &off.cat.skill_types;
@@ -221,7 +214,6 @@ fn totem_base(off: &Off<'_, '_>) -> (Option<u32>, Option<f64>) {
 /// limit, `TotemsSummoned`, `TotemLife` / ES / block / armour outputs of a totem skill
 /// (`skillData.totemLevel = minionLevelTable[totem base level] or 1`, `skillTotemId` from the
 /// effect, its totem base or the gem colour).
-// @spec CAP-07#4.1, CAP-07#6.4, CAP-08#6.3
 pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     if off.flag("minion") {
         let limit = off.skill.minion.as_deref().and_then(|id| off.cat.template(id)).and_then(|t| t.limit.clone());
@@ -282,7 +274,6 @@ pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
 }
 
 /// Skill duration outputs (`Duration`, `DurationSecondary`), tick-rounded.
-// @spec CAP-08#6.3, CAP-08#6.9
 pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let tick = off.misc("ServerTickRate");
     let mine = off.sd_true("mineDurationAppliesToSkill");
@@ -331,7 +322,6 @@ pub(super) fn durations(off: &mut Off<'_, '_>, scfg: &OCfg) {
 }
 
 /// Cooldown (`calcSkillCooldown`) for skills with a cooldown or added `CooldownRecovery`.
-// @spec CAP-08#6.3, CAP-06#6.7, CAP-08#6.9
 pub(super) fn cooldown(off: &mut Off<'_, '_>, scfg: &OCfg) {
     let sd_cd = off.sd("cooldown");
     if (off.flag("trap") || off.flag("mine") || off.flag("totem")) && sd_cd.is_some() {
@@ -368,7 +358,6 @@ pub(super) fn cooldown(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
 }
 
-// @spec CAP-08#6.3
 pub(super) fn mitigation(off: &Off<'_, '_>, cfg: &OCfg, t: &str, avg: f64) -> f64 {
     let ti = dmg_type_index(t).unwrap_or(0);
     bind_q!(sq = cfg, Off::actors(off.env));

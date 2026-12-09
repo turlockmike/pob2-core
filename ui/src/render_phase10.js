@@ -14,25 +14,21 @@ import { redFlagBadges } from './render_sweeps.js';
 // ---------------------------------------------------------------------------
 
 /** Bind a single number cell with full 17-digit tooltip. */
-// @spec CAP-13#6.2
 function p10NumCell(b, unit = '') {
   return h('td', { class: 'num', 'data-field': b.field, title: b.title || null }, b.text, unit && b.text !== '—' ? h('span', { class: 'unit' }, unit) : null);
 }
 
 /** Bind a single metric row (`label`, bound value, optional unit). */
-// @spec CAP-13#6.2
 function p10MetricRow(label, b, unit = '') {
   return h('tr', null, h('th', null, label), p10NumCell(b, unit));
 }
 
-// @spec CAP-13#5, CAP-08#6.11
 function realismVS(tab) {
   if (!tab.realism) tab.realism = { scenario: 'single-boss', slam_interval: 4, result: undefined, tried: '', loading: false, error: null };
   return tab.realism;
 }
 
 /** Load `realism` for the active build / session revision and current scenario / slam interval. */
-// @spec CAP-13#5, CAP-08#6.11
 async function loadRealism(tab) {
   const rv = realismVS(tab);
   const params = realismParams(rv, tab.build_id, tab.session);
@@ -57,7 +53,6 @@ async function loadRealism(tab) {
 }
 
 /** Panel 1: 4-Profile Survival Matrix, TimeToOOM / Remnants, HitGeometry / Flammability / Light Stun, Red Flags. */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.7, CAP-08#6.11
 export function viewRealism() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('PoE2 Realism', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -222,14 +217,12 @@ export function viewRealism() {
   return out;
 }
 
-// @spec CAP-13#5
 function encVS() {
   if (!S.enc) S.enc = { query: '', status: '', category: '', result: null, loading: false, error: null, trapText: '', trapResult: null, trapLoading: false, topics: new Map(), openTopic: '' };
   return S.enc;
 }
 
 /** Query the offline PoE2 Encyclopedia through the SDK. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runEncyclopediaSearch() {
   const ev = encVS();
   ev.loading = true;
@@ -248,7 +241,6 @@ async function runEncyclopediaSearch() {
 }
 
 /** Load a full Encyclopedia topic card (with `poe2_formula`, `poe1_difference`, `sources`). */
-// @spec CAP-13#5, CAP-11#7.2
 async function loadEncyclopediaTopic(id) {
   const ev = encVS();
   ev.openTopic = ev.openTopic === id ? '' : id;
@@ -264,7 +256,6 @@ async function loadEncyclopediaTopic(id) {
 }
 
 /** Run the PoE1 Trap Checker (`client.checkTrap`). */
-// @spec CAP-13#5, CAP-11#7.2
 async function runTrapCheck() {
   const ev = encVS();
   const text = ev.trapText.trim();
@@ -283,7 +274,6 @@ async function runTrapCheck() {
 }
 
 /** Jump from an Encyclopedia engine stat chip straight to the Provenance Breakdown panel when available. */
-// @spec CAP-13#5
 function openEngineStat(stat) {
   const tab = S.tabs[S.active];
   if (!tab || panelState(PANELS.find((p) => p.id === 'breakdown'), S.caps).state !== 'ready') return;
@@ -295,7 +285,6 @@ function openEngineStat(stat) {
 }
 
 /** Panel 2: PoE2 Encyclopedia (search, status/category filter, PoE1 Trap checker, [PoE2 0.5.5] citations). */
-// @spec CAP-13#5, CAP-13#6.7, CAP-11#7.2
 export function viewEncyclopedia() {
   const ev = encVS();
   const ready = S.conn === 'ready';
@@ -364,7 +353,6 @@ export function viewEncyclopedia() {
   return [section('PoE2 Encyclopedia', searchBar, statusChips), trapBar, results];
 }
 
-// @spec CAP-13#5
 function authVS(tab) {
   if (!tab.auth) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
@@ -379,7 +367,6 @@ function authVS(tab) {
 }
 
 /** One-click export from the Build Authoring panel (`.build`, share code, or XML) for the active session revision. */
-// @spec CAP-13#5, CAP-13#6.4
 async function authoringExport(tab, format) {
   const au = authVS(tab);
   await guarded(`export ${format}`, async () => {
@@ -394,7 +381,6 @@ async function authoringExport(tab, format) {
 }
 
 /** Panel 3: Interactive Build Authoring Drawer / Panel over CAP-11 Edit Sessions. */
-// @spec CAP-13#5, CAP-13#6.4, CAP-13#6.7
 export function viewAuthoring() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Build authoring', h('p', { class: 'muted' }, 'No build open. Import one first.'))];
@@ -516,7 +502,6 @@ export function viewAuthoring() {
   ];
 }
 
-// @spec CAP-13#5
 function comboVS(tab) {
   if (!tab.combo) {
     const main = Array.isArray(tab.groups?.groups) ? tab.groups.groups.find((g) => g.main)?.index : 1;
@@ -529,7 +514,6 @@ function comboVS(tab) {
 }
 
 /** Run Auto-Combo or custom APL evaluation through `client.combo`. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runComboEval(tab, useApl) {
   const cv = comboVS(tab);
   cv.loading = true;
@@ -556,7 +540,6 @@ async function runComboEval(tab, useApl) {
 }
 
 /** Run 5-Link support optimizer or K-Point passive respec optimizer through `client.optimize`. */
-// @spec CAP-13#5, CAP-11#7.2
 async function runOptimizer(tab, kind) {
   const cv = comboVS(tab);
   cv.optLoading = true;
@@ -585,7 +568,6 @@ async function runOptimizer(tab, kind) {
 }
 
 /** Panel 4: Combo / APL & Optimizer (gracefully capability-gated on `combo` and `optimize`). */
-// @spec CAP-13#5, CAP-13#6.2, CAP-13#6.4, CAP-13#6.7
 export function viewCombo() {
   const tab = S.tabs[S.active];
   if (!tab) return [section('Combo / APL & Optimizer', h('p', { class: 'muted' }, 'No build open. Import one first.'))];

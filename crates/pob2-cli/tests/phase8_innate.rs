@@ -13,12 +13,10 @@ const SCEPTRE: &str = "Rarity: NORMAL\nRattling Sceptre\nImplicits: 1\nGrants Sk
 const STAFF: &str = "Rarity: NORMAL\nAshen Staff\nImplicits: 1\nGrants Skill: Level 19 Firebolt";
 const CLUB: &str = "Rarity: NORMAL\nWooden Club";
 
-// @spec CAP-12#6.4
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-// @spec CAP-12#6.4
 fn engine() -> Engine {
     let p = repo().join("packs/poe2-0_5.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
@@ -29,7 +27,6 @@ fn engine() -> Engine {
 }
 
 /// Group 1 of a session revision: (slot, enabled, gem names).
-// @spec CAP-11#5.3
 fn group1(e: &Engine, sid: &str, rev: u64) -> (String, bool, Vec<String>) {
     let g = e.call("groups", json!({ "session": sid, "revision": rev })).unwrap();
     let g1 = &g["groups"][0];
@@ -37,12 +34,10 @@ fn group1(e: &Engine, sid: &str, rev: u64) -> (String, bool, Vec<String>) {
     (g1["slot"].as_str().unwrap().to_owned(), g1["enabled"].as_bool().unwrap(), gems)
 }
 
-// @spec CAP-11#5.3
 fn codes(r: &Value) -> Vec<String> {
     r["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap().to_owned()).filter(|c| c.starts_with("skill.")).collect()
 }
 
-// @spec CAP-06#8, CAP-11#5.3, CAP-09#4
 #[test]
 fn session_replace_item_keeps_innate_group_and_undoes() {
     let e = engine();

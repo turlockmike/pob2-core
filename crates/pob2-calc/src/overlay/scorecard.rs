@@ -54,14 +54,12 @@ pub struct StatSource<'a> {
 }
 
 /// Finite value or `None`.
-// @spec CAP-09#4
 fn finite(v: Option<f64>) -> Option<f64> {
     v.filter(|x| x.is_finite())
 }
 
 impl StatSelector {
     /// Parse a selector (`IL`, `AllDPS`, `offence/defence`, `Minion.<key>`, else a key).
-    // @spec CAP-09#4
     pub fn parse(s: &str) -> StatSelector {
         match s {
             "IL" => StatSelector::Il,
@@ -75,7 +73,6 @@ impl StatSelector {
     }
 
     /// The selector's wire name.
-    // @spec CAP-09#4
     pub fn name(&self) -> String {
         match self {
             StatSelector::Key(k) => k.clone(),
@@ -87,7 +84,6 @@ impl StatSelector {
     }
 
     /// `true` when the selector needs the EHP stage (`buildDefenceEstimations`).
-    // @spec CAP-09#5
     pub fn needs_ehp(&self) -> bool {
         match self {
             StatSelector::Key(k) => EHP_KEYS.contains(&k.as_str()) || k.ends_with("MaximumHitTaken") || k.contains("EHP"),
@@ -96,19 +92,16 @@ impl StatSelector {
     }
 
     /// `true` when the selector reads the Full DPS result.
-    // @spec CAP-09#5, CAP-08#6.6
     pub fn needs_fulldps(&self) -> bool {
         matches!(self, StatSelector::Il) || matches!(self, StatSelector::Key(k) if k == "FullDPS" || k == "FullDotDPS")
     }
 
     /// `true` when the selector reads the main evaluation.
-    // @spec CAP-09#5
     pub fn needs_main(&self) -> bool {
         !self.needs_fulldps()
     }
 
     /// `true` when the selector is in the always-known set (oracle `known_set`).
-    // @spec CAP-09#4, CAP-09#11
     pub fn is_known(&self) -> bool {
         match self {
             StatSelector::Key(k) => PLAYER_STATS.contains(&k.as_str()) || DEFAULT_STATS.contains(&k.as_str()),
@@ -121,7 +114,6 @@ impl StatSelector {
     /// `sweep.unknown_stat` for a key that is neither known nor present, and
     /// `sweep.stat_needs_fulldps` for a Full DPS selector without a Full DPS result. The
     /// composite `offence/defence` has no single value (`Ok(None)`; see [`offence_defence`]).
-    // @spec CAP-09#4, CAP-09#11, CAP-07#6.5
     pub fn read_stat(&self, src: &StatSource<'_>) -> Result<Option<f64>, Diagnostic> {
         let needs = || Diagnostic::error("sweep.stat_needs_fulldps", CAP09, self.name(), format!("{} needs fulldps = true", self.name()));
         let unknown = || Diagnostic::error("sweep.unknown_stat", CAP09, self.name(), format!("unknown stat selector {}", self.name()));
@@ -164,7 +156,6 @@ impl StatSelector {
 
 /// `CalcsTab:CalculateCombinedOffDefStat(original = after, modified = before)` →
 /// `(offence, defence)` (CalcsTab.lua:717).
-// @spec CAP-09#7.3
 pub fn offence_defence(before: &Phase2Evaluation, after: &Phase2Evaluation) -> (f64, f64) {
     let n = |e: &Phase2Evaluation, k: &str| e.output(k).unwrap_or(0.0);
     let es = |e: &Phase2Evaluation| e.output("EnergyShieldRecoveryCap").unwrap_or_else(|| n(e, "EnergyShield"));
@@ -250,7 +241,6 @@ pub struct RedFlag {
 }
 
 /// Scorecard metric value: absent / non-finite → `None`.
-// @spec CAP-09#5
 fn metric_value(stat: &str, src: &StatSource<'_>) -> Option<f64> {
     let sel = StatSelector::parse(stat);
     if sel.needs_fulldps() && src.fulldps.is_none() {
@@ -262,7 +252,6 @@ fn metric_value(stat: &str, src: &StatSource<'_>) -> Option<f64> {
 /// The key a scorecard metric reads: an EHP-only `Net*Regen` stat falls back to its recovery
 /// output unless both sides carry it (so `sustain` is populated with EHP on or off, and before /
 /// after always read the same key); `EnergyShieldRecharge` is dropped unless > 0 on a side.
-// @spec CAP-09#5
 fn sustain_stat<'s>(stat: &'s str, before: &StatSource<'_>, after: &StatSource<'_>) -> Option<&'s str> {
     if stat == SUSTAIN_IF_POSITIVE {
         return [before, after].iter().any(|src| metric_value(stat, src).is_some_and(|v| v > 0.0)).then_some(stat);
@@ -274,7 +263,6 @@ fn sustain_stat<'s>(stat: &'s str, before: &StatSource<'_>, after: &StatSource<'
 }
 
 /// The 5-Dimension Scorecard of `before` → `after`.
-// @spec CAP-09#5
 pub fn scorecard(before: &StatSource<'_>, after: &StatSource<'_>) -> Scorecard {
     let dimensions = SCORECARD
         .iter()
@@ -314,7 +302,6 @@ pub fn scorecard(before: &StatSource<'_>, after: &StatSource<'_>) -> Scorecard {
 
 /// Red Flags of an evaluation: elemental resistance below its maximum, attribute below the
 /// equipped gear's / gems' requirement, Spirit over-reserved.
-// @spec CAP-09#5
 pub fn red_flags(after: &Phase2Evaluation) -> Vec<RedFlag> {
     let mut out = Vec::new();
     let flag = |code: &str, severity: Severity, subject: &str, stat: &str, value: f64, limit: f64, message: String| RedFlag {

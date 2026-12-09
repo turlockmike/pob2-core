@@ -22,31 +22,26 @@ use serde_json::Value as J;
 const MOONLAIF_ORACLE: &str = "fixtures/snapshots/moonlaif.phase6.oracle.json";
 const ADV_ORACLE: &str = "fixtures/adversarial/phase6_adversarial.oracle.json";
 
-// @spec CAP-06#4.1
 fn catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
-// @spec CAP-09#5
 fn engine() -> Engine<'static> {
     Engine { pack: pack(), game: game(), parser: parser(), tree: tree_data(), cat: catalog() }
 }
 
-// @spec CAP-12#4
 fn moonlaif_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(MOONLAIF_ORACLE))
 }
 
-// @spec CAP-12#4
 fn adv_oracle() -> &'static J {
     static O: OnceLock<J> = OnceLock::new();
     O.get_or_init(|| json(ADV_ORACLE))
 }
 
 /// Oracle unit options: main group, `enemyIsBoss` preset (weapon set left to the BuildDoc).
-// @spec CAP-09#6.2, CAP-10#6.7
 fn unit_opts(main: u32, boss: &str) -> Phase2Options {
     let mut build = BuildOptions::default();
     build.overrides = build.overrides.set("enemyIsBoss", ConfigValue::String(boss.to_string()));
@@ -54,7 +49,6 @@ fn unit_opts(main: u32, boss: &str) -> Phase2Options {
 }
 
 /// Snapshot of a BuildDoc with an oracle unit's `setup`.
-// @spec CAP-09#6.2
 fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     let main = setup["main"].as_u64().expect("setup.main") as u32;
     let boss = setup["enemyIsBoss"].as_str().unwrap_or("Pinnacle");
@@ -62,7 +56,6 @@ fn snapshot_of(doc: &BuildDoc, setup: &J) -> Arc<BaseSnapshot> {
     BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), doc, &unit_opts(main, boss), FullDpsSelection::Groups(groups))
 }
 
-// @spec CAP-12#4
 fn moonlaif_doc() -> &'static BuildDoc {
     static D: OnceLock<BuildDoc> = OnceLock::new();
     D.get_or_init(|| {
@@ -72,14 +65,12 @@ fn moonlaif_doc() -> &'static BuildDoc {
 }
 
 /// Moonlaif snapshot: main group 4, `enemyIsBoss = Pinnacle`, Full DPS groups {4}.
-// @spec CAP-09#6.2
 fn moonlaif_snap() -> &'static BaseSnapshot {
     static S: OnceLock<Arc<BaseSnapshot>> = OnceLock::new();
     S.get_or_init(|| snapshot_of(moonlaif_doc(), &moonlaif_oracle()["units"]["g4_whatif"]["setup"]))
 }
 
 /// The BuildDoc of one adversarial Phase 6 build.
-// @spec CAP-12#4
 fn adv_doc(build: &str) -> BuildDoc {
     let rel = adv_oracle()["builds"][build]["input"]["path"].as_str().expect("input path");
     let text = String::from_utf8(bytes(rel)).expect("utf8");
@@ -87,13 +78,11 @@ fn adv_doc(build: &str) -> BuildDoc {
 }
 
 /// The snapshot of one adversarial `(build, unit)`.
-// @spec CAP-09#6.2
 fn adv_snap(build: &str, unit: &str) -> Arc<BaseSnapshot> {
     snapshot_of(&adv_doc(build), &adv_oracle()["builds"][build]["units"][unit]["setup"])
 }
 
 /// The overlay edits of one oracle row (`edits` list or single `edit`).
-// @spec CAP-09#4
 fn row_edits(row: &J) -> Vec<OverlayEdit> {
     let list: Vec<&J> = match row.get("edits").and_then(J::as_array) {
         Some(a) => a.iter().collect(),
@@ -103,13 +92,11 @@ fn row_edits(row: &J) -> Vec<OverlayEdit> {
 }
 
 /// Selector keys of one oracle row.
-// @spec CAP-09#4
 fn row_stats(row: &J) -> Vec<String> {
     row["stats"].as_object().expect("row stats").keys().cloned().collect()
 }
 
 /// `true` when `a` and `b` agree within `tol` relative to `scale` (absolute floor `tol`).
-// @spec CAP-12#6.3
 fn close(a: f64, b: f64, tol: f64, scale: f64) -> bool {
     (a - b).abs() <= tol * scale.abs().max(1.0)
 }
@@ -117,7 +104,6 @@ fn close(a: f64, b: f64, tol: f64, scale: f64) -> bool {
 /// Compare one whatif result against one oracle row; returns the mismatch descriptions.
 /// `before` / `after` are relative to their own magnitude; `delta` / `pct` relative to the
 /// magnitude of the values they are computed from.
-// @spec CAP-09#4, CAP-12#6.3
 fn compare_row(tag: &str, r: &WhatifResult, row: &J) -> Vec<String> {
     let mut bad = Vec::new();
     for (stat, o) in row["stats"].as_object().unwrap() {
@@ -150,13 +136,11 @@ fn compare_row(tag: &str, r: &WhatifResult, row: &J) -> Vec<String> {
 }
 
 /// The `cache.reuse_mismatch` diagnostics of a result.
-// @spec CAP-09#6.2
 fn reuse_mismatches(r: &WhatifResult) -> Vec<String> {
     r.diagnostics.iter().filter(|d| d.code == "cache.reuse_mismatch").map(|d| format!("{} {:?}", d.message, d.data)).collect()
 }
 
 /// Run every row with `debug_verify`; returns `(rows, oracle diffs, reuse mismatches)`.
-// @spec CAP-09#4, CAP-09#6.2, CAP-12#6.3
 fn run_rows(label: &str, snap: &BaseSnapshot, rows: &[J]) -> (usize, Vec<String>, Vec<String>) {
     let eng = engine();
     let (mut diffs, mut mism) = (Vec::new(), Vec::new());
@@ -180,7 +164,6 @@ fn run_rows(label: &str, snap: &BaseSnapshot, rows: &[J]) -> (usize, Vec<String>
 
 /// What-if row lists of an adversarial unit's results (list-valued results and `rows` of
 /// sweeps whose rows carry `stats` maps).
-// @spec CAP-09#4, CAP-09#9
 fn whatif_row_sets(results: &J) -> Vec<(String, Vec<J>)> {
     let mut out = Vec::new();
     for (k, v) in results.as_object().unwrap() {
@@ -196,7 +179,6 @@ fn whatif_row_sets(results: &J) -> Vec<(String, Vec<J>)> {
     out
 }
 
-// @spec CAP-09#4, CAP-09#11
 fn err_of(r: Result<WhatifResult, pob2_calc::data::Diagnostic>) -> (String, String) {
     match r {
         Ok(_) => ("<ok>".into(), "no error raised".into()),
@@ -205,7 +187,6 @@ fn err_of(r: Result<WhatifResult, pob2_calc::data::Diagnostic>) -> (String, Stri
 }
 
 /// `whatif` from JSON edits (oracle request shape); an edit-parse error is returned as is.
-// @spec CAP-09#4, CAP-09#11
 #[allow(clippy::result_large_err)] // returns the engine's own `Diagnostic` error unchanged
 fn whatif_json(snap: &BaseSnapshot, edits: J, stats: &[&str], fulldps: bool) -> Result<WhatifResult, pob2_calc::data::Diagnostic> {
     let mut list = Vec::new();
@@ -215,7 +196,6 @@ fn whatif_json(snap: &BaseSnapshot, edits: J, stats: &[&str], fulldps: bool) -> 
     whatif(&engine(), snap, &list, &WhatifOptions { stats: stats.iter().map(|s| s.to_string()).collect(), fulldps, debug_verify: true, ..Default::default() })
 }
 
-// @spec CAP-09#4, CAP-09#5, CAP-09#11
 #[test]
 fn empty_overlay_is_exact_zero_and_unknown_stat_errors() {
     let eng = engine();
@@ -298,7 +278,6 @@ fn empty_overlay_is_exact_zero_and_unknown_stat_errors() {
     println!("error cases: {checked} checked against the oracle codes / messages (incl. NotARealStat)");
 }
 
-// @spec CAP-09#4, CAP-09#6.2, CAP-12#6.3
 #[test]
 fn moonlaif_45_whatifs_match_oracle_and_debug_verify() {
     let wi = &moonlaif_oracle()["units"]["g4_whatif"]["results"];
@@ -314,7 +293,6 @@ fn moonlaif_45_whatifs_match_oracle_and_debug_verify() {
     assert_eq!(n, 45);
 }
 
-// @spec CAP-09#4, CAP-09#6.1, CAP-09#6.2, CAP-09#9, CAP-12#6.3
 #[test]
 fn adversarial_p6_edits_match_oracle_and_debug_verify() {
     let o = adv_oracle();
@@ -350,7 +328,6 @@ fn adversarial_p6_edits_match_oracle_and_debug_verify() {
 }
 
 /// One debug-verified what-if (panics on an error or a `cache.reuse_mismatch`).
-// @spec CAP-09#5, CAP-09#6.2
 fn verified(snap: &BaseSnapshot, edits: &[OverlayEdit], scorecard: bool) -> WhatifResult {
     let r = whatif(&engine(), snap, edits, &WhatifOptions { scorecard, debug_verify: true, ..Default::default() }).unwrap_or_else(|d| panic!("{edits:?}: {} {}", d.code, d.message));
     let m = reuse_mismatches(&r);
@@ -359,13 +336,11 @@ fn verified(snap: &BaseSnapshot, edits: &[OverlayEdit], scorecard: bool) -> What
 }
 
 /// An allocated attribute node of moonlaif whose choice is Int.
-// @spec CAP-09#4
 fn int_attribute_node() -> u32 {
     let d = moonlaif_doc();
     *d.passives.attribute_choices.iter().find(|(h, a)| **a == pob2_calc::model::Attribute::Int && d.passives.nodes.contains_key(h)).expect("an Int attribute node").0
 }
 
-// @spec CAP-09#4, CAP-09#6.1, CAP-09#6.2
 #[test]
 fn unit_edits_toggle_charm_attribute_choice_2h_debug_verify() {
     let snap = moonlaif_snap();
@@ -381,7 +356,6 @@ fn unit_edits_toggle_charm_attribute_choice_2h_debug_verify() {
     println!("unit edits: ToggleCharm, ToggleFlask, SetAttributeChoice({h} -> Str), 2H staff over focus: 0 cache.reuse_mismatch");
 }
 
-// @spec CAP-09#5
 #[test]
 fn scorecard_and_red_flags_trigger_accurately() {
     let snap = moonlaif_snap();
@@ -423,7 +397,6 @@ fn scorecard_and_red_flags_trigger_accurately() {
 }
 
 /// Median of 10 warm runs of 150 consecutive whatif calls: (ms per call, ms per N150).
-// @spec CAP-09#5, CAP-09#6.1
 fn bench(snap: &BaseSnapshot, edits: &[OverlayEdit], ehp: bool) -> (f64, f64) {
     let eng = engine();
     let opts = WhatifOptions { scorecard: true, ehp: Some(ehp), ..Default::default() };
@@ -444,7 +417,6 @@ fn bench(snap: &BaseSnapshot, edits: &[OverlayEdit], ehp: bool) -> (f64, f64) {
     (med / 150.0, med)
 }
 
-// @spec CAP-09#5, CAP-09#6.1, CAP-08#6.8
 #[test]
 fn item_swap_bench_rare_and_unique() {
     let snap = moonlaif_snap();
@@ -459,7 +431,6 @@ fn item_swap_bench_rare_and_unique() {
     }
 }
 
-// @spec CAP-09#4, CAP-09#5, CAP-09#6.2, CAP-08#6.3
 #[test]
 fn red2_b3_b4_w4_and_bifurcate_crit_regressions() {
     let eng = engine();
@@ -542,7 +513,6 @@ fn red2_b3_b4_w4_and_bifurcate_crit_regressions() {
 /// Phase 8 innate skills through `replace_item` overlays: another Rattling Sceptre keeps the
 /// Skeletal Warriors group (and its supports) bound to Weapon 1; a club disables it; both pass
 /// `debug_verify` (fast path == full recompute).
-// @spec CAP-09#4, CAP-06#8
 #[test]
 fn replace_item_keeps_innate_skill_supports() {
     let snap = moonlaif_snap();

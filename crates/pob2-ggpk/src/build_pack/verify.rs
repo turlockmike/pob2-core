@@ -10,7 +10,6 @@ use std::fs;
 use std::path::Path;
 
 /// Compare a freshly built zero-PoB `Pack` against a reference `poe2-0_5.pack` field-by-field.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6, CAP-01#12.2
 pub fn verify_pack_against_ref(
     built_out: &BuildPackOutput,
     ref_pack_path: &Path,

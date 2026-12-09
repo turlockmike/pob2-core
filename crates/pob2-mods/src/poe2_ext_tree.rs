@@ -12,7 +12,6 @@ use crate::poe2_ext::{dmg_keyword, strip_seconds, take_charge, take_dmg_type, ta
 
 /// Try to parse a PoE2 0.5.5 passive-tree modifier line left unparsed or partial by PoB2's base
 /// rules. `s` is already trimmed and ASCII-lowercased by [`crate::poe2_ext::try_parse`].
-// @spec CAP-03#6.2, CAP-03#7
 pub(crate) fn try_parse(s: &str) -> Option<Vec<Mod>> {
     parse_grants_and_triggers(s)
         .or_else(|| parse_archon_infusion_darkness_flame(s))
@@ -27,7 +26,6 @@ pub(crate) fn try_parse(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- helpers
 
 /// Canonical elemental damage type (`fire` / `cold` / `lightning`).
-// @spec CAP-03#6.2
 fn take_ele(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [("fire", "Fire"), ("cold", "Cold"), ("lightning", "Lightning")] {
         if let Some(rest) = s.strip_prefix(pat) {
@@ -40,7 +38,6 @@ fn take_ele(s: &str) -> Option<(&'static str, &str)> {
 }
 
 /// Canonical monster category (`humanoids` / `demons` / `beasts` / `constructs` / `undead`).
-// @spec CAP-03#6.2
 fn take_monster_category(s: &str) -> Option<(&'static str, &str)> {
     for (pat, canon) in [
         ("undead enemies", "Undead"),
@@ -60,7 +57,6 @@ fn take_monster_category(s: &str) -> Option<(&'static str, &str)> {
 }
 
 /// Parse `"metres"` / `"metre"` / `"m"`.
-// @spec CAP-03#6.2
 fn strip_metres(s: &str) -> Option<&str> {
     s.strip_prefix("metres")
         .or_else(|| s.strip_prefix("metre"))
@@ -68,14 +64,12 @@ fn strip_metres(s: &str) -> Option<&str> {
 }
 
 /// Helper: attach a `Condition` tag to a `Mod`.
-// @spec CAP-03#6.2
 fn with_cond(mut m: Mod, cond: &str) -> Mod {
     m.tags.push(Tag::condition(cond));
     m
 }
 
 /// Helper: attach a `Multiplier` tag to a `Mod` (optionally capped with `limit`).
-// @spec CAP-03#6.2
 fn with_mult(mut m: Mod, var: &str, limit: Option<f64>) -> Mod {
     let mut t = Tag::new(TagKind::Multiplier).with("var", var);
     if let Some(lim) = limit {
@@ -86,7 +80,6 @@ fn with_mult(mut m: Mod, var: &str, limit: Option<f64>) -> Mod {
 }
 
 /// Helper: build a `Mod` representing a granted skill (`ExtraSkill`).
-// @spec CAP-03#6.2
 fn extra_skill_mod(name: &str) -> Mod {
     let mut tbl = LitTable::default();
     tbl.map.insert("skillName".into(), Lit::Str(name.to_string()));
@@ -96,7 +89,6 @@ fn extra_skill_mod(name: &str) -> Mod {
 // ----------------------------------------------------------------------------- 1. Grants & Triggers
 
 /// Granted skills/buffs, trigger-on-event passives, Elemental Surge, and Meta/Invocation Energy.
-// @spec CAP-03#6.2
 fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
     // PoB2 #1804: Baryanic Leylines (Disciple of Varashta)
     if let Some(r) = s.strip_prefix("non-unique time-lost jewels have ") {
@@ -198,7 +190,6 @@ fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 2. Archon, Infusions, Darkness & Infernal Flame
 
 /// Archon Buffs, Elemental Infusions, Embrace the Darkness, and Pyromantic Pact / Infernal Flame.
-// @spec CAP-03#6.2
 fn parse_archon_infusion_darkness_flame(s: &str) -> Option<Vec<Mod>> {
     // Elemental Infusion Remnants conversions & limits
     if let Some(r) = s.strip_prefix("create ") {
@@ -323,7 +314,6 @@ fn parse_archon_infusion_darkness_flame(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 3. Charges, Combo, Volatility, Rage, Puppet Master, Tailwind, Jade
 
 /// Charges, Combo, Volatility, Rage, Puppet Master, Mountain's Teachings, Tailwind, and Jade.
-// @spec CAP-03#6.2
 fn parse_charges_combo_volatility_rage(s: &str) -> Option<Vec<Mod>> {
     // Resonance: "Gain <C1> Charges instead of <C2> Charges"
     if let Some(r) = s.strip_prefix("gain ") {
@@ -558,7 +548,6 @@ fn parse_charges_combo_volatility_rage(s: &str) -> Option<Vec<Mod>> {
 
 /// Armour defence, Armour Break, Deflected Hits, Parrying, Block, Recoup, Stun/Poise, Heartstopper,
 /// Dodge Roll, Sacrifice ES, and Adaptation.
-// @spec CAP-03#6.2
 fn parse_armour_deflect_block_recoup(s: &str) -> Option<Vec<Mod>> {
     // "Defend with <N>% of Armour against ..."
     if let Some(r) = s.strip_prefix("defend with ") {
@@ -809,7 +798,6 @@ fn parse_armour_deflect_block_recoup(s: &str) -> Option<Vec<Mod>> {
 
 /// Maim, Hinder, Blind, Daze, Debilitate, Intimidate, Bleed Aggravation, Ignite, Shock,
 /// Concentration, Curses, Ground effects, Withered, Blood Boils, and Knockback.
-// @spec CAP-03#6.2
 fn parse_ailments_debuffs_ground(s: &str) -> Option<Vec<Mod>> {
     // Maim / Hinder / Blind / Daze / Debilitate / Intimidate
     if let Some(r) = s.strip_prefix("attacks have ") {
@@ -1080,7 +1068,6 @@ fn parse_ailments_debuffs_ground(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 6. Recovery, Flasks, Charms, Remnants & Leech
 
 /// Recover % of pool on trigger, Flasks, Charms, Remnants, Leech speed, and Totem regen/recoup.
-// @spec CAP-03#6.2
 fn parse_recovery_flasks_charms_remnants(s: &str) -> Option<Vec<Mod>> {
     // Generic "Recover <N>% of maximum <Pool> [and <Pool2>] <trigger>"
     if let Some(r) = s.strip_prefix("recover ") {
@@ -1260,7 +1247,6 @@ fn parse_recovery_flasks_charms_remnants(s: &str) -> Option<Vec<Mod>> {
 
 /// Empowered Attacks, Slams/Aftershocks/Fissures, Echo/Cascade/Repeat Spells, Glory & Banners,
 /// Offerings, Totems, Monster-Category bonuses, Movement Speed Penalty, and Ascendancy/Keystone rules.
-// @spec CAP-03#6.2
 fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
     // Empowered Attacks
     if let Some(r) = s.strip_prefix("empowered attacks gain ") {
@@ -1687,7 +1673,6 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
 // ----------------------------------------------------------------------------- 8. Companions, Shapeshift, Tamed Beasts, Primal Spirits & Plants
 
 /// Companions, Tamed Beasts, Shapeshifting, Owl Feathers, Vivid Wisps, Stags, Bear Spirit, and Plants.
-// @spec CAP-03#6.2
 fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
     // Companions & Tamed Beasts
     if s == "you can have two companions of different types" {
@@ -1856,7 +1841,6 @@ fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#6.2, CAP-03#7
     #[test]
     fn tree_extension_rules_parse_representative_poe2_passives() {
         let m = try_parse("grants skill: kelari's deception").unwrap();

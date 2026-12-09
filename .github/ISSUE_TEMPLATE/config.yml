@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Accuracy, Parity & Divergences
+    url: https://github.com/turlockmike/pob2-core/blob/main/docs/ACCURACY.md
+    about: Check documented PoE2 mechanics, parity coverage, and known divergences before filing.
+  - name: Setup & CLI Quickstart
+    url: https://github.com/turlockmike/pob2-core/blob/main/README.md
+    about: Download instructions, data pack setup, and quick CLI usage.

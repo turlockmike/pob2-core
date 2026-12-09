@@ -19,7 +19,6 @@ pub struct PoolSnapshot {
 }
 
 impl PoolSnapshot {
-    // @spec CAP-08#6.11
     pub fn full(inp: &SurvivalInputs) -> Self {
         Self {
             aegis: inp.shared_aegis,
@@ -36,7 +35,6 @@ impl PoolSnapshot {
 
 /// Exact PoE2 `0.5` pool depletion stack for one post-mitigation hit of type `dmg_idx`:
 /// `Aegis/SorceryWard/Guard -> ES (Chaos 2x) -> MoM Mana -> Life to 1 -> Runic Ward -> Final 1 Life`.
-// @spec CAP-08#6.11, CAP-08#6.5
 pub fn deplete_hit_pools(
     mut p: PoolSnapshot,
     dmg_idx: usize,
@@ -105,7 +103,6 @@ pub fn deplete_hit_pools(
 
 /// Mitigate one raw hit of type `dmg_idx` (`0..5`) against Armour + Resistance (+ optional Deflect).
 /// Evasion and Block are intentionally excluded here (handled explicitly by each profile).
-// @spec CAP-08#6.11, CAP-08#6.5
 pub fn mitigate_hit_raw(
     dmg_idx: usize,
     raw: f64,
@@ -148,7 +145,6 @@ pub fn mitigate_hit_raw(
 
 /// Deterministic bisection solver for the exact largest raw single hit survived (`life > 0`).
 /// Returns `None` when immune (e.g. Chaos Inoculation vs Chaos) or non-finite.
-// @spec CAP-08#6.11
 pub(super) fn solve_max_hit(dmg_idx: usize, inp: &SurvivalInputs, deflected: bool) -> Option<f64> {
     if dmg_idx == CHAOS && inp.chaos_inoculation {
         return None;
@@ -194,7 +190,6 @@ pub struct PerTypeMaxHit {
 }
 
 impl PerTypeMaxHit {
-    // @spec CAP-08#6.11
     pub fn weakest(&self) -> (&'static str, Option<f64>) {
         let pairs = [
             ("Physical", self.physical),
@@ -215,7 +210,6 @@ impl PerTypeMaxHit {
 
 /// Closed-form deterministic binomial inverse CDF: smallest `k in 0..=n` with `P(X <= k) >= target_cdf`.
 /// Computed in log-space so large `n` and `p >= 0.97` never underflow `q^n`.
-// @spec CAP-08#6.11
 pub(super) fn binomial_quantile(n: u32, p: f64, target_cdf: f64) -> u32 {
     let p = p.clamp(0.0, 1.0);
     if n == 0 || p <= 0.0 || target_cdf <= 0.0 {

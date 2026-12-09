@@ -19,7 +19,6 @@ pub const DARK_CONSEQUENCES_HOOK: &str = "skills:skills.ChaosFrogExplosionPlayer
 /// buff), `skillData.hitTimeMultiplier = interval / 1000`; an interval of 0 (inactive support)
 /// sets `hitTimeMultiplier = math.huge` and adds the `DealNoDamage` flag (source
 /// `Doedre's Undoing`), so neither hits nor ailments deal damage.
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn dark_consequences_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let interval = off.sum(ModKind::Base, &scfg, &["ToadSpawnInterval"]);
@@ -36,7 +35,6 @@ pub fn dark_consequences_pre_damage(off: &mut Off<'_, '_>) {
 ///
 /// `MinionInstability.preDamageFunc`: `FireBonusMin = FireBonusMax = output.Life ×
 /// skillData.selfFireExplosionLifeMultiplier`.
-// @spec CAP-07#4.4, CAP-06#4.1, CAP-08#6.3
 pub fn minion_instability_pre_damage(off: &mut Off<'_, '_>) {
     let life = off.env.output.num("Life");
     let mult = off.sd("selfFireExplosionLifeMultiplier").unwrap_or(0.0);
@@ -49,7 +47,6 @@ pub fn minion_instability_pre_damage(off: &mut Off<'_, '_>) {
 /// maximum Life as damage of the listed type.
 ///
 /// Extract `(type, amount, value)` from a `LIST ExplodeMod` custom payload.
-// @spec CAP-08#6.3, CAP-06#4.1
 fn parse_explode_payload(v: &ModValue) -> Option<(String, f64, f64)> {
     let ModValue::List(ListPayload::Custom(t)) = v else {
         return None;
@@ -73,7 +70,6 @@ fn parse_explode_payload(v: &ModValue) -> Option<(String, f64, f64)> {
 /// populates `<Type>EffectiveExplodePercentage` in `skillData` and `output.ExplodeChance`
 /// from `LIST ExplodeMod` entries, supporting single-source (`statSet.index != 3`),
 /// guaranteed-chance (`statSet.index == 2`), and all-sources-combined (`statSet.index == 3`).
-// @spec CAP-08#6.3, CAP-06#4.1
 pub fn enemy_explode_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let mut explode_chance: f64 = 0.0;

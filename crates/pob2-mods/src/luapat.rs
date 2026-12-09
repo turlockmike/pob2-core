@@ -36,7 +36,6 @@ struct State<'a> {
 }
 
 /// C-locale character class test (`match_class` in lstrlib.c).
-// @spec CAP-03#6.2
 fn match_class(c: u8, cl: u8) -> bool {
     let res = match cl.to_ascii_lowercase() {
         b'a' => c.is_ascii_alphabetic(),
@@ -60,7 +59,6 @@ fn match_class(c: u8, cl: u8) -> bool {
 
 impl<'a> State<'a> {
     /// Index just past the single-char class starting at `p`.
-    // @spec CAP-03#6.2
     fn class_end(&self, mut p: usize) -> Result<usize, PatternError> {
         let c = self.pat[p];
         p += 1;
@@ -96,7 +94,6 @@ impl<'a> State<'a> {
     }
 
     /// `[set]` membership; `p` at `[`, `ec` at the closing `]`.
-    // @spec CAP-03#6.2
     fn match_bracket(&self, c: u8, mut p: usize, ec: usize) -> bool {
         let mut sig = true;
         if self.pat[p + 1] == b'^' {
@@ -123,7 +120,6 @@ impl<'a> State<'a> {
         !sig
     }
 
-    // @spec CAP-03#6.2
     fn single_match(&self, s: usize, p: usize, ep: usize) -> bool {
         let Some(&c) = self.src.get(s) else { return false };
         match self.pat[p] {
@@ -134,7 +130,6 @@ impl<'a> State<'a> {
         }
     }
 
-    // @spec CAP-03#6.2
     fn do_match(&mut self, s: usize, p: usize) -> Result<Option<usize>, PatternError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -145,7 +140,6 @@ impl<'a> State<'a> {
         r
     }
 
-    // @spec CAP-03#6.2
     fn match_inner(&mut self, mut s: usize, mut p: usize) -> Result<Option<usize>, PatternError> {
         loop {
             if p >= self.pat.len() {
@@ -224,7 +218,6 @@ impl<'a> State<'a> {
         }
     }
 
-    // @spec CAP-03#6.2
     fn max_expand(&mut self, s: usize, p: usize, ep: usize) -> Result<Option<usize>, PatternError> {
         let mut i = 0usize;
         while self.single_match(s + i, p, ep) {
@@ -241,7 +234,6 @@ impl<'a> State<'a> {
         }
     }
 
-    // @spec CAP-03#6.2
     fn min_expand(&mut self, mut s: usize, p: usize, ep: usize) -> Result<Option<usize>, PatternError> {
         loop {
             if let Some(r) = self.do_match(s, ep + 1)? {
@@ -255,7 +247,6 @@ impl<'a> State<'a> {
         }
     }
 
-    // @spec CAP-03#6.2
     fn start_capture(&mut self, s: usize, p: usize, what: isize) -> Result<Option<usize>, PatternError> {
         self.caps.push((s, what));
         let r = self.do_match(s, p)?;
@@ -265,7 +256,6 @@ impl<'a> State<'a> {
         Ok(r)
     }
 
-    // @spec CAP-03#6.2
     fn end_capture(&mut self, s: usize, p: usize) -> Result<Option<usize>, PatternError> {
         let l = self
             .caps
@@ -280,7 +270,6 @@ impl<'a> State<'a> {
         Ok(r)
     }
 
-    // @spec CAP-03#6.2
     fn match_balance(&self, s: usize, p: usize) -> Result<Option<usize>, PatternError> {
         if p + 1 >= self.pat.len() {
             return Err(PatternError("unbalanced pattern"));
@@ -306,7 +295,6 @@ impl<'a> State<'a> {
         Ok(None)
     }
 
-    // @spec CAP-03#6.2
     fn match_capture(&self, s: usize, d: u8) -> Result<Option<usize>, PatternError> {
         let l = usize::from(d).checked_sub(usize::from(b'1')).ok_or(PatternError("invalid capture index"))?;
         let &(start, len) = self.caps.get(l).ok_or(PatternError("invalid capture index"))?;
@@ -326,7 +314,6 @@ impl<'a> State<'a> {
 }
 
 /// Plain substring search (`string.find(s, p, init, true)`).
-// @spec CAP-03#6.2
 pub fn find_plain(src: &[u8], pat: &[u8], init: usize) -> Option<usize> {
     if pat.is_empty() {
         return (init <= src.len()).then_some(init);
@@ -347,13 +334,11 @@ pub fn find_plain(src: &[u8], pat: &[u8], init: usize) -> Option<usize> {
 }
 
 /// `true` when the pattern has no magic characters (Lua then does a plain search).
-// @spec CAP-03#6.2
 pub fn is_plain(pat: &[u8]) -> bool {
     !pat.iter().any(|c| SPECIALS.contains(c))
 }
 
 /// `string.find(src, pat, init + 1)`: first match at or after byte offset `init`.
-// @spec CAP-03#6.2
 pub fn find(src: &[u8], pat: &[u8], init: usize) -> Result<Option<Found>, PatternError> {
     if init > src.len() {
         return Ok(None);
@@ -365,7 +350,6 @@ pub fn find(src: &[u8], pat: &[u8], init: usize) -> Result<Option<Found>, Patter
 }
 
 /// Lua's `str_find_aux` loop; `first` (when known) skips offsets whose byte cannot start a match.
-// @spec CAP-03#6.2
 fn find_impl(src: &[u8], pat: &[u8], init: usize, first: Option<&[u64; 4]>) -> Result<Option<Found>, PatternError> {
     let anchor = pat.first() == Some(&b'^');
     let p0 = usize::from(anchor);
@@ -410,7 +394,6 @@ pub struct Compiled {
 
 impl Compiled {
     /// Prepare `pat`; `force_plain` mirrors `string.find(s, p, 1, true)`.
-    // @spec CAP-03#6.2
     pub fn new(pat: &[u8], force_plain: bool) -> Compiled {
         let plain = force_plain || is_plain(pat);
         let anchored = !plain && pat.first() == Some(&b'^');
@@ -419,19 +402,16 @@ impl Compiled {
     }
 
     /// Reconstruct a prepared pattern from precomputed `(plain, first)` parts (binary rule load).
-    // @spec CAP-03#6.2
     pub fn from_parts(src: Vec<u8>, plain: bool, first: Option<[u64; 4]>) -> Compiled {
         Compiled { src, plain, first }
     }
 
     /// Precomputed `(plain, first)` parts for binary rule serialization.
-    // @spec CAP-03#6.2
     pub fn parts(&self) -> (bool, Option<[u64; 4]>) {
         (self.plain, self.first)
     }
 
     /// `string.find(src, pat, 1[, plain])`.
-    // @spec CAP-03#6.2
     pub fn find(&self, src: &[u8]) -> Result<Option<Found>, PatternError> {
         if self.plain {
             return Ok(find_plain(src, &self.src, 0).map(|s| Found { start: s, end: s + self.src.len(), caps: Vec::new() }));
@@ -441,14 +421,12 @@ impl Compiled {
 }
 
 /// Test membership in a 256-bit byte set.
-// @spec CAP-03#6.2
 #[inline]
 fn byte_set_has(bits: &[u64; 4], b: u8) -> bool {
     (bits[(b >> 6) as usize] & (1u64 << (b & 63))) != 0
 }
 
 /// 256-bit byte set with a single byte set.
-// @spec CAP-03#6.2
 #[inline]
 fn single_byte_set(c: u8) -> [u64; 4] {
     let mut t = [0u64; 4];
@@ -457,7 +435,6 @@ fn single_byte_set(c: u8) -> [u64; 4] {
 }
 
 /// 256-bit byte predicate table.
-// @spec CAP-03#6.2
 fn byte_set(f: impl Fn(u8) -> bool) -> [u64; 4] {
     let mut t = [0u64; 4];
     for b in 0u8..=255 {
@@ -470,7 +447,6 @@ fn byte_set(f: impl Fn(u8) -> bool) -> [u64; 4] {
 
 /// First-item byte set when the pattern's first item (after skipping capture openers) is a
 /// mandatory single-character class; `None` when no safe prefilter exists.
-// @spec CAP-03#6.2
 fn first_set(pat: &[u8], mut p: usize) -> Option<[u64; 4]> {
     while pat.get(p) == Some(&b'(') {
         p += if pat.get(p + 1) == Some(&b')') { 2 } else { 1 };
@@ -495,7 +471,6 @@ fn first_set(pat: &[u8], mut p: usize) -> Option<[u64; 4]> {
 }
 
 /// ASCII lower-casing exactly like LuaJIT's `string.lower` in the C locale.
-// @spec CAP-03#6.2, CAP-03#8
 pub fn lower(s: &[u8]) -> Vec<u8> {
     s.iter().map(u8::to_ascii_lowercase).collect()
 }
@@ -504,7 +479,6 @@ pub fn lower(s: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    // @spec CAP-03#6.2
     fn caps_str(src: &str, pat: &str) -> Option<(usize, usize, Vec<String>)> {
         let f = find(src.as_bytes(), pat.as_bytes(), 0).unwrap()?;
         let caps = f
@@ -518,7 +492,6 @@ mod tests {
         Some((f.start + 1, f.end, caps))
     }
 
-    // @spec CAP-03#6.2
     #[test]
     fn lua_find_semantics_match_lstrlib() {
         // anchored / unanchored, captures, classes

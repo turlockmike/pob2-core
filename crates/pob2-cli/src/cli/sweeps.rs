@@ -11,7 +11,6 @@ use super::io_cmd::engine_for;
 use super::{bad_input, emit_result, read_build, usage};
 
 /// `combo` / `optimize` params of the command flags.
-// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
 pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
     let sp = summary_params(args);
     let mut v = json!({});
@@ -53,7 +52,6 @@ pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
 }
 
 /// `pob2 combo BUILD …` / `pob2 optimize BUILD …` on a one-shot engine.
-// @spec CAP-08#6.10, CAP-09#14, CAP-11#6.2
 pub(super) fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage(&format!("{method} needs exactly one BUILD")) };
     let params = match phase10_params(method, args) {
@@ -75,7 +73,6 @@ pub(super) fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
 }
 
 /// `pob2 search [BUILD] QUERY`: CAP-11 §8 search of the pack (BUILD annotates node hits).
-// @spec CAP-11#6.2, CAP-11#8
 pub(super) fn search_cmd(args: &Args, started: Instant) -> i32 {
     let (build, query) = match args.pos.as_slice() {
         [_, q] => (None, q.clone()),
@@ -102,7 +99,6 @@ pub(super) fn search_cmd(args: &Args, started: Instant) -> i32 {
 /// Base-snapshot members shared by the sweep commands: `--main`, `--preset`, `--config`,
 /// `--weapon-set`, `--threads` and `--fulldps` (groups ⇒ `fulldps_groups`). Returns the
 /// `fulldps` flag (`None` = the engine default for the stat).
-// @spec CAP-11#6.2, CAP-09#5, CAP-09#8
 fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>) -> Option<bool> {
     let sp = summary_params(args);
     for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("config", sp.config.clone().map(|c| json!(c))), ("threads", args.threads.map(Value::from))] {
@@ -125,7 +121,6 @@ fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>
 }
 
 /// The single `--stat` of a sweep command.
-// @spec CAP-11#6.2
 fn single_stat(args: &Args) -> Result<Option<String>, String> {
     match args.stats.as_slice() {
         [] => Ok(None),
@@ -135,7 +130,6 @@ fn single_stat(args: &Args) -> Result<Option<String>, String> {
 }
 
 /// Node ids of `--ids` (numbers only: sweep targets are node hashes).
-// @spec CAP-11#6.2, CAP-09#7.1
 fn sweep_ids(args: &Args) -> Result<Option<Vec<u32>>, String> {
     if args.ids.is_empty() {
         return Ok(None);
@@ -144,7 +138,6 @@ fn sweep_ids(args: &Args) -> Result<Option<Vec<u32>>, String> {
 }
 
 /// `nodepower` params of the `nodepower` / `power-report` command flags.
-// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4
 pub fn nodepower_params(cmd: &str, args: &Args) -> Result<NodePowerParams, String> {
     if args.limit == Some(0) {
         return Err("--limit needs an integer >= 1".into());
@@ -173,7 +166,6 @@ pub fn nodepower_params(cmd: &str, args: &Args) -> Result<NodePowerParams, Strin
 }
 
 /// `pob2 nodepower BUILD …` / `pob2 power-report BUILD …`: a CAP-09 sweep on a one-shot engine.
-// @spec CAP-11#6.2, CAP-09#7.1, CAP-09#7.4, CAP-09#8
 pub(super) fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
     let p = match nodepower_params(cmd, args) {
@@ -197,7 +189,6 @@ pub(super) fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
 
 /// `upgrade` params of the `upgrade` command flags (`kind` from `--kind` or the positional
 /// `upgrade KIND BUILD` form; `--item FILE` texts become item candidates).
-// @spec CAP-11#6.2, CAP-09#9
 pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<UpgradeParams, String> {
     if args.limit == Some(0) {
         return Err("--limit needs an integer >= 1".into());
@@ -250,7 +241,6 @@ pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<Upg
 
 /// `pob2 upgrade BUILD --kind K …` (or `pob2 upgrade K BUILD …`): a CAP-09 upgrade sweep on a
 /// one-shot engine.
-// @spec CAP-11#6.2, CAP-09#9
 pub(super) fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
     let (kind, build) = match (args.pos.as_slice(), args.kind.as_deref()) {
         ([_, build], Some(k)) => (k.to_owned(), build.clone()),

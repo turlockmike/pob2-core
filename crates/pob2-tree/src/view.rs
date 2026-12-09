@@ -123,7 +123,6 @@ pub struct TreeLayoutView {
 }
 
 /// View type string of a node type (attribute nodes stay `normal`; `is_attribute` marks them).
-// @spec CAP-11#5.3, CAP-04#4.1
 pub fn node_type_str(t: NodeType) -> &'static str {
     match t {
         NodeType::ClassStart => "class_start",
@@ -137,7 +136,6 @@ pub fn node_type_str(t: NodeType) -> &'static str {
 }
 
 /// Layout entry of one pack node.
-// @spec CAP-11#5.3, CAP-04#4.1
 fn layout_node(pack: &Pack, n: &Node) -> LayoutNode {
     let ntype = NodeType::of(n);
     let starts: Vec<&str> = n.classes_start.iter().map(|s| pack.str(*s)).collect();
@@ -160,7 +158,6 @@ fn layout_node(pack: &Pack, n: &Node) -> LayoutNode {
 
 /// Ascendancy clusters, by name: bounds of the ascendancy's nodes, origin at its start node
 /// (the bounds' top-left corner when it has none).
-// @spec CAP-11#5.3, CAP-04#4.1
 fn layout_ascendancies(pack: &Pack, nodes: &[Node]) -> Vec<LayoutAscendancy> {
     let mut by_name: BTreeMap<&str, (BoundsView, Option<PointView>)> = BTreeMap::new();
     for n in nodes {
@@ -187,7 +184,6 @@ fn layout_ascendancies(pack: &Pack, nodes: &[Node]) -> Vec<LayoutAscendancy> {
 /// `tree_layout(tree_version)`: the static geometry of one tree version in pack units, with
 /// `layout_hash` = [`Pack::layout_hash`]. Links PoB does not draw (`Hidden`) are omitted.
 /// `tree.unknown_version` when the pack has no such tree.
-// @spec CAP-11#5.3, CAP-04#4.1, CAP-04#8
 #[allow(clippy::result_large_err)]
 pub fn tree_layout(pack: &Pack, tree_version: &str) -> Result<TreeLayoutView, Diagnostic> {
     let tree = pack
@@ -280,7 +276,6 @@ pub struct TreeStateView {
 }
 
 /// `Str` / `Dex` / `Int`.
-// @spec CAP-11#5.3, CAP-04#6.3
 fn attribute_str(a: Attribute) -> &'static str {
     match a {
         Attribute::Str => "Str",
@@ -290,14 +285,12 @@ fn attribute_str(a: Attribute) -> &'static str {
 }
 
 /// Alloc mode clamped to 0 / 1 / 2.
-// @spec CAP-11#5.3, CAP-04#6.2
 fn clamp_mode(mode: u8) -> u8 {
     mode.min(2)
 }
 
 /// `tree_state(build, mode)`: every tree node in id order with its active state, weapon set,
 /// source, attribute choice and the `dist` / `path_cost` of alloc mode `mode` (0, 1 or 2).
-// @spec CAP-11#5.3, CAP-04#4.3, CAP-04#5, CAP-04#6.2
 pub fn tree_state(t: &EffectiveTree, mode: u8) -> TreeStateView {
     let g = &t.ctx.graph;
     let mode = clamp_mode(mode);
@@ -396,7 +389,6 @@ pub struct NodeDetailView {
 }
 
 /// SDK parse status string: `parsed`, `partial` or `unparsed` (every unparsed class).
-// @spec CAP-11#5.3, CAP-04#6.3
 pub fn parse_status_str(s: &ParseStatus) -> &'static str {
     match s {
         ParseStatus::Parsed => "parsed",
@@ -406,19 +398,16 @@ pub fn parse_status_str(s: &ParseStatus) -> &'static str {
 }
 
 /// PoB mod table of a mod as JSON.
-// @spec CAP-11#5.3, CAP-04#10.2
 fn mod_json(m: &Mod) -> Json {
     m.to_lit().to_json()
 }
 
 /// Stat lines of a `ProcessStats` block.
-// @spec CAP-11#5.3, CAP-04#6.3
 fn stat_lines(s: &NodeStats) -> Vec<NodeStatLine> {
     s.parse.iter().map(|p| NodeStatLine { line: p.line.clone(), parse_status: parse_status_str(&p.status), mods: p.mods.iter().map(mod_json).collect() }).collect()
 }
 
 /// `node_detail(build, node, mode)` for a node hash (`None` when the tree has no such node).
-// @spec CAP-11#5.3, CAP-04#4.3, CAP-04#5, CAP-04#6.3
 pub fn node_detail(t: &EffectiveTree, node_id: u32, mode: u8) -> Option<NodeDetailView> {
     let g = &t.ctx.graph;
     let i = g.index(node_id)?;

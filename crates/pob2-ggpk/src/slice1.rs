@@ -77,7 +77,6 @@ pub struct Slice1Tables<'a> {
     pub stats: &'a Dat64Table,
 }
 
-// @spec CAP-01#4, CAP-01#5
 pub fn decode_slice1(t: &Slice1Tables<'_>) -> Slice1Data {
     let mut game_constants = BTreeMap::new();
     for r in 0..t.game_constants.row_count {
@@ -172,14 +171,12 @@ pub fn decode_slice1(t: &Slice1Tables<'_>) -> Slice1Data {
     }
 }
 
-// @spec CAP-01#6
 fn jnums(v: Option<&J>) -> Vec<f64> {
     v.and_then(J::as_array)
         .map(|a| a.iter().filter_map(J::as_f64).collect())
         .unwrap_or_default()
 }
 
-// @spec CAP-01#6
 fn jmap(v: Option<&J>) -> BTreeMap<String, f64> {
     v.and_then(J::as_object)
         .map(|m| {
@@ -190,7 +187,6 @@ fn jmap(v: Option<&J>) -> BTreeMap<String, f64> {
         .unwrap_or_default()
 }
 
-// @spec CAP-01#6
 pub fn compare_vec_f64(live: &[f64], pack: &[f64]) -> NumericTableParity {
     let n = live.len().min(pack.len());
     let mut exact = 0usize;
@@ -220,7 +216,6 @@ pub fn compare_vec_f64(live: &[f64], pack: &[f64]) -> NumericTableParity {
     }
 }
 
-// @spec CAP-01#6
 pub fn compare_map_f64(
     live: &BTreeMap<String, f64>,
     pack: &BTreeMap<String, f64>,
@@ -260,7 +255,6 @@ pub fn compare_map_f64(
 }
 
 /// Diff extracted `0.5.5h` Slice #1 engine constants & scaling tables directly against `poe2-0_5.pack`.
-// @spec CAP-01#4, CAP-01#5, CAP-01#6
 pub fn diff_slice1_against_pack(live: &Slice1Data, pack: &Pack) -> Result<Slice1PackDiff, String> {
     let constants = pack
         .constants()
@@ -318,7 +312,6 @@ pub fn diff_slice1_against_pack(live: &Slice1Data, pack: &Pack) -> Result<Slice1
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6
     #[test]
     fn compares_numeric_tables_and_maps() {
         let p = compare_vec_f64(&[10.0, 20.0, 31.0], &[10.0, 20.0, 30.0]);

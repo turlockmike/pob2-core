@@ -8,14 +8,12 @@ use super::Env;
 use crate::equipment::EquippedSlot;
 use crate::stat_keys::with_concat;
 
-// @spec CAP-08#6.1
 pub(super) fn apply_enemy_modifiers(env: &mut Env<'_>) {
     let mods = enemy_modifier_mods(env);
     env.enemy.add_list(mods);
 }
 
 /// The `EnemyModifier` payloads of an env's actor, each with its own source or the outer one.
-// @spec CAP-08#6.1, CAP-07#6.7
 pub(crate) fn enemy_modifier_mods(env: &Env<'_>) -> Vec<Mod> {
     env
         .player
@@ -36,7 +34,6 @@ pub(crate) fn enemy_modifier_mods(env: &Env<'_>) -> Vec<Mod> {
 
 /// Item slot bonus effect (`EffectOfBonusesFrom<Slot>`, Amulet excluded): numeric BASE / INC
 /// mods are grouped by params and re-added scaled; others are re-added scaled one by one.
-// @spec CAP-05#6.4, CAP-08#6.1
 pub(super) fn slot_bonus_effects(env: &mut Env<'_>) {
     let slots: Vec<&EquippedSlot> = env.item_list.clone();
     for s in slots {

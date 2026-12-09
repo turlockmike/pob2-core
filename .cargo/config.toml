@@ -1,0 +1,7 @@
+[alias]
+lint = "clippy --workspace --all-targets -- -D warnings"
+check-wasm = "check --target wasm32-unknown-unknown -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-sdk -p pob2-wasm"
+build-wasm = "build --release --target wasm32-unknown-unknown -p pob2-wasm"
+parity = "run --release -p pob2-parity -- --phase 6 --corpus fixtures/corpus.json --snapshots fixtures/snapshots --pack packs/poe2-0_5.pack"
+coverage = "test --release -p pob2-calc --test phase10_coverage_audit -- --nocapture"
+profile-calc = "run --release -p pob2-calc --example phase12_profile"

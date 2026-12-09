@@ -25,7 +25,6 @@ pub enum NodeKind {
 
 impl NodeKind {
     /// Parse PoB's `node.type` string.
-    // @spec CAP-08#4
     pub fn parse(s: &str) -> NodeKind {
         match s {
             "Normal" => NodeKind::Normal,
@@ -72,7 +71,6 @@ pub struct TreeInput {
 /// Port of the Weapon Set tagging in `calcs.buildModListForNode`: an existing
 /// `Condition: WeaponSetN` tag is retargeted to the node's set (or removed for set-agnostic
 /// nodes); set-bound nodes without one gain `Condition: WeaponSet<allocMode>`.
-// @spec CAP-08#6.1, CAP-04#1
 pub fn apply_weapon_set_tags(alloc_mode: u8, mods: &mut [Mod]) {
     let static_var = match alloc_mode {
         0 => "",
@@ -105,27 +103,23 @@ pub fn apply_weapon_set_tags(alloc_mode: u8, mods: &mut [Mod]) {
 
 /// A mod a query over `names` can observe: one of the queried stats, or a `Condition:` /
 /// `Multiplier:` mod read back by `GetCondition` / `GetMultiplier` during tag evaluation.
-// @spec CAP-05#6.1.1, CAP-03#4.2
 pub fn query_relevant(m: &Mod, names: &[&str]) -> bool {
     names.contains(&m.name.as_str()) || m.name.starts_with("Condition:") || m.name.starts_with("Multiplier:")
 }
 
 impl TreeInput {
     /// `env.allocNodes[id]` membership.
-    // @spec CAP-05#6.1
     pub fn is_allocated(&self, id: u32) -> bool {
         self.nodes.iter().any(|n| n.id == id)
     }
 
     /// Allocated node ids.
-    // @spec CAP-05#6.1
     pub fn allocated_ids(&self) -> BTreeSet<u32> {
         self.nodes.iter().map(|n| n.id).collect()
     }
 
     /// Mods of one node with Weapon Set tags applied; keystones contribute their mods only when
     /// `include_keystone_mods`, otherwise a `Keystone` LIST marker merged later (`mergeKeystones`).
-    // @spec CAP-08#6.1
     pub fn node_mods(node: &NodeInput, include_keystone_mods: bool) -> Vec<Mod> {
         let mut mods = if node.kind == NodeKind::Keystone && !include_keystone_mods {
             let mut m = Mod::new("Keystone", ModKind::List, ModValue::Str(node.name.clone()));
@@ -140,7 +134,6 @@ impl TreeInput {
 
     /// `calcs.buildModListForNodeList(env, allocNodes, true, includeKeystoneMods)` for the
     /// allocated nodes plus jewel mods.
-    // @spec CAP-08#6.1
     pub fn mod_list(&self, include_keystone_mods: bool) -> Vec<Mod> {
         let cap: usize = self.nodes.iter().map(|n| if n.kind == NodeKind::Keystone && !include_keystone_mods { 1 } else { n.mods.len() }).sum::<usize>() + self.jewel_mods.len();
         let mut out = Vec::with_capacity(cap);
@@ -163,7 +156,6 @@ impl TreeInput {
 
     /// `nodesModsList` (keystone mods included): the list the item setup reads tree flags from.
     /// Traced (CAP-09 §6.2): it holds what-if-variable tree mods.
-    // @spec CAP-05#6.1.1
     pub fn flag_db(&self) -> ModDB<'static> {
         let mut db = ModDB::new();
         db.set_traced(true);
@@ -174,7 +166,6 @@ impl TreeInput {
     /// [`Self::flag_db`] restricted to the stats a caller queries: only mods named in `names`
     /// plus every `Condition:` / `Multiplier:` mod (the names tag evaluation reads back from the
     /// DB) are cloned, so `Flag` / `Sum` / `More` over `names` equal the full DB's answers.
-    // @spec CAP-05#6.1.1
     pub fn flag_db_for(&self, names: &[&str]) -> ModDB<'static> {
         let mut db = ModDB::new();
         db.set_traced(true);
@@ -190,27 +181,23 @@ impl TreeInput {
     }
 
     /// `nodesModsList:Flag(nil, name)`.
-    // @spec CAP-05#6.1.1
     pub fn flag(&self, db: &ModDB<'_>, name: &str) -> bool {
         db.flag(&QueryConfig::new(), &[name])
     }
 
     /// Number of allocated notables (`Multiplier:AllocatedNotable`); item-granted notables are
     /// not in the passive spec and do not count.
-    // @spec CAP-08#6.1
     pub fn allocated_notable_count(&self) -> usize {
         self.nodes.iter().filter(|n| n.kind == NodeKind::Notable && !n.granted).count()
     }
 
     /// Resolve a granted passive / keystone by name (`notableMap` / `keystoneMap`, lower-case).
-    // @spec CAP-05#6.4
     pub fn lookup_passive(&self, name: &str) -> Option<&NodeInput> {
         let key = name.trim().to_lowercase();
         self.passive_catalog.get(&key).or_else(|| self.nodes.iter().find(|n| n.name.to_lowercase() == key))
     }
 
     /// Mods of a keystone by name: an allocated keystone node first, then the catalog.
-    // @spec CAP-08#6.1
     pub fn keystone_mods(&self, name: &str) -> Option<Vec<Mod>> {
         let key = name.to_lowercase();
         self.nodes
@@ -225,7 +212,6 @@ impl TreeInput {
 mod tests {
     use super::*;
 
-    // @spec CAP-08#6.1, CAP-04#1
     #[test]
     fn weapon_set_tags_follow_alloc_mode() {
         let mut mods = vec![
@@ -244,7 +230,6 @@ mod tests {
         assert_eq!(NodeKind::parse("?"), NodeKind::Other);
     }
 
-    // @spec CAP-08#6.1, CAP-05#6.1.1, CAP-05#6.4
     #[test]
     fn tree_input_lists_flags_and_lookups() {
         let ks = NodeInput { id: 7, name: "Chaos Inoculation".into(), kind: NodeKind::Keystone, mods: vec![Mod::flag("ChaosInoculation")], ..Default::default() };

@@ -44,7 +44,6 @@ const CHAOS: usize = 4;
 
 /// Sanitize a floating-point value for JSON wire safety: non-finite values (`inf`, `-inf`, `NaN`)
 /// become `None` (immune / unbounded) so `serde_json` round-trips never fail deserializing `null`.
-// @spec CAP-08#6.11
 #[inline]
 fn finite_opt(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
@@ -82,7 +81,6 @@ pub struct SurvivalConfig {
 }
 
 impl Default for SurvivalConfig {
-    // @spec CAP-08#6.11
     fn default() -> Self {
         Self {
             enemy_level: 82.0,
@@ -159,7 +157,6 @@ pub struct SurvivalInputs {
 
 impl SurvivalInputs {
     /// Extract all survival inputs from a completed [`Phase2Evaluation`] and [`GameData`].
-    // @spec CAP-08#6.11, CAP-08#6.5
     pub fn from_eval(eval: &Phase2Evaluation, game: &GameData, cfg: &SurvivalConfig) -> Self {
         let g = |k: &str| eval.output(k).unwrap_or(0.0);
         let life_max = g("Life").max(0.0);
@@ -295,7 +292,6 @@ impl SurvivalInputs {
     }
 
     /// Total effective hit pool (`Aegis + ES + MoM_eff + Life + Runic Ward`).
-    // @spec CAP-08#6.11
     pub fn total_hit_pool(&self) -> f64 {
         let mom_eff = if self.mom_share >= 1.0 {
             self.mana_unreserved
@@ -319,7 +315,6 @@ pub struct SurvivalMatrix {
 }
 
 /// Evaluate all 4 deterministic PoE2 survival profiles (`< 0.5 ms`, zero RNG).
-// @spec CAP-08#6.11
 pub fn evaluate_survival_matrix(inp: &SurvivalInputs, cfg: &SurvivalConfig) -> SurvivalMatrix {
     SurvivalMatrix {
         red_flash_slam: evaluate_red_flash_slam(inp, cfg),

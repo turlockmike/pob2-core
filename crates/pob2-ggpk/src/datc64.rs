@@ -39,7 +39,6 @@ pub struct ColumnSchema {
 }
 
 impl SchemaFile {
-    // @spec CAP-01#4, CAP-01#10
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
         let txt = fs::read_to_string(path.as_ref())
             .map_err(|e| format!("read schema {}: {e}", path.as_ref().display()))?;
@@ -75,7 +74,6 @@ pub enum DatError {
 }
 
 impl std::fmt::Display for DatError {
-    // @spec CAP-01#10
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DatError::TooSmall { table, len } => write!(f, "{table}: file too small ({len} bytes)"),
@@ -115,7 +113,6 @@ pub struct Dat64Table {
 
 impl Dat64Table {
     /// Parse a `.datc64` buffer with mandatory sentinel + strict `row_size` assertion.
-    // @spec CAP-01#4, CAP-01#5, CAP-01#10
     pub fn parse(name: &str, raw: Vec<u8>, schema: &TableSchema) -> Result<Self, DatError> {
         if raw.len() < 12 {
             return Err(DatError::TooSmall { table: name.to_string(), len: raw.len() });
@@ -162,13 +159,11 @@ impl Dat64Table {
         })
     }
 
-    // @spec CAP-01#4
     #[inline]
     fn row_base(&self, row: usize) -> usize {
         4 + row * self.row_size
     }
 
-    // @spec CAP-01#4
     fn read_utf16_at(&self, data_rel: usize) -> String {
         let start = self.data_offset.saturating_add(data_rel);
         if start >= self.raw.len() {
@@ -187,44 +182,37 @@ impl Dat64Table {
         String::from_utf16_lossy(&units)
     }
 
-    // @spec CAP-01#4
     pub fn get_str(&self, row: usize, col: &str) -> String {
         let off = self.row_base(row) + self.cols[col].offset;
         let ptr = read_u64(&self.raw, off) as usize;
         self.read_utf16_at(ptr)
     }
 
-    // @spec CAP-01#4
     pub fn get_bool(&self, row: usize, col: &str) -> bool {
         let off = self.row_base(row) + self.cols[col].offset;
         self.raw[off] != 0
     }
 
-    // @spec CAP-01#4
     pub fn get_u16(&self, row: usize, col: &str) -> u16 {
         let off = self.row_base(row) + self.cols[col].offset;
         read_u16(&self.raw, off)
     }
 
-    // @spec CAP-01#4
     pub fn get_i32(&self, row: usize, col: &str) -> i32 {
         let off = self.row_base(row) + self.cols[col].offset;
         i32::from_le_bytes(self.raw[off..off + 4].try_into().expect("i32"))
     }
 
-    // @spec CAP-01#4
     pub fn get_u32(&self, row: usize, col: &str) -> u32 {
         let off = self.row_base(row) + self.cols[col].offset;
         read_u32(&self.raw, off)
     }
 
-    // @spec CAP-01#4
     pub fn get_f32(&self, row: usize, col: &str) -> f32 {
         let off = self.row_base(row) + self.cols[col].offset;
         f32::from_le_bytes(self.raw[off..off + 4].try_into().expect("f32"))
     }
 
-    // @spec CAP-01#4
     pub fn get_key(&self, row: usize, col: &str) -> Option<usize> {
         let off = self.row_base(row) + self.cols[col].offset;
         let k = read_u64(&self.raw, off);
@@ -235,7 +223,6 @@ impl Dat64Table {
         }
     }
 
-    // @spec CAP-01#4
     pub fn get_key_list(&self, row: usize, col: &str) -> Vec<usize> {
         let off = self.row_base(row) + self.cols[col].offset;
         let count = read_u64(&self.raw, off) as usize;
@@ -255,7 +242,6 @@ impl Dat64Table {
         out
     }
 
-    // @spec CAP-01#4
     pub fn get_i32_list(&self, row: usize, col: &str) -> Vec<i32> {
         let off = self.row_base(row) + self.cols[col].offset;
         let count = read_u64(&self.raw, off) as usize;
@@ -272,7 +258,6 @@ impl Dat64Table {
         out
     }
 
-    // @spec CAP-01#4
     pub fn get_f32_list(&self, row: usize, col: &str) -> Vec<f32> {
         let off = self.row_base(row) + self.cols[col].offset;
         let count = read_u64(&self.raw, off) as usize;
@@ -316,7 +301,6 @@ pub struct PassiveSkillRow {
     pub stat_values: Vec<i32>,
 }
 
-// @spec CAP-01#4
 pub fn decode_passive_skills(t: &Dat64Table) -> Vec<PassiveSkillRow> {
     (0..t.row_count)
         .map(|r| PassiveSkillRow {
@@ -363,7 +347,6 @@ pub struct AscendancyRow {
     pub disabled: bool,
 }
 
-// @spec CAP-01#4
 pub fn decode_ascendancy(t: &Dat64Table) -> Vec<AscendancyRow> {
     (0..t.row_count)
         .map(|r| AscendancyRow {
@@ -385,7 +368,6 @@ pub struct BaseItemTypeRow {
     pub drop_level: i32,
 }
 
-// @spec CAP-01#4
 pub fn decode_base_item_types(t: &Dat64Table) -> Vec<BaseItemTypeRow> {
     (0..t.row_count)
         .map(|r| BaseItemTypeRow {
@@ -411,7 +393,6 @@ pub struct SkillGemRow {
     pub tier: i32,
 }
 
-// @spec CAP-01#4
 pub fn decode_skill_gems(t: &Dat64Table) -> Vec<SkillGemRow> {
     (0..t.row_count)
         .map(|r| SkillGemRow {
@@ -438,7 +419,6 @@ pub struct GrantedEffectRow {
     pub stat_set: Option<usize>,
 }
 
-// @spec CAP-01#4
 pub fn decode_granted_effects(t: &Dat64Table) -> Vec<GrantedEffectRow> {
     (0..t.row_count)
         .map(|r| GrantedEffectRow {
@@ -470,7 +450,6 @@ pub struct GrantedEffectPerLevelRow {
     pub reservation_multiplier: i32,
 }
 
-// @spec CAP-01#4
 pub fn decode_granted_effects_per_level(t: &Dat64Table) -> Vec<GrantedEffectPerLevelRow> {
     (0..t.row_count)
         .map(|r| GrantedEffectPerLevelRow {
@@ -501,7 +480,6 @@ pub struct UniqueMagesLegacyRow {
     pub stat_values: Vec<i32>,
 }
 
-// @spec CAP-01#4
 pub fn decode_unique_mages_legacy(t: &Dat64Table) -> Vec<UniqueMagesLegacyRow> {
     (0..t.row_count)
         .map(|r| UniqueMagesLegacyRow {
@@ -518,7 +496,6 @@ pub fn decode_unique_mages_legacy(t: &Dat64Table) -> Vec<UniqueMagesLegacyRow> {
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#10
     #[test]
     fn rejects_schema_drift() {
         let mut raw = Vec::new();
@@ -544,7 +521,6 @@ mod tests {
         }
     }
 
-    // @spec CAP-01#4, CAP-01#5
     #[test]
     fn parses_synthetic_datc64_fields() {
         // 1 row: String(8) @ 0, UInt16(2) @ 8, Bool(1) @ 10 -> row_size = 11

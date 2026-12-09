@@ -46,13 +46,11 @@ pub struct GroupReservation {
 /// env reserves unless it was swapped in from the paired other-set env
 /// ([`SkillSet::with_paired_env`]), whose actor is not this player. Without a paired env every
 /// skill of the list (including bare default attacks of the other set) belongs to this actor.
-// @spec CAP-06#6.6, CAP-06#6.1
 pub fn reserves_in_env(set: &SkillSet<'_>, s: &ActiveSkill<'_>) -> bool {
     s.in_env_set || !set.has_paired_env() || s.skill_data.get("reservesInAllWeaponSets").is_some_and(|v| *v != 0.0)
 }
 
 /// The reserving skills of a skill set, in skill-list order.
-// @spec CAP-06#6.6
 pub fn reservation_entries(_cat: &SkillCatalog, set: &SkillSet<'_>) -> Vec<ReservationEntry> {
     set.skills
         .iter()
@@ -62,7 +60,6 @@ pub fn reservation_entries(_cat: &SkillCatalog, set: &SkillSet<'_>) -> Vec<Reser
 }
 
 /// Per-group totals of one pool (groups in first-seen order; groups reserving nothing omitted).
-// @spec CAP-06#6.6
 pub fn group_breakdown(entries: &[ReservationEntry], pool: &str) -> Vec<GroupReservation> {
     let mut out: Vec<GroupReservation> = Vec::new();
     for e in entries {
@@ -82,7 +79,6 @@ pub fn group_breakdown(entries: &[ReservationEntry], pool: &str) -> Vec<GroupRes
 }
 
 /// Total reserved amount of a pool of size `max`: `Σ flat + ceil(max × (base% + Σ percent) / 100)`.
-// @spec CAP-06#6.6, CAP-08#6.9
 pub fn reserved_total(entries: &[ReservationEntry], pool: &str, max: f64, base_percent: f64) -> f64 {
     let flat: f64 = entries.iter().map(|e| e.reservation.pool(pool).flat).sum();
     let percent: f64 = base_percent + entries.iter().map(|e| e.reservation.pool(pool).percent).sum::<f64>();
@@ -110,13 +106,11 @@ const POOL_RES_KEYS: [PoolResKeys; 3] = [
 
 /// `calcs.doActorLifeManaSpiritReservation(actor)` over `env.skill_reservations`: reserved /
 /// unreserved pools, percentages, cancellable / uncancellable reservation and `Low<Pool>`.
-// @spec CAP-06#6.6, CAP-08#6.2
 pub fn apply_reservation(env: &mut Env<'_>) {
     apply_reservation_pools(env, [true, true, true]);
 }
 
 /// [`apply_reservation`] restricted to the pools marked `true` in `[Life, Mana, Spirit]`.
-// @spec CAP-06#6.6, CAP-08#6.2, CAP-09#6.2
 pub(crate) fn apply_reservation_pools(env: &mut Env<'_>, pools: [bool; 3]) {
     let extra_life = if pools[0] { env.sum(ModKind::Base, &["ExtraLifeReserved"]) } else { 0.0 };
     for (pi, k) in POOL_RES_KEYS.iter().enumerate() {
@@ -145,7 +139,6 @@ pub(crate) fn apply_reservation_pools(env: &mut Env<'_>, pools: [bool; 3]) {
 
 /// `skill.over_reserved` (warning) for every pool whose reservation exceeds it, listing the
 /// reserving groups; the evaluation continues with the negative unreserved value.
-// @spec CAP-06#6.6, CAP-06#8
 pub fn over_reserved_diagnostics(output: &crate::perform::Output, entries: &[ReservationEntry]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for pool in POOLS {
@@ -167,13 +160,11 @@ mod tests {
     use crate::skills::PoolReservation;
 
     /// Entry reserving `flat` / `percent` of Spirit (or Mana) in `group`.
-    // @spec CAP-06#6.6
     fn entry(group: usize, spirit: (f64, f64), mana: (f64, f64)) -> ReservationEntry {
         let p = |(flat, percent): (f64, f64)| PoolReservation { flat, percent, ..Default::default() };
         ReservationEntry { group, skill_id: format!("S{group}"), name: format!("S{group}"), reservation: Reservation { spirit: p(spirit), mana: p(mana), applies: true, multiplier: 1.0, ..Default::default() } }
     }
 
-    // @spec CAP-06#6.6, CAP-08#6.9
     #[test]
     fn totals_ceil_the_percent_part_and_group_by_socket_group() {
         let e = vec![entry(3, (12.0, 0.0), (0.0, 0.0)), entry(4, (54.0, 0.0), (0.0, 25.0)), entry(4, (35.0, 0.0), (0.0, 0.5)), entry(9, (74.0, 0.0), (0.0, 0.0))];
@@ -187,7 +178,6 @@ mod tests {
         assert!(group_breakdown(&e, "Life").is_empty());
     }
 
-    // @spec CAP-06#6.6, CAP-06#8
     #[test]
     fn over_reservation_is_reported_per_pool() {
         let mut o = crate::perform::Output::default();

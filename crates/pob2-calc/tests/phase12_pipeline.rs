@@ -20,14 +20,12 @@ use pob2_calc::snapshot::{evaluate_full_dps_edited, BaseSnapshot, DeltaRequest, 
 use pob2_calc::SkillCatalog;
 use pob2_model::{import, BuildDoc, ImportOptions};
 
-// @spec CAP-06#4.1
 fn cat() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(pack()).expect("skill catalog"))
 }
 
 /// Every fixture BuildDoc of the corpus, by relative path.
-// @spec CAP-12#4
 fn corpus() -> &'static Vec<(String, BuildDoc)> {
     static C: OnceLock<Vec<(String, BuildDoc)>> = OnceLock::new();
     C.get_or_init(|| {
@@ -49,7 +47,6 @@ fn corpus() -> &'static Vec<(String, BuildDoc)> {
 
 /// moonlaif with its BuildDoc main group disabled (the shared pass 1 must fall back for every
 /// other group).
-// @spec CAP-08#6.6
 fn moonlaif_main_disabled() -> BuildDoc {
     let mut doc = corpus()[0].1.clone();
     let main = doc.selection.main_socket_group as usize;
@@ -59,18 +56,15 @@ fn moonlaif_main_disabled() -> BuildDoc {
     doc
 }
 
-// @spec CAP-08#6.6
 fn fd(doc: &BuildDoc, opts: &FullDpsOptions) -> FullDpsResult {
     evaluate_full_dps(pack(), game(), parser(), tree_data(), cat(), doc, opts)
 }
 
-// @spec CAP-08#6.6
 fn fd_ref(doc: &BuildDoc, opts: &FullDpsOptions) -> FullDpsResult {
     evaluate_full_dps_reference(pack(), game(), parser(), tree_data(), cat(), doc, opts, None)
 }
 
 /// Every option set the corpus is checked under.
-// @spec CAP-08#6.6
 fn option_sets() -> Vec<(&'static str, FullDpsOptions)> {
     vec![
         ("all", FullDpsOptions { selection: FullDpsSelection::All, threads: 1, ..Default::default() }),
@@ -81,7 +75,6 @@ fn option_sets() -> Vec<(&'static str, FullDpsOptions)> {
 
 /// P1: the projected pass 1 of every pass (and its read trace) equals a fresh `run_pass1`, and
 /// the shared skill list equals `full_dps_skill_list`, over the whole corpus.
-// @spec CAP-08#6.6, CAP-09#6.2
 #[test]
 fn shared_pass1_projects_every_pass_bit_identically() {
     let mut docs: Vec<(String, BuildDoc)> = corpus().clone();
@@ -104,7 +97,6 @@ fn shared_pass1_projects_every_pass_bit_identically() {
 
 /// P1: `evaluate_full_dps` (shared config / inputs / pass 1) equals the from-scratch reference,
 /// every output and diagnostic, on 1 and 4 threads.
-// @spec CAP-08#6.6, CAP-08#6.8, CAP-08#10.6
 #[test]
 fn full_dps_equals_the_reference_on_the_corpus() {
     let mut docs: Vec<(String, BuildDoc)> = corpus().clone();
@@ -125,7 +117,6 @@ fn full_dps_equals_the_reference_on_the_corpus() {
 }
 
 /// The moonlaif headline number stays `f64::to_bits`-identical to the Phase 12 profile baseline.
-// @spec CAP-08#6.6, CAP-08#10.4
 #[test]
 fn moonlaif_full_dps_is_bit_identical_to_the_baseline() {
     let doc = &corpus()[0].1;
@@ -138,7 +129,6 @@ fn moonlaif_full_dps_is_bit_identical_to_the_baseline() {
 
 /// P1/P7: the Full DPS of `BaseSnapshot::build` (shared pass 1, cached inputs) equals the
 /// from-scratch reference over the corpus.
-// @spec CAP-09#6.2, CAP-08#6.6
 #[test]
 fn snapshot_full_dps_equals_the_reference_on_the_corpus() {
     let mut docs: Vec<(String, BuildDoc)> = corpus().clone();
@@ -167,7 +157,6 @@ fn snapshot_full_dps_equals_the_reference_on_the_corpus() {
 }
 
 /// Run `f` over `items` on `threads` workers (interleaved), results in item order.
-// @spec CAP-09#6.2
 fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let mut slots: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
     std::thread::scope(|scope| {
@@ -187,7 +176,6 @@ fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + 
 }
 
 /// One add-edit per unique Patch-0002 cache key of the moonlaif what-if oracle (1,453).
-// @spec CAP-09#6.2
 fn moonlaif_key_edits() -> Vec<TreeEdit> {
     let o = json("fixtures/snapshots/moonlaif.phase6.oracle.json");
     let rows = o["units"]["g4_whatif"]["results"]["candidates"]["rows"].as_array().unwrap().clone();
@@ -204,7 +192,6 @@ fn moonlaif_key_edits() -> Vec<TreeEdit> {
 /// P1/P3: `evaluate_tree_delta_req` Full DPS (all 7 moonlaif passes) over the 1,453 cache keys
 /// equals the from-scratch reference of the edited build (diagnostics aside: the delta runs
 /// `Pass2Skills::Needed`), and is identical on 1 and N threads.
-// @spec CAP-09#6.2, CAP-08#6.6
 #[test]
 fn delta_full_dps_equals_the_reference_on_1453_keys() {
     let doc = &corpus()[0].1;

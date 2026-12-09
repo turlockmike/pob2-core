@@ -111,25 +111,21 @@ pub struct EquipmentState {
 
 impl EquipmentState {
     /// Equipped item by env slot name.
-    // @spec CAP-05#5
     pub fn item(&self, slot: &str) -> Option<&ResolvedItem> {
         self.items.iter().find(|s| s.slot == slot).map(|s| &s.item)
     }
 
     /// Equipped slot entry by env slot name.
-    // @spec CAP-05#5
     pub fn slot(&self, slot: &str) -> Option<&EquippedSlot> {
         self.items.iter().find(|s| s.slot == slot)
     }
 
     /// Active flasks in slot order.
-    // @spec CAP-05#6.5
     pub fn active_flasks(&self) -> impl Iterator<Item = &EquippedSlot> {
         self.flasks.iter().filter(|f| f.active)
     }
 
     /// Active charms in slot order.
-    // @spec CAP-05#6.6
     pub fn active_charms(&self) -> impl Iterator<Item = &EquippedSlot> {
         self.charms.iter().filter(|c| c.active)
     }
@@ -137,7 +133,6 @@ impl EquipmentState {
 
 /// Slot number of a slot name (`slot.slotNum`): trailing digit for weapons, rings, flasks,
 /// charms and limbs, the node id for `Jewel <id>`, else `None`.
-// @spec CAP-05#4.1
 pub fn slot_num(slot: &str) -> Option<u32> {
     if let Some(id) = slot.strip_prefix("Jewel ") {
         return id.parse().ok();
@@ -150,7 +145,6 @@ pub fn slot_num(slot: &str) -> Option<u32> {
 }
 
 /// Weapon set of a slot (`slot.weaponSet`): 1 for `Weapon 1|2`, 2 for the swap slots.
-// @spec CAP-05#4.1
 pub fn slot_weapon_set(slot: &str) -> Option<u8> {
     if slot.starts_with("Weapon ") {
         Some(if slot.ends_with(" Swap") { 2 } else { 1 })
@@ -160,7 +154,6 @@ pub fn slot_weapon_set(slot: &str) -> Option<u8> {
 }
 
 /// `validate_slot(item, slot)`: the item's base may be equipped in the slot.
-// @spec CAP-05#5
 #[allow(clippy::result_large_err)]
 pub fn validate_slot(game: &GameData, item: &Item, slot: &str) -> Result<(), Diagnostic> {
     let bad = |m: String| Diagnostic::error("item.slot_invalid", CAP05, slot, m);
@@ -184,7 +177,6 @@ pub fn validate_slot(game: &GameData, item: &Item, slot: &str) -> Result<(), Dia
 }
 
 /// Mod copy with a new source label (`modLib.setSource`).
-// @spec CAP-05#6.4
 fn with_source(m: &Mod, source: &str) -> Mod {
     let mut m = m.clone();
     m.source_label = Some(source.to_string());
@@ -192,7 +184,6 @@ fn with_source(m: &Mod, source: &str) -> Mod {
 }
 
 /// `ScaleAddList(list, scale)` into `out`.
-// @spec CAP-05#6.1.6, CAP-03#5
 fn scale_add_list(out: &mut Vec<Mod>, list: &[Mod], scale: f64) {
     if scale == 1.0 {
         out.extend(list.iter().cloned());
@@ -202,13 +193,11 @@ fn scale_add_list(out: &mut Vec<Mod>, list: &[Mod], scale: f64) {
 }
 
 /// Mods with a `SocketedIn` tag are filtered by several hooks.
-// @spec CAP-05#6.4
 fn has_socketed_in(m: &Mod) -> bool {
     m.tags.iter().any(|t| t.kind == Some(TagKind::SocketedIn))
 }
 
 /// `ModList:MergeMod`: numeric BASE/INC/MORE with equal params are summed into one entry.
-// @spec CAP-05#6.4
 fn merge_mod(list: &mut Vec<Mod>, m: Mod) {
     if matches!(m.kind, ModKind::Base | ModKind::Inc | ModKind::More) {
         if let Some(n) = m.number() {
@@ -222,13 +211,11 @@ fn merge_mod(list: &mut Vec<Mod>, m: Mod) {
 }
 
 /// Bump an item-DB multiplier.
-// @spec CAP-05#6.4
 fn bump(map: &mut BTreeMap<String, f64>, key: &str, by: f64) {
     *map.entry(key.to_string()).or_insert(0.0) += by;
 }
 
 /// Equipped item ids by slot: the active item set plus tree jewel sockets.
-// @spec CAP-05#6.1
 fn slot_items(doc: &BuildDoc) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if let Some(set) = doc.active_item_set() {
@@ -258,26 +245,22 @@ pub struct ParsedItemTable {
 
 impl ParsedItemTable {
     /// Parse result of item `id`, if the table holds it.
-    // @spec CAP-05#4, CAP-05#10.6
     pub fn get(&self, id: u32) -> Option<&Result<Arc<ParsedItem>, Diagnostic>> {
         self.items.get(&id)
     }
 
     /// Number of parsed items.
-    // @spec CAP-05#4, CAP-05#10.6
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     /// `true` when no item is parsed.
-    // @spec CAP-05#4, CAP-05#10.6
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 }
 
 /// Parse every item equipped by the active item set and the tree jewel sockets once.
-// @spec CAP-05#4, CAP-05#10.6, CAP-05#6.1
 pub fn parse_build_items(game: &GameData, parser: &ModParser, doc: &BuildDoc) -> ParsedItemTable {
     let mut table = ParsedItemTable::default();
     let level = doc.character.level;
@@ -306,7 +289,6 @@ pub struct EquipContext<'a> {
 
 impl EquipContext<'_> {
     /// `equipment_state_parsed` with these inputs.
-    // @spec CAP-05#5, CAP-05#10.6
     pub fn state(&self, opts: &EquipmentOptions) -> EquipmentState {
         equipment_state_parsed(self.game, self.parser, self.doc, self.items, self.tree, self.config, opts)
     }
@@ -326,7 +308,6 @@ struct ChosenSlot {
 
 /// CAP-05 §5 `equipment_state`: parse the BuildDoc's items, then resolve every slot for the
 /// active weapon set (`parse_build_items` + `equipment_state_parsed`).
-// @spec CAP-05#5, CAP-05#10.6
 pub fn equipment_state(game: &GameData, parser: &ModParser, doc: &BuildDoc, tree: &TreeInput, config: &ConfigContext, opts: &EquipmentOptions) -> EquipmentState {
     let table = parse_build_items(game, parser, doc);
     equipment_state_parsed(game, parser, doc, &table, tree, config, opts)
@@ -335,7 +316,6 @@ pub fn equipment_state(game: &GameData, parser: &ModParser, doc: &BuildDoc, tree
 /// CAP-05 §5 `equipment_state` over a pre-parsed item table: resolve every slot for the active
 /// weapon set. Only an overlay's replaced or rune-edited item is parsed here; an item missing
 /// from `items` (a stale table) is parsed on the spot.
-// @spec CAP-05#5, CAP-05#10.6, CAP-05#6.1, CAP-05#6.1.1, CAP-05#6.1.2, CAP-05#6.1.3, CAP-05#6.1.4, CAP-05#6.1.5, CAP-05#6.1.6, CAP-05#6.3, CAP-05#6.4, CAP-05#2.1
 #[allow(clippy::too_many_arguments)]
 pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDoc, items: &ParsedItemTable, tree: &TreeInput, config: &ConfigContext, opts: &EquipmentOptions) -> EquipmentState {
     let mut st = EquipmentState { weapon_set: opts.weapon_set.max(1), ..Default::default() };
@@ -728,7 +708,6 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
 }
 
 /// Remove `slot` from a toggle list, returning whether it was present.
-// @spec CAP-05#6.5
 fn take(list: &mut Vec<String>, slot: &str) -> bool {
     match list.iter().position(|s| s == slot) {
         Some(i) => {
@@ -741,7 +720,6 @@ fn take(list: &mut Vec<String>, slot: &str) -> bool {
 
 /// `replace_item(slot, item)` overlay: a new state, the base options untouched; only the
 /// replacement item is parsed.
-// @spec CAP-05#5, CAP-05#2.4, CAP-05#10.6
 pub fn replace_item(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str, item: Item) -> EquipmentState {
     let mut o = base.clone();
     o.overrides.replace_item = Some((slot.to_string(), item));
@@ -749,7 +727,6 @@ pub fn replace_item(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str,
 }
 
 /// `replace_rune(slot, socket, augment)` overlay; only the edited item is parsed.
-// @spec CAP-05#5, CAP-05#2.4, CAP-05#10.6
 pub fn replace_rune(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str, socket: usize, augment: &str) -> EquipmentState {
     let mut o = base.clone();
     o.overrides.replace_rune = Some((slot.to_string(), socket, augment.to_string()));
@@ -757,7 +734,6 @@ pub fn replace_rune(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str,
 }
 
 /// `toggle_flask(slot)` overlay.
-// @spec CAP-05#5, CAP-05#2.4, CAP-05#10.6
 pub fn toggle_flask(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str) -> EquipmentState {
     let mut o = base.clone();
     o.overrides.toggle_flask.push(slot.to_string());
@@ -765,7 +741,6 @@ pub fn toggle_flask(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str)
 }
 
 /// `toggle_charm(slot)` overlay.
-// @spec CAP-05#5, CAP-05#2.4, CAP-05#10.6
 pub fn toggle_charm(ctx: &EquipContext<'_>, base: &EquipmentOptions, slot: &str) -> EquipmentState {
     let mut o = base.clone();
     o.overrides.toggle_charm.push(slot.to_string());
@@ -777,7 +752,6 @@ mod tests {
     use super::*;
     use pob2_mods::Tag;
 
-    // @spec CAP-05#4.1
     #[test]
     fn slot_numbers_and_weapon_sets() {
         assert_eq!(slot_num("Weapon 1 Swap"), Some(1));
@@ -789,7 +763,6 @@ mod tests {
         assert_eq!(slot_weapon_set("Belt"), None);
     }
 
-    // @spec CAP-05#6.4, CAP-05#6.1.6, CAP-05#6.5
     #[test]
     fn merge_and_scale_helpers() {
         let mut list = Vec::new();

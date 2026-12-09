@@ -49,11 +49,9 @@ pub struct RawIr {
 }
 
 impl RawIr {
-    // @spec CAP-01#5.1
     pub fn data(&self, domain: &str) -> &J {
         &self.domains[domain].data
     }
-    // @spec CAP-01#5.1
     pub fn manifest_str(&self, key: &str) -> String {
         self.manifest.get(key).and_then(J::as_str).unwrap_or("unknown").to_owned()
     }
@@ -61,7 +59,6 @@ impl RawIr {
 
 /// Load and integrity-check a Raw IR directory. Any failure here is fatal (the IR is
 /// unusable as a whole); per-entity problems are reported later as diagnostics.
-// @spec CAP-01#5.1, CAP-01#5.2
 pub fn load(dir: &Path) -> Result<RawIr, String> {
     let read = |name: &str| -> Result<Vec<u8>, String> {
         std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))
@@ -122,41 +119,32 @@ pub fn load(dir: &Path) -> Result<RawIr, String> {
 
 // ---- small JSON accessors ---------------------------------------------------------
 
-// @spec CAP-01#5
 pub fn s<'a>(v: &'a J, key: &str) -> Option<&'a str> {
     v.get(key).and_then(J::as_str)
 }
-// @spec CAP-01#5
 pub fn f(v: &J, key: &str) -> Option<f64> {
     v.get(key).and_then(J::as_f64)
 }
-// @spec CAP-01#5
 pub fn b(v: &J, key: &str) -> bool {
     v.get(key).and_then(J::as_bool).unwrap_or(false)
 }
-// @spec CAP-01#5
 pub fn obj<'a>(v: &'a J, key: &str) -> Option<&'a Map<String, J>> {
     v.get(key).and_then(J::as_object)
 }
-// @spec CAP-01#5
 pub fn arr<'a>(v: &'a J, key: &str) -> &'a [J] {
     v.get(key).and_then(J::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
-// @spec CAP-01#5
 pub fn strs<'a>(v: &'a J, key: &str) -> Vec<&'a str> {
     arr(v, key).iter().filter_map(J::as_str).collect()
 }
-// @spec CAP-01#5
 pub fn nums(v: &J, key: &str) -> Vec<f64> {
     arr(v, key).iter().filter_map(J::as_f64).collect()
 }
 /// Keys of a `{key: true}` set object, in sorted order, keeping only `true` members.
-// @spec CAP-01#5
 pub fn true_keys<'a>(v: &'a J, key: &str) -> Vec<&'a str> {
     obj(v, key).map(|m| m.iter().filter(|(_, x)| x.as_bool() == Some(true)).map(|(k, _)| k.as_str()).collect()).unwrap_or_default()
 }
 /// Numbered line fields `"1"`, `"2"`, ... in numeric order.
-// @spec CAP-01#5
 pub fn numbered_lines(v: &J) -> Vec<&str> {
     let mut out = Vec::new();
     for i in 1.. {

@@ -3,7 +3,6 @@
 use pob2_mods::KeywordFlags;
 use super::*;
 
-// @spec CAP-08#6.4
 #[test]
 fn enemy_stun_duration_follows_crit_and_double_branches() {
     let base = StunDurationInputs { base: 0.35, inc_dur: 0.0, inc_dur_crit: 0.0, more_dur: 1.0, chance_to_double: 0.0, inc_recov: 0.0 };
@@ -21,7 +20,6 @@ fn enemy_stun_duration_follows_crit_and_double_branches() {
     close(enemy_stun_duration(StunDurationInputs { chance_to_double: 100.0, ..base }, 0.0), 0.7);
 }
 
-// @spec CAP-08#6.3, CAP-08#6.9
 #[test]
 fn hit_chance_rounds_and_clamps() {
     assert_eq!(hit_chance(0.0, 100.0), 100.0);
@@ -30,7 +28,6 @@ fn hit_chance_rounds_and_clamps() {
     assert_eq!(hit_chance(100.0, -1.0), 5.0);
 }
 
-// @spec CAP-08#6.3
 #[test]
 fn armour_and_resist_helpers() {
     assert_eq!(armour_reduction_f(0.0, 0.0, 10.0), 0.0);
@@ -47,7 +44,6 @@ fn armour_and_resist_helpers() {
     assert_eq!(or0(None), 0.0);
 }
 
-// @spec CAP-08#6.3, CAP-08#6.9, CAP-06#6.7
 #[test]
 fn conversion_scales_over_100_and_chains_globals() {
     let (c, t) = scale_conversion([0.0, 40.0, 70.0, 0.0, 0.0]);

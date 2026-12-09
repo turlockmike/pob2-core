@@ -55,6 +55,9 @@ getrandom = "0.3"
 sha1 = "0.10"
 libc = "0.2"
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
 [profile.release]
 debug = false
 codegen-units = 16

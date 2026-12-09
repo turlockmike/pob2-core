@@ -21,7 +21,6 @@ struct ArchetypeEntry {
 }
 
 /// Load `fixtures/archetypes/corpus.json` and assert its `pob2-corpus/1` structure.
-// @spec CAP-12#6.1, CAP-02#11.2
 fn load_archetype_manifest() -> Vec<ArchetypeEntry> {
     let manifest: Value = json("archetypes/corpus.json");
     assert_eq!(manifest["schema"].as_str(), Some("pob2-corpus/1"));
@@ -54,14 +53,12 @@ fn load_archetype_manifest() -> Vec<ArchetypeEntry> {
 }
 
 /// Read an archetype XML by its repository-relative `fixtures/...` path.
-// @spec CAP-12#6.1
 fn read_archetype_xml(repo_rel: &str) -> String {
     let p = repo_root().join(repo_rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
 /// Assert a BuildDoc has zero import errors, zero unresolved pack entities and zero PoE1 baggage.
-// @spec CAP-02#6.2, CAP-12#9
 fn assert_clean_resolution(id: &str, raw: &str, doc: &BuildDoc) {
     assert!(raw.contains("<PathOfBuilding2"), "{id}: must be PoE2 XML");
     assert!(!raw.contains("<PathOfBuilding>"), "{id}: PoE1 baggage forbidden");
@@ -87,7 +84,6 @@ fn assert_clean_resolution(id: &str, raw: &str, doc: &BuildDoc) {
 }
 
 #[test]
-// @spec CAP-02#6.2, CAP-12#6.1, CAP-12#9
 fn archetype_corpus_imports_cleanly_with_zero_errors_and_matches_manifest() {
     let entries = load_archetype_manifest();
     assert_eq!(entries.len(), 8);
@@ -115,7 +111,6 @@ fn archetype_corpus_imports_cleanly_with_zero_errors_and_matches_manifest() {
 }
 
 #[test]
-// @spec CAP-02#5, CAP-02#6.2, CAP-02#7, CAP-02#11.2, CAP-02#11.4
 fn archetype_corpus_xml_and_share_code_structural_round_trip() {
     let entries = load_archetype_manifest();
     let opts = ImportOptions::default();

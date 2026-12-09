@@ -5,7 +5,6 @@ use std::borrow::Cow;
 /// Reduce GGG markup to display text, mirroring PoB2 `escapeGGGString`:
 /// `<tag>{text}` → `text`, `[Tag|Display]` → `Display`, `[Display]` → `Display`.
 /// Text without markup is returned borrowed.
-// @spec CAP-01#5.3, CAP-02#6.1
 pub fn strip_markup(s: &str) -> Cow<'_, str> {
     if !s.contains('[') && !s.contains('<') {
         return Cow::Borrowed(s);
@@ -71,7 +70,6 @@ pub fn strip_markup(s: &str) -> Cow<'_, str> {
 }
 
 /// Lower-case key used by every case-insensitive name index.
-// @spec CAP-01#5.4
 pub fn fold_key(s: &str) -> String {
     s.to_lowercase()
 }
@@ -81,7 +79,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec CAP-01#5.3, CAP-02#6.1
     fn strips_ggg_markup() {
         assert_eq!(strip_markup("+100 to [Spirit|Spirit]"), "+100 to Spirit");
         assert_eq!(strip_markup("+1 [Charm] Slot"), "+1 Charm Slot");

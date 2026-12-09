@@ -20,7 +20,6 @@ use pob2_mods::parser::number_template;
 use pob2_mods::{Mod, ModParser, ParseResult, ParseStatus};
 
 /// Strip leading PoB item-line metadata prefixes (`{variant:1}`, `{tags:...}`, `{range:0.5}`, …).
-// @spec CAP-03#7, CAP-03#8
 fn strip_pob_prefixes(mut s: &str) -> &str {
     loop {
         let trimmed = s.trim_start();
@@ -36,7 +35,6 @@ fn strip_pob_prefixes(mut s: &str) -> &str {
 
 /// Resolve unrolled `(min-max)` numeric ranges to their midpoint value so pack unique templates
 /// parse cleanly just like rolled items.
-// @spec CAP-03#8
 fn roll_ranges_midpoint(line: &str) -> String {
     let b = line.as_bytes();
     let mut out = String::with_capacity(line.len());
@@ -60,7 +58,6 @@ fn roll_ranges_midpoint(line: &str) -> String {
 }
 
 /// Parse `<a_num>-<b_num>` into its midpoint string.
-// @spec CAP-03#8
 fn parse_numeric_range_mid(inner: &str) -> Option<String> {
     let bytes = inner.as_bytes();
     if bytes.is_empty() {
@@ -92,7 +89,6 @@ fn parse_numeric_range_mid(inner: &str) -> Option<String> {
 }
 
 /// Parse lines using PoB2's multi-line join rule.
-// @spec CAP-03#7, CAP-03#8
 fn parse_joined_lines(parser: &ModParser, raw_lines: &[String], max_join: usize) -> Vec<(String, ParseStatus, Option<String>, Vec<Mod>)> {
     let lines: Vec<String> = raw_lines
         .iter()
@@ -125,7 +121,6 @@ fn parse_joined_lines(parser: &ModParser, raw_lines: &[String], max_join: usize)
 }
 
 /// Separator for non-combat / structural / crafting-only / cosmetic lines vs combat lines.
-// @spec CAP-03#6.1
 fn is_non_combat_line(line: &str) -> bool {
     let l = line.trim().to_ascii_lowercase();
     let l = l.strip_prefix("bonded:").map(str::trim_start).unwrap_or(&l);
@@ -225,7 +220,6 @@ struct DomainCounts {
 }
 
 impl DomainCounts {
-    // @spec CAP-03#6.1
     fn record(&mut self, owner: &str, line: &str, status: &ParseStatus, extra: Option<&str>) {
         self.total += 1;
         match status {
@@ -265,7 +259,6 @@ impl DomainCounts {
         }
     }
 
-    // @spec CAP-03#6.1
     fn top_unparsed(&self, limit: usize) -> Vec<(String, usize, String, String)> {
         let mut v: Vec<_> = self.unparsed_patterns.iter().map(|(k, (c, ex, ow))| (k.clone(), *c, ex.clone(), ow.clone())).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -273,7 +266,6 @@ impl DomainCounts {
         v
     }
 
-    // @spec CAP-03#6.1
     fn top_partial(&self, limit: usize) -> Vec<(String, usize, String, String, String)> {
         let mut v: Vec<_> = self.partial_patterns.iter().map(|(k, (c, ex, rem, ow))| (k.clone(), *c, ex.clone(), rem.clone(), ow.clone())).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -284,7 +276,6 @@ impl DomainCounts {
 
 /// Write every remaining combat-gap pattern (`POB2_COV_DUMP=path`) as TSV:
 /// `domain, kind, count, template, example, owner, remainder`.
-// @spec CAP-03#6.1
 fn dump_gaps(path: &str, domains: &[(&str, &DomainCounts)]) {
     let mut out = String::new();
     for (name, d) in domains {
@@ -302,7 +293,6 @@ fn dump_gaps(path: &str, domains: &[(&str, &DomainCounts)]) {
 
 /// Scan every base item implicit and every affix mod line in the pack (all pools: `Item`,
 /// `Exclusive`, `Jewel`, `Flask`, `Charm`, `Corruption`, `Desecrated`, `IncursionLimb`).
-// @spec CAP-03#6.1, CAP-03#6.3
 fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
     let items = pack.items();
     let mut counts = DomainCounts::default();
@@ -326,7 +316,6 @@ fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
 }
 
 /// Run the full pack scan with `parser`, returning `(tree, uniques, runes)` counts.
-// @spec CAP-03#6.1, CAP-03#6.3
 fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCounts, DomainCounts, DomainCounts) {
     let tree = pack.tree("0_5").expect("tree 0_5");
     let mut tree_counts = DomainCounts::default();
@@ -388,7 +377,6 @@ fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCount
 }
 
 #[test]
-// @spec CAP-03#6.1, CAP-03#6.2, CAP-03#6.3, CAP-06#4.1, CAP-08#6.3
 fn phase10_pack_wide_coverage_audit() {
     let pack = common::pack();
     let (base_parser, ext_parser) = if pack.has_embedded_rules() {
@@ -583,29 +571,24 @@ fn phase10_pack_wide_coverage_audit() {
     assert_eq!(mc_parsed_identical, 7798, "ModCache 7,798/7,798 0 regressions");
 }
 
-// @spec CAP-06#4.1
 fn skill_catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(common::pack()).expect("skill catalog"))
 }
 
-// @spec CAP-02#5, CAP-06#5
 fn xml_gem(game_id: &str, skill_id: &str, name: &str, level: u32) -> String {
     xml_gem_stages(game_id, skill_id, name, level, None)
 }
 
-// @spec CAP-02#5, CAP-06#5
 fn xml_gem_stages(game_id: &str, skill_id: &str, name: &str, level: u32, stages: Option<u32>) -> String {
     let st = stages.map(|s| format!(r#" skillStageCount="{s}""#)).unwrap_or_default();
     format!(r#"<Gem enabled="true" enableGlobal1="true" enableGlobal2="true" count="1" gemId="{game_id}" skillId="{skill_id}" nameSpec="{name}" level="{level}" quality="0" corrupted="false" corruptLevel="0"{st}/>"#)
 }
 
-// @spec CAP-02#5, CAP-06#5
 fn xml_group(label: &str, gems: &[String], main_part: u32) -> String {
     format!(r#"<Skill enabled="true" label="{label}" mainActiveSkill="{main_part}" includeInFullDPS="false" set1="true" set2="true">{}</Skill>"#, gems.concat())
 }
 
-// @spec CAP-02#5, CAP-12#4
 fn eval_xml(groups: &[String], items: &[(&str, &str)], custom: &str, overrides: ConfigOverrides) -> Phase2Evaluation {
     let mut item_xml = String::new();
     let mut slots = String::new();
@@ -630,7 +613,6 @@ fn eval_xml(groups: &[String], items: &[(&str, &str)], custom: &str, overrides: 
 }
 
 #[test]
-// @spec CAP-06#4.1, CAP-08#6.3
 fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
     // 1. All 14 registered native preDamageFunc hooks report is_native == true
     for hook in [
@@ -685,7 +667,6 @@ fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
 }
 
 #[test]
-// @spec CAP-08#6.3
 fn batch1_offence_flag_hooks_match_pob2_math() {
     let spark_g = vec![xml_group("Spark", &[xml_gem("Metadata/Items/Gems/SkillGemSpark", "SparkPlayer", "Spark", 20)], 1)];
 
@@ -796,7 +777,6 @@ fn batch1_offence_flag_hooks_match_pob2_math() {
 }
 
 #[test]
-// @spec CAP-06#4.1, CAP-08#6.3
 fn track1_final_hooks_and_poe2_offence_flags_match_pob2_math() {
     let mace_txt = "Rarity: RARE\nTest Mace\nWooden Club\nAdds 100 to 200 Physical Damage";
 

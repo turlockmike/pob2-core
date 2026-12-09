@@ -8,14 +8,12 @@ use crate::error::ImportError;
 use crate::xmltree;
 
 /// Strip a UTF-8 BOM and surrounding whitespace.
-// @spec CAP-02#5
 pub fn clean_input(input: &str) -> &str {
     input.strip_prefix('\u{feff}').unwrap_or(input).trim()
 }
 
 /// Detect the format of `input`. Errors: `import.poe1_build`, `import.xml_malformed`
 /// (XML whose prolog does not parse), `import.unknown_format`.
-// @spec CAP-02#5
 pub fn sniff(input: &str) -> Result<SourceFormat, ImportError> {
     let s = clean_input(input);
     if s.is_empty() {
@@ -49,7 +47,6 @@ mod tests {
     use super::*;
 
     #[test]
-    // @spec CAP-02#5, CAP-02#11.5
     fn three_file_sniff() {
         // v0 `test_sniff`: each of XML, JSON and code detected exactly once.
         let inputs = [
@@ -64,7 +61,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#5, CAP-02#6.3
     fn build_planner_sniff() {
         let build = r#"{"name": "b", "ascendancy": "Mercenary3", "passives": [{"id": "attributes107"}], "skills": []}"#;
         assert_eq!(sniff(build).unwrap(), SourceFormat::GggBuild);
@@ -77,7 +73,6 @@ mod tests {
     }
 
     #[test]
-    // @spec CAP-02#5, CAP-02#9, CAP-02#11.6
     fn rejects_poe1_and_garbage() {
         assert_eq!(sniff("<PathOfBuilding><Build/></PathOfBuilding>").unwrap_err().code, "import.poe1_build");
         assert_eq!(sniff("<Other/>").unwrap_err().code, "import.unknown_format");

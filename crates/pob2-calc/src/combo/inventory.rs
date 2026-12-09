@@ -11,7 +11,6 @@ use crate::gem::{GemData, GrantedEffect, SkillCatalog};
 use crate::overlay::{StatSelector, StatSource};
 
 /// The catalog gem and granted effect of a socketed gem.
-// @spec CAP-08#6.10, CAP-06#4.1
 pub(crate) fn gem_effect<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance) -> (Option<&'c GemData>, Option<&'c GrantedEffect>) {
     let gem = g.resolved_gem.as_deref().and_then(|k| cat.gem(k)).or_else(|| g.gem_id.as_deref().and_then(|k| cat.gem_by_game_id(k))).or_else(|| cat.gem_for_display_name(&g.name_spec));
     let eff = g.skill_id.as_deref().and_then(|id| cat.effect(id)).or_else(|| gem.and_then(|x| cat.effect(&x.granted_effect_id)));
@@ -19,13 +18,11 @@ pub(crate) fn gem_effect<'c>(cat: &'c SkillCatalog, g: &pob2_model::GemInstance)
 }
 
 /// Every stat name of an effect (constant stats and level stats of all stat sets), lower-case.
-// @spec CAP-08#6.10
 fn stat_names(e: &GrantedEffect) -> Vec<String> {
     e.stat_sets.iter().flat_map(|s| s.constant_stats.iter().map(|c| c.0.to_lowercase()).chain(s.stats.iter().map(|x| x.to_lowercase()))).collect()
 }
 
 /// A constant stat (first stat set that has it) or the stat's value at `level`.
-// @spec CAP-08#6.10
 fn effect_stat(e: &GrantedEffect, level: u32, name: &str) -> Option<f64> {
     for s in &e.stat_sets {
         if let Some(c) = s.constant_stats.iter().find(|c| c.0 == name) {
@@ -42,7 +39,6 @@ fn effect_stat(e: &GrantedEffect, level: u32, name: &str) -> Option<f64> {
 }
 
 /// Skill type names of an effect.
-// @spec CAP-08#6.10
 fn type_names(cat: &SkillCatalog, e: &GrantedEffect) -> BTreeSet<String> {
     e.skill_types.iter().filter_map(|t| cat.skill_types.name(*t)).map(str::to_string).collect()
 }
@@ -67,7 +63,6 @@ pub(super) struct Raw {
 }
 
 /// Classify every enabled active gem of `doc`.
-// @spec CAP-08#6.10, CAP-06#6.1
 pub(super) fn inventory(cat: &SkillCatalog, doc: &BuildDoc) -> Vec<Raw> {
     let mut out = Vec::new();
     for (gi, grp) in doc.groups().iter().enumerate() {
@@ -276,7 +271,6 @@ pub(super) struct StateEval {
 }
 
 /// Split a Full DPS result per consumer.
-// @spec CAP-08#6.10, CAP-08#6.6
 pub(super) fn state_eval(f: &FullDpsResult, payoff_groups: &BTreeSet<u32>) -> StateEval {
     let mut s = StateEval { full_dps: f.full_dps, ..Default::default() };
     let src = StatSource { eval: None, fulldps: Some(f), used_full_dps: f.has_rows() };
@@ -305,7 +299,6 @@ pub(super) fn state_eval(f: &FullDpsResult, payoff_groups: &BTreeSet<u32>) -> St
 }
 
 impl StateEval {
-    // @spec CAP-08#6.10
     pub(super) fn continuous(&self) -> f64 {
         self.full_dps - self.player_rows
     }

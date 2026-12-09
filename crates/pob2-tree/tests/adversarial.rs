@@ -15,23 +15,19 @@ use pob2_mods::TagKind;
 use pob2_tree::{EffectiveTree, NodeType};
 use serde_json::Value as J;
 
-// @spec CAP-04#10.4
 fn build(name: &str) -> EffectiveTree {
     EffectiveTree::from_doc(ctx(), pack(), parser(), &doc(&format!("fixtures/adversarial/{name}.xml")))
 }
 
-// @spec CAP-04#10.4
 fn h(i: u32) -> u32 {
     ctx().graph.hash(i)
 }
 
-// @spec CAP-04#10.4
 fn ids(v: &J) -> Vec<u32> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
 }
 
 /// Every tree fact the oracle probe records, compared exactly.
-// @spec CAP-04#10.3, CAP-04#10.4, CAP-04#10.5
 fn assert_tree_parity(t: &EffectiveTree, o: &J, with_paths: bool) {
     let g = &ctx().graph;
     assert_eq!(t.allocated().into_iter().map(h).collect::<Vec<_>>(), ids(&o["allocated"]), "allocated");
@@ -77,7 +73,6 @@ fn assert_tree_parity(t: &EffectiveTree, o: &J, with_paths: bool) {
     }
 }
 
-// @spec CAP-04#10.4, CAP-04#6.2, CAP-04#6.1
 #[test]
 fn adv05_dual_weapon_sets_counts_paths_and_condition_tags() {
     let t = build("adv05_dual_weapon_sets");
@@ -111,7 +106,6 @@ fn adv05_dual_weapon_sets_counts_paths_and_condition_tags() {
     assert!(all.iter().filter(|m| m.tags.iter().any(|x| x.str("var") == Some("WeaponSet2"))).count() >= 4);
 }
 
-// @spec CAP-04#10.3, CAP-04#6.3, CAP-04#6.4
 #[test]
 fn adv07_attribute_switches_anoint_and_deep_orphans() {
     let t = build("adv07_attributes_anoint_orphans");
@@ -134,7 +128,6 @@ fn adv07_attribute_switches_anoint_and_deep_orphans() {
     assert_eq!(t.raw_mods(n)[0].source_label.as_deref(), Some("Tree:1140"));
 }
 
-// @spec CAP-04#10.5, CAP-04#6.6, CAP-04#6.4, CAP-04#7, CAP-04#6.5
 #[test]
 fn adv12_timeless_conquest_tribute_and_from_nothing() {
     let t = build("adv12_jewels_from_nothing_timeless");
@@ -172,7 +165,6 @@ fn adv12_timeless_conquest_tribute_and_from_nothing() {
 /// `Non-Unique Time-Lost Jewels have 40% increased radius` upgrades non-unique `subType = "Radius"`
 /// Time-Lost jewels (e.g. Small 1000 → Increased Small 1400) while leaving Unique Time-Lost jewels
 /// at their base radius.
-// @spec CAP-04#6.5
 #[test]
 fn baryanic_leylines_upgrades_non_unique_time_lost_jewel_radius_pob2_1804() {
     use std::sync::Arc;

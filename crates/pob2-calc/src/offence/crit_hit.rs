@@ -8,7 +8,6 @@ use super::{OCfg, Off};
 
 /// `calcs.hitChance(evasion, accuracy)`: `clamp(round(acc × 1.25 / (acc + eva × 0.3) × 100), 5, 100)`,
 /// 5 when accuracy < 0.
-// @spec CAP-08#6.3, CAP-08#6.9
 pub fn hit_chance(evasion: f64, accuracy: f64) -> f64 {
     if accuracy < 0.0 {
         return 5.0;
@@ -17,7 +16,6 @@ pub fn hit_chance(evasion: f64, accuracy: f64) -> f64 {
     round0(raw).clamp(5.0, 100.0).max(5.0)
 }
 
-// @spec CAP-08#6.3, CAP-08#6.9
 pub(super) fn hit_and_speed(off: &mut Off<'_, '_>) {
     let env = off.env;
     let is_attack = off.is_attack;
@@ -281,7 +279,6 @@ pub struct StunDurationInputs {
 
 /// `output.EnemyStunDuration` (CalcOffence.lua:5873-5896): the crit-weighted average duration.
 /// The `(minimum, maximum)` pair only feeds the breakdown, so only the average is returned.
-// @spec CAP-08#6.4
 pub fn enemy_stun_duration(i: StunDurationInputs, crit_chance: f64) -> f64 {
     let min = i.base * i.more_dur / (1.0 + i.inc_recov / 100.0);
     let mut dur = if i.inc_dur_crit != 0.0 && crit_chance != 0.0 {
@@ -301,7 +298,6 @@ pub fn enemy_stun_duration(i: StunDurationInputs, crit_chance: f64) -> f64 {
 
 /// Gather [`StunDurationInputs`] for pass `cfg` and set `EnemyStunDuration` on output `p`
 /// (CalcOffence.lua:5867-5896).
-// @spec CAP-08#6.4
 pub fn set_enemy_stun_duration(off: &mut Off<'_, '_>, cfg: &OCfg, p: usize) {
     let i = StunDurationInputs {
         base: off.sd("baseStunDuration").unwrap_or(0.35),
@@ -315,7 +311,6 @@ pub fn set_enemy_stun_duration(off: &mut Off<'_, '_>, cfg: &OCfg, p: usize) {
     off.o[p].set("EnemyStunDuration", enemy_stun_duration(i, cc));
 }
 
-// @spec CAP-08#6.9
 pub fn floor4(v: f64) -> f64 {
     floor_to(v, 4)
 }

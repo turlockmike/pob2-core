@@ -15,13 +15,11 @@ pub struct GggTemplate {
 
 impl GggTemplate {
     /// Parse a GGG `.it` or `.ot` file (UTF-16LE with BOM or UTF-8).
-    // @spec CAP-01#4, CAP-01#5
     pub fn parse(bytes: &[u8]) -> Self {
         let text = decode_csd_text(bytes);
         Self::parse_text(&text)
     }
 
-    // @spec CAP-01#4, CAP-01#5
     pub fn parse_text(text: &str) -> Self {
         let mut tpl = GggTemplate::default();
         let mut cur_block: Option<String> = None;
@@ -86,7 +84,6 @@ impl GggTemplate {
     }
 
     /// Load a template and merge its `extends` parent chain from a `BundleIndex`.
-    // @spec CAP-01#4, CAP-01#5
     pub fn load_with_inheritance(
         idx: &BundleIndex,
         vpath: &str,
@@ -98,7 +95,6 @@ impl GggTemplate {
     }
 
     /// Extract numeric entries from the named blocks (mirrors PoB2 `miscdata.lua` for `Character.ot` / `Monster.ot`).
-    // @spec CAP-01#4, CAP-01#6
     pub fn numeric_constants(&self, block_names: &[&str]) -> BTreeMap<String, f64> {
         let mut out = BTreeMap::new();
         for &bname in block_names {
@@ -114,7 +110,6 @@ impl GggTemplate {
     }
 }
 
-// @spec CAP-01#4
 fn strip_comment(line: &str) -> &str {
     let mut in_quotes = false;
     let bytes = line.as_bytes();
@@ -130,7 +125,6 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
-// @spec CAP-01#4, CAP-01#5
 fn load_chain(
     idx: &BundleIndex,
     vpath: &str,
@@ -167,7 +161,6 @@ fn load_chain(
 mod tests {
     use super::*;
 
-    // @spec CAP-01#4, CAP-01#5, CAP-01#6
     #[test]
     fn parses_utf16le_ot_and_it_blocks() {
         let text = "\

@@ -49,19 +49,16 @@ pub const THRILL_BUFF: &str = "Thrill of the Kill";
 /// Buff name of Practical Magic's Spell damage buff.
 pub const PRACTICAL_MAGIC_BUFF: &str = "Practical Magic";
 
-// @spec CAP-06#6.5
 fn self_buff(m: Mod, name: &str) -> Mod {
     m.tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff").with("effectName", name))
 }
 
-// @spec CAP-06#6.5
 /// Minion-side gate on a player (`parent`) config condition: the wrapped minion mod is evaluated
 /// in the minion's env, where the player's config conditions live on `actor.parent`.
 fn parent_condition(var: &str) -> Tag {
     Tag::new(TagKind::ActorCondition).with("actor", "parent").with("var", var)
 }
 
-// @spec CAP-06#6.5
 fn enemy(var: &str) -> Tag {
     Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var)
 }
@@ -236,7 +233,6 @@ pub const STATS: &[NativeStat] = &[
 ];
 
 /// Config-derived conditions and multipliers (all default off).
-// @spec CAP-06#6.5
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
     let mut out = Vec::new();
     for (var, cond) in [(CFG_REVIVED, "MinionRevivedRecently"), (CFG_UNDYING, "MinionLifeReducedToZero"), (CFG_CULLED, "CulledShockedEnemyRecently")] {
@@ -257,7 +253,6 @@ pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
 mod tests {
     use super::*;
 
-    // @spec CAP-06#6.5
     #[test]
     fn state_gated_supports_are_off_by_default() {
         assert!(config_mods(&ConfigContext::default()).is_empty());
@@ -269,7 +264,6 @@ mod tests {
         assert!(m.iter().any(|m| &*m.name == "Multiplier:DifferentCommandSkillsUsed" && m.number() == Some(3.0)));
     }
 
-    // @spec CAP-06#6.5
     #[test]
     fn elemental_armament_counts_the_five_pob2_elemental_ailments() {
         let n = STATS.iter().find(|n| n.stat.starts_with("support_elemental_armament")).expect("present");

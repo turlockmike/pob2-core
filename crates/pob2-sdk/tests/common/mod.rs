@@ -7,24 +7,20 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-// @spec CAP-11#15.4
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-// @spec CAP-11#15.4
 pub fn read(rel: &str) -> String {
     let p = repo_root().join(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
-// @spec CAP-11#15.4
 pub fn read_json(rel: &str) -> Value {
     serde_json::from_str(&read(rel)).unwrap()
 }
 
 /// `packs/poe2-0_5.pack` (gitignored; built by `pob2-pack build`). Missing ⇒ loud failure.
-// @spec CAP-12#6.4
 pub fn pack() -> &'static pob2_data::Pack {
     static PACK: OnceLock<pob2_data::Pack> = OnceLock::new();
     PACK.get_or_init(|| {
@@ -35,20 +31,17 @@ pub fn pack() -> &'static pob2_data::Pack {
     })
 }
 
-// @spec CAP-12#6.4
 pub fn moonlaif() -> &'static pob2_model::BuildDoc {
     static DOC: OnceLock<pob2_model::BuildDoc> = OnceLock::new();
     DOC.get_or_init(|| pob2_model::import(&read("fixtures/moonlaif.char.json"), Some(pack()), &Default::default()).unwrap())
 }
 
-// @spec CAP-11#15.4
 pub fn full_schema() -> &'static Value {
     static S: OnceLock<Value> = OnceLock::new();
     S.get_or_init(|| pob2_sdk::generate_schema(None))
 }
 
 /// Validate `v` against `$defs/<def>` of `doc`; returns the list of violations.
-// @spec CAP-11#15.4
 pub fn validate_def(doc: &Value, def: &str, v: &Value) -> Vec<String> {
     let mut errs = Vec::new();
     let schema = doc["$defs"].get(def).unwrap_or_else(|| panic!("no $defs/{def}"));
@@ -56,13 +49,11 @@ pub fn validate_def(doc: &Value, def: &str, v: &Value) -> Vec<String> {
     errs
 }
 
-// @spec CAP-11#15.4
 pub fn assert_valid(def: &str, v: &Value) {
     let errs = validate_def(full_schema(), def, v);
     assert!(errs.is_empty(), "{def} schema violations: {errs:#?}\nvalue: {v}");
 }
 
-// @spec CAP-11#15.4
 fn type_ok(t: &str, v: &Value) -> bool {
     match t {
         "null" => v.is_null(),
@@ -76,7 +67,6 @@ fn type_ok(t: &str, v: &Value) -> bool {
     }
 }
 
-// @spec CAP-11#15.4
 pub fn check(doc: &Value, schema: &Value, v: &Value, path: &str, errs: &mut Vec<String>) {
     let s = match schema {
         Value::Bool(true) => return,

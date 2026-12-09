@@ -9,11 +9,9 @@ use common::*;
 use pob2_tree::{EffectiveTree, PathIndex, PathState, TreeGraph};
 
 /// xorshift64* (deterministic, no extra dependency).
-// @spec CAP-04#10.6
 struct Rng(u64);
 
 impl Rng {
-    // @spec CAP-04#10.6
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
@@ -21,14 +19,12 @@ impl Rng {
         self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    // @spec CAP-04#10.6
     fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
 }
 
 /// Assert both rebuilds agree on every observable.
-// @spec CAP-04#6.1, CAP-04#6.7, CAP-04#10.6
 fn assert_same(g: &TreeGraph, st: &PathState, what: &str) {
     let fast = PathIndex::build(g, st);
     let slow = PathIndex::build_reference(g, st);
@@ -44,7 +40,6 @@ fn assert_same(g: &TreeGraph, st: &PathState, what: &str) {
 }
 
 /// Fixture builds: moonlaif and every adversarial XML.
-// @spec CAP-04#10.1, CAP-04#10.4
 fn bases() -> Vec<(String, EffectiveTree)> {
     let mut out = vec![("moonlaif".to_string(), EffectiveTree::from_doc(ctx(), pack(), parser(), &doc("fixtures/moonlaif.char.json")))];
     let mut names: Vec<String> = std::fs::read_dir(repo().join("fixtures/adversarial"))
@@ -60,7 +55,6 @@ fn bases() -> Vec<(String, EffectiveTree)> {
     out
 }
 
-// @spec CAP-04#6.1, CAP-04#6.7, CAP-04#10.6
 #[test]
 fn fast_rebuild_matches_reference_on_fixture_builds() {
     let g = &ctx().graph;
@@ -71,7 +65,6 @@ fn fast_rebuild_matches_reference_on_fixture_builds() {
     }
 }
 
-// @spec CAP-04#6.1, CAP-04#6.2, CAP-04#6.4, CAP-04#6.7, CAP-04#10.6
 #[test]
 fn fast_rebuild_matches_reference_on_perturbed_allocations() {
     let g = &ctx().graph;

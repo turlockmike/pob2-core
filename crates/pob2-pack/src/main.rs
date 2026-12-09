@@ -26,7 +26,6 @@ the output pack (parser-rules.json / config-rules.json) when both exist, else bu
 to the compiled rule assets in crates/pob2-ggpk/schemas/ (skip with --no-rules); embed defaults
 --out to the input pack (rewritten in place) and the rule files to the input pack's directory.";
 
-// @spec CAP-01#2.1
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match run(&args) {
@@ -41,12 +40,10 @@ fn main() {
 
 type Res = Result<(), (i32, String)>;
 
-// @spec CAP-01#2.1
 fn usage_err(msg: &str) -> (i32, String) {
     (2, format!("{msg}\n\n{USAGE}"))
 }
 
-// @spec CAP-01#2.1
 fn run(args: &[String]) -> Res {
     match args.first().map(String::as_str) {
         None | Some("--help") | Some("-h") => {
@@ -66,13 +63,11 @@ fn run(args: &[String]) -> Res {
     }
 }
 
-// @spec CAP-01#2.1
 fn workspace_root() -> PathBuf {
     // crates/pob2-pack → workspace root (for default exporter path).
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-// @spec CAP-01#2.1
 fn build(args: &[String]) -> Res {
     let mut fork = None;
     let mut ir = None;
@@ -159,7 +154,6 @@ struct RulesArgs {
 
 impl RulesArgs {
     /// The rule files to embed: both explicit, or both found in `dir`; `None` = schema 1 pack.
-    // @spec CAP-01#6
     fn resolve(&self, dir: Option<&Path>) -> Result<Option<(PathBuf, PathBuf)>, (i32, String)> {
         if self.skip {
             if self.parser.is_some() || self.config.is_some() {
@@ -198,13 +192,11 @@ impl RulesArgs {
 const PARSER_RULES: &str = "parser-rules.json";
 const CONFIG_RULES: &str = "config-rules.json";
 
-// @spec CAP-01#2.1
 fn read_file(p: &Path) -> Result<Vec<u8>, (i32, String)> {
     std::fs::read(p).map_err(|e| (1, format!("{}: {e}", p.display())))
 }
 
 /// `embed <pack>`: fold the rule files into an existing pack (required sections untouched).
-// @spec CAP-01#6, CAP-01#2.1
 fn embed(args: &[String]) -> Res {
     let mut input = None;
     let mut out = None;
@@ -265,7 +257,6 @@ fn embed(args: &[String]) -> Res {
     Ok(())
 }
 
-// @spec CAP-01#6
 fn open_cmd(args: &[String], full: bool) -> Res {
     let [path] = args else { return Err(usage_err("expected exactly one pack path")) };
     let t0 = Instant::now();
@@ -297,7 +288,6 @@ fn open_cmd(args: &[String], full: bool) -> Res {
     Ok(())
 }
 
-// @spec CAP-01#12.1
 fn selftest() -> Res {
     let mut failed = 0;
     let mut check = |name: &str, ok: bool| {
@@ -325,7 +315,6 @@ fn selftest() -> Res {
     }
 }
 
-// @spec CAP-01#6, CAP-01#12.1
 fn selftest_embed(dir: &Path) -> bool {
     if pob2_pack::testkit::write_synthetic_ir(dir).is_err() {
         return false;
@@ -351,7 +340,6 @@ fn selftest_embed(dir: &Path) -> bool {
         && pack.verify().is_ok()
 }
 
-// @spec CAP-01#12.1
 fn pob2_pack_selftest_ir(dir: &Path) -> bool {
     if pob2_pack::testkit::write_synthetic_ir(dir).is_err() {
         return false;

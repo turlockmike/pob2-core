@@ -74,7 +74,6 @@ const THRESHOLD_S: f64 = 1e-6;
 
 /// Sustained use rate of a skill with `uses` stored cooldown uses recovering in parallel (PoB's
 /// `Speed`): `min(R_cast, uses / CD)`; no cooldown = `R_cast`.
-// @spec CAP-08#6.10
 pub fn sustained_rate(cast_rate: f64, cooldown: f64, uses: f64) -> f64 {
     if cooldown > 0.0 {
         cast_rate.min(uses.max(1.0) / cooldown)
@@ -85,7 +84,6 @@ pub fn sustained_rate(cast_rate: f64, cooldown: f64, uses: f64) -> f64 {
 
 /// Crossbow sustained shots per second: `B / (B / R_fire + T_reload)`, plus the 300 ms ammo
 /// switch per cycle when `ammo_switch`.
-// @spec CAP-08#6.10
 pub fn crossbow_rate(bolts: f64, fire_rate: f64, reload_s: f64, ammo_switch: bool) -> f64 {
     if bolts <= 0.0 || fire_rate <= 0.0 {
         return 0.0;
@@ -97,7 +95,6 @@ pub fn crossbow_rate(bolts: f64, fire_rate: f64, reload_s: f64, ammo_switch: boo
 /// Optimal channel release stage `s* = argmax D(s) / max(s·t_stage + t_recover, CD)` over
 /// `damage[s-1]` (damage when released at stage `s`). Returns `(stage, damage per second)`;
 /// ties keep the lowest stage.
-// @spec CAP-08#6.10
 pub fn optimal_channel_stage(damage: &[f64], t_stage: f64, t_recover: f64, cooldown: f64) -> (usize, f64) {
     let mut best = (0usize, 0.0f64);
     for (i, d) in damage.iter().enumerate() {
@@ -112,14 +109,12 @@ pub fn optimal_channel_stage(damage: &[f64], t_stage: f64, t_recover: f64, coold
 }
 
 /// Unleash: time to release a cast with `seals` seals, `max(t_cast, k · t_seal)`.
-// @spec CAP-08#6.10
 pub fn unleash_time(seals: f64, cast_time: f64, seal_time: f64) -> f64 {
     cast_time.max(seals.max(0.0) * seal_time)
 }
 
 /// Combo spender use rate: `min(1/CD, r_B / (C + r_B · t_spender))` with builder rate `r_B`
 /// (stacks/s), stack cost `C` and spender action time.
-// @spec CAP-08#6.10
 pub fn combo_spender_rate(cooldown: f64, builder_rate: f64, cost: f64, spender_time: f64) -> f64 {
     let gated = if cost + builder_rate * spender_time > 0.0 { builder_rate / (cost + builder_rate * spender_time) } else { f64::INFINITY };
     if cooldown > 0.0 {
@@ -151,7 +146,6 @@ pub struct ComboOptions {
 }
 
 impl Default for ComboOptions {
-    // @spec CAP-08#6.10
     fn default() -> Self {
         ComboOptions { window: DEFAULT_WINDOW_S, burst_window: DEFAULT_BURST_S, apl: None, prebuff: false, ammo_switch: false, threads: 1 }
     }

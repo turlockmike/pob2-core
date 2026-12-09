@@ -9,7 +9,6 @@ use pob2_data::{Diagnostic, Pack};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-// @spec CAP-11#5.2, CAP-11#6.3
 pub(crate) fn schema_tag() -> String {
     SCHEMA.to_owned()
 }
@@ -29,7 +28,6 @@ pub struct Identity {
 }
 
 impl Identity {
-    // @spec CAP-11#5.2
     pub fn build(build_id: impl Into<String>, snapshot_id: impl Into<String>) -> Identity {
         Identity { build_id: Some(build_id.into()), snapshot_id: Some(snapshot_id.into()), ..Identity::default() }
     }
@@ -49,7 +47,6 @@ pub struct Platform {
 
 impl Platform {
     /// The platform this binary was compiled for.
-    // @spec CAP-11#5.2
     pub fn current() -> Platform {
         let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         let env = if cfg!(target_env = "gnu") {
@@ -80,7 +77,6 @@ pub struct Limits {
 
 impl Default for Limits {
     /// 64 MiB requests (room for multi-MB GGG JSON), 64-element batches.
-    // @spec CAP-11#5.2
     fn default() -> Limits {
         Limits { max_request_bytes: 64 * 1024 * 1024, max_batch: 64 }
     }
@@ -117,7 +113,6 @@ pub struct CapabilitiesResult {
 
 impl CapabilitiesResult {
     /// Phase 0 capabilities: [`crate::PHASE0_METHODS`], no optional features.
-    // @spec CAP-11#5.2
     pub fn phase0(pack_hash: impl Into<String>, tree_versions: Vec<String>, transport: impl Into<String>) -> CapabilitiesResult {
         CapabilitiesResult {
             schema: schema_tag(),
@@ -137,12 +132,10 @@ impl CapabilitiesResult {
         }
     }
     /// Capabilities for a loaded pack (Phase 0 method set).
-    // @spec CAP-11#5.2
     pub fn for_pack(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
         CapabilitiesResult::phase0(pack.pack_hash(), pack.tree_versions().map(str::to_owned).collect(), transport)
     }
     /// Phase 1 capabilities: Phase 0 plus [`crate::PHASE1_METHODS`] and [`crate::PHASE1_FEATURES`].
-    // @spec CAP-11#5.2, CAP-11#5.3, CAP-11#6.4
     pub fn phase1(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::for_pack(pack, transport);
         caps.methods.extend(crate::PHASE1_METHODS.iter().map(|m| (*m).to_owned()));
@@ -150,25 +143,21 @@ impl CapabilitiesResult {
         caps
     }
     /// Phase 2 capabilities: Phase 1 plus [`crate::PHASE2_METHODS`] (no new feature).
-    // @spec CAP-11#5.2, CAP-11#7.2
     pub fn phase2(pack: &Pack, transport: impl Into<String>) -> CapabilitiesResult {
         let mut caps = CapabilitiesResult::phase1(pack, transport);
         caps.methods.extend(crate::PHASE2_METHODS.iter().map(|m| (*m).to_owned()));
         caps
     }
-    // @spec CAP-11#5.2
     pub fn has_feature(&self, feature: &str) -> bool {
         self.features.iter().any(|f| f == feature)
     }
     /// True when `method` is advertised and its feature (if gated) is too (TS `supports`).
-    // @spec CAP-11#5.2
     pub fn supports(&self, method: &str) -> bool {
         matches!(method, "capabilities" | "hello")
             || (self.methods.iter().any(|m| m == method) && crate::method_feature(method).is_none_or(|f| self.has_feature(f)))
     }
     /// `None` when compatible with this SDK's protocol/schema majors, else a `version` error
     /// carrying `sdk.schema_mismatch` (TS `checkCompatibility`).
-    // @spec CAP-11#5.2
     pub fn check_compatibility(&self) -> Option<crate::ErrorObject> {
         let proto_ok = crate::same_major(&self.protocol, PROTOCOL);
         let schema_ok = self.schemas.iter().any(|s| crate::same_major(s, SCHEMA));
@@ -259,7 +248,6 @@ pub struct BuildSummaryRef {
 }
 
 impl From<&InfoResult> for BuildSummaryRef {
-    // @spec CAP-11#6.4
     fn from(i: &InfoResult) -> BuildSummaryRef {
         BuildSummaryRef {
             source: i.source.clone(),
@@ -286,7 +274,6 @@ pub enum ResolutionStatus {
 }
 
 impl From<pob2_model::Res> for ResolutionStatus {
-    // @spec CAP-11#6.2
     fn from(r: pob2_model::Res) -> ResolutionStatus {
         match r {
             pob2_model::Res::Resolved => ResolutionStatus::Resolved,
@@ -298,7 +285,6 @@ impl From<pob2_model::Res> for ResolutionStatus {
 
 impl ResolutionStatus {
     /// Combined status: unresolved if any part is, else unchecked if any is, else resolved.
-    // @spec CAP-11#6.2
     pub fn all(parts: impl IntoIterator<Item = ResolutionStatus>) -> ResolutionStatus {
         parts.into_iter().max_by_key(|s| match s {
             ResolutionStatus::Resolved => 0,
@@ -509,7 +495,6 @@ pub struct SelftestCheck {
 }
 
 impl SelftestCheck {
-    // @spec CAP-11#11
     pub fn new(name: impl Into<String>, ok: bool, detail: Option<serde_json::Value>) -> SelftestCheck {
         SelftestCheck { name: name.into(), ok, detail }
     }
@@ -532,7 +517,6 @@ pub struct SelftestResult {
 
 impl SelftestResult {
     /// Tally `checks` into `passed` / `failed`.
-    // @spec CAP-11#11
     pub fn from_checks(checks: Vec<SelftestCheck>, pack_hash: Option<String>) -> SelftestResult {
         let passed = checks.iter().filter(|c| c.ok).count() as u32;
         SelftestResult {
@@ -545,7 +529,6 @@ impl SelftestResult {
             diagnostics: Vec::new(),
         }
     }
-    // @spec CAP-11#11
     pub fn ok(&self) -> bool {
         self.failed == 0
     }
@@ -567,7 +550,6 @@ pub struct PackInfo {
 }
 
 impl PackInfo {
-    // @spec CAP-11#10.3, CAP-11#6.2
     pub fn from_pack(pack: &Pack, path: Option<String>) -> PackInfo {
         let h = pack.header();
         PackInfo {
@@ -597,7 +579,6 @@ pub struct VersionInfo {
 }
 
 impl VersionInfo {
-    // @spec CAP-11#6.2
     pub fn current(pack_hash: Option<String>) -> VersionInfo {
         VersionInfo {
             version: VERSION.to_owned(),
