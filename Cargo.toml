@@ -42,17 +42,17 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: exact f64 parsing of PoB literals (CAP-01 §9 numeric precision).
 serde_json = { version = "1", features = ["float_roundtrip"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
-sha2 = "0.10"
+sha2 = "0.11"
 libm = "0.2"
 schemars = "1"
-quick-xml = "0.37"
+quick-xml = "0.42"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-base64 = "0.22"
+base64 = "0.23"
 oozextract = "0.5"
 # pob2-cli loopback server: OS randomness for session tokens, SHA-1 for the WebSocket handshake
 # (RFC 6455), libc for SIGINT/SIGTERM on Unix. All pure Rust: no C toolchain, no OpenSSL.
-getrandom = "0.3"
-sha1 = "0.10"
+getrandom = "0.4"
+sha1 = "0.11"
 libc = "0.2"
 
 [workspace.lints.rust]
