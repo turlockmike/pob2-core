@@ -732,4 +732,93 @@ mod tests {
         assert_eq!(reserve(25.0, 1.0, 10.0, 1.0, 0.0, 1.0, 2), 27.5);
         assert_eq!(upper_first("level"), "Level");
     }
+
+    #[test]
+    fn aura_triggered_skill_skips_trigger_unmodelled_warning() {
+        use std::collections::BTreeMap;
+        use std::sync::OnceLock;
+        use super::active::build_skill;
+        use super::groups::{Draft, EnvFacts};
+        use crate::config::ConfigSchema;
+        use crate::constants::{CombatData, GameData, MinionTables};
+        use crate::gem::LevelRow;
+
+        let catalog = SkillCatalog {
+            skill_types: SkillTypeTable::from_pairs(
+                [("Spell", 2), ("Triggered", 37), ("Aura", 38), ("OR", 73), ("AND", 74), ("NOT", 75)].into_iter().map(|(a, b)| (a.to_string(), b)),
+            ),
+            ..Default::default()
+        };
+        let game = GameData {
+            pack_hash: String::new(),
+            game_version: String::new(),
+            character: BTreeMap::new(),
+            game: BTreeMap::new(),
+            misc: BTreeMap::new(),
+            weapon_types: BTreeMap::new(),
+            monster_accuracy: Vec::new(),
+            bases: BTreeMap::new(),
+            runes: BTreeMap::new(),
+            classes: BTreeMap::new(),
+            config: ConfigSchema::new(Vec::new(), Vec::new()),
+            combat: CombatData::default(),
+            minion: MinionTables::default(),
+            init_db_cache: [const { OnceLock::new() }; 16],
+        };
+        let cx = SkillContext { catalog: &catalog, game: &game };
+        let doc = pob2_model::BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0");
+        let opts = SkillOptions::default(); // player_triggers == false
+        let env = EnvFacts { env_set: 1, weapon1: None, weapon2: None, weapon1_attack_rate: None, weapon2_is_shield: false, mode: [true, true, true], doc: &doc, opts: &opts };
+
+        let make_eff = |id: &str, types: &[u32]| {
+            let mut e = eff(id, types);
+            e.levels.insert(1, LevelRow::default());
+            e
+        };
+        fn make_draft(group: usize, effect: &GrantedEffect) -> Draft<'_> {
+            Draft {
+                group,
+                gem_index: 1,
+                effect_index: 1,
+                effect,
+                gem: None,
+                name_spec: effect.name.clone(),
+                authored_level: 1,
+                level: 1,
+                quality: 0.0,
+                corrupted: false,
+                corrupt_level: None,
+                from_item: false,
+                slot: None,
+                binding: WeaponSetBinding::Both,
+                using_set: 1,
+                include_full_dps: false,
+                stat_set_index: None,
+                skill_part: None,
+                stage_count: None,
+                minion: None,
+                minion_skill: None,
+                active_count: 1.0,
+                gem_properties: Vec::new(),
+                supports: Vec::new(),
+                superseded: Vec::new(),
+            }
+        }
+
+        let aura_curse = make_eff("TemporalChainsPlayer", &[2, 37, 38]);
+        let mut aura_diags = Vec::new();
+        build_skill(&cx, make_draft(9, &aura_curse), None, &env, None, None, &mut aura_diags);
+        assert!(
+            !aura_diags.iter().any(|d| d.code == "skill.trigger_unmodelled"),
+            "Aura+Triggered (Blasphemy curse) must not emit skill.trigger_unmodelled: {aura_diags:?}"
+        );
+
+        let triggered_spell = make_eff("ChaosFrogExplosionPlayer", &[2, 37]);
+        let mut trig_diags = Vec::new();
+        build_skill(&cx, make_draft(2, &triggered_spell), None, &env, None, None, &mut trig_diags);
+        assert!(
+            trig_diags.iter().any(|d| d.code == "skill.trigger_unmodelled"),
+            "Triggered non-Aura player skill must still emit skill.trigger_unmodelled: {trig_diags:?}"
+        );
+    }
 }

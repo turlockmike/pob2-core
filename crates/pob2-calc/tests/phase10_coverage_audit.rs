@@ -571,6 +571,54 @@ fn phase10_pack_wide_coverage_audit() {
     assert_eq!(mc_parsed_identical, 7798, "ModCache 7,798/7,798 0 regressions");
 }
 
+#[test]
+fn phase10_tree_1_0_coverage_audit() {
+    let p10 = common::repo().join("packs/poe2-1_0.pack");
+    if !p10.is_file() {
+        eprintln!("skipping phase10_tree_1_0_coverage_audit (packs/poe2-1_0.pack absent)");
+        return;
+    }
+    let pack = pob2_data::Pack::open(&p10).expect("open packs/poe2-1_0.pack");
+    let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
+    let ext_parser = ModParser::from_rules_bytes(pb).expect("ext parser").with_poe2_extensions(true);
+    let tree = pack.tree("1_0").expect("tree 1_0");
+    let mut tree_counts = DomainCounts::default();
+    for node in &tree.nodes {
+        let owner = format!("node:{}:{}", node.hash, pack.str(node.name));
+        let stats: Vec<String> = node.stats.iter().map(|s| pack.str(*s).to_string()).collect();
+        if !stats.is_empty() {
+            for (line, st, ex, _) in parse_joined_lines(&ext_parser, &stats, stats.len()) {
+                tree_counts.record(&owner, &line, &st, ex.as_deref());
+            }
+        }
+        for opt in &node.options {
+            let opt_owner = format!("{owner}/opt:{}", pack.str(opt.name));
+            let opt_stats: Vec<String> = opt.stats.iter().map(|s| pack.str(*s).to_string()).collect();
+            if !opt_stats.is_empty() {
+                for (line, st, ex, _) in parse_joined_lines(&ext_parser, &opt_stats, opt_stats.len()) {
+                    tree_counts.record(&opt_owner, &line, &st, ex.as_deref());
+                }
+            }
+        }
+    }
+    eprintln!(
+        "PASSIVE TREE (1_0): parsed={}/{} ({:.2}%), combat_gap={}, non_combat_gap={}",
+        tree_counts.parsed,
+        tree_counts.total,
+        100.0 * tree_counts.parsed as f64 / tree_counts.total.max(1) as f64,
+        tree_counts.combat_gap,
+        tree_counts.non_combat_gap,
+    );
+    eprintln!("--- TOP 40 UNPARSED IN 1_0 ---");
+    for (i, (tpl, cnt, ex, ow)) in tree_counts.top_unparsed(40).iter().enumerate() {
+        eprintln!("  U{:2}. [{:3}x] {}  ({:?} @ {})", i + 1, cnt, tpl, ex, ow);
+    }
+    eprintln!("--- TOP 25 PARTIAL IN 1_0 ---");
+    for (i, (tpl, cnt, ex, rem, ow)) in tree_counts.top_partial(25).iter().enumerate() {
+        eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
+    }
+}
+
 fn skill_catalog() -> &'static SkillCatalog {
     static C: OnceLock<SkillCatalog> = OnceLock::new();
     C.get_or_init(|| SkillCatalog::from_pack(common::pack()).expect("skill catalog"))

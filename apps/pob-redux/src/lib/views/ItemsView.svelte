@@ -13,6 +13,7 @@
     type ItemDbRow,
     type ItemInfo,
     type ItemSetInfo,
+    type MercenaryState,
     type SharedItem,
     type SlotsResponse,
     type SquireSlot,
@@ -20,15 +21,18 @@
     type Tooltip,
   } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
+  import { moduleScope } from "$lib/state/module-scope.svelte";
   import { ui } from "$lib/state/ui.svelte";
   import { goTo } from "$lib/state/tabs.svelte";
   import { itemWindow } from "$lib/state/item-window.svelte";
   import { createScrollHold } from "$lib/scroll-hold";
   import { removeTemplate, saveTemplate, SHARED_ITEMS_CHANGED } from "$lib/shared-items";
-  import { modKey, shortcutKey } from "$lib/keys";
+  import { modKey, osKeys, shortcutKey } from "$lib/keys";
   import Kbd from "$lib/components/Kbd.svelte";
+  import DialogPortal from "$lib/components/DialogPortal.svelte";
   import { game } from "$lib/state/game.svelte";
   import EquipmentGrid from "$lib/components/EquipmentGrid.svelte";
+  import MercenaryPanel from "$lib/components/MercenaryPanel.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import { isWickermanSlot, WICKERMAN_AREAS } from "$lib/equipment";
   import { stripPobText } from "$lib/pobtext";
@@ -42,20 +46,40 @@
   import SocketViewer from "$lib/components/SocketViewer.svelte";
   import TraderWindow from "$lib/components/TraderWindow.svelte";
   import BuySimilarDialog from "$lib/components/BuySimilarDialog.svelte";
+  import { regexes } from "$lib/state/regex.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import MoreMenu, { type MenuItem } from "$lib/components/MoreMenu.svelte";
   import { m } from "$lib/paraglide/messages";
+  import { gameLocale } from "$lib/state/game-locale.svelte";
   import { confirm } from "$lib/state/confirm.svelte";
 
   let slotsResp = $state<SlotsResponse | null>(null);
   let items = $state<ItemInfo[]>([]);
+  async function swapWeaponSet(set: 1 | 2) {
+    const prev = slotsResp;
+    if (prev) {
+      slotsResp = {
+        ...prev,
+        useSecondWeaponSet: set === 2,
+        slots: prev.slots.map((s) =>
+          s.weaponSet === 1 || s.weaponSet === 2 ? { ...s, shown: s.weaponSet === set, inactive: s.weaponSet !== set } : s,
+        ),
+      };
+    }
+    const res = await build.run(async () => {
+      const r = await engine.setWeaponSet(set);
+      slotsResp = r;
+      return r;
+    });
+    if (!res && prev) slotsResp = prev;
+  }
   let itemSets = $state<ItemSetInfo[]>([]);
   let selectedItem = $state<number | null>(null);
   const memoryScope = buildScope();
   let restoreItem = recall<number | null>("items:selected", memoryScope) ?? null;
   onDestroy(() => remember("items:selected", memoryScope, selectedItem));
   let squire = $state<SquireState | null>(null);
-  let doll = $state<"character" | "squire" | "wickerman">("character");
+  let doll = $state<"character" | "squire" | "wickerman" | "mercenary">("character");
   const squireOffered = $derived(game.current === "poe2" && (ui.squirePreview || !!squire?.present));
   const squireOpen = $derived(squireOffered && doll === "squire");
   const squireLabels = $derived<Record<string, string>>({
@@ -68,6 +92,10 @@
   });
   const squireSlots = $derived<SquireSlot[]>((squire?.slots ?? []).map((s) => ({ ...s, label: squireLabels[s.slot] ?? s.slot })));
   const squireHeld = $derived(new Set(squireSlots.filter((s) => s.itemId !== 0).map((s) => s.itemId)));
+  let merc = $state<MercenaryState | null>(null);
+  const mercOffered = $derived(game.current === "poe1" && (ui.mercenaryPreview || !!merc?.available));
+  const mercOpen = $derived(mercOffered && doll === "mercenary");
+  const mercHeld = $derived(new Set(merc && !merc.sharesItemSet ? merc.slots.filter((s) => s.itemId !== 0).map((s) => s.itemId) : []));
   let buySimilarFor = $state<number | null>(null);
 
   let dbTab = $state<ItemDbName>("unique");
@@ -150,6 +178,8 @@
     previewError = null;
     try {
       if (normalise !== undefined) {
+        text = await gameLocale.translateClipboardToEnglish(text);
+        if (!alive || stamp !== previewStamp) return false;
         const prepared = await engine.prepareItemPreview(text, generation, normalise);
         if (!alive || stamp !== previewStamp) return false;
         if (prepared.raw == null) {
@@ -333,8 +363,14 @@
   let shared = $state<SharedItem[]>([]);
   let sharedRefresh = $state(0);
   const sharedRows = $derived.by(() => {
-    const q = dbQuery.trim().toLowerCase();
-    return q ? shared.filter((it) => `${it.name} ${it.baseName ?? ""}`.toLowerCase().includes(q)) : shared;
+    const q = dbQuery.trim();
+    return q
+      ? shared.filter(
+          (it) =>
+            gameLocale.matches(it.name, gameLocale.itemName(it.name, it.rarity), q) ||
+            gameLocale.matches(it.baseName, gameLocale.base(it.baseName), q),
+        )
+      : shared;
   });
   $effect(() => {
     build.rev;
@@ -446,12 +482,14 @@
     tipCache.clear();
     hideTip();
     let live = true;
-    Promise.all([engine.listSlots(), engine.getItems(), engine.listItemSets(), engine.getSquire().catch(() => null)]).then(([s, i, sets, sq]) => {
+    const mercFetch = game.current === "poe1" ? engine.getMercenary().catch(() => null) : Promise.resolve(null);
+    Promise.all([engine.listSlots(), engine.getItems(), engine.listItemSets(), engine.getSquire().catch(() => null), mercFetch]).then(([s, i, sets, sq, mc]) => {
       if (!live) return;
       slotsResp = s;
       items = i.items;
       itemSets = sets.itemSets;
       squire = sq;
+      merc = mc;
       if (restoreItem != null && items.some((it) => it.id === restoreItem)) selectedItem = restoreItem;
       restoreItem = null;
     });
@@ -482,6 +520,11 @@
   }
 
   let slotMenu = $state<{ x: number; y: number; slot: string; unique?: number; rare?: number } | null>(null);
+  function openRegex(slot: string) {
+    const entry = characterSlots.find((s) => s.slot === slot);
+    const equippedId = entry && entry.itemId !== 0 && items.some((it) => it.id === entry.itemId) ? entry.itemId : null;
+    regexes.openDialog({ slot, slotTitle: slotLabel(entry?.label ?? slot), itemId: equippedId });
+  }
   function openSlotMenu(e: MouseEvent, slot: string) {
     hideTip();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -503,6 +546,7 @@
       { label: m.items_add_unique(), disabled: menu.unique === 0, title: menu.unique === 0 ? none : undefined, onclick: () => findForSlot(menu.slot, "unique") },
       { label: m.items_add_rare(), disabled: menu.rare === 0, title: menu.rare === 0 ? none : undefined, onclick: () => findForSlot(menu.slot, "rare") },
       { label: m.items_craft(), separator: true, onclick: () => void openCraft(menu.slot) },
+      { label: m.items_create_regex(), onclick: () => openRegex(menu.slot) },
     ];
     if (equipped) {
       list.push({
@@ -526,21 +570,35 @@
     dbPending = false;
     const stamp = ++dbStamp;
     dbLoading = !dbLoaded || dbSort !== "";
+    const loc = gameLocale.active;
+    const localFilter = !!loc && dbQuery.trim().length > 0;
+    const query = dbQuery;
     engine
       .itemDbList({
         db: dbShown,
-        query: dbQuery,
+        query: localFilter ? "" : query,
         type: dbType || undefined,
         slot: dbSlot ?? undefined,
         sortBy: dbShown === "unique" && dbSort ? dbSort : undefined,
         hideRedFlags: dbShown === "unique" && dbSort ? dbHideRedFlags : undefined,
-        limit: 80,
+        limit: localFilter ? 3000 : 80,
       })
       .then((r) => {
         if (stamp === dbStamp) {
-          dbRows = r.items;
+          if (localFilter) {
+            const matched = r.items.filter(
+              (row) =>
+                gameLocale.matches(row.name, loc.itemName(row.name, row.rarity), query) ||
+                gameLocale.matches(row.baseName, loc.base(row.baseName), query) ||
+                gameLocale.matches(row.type, loc.itemClass(row.type), query),
+            );
+            dbRows = matched.slice(0, 80);
+            dbTotal = matched.length;
+          } else {
+            dbRows = r.items;
+            dbTotal = r.total;
+          }
           dbTypes = r.types;
-          dbTotal = r.total;
           dbRankMs = r.rankMs ?? 0;
           dbLoaded = true;
         }
@@ -560,6 +618,7 @@
     dbSort;
     dbHideRedFlags;
     if (dbSort) void build.rev;
+    gameLocale.active;
     untrack(loadDb);
   });
 
@@ -585,7 +644,7 @@
       { value: "0", label: "—" },
       ...items
         .filter((it) => it.compatibleSlots.includes(slot))
-        .map((it) => ({ value: String(it.id), label: it.name, color: rarityColor[it.rarity ?? ""] })),
+        .map((it) => ({ value: String(it.id), label: gameLocale.itemName(it.name, it.rarity), search: it.name, color: rarityColor[it.rarity ?? ""] })),
     ];
   }
 
@@ -598,7 +657,9 @@
   function squireOptions(s: SquireSlot) {
     return [
       { value: "0", label: "—" },
-      ...items.filter((it) => s.options.includes(it.id)).map((it) => ({ value: String(it.id), label: it.name, color: rarityColor[it.rarity ?? ""] })),
+      ...items
+        .filter((it) => s.options.includes(it.id))
+        .map((it) => ({ value: String(it.id), label: gameLocale.itemName(it.name, it.rarity), search: it.name, color: rarityColor[it.rarity ?? ""] })),
     ];
   }
 
@@ -652,7 +713,10 @@
     } catch {}
   }
   let dbSearchEl = $state<HTMLInputElement>();
+  const scope = moduleScope();
+
   function onKey(e: KeyboardEvent) {
+    if (!scope.owns()) return;
     if (e.defaultPrevented) return;
     if (modKey(e) && !e.shiftKey && !e.altKey && shortcutKey(e).toLowerCase() === "f" && !editOpen && !craftOpen && !traderOpen && buySimilarFor == null && !document.querySelector('[aria-modal="true"]')) {
       e.preventDefault();
@@ -669,7 +733,7 @@
       if (!e.repeat) void pasteItem();
       return;
     }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && shortcutKey(e).toLowerCase() === "d" && statDiff !== null) {
+    if (modKey(e) && !e.shiftKey && !e.altKey && shortcutKey(e).toLowerCase() === "d" && statDiff !== null) {
       e.preventDefault();
       void setStatDiff(!statDiff);
     }
@@ -809,9 +873,10 @@
         }
         return;
       }
+      const normalized = await gameLocale.translateClipboardToEnglish(editText);
       const saved = await build.run(async () => {
         try {
-          return await engine.itemEdit(editText, asNew ? undefined : (editItemId ?? undefined));
+          return await engine.itemEdit(normalized, asNew ? undefined : (editItemId ?? undefined));
         } catch (e) {
           editError = String(e);
           throw e;
@@ -852,6 +917,10 @@
     }}
     onfocusin={(e) => s.nodeId != null && (socketView = { nodeId: s.nodeId, anchor: e.currentTarget.getBoundingClientRect() })}
     onfocusout={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (socketView = null)}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      openSlotMenu(e, s.slot);
+    }}
   >
     {#if s.active != null}
       <label class="sname act" title={s.itemId === 0 ? undefined : (s.active ? m.items_slot_on : m.items_slot_off)({ slot: slotLabel(s.label ?? s.slot) })}>
@@ -926,20 +995,17 @@
     <MoreMenu label={m.set_menu()} items={setMenu} />
     <span class="vr"></span>
     <div class="wset" role="group" aria-label={m.items_weapon_set()} title={m.items_weapon_set()}>
-      <button class="btn sm" class:on={!slotsResp?.useSecondWeaponSet} onclick={() => build.run(() => engine.setWeaponSet(1))}><span class="set1">I</span></button>
-      <button class="btn sm" class:on={slotsResp?.useSecondWeaponSet} onclick={() => build.run(() => engine.setWeaponSet(2))}><span class="set2">II</span></button>
+      <button class="btn sm" class:on={!slotsResp?.useSecondWeaponSet} disabled={build.busy > 0} onclick={() => slotsResp?.useSecondWeaponSet && swapWeaponSet(1)}><span class="set1">I</span></button>
+      <button class="btn sm" class:on={slotsResp?.useSecondWeaponSet} disabled={build.busy > 0} onclick={() => !slotsResp?.useSecondWeaponSet && swapWeaponSet(2)}><span class="set2">II</span></button>
     </div>
     <span class="vr"></span>
     <button class="btn sm" onclick={() => openCraft()}>{m.items_craft()}</button>
     <button class="btn sm" onclick={() => openEdit(null)} disabled={previewCommitting}>{m.items_new_from_text()}</button>
-    <button class="btn sm" onclick={pasteItem} disabled={previewCommitting} title={m.items_paste_hint()}>{m.items_paste()}</button>
+    <button class="btn sm" onclick={pasteItem} disabled={previewCommitting} title={osKeys(m.items_paste_hint())}>{m.items_paste()}</button>
     <button class="btn sm" title={m.items_trader_title()} onclick={() => openTrader(null)}><Icon name="storefront" size={13} />{m.items_trader()}</button>
     {#if statDiff !== null}
       <span class="vr"></span>
-      <label class="chk small" title={m.items_stat_diff_title()}>
-        <input type="checkbox" checked={statDiff} onchange={(e) => setStatDiff((e.target as HTMLInputElement).checked)} />
-        {m.items_stat_diff()}
-      </label>
+      <button class="btn sm" class:on={statDiff} aria-pressed={statDiff} title={osKeys(m.items_stat_diff_title())} onclick={() => setStatDiff(!statDiff)}>{m.items_stat_diff()}</button>
     {/if}
   </div>
 
@@ -954,12 +1020,15 @@
     <section class="col slots" bind:this={slotsCol}>
       {@render grip("slots")}
       <div class="panel-head">
-        {#if squireOffered || wickermanSlots.length}
-          {@const characterOpen = !squireOpen && !wickermanOpen}
+        {#if squireOffered || mercOffered || wickermanSlots.length}
+          {@const characterOpen = !squireOpen && !wickermanOpen && !mercOpen}
           <span class="tabs2" role="tablist" aria-label={m.items_equipment()}>
             <button class="t2" role="tab" aria-selected={characterOpen} class:on={characterOpen} onclick={() => (doll = "character")}>{m.squire_character()}</button>
             {#if squireOffered}
               <button class="t2" role="tab" aria-selected={squireOpen} class:on={squireOpen} onclick={() => (doll = "squire")}>{m.squire_title()}</button>
+            {/if}
+            {#if mercOffered}
+              <button class="t2" role="tab" aria-selected={mercOpen} class:on={mercOpen} onclick={() => (doll = "mercenary")}>{m.mercenary_title()}</button>
             {/if}
             {#if wickermanSlots.length}
               <button class="t2" role="tab" aria-selected={wickermanOpen} class:on={wickermanOpen} onclick={() => (doll = "wickerman")}>{m.wickerman_title()}</button>
@@ -982,12 +1051,20 @@
         <p class="sqnote">{m.wickerman_hint()}</p>
         {#if wickermanEmpty}<p class="sqnote">{m.wickerman_no_items()}</p>{/if}
       </div>
+      {:else if mercOpen && merc}
+      <div class="scroll scroll-hint" {@attach scrollHint}>
+        <MercenaryPanel {merc} {items} {itemSets} busy={itemBusy} selectedItem={shownItem} optionsFor={squireOptions}
+          onstate={(next) => (merc = next)}
+          onselect={selectItem}
+          onitemhover={itemTip}
+          onleave={hideTip} />
+      </div>
       {:else if squireOpen}
       <div class="scroll scroll-hint" {@attach scrollHint}>
         <div class="squirehead">
           <span class="sqname">{m.squire_title()}</span>
           {#if squire?.level != null}<span class="dim num small">{m.squire_level({ level: squire.level })}</span>{/if}
-          {#if squire?.grantedBy?.node}<span class="dim small">{m.squire_granted_by({ node: squire.grantedBy.node })}</span>{/if}
+          {#if squire?.grantedBy?.node}<span class="dim small">{m.squire_granted_by({ node: gameLocale.passive(squire.grantedBy.node) })}</span>{/if}
           <span class="grow"></span>
           {#if squire?.group != null}
             <button class="btn sm ghost" title={m.squire_open_skill_title()} onclick={openSquireSkill}>{m.squire_open_skill()}</button>
@@ -1010,6 +1087,10 @@
       {:else}
       <div class="scroll scroll-hint" {@attach scrollHint} {@attach keepScroll("items:equipment")}>
         <EquipmentGrid slots={characterSlots} {items} game={game.current} groups={build.skills?.socketGroups ?? []} selectedItem={shownItem}
+          framed
+          weaponSet={slotsResp?.useSecondWeaponSet ? 2 : 1}
+          weaponSetDisabled={build.busy > 0}
+          onweaponset={swapWeaponSet}
           targetSlot={preview ? previewSlot : selectedItem == null ? dbSlot : null}
           onselect={(id) => selectItem(selectedItem === id ? null : id)}
           onempty={(slot) => findForSlot(slot)}
@@ -1047,9 +1128,9 @@
             onmouseleave={hideTip}
           >
             <button class="iname" style:color={rarityColor[it.rarity ?? ""] ?? "var(--fg-1)"} onclick={() => selectItem(it.id)}>
-              {it.name}
+              {gameLocale.itemName(it.name, it.rarity)}
             </button>
-            <span class="itag dim">{it.equippedSlot ?? (squireHeld.has(it.id) ? m.squire_tag() : "")}</span>
+            <span class="itag dim">{it.equippedSlot ? slotLabel(it.equippedSlot) : squireHeld.has(it.id) ? m.squire_tag() : mercHeld.has(it.id) ? m.mercenary_title() : ""}</span>
             <span class="iops">
               {#if !it.equippedSlot && it.primarySlot}
                 <button class="mini w" title={m.items_equip_in({ slot: it.primarySlot })} onclick={() => it.primarySlot && build.run(() => engine.equipItem(it.primarySlot!, it.id))}>{m.items_equip()}</button>
@@ -1148,7 +1229,7 @@
           <select class="select typesel" bind:value={dbType}>
             <option value="">{m.common_all_types()}</option>
             {#each dbTypes as t}
-              <option value={t.type}>{t.type} ({t.count})</option>
+              <option value={t.type}>{gameLocale.itemClass(t.type)} ({t.count})</option>
             {/each}
           </select>
         {/if}
@@ -1187,8 +1268,8 @@
               onmouseenter={(e) => showTip(e, `h${it.raw}`, () => engine.itemTooltip({ raw: it.raw }))}
               onmouseleave={hideTip}
             >
-              <button class="iname" style:color={rarityColor[it.rarity ?? ""] ?? "var(--fg-1)"} onclick={(e) => previewOnOpen(e, async () => it.raw)}>{it.name}</button>
-              <span class="itag dim">{it.baseName ?? ""}</span>
+              <button class="iname" style:color={rarityColor[it.rarity ?? ""] ?? "var(--fg-1)"} onclick={(e) => previewOnOpen(e, async () => it.raw)}>{gameLocale.itemName(it.name, it.rarity)}</button>
+              <span class="itag dim">{gameLocale.base(it.baseName)}</span>
               <span class="iops">
                 <button class="mini w" title={m.items_shared_equip_title()} onclick={() => equipShared(it.index)}>{m.items_equip()}</button>
                 <button class="mini x" title={m.items_shared_remove_title()} onclick={() => removeShared(it)}>✕</button>
@@ -1209,7 +1290,7 @@
             onmouseenter={(e) => showTip(e, `d${dbShown}:${row.name}:${build.rev}`, () => engine.itemTooltip({ db: dbShown, name: row.name }))}
             onmouseleave={hideTip}
           >
-            <button class="iname" style:color={rarityColor[row.rarity ?? ""] ?? "var(--fg-1)"} onclick={(e) => previewOnOpen(e, async () => (await engine.itemDbRaw(dbShown, row.name)).raw)}>{row.name}</button>
+            <button class="iname" style:color={rarityColor[row.rarity ?? ""] ?? "var(--fg-1)"} onclick={(e) => previewOnOpen(e, async () => (await engine.itemDbRaw(dbShown, row.name)).raw)}>{gameLocale.itemName(row.name, row.rarity)}</button>
             {#if row.delta != null}
               <span
                 class="dbdelta num"
@@ -1226,7 +1307,7 @@
                 title={row.redFlags.map((f) => `${f.code}: ${f.message}`).join("\n")}
               >⚠ {row.redFlags.length}</span>
             {/if}
-            <span class="itag dim">{row.baseName ?? row.type}</span>
+            <span class="itag dim">{row.baseName ? gameLocale.base(row.baseName) : gameLocale.itemClass(row.type)}</span>
             <span class="iops">
               <button class="mini w" title={m.items_db_equip_title()} onclick={() => equipFromDb(row.name)}>{m.items_equip()}</button>
             </span>
@@ -1241,84 +1322,90 @@
     </section>
   </div>
 
-  {#if craftOpen}
-    <div class="modal">
-      <div class="panel dialog craftdlg">
-        <div class="label">{m.items_craft_title()}</div>
-        {#if craftSlot}
-          <div class="dim small">{m.items_db_for_slot({ slot: slotLabel(characterSlots.find((s) => s.slot === craftSlot)?.label ?? craftSlot) })}</div>
-        {/if}
-        <div class="crow">
-          <span class="clabel">{m.items_rarity()}</span>
-          <select class="select" bind:value={craftRarity}>
-            <option value="NORMAL">{m.items_rarity_normal()}</option>
-            <option value="MAGIC">{m.items_rarity_magic()}</option>
-            {#if !craftNoRare}<option value="RARE">{m.items_rarity_rare()}</option>{/if}
-            <option value="UNIQUE">{m.items_rarity_unique()}</option>
-          </select>
-        </div>
-        {#if craftRarity === "RARE" || craftRarity === "UNIQUE"}
-          <div class="crow"><span class="clabel">{m.items_name()}</span><input class="input" bind:value={craftTitle} /></div>
-        {/if}
-        <div class="crow">
-          <span class="clabel">{m.items_type()}</span>
-          <SearchSelect
-            value={craftType}
-            options={(craftData?.types ?? []).map((t) => ({ value: t, label: t }))}
-            label={m.items_type()}
-            onchange={(t) => {
-              craftType = t;
-              craftBase = craftData?.bases[t]?.[0]?.name ?? "";
-            }}
-          />
-        </div>
-        <div class="crow">
-          <span class="clabel">{m.items_base()}</span>
-          <SearchSelect
-            value={craftBase}
-            options={(craftData?.bases[craftType] ?? []).map((b) => ({ value: b.name, label: b.subType ? `${b.name} (${b.subType})` : b.name }))}
-            label={m.items_base()}
-            onchange={(b) => (craftBase = b)}
-            onhover={(b, anchor) => (anchor && b ? craftTip(anchor, b) : hideTip())}
-          />
-        </div>
-        <div class="crow">
-          <span class="clabel"></span>
-          <label class="chk small"><input type="checkbox" bind:checked={craftEquip} /> {m.items_equip_after()}</label>
-        </div>
-        <div class="actions">
-          <button class="btn primary" onclick={doCraft} disabled={!craftBase || itemBusy}>{m.common_create()}</button>
-          <button class="btn ghost" onclick={() => (craftOpen = false)}>{m.common_cancel()}</button>
-        </div>
-      </div>
-    </div>
-  {/if}
-
-  {#if editOpen}
-    <div class="modal">
-      <div class="panel dialog">
-        <div class="label">{editItemId != null ? m.items_edit_title() : m.items_new_title()}</div>
-        <textarea class="textarea mono" rows="18" bind:value={editText} placeholder={m.items_edit_placeholder()}></textarea>
-        {#if editError}<div class="err small">{editError}</div>{/if}
-        <div class="actions">
-          {#if editItemId != null}
-            <button class="btn" onclick={() => saveEdit(true)} disabled={editBusy || itemBusy}>{m.items_save_as_copy()}</button>
+  <DialogPortal>
+    {#if craftOpen}
+      <div class="modal">
+        <div class="panel dialog craftdlg">
+          <div class="label">{m.items_craft_title()}</div>
+          {#if craftSlot}
+            <div class="dim small">{m.items_db_for_slot({ slot: slotLabel(characterSlots.find((s) => s.slot === craftSlot)?.label ?? craftSlot) })}</div>
           {/if}
-          <button class="btn primary" onclick={() => saveEdit(editItemId == null)} disabled={!editText.trim() || editBusy || itemBusy}>
-            {editItemId != null ? m.common_save() : m.items_preview_action()}
-          </button>
-          <button class="btn ghost" onclick={() => (editOpen = false)} disabled={editBusy}>{m.common_cancel()}</button>
+          <div class="crow">
+            <span class="clabel">{m.items_rarity()}</span>
+            <select class="select" bind:value={craftRarity}>
+              <option value="NORMAL">{m.items_rarity_normal()}</option>
+              <option value="MAGIC">{m.items_rarity_magic()}</option>
+              {#if !craftNoRare}<option value="RARE">{m.items_rarity_rare()}</option>{/if}
+              <option value="UNIQUE">{m.items_rarity_unique()}</option>
+            </select>
+          </div>
+          {#if craftRarity === "RARE" || craftRarity === "UNIQUE"}
+            <div class="crow"><span class="clabel">{m.items_name()}</span><input class="input" bind:value={craftTitle} /></div>
+          {/if}
+          <div class="crow">
+            <span class="clabel">{m.items_type()}</span>
+            <SearchSelect
+              value={craftType}
+              options={(craftData?.types ?? []).map((t) => ({ value: t, label: gameLocale.itemClass(t), search: t }))}
+              label={m.items_type()}
+              onchange={(t) => {
+                craftType = t;
+                craftBase = craftData?.bases[t]?.[0]?.name ?? "";
+              }}
+            />
+          </div>
+          <div class="crow">
+            <span class="clabel">{m.items_base()}</span>
+            <SearchSelect
+              value={craftBase}
+              options={(craftData?.bases[craftType] ?? []).map((b) => ({
+                value: b.name,
+                label: b.subType ? `${gameLocale.base(b.name)} (${b.subType})` : gameLocale.base(b.name),
+                search: b.name,
+              }))}
+              label={m.items_base()}
+              onchange={(b) => (craftBase = b)}
+              onhover={(b, anchor) => (anchor && b ? craftTip(anchor, b) : hideTip())}
+            />
+          </div>
+          <div class="crow">
+            <span class="clabel"></span>
+            <label class="chk small"><input type="checkbox" bind:checked={craftEquip} /> {m.items_equip_after()}</label>
+          </div>
+          <div class="actions">
+            <button class="btn primary" onclick={doCraft} disabled={!craftBase || itemBusy}>{m.common_create()}</button>
+            <button class="btn ghost" onclick={() => (craftOpen = false)}>{m.common_cancel()}</button>
+          </div>
         </div>
       </div>
-    </div>
-  {/if}
+    {/if}
+
+    {#if editOpen}
+      <div class="modal">
+        <div class="panel dialog">
+          <div class="label">{editItemId != null ? m.items_edit_title() : m.items_new_title()}</div>
+          <textarea class="textarea mono" rows="18" bind:value={editText} placeholder={m.items_edit_placeholder()}></textarea>
+          {#if editError}<div class="err small">{editError}</div>{/if}
+          <div class="actions">
+            {#if editItemId != null}
+              <button class="btn" onclick={() => saveEdit(true)} disabled={editBusy || itemBusy}>{m.items_save_as_copy()}</button>
+            {/if}
+            <button class="btn primary" onclick={() => saveEdit(editItemId == null)} disabled={!editText.trim() || editBusy || itemBusy}>
+              {editItemId != null ? m.common_save() : m.items_preview_action()}
+            </button>
+            <button class="btn ghost" onclick={() => (editOpen = false)} disabled={editBusy}>{m.common_cancel()}</button>
+          </div>
+        </div>
+      </div>
+    {/if}
+
+    {#if traderOpen}
+      <TraderWindow focusSlot={traderFocus} onclose={() => (traderOpen = false)} />
+    {/if}
+  </DialogPortal>
 
   {#if slotMenu}
     <ContextMenu x={slotMenu.x} y={slotMenu.y} label={m.items_slot_menu()} items={slotMenuItems} onclose={() => (slotMenu = null)} />
-  {/if}
-
-  {#if traderOpen}
-    <TraderWindow focusSlot={traderFocus} onclose={() => (traderOpen = false)} />
   {/if}
 
   {#if buySimilarFor != null}
@@ -1502,6 +1589,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
+    position: relative;
     gap: 10px;
     padding: 4px 10px;
     border-bottom: 1px solid var(--line-0);
@@ -1512,6 +1600,17 @@
   }
   .item.sel {
     background: var(--bg-active);
+  }
+  .item.sel::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 2.5px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--focus);
   }
   .iname {
     appearance: none;
@@ -1581,8 +1680,10 @@
   .tabs2 {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: 2px;
     min-width: 0;
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-2);
+    overflow: hidden;
   }
   .panel-head.dbhead {
     height: auto;
@@ -1599,8 +1700,12 @@
     white-space: nowrap;
     flex-shrink: 0;
     cursor: var(--cursor-pointer, pointer);
-    padding: 2px 6px;
-    border-radius: 3px;
+    padding: 2px 10px;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .t2:hover {
+    color: var(--fg-0);
+    background: var(--bg-hover);
   }
   .t2.on {
     color: var(--fg-0);

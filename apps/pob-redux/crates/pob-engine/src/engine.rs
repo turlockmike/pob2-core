@@ -29,15 +29,19 @@ pub struct EngineConfig {
     pub data_dir: Option<PathBuf>,
 }
 
-const DEFAULT_BUILD_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+fn default_build_xml(tree_version: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
 	<Build level="1" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1" viewMode="TREE" characterLevelAutoMode="false"/>
 	<Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
 	<Items activeItemSet="1" useSecondWeaponSet="false" showStatDifferences="true"><ItemSet id="1" title="Default" useSecondWeaponSet="false"/></Items>
 	<Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
-	<Tree activeSpec="1"><Spec title="Default" treeVersion="0_5" classId="1" ascendClassId="0" nodes=""/></Tree>
+	<Tree activeSpec="1"><Spec title="Default" treeVersion="{tree_version}" classId="1" ascendClassId="0" nodes=""/></Tree>
 </PathOfBuilding2>
-"#;
+"#
+    )
+}
 
 const POE2_SLOT_ORDER: &[(&str, &str, Option<u8>)] = &[
     ("Weapon 1", "Weapon 1", Some(1)),
@@ -67,33 +71,41 @@ struct SharedPack {
 
 static SHARED_PACK: OnceLock<std::result::Result<SharedPack, String>> = OnceLock::new();
 
+const PACK_FILENAMES: [&str; 2] = ["poe2-1_0.pack", "poe2-0_5.pack"];
+
+fn push_dir_packs(candidates: &mut Vec<PathBuf>, dir: &Path) {
+    for name in PACK_FILENAMES {
+        candidates.push(dir.join(name));
+    }
+}
+
 fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
     let res = SHARED_PACK.get_or_init(|| {
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Ok(p) = std::env::var("POB2_PACK") {
             let pb = PathBuf::from(p);
             if pb.is_dir() {
-                candidates.push(pb.join("poe2-0_5.pack"));
+                push_dir_packs(&mut candidates, &pb);
             } else {
                 candidates.push(pb);
             }
         }
         if !cfg.pob_root.as_os_str().is_empty() {
-            candidates.push(cfg.pob_root.join("packs/poe2-0_5.pack"));
-            candidates.push(cfg.pob_root.join("poe2-0_5.pack"));
+            push_dir_packs(&mut candidates, &cfg.pob_root.join("packs"));
+            push_dir_packs(&mut candidates, &cfg.pob_root);
         }
         // In-repo layout: apps/pob-redux/target/{release,debug}/pob-redux -> ../../../../packs/
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("packs/poe2-0_5.pack"));
-                candidates.push(dir.join("poe2-0_5.pack"));
-                candidates.push(dir.join("../../packs/poe2-0_5.pack"));
-                candidates.push(dir.join("../../../../packs/poe2-0_5.pack"));
+                push_dir_packs(&mut candidates, &dir.join("packs"));
+                push_dir_packs(&mut candidates, dir);
+                push_dir_packs(&mut candidates, &dir.join("../../packs"));
+                push_dir_packs(&mut candidates, &dir.join("../../../../packs"));
             }
         }
         // Compile-time repo fallback: apps/pob-redux/crates/pob-engine -> ../../../../packs/
-        candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-0_5.pack"));
-        candidates.push(PathBuf::from("packs/poe2-0_5.pack"));
+        push_dir_packs(&mut candidates, &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs"));
+        push_dir_packs(&mut candidates, Path::new("packs"));
 
         let discovered = candidates
             .into_iter()
@@ -101,7 +113,7 @@ fn resolve_pack_and_rules(cfg: &EngineConfig) -> Result<&'static SharedPack> {
             .or_else(|| pob2_cli::discovery::discover(None).chosen.map(|c| c.path));
 
         let pack_path = discovered.ok_or_else(|| {
-            "could not locate a PoE2 data pack (download packs/poe2-0_5.pack via `python3 tools/get-pack.py` or https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h, build locally via `cargo run --release -p pob2-ggpk -- build-pack`, or set POB2_PACK)".to_string()
+            "could not locate a PoE2 data pack (packs/poe2-1_0.pack or packs/poe2-0_5.pack; download via `python3 tools/get-pack.py` or build locally, or set POB2_PACK)".to_string()
         })?;
         let rules_dir = pack_path
             .parent()
@@ -150,6 +162,9 @@ pub struct Engine {
     build_file: Option<String>,
     generation: u64,
     pub(crate) rev: u64,
+    findings_rev: u64,
+    ignored_findings: std::collections::BTreeSet<String>,
+    pub(crate) overview_columns: BTreeMap<String, Vec<String>>,
     unsaved: bool,
     undo_stack: Vec<String>,
     redo_stack: Vec<String>,
@@ -195,10 +210,11 @@ impl Engine {
             ..EngineOptions::default()
         };
         let core = CoreEngine::new(shared.pack.clone(), opts);
-        let doc = pob2_model::import(DEFAULT_BUILD_XML, Some(&shared.pack), &ImportOptions::default())
+        let default_xml = default_build_xml(&shared.pack.header().latest_tree_version);
+        let doc = pob2_model::import(&default_xml, Some(&shared.pack), &ImportOptions::default())
             .map_err(|e| Error::Other(format!("default build import failed: {e}")))?;
         let loaded = core
-            .call("load", json!({ "xml": DEFAULT_BUILD_XML }))
+            .call("load", json!({ "xml": default_xml }))
             .map_err(|e| Error::Other(format!("core load failed: {e:?}")))?;
         let build_id = loaded["build_id"].as_str().unwrap_or("b1").to_string();
         let boot_ms = t0.elapsed().as_millis();
@@ -226,6 +242,9 @@ impl Engine {
             build_file: None,
             generation: 1,
             rev: 1,
+            findings_rev: 1,
+            ignored_findings: std::collections::BTreeSet::new(),
+            overview_columns: BTreeMap::new(),
             unsaved: false,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -326,7 +345,8 @@ impl Engine {
             // -- Build I/O ----------------------------------------------------
             "new_build" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("Unnamed build");
-                self.load_raw_build(DEFAULT_BUILD_XML, Some(SourceFormat::Xml), Some(name), None, false)
+                let xml = default_build_xml(&self.pack.header().latest_tree_version);
+                self.load_raw_build(&xml, Some(SourceFormat::Xml), Some(name), None, false)
             }
             "load_build_xml" => {
                 let xml = req_str(params, "xml")?;
@@ -389,6 +409,8 @@ impl Engine {
             "linked_character" => Ok(self.m_linked_character(params)),
             "community_facets" => Ok(self.m_community_facets()),
             "import_game_build" => self.m_import_game_build(params),
+            "import_game_builds" => self.m_import_game_builds(params),
+            "planner_variants" => Ok(self.m_planner_variants()),
             "export_game_build" => self.m_export_game_build(params),
             "merge_build" => {
                 let code = req_str(params, "code")?;
@@ -443,9 +465,26 @@ impl Engine {
             "build_summary" => self.m_build_summary(),
             "build_warnings" => self.m_build_warnings(),
             "sanity_check" => self.m_sanity_check(),
+            "ignore_finding" => {
+                if let Some(id) = params.get("id").and_then(Value::as_str) {
+                    self.ignored_findings.insert(id.to_string());
+                    self.findings_rev += 1;
+                }
+                self.m_sanity_check()
+            }
+            "restore_finding" => {
+                if let Some(id) = params.get("id").and_then(Value::as_str) {
+                    self.ignored_findings.remove(id);
+                    self.findings_rev += 1;
+                }
+                self.m_sanity_check()
+            }
 
-            // -- Stats, Sidebar & Breakdowns ----------------------------------
+            // -- Stats, Overview, Sidebar & Breakdowns ------------------------
             "get_stats" => self.m_get_stats(params),
+            "get_overview_stats" => self.m_get_overview_stats(params),
+            "set_overview_stats" => Ok(self.m_set_overview_stats(params)),
+            "overview_stat_catalog" => self.m_overview_stat_catalog(),
             "list_stat_keys" => self.m_list_stat_keys(),
             "get_sidebar" => self.m_get_sidebar(),
             "stat_breakdown" => self.m_stat_breakdown(params),
@@ -618,6 +657,7 @@ impl Engine {
             "item_db_raw" => self.m_item_db_raw(params),
             "item_db_equip" => self.m_item_db_equip(params),
             "craft_bases" => Ok(self.m_craft_bases(params)),
+            "item_regex_pool" => Ok(self.m_item_regex_pool(params)),
             "craft_item" => self.m_craft_item(params),
             "item_runes" => Ok(self.m_item_runes(params)),
             "set_item_rune" => self.m_set_item_rune(params),
@@ -642,6 +682,15 @@ impl Engine {
             "remove_shared_item" => Ok(self.m_remove_shared_item(params)),
             "equip_shared_item" => self.m_equip_shared_item(params),
             "get_squire" | "set_squire_item" => Ok(json!({ "present": false, "group": Value::Null, "level": Value::Null, "grantedBy": Value::Null, "slots": [] })),
+            "get_mercenary"
+            | "add_mercenary"
+            | "set_mercenary"
+            | "set_mercenary_item"
+            | "add_mercenary_skill"
+            | "add_mercenary_support"
+            | "remove_mercenary_support"
+            | "remove_mercenary_skill"
+            | "set_mercenary_group" => Ok(Self::m_mercenary_stub()),
 
             // -- Phase 10 PoE2-Native Methods (pob2-core direct pass-through) --
             "pob2_realism" => self.m_pob2_realism(params),
@@ -783,6 +832,17 @@ impl Engine {
             "timeless_search_start" | "timeless_search_step" => Ok(json!({ "done": true, "progress": 1.0, "checked": 0, "found": 0, "total": 0 })),
             "timeless_search_result" => Ok(json!({ "results": [], "found": 0, "checked": 0, "total": 0, "jewelType": 0, "jewelName": "", "socket": 0, "desired": [] })),
             "timeless_trade_url" => Ok(json!({ "url": "", "seeds": 0, "jewelType": 0 })),
+            "timeless_setup" => Ok(json!({
+                "jewelType": Value::Null,
+                "conqueror": Value::Null,
+                "socket": Value::Null,
+                "socketFilter": false,
+                "socketFilterDistance": 0,
+                "socketAllocate": false,
+                "wanted": []
+            })),
+            "timeless_setup_save" => Ok(json!({ "changed": false })),
+            "timeless_add_seed" => Ok(json!({ "itemId": 0, "name": "", "added": false, "socketed": false, "allocated": false })),
             "node_tattoos" | "set_node_tattoo" => Ok(json!({
                 "available": false, "options": [], "applied": Value::Null, "nodeName": "", "count": 0, "limit": 0
             })),
@@ -972,7 +1032,7 @@ impl Engine {
                     _ => main_used += 1,
                 }
             }
-            if node.kind == NodeKind::JewelSocket {
+            if node.kind == NodeKind::JewelSocket || node.has(node_flags::CONTAIN_JEWEL_SOCKET) {
                 sockets_used += 1;
             }
         }
@@ -1034,6 +1094,7 @@ impl Engine {
             "mainSocketGroup": self.doc.selection.main_socket_group,
             "treeVersion": self.doc.tree_version,
             "rev": self.rev,
+            "findingsRev": self.findings_rev,
             "unsaved": self.unsaved,
             "title": title,
             "targetVersion": self.doc.character.target_version.clone().unwrap_or_else(|| "0_1".into()),
@@ -1314,6 +1375,22 @@ impl Engine {
                         .and_then(|id| self.doc.items.get(&id))
                         .map(|it| it.display_name())
                         .unwrap_or_else(|| raw_subj.to_string())
+                } else if let Some(rest) = raw_subj.strip_prefix("group ") {
+                    let mut parts = rest.splitn(2, ' ');
+                    match (parts.next(), parts.next()) {
+                        (Some(num), Some(eff_id)) => {
+                            let label = self
+                                .pack
+                                .skill(eff_id)
+                                .map(|sk| self.pack.str(sk.name))
+                                .filter(|n| !n.is_empty());
+                            match label {
+                                Some(name) => format!("Group {num} ({name})"),
+                                None => format!("Group {num} ({eff_id})"),
+                            }
+                        }
+                        _ => raw_subj.to_string(),
+                    }
                 } else {
                     raw_subj.to_string()
                 };
@@ -2092,7 +2169,7 @@ impl Engine {
         self.m_stat_breakdown(&json!({ "stat": "Life", "actor": actor }))
     }
 
-    fn m_import_game_build(&mut self, params: &Value) -> Result<Value> {
+    pub(crate) fn m_import_game_build(&mut self, params: &Value) -> Result<Value> {
         let raw = req_str(params, "json")?;
         let name = params.get("name").and_then(Value::as_str);
         let info = self.load_raw_build(raw, Some(SourceFormat::GggBuild), name, None, true)?;
@@ -2268,17 +2345,31 @@ impl Engine {
         let mut high = 0usize;
         let mut medium = 0usize;
         let mut low = 0usize;
+        let mut ignored_count = 0usize;
+        let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let ignored_set = &self.ignored_findings;
         let mut push = |sev: &str, area: &str, message: String, fix: Option<&str>| {
-            match sev {
-                "high" => high += 1,
-                "medium" => medium += 1,
-                _ => low += 1,
+            let mut id = format!("{area}:{sev}:{}", message.to_ascii_lowercase().chars().take(48).collect::<String>());
+            if !seen_ids.insert(id.clone()) {
+                id = format!("{id}:{}", seen_ids.len());
+            }
+            let ignored = ignored_set.contains(&id);
+            if ignored {
+                ignored_count += 1;
+            } else {
+                match sev {
+                    "high" => high += 1,
+                    "medium" => medium += 1,
+                    _ => low += 1,
+                }
             }
             findings.push(json!({
+                "id": id,
                 "severity": sev,
                 "area": area,
                 "message": message,
                 "fix": fix,
+                "ignored": ignored,
             }));
         };
         if self.doc.character.level >= 50 {
@@ -2344,7 +2435,13 @@ impl Engine {
                 }
             }
         }
-        Ok(json!({ "findings": findings, "high": high, "medium": medium, "low": low }))
+        Ok(json!({
+            "findings": findings,
+            "high": high,
+            "medium": medium,
+            "low": low,
+            "ignored": ignored_count,
+        }))
     }
 
     fn m_list_classes(&self) -> Value {
@@ -2563,9 +2660,22 @@ impl Engine {
         Ok(self.m_list_specs())
     }
 
+    fn jewel_distance_mult(&self) -> f64 {
+        let syms = self.pack.symbols();
+        self.pack
+            .constants()
+            .ok()
+            .and_then(|c| c.get(syms, "misc_data"))
+            .and_then(|m| m.get(syms, "gameConstants"))
+            .and_then(|g| g.get(syms, "PassiveTreeJewelDistanceMultiplier"))
+            .and_then(pob2_data::Value::as_f64)
+            .unwrap_or(1.0)
+    }
+
     fn m_socket_nodes(&self, params: &Value) -> Value {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
         let radius_index = params.get("radiusIndex").and_then(Value::as_u64).map(|x| x as usize);
+        let mult = self.jewel_distance_mult();
         let mut nodes: Vec<u32> = Vec::new();
         if let (Some(tree), Some(ri)) = (self.active_tree(), radius_index.filter(|&i| i >= 1)) {
             if let (Some(socket), Some(rad)) = (tree.node(id), tree.radii.get(ri - 1)) {
@@ -2584,8 +2694,10 @@ impl Engine {
                 if centers.is_empty() {
                     centers.push((socket.x, socket.y));
                 }
-                let r_in2 = rad.inner * rad.inner;
-                let r_out2 = rad.outer * rad.outer;
+                let r_in = rad.inner * mult;
+                let r_out = rad.outer * mult;
+                let r_in2 = r_in * r_in;
+                let r_out2 = r_out * r_out;
                 for n in &tree.nodes {
                     if n.hash == id
                         || n.ascendancy.is_some()
@@ -2620,6 +2732,7 @@ impl Engine {
             "^x50C878", // Very Large
             "^xE05050", // Massive
         ];
+        let mult = self.jewel_distance_mult();
         let radii: Vec<Value> = self
             .active_tree()
             .map(|t| {
@@ -2629,8 +2742,8 @@ impl Engine {
                     .map(|(i, r)| {
                         let color = RADIUS_COLORS.get(i).copied().unwrap_or("^x4EA1FF");
                         json!({
-                            "inner": r.inner,
-                            "outer": r.outer,
+                            "inner": r.inner * mult,
+                            "outer": r.outer * mult,
                             "color": color,
                             "label": self.pack.str(r.label),
                         })
@@ -2665,37 +2778,104 @@ impl Engine {
 
         // Granted nodes (anoints on equipped items)
         let mut granted: Vec<Value> = Vec::new();
-        for item in self.doc.items.values() {
-            for an in &item.anoints {
-                if let Some(hash) = an.hash {
-                    granted.push(json!({
-                        "id": hash,
-                        "source": item.display_name(),
-                        "rarity": item.rarity.as_str(),
-                        "slot": Value::Null,
-                    }));
+        if let Some(iset) = self.doc.active_item_set() {
+            for sl in &iset.slots {
+                if sl.item_id == 0 {
+                    continue;
+                }
+                if let Some(item) = self.doc.items.get(&sl.item_id) {
+                    for an in &item.anoints {
+                        if let Some(hash) = an.hash {
+                            granted.push(json!({
+                                "id": hash,
+                                "source": item.display_name(),
+                                "rarity": item.rarity.as_str(),
+                                "slot": sl.name,
+                            }));
+                        }
+                    }
                 }
             }
         }
 
-        // Attribute overrides
+        // Class-switchable and attribute node overrides
+        let active_tree = self.active_tree();
         let mut overrides = Map::new();
+        if let Some(tree) = active_tree {
+            let class_name = self.doc.character.class.as_str();
+            let asc_name = self
+                .doc
+                .character
+                .ascendancy
+                .as_deref()
+                .filter(|a| !a.is_empty() && *a != "None");
+            for n in &tree.nodes {
+                if !n.has(node_flags::SWITCHABLE) || n.options.is_empty() {
+                    continue;
+                }
+                let picked = n
+                    .options
+                    .iter()
+                    .find(|o| self.pack.opt_str(o.class_name) == Some(class_name))
+                    .or_else(|| {
+                        asc_name.and_then(|a| {
+                            n.options
+                                .iter()
+                                .find(|o| self.pack.opt_str(o.class_name) == Some(a))
+                        })
+                    });
+                if let Some(opt) = picked {
+                    let stats: Vec<&str> = opt.stats.iter().map(|&s| self.pack.str(s)).collect();
+                    let icon_val = self
+                        .pack
+                        .opt_str(opt.icon)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| json!(crate::poe2_features::normalize_tree_icon(s).as_ref()))
+                        .unwrap_or(Value::Null);
+                    overrides.insert(
+                        n.hash.to_string(),
+                        json!({
+                            "name": self.pack.str(opt.name),
+                            "icon": icon_val,
+                            "effect": Value::Null,
+                            "stats": stats,
+                            "overlay": Value::Null,
+                        }),
+                    );
+                }
+            }
+        }
         for (&nid, &attr) in &self.doc.passives.attribute_choices {
             let label = attr.name();
+            let attr_opt = active_tree
+                .and_then(|t| t.node(nid))
+                .and_then(|n| {
+                    n.options
+                        .iter()
+                        .find(|o| o.class_name.is_none() && self.pack.str(o.name) == label)
+                });
+            let icon_val = attr_opt
+                .and_then(|o| self.pack.opt_str(o.icon))
+                .filter(|s| !s.is_empty())
+                .map(|s| json!(crate::poe2_features::normalize_tree_icon(s).as_ref()))
+                .unwrap_or(Value::Null);
+            let stats: Vec<String> = attr_opt
+                .map(|o| o.stats.iter().map(|&s| self.pack.str(s).to_string()).collect::<Vec<_>>())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| vec![format!("+5 to {label}")]);
             overrides.insert(
                 nid.to_string(),
                 json!({
                     "name": label,
-                    "icon": Value::Null,
+                    "icon": icon_val,
                     "effect": Value::Null,
-                    "stats": [format!("+5 to {label}")],
+                    "stats": stats,
                     "overlay": Value::Null,
                 }),
             );
         }
 
         // Socketed jewels (with resolved 1-based radiusIndex & keystone-radius centers)
-        let active_tree = self.active_tree();
         let sockets: Vec<Value> = self
             .doc
             .passives
@@ -2800,16 +2980,76 @@ impl Engine {
         }))
     }
 
+    fn default_class_attribute(&self) -> pob2_model::Attribute {
+        match self.doc.character.class.as_str() {
+            "Warrior" | "Marauder" | "Duelist" | "Mercenary" => pob2_model::Attribute::Str,
+            "Ranger" | "Huntress" | "Monk" | "Shadow" => pob2_model::Attribute::Dex,
+            _ => pob2_model::Attribute::Int,
+        }
+    }
+
+    fn unlock_block_reason(&self, id: u32) -> Option<String> {
+        let tree = self.active_tree()?;
+        let n = tree.node(id)?;
+        let syms = self.pack.symbols();
+        let req_nodes = n
+            .extra
+            .get(syms, "unlockConstraint")
+            .and_then(|u| u.get(syms, "nodes"))?;
+        let missing: Vec<String> = req_nodes
+            .as_arr()
+            .iter()
+            .filter_map(|v| v.as_f64().map(|x| x as u32))
+            .filter(|h| !self.doc.passives.nodes.contains_key(h))
+            .map(|h| {
+                if let Some(rn) = tree.node(h) {
+                    let rname = self.pack.str(rn.name);
+                    if let Some(asc) = self.pack.opt_str(rn.ascendancy).filter(|s| !s.is_empty()) {
+                        format!("{asc}: {rname}")
+                    } else {
+                        rname.to_string()
+                    }
+                } else {
+                    format!("#{h}")
+                }
+            })
+            .collect();
+        if missing.is_empty() {
+            None
+        } else {
+            Some(format!("Requires {}", missing.join(", ")))
+        }
+    }
+
     fn m_node_hover(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
         let ws = params.get("weaponSet").and_then(Value::as_u64).unwrap_or(0) as u8;
-        let res = self
-            .core
-            .call(
-                "hover_delta",
-                json!({ "build": self.build_id, "node": id, "mode": ws, "fulldps": false, "stats": ["Life"] }),
-            )
-            .map_err(|e| Error::Other(format!("hover_delta failed: {e:?}")))?;
+        if let Some(reason) = self.unlock_block_reason(id) {
+            return Ok(json!({
+                "id": id,
+                "allocated": false,
+                "path": [],
+                "depends": [],
+                "cost": Value::Null,
+                "blocked": reason,
+            }));
+        }
+        let res = match self.core.call(
+            "hover_delta",
+            json!({ "build": self.build_id, "node": id, "mode": ws, "fulldps": false, "stats": ["Life"] }),
+        ) {
+            Ok(v) => v,
+            Err(_) => {
+                return Ok(json!({
+                    "id": id,
+                    "allocated": false,
+                    "path": [],
+                    "depends": [],
+                    "cost": Value::Null,
+                    "blocked": "Unreachable",
+                }));
+            }
+        };
         let action = res["action"].as_str().unwrap_or("");
         let allocated = action == "remove";
         let unreachable = action == "unreachable";
@@ -2854,10 +3094,19 @@ impl Engine {
         if let Some(fd) = self.default_fulldps_param() {
             req["fulldps_groups"] = fd;
         }
-        let res = self
-            .core
-            .call("hover_delta", req)
-            .map_err(|e| Error::Other(format!("hover_delta compare failed: {e:?}")))?;
+        let Ok(res) = self.core.call("hover_delta", req) else {
+            return Ok(json!({
+                "id": id,
+                "allocated": self.doc.passives.nodes.contains_key(&id),
+                "granted": false,
+                "pathCount": 0,
+                "changes": 0,
+                "lines": [],
+                "scorecard": Value::Null,
+                "redFlags": [],
+                "rev": self.rev,
+            }));
+        };
         let allocated = res["action"].as_str() == Some("remove");
         let path_count = res.get("path").and_then(Value::as_array).map(|a| a.len()).unwrap_or(1);
         let mut lines = Vec::new();
@@ -2899,24 +3148,93 @@ impl Engine {
         Ok(json!({ "ids": ids, "count": ids.len() }))
     }
 
+    fn fill_default_attribute_choices(&mut self, ids: &[u32]) -> bool {
+        let default_attr = self.default_class_attribute();
+        let to_fill: Vec<u32> = {
+            let Some(tree) = self.active_tree() else {
+                return false;
+            };
+            ids.iter()
+                .copied()
+                .filter(|&nid| {
+                    tree.node(nid).is_some_and(|n| n.has(node_flags::ATTRIBUTE))
+                        && !self.doc.passives.attribute_choices.contains_key(&nid)
+                })
+                .collect()
+        };
+        if to_fill.is_empty() {
+            return false;
+        }
+        for nid in to_fill {
+            self.doc.passives.attribute_choices.insert(nid, default_attr);
+        }
+        true
+    }
+
     fn m_alloc_node(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
         let ws = params.get("weaponSet").and_then(Value::as_u64).unwrap_or(0) as u8;
+        if let Some(reason) = self.unlock_block_reason(id) {
+            return Ok(json!({ "blocked": reason }));
+        }
+        let path_ids: Vec<u32> = match self.core.call(
+            "hover_delta",
+            json!({ "build": self.build_id, "node": id, "mode": ws, "fulldps": false, "stats": ["Life"] }),
+        ) {
+            Ok(v) if v["action"].as_str() == Some("unreachable") => {
+                return Ok(json!({ "blocked": "Unreachable" }));
+            }
+            Ok(v) => {
+                let pts: Vec<u32> = v
+                    .get("path")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u32)).collect())
+                    .unwrap_or_default();
+                if pts.is_empty() { vec![id] } else { pts }
+            }
+            Err(_) => vec![id],
+        };
         self.push_undo()?;
         let _ = self
             .core
-            .call("allocate", json!({ "build": self.build_id, "ids": [id], "mode": ws }))
+            .call("allocate", json!({ "build": self.build_id, "ids": path_ids, "mode": ws }))
             .map_err(|e| Error::Other(format!("allocate failed: {e:?}")))?;
         self.refresh_doc_from_core()?;
+        if let Some(attr_idx) = params.get("attribute").and_then(Value::as_u64) {
+            let attr = match attr_idx {
+                1 => pob2_model::Attribute::Str,
+                2 => pob2_model::Attribute::Dex,
+                _ => pob2_model::Attribute::Int,
+            };
+            self.doc.passives.attribute_choices.insert(id, attr);
+            self.fill_default_attribute_choices(&path_ids);
+            self.sync_doc_to_core()?;
+        } else if self.fill_default_attribute_choices(&path_ids) {
+            self.sync_doc_to_core()?;
+        }
         self.m_get_tree_state()
     }
 
     fn m_dealloc_node(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let remove_ids: Vec<u32> = match self.core.call(
+            "hover_delta",
+            json!({ "build": self.build_id, "node": id, "mode": 0, "fulldps": false, "stats": ["Life"] }),
+        ) {
+            Ok(v) => {
+                let orphans: Vec<u32> = v
+                    .get("orphans")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u32)).collect())
+                    .unwrap_or_default();
+                if orphans.is_empty() { vec![id] } else { orphans }
+            }
+            Err(_) => vec![id],
+        };
         self.push_undo()?;
         let _ = self
             .core
-            .call("deallocate", json!({ "build": self.build_id, "ids": [id] }))
+            .call("deallocate", json!({ "build": self.build_id, "ids": remove_ids }))
             .map_err(|e| Error::Other(format!("deallocate failed: {e:?}")))?;
         self.refresh_doc_from_core()?;
         self.m_get_tree_state()
@@ -2924,15 +3242,24 @@ impl Engine {
 
     fn m_tree_click(&mut self, params: &Value) -> Result<Value> {
         let id = params.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
-        let ws = params.get("weaponSet").and_then(Value::as_u64).unwrap_or(0) as u8;
-        if let Some(attr) = params.get("attribute").and_then(Value::as_u64) {
-            let _ = self.m_switch_attribute(&json!({ "id": id, "attribute": attr }))?;
-        }
         if self.doc.passives.nodes.contains_key(&id) {
-            self.m_dealloc_node(&json!({ "id": id }))
-        } else {
-            self.m_alloc_node(&json!({ "id": id, "weaponSet": ws }))
+            if let Some(attr) = params.get("attribute").and_then(Value::as_u64) {
+                return self.m_switch_attribute(&json!({ "id": id, "attribute": attr }));
+            }
+            return self.m_dealloc_node(&json!({ "id": id }));
         }
+        if let Some(reason) = self.unlock_block_reason(id) {
+            return Ok(json!({ "blocked": reason }));
+        }
+        if params.get("attribute").is_none()
+            && self
+                .active_tree()
+                .and_then(|t| t.node(id))
+                .is_some_and(|n| n.has(node_flags::ATTRIBUTE))
+        {
+            return Ok(json!({ "needsAttribute": true }));
+        }
+        self.m_alloc_node(params)
     }
 
     fn m_alloc_trace(&mut self, params: &Value) -> Result<Value> {
@@ -2949,6 +3276,9 @@ impl Engine {
                 .call("allocate", json!({ "build": self.build_id, "ids": ids, "mode": ws }))
                 .map_err(|e| Error::Other(format!("alloc_trace failed: {e:?}")))?;
             self.refresh_doc_from_core()?;
+            if self.fill_default_attribute_choices(&ids) {
+                self.sync_doc_to_core()?;
+            }
         }
         self.m_get_tree_state()
     }
@@ -3152,12 +3482,16 @@ impl Engine {
             let single = row.get("value").or_else(|| row.get("delta")).and_then(Value::as_f64);
             let off = row.get("offence").and_then(Value::as_f64).or(single);
             let def = row.get("defence").and_then(Value::as_f64);
-            let path_power = row
+            let path_total = row
                 .get("pathValue")
                 .or_else(|| row.get("path_value"))
                 .and_then(Value::as_f64)
                 .or(single)
                 .unwrap_or(0.0);
+            let path_power = match dist {
+                Some(d) if d > 0 => path_total / d as f64,
+                _ => path_total,
+            };
             let power = single.or(off).or(def).unwrap_or(0.0);
 
             if !allocated {
@@ -4386,40 +4720,40 @@ impl Engine {
             if let Ok(Some(det)) = self.pack.skill_detail(sid) {
                 let syms = self.pack.symbols();
                 let det_json = det.to_json(syms);
-                // Cost / Reservation / Mana multiplier from level row
-                if let Some(lvls) = det_json.get("levels").and_then(Value::as_object) {
-                    let row = lvls
-                        .get(&level.to_string())
-                        .or_else(|| lvls.get("1"));
-                    if let Some(r) = row.and_then(Value::as_object) {
-                        if let Some(mm) = r.get("manaMultiplier").and_then(Value::as_f64).filter(|&v| v.abs() > 1e-6) {
-                            let pct = 100.0 + mm;
-                            lines.push(json!({
-                                "size": 14,
-                                "text": format!("^8Cost & Reservation Multiplier: ^7{pct:.0}%"),
-                                "center": true,
-                                "sep": false,
-                                "font": "FONTIN",
-                            }));
-                        }
-                        if let Some(sp) = r.get("spiritReservationFlat").and_then(Value::as_f64).filter(|&v| v > 0.0) {
-                            lines.push(json!({
-                                "size": 14,
-                                "text": format!("^8Spirit Reservation: ^xF5D076{sp:.0}"),
-                                "center": true,
-                                "sep": false,
-                                "font": "FONTIN",
-                            }));
-                        }
-                        if let Some(cd) = r.get("cooldown").and_then(Value::as_f64).filter(|&v| v > 0.0) {
-                            lines.push(json!({
-                                "size": 14,
-                                "text": format!("^8Cooldown Time: ^7{cd:.2} sec"),
-                                "center": true,
-                                "sep": false,
-                                "font": "FONTIN",
-                            }));
-                        }
+                // Cost / Reservation / Mana multiplier from level row (levels can be an Array or Object in the pack)
+                let lvl_row = match det_json.get("levels") {
+                    Some(Value::Object(lvls)) => lvls.get(&level.to_string()).or_else(|| lvls.get("1")),
+                    Some(Value::Array(arr)) => arr.get(level.saturating_sub(1) as usize).or_else(|| arr.first()),
+                    _ => None,
+                };
+                if let Some(r) = lvl_row.and_then(Value::as_object) {
+                    if let Some(mm) = r.get("manaMultiplier").and_then(Value::as_f64).filter(|&v| v.abs() > 1e-6) {
+                        let pct = 100.0 + mm;
+                        lines.push(json!({
+                            "size": 14,
+                            "text": format!("^8Cost & Reservation Multiplier: ^7{pct:.0}%"),
+                            "center": true,
+                            "sep": false,
+                            "font": "FONTIN",
+                        }));
+                    }
+                    if let Some(sp) = r.get("spiritReservationFlat").and_then(Value::as_f64).filter(|&v| v > 0.0) {
+                        lines.push(json!({
+                            "size": 14,
+                            "text": format!("^8Spirit Reservation: ^xF5D076{sp:.0}"),
+                            "center": true,
+                            "sep": false,
+                            "font": "FONTIN",
+                        }));
+                    }
+                    if let Some(cd) = r.get("cooldown").and_then(Value::as_f64).filter(|&v| v > 0.0) {
+                        lines.push(json!({
+                            "size": 14,
+                            "text": format!("^8Cooldown Time: ^7{cd:.2} sec"),
+                            "center": true,
+                            "sep": false,
+                            "font": "FONTIN",
+                        }));
                     }
                 }
                 if let Some(desc) = det_json.get("description").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
@@ -4561,11 +4895,17 @@ impl Engine {
                 "active": if is_active_slot { Value::Bool(slot_active) } else { Value::Null },
             }));
         }
-        // Emit ALL allocated jewel sockets (both occupied and empty) so users can socket jewels in ItemsView.
+        // Emit ALL allocated jewel sockets (both occupied and empty) so users can socket jewels in ItemsView,
+        // including ascendancy notables containing a jewel socket (e.g. Lich's Crystalline Phylactery).
         let mut jewel_nodes: Vec<u32> = self.doc.passives.jewel_sockets.keys().copied().collect();
-        if let Some(tree) = self.active_tree() {
+        let active_tree = self.active_tree();
+        if let Some(tree) = active_tree {
             for &nid in self.doc.passives.nodes.keys() {
-                if tree.node(nid).is_some_and(|n| n.kind == NodeKind::JewelSocket) && !jewel_nodes.contains(&nid) {
+                if tree
+                    .node(nid)
+                    .is_some_and(|n| n.kind == NodeKind::JewelSocket || n.has(node_flags::CONTAIN_JEWEL_SOCKET))
+                    && !jewel_nodes.contains(&nid)
+                {
                     jewel_nodes.push(nid);
                 }
             }
@@ -4574,9 +4914,14 @@ impl Engine {
         for nid in jewel_nodes {
             let iid = self.doc.passives.jewel_sockets.get(&nid).copied().unwrap_or(0);
             let item = (iid != 0).then(|| self.doc.items.get(&iid)).flatten();
+            let label = active_tree
+                .and_then(|t| t.node(nid))
+                .filter(|n| n.has(node_flags::CONTAIN_JEWEL_SOCKET))
+                .map(|n| format!("Jewel ({})", self.pack.str(n.name)))
+                .unwrap_or_else(|| format!("Jewel Socket ({nid})"));
             slots.push(json!({
                 "slot": format!("Jewel {nid}"),
-                "label": format!("Jewel Socket ({nid})"),
+                "label": label,
                 "itemId": iid,
                 "itemName": item.map(|i| i.display_name()),
                 "itemRarity": item.map(|i| i.rarity.as_str()),
@@ -4608,7 +4953,9 @@ impl Engine {
             "amulet" => vec!["Amulet".into()],
             "ring" => vec!["Ring 1".into(), "Ring 2".into()],
             "belt" => vec!["Belt".into()],
-            "shield" | "focus" | "buckler" | "quiver" => vec!["Weapon 2".into(), "Weapon 2 Swap".into()],
+            "shield" | "tower shield" | "targe" | "crest shield" | "focus" | "buckler" | "quiver" => {
+                vec!["Weapon 2".into(), "Weapon 2 Swap".into()]
+            }
             "flask" => {
                 if item.base_name.to_ascii_lowercase().contains("mana") {
                     vec!["Flask 2".into(), "Flask 1".into()]
@@ -4621,7 +4968,11 @@ impl Engine {
                 let mut js: Vec<u32> = self.doc.passives.jewel_sockets.keys().copied().collect();
                 if let Some(tree) = self.active_tree() {
                     for &nid in self.doc.passives.nodes.keys() {
-                        if tree.node(nid).is_some_and(|n| n.kind == NodeKind::JewelSocket) && !js.contains(&nid) {
+                        if tree
+                            .node(nid)
+                            .is_some_and(|n| n.kind == NodeKind::JewelSocket || n.has(node_flags::CONTAIN_JEWEL_SOCKET))
+                            && !js.contains(&nid)
+                        {
                             js.push(nid);
                         }
                     }
@@ -6522,10 +6873,10 @@ const SUPPORTED_METHODS: &[&str] = &[
     "ping", "mem", "gc", "idle_step", "take_clipboard", "set_paste", "version", "refresh",
     "tree_json", "tree_keywords",
     "new_build", "load_build_xml", "load_build_code", "load_build_file", "import_character",
-    "import_character_into", "linked_character", "community_facets", "import_game_build", "export_game_build", "merge_build",
+    "import_character_into", "linked_character", "community_facets", "import_game_build", "import_game_builds", "planner_variants", "export_game_build", "merge_build",
     "code_game", "save_build_xml", "save_build_code", "save_build_file", "set_build_name",
-    "get_build", "build_summary", "build_warnings", "sanity_check",
-    "get_stats", "list_stat_keys", "get_sidebar", "stat_breakdown", "sidebar_breakdown",
+    "get_build", "build_summary", "build_warnings", "sanity_check", "ignore_finding", "restore_finding",
+    "get_stats", "get_overview_stats", "set_overview_stats", "overview_stat_catalog", "list_stat_keys", "get_sidebar", "stat_breakdown", "sidebar_breakdown",
     "calc_mode", "calc_skill", "calc_sections", "calc_report", "calc_effects", "calc_cell_breakdown", "config_visibility",
     "set_level", "set_level_auto", "list_classes", "select_class", "get_tree_state", "spec_alloc",
     "list_specs", "select_spec", "rename_spec", "create_spec", "copy_spec", "delete_spec", "convert_tree",
@@ -6543,12 +6894,14 @@ const SUPPORTED_METHODS: &[&str] = &[
     "rename_item_set", "delete_item_set", "set_weapon_set", "item_raw", "item_detail", "preview_item", "item_tooltip",
     "item_prepare_preview", "item_preview", "item_edit", "equip_item", "unequip_item", "equip_item_raw",
     "delete_item", "set_slot_active", "stat_differences", "item_db_list", "item_db_rank", "item_db_raw",
-    "item_db_equip", "craft_bases", "craft_item", "item_runes", "set_item_rune", "set_item_props",
+    "item_db_equip", "craft_bases", "item_regex_pool", "craft_item", "item_runes", "set_item_rune", "set_item_props",
     "item_anoints", "set_item_anoint", "item_variants", "set_item_variant", "item_affixes",
     "item_affix_rolls", "item_corruptions", "corrupt_item", "item_enchants", "set_item_enchant",
     "item_shape", "set_item_shape", "item_crucible", "set_item_crucible", "catalyst_info",
     "item_customization", "item_customize", "item_modifier_options", "get_shared_items", "add_shared_item",
     "remove_shared_item", "equip_shared_item", "get_squire", "set_squire_item",
+    "get_mercenary", "add_mercenary", "set_mercenary", "set_mercenary_item",
+    "add_mercenary_skill", "add_mercenary_support", "remove_mercenary_support", "remove_mercenary_skill", "set_mercenary_group",
     "list_config_options", "get_config", "set_config", "select_config_set", "create_config_set",
     "copy_config_set", "rename_config_set", "delete_config_set", "get_notes", "set_notes",
     "get_custom_mods", "set_custom_mod_block", "add_custom_mod_block", "delete_custom_mod_block",
@@ -6567,7 +6920,7 @@ const SUPPORTED_METHODS: &[&str] = &[
     "trade_status_options", "trade_leagues", "trade_search_start", "trade_search_step", "trade_search_result",
     "trade_results_start", "trade_results_reply", "trade_results", "trade_result_query",
     "checkpoint", "rollback", "list_checkpoints", "timeless_info", "timeless_search_start", "timeless_search_step",
-    "timeless_search_result", "timeless_trade_url", "node_tattoos", "set_node_tattoo",
+    "timeless_search_result", "timeless_trade_url", "timeless_setup", "timeless_setup_save", "timeless_add_seed", "node_tattoos", "set_node_tattoo",
     "suggest_unique_jewels", "suggest_cluster_jewels", "apply_cluster_jewel",
     "pob2_realism", "pob2_combo", "pob2_optimize", "pob2_apply_edits", "pob2_encyclopedia",
     "get_allies", "trade_slot_impacts", "trade_slot_affixes",

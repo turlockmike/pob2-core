@@ -41,33 +41,34 @@
   ],
   "passives": [
     {
-      "hash": 1000001,
+      "hash": 16498,
       "name": "Indomitable Will",
       "kind": "keystone",
       "stats": [
-        "Indomitable Will",
-        "50% of Armour applies to Elemental Damage from Hits"
+        "Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead"
       ],
       "connections": []
     },
     {
-      "hash": 1000002,
+      "hash": 14793,
       "name": "Embrace the Night",
-      "kind": "notable",
-      "ascendancy": "The Infiltrator",
+      "kind": "keystone",
       "stats": [
-        "Embrace the Night",
-        "25% of Evasion Rating is gained as Nightguard"
+        "You have no Spirit",
+        "Base Maximum Nightguard is 100",
+        "+10 to Maximum Nightguard per Level",
+        "If you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able",
+        "Nightguard Reservation lasts for 5 seconds"
       ],
       "connections": []
     },
     {
-      "hash": 1000003,
+      "hash": 59451,
       "name": "Withering Disintegration",
-      "kind": "notable",
+      "kind": "keystone",
       "stats": [
-        "Withering Disintegration",
-        "You cannot deal Damage Over Time"
+        "Withered you inflict also increases Chaos Hit Damage Taken",
+        "You deal no Damage over Time"
       ],
       "connections": []
     }

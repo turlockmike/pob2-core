@@ -544,7 +544,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if !unmapped.is_empty() {
         diags.push(Diagnostic::info("skill.unmapped_stat", CAP06, subject(), format!("{} stat id(s) have no stat map entry (ignored, as in PoB2)", unmapped.len())).with_data(serde_json::json!({"stats": unmapped})));
     }
-    if msk.is_none() && !env.opts.player_triggers && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
+    if msk.is_none() && !env.opts.player_triggers && !has(&skill_types, "Aura") && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
         diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, subject(), "player trigger rates are not modelled (oracle parity: player triggers off)"));
     }
 

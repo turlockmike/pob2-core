@@ -3,15 +3,12 @@
   import { keepScroll } from "$lib/view-memory";
   import {
     engine,
-    type BuildSummary,
     type GearDefenceProfile,
     type GearDpsStat,
     type GearProposal,
-    type SanityCheck,
     type SkillOptLevelMode,
     type SkillOptMetric,
     type SkillOptSupportTypes,
-    type SlotInfo,
   } from "$lib/engine.svelte";
   import { build } from "$lib/state/build.svelte";
   import { decider } from "$lib/state/decide.svelte";
@@ -20,25 +17,21 @@
   import { stripPobText } from "$lib/pobtext";
   import BuySimilarDialog from "$lib/components/BuySimilarDialog.svelte";
   import { m } from "$lib/paraglide/messages";
+  import { gameLocale } from "$lib/state/game-locale.svelte";
+  import { gemErrorText, groupLabel, optimiserNote, optimiserReason, unsupportedText } from "$lib/engine-text";
+  import { slotLabel } from "$lib/pob-labels";
   import { formatNumber } from "$lib/i18n/format";
+  import { overviewData as data } from "$lib/overview/data.svelte";
+  import OvHealth from "$lib/overview/OvHealth.svelte";
 
-  let summary = $state<BuildSummary | null>(null);
-  let sanity = $state<SanityCheck | null>(null);
-  let slots = $state<SlotInfo[]>([]);
-  let loadedKey = "";
+  let { part = null }: { part?: "review" | OptimiseTab | null } = $props();
 
-  $effect(() => {
-    const key = `${build.info?.generation}:${build.rev}`;
-    if (!build.loaded || key === loadedKey) return;
-    loadedKey = key;
-    Promise.all([engine.buildSummary(), engine.sanityCheck(), engine.listSlots()])
-      .then(([s, c, l]) => {
-        summary = s;
-        sanity = c;
-        slots = l.slots.filter((x) => x.shown !== false && !x.inactive);
-      })
-      .catch(() => {});
-  });
+  data.use("summary", "sanity", "gear");
+  const summary = $derived(data.summary);
+  const sanity = $derived(data.sanity);
+  const slots = $derived(data.slots.filter((x) => x.shown !== false && !x.inactive));
+  const tab = $derived(part && part !== "review" ? part : opt.activeTab);
+  const scrollKey = (key: string) => (part ? `${key}:module` : key);
 
   $effect(() => opt.syncBuild());
 
@@ -160,9 +153,9 @@
     ["Armour", m.opt_stat_armour()],
     ["Evasion", m.opt_stat_evasion()],
     ["Energy Shield", m.opt_stat_es()],
-    ["Armour/Evasion", "Armour / Evasion"],
-    ["Armour/Energy Shield", "Armour / ES"],
-    ["Evasion/Energy Shield", "Evasion / ES"],
+    ["Armour/Evasion", m.opt_defence_armour_evasion()],
+    ["Armour/Energy Shield", m.opt_defence_armour_es()],
+    ["Evasion/Energy Shield", m.opt_defence_evasion_es()],
   ]);
 
   const SKILL_TARGETS = $derived<[SkillOptMetric, string][]>([
@@ -189,7 +182,6 @@
 
   const sevClass: Record<string, string> = { high: "bad", medium: "warn", low: "low" };
   const sevLabel = $derived<Record<string, string>>({ high: m.opt_sev_high(), medium: m.opt_sev_medium(), low: m.opt_sev_low() });
-  const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
   const plainImplicit = (s: string) =>
     s
@@ -277,9 +269,10 @@
   }
 </script>
 
-<div class="page">
-  <p class="disclaimer"><strong>{m.opt_disclaimer_title()}</strong> {m.opt_disclaimer()}</p>
-  <section class="col review scroll-hint" {@attach scrollHint} {@attach keepScroll("optimise:review")}>
+<div class="page" class:part={part !== null}>
+  {#if !part}<p class="disclaimer"><strong>{m.opt_disclaimer_title()}</strong> {m.opt_disclaimer()}</p>{/if}
+  {#if !part || part === "review"}
+  <section class="col review scroll-hint" {@attach scrollHint} {@attach keepScroll(scrollKey("optimise:review"))}>
     <div class="head">
       <span class="title">{m.opt_review()}</span>
       {#if sanity}
@@ -304,23 +297,18 @@
         <div class="fact" title={m.opt_resists_title()}><span class="k">{m.opt_resists()}</span><span class="v num"><span class="fire" class:bad={summary.fireResist < 75}>{Math.round(summary.fireResist)}</span> / <span class="cold" class:bad={summary.coldResist < 75}>{Math.round(summary.coldResist)}</span> / <span class="lightning" class:bad={summary.lightningResist < 75}>{Math.round(summary.lightningResist)}</span> / <span class="chaos">{Math.round(summary.chaosResist)}</span></span></div>
       </div>
       <div class="findings">
-        {#if sanity && sanity.findings.length === 0}
+        {#if sanity && data.findings.length === 0}
           <div class="dim small pad">{m.opt_no_findings()}</div>
         {/if}
-        {#each sanity?.findings ?? [] as f}
-          <div class="finding">
-            <span class="sev {sevClass[f.severity]}" role="img" aria-label={sevLabel[f.severity]} title={sevLabel[f.severity]}></span>
-            <div class="ftext">
-              <div>{sentence(stripPobText(f.message))}</div>
-              {#if f.fix}<div class="dim small">{f.fix}</div>{/if}
-            </div>
-          </div>
-        {/each}
+        <OvHealth links={false} />
       </div>
     {/if}
   </section>
+  {/if}
 
+  {#if part !== "review"}
   <section class="col main">
+    {#if !part}
     <div class="tabbar" role="tablist">
       {#each TABS as t (t.id)}
         <button class="tab" class:on={opt.activeTab === t.id} role="tab" aria-selected={opt.activeTab === t.id} onclick={() => (opt.activeTab = t.id)}>
@@ -329,9 +317,10 @@
         </button>
       {/each}
     </div>
+    {/if}
 
-    {#if opt.activeTab === "gear"}
-      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll("optimise:gear")}>
+    {#if tab === "gear"}
+      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll(scrollKey("optimise:gear"))}>
         <div class="controls">
           <div class="ctl wrap">
             <span class="label">{m.opt_aim()}</span>
@@ -459,7 +448,7 @@
               <button class="btn sm" onclick={() => (opt.cancel = true)}>{m.common_stop()}</button>
               <span class="prog">
                 <span class="bar"><span class="fill" style:width={opt.progress && opt.progress.total ? `${(100 * opt.progress.done) / opt.progress.total}%` : "0%"}></span></span>
-                <span class="dim small">{opt.progress?.note ?? m.opt_starting()}</span>
+                <span class="dim small">{opt.progress?.note ? optimiserNote(opt.progress.note) : m.opt_starting()}</span>
               </span>
             {:else}
               <button class="btn sm primary" onclick={() => opt.run(summary)} disabled={!build.loaded || opt.chosen.size === 0} title={m.opt_run_title()}>{m.opt_run({ count: opt.chosen.size })}</button>
@@ -541,13 +530,13 @@
               </div>
             {/each}
             {#each opt.result.skipped as s}
-              <div class="dim small pad">{s.slot}: {s.reason}</div>
+              <div class="dim small pad">{slotLabel(s.slot)}: {optimiserReason(s.reason)}</div>
             {/each}
           </div>
         {/if}
       </div>
-    {:else if opt.activeTab === "skills"}
-      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll("optimise:skills")}>
+    {:else if tab === "skills"}
+      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll(scrollKey("optimise:skills"))}>
         <div class="controls">
           <div class="ctl slots">
             <div class="labelcol">
@@ -574,7 +563,7 @@
                 {#each optimisableGroups.filter((g) => opt.skillGroups.has(g.index)) as g (g.index)}
                   <div class="lockrow">
                     {#if opt.skillGroups.size > 1}
-                      <span class="dim xs lockgroup">{stripPobText(g.displayLabel || g.skills[0]?.name || `#${g.index}`)}</span>
+                      <span class="dim xs lockgroup">{gameLocale.gem(stripPobText(g.displayLabel || g.skills[0]?.name || `#${g.index}`))}</span>
                     {/if}
                     <div class="chips">
                       {#each g.gems.filter((gem) => gem.support && gem.enabled && !gem.granted) as gem (gem.index)}
@@ -583,11 +572,11 @@
                           class="chip"
                           class:locked={locked}
                           disabled={opt.skillRunning}
-                          title={gem.errMsg ?? m.opt_skill_locks_hint()}
+                          title={gem.errMsg ? gemErrorText(gem.errMsg) : m.opt_skill_locks_hint()}
                           onclick={() => opt.toggleSkillLock(g.index, gem.index)}
                         >
                           {#if gem.errMsg}<span class="sev warn inline-sev" aria-hidden="true"></span>{/if}
-                          {stripPobText(gem.name || gem.nameSpec || "?")}
+                          {gameLocale.gem(stripPobText(gem.name || gem.nameSpec || "?"))}
                           {#if locked}<span class="dim">{` ${m.opt_skill_locked()}`}</span>{/if}
                         </button>
                       {/each}
@@ -660,7 +649,7 @@
               <button class="btn sm" onclick={() => (opt.skillCancel = true)}>{m.common_stop()}</button>
               <span class="prog">
                 <span class="bar"><span class="fill" style:width={opt.skillProgress && opt.skillProgress.total ? `${(100 * opt.skillProgress.done) / opt.skillProgress.total}%` : "0%"}></span></span>
-                <span class="dim small">{opt.skillProgress?.note ?? m.opt_starting()}</span>
+                <span class="dim small">{opt.skillProgress?.note ? optimiserNote(opt.skillProgress.note) : m.opt_starting()}</span>
               </span>
             {:else}
               <button class="btn sm primary" onclick={() => opt.runSkills(summary)} disabled={!build.loaded || opt.skillGroups.size === 0}>
@@ -698,7 +687,7 @@
             {#each opt.skillResult.groups as grp (grp.groupIndex)}
               <div class="sgroup">
                 <div class="shead">
-                  <span class="pslot">{stripPobText(grp.label)}</span>
+                  <span class="pslot">{gameLocale.gem(stripPobText(grp.label))}</span>
                   <span class="dim small num">
                     {formatNumber(Math.round(grp.before.metric))} -> {formatNumber(Math.round(grp.after.metric))}
                   </span>
@@ -714,15 +703,15 @@
                   {@const rev = opt.skillReviews.get(swap.id)}
                   <div class="prop" class:done={opt.skillApplied.has(swap.id)}>
                     <div class="phead">
-                      <span class="sfrom">{stripPobText(swap.fromName)}</span>
+                      <span class="sfrom">{gameLocale.gem(stripPobText(swap.fromName))}</span>
                       <span class="dim">-></span>
-                      <span class="pslot">{stripPobText(picked.name)}</span>
+                      <span class="pslot">{gameLocale.gem(stripPobText(picked.name))}</span>
                       <span class="dim small num">{picked.level}/{picked.quality}</span>
                       {#if picked.special}
                         <span class="tag">{game.isPoe2 ? m.opt_skill_pool_lineage() : m.opt_skill_pool_exceptional()}</span>
                       {/if}
                       {#if swap.fromUnsupported}
-                        <span class="tag warn" title={swap.fromUnsupported}>{m.opt_skill_unsupported()}</span>
+                        <span class="tag warn" title={unsupportedText(swap.fromUnsupported)}>{m.opt_skill_unsupported()}</span>
                       {/if}
                       <span class="pacts">
                         <button class="btn sm" onclick={() => opt.applySkillSwap(swap)} disabled={build.busy > 0 || opt.skillApplied.has(swap.id)}>
@@ -758,10 +747,10 @@
                             class="chip"
                             class:on={picked.gemId === alt.gemId}
                             disabled={opt.skillApplied.has(swap.id)}
-                            title={alt.description || alt.name}
+                            title={alt.description || gameLocale.gem(alt.name)}
                             onclick={() => opt.selectSkillCandidate(swap.id, alt.gemId)}
                           >
-                            {stripPobText(alt.name)} <span class="num up">{fmtPct(alt.metricPct)}</span>
+                            {gameLocale.gem(stripPobText(alt.name))} <span class="num up">{fmtPct(alt.metricPct)}</span>
                           </button>
                         {/each}
                       </div>
@@ -776,12 +765,12 @@
                           </span>
                         {:else if rev.recommendedGemId === "keep_current"}
                           <span class="mbadge warn">
-                            {m.opt_decider_keep({ name: rev.recommendedName })}
+                            {m.opt_decider_keep({ name: gameLocale.gem(rev.recommendedName) })}
                             {#if rev.confidence > 0}<span class="num">({Math.round(rev.confidence * 100)}%)</span>{/if}
                           </span>
                         {:else}
                           <span class="mbadge warn">
-                            {m.opt_decider_prefers({ name: rev.recommendedName })}
+                            {m.opt_decider_prefers({ name: gameLocale.gem(rev.recommendedName) })}
                             {#if rev.confidence > 0}<span class="num">({Math.round(rev.confidence * 100)}%)</span>{/if}
                           </span>
                           {#if !opt.skillApplied.has(swap.id)}
@@ -801,13 +790,13 @@
             {/each}
 
             {#each opt.skillResult.skipped as s}
-              <div class="dim small pad">{stripPobText(s.label)}: {s.reason}</div>
+              <div class="dim small pad">{groupLabel(stripPobText(s.label))}: {optimiserReason(s.reason)}</div>
             {/each}
           </div>
         {/if}
       </div>
     {:else}
-      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll("optimise:tree")}>
+      <div class="pane scroll-hint" {@attach scrollHint} {@attach keepScroll(scrollKey("optimise:tree"))}>
         <div class="controls">
           <div class="ctl wrap">
             <span class="label">{m.opt_tree_stat()}</span>
@@ -862,7 +851,7 @@
             {/if}
             {#each opt.plan.picks as p, i (p.id)}
               <div class="node">
-                <span class="nname" title={p.name ?? ""}><span class="dim num">{i + 1}</span> {p.name}</span>
+                <span class="nname" title={gameLocale.passive(p.name)}><span class="dim num">{i + 1}</span> {gameLocale.passive(p.name)}</span>
                 <span class="ntype dim small">{p.type}</span>
                 <span class="ngain num up">+{fmtGain(p.gain)}</span>
                 <span class="npct num up">{planPct?.picks[i] ?? ""}</span>
@@ -877,7 +866,7 @@
             <div class="ghead"><span>{m.opt_best_to_add({ stat: opt.treeRows.stat })}</span><span class="dim">{Math.round(opt.treeRows.ms / 100) / 10}s</span>{#if opt.treeStale}<span class="warn">{m.opt_scan_stale()}</span>{/if}</div>
             {#each opt.treeRows.best as r (r.id)}
               <div class="node">
-                <span class="nname" title={r.name}>{r.name}</span>
+                <span class="nname" title={gameLocale.passive(r.name)}>{gameLocale.passive(r.name)}</span>
                 <span class="ntype dim small">{r.type}</span>
                 <span class="ngain num up">+{fmtGain(r.pathPower)}</span>
                 <span class="npct num up">{relPct(opt.treeRows.key, r.pathPower, opt.treeRows.base)}</span>
@@ -888,7 +877,7 @@
             <div class="ghead"><span>{m.opt_weakest()}</span></div>
             {#each opt.treeRows.weakest as r (r.id)}
               <div class="node">
-                <span class="nname" title={r.name}>{r.name}</span>
+                <span class="nname" title={gameLocale.passive(r.name)}>{gameLocale.passive(r.name)}</span>
                 <span class="ntype dim small">{r.type}</span>
                 <span class="ngain num" class:down={r.power < 0}>{r.power < 0 ? fmtGain(r.power) : "0"}</span>
                 <span class="npct num down">{r.power < 0 ? relPct(opt.treeRows.key, r.power, opt.treeRows.base) : ""}</span>
@@ -949,6 +938,7 @@
       </div>
     {/if}
   </section>
+  {/if}
 </div>
 
 {#if buyFor}
@@ -973,6 +963,13 @@
     grid-template-columns: minmax(320px, 400px) minmax(440px, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
+  }
+  .page.part {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .part .col.review {
+    border-right: 0;
   }
   .disclaimer {
     grid-column: 1 / -1;
@@ -1003,30 +1000,44 @@
   .tabbar {
     display: flex;
     align-items: stretch;
-    gap: 2px;
-    padding: 0 12px;
+    gap: 3px;
+    padding: 5px 12px;
     border-bottom: 1px solid var(--line-0);
     flex: 0 0 auto;
   }
   .tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 9px 12px;
+    height: 26px;
+    padding: 0 11px;
     font-size: var(--fs-sm);
     font-weight: 500;
     color: var(--fg-2);
     background: transparent;
     border: 0;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
+    border-radius: 6px;
+    transition: background-color 120ms ease, color 120ms ease;
   }
   .tab:hover {
-    color: var(--fg-1);
+    color: var(--fg-0);
+    background: var(--bg-hover);
   }
   .tab.on {
     color: var(--fg-0);
-    border-bottom-color: var(--fg-0);
+    background: var(--bg-active);
+  }
+  .tab.on::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: -5px;
+    width: 16px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--focus);
   }
   .tcount {
     padding: 0 5px;
@@ -1097,14 +1108,6 @@
   .findings {
     display: flex;
     flex-direction: column;
-  }
-  .finding {
-    display: flex;
-    gap: 10px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--line-0);
-    font-size: var(--fs-sm);
-    line-height: 1.45;
   }
   .sev {
     flex: 0 0 auto;

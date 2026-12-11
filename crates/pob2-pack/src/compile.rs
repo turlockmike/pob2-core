@@ -1139,24 +1139,35 @@ fn parse_unique(cx: &mut Ctx, file: &str, ordinal: u32, text: &str, base_names: 
 // Indexes
 // ---------------------------------------------------------------------------------------------
 
-fn sorted_index(cx: &Ctx, mut v: Vec<(Sym, u32)>) -> NameIndex {
-    v.sort_by(|a, b| (cx.i.get(a.0), a.1).cmp(&(cx.i.get(b.0), b.1)));
+fn sorted_index_with(i: &Interner, mut v: Vec<(Sym, u32)>) -> NameIndex {
+    v.sort_by(|a, b| (i.get(a.0), a.1).cmp(&(i.get(b.0), b.1)));
     v.dedup();
     v
 }
 
-fn build_indexes(cx: &mut Ctx, trees: &[Tree], gems: &[Gem], uniques: &[Unique], spectres: &[Monster], minions: &[Monster], options: &[ConfigOption]) -> IndexesSection {
-    let mut ix = IndexesSection::default();
-    for t in trees {
-        let mut v = Vec::new();
-        for (i, n) in t.nodes.iter().enumerate() {
-            let k = fold_key(cx.i.get(n.name));
-            if !k.is_empty() {
-                v.push((cx.sym(&k), i as u32));
+fn sorted_index(cx: &Ctx, v: Vec<(Sym, u32)>) -> NameIndex {
+    sorted_index_with(&cx.i, v)
+}
+
+/// Build `IndexesSection::trees` from compiled [`Tree`] slices.
+pub fn rebuild_tree_indexes(i: &mut Interner, trees: &[Tree]) -> Vec<TreeIndex> {
+    trees
+        .iter()
+        .map(|t| {
+            let mut v = Vec::new();
+            for (idx, n) in t.nodes.iter().enumerate() {
+                let k = fold_key(i.get(n.name));
+                if !k.is_empty() {
+                    v.push((i.intern(&k), idx as u32));
+                }
             }
-        }
-        ix.trees.push(TreeIndex { node_by_name: sorted_index(cx, v) });
-    }
+            TreeIndex { node_by_name: sorted_index_with(i, v) }
+        })
+        .collect()
+}
+
+fn build_indexes(cx: &mut Ctx, trees: &[Tree], gems: &[Gem], uniques: &[Unique], spectres: &[Monster], minions: &[Monster], options: &[ConfigOption]) -> IndexesSection {
+    let mut ix = IndexesSection { trees: rebuild_tree_indexes(&mut cx.i, trees), ..Default::default() };
     let (mut by_name, mut by_variant, mut by_skill, mut by_base) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (i, g) in gems.iter().enumerate() {
         let i = i as u32;

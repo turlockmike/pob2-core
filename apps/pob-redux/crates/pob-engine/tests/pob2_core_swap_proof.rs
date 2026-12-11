@@ -31,7 +31,14 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
 
     let ver = handle.call("version", Value::Null).unwrap().result;
     assert_eq!(ver["game"], "poe2");
-    assert_eq!(ver["latestTreeVersion"], "0_5");
+    let has_1_0 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-1_0.pack").is_file();
+    let expected_latest = if has_1_0 { "1_0" } else { "0_5" };
+    assert_eq!(ver["latestTreeVersion"], expected_latest);
+    let tree_versions = ver["treeVersions"].as_array().expect("treeVersions array");
+    assert!(tree_versions.iter().any(|v| v == "0_5"), "treeVersions missing 0_5: {tree_versions:?}");
+    if has_1_0 {
+        assert!(tree_versions.iter().any(|v| v == "1_0"), "treeVersions missing 1_0: {tree_versions:?}");
+    }
 
     // 2. Load moonlaif.char.json directly via PoB Redux's `load_build_file`.
     let moonlaif = moonlaif_path();

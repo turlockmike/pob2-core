@@ -143,6 +143,17 @@ struct Ctx<'p> {
     diags: Vec<Diagnostic>,
 }
 
+/// Map a GGG character `metadata.version` string (e.g. `"0.5.5g"`, `"1.0.0"`) to its pack
+/// tree version label (`"0_5"`, `"1_0"`).
+fn tree_version_from_game_version(version: &str) -> Option<String> {
+    let mut parts = version.trim().split('.');
+    let major: u32 = parts.next()?.parse().ok()?;
+    let minor_raw = parts.next()?;
+    let minor_digits: String = minor_raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let minor: u32 = minor_digits.parse().ok()?;
+    Some(format!("{major}_{minor}"))
+}
+
 /// Import GGG character JSON (`{"character": {...}}` or the bare character object).
 pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
     let root: Value = serde_json::from_str(text).map_err(|e| {
@@ -169,9 +180,14 @@ pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc,
             return Err(ImportError::new("import.wrong_realm", "character", "character has no realm; expected \"poe2\"").at("character.realm"))
         }
     }
-    let tree_version = pack.header().latest_tree_version.clone();
+    let game_version = ch.get("metadata").and_then(|m| s(m, "version")).map(str::to_owned);
+    let tree_version = game_version
+        .as_deref()
+        .and_then(tree_version_from_game_version)
+        .filter(|v| pack.tree(v).is_some())
+        .unwrap_or_else(|| pack.header().latest_tree_version.clone());
     let mut doc = BuildDoc::empty(SourceFormat::GggJson, tree_version.clone());
-    doc.game_version = ch.get("metadata").and_then(|m| s(m, "version")).map(str::to_owned);
+    doc.game_version = game_version;
     let mut ctx = Ctx { pack, opts, tree_version, doc, next_item_id: 1, slots: Vec::new(), rune_slots: Vec::new(), diags: Vec::new() };
     ctx.character(ch);
     for (n, item) in arr(ch, "equipment").iter().enumerate() {
@@ -847,5 +863,8 @@ mod tests {
         assert_eq!(map_inventory_slot("Helm"), Some("Helmet"));
         let m = vec![ModLine::new(ModSection::Enchant, "Allocates Warlord Leader")];
         assert_eq!(anoints_of(&m)[0].name, "Warlord Leader");
+        assert_eq!(tree_version_from_game_version("0.5.5g").as_deref(), Some("0_5"));
+        assert_eq!(tree_version_from_game_version("1.0.0").as_deref(), Some("1_0"));
+        assert_eq!(tree_version_from_game_version(""), None);
     }
 }

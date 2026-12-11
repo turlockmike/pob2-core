@@ -192,12 +192,16 @@ fn pack_which_list_and_not_found() {
     assert_eq!(w["chosen"]["latest_tree_version"], "0_5");
     assert_eq!(w["searched"][0]["status"], "chosen");
 
-    // Without --pack, ./packs/poe2-0_5.pack (cwd = repo root) wins.
+    // Without --pack, ./packs picks the newest pack in ./packs (poe2-1_0.pack when present, else poe2-0_5.pack).
     let (code, out, _) = run_raw(&["pack", "which"], None);
     assert_eq!(code, 0);
     let w = json_out(&out);
     assert_eq!(w["step"], "./packs");
-    assert!(w["chosen"]["path"].as_str().unwrap().ends_with("poe2-0_5.pack"));
+    let has_1_0 = repo().join("packs/poe2-1_0.pack").is_file();
+    let expected_pack = if has_1_0 { "poe2-1_0.pack" } else { "poe2-0_5.pack" };
+    let expected_tree = if has_1_0 { "1_0" } else { "0_5" };
+    assert!(w["chosen"]["path"].as_str().unwrap().ends_with(expected_pack), "got {:?}", w["chosen"]["path"]);
+    assert_eq!(w["chosen"]["latest_tree_version"], expected_tree);
 
     let (code, out, _) = run(&["pack", "list"], None);
     assert_eq!(code, 0);

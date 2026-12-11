@@ -13,6 +13,9 @@ usage:
   pob2-pack build --ir <Raw IR dir> [--out ...] [--coverage ...] [rules options]
   pob2-pack embed <pack> [--parser-rules FILE] [--config-rules FILE] [--out FILE]
                               fold the rule files into an existing pack (single-file pack)
+  pob2-pack import-tree --base <base.pack> --tree-json <data.json> [--version 1_0]
+                        [--game-version 1.0.0] [--source LABEL] --out <out.pack>
+                              patch/append a GGG poe2-skilltree-export data.json onto a base pack
   pob2-pack verify <pack>     full verification (re-hash every section, decode everything)
   pob2-pack info <pack>       header + pack hash (cold open only)
   pob2-pack --selftest | --help | --version
@@ -57,6 +60,7 @@ fn run(args: &[String]) -> Res {
         Some("--selftest") => selftest(),
         Some("build") => build(&args[1..]),
         Some("embed") => embed(&args[1..]),
+        Some("import-tree") => import_tree(&args[1..]),
         Some("verify") => open_cmd(&args[1..], true),
         Some("info") => open_cmd(&args[1..], false),
         Some(other) => Err(usage_err(&format!("unknown command {other}"))),
@@ -252,6 +256,71 @@ fn embed(args: &[String]) -> Res {
         },
         "schema": pack.schema(),
         "embed_ms": (t0.elapsed().as_secs_f64() * 10000.0).round() / 10.0,
+    });
+    println!("{summary}");
+    Ok(())
+}
+
+fn import_tree(args: &[String]) -> Res {
+    let mut base = None;
+    let mut tree_json = None;
+    let mut version = "1_0".to_owned();
+    let mut game_version = "1.0.0".to_owned();
+    let mut source = "https://github.com/grindinggear/poe2-skilltree-export".to_owned();
+    let mut out = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| usage_err(&format!("{a} needs a value")));
+        match a.as_str() {
+            "--base" => base = Some(PathBuf::from(val()?)),
+            "--tree-json" => tree_json = Some(PathBuf::from(val()?)),
+            "--version" => version = val()?,
+            "--game-version" => game_version = val()?,
+            "--source" => source = val()?,
+            "--out" => out = Some(PathBuf::from(val()?)),
+            other => return Err(usage_err(&format!("unknown option {other}"))),
+        }
+    }
+    let base = base.ok_or_else(|| usage_err("import-tree needs --base"))?;
+    let tree_json = tree_json.ok_or_else(|| usage_err("import-tree needs --tree-json"))?;
+    let out = out.ok_or_else(|| usage_err("import-tree needs --out"))?;
+    let t0 = Instant::now();
+    let base_pack = Pack::open(&base).map_err(|e| (1, e.to_string()))?;
+    let json_bytes = read_file(&tree_json)?;
+    let (built, s) = pob2_pack::ggg_tree::import_ggg_tree_into_pack(
+        &base_pack,
+        &json_bytes,
+        &version,
+        &game_version,
+        &source,
+    )
+    .map_err(|e| (1, e))?;
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| (1, format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(&out, &built.bytes).map_err(|e| (1, format!("{}: {e}", out.display())))?;
+    let compile_ms = (t0.elapsed().as_secs_f64() * 10000.0).round() / 10.0;
+    let summary = serde_json::json!({
+        "pack": out.display().to_string(),
+        "pack_hash": built.pack_hash,
+        "pack_bytes": built.bytes.len(),
+        "tree_version": s.version,
+        "game_version": game_version,
+        "nodes": s.nodes,
+        "groups": s.groups,
+        "edges": s.edges,
+        "edges_line": s.edges_line,
+        "edges_arc": s.edges_arc,
+        "edges_hidden": s.edges_hidden,
+        "classes": s.classes,
+        "ascendancies": s.ascendancies,
+        "notables": s.notables,
+        "keystones": s.keystones,
+        "jewel_sockets": s.jewel_sockets,
+        "jewel_slots": s.jewel_slots,
+        "switchable_nodes": s.switchable_nodes,
+        "filtered_nodes": s.filtered_nodes,
+        "compile_ms": compile_ms,
     });
     println!("{summary}");
     Ok(())

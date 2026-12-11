@@ -21,6 +21,7 @@ pub(crate) fn try_parse(s: &str) -> Option<Vec<Mod>> {
         .or_else(|| parse_recovery_flasks_charms_remnants(s))
         .or_else(|| parse_offence_slams_spells_weapons(s))
         .or_else(|| parse_companions_shapeshift_beasts(s))
+        .or_else(|| parse_poe2_1_0_tree(s))
 }
 
 // ----------------------------------------------------------------------------- helpers
@@ -1550,7 +1551,7 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
         }
         if let Some(r) = r.strip_prefix(' ') {
             if let Some((sign, r)) = take_inc_red(r) {
-                if r == " spirit reservation efficiency" {
+                if r == " spirit reservation efficiency" || r == " spirit reservation efficiency of skills" {
                     return Some(vec![Mod::num("SpiritReservationEfficiency", ModKind::Inc, sign * n)]);
                 }
                 if r == " totem placement range" {
@@ -1834,25 +1835,273 @@ fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
             return Some(vec![Mod::num("PlantImmediateOvergrowChance", ModKind::Base, n)]);
         }
     }
-    // PoE2 1.0.0 mechanics & new class/keystone/trap lines
+    None
+}
+
+// ----------------------------------------------------------------------------- 9. PoE2 1.0.0 Tree
+
+/// PoE2 1.0.0 keystones, ES-to-threshold conversions, Stealth/Shade, Impale, Fissure, Fragment,
+/// Hazard/Trap, Ready Stance, and recent charge/flask conditional stats.
+fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
     match s {
-        "cannot deal damage over time" | "you cannot deal damage over time" => {
+        "cannot deal damage over time" | "you cannot deal damage over time" | "you deal no damage over time" => {
             return Some(vec![Mod::flag("CannotDealDamageOverTime")]);
         }
         "withering disintegration" => {
             return Some(vec![Mod::flag("WitheringDisintegration")]);
         }
+        "withered you inflict also increases chaos hit damage taken" => {
+            return Some(vec![Mod::flag("WitheringDisintegration")]);
+        }
         "indomitable will" => {
+            return Some(vec![Mod::flag("IndomitableWill")]);
+        }
+        "modifiers which add a percentage of maximum energy shield to your stun or ailment threshold add a percentage of maximum mana to your stun or ailment threshold instead" => {
             return Some(vec![Mod::flag("IndomitableWill")]);
         }
         "embrace the night" => {
             return Some(vec![Mod::flag("EmbraceTheNight")]);
         }
+        "you have no spirit" => {
+            return Some(vec![Mod::num("Spirit", ModKind::Override, 0.0)]);
+        }
+        "if you would lose energy shield or life from taking damage, reserve that much nightguard instead if able" => {
+            return Some(vec![Mod::flag("EmbraceTheNight")]);
+        }
         "inflict critical weakness on hit" | "hits inflict critical weakness" => {
             return Some(vec![Mod::flag("ApplyCriticalWeakness")]);
         }
+        "dodge roll cannot avoid damage" => {
+            return Some(vec![Mod::flag("DodgeRollCannotAvoidDamage")]);
+        }
+        "you can use grenade skills with any main hand martial weapon" => {
+            return Some(vec![Mod::flag("GrenadeWithAnyMartialWeapon")]);
+        }
+        "you can equip a wand while wielding a bow" => {
+            return Some(vec![Mod::flag("CanEquipWandWithBow")]);
+        }
+        "you can equip a non-unique sceptre while wielding a talisman" => {
+            return Some(vec![Mod::flag("CanEquipNonUniqueSceptreWithTalisman")]);
+        }
+        "remove ignite on you when you use a mana flask" => {
+            return Some(vec![Mod::flag("RemoveIgniteOnManaFlaskUse")]);
+        }
         _ => {}
     }
+
+    // "Base Maximum Nightguard is 100" / "Nightguard Reservation lasts for 5 seconds"
+    if let Some(r) = s.strip_prefix("base maximum nightguard is ") {
+        if let Ok(n) = r.trim().parse::<f64>() {
+            return Some(vec![Mod::num("Nightguard", ModKind::Base, n)]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("nightguard reservation lasts for ") {
+        let (secs, r) = take_num(r)?;
+        if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
+            if r.is_empty() {
+                return Some(vec![Mod::num("NightguardReservationDuration", ModKind::Base, secs)]);
+            }
+        }
+    }
+    if let Some(r) = s.strip_prefix("grenade skills require consuming ") {
+        let (n, r) = take_num(r)?;
+        if r == " mana flask charges" || r == " mana flask charge" {
+            return Some(vec![Mod::num("GrenadeManaFlaskChargeCost", ModKind::Base, n)]);
+        }
+    }
+
+    // "Add X% of maximum Energy Shield to your Stun|Ailment|Freeze Threshold"
+    if let Some(r) = s.strip_prefix("add ") {
+        if let Some((pct, r)) = take_pct(r) {
+            if let Some(r) = r.strip_prefix(" of maximum energy shield to your ") {
+                let stat = match r {
+                    "stun threshold" => Some("StunThreshold"),
+                    "ailment threshold" | "elemental ailment threshold" => Some("AilmentThreshold"),
+                    "freeze threshold" => Some("FreezeThreshold"),
+                    _ => None,
+                };
+                if let Some(stat) = stat {
+                    let tag = Tag::new(TagKind::PercentStat).with("stat", "EnergyShield").with("percent", pct);
+                    return Some(vec![Mod::num(stat, ModKind::Base, 1.0).tag(tag)]);
+                }
+            }
+        }
+    }
+
+    // "You can apply +N Maximum Impales on targets"
+    if let Some(r) = s.strip_prefix("you can apply ") {
+        let (n, r) = take_num(r)?;
+        if r == " maximum impales on targets" || r == " maximum impale on targets" {
+            return Some(vec![Mod::num("ImpaleStacksMax", ModKind::Base, n)]);
+        }
+    }
+
+    // "Critical Hits Break N% increased Armour"
+    if let Some(r) = s.strip_prefix("critical hits break ") {
+        let (n, r) = take_pct(r)?;
+        if let Some((sign, r)) = take_inc_red(r.trim_start()) {
+            if r == " armour" {
+                return Some(vec![with_cond(Mod::num("ArmourBreakPerHit", ModKind::Inc, sign * n), "CriticalStrike")]);
+            }
+        }
+    }
+
+    // "Take N% less Damage from Hits while Dodge Rolling"
+    if let Some(r) = s.strip_prefix("take ") {
+        if let Some((n, r)) = take_pct(r) {
+            if let Some((sign, r)) = take_more_less(r.trim_start()) {
+                if r == " damage from hits while dodge rolling" {
+                    return Some(vec![with_cond(
+                        Mod::num("DamageTaken", ModKind::More, sign * n).with_keywords(KeywordFlags::HIT),
+                        "DodgeRolling",
+                    )]);
+                }
+            }
+        }
+    }
+
+    // "Deal N% more Damage for S seconds when you are Hit by an Enemy when on Low Life"
+    if let Some(r) = s.strip_prefix("deal ") {
+        if let Some((n, r)) = take_pct(r) {
+            if let Some((sign, r)) = take_more_less(r.trim_start()) {
+                if let Some(r) = r.strip_prefix(" damage for ") {
+                    if let Some((_secs, r)) = take_num(r) {
+                        if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
+                            if r == " when you are hit by an enemy when on low life" {
+                                return Some(vec![with_cond(Mod::num("Damage", ModKind::More, sign * n), "LowLife")]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // "Shades have N% increased maximum Life"
+    if let Some(r) = s.strip_prefix("shades have ") {
+        let (n, r) = take_pct(r)?;
+        if let Some((sign, r)) = take_inc_red(r.trim_start()) {
+            if r == " maximum life" {
+                return Some(vec![Mod::num("ShadeLife", ModKind::Inc, sign * n)]);
+            }
+        }
+    }
+
+    // Fragment / Fissure / Boosted / Opening Blows / Readied / Martial Weapons / Bow / Traps / Hazards
+    if let Some(r) = s.strip_prefix("fragment skills ") {
+        if let Some(r) = r.strip_prefix("deal ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " damage" {
+                return Some(vec![Mod::num("FragmentSkillDamage", ModKind::Inc, sign * n)]);
+            }
+        }
+        if let Some(r) = r.strip_prefix("have ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            match r {
+                " freeze buildup" => return Some(vec![Mod::num("FragmentSkillFreezeBuildup", ModKind::Inc, sign * n)]),
+                " area of effect" => return Some(vec![Mod::num("FragmentSkillAreaOfEffect", ModKind::Inc, sign * n)]),
+                " detonation time" => return Some(vec![Mod::num("FragmentSkillDetonationTime", ModKind::Inc, sign * n)]),
+                _ => {}
+            }
+        }
+    }
+    if let Some(r) = s.strip_prefix("skills which create fissures ") {
+        if let Some(r) = r.strip_prefix("deal ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " damage" {
+                return Some(vec![Mod::num("FissureSkillDamage", ModKind::Inc, sign * n)]);
+            }
+        }
+        if let Some(r) = r.strip_prefix("have ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " duration" {
+                return Some(vec![Mod::num("FissureSkillDuration", ModKind::Inc, sign * n)]);
+            }
+        }
+    }
+    if let Some(r) = s.strip_prefix("boosted skills ") {
+        if let Some(r) = r.strip_prefix("deal ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " damage" {
+                return Some(vec![Mod::num("BoostedSkillDamage", ModKind::Inc, sign * n)]);
+            }
+        }
+        if let Some(r) = r.strip_prefix("have a ") {
+            let (n, r) = take_pct(r)?;
+            if r == " chance to intimidate on hit" {
+                return Some(vec![Mod::num("BoostedSkillIntimidateChance", ModKind::Base, n)]);
+            }
+        }
+        if let Some(r) = r.strip_prefix("have ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " area of effect" {
+                return Some(vec![Mod::num("BoostedSkillAreaOfEffect", ModKind::Inc, sign * n)]);
+            }
+        }
+    }
+    if let Some(r) = s.strip_prefix("opening blows ") {
+        if let Some(r) = r.strip_prefix("deal ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " damage" {
+                return Some(vec![Mod::num("OpeningBlowDamage", ModKind::Inc, sign * n)]);
+            }
+        }
+        if let Some(r) = r.strip_prefix("have ") {
+            let (n, r) = take_pct(r)?;
+            let (sign, r) = take_inc_red(r.trim_start())?;
+            if r == " critical damage bonus" {
+                return Some(vec![Mod::num("OpeningBlowCritMultiplier", ModKind::Inc, sign * n)]);
+            }
+        }
+    }
+    if let Some(r) = s.strip_prefix("skills used while readied have ") {
+        let (n, r) = take_pct(r)?;
+        let (sign, r) = take_inc_red(r.trim_start())?;
+        if r == " critical damage bonus" {
+            return Some(vec![with_cond(Mod::num("CritMultiplier", ModKind::Inc, sign * n), "Readied")]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("martial weapons have ") {
+        let (n, r) = take_pct(r)?;
+        let (sign, r) = take_inc_red(r.trim_start())?;
+        if r == " attribute requirements" {
+            return Some(vec![Mod::num("MartialWeaponAttributeRequirements", ModKind::Inc, sign * n)]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("bow attacks have ") {
+        let (n, r) = take_pct(r)?;
+        if r == " surpassing chance to fire an additional projectile" {
+            return Some(vec![Mod::num("BowSurpassingArrowChance", ModKind::Base, n).with_flags(ModFlags::BOW)]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("traps have ") {
+        let (n, r) = take_pct(r)?;
+        if r == " surpassing chance to rearm" {
+            return Some(vec![Mod::num("TrapSurpassingRearmChance", ModKind::Base, n)]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("hazards have ") {
+        let (n, r) = take_pct(r)?;
+        if r == " surpassing chance to rearm" {
+            return Some(vec![Mod::num("HazardSurpassingRearmChance", ModKind::Base, n)]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("sand disks have ") {
+        let (n, r) = take_pct(r)?;
+        let (sign, r) = take_inc_red(r.trim_start())?;
+        if r == " area of effect" {
+            return Some(vec![Mod::num("SandDiskAreaOfEffect", ModKind::Inc, sign * n)]);
+        }
+    }
+
+    // Percentage-prefixed 1.0 patterns
     if let Some((n, rest)) = take_pct(s) {
         if rest == " of armour applies to elemental damage from hits" {
             return Some(vec![Mod::num("ArmourAppliesToElementalDamageTaken", ModKind::Base, n)]);
@@ -1860,27 +2109,114 @@ fn parse_companions_shapeshift_beasts(s: &str) -> Option<Vec<Mod>> {
         if rest == " of evasion rating is gained as nightguard" {
             return Some(vec![Mod::num("EvasionGainAsNightguardPercent", ModKind::Base, n)]);
         }
-        if let Some((sign, r)) = take_inc_red(rest.trim_start()) {
-            if r == " nightguard" {
-                return Some(vec![Mod::num("Nightguard", ModKind::Inc, sign * n)]);
-            }
-            if r == " trap damage" {
-                return Some(vec![Mod::num("Damage", ModKind::Inc, sign * n).with_keywords(KeywordFlags::TRAP)]);
-            }
-            if r == " trap throwing speed" {
-                return Some(vec![Mod::num("TrapThrowingSpeed", ModKind::Inc, sign * n)]);
-            }
-        }
         if rest == " to total critical hit chance" {
             return Some(vec![Mod::num("TotalCritChance", ModKind::Base, n)]);
         }
+        if rest == " chance to not destroy corpses when consuming them" {
+            return Some(vec![Mod::num("CorpseNotDestroyedChance", ModKind::Base, n)]);
+        }
+        if let Some(r) = rest.strip_prefix(" of damage is taken from mana before life if you've used a mana flask in the past ") {
+            if let Some((_secs, r)) = take_num(r) {
+                if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
+                    if r.is_empty() {
+                        return Some(vec![with_cond(
+                            Mod::num("DamageTakenFromManaBeforeLife", ModKind::Base, n),
+                            "UsedManaFlaskRecently",
+                        )]);
+                    }
+                }
+            }
+        }
+        if let Some(r) = rest.strip_prefix(" surpassing chance ") {
+            match r {
+                "for slam skills you use yourself to cause an aftershock" => {
+                    return Some(vec![Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n)]);
+                }
+                "to extract an additional impale" => {
+                    return Some(vec![Mod::num("SurpassingImpaleExtractionChance", ModKind::Base, n)]);
+                }
+                "to create an additional fissure" => {
+                    return Some(vec![Mod::num("SurpassingAdditionalFissureChance", ModKind::Base, n)]);
+                }
+                "for fissures to branch an additional time" => {
+                    return Some(vec![Mod::num("SurpassingFissureBranchChance", ModKind::Base, n)]);
+                }
+                _ => {}
+            }
+        }
+        if let Some((sign, r)) = take_more_less(rest.trim_start()) {
+            if r == " bonuses gained from equipped wand" {
+                return Some(vec![Mod::num("EquippedWandEffect", ModKind::More, sign * n)]);
+            }
+        }
+        if let Some((sign, r)) = take_inc_red(rest.trim_start()) {
+            match r {
+                " nightguard" => return Some(vec![Mod::num("Nightguard", ModKind::Inc, sign * n)]),
+                " trap damage" => return Some(vec![Mod::num("Damage", ModKind::Inc, sign * n).with_keywords(KeywordFlags::TRAP)]),
+                " trap throwing speed" => return Some(vec![Mod::num("TrapThrowingSpeed", ModKind::Inc, sign * n)]),
+                " impale magnitude" => return Some(vec![Mod::num("ImpaleEffect", ModKind::Inc, sign * n)]),
+                " decay inflicted" => return Some(vec![Mod::num("DecayMagnitude", ModKind::Inc, sign * n)]),
+                " shade duration" => return Some(vec![Mod::num("ShadeDuration", ModKind::Inc, sign * n)]),
+                " damage with shades" => return Some(vec![Mod::num("ShadeDamage", ModKind::Inc, sign * n)]),
+                " damage with ambushing skills" => return Some(vec![with_cond(Mod::num("Damage", ModKind::Inc, sign * n), "Ambushing")]),
+                " sand disk travel distance" => return Some(vec![Mod::num("SandDiskTravelDistance", ModKind::Inc, sign * n)]),
+                " movement speed while in stealth" => return Some(vec![with_cond(Mod::num("MovementSpeed", ModKind::Inc, sign * n), "InStealth")]),
+                " mana regeneration rate while in stealth" => return Some(vec![with_cond(Mod::num("ManaRegen", ModKind::Inc, sign * n), "InStealth")]),
+                " movement speed penalty while readied" => return Some(vec![with_cond(Mod::num("MovementSpeedPenalty", ModKind::Inc, sign * n), "Readied")]),
+                " damage while a buried blade is in your presence" => return Some(vec![with_cond(Mod::num("Damage", ModKind::Inc, sign * n), "BuriedBladeInPresence")]),
+                " mana cost efficiency of skills used by totems" => return Some(vec![Mod::num("TotemManaCostEfficiency", ModKind::Inc, sign * n)]),
+                " spell damage while wielding a martial weapon" => {
+                    return Some(vec![with_cond(
+                        Mod::num("Damage", ModKind::Inc, sign * n).with_flags(ModFlags::SPELL),
+                        "WieldingMartialWeapon",
+                    )]);
+                }
+                " damage if you have used a skill from ready stance recently" => {
+                    return Some(vec![with_cond(Mod::num("Damage", ModKind::Inc, sign * n), "UsedReadyStanceSkillRecently")]);
+                }
+                _ => {}
+            }
+            // "<N>% increased <Stat> if you've consumed a <Charge> in the past <S> seconds"
+            if let Some((stat_part, cond_part)) = r.split_once(" if you've consumed a ")
+                .or_else(|| r.split_once(" if you've consumed an "))
+            {
+                if let Some((charge, rest_c)) = take_charge(cond_part) {
+                    if let Some(rest_c) = rest_c.strip_prefix(" charge in the past ") {
+                        if let Some((_secs, rest_c)) = take_num(rest_c) {
+                            if rest_c.strip_prefix(' ').and_then(strip_seconds) == Some("") {
+                                let cond = format!("Consumed{charge}ChargeRecently");
+                                let m = match stat_part.trim() {
+                                    "damage" => Some(Mod::num("Damage", ModKind::Inc, sign * n)),
+                                    "armour" => Some(Mod::num("Armour", ModKind::Inc, sign * n)),
+                                    "critical damage bonus" => Some(Mod::num("CritMultiplier", ModKind::Inc, sign * n)),
+                                    _ => take_dmg_type(stat_part.trim()).and_then(|(dt, rem)| {
+                                        (rem == " damage").then(|| Mod::num(&format!("{dt}Damage"), ModKind::Inc, sign * n))
+                                    }),
+                                };
+                                if let Some(m) = m {
+                                    return Some(vec![with_cond(m, &cond)]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    // Number-prefixed 1.0 patterns
     if let Some((n, rest)) = take_num(s) {
+        if rest == " to maximum nightguard per level" {
+            return Some(vec![with_mult(Mod::num("Nightguard", ModKind::Base, n), "Level", None)]);
+        }
         if rest == " to maximum nightguard" {
             return Some(vec![Mod::num("Nightguard", ModKind::Base, n)]);
         }
         if rest == " to maximum traps" || rest == " to maximum number of traps" {
             return Some(vec![Mod::num("ActiveTrapLimit", ModKind::Base, n)]);
+        }
+        if rest == " to buried blade limit" {
+            return Some(vec![Mod::num("BuriedBladeLimit", ModKind::Base, n)]);
         }
     }
     None
@@ -1907,6 +2243,12 @@ mod tests {
         let m = try_parse("-20% increased spirit reservation efficiency").unwrap();
         assert_eq!(m[0].name, "SpiritReservationEfficiency");
         assert_eq!(m[0].number(), Some(-20.0));
+        let m2 = try_parse("20% reduced spirit reservation efficiency of skills").unwrap();
+        assert_eq!(m2[0].name, "SpiritReservationEfficiency");
+        assert_eq!(m2[0].number(), Some(-20.0));
+        let m3 = try_parse("5% increased spirit reservation efficiency of skills").unwrap();
+        assert_eq!(m3[0].name, "SpiritReservationEfficiency");
+        assert_eq!(m3[0].number(), Some(5.0));
 
         let m = try_parse("your totem limit is doubled").unwrap();
         assert_eq!(m[0].name, "ActiveTotemLimit");
@@ -1942,6 +2284,32 @@ mod tests {
         assert_eq!(try_parse("20% increased trap damage").unwrap()[0].keyword_flags, KeywordFlags::TRAP);
         assert_eq!(try_parse("15% increased trap throwing speed").unwrap()[0].name, "TrapThrowingSpeed");
         assert_eq!(try_parse("+2 to maximum traps").unwrap()[0].name, "ActiveTrapLimit");
+
+        // Real 1.0.0 skilltree-export patterns
+        let sp0 = try_parse("you have no spirit").unwrap();
+        assert_eq!((sp0[0].name.as_str(), sp0[0].kind.clone(), sp0[0].number()), ("Spirit", ModKind::Override, Some(0.0)));
+        assert_eq!(try_parse("base maximum nightguard is 100").unwrap()[0].number(), Some(100.0));
+        let ngl = try_parse("+10 to maximum nightguard per level").unwrap();
+        assert_eq!((ngl[0].name.as_str(), ngl[0].number()), ("Nightguard", Some(10.0)));
+        assert!(ngl[0].tags.iter().any(|t| t.kind == Some(TagKind::Multiplier) && t.str("var") == Some("Level")));
+        assert_eq!(
+            try_parse("if you would lose energy shield or life from taking damage, reserve that much nightguard instead if able").unwrap()[0].name,
+            "EmbraceTheNight"
+        );
+        assert_eq!(try_parse("nightguard reservation lasts for 5 seconds").unwrap()[0].number(), Some(5.0));
+        assert_eq!(
+            try_parse("modifiers which add a percentage of maximum energy shield to your stun or ailment threshold add a percentage of maximum mana to your stun or ailment threshold instead").unwrap()[0].name,
+            "IndomitableWill"
+        );
+        assert_eq!(try_parse("withered you inflict also increases chaos hit damage taken").unwrap()[0].name, "WitheringDisintegration");
+        assert_eq!(try_parse("you deal no damage over time").unwrap()[0].name, "CannotDealDamageOverTime");
+        let es_stun = try_parse("add 15% of maximum energy shield to your stun threshold").unwrap();
+        assert_eq!((es_stun[0].name.as_str(), es_stun[0].kind.clone(), es_stun[0].number()), ("StunThreshold", ModKind::Base, Some(1.0)));
+        assert!(es_stun[0].tags.iter().any(|t| t.kind == Some(TagKind::PercentStat) && t.str("stat") == Some("EnergyShield") && t.num("percent") == Some(15.0)));
+        assert_eq!(try_parse("add 12% of maximum energy shield to your ailment threshold").unwrap()[0].name, "AilmentThreshold");
+        assert_eq!(try_parse("you can apply +2 maximum impales on targets").unwrap()[0].name, "ImpaleStacksMax");
+        assert_eq!(try_parse("15% increased damage if you've consumed a frenzy charge in the past 8 seconds").unwrap()[0].name, "Damage");
+        assert_eq!(try_parse("2% of damage is taken from mana before life if you've used a mana flask in the past 8 seconds").unwrap()[0].name, "DamageTakenFromManaBeforeLife");
 
         assert!(try_parse("completely unrelated text 123%").is_none());
     }

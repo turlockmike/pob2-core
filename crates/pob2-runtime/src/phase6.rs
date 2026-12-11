@@ -147,8 +147,9 @@ impl Engine {
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
+        let parser = c.parser_for(&b.doc.tree_version, rules);
         let opts = Phase2Options { build: BuildOptions { weapon_set: q.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
-        let snap = BaseSnapshot::build(&self.pack, &c.game, &c.parser, &td, &cat, &b.doc, &opts, sel);
+        let snap = BaseSnapshot::build(&self.pack, &c.game, parser, &td, &cat, &b.doc, &opts, sel);
         self.snap_builds.fetch_add(1, Ordering::SeqCst);
         let snap = self.snap_lru.insert(key.clone(), snap);
         Ok(b.snaps.insert(key, snap))
@@ -161,9 +162,10 @@ impl Engine {
         token.check(method)?;
         let overlay_edits = sessions::overlay_edits(&b.doc, &self.pack, edits)?;
         let c = self.calc()?;
+        let rules = calc::summary_rules(&q.summary_params())?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: c.parser_for(&b.doc.tree_version, rules), tree: &td, cat: &cat };
         let stats: Vec<String> = match stats {
             Some(s) if !s.is_empty() => s.clone(),
             // Without Full DPS the default selectors skip the Full DPS ones (an explicit selector
@@ -595,9 +597,11 @@ impl Engine {
             control: SweepControl { cancel: Some(ctx.token.flag()), deadline: None, progress: Some(&tick) },
         };
         let c = self.calc()?;
+        let rules = calc::summary_rules(&q.summary_params())?;
+        let parser = c.parser_for(&b.doc.tree_version, rules);
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let r = if path { csweep::power_report(&self.pack, &c.game, &c.parser, &td, &cat, &snap, &spec) } else { csweep::node_power(&self.pack, &c.game, &c.parser, &td, &cat, &snap, &spec) }.map_err(sweep_error)?;
+        let r = if path { csweep::power_report(&self.pack, &c.game, parser, &td, &cat, &snap, &spec) } else { csweep::node_power(&self.pack, &c.game, parser, &td, &cat, &snap, &spec) }.map_err(sweep_error)?;
         cancelled_with(&ctx.token, method, &r.rows.iter().map(sdk_row).collect::<Vec<_>>())?;
         Ok((b, r))
     }
@@ -670,9 +674,10 @@ impl Engine {
             control: SweepControl { cancel: Some(ctx.token.flag()), deadline: None, progress: Some(&tick) },
         };
         let c = self.calc()?;
+        let rules = calc::summary_rules(&q.summary_params())?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: c.parser_for(&b.doc.tree_version, rules), tree: &td, cat: &cat };
         let slot = || p.slot.clone().filter(|s| !s.is_empty()).ok_or_else(|| ErrorObject::bad_args(format!("upgrade kind {} with text candidates needs slot", kind_name(kind))));
         let r = match (&p.candidates, kind) {
             (Some(list), _) if list.is_empty() => return Err(ErrorObject::bad_args("upgrade: candidates is empty")),
@@ -846,9 +851,10 @@ impl Engine {
         let snap = self.base_snapshot(&b, &q, true)?;
         token.check("combo")?;
         let c = self.calc()?;
+        let rules = calc::summary_rules(&q.summary_params())?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: c.parser_for(&b.doc.tree_version, rules), tree: &td, cat: &cat };
         let timeline = p.timeline.unwrap_or(true);
         let (report, whatif) = match p.edits.as_ref().filter(|e| !e.is_empty()) {
             None => (combo_report(&pob2_calc::evaluate_combo(&eng, &snap, &opts).map_err(overlay_error)?, timeline), None),
@@ -872,9 +878,10 @@ impl Engine {
         let stat = p.stat.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "FullDPS".to_owned());
         let snap = self.base_snapshot(&b, &q, true)?;
         let c = self.calc()?;
+        let rules = calc::summary_rules(&q.summary_params())?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: &c.parser, tree: &td, cat: &cat };
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser: c.parser_for(&b.doc.tree_version, rules), tree: &td, cat: &cat };
         let ctl = SweepControl { cancel: Some(token.flag()), deadline: None, progress: None };
         let threads = self.sweep_threads(None);
         let gate = p.gate.unwrap_or(true);

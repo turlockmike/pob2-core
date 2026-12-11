@@ -414,7 +414,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "energy shield recharge is not interrupted by damage if recharge began recently" => vec![f("EnergyShieldRechargeNotInterruptedIfRecent")],
         "energy shield recharge starts on use" => vec![f("EnergyShieldRechargeOnFlaskUse")],
         "energy shield recharge starts when you use a mana flask" => vec![f("EnergyShieldRechargeOnManaFlaskUse")],
-        "equipment has no attribute requirements" => vec![f("NoAttributeRequirements")],
+        "equipment has no attribute requirements" => vec![Mod::num("GlobalItemAttributeRequirements", ModKind::More, -100.0)],
         "every {num} seconds, gain a random non-damaging shrine buff for {num} seconds" => vec![b("RandomShrineInterval", a), b("RandomShrineDuration", d)],
         "every {num} seconds, consume a nearby corpse to recover {num}% of maximum life" => vec![b("CorpseConsumeLifeRecoveryInterval", a), b("CorpseConsumeLifeRecoveryPercent", d)],
         "every {num} seconds, recover {num} life for every {num} life recovery per second from regeneration" => {

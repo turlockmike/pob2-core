@@ -395,6 +395,15 @@ pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
         if env.rules.is_1_0() {
             let m = sourced(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(withered()), "Withered");
             env.enemy.add_mod(m);
+            if env.flag(&["WitheringDisintegration"]) {
+                let hit_m = sourced(
+                    Mod::num("ChaosDamageTaken", ModKind::Inc, effect)
+                        .with_keywords(pob2_mods::KeywordFlags::HIT)
+                        .tag(withered()),
+                    "Withered",
+                );
+                env.enemy.add_mod(hit_m);
+            }
         } else {
             let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
             env.enemy.add_mod(m.clone());

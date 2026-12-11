@@ -26,6 +26,8 @@
   import Icon from "$lib/components/Icon.svelte";
   import { formatNumber } from "$lib/i18n/format";
   import { m } from "$lib/paraglide/messages";
+  import { gameLocale } from "$lib/state/game-locale.svelte";
+  import { tradeErrorText } from "$lib/engine-text";
 
   let { onclose, focusSlot = null }: { onclose: () => void; focusSlot?: string | null } = $props();
 
@@ -147,7 +149,7 @@
   let activeSetId = $state<number | null>(null);
   let socketList = $state<{ nodeId: number; label: string; slot: string }[]>([]);
   let viewer = $state<{ key: string; anchor: DOMRect } | null>(null);
-  const socketOf = (r: Row) => (r.special ? r.nodeId : (socketList.find((s) => s.slot === r.slot)?.nodeId ?? null));
+  const socketOf = (r: Row) => (r.needs === "socket" ? r.nodeId : (socketList.find((s) => s.slot === r.slot)?.nodeId ?? null));
   const viewerNode = $derived.by(() => {
     const r = viewer && rows.find((row) => row.key === viewer!.key);
     return r ? socketOf(r) : null;
@@ -304,7 +306,14 @@
       const cached = keep ? undefined : traderSession.get(sessionScope(), sessionKey());
       rows = r.rows.map((row) => {
         const prev = keep ? old.get(row.key) : cached?.rows[row.key];
-        const nodeId = prev?.nodeId != null && r.sockets.some((s) => s.nodeId === prev.nodeId) ? prev.nodeId : (r.sockets[0]?.nodeId ?? null);
+        const nodeId =
+          prev?.nodeId != null && r.sockets.some((s) => s.nodeId === prev.nodeId)
+            ? prev.nodeId
+            : (row.defaultNodeId ?? r.sockets[0]?.nodeId ?? null);
+        const ringSlot =
+          prev?.ringSlot != null && r.rings.some((rg) => rg.slot === prev.ringSlot)
+            ? prev.ringSlot
+            : (row.defaultRingSlot ?? r.rings[0]?.slot ?? null);
         return {
           url: "",
           error: null,
@@ -321,8 +330,8 @@
           blocked: [],
           ...prev,
           ...row,
-          nodeId: row.special ? nodeId : null,
-          ringSlot: row.needs === "ring" ? (prev?.ringSlot ?? r.rings[0]?.slot ?? null) : null,
+          nodeId: row.needs === "socket" ? nodeId : null,
+          ringSlot: row.needs === "ring" ? ringSlot : null,
         };
       });
       if (!keep && cached) {
@@ -403,12 +412,34 @@
   });
 
   /** Engine errors arrive with a Lua traceback; only the first line says anything. */
+  // Display names for engine values; the value itself goes back to the engine.
+  const STATUS_LABEL: Record<string, () => string> = {
+    securable: m.trader_status_securable,
+    available: m.trader_status_available,
+    onlineleague: m.trader_status_onlineleague,
+    online: m.trader_status_online,
+    any: m.trader_status_any,
+  };
+  const MODE_LABEL: Record<string, () => string> = {
+    "Copy Current": m.trader_mode_copy,
+    Keep: m.trader_mode_keep,
+    Remove: m.trader_mode_remove,
+    "Keep regular": m.trader_mode_keep_regular,
+    "Keep regular+presence": m.trader_mode_keep_presence,
+  };
+  const JEWEL_LABEL: Record<string, () => string> = {
+    Base: m.trader_jewel_base,
+    Abyss: m.trader_jewel_abyss,
+    Radius: m.trader_jewel_radius,
+    Any: m.trader_jewel_any,
+  };
+
   function friendly(e: unknown) {
     const first = String(e).split("\n")[0].replace(/^EngineError: [a-z_]+: /, "").replace(/^runtime error: /, "").replace(/^Error: /, "");
     if (first.includes("found no mods to search for")) return m.trader_nothing_to_weigh();
     if (first.includes("not supported")) return m.trader_slot_unsupported();
     if (first.includes("No Matching Results")) return m.trader_no_listings();
-    return first;
+    return tradeErrorText(first);
   }
 
   const searchBase = $derived(
@@ -808,7 +839,7 @@
         <span class="olabel">{m.trader_listings()}</span>
         <select class="select sm" bind:value={status} title={m.trader_listings_title()}>
           {#each statuses as s (s.id)}
-            <option value={s.id}>{s.label}</option>
+            <option value={s.id}>{STATUS_LABEL[s.id]?.() ?? s.label}</option>
           {/each}
         </select>
       </div>
@@ -985,31 +1016,31 @@
         <span class="olabel">{m.trader_jewels()}</span>
         <select class="select sm" bind:value={jewelType} title={m.trader_jewels_title()}>
           {#each options?.jewelTypes ?? [] as type (type)}
-            <option value={type}>{type}</option>
+            <option value={type}>{JEWEL_LABEL[type]?.() ?? type}</option>
           {/each}
         </select>
         {#if options?.runeBehaviours}
           <span class="olabel">{m.trader_runes()}</span>
           <select class="select sm" bind:value={runeBehaviour} title={m.trader_runes_title()}>
-            {#each options.runeBehaviours as mode (mode)}<option value={mode}>{mode}</option>{/each}
+            {#each options.runeBehaviours as mode (mode)}<option value={mode}>{MODE_LABEL[mode]?.() ?? mode}</option>{/each}
           </select>
         {/if}
         {#if options?.anointBehaviours}
           <span class="olabel">{m.trader_anoint()}</span>
           <select class="select sm" bind:value={anointBehaviour} title={m.trader_anoint_title()}>
-            {#each options.anointBehaviours as mode (mode)}<option value={mode}>{mode}</option>{/each}
+            {#each options.anointBehaviours as mode (mode)}<option value={mode}>{MODE_LABEL[mode]?.() ?? mode}</option>{/each}
           </select>
         {/if}
         {#if options?.eldritch}
           <span class="olabel">{m.trader_eldritch()}</span>
           <select class="select sm" bind:value={eldritch} title={m.trader_eldritch_title()}>
-            {#each options.eldritch as mode (mode)}<option value={mode}>{mode}</option>{/each}
+            {#each options.eldritch as mode (mode)}<option value={mode}>{MODE_LABEL[mode]?.() ?? mode}</option>{/each}
           </select>
         {/if}
         {#if options?.enchantModes}
           <span class="olabel">{m.trader_enchants()}</span>
           <select class="select sm" bind:value={enchantMode} title={m.trader_enchants_title()}>
-            {#each options.enchantModes as mode (mode)}<option value={mode}>{mode}</option>{/each}
+            {#each options.enchantModes as mode (mode)}<option value={mode}>{MODE_LABEL[mode]?.() ?? mode}</option>{/each}
           </select>
         {/if}
         {#if options?.scourge && scourgeLeague}
@@ -1062,7 +1093,7 @@
               <select class="select sm iname" value={r.ringSlot ?? ""} onchange={(e) => patch(r.key, { ringSlot: (e.target as HTMLSelectElement).value })}>
                 {#each ringList as ring (ring.slot)}<option value={ring.slot}>{ring.label}</option>{/each}
               </select>
-            {:else if r.special}
+            {:else if r.needs === "socket"}
               <select
                 class="select sm iname"
                 value={r.nodeId ?? ""}
@@ -1071,6 +1102,8 @@
               >
                 {#each socketList as socket (socket.nodeId)}<option value={socket.nodeId}>{socket.label}</option>{/each}
               </select>
+            {:else if r.special}
+              <span class="iname"></span>
             {:else}
               <span class="iname" style:color={rarityColor[r.itemRarity ?? ""] ?? "var(--fg-2)"}>{r.itemName ?? m.trader_empty_slot()}</span>
             {/if}
@@ -1096,7 +1129,7 @@
                 {m.trader_all_mods()}
               </label>
             {:else if !r.special}
-              <button class="btn sm ghost" class:on={r.filtersOpen || r.required.length + r.blocked.length > 0} onclick={() => toggleFilters(r)} title={m.trader_stats_title()}>
+              <button class="btn sm" class:on={r.filtersOpen || r.required.length + r.blocked.length > 0} aria-pressed={r.filtersOpen} onclick={() => toggleFilters(r)} title={m.trader_stats_title()}>
                 {m.trader_stats()}{#if r.required.length + r.blocked.length}<span class="num">{r.required.length + r.blocked.length}</span>{/if}
               </button>
             {/if}
@@ -1151,7 +1184,7 @@
             </div>
           {/if}
           {#if r.error}
-            <div class="rrow small bad" style:padding-left={`${RESULT_INDENT}px`}>{r.error}</div>
+            <div class="rrow small bad" style:padding-left={`${RESULT_INDENT}px`}>{tradeErrorText(r.error)}</div>
           {:else if r.results?.length && !r.collapsed}
             <div class="lists" style:padding-left={`${RESULT_INDENT}px`}>
               {#each shown(r) as { result, i } (result.index)}
@@ -1159,8 +1192,8 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="lrow" class:picked={i === r.picked} onmouseenter={(e) => showTip(e, r, result)} onmouseleave={hideTip}>
                   <button class="lpick" onclick={() => patch(r.key, { picked: i })} title={m.trader_pick_title()}>
-                    <span class="lname" style:color={rarityColor[result.rarity ?? ""] ?? "var(--fg-1)"}>{result.name}</span>
-                    <span class="lprice num">{formatNumber(result.amount)} {result.currency}</span>
+                    <span class="lname" style:color={rarityColor[result.rarity ?? ""] ?? "var(--fg-1)"}>{gameLocale.itemName(result.name, result.rarity)}</span>
+                    <span class="lprice num">{formatNumber(result.amount)} {gameLocale.base(result.currency)}</span>
                     <span class="lscore num" style:color={tone(result.score)} title={m.trader_score_title()}>{result.score === null ? "" : signed(result.score)}</span>
                   </button>
                   <button class="lstats" onclick={() => patch(r.key, { open: open ? null : result.index })} aria-expanded={open} title={m.trader_why_title()}>

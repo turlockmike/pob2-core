@@ -18,6 +18,7 @@ import {
   type WeaponSetMode,
 } from "$lib/engine.svelte";
 import { game } from "$lib/state/game.svelte";
+import { confirm } from "$lib/state/confirm.svelte";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { emit } from "@tauri-apps/api/event";
 import { IS_MAIN_WINDOW, WINDOW_LABEL } from "$lib/window";
@@ -54,7 +55,7 @@ export type ViewId =
   | "notes"
   | "allies"
   | "party"
-  | "optimise"
+  | "tools"
   | "compare"
   | "import";
 
@@ -107,10 +108,11 @@ class BuildStore {
   skills = $state<Skills | null>(null);
   specs = $state<SpecInfo[]>([]);
   classes = $state<ClassInfo[]>([]);
+  private classesTree: string | null = null;
   /** PoE1's alternate ascendancies; empty on PoE2. */
   secondaryAscendancies = $state<{ id: number; name: string }[]>([]);
   /** Engine metadata (PoB version, tree versions); fetched once. */
-  meta = $state<{ pobVersion: string; treeVersions: string[]; latestTreeVersion: string } | null>(null);
+  meta = $state<{ pobVersion: string; treeVersions: string[]; latestTreeVersion: string; previewTreeVersions: string[] } | null>(null);
   view = $state<ViewId>("overview");
   busy = $state(0);
   error = $state<string | null>(null);
@@ -216,27 +218,35 @@ class BuildStore {
     return !!this.blankAt && this.info?.generation === this.blankAt.generation && this.info.rev === this.blankAt.rev;
   }
 
-  private async autosave(saved?: SavedBuildFile) {
+  private async autosave(saved?: SavedBuildFile): Promise<boolean> {
     const info = this.info;
     if (!info || this.busy > 0) {
       this.scheduleAutosave();
-      return;
+      return !info;
     }
-    if (saved && (info.generation !== saved.generation || info.rev !== saved.rev || info.file !== saved.path)) return;
-    if (!saved && this.blankAt && info.generation === this.blankAt.generation && info.rev === this.blankAt.rev) return;
+    if (saved && (info.generation !== saved.generation || info.rev !== saved.rev || info.file !== saved.path)) return false;
+    if (!saved && this.blankAt && info.generation === this.blankAt.generation && info.rev === this.blankAt.rev) return true;
     const key = autosaveKey();
     try {
       const { xml, fileModified, unsaved } = saved?.snapshot ?? await engine.saveBuildXml();
-      if (info !== this.info || key !== autosaveKey() || this.busy > 0) return;
+      if (info !== this.info || key !== autosaveKey() || this.busy > 0) return false;
       const snapshot: Snapshot = { xml, name: info.name, file: info.file ?? null, fileModified, unsaved };
       const last = this.lastAutosave;
-      if (!saved && last && (Object.keys(snapshot) as (keyof Snapshot)[]).every((k) => last[k] === snapshot[k])) return;
+      if (!saved && last && (Object.keys(snapshot) as (keyof Snapshot)[]).every((k) => last[k] === snapshot[k])) return true;
       localStorage.setItem(key, JSON.stringify({ ...snapshot, at: Date.now() }));
       this.lastAutosave = snapshot;
       if (saved) clearTimeout(this.autosaveTimer);
+      return true;
     } catch {
       // engine busy or storage full; the next change retries
+      return false;
     }
+  }
+
+  /** Store the open build's snapshot now; false if it could not be stored. */
+  flushAutosave(): Promise<boolean> {
+    clearTimeout(this.autosaveTimer);
+    return this.autosave();
   }
 
   /**
@@ -324,14 +334,15 @@ class BuildStore {
     this.specs = specs.specs;
     this.rev = info.rev;
     if (IS_MAIN_WINDOW) this.schedulePresync();
-    if (this.classes.length === 0) {
+    if (this.classes.length === 0 || this.classesTree !== tree.treeVersion) {
       const list = await engine.listClasses();
       this.classes = list.classes;
       this.secondaryAscendancies = list.secondaryAscendancies ?? [];
+      this.classesTree = tree.treeVersion;
     }
     if (!this.meta) {
       const v = await engine.version();
-      this.meta = { pobVersion: v.pobVersion, treeVersions: v.treeVersions, latestTreeVersion: v.latestTreeVersion };
+      this.meta = { pobVersion: v.pobVersion, treeVersions: v.treeVersions, latestTreeVersion: v.latestTreeVersion, previewTreeVersions: v.previewTreeVersions ?? [] };
     }
   }
 
@@ -405,20 +416,34 @@ class BuildStore {
     this.skills = null;
     this.specs = [];
     this.classes = [];
+    this.classesTree = null;
     this.secondaryAscendancies = [];
     this.meta = null;
     this.error = null;
     this.lastAutosave = null;
   }
 
-  /** A build from the other game switches to it first; false if the user declined. */
-  private async ensureGameFor(sniff: () => Promise<"poe1" | "poe2" | null>): Promise<boolean> {
-    const g = await sniff().catch(() => null);
-    if (!g || g === game.current) return true;
-    return game.choose(g);
+  async confirmReplace(): Promise<boolean> {
+    const info = this.info;
+    if (!info?.unsaved || this.blank) return true;
+    const ok = await confirm.ask({
+      title: m.build_replace_title(),
+      message: m.build_replace_message({ build: `"${info.name}"` }),
+      ok: m.build_replace_ok(),
+      cancel: m.build_replace_cancel(),
+    });
+    return ok && this.info?.generation === info.generation;
   }
 
-  newBuild(name?: string, folder?: string, switchView = true) {
+  /** A build from the other game switches to it first, and switching asks about unsaved changes itself; false if the user declined. */
+  private async ensureGameFor(sniff: () => Promise<"poe1" | "poe2" | null>, ask: boolean): Promise<boolean> {
+    const g = await sniff().catch(() => null);
+    if (g && g !== game.current) return game.choose(g);
+    return !ask || this.confirmReplace();
+  }
+
+  async newBuild(name?: string, folder?: string, switchView = true) {
+    if (!(await this.confirmReplace())) return undefined;
     return this.run(() => engine.newBuild(name)).then((r) => {
       if (r) {
         if (switchView) this.view = "tree";
@@ -428,27 +453,27 @@ class BuildStore {
     });
   }
 
-  async loadCode(code: string, name?: string) {
+  async loadCode(code: string, name?: string, ask = true) {
+    if (!(await this.ensureGameFor(() => engine.codeGame(code.trim()).then((r) => r.game), ask))) return undefined;
     this.newBuildFolder = null;
-    if (!(await this.ensureGameFor(() => engine.codeGame(code.trim()).then((r) => r.game)))) return undefined;
     return this.run(() => engine.loadBuildCode(code.trim(), name)).then((r) => {
       if (r) this.view = "overview";
       return r;
     });
   }
 
-  async loadXml(xml: string, name?: string) {
+  async loadXml(xml: string, name?: string, ask = true) {
+    if (!(await this.ensureGameFor(() => buildXmlGame(xml), ask))) return undefined;
     this.newBuildFolder = null;
-    if (!(await this.ensureGameFor(() => buildXmlGame(xml)))) return undefined;
     return this.run(() => engine.loadBuildXml(xml, name)).then((r) => {
       if (r) this.view = "overview";
       return r;
     });
   }
 
-  async loadFile(path: string) {
+  async loadFile(path: string, ask = true) {
+    if (!(await this.ensureGameFor(() => buildFileGame(path), ask))) return undefined;
     this.newBuildFolder = null;
-    if (!(await this.ensureGameFor(() => buildFileGame(path)))) return undefined;
     return this.run(() => engine.loadBuildFile(path)).then((r) => {
       if (r) this.view = "overview";
       return r;
@@ -529,8 +554,12 @@ class BuildStore {
   importTreeUrl(url: string) {
     return this.run(() => engine.importTreeUrl(url));
   }
-  convertTree(all = false) {
-    return this.run(() => engine.convertTree({ all }));
+  convertTree(all = false, version?: string, replace = false) {
+    return this.run(() => engine.convertTree({ all, version, replace }));
+  }
+
+  classesOf(version: string) {
+    return engine.listClasses(version).then((r) => r.classes);
   }
 
   undo() {

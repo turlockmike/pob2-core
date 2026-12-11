@@ -839,8 +839,8 @@ impl Engine {
         if p.stat.trim().is_empty() {
             return Err(ErrorObject::bad_args("breakdown needs stat"));
         }
-        if let Some(a) = p.actor.as_deref().filter(|a| !matches!(*a, "player" | "minion")) {
-            return Err(ErrorObject::bad_args(format!("actor must be player or minion, got {a:?}")));
+        if let Some(a) = p.actor.as_deref().filter(|a| !matches!(*a, "player" | "minion" | "il")) {
+            return Err(ErrorObject::bad_args(format!("actor must be player, minion, or il, got {a:?}")));
         }
         if let Some(ws) = x.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("breakdown: weapon_set must be 1 or 2, got {ws}")));
@@ -1042,7 +1042,7 @@ impl Engine {
         }
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
-        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, &c.parser, &b.doc));
+        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, c.parser_for(&b.doc.tree_version, None), &b.doc));
         Ok(Arc::clone(b.tree.get_or_init(|| t)))
     }
 

@@ -9,7 +9,7 @@
 use std::sync::OnceLock;
 
 use pob2_mods::round::{round, round0, trunc};
-use pob2_mods::{Mod, ModKind, QueryConfig, ReadTrace, StatGroup};
+use pob2_mods::{Mod, ModKind, QueryConfig, ReadTrace, StatGroup, TagKind};
 
 use crate::perform::{sourced, Env};
 use crate::stat_keys::{
@@ -727,8 +727,6 @@ pub(crate) fn primary_defences_core_with_armour(
         let pct_ev = env.sum(ModKind::Base, &["EvasionGainAsNightguardPercent"]);
         let ev_part = if pct_ev > 0.0 {
             evasion * pct_ev / 100.0
-        } else if env.flag(&["EmbraceTheNight"]) {
-            evasion * 0.25
         } else {
             0.0
         };
@@ -944,6 +942,7 @@ pub fn defence(env: &mut Env<'_>) {
     evade_and_deflect(env);
     life_mana_spirit(env);
     reservation(env);
+    apply_indomitable_will(env);
     crate::recovery::recovery(env);
     movement_speed(env);
     allies_taken_before_you(env);
@@ -1000,6 +999,7 @@ pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan)
         life_mana_spirit_pools(env, pools);
         crate::reservation::apply_reservation_pools(env, pools);
     }
+    apply_indomitable_will(env);
     if plan.skip_recovery_extra {
         crate::recovery::recovery_offdef(env);
     } else {
@@ -1010,6 +1010,54 @@ pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan)
     }
     if !plan.skip_allies_taken {
         allies_taken_before_you(env);
+    }
+}
+
+/// Indomitable Will (1.0): modifiers adding a percentage of maximum Energy Shield to Stun or
+/// Ailment Threshold add that percentage of maximum Mana instead.
+fn apply_indomitable_will(env: &mut Env<'_>) {
+    if !env.rules.is_1_0() || !env.flag(&["IndomitableWill"]) {
+        return;
+    }
+    let mana = env.output.num("Mana");
+    let orig_es = env.output.num("EnergyShield");
+    let probed_es = orig_es == 0.0;
+    if probed_es {
+        env.player.set_stat("EnergyShield", 100.0);
+    }
+    let q = env.q();
+    let mut additions: Vec<Mod> = Vec::new();
+    for stat in ["StunThreshold", "AilmentThreshold"] {
+        for row in env.player.tabulate(Some(ModKind::Base), &q, &[stat]) {
+            if row.modifier.source_label.as_deref() == Some("Indomitable Will") {
+                continue;
+            }
+            let Some(es_tag) = row.modifier.tags.iter().find(|t| t.kind == Some(TagKind::PercentStat) && t.str("stat") == Some("EnergyShield")) else {
+                continue;
+            };
+            let es_val = if probed_es {
+                libm::ceil(es_tag.num("base").unwrap_or(0.0))
+            } else {
+                row.value.as_f64().unwrap_or(0.0)
+            };
+            let base_val = row.modifier.number().unwrap_or(0.0);
+            let pct = es_tag.num("percent").or_else(|| es_tag.str("percentVar").map(|v| env.player.get_multiplier(v, &q)));
+            let mut mult = mana * pct.map_or(1.0, |p| p / 100.0);
+            if es_tag.flag("floor") {
+                mult = libm::floor(mult);
+            }
+            let mana_val = libm::ceil(base_val * mult + es_tag.num("base").unwrap_or(0.0));
+            let delta = mana_val - es_val;
+            if delta != 0.0 {
+                additions.push(Mod::num(stat, ModKind::Base, delta));
+            }
+        }
+    }
+    if probed_es {
+        env.player.set_stat("EnergyShield", orig_es);
+    }
+    for m in additions {
+        env.new_mod(m, "Indomitable Will");
     }
 }
 

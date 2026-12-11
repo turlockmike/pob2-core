@@ -51,6 +51,8 @@ export interface TNode {
   /** Hit radius; 0 = not hoverable. */
   r: number;
   hidden: boolean;
+  /** Nodes that must all be allocated before this hidden node becomes visible/allocatable (`unlockConstraint`). */
+  unlockNodes: number[] | null;
   /** The three oils (PoE1) or emotions (PoE2) that anoint this notable. */
   recipe: string[] | null;
 }
@@ -104,6 +106,7 @@ export interface TClass {
 
 /** PoE1 group ring art; `mirrored` is PoB's half image drawn twice, top and flipped. */
 export interface TGroupArt {
+  group: number;
   x: number;
   y: number;
   bg: string;
@@ -150,6 +153,7 @@ interface RawNode {
   isAscendancyStart?: boolean;
   isSwitchable?: boolean;
   containJewelSocket?: boolean;
+  unlockNodes?: number[];
   ascendancyName?: string;
   classesStart?: string[];
   flavourText?: string;
@@ -419,7 +423,7 @@ export function parseTree(version: string, json: string): TreeModel {
     if (rn.classesStart) kind = "classStart";
     else if (rn.isAscendancyStart) kind = "ascStart";
     else if (rn.isOnlyImage) kind = "onlyImage";
-    else if (rn.isJewelSocket) kind = "socket";
+    else if (rn.isJewelSocket || rn.containJewelSocket) kind = "socket";
     else if (rn.isMastery) kind = "mastery";
     else if (rn.isKeystone) kind = "keystone";
     else if (rn.isNotable) kind = "notable";
@@ -464,6 +468,7 @@ export function parseTree(version: string, json: string): TreeModel {
       r: kind === "mastery" ? size.base : kind === "ascStart" || kind === "onlyImage" || kind === "classStart" ? 0 : size.overlay || size.base,
       // PassiveSpec.lua drops sub-sockets with a parent; PoB regenerates them inside a socketed cluster.
       hidden: rn.aliasPassiveSocket !== undefined || rn.isProxy === true || rn.expansionJewel?.parent != null,
+      unlockNodes: Array.isArray(rn.unlockNodes) && rn.unlockNodes.length ? rn.unlockNodes : null,
       recipe: rn.recipe?.length ? rn.recipe : null,
     });
   }
@@ -525,9 +530,9 @@ export function parseTree(version: string, json: string): TreeModel {
     for (const [gi, s] of orbitsOf) {
       const g = groupsArr[gi];
       if (!g || skip.has(gi)) continue;
-      if (s.has(3)) groups.push({ x: g.x, y: g.y, bg: "PSGroupBackground3", mirrored: true });
-      else if (s.has(2)) groups.push({ x: g.x, y: g.y, bg: "PSGroupBackground2", mirrored: false });
-      else if (s.has(1)) groups.push({ x: g.x, y: g.y, bg: "PSGroupBackground1", mirrored: false });
+      if (s.has(3)) groups.push({ group: gi, x: g.x, y: g.y, bg: "PSGroupBackground3", mirrored: true });
+      else if (s.has(2)) groups.push({ group: gi, x: g.x, y: g.y, bg: "PSGroupBackground2", mirrored: false });
+      else if (s.has(1)) groups.push({ group: gi, x: g.x, y: g.y, bg: "PSGroupBackground1", mirrored: false });
     }
   }
 
@@ -637,9 +642,9 @@ export function withDynamicNodes(base: TreeModel, dyn: DynamicNode[], dynGroups:
   const groups = base.groups.slice();
   for (const g of dynGroups) {
     const s = new Set(g.orbits);
-    if (s.has(3)) groups.push({ x: g.x, y: g.y, bg: "GroupBackgroundLargeHalfAlt", mirrored: true });
-    else if (s.has(2)) groups.push({ x: g.x, y: g.y, bg: "GroupBackgroundMediumAlt", mirrored: false });
-    else if (s.has(1)) groups.push({ x: g.x, y: g.y, bg: "GroupBackgroundSmallAlt", mirrored: false });
+    if (s.has(3)) groups.push({ group: -1, x: g.x, y: g.y, bg: "GroupBackgroundLargeHalfAlt", mirrored: true });
+    else if (s.has(2)) groups.push({ group: -1, x: g.x, y: g.y, bg: "GroupBackgroundMediumAlt", mirrored: false });
+    else if (s.has(1)) groups.push({ group: -1, x: g.x, y: g.y, bg: "GroupBackgroundSmallAlt", mirrored: false });
   }
   const nodes = new Map(base.nodes);
   const edges = base.edges.slice();
@@ -673,6 +678,7 @@ export function withDynamicNodes(base: TreeModel, dyn: DynamicNode[], dynGroups:
       size,
       r: size.overlay || size.base,
       hidden: false,
+      unlockNodes: null,
       recipe: null,
     });
   }

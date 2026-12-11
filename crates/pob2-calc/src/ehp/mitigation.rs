@@ -714,11 +714,7 @@ pub(super) fn compute_hit_mitigation(
             pct_armour = env.sum(ModKind::Base, &[DMG_ARMOUR_YES[i]]) + if i == PHYSICAL { 100.0 } else { 0.0 };
         }
         if is_ele(i) && !env.flag(&["ArmourDoesNotApplyToElementalDamageTaken"]) {
-            let mut ele_armour = env.sum(ModKind::Base, &["ArmourAppliesToElementalDamageTaken"]);
-            if env.rules.is_1_0() && ele_armour == 0.0 && env.flag(&["IndomitableWill"]) {
-                ele_armour = 50.0;
-            }
-            pct_armour += ele_armour;
+            pct_armour += env.sum(ModKind::Base, &["ArmourAppliesToElementalDamageTaken"]);
         }
         let mut applied = (armour * pct_armour / 100.0) * (1.0 + armour_defense);
         let pct_evasion = if !env.flag(&[DMG_EV_NO[i]]) { env.sum(ModKind::Base, &[DMG_EV_YES[i]]) } else { 0.0 };
@@ -799,7 +795,8 @@ pub(super) fn compute_hit_mitigation(
             o(env, "Life")
         };
         if env.flag(&["AddESToStunThreshold"]) {
-            base += o(env, "EnergyShield") * env.sum(ModKind::Base, &["ESToStunThresholdPercent"]) / 100.0;
+            let pool = if env.rules.is_1_0() && env.flag(&["IndomitableWill"]) { "Mana" } else { "EnergyShield" };
+            base += o(env, pool) * env.sum(ModKind::Base, &["ESToStunThresholdPercent"]) / 100.0;
         }
         let inc = 1.0 + env.sum(ModKind::Inc, &["StunThreshold"]) / 100.0;
         let more = env.more(&["StunThreshold"]);

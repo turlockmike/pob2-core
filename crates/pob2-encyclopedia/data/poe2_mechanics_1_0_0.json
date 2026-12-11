@@ -256,15 +256,14 @@
       "category": "Defence",
       "status": "Redesigned",
       "patch": "1.0.0",
-      "summary": "Armour reduces physical hit damage with factor 10. In PoE2 1.0.0, Breaking an enemy's Armour applies Sundered Armour (+25% increased Physical Damage taken from Hits on Fully Broken Armour), and Indomitable Will lets 50% of Armour apply to Elemental Damage from Hits.",
+      "summary": "Armour reduces physical hit damage with factor 10. In PoE2 1.0.0, Breaking an enemy's Armour applies Sundered Armour (+25% increased Physical Damage taken from Hits on Fully Broken Armour).",
       "poe2_formula": "reduction = Armour / (Armour + 10 * raw_damage); Armour Break reduces target armour per hit up to fully broken",
       "poe1_difference": "PoE1 armour uses factor 5 and has no Armour Break mechanic.",
       "engine_stats": [
         "Armour",
         "ArmourDefense",
         "ArmourBreakPerHit",
-        "PhysicalDamageTaken",
-        "IndomitableWill"
+        "PhysicalDamageTaken"
       ],
       "aliases": [
         "armour",

@@ -1,7 +1,7 @@
 //! Data Pack discovery (CAP-11 §10.3). First match wins:
-//! 1. `--pack PATH` (file or directory) · 2. `$POB2_PACK` · 3. `./packs/poe2-0_5.pack`, else the
-//!    newest `*.pack` in `./packs/` · 4. next to the executable (`pob2.pack`, then `packs/`) ·
-//!    5. the per-user data dir · 6. the system data dirs.
+//! 1. `--pack PATH` (file or directory) · 2. `$POB2_PACK` · 3. the newest `*.pack` in `./packs/` ·
+//!    4. next to the executable (`pob2.pack`, then `packs/`) · 5. the per-user data dir ·
+//!    6. the system data dirs.
 //!
 //! Within a directory holding several packs the newest tree version wins, ties broken by pack hash
 //! ascending (`pack.multiple_candidates`, info). A pack with a mismatched schema is skipped with
@@ -12,7 +12,7 @@ use pob2_sdk::{ErrorCode, ErrorObject, PackInfo};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_PACK_NAME: &str = "poe2-0_5.pack";
+pub const DEFAULT_PACK_NAME: &str = "poe2-1_0.pack";
 
 /// One searched location.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +68,6 @@ pub fn locations(explicit: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
     if let Some(p) = std::env::var_os("POB2_PACK").filter(|s| !s.is_empty()) {
         v.push(("$POB2_PACK", PathBuf::from(p)));
     }
-    v.push(("./packs", PathBuf::from("packs").join(DEFAULT_PACK_NAME)));
     v.push(("./packs", PathBuf::from("packs")));
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         v.push(("exe dir", dir.join("pob2.pack")));

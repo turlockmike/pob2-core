@@ -147,6 +147,16 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
 /// {4, 8}, `TotalEHP` and `PhysicalMaximumHitTaken`.
 pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249933, 13987.0);
 
+fn v0_5_build_opts() -> pob2_calc::BuildOptions {
+    pob2_calc::BuildOptions {
+        perform: pob2_calc::PerformOptions {
+            rules: Some(pob2_calc::RulesVersion::V0_5),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// Phase 5 end-to-end: moonlaif's Full DPS over groups {4, 8} (rel 1e-9), `TotalEHP` (rel
 /// 1e-9) and `PhysicalMaximumHitTaken` (exact) match the oracle, the `Life` breakdown explains
 /// 1747, and the XML export re-imports to the same allocation, groups and Life.
@@ -160,18 +170,19 @@ fn phase5(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
     let (want_full, want_ehp, want_phys) = MOONLAIF_PHASE5;
     let t0 = Instant::now();
-    let fopts = pob2_calc::FullDpsOptions { selection: pob2_calc::FullDpsSelection::Groups(vec![4, 8]), threads: 2, ..Default::default() };
+    let fopts = pob2_calc::FullDpsOptions { build: v0_5_build_opts(), selection: pob2_calc::FullDpsSelection::Groups(vec![4, 8]), threads: 2 };
     let full = c.evaluate_full_dps(pack, &doc, &fopts).map_err(|e| json!({ "error": e }))?.full_dps;
     let full_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let e = c.evaluate_phase2(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let p2_opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), ..Default::default() };
+    let e = c.evaluate_phase2(pack, &doc, &p2_opts).map_err(|e| json!({ "error": e }))?;
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
     let (ehp, phys) = (o("TotalEHP"), o("PhysicalMaximumHitTaken"));
-    let b = c.evaluate_breakdown(pack, &doc, &Default::default(), "Life", None).map_err(|e| json!({ "error": e }))?;
+    let b = c.evaluate_breakdown(pack, &doc, &p2_opts, "Life", None).map_err(|e| json!({ "error": e }))?;
     let life = b.value.unwrap_or(f64::NAN);
     let rebuilt = b.root.as_ref().and_then(|r| r.reconstruct());
     let xml = pob2_model::export_xml(&doc);
     let back = pob2_model::import(&xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
-    let back_life = c.evaluate(pack, &back, &Default::default()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
+    let back_life = c.evaluate(pack, &back, &v0_5_build_opts()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
     let round_trip = back.passives.nodes.keys().eq(doc.passives.nodes.keys()) && back.groups().len() == doc.groups().len() && back_life == 1747.0;
     let d = json!({ "FullDPS_4_8": full, "TotalEHP": ehp, "PhysicalMaximumHitTaken": phys, "Life_breakdown": life, "Life_reconstructed": rebuilt,
         "xml_bytes": xml.len(), "xml_round_trip": round_trip, "full_dps_ms": full_ms,
@@ -210,7 +221,7 @@ fn phase4(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let mut d = serde_json::Map::new();
     let mut ok = true;
     for (group, ty, life, dps, il) in MOONLAIF_MINIONS {
-        let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(group), main_active_skill: None };
+        let opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), main_socket_group: Some(group), main_active_skill: None };
         let t0 = Instant::now();
         let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
         let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -245,7 +256,7 @@ fn phase3(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     };
     let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
     let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
-    let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(5), main_active_skill: None };
+    let opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), main_socket_group: Some(5), main_active_skill: None };
     let t0 = Instant::now();
     let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
     let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -283,7 +294,7 @@ fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let mut ok = true;
     for (preset, want) in FROST_BOMB_DPS {
         let overrides = if preset == "saved" { Default::default() } else { pob2_calc::ConfigOverrides::preset(preset).map_err(|e| json!({ "error": e }))? };
-        let opts = pob2_calc::Phase2Options { build: pob2_calc::BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(5), main_active_skill: None };
+        let opts = pob2_calc::Phase2Options { build: pob2_calc::BuildOptions { overrides, ..v0_5_build_opts() }, main_socket_group: Some(5), main_active_skill: None };
         let t0 = Instant::now();
         let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
         let got = e.output("CombinedDPS").unwrap_or(f64::NAN);
@@ -314,7 +325,7 @@ fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     c.tree(pack, &doc.tree_version).map_err(|e| json!({ "error": e }))?;
     let tree_ms = t1.elapsed().as_secs_f64() * 1000.0;
     let t2 = Instant::now();
-    let e = c.evaluate(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let e = c.evaluate(pack, &doc, &v0_5_build_opts()).map_err(|e| json!({ "error": e }))?;
     let eval_ms = t2.elapsed().as_secs_f64() * 1000.0;
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
     let d = json!({ "rules_dir": c.rules_source(), "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,

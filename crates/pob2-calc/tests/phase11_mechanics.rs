@@ -917,3 +917,97 @@ fn drillneck_per_pierce_mods_scale_with_pierced_count_pob2_2607() {
     assert!(out(&p1, "CritChance") > out(&p0, "CritChance"), "1 pierce should boost crit chance");
     assert!(out(&p2, "CritChance") > out(&p1, "CritChance"), "2 pierces should boost crit chance further");
 }
+
+/// Real PoE2 1.0.0 keystones from `poe2-skilltree-export`: Embrace the Night, Indomitable Will,
+/// and Withering Disintegration under `RulesVersion::V1_0`.
+#[test]
+fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
+    use pob2_calc::constants::RulesVersion;
+    use pob2_calc::PerformOptions;
+
+    let eval_1_0 = |class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, overrides: ConfigOverrides| {
+        let mut item_xml = String::new();
+        let mut slots = String::new();
+        for (i, (text, slot)) in items.iter().enumerate() {
+            item_xml.push_str(&format!("<Item id=\"{}\">\n{text}\n</Item>", i + 1));
+            slots.push_str(&format!(r#"<Slot name="{slot}" itemId="{}"/>"#, i + 1));
+        }
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
+<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
+<Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
+</PathOfBuilding2>"#,
+            groups.concat()
+        );
+        let doc: BuildDoc = import(&xml, Some(common::pack()), &ImportOptions::default()).expect("hand-built XML imports");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        evaluate_build_phase2(common::pack(), common::game(), parser(), common::tree_data(), skill_catalog(), &doc, &opts)
+    };
+
+    // 1. Embrace the Night (14793): Spirit = 0, Nightguard = 100 + 10 * level (= 1000 at level 90).
+    let embrace = eval_1_0(
+        "Witch",
+        &[skill(SPARK, &[], "")],
+        &[],
+        "+100 to Spirit\nYou have no Spirit\nBase Maximum Nightguard is 100\n+10 to Maximum Nightguard per Level\nIf you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able\nNightguard Reservation lasts for 5 seconds",
+        ConfigOverrides::default(),
+    );
+    assert_eq!(out(&embrace, "Spirit"), 0.0, "Embrace the Night removes Spirit");
+    assert_eq!(out(&embrace, "Nightguard"), 1000.0, "100 base + 10 * 90 level = 1000 Nightguard");
+
+    // 2. Indomitable Will (16498): ES->Stun/Ailment threshold uses Mana instead of Energy Shield.
+    let threshold_mods = "+500 to maximum Energy Shield\n+2000 to maximum Mana\nAdd 20% of maximum Energy Shield to your Stun Threshold\nAdd 20% of maximum Energy Shield to your Ailment Threshold";
+    let base_th = eval_1_0("Sorceress", &[skill(SPARK, &[], "")], &[], threshold_mods, ConfigOverrides::default());
+    let indo_th = eval_1_0(
+        "Sorceress",
+        &[skill(SPARK, &[], "")],
+        &[],
+        &format!("{threshold_mods}\nModifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead"),
+        ConfigOverrides::default(),
+    );
+    assert!(
+        out(&indo_th, "StunThreshold") > out(&base_th, "StunThreshold") + 200.0,
+        "Indomitable Will switches 20% ES->Stun to 20% Mana->Stun ({} -> {})",
+        out(&base_th, "StunThreshold"),
+        out(&indo_th, "StunThreshold"),
+    );
+    assert!(
+        out(&indo_th, "AilmentThreshold") > out(&base_th, "AilmentThreshold") + 200.0,
+        "Indomitable Will switches 20% ES->Ailment to 20% Mana->Ailment ({} -> {})",
+        out(&base_th, "AilmentThreshold"),
+        out(&indo_th, "AilmentThreshold"),
+    );
+
+    // 3. Withering Disintegration (59451): Withered also increases Chaos Hit damage taken while DoT is disabled.
+    let wither = ("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither");
+    let chaos_hit_mods = "Gain 100% of Damage as Extra Chaos Damage\n100% chance to Ignite on Hit";
+    let withered_cfg = cfg(&[("multiplierWitheredStackCount", num(10.0))]);
+    let no_wd = eval_1_0("Sorceress", &[skill(INCINERATE, &[], ""), skill(wither, &[], "")], &[], chaos_hit_mods, withered_cfg.clone());
+    let with_wd = eval_1_0(
+        "Sorceress",
+        &[skill(INCINERATE, &[], ""), skill(wither, &[], "")],
+        &[],
+        &format!("{chaos_hit_mods}\nWithered you inflict also increases Chaos Hit Damage Taken\nYou deal no Damage over Time"),
+        withered_cfg,
+    );
+    assert!(no_wd.output("IgniteDPS").unwrap_or(0.0) > 0.0);
+    assert_eq!(with_wd.output("IgniteDPS").unwrap_or(0.0), 0.0, "Withering Disintegration disables DoT");
+    assert!(
+        out(&with_wd, "ChaosMax") > out(&no_wd, "ChaosMax") * 1.4,
+        "Withering Disintegration makes 10x Withered (+50%) boost Chaos Hit damage ({} -> {})",
+        out(&no_wd, "ChaosMax"),
+        out(&with_wd, "ChaosMax"),
+    );
+}

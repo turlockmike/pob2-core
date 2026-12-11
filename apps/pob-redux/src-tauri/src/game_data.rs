@@ -68,6 +68,9 @@ pub async fn ensure(app: &AppHandle, game: Game, pob_root: &Path) {
 }
 
 async fn download(app: &AppHandle, game: Game, pob_root: &Path) -> Status {
+    if pob_root.as_os_str().is_empty() {
+        return Status::new(game, "none");
+    }
     let list: Option<FileList> = std::fs::read(pob_root.join("downloads.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let Some(list) = list.filter(|l| !l.files.is_empty()) else { return Status::new(game, "none") };
     let Some(dir) = dir(app, game) else {

@@ -64,6 +64,15 @@ impl Interner {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Seed an interner from an existing [`SymbolTable`], preserving all existing [`Sym`] IDs.
+    pub fn from_table(table: SymbolTable) -> Self {
+        let mut map = BTreeMap::new();
+        for idx in 0..table.len() {
+            let sym = Sym(idx as u32);
+            map.insert(table.get(sym).to_owned(), sym);
+        }
+        Self { map, table }
+    }
     pub fn intern(&mut self, s: &str) -> Sym {
         if let Some(&id) = self.map.get(s) {
             return id;
@@ -108,6 +117,23 @@ mod tests {
         assert_eq!(t.get(a), "alpha");
         assert_eq!(t.get(b), "βeta");
         assert_eq!(t.get(Sym(99)), "");
+        t.validate().unwrap();
+    }
+
+    #[test]
+    fn from_table_preserves_existing_syms() {
+        let mut i = Interner::new();
+        let a = i.intern("alpha");
+        let b = i.intern("beta");
+        let mut resumed = Interner::from_table(i.finish());
+        assert_eq!(resumed.intern("alpha"), a);
+        assert_eq!(resumed.intern("beta"), b);
+        let c = resumed.intern("gamma");
+        assert_eq!(c, Sym(2));
+        let t = resumed.finish();
+        assert_eq!(t.get(a), "alpha");
+        assert_eq!(t.get(b), "beta");
+        assert_eq!(t.get(c), "gamma");
         t.validate().unwrap();
     }
 }

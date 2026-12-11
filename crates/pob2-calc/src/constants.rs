@@ -557,9 +557,9 @@ impl GameData {
         self.game.get(key).copied().unwrap_or(0.0)
     }
 
-    /// `data.misc[key]`, with `RulesVersion` overrides when simulating `1.0` rules over a `0.5` pack.
+    /// `data.misc[key]`, with `RulesVersion` 1.0 overrides.
     pub fn misc_for(&self, key: &str, rules: RulesVersion) -> f64 {
-        if rules.is_1_0() && !self.default_rules().is_1_0() {
+        if rules.is_1_0() {
             match key {
                 "IgniteDurationBase" => return 5.0,
                 "PoisonDurationBase" => return 4.0,
