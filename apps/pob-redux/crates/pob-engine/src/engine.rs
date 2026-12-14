@@ -397,14 +397,45 @@ impl Engine {
                             .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
                     });
                 let realm = params.get("realm").and_then(Value::as_str).map(str::to_string);
-                let res = self.load_raw_build(data, Some(SourceFormat::GggJson), None, None, true)?;
-                if char_name.is_some() {
-                    self.linked_character_name = char_name;
+                // Preserve open build name, local file path, and linked character metadata!
+                let prev_name = self.build_name.clone();
+                let prev_file = self.build_file.clone();
+                let prev_char = self.linked_character_name.clone();
+                let prev_realm = self.linked_character_realm.clone();
+                let keep_name = if prev_name.is_empty() || prev_name == "Unnamed build" {
+                    char_name.clone()
+                } else {
+                    Some(prev_name)
+                };
+                let res = self.load_raw_build(
+                    data,
+                    Some(SourceFormat::GggJson),
+                    keep_name.as_deref(),
+                    prev_file.as_deref(),
+                    true,
+                )?;
+                self.linked_character_name = char_name.or(prev_char);
+                self.linked_character_realm = realm.or(prev_realm).or_else(|| Some("pc".into()));
+                // Return fresh build info with characterLinked = true
+                let _ = res;
+                self.m_get_build()
+            }
+            "link_character" => {
+                let name = req_str(params, "name")?.trim().to_string();
+                let realm = params
+                    .get("realm")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| "pc".into());
+                if !name.is_empty() {
+                    self.linked_character_name = Some(name);
+                    self.linked_character_realm = Some(realm);
                 }
-                if realm.is_some() {
-                    self.linked_character_realm = realm;
-                }
-                Ok(res)
+                self.m_get_build()
+            }
+            "file_mtime" => {
+                let path = req_str(params, "path")?;
+                Ok(json!({ "mtime": file_mtime_secs(path) }))
             }
             "linked_character" => Ok(self.m_linked_character(params)),
             "community_facets" => Ok(self.m_community_facets()),
@@ -427,7 +458,8 @@ impl Engine {
             }
             "save_build_xml" => {
                 let xml = self.export_current_xml()?;
-                Ok(json!({ "xml": xml, "fileModified": Value::Null, "unsaved": self.unsaved }))
+                let mtime = self.build_file.as_deref().and_then(file_mtime_secs);
+                Ok(json!({ "xml": xml, "fileModified": mtime, "unsaved": self.unsaved }))
             }
             "save_build_code" => {
                 let code = self.export_current_code()?;
@@ -447,13 +479,14 @@ impl Engine {
                 std::fs::write(&path, &xml)?;
                 self.build_file = Some(path.clone());
                 self.unsaved = false;
+                let mtime = file_mtime_secs(&path);
                 Ok(json!({
                     "ok": true,
                     "path": path,
                     "unsaved": false,
                     "generation": self.generation,
                     "rev": self.rev,
-                    "snapshot": { "xml": xml, "fileModified": Value::Null, "unsaved": false },
+                    "snapshot": { "xml": xml, "fileModified": mtime, "unsaved": false },
                 }))
             }
             "set_build_name" => {
@@ -943,6 +976,15 @@ impl Engine {
         self.loadouts = vec![initial_loadout];
         self.active_loadout = "Default".into();
         self.doc = doc;
+        // Restore or clear linked character metadata from XML <Import .../> tags
+        if forced == Some(SourceFormat::Xml) || (forced.is_none() && raw.trim_start().starts_with('<')) {
+            let (imp_name, imp_realm) = extract_import_link(raw);
+            self.linked_character_name = imp_name;
+            self.linked_character_realm = imp_realm.or_else(|| self.linked_character_name.as_ref().map(|_| "pc".into()));
+        } else if forced != Some(SourceFormat::GggJson) {
+            self.linked_character_name = None;
+            self.linked_character_realm = None;
+        }
         self.generation += 1;
         self.unsaved = unsaved;
         self.undo_stack.clear();
@@ -956,7 +998,26 @@ impl Engine {
             .core
             .call("export", json!({ "build": self.build_id, "format": "xml" }))
             .map_err(|e| Error::Other(format!("export xml failed: {e:?}")))?;
-        Ok(res["xml"].as_str().unwrap_or("").to_string())
+        let mut xml = res["xml"].as_str().unwrap_or("").to_string();
+        if let Some(ref char_name) = self.linked_character_name {
+            let realm = self.linked_character_realm.as_deref().unwrap_or("pc");
+            let tag = format!(
+                "\t<Import lastRealm=\"{}\" lastCharacterName=\"{}\"/>\n",
+                xml_escape_attr(realm),
+                xml_escape_attr(char_name)
+            );
+            // Replace any existing <Import .../> or insert before closing root tag
+            if let Some(start) = xml.find("<Import ") {
+                if let Some(end_rel) = xml[start..].find("/>") {
+                    xml.replace_range(start..start + end_rel + 2, tag.trim());
+                }
+            } else if let Some(close) = xml.rfind("</PathOfBuilding2>") {
+                xml.insert_str(close, &tag);
+            } else if let Some(close) = xml.rfind("</PathOfBuilding>") {
+                xml.insert_str(close, &tag);
+            }
+        }
+        Ok(xml)
     }
 
     fn export_current_code(&self) -> Result<String> {
@@ -1108,6 +1169,8 @@ impl Engine {
             "title": title,
             "targetVersion": self.doc.character.target_version.clone().unwrap_or_else(|| "0_1".into()),
             "characterLinked": self.linked_character_name.is_some(),
+            "linkedCharacterName": self.linked_character_name,
+            "fileModified": self.build_file.as_deref().and_then(file_mtime_secs),
             "points": {
                 "used": pts.spent,
                 "max": pts.max_pts,
@@ -4448,7 +4511,8 @@ impl Engine {
             }
             let name = self.pack.str(g.name);
             let pack_skill = self.pack.skill(self.pack.str(g.granted_effect_id));
-            let legacy = pack_skill.is_some_and(|sk| sk.hidden);
+            let legacy = pack_skill.is_some_and(|sk| sk.hidden)
+                || g.tags.iter().any(|&t| self.pack.str(t).eq_ignore_ascii_case("legacy"));
             if legacy && !show_legacy {
                 continue;
             }
@@ -6882,7 +6946,7 @@ const SUPPORTED_METHODS: &[&str] = &[
     "ping", "mem", "gc", "idle_step", "take_clipboard", "set_paste", "version", "refresh",
     "tree_json", "tree_keywords",
     "new_build", "load_build_xml", "load_build_code", "load_build_file", "import_character",
-    "import_character_into", "linked_character", "community_facets", "import_game_build", "import_game_builds", "planner_variants", "export_game_build", "merge_build",
+    "import_character_into", "link_character", "file_mtime", "linked_character", "community_facets", "import_game_build", "import_game_builds", "planner_variants", "export_game_build", "merge_build",
     "code_game", "save_build_xml", "save_build_code", "save_build_file", "set_build_name",
     "get_build", "build_summary", "build_warnings", "sanity_check", "ignore_finding", "restore_finding",
     "get_stats", "get_overview_stats", "set_overview_stats", "overview_stat_catalog", "list_stat_keys", "get_sidebar", "stat_breakdown", "sidebar_breakdown",
@@ -6934,3 +6998,63 @@ const SUPPORTED_METHODS: &[&str] = &[
     "pob2_realism", "pob2_combo", "pob2_optimize", "pob2_apply_edits", "pob2_encyclopedia",
     "get_allies", "trade_slot_impacts", "trade_slot_affixes",
 ];
+
+fn file_mtime_secs(path: &str) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
+}
+
+fn xml_escape_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn xml_unescape_attr(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')?;
+    let val = xml_unescape_attr(&tag[start..start + end]);
+    let trimmed = val.trim();
+    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+}
+
+fn extract_import_link(xml: &str) -> (Option<String>, Option<String>) {
+    let Some(start) = xml.find("<Import ") else {
+        return (None, None);
+    };
+    let Some(end_rel) = xml[start..].find('>') else {
+        return (None, None);
+    };
+    let tag = &xml[start..start + end_rel + 1];
+    let name = extract_xml_attr(tag, "lastCharacterName");
+    let realm = extract_xml_attr(tag, "lastRealm").map(|r| r.to_ascii_lowercase());
+    (name, realm)
+}
+
+#[cfg(test)]
+mod import_link_tests {
+    use super::*;
+
+    #[test]
+    fn extract_import_link_roundtrips_character_and_realm() {
+        let xml = "<PathOfBuilding2>\n\t<Import lastRealm=\"PC\" lastCharacterName=\"spectre_build\"/>\n</PathOfBuilding2>";
+        let (name, realm) = extract_import_link(xml);
+        assert_eq!(name.as_deref(), Some("spectre_build"));
+        assert_eq!(realm.as_deref(), Some("pc"));
+        assert_eq!(extract_import_link("<PathOfBuilding2></PathOfBuilding2>"), (None, None));
+    }
+}

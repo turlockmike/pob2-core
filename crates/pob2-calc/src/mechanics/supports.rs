@@ -11,7 +11,7 @@
 //! `beyond_pob.distance_more_damage`, `beyond_pob.sibling_skill_stats` and
 //! `beyond_pob.multi_instance_supports`.
 
-use pob2_mods::{ListPayload, Lit, LitTable, Mod, ModFlags, ModKind, ModValue, Tag, TagKind};
+use pob2_mods::{KeywordFlags, ListPayload, Lit, LitTable, Mod, ModFlags, ModKind, ModValue, Tag, TagKind};
 
 /// Cadence's maximum Measured Speed stacks at 0.5.5 (`support_measured_speed_max_stacks`).
 pub const CADENCE_MAX_STACKS: f64 = 6.0;
@@ -238,6 +238,141 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     // Bleeding" — swapped in `ailments.rs`.
     NativeStat { stat: "base_bleed_chance_is_poison_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_BLEED_TO_POISON)] },
     NativeStat { stat: "base_poison_chance_is_bleed_chance_instead", gems: &["Malady"], map: |_| vec![Mod::flag(MALADY_POISON_TO_BLEED)] },
+
+    // ---- PoE2 1.0 redesigned / newly added support gem stats ----
+    // Brutality I / II 1.0: "Supported Skills Gain 25% / 30% of Damage as Extra Physical Damage.
+    // Supported Skills deal 50% less Elemental Damage." (Redesigned from 0.5.5's pure-phys lock,
+    // which moved to Pure Brutality / SupportBrutalityPlayerThree.)
+    NativeStat {
+        stat: "non_skill_base_all_damage_%_to_gain_as_physical",
+        gems: &["Brutality I", "Brutality II"],
+        map: |v| vec![Mod::num("DamageGainAsPhysical", ModKind::Base, v)],
+    },
+    NativeStat {
+        stat: "support_steel_infusion_elemental_damage_+%_final",
+        gems: &["Brutality I", "Brutality II"],
+        map: |v| vec![Mod::num("ElementalDamage", ModKind::More, v)],
+    },
+    // Culling Strike I / II 1.0: stat renamed from `support_culling_strike_vs_rare_or_unique_enemy`
+    // to `culling_strike_vs_rare_or_unique_enemy`. Same `CanCull` vs Rare/Unique enemy mapping.
+    NativeStat {
+        stat: "culling_strike_vs_rare_or_unique_enemy",
+        gems: &["Culling Strike I", "Culling Strike II"],
+        map: |_| vec![Mod::flag("CanCull").tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "RareOrUnique"))],
+    },
+    NativeStat { stat: "support_culling_strike_threshold_+%_on_cull_for_seconds_from_code", gems: &["Culling Strike II"], map: acknowledged },
+    // Swift Affliction I / II 1.0: "30% more Magnitude of Damaging Ailments inflicted with
+    // Supported Skills" (added alongside the existing 30% more DoT stat so ailments scale too).
+    NativeStat {
+        stat: "support_swift_affliction_damaging_ailment_effect_+%_final",
+        gems: &["Swift Affliction I", "Swift Affliction II"],
+        map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::BLEED | KeywordFlags::POISON | KeywordFlags::IGNITE)],
+    },
+    // Corrosion 0.5.5 / 1.0: "Poison inflicted by Supported Skills Breaks Enemy Armour".
+    NativeStat {
+        stat: "armour_break_for_%_of_poison_damage_over_poison_duration",
+        gems: &["Corrosion"],
+        map: |_| vec![Mod::flag("Condition:CanArmourBreak").tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff").with("effectName", "ArmourBreak"))],
+    },
+    // Acrimony 1.0: "Supported Skills deal 20% more Damage over Time."
+    NativeStat {
+        stat: "support_acrimony_damage_over_time_+%_final",
+        gems: &["Acrimony"],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::DOT)],
+    },
+    // Derange 1.0: "Supported Skills deal 30% more Damage over Time."
+    NativeStat {
+        stat: "support_derange_damage_over_time_+%_final",
+        gems: &["Derange"],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::DOT)],
+    },
+    // Heavy Projectiles I / II 1.0: "Supported Skills deal 10% / 15% more Projectile Damage."
+    NativeStat {
+        stat: "support_deceleration_projectile_damage_+%_final",
+        gems: &["Heavy Projectiles I", "Heavy Projectiles II"],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::PROJECTILE)],
+    },
+    // Elemental Confluence 1.0 (sibling of Elemental Armament I/II): "Supported Attack Skills
+    // deal 20% more Elemental Damage." (PoB2's local statMap wins on Elemental Armament I/II.)
+    NativeStat {
+        stat: "support_attack_skills_elemental_damage_+%_final",
+        gems: &["Elemental Confluence"],
+        map: |v| vec![Mod::num("ElementalDamage", ModKind::More, v).with_flags(ModFlags::ATTACK)],
+    },
+    // Meginord's Pride 1.0: "Supported Skills deal 20% more Damage."
+    NativeStat { stat: "support_meginord_damage_+%_final", gems: &["Meginord's Pride"], map: damage_more },
+    // Overchannel 1.0: "Supported Skills deal 15% more Damage."
+    NativeStat { stat: "support_overflowing_channel_damage_+%_final", gems: &["Overchannel"], map: damage_more },
+    // Multitrap 1.0: "Supported Skills deal 30% less Damage."
+    NativeStat { stat: "support_clustertrap_damage_+%_final", gems: &["Multitrap"], map: damage_more },
+    // Tremors 1.0: "Supported Skills deal 35% less Damage."
+    NativeStat { stat: "support_unstable_earth_damage_+%_final", gems: &["Tremors"], map: damage_more },
+    // Fusillade 1.0: "Supported Skills have 20% less Skill Speed."
+    NativeStat {
+        stat: "support_fusillade_skill_speed_+%_final",
+        gems: &["Fusillade"],
+        map: |v| vec![Mod::num("Speed", ModKind::More, v)],
+    },
+    // Hyrri's Draw 1.0 (sibling of Multishot's local statMap): "20% less Skill Speed" and
+    // "20% less Projectile Speed".
+    NativeStat {
+        stat: "support_scattershot_skill_speed_+%_final",
+        gems: &["Hyrri's Draw"],
+        map: |v| vec![Mod::num("Speed", ModKind::More, v)],
+    },
+    NativeStat {
+        stat: "support_multiple_arrows_projectile_speed_+%_final",
+        gems: &["Hyrri's Draw"],
+        map: |v| vec![Mod::num("ProjectileSpeed", ModKind::More, v)],
+    },
+    // Prolonged Duration III 1.0 (sibling of Prolonged Duration I/II): "60% more Skill Effect Duration."
+    NativeStat {
+        stat: "support_more_duration_skill_effect_duration_+%_final",
+        gems: &["Prolonged Duration III"],
+        map: |v| vec![Mod::num("Duration", ModKind::More, v)],
+    },
+    // Premeditation 1.0: "Skills Empowered by Supported Skills deal 15% more Damage."
+    NativeStat {
+        stat: "support_empowered_damage_+%_final",
+        gems: &["Premeditation"],
+        map: |v| vec![Mod::num("Damage", ModKind::More, v).tag(Tag::condition("SkillEmpowered"))],
+    },
+    // Resilient Shades I / II 1.0: "Supported Minions have 50% more Maximum Life."
+    NativeStat {
+        stat: "support_shade_maximum_life_+%_final",
+        gems: &["Resilient Shades I", "Resilient Shades II"],
+        map: |v| vec![minion_modifier(Mod::num("Life", ModKind::More, v))],
+    },
+    // Greatwood II 1.0: "Totems from Supported Skills have 30% more Maximum Life."
+    NativeStat {
+        stat: "support_greatwood_maximum_life_+%_final",
+        gems: &["Greatwood II"],
+        map: |v| vec![Mod::num("TotemLife", ModKind::More, v)],
+    },
+    // Innervate 1.0: "Supported Skills have 50% less Chance to Shock."
+    NativeStat {
+        stat: "support_innervate_chance_to_shock_+%_final",
+        gems: &["Innervate"],
+        map: |v| vec![Mod::num("EnemyShockChance", ModKind::More, v)],
+    },
+    // Rime 1.0: "Supported Skills have 30% less Chill Magnitude."
+    NativeStat {
+        stat: "support_winterblast_chill_effect_+%_final",
+        gems: &["Rime"],
+        map: |v| vec![Mod::num("EnemyChillMagnitude", ModKind::More, v)],
+    },
+    // Excision / Crystalline Shards 1.0: Impale extraction modifiers acknowledged.
+    NativeStat { stat: "extract_up_to_X_additional_impale_stacks_on_hit", gems: &["Excision"], map: acknowledged },
+    NativeStat { stat: "cannot_extract_impale", gems: &["Crystalline Shards"], map: acknowledged },
+    // Summon Demon Magus 1.0: handled structurally in `minion_setups_indexed` / `build_minion_skill`.
+    NativeStat { stat: "damage_+%_final_per_skill_socketed_into_minion_gem", gems: &["Summon Demon Magus"], map: acknowledged },
+    NativeStat { stat: "number_of_meta_demon_caster_allowed", gems: &["Summon Demon Magus"], map: acknowledged },
+    NativeStat { stat: "active_skill_minion_mana_cost_+%_final", gems: &["Summon Demon Magus"], map: acknowledged },
+    NativeStat { stat: "skill_desired_amount_override", gems: &["Summon Demon Magus"], map: acknowledged },
+    NativeStat { stat: "parent_pays_for_me", gems: &["Summon Demon Magus"], map: acknowledged },
+    NativeStat { stat: "squish_dynamic_minion_effects_levels_if_level_insufficient", gems: &["Summon Demon Magus"], map: acknowledged },
+    // Vaal Guard Oil Grenade: slow debuff metadata acknowledged (Elemental Exposure handled via GlobalEffect Debuff).
+    NativeStat { stat: "skill_base_oil_movement_speed_+%_final_to_apply", gems: &["Oil Grenade"], map: acknowledged },
 ];
 
 /// The native mapping of `stat` at `value`, when PoB2 has none.

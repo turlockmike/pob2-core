@@ -562,6 +562,45 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
 
     for m in minions {
         curses.extend(minion_curses(env, cat, m, &enemy_q));
+        if env.rules.is_1_0() && env.mode_effective {
+            // PoE2 1.0: minion skills that apply enemy Debuffs (e.g. Vaal Guard's Oil Grenade
+            // -10% Elemental Exposure) feed into the shared enemy debuff table before exposure.
+            for (s, mbuffs) in m.skills.iter().zip(&m.buffs) {
+                let sq = SkillQ { s, env };
+                for b in mbuffs.iter().filter(|b| b.kind == "Debuff") {
+                    if b.cond.as_deref().is_some_and(|c| !sq.cond(c)) {
+                        continue;
+                    }
+                    if b.enemy_cond.as_deref().is_some_and(|c| !env.enemy.get_condition(c, &enemy_q)) {
+                        continue;
+                    }
+                    let stacks = match &b.stack_var {
+                        Some(v) => {
+                            let mut c = sq.sum(ModKind::Base, &[&format!("Multiplier:{v}")]);
+                            if let Some(l) = b.stack_limit {
+                                c = f64::min(c, l);
+                            } else if let Some(lv) = &b.stack_limit_var {
+                                c = f64::min(c, sq.sum(ModKind::Base, &[&format!("Multiplier:{lv}")]));
+                            }
+                            c
+                        }
+                        None => s.skill_data.get("stackCount").copied().unwrap_or(1.0),
+                    };
+                    if stacks <= 0.0 {
+                        continue;
+                    }
+                    let affected = format!("AffectedBy{}", b.name.replace(' ', ""));
+                    fx.enemy_conditions.push(affected.clone());
+                    fx.player_conditions.push(affected);
+                    let specific = sq.calc_mod(&[&format!("{}Magnitude", b.name.replace(' ', ""))]);
+                    let mult = (1.0 + sq.sum(ModKind::Inc, &["DebuffEffect"]) / 100.0) * sq.more(&["DebuffEffect"]) * sq.calc_mod(&["Magnitude"]) * specific;
+                    let src = scaled(&b.mods, mult * stacks, false);
+                    order += 1;
+                    let e = debuffs.entry(b.name.clone()).or_insert((order, Vec::new()));
+                    merge_buff(&mut e.1, src);
+                }
+            }
+        }
     }
 
     // Curse slots.

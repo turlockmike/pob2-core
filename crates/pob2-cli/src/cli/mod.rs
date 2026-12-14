@@ -22,7 +22,7 @@ use pob2_sdk::*;
 use serde_json::{json, Value};
 
 use crate::discovery::{self, Chosen};
-use inspect::{breakdown_cmd, config_cmd, export_cmd, realism_cmd, summary_cmd, whatif_cmd};
+use inspect::{batch_cmd, breakdown_cmd, config_cmd, export_cmd, realism_cmd, summary_cmd, whatif_cmd};
 use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve_cmd, tree_layout_cmd, ui_cmd};
 use sweeps::{phase10_cmd, search_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
 
@@ -48,6 +48,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
         "summary" => summary_cmd(&args, started),
+        "batch" => batch_cmd(&args, started),
         "realism" => realism_cmd(&args, started),
         "breakdown" => breakdown_cmd(&args, started),
         "export" => export_cmd(&args, started),

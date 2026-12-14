@@ -156,7 +156,7 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
         .values()
         .filter_map(|g| {
             let e = cat.effect(&g.granted_effect_id)?;
-            (e.support && !e.from_item && !e.from_tree && !e.legacy && !is_placeholder_support_name(&g.name))
+            (e.support && !e.from_item && !e.from_tree && !e.legacy && !g.has_tag("legacy") && !is_placeholder_support_name(&g.name))
                 .then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();

@@ -267,3 +267,152 @@ pub(super) fn whatif_cmd(args: &Args, started: Instant) -> i32 {
     })();
     emit_result(r, args, started)
 }
+
+#[derive(Debug, serde::Deserialize)]
+struct BatchSpec {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    xml: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    mains: Option<Vec<Value>>,
+    #[serde(default)]
+    fields: Option<Vec<String>>,
+}
+
+/// `pob2 batch [BUILD] --specs FILE [--mains 7,6] [--fields a,b]`:
+/// Load the Data Pack ONCE and evaluate a JSON array of build variants in-process.
+/// Each variant may supply `xml`, `path`, or omit both to reuse the positional `BUILD`.
+/// Multi-skill `--mains` and extra `--fields` are merged into one object per variant without
+/// clobbering default summary stats or reloading the pack.
+pub(super) fn batch_cmd(args: &Args, started: Instant) -> i32 {
+    let default_build_path = match args.pos.as_slice() {
+        [_] => None,
+        [_, b] => Some(b.as_str()),
+        _ => return usage("batch accepts at most one optional BUILD plus --specs FILE"),
+    };
+    let Some(specs_src) = args.specs.as_deref() else {
+        return usage("batch requires --specs FILE (or - for stdin)");
+    };
+    let specs_raw = match read_build(specs_src) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let specs: Vec<BatchSpec> = match serde_json::from_str(&specs_raw) {
+        Ok(v) => v,
+        Err(e) => return bad_input(&format!("invalid --specs JSON array: {e}")),
+    };
+    let default_xml = match default_build_path.map(read_build) {
+        Some(Ok(s)) => Some(s),
+        Some(Err(e)) => return bad_input(&e),
+        None => None,
+    };
+
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        let base_sp = summary_params(args);
+        let cli_mains: Vec<Value> = args
+            .mains
+            .iter()
+            .map(|m| m.trim().parse::<u64>().map(|n| json!(n)).unwrap_or_else(|_| json!(m)))
+            .collect();
+        let mut results = Vec::with_capacity(specs.len());
+
+        for (idx, spec) in specs.into_iter().enumerate() {
+            let label = spec.id.unwrap_or_else(|| format!("variant_{idx}"));
+            let xml = if let Some(x) = spec.xml {
+                x
+            } else if let Some(p) = spec.path {
+                read_build(&p).map_err(ErrorObject::bad_args)?
+            } else if let Some(x) = default_xml.as_ref() {
+                x.clone()
+            } else {
+                return Err(ErrorObject::bad_args(format!(
+                    "batch variant {label:?} has neither xml nor path and no default BUILD was given"
+                )));
+            };
+
+            engine.load(&xml, None)?;
+
+            let mains: Vec<Option<Value>> = if let Some(ms) = spec.mains.filter(|v| !v.is_empty()) {
+                ms.into_iter().map(Some).collect()
+            } else if !cli_mains.is_empty() {
+                cli_mains.iter().cloned().map(Some).collect()
+            } else {
+                vec![base_sp.main.clone()]
+            };
+
+            let extra_fields: Option<Vec<String>> = spec.fields.or_else(|| args.fields.clone());
+
+            let mut first_sp = base_sp.clone();
+            first_sp.fields = None;
+            first_sp.main = mains[0].clone();
+            let first = engine.summary_of(None, &first_sp)?;
+            let mut player_val = serde_json::to_value(&first.player)
+                .map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+
+            if let Some(ef) = extra_fields.filter(|f| !f.is_empty()) {
+                let mut f_sp = first_sp.clone();
+                f_sp.fields = Some(ef);
+                let extra_sum = engine.summary_of(None, &f_sp)?;
+                let extra_val = serde_json::to_value(&extra_sum.player)
+                    .map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+                if let (Value::Object(dst), Value::Object(src)) = (&mut player_val, extra_val) {
+                    for (k, v) in src {
+                        dst.insert(k, v);
+                    }
+                }
+            }
+
+            let mut skills_map = serde_json::Map::new();
+            let first_key = first.build.main_socket_group.to_string();
+            skills_map.insert(
+                first_key,
+                json!({
+                    "main_skill": first.build.main_skill,
+                    "player_dps": first.player.get("CombinedDPS").copied().flatten().or_else(|| first.player.get("TotalDPS").copied().flatten()),
+                    "minion": first.minion,
+                }),
+            );
+
+            for m in mains.into_iter().skip(1) {
+                let mut m_sp = base_sp.clone();
+                m_sp.fields = None;
+                m_sp.main = m;
+                let s = engine.summary_of(None, &m_sp)?;
+                let key = s.build.main_socket_group.to_string();
+                skills_map.insert(
+                    key,
+                    json!({
+                        "main_skill": s.build.main_skill,
+                        "player_dps": s.player.get("CombinedDPS").copied().flatten().or_else(|| s.player.get("TotalDPS").copied().flatten()),
+                        "minion": s.minion,
+                    }),
+                );
+            }
+
+            let diags: Vec<_> = first
+                .diagnostics
+                .into_iter()
+                .filter(|d| args.diagnostics.keeps(d.severity))
+                .collect();
+            results.push(json!({
+                "id": label,
+                "player": player_val,
+                "reservations": first.reservations,
+                "skills": Value::Object(skills_map),
+                "diagnostics": diags,
+            }));
+        }
+
+        Ok(json!({
+            "schema": "pob2/1",
+            "pack_hash": engine.pack().pack_hash(),
+            "count": results.len(),
+            "results": results,
+        }))
+    })();
+    emit_result(r, args, started)
+}

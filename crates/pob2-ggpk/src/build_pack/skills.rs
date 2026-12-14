@@ -123,6 +123,7 @@ pub(super) fn build_skills_and_details(
         display_name: String,
         families: Vec<String>,
         is_lineage: bool,
+        is_legacy: bool,
     }
     let mut sg_info_by_ge: HashMap<usize, GemLinkMeta> = HashMap::new();
     let mut gems: Vec<Gem> = Vec::new();
@@ -145,6 +146,11 @@ pub(super) fn build_skills_and_details(
             .get(&g.row)
             .cloned()
             .unwrap_or_else(|| (Vec::new(), false));
+        // In PoE2 1.0, removed/legacy/unreleased support gems remain in `SkillGems.datc64`
+        // for backwards compatibility with Standard items, but have empty `CraftingTypes` and
+        // `Lineage = false` (e.g. Fire Penetration II, Bleed I-IV, Armour Break I-III, DNT-*).
+        let is_legacy =
+            g.is_support && sg_tbl.get_key_list(g.row, "CraftingTypes").is_empty() && !is_lineage;
         let fams: Vec<Sym> = fams_str.iter().map(|s| i.intern(s)).collect();
         let exp_type = sg_tbl.get_key(g.row, "GemLevelProgression");
         let gem_eff_rows = sg_tbl.get_key_list(g.row, "GemEffects");
@@ -178,6 +184,12 @@ pub(super) fn build_skills_and_details(
                 if g.is_support && !tags_vec.iter().any(|t| t == "support") {
                     tags_vec.push("support".into());
                 }
+                if is_lineage && !tags_vec.iter().any(|t| t == "lineage") {
+                    tags_vec.push("lineage".into());
+                }
+                if is_legacy && !tags_vec.iter().any(|t| t == "legacy") {
+                    tags_vec.push("legacy".into());
+                }
                 let order = gemeff_tbl.get_i32_list(eff_r, "GrantedEffectDisplayOrder");
                 let active_display = ge_row_opt
                     .and_then(|gr| ge_tbl.get_key(gr, "ActiveSkill"))
@@ -200,20 +212,28 @@ pub(super) fn build_skills_and_details(
                     raw_nm.clone()
                 };
                 if let Some(gr) = ge_row_opt {
-                    sg_info_by_ge.entry(gr).or_insert_with(|| GemLinkMeta {
-                        exp_type,
-                        display_name: nm_clean.clone(),
-                        families: fams_str.clone(),
-                        is_lineage,
-                    });
+                    sg_info_by_ge
+                        .entry(gr)
+                        .and_modify(|m| m.is_legacy &= is_legacy)
+                        .or_insert_with(|| GemLinkMeta {
+                            exp_type,
+                            display_name: nm_clean.clone(),
+                            families: fams_str.clone(),
+                            is_lineage,
+                            is_legacy,
+                        });
                 }
                 for agr in gemeff_tbl.get_key_list(eff_r, "AdditionalGrantedEffects") {
-                    sg_info_by_ge.entry(agr).or_insert_with(|| GemLinkMeta {
-                        exp_type,
-                        display_name: nm_clean.clone(),
-                        families: fams_str.clone(),
-                        is_lineage,
-                    });
+                    sg_info_by_ge
+                        .entry(agr)
+                        .and_modify(|m| m.is_legacy &= is_legacy)
+                        .or_insert_with(|| GemLinkMeta {
+                            exp_type,
+                            display_name: nm_clean.clone(),
+                            families: fams_str.clone(),
+                            is_lineage,
+                            is_legacy,
+                        });
                 }
                 (
                     if eff_id.is_empty() { bit.id.clone() } else { eff_id },
@@ -231,11 +251,17 @@ pub(super) fn build_skills_and_details(
                 } else {
                     raw_nm.clone()
                 };
-                let tags_vec = if g.is_support {
+                let mut tags_vec = if g.is_support {
                     vec!["support".into()]
                 } else {
                     Vec::new()
                 };
+                if is_lineage {
+                    tags_vec.push("lineage".into());
+                }
+                if is_legacy {
+                    tags_vec.push("legacy".into());
+                }
                 (
                     bit.id.clone(),
                     bit.id.clone(),
@@ -451,6 +477,9 @@ pub(super) fn build_skills_and_details(
                 }
                 if m.is_lineage {
                     detail_map.insert("isLineage".into(), json!(true));
+                }
+                if m.is_legacy {
+                    detail_map.insert("legacy".into(), json!(true));
                 }
             }
         } else {

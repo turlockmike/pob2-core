@@ -658,16 +658,27 @@ impl SkillCatalog {
                 tier: g.tier,
                 natural_max_level: g.natural_max_level.max(0.0) as u32,
             };
-            cat.gem_by_effect.entry(gem.granted_effect_id.clone()).or_insert_with(|| gem.id.clone());
+            let is_legacy = gem.has_tag("legacy");
+            if !is_legacy
+                || cat.gem_by_effect.get(&gem.granted_effect_id).and_then(|old| cat.gems.get(old)).is_none_or(|g| g.has_tag("legacy"))
+            {
+                cat.gem_by_effect.insert(gem.granted_effect_id.clone(), gem.id.clone());
+            }
             cat.gem_by_variant.entry(gem.variant_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_game_id.entry(gem.game_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_name.entry(gem.name.to_lowercase()).or_default().push(gem.id.clone());
             let support_effect = cat.effects.get(&gem.granted_effect_id).is_some_and(|e| e.support) && gem.granted_effect_id != "SupportBarrage";
             let base = if support_effect { format!("{} support", gem.name.to_lowercase()) } else { gem.name.to_lowercase() };
-            cat.gem_by_base_name.insert(base.clone(), gem.id.clone());
+            let put_base = |map: &mut BTreeMap<String, String>, k: String, id: &str, gems: &BTreeMap<String, GemData>| {
+                if !is_legacy || map.get(&k).and_then(|old| gems.get(old)).is_none_or(|g| g.has_tag("legacy")) {
+                    map.insert(k, id.to_string());
+                }
+            };
+            put_base(&mut cat.gem_by_base_name, base.clone(), &gem.id, &cat.gems);
             if let Some(bt) = &gem.base_type_name {
-                if bt.to_lowercase() != base {
-                    cat.gem_by_base_name.insert(bt.to_lowercase(), gem.id.clone());
+                let btl = bt.to_lowercase();
+                if btl != base {
+                    put_base(&mut cat.gem_by_base_name, btl, &gem.id, &cat.gems);
                 }
             }
             // `Data/Uniques/Special/Generated.lua` (Prism of Belief, loaded after `Data.lua`)
@@ -679,6 +690,13 @@ impl SkillCatalog {
                 gem.name = generated_gem_name(&gem.name);
             }
             cat.gems.insert(gem.id.clone(), gem);
+        }
+        // Prefer live (non-legacy) gems ahead of retired/consolidated legacy duplicates when
+        // resolving by display name (e.g. `Elemental Penetration` in PoE2 1.0).
+        for ids in cat.gem_by_name.values_mut() {
+            if ids.len() > 1 {
+                ids.sort_by_key(|id| cat.gems.get(id).is_some_and(|g| g.has_tag("legacy")));
+            }
         }
         for h in pack.hooks() {
             cat.hooks.insert(s(h.id), h.implemented);

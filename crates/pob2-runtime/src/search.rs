@@ -131,6 +131,9 @@ pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: 
             }
             "gems" => {
                 for g in &pack.skills().gems {
+                    if g.tags.iter().any(|&t| pack.str(t).eq_ignore_ascii_case("legacy")) {
+                        continue;
+                    }
                     let name = pack.str(g.name);
                     let Some((score, span)) = name_match(name, &q) else { continue };
                     let id = pack.str(g.id).to_owned();

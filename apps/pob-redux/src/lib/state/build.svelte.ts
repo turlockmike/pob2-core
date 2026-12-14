@@ -258,11 +258,23 @@ class BuildStore {
     const saved = readSnapshot();
     if (!saved?.xml || saved.closed) return false;
     try {
-      await engine.loadBuildXml(saved.xml, saved.name, saved.file ?? undefined, {
-        fileModified: saved.fileModified,
-        unsaved: saved.unsaved,
-      });
+      // If backed by a local file with no unsaved edits, prefer the local file on disk whenever it is newer!
+      let loadedFromLocal = false;
+      if (saved.file && !saved.unsaved) {
+        const disk = await engine.fileMtime(saved.file).catch(() => ({ mtime: null }));
+        if (disk.mtime !== null && (!saved.fileModified || disk.mtime > saved.fileModified)) {
+          await engine.loadBuildFile(saved.file);
+          loadedFromLocal = true;
+        }
+      }
+      if (!loadedFromLocal) {
+        await engine.loadBuildXml(saved.xml, saved.name, saved.file ?? undefined, {
+          fileModified: saved.fileModified,
+          unsaved: saved.unsaved,
+        });
+      }
       await this.sync();
+      this.fireLoaded();
       return true;
     } catch (e) {
       console.warn("could not reopen the last build", e);
@@ -270,6 +282,23 @@ class BuildStore {
       this.error = m.app_reopen_failed({ build: saved.name ? `"${saved.name}"` : m.app_recover_build_fallback(), reason });
       return false;
     }
+  }
+
+  /** Reload from disk if the currently open local .xml file was modified externally (and there are no unsaved edits). */
+  async refreshIfLocalFileChanged(): Promise<boolean> {
+    const info = this.info;
+    if (!info?.file || info.unsaved || this.busy > 0 || this.blank) return false;
+    const disk = await engine.fileMtime(info.file).catch(() => ({ mtime: null }));
+    if (disk.mtime === null || (info.fileModified != null && disk.mtime <= info.fileModified)) {
+      return false;
+    }
+    const r = await this.run(() => engine.loadBuildFile(info.file!), { user: false });
+    if (r) {
+      this.say(`Reloaded updated local file: ${info.name}`);
+      this.fireLoaded();
+      return true;
+    }
+    return false;
   }
 
   /** The Builds tab's Restore: the snapshot reopens with its file and unsaved state, as at startup. */
@@ -360,12 +389,28 @@ class BuildStore {
   }
 
   private savedHooks: ((path: string) => unknown)[] = [];
+  private loadedHooks: (() => unknown)[] = [];
   /** Where Save As opens for a build started from a folder in the Builds tab, until its first save. */
   private newBuildFolder: string | null = null;
 
   /** Runs after every successful save of the build file. */
   onSaved(fn: (path: string) => unknown) {
     this.savedHooks.push(fn);
+  }
+
+  /** Runs after a build file is loaded or reopened. */
+  onLoaded(fn: () => unknown) {
+    this.loadedHooks.push(fn);
+  }
+
+  private fireLoaded() {
+    for (const fn of this.loadedHooks) void fn();
+  }
+
+  async recordSaved(result: SavedBuildFile) {
+    await this.autosave(result);
+    this.newBuildFolder = null;
+    for (const fn of this.savedHooks) void fn(result.path);
   }
 
   private async saved(result: SavedBuildFile) {
@@ -475,7 +520,10 @@ class BuildStore {
     if (!(await this.ensureGameFor(() => buildFileGame(path), ask))) return undefined;
     this.newBuildFolder = null;
     return this.run(() => engine.loadBuildFile(path)).then((r) => {
-      if (r) this.view = "overview";
+      if (r) {
+        this.view = "overview";
+        this.fireLoaded();
+      }
       return r;
     });
   }

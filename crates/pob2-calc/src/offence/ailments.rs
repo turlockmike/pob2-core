@@ -153,7 +153,12 @@ pub(super) fn dot_and_combined(off: &mut Off<'_, '_>) {
         }
     }
     if off.flag("impale") {
-        off.unsupported("Impale", "impale DPS is not ported");
+        let impale_dps = off.o[0].num("ImpaleDPS");
+        off.o[0].set("WithImpaleDPS", base_dps + impale_dps);
+        if !show_avg {
+            let v = off.o[0].num("CombinedDPS") + impale_dps;
+            off.o[0].set("CombinedDPS", v);
+        }
     }
     let g = |k: &str| off.o[0].get(k);
     let total_dot = or0(g("TotalDot"))

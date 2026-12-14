@@ -14,6 +14,10 @@ usage:
                      [--fulldps 4,8|all|none] [--fields a,b]
                                                      main skill offence / ailments, pools, attributes, defences
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 batch [BUILD] --specs FILE [--mains 7,6] [--fields a,b] [--preset P] [--config k=v]...
+                                                     load the Data Pack ONCE and evaluate a JSON array of build
+                                                     variants (FILE or - for stdin), returning merged player +
+                                                     multi-skill minion/offence summaries per variant
   pob2 realism BUILD [--scenario single-boss|boss-adds|pack-clear] [--slam-interval S] [--slam-raw N]
                      [--pack-size N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
                                                      Phase 10 PoE2 Realism Layer (CAP-08 §6.11): 4-Profile Survival
@@ -132,6 +136,10 @@ pub struct Args {
     pub fields: Option<Vec<String>>,
     /// `--main G`: 1-based socket group index or gem / label substring.
     pub main: Option<String>,
+    /// `batch --mains 7,6`: comma-separated socket group indices / names evaluated per variant.
+    pub mains: Vec<String>,
+    /// `batch --specs FILE` (`-` for stdin): JSON array of variant objects.
+    pub specs: Option<String>,
     /// `--fulldps 4,8|all|none`: Full DPS groups of `summary`.
     pub fulldps: Option<String>,
     /// `breakdown --tree`.
@@ -266,6 +274,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         weapon_set: None,
         fields: None,
         main: None,
+        mains: Vec::new(),
+        specs: None,
         fulldps: None,
         tree: false,
         actor: None,
@@ -501,6 +511,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 a.slam_raw = Some(n);
             }
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
+            "--mains" => a.mains.extend(list(&value("--mains")?)),
+            "--specs" => a.specs = Some(value("--specs")?),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,

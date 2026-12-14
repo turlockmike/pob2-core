@@ -403,6 +403,9 @@ pub struct MinionSetup {
     pub derived: Vec<DerivedActor>,
     /// `minionData.limit` facts of the summoning skill (CalcPerform skill loop).
     pub limit: Option<MinionLimit>,
+    /// PoE2 1.0 meta minions (e.g. Summon Demon Magus): socketed spell gem levels keyed by
+    /// granted effect ID so `build_minion_skill` caps the minion's spell level to the socketed gem.
+    pub socketed_skill_levels: BTreeMap<String, u32>,
 }
 
 /// The summoning skill's `minionData.limit` terms (CalcPerform skill loop, CAP-07 §6.4).
@@ -486,7 +489,11 @@ pub fn minion_skill_facts(cat: &SkillCatalog, eff: &GrantedEffect) -> MainSkillF
     MainSkillFacts {
         attack: f("attack"),
         spell: f("spell"),
-        hit: f("hit") || t("Attack") || t("Damage") || t("Projectile"),
+        hit: f("hit")
+            || t("Attack")
+            || t("Damage")
+            || t("Projectile")
+            || (t("Spell") && eff.stat_sets.first().is_some_and(|s| s.stats.iter().any(|st| st.starts_with("spell_minimum_base_") && st.ends_with("_damage")))),
         minion: true,
         duration: f("duration"),
         totem: f("totem"),
@@ -670,7 +677,20 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
     };
     let (level, d) = resolve_level(&game.minion, &inputs, &subject);
     diagnostics.extend(d);
-    let base = base_stats(game, kind, &template, level, env.enemy_level);
+    let mut base = base_stats(game, kind, &template, level, env.enemy_level);
+    if env.rules.is_1_0()
+        && kind.monster_damage()
+        && s.effect.stat_sets.iter().any(|set| set.constant_stats.iter().any(|(k, _)| k == "active_skill_hidden_minion_damage_+%_final"))
+    {
+        // In PoE2 1.0, Summon Spectre carries `active_skill_hidden_minion_damage_+%_final = 25`
+        // directly on the gem (mapped to MinionModifier Damage MORE 25%). Avoid double-applying
+        // PoB2's synthetic 0.5.5 `SpectreBeastDamageFixup` (1.25x) on top of the gem stat.
+        let t = &game.minion;
+        let d = CombatData::at(&t.monster_damage, level);
+        if d != 0.0 {
+            base.hidden_damage_fixup = round_to(CombatData::at(&t.ally_damage, level) / d, 2) - 1.0;
+        }
+    }
     let player_w1 = env.item("Weapon 1").and_then(|x| x.item.weapon_data.as_ref());
     let use_bow = data_flag(s, "minionUseBowAndQuiver");
     let uses = s.effect.minion_uses.clone();
@@ -714,7 +734,26 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         }
     }
     let skill_list = minion_skill_ids(cat, &template, minion_type, env, s);
-    let main_skill_index = (s.minion_skill_index.unwrap_or(1) as usize).clamp(1, skill_list.len().max(1));
+    let default_index = if env.rules.is_1_0() && skill_list.len() > 1 && skill_list[0] == "MeleeAtAnimationSpeed" {
+        // In PoE2 1.0, mortar/ranged/caster spectres (e.g. Vaal Guard) list the generic
+        // `MeleeAtAnimationSpeed` fallback first and their signature skill (e.g. Explosive
+        // Grenade) second. When the user/import did not explicitly pick a minion skill, default
+        // to the signature skill rather than a melee basic attack.
+        let sig_types: Vec<u32> = ["Grenade", "Projectile", "Spell", "Area"].into_iter().filter_map(|t| cat.skill_types.id(t)).collect();
+        skill_list
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, id)| {
+                id.as_str() != "InfernalLegion"
+                    && cat.effect(id).is_some_and(|e| sig_types.iter().any(|t| e.skill_types.contains(t)))
+            })
+            .map(|(i, _)| i + 1)
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    let main_skill_index = (s.minion_skill_index.map(|i| i as usize).unwrap_or(default_index)).clamp(1, skill_list.len().max(1));
     let main_skill = skill_list.get(main_skill_index - 1).and_then(|id| cat.effect(id)).map(|e| minion_skill_facts(cat, e));
     let derived = skill_list
         .iter()
@@ -760,6 +799,7 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         main_skill,
         derived,
         limit,
+        socketed_skill_levels: BTreeMap::new(),
         actor,
     }))
 }
@@ -778,6 +818,11 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     db.set_multiplier("Level", a.level);
     let base = |name: &str, kind: ModKind, v: f64, src: &str| crate::perform::sourced(Mod::num(name, kind, v), src);
     db.add_mod(base("Life", ModKind::Base, a.base.life, "Base"));
+    if env.rules.is_1_0() && setup.spectre {
+        // PoE2 1.0: Bound Spectres have an innate 20% of maximum Life regenerated per second
+        // (verified against live in-game tooltips on Plague Harvester and Vaal Guard).
+        db.add_mod(base("LifeRegenPercent", ModKind::Base, 20.0, "Spectre"));
+    }
     if let Some(es) = a.base.life_to_energy_shield {
         db.add_mod(base("LifeConvertToEnergyShield", ModKind::Base, es, "Base"));
     }
@@ -1226,6 +1271,7 @@ pub fn create_minion_skills_for<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts:
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     a.skill_list.iter().filter_map(|id| cx.catalog.effect(id)).map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, diags)).collect()
 }
@@ -1850,6 +1896,7 @@ pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     let mut diags = Vec::new();
     Some(build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags))
@@ -1897,6 +1944,7 @@ pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildD
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     let mut diags = Vec::new();
     let main_skill = cx.catalog.effect(valid_ids[main_index]).map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags));

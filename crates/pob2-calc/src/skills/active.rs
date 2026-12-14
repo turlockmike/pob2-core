@@ -38,6 +38,8 @@ pub struct MinionSkillCtx<'s> {
     pub player: &'s ModDB<'s>,
     /// `summonSkill.skillData.minionDamageEffectiveness`.
     pub minion_damage_effectiveness: f64,
+    /// Optional socketed active spell gem levels (e.g. Summon Demon Magus in PoE2 1.0).
+    pub socketed_levels: Option<&'s BTreeMap<String, u32>>,
 }
 
 /// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
@@ -66,7 +68,8 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
     let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
     let mut flags: BTreeSet<String> = stat_set.map(|s| s.base_flags.iter().cloned().collect()).unwrap_or_default();
-    if has(&eff.skill_types, "Attack") || has(&eff.skill_types, "Damage") || has(&eff.skill_types, "Projectile") {
+    let has_base_spell_hit = stat_set.is_some_and(|s| s.stats.iter().any(|st| st.starts_with("spell_minimum_base_") && st.ends_with("_damage")));
+    if has(&eff.skill_types, "Attack") || has(&eff.skill_types, "Damage") || has(&eff.skill_types, "Projectile") || (has(&eff.skill_types, "Spell") && has_base_spell_hit) {
         flags.insert("hit".into());
     }
 
@@ -653,7 +656,12 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
 /// built over an empty parent — PoB builds it before the minion's ModDB is filled; offence
 /// re-layers its mods over the final minion ModDB.
 pub fn build_minion_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, summoner: &ActiveSkill<'_>, effect: &'a GrantedEffect, ctx: &MinionSkillCtx<'_>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
-    let level = crate::minions::minion_skill_level(effect, ctx.actor_level);
+    let mut level = crate::minions::minion_skill_level(effect, ctx.actor_level);
+    if let Some(&gem_lvl) = ctx.socketed_levels.and_then(|m| m.get(&effect.id)) {
+        if gem_lvl > 0 {
+            level = level.min(gem_lvl);
+        }
+    }
     let d = Draft {
         group: summoner.group,
         gem_index: summoner.gem_index,

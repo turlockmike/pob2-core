@@ -615,11 +615,22 @@ impl Engine {
                 defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
             }
         } else if meta.archetype == SlotArchetype::Sceptre {
+            defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 150.0 });
             defs.push(ProbeDef { stat_key: "inc_spirit", label: "% Increased Spirit (Local)", mod_line: "40% increased Spirit", unit: 40.0, trade_id: "explicit.stat_3984865854", max_weight: 12.0 });
-            defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 50.0 });
-            defs.push(ProbeDef { stat_key: "ally_dmg", label: "Allies in Presence % Damage", mod_line: "Allies in your Presence deal 40% increased Damage", unit: 40.0, trade_id: "explicit.stat_1798257884", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "local_flat_spirit", label: "Flat Spirit (Local)", mod_line: "+30 to Spirit", unit: 30.0, trade_id: "explicit.stat_2704225257", max_weight: 12.0 });
+            defs.push(ProbeDef { stat_key: "ally_dmg", label: "Allies in Presence % Damage", mod_line: "Allies in your Presence deal 40% increased Damage", unit: 40.0, trade_id: "explicit.stat_1798257884", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "ally_as", label: "Allies in Presence Attack Speed", mod_line: "Allies in your Presence have 15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_1998951374", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "ally_cs", label: "Allies in Presence Cast Speed", mod_line: "Allies in your Presence have 15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_289128254", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_add_phys", label: "Allies Added Attack Physical", mod_line: "Allies in your Presence deal 25 to 45 added Attack Physical Damage", unit: 35.0, trade_id: "explicit.stat_1574590649", max_weight: 12.0 });
+            defs.push(ProbeDef { stat_key: "ally_add_fire", label: "Allies Added Attack Fire", mod_line: "Allies in your Presence deal 25 to 45 added Attack Fire Damage", unit: 35.0, trade_id: "explicit.stat_849987426", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_add_cold", label: "Allies Added Attack Cold", mod_line: "Allies in your Presence deal 25 to 45 added Attack Cold Damage", unit: 35.0, trade_id: "explicit.stat_2347036682", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_add_light", label: "Allies Added Attack Lightning", mod_line: "Allies in your Presence deal 25 to 45 added Attack Lightning Damage", unit: 35.0, trade_id: "explicit.stat_2854751904", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_add_chaos", label: "Allies Added Attack Chaos", mod_line: "Allies in your Presence deal 25 to 45 added Attack Chaos Damage", unit: 35.0, trade_id: "explicit.stat_262946222", max_weight: 12.0 });
+            defs.push(ProbeDef { stat_key: "ally_extra_chaos", label: "Allies Gain % Extra Chaos", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Chaos Damage", unit: 15.0, trade_id: "explicit.stat_4258251165", max_weight: 14.0 });
+            defs.push(ProbeDef { stat_key: "ally_extra_fire", label: "Allies Gain % Extra Fire", mod_line: "Allies in your Presence Gain 15% of Damage as Extra Fire Damage", unit: 15.0, trade_id: "explicit.stat_2173791158", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_cdr", label: "You & Allies Cooldown Recovery", mod_line: "You and Allies in your Presence have 15% increased Cooldown Recovery Rate", unit: 15.0, trade_id: "explicit.stat_36954843", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_crit", label: "Allies Crit Chance", mod_line: "Allies in your Presence have 20% increased Critical Hit Chance", unit: 20.0, trade_id: "explicit.stat_1250712710", max_weight: 4.0 });
+            defs.push(ProbeDef { stat_key: "ally_crit_dmg", label: "Allies Crit Damage Bonus", mod_line: "Allies in your Presence have +20% to Critical Damage Bonus", unit: 20.0, trade_id: "explicit.stat_3057012405", max_weight: 4.0 });
             defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 4.0 });
             defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
@@ -708,7 +719,7 @@ impl Engine {
             }
 
             let per_unit = (score_total / d.unit).max(0.0);
-            let reason = if matches!(d.stat_key, "spirit" | "inc_spirit") && spirit_delta > 0.5 {
+            let reason = if matches!(d.stat_key, "spirit" | "inc_spirit" | "local_flat_spirit") && spirit_delta > 0.5 {
                 format!("+{:.0} Spirit -> +{:.1}% est. army DPS", spirit_delta, effective_dps_pct)
             } else if d.stat_key == "life" && spirit_delta > 0.5 && es_delta > 1.0 {
                 format!("+{:.0} Life -> +{:.0} ES & +{:.1} Spirit (Beidat double-dip!)", d.unit, es_delta, spirit_delta)
@@ -873,13 +884,37 @@ impl Engine {
             }
         }
 
-        // Remaining non-resist, non-flat-spirit stats.
-        let skip_keys = ["spirit", "fire_res", "cold_res", "light_res", "chaos_res"];
+        // Attributes (Str / Dex / Int) are fungible in PoE2 because passive tree travel nodes can
+        // be freely flipped between Str/Dex/Int: fold into a single `pseudo.pseudo_total_attributes`
+        // weight priced at the build's best attribute marginal value.
+        let attr_best = ["str", "dex", "int"]
+            .iter()
+            .filter_map(|k| raw_scores.get(k).map(|x| (*k, x.0, x.1.as_str(), x.4)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((best_k, best_raw, best_reason, best_cap)) = attr_best {
+            let w = round_clean((best_raw * scale).clamp(0.0, best_cap));
+            if w >= 0.20 {
+                let best_name = match best_k {
+                    "str" => "Strength",
+                    "dex" => "Dexterity",
+                    _ => "Intelligence",
+                };
+                weights.push(WeightEntry {
+                    id: "pseudo.pseudo_total_attributes".into(),
+                    label: "Total Attributes (Any — Tree-Fungible!)".into(),
+                    weight: w,
+                    reason: format!("Fungible via tree travel nodes -> flip to {best_name} ({best_reason})"),
+                });
+            }
+        }
+
+        // Remaining non-resist, non-flat-spirit, non-attribute stats.
+        let skip_keys = ["spirit", "fire_res", "cold_res", "light_res", "chaos_res", "str", "dex", "int"];
         for d in &defs {
             if skip_keys.contains(&d.stat_key) {
                 continue;
             }
-            if d.stat_key == "minion_lvl" && minion_hard_filtered {
+            if d.stat_key == "minion_lvl" && minion_hard_filtered && meta.archetype != SlotArchetype::Sceptre {
                 continue;
             }
             let Some((raw, reason, label, tid, cap)) = raw_scores.get(d.stat_key) else {
@@ -895,6 +930,15 @@ impl Engine {
                 weight: w,
                 reason: reason.clone(),
             });
+            // Sceptres frequently roll `{desecrated} #% increased Spirit` in PoE2 1.0.
+            if d.stat_key == "inc_spirit" && meta.archetype == SlotArchetype::Sceptre {
+                weights.push(WeightEntry {
+                    id: "desecrated.stat_3984865854".into(),
+                    label: "% Increased Spirit (Desecrated)".into(),
+                    weight: w,
+                    reason: reason.clone(),
+                });
+            }
         }
 
         weights.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
@@ -943,23 +987,15 @@ impl Engine {
             }
         }
 
+        // Put the `weight` group FIRST at index 0 so `sort.statgroup.0` works cleanly on GGG Trade2
+        // (GGG Trade2 rejects `Unknown sort key: statgroup.1` when `and` precedes `weight`).
         let mut stats_groups: Vec<Value> = Vec::new();
-        let weight_group_idx = if !hard_filters.is_empty() {
-            stats_groups.push(json!({
-                "type": "and",
-                "filters": hard_filters,
-            }));
-            1
-        } else {
-            0
-        };
-
         let weight_filters: Vec<Value> = weights
             .iter()
             .map(|w| json!({ "id": w.id, "value": { "weight": w.weight } }))
             .collect();
         let min_weight = params.min_weight.unwrap_or(match meta.archetype {
-            SlotArchetype::Sceptre => 120.0,
+            SlotArchetype::Sceptre => 200.0,
             SlotArchetype::CasterWeapon | SlotArchetype::AttackWeapon => 100.0,
             _ => match meta.pob_slot {
                 "Amulet" => 120.0,
@@ -973,10 +1009,15 @@ impl Engine {
             "value": { "min": min_weight },
             "filters": weight_filters,
         }));
+        if !hard_filters.is_empty() {
+            stats_groups.push(json!({
+                "type": "and",
+                "filters": hard_filters,
+            }));
+        }
 
-        let sort_key = format!("statgroup.{weight_group_idx}");
         let mut sort_obj = serde_json::Map::new();
-        sort_obj.insert(sort_key, json!("desc"));
+        sort_obj.insert("statgroup.0".into(), json!("desc"));
 
         let trade_query = json!({
             "query": {

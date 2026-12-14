@@ -114,3 +114,60 @@ Implicits: 0
         "Bones of Ullr (+28% Undead Reservation Efficiency) must cut SpiritReserved significantly: before={before_res}, after={after_res}"
     );
 }
+
+#[test]
+fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    // Removed/legacy gems (empty CraftingTypes, non-Lineage) must be tagged legacy.
+    for retired in ["Fire Penetration II", "Bleed I", "Bleed II", "Bleed III", "Bleed IV"] {
+        let g = cat.gem_by_name(retired).unwrap_or_else(|| panic!("expected {retired} in pack for Standard import"));
+        assert!(g.has_tag("legacy"), "{retired} must be tagged legacy");
+        let e = cat.effect(&g.granted_effect_id).expect("effect");
+        assert!(e.legacy, "{retired} effect must be marked legacy");
+    }
+    // Live consolidated Elemental Penetration must resolve to the live gem, not legacy Cold/Fire/Lightning copies.
+    let ep = cat.gem_for_display_name("Elemental Penetration").expect("Elemental Penetration");
+    assert_eq!(ep.id, "Metadata/Items/Gems/SupportGemElementalPenetration");
+    assert!(!ep.has_tag("legacy"), "live Elemental Penetration must not be legacy");
+
+    // Verify support_pool excludes retired gems and duplicates while keeping live craftable + Lineage supports.
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1">
+    <Spectre id="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/>
+  </Build>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem nameSpec="Spectre: Vaal Guard" skillId="SummonSpectrePlayer" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" variantId="SummonSpectre" level="18" quality="0" enabled="true" count="1" skillMinion="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: None,
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    let eng = Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+    let pool = pob2_calc::sweep::support_pool(&eng, &snap, 1, None).expect("support_pool");
+    for banned in ["Fire Penetration II", "Bleed I", "Bleed II", "Bleed III", "Bleed IV", "Font of Rage"] {
+        assert!(!pool.names.iter().any(|n| n == banned), "support_pool must exclude retired 1.0 gem {banned}");
+    }
+    let ep_count = pool.names.iter().filter(|n| n.as_str() == "Elemental Penetration").count();
+    assert_eq!(ep_count, 1, "Elemental Penetration must appear exactly once in support_pool (got {ep_count})");
+    for live in ["Concentrated Area", "Impale", "Muster", "Elemental Penetration", "Hyrri's Draw"] {
+        assert!(pool.names.iter().any(|n| n == live), "support_pool must include live 1.0 gem {live}");
+    }
+}

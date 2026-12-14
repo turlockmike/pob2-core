@@ -842,6 +842,62 @@ impl ConfigContext {
                 }
                 // `conditionEnemyArmourBroken` is handled natively in `mechanics::conditions::armour_break_mods`.
                 "resistancePenalty" | "enemyLevel" | "conditionEnemyArmourBroken" => {}
+                "multiplierMinionRage" => {
+                    if let ConfigValue::Number(n) = val {
+                        if n > 0.0 {
+                            let inner = Mod::num("Multiplier:RageStack", ModKind::Base, n)
+                                .tag(Tag::condition("Combat"))
+                                .tag(Tag::condition("CanGainRage"));
+                            player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
+                        }
+                    }
+                }
+                "minionBuffOnslaught" | "minionbuffUnholyMight" | "minionbuffChaoticMight" => {
+                    if matches!(val, ConfigValue::Bool(true)) {
+                        let cond = match o.var.as_str() {
+                            "minionBuffOnslaught" => "Condition:Onslaught",
+                            "minionbuffUnholyMight" => "Condition:UnholyMight",
+                            _ => "Condition:ChaoticMight",
+                        };
+                        let inner = Mod::flag(cond).tag(Tag::condition("Combat"));
+                        player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
+                    }
+                }
+                "minionsUsePowerCharges" | "minionsUseFrenzyCharges" | "minionsUseEnduranceCharges" => {
+                    if matches!(val, ConfigValue::Bool(true)) {
+                        let cond = match o.var.as_str() {
+                            "minionsUsePowerCharges" => "Condition:UsePowerCharges",
+                            "minionsUseFrenzyCharges" => "Condition:UseFrenzyCharges",
+                            _ => "Condition:UseEnduranceCharges",
+                        };
+                        player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag(cond)), "Config"));
+                    }
+                }
+                "minionsOverridePowerCharges" | "minionsOverrideFrenzyCharges" | "minionsOverrideEnduranceCharges" => {
+                    if let ConfigValue::Number(n) = val {
+                        let stat = match o.var.as_str() {
+                            "minionsOverridePowerCharges" => "PowerCharges",
+                            "minionsOverrideFrenzyCharges" => "FrenzyCharges",
+                            _ => "EnduranceCharges",
+                        };
+                        let inner = Mod::num(stat, ModKind::Override, n).tag(Tag::condition("Combat"));
+                        player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
+                    }
+                }
+                "minionsConditionFullLife" | "minionsConditionFullEnergyShield" => {
+                    if matches!(val, ConfigValue::Bool(true)) {
+                        let cond = if o.var == "minionsConditionFullLife" { "Condition:FullLife" } else { "Condition:FullEnergyShield" };
+                        player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag(cond)), "Config"));
+                    }
+                }
+                "minionsConditionLeechingEnergyShield" => {
+                    if matches!(val, ConfigValue::Bool(true)) {
+                        for cond in ["Condition:LeechingEnergyShield", "Condition:Leeching"] {
+                            let inner = Mod::flag(cond).tag(Tag::condition("Combat"));
+                            player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
+                        }
+                    }
+                }
                 _ if o.apply_hook.is_some() => {
                     let set_by_user = user_set.contains_key(&o.var);
                     let d = if set_by_user {
@@ -853,6 +909,12 @@ impl ConfigContext {
                 }
                 _ => {}
             }
+        }
+        if user_set.contains_key("multiplierRage") {
+            player.push(sourced(Mod::flag("Condition:HasConfiguredRage"), "Config"));
+        }
+        if user_set.contains_key("multiplierMinionRage") {
+            player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag("Condition:HasConfiguredRage")), "Config"));
         }
         // Custom modifier blocks.
         let blocks: Vec<(String, bool, String)> = match &ov.custom_mods {

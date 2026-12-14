@@ -5,6 +5,7 @@ import { appOptions } from "$lib/state/options.svelte";
 import { mcp } from "$lib/state/mcp.svelte";
 import { chat } from "$lib/state/chat.svelte";
 import { appUpdate } from "$lib/state/update.svelte";
+import { characterSync } from "$lib/state/character-sync.svelte";
 import { game, type Game } from "$lib/state/game.svelte";
 import { links } from "$lib/state/links.svelte";
 import { ui } from "$lib/state/ui.svelte";
@@ -62,7 +63,10 @@ class AppStore {
     await mcp.init().catch(() => {});
     // Checking the agent CLIs takes seconds; the build must not wait for it.
     const chatReady = this.initChat(first);
-    if (first) appUpdate.init();
+    if (first) {
+      appUpdate.init();
+      characterSync.init();
+    }
     // shared items added in this app are ours to restore (PoB's own
     // settings file, which also holds shared items, is never written)
     try {
@@ -100,6 +104,9 @@ class AppStore {
       : { firstRun: game.firstRun || !!this.welcome?.firstRun, generation: build.info?.generation };
     build.view = stay ? "import" : ((first && this.paths?.initial_view) as typeof build.view) || (opened ? "overview" : "import");
     this.ready = true;
+    if (opened) {
+      void characterSync.maybeAutoSync();
+    }
     if (first) {
       if (this.paths?.chat_allow) chat.allowWrites = true;
       if (this.paths?.chat_log) chat.logPath = this.paths.chat_log;

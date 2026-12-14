@@ -890,6 +890,8 @@ export interface BuildInfo {
   points: Points;
   targetVersion: string;
   characterLinked: boolean;
+  linkedCharacterName?: string | null;
+  fileModified?: number | null;
 }
 
 export interface SidebarRow {
@@ -2669,6 +2671,8 @@ export const engine = {
   importGameBuild: (json: string, name?: string) => call<GameBuildImportResult>("import_game_build", { json, name }),
   importCharacter: (p: { data: string; name?: string } & CharacterSource) => call<BuildInfo>("import_character", p),
   importCharacterInto: (p: { data: string } & ReimportOptions & CharacterSource) => call<BuildInfo>("import_character_into", p),
+  linkCharacter: (name: string, realm?: string) => call<BuildInfo>("link_character", { name, realm }),
+  fileMtime: (path: string) => call<{ mtime: number | null }>("file_mtime", { path }),
   checkpoint: (label: string) => call<{ label: string; checkpoints: string[] }>("checkpoint", { label }),
   rollback: (label: string) => call<{ restored: string }>("rollback", { label }),
   mergeBuild: (p: { code: string } & ReimportOptions) => call<BuildInfo>("merge_build", p),
