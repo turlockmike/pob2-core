@@ -1,6 +1,6 @@
 //! Skill gems, granted effects, per-level stats, and skill detail assembly.
 
-use super::stats::{build_cost_types, build_skills_globals, build_stat_set_json};
+use super::stats::{build_cost_types, build_skill_type_id_map, build_skills_globals, build_stat_set_json};
 use crate::datc64::{
     BaseItemTypeRow, Dat64Table, GrantedEffectPerLevelRow, GrantedEffectRow, SkillGemRow,
 };
@@ -38,10 +38,12 @@ pub(super) fn build_skills_and_details(
 
     let (cost_resources, costs_json_arr) = build_cost_types(ct_tbl, stats_tbl);
 
-    // ActiveSkillType id lookup (1-based `SkillType` index matching `skills.lua:1-4`)
+    // Canonical ActiveSkillType id lookup (pinned to parser-rules SkillType IDs across patches)
     let ast_id_by_row: Vec<String> = (0..ast_tbl.row_count)
         .map(|r| ast_tbl.get_str(r, "Id"))
         .collect();
+    let (ast_row_to_id, skill_type_globals_map) = build_skill_type_id_map(ast_tbl);
+    let ast_id = |r: usize| -> u32 { ast_row_to_id.get(r).copied().unwrap_or((r + 1) as u32) };
     let triggered_ast_row: Option<usize> = ast_id_by_row.iter().position(|s| s == "Triggered");
 
     // ItemExperiencePerLevel: (ItemExperienceType row) -> Vec<(Level, PlayerLevel)>
@@ -421,15 +423,15 @@ pub(super) fn build_skills_and_details(
             let req_types: Vec<u32> = ge_tbl
                 .get_key_list(ge.row, "SupportTypes")
                 .into_iter()
-                .map(|r| (r + 1) as u32)
+                .map(ast_id)
                 .collect();
             let add_rows = ge_tbl.get_key_list(ge.row, "AddTypes");
             let is_trigger = triggered_ast_row.is_some_and(|tr| add_rows.contains(&tr));
-            let add_types: Vec<u32> = add_rows.into_iter().map(|r| (r + 1) as u32).collect();
+            let add_types: Vec<u32> = add_rows.into_iter().map(ast_id).collect();
             let exc_types: Vec<u32> = ge_tbl
                 .get_key_list(ge.row, "ExcludeTypes")
                 .into_iter()
-                .map(|r| (r + 1) as u32)
+                .map(ast_id)
                 .collect();
             detail_map.insert("requireSkillTypes".into(), json!(req_types));
             detail_map.insert("addSkillTypes".into(), json!(add_types));
@@ -459,14 +461,14 @@ pub(super) fn build_skills_and_details(
             if let Some(ar) = active_row {
                 let mut st_obj = Map::new();
                 for tr in as_tbl.get_key_list(ar, "SkillTypes") {
-                    st_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                    st_obj.insert(ast_id(tr).to_string(), json!(true));
                 }
                 detail_map.insert("skillTypes".into(), J::Object(st_obj));
                 let m_rows = as_tbl.get_key_list(ar, "MinionSkillTypes");
                 if !m_rows.is_empty() {
                     let mut mt_obj = Map::new();
                     for tr in m_rows {
-                        mt_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                        mt_obj.insert(ast_id(tr).to_string(), json!(true));
                     }
                     detail_map.insert("minionSkillTypes".into(), J::Object(mt_obj));
                 }
@@ -509,7 +511,7 @@ pub(super) fn build_skills_and_details(
                 as_tbl
                     .get_key_list(ar, "SkillTypes")
                     .into_iter()
-                    .map(|tr| (tr + 1) as u32)
+                    .map(ast_id)
                     .collect()
             })
             .unwrap_or_default();
@@ -605,7 +607,7 @@ pub(super) fn build_skills_and_details(
     skills_with_details.dedup_by(|a, b| a.0.id == b.0.id);
     let (skills, details): (Vec<Skill>, Vec<Value>) = skills_with_details.into_iter().unzip();
 
-    let skills_globals = build_skills_globals(ast_tbl, i);
+    let skills_globals = build_skills_globals(skill_type_globals_map, i);
     let skills_section = SkillsSection {
         gems,
         skills,

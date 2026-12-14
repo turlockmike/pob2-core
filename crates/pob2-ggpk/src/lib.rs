@@ -8,6 +8,7 @@ pub mod csd;
 pub mod datc64;
 pub mod detect;
 pub mod diff;
+pub mod dump_lists;
 pub mod overlay;
 pub mod psg;
 pub mod semantics;

@@ -106,7 +106,9 @@ pub struct PerformOptions {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SkillTypeCounts {
     pub persistent_minion_types: f64,
+    pub persistent_undead_minion_types: f64,
     pub undead_minion_types: f64,
+    pub undead_minion_count: f64,
     pub ammo_types: f64,
     pub grenade_types: f64,
 }
@@ -601,8 +603,11 @@ pub(crate) fn perform_before_attribs_core2(env: &mut Env<'_>) {
         env.player.set_multiplier("PersistentMinionTypes", c.persistent_minion_types);
         env.player.set_multiplier("AmmoTypes", c.ammo_types);
         env.player.set_multiplier("GrenadeTypes", c.grenade_types);
-        if env.rules.is_1_0() && c.undead_minion_types > 0.0 && env.sum(ModKind::Base, &["Multiplier:UndeadMinion"]) == 0.0 {
-            env.player.set_multiplier("UndeadMinion", c.undead_minion_types);
+        if env.rules.is_1_0() {
+            env.player.set_multiplier("PersistentUndeadMinionTypes", c.persistent_undead_minion_types);
+            if c.undead_minion_count > 0.0 && env.sum(ModKind::Base, &["Multiplier:UndeadMinion"]) == 0.0 {
+                env.player.set_multiplier("UndeadMinion", c.undead_minion_count);
+            }
         }
     }
     crate::minions::perform_minion_limits(env);

@@ -46,9 +46,14 @@ usage:
                [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
                                                      CAP-09 upgrade sweep ranked by the delta of --stat
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
+  pob2 weights BUILD --slot S [--mode balanced|damage|survival] [--league L] [--max-price N]
+               [--currency divine|chaos|exalted] [--no-flux] [--min-es N] [--min-minion N]
+               [--min-weight N] [--main G] [--preset P] [--config k=v]...
+                                                     character-specific marginal stat weights + Flux-aware
+                                                     PoE2 1.0 Trade2 Weighted Sum link for slot S
   pob2 encyclopedia [QUERY...] [--topic ID] [--check-trap TEXT] [--status live|redesigned|1.0|poe1-only]
                     [--category C] [--limit N] [--json]
-                                                     offline PoE2 0.5.5 mechanics encyclopedia (no pack needed):
+                                                     offline PoE2 1.0 mechanics encyclopedia (no pack needed):
                                                      ranked search, one topic, or a PoE1-trap check of a term or
                                                      statement (exit 3 when a trap is found); text output unless
                                                      --json (the `encyclopedia` RPC result)
@@ -218,6 +223,22 @@ pub struct Args {
     pub points: Option<u32>,
     /// `optimize --no-gate` (allow results that raise a Red Flag).
     pub no_gate: bool,
+    /// `weights --mode balanced|damage|survival`.
+    pub mode: Option<String>,
+    /// `weights --league L`.
+    pub league: Option<String>,
+    /// `weights --max-price N`.
+    pub max_price: Option<f64>,
+    /// `weights --currency C`.
+    pub currency: Option<String>,
+    /// `weights --no-flux`.
+    pub no_flux: bool,
+    /// `weights --min-es N`.
+    pub min_es: Option<u32>,
+    /// `weights --min-minion N`.
+    pub min_minion: Option<u32>,
+    /// `weights --min-weight N`.
+    pub min_weight: Option<f64>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -291,6 +312,14 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         window: None,
         points: None,
         no_gate: false,
+        mode: None,
+        league: None,
+        max_price: None,
+        currency: None,
+        no_flux: false,
+        min_es: None,
+        min_minion: None,
+        min_weight: None,
         help: false,
         version: false,
         selftest: false,
@@ -420,6 +449,28 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             }
             "--points" => a.points = Some(positive(&value("--points")?, "--points")?),
             "--no-gate" => a.no_gate = true,
+            "--mode" => a.mode = Some(value("--mode")?),
+            "--league" => a.league = Some(value("--league")?),
+            "--max-price" => {
+                let s = value("--max-price")?;
+                let n: f64 = s.parse().map_err(|_| format!("--max-price {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--max-price {s}: expected positive number"));
+                }
+                a.max_price = Some(n);
+            }
+            "--currency" => a.currency = Some(value("--currency")?),
+            "--no-flux" => a.no_flux = true,
+            "--min-es" => a.min_es = Some(value("--min-es")?.parse().map_err(|_| "--min-es needs a non-negative integer".to_owned())?),
+            "--min-minion" => a.min_minion = Some(value("--min-minion")?.parse().map_err(|_| "--min-minion needs a non-negative integer".to_owned())?),
+            "--min-weight" => {
+                let s = value("--min-weight")?;
+                let n: f64 = s.parse().map_err(|_| format!("--min-weight {s}: expected finite number"))?;
+                if !n.is_finite() {
+                    return Err(format!("--min-weight {s}: expected finite number"));
+                }
+                a.min_weight = Some(n);
+            }
             "--item" => a.items.push(PathBuf::from(value("--item")?)),
             "--rune" => a.runes.push(value("--rune")?),
             "--index" => a.index = Some(positive(&value("--index")?, "--index")?),

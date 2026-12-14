@@ -808,8 +808,17 @@ impl Engine {
                 }
                 Ok(json!({ "weights": self.trade_weights }))
             }
-            "trade_status_options" => Ok(json!({ "options": [{ "id": "online", "label": "Instant Buyout / Online" }] })),
-            "trade_leagues" => Ok(json!({ "leagues": [{ "id": "Standard", "text": "Standard", "realm": "poe2" }] })),
+            "trade_status_options" => Ok(json!({ "options": [
+                { "id": "securable", "label": "Instant Buyout (Trade2)" },
+                { "id": "online", "label": "In Person / Online" }
+            ] })),
+            "trade_leagues" => Ok(json!({ "leagues": [
+                { "id": "Conquerors of Wraeclast", "text": "Conquerors of Wraeclast", "realm": "poe2" },
+                { "id": "HC Conquerors of Wraeclast", "text": "HC Conquerors of Wraeclast", "realm": "poe2" },
+                { "id": "SSF Conquerors of Wraeclast", "text": "SSF Conquerors of Wraeclast", "realm": "poe2" },
+                { "id": "Standard", "text": "Standard", "realm": "poe2" },
+                { "id": "Hardcore", "text": "Hardcore", "realm": "poe2" }
+            ] })),
             "trade_search_start" => Ok(self.m_trade_search_start(params)),
             "trade_search_step" => Ok(json!({ "done": true })),
             "trade_search_result" => Ok(json!({ "query": self.last_trade_query })),

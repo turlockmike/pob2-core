@@ -280,6 +280,11 @@
     </div>
     <div class="acard-mid">
       <span class="adps num">{fmtDps(ally.combinedDps)}</span>
+      {#if (ally.spiritEach ?? 0) > 0}
+        <span class="aspirit num" title={`${ally.spiritEach} Spirit each (${ally.spiritTotal} total)`}>
+          {ally.spiritEach} Sp{#if (ally.dpsPerSpirit ?? 0) > 0} · {fmtDps(ally.dpsPerSpirit ?? 0)}/Sp{/if}
+        </span>
+      {/if}
       <button
         type="button"
         class="full-pill"
@@ -389,6 +394,17 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .aspirit {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--c-rare, #d8b26a) 45%, transparent);
+    background: color-mix(in srgb, var(--c-rare, #d8b26a) 10%, transparent);
+    color: var(--c-rare, #e7c985);
+    white-space: nowrap;
   }
   .adps {
     font-size: var(--fs-sm);

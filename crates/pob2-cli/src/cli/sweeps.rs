@@ -275,3 +275,68 @@ pub(super) fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
     })();
     emit_result(r, args, started)
 }
+
+/// `pob2 weights BUILD --slot S …`: character-specific marginal stat weights + Flux-aware
+/// PoE2 1.0 Trade2 Weighted Sum link.
+pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else {
+        return usage("weights needs BUILD --slot S");
+    };
+    let slot = args.slot.clone().unwrap_or_else(|| "Amulet".to_owned());
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let sp = summary_params(args);
+    let mut params = json!({
+        "slot": slot,
+        "flux": !args.no_flux,
+    });
+    if let Some(m) = &args.mode {
+        params["mode"] = json!(m);
+    }
+    if let Some(l) = &args.league {
+        params["league"] = json!(l);
+    }
+    if let Some(p) = args.max_price {
+        params["max_price"] = json!(p);
+    }
+    if let Some(c) = &args.currency {
+        params["currency"] = json!(c);
+    }
+    if let Some(e) = args.min_es {
+        params["min_es"] = json!(e);
+    }
+    if let Some(m) = args.min_minion {
+        params["min_minion"] = json!(m);
+    }
+    if let Some(w) = args.min_weight {
+        params["min_weight"] = json!(w);
+    }
+    if let Some(m) = sp.main {
+        params["main"] = m;
+    }
+    if let Some(p) = sp.preset {
+        params["preset"] = json!(p);
+    }
+    if let Some(c) = sp.config {
+        params["config"] = json!(c);
+    }
+    if let Some(ws) = sp.weapon_set {
+        params["weapon_set"] = json!(ws);
+    }
+    if let Some(rv) = sp.rules_version {
+        params["rulesVersion"] = json!(rv);
+    }
+    if let Some(fd) = sp.fulldps {
+        params["fulldps_groups"] = fd;
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut v = engine.call("weights", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}

@@ -155,17 +155,41 @@ pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCou
 /// toward both `PersistentMinionTypes` (Muster) and `UndeadMinion` (Undead category).
 pub fn skill_type_counts_for(cat: &SkillCatalog, set: &SkillSet<'_>, rules: crate::constants::RulesVersion) -> SkillTypeCounts {
     let distinct = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| set.skills.iter().filter(|s| pred(s)).map(|s| s.effect.id.as_str()).collect::<BTreeSet<_>>().len() as f64;
+    let distinct_minion = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| {
+        set.skills
+            .iter()
+            .filter(|s| pred(s))
+            .map(|s| (s.effect.id.as_str(), s.minion.as_deref()))
+            .collect::<BTreeSet<_>>()
+            .len() as f64
+    };
     let is_spectre = |s: &ActiveSkill<'_>| s.effect.id.starts_with("SummonSpectre") || s.effect.name == "Summon Spectre";
     let is_undead = |s: &ActiveSkill<'_>| {
-        s.has_type(cat, "Minion")
-            && (s.has_type(cat, "Undead")
-                || is_spectre(s)
-                || matches!(s.effect.name.as_str(), "Raise Zombie" | "Unearth")
-                || s.effect.name.starts_with("Skeletal "))
+        is_spectre(s)
+            || s.effect.id == "RagingSpiritsPlayer"
+            || s.has_type(cat, "CreatesUndeadMinion")
+            || s.has_type(cat, "CreatesSkeletonMinion")
+            || (s.has_type(cat, "Minion")
+                && (matches!(s.effect.name.as_str(), "Raise Zombie" | "Unearth")
+                    || s.effect.name.starts_with("Skeletal ")))
     };
+    // 1.0 Muster ("different type of Reviving Undead Minion"): Persistent + Undead, excluding
+    // temporary Duration skills like Raging Spirits, with distinct Spectres counted separately.
+    let is_reviving_undead = |s: &ActiveSkill<'_>| {
+        is_undead(s) && (s.has_type(cat, "Persistent") || is_spectre(s)) && !s.has_type(cat, "Duration")
+    };
+    let undead_minion_count: f64 = set
+        .skills
+        .iter()
+        .filter(|s| is_undead(s) && s.effect_index == 1)
+        .map(|s| s.active_count.max(1.0))
+        .sum();
+    let undead_minion_types = distinct_minion(&is_undead);
     SkillTypeCounts {
         persistent_minion_types: distinct(&|s| (s.has_type(cat, "Minion") && s.has_type(cat, "Persistent")) || (rules.is_1_0() && is_spectre(s))),
-        undead_minion_types: distinct(&is_undead),
+        persistent_undead_minion_types: distinct_minion(&is_reviving_undead),
+        undead_minion_types,
+        undead_minion_count: undead_minion_count.max(undead_minion_types),
         ammo_types: distinct(&|s| s.has_type(cat, "CrossbowAmmoSkill")),
         grenade_types: distinct(&|s| s.has_type(cat, "Grenade")),
     }

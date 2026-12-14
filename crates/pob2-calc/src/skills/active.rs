@@ -548,6 +548,18 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, subject(), "player trigger rates are not modelled (oracle parity: player triggers off)"));
     }
 
+    let is_undead_minion = eff.id.starts_with("SummonSpectre")
+        || eff.id == "RagingSpiritsPlayer"
+        || has(&skill_types, "CreatesUndeadMinion")
+        || has(&skill_types, "CreatesSkeletonMinion")
+        || (has(&skill_types, "Minion")
+            && (matches!(eff.name.as_str(), "Raise Zombie" | "Unearth")
+                || eff.name.starts_with("Skeletal ")));
+    if is_undead_minion {
+        db.set_condition("UndeadMinionSkill", true);
+        cfg.skill_cond.insert("UndeadMinionSkill".into(), true);
+    }
+
     let using_set = d.using_set;
     let mut skill = ActiveSkill {
         group: d.group,

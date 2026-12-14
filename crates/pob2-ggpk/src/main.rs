@@ -4,13 +4,13 @@
 use pob2_data::format::{deflate, inflate, with_optional_sections};
 use pob2_data::Pack;
 use pob2_ggpk::build_pack::{build_pack_from_client_with_overlays, verify_pack_against_ref};
-use pob2_ggpk::bundle::BundleIndex;
+use pob2_ggpk::bundle::{read_u32, BundleIndex};
 use pob2_ggpk::csd::{describe_passive_points, CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
     decode_ascendancy, decode_base_item_types, decode_granted_effects,
     decode_granted_effects_per_level, decode_passive_skills, decode_skill_gems,
     decode_unique_mages_legacy, BaseItemTypeRow, Dat64Table, PassiveSkillRow, SchemaFile,
-    SkillGemRow,
+    SkillGemRow, DAT_SENTINEL,
 };
 use pob2_ggpk::detect::{detect_poe2_dir, resolve_schema_asset};
 use pob2_ggpk::diff::{build_ggg_gem_id_map, compute_live_pack_diff, strip_ggg_markup, DiffInputs};
@@ -53,6 +53,9 @@ usage:
   pob2-ggpk export-semantics [--pack packs/poe2-0_5.pack] [--out FILE]
   pob2-ggpk export-uniques   [--pack packs/poe2-0_5.pack] [--out FILE]
   pob2-ggpk export-rules     [--pack packs/poe2-0_5.pack] [--out-dir crates/pob2-ggpk/schemas]
+  pob2-ggpk inventory        [--poe2 DIR] [--schema FILE] [--out FILE]
+  pob2-ggpk extract-raw      [--poe2 DIR] --out-dir DIR [--path VPATH]...
+  pob2-ggpk dump-lists       [--poe2 DIR] [--schema FILE] [--ref packs/poe2-0_5.pack] --out-dir DIR
   pob2-ggpk [--poe2 DIR] [--audit-schema] [--help]";
 
 #[derive(Debug, Default)]
@@ -65,6 +68,10 @@ struct CliArgs {
     export_semantics: bool,
     export_uniques: bool,
     export_rules: bool,
+    inventory: bool,
+    extract_raw: bool,
+    dump_lists: bool,
+    raw_paths: Vec<String>,
     poe2_path: PathBuf,
     poe2_explicit: bool,
     schema_path: PathBuf,
@@ -115,6 +122,12 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             "export-semantics" => a.export_semantics = true,
             "export-uniques" => a.export_uniques = true,
             "export-rules" => a.export_rules = true,
+            "inventory" => a.inventory = true,
+            "extract-raw" => a.extract_raw = true,
+            "dump-lists" => a.dump_lists = true,
+            "--path" => {
+                a.raw_paths.push(it.next().ok_or("--path requires a virtual path")?);
+            }
             "--poe2" => {
                 a.poe2_path = it.next().ok_or("--poe2 requires a path")?.into();
                 a.poe2_explicit = true;
@@ -317,10 +330,272 @@ fn run_csd_passive_parity(
     })
 }
 
+#[derive(Serialize)]
+struct DirStat {
+    files: usize,
+    bytes: u64,
+}
+
+#[derive(Serialize)]
+struct DatTableSummary {
+    name: String,
+    path: String,
+    bytes: usize,
+    row_count: usize,
+    row_size: Option<usize>,
+    uneven: bool,
+    in_0_5_schema: bool,
+}
+
+#[derive(Serialize)]
+struct InventoryReport {
+    source_kind: String,
+    poe2_dir: String,
+    bundles: usize,
+    hashed_files: usize,
+    indexed_paths: usize,
+    total_uncompressed_bytes: u64,
+    top_dirs: BTreeMap<String, DirStat>,
+    data_subdirs: BTreeMap<String, DirStat>,
+    metadata_subdirs: BTreeMap<String, DirStat>,
+    extensions: BTreeMap<String, DirStat>,
+    dat_tables: Vec<DatTableSummary>,
+    new_dat_tables: Vec<String>,
+    missing_0_5_tables: Vec<String>,
+    schema_ok: Vec<String>,
+    schema_drifts: Vec<String>,
+    csd_files: Vec<String>,
+    psg_files: Vec<String>,
+}
+
+fn inspect_datc64_shape(raw: &[u8]) -> (usize, Option<usize>, bool) {
+    if raw.len() < 12 {
+        return (0, None, true);
+    }
+    let row_count = read_u32(raw, 0) as usize;
+    let Some(fixed_len) = raw[4..].windows(8).position(|w| w == DAT_SENTINEL) else {
+        return (row_count, None, true);
+    };
+    if row_count == 0 {
+        (0, None, fixed_len != 0)
+    } else if fixed_len % row_count != 0 {
+        (row_count, Some(fixed_len / row_count), true)
+    } else {
+        (row_count, Some(fixed_len / row_count), false)
+    }
+}
+
+fn run_inventory(args: &CliArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let poe2_path = resolve_poe2_path(args)?;
+    let schema_path = resolve_schema_path(args)?;
+    let schema = SchemaFile::load(&schema_path)?;
+    let idx = BundleIndex::open(&poe2_path)?;
+
+    let mut top_dirs: BTreeMap<String, DirStat> = BTreeMap::new();
+    let mut data_subdirs: BTreeMap<String, DirStat> = BTreeMap::new();
+    let mut metadata_subdirs: BTreeMap<String, DirStat> = BTreeMap::new();
+    let mut extensions: BTreeMap<String, DirStat> = BTreeMap::new();
+    let mut balance_paths: BTreeSet<String> = BTreeSet::new();
+    let mut csd_files: BTreeSet<String> = BTreeSet::new();
+    let mut psg_files: BTreeSet<String> = BTreeSet::new();
+    let mut total_bytes: u64 = 0;
+
+    let add_stat = |map: &mut BTreeMap<String, DirStat>, key: String, sz: u64| {
+        let e = map.entry(key).or_insert(DirStat { files: 0, bytes: 0 });
+        e.files += 1;
+        e.bytes += sz;
+    };
+
+    for p in &idx.paths {
+        let sz = idx.lookup(p).map_or(0, |fe| u64::from(fe.size));
+        total_bytes += sz;
+        let lower = p.replace('\\', "/").to_ascii_lowercase();
+        let mut parts = lower.split('/');
+        let top = parts.next().unwrap_or("").to_string();
+        let second = parts.next();
+        let has_third = parts.next().is_some();
+        add_stat(&mut top_dirs, top.clone(), sz);
+        if top == "data" {
+            let key = match (second, has_third) {
+                (Some(s), true) => format!("data/{s}/"),
+                (Some(_), false) => "data/(root)".to_string(),
+                _ => "data".to_string(),
+            };
+            add_stat(&mut data_subdirs, key, sz);
+        } else if top == "metadata" {
+            let key = match (second, has_third) {
+                (Some(s), true) => format!("metadata/{s}/"),
+                (Some(_), false) => "metadata/(root)".to_string(),
+                _ => "metadata".to_string(),
+            };
+            add_stat(&mut metadata_subdirs, key, sz);
+        }
+        let ext = Path::new(&lower)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{e}"))
+            .unwrap_or_else(|| "(none)".to_string());
+        add_stat(&mut extensions, ext, sz);
+
+        if (lower.starts_with("data/balance/") || (!lower.matches('/').nth(1).is_some() && lower.starts_with("data/")))
+            && lower.ends_with(".datc64")
+        {
+            balance_paths.insert(lower.clone());
+        }
+        if lower.ends_with(".csd") {
+            csd_files.insert(lower.clone());
+        }
+        if lower.ends_with(".psg") {
+            psg_files.insert(lower);
+        }
+    }
+
+    let mut schema_by_path: HashMap<String, &str> = HashMap::new();
+    for (tname, tschema) in &schema.tables {
+        schema_by_path.insert(tschema.path.to_ascii_lowercase(), tname.as_str());
+    }
+
+    let mut codecs = BTreeMap::new();
+    let mut dat_tables = Vec::with_capacity(balance_paths.len());
+    let mut new_dat_tables = Vec::new();
+    for path in &balance_paths {
+        let raw = idx.extract(path, &mut codecs)?;
+        let (row_count, row_size, uneven) = inspect_datc64_shape(&raw);
+        let stem = Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(path)
+            .to_string();
+        let in_schema = schema_by_path.contains_key(path.as_str());
+        if !in_schema {
+            new_dat_tables.push(path.clone());
+        }
+        dat_tables.push(DatTableSummary {
+            name: stem,
+            path: path.clone(),
+            bytes: raw.len(),
+            row_count,
+            row_size,
+            uneven,
+            in_0_5_schema: in_schema,
+        });
+    }
+
+    let mut schema_ok = Vec::new();
+    let mut schema_drifts = Vec::new();
+    let mut missing_0_5_tables = Vec::new();
+    for (tname, tschema) in &schema.tables {
+        match idx.extract(&tschema.path, &mut codecs) {
+            Ok(raw) => match Dat64Table::parse(tname, raw, tschema) {
+                Ok(tbl) => schema_ok.push(format!("{tname} ({} rows, {} B/row)", tbl.row_count, tbl.row_size)),
+                Err(e) => schema_drifts.push(e.to_string()),
+            },
+            Err(e) => missing_0_5_tables.push(format!("{tname}: {} ({e})", tschema.path)),
+        }
+    }
+
+    println!(
+        "INVENTORY ({}) @ {} | bundles={} files_by_hash={} paths={} uncompressed={:.2} GiB",
+        idx.source.kind_name(),
+        poe2_path.display(),
+        idx.bundles.len(),
+        idx.files_by_hash.len(),
+        idx.paths.len(),
+        total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+    );
+    println!("Top-level dirs ({}):", top_dirs.len());
+    for (k, v) in &top_dirs {
+        println!("  {k:<18} {:>7} files  {:>9.2} MiB", v.files, v.bytes as f64 / 1_048_576.0);
+    }
+    println!("data/* buckets ({}):", data_subdirs.len());
+    for (k, v) in &data_subdirs {
+        println!("  {k:<28} {:>6} files  {:>8.2} MiB", v.files, v.bytes as f64 / 1_048_576.0);
+    }
+    println!("metadata/* buckets (top 25 of {}):", metadata_subdirs.len());
+    let mut meta_sorted: Vec<_> = metadata_subdirs.iter().collect();
+    meta_sorted.sort_by_key(|b| std::cmp::Reverse(b.1.files));
+    for (k, v) in meta_sorted.into_iter().take(25) {
+        println!("  {k:<36} {:>6} files  {:>8.2} MiB", v.files, v.bytes as f64 / 1_048_576.0);
+    }
+    println!(
+        "Core tables: balance+.datc64={} (new_vs_0.5={}) | .csd={} | .psg={}",
+        dat_tables.len(),
+        new_dat_tables.len(),
+        csd_files.len(),
+        psg_files.len()
+    );
+    println!(
+        "0.5.5h schema audit ({} tables): ok={} drifted={} missing={}",
+        schema.tables.len(),
+        schema_ok.len(),
+        schema_drifts.len(),
+        missing_0_5_tables.len()
+    );
+
+    let report = InventoryReport {
+        source_kind: idx.source.kind_name().to_string(),
+        poe2_dir: poe2_path.display().to_string(),
+        bundles: idx.bundles.len(),
+        hashed_files: idx.files_by_hash.len(),
+        indexed_paths: idx.paths.len(),
+        total_uncompressed_bytes: total_bytes,
+        top_dirs,
+        data_subdirs,
+        metadata_subdirs,
+        extensions,
+        dat_tables,
+        new_dat_tables,
+        missing_0_5_tables,
+        schema_ok,
+        schema_drifts,
+        csd_files: csd_files.into_iter().collect(),
+        psg_files: psg_files.into_iter().collect(),
+    };
+
+    if let Some(out) = &args.pack_out {
+        fs::write(out, serde_json::to_string_pretty(&report)? + "\n")?;
+        println!("wrote inventory -> {}", out.display());
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_cli(std::env::args().skip(1))?;
     if args.help {
         println!("{USAGE}");
+        return Ok(());
+    }
+    if args.inventory {
+        return run_inventory(&args);
+    }
+    if args.dump_lists {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let schema_path = resolve_schema_path(&args)?;
+        let out_dir = args
+            .out_dir
+            .clone()
+            .ok_or("dump-lists requires --out-dir")?;
+        return pob2_ggpk::dump_lists::run_dump_lists(&poe2_path, &schema_path, &args.pack_path, &out_dir);
+    }
+    if args.extract_raw {
+        let poe2_path = resolve_poe2_path(&args)?;
+        let out_dir = args
+            .out_dir
+            .clone()
+            .ok_or("extract-raw requires --out-dir")?;
+        fs::create_dir_all(&out_dir)?;
+        let idx = BundleIndex::open(&poe2_path)?;
+        let mut codecs = BTreeMap::new();
+        for vp in &args.raw_paths {
+            let raw = idx.extract(vp, &mut codecs)?;
+            let name = Path::new(vp)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| format!("bad path: {vp}"))?;
+            let dest = out_dir.join(name);
+            fs::write(&dest, &raw)?;
+            println!("extracted {} -> {} ({} bytes)", vp, dest.display(), raw.len());
+        }
         return Ok(());
     }
     if args.export_rules {
@@ -357,14 +632,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.build_pack {
         let poe2_path = resolve_poe2_path(&args)?;
         let schema_path = resolve_schema_path(&args)?;
-        let semantics_path = args
-            .semantics_path
-            .clone()
-            .or_else(|| resolve_schema_asset(DEFAULT_SEMANTICS_NAME));
-        let uniques_path = args
-            .uniques_catalog
-            .clone()
-            .or_else(|| resolve_schema_asset(DEFAULT_UNIQUES_NAME));
+        let is_1_0_schema = schema_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.contains("1.0"));
+        let semantics_path = args.semantics_path.clone().or_else(|| {
+            if is_1_0_schema {
+                resolve_schema_asset("skill-stat-map-1.0.0.json")
+                    .or_else(|| resolve_schema_asset(DEFAULT_SEMANTICS_NAME))
+            } else {
+                resolve_schema_asset(DEFAULT_SEMANTICS_NAME)
+            }
+        });
+        let uniques_path = args.uniques_catalog.clone().or_else(|| {
+            if is_1_0_schema {
+                resolve_schema_asset("uniques-1.0.0.json")
+                    .or_else(|| resolve_schema_asset(DEFAULT_UNIQUES_NAME))
+            } else {
+                resolve_schema_asset(DEFAULT_UNIQUES_NAME)
+            }
+        });
         let out_path = args
             .pack_out
             .clone()
@@ -648,8 +935,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut table_codecs = BTreeMap::new();
     let mut tables: HashMap<String, Dat64Table> = HashMap::new();
     let mut drifts = Vec::new();
+    let mut missing = Vec::new();
     for (tname, tschema) in &schema.tables {
-        let raw = idx.extract(&tschema.path, &mut table_codecs)?;
+        let raw = match idx.extract(&tschema.path, &mut table_codecs) {
+            Ok(raw) => raw,
+            Err(e) if args.audit_schema => {
+                missing.push(format!("{tname}: MISSING ({e})"));
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
         match Dat64Table::parse(tname, raw, tschema) {
             Ok(parsed) => {
                 tables.insert(tname.clone(), parsed);
@@ -659,9 +954,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if args.audit_schema {
-        println!("AUDIT: {} ok, {} drifts:", tables.len(), drifts.len());
+        println!(
+            "AUDIT: {} ok, {} drifts, {} missing:",
+            tables.len(),
+            drifts.len(),
+            missing.len()
+        );
+        let mut ok_names: Vec<_> = tables.iter().map(|(k, t)| (k.as_str(), t.row_count, t.row_size)).collect();
+        ok_names.sort_by_key(|(k, _, _)| *k);
+        for (k, rows, sz) in ok_names {
+            println!("  OK: {k} ({rows} rows, {sz} B/row)");
+        }
         for d in &drifts {
             println!("  DRIFT: {d}");
+        }
+        for m in &missing {
+            println!("  {m}");
         }
         return Ok(());
     }

@@ -110,6 +110,7 @@ pub fn parse_mod_line(line: &str, implicit_zone: bool) -> ModLine {
 /// so `raw` always holds PoB text). `id` is the XML item id. Base resolution (longest base-name
 /// match for magic/normal items) is done later against the pack.
 pub fn parse(id: u32, raw: &str) -> Item {
+    let raw = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
     let norm = if crate::clipboard::is_clipboard(raw) { crate::clipboard::to_pob(raw) } else { normalise(raw) };
     let lines: Vec<&str> = norm.lines().collect();
     let mut i = 0;
@@ -412,5 +413,14 @@ mod tests {
         for raw in ["", "Rarity:", "Rarity: RARE", "Implicits: 99\nx", "{{{{", "{a}{b", "Rarity: UNIQUE\nA\nSockets: S S S\nRune: X"] {
             let _ = build(&parse(1, raw));
         }
+    }
+
+    #[test]
+    fn parses_windows_utf8_bom_item_text() {
+        let bom_raw = "\u{FEFF}Rarity: UNIQUE\nBones of Ullr\nLattice Sandals\nImplicits: 0\n+30 to maximum Life\n";
+        let it = parse(42, bom_raw);
+        assert_eq!(it.rarity, Rarity::Unique);
+        assert_eq!(it.title.as_deref(), Some("Bones of Ullr"));
+        assert_eq!(it.base_name, "Lattice Sandals");
     }
 }

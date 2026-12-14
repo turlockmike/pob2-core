@@ -459,6 +459,20 @@ pub fn summary(
     let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
     let unsupported_hooks = e2.unsupported_hooks();
+    let reservations: Vec<Value> = e2
+        .reservations
+        .iter()
+        .map(|r| {
+            json!({
+                "group": r.group,
+                "skillId": r.skill_id,
+                "name": r.name,
+                "spirit": { "flat": r.reservation.spirit.flat, "percent": r.reservation.spirit.percent },
+                "mana": { "flat": r.reservation.mana.flat, "percent": r.reservation.mana.percent },
+                "life": { "flat": r.reservation.life.flat, "percent": r.reservation.life.percent },
+            })
+        })
+        .collect();
     SummaryResult {
         schema: SCHEMA.to_owned(),
         pack_hash: Some(pack_hash.to_owned()),
@@ -468,6 +482,7 @@ pub fn summary(
         minion,
         full_dps,
         infernal_legion_ignite_dps,
+        reservations,
         unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
         config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },

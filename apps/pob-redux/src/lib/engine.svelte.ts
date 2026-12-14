@@ -705,17 +705,48 @@ export interface TradeQueryOptions extends TradeTarget {
 }
 
 export interface WeightedTradeLinkOptions {
-  item_text: string;
+  item_text?: string;
   slot: string;
+  mode?: "damage" | "balanced" | "survival";
   league: string;
   max_price?: number;
   currency: string;
+  flux?: boolean;
+  min_es?: number;
+  min_minion?: number;
+  min_weight?: number;
   realm?: "pc" | "xbox" | "sony" | "poe2";
   stat_weights?: TradeWeight[];
   status?: string;
   max_level?: number;
   sockets?: number;
   links?: number;
+}
+
+export interface WeightedTradeWeightEntry {
+  id: string;
+  label: string;
+  weight: number;
+  reason: string;
+}
+
+export interface WeightedTradeLinkResponse {
+  tradeUrl: string;
+  itemName: string;
+  slot: string;
+  category?: string;
+  realm: string;
+  league: string;
+  mode?: string;
+  maxPrice: number;
+  currency: string;
+  weighted?: boolean;
+  error?: string | null;
+  fluxEnabled?: boolean;
+  fluxPricesC?: { blazing: number; crackling: number; chilling: number; void: number };
+  hardFilters?: string[];
+  minWeight?: number;
+  weights?: WeightedTradeWeightEntry[];
 }
 
 export interface SavedBuildFile {
@@ -2614,7 +2645,7 @@ export const engine = {
     call<{ ok: boolean; itemId: number; slot: string; itemName: string }>("equip_shared_item", { index, slotName }),
   tradeSearchStart: (p: TradeQueryOptions) => call<{ started: boolean }>("trade_search_start", p),
   weightedTradeLink: (p: WeightedTradeLinkOptions) =>
-    call<{ tradeUrl: string; itemName: string; slot: string; realm: string; league: string; maxPrice: number; currency: string }>("weighted_trade_link", p),
+    call<WeightedTradeLinkResponse>("weighted_trade_link", p),
   tradeSearchStep: (steps?: number) => call<{ done: boolean }>("trade_search_step", { steps }),
   tradeSearchResult: () => call<{ query: string }>("trade_search_result"),
   /** `query` runs a generated search; `url` prices a pasted trade link. */
@@ -3023,6 +3054,9 @@ export interface AllyEntry {
   source: string | null;
   level: number;
   count: number;
+  spiritEach?: number;
+  spiritTotal?: number;
+  dpsPerSpirit?: number;
   includeInFullDps: boolean;
   isMainSkill: boolean;
   combinedDps: number;

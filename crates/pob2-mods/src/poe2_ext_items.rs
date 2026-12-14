@@ -275,6 +275,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
             vec![c(b("PhysicalEnergyShieldBypass", a), "EnergyShieldBelowHalf"), c(b("ElementalEnergyShieldBypass", a), "EnergyShieldBelowHalf")]
         }
         "{num}% increased reservation efficiency of skills which create undead minions" => vec![c(inc("ReservationEfficiency", a), "UndeadMinionSkill")],
+        "{num}% reduced reservation efficiency of skills which create undead minions" => vec![c(inc("ReservationEfficiency", -a), "UndeadMinionSkill")],
         "{num}% increased maximum divinity per corrupted item equipped" => vec![per(inc("MaximumDivinity", a), "CorruptedItem")],
         "{num}% increased maximum divinity" => vec![inc("MaximumDivinity", a)],
         "{num}% of damage taken during effect recouped as life" => vec![c(b("LifeRecoup", a), "UsingFlask")],
@@ -630,6 +631,8 @@ fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num}% increased damage per each different companion in your presence" => vec![per(inc("Damage", a), "DistinctCompanionsInPresence")],
         "{num}% increased mana cost efficiency if you haven't dodge rolled recently" => vec![c(inc("ManaCostEfficiency", a), "NotDodgeRolledRecently")],
         "{num}% increased movement speed while sprinting per persistent minion" => vec![c(per(inc("MovementSpeed", a), "PersistentMinion"), "Sprinting")],
+        "{num}% chance to block per undead minion" => vec![per(b("BlockChance", a), "UndeadMinion")],
+        "{num} to armour per undead minion" => vec![per(b("Armour", a), "UndeadMinion")],
         "{num}% of chaos damage from hits taken as damage of a random element" => vec![b("ChaosDamageTakenAsRandomElement", a)],
         "{num}% to maximum block chance if you've blocked with a raised shield recently" => vec![c(b("BlockChanceMax", a), "BlockedWithRaisedShieldRecently")],
         _ => return None,
@@ -1435,5 +1438,11 @@ mod tests {
         assert_eq!(p("+2 to maximum Traps").unwrap()[0].name, "ActiveTrapLimit");
         assert_eq!(p("25% increased Damage with Swords").unwrap()[0].flags, ModFlags::SWORD);
         assert_eq!(p("25% increased Damage with Daggers").unwrap()[0].flags, ModFlags::DAGGER);
+        let bm_blk = p("+1% Chance to Block per Undead Minion").unwrap();
+        assert_eq!((bm_blk[0].name.as_str(), bm_blk[0].number()), ("BlockChance", Some(1.0)));
+        assert_eq!(bm_blk[0].tags, vec![Tag::new(TagKind::Multiplier).with("var", "UndeadMinion")]);
+        let bm_arm = p("+50 to Armour per Undead Minion").unwrap();
+        assert_eq!((bm_arm[0].name.as_str(), bm_arm[0].number()), ("Armour", Some(50.0)));
+        assert_eq!(bm_arm[0].tags, vec![Tag::new(TagKind::Multiplier).with("var", "UndeadMinion")]);
     }
 }

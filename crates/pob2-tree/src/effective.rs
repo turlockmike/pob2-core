@@ -296,7 +296,14 @@ impl EffectiveTree {
         }
         for (&h, &ws) in &alloc.nodes {
             match g.index(h) {
-                Some(i) => set(&mut st, i, ws),
+                Some(i) => {
+                    set(&mut st, i, ws);
+                    // PoE2 1.0 campaign quest rewards live on the passive tree as disconnected
+                    // `FREE_ALLOCATE` nodes; treat them as always-connected free allocations.
+                    if g.node(i).has(node_flags::FREE_ALLOCATE) {
+                        st.free[i as usize] = true;
+                    }
+                }
                 None => diags.push(Diagnostic::error("tree.unknown_node", CAP, h.to_string(), format!("node {h} is not in tree {}", g.version)).at(format!("passives.nodes.{h}"))),
             }
         }
@@ -383,7 +390,7 @@ impl EffectiveTree {
         let mut mode = BTreeMap::new();
         for i in 0..g.len() as u32 {
             if alloc_now[i as usize] {
-                let src = if st.free[i as usize] {
+                let src = if st.free[i as usize] && !g.node(i).has(node_flags::FREE_ALLOCATE) {
                     NodeSource::GrantedSocket
                 } else if g.node(i).ntype.is_start() {
                     NodeSource::ClassStart

@@ -705,6 +705,10 @@ impl Engine {
                 let p: UpgradeParams = req.params_as()?;
                 to_value(&self.upgrade(&p, ctx, req_id(req).as_ref())?)
             }
+            "weights" => {
+                let p: crate::weights::WeightsParams = req.params_as()?;
+                Ok(self.weights(&p, &ctx.token)?)
+            }
             "subscribe" => {
                 if self.wasm_mode {
                     return Err(ErrorObject::unsupported("subscribe", Some("subscribe")));

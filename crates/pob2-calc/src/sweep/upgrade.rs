@@ -125,6 +125,18 @@ pub struct SupportPool {
     pub already_socketed: usize,
 }
 
+/// Returns true for GGG internal placeholder / Do-Not-Translate support gems leaked into raw packs
+/// (e.g. `"DNT-UNUSED Spiral Projectiles I"`, `"DNT Arbiters Calling"`, `"[DNT] ..."`).
+fn is_placeholder_support_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    upper == "DNT"
+        || upper.starts_with("DNT ")
+        || upper.starts_with("DNT-")
+        || upper.starts_with("[DNT]")
+        || upper.contains("UNUSED")
+}
+
 /// Support gems the gem selector lists (support effect, not item- or tree-granted, not legacy), name ASC,
 /// with CAP-06 eligibility (`can_support`) against the group's active skills.
 pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Option<usize>) -> Result<SupportPool, Diagnostic> {
@@ -144,7 +156,8 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
         .values()
         .filter_map(|g| {
             let e = cat.effect(&g.granted_effect_id)?;
-            (e.support && !e.from_item && !e.from_tree && !e.legacy).then_some((g.name.as_str(), g.id.as_str()))
+            (e.support && !e.from_item && !e.from_tree && !e.legacy && !is_placeholder_support_name(&g.name))
+                .then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();
     list.sort();
@@ -219,4 +232,22 @@ pub fn config_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, var: Option<&str>, va
     let values = values.unwrap_or(&default);
     let cands: Vec<UpgradeCandidate> = values.iter().map(|v| UpgradeCandidate { id: config_id(v), label: format!("{var} = {}", config_id(v)), edits: vec![OverlayEdit::SetConfig { var: var.to_string(), value: v.clone() }], recipe: None }).collect();
     upgrade_sweep(eng, snap, UpgradeKind::Config, &cands, spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_placeholder_support_name;
+
+    #[test]
+    fn placeholder_support_filter_catches_dnt_space_hyphen_bracket_and_unused() {
+        assert!(is_placeholder_support_name("DNT-UNUSED Spiral Projectiles I"));
+        assert!(is_placeholder_support_name("DNT Additional Maximum Stage"));
+        assert!(is_placeholder_support_name("DNT Arbiters Calling"));
+        assert!(is_placeholder_support_name("[DNT] Dev Gem"));
+        assert!(is_placeholder_support_name("dnt unused test"));
+        assert!(is_placeholder_support_name("DNT"));
+        assert!(!is_placeholder_support_name("Hyrri's Draw"));
+        assert!(!is_placeholder_support_name("Controlled Destruction"));
+        assert!(!is_placeholder_support_name("Brutality III"));
+    }
 }

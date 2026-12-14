@@ -75,6 +75,79 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     };
     out.push(check("format sniffing (xml/json/code) and PoE1 rejection", sniff()));
 
+    let has_0_5_tree = pack.header().tree_versions.iter().any(|v| v == "0_5");
+    if !has_0_5_tree {
+        let smoke_1_0 = || -> Result<Value, Value> {
+            use pob2_calc::gem::SkillCatalog;
+            use pob2_calc::overlay::{whatif, OverlayEdit, WhatifOptions};
+            use pob2_calc::snapshot::BaseSnapshot;
+            use pob2_calc::{BuildOptions, Engine, FullDpsSelection, GameData, PerformOptions, Phase2Options, TreeData};
+            use pob2_mods::ModParser;
+            let cat = SkillCatalog::from_pack(pack).map_err(|e| json!({ "error": e }))?;
+            let undead_id = cat.skill_types.id("CreatesUndeadMinion");
+            let aura_id = cat.skill_types.id("Aura");
+            let and_id = cat.skill_types.id("AND");
+            if undead_id != Some(127) || aura_id != Some(39) || and_id != Some(74) {
+                return Err(json!({
+                    "error": "canonical SkillType IDs misaligned with parser-rules",
+                    "CreatesUndeadMinion": undead_id,
+                    "Aura": aura_id,
+                    "AND": and_id,
+                }));
+            }
+            let rules = pack
+                .embedded_parser_rules()
+                .map_err(|e| json!({ "error": format!("{e:?}") }))?
+                .ok_or_else(|| json!({ "error": "missing embedded parser rules" }))?;
+            let parser = ModParser::from_rules_bytes(rules)
+                .map_err(|e| json!({ "error": format!("{e:?}") }))?
+                .with_poe2_extensions(true);
+            let game = GameData::from_pack(pack).map_err(|e| json!({ "error": e }))?;
+            let tree = TreeData::new(pack, "1_0", &parser).map_err(|e| json!({ "error": e.message }))?;
+            let xml = r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"><Spectre id="Metadata/Monsters/LeagueIncursionNew/CommanderNew/VaalGuardSpearIncursion"/></Build><Items activeItemSet="1"><Item id="1">Rarity: UNIQUE
+Enfolding Dawn
+Pilgrim Vestments
+Implicits: 0
++200 to Spirit</Item><Item id="2">Rarity: RARE
+Plain Boots
+Bound Sandals
+Implicits: 0
++30 to maximum Life</Item><ItemSet id="1"><Slot name="Body Armour" itemId="1"/><Slot name="Boots" itemId="2"/></ItemSet></Items><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" includeInFullDPS="true" set1="true" set2="true" mainActiveSkill="1"><Gem nameSpec="Spectre: Vaal Guard" skillId="SummonSpectrePlayer" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" variantId="SummonSpectre" level="16" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" count="5" skillMinion="Metadata/Monsters/LeagueIncursionNew/CommanderNew/VaalGuardSpearIncursion"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree></PathOfBuilding2>"#;
+            let doc = pob2_model::import(xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+            let opts = Phase2Options {
+                build: BuildOptions {
+                    perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                    ..Default::default()
+                },
+                main_socket_group: Some(1),
+                main_active_skill: None,
+            };
+            let snap = BaseSnapshot::build(pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+            let eng = Engine { pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+            let bones = "Rarity: UNIQUE\nBones of Ullr\nLattice Sandals\nImplicits: 0\n28% increased Reservation Efficiency of Skills which create Undead Minions\n";
+            let res = whatif(
+                &eng,
+                &snap,
+                &[OverlayEdit::ReplaceItem { slot: "Boots".into(), raw: bones.into() }],
+                &WhatifOptions { stats: vec!["SpiritReserved".into()], fulldps: false, ehp: None, scorecard: false, debug_verify: false },
+            )
+            .map_err(|e| json!({ "error": e.message }))?;
+            let before = res.before.get("SpiritReserved").copied().flatten().unwrap_or(0.0);
+            let after = res.after.get("SpiritReserved").copied().flatten().unwrap_or(0.0);
+            if !(before >= 150.0 && after < before - 25.0) {
+                return Err(json!({ "error": "Bones of Ullr did not reduce SpiritReserved", "before": before, "after": after }));
+            }
+            Ok(json!({
+                "CreatesUndeadMinion": undead_id,
+                "Aura": aura_id,
+                "bones_before_reserved": before,
+                "bones_after_reserved": after,
+            }))
+        };
+        out.push(check("poe2 1.0 smoke: canonical SkillTypes, 1_0 tree, Bones of Ullr Spirit reservation", smoke_1_0()));
+        return out;
+    }
+
     let moon = || -> Result<Value, Value> {
         let Some(p) = find_moonlaif() else {
             return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));

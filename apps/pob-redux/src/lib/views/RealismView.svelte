@@ -73,7 +73,7 @@
   <header class="bar">
     <div class="title-group">
       <h1>PoE2 Realism Layer</h1>
-      <span class="sub">CAP-08 §6.11 · 4-Profile Survival Matrix, TimeToOOM &amp; 0.5.5 Remnants, HitGeometry &amp; Poise</span>
+      <span class="sub">CAP-08 §6.11 · 4-Profile Survival Matrix, TimeToOOM &amp; PoE2 Remnants, HitGeometry &amp; Poise</span>
     </div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Target scenario">
@@ -228,10 +228,10 @@
     </div>
 
     <div class="grid2">
-      <!-- Resource Economy & 0.5.5 Remnants -->
+      <!-- Resource Economy & PoE2 Remnants -->
       <section class="card">
         <div class="chead">
-          <h2>Resource Economy &amp; 0.5.5 Remnants</h2>
+          <h2>Resource Economy &amp; PoE2 Remnants</h2>
           <span class="pill" class:bad={res.unusable_skill} class:warn={!res.unusable_skill && res.time_to_oom_no_flask_s !== null} class:ok={!res.unusable_skill && res.time_to_oom_no_flask_s === null}>
             {res.unusable_skill ? "Unusable (Cost > Pool)" : res.time_to_oom_no_flask_s === null ? "Sustainable" : `OOM ${fmt(res.time_to_oom_no_flask_s, 1)}s`}
           </span>

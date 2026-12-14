@@ -2994,14 +2994,23 @@ impl Engine {
 
     pub(crate) fn m_buy_similar_url(&self, params: &Value) -> Value {
         let info = self.m_buy_similar_info(params);
-        let league = params.get("league").and_then(Value::as_str).unwrap_or("Standard");
+        let league = params
+            .get("league")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Conquerors of Wraeclast");
+        let status = params
+            .get("status")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("securable");
         let name = info["name"].as_str().unwrap_or("");
         let is_unique = info["unique"].as_bool().unwrap_or(false);
         let base = info["baseName"].as_str().unwrap_or("");
         let query = if is_unique && !name.is_empty() {
-            json!({ "query": { "name": name, "type": base, "status": { "option": "online" } } })
+            json!({ "query": { "name": name, "type": base, "status": { "option": status } } })
         } else {
-            json!({ "query": { "type": base, "status": { "option": "online" } } })
+            json!({ "query": { "type": base, "status": { "option": status } } })
         };
         let q_str = serde_json::to_string(&query).unwrap_or_else(|_| "{}".into());
         let url = format!(
@@ -3018,21 +3027,109 @@ impl Engine {
             .or_else(|| params.get("slotName"))
             .and_then(Value::as_str)
             .unwrap_or("Weapon 1");
-        let league = params.get("league").and_then(Value::as_str).unwrap_or("Standard");
+        let league = params
+            .get("league")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Conquerors of Wraeclast");
+        let mode = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("balanced");
         let max_price = params
             .get("max_price")
             .or_else(|| params.get("maxPrice"))
-            .and_then(Value::as_f64)
-            .unwrap_or(50.0);
-        let currency = params.get("currency").and_then(Value::as_str).unwrap_or("divine");
+            .and_then(Value::as_f64);
+        let currency = params
+            .get("currency")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("divine");
+        let flux = params.get("flux").and_then(Value::as_bool).unwrap_or(true);
+        let equipped_name = self
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(slot))
+            .and_then(|id| self.doc.items.get(&id))
+            .map(|it| {
+                let t = it.title.as_deref().unwrap_or("");
+                if !t.is_empty() && t != it.base_name {
+                    format!("{t} ({})", it.base_name)
+                } else if !it.base_name.is_empty() {
+                    it.base_name.clone()
+                } else {
+                    t.to_string()
+                }
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| slot.to_string());
+
+        // Prefer the real pure-Rust character-specific marginal weights engine (`pob2-runtime::weights`).
+        let mut wreq = json!({
+            "build": self.build_id,
+            "slot": slot,
+            "mode": mode,
+            "league": league,
+            "currency": currency,
+            "flux": flux,
+            "main": self.doc.selection.main_socket_group.max(1),
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            wreq["fulldps_groups"] = fd;
+        }
+        if let Some(mp) = max_price.filter(|v| *v > 0.0) {
+            wreq["max_price"] = json!(mp);
+        }
+        if let Some(es) = params.get("min_es").or_else(|| params.get("minEs")).and_then(Value::as_u64) {
+            wreq["min_es"] = json!(es);
+        }
+        if let Some(mm) = params.get("min_minion").or_else(|| params.get("minMinion")).and_then(Value::as_u64) {
+            wreq["min_minion"] = json!(mm);
+        }
+        if let Some(mw) = params.get("min_weight").or_else(|| params.get("minWeight")).and_then(Value::as_f64) {
+            wreq["min_weight"] = json!(mw);
+        }
+        let fallback_err: Option<String> = match self.core.call("weights", wreq) {
+            Ok(wres) => {
+                if let Some(url) = wres.get("trade_url").and_then(Value::as_str) {
+                    return json!({
+                        "tradeUrl": url,
+                        "itemName": equipped_name,
+                        "slot": wres.get("slot").and_then(Value::as_str).unwrap_or(slot),
+                        "category": wres.get("category").and_then(Value::as_str).unwrap_or(""),
+                        "realm": "poe2",
+                        "league": league,
+                        "mode": mode,
+                        "maxPrice": max_price.unwrap_or(0.0),
+                        "currency": currency,
+                        "weighted": true,
+                        "fluxEnabled": wres.get("flux_enabled").and_then(Value::as_bool).unwrap_or(flux),
+                        "fluxPricesC": wres.get("flux_prices_c").cloned().unwrap_or(json!({})),
+                        "hardFilters": wres.get("hard_filters").cloned().unwrap_or(json!([])),
+                        "minWeight": wres.get("min_weight").and_then(Value::as_f64).unwrap_or(0.0),
+                        "weights": wres.get("weights").cloned().unwrap_or(json!([])),
+                    });
+                }
+                Some("weights engine returned no trade_url".to_string())
+            }
+            Err(e) => Some(e.message),
+        };
+
+        // Fallback when slot is unsupported by marginal weights (e.g. Jewel socket) or no build loaded.
         let cat = slot_to_poe2_category(slot);
+        let mut filters = json!({
+            "type_filters": { "filters": { "category": { "option": cat } } },
+        });
+        if flux {
+            filters["misc_filters"] = json!({ "filters": { "corrupted": { "option": "false" } } });
+        }
+        if let Some(mp) = max_price.filter(|v| *v > 0.0) {
+            filters["trade_filters"] = json!({ "filters": { "price": { "max": mp, "option": currency } } });
+        }
         let query = json!({
             "query": {
-                "status": { "option": "online" },
-                "filters": {
-                    "type_filters": { "filters": { "category": { "option": cat } } },
-                    "trade_filters": { "filters": { "price": { "max": max_price, "option": currency } } }
-                }
+                "status": { "option": "securable" },
+                "filters": filters,
             }
         });
         let q_str = serde_json::to_string(&query).unwrap_or_else(|_| "{}".into());
@@ -3043,12 +3140,21 @@ impl Engine {
         );
         json!({
             "tradeUrl": url,
-            "itemName": slot,
+            "itemName": equipped_name,
             "slot": slot,
+            "category": cat,
             "realm": "poe2",
             "league": league,
-            "maxPrice": max_price,
+            "mode": mode,
+            "maxPrice": max_price.unwrap_or(0.0),
             "currency": currency,
+            "weighted": false,
+            "error": fallback_err,
+            "fluxEnabled": false,
+            "fluxPricesC": { "blazing": 1.8, "crackling": 1.9, "chilling": 2.4, "void": 3.0 },
+            "hardFilters": [],
+            "minWeight": 0.0,
+            "weights": [],
         })
     }
 
@@ -3198,6 +3304,58 @@ impl Engine {
                 stats.push(json!({ "label": "Evasion", "value": evasion, "fmt": "int" }));
             }
 
+            let player_spirit = sum
+                .get("player")
+                .and_then(|p| p.get("Spirit"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let active_count = g
+                .group_count
+                .or_else(|| g.gems.iter().find(|x| !x.support && x.enabled).map(|x| x.count))
+                .unwrap_or(1)
+                .max(1);
+            let spirit_total: f64 = sum
+                .get("reservations")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|r| r.get("group").and_then(Value::as_u64) == Some(group_index as u64))
+                        .map(|r| {
+                            let flat = r
+                                .get("spirit")
+                                .and_then(|s| s.get("flat"))
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.0);
+                            let pct = r
+                                .get("spirit")
+                                .and_then(|s| s.get("percent"))
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.0);
+                            flat + if pct > 0.0 {
+                                (player_spirit * pct / 100.0).ceil()
+                            } else {
+                                0.0
+                            }
+                        })
+                        .sum()
+                })
+                .unwrap_or(0.0);
+            let spirit_each = if spirit_total > 0.0 {
+                (spirit_total / active_count as f64 * 10.0).round() / 10.0
+            } else {
+                0.0
+            };
+            let dps_per_spirit = if spirit_each > 0.0 {
+                (combined_dps / spirit_each).round()
+            } else {
+                0.0
+            };
+            if spirit_total > 0.0 {
+                stats.push(json!({ "label": "Spirit cost (each)", "value": spirit_each, "fmt": "num1" }));
+                stats.push(json!({ "label": "Spirit cost (total)", "value": spirit_total, "fmt": "int" }));
+                stats.push(json!({ "label": "DPS per Spirit", "value": dps_per_spirit, "fmt": "int" }));
+            }
+
             let entry = json!({
                 "groupIndex": group_index,
                 "name": display_name,
@@ -3208,7 +3366,10 @@ impl Engine {
                 "sourceSlot": source_slot,
                 "source": source_label,
                 "level": minion_level,
-                "count": g.group_count.unwrap_or(1).max(1),
+                "count": active_count,
+                "spiritEach": spirit_each,
+                "spiritTotal": spirit_total,
+                "dpsPerSpirit": dps_per_spirit,
                 "includeInFullDps": g.include_in_full_dps,
                 "isMainSkill": group_index as u32 == main_group,
                 "combinedDps": combined_dps,
@@ -3404,7 +3565,7 @@ impl Engine {
         }))
     }
 
-    /// Candidate PoE2 0.5.5 affix mods scored by exact DPS / EHP gain when added to `slot`.
+    /// Candidate PoE2 1.0 affix mods scored by exact DPS / EHP gain when added to `slot`.
     pub(crate) fn m_trade_slot_affixes(&mut self, params: &Value) -> Result<Value> {
         let slot = params.get("slot").and_then(Value::as_str).unwrap_or("Ring 1");
         let mode = params.get("mode").and_then(Value::as_str).unwrap_or("balanced");

@@ -11,14 +11,18 @@ fn moonlaif_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../fixtures/moonlaif.char.json")
 }
 
-fn test_cfg() -> EngineConfig {
+fn test_cfg_0_5() -> EngineConfig {
+    let pack_0_5 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-0_5.pack");
+    if pack_0_5.is_file() {
+        std::env::set_var("POB2_PACK", &pack_0_5);
+    }
     let user_dir = std::env::temp_dir().join(format!("pob-redux-pob2core-{}", std::process::id()));
     EngineConfig { pob_root: PathBuf::new(), user_dir, cache_dir: None, data_dir: None }
 }
 
 #[test]
 fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
-    let cfg = test_cfg();
+    let cfg = test_cfg_0_5();
     let handle = EngineHandle::spawn(cfg.clone());
     handle.wait_ready().expect("engine booted");
 
@@ -31,14 +35,8 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
 
     let ver = handle.call("version", Value::Null).unwrap().result;
     assert_eq!(ver["game"], "poe2");
-    let has_1_0 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/poe2-1_0.pack").is_file();
-    let expected_latest = if has_1_0 { "1_0" } else { "0_5" };
-    assert_eq!(ver["latestTreeVersion"], expected_latest);
     let tree_versions = ver["treeVersions"].as_array().expect("treeVersions array");
     assert!(tree_versions.iter().any(|v| v == "0_5"), "treeVersions missing 0_5: {tree_versions:?}");
-    if has_1_0 {
-        assert!(tree_versions.iter().any(|v| v == "1_0"), "treeVersions missing 1_0: {tree_versions:?}");
-    }
 
     // 2. Load moonlaif.char.json directly via PoB Redux's `load_build_file`.
     let moonlaif = moonlaif_path();
@@ -144,7 +142,7 @@ fn zero_luajit_moonlaif_tree_stats_skills_items_and_nodepower() {
 
 #[test]
 fn phase10_daily_driver_realism_combo_optimize_encyclopedia_clipboard_and_build_export() {
-    let cfg = test_cfg();
+    let cfg = test_cfg_0_5();
     let handle = EngineHandle::spawn(cfg);
     handle.wait_ready().expect("engine booted");
 

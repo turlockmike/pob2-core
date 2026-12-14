@@ -1,0 +1,1074 @@
+//! Character-specific marginal stat weight calculator & Flux-aware PoE2 1.0 Trade2 link builder.
+//!
+//! Perturbs real, slot-legal candidate modifiers through `pob2-calc`'s cached [`BaseSnapshot`]
+//! overlay (subtracting a zero-mod baseline probe so unequipped slots never leak phantom base
+//! item defences). Automatically captures:
+//! - Infernalist `Beidat's Will` + `Beidat's Hand` Life → Spirit + base ES double-dip
+//! - `Enfolding Dawn` `"Gain no inherent bonus from Intelligence"` (drops Int weight to 0)
+//! - Chaos Inoculation / Chaos-capped resistance suppression
+//! - Minion / Spectre Spirit breakpoint value (scaled down when large unreserved Spirit remains)
+//! - PoE2 1.0 **Flux arbitrage** (`Blazing`/`Crackling`/`Chilling`/`Void Flux`): collapses
+//!   Fire/Cold/Lightning Resistance into `pseudo.pseudo_total_elemental_resistance`, values
+//!   uncapped Chaos Resistance at `>= 1.8×` Ele Res (`Void Flux` tier conversion), and enforces
+//!   `corrupted: false` so every returned listing can be Fluxed/anointed/socketed.
+
+use crate::calc;
+use crate::engine::{BuildRef, Engine, Target};
+use crate::server::CancelToken;
+use pob2_calc::overlay::{self, OverlayEdit, WhatifOptions};
+use pob2_sdk::{ErrorObject, SummaryParams, SCHEMA};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// Default PoE2 1.0 live Flux prices in Chaos Orbs (`Conquerors of Wraeclast`).
+pub const DEFAULT_FLUX_BLAZING_C: f64 = 1.8;
+pub const DEFAULT_FLUX_CRACKLING_C: f64 = 1.9;
+pub const DEFAULT_FLUX_CHILLING_C: f64 = 2.4;
+pub const DEFAULT_FLUX_VOID_C: f64 = 3.0;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FluxPrices {
+    #[serde(default = "default_blazing")]
+    pub blazing: f64,
+    #[serde(default = "default_crackling")]
+    pub crackling: f64,
+    #[serde(default = "default_chilling")]
+    pub chilling: f64,
+    #[serde(default = "default_void")]
+    pub void: f64,
+}
+
+fn default_blazing() -> f64 { DEFAULT_FLUX_BLAZING_C }
+fn default_crackling() -> f64 { DEFAULT_FLUX_CRACKLING_C }
+fn default_chilling() -> f64 { DEFAULT_FLUX_CHILLING_C }
+fn default_void() -> f64 { DEFAULT_FLUX_VOID_C }
+
+impl Default for FluxPrices {
+    fn default() -> Self {
+        Self {
+            blazing: DEFAULT_FLUX_BLAZING_C,
+            crackling: DEFAULT_FLUX_CRACKLING_C,
+            chilling: DEFAULT_FLUX_CHILLING_C,
+            void: DEFAULT_FLUX_VOID_C,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WeightsParams {
+    #[serde(default)]
+    pub build: Option<String>,
+    #[serde(default)]
+    pub slot: Option<String>,
+    /// `"balanced"` (default) | `"damage"` | `"survival"`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub league: Option<String>,
+    #[serde(default, alias = "maxPrice")]
+    pub max_price: Option<f64>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Collapse elemental resists into Fluxable Total Ele Res + enforce `corrupted: false` (default `true`).
+    #[serde(default)]
+    pub flux: Option<bool>,
+    #[serde(default, alias = "fluxPrices")]
+    pub flux_prices: Option<FluxPrices>,
+    #[serde(default, alias = "minEs")]
+    pub min_es: Option<u32>,
+    #[serde(default, alias = "minMinion")]
+    pub min_minion: Option<u32>,
+    #[serde(default, alias = "minWeight")]
+    pub min_weight: Option<f64>,
+    #[serde(default)]
+    pub main: Option<Value>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub config: Option<BTreeMap<String, Value>>,
+    #[serde(default)]
+    pub weapon_set: Option<u8>,
+    #[serde(default, rename = "rulesVersion")]
+    pub rules_version: Option<String>,
+    #[serde(default, alias = "fulldps")]
+    pub fulldps_groups: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WeightEntry {
+    pub id: String,
+    pub label: String,
+    pub weight: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeEntry {
+    pub stat_key: String,
+    pub mod_line: String,
+    pub unit: f64,
+    pub dps_pct: f64,
+    pub ehp_pct: f64,
+    pub life_delta: f64,
+    pub es_delta: f64,
+    pub mana_delta: f64,
+    pub spirit_delta: f64,
+    pub per_unit_score: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotArchetype {
+    Armour,
+    Jewellery,
+    Sceptre,
+    CasterWeapon,
+    AttackWeapon,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SlotMeta {
+    pub pob_slot: &'static str,
+    pub trade_category: &'static str,
+    pub fallback_base: &'static str,
+    pub archetype: SlotArchetype,
+    pub is_generic_weapon: bool,
+    pub can_roll_flat_spirit: bool,
+    pub can_roll_minion_levels: bool,
+    pub can_roll_spell_levels: bool,
+    pub can_roll_ms: bool,
+    pub can_roll_cast_speed: bool,
+    pub can_roll_global_inc_es: bool,
+}
+
+/// Map a PoE2 `BaseItemType::item_type` (e.g. `"Two Handed Mace"`, `"Sceptre"`, `"Wand"`)
+/// to its PoE2 Trade2 category & affix archetype.
+fn weapon_category_from_item_type(item_type: &str) -> Option<(&'static str, &'static str, SlotArchetype)> {
+    let t = item_type.trim().to_ascii_lowercase();
+    match t.as_str() {
+        "sceptre" => Some(("weapon.sceptre", "Rattling Sceptre", SlotArchetype::Sceptre)),
+        "wand" => Some(("weapon.wand", "Siphoning Wand", SlotArchetype::CasterWeapon)),
+        "staff" => Some(("weapon.staff", "Voltaic Staff", SlotArchetype::CasterWeapon)),
+        "bow" => Some(("weapon.bow", "Dualstring Bow", SlotArchetype::AttackWeapon)),
+        "crossbow" => Some(("weapon.crossbow", "Dyad Crossbow", SlotArchetype::AttackWeapon)),
+        "quarterstaff" | "warstaff" => Some(("weapon.warstaff", "Gothic Quarterstaff", SlotArchetype::AttackWeapon)),
+        "spear" => Some(("weapon.spear", "Seaglass Spear", SlotArchetype::AttackWeapon)),
+        "one handed mace" | "one hand mace" => Some(("weapon.onemace", "Expert Brigand Mace", SlotArchetype::AttackWeapon)),
+        "two handed mace" | "two hand mace" => Some(("weapon.twomace", "Expert Cultist Greathammer", SlotArchetype::AttackWeapon)),
+        "one handed sword" | "one hand sword" | "thrusting one hand sword" => Some(("weapon.onesword", "Longsword", SlotArchetype::AttackWeapon)),
+        "two handed sword" | "two hand sword" => Some(("weapon.twosword", "Greatsword", SlotArchetype::AttackWeapon)),
+        "one handed axe" | "one hand axe" => Some(("weapon.oneaxe", "Battle Axe", SlotArchetype::AttackWeapon)),
+        "two handed axe" | "two hand axe" => Some(("weapon.twoaxe", "Great Axe", SlotArchetype::AttackWeapon)),
+        "dagger" => Some(("weapon.dagger", "Dagger", SlotArchetype::AttackWeapon)),
+        "claw" => Some(("weapon.claw", "Claw", SlotArchetype::AttackWeapon)),
+        "flail" => Some(("weapon.flail", "Flail", SlotArchetype::AttackWeapon)),
+        "focus" => Some(("armour.focus", "Tasalian Focus", SlotArchetype::Armour)),
+        "shield" | "tower shield" | "crest shield" | "targe" => Some(("armour.shield", "Omen Crest Shield", SlotArchetype::Armour)),
+        "buckler" => Some(("armour.buckler", "Painted Buckler", SlotArchetype::Armour)),
+        "quiver" => Some(("armour.quiver", "Penetrating Quiver", SlotArchetype::Jewellery)),
+        _ => None,
+    }
+}
+
+/// Normalize user-facing slot aliases (`"helm"`, `"chest"`, `"ring"`, `"focus"`, etc.) to
+/// canonical PoB2 slot names and PoE2 Trade2 equipment categories.
+pub fn resolve_slot(raw: &str) -> Result<SlotMeta, ErrorObject> {
+    let key = raw.trim().to_ascii_lowercase();
+    let meta = match key.as_str() {
+        "amulet" | "neck" => SlotMeta {
+            pob_slot: "Amulet",
+            trade_category: "accessory.amulet",
+            fallback_base: "Solar Amulet",
+            archetype: SlotArchetype::Jewellery,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: true,
+            can_roll_minion_levels: true,
+            can_roll_spell_levels: true,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: true,
+        },
+        "helmet" | "helm" | "head" => SlotMeta {
+            pob_slot: "Helmet",
+            trade_category: "armour.helmet",
+            fallback_base: "Ancestral Tiara",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: true,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "gloves" | "glove" | "hands" => SlotMeta {
+            pob_slot: "Gloves",
+            trade_category: "armour.gloves",
+            fallback_base: "Sirenscale Gloves",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "boots" | "boot" | "feet" => SlotMeta {
+            pob_slot: "Boots",
+            trade_category: "armour.boots",
+            fallback_base: "Lattice Sandals",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: true,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "body" | "body armour" | "chest" | "armour" | "armor" => SlotMeta {
+            pob_slot: "Body Armour",
+            trade_category: "armour.chest",
+            fallback_base: "Vile Robe",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: true,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "belt" | "waist" => SlotMeta {
+            pob_slot: "Belt",
+            trade_category: "accessory.belt",
+            fallback_base: "Heavy Belt",
+            archetype: SlotArchetype::Jewellery,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "ring" | "ring 1" | "ring1" => SlotMeta {
+            pob_slot: "Ring 1",
+            trade_category: "accessory.ring",
+            fallback_base: "Prismatic Ring",
+            archetype: SlotArchetype::Jewellery,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: false,
+        },
+        "ring 2" | "ring2" => SlotMeta {
+            pob_slot: "Ring 2",
+            trade_category: "accessory.ring",
+            fallback_base: "Prismatic Ring",
+            archetype: SlotArchetype::Jewellery,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: false,
+        },
+        "focus" => SlotMeta {
+            pob_slot: "Weapon 2",
+            trade_category: "armour.focus",
+            fallback_base: "Tasalian Focus",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: true,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: false,
+        },
+        "weapon 2" | "offhand" | "off-hand" => SlotMeta {
+            pob_slot: "Weapon 2",
+            trade_category: "armour.focus",
+            fallback_base: "Tasalian Focus",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: true,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: true,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: false,
+        },
+        "shield" => SlotMeta {
+            pob_slot: "Weapon 2",
+            trade_category: "armour.shield",
+            fallback_base: "Omen Crest Shield",
+            archetype: SlotArchetype::Armour,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "sceptre" | "scepter" => SlotMeta {
+            pob_slot: "Weapon 1",
+            trade_category: "weapon.sceptre",
+            fallback_base: "Rattling Sceptre",
+            archetype: SlotArchetype::Sceptre,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: true,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        "wand" => SlotMeta {
+            pob_slot: "Weapon 1",
+            trade_category: "weapon.wand",
+            fallback_base: "Siphoning Wand",
+            archetype: SlotArchetype::CasterWeapon,
+            is_generic_weapon: false,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: true,
+            can_roll_ms: false,
+            can_roll_cast_speed: true,
+            can_roll_global_inc_es: false,
+        },
+        "weapon" | "weapon 1" | "mainhand" | "main-hand" => SlotMeta {
+            pob_slot: "Weapon 1",
+            trade_category: "weapon",
+            fallback_base: "Expert Cultist Greathammer",
+            archetype: SlotArchetype::AttackWeapon,
+            is_generic_weapon: true,
+            can_roll_flat_spirit: false,
+            can_roll_minion_levels: false,
+            can_roll_spell_levels: false,
+            can_roll_ms: false,
+            can_roll_cast_speed: false,
+            can_roll_global_inc_es: false,
+        },
+        _ => {
+            return Err(ErrorObject::bad_args(format!(
+                "unsupported slot {raw:?}; expected one of amulet, helmet, gloves, boots, body, belt, ring, ring 2, focus, shield, sceptre, wand, weapon"
+            )));
+        }
+    };
+    Ok(meta)
+}
+
+/// Percent-encode a string for URL path segments / query values (RFC 3986 unreserved set).
+pub fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+fn round_clean(v: f64) -> f64 {
+    if v >= 10.0 {
+        (v * 2.0).round() / 2.0
+    } else if v >= 1.0 {
+        (v * 10.0).round() / 10.0
+    } else {
+        (v * 100.0).round() / 100.0
+    }
+}
+
+struct ProbeDef {
+    stat_key: &'static str,
+    label: &'static str,
+    mod_line: &'static str,
+    unit: f64,
+    trade_id: &'static str,
+    max_weight: f64,
+}
+
+impl Engine {
+    /// Compute character-specific marginal stat weights + a Flux-aware PoE2 1.0 Trade2
+    /// Weighted Sum search link for `params.slot`.
+    pub fn weights(&self, params: &WeightsParams, token: &CancelToken) -> Result<Value, ErrorObject> {
+        token.check("weights")?;
+        let slot_in = params.slot.as_deref().unwrap_or("Amulet");
+        let mut meta = resolve_slot(slot_in)?;
+        let mode_raw = params.mode.as_deref().unwrap_or("balanced").trim().to_ascii_lowercase();
+        let (mode, w_dps, w_ehp) = match mode_raw.as_str() {
+            "balanced" => ("balanced", 1.00, 0.85),
+            "damage" | "dps" => ("damage", 1.45, 0.25),
+            "survival" | "defence" | "defense" | "ehp" => ("survival", 0.30, 1.45),
+            _ => {
+                return Err(ErrorObject::bad_args(format!(
+                    "invalid --mode {mode_raw:?}; expected balanced, damage, or survival"
+                )));
+            }
+        };
+        let league = params.league.as_deref().unwrap_or("Conquerors of Wraeclast");
+        let currency = params.currency.as_deref().unwrap_or("divine");
+        let flux_enabled = params.flux.unwrap_or(true);
+        let flux_prices = params.flux_prices.clone().unwrap_or_default();
+
+        let b: BuildRef = self.target(params.build.as_deref(), &Target::default())?;
+        let sp = SummaryParams {
+            build: params.build.clone(),
+            main: params.main.clone(),
+            preset: params.preset.clone(),
+            config: params.config.clone(),
+            weapon_set: params.weapon_set,
+            rules_version: params.rules_version.clone(),
+            fulldps: params.fulldps_groups.clone(),
+            ..Default::default()
+        };
+        let rules = calc::summary_rules(&sp)?;
+        let overrides = calc::summary_overrides(&sp)?;
+        let main = calc::summary_main(&b.doc, &sp)?;
+        let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
+
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let cat = c.catalog(&self.pack)?;
+        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let opts = pob2_calc::Phase2Options {
+            build: pob2_calc::BuildOptions {
+                weapon_set: params.weapon_set,
+                overrides,
+                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(main),
+            main_active_skill: None,
+        };
+        let snap = pob2_calc::snapshot::BaseSnapshot::build(
+            &self.pack, &c.game, parser, &td, &cat, &b.doc, &opts, sel,
+        );
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser, tree: &td, cat: &cat };
+
+        // Resolve generic "weapon"/"weapon 1"/"weapon 2" from the build's equipped item base.
+        let equipped_item = b
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(meta.pob_slot))
+            .and_then(|iid| b.doc.items.get(&iid));
+        if meta.is_generic_weapon {
+            if let Some(it) = equipped_item {
+                if let Some(base) = c.game.base(&it.base_name) {
+                    if let Some((cat_id, fb, arch)) = weapon_category_from_item_type(&base.item_type) {
+                        meta.trade_category = cat_id;
+                        meta.fallback_base = fb;
+                        meta.archetype = arch;
+                        meta.can_roll_minion_levels = arch == SlotArchetype::Sceptre;
+                        meta.can_roll_spell_levels = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
+                        meta.can_roll_cast_speed = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
+                    }
+                }
+            }
+        }
+
+        // Baseline readout from snapshot.
+        let p_out = &snap.base_eval;
+        let m_out = snap.base_eval.minion.as_ref();
+        let base_life = p_out.output("Life").unwrap_or(0.0);
+        let base_es = p_out.output("EnergyShield").unwrap_or(0.0);
+        let base_mana = p_out.output("Mana").unwrap_or(0.0);
+        let base_spirit = p_out.output("Spirit").unwrap_or(0.0);
+        let base_spirit_res = p_out.output("SpiritReserved").unwrap_or(0.0);
+        let base_spirit_unres = p_out.output("SpiritUnreserved").unwrap_or(0.0);
+        let base_fire = p_out.output("FireResist").unwrap_or(0.0);
+        let base_cold = p_out.output("ColdResist").unwrap_or(0.0);
+        let base_light = p_out.output("LightningResist").unwrap_or(0.0);
+        let base_chaos = p_out.output("ChaosResist").unwrap_or(0.0);
+        let base_fire_over = p_out.output("FireResistOverCap").unwrap_or(0.0);
+        let base_cold_over = p_out.output("ColdResistOverCap").unwrap_or(0.0);
+        let base_light_over = p_out.output("LightningResistOverCap").unwrap_or(0.0);
+        let is_ci = base_life <= 1.5 || base_chaos >= 100.0;
+
+        let uses_minions = m_out
+            .and_then(|m| m.output.get("CombinedDPS").or_else(|| m.output.get("TotalDPS")))
+            .unwrap_or(0.0)
+            > 0.0
+            || b.doc
+                .skill_sets
+                .iter()
+                .flat_map(|s| s.groups.iter())
+                .filter(|g| g.enabled)
+                .flat_map(|g| g.gems.iter())
+                .any(|gm| {
+                    let n = gm.name_spec.to_ascii_lowercase();
+                    n.contains("spectre")
+                        || n.contains("skeletal")
+                        || n.contains("minion")
+                        || n.contains("zombie")
+                        || n.contains("raging spirits")
+                });
+
+        // Build clean probe base item text for `meta.pob_slot`.
+        let base_item_raw = if let Some(it) = equipped_item {
+            let mut clean = it.clone();
+            clean.raw = None;
+            pob2_model::itemtext::build(&clean)
+        } else {
+            format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", meta.fallback_base)
+        };
+
+        // Determine whether FullDPS actually has active rows & positive DPS on this snapshot.
+        // (`BaseSnapshot::build` populates `snap.fulldps = Some(...)` even when no skill has
+        // `includeInFullDPS="true"`, so we must check `full_dps > 0.0` before switching away from `AllDPS`.)
+        let use_fulldps = snap
+            .fulldps
+            .as_ref()
+            .is_some_and(|f| !f.skills.is_empty() && f.result.full_dps > 0.0);
+        let dps_stat = if use_fulldps { "FullDPS" } else { "AllDPS" };
+        let probe_stats = vec![
+            dps_stat.to_owned(),
+            "TotalEHP".to_owned(),
+            "Life".to_owned(),
+            "EnergyShield".to_owned(),
+            "Mana".to_owned(),
+            "Spirit".to_owned(),
+        ];
+        let w_opts = WhatifOptions {
+            stats: probe_stats,
+            fulldps: use_fulldps,
+            ehp: None,
+            scorecard: false,
+            debug_verify: false,
+        };
+
+        // Zero-mod baseline probe: replaces `meta.pob_slot` with `base_item_raw` (NO added mod).
+        // Subtracting this baseline from every stat probe guarantees zero phantom ES/Armour/EHP
+        // contamination on empty slots and eliminates any itemtext round-trip drift.
+        let zero_probe = overlay::whatif(
+            &eng,
+            &snap,
+            &[OverlayEdit::ReplaceItem {
+                slot: meta.pob_slot.to_owned(),
+                raw: base_item_raw.clone(),
+            }],
+            &w_opts,
+        )
+        .map_err(|d| ErrorObject::bad_args(d.message))?;
+
+        let zp_after = |k: &str| zero_probe.after.get(k).copied().flatten().unwrap_or(0.0);
+        let zp_delta = |k: &str| zero_probe.delta.get(k).copied().flatten().unwrap_or(0.0);
+        let base_dps = zp_after(dps_stat).max(0.0);
+        let base_ehp = zp_after("TotalEHP").max(1.0);
+        let zp_d_dps = zp_delta(dps_stat);
+        let zp_d_ehp = zp_delta("TotalEHP");
+        let zp_d_life = zp_delta("Life");
+        let zp_d_es = zp_delta("EnergyShield");
+        let zp_d_mana = zp_delta("Mana");
+        let zp_d_spirit = zp_delta("Spirit");
+
+        // Slot-legal candidate probes.
+        let mut defs: Vec<ProbeDef> = Vec::new();
+        let is_defensive_slot = matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery);
+        if is_defensive_slot {
+            if !is_ci {
+                defs.push(ProbeDef { stat_key: "life", label: "Maximum Life", mod_line: "+100 to maximum Life", unit: 100.0, trade_id: "pseudo.pseudo_total_life", max_weight: 6.0 });
+            }
+            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 3.0 });
+            defs.push(ProbeDef { stat_key: "fire_res", label: "Fire Resistance", mod_line: "+35% to Fire Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_fire_resistance", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "cold_res", label: "Cold Resistance", mod_line: "+35% to Cold Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_cold_resistance", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "light_res", label: "Lightning Resistance", mod_line: "+35% to Lightning Resistance", unit: 35.0, trade_id: "pseudo.pseudo_total_lightning_resistance", max_weight: 6.0 });
+            if !is_ci {
+                defs.push(ProbeDef { stat_key: "chaos_res", label: "Chaos Resistance", mod_line: "+20% to Chaos Resistance", unit: 20.0, trade_id: "pseudo.pseudo_total_chaos_resistance", max_weight: 8.0 });
+            }
+            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 6.0 });
+            if meta.can_roll_flat_spirit {
+                defs.push(ProbeDef { stat_key: "spirit", label: "Spirit", mod_line: "+25 to Spirit", unit: 25.0, trade_id: "explicit.stat_3981240776", max_weight: 18.0 });
+            }
+            if meta.archetype == SlotArchetype::Armour {
+                defs.push(ProbeDef { stat_key: "local_flat_es", label: "Local Flat ES", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "explicit.stat_4052037485", max_weight: 6.0 });
+                defs.push(ProbeDef { stat_key: "local_inc_es", label: "Local % ES", mod_line: "40% increased Energy Shield", unit: 40.0, trade_id: "explicit.stat_4015621042", max_weight: 4.5 });
+            } else {
+                defs.push(ProbeDef { stat_key: "global_flat_es", label: "Flat Energy Shield", mod_line: "+50 to maximum Energy Shield", unit: 50.0, trade_id: "pseudo.pseudo_total_energy_shield", max_weight: 6.0 });
+            }
+            if meta.can_roll_global_inc_es {
+                defs.push(ProbeDef { stat_key: "global_inc_es", label: "% Increased Max ES", mod_line: "20% increased maximum Energy Shield", unit: 20.0, trade_id: "pseudo.pseudo_increased_energy_shield", max_weight: 10.0 });
+            }
+            if meta.can_roll_minion_levels && uses_minions {
+                defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 45.0 });
+            }
+            if meta.can_roll_spell_levels && !uses_minions {
+                defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 45.0 });
+            }
+            if meta.can_roll_cast_speed && !uses_minions {
+                defs.push(ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 });
+            }
+            if meta.can_roll_ms {
+                defs.push(ProbeDef { stat_key: "ms", label: "Movement Speed", mod_line: "30% increased Movement Speed", unit: 30.0, trade_id: "pseudo.pseudo_increased_movement_speed", max_weight: 6.0 });
+            }
+        } else if meta.archetype == SlotArchetype::Sceptre {
+            defs.push(ProbeDef { stat_key: "inc_spirit", label: "% Increased Spirit (Local)", mod_line: "40% increased Spirit", unit: 40.0, trade_id: "explicit.stat_3984865854", max_weight: 12.0 });
+            defs.push(ProbeDef { stat_key: "minion_lvl", label: "+Minion Skill Levels", mod_line: "+1 to Level of all Minion Skills", unit: 1.0, trade_id: "explicit.stat_2162097452", max_weight: 50.0 });
+            defs.push(ProbeDef { stat_key: "ally_dmg", label: "Allies in Presence % Damage", mod_line: "Allies in your Presence deal 40% increased Damage", unit: 40.0, trade_id: "explicit.stat_1798257884", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "ally_as", label: "Allies in Presence Attack Speed", mod_line: "Allies in your Presence have 15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_1998951374", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "ally_cs", label: "Allies in Presence Cast Speed", mod_line: "Allies in your Presence have 15% increased Cast Speed", unit: 15.0, trade_id: "explicit.stat_289128254", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
+            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 4.0 });
+            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
+        } else if meta.archetype == SlotArchetype::CasterWeapon {
+            defs.push(ProbeDef { stat_key: "spell_lvl", label: "+Spell Skill Levels", mod_line: "+1 to Level of all Spell Skills", unit: 1.0, trade_id: "explicit.stat_124131830", max_weight: 50.0 });
+            defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "60% increased Spell Damage", unit: 60.0, trade_id: "explicit.stat_2974417149", max_weight: 5.0 });
+            defs.push(ProbeDef { stat_key: "cast_speed", label: "Cast Speed", mod_line: "20% increased Cast Speed", unit: 20.0, trade_id: "explicit.stat_2891184298", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "50% increased Critical Hit Chance", unit: 50.0, trade_id: "explicit.stat_587431675", max_weight: 5.0 });
+            defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
+            defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
+        } else {
+            // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail).
+            defs.push(ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 4.0 });
+            defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 });
+        }
+
+        // Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
+        // of unreserved Spirit headroom (e.g. +232 unreserved Spirit doesn't starve for Spirit).
+        let spirit_dps_pct_per_pt = if uses_minions && base_spirit_res > 0.0 {
+            if base_spirit_unres <= 40.0 {
+                0.35
+            } else if base_spirit_unres <= 100.0 {
+                0.20
+            } else {
+                0.08
+            }
+        } else if base_spirit_res > 0.0 && base_spirit_unres <= 40.0 {
+            0.12
+        } else {
+            0.0
+        };
+
+        let mut probes = Vec::with_capacity(defs.len());
+        let mut raw_scores: BTreeMap<&'static str, (f64, String, &'static str, &'static str, f64)> = BTreeMap::new();
+
+        for d in &defs {
+            token.check("weights")?;
+            let modded_item = format!("{}\n{}\n", base_item_raw.trim_end(), d.mod_line);
+            let edits = [OverlayEdit::ReplaceItem {
+                slot: meta.pob_slot.to_owned(),
+                raw: modded_item,
+            }];
+            let Ok(res) = overlay::whatif(&eng, &snap, &edits, &w_opts) else {
+                continue;
+            };
+            let dps_delta = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
+            let dps_pct = if base_dps > 0.0 { (dps_delta / base_dps) * 100.0 } else { 0.0 };
+            let ehp_delta = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
+            let ehp_pct = (ehp_delta / base_ehp) * 100.0;
+            let life_delta = res.delta.get("Life").copied().flatten().unwrap_or(0.0) - zp_d_life;
+            let es_delta = res.delta.get("EnergyShield").copied().flatten().unwrap_or(0.0) - zp_d_es;
+            let mana_delta = res.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana;
+            let spirit_delta = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit;
+
+            let effective_dps_pct = dps_pct + spirit_delta.max(0.0) * spirit_dps_pct_per_pt;
+
+            let mana_sustain_bonus = if mana_delta > 0.5 && base_mana > 0.0 {
+                (mana_delta / base_mana.max(400.0)) * 100.0 * 0.14
+            } else {
+                0.0
+            };
+
+            let mut score_total = (effective_dps_pct * w_dps) + (ehp_pct * w_ehp) + mana_sustain_bonus;
+            if d.stat_key == "ms" {
+                score_total = score_total.max(6.0);
+            }
+            if matches!(d.stat_key, "fire_res" | "cold_res" | "light_res") {
+                let (cur, over) = match d.stat_key {
+                    "fire_res" => (base_fire, base_fire_over),
+                    "cold_res" => (base_cold, base_cold_over),
+                    _ => (base_light, base_light_over),
+                };
+                if cur < 75.0 {
+                    score_total = score_total.max((75.0 - cur).min(35.0) * 0.28 * w_ehp);
+                } else if over < 25.0 {
+                    score_total = score_total.max(4.5 * w_ehp);
+                } else {
+                    score_total = score_total.max(2.5 * w_ehp);
+                }
+            }
+            if d.stat_key == "chaos_res" && !is_ci && base_chaos < 75.0 {
+                score_total = score_total.max(5.5 * w_ehp);
+            }
+
+            let per_unit = (score_total / d.unit).max(0.0);
+            let reason = if matches!(d.stat_key, "spirit" | "inc_spirit") && spirit_delta > 0.5 {
+                format!("+{:.0} Spirit -> +{:.1}% est. army DPS", spirit_delta, effective_dps_pct)
+            } else if d.stat_key == "life" && spirit_delta > 0.5 && es_delta > 1.0 {
+                format!("+{:.0} Life -> +{:.0} ES & +{:.1} Spirit (Beidat double-dip!)", d.unit, es_delta, spirit_delta)
+            } else if d.stat_key == "ms" {
+                "Clear speed & dodge mobility".to_owned()
+            } else if es_delta > 1.0 && dps_pct.abs() < 0.05 {
+                format!("+{:.0} ES ({:+.2}% EHP)", es_delta, ehp_pct)
+            } else if dps_pct.abs() >= 0.05 {
+                format!("{:+.2}% DPS, {:+.2}% EHP", dps_pct, ehp_pct)
+            } else if mana_delta > 1.0 {
+                format!("+{:.0} Mana sustain", mana_delta)
+            } else if d.stat_key == "int" && mana_delta.abs() < 0.1 && es_delta.abs() < 0.1 && dps_pct.abs() < 0.05 {
+                "0 gain (Enfolding Dawn / no Int scaling)".to_owned()
+            } else if ehp_pct.abs() >= 0.05 {
+                format!("{:+.2}% EHP", ehp_pct)
+            } else {
+                "Resist swap headroom".to_owned()
+            };
+
+            probes.push(ProbeEntry {
+                stat_key: d.stat_key.to_owned(),
+                mod_line: d.mod_line.to_owned(),
+                unit: d.unit,
+                dps_pct: (dps_pct * 100.0).round() / 100.0,
+                ehp_pct: (ehp_pct * 100.0).round() / 100.0,
+                life_delta: life_delta.round(),
+                es_delta: es_delta.round(),
+                mana_delta: mana_delta.round(),
+                spirit_delta: (spirit_delta * 10.0).round() / 10.0,
+                per_unit_score: (per_unit * 1000.0).round() / 1000.0,
+            });
+            raw_scores.insert(d.stat_key, (per_unit, reason, d.label, d.trade_id, d.max_weight));
+        }
+
+        // Smooth continuous defensive/offensive scale normalization (no 0.005 cliff or ES/CI blowup).
+        let life_raw = raw_scores.get("life").map(|x| x.0).unwrap_or(0.0);
+        let flat_es_raw = raw_scores
+            .get("global_flat_es")
+            .or_else(|| raw_scores.get("local_flat_es"))
+            .map(|x| x.0)
+            .unwrap_or(0.0);
+        let ele_raw_max = ["fire_res", "cold_res", "light_res"]
+            .iter()
+            .filter_map(|k| raw_scores.get(k).map(|x| x.0))
+            .fold(0.0_f64, f64::max);
+        let scale = if is_defensive_slot {
+            let anchor = life_raw
+                .max(flat_es_raw / 2.2)
+                .max(ele_raw_max / 2.2)
+                .max(0.03);
+            (1.2 / anchor).clamp(4.0, 35.0)
+        } else {
+            let max_off = raw_scores
+                .iter()
+                .filter(|(k, _)| !matches!(**k, "minion_lvl" | "spell_lvl"))
+                .map(|(_, x)| x.0)
+                .fold(0.0_f64, f64::max)
+                .max(0.05);
+            (2.5 / max_off).clamp(2.0, 25.0)
+        };
+
+        let mut weights: Vec<WeightEntry> = Vec::new();
+        let mut hard_filters: Vec<Value> = Vec::new();
+        let mut hard_filter_desc: Vec<String> = Vec::new();
+
+        // Optional hard filter for +Minion Skills on Amulet / Helmet / Sceptre when minion build.
+        let auto_minion_min = params.min_minion.or_else(|| {
+            if uses_minions && meta.pob_slot == "Amulet" {
+                Some(3)
+            } else if uses_minions && meta.pob_slot == "Helmet" {
+                Some(2)
+            } else if uses_minions && meta.archetype == SlotArchetype::Sceptre {
+                Some(3)
+            } else {
+                None
+            }
+        });
+        let minion_hard_filtered = auto_minion_min.is_some_and(|m| m > 0) && meta.can_roll_minion_levels;
+        if minion_hard_filtered {
+            let mmin = auto_minion_min.unwrap();
+            hard_filters.push(json!({
+                "id": "explicit.stat_2162097452",
+                "value": { "min": mmin }
+            }));
+            hard_filter_desc.push(format!("+{mmin} to Level of all Minion Skills"));
+        }
+
+        // Flat Spirit weight on Amulet / Body Armour (implicit Solar + explicit + desecrated).
+        if let Some((raw, reason, _, _, cap)) = raw_scores.get("spirit") {
+            let w = round_clean((raw * scale).clamp(0.0, *cap));
+            if w >= 0.5 {
+                if meta.pob_slot == "Amulet" {
+                    weights.push(WeightEntry {
+                        id: "implicit.stat_3981240776".into(),
+                        label: "Spirit (Implicit / Solar)".into(),
+                        weight: w,
+                        reason: reason.clone(),
+                    });
+                }
+                weights.push(WeightEntry {
+                    id: "explicit.stat_3981240776".into(),
+                    label: "Spirit (Explicit)".into(),
+                    weight: w,
+                    reason: reason.clone(),
+                });
+                weights.push(WeightEntry {
+                    id: "desecrated.stat_3981240776".into(),
+                    label: "Spirit (Desecrated)".into(),
+                    weight: w,
+                    reason: reason.clone(),
+                });
+            }
+        }
+
+        // Resistances (defensive slots only — never emitted on Sceptres/Wands/Weapons!).
+        if is_defensive_slot {
+            if flux_enabled {
+                let ele_w = round_clean((ele_raw_max * scale).clamp(1.5, 4.5));
+                if !is_ci {
+                    let chaos_raw = raw_scores.get("chaos_res").map(|x| x.0).unwrap_or(0.0);
+                    let chaos_w = if base_chaos < 75.0 {
+                        round_clean((chaos_raw * scale).max(ele_w * 1.8).clamp(2.5, 8.0))
+                    } else {
+                        // Already Chaos-capped (75%): keep modest swap-headroom weight, never force 8.0.
+                        round_clean((chaos_raw * scale).max(ele_w * 0.85).clamp(1.2, 3.5))
+                    };
+                    let chaos_reason = if base_chaos < 75.0 {
+                        format!("Uncapped ({base_chaos:.0}%): 1.8x Ele Res (Void Flux {:.1}c + ~2:1 tier swap)", flux_prices.void)
+                    } else {
+                        format!("Capped ({base_chaos:.0}%): swap-headroom weight (Void Flux {:.1}c)", flux_prices.void)
+                    };
+                    weights.push(WeightEntry {
+                        id: "pseudo.pseudo_total_chaos_resistance".into(),
+                        label: "Chaos Resistance".into(),
+                        weight: chaos_w,
+                        reason: chaos_reason,
+                    });
+                }
+                weights.push(WeightEntry {
+                    id: "pseudo.pseudo_total_elemental_resistance".into(),
+                    label: "Total Elemental Resistance (Any — Fluxable!)".into(),
+                    weight: ele_w,
+                    reason: format!(
+                        "Buy cheap Cold/Light Res & flip via Blazing {:.1}c / Crackling {:.1}c / Chilling {:.1}c Flux",
+                        flux_prices.blazing, flux_prices.crackling, flux_prices.chilling
+                    ),
+                });
+            } else {
+                for k in ["chaos_res", "fire_res", "cold_res", "light_res"] {
+                    if let Some((raw, reason, label, tid, cap)) = raw_scores.get(k) {
+                        let w = round_clean((raw * scale).clamp(0.0, *cap));
+                        if w >= 0.25 {
+                            weights.push(WeightEntry {
+                                id: (*tid).to_owned(),
+                                label: (*label).to_owned(),
+                                weight: w,
+                                reason: reason.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Remaining non-resist, non-flat-spirit stats.
+        let skip_keys = ["spirit", "fire_res", "cold_res", "light_res", "chaos_res"];
+        for d in &defs {
+            if skip_keys.contains(&d.stat_key) {
+                continue;
+            }
+            if d.stat_key == "minion_lvl" && minion_hard_filtered {
+                continue;
+            }
+            let Some((raw, reason, label, tid, cap)) = raw_scores.get(d.stat_key) else {
+                continue;
+            };
+            let w = round_clean((raw * scale).clamp(0.0, *cap));
+            if w < 0.20 {
+                continue;
+            }
+            weights.push(WeightEntry {
+                id: (*tid).to_owned(),
+                label: (*label).to_owned(),
+                weight: w,
+                reason: reason.clone(),
+            });
+        }
+
+        weights.sort_by(|a, b| b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Build exact PoE2 Trade2 Weighted Sum query JSON.
+        let mut filters_obj = serde_json::Map::new();
+        filters_obj.insert(
+            "type_filters".into(),
+            json!({ "filters": { "category": { "option": meta.trade_category } } }),
+        );
+        let auto_min_es = params.min_es.or_else(|| {
+            if base_es > base_life * 0.8 && meta.archetype == SlotArchetype::Armour {
+                match meta.pob_slot {
+                    "Helmet" => Some(300),
+                    "Gloves" => Some(160),
+                    "Body Armour" => Some(550),
+                    "Weapon 2" if meta.trade_category == "armour.focus" => Some(380),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        });
+        if let Some(es_min) = auto_min_es {
+            if es_min > 0 && meta.archetype == SlotArchetype::Armour {
+                filters_obj.insert(
+                    "equipment_filters".into(),
+                    json!({ "filters": { "es": { "min": es_min } } }),
+                );
+                hard_filter_desc.push(format!(">= {es_min} ES (Q20 projected)"));
+            }
+        }
+        if flux_enabled && is_defensive_slot {
+            filters_obj.insert(
+                "misc_filters".into(),
+                json!({ "filters": { "corrupted": { "option": "false" } } }),
+            );
+            hard_filter_desc.push("Uncorrupted (Fluxable)".into());
+        }
+        if let Some(mp) = params.max_price {
+            if mp > 0.0 {
+                filters_obj.insert(
+                    "trade_filters".into(),
+                    json!({ "filters": { "price": { "max": mp, "option": currency } } }),
+                );
+            }
+        }
+
+        let mut stats_groups: Vec<Value> = Vec::new();
+        let weight_group_idx = if !hard_filters.is_empty() {
+            stats_groups.push(json!({
+                "type": "and",
+                "filters": hard_filters,
+            }));
+            1
+        } else {
+            0
+        };
+
+        let weight_filters: Vec<Value> = weights
+            .iter()
+            .map(|w| json!({ "id": w.id, "value": { "weight": w.weight } }))
+            .collect();
+        let min_weight = params.min_weight.unwrap_or(match meta.archetype {
+            SlotArchetype::Sceptre => 120.0,
+            SlotArchetype::CasterWeapon | SlotArchetype::AttackWeapon => 100.0,
+            _ => match meta.pob_slot {
+                "Amulet" => 120.0,
+                "Helmet" => 150.0,
+                "Gloves" => 200.0,
+                _ => 140.0,
+            },
+        });
+        stats_groups.push(json!({
+            "type": "weight",
+            "value": { "min": min_weight },
+            "filters": weight_filters,
+        }));
+
+        let sort_key = format!("statgroup.{weight_group_idx}");
+        let mut sort_obj = serde_json::Map::new();
+        sort_obj.insert(sort_key, json!("desc"));
+
+        let trade_query = json!({
+            "query": {
+                "status": { "option": "securable" },
+                "filters": Value::Object(filters_obj),
+                "stats": stats_groups,
+            },
+            "sort": Value::Object(sort_obj),
+        });
+        let q_str = serde_json::to_string(&trade_query).unwrap_or_else(|_| "{}".into());
+        let trade_url = format!(
+            "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
+            url_encode(league),
+            url_encode(&q_str)
+        );
+
+        Ok(json!({
+            "schema": SCHEMA,
+            "pack_hash": self.pack.pack_hash(),
+            "slot": meta.pob_slot,
+            "category": meta.trade_category,
+            "league": league,
+            "mode": mode,
+            "dps_metric": dps_stat,
+            "flux_enabled": flux_enabled && is_defensive_slot,
+            "flux_prices_c": {
+                "blazing": flux_prices.blazing,
+                "crackling": flux_prices.crackling,
+                "chilling": flux_prices.chilling,
+                "void": flux_prices.void,
+            },
+            "baseline": {
+                "dps": base_dps,
+                "ehp": base_ehp,
+                "life": base_life,
+                "es": base_es,
+                "mana": base_mana,
+                "spirit": base_spirit,
+                "spirit_reserved": base_spirit_res,
+                "spirit_unreserved": base_spirit_unres,
+                "fire_res": base_fire,
+                "cold_res": base_cold,
+                "lightning_res": base_light,
+                "chaos_res": base_chaos,
+                "is_ci": is_ci,
+                "uses_minions": uses_minions,
+            },
+            "hard_filters": hard_filter_desc,
+            "min_weight": min_weight,
+            "weights": weights,
+            "probes": probes,
+            "trade_query": trade_query,
+            "trade_url": trade_url,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_common_slot_aliases() {
+        assert_eq!(resolve_slot("amulet").unwrap().trade_category, "accessory.amulet");
+        assert_eq!(resolve_slot("helm").unwrap().pob_slot, "Helmet");
+        assert_eq!(resolve_slot("gloves").unwrap().trade_category, "armour.gloves");
+        assert_eq!(resolve_slot("chest").unwrap().pob_slot, "Body Armour");
+        assert_eq!(resolve_slot("focus").unwrap().trade_category, "armour.focus");
+        assert_eq!(resolve_slot("sceptre").unwrap().archetype, SlotArchetype::Sceptre);
+        assert!(resolve_slot("weapon").unwrap().is_generic_weapon);
+        assert!(resolve_slot("nonexistent_slot").is_err());
+    }
+
+    #[test]
+    fn url_encodes_league_and_json_safely() {
+        assert_eq!(url_encode("Conquerors of Wraeclast"), "Conquerors%20of%20Wraeclast");
+        assert_eq!(url_encode("{\"a\":1}"), "%7B%22a%22%3A1%7D");
+    }
+
+    #[test]
+    fn maps_weapon_item_types_to_trade2_categories() {
+        assert_eq!(weapon_category_from_item_type("Two Handed Mace").unwrap().0, "weapon.twomace");
+        assert_eq!(weapon_category_from_item_type("Sceptre").unwrap().0, "weapon.sceptre");
+        assert_eq!(weapon_category_from_item_type("Wand").unwrap().0, "weapon.wand");
+        assert_eq!(weapon_category_from_item_type("Quarterstaff").unwrap().0, "weapon.warstaff");
+        assert_eq!(weapon_category_from_item_type("Thrusting One Hand Sword").unwrap().0, "weapon.onesword");
+        assert_eq!(weapon_category_from_item_type("Tower Shield").unwrap().0, "armour.shield");
+        assert_eq!(weapon_category_from_item_type("Crest Shield").unwrap().0, "armour.shield");
+        assert_eq!(weapon_category_from_item_type("Targe").unwrap().0, "armour.shield");
+        assert_eq!(weapon_category_from_item_type("Buckler").unwrap().0, "armour.buckler");
+        assert_eq!(weapon_category_from_item_type("Focus").unwrap().0, "armour.focus");
+        assert_eq!(weapon_category_from_item_type("Quiver").unwrap().0, "armour.quiver");
+        assert!(resolve_slot("weapon 2").unwrap().is_generic_weapon);
+    }
+}

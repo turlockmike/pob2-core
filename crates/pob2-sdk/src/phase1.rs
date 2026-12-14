@@ -184,6 +184,8 @@ pub struct SummaryResult {
     pub full_dps: Option<Vec<Value>>,
     #[serde(rename = "infernalLegionIgniteDPS", default, skip_serializing_if = "Option::is_none")]
     pub infernal_legion_ignite_dps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reservations: Vec<Value>,
     /// Item and active-node stat lines that are not fully parsed.
     pub unparsed_count: u32,
     /// `calc.unsupported_hook` diagnostics of this evaluation.

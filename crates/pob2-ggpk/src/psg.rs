@@ -1,6 +1,6 @@
 //! Pure-Rust version-3 binary parser for `metadata/passiveskillgraph.psg`.
 
-use crate::bundle::{read_u16, read_u32, read_u64};
+use crate::bundle::{read_u32, read_u64};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -42,7 +42,7 @@ impl PsgGraph {
         if b.len() < 17 {
             return Err(format!("psg too small: {} bytes", b.len()));
         }
-        let version = read_u16(b, 0);
+        let version = u16::from(b[0]);
         if version != 3 {
             return Err(format!("unsupported psg version {version} (expected 3)"));
         }
@@ -161,5 +161,18 @@ mod tests {
         assert_eq!(g.root_passives, vec![42]);
         assert_eq!(g.node_ids().len(), 2);
         assert!(g.undirected_edges().contains(&(100, 200)));
+    }
+
+    #[test]
+    fn parses_atlas_psg_v3_with_flag_byte() {
+        let mut b = Vec::new();
+        b.extend_from_slice(&[3u8, 1u8]); // version 3 + atlas flag byte 1
+        b.extend_from_slice(&[0u8; 11]);
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&5477u64.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes()); // 0 groups
+        let g = PsgGraph::parse(&b).expect("parse atlas psg");
+        assert_eq!(g.version, 3);
+        assert_eq!(g.root_passives, vec![5477]);
     }
 }

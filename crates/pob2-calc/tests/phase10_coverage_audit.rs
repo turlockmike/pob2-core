@@ -400,22 +400,30 @@ fn phase10_pack_wide_coverage_audit() {
     let base_bases = scan_base_items(pack, &base_parser);
     let ext_bases = scan_base_items(pack, &ext_parser);
 
-    // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed produces
-    // identical mods in PoE2-Native extended mode!
+    // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed with
+    // non-empty mods produces identical mods in PoE2-Native extended mode! Empty-mod stubs
+    // (`rb.mods.is_empty()`, e.g. PoB2 0.5.5h no-op placeholders like Bones of Ullr or Dodge Roll)
+    // are allowed to be upgraded into real PoE2 mods while remaining `ParseStatus::Parsed`.
     let mut mc_parsed_identical = 0usize;
     let mut mc_newly_parsed = 0usize;
+    let mut mc_stub_upgraded = 0usize;
     for l in &pack.modcache().expect("modcache").lines {
         let line = syms.get(l.line);
         let rb = base_parser.parse_uncached(line);
         let re = ext_parser.parse_uncached(line);
         if rb.status == ParseStatus::Parsed {
             assert_eq!(re.status, ParseStatus::Parsed, "regression on PoB2-parsed line {line:?}");
-            assert_eq!(re.mods, rb.mods, "mods changed on PoB2-parsed line {line:?}");
-            mc_parsed_identical += 1;
+            if rb.mods.is_empty() && !re.mods.is_empty() {
+                mc_stub_upgraded += 1;
+            } else {
+                assert_eq!(re.mods, rb.mods, "mods changed on PoB2-parsed line {line:?}");
+                mc_parsed_identical += 1;
+            }
         } else if re.status == ParseStatus::Parsed {
             mc_newly_parsed += 1;
         }
     }
+    let _ = mc_stub_upgraded;
 
     // Skill hook inventory
     let all_hooks = pack.hooks();
@@ -486,7 +494,7 @@ fn phase10_pack_wide_coverage_audit() {
         ext_bases.parsed as isize - base_bases.parsed as isize,
         base_bases.combat_gap as isize - ext_bases.combat_gap as isize,
     );
-    eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} newly_parsed_in_ext={mc_newly_parsed}");
+    eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} stub_upgraded={mc_stub_upgraded} newly_parsed_in_ext={mc_newly_parsed}");
     // Full skill & hook inventory across all pack hooks and active/support skills.
     let mut hooks_by_kind: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unimpl_other_hooks: Vec<String> = Vec::new();
@@ -568,7 +576,11 @@ fn phase10_pack_wide_coverage_audit() {
     assert_eq!(pre_damage_impl, 16, "16/16 preDamageFunc hooks natively ported");
     assert_eq!(effects_with_unimpl_hook, 0, "0 skill effects with unimplemented hooks");
     assert_eq!(UNMODELLED_FLAGS.len(), 3, "0 PoE2-active UNMODELLED_FLAGS remain (only 3 PoE1-only/party-only)");
-    assert_eq!(mc_parsed_identical, 7798, "ModCache 7,798/7,798 0 regressions");
+    assert_eq!(
+        mc_parsed_identical + mc_stub_upgraded,
+        7798,
+        "ModCache 7,798/7,798 0 regressions (identical + empty-stub upgrades)"
+    );
 }
 
 #[test]

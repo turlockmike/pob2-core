@@ -375,7 +375,9 @@ fn assemble_pack_contents(
         passive_rows: &passive_rows,
     });
 
+    let tree_version = tree_version_for_game(game_version);
     let trees_section = tree::build_trees_section(
+        &tree_version,
         tables,
         psg,
         csd_passive,
@@ -402,7 +404,8 @@ fn assemble_pack_contents(
         semantics,
         &mut i,
     );
-    let monsters_section = world::build_monsters_section(tables, &ge_rows, semantics, &mut i);
+    let monsters_section =
+        world::build_monsters_section(game_version, tables, &ge_rows, semantics, &mut i);
     let (constants, config_section, world_section, hooks_section) =
         world::build_constants_config_world_hooks(
             &s1,
@@ -480,10 +483,18 @@ fn assemble_pack_contents(
         fork_commit: "zero-pob-ggpk".into(),
         exporter_version: "pob2-ggpk/0.1.0".into(),
         ir_schema: 1,
-        tree_versions: vec!["0_5".into()],
-        latest_tree_version: "0_5".into(),
+        tree_versions: vec![tree_version.clone()],
+        latest_tree_version: tree_version,
     };
     Ok((contents, meta, overlay_summary))
+}
+
+fn tree_version_for_game(game_version: &str) -> String {
+    let mut parts = game_version.split('.');
+    match (parts.next(), parts.next()) {
+        (Some(maj), Some(min)) if !maj.is_empty() && !min.is_empty() => format!("{maj}_{min}"),
+        _ => "0_5".into(),
+    }
 }
 
 #[cfg(test)]
