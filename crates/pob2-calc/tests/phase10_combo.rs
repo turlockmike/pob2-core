@@ -206,5 +206,11 @@ fn respec_solver_is_strictly_better_connected_and_deterministic() {
     assert_eq!(r_life.removed.len(), 1, "must not pad with 0-gain 2nd swap: {:?}", r_life.removed);
     assert_eq!(r_life.added.len(), 1, "must not pad with 0-gain 2nd swap: {:?}", r_life.added);
     assert!(r_life.connected && r_life.points_before == r_life.points_after);
+    // EHP stat selector (TotalEHP) must evaluate EHP instead of returning 0.0.
+    let ehp_opts = RespecOptions { points: 2, stat: "TotalEHP".into(), threads: 4, ..Default::default() };
+    let r_ehp = optimize_respec(&eng, &snap, &ehp_opts, &ctl).unwrap();
+    assert!(r_ehp.before > 0.0, "TotalEHP before must be positive, got {}", r_ehp.before);
+    assert!(r_ehp.improved && r_ehp.after > r_ehp.before, "TotalEHP {} -> {}", r_ehp.before, r_ehp.after);
+    assert!(r_ehp.connected && r_ehp.points_before == r_ehp.points_after);
     assert!(optimize_respec(&eng, &snap, &RespecOptions { points: 0, ..Default::default() }, &ctl).is_err());
 }

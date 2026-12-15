@@ -37,8 +37,8 @@
       "category": "Items",
       "status": "Live",
       "patch": "1.0.0",
-      "summary": "Charms automatically trigger when a condition is met and consume charges. In PoE2 1.0.0, CharmLimit caps at 6 (up from 3 in 0.5.5).",
-      "poe2_formula": "CharmLimit = min(belt_and_mod_limit, 6) in 1.0.0 (3 in 0.5)",
+      "summary": "Charms automatically trigger when a condition is met and consume charges. In PoE2 1.0.0, every character gets 1 free baseline charm slot without a belt (so a 1-slot belt gives 2 total charm slots), and CharmLimit caps at 6 (up from 3 in 0.5.5).",
+      "poe2_formula": "CharmLimit = min(1 + belt_and_mod_limit, 6) in 1.0.0 (min(belt_and_mod_limit, 3) in 0.5)",
       "poe1_difference": "PoE1 has no charms; its closest analogue is manually-used utility flasks.",
       "engine_stats": [
         "CharmLimit",

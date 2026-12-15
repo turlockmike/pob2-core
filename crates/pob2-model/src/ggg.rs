@@ -848,9 +848,175 @@ fn push_lines_rune_only(item: &mut Item, data: &Value) {
     }
 }
 
+/// Merge user-configured state from `existing` onto a freshly imported GGG character `incoming`
+/// without losing settings that GGG's character API does not store:
+/// - `<Config>` sets & active config set (e.g. `conditionEnemyArmourBroken`, `conditionEnemyShocked`, custom mods)
+/// - Per-skill `include_in_full_dps`, `group_count`, `main_active_skill`, active gem `count`, and
+///   skill-part/minion-skill `xml_extra` attributes
+/// - `selection.main_socket_group` (re-matched by active gem + minion identity)
+/// - `import_meta` fallback (`last_realm` / `last_character_name`) when `incoming` omits them.
+///
+/// Returns `true` if any field on `incoming` was updated.
+pub fn merge_character_sync(existing: &BuildDoc, incoming: &mut BuildDoc) -> bool {
+    let group_key_of = |g: &SocketGroup| -> Option<(String, Option<String>)> {
+        g.gems.iter().find(|x| !x.support).map(|x| {
+            let id = x
+                .skill_id
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| x.name_spec.clone());
+            (id.to_ascii_lowercase(), x.skill_minion.clone())
+        })
+    };
+
+    let mut mutated = false;
+
+    if existing.config.sets.iter().any(|cs| !cs.inputs.is_empty() || !cs.custom_mods.is_empty()) {
+        incoming.config.sets = existing.config.sets.clone();
+        incoming.selection.active_config_set = existing.selection.active_config_set;
+        mutated = true;
+    }
+
+    if incoming.passthrough.elements.is_empty() && !existing.passthrough.elements.is_empty() {
+        incoming.passthrough.elements = existing.passthrough.elements.clone();
+        mutated = true;
+    }
+    let (inc_name, inc_realm) = incoming.import_link();
+    let (old_name, old_realm) = existing.import_link();
+    if let Some(name) = inc_name.or(old_name) {
+        let realm = inc_realm.or(old_realm).unwrap_or_else(|| "pc".into());
+        incoming.set_import_link(Some(&name), Some(&realm));
+        mutated = true;
+    }
+
+    let prev_main_key = existing
+        .groups()
+        .get(existing.selection.main_socket_group.saturating_sub(1) as usize)
+        .and_then(group_key_of);
+
+    #[allow(clippy::type_complexity)]
+    let mut prev_group_prefs: Vec<(
+        (String, Option<String>),
+        bool,
+        Option<u32>,
+        u32,
+        u32,
+        u32,
+        BTreeMap<String, String>,
+    )> = Vec::new();
+    for g in existing.groups() {
+        if let Some(k) = group_key_of(g) {
+            let active_gem = g.gems.iter().find(|x| !x.support);
+            let active_count = active_gem.map(|x| x.count).unwrap_or(1);
+            let mut extra_keep = BTreeMap::new();
+            if let Some(ag) = active_gem {
+                for ek in ["skillMinionSkill", "skillMinionSkillCalcs", "skillPart", "skillStageCount"] {
+                    if let Some(ev) = ag.xml_extra.get(ek) {
+                        extra_keep.insert(ek.to_string(), ev.clone());
+                    }
+                }
+            }
+            prev_group_prefs.push((
+                k,
+                g.include_in_full_dps,
+                g.group_count,
+                g.main_active_skill,
+                g.main_active_skill_calcs,
+                active_count,
+                extra_keep,
+            ));
+        }
+    }
+
+    if !prev_group_prefs.is_empty() {
+        let active_ss = incoming.selection.active_skill_set;
+        if let Some(ss) = incoming.skill_sets.iter_mut().find(|s| s.id == active_ss) {
+            let mut used = vec![false; prev_group_prefs.len()];
+            for (gi, g) in ss.groups.iter_mut().enumerate() {
+                let Some(gk) = group_key_of(g) else { continue };
+                let found = prev_group_prefs
+                    .iter()
+                    .enumerate()
+                    .find(|(i, p)| !used[*i] && p.0 == gk)
+                    .or_else(|| {
+                        prev_group_prefs
+                            .iter()
+                            .enumerate()
+                            .find(|(i, p)| !used[*i] && p.0 .0 == gk.0)
+                    });
+                if let Some((pi, (_, inc_full, grp_cnt, main_sk, main_sk_c, gem_cnt, extra_keep))) = found {
+                    used[pi] = true;
+                    g.include_in_full_dps = *inc_full;
+                    g.group_count = *grp_cnt;
+                    g.main_active_skill = *main_sk;
+                    g.main_active_skill_calcs = *main_sk_c;
+                    if let Some(ag) = g.gems.iter_mut().find(|x| !x.support) {
+                        if *gem_cnt > 1 {
+                            ag.count = *gem_cnt;
+                        }
+                        for (ek, ev) in extra_keep {
+                            ag.xml_extra.entry(ek.clone()).or_insert_with(|| ev.clone());
+                        }
+                    }
+                    if prev_main_key.as_ref() == Some(&gk) {
+                        incoming.selection.main_socket_group = (gi + 1) as u32;
+                        incoming.selection.main_group_guessed = false;
+                    }
+                    mutated = true;
+                }
+            }
+        }
+    }
+
+    mutated
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mk_gem(name: &str, skill_id: &str, minion: Option<&str>, count: u32) -> GemInstance {
+        GemInstance {
+            name_spec: name.into(),
+            gem_id: None,
+            variant_id: None,
+            skill_id: Some(skill_id.into()),
+            resolved_gem: None,
+            res: Res::Unresolved,
+            support: false,
+            level: 18,
+            quality: 20,
+            enabled: true,
+            enable_global1: true,
+            enable_global2: true,
+            count,
+            corrupted: false,
+            corrupt_level: None,
+            skill_minion: minion.map(str::to_string),
+            minion_res: Res::Unresolved,
+            reservation: None,
+            xml_extra: BTreeMap::new(),
+        }
+    }
+
+    fn mk_group(gem: GemInstance, full_dps: bool, main_active: u32) -> SocketGroup {
+        SocketGroup {
+            label: String::new(),
+            enabled: true,
+            include_in_full_dps: full_dps,
+            group_count: Some(1),
+            slot: None,
+            source: None,
+            origin: GroupOrigin::Gem,
+            innate_slot: None,
+            set1: true,
+            set2: true,
+            main_active_skill: main_active,
+            main_active_skill_calcs: main_active,
+            gems: vec![gem],
+            xml_extra: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn helpers() {
@@ -866,5 +1032,70 @@ mod tests {
         assert_eq!(tree_version_from_game_version("0.5.5g").as_deref(), Some("0_5"));
         assert_eq!(tree_version_from_game_version("1.0.0").as_deref(), Some("1_0"));
         assert_eq!(tree_version_from_game_version(""), None);
+    }
+
+    #[test]
+    fn merge_character_sync_preserves_config_and_minion_counts() {
+        let mut existing = BuildDoc::empty(SourceFormat::Xml, "1_0");
+        let mut inputs = BTreeMap::new();
+        inputs.insert("conditionEnemyArmourBroken".into(), ConfigValue::Bool(true));
+        existing.config.sets = vec![ConfigSet {
+            id: 1,
+            title: Some("Default".into()),
+            inputs,
+            placeholders: BTreeMap::new(),
+            custom_mods: Vec::new(),
+            unresolved_vars: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        }];
+        existing.selection.active_config_set = 1;
+        existing.selection.active_skill_set = 1;
+        existing.selection.main_socket_group = 1;
+        let mut vg_old = mk_gem("Spectre: Vaal Guard", "SummonSpectrePlayer", Some("VaalGuard"), 4);
+        vg_old.xml_extra.insert("skillMinionSkill".into(), "2".into());
+        existing.skill_sets = vec![SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(vg_old, true, 2)],
+            xml_extra: BTreeMap::new(),
+        }];
+
+        let mut incoming = BuildDoc::empty(SourceFormat::GggJson, "1_0");
+        incoming.selection.active_skill_set = 1;
+        incoming.selection.main_socket_group = 1;
+        incoming.selection.main_group_guessed = true;
+        let g_other = mk_group(mk_gem("Pain Offering", "PainOfferingPlayer", None, 1), false, 1);
+        let g_new = mk_group(mk_gem("Spectre: Vaal Guard", "SummonSpectrePlayer", Some("VaalGuard"), 1), false, 1);
+        incoming.skill_sets = vec![SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![g_other, g_new],
+            xml_extra: BTreeMap::new(),
+        }];
+
+        assert!(merge_character_sync(&existing, &mut incoming));
+        assert_eq!(incoming.config.sets.len(), 1);
+        assert_eq!(
+            incoming.config.sets[0].inputs.get("conditionEnemyArmourBroken"),
+            Some(&ConfigValue::Bool(true))
+        );
+        assert_eq!(incoming.selection.main_socket_group, 2);
+        assert!(!incoming.selection.main_group_guessed);
+        let synced = &incoming.skill_sets[0].groups[1];
+        assert!(synced.include_in_full_dps);
+        assert_eq!(synced.main_active_skill, 2);
+        assert_eq!(synced.gems[0].count, 4);
+        assert_eq!(synced.gems[0].xml_extra.get("skillMinionSkill").map(String::as_str), Some("2"));
+    }
+
+    #[test]
+    fn import_link_roundtrips_through_pob_xml() {
+        let xml = "<PathOfBuilding2>\n\t<Build level=\"85\" className=\"Witch\"/>\n\t<Import lastRealm=\"PC\" lastCharacterName=\"spectre_build\"/>\n</PathOfBuilding2>";
+        let mut doc = crate::pob_xml::import(xml, SourceFormat::Xml).unwrap();
+        assert_eq!(doc.import_link(), (Some("spectre_build".into()), Some("pc".into())));
+        doc.set_import_link(Some("example_minion_witch"), Some("pc"));
+        let exported = crate::export_xml(&doc);
+        let reparsed = crate::pob_xml::import(&exported, SourceFormat::Xml).unwrap();
+        assert_eq!(reparsed.import_link(), (Some("example_minion_witch".into()), Some("pc".into())));
     }
 }

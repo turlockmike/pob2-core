@@ -26,6 +26,10 @@ usage:
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
   pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
                                                      a GGG in-game Build Planner .build JSON (field `build`)
+  pob2 import-ggg CHAR_JSON [--into BUILD.xml] [--out FILE]
+                                                     import GGG character JSON (file or - for stdin), optionally
+                                                     merging Config/minion counts/FullDPS from --into BUILD.xml
+                                                     via pob2_model::merge_character_sync, and export PoB2 XML
   pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--replace-item SLOT=FILE]...
                     [--config k=v]... [--stat S]... [--fulldps 4,8|all|saved|none] [--no-fulldps]
                     [--fast] [--scorecard] [--main G] [--preset P] [--weapon-set 1|2]
@@ -55,6 +59,9 @@ usage:
                [--min-weight N] [--main G] [--preset P] [--config k=v]...
                                                      character-specific marginal stat weights + Flux-aware
                                                      PoE2 1.0 Trade2 Weighted Sum link for slot S
+  pob2 sockets BUILD [--radius small|medium|large|very-large] [--max-hops N] [--limit N]
+                                                     rank passive tree Jewel Sockets by Notable & Small
+                                                     Passive density inside radius + hops from current tree
   pob2 encyclopedia [QUERY...] [--topic ID] [--check-trap TEXT] [--status live|redesigned|1.0|poe1-only]
                     [--category C] [--limit N] [--json]
                                                      offline PoE2 1.0 mechanics encyclopedia (no pack needed):
@@ -247,6 +254,14 @@ pub struct Args {
     pub min_minion: Option<u32>,
     /// `weights --min-weight N`.
     pub min_weight: Option<f64>,
+    /// `import-ggg --into BUILD.xml`: existing build whose Config/minion counts are preserved.
+    pub into: Option<PathBuf>,
+    /// `import-ggg --out FILE`: write exported PoB2 XML directly to FILE.
+    pub out: Option<PathBuf>,
+    /// `sockets --radius small|medium|large|very-large`.
+    pub radius: Option<String>,
+    /// `sockets --max-hops N`.
+    pub max_hops: Option<u32>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -330,6 +345,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         min_es: None,
         min_minion: None,
         min_weight: None,
+        into: None,
+        out: None,
+        radius: None,
+        max_hops: None,
         help: false,
         version: false,
         selftest: false,
@@ -513,6 +532,10 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
             "--mains" => a.mains.extend(list(&value("--mains")?)),
             "--specs" => a.specs = Some(value("--specs")?),
+            "--into" => a.into = Some(PathBuf::from(value("--into")?)),
+            "--out" => a.out = Some(PathBuf::from(value("--out")?)),
+            "--radius" => a.radius = Some(value("--radius")?),
+            "--max-hops" => a.max_hops = Some(value("--max-hops")?.parse().map_err(|_| "--max-hops needs a non-negative integer".to_owned())?),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,

@@ -1073,6 +1073,538 @@ impl Engine {
             "trade_url": trade_url,
         }))
     }
+
+    /// Evaluate the removal DPS% and EHP% impact of every equipped gear & jewel slot using the
+    /// cached [`BaseSnapshot`] overlay (single source of truth for CLI, SDK, and UI).
+    pub fn trade_slot_impacts(
+        &self,
+        params: &TradeSlotImpactsParams,
+        token: &CancelToken,
+    ) -> Result<Value, ErrorObject> {
+        let b: BuildRef = self.target(params.build.as_deref(), &Target::default())?;
+        let sp = SummaryParams {
+            build: params.build.clone(),
+            main: params.main.clone(),
+            preset: params.preset.clone(),
+            config: params.config.clone(),
+            weapon_set: params.weapon_set,
+            rules_version: params.rules_version.clone(),
+            fulldps: params.fulldps_groups.clone(),
+            ..Default::default()
+        };
+        let rules = calc::summary_rules(&sp)?;
+        let overrides = calc::summary_overrides(&sp)?;
+        let main = calc::summary_main(&b.doc, &sp)?;
+        let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
+
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let cat = c.catalog(&self.pack)?;
+        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let opts = pob2_calc::Phase2Options {
+            build: pob2_calc::BuildOptions {
+                weapon_set: params.weapon_set,
+                overrides,
+                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(main),
+            main_active_skill: None,
+        };
+        let snap = pob2_calc::snapshot::BaseSnapshot::build(
+            &self.pack, &c.game, parser, &td, &cat, &b.doc, &opts, sel,
+        );
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser, tree: &td, cat: &cat };
+
+        let use_fulldps = snap
+            .fulldps
+            .as_ref()
+            .is_some_and(|f| !f.skills.is_empty() && f.result.full_dps > 0.0);
+        let dps_stat = if use_fulldps { "FullDPS" } else { "AllDPS" };
+        let base_dps = snap_pick_dps(&snap);
+        let base_ehp = snap.base_eval.output("TotalEHP").unwrap_or(0.0);
+
+        let mut candidate_slots: Vec<String> = vec![
+            "Weapon 1".into(),
+            "Weapon 2".into(),
+            "Helmet".into(),
+            "Body Armour".into(),
+            "Gloves".into(),
+            "Boots".into(),
+            "Amulet".into(),
+            "Ring 1".into(),
+            "Ring 2".into(),
+            "Belt".into(),
+        ];
+        let mut jewel_slots: Vec<String> = b
+            .doc
+            .active_item_set()
+            .map(|s| {
+                s.slots
+                    .iter()
+                    .filter(|sl| sl.name.starts_with("Jewel ") && sl.item_id != 0)
+                    .map(|sl| sl.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        jewel_slots.sort();
+        candidate_slots.extend(jewel_slots);
+
+        let w_opts = WhatifOptions {
+            stats: vec![dps_stat.to_owned(), "TotalEHP".to_owned()],
+            fulldps: use_fulldps,
+            ..Default::default()
+        };
+
+        struct SlotImpactRow {
+            slot: String,
+            item_id: u32,
+            item_name: String,
+            base_name: String,
+            rarity: String,
+            is_jewel: bool,
+            dps_pct: f64,
+            ehp_pct: f64,
+        }
+        let mut rows: Vec<SlotImpactRow> = Vec::new();
+        for slot in &candidate_slots {
+            if token.is_cancelled() {
+                return Err(ErrorObject::cancelled("trade_slot_impacts cancelled", Vec::new()));
+            }
+            let Some(it) = b
+                .doc
+                .active_item_set()
+                .and_then(|s| s.slot(slot))
+                .and_then(|iid| b.doc.items.get(&iid))
+            else {
+                continue;
+            };
+            let blank_base = if !it.base_name.is_empty() {
+                it.base_name.as_str()
+            } else if slot.starts_with("Jewel ") {
+                "Sapphire"
+            } else {
+                "Gold Ring"
+            };
+            let blank_raw = format!("Rarity: NORMAL\n{blank_base}\nImplicits: 0\n");
+            let (dps_pct, ehp_pct) = match overlay::whatif(
+                &eng,
+                &snap,
+                &[OverlayEdit::ReplaceItem { slot: slot.clone(), raw: blank_raw }],
+                &w_opts,
+            ) {
+                Ok(w) => (
+                    w.pct.get(dps_stat).copied().flatten().unwrap_or(0.0),
+                    w.pct.get("TotalEHP").copied().flatten().unwrap_or(0.0),
+                ),
+                Err(_) => (0.0, 0.0),
+            };
+            rows.push(SlotImpactRow {
+                slot: slot.clone(),
+                item_id: it.id,
+                item_name: trade_item_display_name(it),
+                base_name: it.base_name.clone(),
+                rarity: it.rarity.as_str().to_string(),
+                is_jewel: slot.starts_with("Jewel "),
+                dps_pct,
+                ehp_pct,
+            });
+        }
+
+        let weakest_slot: Option<String> = rows
+            .iter()
+            .filter(|r| !r.is_jewel)
+            .min_by(|a, b| {
+                (a.dps_pct.abs() + a.ehp_pct.abs())
+                    .partial_cmp(&(b.dps_pct.abs() + b.ehp_pct.abs()))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|r| r.slot.clone());
+
+        let slots_json: Vec<Value> = rows
+            .into_iter()
+            .map(|r| {
+                json!({
+                    "slot": r.slot,
+                    "itemId": r.item_id,
+                    "itemName": r.item_name,
+                    "baseName": r.base_name,
+                    "rarity": r.rarity,
+                    "isJewel": r.is_jewel,
+                    "damageDeltaPct": r.dps_pct,
+                    "ehpDeltaPct": r.ehp_pct,
+                    "weakest": weakest_slot.as_deref() == Some(r.slot.as_str()),
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "schema": SCHEMA,
+            "pack_hash": self.pack.pack_hash(),
+            "baseDps": base_dps,
+            "baseEhp": base_ehp,
+            "slots": slots_json,
+        }))
+    }
+
+    /// Score candidate PoE2 1.0 affix mods by exact DPS% / EHP% gain when added to `slot`.
+    pub fn trade_slot_affixes(
+        &self,
+        params: &TradeSlotAffixesParams,
+        token: &CancelToken,
+    ) -> Result<Value, ErrorObject> {
+        let slot = params.slot.as_deref().unwrap_or("Ring 1");
+        let mode = params.mode.as_deref().unwrap_or("balanced");
+        let upgrades_only = params.upgrades_only.unwrap_or(true);
+
+        let b: BuildRef = self.target(params.build.as_deref(), &Target::default())?;
+        let sp = SummaryParams {
+            build: params.build.clone(),
+            main: params.main.clone(),
+            preset: params.preset.clone(),
+            config: params.config.clone(),
+            weapon_set: params.weapon_set,
+            rules_version: params.rules_version.clone(),
+            fulldps: params.fulldps_groups.clone(),
+            ..Default::default()
+        };
+        let rules = calc::summary_rules(&sp)?;
+        let overrides = calc::summary_overrides(&sp)?;
+        let main = calc::summary_main(&b.doc, &sp)?;
+        let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
+
+        let c = self.calc()?;
+        let td = c.tree(&self.pack, &b.doc.tree_version)?;
+        let cat = c.catalog(&self.pack)?;
+        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let opts = pob2_calc::Phase2Options {
+            build: pob2_calc::BuildOptions {
+                weapon_set: params.weapon_set,
+                overrides,
+                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(main),
+            main_active_skill: None,
+        };
+        let snap = pob2_calc::snapshot::BaseSnapshot::build(
+            &self.pack, &c.game, parser, &td, &cat, &b.doc, &opts, sel,
+        );
+        let eng = pob2_calc::Engine { pack: &self.pack, game: &c.game, parser, tree: &td, cat: &cat };
+
+        let use_fulldps = snap
+            .fulldps
+            .as_ref()
+            .is_some_and(|f| !f.skills.is_empty() && f.result.full_dps > 0.0);
+        let dps_stat = if use_fulldps { "FullDPS" } else { "AllDPS" };
+
+        let item_opt = b
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(slot))
+            .and_then(|iid| b.doc.items.get(&iid))
+            .cloned();
+
+        let (item_id, item_name, base_name, rarity, is_unique, current_mods, base_raw) =
+            if let Some(ref it) = item_opt {
+                let mut clean = it.clone();
+                clean.raw = None;
+                let raw = pob2_model::itemtext::build(&clean);
+                let mods: Vec<Value> = it
+                    .mods
+                    .iter()
+                    .map(|m| json!({ "text": m.text, "checked": false }))
+                    .collect();
+                let is_uniq = matches!(it.rarity, pob2_model::Rarity::Unique | pob2_model::Rarity::Relic);
+                (
+                    Some(it.id),
+                    trade_item_display_name(it),
+                    it.base_name.clone(),
+                    it.rarity.as_str().to_string(),
+                    is_uniq,
+                    mods,
+                    raw,
+                )
+            } else {
+                let fallback_base = fallback_base_for_slot(slot);
+                let raw = format!("Rarity: RARE\nUpgrade Target\n{fallback_base}\nImplicits: 0\n");
+                (None, format!("Empty {slot}"), fallback_base.to_string(), "RARE".to_string(), false, Vec::new(), raw)
+            };
+
+        let pool = trade_affix_pool(slot);
+        let w_opts = WhatifOptions {
+            stats: vec![dps_stat.to_owned(), "TotalEHP".to_owned()],
+            fulldps: use_fulldps,
+            ..Default::default()
+        };
+
+        let mut scored: Vec<(f64, String, f64, f64)> = Vec::new();
+        for line in pool {
+            if token.is_cancelled() {
+                return Err(ErrorObject::cancelled("trade_slot_affixes cancelled", Vec::new()));
+            }
+            let with_mod = format!("{}\n{}\n", base_raw.trim_end(), line);
+            let Ok(w) = overlay::whatif(
+                &eng,
+                &snap,
+                &[OverlayEdit::ReplaceItem { slot: slot.to_string(), raw: with_mod }],
+                &w_opts,
+            ) else {
+                continue;
+            };
+            let dmg_pct = w.pct.get(dps_stat).copied().flatten().unwrap_or(0.0);
+            let ehp_pct = w.pct.get("TotalEHP").copied().flatten().unwrap_or(0.0);
+            if upgrades_only && dmg_pct <= 0.05 && ehp_pct <= 0.05 {
+                continue;
+            }
+            let score = match mode {
+                "damage" => dmg_pct,
+                "survival" => ehp_pct,
+                _ => dmg_pct + ehp_pct,
+            };
+            scored.push((score, line.to_string(), dmg_pct, ehp_pct));
+        }
+
+        scored.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
+
+        let modifiers: Vec<Value> = scored
+            .into_iter()
+            .enumerate()
+            .map(|(i, (score, text, dmg_pct, ehp_pct))| {
+                json!({
+                    "text": text,
+                    "damagePct": dmg_pct,
+                    "ehpPct": ehp_pct,
+                    "score": score,
+                    "checked": i < 6 && score > 0.0,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "schema": SCHEMA,
+            "pack_hash": self.pack.pack_hash(),
+            "slot": slot,
+            "itemId": item_id,
+            "itemName": item_name,
+            "baseName": base_name,
+            "rarity": rarity,
+            "isUnique": is_unique,
+            "currentMods": current_mods,
+            "modifiers": modifiers,
+        }))
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TradeSlotImpactsParams {
+    #[serde(default)]
+    pub build: Option<String>,
+    #[serde(default)]
+    pub main: Option<Value>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub config: Option<BTreeMap<String, Value>>,
+    #[serde(default)]
+    pub weapon_set: Option<u8>,
+    #[serde(default, alias = "rulesVersion")]
+    pub rules_version: Option<String>,
+    #[serde(default, alias = "fulldps")]
+    pub fulldps_groups: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TradeSlotAffixesParams {
+    #[serde(default)]
+    pub build: Option<String>,
+    #[serde(default)]
+    pub slot: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default, alias = "upgradesOnly")]
+    pub upgrades_only: Option<bool>,
+    #[serde(default)]
+    pub main: Option<Value>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub config: Option<BTreeMap<String, Value>>,
+    #[serde(default)]
+    pub weapon_set: Option<u8>,
+    #[serde(default, alias = "rulesVersion")]
+    pub rules_version: Option<String>,
+    #[serde(default, alias = "fulldps")]
+    pub fulldps_groups: Option<Value>,
+}
+
+/// Build a canonical PoE2 1.0 Trade2 category-fallback payload when a slot cannot be weighted
+/// (e.g. a Jewel socket or empty build), sharing the canonical `DEFAULT_FLUX_*` constants.
+#[allow(clippy::too_many_arguments)]
+pub fn fallback_trade_link(
+    slot: &str,
+    category: &str,
+    league: &str,
+    mode: &str,
+    max_price: Option<f64>,
+    currency: &str,
+    flux: bool,
+    item_name: &str,
+    error: Option<String>,
+) -> Value {
+    let mut filters = json!({
+        "type_filters": { "filters": { "category": { "option": category } } },
+    });
+    if flux {
+        filters["misc_filters"] = json!({ "filters": { "corrupted": { "option": "false" } } });
+    }
+    if let Some(mp) = max_price.filter(|v| *v > 0.0) {
+        filters["trade_filters"] = json!({ "filters": { "price": { "max": mp, "option": currency } } });
+    }
+    let query = json!({
+        "query": {
+            "status": { "option": "securable" },
+            "filters": filters,
+        }
+    });
+    let q_str = serde_json::to_string(&query).unwrap_or_else(|_| "{}".into());
+    let url = format!(
+        "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
+        url_encode(league),
+        url_encode(&q_str)
+    );
+    json!({
+        "tradeUrl": url,
+        "itemName": item_name,
+        "slot": slot,
+        "category": category,
+        "realm": "poe2",
+        "league": league,
+        "mode": mode,
+        "maxPrice": max_price.unwrap_or(0.0),
+        "currency": currency,
+        "weighted": false,
+        "error": error,
+        "fluxEnabled": false,
+        "fluxPricesC": {
+            "blazing": DEFAULT_FLUX_BLAZING_C,
+            "crackling": DEFAULT_FLUX_CRACKLING_C,
+            "chilling": DEFAULT_FLUX_CHILLING_C,
+            "void": DEFAULT_FLUX_VOID_C,
+        },
+        "hardFilters": [],
+        "minWeight": 0.0,
+        "weights": [],
+    })
+}
+
+fn snap_pick_dps(snap: &pob2_calc::snapshot::BaseSnapshot) -> f64 {
+    if let Some(f) = snap.fulldps.as_ref() {
+        if !f.skills.is_empty() && f.result.full_dps > 0.0 {
+            return f.result.full_dps;
+        }
+    }
+    let player_dps = snap
+        .base_eval
+        .output("CombinedDPS")
+        .or_else(|| snap.base_eval.output("TotalDPS"))
+        .unwrap_or(0.0);
+    let minion_dps = snap
+        .base_eval
+        .minion
+        .as_ref()
+        .and_then(|m| m.output.get("CombinedDPS").or_else(|| m.output.get("TotalDPS")))
+        .unwrap_or(0.0);
+    player_dps.max(minion_dps)
+}
+
+fn trade_item_display_name(item: &pob2_model::Item) -> String {
+    match item.title.as_deref() {
+        Some(t) if !t.is_empty() && t != item.base_name => format!("{t}, {}", item.base_name),
+        _ if !item.base_name.is_empty() => item.base_name.clone(),
+        _ => "Item".to_string(),
+    }
+}
+
+fn fallback_base_for_slot(slot: &str) -> &'static str {
+    if slot.starts_with("Jewel ") {
+        "Sapphire"
+    } else if slot.contains("Amulet") {
+        "Gold Amulet"
+    } else if slot.contains("Belt") {
+        "Heavy Belt"
+    } else if slot.contains("Boots") {
+        "Lattice Sandals"
+    } else if slot.contains("Gloves") {
+        "Sirenscale Gloves"
+    } else if slot.contains("Helmet") {
+        "Ancestral Tiara"
+    } else if slot.contains("Body") {
+        "Runeforged Sacrificial Regalia"
+    } else if slot.contains("Weapon 1") {
+        "Omen Sceptre"
+    } else if slot.contains("Weapon 2") {
+        "Tasalian Focus"
+    } else {
+        "Gold Ring"
+    }
+}
+
+fn trade_affix_pool(slot: &str) -> Vec<&'static str> {
+    let sl_low = slot.to_ascii_lowercase();
+    let mut pool: Vec<&'static str> = vec![
+        "+80 to maximum Life",
+        "+120 to maximum Mana",
+        "20% increased maximum Mana",
+        "+35 to Spirit",
+        "15% increased Mana Regeneration Rate",
+        "+35% to Fire Resistance",
+        "+35% to Cold Resistance",
+        "+35% to Lightning Resistance",
+        "+20% to Chaos Resistance",
+        "+25 to Strength",
+        "+25 to Dexterity",
+        "+25 to Intelligence",
+        "+15 to all Attributes",
+        "Minions have 25% increased maximum Life",
+        "Minions deal 25% increased Damage",
+        "Minions have 8% increased Attack and Cast Speed",
+        "Minions have +20% to all Elemental Resistances",
+        "25% increased Spell Damage",
+        "25% increased Elemental Damage with Attacks",
+        "25% increased Physical Damage",
+        "10% increased Attack Speed",
+        "10% increased Cast Speed",
+        "25% increased Critical Hit Chance",
+        "+25% to Critical Damage Bonus",
+    ];
+    if sl_low.contains("boots") {
+        pool.push("30% increased Movement Speed");
+    }
+    if sl_low.contains("amulet") || sl_low.contains("weapon") || sl_low.contains("jewel") {
+        pool.push("+2 to Level of all Minion Skills");
+        pool.push("+2 to Level of all Spell Skills");
+        pool.push("+2 to Level of all Attack Skills");
+    }
+    if sl_low.contains("amulet") || sl_low.contains("ring") || sl_low.contains("jewel") {
+        pool.push("Offering Skills have 20% increased Buff effect");
+    }
+    if sl_low.contains("helmet")
+        || sl_low.contains("body")
+        || sl_low.contains("gloves")
+        || sl_low.contains("boots")
+        || sl_low.contains("weapon 2")
+    {
+        pool.push("+60 to maximum Energy Shield");
+        pool.push("40% increased Energy Shield");
+        pool.push("40% increased Armour");
+        pool.push("40% increased Evasion Rating");
+    }
+    pool
 }
 
 #[cfg(test)]

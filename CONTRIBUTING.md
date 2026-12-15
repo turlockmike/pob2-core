@@ -35,7 +35,9 @@ Data packs are optional for the pack-free CI subset, and required for parity and
   cargo run --release -p pob2-pack -- build --fork path/to/PathOfBuilding-PoE2
   ```
 
-### Building the Opt-In Desktop App (PoB Redux)
+### Building the Opt-In Desktop App (PoB Redux — UI Only)
+
+> **Core vs. UI Boundary:** `crates/pob2-*` and `pob2-cli` (`pob2.exe`) own all domain logic (build parsing, GGG character import/sync-merge, calculations, optimizers, trade weights, and CLI workflows). `apps/pob-redux/` is strictly an adapted desktop UI shell — never add core engine/merge logic exclusively inside `apps/pob-redux/` or treat `pob-redux.exe` as a CLI tool.
 
 `pob2 ui` launches the lightweight Reference & Testing UI in your browser by default. To build the full native Tauri 2 + Svelte 5 desktop app adapted from [PoB Redux](https://github.com/pobredux/pob-redux) (MIT) on pure-Rust `pob2-core`:
 

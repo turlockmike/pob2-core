@@ -174,3 +174,29 @@ fn ui_redux_flag_and_binary_discovery() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn support_upgrade_auto_targets_group_as_main_when_omitted() {
+    let a = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--stat", "AllDPS"]).unwrap();
+    let up = upgrade_params("support", &a, Vec::new()).unwrap();
+    assert_eq!(up.other.get("main"), Some(&json!(6)));
+
+    // Explicit --main is respected.
+    let b = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--main", "7", "--stat", "AllDPS"]).unwrap();
+    let up_b = upgrade_params("support", &b, Vec::new()).unwrap();
+    assert_eq!(up_b.other.get("main"), Some(&json!(7)));
+
+    // FullDPS sweep does not override main.
+    let c = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--stat", "FullDPS"]).unwrap();
+    let up_c = upgrade_params("support", &c, Vec::new()).unwrap();
+    assert!(!up_c.other.contains_key("main"));
+}
+
+#[test]
+fn sockets_flags_parse_cleanly() {
+    let a = p(&["sockets", "b.xml", "--radius", "Small", "--max-hops", "8", "--limit", "10"]).unwrap();
+    assert_eq!(a.pos, vec!["sockets", "b.xml"]);
+    assert_eq!(a.radius.as_deref(), Some("Small"));
+    assert_eq!(a.max_hops, Some(8));
+    assert_eq!(a.limit, Some(10));
+}

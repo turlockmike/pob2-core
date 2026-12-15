@@ -162,12 +162,23 @@ fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
     let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
     let eng = Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
     let pool = pob2_calc::sweep::support_pool(&eng, &snap, 1, None).expect("support_pool");
-    for banned in ["Fire Penetration II", "Bleed I", "Bleed II", "Bleed III", "Bleed IV", "Font of Rage"] {
-        assert!(!pool.names.iter().any(|n| n == banned), "support_pool must exclude retired 1.0 gem {banned}");
+    for banned in [
+        "Fire Penetration II",
+        "Bleed I",
+        "Bleed II",
+        "Bleed III",
+        "Bleed IV",
+        "Font of Rage",
+        "Brutus' Brain",
+        "Catha's Brilliance",
+        "Hyrri's Draw",
+        "Sevira's Devotion",
+    ] {
+        assert!(!pool.names.iter().any(|n| n == banned), "support_pool must exclude retired/ineligible 1.0 gem {banned}");
     }
     let ep_count = pool.names.iter().filter(|n| n.as_str() == "Elemental Penetration").count();
     assert_eq!(ep_count, 1, "Elemental Penetration must appear exactly once in support_pool (got {ep_count})");
-    for live in ["Concentrated Area", "Impale", "Muster", "Elemental Penetration", "Hyrri's Draw"] {
+    for live in ["Concentrated Area", "Impale", "Muster", "Elemental Penetration", "Uul-Netol's Embrace", "Dialla's Desire"] {
         assert!(pool.names.iter().any(|n| n == live), "support_pool must include live 1.0 gem {live}");
     }
 }

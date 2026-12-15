@@ -1,0 +1,37 @@
+# pob2-core Agent & Contributor Guidelines
+
+See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`.
+
+## Core vs. UI Boundary (Read First!)
+
+- **`crates/pob2-*` + `pob2-cli` (`target/release/pob2.exe`) IS the product.**
+  - All build parsing, GGG character JSON import & sync-merge (`pob2_model::merge_character_sync`), calculation, optimization, trade weights, jewel socket density (`sockets`), and CLI commands (`pob2 summary`, `pob2 batch`, `pob2 import-ggg`, `pob2 optimize`, `pob2 weights`, `pob2 sockets`, `pob2 whatif`) belong in `crates/pob2-*` and `pob2-cli`.
+  - **Minion build sweeps:** Always use `--stat AllDPS` or `--stat FullDPS` (`CombinedDPS` is player-only and returns `0.0` on pure-minion builds). `pob2 upgrade --kind support --group G` automatically targets `main=G` when `--main` is omitted, and `RulesVersion::V1_0` structurally filters removed/minion-ineligible supports (`Brutus' Brain`, `Catha's Brilliance`, `Hyrri's Draw`, `Sevira's Devotion`).
+- **`apps/pob-redux/` is ONLY an adapted desktop UI shell on top of `pob2-core`.**
+  - **NEVER** put domain logic (calc rules, character-sync merging, `<Config>` preservation, sweeps, or trade math) exclusively in `apps/pob-redux/` — put it in `crates/pob2-*` first and have `apps/pob-redux/crates/pob-engine` delegate to it.
+  - **NEVER** invoke `pob-redux.exe` as a headless CLI worker or ask scripts/agents to drive the desktop GUI for CLI tasks.
+  - **NEVER** rebuild the heavy Tauri desktop app (`apps/pob-redux`) when working on CLI, calc, or model features — build and test `pob2-cli` / core crates directly (`cargo build --release -p pob2-cli`, `pob2.exe --selftest`).
+  - Only rebuild/deploy `apps/pob-redux` (via `scripts/deploy-local.ps1`) when intentionally updating the desktop UI itself.
+
+## Core Invariants (Non-Negotiable)
+
+1. **C1 — Pure Cross-Platform Rust:** Core crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-sdk`, `pob2-runtime`) stay zero-IO, zero-network, and WASM-safe.
+2. **C2 — Bit-Exact Determinism:** Same `.pack` + `BuildDoc` + query produces identical `f64` outputs across OS, threads, and WASM.
+3. **C3 — Zero Silent Drops:** Emit structured `Diagnostic`s and track intentional PoE2 divergences in `docs/divergences.json`.
+
+## Fast Verification Commands
+
+```powershell
+# Fast core unit tests (~1-3s)
+cargo test -p pob2-model --lib
+cargo clippy --offline -p pob2-data -p pob2-model -p pob2-mods -p pob2-tree -p pob2-calc -p pob2-runtime -p pob2-cli --all-targets -- -D warnings
+
+# Build & selftest CLI binary
+cargo build --release -p pob2-cli
+.\target\release\pob2.exe --selftest --pack .\packs\poe2-1_0.pack
+
+# Live GGG character sync (pure CLI via pob2-core OAuth companion -> pob2.exe import-ggg; zero UI!)
+python .\tools\ggg-sync.py --selftest
+python .\tools\ggg-sync.py login
+python .\tools\ggg-sync.py sync <character> --into <build.xml> --out <build.xml>
+```

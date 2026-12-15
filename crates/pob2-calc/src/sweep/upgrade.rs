@@ -137,6 +137,25 @@ fn is_placeholder_support_name(name: &str) -> bool {
         || upper.contains("UNUSED")
 }
 
+/// Lineage support gems removed from the live PoE2 1.0 (`Conquerors of Wraeclast`) drop pool
+/// (still present in raw GGPK data for Standard character import, so never offer them in 1.0 sweeps).
+pub(crate) fn is_removed_1_0_support(name: &str) -> bool {
+    matches!(
+        name.trim(),
+        "Brutus' Brain" | "Catha's Brilliance"
+    )
+}
+
+/// PoE2 1.0 supports verified in-game to be non-socketable on Minion / Spectre skills even when
+/// generic `minionSkillTypes` overlap (`Hyrri's Draw` is Bow-Attacks-only; `Sevira's Devotion`
+/// cannot socket into Minions in-game). Still allowed on non-minion player skills!
+pub(crate) fn is_minion_ineligible_1_0_support(name: &str) -> bool {
+    matches!(
+        name.trim(),
+        "Hyrri's Draw" | "Sevira's Devotion"
+    )
+}
+
 /// Support gems the gem selector lists (support effect, not item- or tree-granted, not legacy), name ASC,
 /// with CAP-06 eligibility (`can_support`) against the group's active skills.
 pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Option<usize>) -> Result<SupportPool, Diagnostic> {
@@ -144,6 +163,8 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
     let groups = doc.groups();
     let grp = groups.get((group as usize).wrapping_sub(1)).ok_or_else(|| Diagnostic::error("overlay.invalid_edit", CAP09, "overlay", format!("no socket group {group}")))?;
     let cat = eng.cat;
+    let rules = snap.opts.build.perform.rules.unwrap_or_else(|| eng.game.default_rules());
+    let is_v1 = rules.is_1_0();
     let present: BTreeSet<String> = grp.gems.iter().filter_map(|g| g.gem_id.as_deref().and_then(|id| cat.gems.get(id)).map(|d| d.name.clone()).or_else(|| (!g.name_spec.is_empty()).then(|| g.name_spec.clone()))).collect();
     let ws = snap.weapon_set.clamp(1, 2);
     let set = &snap.sets[usize::from(ws - 1)];
@@ -151,13 +172,27 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
     let sopts = SkillOptions { weapon_set: Some(ws), main_socket_group: snap.opts.main_socket_group, ..Default::default() };
     let ss = resolve_skills(&SkillContext { catalog: cat, game: eng.game }, doc, &set.equipment, &env.player, &sopts);
     let actives = ss.group(group as usize);
+    let all_minion_actives = !actives.is_empty()
+        && actives.iter().all(|a| {
+            a.has_type(cat, "Minion")
+                || a.has_type(cat, "CreatesMinion")
+                || a.has_type(cat, "CreatesUndeadMinion")
+                || a.effect.id.starts_with("SummonSpectre")
+        });
     let mut list: Vec<(&str, &str)> = cat
         .gems
         .values()
         .filter_map(|g| {
             let e = cat.effect(&g.granted_effect_id)?;
-            (e.support && !e.from_item && !e.from_tree && !e.legacy && !g.has_tag("legacy") && !is_placeholder_support_name(&g.name))
-                .then_some((g.name.as_str(), g.id.as_str()))
+            let keep = e.support
+                && !e.from_item
+                && !e.from_tree
+                && !e.legacy
+                && !g.has_tag("legacy")
+                && !is_placeholder_support_name(&g.name)
+                && !(is_v1 && is_removed_1_0_support(&g.name))
+                && !(is_v1 && all_minion_actives && is_minion_ineligible_1_0_support(&g.name));
+            keep.then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();
     list.sort();
@@ -236,7 +271,7 @@ pub fn config_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, var: Option<&str>, va
 
 #[cfg(test)]
 mod tests {
-    use super::is_placeholder_support_name;
+    use super::{is_minion_ineligible_1_0_support, is_placeholder_support_name, is_removed_1_0_support};
 
     #[test]
     fn placeholder_support_filter_catches_dnt_space_hyphen_bracket_and_unused() {
@@ -249,5 +284,15 @@ mod tests {
         assert!(!is_placeholder_support_name("Hyrri's Draw"));
         assert!(!is_placeholder_support_name("Controlled Destruction"));
         assert!(!is_placeholder_support_name("Brutality III"));
+    }
+
+    #[test]
+    fn poe2_1_0_support_exclusion_helpers_match_verified_live_rules() {
+        assert!(is_removed_1_0_support("Brutus' Brain"));
+        assert!(is_removed_1_0_support("Catha's Brilliance"));
+        assert!(!is_removed_1_0_support("Uul-Netol's Embrace"));
+        assert!(is_minion_ineligible_1_0_support("Hyrri's Draw"));
+        assert!(is_minion_ineligible_1_0_support("Sevira's Devotion"));
+        assert!(!is_minion_ineligible_1_0_support("Exploit Weakness"));
     }
 }

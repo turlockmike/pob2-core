@@ -1,10 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "$lib/engine.svelte";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import type { Update } from "@tauri-apps/plugin-updater";
 
-const KEY = "pob-redux:update";
-const DOWNLOAD_URL = "https://pobredux.com/#download";
+const DOWNLOAD_URL = "https://github.com/turlockmike/pob2-core/releases";
 
 export type UpdatePhase = "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 /** `self`: the app installs the update. `aur`: pacman does. `nix`: Nix does. `package`: a .deb or .rpm the user downloads. */
@@ -40,48 +38,26 @@ class UpdateStore {
   }
 
   init() {
-    try {
-      this.dismissed = localStorage.getItem(KEY);
-    } catch {}
-    invoke<UpdateMethod>("update_method")
-      .then((v) => (this.method = v))
-      .catch(() => {});
-    // Let the engine finish booting before touching the network.
-    setTimeout(() => void this.check(false), 4000);
+    // Disabled intentionally: this pure-Rust `pob2-core` build must never pull
+    // upstream LuaJIT `pobredux/pob-redux` installers over the local binary.
+    this.method = "package";
+    this.phase = "idle";
+    this.version = null;
   }
 
   dismiss() {
     this.dismissed = this.version;
-    try {
-      if (this.version) localStorage.setItem(KEY, this.version);
-    } catch {}
   }
 
   openReleases() {
     return openUrl(DOWNLOAD_URL);
   }
 
-  /** `manual` surfaces "you are up to date" and any error; the boot check is silent. */
-  async check(manual = true) {
-    if (this.phase === "downloading" || this.phase === "checking") return;
-    this.phase = "checking";
+  /** Local pure-Rust `pob2-core` build — upstream self-updater is disabled. */
+  async check(_manual = true) {
+    this.phase = "idle";
+    this.version = null;
     this.error = null;
-    try {
-      const found = await check();
-      if (!found) {
-        this.phase = "idle";
-        this.version = null;
-        return;
-      }
-      this.update = found;
-      this.version = found.version;
-      this.notes = found.body ?? null;
-      this.phase = "available";
-    } catch (e) {
-      this.phase = manual ? "error" : "idle";
-      if (manual) this.error = String(e);
-      else console.warn("update check failed:", e);
-    }
   }
 
   async install() {

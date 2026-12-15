@@ -709,6 +709,29 @@ impl Engine {
                 let p: crate::weights::WeightsParams = req.params_as()?;
                 Ok(self.weights(&p, &ctx.token)?)
             }
+            "sockets" => Ok(self.sockets(&req.params)?),
+            "trade_slot_impacts" => {
+                let p: crate::weights::TradeSlotImpactsParams = req.params_as()?;
+                Ok(self.trade_slot_impacts(&p, &ctx.token)?)
+            }
+            "trade_slot_affixes" => {
+                let p: crate::weights::TradeSlotAffixesParams = req.params_as()?;
+                Ok(self.trade_slot_affixes(&p, &ctx.token)?)
+            }
+            "fallback_trade_link" => {
+                let v = &req.params;
+                Ok(crate::weights::fallback_trade_link(
+                    v.get("slot").and_then(Value::as_str).unwrap_or("Weapon 1"),
+                    v.get("category").and_then(Value::as_str).unwrap_or("weapon"),
+                    v.get("league").and_then(Value::as_str).unwrap_or("Conquerors of Wraeclast"),
+                    v.get("mode").and_then(Value::as_str).unwrap_or("balanced"),
+                    v.get("max_price").and_then(Value::as_f64),
+                    v.get("currency").and_then(Value::as_str).unwrap_or("divine"),
+                    v.get("flux").and_then(Value::as_bool).unwrap_or(true),
+                    v.get("item_name").and_then(Value::as_str).unwrap_or("Item"),
+                    v.get("error").and_then(Value::as_str).map(str::to_string),
+                ))
+            }
             "subscribe" => {
                 if self.wasm_mode {
                     return Err(ErrorObject::unsupported("subscribe", Some("subscribe")));
@@ -1024,6 +1047,156 @@ impl Engine {
             revision: Some(r.revision),
             diagnostics: Vec::new(),
         })
+    }
+
+    /// `sockets`: rank Jewel Sockets on the active passive tree by Notable / Small Passive density
+    /// inside a chosen jewel radius (`Small`, `Medium`, `Large`, `Very Large`, etc.) together with
+    /// exact shortest-path hop distance from the build's current allocation.
+    pub fn sockets(&self, params: &Value) -> Result<Value, ErrorObject> {
+        let build = params.get("build").and_then(Value::as_str);
+        let target = Target {
+            session: params.get("session").and_then(Value::as_str).map(str::to_owned),
+            revision: params.get("revision").and_then(Value::as_u64),
+        };
+        let b = self.target(build, &target)?;
+        let t = self.effective_tree(&b)?;
+        let g = &t.ctx.graph;
+
+        let req_radius = params.get("radius").and_then(Value::as_str).unwrap_or("Small").trim();
+        let norm_req = req_radius.to_ascii_lowercase().replace(['-', '_'], " ");
+        let r_idx = g
+            .radii
+            .iter()
+            .position(|r| r.label.to_ascii_lowercase() == norm_req)
+            .ok_or_else(|| {
+                let avail: Vec<&str> = g.radii.iter().map(|r| r.label.as_str()).collect();
+                ErrorObject::bad_args(format!("unknown radius {req_radius:?}; expected one of: {}", avail.join(", ")))
+            })?;
+        let rad = &g.radii[r_idx];
+        let max_hops = params.get("max_hops").and_then(Value::as_u64).map(|v| v as u32);
+        let limit = params.get("limit").and_then(Value::as_u64).map(|v| v as usize);
+
+        struct Row {
+            hash: u32,
+            allocated: bool,
+            hops: Option<u32>,
+            path: Vec<u32>,
+            notables_total: usize,
+            notables_allocated: usize,
+            smalls_total: usize,
+            smalls_allocated: usize,
+            notables: Vec<Value>,
+        }
+
+        let mut rows: Vec<Row> = Vec::new();
+        for &s_idx in &g.sockets {
+            if !g.has_radius(s_idx) {
+                continue;
+            }
+            let allocated = t.is_allocated(s_idx);
+            let dist = t.paths.dist[s_idx as usize];
+            let hops = if allocated {
+                Some(0)
+            } else if dist == pob2_tree::UNREACHABLE {
+                None
+            } else {
+                Some(u32::from(dist))
+            };
+            if let Some(mh) = max_hops {
+                if hops.is_none_or(|h| h > mh) {
+                    continue;
+                }
+            }
+            let path = if allocated {
+                Vec::new()
+            } else {
+                t.paths
+                    .path_to(g, s_idx, 0)
+                    .map(|p| p.nodes.into_iter().map(|ni| g.hash(ni)).collect())
+                    .unwrap_or_default()
+            };
+            let mut notables_total = 0usize;
+            let mut notables_allocated = 0usize;
+            let mut smalls_total = 0usize;
+            let mut smalls_allocated = 0usize;
+            let mut notables: Vec<Value> = Vec::new();
+            for &ni in g.in_radius(s_idx, r_idx) {
+                let n = g.node(ni);
+                let is_alloc = t.is_allocated(ni);
+                match n.ntype {
+                    pob2_tree::NodeType::Notable => {
+                        notables_total += 1;
+                        if is_alloc {
+                            notables_allocated += 1;
+                        }
+                        notables.push(json!({
+                            "id": g.hash(ni),
+                            "name": n.name,
+                            "allocated": is_alloc,
+                        }));
+                    }
+                    pob2_tree::NodeType::Normal => {
+                        smalls_total += 1;
+                        if is_alloc {
+                            smalls_allocated += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            rows.push(Row {
+                hash: g.hash(s_idx),
+                allocated,
+                hops,
+                path,
+                notables_total,
+                notables_allocated,
+                smalls_total,
+                smalls_allocated,
+                notables,
+            });
+        }
+
+        rows.sort_by(|a, b| {
+            b.notables_total
+                .cmp(&a.notables_total)
+                .then_with(|| b.notables_allocated.cmp(&a.notables_allocated))
+                .then_with(|| a.hops.unwrap_or(u32::MAX).cmp(&b.hops.unwrap_or(u32::MAX)))
+                .then_with(|| a.hash.cmp(&b.hash))
+        });
+        if let Some(lim) = limit {
+            rows.truncate(lim);
+        }
+
+        let json_rows: Vec<Value> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| {
+                json!({
+                    "rank": i + 1,
+                    "id": r.hash,
+                    "allocated": r.allocated,
+                    "hops": r.hops,
+                    "path": r.path,
+                    "notables_total": r.notables_total,
+                    "notables_allocated": r.notables_allocated,
+                    "smalls_total": r.smalls_total,
+                    "smalls_allocated": r.smalls_allocated,
+                    "notables": r.notables,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "schema": SCHEMA,
+            "pack_hash": self.pack.pack_hash(),
+            "treeVersion": g.version,
+            "radius": rad.label,
+            "radius_outer": rad.outer,
+            "count": json_rows.len(),
+            "sockets": json_rows,
+            "diagnostics": [],
+        }))
     }
 
     /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.

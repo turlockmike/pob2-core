@@ -176,6 +176,79 @@ pub(super) fn export_cmd(args: &Args, started: Instant) -> i32 {
     emit_result(r, args, started)
 }
 
+/// `pob2 import-ggg CHAR_JSON [--into BUILD.xml] [--out FILE]`:
+/// Pure offline GGG Character JSON importer & sync-merger in `pob2-core`.
+/// When `--into BUILD.xml` is provided, preserves user `<Config>` sets, `include_in_full_dps`,
+/// `main_socket_group`, minion `count`, and skill-part attributes via
+/// `pob2_model::merge_character_sync`.
+pub(super) fn import_ggg_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, char_json] = args.pos.as_slice() else {
+        return usage("import-ggg needs CHAR_JSON (file path or - for stdin)");
+    };
+    let raw_json = match read_build(char_json) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let existing_xml = match &args.into {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(t) => Some(t),
+            Err(e) => return bad_input(&format!("{}: {e}", path.display())),
+        },
+        None => None,
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let chosen = discover(args)?;
+        let pack = &chosen.pack;
+        let opts = pob2_model::ImportOptions {
+            format: Some(pob2_model::SourceFormat::GggJson),
+            ..Default::default()
+        };
+        let mut incoming = pob2_model::import(&raw_json, Some(pack), &opts)
+            .map_err(|e| ErrorObject::from_import(&e))?;
+        let merged = if let Some(ref xml_text) = existing_xml {
+            let existing = pob2_model::import(xml_text, Some(pack), &Default::default())
+                .map_err(|e| ErrorObject::from_import(&e))?;
+            pob2_model::merge_character_sync(&existing, &mut incoming)
+        } else {
+            false
+        };
+        let xml = pob2_model::export_xml(&incoming);
+        if let Some(ref out_path) = args.out {
+            if let Some(parent) = out_path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            std::fs::write(out_path, &xml)
+                .map_err(|e| ErrorObject::new(ErrorCode::Internal, format!("writing {}: {e}", out_path.display())))?;
+            return Ok(json!({
+                "schema": "pob2/1",
+                "pack_hash": pack.pack_hash(),
+                "character": incoming.character.name,
+                "level": incoming.character.level,
+                "class": incoming.character.class,
+                "ascendancy": incoming.character.ascendancy,
+                "merged": merged,
+                "out": out_path.display().to_string(),
+                "bytes": xml.len(),
+                "diagnostics": incoming.diagnostics,
+            }));
+        }
+        Ok(json!({
+            "schema": "pob2/1",
+            "pack_hash": pack.pack_hash(),
+            "character": incoming.character.name,
+            "level": incoming.character.level,
+            "class": incoming.character.class,
+            "ascendancy": incoming.character.ascendancy,
+            "merged": merged,
+            "xml": xml,
+            "diagnostics": incoming.diagnostics,
+        }))
+    })();
+    emit_result(r, args, started)
+}
+
 /// A node reference of a CLI value: a node id, else a name.
 pub(super) fn node_ref(s: &str) -> NodeRef {
     s.trim().parse::<u32>().map(NodeRef::Id).unwrap_or_else(|_| NodeRef::Text(s.trim().to_owned()))

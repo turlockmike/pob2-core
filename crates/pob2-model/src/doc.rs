@@ -664,4 +664,56 @@ impl BuildDoc {
     pub fn error_count(&self) -> usize {
         self.diagnostics.iter().filter(|d| d.is_error()).count()
     }
+
+    /// Read linked GGG character `(lastCharacterName, lastRealm)` from the `<Import .../>`
+    /// element in `passthrough.elements` (normalized to lowercase realm), falling back to
+    /// `character.name` / `character.realm`.
+    pub fn import_link(&self) -> (Option<String>, Option<String>) {
+        if let Some(el) = self.passthrough.children_of("").find(|e| e.name == "Import") {
+            let name = el.attr("lastCharacterName").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            let realm = el
+                .attr("lastRealm")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|r| r.to_ascii_lowercase());
+            if name.is_some() || realm.is_some() {
+                return (name, realm);
+            }
+        }
+        (
+            self.character.name.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+            self.character.realm.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|r| r.to_ascii_lowercase()),
+        )
+    }
+
+    /// Set or update the `<Import lastRealm="..." lastCharacterName="..."/>` passthrough element
+    /// so `pob2_model::export_xml` persists linked character metadata cleanly without XML string splicing.
+    pub fn set_import_link(&mut self, character_name: Option<&str>, realm: Option<&str>) {
+        let name = character_name.map(str::trim).filter(|s| !s.is_empty());
+        let realm = realm.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("pc");
+        let Some(name) = name else { return };
+        if let Some((_, el)) = self.passthrough.elements.iter_mut().find(|(p, e)| p.is_empty() && e.name == "Import") {
+            let mut set_attr = |k: &str, v: &str| {
+                if let Some((_, cur)) = el.attrs.iter_mut().find(|(ak, _)| ak == k) {
+                    *cur = v.to_string();
+                } else {
+                    el.attrs.push((k.to_string(), v.to_string()));
+                }
+            };
+            set_attr("lastRealm", realm);
+            set_attr("lastCharacterName", name);
+        } else {
+            self.passthrough.elements.push((
+                String::new(),
+                XmlElement {
+                    name: "Import".into(),
+                    attrs: vec![
+                        ("lastRealm".into(), realm.to_string()),
+                        ("lastCharacterName".into(), name.to_string()),
+                    ],
+                    children: Vec::new(),
+                },
+            ));
+        }
+    }
 }

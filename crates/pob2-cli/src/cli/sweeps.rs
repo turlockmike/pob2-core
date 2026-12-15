@@ -198,6 +198,19 @@ pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<Upg
     if let Some(f) = sweep_base(args, &mut other) {
         other.insert("fulldps".to_owned(), json!(f));
     }
+    let stat = single_stat(args)?;
+    // When sweeping support gems for an explicit `--group G` without `--main`, auto-target
+    // main=G for main-skill-scoped stats (`AllDPS`/`CombinedDPS`/default) so non-main groups
+    // don't silently return 0.0 deltas.
+    if kind == UpgradeKind::Support
+        && args.main.is_none()
+        && args.group.is_some()
+        && matches!(stat.as_deref(), None | Some("AllDPS") | Some("CombinedDPS"))
+    {
+        if let Some(g) = args.group {
+            other.insert("main".to_owned(), json!(g));
+        }
+    }
     other.insert("scorecard".to_owned(), json!(args.scorecard));
     if !args.ids.is_empty() {
         other.insert("ids".to_owned(), json!(args.ids.iter().map(|s| node_ref(s)).collect::<Vec<_>>()));
@@ -229,7 +242,7 @@ pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<Upg
     }
     Ok(UpgradeParams {
         kind: Some(kind),
-        stat: single_stat(args)?,
+        stat,
         slot: args.slot.clone(),
         group: args.group,
         limit: args.limit,
@@ -335,6 +348,36 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
         let engine = engine_for(args, started)?;
         engine.load(&text, None)?;
         let mut v = engine.call("weights", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 sockets BUILD [--radius R] [--max-hops N] [--limit N]`: rank passive tree Jewel Sockets
+/// by Notable/Small Passive density inside the chosen radius + shortest-path hops from the build.
+pub(super) fn sockets_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else {
+        return usage("sockets needs exactly one BUILD");
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let mut params = json!({});
+    if let Some(rad) = &args.radius {
+        params["radius"] = json!(rad);
+    }
+    if let Some(mh) = args.max_hops {
+        params["max_hops"] = json!(mh);
+    }
+    if let Some(lim) = args.limit {
+        params["limit"] = json!(lim);
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.load(&text, None)?;
+        let mut v = engine.call("sockets", params)?;
         strip_identity(&mut v);
         Ok(v)
     })();

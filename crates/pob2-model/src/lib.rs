@@ -17,6 +17,7 @@ pub mod xmltree;
 
 pub use doc::*;
 pub use error::ImportError;
+pub use ggg::merge_character_sync;
 pub use sniff::sniff;
 
 use pob2_data::Pack;

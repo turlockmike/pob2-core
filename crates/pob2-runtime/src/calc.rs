@@ -459,14 +459,30 @@ pub fn summary(
     let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
     let unsupported_hooks = e2.unsupported_hooks();
+    let player_spirit = e2.output("Spirit").unwrap_or(0.0);
     let reservations: Vec<Value> = e2
         .reservations
         .iter()
         .map(|r| {
+            let spirit_total = r.reservation.spirit.flat
+                + if r.reservation.spirit.percent > 0.0 {
+                    (player_spirit * r.reservation.spirit.percent / 100.0).ceil()
+                } else {
+                    0.0
+                };
+            let count = r.reservation.spirit.count.unwrap_or(1.0).max(1.0);
+            let spirit_each = if spirit_total > 0.0 {
+                (spirit_total / count * 10.0).round() / 10.0
+            } else {
+                0.0
+            };
             json!({
                 "group": r.group,
                 "skillId": r.skill_id,
                 "name": r.name,
+                "count": count,
+                "spiritTotal": spirit_total,
+                "spiritEach": spirit_each,
                 "spirit": { "flat": r.reservation.spirit.flat, "percent": r.reservation.spirit.percent },
                 "mana": { "flat": r.reservation.mana.flat, "percent": r.reservation.mana.percent },
                 "life": { "flat": r.reservation.life.flat, "percent": r.reservation.life.percent },

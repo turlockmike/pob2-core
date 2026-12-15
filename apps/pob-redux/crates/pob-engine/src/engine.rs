@@ -397,11 +397,14 @@ impl Engine {
                             .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
                     });
                 let realm = params.get("realm").and_then(Value::as_str).map(str::to_string);
-                // Preserve open build name, local file path, and linked character metadata!
+                // Preserve open build name, local file path, linked character metadata,
+                // and delegate Config/FullDPS/minion-count preservation to `pob2_model::merge_character_sync`
+                // (single source of truth shared with `pob2 import-ggg`).
                 let prev_name = self.build_name.clone();
                 let prev_file = self.build_file.clone();
                 let prev_char = self.linked_character_name.clone();
                 let prev_realm = self.linked_character_realm.clone();
+                let prev_doc = self.doc.clone();
                 let keep_name = if prev_name.is_empty() || prev_name == "Unnamed build" {
                     char_name.clone()
                 } else {
@@ -414,8 +417,18 @@ impl Engine {
                     prev_file.as_deref(),
                     true,
                 )?;
-                self.linked_character_name = char_name.or(prev_char);
-                self.linked_character_realm = realm.or(prev_realm).or_else(|| Some("pc".into()));
+                let final_char = char_name.or(prev_char);
+                let final_realm = realm.or(prev_realm).or_else(|| Some("pc".into()));
+                self.linked_character_name = final_char.clone();
+                self.linked_character_realm = final_realm.clone();
+                let mut changed = pob2_model::merge_character_sync(&prev_doc, &mut self.doc);
+                if let Some(ref cn) = final_char {
+                    self.doc.set_import_link(Some(cn), final_realm.as_deref());
+                    changed = true;
+                }
+                if changed {
+                    self.sync_doc_to_core()?;
+                }
                 // Return fresh build info with characterLinked = true
                 let _ = res;
                 self.m_get_build()
@@ -428,6 +441,8 @@ impl Engine {
                     .map(str::to_string)
                     .unwrap_or_else(|| "pc".into());
                 if !name.is_empty() {
+                    self.doc.set_import_link(Some(&name), Some(&realm));
+                    self.sync_doc_to_core()?;
                     self.linked_character_name = Some(name);
                     self.linked_character_realm = Some(realm);
                 }
@@ -976,9 +991,9 @@ impl Engine {
         self.loadouts = vec![initial_loadout];
         self.active_loadout = "Default".into();
         self.doc = doc;
-        // Restore or clear linked character metadata from XML <Import .../> tags
+        // Restore linked character metadata from canonical `pob2_model::BuildDoc::import_link()`.
+        let (imp_name, imp_realm) = self.doc.import_link();
         if forced == Some(SourceFormat::Xml) || (forced.is_none() && raw.trim_start().starts_with('<')) {
-            let (imp_name, imp_realm) = extract_import_link(raw);
             self.linked_character_name = imp_name;
             self.linked_character_realm = imp_realm.or_else(|| self.linked_character_name.as_ref().map(|_| "pc".into()));
         } else if forced != Some(SourceFormat::GggJson) {
@@ -998,26 +1013,7 @@ impl Engine {
             .core
             .call("export", json!({ "build": self.build_id, "format": "xml" }))
             .map_err(|e| Error::Other(format!("export xml failed: {e:?}")))?;
-        let mut xml = res["xml"].as_str().unwrap_or("").to_string();
-        if let Some(ref char_name) = self.linked_character_name {
-            let realm = self.linked_character_realm.as_deref().unwrap_or("pc");
-            let tag = format!(
-                "\t<Import lastRealm=\"{}\" lastCharacterName=\"{}\"/>\n",
-                xml_escape_attr(realm),
-                xml_escape_attr(char_name)
-            );
-            // Replace any existing <Import .../> or insert before closing root tag
-            if let Some(start) = xml.find("<Import ") {
-                if let Some(end_rel) = xml[start..].find("/>") {
-                    xml.replace_range(start..start + end_rel + 2, tag.trim());
-                }
-            } else if let Some(close) = xml.rfind("</PathOfBuilding2>") {
-                xml.insert_str(close, &tag);
-            } else if let Some(close) = xml.rfind("</PathOfBuilding>") {
-                xml.insert_str(close, &tag);
-            }
-        }
-        Ok(xml)
+        Ok(res["xml"].as_str().unwrap_or("").to_string())
     }
 
     fn export_current_code(&self) -> Result<String> {
@@ -7007,54 +7003,4 @@ fn file_mtime_secs(path: &str) -> Option<u64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs())
-}
-
-fn xml_escape_attr(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-fn xml_unescape_attr(s: &str) -> String {
-    s.replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-}
-
-fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
-    let needle = format!("{attr}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let end = tag[start..].find('"')?;
-    let val = xml_unescape_attr(&tag[start..start + end]);
-    let trimmed = val.trim();
-    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
-}
-
-fn extract_import_link(xml: &str) -> (Option<String>, Option<String>) {
-    let Some(start) = xml.find("<Import ") else {
-        return (None, None);
-    };
-    let Some(end_rel) = xml[start..].find('>') else {
-        return (None, None);
-    };
-    let tag = &xml[start..start + end_rel + 1];
-    let name = extract_xml_attr(tag, "lastCharacterName");
-    let realm = extract_xml_attr(tag, "lastRealm").map(|r| r.to_ascii_lowercase());
-    (name, realm)
-}
-
-#[cfg(test)]
-mod import_link_tests {
-    use super::*;
-
-    #[test]
-    fn extract_import_link_roundtrips_character_and_realm() {
-        let xml = "<PathOfBuilding2>\n\t<Import lastRealm=\"PC\" lastCharacterName=\"spectre_build\"/>\n</PathOfBuilding2>";
-        let (name, realm) = extract_import_link(xml);
-        assert_eq!(name.as_deref(), Some("spectre_build"));
-        assert_eq!(realm.as_deref(), Some("pc"));
-        assert_eq!(extract_import_link("<PathOfBuilding2></PathOfBuilding2>"), (None, None));
-    }
 }

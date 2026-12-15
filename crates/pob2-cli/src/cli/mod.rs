@@ -22,9 +22,9 @@ use pob2_sdk::*;
 use serde_json::{json, Value};
 
 use crate::discovery::{self, Chosen};
-use inspect::{batch_cmd, breakdown_cmd, config_cmd, export_cmd, realism_cmd, summary_cmd, whatif_cmd};
+use inspect::{batch_cmd, breakdown_cmd, config_cmd, export_cmd, import_ggg_cmd, realism_cmd, summary_cmd, whatif_cmd};
 use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve_cmd, tree_layout_cmd, ui_cmd};
-use sweeps::{phase10_cmd, search_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
+use sweeps::{phase10_cmd, search_cmd, sockets_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
 
 /// Process outcome: exit code (stdout/stderr already written).
 pub fn run(argv: &[String], started: Instant) -> i32 {
@@ -52,6 +52,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "realism" => realism_cmd(&args, started),
         "breakdown" => breakdown_cmd(&args, started),
         "export" => export_cmd(&args, started),
+        "import-ggg" => import_ggg_cmd(&args, started),
         "whatif" => whatif_cmd(&args, started),
         "search" => search_cmd(&args, started),
         "encyclopedia" | "encyc" => encyclopedia_cmd(&args, started),
@@ -59,6 +60,7 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "power-report" => sweep_cmd("power-report", &args, started),
         "upgrade" => upgrade_cmd(&args, started),
         "weights" => weights_cmd(&args, started),
+        "sockets" => sockets_cmd(&args, started),
         "combo" => phase10_cmd("combo", &args, started),
         "optimize" => phase10_cmd("optimize", &args, started),
         "config" => config_cmd(&args, started),
