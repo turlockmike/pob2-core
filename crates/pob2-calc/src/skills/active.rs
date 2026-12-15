@@ -92,7 +92,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         actor_is_player: msk.is_none(),
     };
     let el = support_passes(cat, &sup_effects, &target);
-    let skill_types = el.skill_types.clone();
+    let mut skill_types = el.skill_types.clone();
     let applied_effects: Vec<&GrantedEffect> = el.applied.iter().map(|&i| sup_effects[i].0).collect();
     let applied: Vec<SupportInstance> = el.applied.iter().map(|&i| sup_insts[i].clone()).collect();
     let rejected: Vec<(SupportInstance, IneligibleReason)> = el.rejected.iter().map(|&(i, r)| (sup_insts[i].clone(), r)).collect();
@@ -552,6 +552,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
 
     let is_undead_minion = eff.id.starts_with("SummonSpectre")
+        || eff.id.starts_with("BindSpectre")
         || eff.id == "RagingSpiritsPlayer"
         || has(&skill_types, "CreatesUndeadMinion")
         || has(&skill_types, "CreatesSkeletonMinion")
@@ -559,6 +560,9 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
             && (matches!(eff.name.as_str(), "Raise Zombie" | "Unearth")
                 || eff.name.starts_with("Skeletal ")));
     if is_undead_minion {
+        if let Some(tid) = cat.skill_types.id("CreatesUndeadMinion") {
+            skill_types.insert(tid);
+        }
         db.set_condition("UndeadMinionSkill", true);
         cfg.skill_cond.insert("UndeadMinionSkill".into(), true);
     }

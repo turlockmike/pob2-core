@@ -1338,6 +1338,25 @@ impl Engine {
             ..Default::default()
         };
 
+        // When the target slot is empty, subtract the zero-mod fallback base's delta so
+        // candidate affixes are not credited with phantom ES/EHP from `fallback_base_for_slot`.
+        let (base_dmg_pct, base_ehp_pct) = if item_id.is_none() {
+            overlay::whatif(
+                &eng,
+                &snap,
+                &[OverlayEdit::ReplaceItem { slot: slot.to_string(), raw: base_raw.clone() }],
+                &w_opts,
+            )
+            .ok()
+            .map(|w| (
+                w.pct.get(dps_stat).copied().flatten().unwrap_or(0.0),
+                w.pct.get("TotalEHP").copied().flatten().unwrap_or(0.0),
+            ))
+            .unwrap_or((0.0, 0.0))
+        } else {
+            (0.0, 0.0)
+        };
+
         let mut scored: Vec<(f64, String, f64, f64)> = Vec::new();
         for line in pool {
             if token.is_cancelled() {
@@ -1352,8 +1371,8 @@ impl Engine {
             ) else {
                 continue;
             };
-            let dmg_pct = w.pct.get(dps_stat).copied().flatten().unwrap_or(0.0);
-            let ehp_pct = w.pct.get("TotalEHP").copied().flatten().unwrap_or(0.0);
+            let dmg_pct = w.pct.get(dps_stat).copied().flatten().unwrap_or(0.0) - base_dmg_pct;
+            let ehp_pct = w.pct.get("TotalEHP").copied().flatten().unwrap_or(0.0) - base_ehp_pct;
             if upgrades_only && dmg_pct <= 0.05 && ehp_pct <= 0.05 {
                 continue;
             }

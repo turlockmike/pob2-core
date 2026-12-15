@@ -14,7 +14,12 @@ use super::{bad_input, emit_result, read_build, usage};
 pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
     let sp = summary_params(args);
     let mut v = json!({});
-    for (k, x) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+    for (k, x) in [
+        ("main", sp.main.clone()),
+        ("preset", sp.preset.clone().map(Value::from)),
+        ("weapon_set", sp.weapon_set.map(Value::from)),
+        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
+    ] {
         if let Some(x) = x {
             v[k] = x;
         }
@@ -101,7 +106,14 @@ pub(super) fn search_cmd(args: &Args, started: Instant) -> i32 {
 /// `fulldps` flag (`None` = the engine default for the stat).
 fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>) -> Option<bool> {
     let sp = summary_params(args);
-    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("config", sp.config.clone().map(|c| json!(c))), ("threads", args.threads.map(Value::from))] {
+    for (k, v) in [
+        ("main", sp.main.clone()),
+        ("preset", sp.preset.clone().map(Value::from)),
+        ("weapon_set", sp.weapon_set.map(Value::from)),
+        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
+        ("config", sp.config.clone().map(|c| json!(c))),
+        ("threads", args.threads.map(Value::from)),
+    ] {
         if let Some(v) = v {
             other.insert(k.to_owned(), v);
         }

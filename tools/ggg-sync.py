@@ -249,11 +249,14 @@ def login(
             self.wfile.write(html)
             done.set()
 
+    class _ReusableTCPServer(socketserver.TCPServer):
+        allow_reuse_address = True
+
     httpd = None
     bound_port = None
     for port in PORTS:
         try:
-            httpd = socketserver.TCPServer(("127.0.0.1", port), _Handler)
+            httpd = _ReusableTCPServer(("127.0.0.1", port), _Handler)
             bound_port = port
             break
         except OSError:
@@ -367,6 +370,8 @@ def api_get(
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             if e.code == 401 and not renewed:
+                if os.environ.get("POB2_GGG_TOKEN", "").strip():
+                    raise RuntimeError("GGG API returned HTTP 401 for POB2_GGG_TOKEN (token expired or invalid; unset POB2_GGG_TOKEN or refresh it)") from e
                 renewed = True
                 continue
             if e.code == 429:
@@ -407,7 +412,7 @@ def sync_character_to_xml(
         cmd.extend(["--into", str(into_xml)])
     if out_xml:
         cmd.extend(["--out", str(out_xml)])
-    proc = subprocess.run(cmd, input=char_json, text=True, capture_output=True)
+    proc = subprocess.run(cmd, input=char_json, text=True, capture_output=True, timeout=60)
     if proc.returncode != 0:
         raise RuntimeError(f"pob2 import-ggg failed ({proc.returncode}): {(proc.stdout + proc.stderr).strip()[:400]}")
     res = json.loads(proc.stdout)

@@ -1608,6 +1608,243 @@
         "crates/pob2-calc/src/item/weapon.rs"
       ],
       "traps": []
+    },
+    {
+      "id": "void-and-elemental-flux",
+      "title": "Void Flux & Elemental Fluxes (1.0.0)",
+      "category": "Crafting",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Void Flux converts one random unfractured explicit single-element resistance on an uncorrupted rare item into Chaos Resistance of the same tier (up to T1 24-27%). Blazing, Chilling, and Crackling Flux convert one random unfractured explicit elemental resistance into Fire, Cold, or Lightning Resistance of the same tier.",
+      "poe2_formula": "Same-tier conversion across eligible unfractured explicit single-element resistances (implicits, runes, enchants, desecrated, fractured, and unique mods are excluded; Void Flux requires no existing explicit Chaos Resistance).",
+      "poe1_difference": "PoE1 uses Harvest Reforge Resistance crafts on a bench rather than stackable Flux currencies with Void Flux Ele->Chaos conversion.",
+      "engine_stats": [
+        "ChaosResist",
+        "FireResist",
+        "ColdResist",
+        "LightningResist"
+      ],
+      "aliases": [
+        "void flux",
+        "blazing flux",
+        "chilling flux",
+        "crackling flux",
+        "flux",
+        "elemental flux"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast",
+        "crates/pob2-runtime/src/weights.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Void Flux can convert implicit, rune, fractured, or unique resistances",
+          "match_all": [
+            "void flux",
+            "implicit|rune|fractured|unique|ventor"
+          ],
+          "unless": [
+            "cannot|not|only explicit"
+          ],
+          "correction": "Void Flux only targets unfractured explicit single-element resistances on uncorrupted rare items (never implicits, socketed runes, fractured mods, or uniques)."
+        }
+      ]
+    },
+    {
+      "id": "forgemarks-and-bloodvials",
+      "title": "Forgemarks & Bloodvials of Eldra (1.0.0)",
+      "category": "Crafting",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Forgemarks (Incurable/Undying/Scarlet/Crimson Hides, Gold, Iron) remove a targeted modifier and imprint an unrevealed Forgemark slot. Desecrating over the cleared slot before revealing lets you target-fish high-value mods (such as ilvl 82 35% Movement Speed on boots) without blocking the mod family. Crimson Forgemarks on ilvl <= 35 bases bypass ilvl caps by +1 tier.",
+      "poe2_formula": "Forgemark removes targeted affix -> leaves unrevealed Forgemark slot; Bloodvial of Eldra adds an Eldra bloodmark suffix.",
+      "poe1_difference": "PoE2 1.0-native targeted crafting system with no PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "forgemark",
+        "forgemarks",
+        "incurable hide",
+        "undying hide",
+        "scarlet hide",
+        "crimson hide",
+        "bloodvial",
+        "bloodvial of eldra"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast"
+      ],
+      "traps": []
+    },
+    {
+      "id": "pale-sovereign-affinity",
+      "title": "Pale Sovereign's Demand & Affinity Tags (1.0.0)",
+      "category": "Items",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Pale Sovereign's Demand (Unique Diamond) grants Affinity modifiers that scale with up to 7 equipped items carrying a matching modifier tag (inspectable via Alt). For minion builds, Greater Leadership Affinity grants 'Your Minions are Gigantic' without Gigantic Following's -25% reservation efficiency penalty, and Moderate Horde Affinity adds +3 to Temporary Minion Limit.",
+      "poe2_formula": "Affinity count = number of equipped items containing >= 1 modifier with the matching tag (max 7); crafted 'Minions' Strikes have Melee Splash' (of Ravaging) does NOT carry the Minion tag by itself.",
+      "poe1_difference": "PoE2 1.0 league mechanic jewel with no PoE1 equivalent.",
+      "engine_stats": [],
+      "aliases": [
+        "pale sovereign",
+        "pale sovereign's demand",
+        "greater leadership affinity",
+        "moderate horde affinity",
+        "minion affinity",
+        "affinity tag"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast"
+      ],
+      "traps": [
+        {
+          "claim": "Melee Splash alone counts as a Minion affinity tag on belts",
+          "match_all": [
+            "melee splash",
+            "affinity|pale sovereign"
+          ],
+          "unless": [
+            "does not|not carry|without"
+          ],
+          "correction": "The crafted 'Minions' Strikes have Melee Splash' (of Ravaging) suffix does NOT carry the Minion affinity tag; the belt must also have another Minion-tagged mod (e.g. Minion Life, Command Damage, or Minion AoE)."
+        }
+      ]
+    },
+    {
+      "id": "demon-magus-casting",
+      "title": "Summon Demon Magus Automation (1.0.0)",
+      "category": "Minions",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Summon Demon Magus automatically casts supported Spells (e.g. Detonate Dead, Bonestorm) using your Mana. Lower-level Detonate Dead (e.g. L13) controls Mana drain; Raging Spirits cannot be automated by Demon Magus in 1.0.0. Known 1.0.0 casting quirk: when both Bonestorm and Detonate Dead are socketed together, Demon Magus prioritizes Bonestorm and skips Detonate Dead.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE2-native Infernalist spell-casting minion with no PoE1 equivalent.",
+      "engine_stats": [
+        "ManaRegenRecovery",
+        "AllDPS"
+      ],
+      "aliases": [
+        "demon magus",
+        "summon demon magus",
+        "magus detonate dead",
+        "magus bonestorm"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast"
+      ],
+      "traps": []
+    },
+    {
+      "id": "armour-break-and-uruks-smelting",
+      "title": "Fully Broken Armour, Uruk's Smelting & Exploit Weakness",
+      "category": "Offence",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Enemies with Fully Broken Armour take 25% increased Physical damage. Uruk's Smelting adds an additional permanent +5% Physical damage taken (30% total) when the supported skill breaks Armour. Exploit Weakness consumes Fully Broken Armour on hit for a single-hit multiplier, which immediately strips the Uruk's Smelting debuff and reduces sustained DPS for fast multi-hit minion armies.",
+      "poe2_formula": "Fully Broken Armour = +25% inc Physical damage taken (+30% total with Uruk's Smelting); Exploit Weakness removes Fully Broken Armour on hit.",
+      "poe1_difference": "PoE1 has no Armour Break / Exploit Weakness consumption loop.",
+      "engine_stats": [
+        "AllDPS",
+        "FullDPS"
+      ],
+      "aliases": [
+        "uruk's smelting",
+        "uruks smelting",
+        "exploit weakness",
+        "fully broken armour"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast"
+      ],
+      "traps": [
+        {
+          "claim": "Stack Exploit Weakness together with Uruk's Smelting on fast minions",
+          "match_all": [
+            "exploit weakness",
+            "uruk"
+          ],
+          "unless": [
+            "consumes|strips|avoid|never|anti-synergy|breaks"
+          ],
+          "correction": "Exploit Weakness consumes Fully Broken Armour on hit, stripping Uruk's Smelting's permanent +30% Physical damage taken debuff."
+        }
+      ]
+    },
+    {
+      "id": "charges-and-charge-regulation",
+      "title": "Endurance, Frenzy & Power Charges + Charge Regulation",
+      "category": "Buffs",
+      "status": "Redesigned",
+      "patch": "1.0.0",
+      "summary": "In PoE2, Endurance, Frenzy, and Power Charges grant ZERO inherent passive stats to players or minions by default. Value comes from skills/supports that consume them (such as Raise Zombie consuming Power Charges to summon Empowered Zombies) or from Charge Regulation (30 Spirit persistent buff: Endurance grants more Armour/Evasion/ES, Frenzy grants Skill Speed, Power grants more Crit Chance, consuming 1 of each periodically). Charge Inhibitor only supports skills you use or trigger yourself, not minion skills.",
+      "poe2_formula": "Baseline charge bonus = 0 (player & minions); Charge Regulation reserves 30 Spirit and grants active per-charge-type buffs while consuming 1 charge of each type every ~10s.",
+      "poe1_difference": "PoE1 charges passively grant 4% PDR/Ele Res (Endurance), 4% Attack/Cast Speed & more Damage (Frenzy), and 50% Crit Chance (Power) to both players and minions.",
+      "engine_stats": [
+        "EnergyShield",
+        "Armour",
+        "SpiritReserved"
+      ],
+      "aliases": [
+        "charges",
+        "power charge",
+        "frenzy charge",
+        "endurance charge",
+        "charge regulation",
+        "charge inhibitor",
+        "empowered zombie"
+      ],
+      "sources": [
+        "crates/pob2-calc/src/perform/buffs.rs",
+        "PoE2 1.0.0 Conquerors of Wraeclast"
+      ],
+      "traps": [
+        {
+          "claim": "Sharing raw Endurance/Frenzy/Power Charges to minions grants passive attack speed, crit, or damage reduction in PoE2",
+          "match_all": [
+            "frenzy charge|power charge|endurance charge",
+            "minion|spectre",
+            "attack speed|crit|damage reduction|passive"
+          ],
+          "unless": [
+            "zero|no inherent|no passive|does not|poe1"
+          ],
+          "correction": "In PoE2, Endurance/Frenzy/Power Charges grant zero inherent passive stats to players or minions; only charge-consuming skills (like Empowered Raise Zombie) or Charge Regulation convert charges into stats."
+        }
+      ]
+    },
+    {
+      "id": "slot-mod-caps-1-0",
+      "title": "PoE2 1.0 Slot Affix Caps (Helm, Boots, Gloves, Corvus Mantle)",
+      "category": "Items",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "Key PoE2 1.0 itemization caps: Helmets cap at +2 to Level of all Minion Skills (not +3); Boots require ilvl >= 82 for T1 35% Movement Speed (Hellion's); Gloves only roll suffix Item Rarity (15-18% T1, no prefix Rarity); Corvus Mantle body armour rolls an implicit +1-2 Temporary Minion Limit (stacking Ravenous Swarm / Raise Zombie) with the Minion affinity tag.",
+      "poe2_formula": "Helmet max +Minion = +2; Boots 35% MS min ilvl = 82; Corvus Mantle implicit = +(1-2) Temporary Minion Limit.",
+      "poe1_difference": "PoE1 helmets can roll +2/+3 minion gems with different ilvl/mod-pool structures.",
+      "engine_stats": [],
+      "aliases": [
+        "helmet minion cap",
+        "boots 35 ms ilvl",
+        "corvus mantle",
+        "slot caps",
+        "gloves rarity"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast (poe2db 1.0)"
+      ],
+      "traps": [
+        {
+          "claim": "Roll or buy a +3 Minion Skills Helmet in PoE2 1.0",
+          "match_all": [
+            "helmet|helm",
+            "\\+3.*minion|minion.*\\+3"
+          ],
+          "unless": [
+            "not|cannot|cap|max.*\\+2|amulet"
+          ],
+          "correction": "In PoE2 1.0, rare Helmets cap at +2 to Level of all Minion Skills (+3 Minion Skills rolls on Amulets, +4/+5 on Sceptres)."
+        }
+      ]
     }
   ]
 }
