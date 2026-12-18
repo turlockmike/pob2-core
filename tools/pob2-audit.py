@@ -213,7 +213,7 @@ def _parse_xml_meta(xml_text):
     }
 
 
-def _build_runtime_overrides(meta, overrides):
+def _build_runtime_overrides(meta, overrides, include_combat_kit=True):
     """Build zero-rebuild PoE2 1.0 customMods, extra --config flags & notes from poe2_1_0_overrides.json."""
     if not overrides:
         return [], [], []
@@ -265,7 +265,7 @@ def _build_runtime_overrides(meta, overrides):
                 cfg_flags.append(cfg)
                 notes.append(rule.get("note", cfg))
 
-    # 1c. Regex mod rewrites for unparsed 1.0 mods (e.g. Storm Ring -X% Enemy Ele Res)
+    # 1c. Regex mod rewrites for unparsed 1.0 mods (e.g. Storm Ring -X% Enemy Ele Res, Hinekora's Sight)
     for rw in overrides.get("regex_mod_rewrites") or []:
         pat = rw.get("pattern")
         rep = rw.get("replacement")
@@ -277,8 +277,43 @@ def _build_runtime_overrides(meta, overrides):
             for idx, grp in enumerate(m.groups(), 1):
                 line = line.replace("{%d}" % idx, grp)
                 note = note.replace("{%d}" % idx, grp)
-            mods.append(line)
-            notes.append(note)
+            if line not in mods:
+                mods.append(line)
+                notes.append(note)
+
+    # 1d. Declarative In-Kit Combat Factors (Greentusk Parried, Armour Break, Shock, War Banner,
+    #     Heatshiver Chill, Sigil of Power, Malice, Frost Bomb Exposure, Maim)
+    if include_combat_kit:
+        enabled_gems = {
+            g["name"] for sg in meta.get("skill_groups_xml", [])
+            if sg.get("enabled", True)
+            for g in sg.get("gems", []) if g.get("enabled", True)
+        }
+        # Only inspect equipped items (active + weapon swap, not unslotted stash items)
+        slotted_text = "\n".join(
+            "\n".join(meta["items_by_id"][iid]["lines"])
+            for iid in meta.get("slots", {}).values()
+            if iid in meta.get("items_by_id", {})
+        )
+        seen_cfg_keys = {c.split("=", 1)[0] for c in cfg_flags} | set(cfg_inputs.keys())
+        for ck in overrides.get("combat_kit_rules") or []:
+            gem_hit = any(g in enabled_gems for g in (ck.get("match_any_gems") or []))
+            item_hit = any(it_kw in slotted_text for it_kw in (ck.get("match_any_items") or []))
+            if not (gem_hit or item_hit):
+                continue
+            added = False
+            for cf in ck.get("configs") or []:
+                k = cf.split("=", 1)[0]
+                if k not in seen_cfg_keys:
+                    cfg_flags.append(cf)
+                    seen_cfg_keys.add(k)
+                    added = True
+            for m in ck.get("mods") or []:
+                if m not in mods:
+                    mods.append(m)
+                    added = True
+            if added or ck.get("configs") or ck.get("mods"):
+                notes.append("Combat: %s" % ck.get("note", ck.get("id", "?")))
 
     # 2. Timeless Jewel keystones (e.g. Heroic Tragedy Vorana -> Circular Teaching)
     for tk in overrides.get("timeless_keystones") or []:
@@ -489,7 +524,7 @@ def _load_tree_nodes(exe, pack, tree_version, node_ids):
     return {"ascendancy": asc, "keystones": ks, "notables": nots}
 
 
-def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=None, pack_path=None, overrides_path=None, use_overrides=True):
+def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=None, pack_path=None, overrides_path=None, use_overrides=True, include_combat_kit=True):
     t0 = time.perf_counter()
     exe = _find_pob2_exe(pob2_exe)
     pack = _find_pack(pack_path)
@@ -522,7 +557,7 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
 
     t_fetch = time.perf_counter() - t0
     meta = _parse_xml_meta(xml_text)
-    override_mods, override_cfg, override_notes = _build_runtime_overrides(meta, overrides)
+    override_mods, override_cfg, override_notes = _build_runtime_overrides(meta, overrides, include_combat_kit=include_combat_kit)
 
     try:
         sum_args = ["summary", str(xml_file), "--fulldps", "all", "--preset", preset]
@@ -893,6 +928,7 @@ def main(argv=None):
     ap.add_argument("--pack", metavar="PACK", help="override poe2-1_0.pack path")
     ap.add_argument("--overrides", metavar="JSON", help="path to zero-rebuild overrides JSON (default: tools/poe2_1_0_overrides.json)")
     ap.add_argument("--no-overrides", action="store_true", help="disable poe2_1_0_overrides.json runtime patches")
+    ap.add_argument("--no-combat-kit", action="store_true", help="disable automatic in-kit combat toggles (Greentusk Parry, Shock, Armour Break, War Banner, Chill, Sigil, Exposure)")
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON instead of text report")
     ap.add_argument("--selftest", action="store_true", help="run offline self-test and exit")
     args = ap.parse_args(argv)
@@ -909,6 +945,7 @@ def main(argv=None):
         pack_path=args.pack,
         overrides_path=args.overrides,
         use_overrides=not args.no_overrides,
+        include_combat_kit=not args.no_combat_kit,
     )
     if args.json:
         print(json.dumps(res, indent=2))

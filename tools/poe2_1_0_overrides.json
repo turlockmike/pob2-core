@@ -30,6 +30,99 @@
       "pattern": "Enemies in your Storms have (-\\d+)% to all Elemental Resistances",
       "replacement": "Nearby Enemies have {1}% to Elemental Resistances",
       "note": "Storm Ring Ele Res debuff ({1}% to Enemy Elemental Resistances)"
+    },
+    {
+      "pattern": "Inevitable Attack Critical Hits",
+      "replacement": "Inevitable Critical Hits",
+      "note": "Hinekora's Sight: Inevitable Critical Hits (1.0 Forced Outcome: 100% crit w/ 50% less crit bonus per reroll)"
+    }
+  ],
+  "combat_kit_rules": [
+    {
+      "id": "greentusk_parried",
+      "match_any_items": ["Greentusk"],
+      "configs": ["parryActive=true"],
+      "mods": [
+        "50% more Attack Damage",
+        "Minions deal 50% more Attack Damage"
+      ],
+      "note": "Greentusk Parried debuff (50% more Attack Damage taken via Engage swap)"
+    },
+    {
+      "id": "armour_broken",
+      "match_any_gems": [
+        "Uruk's Smelting",
+        "Armour Demolisher",
+        "Armour Demolisher I",
+        "Armour Demolisher II",
+        "Armour Demolisher III",
+        "Eroding Sands",
+        "Armour Breaker",
+        "Splinter",
+        "Corrosion"
+      ],
+      "configs": ["conditionEnemyArmourBroken=true"],
+      "note": "Armour Broken (+25% more Physical Hit Damage taken in 1.0)"
+    },
+    {
+      "id": "enemy_shocked",
+      "match_any_gems": [
+        "Shock",
+        "Overamplification",
+        "Thunderstorm",
+        "Orb of Storms",
+        "Herald of Thunder",
+        "Falling Thunder",
+        "Gathering Storm",
+        "Shock and Awe",
+        "Esh's Radiance",
+        "Storm Wave",
+        "Spark",
+        "Arc"
+      ],
+      "configs": ["conditionEnemyShocked=true"],
+      "note": "Enemy Shocked (in-kit Lightning/Shock skill or support)"
+    },
+    {
+      "id": "war_banner",
+      "match_any_gems": ["War Banner"],
+      "configs": ["bannerPlanted=true", "bannerValour=50"],
+      "note": "War Banner planted (50 Valour)"
+    },
+    {
+      "id": "enemy_chilled",
+      "match_any_gems": ["Frost Bomb", "Freezing Mark", "Deep Freeze", "Ice Bite I", "Ice Bite II", "Ice Bite III", "Frostflame"],
+      "match_any_items": ["Heatshiver", "Blueflame Bracers", "Winter's Bite"],
+      "configs": ["conditionEnemyChilled=true", "conditionEnemyChilledEffect=30"],
+      "note": "Enemy Chilled (30% Chill — activates Heatshiver / Cold synergies)"
+    },
+    {
+      "id": "sigil_of_power",
+      "match_any_gems": ["Sigil of Power"],
+      "configs": ["sigilOfPowerStages=4"],
+      "note": "Sigil of Power (4 stages)"
+    },
+    {
+      "id": "malice_critical_weakness",
+      "match_any_gems": ["Malice"],
+      "configs": ["conditionEnemyCriticalWeakness=true", "enemyCriticalWeaknessStacks=10"],
+      "note": "Malice Critical Weakness (10 stacks = +10% flat crit in 1.0)"
+    },
+    {
+      "id": "frost_bomb_exposure",
+      "match_any_gems": ["Frost Bomb"],
+      "configs": [
+        "conditionEnemyFireExposure=true",
+        "conditionEnemyColdExposure=true",
+        "conditionEnemyLightningExposure=true"
+      ],
+      "note": "Frost Bomb Elemental Exposure (-30% Ele Res in 1.0)"
+    },
+    {
+      "id": "enemy_maimed",
+      "match_any_gems": ["Maim"],
+      "configs": ["conditionEnemyMaimed=true"],
+      "note": "Enemy Maimed (Maim support)"
     }
   ],
   "basic_default_skills": [
