@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::BuildDoc;
-use pob2_mods::{ModParser, QueryConfig};
+use pob2_mods::{ModKind, ModParser, QueryConfig};
 use pob2_tree::EffectiveTree;
 
 use crate::config::ConfigContext;
@@ -276,6 +276,32 @@ pub struct FullDpsSkill {
     pub enabled: bool,
 }
 
+fn auto_swarm_count(effect_id: &str, active_count: f64, db: &pob2_mods::ModDB<'_>) -> Option<f64> {
+    if active_count > 1.0 {
+        return None;
+    }
+    let limit_stat = match effect_id {
+        "RavenousSwarmPlayer" => "ActiveRavenousSwarmLimit",
+        "RagingSpiritsPlayer" => "ActiveRagingSpiritLimit",
+        _ => return None,
+    };
+    let q = QueryConfig::new();
+    let base = db.sum(ModKind::Base, &q, &[limit_stat]);
+    let base = if base <= 1.0 && effect_id == "RagingSpiritsPlayer" {
+        // PoE2 1.0 Raging Spirits base limit is 10 (+ any "+N to Maximum number of Summoned Raging Spirits" / Temp Minion bonuses).
+        10.0 + db.sum(ModKind::Base, &q, &["ActiveTemporaryMinionLimit"])
+    } else {
+        base
+    };
+    if base <= 1.0 {
+        return None;
+    }
+    let inc = db.sum(ModKind::Inc, &q, &[limit_stat]);
+    let more = db.more(&q, &[limit_stat]) * db.more(&q, &["ActiveMinionLimit"]);
+    let lim = libm::floor(base * (1.0 + inc / 100.0) * more);
+    (lim > 1.0).then_some(lim)
+}
+
 /// `calcs.getActiveSkillCount(activeSkill)`: the group's `groupCount` (enabled), else the source
 /// gem's `count` — for a Vaal gem enabled by `enableGlobal1` / `enableGlobal2` per granted
 /// effect — else `1, true`.
@@ -283,6 +309,13 @@ pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>) -> (f64, bool) {
     let Some(g) = s.group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return (s.active_count, true) };
     if g.group_count.is_some() {
         return (s.active_count, true);
+    }
+    // Persistent flat-Spirit auto-summon skills (e.g. Ravenous Swarm, 30 Spirit for 3–7 swarms)
+    // always maintain their full swarm limit in combat; when a build leaves the gem at default
+    // `count=1` (as GGG imports do), scale to `ActiveRavenousSwarmLimit` while respecting any
+    // explicit `count > 1` or `groupCount` override.
+    if let Some(lim) = auto_swarm_count(&s.effect.id, s.active_count, &s.skill_mod_db) {
+        return (lim, true);
     }
     let vaal = s.gem.is_some_and(|gem| gem.tags.iter().any(|t| t == "vaal"));
     let gem = s.gem_index.checked_sub(1).and_then(|i| g.gems.get(i));
@@ -345,6 +378,12 @@ pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog
 
 /// The Full DPS skill list of a resolved (paired-env merged) skill set.
 pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<FullDpsSkill> {
+    let demon_magus_groups: std::collections::BTreeSet<usize> = set
+        .skills
+        .iter()
+        .filter(|s| s.group > 0 && s.effect.id == "DemonMagusPlayer")
+        .map(|s| s.group)
+        .collect();
     let mut position: BTreeMap<usize, u32> = BTreeMap::new();
     set.skills
         .iter()
@@ -352,7 +391,11 @@ pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<Full
         .map(|s| {
             let pos = position.entry(s.group).or_insert(0);
             *pos += 1;
-            let (count, enabled) = active_skill_count(doc, s);
+            let (count, mut enabled) = active_skill_count(doc, s);
+            // Spells socketed inside Summon Demon Magus are cast by the minion, not separately by the player.
+            if s.effect.id != "DemonMagusPlayer" && demon_magus_groups.contains(&s.group) {
+                enabled = false;
+            }
             FullDpsSkill {
                 group: s.group as u32,
                 active_skill: *pos,
@@ -768,5 +811,16 @@ mod tests {
         assert_eq!(r.dot_dps, 20.0);
         assert_eq!(r.full_dot_dps, 90.0);
         assert_eq!(r.full_dps, (200.0 + 90.0) * 1.1);
+    }
+
+    #[test]
+    fn ravenous_swarm_default_count_uses_active_limit_and_respects_override() {
+        let mut db = pob2_mods::ModDB::new();
+        db.add_mod(pob2_mods::Mod::num("ActiveRavenousSwarmLimit", ModKind::Base, 6.0));
+        assert_eq!(auto_swarm_count("RavenousSwarmPlayer", 1.0, &db), Some(6.0));
+        // Explicit gem count > 1 is respected.
+        assert_eq!(auto_swarm_count("RavenousSwarmPlayer", 3.0, &db), None);
+        // Unrelated skills are untouched.
+        assert_eq!(auto_swarm_count("SummonSpectrePlayer", 1.0, &db), None);
     }
 }

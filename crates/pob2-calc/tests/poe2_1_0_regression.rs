@@ -245,3 +245,123 @@ Implicits: 0
     let dps = snap.base_eval.offence.output.get("TotalDPS").or_else(|| snap.base_eval.player.get("TotalDPS")).unwrap_or(0.0);
     assert!(dps > 0.0, "expected non-zero Whirling Assault DPS on Warstaff (Anima Quarterstaff), got {dps}");
 }
+
+#[test]
+fn empty_base_flags_attack_skills_and_raging_spirits_auto_count_work_in_1_0() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    // 1. Eviscerate (2H Sword) and Whirling Blades (Dagger) have empty base_flags in 1.0 pack;
+    //    active.rs must derive `attack` from skill_types so weapon damage & crit evaluate cleanly.
+    let melee_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Greatsword
+Greatsword
+Quality: 20
+Implicits: 0
+150% increased Physical Damage
+Adds 40 to 80 Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Test Dagger
+Hexed Blade
+Quality: 20
+Implicits: 0
+150% increased Physical Damage
+Adds 20 to 40 Physical Damage
+</Item>
+    <Item id="3">Rarity: RARE
+Attr Amulet
+Amber Amulet
+Implicits: 0
++250 to all Attributes
+</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 1 Swap" itemId="2"/>
+      <Slot name="Amulet" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="true" set2="false">
+      <Gem nameSpec="Eviscerate" skillId="EvisceratePlayer" gemId="Metadata/Items/Gems/SkillGemEviscerate" variantId="Eviscerate" level="20" quality="20" enabled="true" enableGlobal1="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="false" set2="true">
+      <Gem nameSpec="Whirling Blades" skillId="WhirlingBladesPlayer" gemId="Metadata/Items/Gems/SkillGemWhirlingBlades" variantId="WhirlingBlades" level="20" quality="20" enabled="true" enableGlobal1="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="1" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(melee_xml, Some(&pack), &Default::default()).expect("import melee");
+    let opts1 = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: None,
+    };
+    let snap1 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts1, FullDpsSelection::None);
+    let evis_dps = snap1.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
+    let evis_crit = snap1.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
+    assert!(evis_dps > 2000.0, "expected real weapon DPS for Eviscerate (empty base_flags fix), got {evis_dps}");
+    assert!(evis_crit > 0.0, "expected non-zero CritChance for Eviscerate, got {evis_crit}");
+
+    let opts2 = Phase2Options {
+        build: BuildOptions {
+            weapon_set: Some(2),
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(2),
+        main_active_skill: None,
+    };
+    let snap2 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts2, FullDpsSelection::None);
+    let wb_dps = snap2.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
+    let wb_crit = snap2.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
+    assert!(wb_dps > 200.0, "expected real weapon DPS for Whirling Blades (empty base_flags fix), got {wb_dps}");
+    assert!(wb_crit > 5.0, "expected weapon CritChance (>5%) for Whirling Blades, got {wb_crit}");
+
+    // 2. Raging Spirits auto-count (>=10 when XML leaves count=1) and Demon Magus socketed spells
+    //    not double-counted as player skills in FullDPS.
+    let minion_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Raging Spirits" skillId="RagingSpiritsPlayer" gemId="Metadata/Items/Gem/SkillGemRagingSpirits" variantId="RagingSpirits" level="19" quality="20" enabled="true" enableGlobal1="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Summon Demon Magus" skillId="DemonMagusPlayer" gemId="Metadata/Items/Gems/SkillGemDemonMagus" variantId="DemonMagus" level="20" quality="0" enabled="true" enableGlobal1="true" count="1"/>
+      <Gem nameSpec="Detonate Dead" skillId="DetonateDeadPlayer" gemId="Metadata/Items/Gems/SkillGemDetonateDead" variantId="DetonateDead" level="18" quality="0" enabled="true" enableGlobal1="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#;
+    let mdoc = pob2_model::import(minion_xml, Some(&pack), &Default::default()).expect("import minion");
+    let mopts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: None,
+    };
+    let msnap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &mdoc, &mopts, FullDpsSelection::All);
+    let fd = msnap.fulldps.as_ref().expect("fulldps present");
+    let srs = fd.skills.iter().find(|r| r.effect_id == "RagingSpiritsPlayer").expect("Raging Spirits skill");
+    assert!(srs.count >= 10.0, "expected Raging Spirits auto-count >= 10 when XML has count=1, got {}", srs.count);
+    let dd = fd.skills.iter().find(|r| r.effect_id == "DetonateDeadPlayer");
+    assert!(
+        dd.is_none_or(|r| !r.enabled),
+        "Detonate Dead socketed inside Summon Demon Magus must not be enabled as a player FullDPS skill"
+    );
+}

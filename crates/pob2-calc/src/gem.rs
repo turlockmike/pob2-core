@@ -480,6 +480,35 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
     e
 }
 
+/// Populate PoE2 1.0 skill stat-map entries that upstream SkillStatMap omitted (pack entries win
+/// whenever already present).
+fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
+    let entries: [(&str, J); 4] = [
+        (
+            "ravenous_swarm_maximum_swarm_count",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "infernal_familiar_minion_burns_for_%_max_life",
+            serde_json::json!([
+                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "MinionModifier", "tags": [], "type": "LIST", "value": {"mod": {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Multiplier:InfernalLegionBaseDamage", "tags": [], "type": "BASE"}}},
+                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ExtraMinionSkill", "tags": [], "type": "LIST", "value": {"skillId": "InfernalLegion"}}
+            ]),
+        ),
+        (
+            "infernal_familiar_minion_burn_radius",
+            serde_json::json!([{"$ctor": "skill", "flags": 0, "key": "radius", "keywordFlags": 0, "name": "SkillData", "tags": [], "type": "LIST"}]),
+        ),
+        (
+            "number_of_infernal_familiars_allowed",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveInfernalHoundLimit", "tags": [], "type": "BASE"}]),
+        ),
+    ];
+    for (stat, json) in entries {
+        map.entry(stat.to_string()).or_insert_with(|| decode_stat_map_entry(&json, "SkillStatMap"));
+    }
+}
+
 /// Decode one stat set.
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
     let mut levels = BTreeMap::new();
@@ -639,6 +668,7 @@ impl SkillCatalog {
             cat.effects.insert(id, ge);
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
+        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
         for g in &pack.skills().gems {
             let mut gem = GemData {
                 id: s(g.id),
@@ -1258,5 +1288,25 @@ mod tests {
         assert!(gem_is_type(&cat, &gem, "frost bomb", false, true));
         assert!(!gem_is_type(&cat, &gem, "minion", false, true));
         assert!(gem_is_type(&cat, &gem, "corrupted", true, true));
+    }
+
+    #[test]
+    fn poe2_1_0_stat_map_fallbacks_translate_swarm_and_hound_stats() {
+        let mut cat = SkillCatalog::default();
+        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        let set = StatSet::default();
+        let mut stats = StatTable::default();
+        stats.add("ravenous_swarm_maximum_swarm_count", 6.0);
+        stats.add("infernal_familiar_minion_burns_for_%_max_life", 20.0);
+        stats.add("number_of_infernal_familiars_allowed", 1.0);
+        let db = ModDB::new();
+        let sets = [set.clone()];
+        let mut sel = BTreeSet::new();
+        let r = translate_stats(&cat, &set, &stats, &db, MergeOptions { only_globals: false, not_minion_eligible: false, all_sets: &sets }, &mut sel);
+        assert!(r.unmapped.is_empty());
+        assert!(r.mods.iter().any(|m| m.name == "ActiveRavenousSwarmLimit" && m.number() == Some(6.0)));
+        assert!(r.mods.iter().any(|m| m.name == "ActiveInfernalHoundLimit" && m.number() == Some(1.0)));
+        assert!(r.mods.iter().any(|m| m.name == "ExtraMinionSkill"));
+        assert!(r.mods.iter().any(|m| m.name == "MinionModifier"));
     }
 }

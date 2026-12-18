@@ -4,6 +4,11 @@
   "campaign_quests": {
     "endgame_spirit_min_level": 60,
     "endgame_spirit_bonus": 100,
+    "spirit_quest_keys": [
+      "King In The Mists",
+      "Ignagduk",
+      "Lythara"
+    ],
     "config_var_mods": {
       "questAct 4Halls Of The DeadNgamahu's Test": "{value}",
       "questAct 4Halls Of The DeadTasalio's Test": "{value}",
@@ -13,6 +18,32 @@
       "questAct 4Abandoned PrisonGoddess of Justice": "{value}"
     }
   },
+  "item_config_rules": [
+    {
+      "match_text": "You count as on Low Life",
+      "config": "conditionLowLife=true",
+      "note": "Coward's Legacy: forces Low Life condition active"
+    }
+  ],
+  "regex_mod_rewrites": [
+    {
+      "pattern": "Enemies in your Storms have (-\\d+)% to all Elemental Resistances",
+      "replacement": "Nearby Enemies have {1}% to Elemental Resistances",
+      "note": "Storm Ring Ele Res debuff ({1}% to Enemy Elemental Resistances)"
+    }
+  ],
+  "basic_default_skills": [
+    "Sword Slash",
+    "Dagger Stab",
+    "Quarterstaff Strike",
+    "Mace Strike",
+    "Bow Shot",
+    "Crossbow Shot",
+    "Spear Stab",
+    "Parry",
+    "Raise Shield",
+    "Unarmed Strike"
+  ],
   "timeless_keystones": [
     {
       "jewel": "Heroic Tragedy",
@@ -32,6 +63,22 @@
     {
       "name": "The Hallowed Monarch",
       "note": "Grants Holyflame Link + Headhunter effect for Linked Minions (steals killed Rare monster modifiers for 60s -> 5x-20x+ mapping DPS)"
+    },
+    {
+      "name": "Hinekora's Sight",
+      "note": "Inevitable Attack Critical Hits (unmodelled crit reroll -> boosts non-capped attack crit builds significantly)"
+    },
+    {
+      "name": "Blood Price",
+      "note": "Attacks gain added Physical damage equal to 20% of their Life Cost (scales strongly with Atalui's Bloodletting)"
+    },
+    {
+      "name": "Mageblood",
+      "note": "Permanent Utility Flask / Charm effects (unmodelled in pob2; explains low pob2 Res/EHP vs poe.ninja XML)"
+    },
+    {
+      "name": "Pale Sovereign's Demand",
+      "note": "PoE2 1.0 Affinity Diamond Jewel (Affinity tiers not yet modelled in pob2-core)"
     }
   ],
   "squire_model": {

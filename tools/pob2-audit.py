@@ -124,20 +124,35 @@ def _parse_xml_meta(xml_text):
             if iid and iid != "0":
                 slots[sl.attrib.get("name", "")] = iid
 
-    # Skill gems with corruptLevel
+    # Skill gems with corruptLevel (honor <Skills activeSkillSet="N">)
     skill_groups_xml = []
-    for idx, sk in enumerate(root.findall(".//Skills/SkillSet/Skill"), 1):
+    skills_el = root.find("./Skills")
+    active_ss_id = skills_el.attrib.get("activeSkillSet", "1") if skills_el is not None else "1"
+    active_ss = None
+    if skills_el is not None:
+        ss_list = skills_el.findall("SkillSet")
+        for ss in ss_list:
+            if ss.attrib.get("id") == active_ss_id:
+                active_ss = ss
+                break
+        if active_ss is None and ss_list:
+            idx_ss = int(active_ss_id) - 1 if active_ss_id.isdigit() else 0
+            active_ss = ss_list[min(max(idx_ss, 0), len(ss_list) - 1)]
+    skill_nodes = active_ss.findall("Skill") if active_ss is not None else root.findall(".//Skills/Skill")
+    for idx, sk in enumerate(skill_nodes, 1):
         gems = []
         for g in sk.findall("Gem"):
             lvl = int(g.attrib.get("level") or 0)
             clvl = int(g.attrib.get("corruptLevel") or 0) if (g.attrib.get("corruptLevel") or "").isdigit() else 0
             q = int(g.attrib.get("quality") or 0) if (g.attrib.get("quality") or "").isdigit() else 0
+            cnt = int(g.attrib.get("count") or 1) if (g.attrib.get("count") or "").isdigit() else 1
             gems.append({
                 "name": g.attrib.get("nameSpec") or g.attrib.get("skillId") or "",
                 "level": lvl,
                 "corrupt_level": clvl,
                 "eff_level": lvl + clvl,
                 "quality": q,
+                "count": cnt,
                 "enabled": g.attrib.get("enabled", "true") == "true",
             })
         skill_groups_xml.append({
@@ -149,8 +164,15 @@ def _parse_xml_meta(xml_text):
             "gems": gems,
         })
 
-    # Tree overrides (Str/Dex/Int travel nodes & variant overrides)
-    spec = root.find(".//Tree/Spec")
+    # Tree overrides (honor <Tree activeSpec="N">)
+    tree_el = root.find("./Tree")
+    spec = None
+    if tree_el is not None:
+        specs = tree_el.findall("Spec")
+        aspec = tree_el.attrib.get("activeSpec", "1")
+        if specs:
+            idx_sp = int(aspec) - 1 if aspec.isdigit() else 0
+            spec = specs[min(max(idx_sp, 0), len(specs) - 1)]
     attr_counts = {"str": 0, "dex": 0, "int": 0}
     variant_overrides = []
     node_ids = []
@@ -192,35 +214,73 @@ def _parse_xml_meta(xml_text):
 
 
 def _build_runtime_overrides(meta, overrides):
-    """Build zero-rebuild PoE2 1.0 customMods & notes from poe2_1_0_overrides.json."""
+    """Build zero-rebuild PoE2 1.0 customMods, extra --config flags & notes from poe2_1_0_overrides.json."""
     if not overrides:
-        return [], []
+        return [], [], []
+    import re
     mods = []
+    cfg_flags = []
     notes = []
 
     # 1. Campaign quests & baseline endgame Spirit
-    # Only inject baseline campaign Spirit when XML came from poe.ninja (which embeds
-    # precomputed `xml_player_stats["Spirit"]` but omits campaign Spirit quest inputs).
+    # Only inject baseline campaign Spirit when XML came from poe.ninja AND omits the Spirit quests
+    # (King In The Mists / Ignagduk / Lythara). PoB2-exported shares already carry those quest inputs.
     cq = overrides.get("campaign_quests") or {}
     lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
     min_lvl = int(cq.get("endgame_spirit_min_level", 60))
     sp_bonus = int(cq.get("endgame_spirit_bonus", 0))
+    spirit_keys = cq.get("spirit_quest_keys") or ["King In The Mists", "Ignagduk", "Lythara"]
+    cfg_inputs = meta.get("config_inputs", {})
+    has_spirit_quests = any(any(sk in k for sk in spirit_keys) for k in cfg_inputs)
     has_ninja_spirit = _to_float(meta.get("xml_player_stats", {}).get("Spirit")) is not None
-    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit:
+    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit and not has_spirit_quests:
         mods.append("+%d to Spirit" % sp_bonus)
         notes.append("Campaign Spirit +%d (lvl %d >= %d)" % (sp_bonus, lvl, min_lvl))
     cfg_map = cq.get("config_var_mods") or {}
     for var_name, template in cfg_map.items():
-        val = meta.get("config_inputs", {}).get(var_name)
+        val = cfg_inputs.get(var_name)
         if val and isinstance(val, str):
             line = template.replace("{value}", val)
             mods.append(line)
             notes.append("Quest %s -> %s" % (var_name.split("Dead")[-1], line))
 
-    # 2. Timeless Jewel keystones (e.g. Heroic Tragedy Vorana -> Circular Teaching)
+    # Active equipped item text (excluding weapon swap) for config rules & regex rewrites
+    active_item_texts = []
+    for sl_name, iid in meta.get("slots", {}).items():
+        if "Swap" in sl_name:
+            continue
+        it = meta.get("items_by_id", {}).get(iid)
+        if it:
+            active_item_texts.append("\n".join(it["lines"]))
+    active_text = "\n".join(active_item_texts)
     all_item_texts = "\n".join(
         "\n".join(it["lines"]) for it in meta.get("items_by_id", {}).values()
     )
+
+    # 1b. Item -> --config flag rules (e.g. Coward's Legacy -> conditionLowLife=true)
+    for rule in overrides.get("item_config_rules") or []:
+        if rule.get("match_text", "") in active_text:
+            cfg = rule.get("config", "")
+            if cfg and cfg not in cfg_flags:
+                cfg_flags.append(cfg)
+                notes.append(rule.get("note", cfg))
+
+    # 1c. Regex mod rewrites for unparsed 1.0 mods (e.g. Storm Ring -X% Enemy Ele Res)
+    for rw in overrides.get("regex_mod_rewrites") or []:
+        pat = rw.get("pattern")
+        rep = rw.get("replacement")
+        if not pat or not rep:
+            continue
+        for m in re.finditer(pat, active_text):
+            line = rep
+            note = rw.get("note", rep)
+            for idx, grp in enumerate(m.groups(), 1):
+                line = line.replace("{%d}" % idx, grp)
+                note = note.replace("{%d}" % idx, grp)
+            mods.append(line)
+            notes.append(note)
+
+    # 2. Timeless Jewel keystones (e.g. Heroic Tragedy Vorana -> Circular Teaching)
     for tk in overrides.get("timeless_keystones") or []:
         if tk.get("jewel", "") in all_item_texts and tk.get("match_text", "") in all_item_texts:
             for m in tk.get("mods", []):
@@ -232,7 +292,7 @@ def _build_runtime_overrides(meta, overrides):
         if un.get("name", "") and un["name"] in all_item_texts:
             notes.append("Unique %s: %s" % (un["name"], un.get("note", "")))
 
-    return mods, notes
+    return mods, cfg_flags, notes
 
 
 def _estimate_squire_dps(meta, inspect, pl, overrides):
@@ -462,7 +522,7 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
 
     t_fetch = time.perf_counter() - t0
     meta = _parse_xml_meta(xml_text)
-    override_mods, override_notes = _build_runtime_overrides(meta, overrides)
+    override_mods, override_cfg, override_notes = _build_runtime_overrides(meta, overrides)
 
     try:
         sum_args = ["summary", str(xml_file), "--fulldps", "all", "--preset", preset]
@@ -470,6 +530,9 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         if main_group is not None:
             sum_args.extend(["--main", str(main_group)])
             map_args.extend(["--main", str(main_group)])
+        for cf in override_cfg:
+            sum_args.extend(["--config", cf])
+            map_args.extend(["--config", cf])
         if override_mods:
             cm_arg = "customMods=" + "\n".join(override_mods)
             sum_args.extend(["--config", cm_arg])
@@ -566,6 +629,38 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
             if diff_pct >= 10.0:
                 gaps.append("%s divergence: pob2=%.0f vs poe.ninja_xml=%.0f (%.0f%% diff)" % (label, pv, xv, diff_pct))
 
+    # Detect unreserved Spirit with count=1 Spectre/Skeleton minions (poe.ninja XML omits raised count)
+    sp_free = _to_float(pl.get("SpiritUnreserved")) or 0.0
+    if sp_free >= 80.0:
+        c1_minions = [
+            g["name"] for sg in meta["skill_groups_xml"] for g in sg["gems"]
+            if g["enabled"] and g.get("count", 1) == 1
+            and any(k in g["name"] for k in ("Spectre:", "Skeletal Reaver", "Skeletal Sniper", "Skeletal Arsonist", "Skeletal Frost", "Skeletal Storm"))
+        ]
+        if c1_minions:
+            gaps.append("Unreserved Spirit (%.0f free) with count=1 persistent minions (%s): XML does not export raised minion counts; true army DPS scales with active count." % (sp_free, ", ".join(c1_minions[:4])))
+
+    # Clean FullDPS: exclude default basic weapon attacks & duplicate auto-granted unlinked skill rows
+    basic_set = set((overrides or {}).get("basic_default_skills") or [
+        "Sword Slash", "Dagger Stab", "Quarterstaff Strike", "Mace Strike", "Bow Shot", "Crossbow Shot", "Spear Stab", "Parry", "Raise Shield", "Unarmed Strike"
+    ])
+    def _clean_fulldps(rows_in):
+        kept = []
+        seen_names = set()
+        for r in sorted(rows_in or [], key=lambda x: float(x.get("dps", 0)) * float(x.get("count", 1)), reverse=True):
+            nm = r.get("name", "")
+            if nm in basic_set:
+                continue
+            if not r.get("is_derived") and nm in seen_names:
+                continue
+            if not r.get("is_derived"):
+                seen_names.add(nm)
+            kept.append(r)
+        return sum(float(r.get("dps", 0)) * float(r.get("count", 1)) for r in kept), kept
+
+    clean_pinnacle_dps, clean_rows = _clean_fulldps(summary.get("fullDPS", []))
+    clean_mapping_dps, _ = _clean_fulldps(map_summary.get("fullDPS", []))
+
     squire_est = _estimate_squire_dps(meta, inspect, pl, overrides) if use_overrides else None
 
     return {
@@ -579,7 +674,10 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         "pob2_player": pl,
         "pob2_minion": summary.get("minion"),
         "pob2_fullDPS": summary.get("fullDPS", []),
+        "pob2_clean_fullDPS": clean_pinnacle_dps,
+        "pob2_clean_rows": clean_rows,
         "pob2_mapping_fullDPS": (map_summary.get("player") or {}).get("FullDPS"),
+        "pob2_mapping_clean_fullDPS": clean_mapping_dps,
         "pob2_mapping_ehp": (map_summary.get("player") or {}).get("TotalEHP"),
         "pob2_reservations": summary.get("reservations", []),
         "xml_player_stats": {k: xpl[k] for k in ("Str", "Dex", "Int", "Life", "EnergyShield", "TotalEHP", "Spirit", "SpiritUnreserved", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "CombinedDPS", "TotalDPS", "FullDPS", "FullDotDPS") if k in xpl},
@@ -647,12 +745,14 @@ def print_report(res):
         print("  %-16s  pob2: %-24s | ninja_xml: %s" % (lbl, pv, xv))
 
     # DPS summary
-    print("\n[DPS BREAKDOWN (pob2.exe %s | mapping FullDPS=%s, EHP=%s)]" % (
-        res["preset"], _fmt_num(res.get("pob2_mapping_fullDPS")), _fmt_num(res.get("pob2_mapping_ehp")),
+    print("\n[DPS BREAKDOWN (pob2.exe %s | mapping CleanFullDPS=%s, EHP=%s)]" % (
+        res["preset"], _fmt_num(res.get("pob2_mapping_clean_fullDPS") or res.get("pob2_mapping_fullDPS")), _fmt_num(res.get("pob2_mapping_ehp")),
     ))
-    print("  Main Skill (G%s %s): Player CombinedDPS=%s | FullDPS=%s (DoT=%s)" % (
+    print("  Main Skill (G%s %s): Player CombinedDPS=%s | CleanFullDPS=%s (raw=%s, DoT=%s)" % (
         b.get("mainSocketGroup"), b.get("mainSkill") or "?",
-        _fmt_num(pl.get("CombinedDPS")), _fmt_num(pl.get("FullDPS")), _fmt_num(pl.get("FullDotDPS")),
+        _fmt_num(pl.get("CombinedDPS")),
+        _fmt_num(res.get("pob2_clean_fullDPS")),
+        _fmt_num(pl.get("FullDPS")), _fmt_num(pl.get("FullDotDPS")),
     ))
     if res["pob2_minion"]:
         m = res["pob2_minion"]
@@ -665,7 +765,7 @@ def print_report(res):
             _fmt_num(xpl.get("CombinedDPS")), _fmt_num(xpl.get("FullDPS")),
             _fmt_num(xmin.get("TotalDPS")), _fmt_num(xmin.get("WithPoisonDPS")),
         ))
-    rows = sorted(res["pob2_fullDPS"], key=lambda r: float(r.get("dps", 0)) * float(r.get("count", 1)), reverse=True)
+    rows = res.get("pob2_clean_rows") or sorted(res["pob2_fullDPS"], key=lambda r: float(r.get("dps", 0)) * float(r.get("count", 1)), reverse=True)
     for r in rows[:12]:
         cnt = float(r.get("count", 1))
         dps = float(r.get("dps", 0))

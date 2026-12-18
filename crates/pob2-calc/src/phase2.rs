@@ -3343,7 +3343,22 @@ fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: 
                             Mod::num("Damage", ModKind::More, per_skill * socketed.len() as f64),
                             "Skill:DemonMagusPlayer",
                         ));
-                        let main_idx = s.minion_skill_index.map(|idx| idx as usize).unwrap_or(first_socketed_idx).clamp(1, setup.actor.skill_list.len());
+                        // When multiple spells are socketed into Demon Magus without an explicit
+                        // skillMinionSkill selection, prefer the first low/no-cooldown damaging
+                        // spell over long-cooldown utility debuffs (e.g. Frost Bomb 5s CD).
+                        let default_idx = socketed
+                            .iter()
+                            .enumerate()
+                            .find(|(_, &(id, lvl))| {
+                                cat.effect(id).is_some_and(|e| {
+                                    let cd = e.level(lvl).and_then(|r| r.get("cooldown")).unwrap_or(0.0);
+                                    let is_curse = cat.skill_types.id("AppliesCurse").is_some_and(|tid| e.skill_types.contains(&tid));
+                                    cd <= 1.0 && !is_curse
+                                })
+                            })
+                            .map(|(off, _)| first_socketed_idx + off)
+                            .unwrap_or(first_socketed_idx);
+                        let main_idx = s.minion_skill_index.map(|idx| idx as usize).unwrap_or(default_idx).clamp(1, setup.actor.skill_list.len());
                         setup.actor.main_skill_index = main_idx;
                         setup.main_skill = setup.actor.skill_list.get(main_idx - 1).and_then(|id| cat.effect(id)).map(|e| crate::minions::minion_skill_facts(cat, e));
                     }

@@ -681,7 +681,9 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
     if frost_bomb_cap > 0.0 {
         env.new_mod(Mod::num("Multiplier:FrostBombExposureCap", ModKind::Base, frost_bomb_cap), "Frost Bomb");
         let pulses = env.player.get_multiplier("FrostBombExposurePulse", &env.q());
-        let v = f64::min(20.0 + 2.0 * pulses, frost_bomb_cap);
+        // PoE2 1.0.0 upgraded Frost Bomb's initial exposure from 20% to 30% (+2%/pulse up to cap).
+        let base = if env.rules.is_1_0() { 30.0 } else { 20.0 };
+        let v = f64::min(base + 2.0 * pulses, frost_bomb_cap);
         for e in EXPOSURE_ELEMENTS {
             let mut m = Mod::num(&format!("{e}Exposure"), ModKind::Base, v);
             m.source_label = Some("Frost Bomb".into());

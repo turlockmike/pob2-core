@@ -142,7 +142,19 @@ impl MinionTemplate {
             mod_list,
             monster_tags: m.monster_tags.iter().map(|s| pack.str(*s).to_string()).collect(),
             // Data.lua: `spectre.limit = "ActiveSpectreLimit"` for every Data/Spectres.lua entry.
-            limit: if m.kind == pob2_data::model::MonsterKind::Spectre { Some("ActiveSpectreLimit".into()) } else { stats.get("limit").and_then(J::as_str).map(str::to_string) },
+            limit: if m.kind == pob2_data::model::MonsterKind::Spectre {
+                Some("ActiveSpectreLimit".into())
+            } else {
+                stats
+                    .get("limit")
+                    .and_then(J::as_str)
+                    .map(str::to_string)
+                    .or_else(|| match id.as_str() {
+                        "RavenousSwarm" => Some("ActiveRavenousSwarmLimit".into()),
+                        "SummonedHellhound" => Some("ActiveInfernalHoundLimit".into()),
+                        _ => None,
+                    })
+            },
             hostile: stats.get("hostile").and_then(J::as_bool).unwrap_or(false),
             spectre_reservation: m.spectre_reservation,
             companion_reservation: m.companion_reservation,
@@ -678,18 +690,23 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
     let (level, d) = resolve_level(&game.minion, &inputs, &subject);
     diagnostics.extend(d);
     let mut base = base_stats(game, kind, &template, level, env.enemy_level);
-    if env.rules.is_1_0()
-        && kind.monster_damage()
-        && s.effect.stat_sets.iter().any(|set| set.constant_stats.iter().any(|(k, _)| k == "active_skill_hidden_minion_damage_+%_final"))
-    {
-        // In PoE2 1.0, Summon Spectre carries `active_skill_hidden_minion_damage_+%_final = 25`
-        // directly on the gem (mapped to MinionModifier Damage MORE 25%). Avoid double-applying
-        // PoB2's synthetic 0.5.5 `SpectreBeastDamageFixup` (1.25x) on top of the gem stat.
+    if env.rules.is_1_0() && kind.monster_damage() && !template.hostile {
+        // PoE2 1.0.0 standardised Spectre / Tamed Beast damage calculations: the scaling from
+        // `monsterDamageTable` to `monsterAllyDamageTable` now sets only their base Physical
+        // Attack Damage instead of applying as a global `Damage MORE` ("Hidden Level Scaling")
+        // to spells, flat added attack damage, and secondary effects like Infernal Legion
+        // (~25% lower at gem lv10, ~55% at lv20, ~70% at lv30 on non-base-attack damage).
+        // Summon Spectre carries its separate `active_skill_hidden_minion_damage_+%_final = 25`
+        // directly on the gem.
         let t = &game.minion;
-        let d = CombatData::at(&t.monster_damage, level);
-        if d != 0.0 {
-            base.hidden_damage_fixup = round_to(CombatData::at(&t.ally_damage, level) / d, 2) - 1.0;
+        let mut damage = libm::floor(CombatData::at(&t.ally_damage, level)) * template.damage;
+        if !template.base_damage_ignores_attack_speed {
+            damage *= template.attack_time;
         }
+        base.base_damage = damage;
+        base.physical_min = libm::floor(damage * (1.0 - template.damage_spread));
+        base.physical_max = libm::floor(damage * (1.0 + template.damage_spread));
+        base.hidden_damage_fixup = 0.0;
     }
     let player_w1 = env.item("Weapon 1").and_then(|x| x.item.weapon_data.as_ref());
     let use_bow = data_flag(s, "minionUseBowAndQuiver");
@@ -759,6 +776,7 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         .iter()
         .enumerate()
         .filter(|(i, id)| id.as_str() == "InfernalLegion" && i + 1 != main_skill_index)
+        .take(1)
         .map(|_| DerivedActor { id: format!("{} (Infernal Legion)", s.display_name), owner_group: s.group, skill_id: "InfernalLegion".into(), count: 1.0, outputs: Output::default() })
         .collect();
     // Collect only the summoning skill's own-layer `MinionModifier`s in Pass 1; player/tree
