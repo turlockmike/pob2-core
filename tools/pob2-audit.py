@@ -261,22 +261,32 @@ def _estimate_squire_dps(meta, inspect, pl, overrides):
     phys_extra_chaos = 0.0
     all_extra_ele = 0.0
 
-    # Parse active items from inspect
+    # Parse active items from raw XML (preserves explicit `Bonded:` tags and exact live rune values!)
     active_lines = []
     has_hallowed = False
     has_sturdy = False
-    for it in inspect.get("items", []):
-        if not it.get("active"):
+    for sl_name, iid in meta.get("slots", {}).items():
+        if "Swap" in sl_name or sl_name.startswith(("Flask", "Charm")):
+            continue
+        it = meta.get("items_by_id", {}).get(iid)
+        if not it:
             continue
         if "Hallowed Monarch" in (it.get("name") or ""):
             has_hallowed = True
-        for l in it.get("lines", []):
-            txt = l.get("text", "")
+        for raw_ln in it.get("lines", []):
+            txt = re.sub(r"^(?:\{[^}]+\})+", "", raw_ln).strip()
             if txt.startswith("Bonded:"):
                 continue
             if "Allocates Sturdy Ally" in txt:
                 has_sturdy = True
-            active_lines.append((l.get("kind", ""), txt))
+            active_lines.append(("raw", txt))
+    # Also include active Jewels (stored in inspect.items with slot "Jewel ...")
+    for it in inspect.get("items", []):
+        if it.get("active") and (it.get("slot") or "").startswith("Jewel"):
+            for l in it.get("lines", []):
+                txt = l.get("text", "")
+                if not txt.startswith("Bonded:"):
+                    active_lines.append(("jewel", txt))
 
     # Also include raw XML non-bonded rune lines (e.g. +30% augment effect already applied)
     for kind, txt in active_lines:
