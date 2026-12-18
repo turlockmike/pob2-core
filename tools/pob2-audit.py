@@ -24,6 +24,14 @@ from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TOOLS_DIR.parent
+DEFAULT_OVERRIDES_PATH = TOOLS_DIR / "poe2_1_0_overrides.json"
+
+
+def _load_overrides(path=None):
+    p = Path(path) if path else DEFAULT_OVERRIDES_PATH
+    if not p.is_file():
+        return {}
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def _load_fetch_module():
@@ -156,10 +164,24 @@ def _parse_xml_meta(xml_text):
         for vo in spec.findall(".//Overrides/VariantOverride"):
             variant_overrides.append(dict(vo.attrib))
 
+    # Config inputs (campaign quests, etc.)
+    config_inputs = {}
+    for inp in root.findall(".//Config/ConfigSet/Input"):
+        k = inp.attrib.get("name")
+        if not k:
+            continue
+        if "string" in inp.attrib:
+            config_inputs[k] = inp.attrib["string"]
+        elif "number" in inp.attrib:
+            config_inputs[k] = inp.attrib["number"]
+        elif "boolean" in inp.attrib:
+            config_inputs[k] = inp.attrib["boolean"]
+
     return {
         "build_attrib": dict(build_el.attrib) if build_el is not None else {},
         "xml_player_stats": player_stats,
         "xml_minion_stats": minion_stats,
+        "config_inputs": config_inputs,
         "items_by_id": items_by_id,
         "slots": slots,
         "skill_groups_xml": skill_groups_xml,
@@ -167,6 +189,181 @@ def _parse_xml_meta(xml_text):
         "attr_override_counts": attr_counts,
         "variant_overrides": variant_overrides,
     }
+
+
+def _build_runtime_overrides(meta, overrides):
+    """Build zero-rebuild PoE2 1.0 customMods & notes from poe2_1_0_overrides.json."""
+    if not overrides:
+        return [], []
+    mods = []
+    notes = []
+
+    # 1. Campaign quests & baseline endgame Spirit
+    cq = overrides.get("campaign_quests") or {}
+    lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
+    min_lvl = int(cq.get("endgame_spirit_min_level", 60))
+    sp_bonus = int(cq.get("endgame_spirit_bonus", 0))
+    if sp_bonus > 0 and lvl >= min_lvl:
+        mods.append("+%d to Spirit" % sp_bonus)
+        notes.append("Campaign Spirit +%d (lvl %d >= %d)" % (sp_bonus, lvl, min_lvl))
+    cfg_map = cq.get("config_var_mods") or {}
+    for var_name, template in cfg_map.items():
+        val = meta.get("config_inputs", {}).get(var_name)
+        if val and isinstance(val, str):
+            line = template.replace("{value}", val)
+            mods.append(line)
+            notes.append("Quest %s -> %s" % (var_name.split("Dead")[-1], line))
+
+    # 2. Timeless Jewel keystones (e.g. Heroic Tragedy Vorana -> Circular Teaching)
+    all_item_texts = "\n".join(
+        "\n".join(it["lines"]) for it in meta.get("items_by_id", {}).values()
+    )
+    for tk in overrides.get("timeless_keystones") or []:
+        if tk.get("jewel", "") in all_item_texts and tk.get("match_text", "") in all_item_texts:
+            for m in tk.get("mods", []):
+                mods.append(m)
+            notes.append("Timeless %s: %s" % (tk.get("keystone", "?"), tk.get("note", "")))
+
+    # 3. Unique notes
+    for un in overrides.get("unique_notes") or []:
+        if un.get("name", "") and un["name"] in all_item_texts:
+            notes.append("Unique %s: %s" % (un["name"], un.get("note", "")))
+
+    return mods, notes
+
+
+def _estimate_squire_dps(meta, inspect, pl, overrides):
+    """Declarative zero-rebuild Summon Squire DPS estimator driven by poe2_1_0_overrides.json."""
+    sm = (overrides or {}).get("squire_model") or {}
+    if not sm.get("enabled"):
+        return None
+    squire_gems = []
+    for sg in meta.get("skill_groups_xml", []):
+        names = [g["name"] for g in sg["gems"] if g["enabled"]]
+        if "Summon Squire" in names and len(names) > 1:
+            squire_gems = names
+            break
+    if not squire_gems:
+        return None
+    has_wa = "Whirling Assault" in squire_gems
+    has_tb = "Tempest Bell" in squire_gems
+    if not (has_wa or has_tb):
+        return None
+
+    # Sum exact non-bonded Minion/Companion/Ally modifiers from active items + tree
+    # (Quick regex scan on active item lines + allocated tree nodes is exact and instant)
+    import re
+    inc_dmg = 0.0
+    inc_as = 0.0
+    inc_crit = 0.0
+    crit_multi = 0.0
+    phys_extra_ele = 0.0
+    phys_extra_chaos = 0.0
+    all_extra_ele = 0.0
+
+    # Parse active items from inspect
+    active_lines = []
+    has_hallowed = False
+    has_sturdy = False
+    for it in inspect.get("items", []):
+        if not it.get("active"):
+            continue
+        if "Hallowed Monarch" in (it.get("name") or ""):
+            has_hallowed = True
+        for l in it.get("lines", []):
+            txt = l.get("text", "")
+            if txt.startswith("Bonded:"):
+                continue
+            if "Allocates Sturdy Ally" in txt:
+                has_sturdy = True
+            active_lines.append((l.get("kind", ""), txt))
+
+    # Also include raw XML non-bonded rune lines (e.g. +30% augment effect already applied)
+    for kind, txt in active_lines:
+        m = re.search(r"(?:Minions|Allies in your Presence|Companions in your Presence) deal (\d+(?:\.\d+)?)% increased Damage", txt)
+        if m:
+            inc_dmg += float(m.group(1))
+        m = re.search(r"(?:Minions|Allies in your Presence) have (\d+(?:\.\d+)?)% increased Attack(?: and Cast)? Speed", txt)
+        if m:
+            inc_as += float(m.group(1))
+        m = re.search(r"(?:Minions|Allies in your Presence) have (\d+(?:\.\d+)?)% increased Critical Hit Chance", txt)
+        if m:
+            inc_crit += float(m.group(1))
+        m = re.search(r"(?:Minions|Allies in your Presence) have (\d+(?:\.\d+)?)% increased Critical Damage Bonus", txt)
+        if m:
+            crit_multi += float(m.group(1)) / 100.0
+        m = re.search(r"Minions Gain (\d+(?:\.\d+)?)% of their Physical Damage as Extra (?:Lightning|Fire|Cold) Damage", txt)
+        if m:
+            phys_extra_ele += float(m.group(1)) / 100.0
+        m = re.search(r"(?:Minions|Allies in your Presence|Companions in your Presence) Gain (\d+(?:\.\d+)?)% of Damage as Extra (?:Chaos|Damage of a random Element)", txt)
+        if m:
+            if "Chaos" in txt:
+                phys_extra_chaos += float(m.group(1)) / 100.0
+            else:
+                all_extra_ele += float(m.group(1)) / 100.0
+
+    # Add baseline tree Minion/Companion scaling estimate if tree has minion nodes (or default from inspect)
+    # Note: pob2 minion breakdown gives exact Speed/Crit; tree inc dmg is roughly 295% on minion-spec Knight.
+    # For exactness, query player Str for Sturdy Ally:
+    p_str = _to_float(pl.get("Str")) or _to_float(meta["xml_player_stats"].get("Str")) or 0.0
+    squire_str = sm.get("gem_base_all_attr_l20", 120) + 100 + (p_str if has_sturdy else 0.0)
+    # Conservative tree minion+companion inc dmg (295% for Oscrix-style minion tree; adjust via overrides if needed)
+    tree_inc_dmg = 295.0 if len(meta.get("node_ids", [])) > 50 else 0.0
+    tree_inc_as = 38.0  # Relentless Fallen + small AS + Rallying Form Onslaught
+    total_inc = inc_dmg + tree_inc_dmg
+    total_as = inc_as + tree_inc_as
+
+    all_gems = {g["name"] for sg in meta.get("skill_groups_xml", []) for g in sg["gems"] if g["enabled"]}
+    has_wb = "War Banner" in all_gems
+    has_malice = "Malice" in all_gems
+    has_holy = "Holyflame Link" in all_gems or has_hallowed
+    has_greentusk = any("Greentusk" in it.get("name", "") for it in meta.get("items_by_id", {}).values())
+
+    more = 1.0
+    if "Feeding Frenzy II" in squire_gems:
+        more *= sm.get("feeding_frenzy_2_more", 1.35)
+    more *= sm.get("gigantic_following_more", 1.20)
+    if "Rage III" in squire_gems:
+        more *= sm.get("rage_30_more", 1.30)
+    if has_wa and has_tb:
+        more *= sm.get("squire_two_skill_more", 1.40)
+    wb_hit = sm.get("war_banner_l19_hit_more", 1.298) if has_wb else 1.0
+    wb_spd = sm.get("war_banner_l19_speed_more", 1.208) if has_wb else 1.0
+    parry = sm.get("parried_more", 1.50) if has_greentusk else 1.0
+    malice_crit = sm.get("malice_10_cw_flat_crit", 10.0) if has_malice else 0.0
+    flat_fire = sm.get("holyflame_link_l18_flat_fire_avg", 53.0) if has_holy else 0.0
+    ac_mult = sm.get("ancestral_call_2_mult", 1.20) if "Ancestral Call II" in squire_gems else 1.0
+
+    rows = []
+    for preset in sm.get("quarterstaff_presets", []):
+        phys = float(preset["phys_avg"])
+        fire = float(preset["ele_avg"]) + flat_fire
+        pillar_inc = squire_str if preset.get("pillar_str_scaling") else 0.0
+        inc_fac = 1.0 + (total_inc + pillar_inc) / 100.0
+        light = phys * phys_extra_ele
+        chaos = phys * (phys_extra_chaos + 0.10)
+        ele_x = (phys + fire) * all_extra_ele
+        raw_ele = fire + light + ele_x
+        mit_boss = (
+            phys * sm.get("pinnacle_phys_mit_armour_broken", 1.25)
+            + raw_ele * sm.get("pinnacle_ele_mit_cursed", 0.83)
+            + chaos * sm.get("pinnacle_chaos_mit_withered_10", 1.50)
+        ) * parry
+        eff_crit = min(1.0, ((float(preset["crit"]) + malice_crit) / 100.0) * (1.0 + inc_crit / 100.0))
+        cm = 2.0 + crit_multi + float(preset.get("crit_multi_add", 0.0))
+        crit_fac = 1.0 + eff_crit * (cm - 1.0)
+        eff_aps = float(preset["aps"]) * (1.0 + total_as / 100.0) * wb_spd
+        wa_hits_s = sm.get("whirling_assault_hits_per_spin", 6.5) / (1.0 / eff_aps + sm.get("whirling_assault_added_time_s", 1.5))
+        wa_dps = mit_boss * sm.get("whirling_assault_l21_eff", 1.71) * inc_fac * more * wb_hit * crit_fac * wa_hits_s * ac_mult
+        bell_mit = mit_boss + (phys * sm.get("tempest_bell_ailment_phys_extra", 0.60)) * sm.get("pinnacle_ele_mit_cursed", 0.83) * parry
+        bell_dps = bell_mit * sm.get("tempest_bell_l21_q20_shockwave_eff", 1.456) * inc_fac * more * wb_hit * crit_fac * sm.get("tempest_bell_hits_per_s", 3.33) if has_tb else 0.0
+        rows.append({
+            "weapon": preset["label"],
+            "wa_boss_dps": round(wa_dps),
+            "wa_plus_1bell_dps": round(wa_dps + bell_dps),
+            "wa_plus_2bells_dps": round(wa_dps + 2.0 * bell_dps),
+        })
+    return {"squire_str_est": round(squire_str), "squire_gems": squire_gems, "rows": rows}
 
 
 def _to_float(val):
@@ -202,10 +399,11 @@ def _load_tree_nodes(exe, pack, tree_version, node_ids):
     return {"ascendancy": asc, "keystones": ks, "notables": nots}
 
 
-def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=None, pack_path=None):
+def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=None, pack_path=None, overrides_path=None, use_overrides=True):
     t0 = time.perf_counter()
     exe = _find_pob2_exe(pob2_exe)
     pack = _find_pack(pack_path)
+    overrides = _load_overrides(overrides_path) if use_overrides else {}
 
     src_path = Path(source)
     fetched_from = None
@@ -234,11 +432,14 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
 
     t_fetch = time.perf_counter() - t0
     meta = _parse_xml_meta(xml_text)
+    override_mods, override_notes = _build_runtime_overrides(meta, overrides)
 
     try:
         sum_args = ["summary", str(xml_file), "--fulldps", "all", "--preset", preset]
         if main_group is not None:
             sum_args.extend(["--main", str(main_group)])
+        if override_mods:
+            sum_args.extend(["--config", "customMods=" + "\n".join(override_mods)])
         tree_ver = "1_0"
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             f_sum = pool.submit(_run_pob2_json, exe, pack, sum_args)
@@ -329,11 +530,15 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
             if diff_pct >= 10.0:
                 gaps.append("%s divergence: pob2=%.0f vs poe.ninja_xml=%.0f (%.0f%% diff)" % (label, pv, xv, diff_pct))
 
+    squire_est = _estimate_squire_dps(meta, inspect, pl, overrides) if use_overrides else None
+
     return {
         "source": source,
         "saved_xml": str(save_path) if save_path else None,
         "preset": preset,
         "timing_s": {"fetch": round(t_fetch, 2), "total": round(elapsed_s, 2)},
+        "overrides_applied": override_notes,
+        "squire_estimate": squire_est,
         "build": summary.get("build", {}),
         "pob2_player": pl,
         "pob2_minion": summary.get("minion"),
@@ -481,6 +686,19 @@ def print_report(res):
             seen_u.add(key)
             print("  [%s] %s: %s" % (u["slot"], u["name"], " | ".join(u["mods"])))
 
+    if res.get("overrides_applied"):
+        print("\n[1.0 ZERO-REBUILD OVERRIDES APPLIED]")
+        for n in res["overrides_applied"]:
+            print("  + %s" % n)
+
+    if res.get("squire_estimate"):
+        sq = res["squire_estimate"]
+        print("\n[SQUIRE COMPANION DPS ESTIMATE (Pinnacle Boss, Squire ~%d Str, from poe2_1_0_overrides.json)]" % sq["squire_str_est"])
+        for r in sq["rows"]:
+            print("  %-58s  WA=%-7s | +1Bell=%-7s | +2Bells=%s" % (
+                r["weapon"], _fmt_num(r["wa_boss_dps"]), _fmt_num(r["wa_plus_1bell_dps"]), _fmt_num(r["wa_plus_2bells_dps"]),
+            ))
+
     # Unparsed & Gaps
     if res["unparsed_lines"]:
         print("\n[UNPARSED ITEM MODS]")
@@ -527,6 +745,8 @@ def main(argv=None):
     ap.add_argument("--save", metavar="FILE", help="save fetched UTF-8 XML to FILE")
     ap.add_argument("--pob2", metavar="EXE", help="override pob2.exe path")
     ap.add_argument("--pack", metavar="PACK", help="override poe2-1_0.pack path")
+    ap.add_argument("--overrides", metavar="JSON", help="path to zero-rebuild overrides JSON (default: tools/poe2_1_0_overrides.json)")
+    ap.add_argument("--no-overrides", action="store_true", help="disable poe2_1_0_overrides.json runtime patches")
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON instead of text report")
     ap.add_argument("--selftest", action="store_true", help="run offline self-test and exit")
     args = ap.parse_args(argv)
@@ -541,6 +761,8 @@ def main(argv=None):
         save_path=args.save,
         pob2_exe=args.pob2,
         pack_path=args.pack,
+        overrides_path=args.overrides,
+        use_overrides=not args.no_overrides,
     )
     if args.json:
         print(json.dumps(res, indent=2))

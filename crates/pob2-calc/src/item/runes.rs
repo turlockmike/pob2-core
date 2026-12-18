@@ -86,7 +86,7 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     };
     let sub = base.sub_type.as_deref().map(str::to_lowercase);
     let it = base.item_type.to_lowercase();
-    let specific = if sub.as_deref() == Some("warstaff") {
+    let specific = if sub.as_deref() == Some("warstaff") || it == "warstaff" {
         "quarterstaff".to_string()
     } else if it == "buckler" || (it == "shield" && sub.as_deref() == Some("evasion")) {
         "buckler".to_string()
@@ -130,6 +130,11 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
             continue;
         };
         let mut gathered = Vec::new();
+        // PoE2 1.0 universal-slot runes (e.g. Robust/Adept/Resolve Runes) store their base
+        // attribute bonus under `"all"` alongside slot-specific bonded lines (`"armour"`, etc.).
+        if let Some(e) = entries.get("all") {
+            gathered.push(e);
+        }
         if let Some(e) = base_type.and_then(|b| entries.get(b)) {
             gathered.push(e);
         }

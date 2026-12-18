@@ -1,0 +1,90 @@
+{
+  "schema": "pob2-audit-overrides/1",
+  "description": "Zero-rebuild PoE2 1.0 runtime overrides & unmodelled-mechanic calculators consumed by tools/pob2-audit.py. Edit directly to hot-patch new 1.0 uniques, timeless keystones, campaign quests, or companion formulas with zero Rust compilation.",
+  "campaign_quests": {
+    "endgame_spirit_min_level": 60,
+    "endgame_spirit_bonus": 100,
+    "config_var_mods": {
+      "questAct 4Halls Of The DeadNgamahu's Test": "{value}",
+      "questAct 4Halls Of The DeadTasalio's Test": "{value}",
+      "questAct 4Halls Of The DeadTawhoa's Test": "{value}",
+      "questAct 4Eye of HinekoraTribal Medicine": "{value}",
+      "questAct 3Venom CryptsVenom Draught": "{value}",
+      "questAct 4Abandoned PrisonGoddess of Justice": "{value}"
+    }
+  },
+  "timeless_keystones": [
+    {
+      "jewel": "Heroic Tragedy",
+      "match_text": "line of Vorana",
+      "keystone": "Circular Teaching",
+      "mods": [
+        "1% increased maximum Energy Shield per 2 Strength"
+      ],
+      "note": "Vorana Circular Teaching (+1% inc ES per 2 Str; Str no longer grants Life)"
+    }
+  ],
+  "unique_notes": [
+    {
+      "name": "Greentusk",
+      "note": "Dual Greentusk swap (Engage applies permanent Parried debuff: 50% more Attack Damage taken, attacks cannot be evaded)"
+    },
+    {
+      "name": "The Hallowed Monarch",
+      "note": "Grants Holyflame Link + Headhunter effect for Linked Minions (steals killed Rare monster modifiers for 60s -> 5x-20x+ mapping DPS)"
+    }
+  ],
+  "squire_model": {
+    "enabled": true,
+    "gem_base_all_attr_l20": 120,
+    "gem_req_attr_bonus": 25,
+    "feeding_frenzy_2_more": 1.35,
+    "gigantic_following_more": 1.20,
+    "rage_30_more": 1.30,
+    "squire_two_skill_more": 1.40,
+    "parried_more": 1.50,
+    "war_banner_l19_hit_more": 1.298,
+    "war_banner_l19_speed_more": 1.208,
+    "malice_10_cw_flat_crit": 10.0,
+    "whirling_assault_l21_eff": 1.71,
+    "whirling_assault_hits_per_spin": 6.5,
+    "whirling_assault_added_time_s": 1.5,
+    "ancestral_call_2_mult": 1.20,
+    "tempest_bell_l21_q20_shockwave_eff": 1.456,
+    "tempest_bell_hits_per_s": 3.33,
+    "tempest_bell_ailment_phys_extra": 0.60,
+    "holyflame_link_l18_flat_fire_avg": 53.0,
+    "pinnacle_ele_mit_cursed": 0.83,
+    "pinnacle_phys_mit_armour_broken": 1.25,
+    "pinnacle_chaos_mit_withered_10": 1.50,
+    "quarterstaff_presets": [
+      {
+        "label": "Pillar of the Caged God (3x Storm Runes, bare armor)",
+        "phys_avg": 19.2,
+        "ele_avg": 31.5,
+        "aps": 1.40,
+        "crit": 10.0,
+        "crit_multi_add": 0.0,
+        "pillar_str_scaling": true
+      },
+      {
+        "label": "Mid-High Rare Quarterstaff (~550 pDPS, 12% crit)",
+        "phys_avg": 350.0,
+        "ele_avg": 0.0,
+        "aps": 1.57,
+        "crit": 12.0,
+        "crit_multi_add": 0.0,
+        "pillar_str_scaling": false
+      },
+      {
+        "label": "Endgame Crit Rare Quarterstaff (~850 pDPS, 14% crit, +35% multi)",
+        "phys_avg": 500.0,
+        "ele_avg": 0.0,
+        "aps": 1.70,
+        "crit": 14.0,
+        "crit_multi_add": 0.35,
+        "pillar_str_scaling": false
+      }
+    ]
+  }
+}

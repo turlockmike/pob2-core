@@ -182,3 +182,66 @@ fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
         assert!(pool.names.iter().any(|n| n == live), "support_pool must include live 1.0 gem {live}");
     }
 }
+
+#[test]
+fn all_slot_robust_rune_and_warstaff_dps_work_in_1_0() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Staff
+Anima Quarterstaff
+Quality: 20
+Implicits: 0
+150% increased Physical Damage
+</Item>
+    <Item id="2">Rarity: RARE
+Test Helm
+Lavish Crown
+Sockets: S S
+Rune: Perfect Robust Rune
+Rune: Perfect Robust Rune
+Implicits: 0
+</Item>
+    <Item id="3">Rarity: RARE
+Attr Amulet
+Amber Amulet
+Implicits: 0
++200 to all Attributes
+</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Helmet" itemId="2"/>
+      <Slot name="Amulet" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Whirling Assault" skillId="WhirlingAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" variantId="WhirlingAssault" level="20" quality="0" enabled="true" enableGlobal1="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: None,
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    let str_val = snap.base_eval.player.get("Str").unwrap_or(0.0);
+    // Base Duelist 11 + 200 Amulet + 30 (2x Perfect Robust Rune "all" slot) = 241 Str.
+    assert!(str_val >= 240.0, "expected Perfect Robust Rune 'all' slot +30 Str (got Str={str_val})");
+    let dps = snap.base_eval.offence.output.get("TotalDPS").or_else(|| snap.base_eval.player.get("TotalDPS")).unwrap_or(0.0);
+    assert!(dps > 0.0, "expected non-zero Whirling Assault DPS on Warstaff (Anima Quarterstaff), got {dps}");
+}

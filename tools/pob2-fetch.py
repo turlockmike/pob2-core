@@ -20,7 +20,7 @@ Standard library only (Python >= 3.8). `--selftest` runs offline (loopback HTTP 
 """
 import argparse
 import base64
-import html as _html
+import json
 import re
 import sys
 import threading
@@ -111,34 +111,32 @@ def _poeninja_profile_url(account, league, name):
 
 
 def _poeninja_overview_url(overview, account, name, time_machine=""):
-    params = {"account": account, "name": name, "overview": overview}
+    params = {"account": account, "name": name, "overview": overview, "type": "exp"}
     if time_machine:
-        params["timeMachine"] = time_machine
+        params["timemachine"] = time_machine
     return "https://poe.ninja/poe2/pob/raw/overview/code?" + urllib.parse.urlencode(params)
 
 
-def _discover_poeninja_snapshot_name(char_url, timeout=TIMEOUT_S):
-    """Extract the exact `snapshotName` from a poe.ninja Astro CharPageWrapper island."""
-    clean_url = char_url.split("#", 1)[0]
-    req = urllib.request.Request(
-        clean_url,
-        headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Accept": "text/html, */*",
-            "Referer": "https://poe.ninja/poe2/builds",
-        },
-    )
+def _discover_poeninja_snapshot_name(league_slug, timeout=TIMEOUT_S):
+    """Query poe.ninja's open JSON `snapshot-versions` API for the hyphenated `snapshotName`."""
+    api = "https://poe.ninja/poe2/api/data/snapshot-versions?" + urllib.parse.urlencode({"league": league_slug})
+    req = urllib.request.Request(api, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            page = resp.read(MAX_BYTES).decode("utf-8", errors="replace")
+            data = json.loads(resp.read(MAX_BYTES).decode("utf-8", errors="replace"))
     except Exception:
         return None
-    m = re.search(r'component-export="CharPageWrapper"[^>]*props="([^"]+)"', page)
-    if not m:
-        return None
-    props_raw = _html.unescape(m.group(1))
-    ms = re.search(r'"snapshotName":\[0,"([^"]+)"\]', props_raw)
-    return ms.group(1) if ms else None
+    if isinstance(data, dict):
+        if data.get("snapshotName"):
+            return data["snapshotName"]
+        for entry in data.get("snapshotVersions") or []:
+            if isinstance(entry, dict) and entry.get("snapshotName"):
+                return entry["snapshotName"]
+    elif isinstance(data, list):
+        for entry in data:
+            if isinstance(entry, dict) and entry.get("snapshotName"):
+                return entry["snapshotName"]
+    return None
 
 
 # @spec CAP-02#5
@@ -258,7 +256,7 @@ def fetch(link, raw=False, timeout=TIMEOUT_S):
             return validate(fetch_raw(url, timeout))
         except FetchError:
             pn = _parse_poeninja_char(link)
-            snap = _discover_poeninja_snapshot_name(link, timeout) if pn else None
+            snap = _discover_poeninja_snapshot_name(pn[0], timeout) if pn else None
             if pn and snap:
                 return validate(fetch_raw(_poeninja_overview_url(snap, pn[1], pn[2], pn[3]), timeout))
             raise
@@ -306,12 +304,12 @@ def selftest():
     check(
         "poe.ninja character page resolves to official PoB2 overview/code raw URL",
         resolve("https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Acct-1234/CharName#i=1")[1]
-        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast",
+        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast&type=exp",
     )
     check(
         "poe.ninja character page preserves timeMachine param",
         resolve("https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Acct-1234/CharName?timemachine=day-3")[1]
-        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast&timeMachine=day-3",
+        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast&type=exp&timemachine=day-3",
     )
     check(
         "poe.ninja profile character URL resolves to profile/code raw URL",

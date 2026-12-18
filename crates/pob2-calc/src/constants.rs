@@ -443,7 +443,7 @@ impl GameData {
         let constants = pack.constants().map_err(|e| format!("pack constants: {e}"))?.to_json(syms);
         let misc_data = constants.get("misc_data").cloned().unwrap_or(J::Null);
         let data_lua = constants.get("data_lua").cloned().unwrap_or(J::Null);
-        let weapon_types = data_lua
+        let mut weapon_types: BTreeMap<String, WeaponTypeInfo> = data_lua
             .get("weaponTypeInfo")
             .and_then(J::as_object)
             .map(|o| {
@@ -460,6 +460,15 @@ impl GameData {
                     .collect()
             })
             .unwrap_or_default();
+        // PoE2 1.0 GGPK bases emit Quarterstaves as `item_type = "Warstaff"`, while `data_lua`
+        // may only define `"Staff"` (with subType Warstaff) or `"Quarterstaff"`. Ensure `"Warstaff"`
+        // resolves as a 2H melee weapon with ModFlag `Warstaff` so Quarterstaff skills calculate DPS.
+        weapon_types.entry("Warstaff".into()).or_insert_with(|| WeaponTypeInfo {
+            flag: "Warstaff".into(),
+            melee: true,
+            one_hand: false,
+            label: Some("Quarterstaff".into()),
+        });
         let mut bases = BTreeMap::new();
         for b in &pack.items().bases {
             let info = decode_base(pack, b);
