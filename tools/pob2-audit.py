@@ -199,11 +199,14 @@ def _build_runtime_overrides(meta, overrides):
     notes = []
 
     # 1. Campaign quests & baseline endgame Spirit
+    # Only inject baseline campaign Spirit when XML came from poe.ninja (which embeds
+    # precomputed `xml_player_stats["Spirit"]` but omits campaign Spirit quest inputs).
     cq = overrides.get("campaign_quests") or {}
     lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
     min_lvl = int(cq.get("endgame_spirit_min_level", 60))
     sp_bonus = int(cq.get("endgame_spirit_bonus", 0))
-    if sp_bonus > 0 and lvl >= min_lvl:
+    has_ninja_spirit = _to_float(meta.get("xml_player_stats", {}).get("Spirit")) is not None
+    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit:
         mods.append("+%d to Spirit" % sp_bonus)
         notes.append("Campaign Spirit +%d (lvl %d >= %d)" % (sp_bonus, lvl, min_lvl))
     cfg_map = cq.get("config_var_mods") or {}
