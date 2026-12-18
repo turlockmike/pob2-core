@@ -363,7 +363,24 @@ def _estimate_squire_dps(meta, inspect, pl, overrides):
             "wa_plus_1bell_dps": round(wa_dps + bell_dps),
             "wa_plus_2bells_dps": round(wa_dps + 2.0 * bell_dps),
         })
-    return {"squire_str_est": round(squire_str), "squire_gems": squire_gems, "rows": rows}
+    return {
+        "squire_str_est": round(squire_str),
+        "squire_gems": squire_gems,
+        "mults": {
+            "inc_dmg_pct": round(total_inc),
+            "inc_as_pct": round(total_as),
+            "inc_crit_pct": round(inc_crit),
+            "crit_multi": round(2.0 + crit_multi, 2),
+            "malice_flat_crit": malice_crit,
+            "more_self": round(more * wb_hit, 2),
+            "parry_more": parry,
+            "phys_extra_ele_pct": round(phys_extra_ele * 100),
+            "all_extra_ele_pct": round(all_extra_ele * 100),
+            "phys_extra_chaos_pct": round((phys_extra_chaos + 0.10) * 100),
+            "holyflame_flat_fire": round(flat_fire),
+        },
+        "rows": rows,
+    }
 
 
 def _to_float(val):
@@ -436,17 +453,23 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
 
     try:
         sum_args = ["summary", str(xml_file), "--fulldps", "all", "--preset", preset]
+        map_args = ["summary", str(xml_file), "--fulldps", "all", "--preset", "mapping"]
         if main_group is not None:
             sum_args.extend(["--main", str(main_group)])
+            map_args.extend(["--main", str(main_group)])
         if override_mods:
-            sum_args.extend(["--config", "customMods=" + "\n".join(override_mods)])
+            cm_arg = "customMods=" + "\n".join(override_mods)
+            sum_args.extend(["--config", cm_arg])
+            map_args.extend(["--config", cm_arg])
         tree_ver = "1_0"
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
             f_sum = pool.submit(_run_pob2_json, exe, pack, sum_args)
+            f_map = pool.submit(_run_pob2_json, exe, pack, map_args) if preset != "mapping" else None
             f_ins = pool.submit(_run_pob2_json, exe, pack, ["inspect", str(xml_file)])
             f_grp = pool.submit(_run_pob2_json, exe, pack, ["groups", str(xml_file)])
             f_tl = pool.submit(_load_tree_nodes, exe, pack, tree_ver, meta["node_ids"])
             summary = f_sum.result()
+            map_summary = f_map.result() if f_map is not None else summary
             inspect = f_ins.result()
             groups = f_grp.result()
             tree_nodes = f_tl.result()
@@ -543,6 +566,8 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         "pob2_player": pl,
         "pob2_minion": summary.get("minion"),
         "pob2_fullDPS": summary.get("fullDPS", []),
+        "pob2_mapping_fullDPS": (map_summary.get("player") or {}).get("FullDPS"),
+        "pob2_mapping_ehp": (map_summary.get("player") or {}).get("TotalEHP"),
         "pob2_reservations": summary.get("reservations", []),
         "xml_player_stats": {k: xpl[k] for k in ("Str", "Dex", "Int", "Life", "EnergyShield", "TotalEHP", "Spirit", "SpiritUnreserved", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "CombinedDPS", "TotalDPS", "FullDPS", "FullDotDPS") if k in xpl},
         "xml_minion_stats": {k: meta["xml_minion_stats"][k] for k in ("TotalDPS", "WithPoisonDPS", "TotalDotDPS", "AverageDamage", "Speed") if k in meta["xml_minion_stats"]},
@@ -609,7 +634,9 @@ def print_report(res):
         print("  %-16s  pob2: %-24s | ninja_xml: %s" % (lbl, pv, xv))
 
     # DPS summary
-    print("\n[DPS BREAKDOWN (pob2.exe %s)]" % res["preset"])
+    print("\n[DPS BREAKDOWN (pob2.exe %s | mapping FullDPS=%s, EHP=%s)]" % (
+        res["preset"], _fmt_num(res.get("pob2_mapping_fullDPS")), _fmt_num(res.get("pob2_mapping_ehp")),
+    ))
     print("  Main Skill (G%s %s): Player CombinedDPS=%s | FullDPS=%s (DoT=%s)" % (
         b.get("mainSocketGroup"), b.get("mainSkill") or "?",
         _fmt_num(pl.get("CombinedDPS")), _fmt_num(pl.get("FullDPS")), _fmt_num(pl.get("FullDotDPS")),
@@ -693,9 +720,15 @@ def print_report(res):
 
     if res.get("squire_estimate"):
         sq = res["squire_estimate"]
+        m = sq.get("mults") or {}
         print("\n[SQUIRE COMPANION DPS ESTIMATE (Pinnacle Boss, Squire ~%d Str, from poe2_1_0_overrides.json)]" % sq["squire_str_est"])
+        if m:
+            print("  Scaling: +%d%% inc dmg | +%d%% AS | +%d%% crit (+%.0f%% Malice flat) | %.2fx multi | %.2fx self more x %.2fx Parry | +%d%% Phys->Ele, +%d%% All->Ele, +%d%% Phys->Chaos, +%d flat Fire" % (
+                m["inc_dmg_pct"], m["inc_as_pct"], m["inc_crit_pct"], m["malice_flat_crit"], m["crit_multi"],
+                m["more_self"], m["parry_more"], m["phys_extra_ele_pct"], m["all_extra_ele_pct"], m["phys_extra_chaos_pct"], m["holyflame_flat_fire"],
+            ))
         for r in sq["rows"]:
-            print("  %-58s  WA=%-7s | +1Bell=%-7s | +2Bells=%s" % (
+            print("  %-62s  WA=%-7s | +1Bell=%-7s | +2Bells=%s" % (
                 r["weapon"], _fmt_num(r["wa_boss_dps"]), _fmt_num(r["wa_plus_1bell_dps"]), _fmt_num(r["wa_plus_2bells_dps"]),
             ))
 
