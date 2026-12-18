@@ -20,10 +20,12 @@ Standard library only (Python >= 3.8). `--selftest` runs offline (loopback HTTP 
 """
 import argparse
 import base64
+import html as _html
 import re
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 
@@ -42,21 +44,126 @@ SITES = [
     ("rentry", r"^(?:https?://)?rentry\.co/(?:paste/)?([A-Za-z0-9_-]+)(?:/raw)?/?$", "https://rentry.co/paste/{id}/raw"),
 ]
 
+# Official PoB2 `pob2://poeninja/...` download endpoints behind poe.ninja PoE2 character & profile pages.
+POENINJA_CHAR_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?poe\.ninja/poe2/builds/([^/?#]+)/character/([^/?#]+)/([^/?#]+)",
+    re.IGNORECASE,
+)
+POENINJA_PROFILE_CHAR_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?poe\.ninja/poe2/profile/([^/?#]+)/([^/?#]+)/character/([^/?#]+)",
+    re.IGNORECASE,
+)
+POENINJA_POB2_PROFILE_RE = re.compile(
+    r"^pob2://poeninja/profile/code/([^/?#]+)/([^/?#]+)/([^/?#]+)/?$",
+    re.IGNORECASE,
+)
+POENINJA_POB2_OVERVIEW_RE = re.compile(
+    r"^pob2://poeninja/overview/code\?(.+)$",
+    re.IGNORECASE,
+)
+POENINJA_LEAGUE_SLUGS = {
+    "conquerorsofwraeclast": "conquerors-of-wraeclast",
+    "conquerorsofwraeclasthc": "conquerors-of-wraeclast-hc",
+    "conquerorsofwraeclastssf": "conquerors-of-wraeclast-ssf",
+    "conquerorsofwraeclasthcssf": "conquerors-of-wraeclast-hcssf",
+    "standard": "standard",
+    "hardcore": "hardcore",
+}
+
 
 class FetchError(Exception):
     """A user-facing failure (bad link, network error, body that is not a PoB2 build)."""
+
+
+def _parse_poeninja_char(link):
+    """Return (league_url, account, name, time_machine) for a poe.ninja PoE2 builds character URL, or None."""
+    m = POENINJA_CHAR_RE.match(link.strip())
+    if not m:
+        return None
+    league = urllib.parse.unquote(m.group(1))
+    account = urllib.parse.unquote(m.group(2))
+    name = urllib.parse.unquote(m.group(3))
+    parsed = urllib.parse.urlparse(link.strip())
+    qs = urllib.parse.parse_qs(parsed.query)
+    tm = (qs.get("timemachine") or qs.get("timeMachine") or [""])[0]
+    return league, account, name, tm
+
+
+def _parse_poeninja_profile(link):
+    """Return (account, league_url, name) for a poe.ninja profile URL or pob2://poeninja/profile/code/... URI, or None."""
+    s = link.strip()
+    m = POENINJA_PROFILE_CHAR_RE.match(s) or POENINJA_POB2_PROFILE_RE.match(s)
+    if not m:
+        return None
+    return (
+        urllib.parse.unquote(m.group(1)),
+        urllib.parse.unquote(m.group(2)),
+        urllib.parse.unquote(m.group(3)),
+    )
+
+
+def _poeninja_profile_url(account, league, name):
+    return "https://poe.ninja/poe2/pob/raw/profile/code/%s/%s/%s" % (
+        urllib.parse.quote(account, safe=""),
+        urllib.parse.quote(league, safe=""),
+        urllib.parse.quote(name, safe=""),
+    )
+
+
+def _poeninja_overview_url(overview, account, name, time_machine=""):
+    params = {"account": account, "name": name, "overview": overview}
+    if time_machine:
+        params["timeMachine"] = time_machine
+    return "https://poe.ninja/poe2/pob/raw/overview/code?" + urllib.parse.urlencode(params)
+
+
+def _discover_poeninja_snapshot_name(char_url, timeout=TIMEOUT_S):
+    """Extract the exact `snapshotName` from a poe.ninja Astro CharPageWrapper island."""
+    clean_url = char_url.split("#", 1)[0]
+    req = urllib.request.Request(
+        clean_url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "text/html, */*",
+            "Referer": "https://poe.ninja/poe2/builds",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            page = resp.read(MAX_BYTES).decode("utf-8", errors="replace")
+    except Exception:
+        return None
+    m = re.search(r'component-export="CharPageWrapper"[^>]*props="([^"]+)"', page)
+    if not m:
+        return None
+    props_raw = _html.unescape(m.group(1))
+    ms = re.search(r'"snapshotName":\[0,"([^"]+)"\]', props_raw)
+    return ms.group(1) if ms else None
 
 
 # @spec CAP-02#5
 def resolve(link):
     """Map a build-site link to (site label, raw download URL). Raises FetchError if unknown."""
     link = link.strip()
+    prof = _parse_poeninja_profile(link)
+    if prof:
+        account, league, name = prof
+        return "poe.ninja-profile", _poeninja_profile_url(account, league, name)
+    m_ov = POENINJA_POB2_OVERVIEW_RE.match(link)
+    if m_ov:
+        return "poe.ninja-overview-uri", "https://poe.ninja/poe2/pob/raw/overview/code?" + m_ov.group(1)
+    pn = _parse_poeninja_char(link)
+    if pn:
+        league, account, name, tm = pn
+        overview = POENINJA_LEAGUE_SLUGS.get(league.lower(), league)
+        return "poe.ninja-character", _poeninja_overview_url(overview, account, name, tm)
     for label, pattern, template in SITES:
         m = re.match(pattern, link)
         if m:
             return label, template.format(id=m.group(1))
     raise FetchError(
-        "unsupported link %r (supported: %s; or pass --raw URL)" % (link, ", ".join(s[0] for s in SITES))
+        "unsupported link %r (supported: %s, poe.ninja/poe2/profile/..., poe.ninja/poe2/builds/..., pob2://poeninja/...; or pass --raw URL)"
+        % (link, ", ".join(s[0] for s in SITES))
     )
 
 
@@ -108,8 +215,15 @@ def fetch_raw(url, timeout=TIMEOUT_S):
     if not re.match(r"^https?://", url):
         raise FetchError("only http(s) URLs are fetched: %r" % url)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain, */*"})
+    parsed_host = (urllib.parse.urlparse(url).hostname or "").lower()
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if parsed_host in ("127.0.0.1", "localhost", "::1")
+        else None
+    )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        resp_ctx = opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)
+        with resp_ctx as resp:
             data = resp.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as e:
         raise FetchError("HTTP %d from %s" % (e.code, url))
@@ -126,10 +240,35 @@ def fetch(link, raw=False, timeout=TIMEOUT_S):
     link = link.strip()
     if raw:
         return validate(fetch_raw(link, timeout))
-    if not re.match(r"^(?:https?://)?[A-Za-z0-9.-]+\.[a-z]{2,}/", link):
+    if not re.match(r"^(?:(?:https?|pob2)://)?[A-Za-z0-9.-]+(?:\.[a-z]{2,})?/", link):
         return validate(link)  # a bare share code passes straight through
-    _, url = resolve(link)
+    label, url = resolve(link)
+    if label == "poe.ninja-profile":
+        try:
+            return validate(fetch_raw(url, timeout))
+        except FetchError:
+            prof = _parse_poeninja_profile(link)
+            if prof:
+                account, league, name = prof
+                overview = POENINJA_LEAGUE_SLUGS.get(league.lower(), league)
+                return validate(fetch_raw(_poeninja_overview_url(overview, account, name), timeout))
+            raise
+    if label == "poe.ninja-character":
+        try:
+            return validate(fetch_raw(url, timeout))
+        except FetchError:
+            pn = _parse_poeninja_char(link)
+            snap = _discover_poeninja_snapshot_name(link, timeout) if pn else None
+            if pn and snap:
+                return validate(fetch_raw(_poeninja_overview_url(snap, pn[1], pn[2], pn[3]), timeout))
+            raise
     return validate(fetch_raw(url, timeout))
+
+
+def fetch_xml(link, raw=False, timeout=TIMEOUT_S):
+    """Link (or bare share code / XML) → validated UTF-8 PoB2 XML string."""
+    body = fetch(link, raw=raw, timeout=timeout)
+    return body if body.lstrip().startswith("<") else decode_code(body)
 
 
 # @spec CAP-02#5
@@ -164,7 +303,31 @@ def selftest():
     ]:
         check("resolve " + link, resolve(link)[1] == want)
     check("unknown site rejected", raises(resolve, "https://example.com/build/1"))
-    check("poe.ninja character pages rejected", raises(resolve, "https://poe.ninja/poe2/builds/x/character/a/b"))
+    check(
+        "poe.ninja character page resolves to official PoB2 overview/code raw URL",
+        resolve("https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Acct-1234/CharName#i=1")[1]
+        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast",
+    )
+    check(
+        "poe.ninja character page preserves timeMachine param",
+        resolve("https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/Acct-1234/CharName?timemachine=day-3")[1]
+        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast&timeMachine=day-3",
+    )
+    check(
+        "poe.ninja profile character URL resolves to profile/code raw URL",
+        resolve("https://poe.ninja/poe2/profile/Acct-1234/conquerorsofwraeclast/character/CharName")[1]
+        == "https://poe.ninja/poe2/pob/raw/profile/code/Acct-1234/conquerorsofwraeclast/CharName",
+    )
+    check(
+        "pob2://poeninja/profile/code URI resolves to profile/code raw URL",
+        resolve("pob2://poeninja/profile/code/Acct-1234/conquerorsofwraeclast/CharName")[1]
+        == "https://poe.ninja/poe2/pob/raw/profile/code/Acct-1234/conquerorsofwraeclast/CharName",
+    )
+    check(
+        "pob2://poeninja/overview/code URI resolves to overview/code raw URL",
+        resolve("pob2://poeninja/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast")[1]
+        == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast",
+    )
     check("codec round trip", decode_code(code) == xml)
     check("padded / wrapped code decodes", decode_code(code[:20] + "\n" + code[20:] + "=" * (-len(code) % 4)) == xml)
     check("code validates to itself", validate(" " + code + "\n") == code)
@@ -228,6 +391,8 @@ def main(argv=None):
     )
     ap.add_argument("link", nargs="?", help="build link (pobb.in, poe.ninja/poe2/pob, maxroll, poe2db, pastebin, rentry) or a share code")
     ap.add_argument("--raw", action="store_true", help="treat LINK as a direct raw download URL")
+    ap.add_argument("--xml", action="store_true", help="decode share code and emit UTF-8 PoB2 XML")
+    ap.add_argument("--out", metavar="FILE", help="write output directly as UTF-8 (avoids PowerShell UTF-16 redirection)")
     ap.add_argument("--timeout", type=float, default=TIMEOUT_S, help="network timeout in seconds (default %(default)s)")
     ap.add_argument("--resolve-only", action="store_true", help="print the raw download URL without fetching")
     ap.add_argument("--selftest", action="store_true", help="run offline self-checks and exit")
@@ -238,9 +403,16 @@ def main(argv=None):
         ap.error("LINK is required (or --selftest)")
     try:
         if args.resolve_only:
-            print(resolve(args.link)[1])
+            out_text = resolve(args.link)[1] + "\n"
+        elif args.xml:
+            out_text = fetch_xml(args.link, raw=args.raw, timeout=args.timeout)
         else:
-            sys.stdout.write(fetch(args.link, raw=args.raw, timeout=args.timeout) + "\n")
+            out_text = fetch(args.link, raw=args.raw, timeout=args.timeout) + "\n"
+        if args.out:
+            with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(out_text)
+        else:
+            sys.stdout.write(out_text)
     except FetchError as e:
         print("pob2-fetch: %s" % e, file=sys.stderr)
         return 1
