@@ -88,8 +88,16 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     let it = base.item_type.to_lowercase();
     let specific = if sub.as_deref() == Some("warstaff") || it == "warstaff" {
         "quarterstaff".to_string()
-    } else if it == "buckler" || (it == "shield" && sub.as_deref() == Some("evasion")) {
+    } else if it == "buckler"
+        || base.has_tag("buckler")
+        || (it == "shield" && (sub.as_deref() == Some("evasion") || base.name.to_lowercase().contains("buckler")))
+    {
         "buckler".to_string()
+    } else if it == "targe"
+        || base.has_tag("targe")
+        || (it == "shield" && base.name.to_lowercase().contains("targe"))
+    {
+        "targe".to_string()
     } else if crate::item::is_shield_type(&base.item_type) {
         "shield".to_string()
     } else {
@@ -142,6 +150,11 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
         }
         if let Some(e) = entries.get(specific) {
             gathered.push(e);
+        }
+        if matches!(specific.as_str(), "buckler" | "targe") {
+            if let Some(e) = entries.get("buckler or targe") {
+                gathered.push(e);
+            }
         }
         if gathered.is_empty() {
             diags.push(Diagnostic::warning("item.unknown_rune_for_slot", CAP05, subject, format!("augment {name:?} has no entry for slot category {:?}/{specific:?}; no mods applied", base_type.unwrap_or("-"))));

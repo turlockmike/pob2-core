@@ -504,3 +504,208 @@ Implicits: 0
     assert!((cold - (-24.0)).abs() < 0.01, "expected ColdResist -24 (not collapsed rune sum), got {cold}");
     assert!((light - (-42.0)).abs() < 0.01, "expected LightningResist -42 (Storm Rune must not merge into Glacial), got {light}");
 }
+
+/// Regression: PoB2 `{range:X}(min-max)` lines on crafted/unique items resolve to their rolled
+/// values before mod parsing, while raw unrolled `(min-max)` templates without `{range:...}`
+/// still report `parse.unresolved_range`.
+#[test]
+fn poe2_1_0_range_prefixes_resolve_on_items() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="1" targetVersion="0_1" className="Ranger" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+Sable Edge
+Covetous Blade
+Quality: 20
+Implicits: 0
+{tags:damage,physical,attack}{range:0.85}(250-350)% increased Physical Damage
+{tags:attribute}{range:1}+(20-30) to Strength and Dexterity</Item>
+    <Item id="2">Rarity: UNIQUE
+Treefingers
+Riveted Mitts
+Implicits: 0
+{tags:damage,physical,attack}{range:0.75}Adds (6-10) to (12-16) Physical Damage to Attacks
+{tags:attribute}{range:0}+(15-20) to Strength</Item>
+    <Item id="3">Rarity: RARE
+Unrolled Ring
+Gold Ring
+Implicits: 0
++(10-20) to Strength</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Gloves" itemId="2"/>
+      <Slot name="Ring 1" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="2" ascendClassId="0" nodes="50459"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: None,
+        main_active_skill: None,
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    // Ranger base Str=7, Dex=15 -> +30 Str/Dex (Sable Edge range:1) + 15 Str (Treefingers range:0) = Str 52, Dex 45.
+    let str_val = snap.base_eval.player.get("Str").unwrap_or(0.0);
+    let dex_val = snap.base_eval.player.get("Dex").unwrap_or(0.0);
+    assert!((str_val - 52.0).abs() < 0.01, "expected Str 52 from resolved ranges, got {str_val}");
+    assert!((dex_val - 45.0).abs() < 0.01, "expected Dex 45 from resolved ranges, got {dex_val}");
+    let unresolved: Vec<_> = snap.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unresolved_range").collect();
+    assert_eq!(unresolved.len(), 1, "only item:3 without {{range:...}} should emit unresolved_range: {unresolved:?}");
+    assert_eq!(unresolved[0].subject, "item:3");
+}
+
+/// Regression: PoE2 1.0 Buckler augments (`Legacy of Dunkelhalt` under `"buckler"`,
+/// `Ancient Rune of Dueling` under `"buckler or targe"`) resolve on `Spiked Buckler`, and
+/// PoE2 1.0 `Parry` (`base_skill_applies_parry`) applies 50% base Attack Damage taken scaled
+/// by `ParryDebuffMagnitude` (80% from Legacy of Dunkelhalt -> 90% more Attack Damage taken).
+#[test]
+fn poe2_1_0_buckler_runes_and_parry_debuff_magnitude_scale_attack_dps() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Sword
+Sanctuary Sword
+Implicits: 0
+Adds 40 to 60 Physical Damage</Item>
+    <Item id="2">Rarity: UNIQUE
+Silverthorne
+Spiked Buckler
+Sockets: S S
+Rune: Legacy of Dunkelhalt
+Rune: Ancient Rune of Dueling
+Implicits: 0
+Grants Skill: Parry
+77% increased Evasion Rating</Item>
+    <Item id="3">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++150 to all Attributes</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Ring 1" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" enableGlobal1="true" count="1" gemId="Metadata/Items/Gems/SkillGemEngage" skillId="EngagePlayer" variantId="Engage" nameSpec="Engage" level="16" quality="0"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true" slot="Weapon 2" source="Default Attack">
+        <Gem enabled="true" enableGlobal1="true" count="1" gemId="Metadata/Items/Gem/SkillGemParry" skillId="ParryPlayer" nameSpec="Parry" level="20" quality="0"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="4" ascendClassId="0" nodes="50986"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let run = |parry_active: bool| {
+        let overrides = pob2_calc::config::ConfigOverrides::default()
+            .set("parryActive", pob2_model::ConfigValue::Bool(parry_active));
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+    let off = run(false);
+    let on = run(true);
+    let unknown_runes: Vec<_> = on.base_eval.diagnostics.iter().filter(|d| d.code == "item.unknown_rune_for_slot").collect();
+    assert!(unknown_runes.is_empty(), "Spiked Buckler runes must resolve without warning: {unknown_runes:?}");
+    let d0 = off.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    let d1 = on.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    let ratio = d1 / d0;
+    // 50% base * (1 + 0.80 Legacy of Dunkelhalt) = 90% more Attack damage taken -> 1.90x.
+    assert!((ratio - 1.90).abs() < 0.02, "expected 1.90x Parry debuff with Legacy of Dunkelhalt, got x{ratio:.4} ({d0:.2} -> {d1:.2})");
+}
+
+/// Regression: War Banner Aura (`Condition:BannerPlanted` + `Multiplier:BannerValour`) propagates
+/// to minions so planted Banners boost minion attack damage and attack speed.
+#[test]
+fn poe2_1_0_war_banner_aura_applies_to_minions() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++150 to all Attributes</Item>
+    <ItemSet id="1"><Slot name="Ring 1" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="19" quality="0"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="16" quality="20"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="4" ascendClassId="0" nodes="50986"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let run = |planted: bool| {
+        let overrides = pob2_calc::config::ConfigOverrides::default()
+            .set("bannerPlanted", pob2_model::ConfigValue::Bool(planted))
+            .set("bannerValour", pob2_model::ConfigValue::Number(50.0));
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+    let off = run(false);
+    let on = run(true);
+    let m0 = off.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let m1 = on.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    assert!(m1 > m0 * 1.25, "expected War Banner Aura to raise Skeletal Reaver DPS by >25%, got {m0:.1} -> {m1:.1}");
+}

@@ -1136,8 +1136,17 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
         .collect();
     let buff_minion_mods = fx.map(|fx| list_minion_modifiers(&fx.player_mods, &setup.skill_cfg, &minion_type)).unwrap_or_default();
     let minion_buffs = fx.map(|fx| fx.minion_buffs.clone()).unwrap_or_default();
+    let banner_planted = env.flag(&["Condition:BannerPlanted"]);
+    let banner_valour = env.sum(ModKind::Base, &["Multiplier:BannerValour"]);
     with_minion_env(env, |m| {
         add_minion_modifiers(&mut m.player, &buff_minion_mods);
+        if banner_planted {
+            m.player.set_condition("BannerPlanted", true);
+            m.player.set_condition("BannerActive", true);
+            if banner_valour > 0.0 {
+                m.player.add_mod(Mod::num("Multiplier:BannerValour", ModKind::Base, banner_valour));
+            }
+        }
         let hidden = m.flag(&["HiddenMonster"]);
         let mut table: BTreeMap<String, Vec<Mod>> = BTreeMap::new();
         for b in &minion_buffs {
