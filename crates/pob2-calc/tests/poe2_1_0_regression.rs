@@ -365,3 +365,142 @@ Implicits: 0
         "Detonate Dead socketed inside Summon Demon Magus must not be enabled as a player FullDPS skill"
     );
 }
+
+#[test]
+fn frostfire_1_0_scales_ignite_by_freeze_consumptions() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let mk_xml = |with_ff: bool| {
+        let ff = if with_ff {
+            r#"<Gem nameSpec="Frostfire" skillId="SupportFrostfirePlayer" gemId="Metadata/Items/Gems/SupportGemFrostfire" variantId="FrostfireSupport" level="1" quality="0" enabled="true" enableGlobal1="true"/>"#
+        } else {
+            ""
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Attr Amulet
+Amber Amulet
+Implicits: 0
++200 to Intelligence</Item>
+    <ItemSet id="1"><Slot name="Amulet" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Fireball" skillId="FireballPlayer" gemId="Metadata/Items/Gems/SkillGemFireball" variantId="Fireball" level="18" quality="0" enabled="true" enableGlobal1="true"/>
+      {ff}
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let run = |with_ff: bool, boss: &str, frozen: bool| -> (f64, Vec<String>) {
+        let doc = pob2_model::import(&mk_xml(with_ff), Some(&pack), &Default::default()).expect("import");
+        let mut overrides = pob2_calc::config::ConfigOverrides::default();
+        overrides.values.insert("enemyIsBoss".into(), Some(pob2_model::ConfigValue::String(boss.into())));
+        if frozen {
+            overrides.values.insert("conditionEnemyFrozen".into(), Some(pob2_model::ConfigValue::Bool(true)));
+        }
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+        let ig = snap.base_eval.offence.output.get("IgniteDPS").unwrap_or(0.0);
+        let msgs: Vec<String> = snap.base_eval.diagnostics.iter().map(|d| format!("{:?}", d)).collect();
+        (ig, msgs)
+    };
+
+    let (u_base, _) = run(false, "Pinnacle", true);
+    let (u_ff, u_diags) = run(true, "Pinnacle", true);
+    let (m_base, _) = run(false, "None", true);
+    let (m_ff, _) = run(true, "None", true);
+    let (uf_ff, _) = run(true, "Pinnacle", false);
+
+    assert!(u_base > 0.0 && m_base > 0.0);
+    assert!(
+        (u_ff / u_base - 2.0).abs() < 0.01,
+        "Frostfire 1.0 vs Frozen Unique (3 consumptions) must be 2.00x, got {} (u_base={u_base}, u_ff={u_ff}, m_base={m_base}, m_ff={m_ff}, diags={u_diags:?})",
+        u_ff / u_base
+    );
+    assert!((m_ff / m_base - 1.5).abs() < 0.01, "Frostfire 1.0 vs Frozen Normal/Magic (1 consumption) must be 1.50x, got {}", m_ff / m_base);
+    assert!((uf_ff / u_base - 1.0).abs() < 0.01, "Frostfire 1.0 vs unfrozen enemy must be 1.00x, got {}", uf_ff / u_base);
+    assert!(
+        !u_diags.iter().any(|m| m.contains("per_freeze_consumption") || m.contains("consume_all_freeze_on_ignite")),
+        "Frostfire 1.0 stats must not appear as unmapped diagnostics: {u_diags:?}"
+    );
+}
+
+#[test]
+fn distinct_1_0_runes_sharing_stat_order_do_not_collide() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Monk" ascendClassName="Acolyte of Chayula" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+Cospri's Will
+Assassin Garb
+Sockets: S S S S
+Rune: Greater Glacial Rune
+Rune: Greater Storm Rune
+Rune: Rune of Foundations
+Rune: Craiceann's Rune of Warding
+Implicits: 0
+190% increased Evasion and Energy Shield
++25% to Chaos Resistance</Item>
+    <Item id="2">Rarity: RARE
+Plain Tiara
+Ancestral Tiara
+Sockets: S S
+Rune: Greater Body Rune
+Rune: Greater Glacial Rune
+Implicits: 0
++40 to maximum Energy Shield</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Helmet" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="0" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: None,
+        main_active_skill: None,
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    let cold = snap.base_eval.player.get("ColdResist").unwrap_or(-999.0);
+    let light = snap.base_eval.player.get("LightningResist").unwrap_or(-999.0);
+    // Base -60: two Greater Glacial Runes (+36 Cold), one Greater Storm Rune (+18 Lightning).
+    assert!((cold - (-24.0)).abs() < 0.01, "expected ColdResist -24 (not collapsed rune sum), got {cold}");
+    assert!((light - (-42.0)).abs() < 0.01, "expected LightningResist -42 (Storm Rune must not merge into Glacial), got {light}");
+}

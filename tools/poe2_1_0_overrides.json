@@ -116,7 +116,7 @@
         "conditionEnemyColdExposure=true",
         "conditionEnemyLightningExposure=true"
       ],
-      "note": "Frost Bomb Elemental Exposure (-30% Ele Res in 1.0)"
+      "note": "Frost Bomb Elemental Exposure (-30% base in 1.0; engine applies Frost Bomb directly when slotted)"
     },
     {
       "id": "enemy_maimed",

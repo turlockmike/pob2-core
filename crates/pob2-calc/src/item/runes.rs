@@ -102,24 +102,26 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
 /// `type:bonded:statOrder`, ordered by stat order.
 pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories: &(Option<&'static str>, String), runes: &[String], socket_count: usize, subject: &str, diags: &mut Vec<Diagnostic>) -> Vec<ItemLine> {
     let (base_type, specific) = (categories.0, &categories.1);
-    // Combined lines as text first (`type`, bonded, stat order, text); each final text is parsed
-    // once below (intermediate stacking texts would be overwritten anyway).
+    // Combined lines as text first (`type`, bonded, stat order, `#`-template, text); each final
+    // text is parsed once below (intermediate stacking texts would be overwritten anyway).
+    // Checking the `#`-template prevents distinct 1.0 runes that share `stat_order == 0.0` from
+    // being summed into the first rune's stat (e.g. Glacial + Storm + Foundations -> "+156% Cold Res").
     struct Pending<'k> {
         kind: &'k str,
         bonded: bool,
         order: f64,
+        template: String,
         text: String,
     }
     let mut pending: Vec<Pending<'_>> = Vec::new();
-    // Combine key `type:bonded:statOrder` → line; keys are found by scan (a handful per item).
     let add = |kind: &'k str, line: &str, order: f64, bonded: bool, pending: &mut Vec<Pending<'k>>| {
-        // `order` keys compare by bit pattern, like the `{order:?}` text key they replace.
-        if let Some(l) = pending.iter_mut().find(|l| l.bonded == bonded && l.order.to_bits() == order.to_bits() && l.kind == kind) {
+        let template = rune_line_parts(line).0;
+        if let Some(l) = pending.iter_mut().find(|l| l.bonded == bonded && l.order.to_bits() == order.to_bits() && l.kind == kind && l.template == template) {
             l.text = combine_rune_numbers(&l.text, line);
             return;
         }
         let pos = pending.iter().position(|l| l.order > order).unwrap_or(pending.len());
-        pending.insert(pos, Pending { kind, bonded, order, text: line.to_string() });
+        pending.insert(pos, Pending { kind, bonded, order, template, text: line.to_string() });
     };
     for name in runes.iter().take(socket_count) {
         if name == "None" || name.is_empty() {

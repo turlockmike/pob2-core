@@ -92,6 +92,38 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Frostfire"],
         map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::IGNITE).tag(enemy("Frozen")).tag(enemy("Unique"))],
     },
+    // Frostfire 1.0: "25% more Magnitude of Ignite inflicted on enemies with Supported Skills
+    // per Freeze consumption" (`support_frostfire_ignite_effect_+%_final_per_freeze_consumption`)
+    // and `consume_all_freeze_on_ignite`. Base Freeze consumptions in PoE2 1.0 are 1 (Normal/Magic),
+    // 2 (Rare), and 3 (Unique). Combined additively with the pack's base `25% more` against
+    // Frozen enemies (`1.25 * (1 + extra) = 1 + (25 + v * n) / 100` -> 1.50x / 1.75x / 2.00x).
+    NativeStat {
+        stat: "support_frostfire_ignite_effect_+%_final_per_freeze_consumption",
+        gems: &["Frostfire"],
+        map: |v| {
+            let extra_more = |n: f64| ((100.0 + 25.0 + v * n) / 125.0 - 1.0) * 100.0;
+            let enemy_neg = |var: &str| Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var).with("neg", true);
+            vec![
+                // Normal / Magic (1 Freeze consumption)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(1.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy_neg("RareOrUnique")),
+                // Rare (2 Freeze consumptions)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(2.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy("RareOrUnique"))
+                    .tag(enemy_neg("Unique")),
+                // Unique / Boss (3 Freeze consumptions)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(3.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy("Unique")),
+            ]
+        },
+    },
+    NativeStat { stat: "consume_all_freeze_on_ignite", gems: &["Frostfire"], map: acknowledged },
     // Varashta's Blessing 0.5.5: "Supported Skills deal 10% more Damage for each different Command
     // Skill you have used in the last 15 seconds"
     // (`support_djinn_lineage_damage_+%_final_per_different_command_in_last_8_seconds`; the stat id

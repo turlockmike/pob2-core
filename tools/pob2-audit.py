@@ -302,18 +302,26 @@ def _build_runtime_overrides(meta, overrides, include_combat_kit=True):
             if not (gem_hit or item_hit):
                 continue
             added = False
+            skipped = []
             for cf in ck.get("configs") or []:
-                k = cf.split("=", 1)[0]
+                k, _, v = cf.partition("=")
                 if k not in seen_cfg_keys:
                     cfg_flags.append(cf)
                     seen_cfg_keys.add(k)
                     added = True
+                elif k in cfg_inputs and str(cfg_inputs[k]).lower() != str(v).lower():
+                    skipped.append("%s=%s (kept XML)" % (k, cfg_inputs[k]))
             for m in ck.get("mods") or []:
                 if m not in mods:
                     mods.append(m)
                     added = True
-            if added or ck.get("configs") or ck.get("mods"):
-                notes.append("Combat: %s" % ck.get("note", ck.get("id", "?")))
+            if added:
+                msg = "Combat: %s" % ck.get("note", ck.get("id", "?"))
+                if skipped:
+                    msg += " [skipped %s]" % ", ".join(skipped)
+                notes.append(msg)
+            elif skipped:
+                notes.append("Combat (skipped): %s [%s]" % (ck.get("note", ck.get("id", "?")), ", ".join(skipped)))
 
     # 2. Timeless Jewel keystones (e.g. Heroic Tragedy Vorana -> Circular Teaching)
     for tk in overrides.get("timeless_keystones") or []:
@@ -904,6 +912,20 @@ def selftest():
     meta = _parse_xml_meta(xml)
     assert meta["xml_player_stats"]["Str"] == "100"
     assert meta["xml_player_stats"]["EnergyShield"] == "5000"
+    # Verify combat_kit_rules never falsely claims an override applied when XML already sets a different value.
+    malice_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<PathOfBuilding2><Build level="90" className="Monk" ascendClassName="Acolyte of Chayula" mainSocketGroup="1"/>'
+        '<Tree activeSpec="1"><Spec treeVersion="1_0" nodes=""/></Tree>'
+        '<Items activeItemSet="1"><ItemSet id="1"/></Items>'
+        '<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true"><Gem nameSpec="Malice" level="18" enabled="true"/></Skill></SkillSet></Skills>'
+        '<Config activeConfigSet="1"><ConfigSet id="1"><Input name="enemyCriticalWeaknessStacks" number="5"/></ConfigSet></Config>'
+        '</PathOfBuilding2>'
+    )
+    ov = _load_overrides()
+    _, cfg_flags, notes = _build_runtime_overrides(_parse_xml_meta(malice_xml), ov, include_combat_kit=True)
+    assert cfg_flags == ["conditionEnemyCriticalWeakness=true"], cfg_flags
+    assert any("enemyCriticalWeaknessStacks=5 (kept XML)" in n for n in notes), notes
     with tempfile.TemporaryDirectory(prefix="pob2_audit_test_") as td:
         p = Path(td) / "mini.xml"
         p.write_text(xml, encoding="utf-8")
