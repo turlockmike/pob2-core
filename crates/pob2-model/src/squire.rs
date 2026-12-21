@@ -26,6 +26,8 @@ pub struct SquireGearFile {
 pub struct SquireSlots {
     #[serde(default, alias = "Weapon 1")]
     pub weapon: Option<SquireSlotGear>,
+    #[serde(default, alias = "Weapon 2", alias = "offhand")]
+    pub weapon2: Option<SquireSlotGear>,
     #[serde(default, alias = "Body Armour")]
     pub body: Option<SquireSlotGear>,
     #[serde(default, alias = "Helmet", alias = "helm")]
@@ -106,6 +108,9 @@ pub struct SquireSlotGear {
     pub no_str_life: bool,
     pub spell_dmg_applies_to_attacks: bool,
     pub pillar_str_scaling: bool,
+    pub fire_per_str_min: f64,
+    pub fire_per_str_max: f64,
+    pub fire_per_str_step: Option<f64>,
     pub finality_combo_lock: bool,
     pub finality_sec_per_combo: Option<f64>,
     pub finality_guard_amount: f64,
@@ -356,6 +361,15 @@ pub fn format_squire_item_text(gear: &SquireSlotGear) -> String {
     if gear.pillar_str_scaling {
         lines.push("10% increased Weapon Damage per 5 Strength".into());
     }
+    if gear.fire_per_str_max > 0.0 {
+        let step = gear.fire_per_str_step.filter(|&v| v > 0.0).unwrap_or(25.0);
+        lines.push(format!(
+            "{} to {} Added Attack Fire Damage per {} Strength",
+            fmt_num(gear.fire_per_str_min),
+            fmt_num(gear.fire_per_str_max),
+            fmt_num(step)
+        ));
+    }
     if gear.finality_combo_lock {
         let sec = gear.finality_sec_per_combo.filter(|&v| v > 0.0).unwrap_or(0.5);
         lines.push(format!(
@@ -402,8 +416,9 @@ pub fn attach_squire_gear_json(doc: &mut BuildDoc, json_str: &str) -> Result<usi
         }
     }
 
-    let ordered_slots: [(&str, Option<&SquireSlotGear>); 5] = [
+    let ordered_slots: [(&str, Option<&SquireSlotGear>); 6] = [
         ("Weapon 1", parsed.slots.weapon.as_ref()),
+        ("Weapon 2", parsed.slots.weapon2.as_ref()),
         ("Body Armour", parsed.slots.body.as_ref()),
         ("Helmet", parsed.slots.helmet.as_ref()),
         ("Gloves", parsed.slots.gloves.as_ref()),

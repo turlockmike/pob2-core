@@ -42,7 +42,7 @@ pub const SQUIRE_MINION_NAME: &str = "Summon Squire";
 /// Slot prefix used by `OverlayEdit::ReplaceItem` / `ReplaceRune` for Squire gear slots.
 pub const SQUIRE_SLOT_PREFIX: &str = "Squire:";
 /// Canonical 5 equipment slots of a Squire companion.
-pub const SQUIRE_SLOTS: [&str; 5] = ["Weapon 1", "Body Armour", "Helmet", "Gloves", "Boots"];
+pub const SQUIRE_SLOTS: [&str; 6] = ["Weapon 1", "Weapon 2", "Body Armour", "Helmet", "Gloves", "Boots"];
 
 /// `true` when `effect_id` is a `Summon Squire` granted effect.
 pub fn is_squire_skill_id(effect_id: &str) -> bool {
@@ -63,6 +63,7 @@ pub fn strip_squire_slot(slot: &str) -> Option<&'static str> {
 pub fn canonical_squire_slot(name: &str) -> Option<&'static str> {
     match name.trim().to_ascii_lowercase().as_str() {
         "weapon 1" | "weapon" => Some("Weapon 1"),
+        "weapon 2" | "weapon2" | "offhand" | "off-hand" => Some("Weapon 2"),
         "body armour" | "body" | "chest" => Some("Body Armour"),
         "helmet" | "helm" => Some("Helmet"),
         "gloves" => Some("Gloves"),
@@ -139,15 +140,25 @@ pub struct SquireSlotStats {
     pub no_str_life: bool,
     pub spell_dmg_applies_to_attacks: bool,
     pub pillar_str_pct_per_str: f64,
+    pub fire_per_str_min: f64,
+    pub fire_per_str_max: f64,
+    pub fire_per_str_step: f64,
+    pub gain_as_extra_fire_pct: f64,
+    pub gain_as_extra_cold_pct: f64,
+    pub gain_as_extra_light_pct: f64,
+    pub gain_as_extra_chaos_pct: f64,
+    pub gain_as_extra_rand_pct: f64,
+    pub max_rage_add: f64,
     pub finality_combo_lock: bool,
     pub finality_sec_per_combo: f64,
     pub finality_guard_amount: f64,
 }
 
-/// Complete 5-slot equipment summary for a Squire companion.
+/// Complete 5- or 6-slot equipment summary for a Squire companion (supports dual-wielding via `weapon2`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SquireGear {
     pub weapon: SquireSlotStats,
+    pub weapon2: Option<SquireSlotStats>,
     pub body: SquireSlotStats,
     pub helmet: SquireSlotStats,
     pub gloves: SquireSlotStats,
@@ -157,8 +168,17 @@ pub struct SquireGear {
 }
 
 impl SquireGear {
-    fn all_slots(&self) -> [&SquireSlotStats; 5] {
-        [&self.weapon, &self.body, &self.helmet, &self.gloves, &self.boots]
+    fn all_slots(&self) -> Vec<&SquireSlotStats> {
+        let mut v = Vec::with_capacity(6);
+        v.push(&self.weapon);
+        if let Some(w2) = &self.weapon2 {
+            v.push(w2);
+        }
+        v.push(&self.body);
+        v.push(&self.helmet);
+        v.push(&self.gloves);
+        v.push(&self.boots);
+        v
     }
 
     fn non_weapon_slots(&self) -> [&SquireSlotStats; 4] {
@@ -367,6 +387,58 @@ fn apply_squire_mod_line(
         out.pillar_str_pct_per_str += 2.0;
         return;
     }
+    // Brutus' Lead Sprinkler: "5 to 10 Added Attack Fire Damage per 25 Strength" (or "Adds X to Y Fire Damage to Attacks per Z Strength")
+    if lower.contains("fire damage") && lower.contains("per ") && lower.contains("strength") {
+        let trimmed = lower.strip_prefix("adds ").unwrap_or(&lower);
+        if let Some((lo, r1)) = take_first_num(trimmed) {
+            let r1 = r1.trim_start();
+            if let Some(r2) = r1.strip_prefix("to ") {
+                if let Some((hi, r3)) = take_first_num(r2.trim_start()) {
+                    let step = r3
+                        .find("per ")
+                        .and_then(|idx| take_first_num(&r3[idx + 4..]))
+                        .map(|(v, _)| v)
+                        .filter(|&v| v > 0.0)
+                        .unwrap_or(25.0);
+                    out.fire_per_str_min += lo;
+                    out.fire_per_str_max += hi;
+                    out.fire_per_str_step = step;
+                    return;
+                }
+            }
+        }
+    }
+    // Gain % of Damage as Extra Fire/Cold/Lightning/Chaos/All/Random Element (e.g. Saqawal's Rune of the Sky)
+    if lower.starts_with("gain ") && lower.contains("% of damage as extra ") {
+        if let Some((pct, rest)) = take_first_num(&lower) {
+            if rest.contains("as extra fire") {
+                out.gain_as_extra_fire_pct += pct;
+                return;
+            }
+            if rest.contains("as extra cold") {
+                out.gain_as_extra_cold_pct += pct;
+                return;
+            }
+            if rest.contains("as extra lightning") {
+                out.gain_as_extra_light_pct += pct;
+                return;
+            }
+            if rest.contains("as extra chaos") {
+                out.gain_as_extra_chaos_pct += pct;
+                return;
+            }
+            if rest.contains("of all elements") || rest.contains("of each element") {
+                out.gain_as_extra_fire_pct += pct;
+                out.gain_as_extra_cold_pct += pct;
+                out.gain_as_extra_light_pct += pct;
+                return;
+            }
+            if rest.contains("random element") {
+                out.gain_as_extra_rand_pct += pct;
+                return;
+            }
+        }
+    }
     if lower.starts_with("gain finality for ") && lower.contains("per combo") {
         out.finality_combo_lock = true;
         if let Some((sec, _)) = take_first_num(&lower) {
@@ -445,6 +517,10 @@ fn apply_squire_mod_line(
 
     // Attributes
     match rest {
+        "to maximum rage" => {
+            out.max_rage_add += val;
+            return;
+        }
         "to strength" => {
             out.str_val += val;
             return;
@@ -618,7 +694,7 @@ fn apply_squire_mod_line(
 /// Extract deterministic stats from one Squire [`Item`] (supports both `squire-gear/1` formatted
 /// tooltip items and raw PoE2 clipboard / PoB2 items).
 pub fn parse_squire_item(game: Option<&GameData>, slot: &str, item: &Item) -> SquireSlotStats {
-    let is_weapon = slot == "Weapon 1";
+    let is_weapon = slot == "Weapon 1" || slot == "Weapon 2";
     let is_gloves = slot == "Gloves";
     let mut out = SquireSlotStats {
         name: item.display_name(),
@@ -864,6 +940,7 @@ pub fn extract_squire_gear(game: &GameData, doc: Option<&BuildDoc>) -> SquireGea
     let weapon = slot_stats("Weapon 1").unwrap_or_else(|| default_squire_gear().weapon);
     SquireGear {
         weapon,
+        weapon2: slot_stats("Weapon 2"),
         body: slot_stats("Body Armour").unwrap_or_default(),
         helmet: slot_stats("Helmet").unwrap_or_default(),
         gloves: slot_stats("Gloves").unwrap_or_default(),
@@ -1419,11 +1496,24 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         .find(|g| !g.is_support && (g.name.eq_ignore_ascii_case("Tempest Bell") || g.effect_id.as_deref() == Some("TempestBellPlayer")));
     let active_attack_count = squire.socketed_gems.iter().filter(|g| !g.is_support).count();
 
-    // Squire's OWN `+Level of all Melee Skills` (Weapon 1 & Gloves ONLY — never Player's!).
-    let squire_melee_levels = gear.weapon.melee_skill_levels + gear.gloves.melee_skill_levels;
+    // Squire's OWN `+Level of all Melee Skills` (Weapons & Gloves ONLY — never Player's!).
+    let squire_melee_levels = gear.weapon.melee_skill_levels
+        + gear.weapon2.as_ref().map_or(0, |w| w.melee_skill_levels)
+        + gear.gloves.melee_skill_levels;
 
-    // Flat damage: Squire weapon + Squire non-weapon flat attack damage + minion_db buffs (Holyflame Link, etc.).
+    // Flat damage: Squire weapon(s) + Squire non-weapon flat attack damage + Lead Sprinkler Fire/STR + minion_db buffs.
     let avg = |lo: f64, hi: f64| 0.5 * (lo + hi);
+    let wep_avg = |f: fn(&SquireSlotStats) -> (f64, f64)| -> f64 {
+        let (lo1, hi1) = f(&gear.weapon);
+        let a1 = avg(lo1, hi1);
+        match &gear.weapon2 {
+            Some(w2) => {
+                let (lo2, hi2) = f(w2);
+                0.5 * (a1 + avg(lo2, hi2))
+            }
+            None => a1,
+        }
+    };
     let non_wep_flat = |f: fn(&SquireSlotStats) -> (f64, f64)| -> f64 {
         gear.non_weapon_slots().iter().map(|s| {
             let (lo, hi) = f(s);
@@ -1436,20 +1526,27 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
             minion_db.sum(ModKind::Base, &mq_atk, &[hi_k]),
         )
     };
+    // Brutus' Lead Sprinkler global attack fire per N Strength (stacks across both dual-wielded hands).
+    let sprinkler_fire: f64 = all_slots
+        .iter()
+        .filter(|s| s.fire_per_str_max > 0.0 && s.fire_per_str_step > 0.0)
+        .map(|s| libm::floor(squire_str / s.fire_per_str_step) * avg(s.fire_per_str_min, s.fire_per_str_max))
+        .sum();
 
-    let phys_flat = avg(gear.weapon.phys_min, gear.weapon.phys_max)
+    let phys_flat = wep_avg(|s| (s.phys_min, s.phys_max))
         + non_wep_flat(|s| (s.flat_phys_min, s.flat_phys_max))
         + m_flat("PhysicalMin", "PhysicalMax");
-    let fire_flat = avg(gear.weapon.fire_min, gear.weapon.fire_max)
+    let fire_flat = wep_avg(|s| (s.fire_min, s.fire_max))
         + non_wep_flat(|s| (s.flat_fire_min, s.flat_fire_max))
+        + sprinkler_fire
         + m_flat("FireMin", "FireMax");
-    let cold_flat = avg(gear.weapon.cold_min, gear.weapon.cold_max)
+    let cold_flat = wep_avg(|s| (s.cold_min, s.cold_max))
         + non_wep_flat(|s| (s.flat_cold_min, s.flat_cold_max))
         + m_flat("ColdMin", "ColdMax");
-    let light_flat = avg(gear.weapon.lightning_min, gear.weapon.lightning_max)
+    let light_flat = wep_avg(|s| (s.lightning_min, s.lightning_max))
         + non_wep_flat(|s| (s.flat_lightning_min, s.flat_lightning_max))
         + m_flat("LightningMin", "LightningMax");
-    let chaos_flat = avg(gear.weapon.chaos_min, gear.weapon.chaos_max)
+    let chaos_flat = wep_avg(|s| (s.chaos_min, s.chaos_max))
         + non_wep_flat(|s| (s.flat_chaos_min, s.flat_chaos_max))
         + m_flat("ChaosMin", "ChaosMax");
 
@@ -1472,11 +1569,11 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let phys_as_rand = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsRandom"]) / 100.0;
     let phys_as_chaos = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsChaos"]) / 100.0;
 
-    let all_as_fire = minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsFire"]) / 100.0;
-    let all_as_cold = minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsCold"]) / 100.0;
-    let all_as_light = minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsLightning"]) / 100.0;
-    let all_as_rand = minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsRandom"]) / 100.0;
-    let all_as_chaos = minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsChaos"]) / 100.0;
+    let all_as_fire = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsFire"]) + all_slots.iter().map(|s| s.gain_as_extra_fire_pct).sum::<f64>()) / 100.0;
+    let all_as_cold = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsCold"]) + all_slots.iter().map(|s| s.gain_as_extra_cold_pct).sum::<f64>()) / 100.0;
+    let all_as_light = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsLightning"]) + all_slots.iter().map(|s| s.gain_as_extra_light_pct).sum::<f64>()) / 100.0;
+    let all_as_rand = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsRandom"]) + all_slots.iter().map(|s| s.gain_as_extra_rand_pct).sum::<f64>()) / 100.0;
+    let all_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsChaos"]) + all_slots.iter().map(|s| s.gain_as_extra_chaos_pct).sum::<f64>()) / 100.0;
 
     let base_ele_flat = fire_flat + cold_flat + light_flat;
     let all_base_pe = phys_flat + base_ele_flat;
@@ -1580,8 +1677,11 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         more_self *= if is_ii { 1.35 } else { 1.20 };
     }
     let has_rage_in_db = minion_has_source("Rage");
+    let extra_max_rage: f64 = all_slots.iter().map(|s| s.max_rage_add).sum();
     if !has_rage_in_db && (has_socketed("rage") || env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0) {
-        more_self *= 1.30;
+        more_self *= 1.0 + (30.0 + extra_max_rage) / 100.0;
+    } else if has_rage_in_db && extra_max_rage > 0.0 {
+        more_self *= (1.0 + (30.0 + extra_max_rage) / 100.0) / 1.30;
     }
     if has_socketed("vorana's siege") && is_boss && !minion_has_source("Vorana") {
         more_self *= 1.25;
@@ -1602,11 +1702,19 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         0.0
     };
     let total_inc_as = minion_as_inc + gear_squire_as + pillar_as;
-    let weapon_aps = if gear.weapon.aps > 0.0 { gear.weapon.aps } else { 1.40 };
+    let mh_aps = if gear.weapon.aps > 0.0 { gear.weapon.aps } else { 1.40 };
+    let weapon_aps = match &gear.weapon2 {
+        Some(w2) => 0.5 * (mh_aps + if w2.aps > 0.0 { w2.aps } else { mh_aps }),
+        None => mh_aps,
+    };
     let eff_aps = weapon_aps * (1.0 + total_inc_as / 100.0).max(0.1) * minion_as_more;
 
     // Crit Chance & Lucky Crit (Ulaman's Gaze)
-    let weapon_crit = if gear.weapon.crit_chance > 0.0 { gear.weapon.crit_chance } else { 10.0 };
+    let mh_crit = if gear.weapon.crit_chance > 0.0 { gear.weapon.crit_chance } else { 10.0 };
+    let weapon_crit = match &gear.weapon2 {
+        Some(w2) => 0.5 * (mh_crit + if w2.crit_chance > 0.0 { w2.crit_chance } else { mh_crit }),
+        None => mh_crit,
+    };
     let enemy_base_crit = env.enemy.sum(ModKind::Base, &eq_atk, &["SelfCritChance"]);
     let enemy_total_crit = env.enemy.sum(ModKind::Base, &eq_atk, &["SelfTotalCritChance"]);
     let minion_flat_crit = minion_db.sum(ModKind::Base, &mq_atk, &["CritChance"]);
@@ -1763,5 +1871,16 @@ mod tests {
         assert_eq!(g.cold_res, 13.0);
         assert_eq!(g.melee_skill_levels, 2);
         assert!(g.lucky_crit_vs_parried);
+
+        // Brutus' Lead Sprinkler (Vaal 6-12 per 25 STR) + Saqawal's Rune of the Sky + Crown of Eyes Max Rage
+        let brutus = pob2_model::itemtext::parse(
+            3,
+            "Rarity: UNIQUE\nBrutus' Lead Sprinkler\nRuneforged Morning Star\nPhysical Damage: 98-147\nCritical Hit Chance: 5%\nAttacks per Second: 1.32\nImplicits: 0\n+25 to Strength\n6 to 12 Added Attack Fire Damage per 25 Strength\nGain 5% of Damage as Extra Damage of all Elements",
+        );
+        let b = parse_squire_item(None, "Weapon 2", &brutus);
+        assert_eq!(b.str_val, 25.0);
+        assert_eq!((b.fire_per_str_min, b.fire_per_str_max, b.fire_per_str_step), (6.0, 12.0, 25.0));
+        assert_eq!((b.gain_as_extra_fire_pct, b.gain_as_extra_cold_pct, b.gain_as_extra_light_pct), (5.0, 5.0, 5.0));
+        assert_eq!(canonical_squire_slot("Weapon 2"), Some("Weapon 2"));
     }
 }
