@@ -352,7 +352,7 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
         off.new_mod(Mod::num("DPS", ModKind::More, 100.0), "Hits with both weapons");
     }
     crossbow_ammo_stats(off);
-    if off.has_type("Grenade") {
+    if off.has_type("Grenade") && !env.rules.is_1_0() {
         off.unsupported("Grenade", "grenade detonation model is not ported");
     }
     seals(off, &scfg);
@@ -371,6 +371,20 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     projectile_count(off, &scfg);
     crate::mechanics::chains_and_area::chains(off, &scfg);
     crate::mechanics::chains_and_area::area_of_effect(off, &scfg);
+    // PoE2 1.0 AoE Grenades (Explosive Grenade, Oil Grenade, Vaal Guard Mortar, etc.): each
+    // thrown grenade detonates in its own AoE and can overlap on the same target (mirroring
+    // `HitGeometry::SecondaryAoEOverlap`), so Multishot I/II scales DPS by overlapping hits.
+    if env.rules.is_1_0() && off.has_type("Grenade") && off.flag("area") {
+        let proj = off.o[0].get("ProjectileCount").unwrap_or(1.0);
+        if proj > 1.0 {
+            let aoe_radius_m = off.o[0].get("AreaOfEffectRadiusMetres").unwrap_or(2.2).max(0.5);
+            let p_ov = ((aoe_radius_m + 1.2) / 2.8).powi(2).clamp(0.0, 1.0);
+            let overlap_hits = 1.0 + (proj - 1.0) * p_ov;
+            if overlap_hits > 1.0 {
+                off.new_mod(Mod::num("DPS", ModKind::More, (overlap_hits - 1.0) * 100.0), "Grenade Projectile Overlap");
+            }
+        }
+    }
     crate::mechanics::poe2_stats::slam_aftershocks(off, &scfg);
     crate::mechanics::skill_pre_damage(off, &scfg);
     run_hooks(off, "preDamageFunc");

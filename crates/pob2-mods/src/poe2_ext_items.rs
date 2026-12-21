@@ -275,6 +275,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
             vec![c(b("PhysicalEnergyShieldBypass", a), "EnergyShieldBelowHalf"), c(b("ElementalEnergyShieldBypass", a), "EnergyShieldBelowHalf")]
         }
         "{num}% increased reservation efficiency of skills which create undead minions" => vec![c(inc("ReservationEfficiency", a), "UndeadMinionSkill")],
+        "{num}% reduced reservation efficiency of skills which create undead minions" => vec![c(inc("ReservationEfficiency", -a), "UndeadMinionSkill")],
         "{num}% increased maximum divinity per corrupted item equipped" => vec![per(inc("MaximumDivinity", a), "CorruptedItem")],
         "{num}% increased maximum divinity" => vec![inc("MaximumDivinity", a)],
         "{num}% of damage taken during effect recouped as life" => vec![c(b("LifeRecoup", a), "UsingFlask")],
@@ -414,7 +415,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "energy shield recharge is not interrupted by damage if recharge began recently" => vec![f("EnergyShieldRechargeNotInterruptedIfRecent")],
         "energy shield recharge starts on use" => vec![f("EnergyShieldRechargeOnFlaskUse")],
         "energy shield recharge starts when you use a mana flask" => vec![f("EnergyShieldRechargeOnManaFlaskUse")],
-        "equipment has no attribute requirements" => vec![f("NoAttributeRequirements")],
+        "equipment has no attribute requirements" => vec![Mod::num("GlobalItemAttributeRequirements", ModKind::More, -100.0)],
         "every {num} seconds, gain a random non-damaging shrine buff for {num} seconds" => vec![b("RandomShrineInterval", a), b("RandomShrineDuration", d)],
         "every {num} seconds, consume a nearby corpse to recover {num}% of maximum life" => vec![b("CorpseConsumeLifeRecoveryInterval", a), b("CorpseConsumeLifeRecoveryPercent", d)],
         "every {num} seconds, recover {num} life for every {num} life recovery per second from regeneration" => {
@@ -484,6 +485,18 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "on-kill effects happen twice" => vec![f("OnKillEffectsTwice")],
         "parried enemies take more spell damage instead of more attack damage" => vec![f("ParryDebuffAffectsSpells")],
         "parrying applies {num} stacks of critical weakness" => vec![b("CriticalWeaknessOnParry", a)],
+        // Greentusk (PoE2 1.0 Sanctuary Sword)
+        "engage applies parried on hit while in off-hand" => vec![f("EngageAppliesParryOnHit")],
+        "hits do not remove the parried debuff while in your main hand" => vec![f("ParryNotConsumedOnHit")],
+        "all hits count as consuming the parried debuff while in your main hand" => vec![f("HitsCountAsConsumingParry")],
+        "parried lasts for an additional {num} second" | "parried lasts for an additional {num} seconds" => vec![b("ParriedDuration", a)],
+        // The Fallen Formation (PoE2 1.0 Lamellar Mail) & Legacy of The Fallen Formation
+        "allies in your presence regenerate life equal to {num}% of your maximum life per second" => vec![b("AllyLifeRegenFromPlayerLifePercent", a)],
+        "allies in your presence regenerate mana equal to {num}% of your maximum mana per second" => vec![b("AllyManaRegenFromPlayerManaPercent", a)],
+        "allies in your presence gain {num}% of the total armour on your equipped armour items" => vec![b("AllyArmourFromPlayerArmourPercent", a)],
+        "allies in your presence gain {num}% of the total evasion on your equipped armour items" => vec![b("AllyEvasionFromPlayerEvasionPercent", a)],
+        "allies in your presence gain added attack damage equal to {num}% of your main hand weapon's damage" => vec![b("AllyAddedAttackDamageFromMainHandPercent", a)],
+        "banner skills have {num}% increased aura magnitude" | "banner skills have {num}% increased aura magnitudes" => vec![inc("BannerAuraMagnitude", a)],
         "pin enemies which are primed for pinning" => vec![f("CanPin"), f("PinPrimedEnemies")],
         "projectiles pierce all ignited enemies" => vec![f("PierceIgnitedEnemies")],
         "projectiles from spells chain {num} times" => vec![b("ChainCountMax", a).with_flags(ModFlags::SPELL | ModFlags::PROJECTILE)],
@@ -522,6 +535,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "trigger skills refund half of energy spent" => vec![b("TriggerEnergyHalfRefundChance", 100.0)],
         "when you consume a charge trigger chaotic surge to gain {num} chaos surges" => vec![b("ChaoticSurgeOnChargeConsume", a)],
         "when you kill a rare monster, you gain its modifiers for {num} seconds" => vec![b("RareMonsterModifierDuration", a)],
+        "on killing a rare monster, a random linked minion gains its modifiers for {num} seconds" => vec![b("LinkedMinionRareMonsterModifierDuration", a)],
         "withered you inflict has infinite duration" => vec![f("WitherInfiniteDuration")],
         "you can have any number of companions of different types" => vec![f("UnlimitedDistinctCompanions")],
         "you can have two companions of different types" => vec![b("ActiveCompanionLimit", 1.0)],
@@ -630,8 +644,11 @@ fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num}% increased damage per each different companion in your presence" => vec![per(inc("Damage", a), "DistinctCompanionsInPresence")],
         "{num}% increased mana cost efficiency if you haven't dodge rolled recently" => vec![c(inc("ManaCostEfficiency", a), "NotDodgeRolledRecently")],
         "{num}% increased movement speed while sprinting per persistent minion" => vec![c(per(inc("MovementSpeed", a), "PersistentMinion"), "Sprinting")],
+        "{num}% chance to block per undead minion" => vec![per(b("BlockChance", a), "UndeadMinion")],
+        "{num} to armour per undead minion" => vec![per(b("Armour", a), "UndeadMinion")],
         "{num}% of chaos damage from hits taken as damage of a random element" => vec![b("ChaosDamageTakenAsRandomElement", a)],
         "{num}% to maximum block chance if you've blocked with a raised shield recently" => vec![c(b("BlockChanceMax", a), "BlockedWithRaisedShieldRecently")],
+        "destroys all augment sockets on the item to create a jewel socket" => vec![f("CreatesJewelSocketFromAugmentSockets")],
         _ => return None,
     })
 }
@@ -743,6 +760,19 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num}% of physical damage taken as lightning while your shield is raised" => vec![c(b("PhysicalDamageTakenAsLightning", a), "ShieldRaised")],
         "{num}% increased slowing potency of debuffs on you if you've used a charm recently" => vec![c(inc("SlowPotencyOnSelf", a), "UsedCharmRecently")],
         "{num}% to gain archon of undeath when you create an offering" => vec![b("ArchonOfUndeathOnOfferingChance", a)],
+        // PoE2 1.0.0 item / unique / jewel / shield / trap affixes
+        "you cannot deal damage over time" | "cannot deal damage over time" => vec![f("CannotDealDamageOverTime")],
+        "hits inflict critical weakness" | "inflict critical weakness on hit" => vec![f("ApplyCriticalWeakness")],
+        "{num}% to total critical hit chance" => vec![b("TotalCritChance", a)],
+        "{num}% of armour applies to elemental damage from hits" => vec![b("ArmourAppliesToElementalDamageTaken", a)],
+        "{num}% of evasion rating is gained as nightguard" => vec![b("EvasionGainAsNightguardPercent", a)],
+        "{num} to maximum nightguard" => vec![b("Nightguard", a)],
+        "{num}% increased nightguard" => vec![inc("Nightguard", a)],
+        "{num}% increased trap damage" => vec![inc("Damage", a).with_keywords(KeywordFlags::TRAP)],
+        "{num}% increased trap throwing speed" => vec![inc("TrapThrowingSpeed", a)],
+        "{num} to maximum traps" | "{num} to maximum number of traps" => vec![b("ActiveTrapLimit", a)],
+        "{num}% increased damage with swords" => vec![inc("Damage", a).with_flags(ModFlags::SWORD)],
+        "{num}% increased damage with daggers" => vec![inc("Damage", a).with_flags(ModFlags::DAGGER)],
         _ => return rules_exclusive(t, n),
     })
 }
@@ -1408,6 +1438,44 @@ mod tests {
         assert!(p("Gain 1 Banana Charge on use").is_none());
         assert!(p("Reflects 10 Fire Damage to Ranged Attackers").is_none());
         assert!(p("Hits are Resisted by 20% Banana Resistance instead of target's value").is_none());
-        assert!(p("DNT-UNUSED nonsense words").is_none());
+        let m = p("DNT-UNUSED nonsense words");
+        assert!(m.is_none());
+    }
+
+    #[test]
+    fn poe2_1_0_item_rules_parse_cleanly() {
+        assert_eq!(p("You cannot deal Damage Over Time").unwrap()[0].name, "CannotDealDamageOverTime");
+        let tc = p("+5% to Total Critical Hit Chance").unwrap();
+        assert_eq!((tc[0].name.as_str(), tc[0].number()), ("TotalCritChance", Some(5.0)));
+        assert_eq!(p("30% increased Trap Damage").unwrap()[0].keyword_flags, KeywordFlags::TRAP);
+        assert_eq!(p("15% increased Trap Throwing Speed").unwrap()[0].name, "TrapThrowingSpeed");
+        assert_eq!(p("+2 to maximum Traps").unwrap()[0].name, "ActiveTrapLimit");
+        assert_eq!(p("25% increased Damage with Swords").unwrap()[0].flags, ModFlags::SWORD);
+        assert_eq!(p("25% increased Damage with Daggers").unwrap()[0].flags, ModFlags::DAGGER);
+        let bm_blk = p("+1% Chance to Block per Undead Minion").unwrap();
+        assert_eq!((bm_blk[0].name.as_str(), bm_blk[0].number()), ("BlockChance", Some(1.0)));
+        assert_eq!(bm_blk[0].tags, vec![Tag::new(TagKind::Multiplier).with("var", "UndeadMinion")]);
+        let bm_arm = p("+50 to Armour per Undead Minion").unwrap();
+        assert_eq!((bm_arm[0].name.as_str(), bm_arm[0].number()), ("Armour", Some(50.0)));
+        assert_eq!(bm_arm[0].tags, vec![Tag::new(TagKind::Multiplier).with("var", "UndeadMinion")]);
+
+        // Greentusk (PoE2 1.0)
+        assert_eq!(p("Engage applies Parried on Hit while in Off-hand").unwrap()[0].name, "EngageAppliesParryOnHit");
+        assert_eq!(p("Hits do not remove the Parried Debuff while in your Main Hand").unwrap()[0].name, "ParryNotConsumedOnHit");
+        assert_eq!(p("All Hits count as Consuming the Parried Debuff while in your Main Hand").unwrap()[0].name, "HitsCountAsConsumingParry");
+        assert_eq!(p("Parried lasts for an additional +1 second").unwrap()[0].number(), Some(1.0));
+        assert_eq!(p("Parried lasts for an additional +2 seconds").unwrap()[0].number(), Some(2.0));
+
+        // The Fallen Formation & Legacy of The Fallen Formation (PoE2 1.0)
+        let ff_life = p("Allies in your Presence Regenerate Life equal to 3% of your maximum Life per second").unwrap();
+        assert_eq!((ff_life[0].name.as_str(), ff_life[0].number()), ("AllyLifeRegenFromPlayerLifePercent", Some(3.0)));
+        let ff_mana = p("Allies in your Presence Regenerate Mana equal to 2% of your maximum Mana per second").unwrap();
+        assert_eq!((ff_mana[0].name.as_str(), ff_mana[0].number()), ("AllyManaRegenFromPlayerManaPercent", Some(2.0)));
+        let ff_arm = p("Allies in your Presence gain 25% of the total Armour on your equipped Armour Items").unwrap();
+        assert_eq!((ff_arm[0].name.as_str(), ff_arm[0].number()), ("AllyArmourFromPlayerArmourPercent", Some(25.0)));
+        let ff_ev = p("Allies in your Presence gain 25% of the total Evasion on your equipped Armour Items").unwrap();
+        assert_eq!((ff_ev[0].name.as_str(), ff_ev[0].number()), ("AllyEvasionFromPlayerEvasionPercent", Some(25.0)));
+        let ff_bm = p("Banner Skills have 12% increased Aura Magnitudes").unwrap();
+        assert_eq!((ff_bm[0].name.as_str(), ff_bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));
     }
 }

@@ -1,0 +1,154 @@
+{
+  "schema": "pob2-overlay/1",
+  "provenance": {
+    "name": "poe2-1.0.0-patch-notes-preview",
+    "version": "1.0.0",
+    "author": "pob2-core",
+    "game_version": "1.0.0",
+    "description": "Pre-launch Conquerors of Wraeclast (1.0.0) keystones, notable mechanics, uniques, and new class skills",
+    "source": "Official Path of Exile 2 Content Update 1.0.0 Patch Notes"
+  },
+  "uniques": [
+    {
+      "name": "Abyssus",
+      "base": "Ezomyte Burgonet",
+      "implicits": 0,
+      "lines": [
+        "+40% to Critical Damage Bonus",
+        "100% increased Armour",
+        "40% increased Physical Damage taken"
+      ]
+    },
+    {
+      "name": "Kaom's Roots",
+      "base": "Titan Greaves",
+      "implicits": 0,
+      "lines": [
+        "+150 to maximum Life",
+        "Unwavering Stance"
+      ]
+    },
+    {
+      "name": "Reach of Night",
+      "base": "Gold Amulet",
+      "implicits": 0,
+      "lines": [
+        "15% increased Cast Speed",
+        "+30 to maximum Energy Shield",
+        "Hits inflict Critical Weakness"
+      ]
+    }
+  ],
+  "passives": [
+    {
+      "hash": 16498,
+      "name": "Indomitable Will",
+      "kind": "keystone",
+      "stats": [
+        "Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead"
+      ],
+      "connections": []
+    },
+    {
+      "hash": 14793,
+      "name": "Embrace the Night",
+      "kind": "keystone",
+      "stats": [
+        "You have no Spirit",
+        "Base Maximum Nightguard is 100",
+        "+10 to Maximum Nightguard per Level",
+        "If you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able",
+        "Nightguard Reservation lasts for 5 seconds"
+      ],
+      "connections": []
+    },
+    {
+      "hash": 59451,
+      "name": "Withering Disintegration",
+      "kind": "keystone",
+      "stats": [
+        "Withered you inflict also increases Chaos Hit Damage Taken",
+        "You deal no Damage over Time"
+      ],
+      "connections": []
+    }
+  ],
+  "skill_stat_map": {
+    "poe2_1_0_trap_damage_inc": [
+      { "$ctor": "mod", "name": "Damage", "type": "INC", "flags": 0, "keywordFlags": 4096, "tags": [] }
+    ],
+    "poe2_1_0_sword_damage_inc": [
+      { "$ctor": "mod", "name": "Damage", "type": "INC", "flags": 4194304, "keywordFlags": 0, "tags": [] }
+    ],
+    "poe2_1_0_dagger_damage_inc": [
+      { "$ctor": "mod", "name": "Damage", "type": "INC", "flags": 524288, "keywordFlags": 0, "tags": [] }
+    ]
+  },
+  "skills": [
+    {
+      "id": "Cyclone1_0Player",
+      "name": "Cyclone",
+      "gem_type": "Attack",
+      "skill_types": ["Attack", "Melee", "Area"],
+      "cast_time": 1.0,
+      "crit_chance": 5.0,
+      "levels": {
+        "20": { "levelRequirement": 64 }
+      },
+      "stat_sets": [
+        {
+          "label": "Cyclone",
+          "base_flags": ["attack", "melee", "area", "hit"],
+          "constant_stats": [
+            ["poe2_1_0_sword_damage_inc", 20.0]
+          ],
+          "stats": [],
+          "levels": { "20": {} }
+        }
+      ]
+    },
+    {
+      "id": "BladeVortex1_0Player",
+      "name": "Blade Vortex",
+      "gem_type": "Spell",
+      "skill_types": ["Spell", "Area", "Physical", "Duration"],
+      "cast_time": 0.6,
+      "crit_chance": 6.0,
+      "levels": {
+        "20": { "levelRequirement": 64 }
+      },
+      "stat_sets": [
+        {
+          "label": "Blade Vortex",
+          "base_flags": ["spell", "area", "hit", "duration"],
+          "constant_stats": [],
+          "stats": [],
+          "levels": { "20": {} }
+        }
+      ]
+    },
+    {
+      "id": "FireTrap1_0Player",
+      "name": "Fire Trap",
+      "gem_type": "Spell",
+      "skill_types": ["Spell", "Trap", "Fire", "Area", "Duration"],
+      "cast_time": 0.6,
+      "crit_chance": 6.0,
+      "levels": {
+        "20": { "levelRequirement": 64 }
+      },
+      "stat_sets": [
+        {
+          "label": "Fire Trap",
+          "base_flags": ["spell", "trap", "area", "hit", "duration"],
+          "constant_stats": [
+            ["poe2_1_0_trap_damage_inc", 20.0]
+          ],
+          "stats": [],
+          "levels": { "20": {} }
+        }
+      ]
+    }
+  ],
+  "supports": []
+}

@@ -4,9 +4,10 @@
   import { m } from "$lib/paraglide/messages";
   import Icon from "$lib/components/Icon.svelte";
 
-  let { value, options, label, disabled = false, onchange, onhover, aside, lead }: {
+  let { value, options, label, placeholder, disabled = false, onchange, onhover, aside, lead }: {
     value: string;
-    options: { value: string; label: string; color?: string; detail?: string }[];
+    placeholder?: string;
+    options: { value: string; label: string; color?: string; detail?: string; search?: string }[];
     label: string;
     disabled?: boolean;
     onchange: (value: string) => void;
@@ -29,7 +30,7 @@
   // Every word has to appear somewhere, so "cold" finds "#% increased Cold Damage".
   const shown = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return words.length ? options.filter((o) => words.every((w) => `${o.label} ${o.detail ?? ""}`.toLowerCase().includes(w))) : options;
+    return words.length ? options.filter((o) => words.every((w) => `${o.label} ${o.detail ?? ""} ${o.search ?? ""}`.toLowerCase().includes(w))) : options;
   });
 
   async function show(initial = "") {
@@ -119,7 +120,7 @@
   onkeydown={onTriggerKey}
 >
   {#if lead && current}{@render lead(current.value)}{/if}
-  <span class="text">{current?.label ?? ""}</span>
+  <span class="text" class:placeholder={!current}>{current?.label ?? placeholder ?? ""}</span>
 </button>
 {#if open}
   <div
@@ -188,6 +189,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--fs-xs);
+  }
+  .placeholder {
+    color: var(--fg-2);
   }
   .trigger.led,
   .opt.led {

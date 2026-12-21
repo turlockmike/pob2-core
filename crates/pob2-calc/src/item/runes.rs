@@ -86,10 +86,20 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     };
     let sub = base.sub_type.as_deref().map(str::to_lowercase);
     let it = base.item_type.to_lowercase();
-    let specific = if sub.as_deref() == Some("warstaff") {
+    let specific = if sub.as_deref() == Some("warstaff") || it == "warstaff" {
         "quarterstaff".to_string()
-    } else if it == "shield" && sub.as_deref() == Some("evasion") {
+    } else if it == "buckler"
+        || base.has_tag("buckler")
+        || (it == "shield" && (sub.as_deref() == Some("evasion") || base.name.to_lowercase().contains("buckler")))
+    {
         "buckler".to_string()
+    } else if it == "targe"
+        || base.has_tag("targe")
+        || (it == "shield" && base.name.to_lowercase().contains("targe"))
+    {
+        "targe".to_string()
+    } else if crate::item::is_shield_type(&base.item_type) {
+        "shield".to_string()
     } else {
         it
     };
@@ -100,24 +110,26 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
 /// `type:bonded:statOrder`, ordered by stat order.
 pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories: &(Option<&'static str>, String), runes: &[String], socket_count: usize, subject: &str, diags: &mut Vec<Diagnostic>) -> Vec<ItemLine> {
     let (base_type, specific) = (categories.0, &categories.1);
-    // Combined lines as text first (`type`, bonded, stat order, text); each final text is parsed
-    // once below (intermediate stacking texts would be overwritten anyway).
+    // Combined lines as text first (`type`, bonded, stat order, `#`-template, text); each final
+    // text is parsed once below (intermediate stacking texts would be overwritten anyway).
+    // Checking the `#`-template prevents distinct 1.0 runes that share `stat_order == 0.0` from
+    // being summed into the first rune's stat (e.g. Glacial + Storm + Foundations -> "+156% Cold Res").
     struct Pending<'k> {
         kind: &'k str,
         bonded: bool,
         order: f64,
+        template: String,
         text: String,
     }
     let mut pending: Vec<Pending<'_>> = Vec::new();
-    // Combine key `type:bonded:statOrder` → line; keys are found by scan (a handful per item).
     let add = |kind: &'k str, line: &str, order: f64, bonded: bool, pending: &mut Vec<Pending<'k>>| {
-        // `order` keys compare by bit pattern, like the `{order:?}` text key they replace.
-        if let Some(l) = pending.iter_mut().find(|l| l.bonded == bonded && l.order.to_bits() == order.to_bits() && l.kind == kind) {
+        let template = rune_line_parts(line).0;
+        if let Some(l) = pending.iter_mut().find(|l| l.bonded == bonded && l.order.to_bits() == order.to_bits() && l.kind == kind && l.template == template) {
             l.text = combine_rune_numbers(&l.text, line);
             return;
         }
         let pos = pending.iter().position(|l| l.order > order).unwrap_or(pending.len());
-        pending.insert(pos, Pending { kind, bonded, order, text: line.to_string() });
+        pending.insert(pos, Pending { kind, bonded, order, template, text: line.to_string() });
     };
     for name in runes.iter().take(socket_count) {
         if name == "None" || name.is_empty() {
@@ -128,11 +140,21 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
             continue;
         };
         let mut gathered = Vec::new();
+        // PoE2 1.0 universal-slot runes (e.g. Robust/Adept/Resolve Runes) store their base
+        // attribute bonus under `"all"` alongside slot-specific bonded lines (`"armour"`, etc.).
+        if let Some(e) = entries.get("all") {
+            gathered.push(e);
+        }
         if let Some(e) = base_type.and_then(|b| entries.get(b)) {
             gathered.push(e);
         }
         if let Some(e) = entries.get(specific) {
             gathered.push(e);
+        }
+        if matches!(specific.as_str(), "buckler" | "targe") {
+            if let Some(e) = entries.get("buckler or targe") {
+                gathered.push(e);
+            }
         }
         if gathered.is_empty() {
             diags.push(Diagnostic::warning("item.unknown_rune_for_slot", CAP05, subject, format!("augment {name:?} has no entry for slot category {:?}/{specific:?}; no mods applied", base_type.unwrap_or("-"))));

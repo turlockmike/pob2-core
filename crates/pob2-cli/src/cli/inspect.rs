@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::args::Args;
 use super::io_cmd::engine_for;
-use super::{bad_input, discover, emit_result, read_build, usage};
+use super::{bad_input, discover, emit_result, load_build, read_build, read_squire_gear, read_squire_gear_source, usage};
 
 /// Summary params of the `summary` command flags.
 pub fn summary_params(args: &Args) -> SummaryParams {
@@ -32,6 +32,7 @@ pub fn summary_params(args: &Args) -> SummaryParams {
         config: (!config.is_empty()).then_some(config),
         preset: args.preset.clone(),
         weapon_set: args.weapon_set,
+        rules_version: args.rules.clone(),
         fields: args.fields.clone(),
         main,
         fulldps,
@@ -53,10 +54,14 @@ pub(super) fn config_cmd(args: &Args, started: Instant) -> i32 {
         Some(Ok(t)) => Some(t),
         None => None,
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
         if let Some(t) = &text {
-            engine.load(t, None)?;
+            load_build(&engine, t, squire_json.as_deref())?;
         }
         let mut v = if sub == "list" {
             let p = ConfigSchemaParams { section: args.section.clone(), keyword: args.keyword.clone() };
@@ -83,9 +88,13 @@ pub(super) fn summary_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<SummaryResult, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut s = engine.summary_of(None, &summary_params(args))?;
         s.identity = Identity::default();
         Ok(s)
@@ -100,15 +109,20 @@ pub(super) fn realism_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let sp = summary_params(args);
         let params = json!({
             "main": sp.main,
             "preset": sp.preset,
             "config": sp.config,
             "weapon_set": sp.weapon_set,
+            "rulesVersion": sp.rules_version,
             "scenario": args.scenario,
             "pack_size": args.pack_size,
             "slam_interval": args.slam_interval,
@@ -137,11 +151,15 @@ pub(super) fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let sp = summary_params(args);
-        let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set });
+        let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set, "rulesVersion": sp.rules_version });
         let mut v = engine.call(if args.tree { "breakdown_tree" } else { "breakdown" }, params)?;
         strip_identity(&mut v);
         Ok(v)
@@ -157,19 +175,100 @@ pub(super) fn export_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         if args.format.as_deref() == Some("build") {
             let chosen = discover(args)?;
             let pack = &chosen.pack;
-            let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            let mut doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            if let Some(sg) = squire_json.as_deref() {
+                pob2_model::attach_squire_gear_json(&mut doc, sg).map_err(|e| ErrorObject::from_import(&e))?;
+                pob2_model::resolve::resolve(&mut doc, pack);
+            }
             let (out, diagnostics) = pob2_model::ggg_build::export_with_diagnostics(&doc, pack);
             return Ok(json!({ "schema": "pob2/1", "pack_hash": pack.pack_hash(), "format": "build", "build": out, "diagnostics": diagnostics }));
         }
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call("export", json!({ "format": args.format.as_deref().unwrap_or("xml") }))?;
         strip_identity(&mut v);
         Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 import-ggg CHAR_JSON [--into BUILD.xml] [--out FILE]`:
+/// Pure offline GGG Character JSON importer & sync-merger in `pob2-core`.
+/// When `--into BUILD.xml` is provided, preserves user `<Config>` sets, `include_in_full_dps`,
+/// `main_socket_group`, minion `count`, and skill-part attributes via
+/// `pob2_model::merge_character_sync`.
+pub(super) fn import_ggg_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, char_json] = args.pos.as_slice() else {
+        return usage("import-ggg needs CHAR_JSON (file path or - for stdin)");
+    };
+    let raw_json = match read_build(char_json) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let existing_xml = match &args.into {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(t) => Some(t),
+            Err(e) => return bad_input(&format!("{}: {e}", path.display())),
+        },
+        None => None,
+    };
+    let r = (|| -> Result<Value, ErrorObject> {
+        let chosen = discover(args)?;
+        let pack = &chosen.pack;
+        let opts = pob2_model::ImportOptions {
+            format: Some(pob2_model::SourceFormat::GggJson),
+            ..Default::default()
+        };
+        let mut incoming = pob2_model::import(&raw_json, Some(pack), &opts)
+            .map_err(|e| ErrorObject::from_import(&e))?;
+        let merged = if let Some(ref xml_text) = existing_xml {
+            let existing = pob2_model::import(xml_text, Some(pack), &Default::default())
+                .map_err(|e| ErrorObject::from_import(&e))?;
+            pob2_model::merge_character_sync(&existing, &mut incoming)
+        } else {
+            false
+        };
+        let xml = pob2_model::export_xml(&incoming);
+        if let Some(ref out_path) = args.out {
+            if let Some(parent) = out_path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+            std::fs::write(out_path, &xml)
+                .map_err(|e| ErrorObject::new(ErrorCode::Internal, format!("writing {}: {e}", out_path.display())))?;
+            return Ok(json!({
+                "schema": "pob2/1",
+                "pack_hash": pack.pack_hash(),
+                "character": incoming.character.name,
+                "level": incoming.character.level,
+                "class": incoming.character.class,
+                "ascendancy": incoming.character.ascendancy,
+                "merged": merged,
+                "out": out_path.display().to_string(),
+                "bytes": xml.len(),
+                "diagnostics": incoming.diagnostics,
+            }));
+        }
+        Ok(json!({
+            "schema": "pob2/1",
+            "pack_hash": pack.pack_hash(),
+            "character": incoming.character.name,
+            "level": incoming.character.level,
+            "class": incoming.character.class,
+            "ascendancy": incoming.character.ascendancy,
+            "merged": merged,
+            "xml": xml,
+            "diagnostics": incoming.diagnostics,
+        }))
     })();
     emit_result(r, args, started)
 }
@@ -228,7 +327,7 @@ pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
             other.insert("fulldps_groups".to_owned(), sp.fulldps.clone().unwrap_or(Value::Null));
         }
     }
-    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("rulesVersion", sp.rules_version.clone().map(Value::from))] {
         if let Some(v) = v {
             other.insert(k.to_owned(), v);
         }
@@ -255,13 +354,177 @@ pub(super) fn whatif_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("whatif", params)?;
         strip_identity(&mut v);
         Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct BatchSpec {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    xml: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    mains: Option<Vec<Value>>,
+    #[serde(default)]
+    fields: Option<Vec<String>>,
+    #[serde(default, alias = "squireGear")]
+    squire_gear: Option<String>,
+}
+
+/// `pob2 batch [BUILD] --specs FILE [--mains 7,6] [--fields a,b]`:
+/// Load the Data Pack ONCE and evaluate a JSON array of build variants in-process.
+/// Each variant may supply `xml`, `path`, or omit both to reuse the positional `BUILD`.
+/// Multi-skill `--mains` and extra `--fields` are merged into one object per variant without
+/// clobbering default summary stats or reloading the pack.
+pub(super) fn batch_cmd(args: &Args, started: Instant) -> i32 {
+    let default_build_path = match args.pos.as_slice() {
+        [_] => None,
+        [_, b] => Some(b.as_str()),
+        _ => return usage("batch accepts at most one optional BUILD plus --specs FILE"),
+    };
+    let Some(specs_src) = args.specs.as_deref() else {
+        return usage("batch requires --specs FILE (or - for stdin)");
+    };
+    let specs_raw = match read_build(specs_src) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let specs: Vec<BatchSpec> = match serde_json::from_str(&specs_raw) {
+        Ok(v) => v,
+        Err(e) => return bad_input(&format!("invalid --specs JSON array: {e}")),
+    };
+    let default_xml = match default_build_path.map(read_build) {
+        Some(Ok(s)) => Some(s),
+        Some(Err(e)) => return bad_input(&e),
+        None => None,
+    };
+    let default_squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        let base_sp = summary_params(args);
+        let cli_mains: Vec<Value> = args
+            .mains
+            .iter()
+            .map(|m| m.trim().parse::<u64>().map(|n| json!(n)).unwrap_or_else(|_| json!(m)))
+            .collect();
+        let mut results = Vec::with_capacity(specs.len());
+
+        for (idx, spec) in specs.into_iter().enumerate() {
+            let label = spec.id.unwrap_or_else(|| format!("variant_{idx}"));
+            let xml = if let Some(x) = spec.xml {
+                x
+            } else if let Some(p) = spec.path {
+                read_build(&p).map_err(ErrorObject::bad_args)?
+            } else if let Some(x) = default_xml.as_ref() {
+                x.clone()
+            } else {
+                return Err(ErrorObject::bad_args(format!(
+                    "batch variant {label:?} has neither xml nor path and no default BUILD was given"
+                )));
+            };
+            let variant_squire_json = if let Some(src) = spec.squire_gear.as_deref() {
+                Some(read_squire_gear_source(src).map_err(ErrorObject::bad_args)?)
+            } else {
+                default_squire_json.clone()
+            };
+
+            load_build(&engine, &xml, variant_squire_json.as_deref())?;
+
+            let mains: Vec<Option<Value>> = if let Some(ms) = spec.mains.filter(|v| !v.is_empty()) {
+                ms.into_iter().map(Some).collect()
+            } else if !cli_mains.is_empty() {
+                cli_mains.iter().cloned().map(Some).collect()
+            } else {
+                vec![base_sp.main.clone()]
+            };
+
+            let extra_fields: Option<Vec<String>> = spec.fields.or_else(|| args.fields.clone());
+
+            let mut first_sp = base_sp.clone();
+            first_sp.fields = None;
+            first_sp.main = mains[0].clone();
+            let first = engine.summary_of(None, &first_sp)?;
+            let mut player_val = serde_json::to_value(&first.player)
+                .map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+
+            if let Some(ef) = extra_fields.filter(|f| !f.is_empty()) {
+                let mut f_sp = first_sp.clone();
+                f_sp.fields = Some(ef);
+                let extra_sum = engine.summary_of(None, &f_sp)?;
+                let extra_val = serde_json::to_value(&extra_sum.player)
+                    .map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
+                if let (Value::Object(dst), Value::Object(src)) = (&mut player_val, extra_val) {
+                    for (k, v) in src {
+                        dst.insert(k, v);
+                    }
+                }
+            }
+
+            let mut skills_map = serde_json::Map::new();
+            let first_key = first.build.main_socket_group.to_string();
+            skills_map.insert(
+                first_key,
+                json!({
+                    "main_skill": first.build.main_skill,
+                    "player_dps": first.player.get("CombinedDPS").copied().flatten().or_else(|| first.player.get("TotalDPS").copied().flatten()),
+                    "minion": first.minion,
+                }),
+            );
+
+            for m in mains.into_iter().skip(1) {
+                let mut m_sp = base_sp.clone();
+                m_sp.fields = None;
+                m_sp.main = m;
+                let s = engine.summary_of(None, &m_sp)?;
+                let key = s.build.main_socket_group.to_string();
+                skills_map.insert(
+                    key,
+                    json!({
+                        "main_skill": s.build.main_skill,
+                        "player_dps": s.player.get("CombinedDPS").copied().flatten().or_else(|| s.player.get("TotalDPS").copied().flatten()),
+                        "minion": s.minion,
+                    }),
+                );
+            }
+
+            let diags: Vec<_> = first
+                .diagnostics
+                .into_iter()
+                .filter(|d| args.diagnostics.keeps(d.severity))
+                .collect();
+            results.push(json!({
+                "id": label,
+                "player": player_val,
+                "reservations": first.reservations,
+                "skills": Value::Object(skills_map),
+                "diagnostics": diags,
+            }));
+        }
+
+        Ok(json!({
+            "schema": "pob2/1",
+            "pack_hash": engine.pack().pack_hash(),
+            "count": results.len(),
+            "results": results,
+        }))
     })();
     emit_result(r, args, started)
 }

@@ -795,7 +795,8 @@ pub(super) fn compute_hit_mitigation(
             o(env, "Life")
         };
         if env.flag(&["AddESToStunThreshold"]) {
-            base += o(env, "EnergyShield") * env.sum(ModKind::Base, &["ESToStunThresholdPercent"]) / 100.0;
+            let pool = if env.rules.is_1_0() && env.flag(&["IndomitableWill"]) { "Mana" } else { "EnergyShield" };
+            base += o(env, pool) * env.sum(ModKind::Base, &["ESToStunThresholdPercent"]) / 100.0;
         }
         let inc = 1.0 + env.sum(ModKind::Inc, &["StunThreshold"]) / 100.0;
         let more = env.more(&["StunThreshold"]);

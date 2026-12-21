@@ -13,6 +13,7 @@ pub mod phase6;
 pub mod search;
 pub mod server;
 pub mod sessions;
+pub mod weights;
 
 pub use calc::CalcData;
 pub use engine::{Engine, EngineOptions, Outcome, SelftestHook, MICRO_XML};

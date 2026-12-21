@@ -83,7 +83,11 @@ impl OverlayEdit {
 
     /// `true` for the edits the item fast path can answer.
     pub fn is_item(&self) -> bool {
-        matches!(self, OverlayEdit::ReplaceItem { .. } | OverlayEdit::ReplaceRune { .. } | OverlayEdit::ToggleFlask { .. } | OverlayEdit::ToggleCharm { .. })
+        match self {
+            OverlayEdit::ReplaceItem { slot, .. } | OverlayEdit::ReplaceRune { slot, .. } => !crate::squire::is_squire_slot_prefix(slot),
+            OverlayEdit::ToggleFlask { .. } | OverlayEdit::ToggleCharm { .. } => true,
+            _ => false,
+        }
     }
 }
 
@@ -204,6 +208,12 @@ fn slot_item<'d>(doc: &'d BuildDoc, slot: &str) -> Option<(u32, &'d Item)> {
     doc.items.get(&id).map(|it| (id, it))
 }
 
+/// The equipped item of `slot` in the Squire item set.
+fn squire_slot_item<'d>(doc: &'d BuildDoc, slot: &str) -> Option<(u32, &'d Item)> {
+    let id = doc.squire_item_set()?.slot(slot).filter(|id| *id != 0)?;
+    doc.items.get(&id).map(|it| (id, it))
+}
+
 /// Parse raw PoB or PoE2 Ctrl+C clipboard item text for a `replace_item` edit, resolving magic
 /// / normal affix-wrapped base names against `game.bases` (CAP-02 §6.2, §8).
 fn parse_replacement_item(game: &GameData, id: u32, raw: &str) -> Item {
@@ -284,30 +294,49 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
             }
             OverlayEdit::ReplaceItem { slot, raw } => {
                 replacements += 1;
-                p.has_item = true;
-                let item = parse_replacement_item(eng.game, p.next_id, raw);
-                if eng.game.base(&item.base_name).is_none() {
-                    return Err(Diagnostic::error("overlay.unknown_item", CAP09, slot.clone(), "unknown item base in replacement item"));
-                }
-                let drops_tree_change = offhand_drops(eng, snap, slot, &item).iter().any(|s| slot_item(doc, s).is_some_and(|(_, off)| tree_neutral_new(eng, s, off)));
-                match slot_item(doc, slot) {
-                    Some((_, old)) if !drops_tree_change && tree_neutral(eng, slot, old, &item) => p.overrides.replace_item = Some((slot.clone(), item)),
-                    Some(_) => {
-                        p.item_tree_change = true;
-                        p.item_fast = false;
+                if crate::squire::is_squire_slot_prefix(slot) {
+                    if crate::squire::strip_squire_slot(slot).is_none() {
+                        return Err(invalid(format!("unknown Squire slot {slot}")));
                     }
-                    None => {
-                        p.item_tree_change = drops_tree_change || tree_neutral_new(eng, slot, &item);
-                        p.item_fast = false;
+                    if raw.trim().is_empty() {
+                        return Err(invalid(format!("empty replacement item for {slot}")));
+                    }
+                    p.has_general = true;
+                    p.item_fast = false;
+                } else {
+                    p.has_item = true;
+                    let item = parse_replacement_item(eng.game, p.next_id, raw);
+                    if eng.game.base(&item.base_name).is_none() {
+                        return Err(Diagnostic::error("overlay.unknown_item", CAP09, slot.clone(), "unknown item base in replacement item"));
+                    }
+                    let drops_tree_change = offhand_drops(eng, snap, slot, &item).iter().any(|s| slot_item(doc, s).is_some_and(|(_, off)| tree_neutral_new(eng, s, off)));
+                    match slot_item(doc, slot) {
+                        Some((_, old)) if !drops_tree_change && tree_neutral(eng, slot, old, &item) => p.overrides.replace_item = Some((slot.clone(), item)),
+                        Some(_) => {
+                            p.item_tree_change = true;
+                            p.item_fast = false;
+                        }
+                        None => {
+                            p.item_tree_change = drops_tree_change || tree_neutral_new(eng, slot, &item);
+                            p.item_fast = false;
+                        }
                     }
                 }
             }
             OverlayEdit::ReplaceRune { slot, socket, rune } => {
                 replacements += 1;
-                p.has_item = true;
-                let (_, it) = slot_item(doc, slot).ok_or_else(|| invalid(format!("no item in slot {slot}")))?;
-                crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }).map_err(|d| invalid(format!("{slot} has no rune socket {}: {}", socket + 1, d.message)))?;
-                p.overrides.replace_rune = Some((slot.clone(), *socket, rune.clone()));
+                if crate::squire::is_squire_slot_prefix(slot) {
+                    let sq_slot = crate::squire::strip_squire_slot(slot).ok_or_else(|| invalid(format!("unknown Squire slot {slot}")))?;
+                    let (_, it) = squire_slot_item(doc, sq_slot).ok_or_else(|| invalid(format!("no item in slot {slot}")))?;
+                    crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }).map_err(|d| invalid(format!("{slot} has no rune socket {}: {}", socket + 1, d.message)))?;
+                    p.has_general = true;
+                    p.item_fast = false;
+                } else {
+                    p.has_item = true;
+                    let (_, it) = slot_item(doc, slot).ok_or_else(|| invalid(format!("no item in slot {slot}")))?;
+                    crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }).map_err(|d| invalid(format!("{slot} has no rune socket {}: {}", socket + 1, d.message)))?;
+                    p.overrides.replace_rune = Some((slot.clone(), *socket, rune.clone()));
+                }
             }
             OverlayEdit::ToggleFlask { slot } | OverlayEdit::ToggleCharm { slot } => {
                 p.has_item = true;
@@ -451,20 +480,41 @@ impl Plan<'_> {
                 None => set.slots.push(pob2_model::ItemSlot { name: slot.to_string(), item_id: id, xml_extra: Default::default() }),
             }
         };
+        let put_squire = |doc: &mut BuildDoc, sq_slot: &str, item: Item| {
+            let id = item.id;
+            doc.items.insert(id, item);
+            let set = doc.ensure_squire_item_set();
+            match set.slots.iter_mut().find(|s| s.name == sq_slot) {
+                Some(s) => s.item_id = id,
+                None => set.slots.push(pob2_model::ItemSlot { name: sq_slot.to_string(), item_id: id, xml_extra: Default::default() }),
+            }
+        };
         let skill_set = doc.skill_sets.iter().position(|s| s.id == doc.selection.active_skill_set).unwrap_or(0);
         for e in self.edits {
             match e {
                 OverlayEdit::ReplaceItem { slot, raw } => {
                     let item = parse_replacement_item(eng.game, next, raw);
                     next += 1;
-                    let drops = offhand_drops(eng, snap, slot, &item);
-                    put(&mut doc, slot, item);
-                    if let Some(set) = doc.item_sets.get_mut(set_index) {
-                        set.slots.retain(|s| !drops.contains(&s.name));
+                    if let Some(sq_slot) = crate::squire::strip_squire_slot(slot) {
+                        put_squire(&mut doc, sq_slot, item);
+                    } else {
+                        let drops = offhand_drops(eng, snap, slot, &item);
+                        put(&mut doc, slot, item);
+                        if let Some(set) = doc.item_sets.get_mut(set_index) {
+                            set.slots.retain(|s| !drops.contains(&s.name));
+                        }
                     }
                 }
                 OverlayEdit::ReplaceRune { slot, socket, rune } => {
-                    if let Some((_, it)) = slot_item(&doc, slot) {
+                    if let Some(sq_slot) = crate::squire::strip_squire_slot(slot) {
+                        if let Some((_, it)) = squire_slot_item(&doc, sq_slot) {
+                            if let Ok(mut it) = crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }) {
+                                it.id = next;
+                                next += 1;
+                                put_squire(&mut doc, sq_slot, it);
+                            }
+                        }
+                    } else if let Some((_, it)) = slot_item(&doc, slot) {
                         if let Ok(mut it) = crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }) {
                             it.id = next;
                             next += 1;

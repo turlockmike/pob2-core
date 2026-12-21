@@ -705,6 +705,33 @@ impl Engine {
                 let p: UpgradeParams = req.params_as()?;
                 to_value(&self.upgrade(&p, ctx, req_id(req).as_ref())?)
             }
+            "weights" => {
+                let p: crate::weights::WeightsParams = req.params_as()?;
+                Ok(self.weights(&p, &ctx.token)?)
+            }
+            "sockets" => Ok(self.sockets(&req.params)?),
+            "trade_slot_impacts" => {
+                let p: crate::weights::TradeSlotImpactsParams = req.params_as()?;
+                Ok(self.trade_slot_impacts(&p, &ctx.token)?)
+            }
+            "trade_slot_affixes" => {
+                let p: crate::weights::TradeSlotAffixesParams = req.params_as()?;
+                Ok(self.trade_slot_affixes(&p, &ctx.token)?)
+            }
+            "fallback_trade_link" => {
+                let v = &req.params;
+                Ok(crate::weights::fallback_trade_link(
+                    v.get("slot").and_then(Value::as_str).unwrap_or("Weapon 1"),
+                    v.get("category").and_then(Value::as_str).unwrap_or("weapon"),
+                    v.get("league").and_then(Value::as_str).unwrap_or("Conquerors of Wraeclast"),
+                    v.get("mode").and_then(Value::as_str).unwrap_or("balanced"),
+                    v.get("max_price").and_then(Value::as_f64),
+                    v.get("currency").and_then(Value::as_str).unwrap_or("divine"),
+                    v.get("flux").and_then(Value::as_bool).unwrap_or(true),
+                    v.get("item_name").and_then(Value::as_str).unwrap_or("Item"),
+                    v.get("error").and_then(Value::as_str).map(str::to_string),
+                ))
+            }
             "subscribe" => {
                 if self.wasm_mode {
                     return Err(ErrorObject::unsupported("subscribe", Some("subscribe")));
@@ -839,17 +866,18 @@ impl Engine {
         if p.stat.trim().is_empty() {
             return Err(ErrorObject::bad_args("breakdown needs stat"));
         }
-        if let Some(a) = p.actor.as_deref().filter(|a| !matches!(*a, "player" | "minion")) {
-            return Err(ErrorObject::bad_args(format!("actor must be player or minion, got {a:?}")));
+        if let Some(a) = p.actor.as_deref().filter(|a| !matches!(*a, "player" | "minion" | "il")) {
+            return Err(ErrorObject::bad_args(format!("actor must be player, minion, or il, got {a:?}")));
         }
         if let Some(ws) = x.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("breakdown: weapon_set must be 1 or 2, got {ws}")));
         }
-        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, ..Default::default() };
+        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, rules_version: p.rules_version.clone(), ..Default::default() };
         let overrides = calc::summary_overrides(&sp)?;
+        let rules = calc::summary_rules(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let c = self.calc()?;
-        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
+        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
         let e = c.evaluate_breakdown(&self.pack, &b.doc, &opts, p.stat.trim(), p.actor.as_deref())?;
         match tree {
             true => to_value(&calc::breakdown_tree_result(&e, b.identity(), self.pack.pack_hash())?),
@@ -1021,6 +1049,156 @@ impl Engine {
         })
     }
 
+    /// `sockets`: rank Jewel Sockets on the active passive tree by Notable / Small Passive density
+    /// inside a chosen jewel radius (`Small`, `Medium`, `Large`, `Very Large`, etc.) together with
+    /// exact shortest-path hop distance from the build's current allocation.
+    pub fn sockets(&self, params: &Value) -> Result<Value, ErrorObject> {
+        let build = params.get("build").and_then(Value::as_str);
+        let target = Target {
+            session: params.get("session").and_then(Value::as_str).map(str::to_owned),
+            revision: params.get("revision").and_then(Value::as_u64),
+        };
+        let b = self.target(build, &target)?;
+        let t = self.effective_tree(&b)?;
+        let g = &t.ctx.graph;
+
+        let req_radius = params.get("radius").and_then(Value::as_str).unwrap_or("Small").trim();
+        let norm_req = req_radius.to_ascii_lowercase().replace(['-', '_'], " ");
+        let r_idx = g
+            .radii
+            .iter()
+            .position(|r| r.label.to_ascii_lowercase() == norm_req)
+            .ok_or_else(|| {
+                let avail: Vec<&str> = g.radii.iter().map(|r| r.label.as_str()).collect();
+                ErrorObject::bad_args(format!("unknown radius {req_radius:?}; expected one of: {}", avail.join(", ")))
+            })?;
+        let rad = &g.radii[r_idx];
+        let max_hops = params.get("max_hops").and_then(Value::as_u64).map(|v| v as u32);
+        let limit = params.get("limit").and_then(Value::as_u64).map(|v| v as usize);
+
+        struct Row {
+            hash: u32,
+            allocated: bool,
+            hops: Option<u32>,
+            path: Vec<u32>,
+            notables_total: usize,
+            notables_allocated: usize,
+            smalls_total: usize,
+            smalls_allocated: usize,
+            notables: Vec<Value>,
+        }
+
+        let mut rows: Vec<Row> = Vec::new();
+        for &s_idx in &g.sockets {
+            if !g.has_radius(s_idx) {
+                continue;
+            }
+            let allocated = t.is_allocated(s_idx);
+            let dist = t.paths.dist[s_idx as usize];
+            let hops = if allocated {
+                Some(0)
+            } else if dist == pob2_tree::UNREACHABLE {
+                None
+            } else {
+                Some(u32::from(dist))
+            };
+            if let Some(mh) = max_hops {
+                if hops.is_none_or(|h| h > mh) {
+                    continue;
+                }
+            }
+            let path = if allocated {
+                Vec::new()
+            } else {
+                t.paths
+                    .path_to(g, s_idx, 0)
+                    .map(|p| p.nodes.into_iter().map(|ni| g.hash(ni)).collect())
+                    .unwrap_or_default()
+            };
+            let mut notables_total = 0usize;
+            let mut notables_allocated = 0usize;
+            let mut smalls_total = 0usize;
+            let mut smalls_allocated = 0usize;
+            let mut notables: Vec<Value> = Vec::new();
+            for &ni in g.in_radius(s_idx, r_idx) {
+                let n = g.node(ni);
+                let is_alloc = t.is_allocated(ni);
+                match n.ntype {
+                    pob2_tree::NodeType::Notable => {
+                        notables_total += 1;
+                        if is_alloc {
+                            notables_allocated += 1;
+                        }
+                        notables.push(json!({
+                            "id": g.hash(ni),
+                            "name": n.name,
+                            "allocated": is_alloc,
+                        }));
+                    }
+                    pob2_tree::NodeType::Normal => {
+                        smalls_total += 1;
+                        if is_alloc {
+                            smalls_allocated += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            rows.push(Row {
+                hash: g.hash(s_idx),
+                allocated,
+                hops,
+                path,
+                notables_total,
+                notables_allocated,
+                smalls_total,
+                smalls_allocated,
+                notables,
+            });
+        }
+
+        rows.sort_by(|a, b| {
+            b.notables_total
+                .cmp(&a.notables_total)
+                .then_with(|| b.notables_allocated.cmp(&a.notables_allocated))
+                .then_with(|| a.hops.unwrap_or(u32::MAX).cmp(&b.hops.unwrap_or(u32::MAX)))
+                .then_with(|| a.hash.cmp(&b.hash))
+        });
+        if let Some(lim) = limit {
+            rows.truncate(lim);
+        }
+
+        let json_rows: Vec<Value> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| {
+                json!({
+                    "rank": i + 1,
+                    "id": r.hash,
+                    "allocated": r.allocated,
+                    "hops": r.hops,
+                    "path": r.path,
+                    "notables_total": r.notables_total,
+                    "notables_allocated": r.notables_allocated,
+                    "smalls_total": r.smalls_total,
+                    "smalls_allocated": r.smalls_allocated,
+                    "notables": r.notables,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "schema": SCHEMA,
+            "pack_hash": self.pack.pack_hash(),
+            "treeVersion": g.version,
+            "radius": rad.label,
+            "radius_outer": rad.outer,
+            "count": json_rows.len(),
+            "sockets": json_rows,
+            "diagnostics": [],
+        }))
+    }
+
     /// A snapshot of one build (cheap clone of the shared parts); the state lock is released.
     pub(crate) fn build_ref(&self, build: Option<&str>) -> Result<BuildRef, ErrorObject> {
         self.with_build(build, |b| {
@@ -1041,7 +1219,7 @@ impl Engine {
         }
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
-        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, &c.parser, &b.doc));
+        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, c.parser_for(&b.doc.tree_version, None), &b.doc));
         Ok(Arc::clone(b.tree.get_or_init(|| t)))
     }
 
@@ -1082,10 +1260,11 @@ impl Engine {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
         }
         let overrides = calc::summary_overrides(p)?;
+        let rules = calc::summary_rules(p)?;
         let main = calc::summary_main(&b.doc, p)?;
         let selection = calc::summary_fulldps(&b.doc, p)?;
         let c = self.calc()?;
-        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() };
+        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() };
         let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
         let full = match selection {
             Some(selection) => {
@@ -1150,11 +1329,8 @@ impl Engine {
         f(b)
     }
 
-    /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
-    pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
-        let t0 = Timer::now();
-        let doc = pob2_model::import(text, Some(&self.pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
-        let load_ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
+    /// Register an already-imported [`BuildDoc`] as the newest build (zero-IO, C1-safe).
+    pub fn load_doc(&self, doc: BuildDoc, name: Option<String>, load_ms: f64) -> InfoResult {
         let name = name.filter(|n| !n.is_empty()).or_else(|| doc.character.name.clone());
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         st.next_build += 1;
@@ -1167,7 +1343,33 @@ impl Engine {
         }
         st.builds.insert(key, b);
         st.last = Some(key);
-        Ok(info)
+        info
+    }
+
+    /// Import `text` (format sniffed per CAP-02), optionally attach `squire-gear/1` JSON via
+    /// [`pob2_model::attach_squire_gear_json`], and register it as the newest build (zero-IO,
+    /// C1-safe).
+    pub fn load_with_squire_gear(
+        &self,
+        text: &str,
+        name: Option<String>,
+        squire_gear_json: Option<&str>,
+    ) -> Result<InfoResult, ErrorObject> {
+        let t0 = Timer::now();
+        let mut doc = pob2_model::import(text, Some(&self.pack), &Default::default())
+            .map_err(|e| ErrorObject::from_import(&e))?;
+        if let Some(sg) = squire_gear_json {
+            pob2_model::attach_squire_gear_json(&mut doc, sg)
+                .map_err(|e| ErrorObject::from_import(&e))?;
+            pob2_model::resolve::resolve(&mut doc, &self.pack);
+        }
+        let load_ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
+        Ok(self.load_doc(doc, name, load_ms))
+    }
+
+    /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
+    pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
+        self.load_with_squire_gear(text, name, None)
     }
 }
 
@@ -1353,5 +1555,44 @@ mod tests {
         let bye = e.handle_text(r#"{"id":2,"method":"shutdown"}"#, "stdio").unwrap();
         assert!(bye.shutdown);
         assert_eq!(bye.response["result"]["bye"], true);
+    }
+
+    #[test]
+    fn summary_fields_supports_all_dps_and_minion_total_dps_without_unknown_warning() {
+        let e = calc_engine();
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moonlaif.char.json")).unwrap();
+        e.load(&text, None).unwrap();
+        let s = e
+            .call(
+                "summary",
+                json!({ "main": 5, "fields": ["AllDPS", "MinionTotalDPS", "CombinedDPS", "Life"] }),
+            )
+            .unwrap();
+        assert!(s["player"]["AllDPS"].as_f64().is_some(), "AllDPS missing: {s}");
+        assert!(s["player"]["MinionTotalDPS"].as_f64().is_some(), "MinionTotalDPS missing: {s}");
+        let unknown = s["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "output.field_unknown");
+        assert!(!unknown, "unexpected output.field_unknown diagnostic: {}", s["diagnostics"]);
+    }
+
+    #[test]
+    fn load_with_squire_gear_attaches_squire_item_set() {
+        let e = engine();
+        let sg = r#"{
+            "schema": "squire-gear/1",
+            "slots": {
+                "weapon": { "name": "Test Staff", "base": "Gothic Quarterstaff", "phys_min": 100, "phys_max": 200, "aps": 1.4, "crit_chance": 10.0 },
+                "gloves": { "name": "Test Gloves", "base": "Plated Gauntlets", "str": 25, "melee_skill_levels": 2 }
+            }
+        }"#;
+        let info = e.load_with_squire_gear(MICRO_XML, Some("squire_test".into()), Some(sg)).unwrap();
+        assert_eq!(info.name.as_deref(), Some("squire_test"));
+        let b = e.build_ref(None).unwrap();
+        let set = b.doc.squire_item_set().expect("Squire ItemSet attached");
+        assert!(set.slot("Weapon 1").is_some());
+        assert!(set.slot("Gloves").is_some());
     }
 }

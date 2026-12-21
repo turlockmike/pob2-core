@@ -68,7 +68,10 @@ pub(super) fn weapon_flags(cat: &SkillCatalog, game: &GameData, wtype: Option<&s
     let Some(t) = wtype else { return (None, false) };
     let Some(info) = game.weapon_types.get(t) else { return (None, false) };
     for types in tables {
-        if !types.iter().any(|x| x == t) {
+        let matched = types.iter().any(|x| {
+            x == t || (t == "Warstaff" && matches!(x.as_str(), "Staff" | "Quarterstaff"))
+        });
+        if !matched {
             return (None, true);
         }
     }

@@ -274,6 +274,9 @@ fn ailment_eff_mult(off: &Off<'_, '_>, dot_cfg: &OCfg, dtype: &str, elemental_ta
 
 /// `calcDamagingAilmentOutputs(ailment, ailmentDamageType, defaultDamageTypes)`.
 fn damaging_ailment(off: &mut Off<'_, '_>, pc: &PassCtx, ailment: &str, dtype: &str, defaults: &[String]) {
+    if off.flag_q(&pc.cfg, &["CannotDealDamageOverTime"]) || off.flag_nil(&["CannotDealDamageOverTime"]) {
+        return;
+    }
     let ti = DMG_TYPES.iter().position(|t| *t == dtype).unwrap_or(0);
     if !off.can_deal[ti] {
         return;
@@ -455,6 +458,13 @@ pub fn ailments(off: &mut Off<'_, '_>) {
                 off.combine(stacks_max, "DPS", None);
             }
         }
+        if off.flag("impale") {
+            off.combine("ImpaleChance", "AVERAGE", None);
+            off.combine("ImpaleStoredDamage", "AVERAGE", None);
+            off.combine("ImpaleModifier", "CHANCE", Some("ImpaleChance"));
+            off.combine("ImpaleDamage", "CHANCE", Some("ImpaleChance"));
+            off.combine("ImpaleDPS", "DPS", None);
+        }
         if !off.skip_display {
             for (s, m, k) in [
                 ("ChillEffectMod", "AVERAGE", None),
@@ -464,11 +474,17 @@ pub fn ailments(off: &mut Off<'_, '_>) {
                 ("ShockEffectMod", "AVERAGE", None),
                 ("FreezeChance", "AVERAGE", None),
                 ("FreezeDurationMod", "AVERAGE", None),
-                ("ImpaleChance", "AVERAGE", None),
-                ("ImpaleStoredDamage", "AVERAGE", None),
-                ("ImpaleModifier", "CHANCE", Some("ImpaleChance")),
             ] {
                 off.combine(s, m, k);
+            }
+            if !off.flag("impale") {
+                for (s, m, k) in [
+                    ("ImpaleChance", "AVERAGE", None),
+                    ("ImpaleStoredDamage", "AVERAGE", None),
+                    ("ImpaleModifier", "CHANCE", Some("ImpaleChance")),
+                ] {
+                    off.combine(s, m, k);
+                }
             }
         }
     }
@@ -774,8 +790,53 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     let stm = if red > 75.0 { 1.0 - (75.0 + (red - 75.0) * 25.0 / (red - 50.0)) / 100.0 } else { 1.0 - red / 100.0 };
     off.o[p].set("EnemyStunThresholdMod", stm);
     crate::offence::set_enemy_stun_duration(off, &cfg, p);
-    if off.can_deal[0] && off.o[p].num("ImpaleChance") + off.o[p].num("ImpaleChanceOnCrit") > 0.0 {
-        off.unsupported("Impale", "impale stored damage is not ported");
+    // PoE2 1.0 Impale: each inflicted stack stores 30% of pre-mitigation Physical hit damage
+    // (scaled by `ImpaleEffect` / Impale Magnitude) and deals it as Physical damage when
+    // extracted on a subsequent Ally Attack Hit. Gated on `RulesVersion::V1_0` so 0.5.5 PoB2
+    // oracle parity (where PoB2 leaves ImpaleDPS unported on fixtures like `p5_01`) stays exact.
+    // Computed regardless of `skip_display` so `CombinedDPS` and `FullDPS` match across paths.
+    if off.env.rules.is_1_0() && hit && off.can_deal[0] && !off.flag_q(&cfg, &["CannotImpale"]) {
+        let self_impale = off.env.enemy.sum(ModKind::Base, &eq_nil, &["SelfImpaleChance"]);
+        let mut ic = cfg.clone();
+        let mut chance_on_hit = 0.0;
+        let mut chance_on_crit = 0.0;
+        for (slot_out, crit) in [(&mut chance_on_hit, false), (&mut chance_on_crit, true)] {
+            ic.skill_cond.insert("CriticalStrike".into(), crit);
+            crate::offence::bind_q!(iq = &ic, Off::actors(off.env));
+            let sdb = &off.skill.skill_mod_db;
+            let base = sdb.sum(ModKind::Base, &iq, &["ImpaleChance"]) + self_impale;
+            *slot_out = if base <= 0.0 {
+                0.0
+            } else {
+                let inc = sdb.sum(ModKind::Inc, &iq, &["ImpaleChance"]);
+                let more = sdb.more(&iq, &["ImpaleChance"]);
+                f64::min(100.0, base * (1.0 + inc / 100.0) * more)
+            };
+        }
+        off.o[p].set("ImpaleChanceOnHit", chance_on_hit);
+        off.o[p].set("ImpaleChanceOnCrit", chance_on_crit);
+        if chance_on_hit > 0.0 || chance_on_crit > 0.0 {
+            let phys_hit_pre = off.o[p].num("PhysicalStoredHitAvg");
+            let phys_crit_pre = off.o[p].num("PhysicalStoredCritAvg");
+            let (impale_chance, phys_base_pre) = ailment_damage(chance_on_hit, chance_on_crit, cc, phys_hit_pre, phys_crit_pre);
+            off.o[p].set("ImpaleChance", impale_chance);
+            if impale_chance > 0.0 && phys_base_pre > 0.0 && !phys_base_pre.is_nan() {
+                off.flags.insert("impale".into());
+                const POE2_IMPALE_STORED_PCT: f64 = 0.30;
+                let impale_effect = off.calc_mod(&cfg, &["ImpaleEffect"]);
+                let stored = phys_base_pre * POE2_IMPALE_STORED_PCT * impale_effect;
+                let phys_eff = if off.env.mode_effective { off.o[p].get("PhysicalEffMult").unwrap_or(1.0) } else { 1.0 };
+                let impale_dmg = stored * phys_eff;
+                let hit_chance = off.o[p].num("HitChance") / 100.0;
+                let speed_g = off.o[0].get("HitSpeed").or(off.o[0].get("Speed")).unwrap_or(0.0);
+                let dps_mult = off.o[p].num("DpsMultiplier");
+                let impale_dps = impale_dmg * (impale_chance / 100.0) * hit_chance * speed_g * dps_mult * off.quantity;
+                off.o[p].set("ImpaleStoredDamage", stored);
+                off.o[p].set("ImpaleModifier", impale_effect);
+                off.o[p].set("ImpaleDamage", impale_dmg);
+                off.o[p].set("ImpaleDPS", impale_dps);
+            }
+        }
     }
 }
 

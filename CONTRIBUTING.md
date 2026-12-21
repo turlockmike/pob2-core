@@ -35,7 +35,9 @@ Data packs are optional for the pack-free CI subset, and required for parity and
   cargo run --release -p pob2-pack -- build --fork path/to/PathOfBuilding-PoE2
   ```
 
-### Building the Opt-In Desktop App (PoB Redux)
+### Building the Opt-In Desktop App (PoB Redux — UI Only)
+
+> **Core vs. UI Boundary:** `crates/pob2-*` and `pob2-cli` (`pob2.exe`) own all domain logic (build parsing, GGG character import/sync-merge, calculations, optimizers, trade weights, and CLI workflows). `apps/pob-redux/` is strictly an adapted desktop UI shell — never add core engine/merge logic exclusively inside `apps/pob-redux/` or treat `pob-redux.exe` as a CLI tool.
 
 `pob2 ui` launches the lightweight Reference & Testing UI in your browser by default. To build the full native Tauri 2 + Svelte 5 desktop app adapted from [PoB Redux](https://github.com/pobredux/pob-redux) (MIT) on pure-Rust `pob2-core`:
 
@@ -58,7 +60,7 @@ See [apps/pob-redux/README.md](apps/pob-redux/README.md) for platform prerequisi
 
 - **[Architecture & File Map](docs/ARCHITECTURE.md)** — Crate dependency graph, Static Parity vs. PoE2-Native Realism/Combo modes, C1–C3 invariants, and the modular directory map.
 - **[Performance Report](docs/PERFORMANCE.md)** — Fresh release benchmarks for single evaluations, `BaseSnapshot`, full 3,270-node tree sweeps, and 50-item upgrade sweeps.
-- **[Accuracy, Parity & Coverage](docs/ACCURACY.md)** — Differential PoB2 oracle parity, pack-wide combat mod coverage, and `divergences.json` ledger summary.
+- **[Accuracy, Parity & Coverage](docs/ACCURACY.md)** — Differential PoB2 oracle parity, pack-wide combat mod coverage, `divergences.json` ledger summary, and PoE2 `0.5.5h` vs `1.0.0` rulesets.
 - **[Divergences Ledger](docs/divergences.json)** — Machine-checked registry of every intentional `oracle_bug` fix and `beyond_pob` PoE2 mechanic.
 
 1. **C1 — Pure Cross-Platform Rust:** Zero Lua/LuaJIT/Python/C at runtime; identical core crates across Linux, Windows, macOS, and `wasm32-unknown-unknown`.
@@ -205,7 +207,7 @@ Because `pob2-cli`, `pob2-wasm`, and `pob-redux` all share `pob2-runtime`, addin
 
 ### Recipe D: Add a PoE2 Encyclopedia Entry or PoE1-Trap Rule
 
-1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_0_5_5.json` with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
+1. Edit `crates/pob2-encyclopedia/data/poe2_mechanics_1_0_0.json` (or `poe2_mechanics_0_5_5.json`) with verified `summary`, `poe2_formula`, `poe1_difference`, `engine_stats` (must match real stat names in `crates/pob2-calc/src/`), `sources`, and `traps`.
 2. Run `cargo test --release -p pob2-encyclopedia` — it automatically verifies JSON schema, trap regex matches/false-positive safety, and that every `engine_stats` name exists in `pob2-calc`.
 
 ### Recipe E: Build or Refresh `.pack` for a New PoE2 Patch Directly from Steam / Standalone `.ggpk`
@@ -238,7 +240,7 @@ If GGG changes a `.datc64` table layout in a major patch, run with `--audit-sche
 `pob2-ggpk` (`verify-pack`, `smoke-calc`, `verify-corpus`) accepts two versioned JSON layers so new uniques, passives, and skills can be added without recompiling Rust:
 
 - **Unique Roll Catalog (`--uniques-catalog`, `"schema": "pob2-uniques/1"`):** Supplies explicit roll ranges (server-side in PoE2) via `"uniques": [{ "name", "base", "variants", "meta", "implicits", "lines" }]`.
-- **Repeatable Overlays (`--overlay a.json --overlay b.json`, `"schema": "pob2-overlay/1"`):** Requires non-empty `"provenance": { "name", ... }` plus any optional subset of `"uniques"`, `"passives"` (upserts by `hash`, supports `normal`/`notable`/`keystone`/`jewel_socket`/`attribute` + bidirectional `connections`), `"skills"`, `"supports"`, and `"skill_stat_map"`. Later overlays win on matching IDs/keys.
+- **Repeatable Overlays (`--overlay a.json --overlay b.json`, `"schema": "pob2-overlay/1"`):** Requires non-empty `"provenance": { "name", ... }` plus any optional subset of `"uniques"`, `"passives"` (upserts by `hash`, supports `normal`/`notable`/`keystone`/`jewel_socket`/`attribute` + bidirectional `connections`), `"skills"`, `"supports"`, and `"skill_stat_map"`. Later overlays win on matching IDs/keys; see [packs/overlays/poe2-1.0.0-patch-notes.overlay.json](packs/overlays/poe2-1.0.0-patch-notes.overlay.json) for a full example.
 
 ### Recipe F: Dump the Spectre List (Monster Data) from a `.pack`
 

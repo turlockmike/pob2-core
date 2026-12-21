@@ -7,6 +7,7 @@ use crate::model::*;
 use crate::sym::{Sym, SymbolTable};
 use crate::text::fold_key;
 use crate::value::Value;
+use crate::writer::PackContents;
 use serde::Serialize;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -501,5 +502,25 @@ impl Pack {
         hits.sort_by(|a, b| (a.score, &a.name, a.domain, &a.id).cmp(&(b.score, &b.name, b.domain, &b.id)));
         hits.truncate(limit);
         hits
+    }
+
+    /// Decode and clone all pack sections into an owned [`PackContents`] for patching or re-encoding.
+    pub fn to_contents(&self) -> Result<PackContents, PackError> {
+        Ok(PackContents {
+            symbols: self.symbols.clone(),
+            trees: self.trees.clone(),
+            items: self.items.clone(),
+            items_extra: self.items_extra()?.clone(),
+            skills: self.skills.clone(),
+            skill_details: self.skill_details()?.clone(),
+            monsters: self.monsters.clone(),
+            world: self.world()?.clone(),
+            constants: self.constants()?.clone(),
+            config: self.config.clone(),
+            modcache: self.modcache()?.clone(),
+            hooks: self.hooks.clone(),
+            indexes: self.indexes.clone(),
+            coverage_json: self.coverage_json()?.to_owned(),
+        })
     }
 }

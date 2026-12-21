@@ -196,11 +196,13 @@ fn build_quest_rewards_and_options(
 }
 
 pub(super) fn build_monsters_section(
+    game_version: &str,
     tables: &HashMap<String, Dat64Table>,
     ge_rows: &[GrantedEffectRow],
     semantics: Option<&SemanticBundle>,
     i: &mut Interner,
 ) -> MonstersSection {
+    let is_1_0 = game_version.starts_with("1.");
     let mv_tbl = &tables["MonsterVarieties"];
     let mt_tbl = &tables["MonsterTypes"];
     let mr_tbl = &tables["MonsterResistances"];
@@ -225,11 +227,25 @@ pub(super) fn build_monsters_section(
             .filter_map(|ger| ge_rows.get(ger))
             .map(|ge| ge.id.clone())
             .collect();
+        let life_mult = f64::from(mv_tbl.get_i32(r, "LifeMultiplier")) / 100.0;
+        let damage_mult = f64::from(mv_tbl.get_i32(r, "DamageMultiplier")) / 100.0;
         let exp_mult = mv_tbl.get_i32(r, "ExperienceMultiplier");
         let (spectre_res, companion_res) = if exp_mult > 0 {
             let ef = f64::from(exp_mult) / 100.0;
+            let base_spec = ef.powf(0.75) * 50.0;
+            let spec_cost = if is_1_0 {
+                // PoE2 1.0: Bind Spectre reduces Spirit reservation by up to 35% for
+                // monsters with lower life and damage, scaling down to 0% reduction for
+                // high-life/damage monsters (>= 2.0x).
+                let power = (life_mult.max(0.0) * damage_mult.max(0.0)).sqrt();
+                let t = (power - 1.0).clamp(0.0, 1.0);
+                let scale = 0.65 + 0.35 * t;
+                (base_spec * scale).floor()
+            } else {
+                base_spec.floor()
+            };
             (
-                Some((ef.powf(0.75) * 50.0).floor()),
+                Some(spec_cost),
                 Some(((ef.sqrt() * 100.0).floor() / 100.0) * 30.0),
             )
         } else {

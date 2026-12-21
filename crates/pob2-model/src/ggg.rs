@@ -143,6 +143,17 @@ struct Ctx<'p> {
     diags: Vec<Diagnostic>,
 }
 
+/// Map a GGG character `metadata.version` string (e.g. `"0.5.5g"`, `"1.0.0"`) to its pack
+/// tree version label (`"0_5"`, `"1_0"`).
+fn tree_version_from_game_version(version: &str) -> Option<String> {
+    let mut parts = version.trim().split('.');
+    let major: u32 = parts.next()?.parse().ok()?;
+    let minor_raw = parts.next()?;
+    let minor_digits: String = minor_raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let minor: u32 = minor_digits.parse().ok()?;
+    Some(format!("{major}_{minor}"))
+}
+
 /// Import GGG character JSON (`{"character": {...}}` or the bare character object).
 pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc, ImportError> {
     let root: Value = serde_json::from_str(text).map_err(|e| {
@@ -169,9 +180,14 @@ pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc,
             return Err(ImportError::new("import.wrong_realm", "character", "character has no realm; expected \"poe2\"").at("character.realm"))
         }
     }
-    let tree_version = pack.header().latest_tree_version.clone();
+    let game_version = ch.get("metadata").and_then(|m| s(m, "version")).map(str::to_owned);
+    let tree_version = game_version
+        .as_deref()
+        .and_then(tree_version_from_game_version)
+        .filter(|v| pack.tree(v).is_some())
+        .unwrap_or_else(|| pack.header().latest_tree_version.clone());
     let mut doc = BuildDoc::empty(SourceFormat::GggJson, tree_version.clone());
-    doc.game_version = ch.get("metadata").and_then(|m| s(m, "version")).map(str::to_owned);
+    doc.game_version = game_version;
     let mut ctx = Ctx { pack, opts, tree_version, doc, next_item_id: 1, slots: Vec::new(), rune_slots: Vec::new(), diags: Vec::new() };
     ctx.character(ch);
     for (n, item) in arr(ch, "equipment").iter().enumerate() {
@@ -832,9 +848,253 @@ fn push_lines_rune_only(item: &mut Item, data: &Value) {
     }
 }
 
+/// Merge user-configured state from `existing` onto a freshly imported GGG character `incoming`
+/// without losing settings that GGG's character API does not store:
+/// - `<Config>` sets & active config set (e.g. `conditionEnemyArmourBroken`, `conditionEnemyShocked`, custom mods)
+/// - Per-skill `include_in_full_dps`, `group_count`, `main_active_skill`, active gem `count`, and
+///   skill-part/minion-skill `xml_extra` attributes
+/// - `selection.main_socket_group` (re-matched by active gem + minion identity)
+/// - `"Squire"` [`ItemSet`] and its referenced [`Item`]s (with item/set ID collision remapping)
+/// - `import_meta` fallback (`last_realm` / `last_character_name`) when `incoming` omits them.
+///
+/// Returns `true` if any field on `incoming` was updated.
+pub fn merge_character_sync(existing: &BuildDoc, incoming: &mut BuildDoc) -> bool {
+    let group_key_of = |g: &SocketGroup| -> Option<(String, Option<String>)> {
+        g.gems.iter().find(|x| !x.support).map(|x| {
+            let id = x
+                .skill_id
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| x.name_spec.clone());
+            (id.to_ascii_lowercase(), x.skill_minion.clone())
+        })
+    };
+
+    let mut mutated = false;
+
+    if existing.config.sets.iter().any(|cs| !cs.inputs.is_empty() || !cs.custom_mods.is_empty()) {
+        incoming.config.sets = existing.config.sets.clone();
+        incoming.selection.active_config_set = existing.selection.active_config_set;
+        mutated = true;
+    }
+
+    if incoming.passthrough.elements.is_empty() && !existing.passthrough.elements.is_empty() {
+        incoming.passthrough.elements = existing.passthrough.elements.clone();
+        mutated = true;
+    }
+    let (inc_name, inc_realm) = incoming.import_link();
+    let (old_name, old_realm) = existing.import_link();
+    if let Some(name) = inc_name.or(old_name) {
+        let realm = inc_realm.or(old_realm).unwrap_or_else(|| "pc".into());
+        incoming.set_import_link(Some(&name), Some(&realm));
+        mutated = true;
+    }
+
+    let prev_main_key = existing
+        .groups()
+        .get(existing.selection.main_socket_group.saturating_sub(1) as usize)
+        .and_then(group_key_of);
+
+    #[allow(clippy::type_complexity)]
+    let mut prev_group_prefs: Vec<(
+        (String, Option<String>),
+        bool,
+        Option<u32>,
+        u32,
+        u32,
+        u32,
+        BTreeMap<String, String>,
+    )> = Vec::new();
+    for g in existing.groups() {
+        if let Some(k) = group_key_of(g) {
+            let active_gem = g.gems.iter().find(|x| !x.support);
+            let active_count = active_gem.map(|x| x.count).unwrap_or(1);
+            let mut extra_keep = BTreeMap::new();
+            if let Some(ag) = active_gem {
+                for ek in ["skillMinionSkill", "skillMinionSkillCalcs", "skillPart", "skillStageCount"] {
+                    if let Some(ev) = ag.xml_extra.get(ek) {
+                        extra_keep.insert(ek.to_string(), ev.clone());
+                    }
+                }
+            }
+            prev_group_prefs.push((
+                k,
+                g.include_in_full_dps,
+                g.group_count,
+                g.main_active_skill,
+                g.main_active_skill_calcs,
+                active_count,
+                extra_keep,
+            ));
+        }
+    }
+
+    if !prev_group_prefs.is_empty() {
+        let active_ss = incoming.selection.active_skill_set;
+        if let Some(ss) = incoming.skill_sets.iter_mut().find(|s| s.id == active_ss) {
+            let mut used = vec![false; prev_group_prefs.len()];
+            for (gi, g) in ss.groups.iter_mut().enumerate() {
+                let Some(gk) = group_key_of(g) else { continue };
+                let found = prev_group_prefs
+                    .iter()
+                    .enumerate()
+                    .find(|(i, p)| !used[*i] && p.0 == gk)
+                    .or_else(|| {
+                        prev_group_prefs
+                            .iter()
+                            .enumerate()
+                            .find(|(i, p)| !used[*i] && p.0 .0 == gk.0)
+                    });
+                if let Some((pi, (_, inc_full, grp_cnt, main_sk, main_sk_c, gem_cnt, extra_keep))) = found {
+                    used[pi] = true;
+                    g.include_in_full_dps = *inc_full;
+                    g.group_count = *grp_cnt;
+                    g.main_active_skill = *main_sk;
+                    g.main_active_skill_calcs = *main_sk_c;
+                    if let Some(ag) = g.gems.iter_mut().find(|x| !x.support) {
+                        if *gem_cnt > 1 {
+                            ag.count = *gem_cnt;
+                        }
+                        for (ek, ev) in extra_keep {
+                            ag.xml_extra.entry(ek.clone()).or_insert_with(|| ev.clone());
+                        }
+                    }
+                    if prev_main_key.as_ref() == Some(&gk) {
+                        incoming.selection.main_socket_group = (gi + 1) as u32;
+                        incoming.selection.main_group_guessed = false;
+                    }
+                    mutated = true;
+                }
+            }
+        }
+    }
+
+    // Preserve the "Squire" ItemSet (and its referenced items) across GGG character syncs,
+    // remapping any ItemId or ItemSet id that collides with freshly imported player items/sets.
+    if incoming.squire_item_set().is_none() {
+        if let Some(existing_squire) = existing.squire_item_set() {
+            let mut id_map: BTreeMap<u32, u32> = BTreeMap::new();
+            let mut next_item_id = incoming.items.keys().next_back().copied().unwrap_or(0) + 1;
+            let mut remapped_slots = Vec::with_capacity(existing_squire.slots.len());
+
+            for slot in &existing_squire.slots {
+                let new_item_id = if slot.item_id == 0 {
+                    0
+                } else if let Some(&mapped) = id_map.get(&slot.item_id) {
+                    mapped
+                } else if let Some(orig_item) = existing.items.get(&slot.item_id) {
+                    let assigned = if !incoming.items.contains_key(&slot.item_id) {
+                        slot.item_id
+                    } else {
+                        while incoming.items.contains_key(&next_item_id) {
+                            next_item_id += 1;
+                        }
+                        let id = next_item_id;
+                        next_item_id += 1;
+                        id
+                    };
+                    let mut cloned = orig_item.clone();
+                    cloned.id = assigned;
+                    incoming.items.insert(assigned, cloned);
+                    id_map.insert(slot.item_id, assigned);
+                    assigned
+                } else if !incoming.items.contains_key(&slot.item_id) {
+                    slot.item_id
+                } else {
+                    0
+                };
+                remapped_slots.push(ItemSlot {
+                    name: slot.name.clone(),
+                    item_id: new_item_id,
+                    xml_extra: slot.xml_extra.clone(),
+                });
+            }
+
+            let new_set_id = if incoming.item_sets.iter().all(|s| s.id != existing_squire.id) {
+                existing_squire.id
+            } else {
+                incoming.item_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1
+            };
+
+            incoming.item_sets.push(ItemSet {
+                id: new_set_id,
+                title: existing_squire.title.clone().or_else(|| Some("Squire".into())),
+                use_second_weapon_set: existing_squire.use_second_weapon_set,
+                slots: remapped_slots,
+                rune_slots: existing_squire.rune_slots.clone(),
+                xml_extra: existing_squire.xml_extra.clone(),
+            });
+
+            // Keep any Summon Squire gem in the active skill set pointing at the preserved ItemSet id.
+            let active_ss = incoming.selection.active_skill_set;
+            let ss_idx = incoming
+                .skill_sets
+                .iter()
+                .position(|s| s.id == active_ss)
+                .or_else(|| (!incoming.skill_sets.is_empty()).then_some(0));
+            if let Some(idx) = ss_idx {
+                for group in &mut incoming.skill_sets[idx].groups {
+                    for gem in &mut group.gems {
+                        if is_squire_gem(gem) {
+                            gem.xml_extra.insert("skillMinionItemSet".into(), new_set_id.to_string());
+                        }
+                    }
+                }
+            }
+
+            mutated = true;
+        }
+    }
+
+    mutated
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mk_gem(name: &str, skill_id: &str, minion: Option<&str>, count: u32) -> GemInstance {
+        GemInstance {
+            name_spec: name.into(),
+            gem_id: None,
+            variant_id: None,
+            skill_id: Some(skill_id.into()),
+            resolved_gem: None,
+            res: Res::Unresolved,
+            support: false,
+            level: 18,
+            quality: 20,
+            enabled: true,
+            enable_global1: true,
+            enable_global2: true,
+            count,
+            corrupted: false,
+            corrupt_level: None,
+            skill_minion: minion.map(str::to_string),
+            minion_res: Res::Unresolved,
+            reservation: None,
+            xml_extra: BTreeMap::new(),
+        }
+    }
+
+    fn mk_group(gem: GemInstance, full_dps: bool, main_active: u32) -> SocketGroup {
+        SocketGroup {
+            label: String::new(),
+            enabled: true,
+            include_in_full_dps: full_dps,
+            group_count: Some(1),
+            slot: None,
+            source: None,
+            origin: GroupOrigin::Gem,
+            innate_slot: None,
+            set1: true,
+            set2: true,
+            main_active_skill: main_active,
+            main_active_skill_calcs: main_active,
+            gems: vec![gem],
+            xml_extra: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn helpers() {
@@ -847,5 +1107,179 @@ mod tests {
         assert_eq!(map_inventory_slot("Helm"), Some("Helmet"));
         let m = vec![ModLine::new(ModSection::Enchant, "Allocates Warlord Leader")];
         assert_eq!(anoints_of(&m)[0].name, "Warlord Leader");
+        assert_eq!(tree_version_from_game_version("0.5.5g").as_deref(), Some("0_5"));
+        assert_eq!(tree_version_from_game_version("1.0.0").as_deref(), Some("1_0"));
+        assert_eq!(tree_version_from_game_version(""), None);
+    }
+
+    #[test]
+    fn merge_character_sync_preserves_config_and_minion_counts() {
+        let mut existing = BuildDoc::empty(SourceFormat::Xml, "1_0");
+        let mut inputs = BTreeMap::new();
+        inputs.insert("conditionEnemyArmourBroken".into(), ConfigValue::Bool(true));
+        existing.config.sets = vec![ConfigSet {
+            id: 1,
+            title: Some("Default".into()),
+            inputs,
+            placeholders: BTreeMap::new(),
+            custom_mods: Vec::new(),
+            unresolved_vars: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        }];
+        existing.selection.active_config_set = 1;
+        existing.selection.active_skill_set = 1;
+        existing.selection.main_socket_group = 1;
+        let mut vg_old = mk_gem("Spectre: Vaal Guard", "SummonSpectrePlayer", Some("VaalGuard"), 4);
+        vg_old.xml_extra.insert("skillMinionSkill".into(), "2".into());
+        existing.skill_sets = vec![SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(vg_old, true, 2)],
+            xml_extra: BTreeMap::new(),
+        }];
+
+        let mut incoming = BuildDoc::empty(SourceFormat::GggJson, "1_0");
+        incoming.selection.active_skill_set = 1;
+        incoming.selection.main_socket_group = 1;
+        incoming.selection.main_group_guessed = true;
+        let g_other = mk_group(mk_gem("Pain Offering", "PainOfferingPlayer", None, 1), false, 1);
+        let g_new = mk_group(mk_gem("Spectre: Vaal Guard", "SummonSpectrePlayer", Some("VaalGuard"), 1), false, 1);
+        incoming.skill_sets = vec![SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![g_other, g_new],
+            xml_extra: BTreeMap::new(),
+        }];
+
+        assert!(merge_character_sync(&existing, &mut incoming));
+        assert_eq!(incoming.config.sets.len(), 1);
+        assert_eq!(
+            incoming.config.sets[0].inputs.get("conditionEnemyArmourBroken"),
+            Some(&ConfigValue::Bool(true))
+        );
+        assert_eq!(incoming.selection.main_socket_group, 2);
+        assert!(!incoming.selection.main_group_guessed);
+        let synced = &incoming.skill_sets[0].groups[1];
+        assert!(synced.include_in_full_dps);
+        assert_eq!(synced.main_active_skill, 2);
+        assert_eq!(synced.gems[0].count, 4);
+        assert_eq!(synced.gems[0].xml_extra.get("skillMinionSkill").map(String::as_str), Some("2"));
+    }
+
+    #[test]
+    fn import_link_roundtrips_through_pob_xml() {
+        let xml = "<PathOfBuilding2>\n\t<Build level=\"85\" className=\"Witch\"/>\n\t<Import lastRealm=\"PC\" lastCharacterName=\"spectre_build\"/>\n</PathOfBuilding2>";
+        let mut doc = crate::pob_xml::import(xml, SourceFormat::Xml).unwrap();
+        assert_eq!(doc.import_link(), (Some("spectre_build".into()), Some("pc".into())));
+        doc.set_import_link(Some("example_minion_witch"), Some("pc"));
+        let exported = crate::export_xml(&doc);
+        let reparsed = crate::pob_xml::import(&exported, SourceFormat::Xml).unwrap();
+        assert_eq!(reparsed.import_link(), (Some("example_minion_witch".into()), Some("pc".into())));
+    }
+
+    #[test]
+    fn merge_character_sync_preserves_squire_item_set_and_remaps_colliding_ids() {
+        let mut existing = BuildDoc::empty(SourceFormat::Xml, "1_0");
+        existing.items.insert(
+            1,
+            crate::itemtext::parse(1, "Rarity: RARE\nOld Player Weapon\nQuarterstaff\nImplicits: 0\n+10 to Strength"),
+        );
+        existing.item_sets.push(ItemSet {
+            id: 1,
+            title: None,
+            use_second_weapon_set: false,
+            slots: vec![ItemSlot { name: "Weapon 1".into(), item_id: 1, xml_extra: BTreeMap::new() }],
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        existing.skill_sets.push(SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(mk_gem("Summon Squire", "SquireCompanionPlayer", None, 1), true, 1)],
+            xml_extra: BTreeMap::new(),
+        });
+
+        let squire_json = r#"{
+          "schema": "squire-gear/1",
+          "slots": {
+            "weapon": { "name": "Duality", "base": "Runemastered Warding Quarterstaff", "rarity": "UNIQUE", "phys_min": 300, "phys_max": 500, "aps": 1.5, "crit_chance": 10.0 },
+            "body": { "name": "Irongrasp", "base": "Knight Armour", "rarity": "UNIQUE", "armour": 400, "str": 100, "iron_will": true }
+          }
+        }"#;
+        // Attaches Squire items at IDs 2 and 3 in ItemSet id 2.
+        assert_eq!(crate::attach_squire_gear_json(&mut existing, squire_json).unwrap(), 2);
+
+        // Freshly imported GGG character already occupies item IDs 1, 2, 3 and ItemSet id 1 (and even 2 to test set ID remap).
+        let mut incoming = BuildDoc::empty(SourceFormat::GggJson, "1_0");
+        for id in 1..=3u32 {
+            incoming.items.insert(
+                id,
+                crate::itemtext::parse(
+                    id,
+                    &format!("Rarity: RARE\nFresh Player Item {id}\nVermeil Circlet\nImplicits: 0\n+{id}0 to maximum Life"),
+                ),
+            );
+        }
+        incoming.item_sets.push(ItemSet {
+            id: 1,
+            title: None,
+            use_second_weapon_set: false,
+            slots: vec![
+                ItemSlot { name: "Weapon 1".into(), item_id: 1, xml_extra: BTreeMap::new() },
+                ItemSlot { name: "Body Armour".into(), item_id: 2, xml_extra: BTreeMap::new() },
+                ItemSlot { name: "Helmet".into(), item_id: 3, xml_extra: BTreeMap::new() },
+            ],
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        incoming.item_sets.push(ItemSet {
+            id: 2,
+            title: Some("Alt Player".into()),
+            use_second_weapon_set: false,
+            slots: Vec::new(),
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        incoming.skill_sets.push(SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(mk_gem("Summon Squire", "SquireCompanionPlayer", None, 1), false, 1)],
+            xml_extra: BTreeMap::new(),
+        });
+
+        assert!(merge_character_sync(&existing, &mut incoming));
+
+        // Fresh player items 1..=3 must remain untouched.
+        assert_eq!(incoming.items[&1].title.as_deref(), Some("Fresh Player Item 1"));
+        assert_eq!(incoming.items[&2].title.as_deref(), Some("Fresh Player Item 2"));
+        assert_eq!(incoming.items[&3].title.as_deref(), Some("Fresh Player Item 3"));
+
+        // Squire ItemSet preserved with remapped ItemSet id (3) and non-colliding item IDs (4, 5).
+        let squire_set = incoming.squire_item_set().expect("squire ItemSet preserved");
+        assert_eq!(squire_set.id, 3);
+        assert_eq!(squire_set.title.as_deref(), Some("Squire"));
+        let wep_id = squire_set.slot("Weapon 1").expect("Squire weapon slot");
+        let body_id = squire_set.slot("Body Armour").expect("Squire body slot");
+        assert!(wep_id > 3 && body_id > 3 && wep_id != body_id);
+        assert_eq!(incoming.items[&wep_id].title.as_deref(), Some("Duality"));
+        assert_eq!(incoming.items[&wep_id].id, wep_id);
+        assert_eq!(incoming.items[&body_id].title.as_deref(), Some("Irongrasp"));
+        assert_eq!(incoming.items[&body_id].id, body_id);
+
+        // Summon Squire gem updated to point at the remapped ItemSet id.
+        assert_eq!(
+            incoming.skill_sets[0].groups[0].gems[0]
+                .xml_extra
+                .get("skillMinionItemSet")
+                .map(String::as_str),
+            Some("3")
+        );
+
+        // Verify XML round-trip after sync.
+        let xml = crate::export_xml(&incoming);
+        let reparsed = crate::pob_xml::import(&xml, SourceFormat::Xml).unwrap();
+        let rp_squire = reparsed.squire_item_set().expect("squire set survives XML round-trip");
+        assert_eq!(rp_squire.id, 3);
+        assert_eq!(reparsed.items[&rp_squire.slot("Weapon 1").unwrap()].title.as_deref(), Some("Duality"));
     }
 }

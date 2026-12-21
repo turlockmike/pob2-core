@@ -38,6 +38,8 @@ pub struct MinionSkillCtx<'s> {
     pub player: &'s ModDB<'s>,
     /// `summonSkill.skillData.minionDamageEffectiveness`.
     pub minion_damage_effectiveness: f64,
+    /// Optional socketed active spell gem levels (e.g. Summon Demon Magus in PoE2 1.0).
+    pub socketed_levels: Option<&'s BTreeMap<String, u32>>,
 }
 
 /// Build one active skill: types, eligibility, flags, cfg, skill ModDB, skill data, costs.
@@ -66,7 +68,29 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     }
     let stat_set = eff.stat_sets.get(ss.saturating_sub(1));
     let mut flags: BTreeSet<String> = stat_set.map(|s| s.base_flags.iter().cloned().collect()).unwrap_or_default();
-    if has(&eff.skill_types, "Attack") || has(&eff.skill_types, "Damage") || has(&eff.skill_types, "Projectile") {
+    // PoE2 1.0 GGPK-native skills (e.g. Duelist Sword skills like Eviscerate/Cyclone and Shadow
+    // Dagger/Trap skills like Whirling Blades/Viper Strike) have no legacy 0.5.5 Lua `baseFlags`
+    // overlay; derive core flags from canonical `skill_types` while leaving 0.5.5 skills untouched.
+    if flags.is_empty() {
+        for (st, flag) in [
+            ("Attack", "attack"),
+            ("Spell", "spell"),
+            ("Melee", "melee"),
+            ("Projectile", "projectile"),
+            ("Area", "area"),
+            ("Duration", "duration"),
+            ("Channelling", "channelling"),
+            ("Trap", "trap"),
+            ("Mine", "mine"),
+            ("Totem", "totem"),
+        ] {
+            if has(&eff.skill_types, st) {
+                flags.insert(flag.into());
+            }
+        }
+    }
+    let has_base_spell_hit = stat_set.is_some_and(|s| s.stats.iter().any(|st| st.starts_with("spell_minimum_base_") && st.ends_with("_damage")));
+    if has(&eff.skill_types, "Attack") || has(&eff.skill_types, "Damage") || has(&eff.skill_types, "Projectile") || (has(&eff.skill_types, "Spell") && has_base_spell_hit) {
         flags.insert("hit".into());
     }
 
@@ -89,7 +113,7 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         actor_is_player: msk.is_none(),
     };
     let el = support_passes(cat, &sup_effects, &target);
-    let skill_types = el.skill_types.clone();
+    let mut skill_types = el.skill_types.clone();
     let applied_effects: Vec<&GrantedEffect> = el.applied.iter().map(|&i| sup_effects[i].0).collect();
     let applied: Vec<SupportInstance> = el.applied.iter().map(|&i| sup_insts[i].clone()).collect();
     let rejected: Vec<(SupportInstance, IneligibleReason)> = el.rejected.iter().map(|&(i, r)| (sup_insts[i].clone(), r)).collect();
@@ -544,8 +568,24 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
     if !unmapped.is_empty() {
         diags.push(Diagnostic::info("skill.unmapped_stat", CAP06, subject(), format!("{} stat id(s) have no stat map entry (ignored, as in PoB2)", unmapped.len())).with_data(serde_json::json!({"stats": unmapped})));
     }
-    if msk.is_none() && !env.opts.player_triggers && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
+    if msk.is_none() && !env.opts.player_triggers && !has(&skill_types, "Aura") && (has(&skill_types, "Triggered") || triggered_by.is_some()) {
         diags.push(Diagnostic::warning("skill.trigger_unmodelled", CAP06, subject(), "player trigger rates are not modelled (oracle parity: player triggers off)"));
+    }
+
+    let is_undead_minion = eff.id.starts_with("SummonSpectre")
+        || eff.id.starts_with("BindSpectre")
+        || eff.id == "RagingSpiritsPlayer"
+        || has(&skill_types, "CreatesUndeadMinion")
+        || has(&skill_types, "CreatesSkeletonMinion")
+        || (has(&skill_types, "Minion")
+            && (matches!(eff.name.as_str(), "Raise Zombie" | "Unearth")
+                || eff.name.starts_with("Skeletal ")));
+    if is_undead_minion {
+        if let Some(tid) = cat.skill_types.id("CreatesUndeadMinion") {
+            skill_types.insert(tid);
+        }
+        db.set_condition("UndeadMinionSkill", true);
+        cfg.skill_cond.insert("UndeadMinionSkill".into(), true);
     }
 
     let using_set = d.using_set;
@@ -641,7 +681,12 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
 /// built over an empty parent — PoB builds it before the minion's ModDB is filled; offence
 /// re-layers its mods over the final minion ModDB.
 pub fn build_minion_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOptions, summoner: &ActiveSkill<'_>, effect: &'a GrantedEffect, ctx: &MinionSkillCtx<'_>, diags: &mut Vec<Diagnostic>) -> ActiveSkill<'a> {
-    let level = crate::minions::minion_skill_level(effect, ctx.actor_level);
+    let mut level = crate::minions::minion_skill_level(effect, ctx.actor_level);
+    if let Some(&gem_lvl) = ctx.socketed_levels.and_then(|m| m.get(&effect.id)) {
+        if gem_lvl > 0 {
+            level = level.min(gem_lvl);
+        }
+    }
     let d = Draft {
         group: summoner.group,
         gem_index: summoner.gem_index,

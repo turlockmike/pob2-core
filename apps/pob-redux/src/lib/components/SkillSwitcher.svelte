@@ -7,6 +7,7 @@
   import Switcher, { type SwitcherSection } from "./Switcher.svelte";
   import MinionLibrary from "./MinionLibrary.svelte";
   import { m } from "$lib/paraglide/messages";
+  import { gameLocale } from "$lib/state/game-locale.svelte";
 
   const GRANT = { node: "✦", item: "⚔", attack: "⚔" } as const;
 
@@ -40,9 +41,14 @@
 
   const statSet = $derived(mainSkill?.statSets?.[(mainSkill.statSet ?? 1) - 1]);
   const part = $derived(mainSkill?.parts?.[(mainSkill.part ?? 1) - 1]?.name);
-  const title = $derived(mainSkill?.name ?? (mainGroup ? groupLabel(mainGroup) : m.sidebar_no_skills()));
+  const groupDisplayLabel = (g: SocketGroup) => {
+    const raw = stripPobText(g.displayLabel ?? g.label ?? m.sidebar_group_fallback({ index: g.index }));
+    const loc = gameLocale.gem(raw);
+    return loc + (g.duplicateOf ? m.sidebar_group_item_copy({ source: g.duplicateOf }) : "");
+  };
+  const title = $derived(mainSkill?.name ? gameLocale.gem(mainSkill.name) : mainGroup ? groupDisplayLabel(mainGroup) : m.sidebar_no_skills());
   const detail = $derived(
-    [mainGroup && bare(groupLabel(mainGroup)), statSet, part].filter((x): x is string => !!x && x !== title).join(", ") || m.sidebar_main_skill(),
+    [mainGroup && bare(groupDisplayLabel(mainGroup)), statSet, part].filter((x): x is string => !!x && x !== title).join(", ") || m.sidebar_main_skill(),
   );
 
   const skillSections = $derived.by(() => {
@@ -52,11 +58,11 @@
         title: m.sidebar_switch_skills(),
         options: groups.map((g) => ({
           key: String(g.index),
-          label: groupLabel(g),
+          label: groupDisplayLabel(g),
           art: artFor(artNames(g)),
           checked: g.index === info?.mainSocketGroup,
           dim: !g.enabled,
-          hint: g.grantedBy ? (g.grantedBy.kind === "mechanic" ? m.skills_tag_mechanic() : GRANT[g.grantedBy.kind]) : undefined,
+          hint: g.mercenary ? m.mercenary_title() : g.grantedBy ? (g.grantedBy.kind === "mechanic" ? m.skills_tag_mechanic() : GRANT[g.grantedBy.kind]) : undefined,
           hintTitle: g.grantedBy?.source,
           onpick: () => build.setMainSkill(g.index),
         })),
@@ -70,7 +76,7 @@
         title: m.sidebar_active_skill(),
         options: group.skills.map((s) => ({
           key: String(s.index),
-          label: s.name,
+          label: gameLocale.gem(s.name),
           art: art[s.name],
           checked: s.index === (group.mainActiveSkill ?? 1),
           onpick: () => patch({ mainActiveSkill: s.index }),

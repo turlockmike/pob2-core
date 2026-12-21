@@ -11,7 +11,7 @@
 //!   `DamageTakenWhenHit` MORE Buff (the stat is `_final`) (the shield is assumed up while the Offering is active, like
 //!   PoB2's other Offering buffs).
 
-use pob2_mods::{Mod, ModKind, Tag, TagKind};
+use pob2_mods::{Mod, ModFlags, ModKind, Tag, TagKind};
 #[cfg(test)]
 use pob2_mods::{ListPayload, ModValue};
 
@@ -26,8 +26,27 @@ pub fn minion_buff(inner: Mod) -> Mod {
         .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff"))
 }
 
-/// Offering stats.
+/// Parry (PoE2 1.0 `base_skill_applies_parry`) and Offering stats.
 pub const STATS: &[NativeStat] = &[
+    // PoE2 1.0 Parry / Arcane Parry: replaced 0.5.5's `base_parry_buff_damage_taken_+%_final_to_apply`
+    // with `base_skill_applies_parry`. Naming the Debuff "Parry Debuff" lets `buffs.rs` scale the
+    // 50% base Attack damage taken automatically by `ParryDebuffMagnitude` (tree + Legacy of Dunkelhalt).
+    NativeStat {
+        stat: "base_skill_applies_parry",
+        gems: &["Parry", "Arcane Parry"],
+        map: |_| {
+            vec![
+                Mod::num("DamageTaken", ModKind::More, 50.0)
+                    .with_flags(ModFlags::ATTACK)
+                    .tag(
+                        Tag::new(TagKind::GlobalEffect)
+                            .with("effectType", "Debuff")
+                            .with("effectName", "Parry Debuff")
+                            .with("effectCond", "ParryActive"),
+                    ),
+            ]
+        },
+    },
     NativeStat {
         stat: "bone_offering_damage_taken_+%_final",
         gems: &["Bone Offering"],
@@ -45,10 +64,18 @@ mod tests {
 
     #[test]
     fn bone_offering_is_a_minion_damage_taken_buff() {
-        let m = &(STATS[0].map)(-30.0)[0];
+        let m = &(STATS[1].map)(-30.0)[0];
         assert_eq!(&*m.name, "MinionModifier");
         let ModValue::List(ListPayload::Wrapped { inner, .. }) = &m.value else { panic!("not wrapped") };
         assert_eq!(&*inner.name, "DamageTakenWhenHit");
         assert_eq!(inner.number(), Some(-30.0));
+    }
+
+    #[test]
+    fn poe2_1_0_parry_debuff_uses_parry_debuff_name_for_magnitude_scaling() {
+        let m = &(STATS[0].map)(1.0)[0];
+        assert_eq!(&*m.name, "DamageTaken");
+        assert_eq!(m.number(), Some(50.0));
+        assert!(m.tags.iter().any(|t| t.str("effectName") == Some("Parry Debuff")));
     }
 }

@@ -166,12 +166,20 @@ pub(super) fn merge_flasks(env: &mut Env<'_>) {
     }
 }
 
-/// `mergeCharms(env.charms)` with `CharmLimit = min(Override or Σ BASE, 3)`.
+/// `mergeCharms(env.charms)` with `CharmLimit = min(Override or (base_free + Σ BASE), max_charms)`.
+/// In PoE2 1.0.0 every character gets 1 free baseline charm slot without a belt (cap 6);
+/// in 0.5.5 `base_free = 0` (cap 3).
 pub(super) fn merge_charms(env: &mut Env<'_>) {
     let q_player = QueryConfig { actor: Some("player"), ..env.q() };
     let effect_inc = env.player.sum(ModKind::Inc, &q_player, &["CharmEffect"]);
     let effect_inc_magic = env.player.sum(ModKind::Inc, &q_player, &["MagicCharmEffect"]);
-    let mut limit = f64::min(env.override_num(&["CharmLimit"]).unwrap_or_else(|| env.sum(ModKind::Base, &["CharmLimit"])), 3.0);
+    let max_charms = if env.rules.is_1_0() { 6.0 } else { 3.0 };
+    let base_free = if env.rules.is_1_0() { 1.0 } else { 0.0 };
+    let mut limit = f64::min(
+        env.override_num(&["CharmLimit"])
+            .unwrap_or_else(|| base_free + env.sum(ModKind::Base, &["CharmLimit"])),
+        max_charms,
+    );
     env.out("CharmEffect", effect_inc);
     env.out("CharmLimit", limit);
     let mut buffs = BuffTable::default();
@@ -391,13 +399,50 @@ pub(crate) fn misc_buffs_wither(env: &mut Env<'_>) {
     if let Some(effect) = env.max(&["WitherEffectStack"]) {
         env.new_mod(Mod::flag("Condition:CanWither"), "Config");
         let withered = || mult("WitheredStack", &[("limit", Lit::Num(10.0))]);
-        let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
-        env.enemy.add_mod(m.clone());
-        if env.flag(&["WitherIncreasesFireDamageTaken"]) {
-            m.name = "FireDamageTaken".into();
+        if env.rules.is_1_0() {
+            let m = sourced(Mod::num("DamageTakenOverTime", ModKind::Inc, effect).tag(withered()), "Withered");
             env.enemy.add_mod(m);
+            if env.flag(&["WitheringDisintegration"]) {
+                let hit_m = sourced(
+                    Mod::num("ChaosDamageTaken", ModKind::Inc, effect)
+                        .with_keywords(pob2_mods::KeywordFlags::HIT)
+                        .tag(withered()),
+                    "Withered",
+                );
+                env.enemy.add_mod(hit_m);
+            }
+        } else {
+            let mut m = sourced(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(withered()), "Withered");
+            env.enemy.add_mod(m.clone());
+            if env.flag(&["WitherIncreasesFireDamageTaken"]) {
+                m.name = "FireDamageTaken".into();
+                env.enemy.add_mod(m);
+            }
         }
     }
+}
+
+/// Apply Critical Weakness stacks from config or skill sources to `env.enemy`:
+/// - 0.5: +0.5% Critical Strike Chance per stack (max 20) as `SelfCritChance` (scaled by `% inc crit`).
+/// - 1.0: +1% Total Critical Hit Chance per stack (max 10) as `SelfTotalCritChance` (flat/unscaled).
+fn apply_critical_weakness(env: &mut Env<'_>) {
+    if !env.mode_effective {
+        return;
+    }
+    let active = env.enemy.flag(&env.qe(), &["Condition:ApplyCriticalWeakness"]) || env.flag(&["ApplyCriticalWeakness"]);
+    if !active {
+        return;
+    }
+    let stacks = env.enemy.sum(ModKind::Base, &env.qe(), &["Multiplier:CriticalWeaknessStack"]);
+    if stacks <= 0.0 {
+        return;
+    }
+    let m = if env.rules.is_1_0() {
+        sourced(Mod::num("SelfTotalCritChance", ModKind::Base, stacks.min(10.0)), "Critical Weakness")
+    } else {
+        sourced(Mod::num("SelfCritChance", ModKind::Base, 0.5 * stacks.min(20.0)), "Critical Weakness")
+    };
+    env.enemy.add_mod(m);
 }
 
 /// Non-wither body of [`misc_buffs`].
@@ -446,8 +491,10 @@ pub(crate) fn misc_buffs_non_wither(env: &mut Env<'_>) {
     }
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
+        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
+    apply_critical_weakness(env);
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
         if let Some(o) = env.override_num(&["BlindEffect"]) {
@@ -525,8 +572,10 @@ pub fn misc_buffs(env: &mut Env<'_>) {
     misc_buffs_wither(env);
     if env.flag(&["Condition:CanBeWithered"]) {
         let effect = 5.0 * (100.0 + env.sum(ModKind::Inc, &["WitherEffectOnSelf"])) / 100.0 * env.more(&["WitherEffectOnSelf"]);
-        env.new_mod(Mod::num("ChaosDamageTaken", ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
+        let stat = if env.rules.is_1_0() { "DamageTakenOverTime" } else { "ChaosDamageTaken" };
+        env.new_mod(Mod::num(stat, ModKind::Inc, effect).tag(mult("WitheredStack", &[("limit", Lit::Num(10.0))])), "Withered");
     }
+    apply_critical_weakness(env);
     if env.flag(&["Blind"]) && !env.flag(&["CannotBeBlinded"]) && !env.flag(&["IgnoreBlindHitChance"]) {
         let mut effect = 1.0 + env.sum(ModKind::Inc, &["BlindEffect", "BuffEffectOnSelf"]) / 100.0;
         if let Some(o) = env.override_num(&["BlindEffect"]) {
@@ -627,7 +676,11 @@ pub(super) fn rage(env: &mut Env<'_>) {
     }
     let max_stacks = env.sum(ModKind::Base, &["MaximumRage"]) * env.calc_mod(&["MaximumRage"]);
     let min_stacks = f64::min(min_rage, max_stacks);
-    let config = env.sum(ModKind::Base, &["Multiplier:RageStack"]);
+    let configured_stacks = env.sum(ModKind::Base, &["Multiplier:RageStack"]);
+    let has_configured = env.flag(&["Condition:HasConfiguredRage"]) || configured_stacks > 0.0;
+    // In PoE2 1.0, an actor with `Condition:CanGainRage` (e.g. Rage I/II/III support) defaults
+    // to sustained max Rage unless the user explicitly configured a Rage stack count (including 0).
+    let config = if env.rules.is_1_0() && !has_configured { max_stacks } else { configured_stacks };
     let stacks = f64::max(f64::min(config, max_stacks), if min_stacks > 0.0 { min_stacks } else { 0.0 });
     let effect = env.override_num(&["RageEffect"]).unwrap_or_else(|| libm::floor(stacks * env.calc_mod(&["RageEffect"])));
     env.out("RageEffect", effect);
@@ -640,7 +693,8 @@ pub(super) fn rage(env: &mut Env<'_>) {
     if stacks == max_stacks {
         env.new_mod(Mod::flag("Condition:HaveMaximumRage"), "");
     }
-    env.out("InherentRageLossDelay", 2.0 + env.sum(ModKind::Base, &["InherentRageLossDelay"]));
-    let loss = if env.flag(&["InherentRageLossIsPrevented"]) { 0.0 } else { 10.0 * (1.0 + env.sum(ModKind::Inc, &["InherentRageLoss"]) / 100.0) };
+    let (base_delay, base_loss) = if env.rules.is_1_0() { (4.0, 5.0) } else { (2.0, 10.0) };
+    env.out("InherentRageLossDelay", base_delay + env.sum(ModKind::Base, &["InherentRageLossDelay"]));
+    let loss = if env.flag(&["InherentRageLossIsPrevented"]) { 0.0 } else { base_loss * (1.0 + env.sum(ModKind::Inc, &["InherentRageLoss"]) / 100.0) };
     env.out("InherentRageLoss", loss);
 }

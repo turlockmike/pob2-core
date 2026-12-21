@@ -22,9 +22,9 @@ use pob2_sdk::*;
 use serde_json::{json, Value};
 
 use crate::discovery::{self, Chosen};
-use inspect::{breakdown_cmd, config_cmd, export_cmd, realism_cmd, summary_cmd, whatif_cmd};
+use inspect::{batch_cmd, breakdown_cmd, config_cmd, export_cmd, import_ggg_cmd, realism_cmd, summary_cmd, whatif_cmd};
 use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve_cmd, tree_layout_cmd, ui_cmd};
-use sweeps::{phase10_cmd, search_cmd, sweep_cmd, upgrade_cmd};
+use sweeps::{phase10_cmd, search_cmd, sockets_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
 
 /// Process outcome: exit code (stdout/stderr already written).
 pub fn run(argv: &[String], started: Instant) -> i32 {
@@ -48,15 +48,19 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
     match cmd.as_str() {
         "info" | "inspect" | "groups" => build_query(&cmd, &args, started),
         "summary" => summary_cmd(&args, started),
+        "batch" => batch_cmd(&args, started),
         "realism" => realism_cmd(&args, started),
         "breakdown" => breakdown_cmd(&args, started),
         "export" => export_cmd(&args, started),
+        "import-ggg" => import_ggg_cmd(&args, started),
         "whatif" => whatif_cmd(&args, started),
         "search" => search_cmd(&args, started),
         "encyclopedia" | "encyc" => encyclopedia_cmd(&args, started),
         "nodepower" => sweep_cmd("nodepower", &args, started),
         "power-report" => sweep_cmd("power-report", &args, started),
         "upgrade" => upgrade_cmd(&args, started),
+        "weights" => weights_cmd(&args, started),
+        "sockets" => sockets_cmd(&args, started),
         "combo" => phase10_cmd("combo", &args, started),
         "optimize" => phase10_cmd("optimize", &args, started),
         "config" => config_cmd(&args, started),
@@ -129,17 +133,51 @@ pub(super) fn read_build(path: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("BUILD file {path} is not UTF-8"))
 }
 
+/// Read the optional `--squire-gear FILE` argument into a UTF-8 JSON string (file I/O stays
+/// strictly inside `pob2-cli`, keeping `pob2-runtime` and `pob2-model` pure C1).
+pub(super) fn read_squire_gear(args: &Args) -> Result<Option<String>, String> {
+    let Some(path) = args.squire_gear.as_deref() else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read --squire-gear file {}: {e}", path.display()))?;
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| format!("--squire-gear file {} is not UTF-8", path.display()))
+}
+
+/// Read a Squire gear source from a `BatchSpec`: inline JSON (`{...}`) or a file path.
+pub(super) fn read_squire_gear_source(src: &str) -> Result<String, String> {
+    if src.trim_start().starts_with('{') {
+        return Ok(src.to_owned());
+    }
+    let bytes = std::fs::read(src).map_err(|e| format!("cannot read squire_gear file {src}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("squire_gear file {src} is not UTF-8"))
+}
+
+/// Load a build into `engine`, optionally attaching `squire-gear/1` JSON.
+pub(super) fn load_build(
+    engine: &crate::engine::Engine,
+    text: &str,
+    squire_gear_json: Option<&str>,
+) -> Result<InfoResult, ErrorObject> {
+    engine.load_with_squire_gear(text, None, squire_gear_json)
+}
+
 fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
     let [_, build] = args.pos.as_slice() else { return usage(&format!("{cmd} needs exactly one BUILD")) };
     let text = match read_build(build) {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         if cmd == "inspect" {
             // Through the engine: item lines, parse status and computed values need the rules.
             let engine = engine_for(args, started)?;
-            engine.load(&text, None)?;
+            load_build(&engine, &text, squire_json.as_deref())?;
             let mut v = engine.call("inspect", json!({}))?;
             if let Value::Object(m) = &mut v {
                 m.remove("build_id");
@@ -150,7 +188,11 @@ fn build_query(cmd: &str, args: &Args, started: Instant) -> i32 {
         let chosen = discover(args)?;
         let pack = &chosen.pack;
         let t0 = Instant::now();
-        let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+        let mut doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+        if let Some(sg) = squire_json.as_deref() {
+            pob2_model::attach_squire_gear_json(&mut doc, sg).map_err(|e| ErrorObject::from_import(&e))?;
+            pob2_model::resolve::resolve(&mut doc, pack);
+        }
         let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let hash = Some(pack.pack_hash());
         let v = match cmd {

@@ -249,7 +249,11 @@ impl BreakdownNode {
             }
             "hit_dps" => Some(i("AverageDamage")? * i("Speed")? * i("DpsMultiplier")? * i("QuantityMultiplier")?),
             "combined_dps" => {
-                let base = if i("showAverage") == Some(1.0) { i("AverageDamage")? } else { i("TotalDPS")? + i("TotalDotDPS")? };
+                let base = if i("showAverage") == Some(1.0) {
+                    i("AverageDamage")?
+                } else {
+                    i("TotalDPS")? + i("ImpaleDPS").unwrap_or(0.0) + i("TotalDotDPS")?
+                };
                 Some(base * f64::max(1.0, i("CullMultiplier")?) * i("ReservationDpsMultiplier")?)
             }
             "ailment_dps" => {
@@ -441,6 +445,9 @@ fn finish_root(root_id: &str, key: &str, plan: &Plan, actor: Actor, value: f64, 
             c.formula = "combined_dps";
             for k in ["TotalDPS", "AverageDamage", "TotalDotDPS"] {
                 push(&mut c, k, out(k));
+            }
+            if let Some(v) = out("ImpaleDPS").filter(|v| *v > 0.0) {
+                c.inputs.push(inp("ImpaleDPS", v));
             }
             c.inputs.push(inp("CullMultiplier", out("CullMultiplier").unwrap_or(1.0)));
             c.inputs.push(inp("ReservationDpsMultiplier", out("ReservationDpsMultiplier").unwrap_or(1.0)));

@@ -75,6 +75,79 @@ pub fn in_process_checks(pack: &Pack, path: Option<&str>, step: Option<&str>) ->
     };
     out.push(check("format sniffing (xml/json/code) and PoE1 rejection", sniff()));
 
+    let has_0_5_tree = pack.header().tree_versions.iter().any(|v| v == "0_5");
+    if !has_0_5_tree {
+        let smoke_1_0 = || -> Result<Value, Value> {
+            use pob2_calc::gem::SkillCatalog;
+            use pob2_calc::overlay::{whatif, OverlayEdit, WhatifOptions};
+            use pob2_calc::snapshot::BaseSnapshot;
+            use pob2_calc::{BuildOptions, Engine, FullDpsSelection, GameData, PerformOptions, Phase2Options, TreeData};
+            use pob2_mods::ModParser;
+            let cat = SkillCatalog::from_pack(pack).map_err(|e| json!({ "error": e }))?;
+            let undead_id = cat.skill_types.id("CreatesUndeadMinion");
+            let aura_id = cat.skill_types.id("Aura");
+            let and_id = cat.skill_types.id("AND");
+            if undead_id != Some(127) || aura_id != Some(39) || and_id != Some(74) {
+                return Err(json!({
+                    "error": "canonical SkillType IDs misaligned with parser-rules",
+                    "CreatesUndeadMinion": undead_id,
+                    "Aura": aura_id,
+                    "AND": and_id,
+                }));
+            }
+            let rules = pack
+                .embedded_parser_rules()
+                .map_err(|e| json!({ "error": format!("{e:?}") }))?
+                .ok_or_else(|| json!({ "error": "missing embedded parser rules" }))?;
+            let parser = ModParser::from_rules_bytes(rules)
+                .map_err(|e| json!({ "error": format!("{e:?}") }))?
+                .with_poe2_extensions(true);
+            let game = GameData::from_pack(pack).map_err(|e| json!({ "error": e }))?;
+            let tree = TreeData::new(pack, "1_0", &parser).map_err(|e| json!({ "error": e.message }))?;
+            let xml = r#"<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"><Spectre id="Metadata/Monsters/LeagueIncursionNew/CommanderNew/VaalGuardSpearIncursion"/></Build><Items activeItemSet="1"><Item id="1">Rarity: UNIQUE
+Enfolding Dawn
+Pilgrim Vestments
+Implicits: 0
++200 to Spirit</Item><Item id="2">Rarity: RARE
+Plain Boots
+Bound Sandals
+Implicits: 0
++30 to maximum Life</Item><ItemSet id="1"><Slot name="Body Armour" itemId="1"/><Slot name="Boots" itemId="2"/></ItemSet></Items><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" includeInFullDPS="true" set1="true" set2="true" mainActiveSkill="1"><Gem nameSpec="Spectre: Vaal Guard" skillId="SummonSpectrePlayer" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" variantId="SummonSpectre" level="16" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" count="5" skillMinion="Metadata/Monsters/LeagueIncursionNew/CommanderNew/VaalGuardSpearIncursion"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree></PathOfBuilding2>"#;
+            let doc = pob2_model::import(xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
+            let opts = Phase2Options {
+                build: BuildOptions {
+                    perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                    ..Default::default()
+                },
+                main_socket_group: Some(1),
+                main_active_skill: None,
+            };
+            let snap = BaseSnapshot::build(pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+            let eng = Engine { pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+            let bones = "Rarity: UNIQUE\nBones of Ullr\nLattice Sandals\nImplicits: 0\n28% increased Reservation Efficiency of Skills which create Undead Minions\n";
+            let res = whatif(
+                &eng,
+                &snap,
+                &[OverlayEdit::ReplaceItem { slot: "Boots".into(), raw: bones.into() }],
+                &WhatifOptions { stats: vec!["SpiritReserved".into()], fulldps: false, ehp: None, scorecard: false, debug_verify: false },
+            )
+            .map_err(|e| json!({ "error": e.message }))?;
+            let before = res.before.get("SpiritReserved").copied().flatten().unwrap_or(0.0);
+            let after = res.after.get("SpiritReserved").copied().flatten().unwrap_or(0.0);
+            if !(before >= 150.0 && after < before - 25.0) {
+                return Err(json!({ "error": "Bones of Ullr did not reduce SpiritReserved", "before": before, "after": after }));
+            }
+            Ok(json!({
+                "CreatesUndeadMinion": undead_id,
+                "Aura": aura_id,
+                "bones_before_reserved": before,
+                "bones_after_reserved": after,
+            }))
+        };
+        out.push(check("poe2 1.0 smoke: canonical SkillTypes, 1_0 tree, Bones of Ullr Spirit reservation", smoke_1_0()));
+        return out;
+    }
+
     let moon = || -> Result<Value, Value> {
         let Some(p) = find_moonlaif() else {
             return Ok(json!({ "skipped": "fixtures/moonlaif.char.json not found (set POB2_FIXTURES)" }));
@@ -147,6 +220,16 @@ fn phase6_whatif_search_sweep(pack: &Pack, path: Option<&str>) -> Result<Value, 
 /// {4, 8}, `TotalEHP` and `PhysicalMaximumHitTaken`.
 pub const MOONLAIF_PHASE5: (f64, f64, f64) = (289312.36818375153, 30655.75203249933, 13987.0);
 
+fn v0_5_build_opts() -> pob2_calc::BuildOptions {
+    pob2_calc::BuildOptions {
+        perform: pob2_calc::PerformOptions {
+            rules: Some(pob2_calc::RulesVersion::V0_5),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// Phase 5 end-to-end: moonlaif's Full DPS over groups {4, 8} (rel 1e-9), `TotalEHP` (rel
 /// 1e-9) and `PhysicalMaximumHitTaken` (exact) match the oracle, the `Life` breakdown explains
 /// 1747, and the XML export re-imports to the same allocation, groups and Life.
@@ -160,18 +243,19 @@ fn phase5(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
     let (want_full, want_ehp, want_phys) = MOONLAIF_PHASE5;
     let t0 = Instant::now();
-    let fopts = pob2_calc::FullDpsOptions { selection: pob2_calc::FullDpsSelection::Groups(vec![4, 8]), threads: 2, ..Default::default() };
+    let fopts = pob2_calc::FullDpsOptions { build: v0_5_build_opts(), selection: pob2_calc::FullDpsSelection::Groups(vec![4, 8]), threads: 2 };
     let full = c.evaluate_full_dps(pack, &doc, &fopts).map_err(|e| json!({ "error": e }))?.full_dps;
     let full_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let e = c.evaluate_phase2(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let p2_opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), ..Default::default() };
+    let e = c.evaluate_phase2(pack, &doc, &p2_opts).map_err(|e| json!({ "error": e }))?;
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
     let (ehp, phys) = (o("TotalEHP"), o("PhysicalMaximumHitTaken"));
-    let b = c.evaluate_breakdown(pack, &doc, &Default::default(), "Life", None).map_err(|e| json!({ "error": e }))?;
+    let b = c.evaluate_breakdown(pack, &doc, &p2_opts, "Life", None).map_err(|e| json!({ "error": e }))?;
     let life = b.value.unwrap_or(f64::NAN);
     let rebuilt = b.root.as_ref().and_then(|r| r.reconstruct());
     let xml = pob2_model::export_xml(&doc);
     let back = pob2_model::import(&xml, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
-    let back_life = c.evaluate(pack, &back, &Default::default()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
+    let back_life = c.evaluate(pack, &back, &v0_5_build_opts()).map_err(|e| json!({ "error": e }))?.output("Life").unwrap_or(f64::NAN);
     let round_trip = back.passives.nodes.keys().eq(doc.passives.nodes.keys()) && back.groups().len() == doc.groups().len() && back_life == 1747.0;
     let d = json!({ "FullDPS_4_8": full, "TotalEHP": ehp, "PhysicalMaximumHitTaken": phys, "Life_breakdown": life, "Life_reconstructed": rebuilt,
         "xml_bytes": xml.len(), "xml_round_trip": round_trip, "full_dps_ms": full_ms,
@@ -210,7 +294,7 @@ fn phase4(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let mut d = serde_json::Map::new();
     let mut ok = true;
     for (group, ty, life, dps, il) in MOONLAIF_MINIONS {
-        let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(group), main_active_skill: None };
+        let opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), main_socket_group: Some(group), main_active_skill: None };
         let t0 = Instant::now();
         let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
         let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -245,7 +329,7 @@ fn phase3(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     };
     let text = std::fs::read_to_string(&p).map_err(|e| json!({ "error": e.to_string() }))?;
     let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| json!({ "error": e.to_string() }))?;
-    let opts = pob2_calc::Phase2Options { build: Default::default(), main_socket_group: Some(5), main_active_skill: None };
+    let opts = pob2_calc::Phase2Options { build: v0_5_build_opts(), main_socket_group: Some(5), main_active_skill: None };
     let t0 = Instant::now();
     let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
     let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -283,7 +367,7 @@ fn phase2(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     let mut ok = true;
     for (preset, want) in FROST_BOMB_DPS {
         let overrides = if preset == "saved" { Default::default() } else { pob2_calc::ConfigOverrides::preset(preset).map_err(|e| json!({ "error": e }))? };
-        let opts = pob2_calc::Phase2Options { build: pob2_calc::BuildOptions { overrides, ..Default::default() }, main_socket_group: Some(5), main_active_skill: None };
+        let opts = pob2_calc::Phase2Options { build: pob2_calc::BuildOptions { overrides, ..v0_5_build_opts() }, main_socket_group: Some(5), main_active_skill: None };
         let t0 = Instant::now();
         let e = c.evaluate_phase2(pack, &doc, &opts).map_err(|e| json!({ "error": e }))?;
         let got = e.output("CombinedDPS").unwrap_or(f64::NAN);
@@ -314,7 +398,7 @@ fn phase1(pack: &Pack, path: Option<&str>) -> Result<Value, Value> {
     c.tree(pack, &doc.tree_version).map_err(|e| json!({ "error": e }))?;
     let tree_ms = t1.elapsed().as_secs_f64() * 1000.0;
     let t2 = Instant::now();
-    let e = c.evaluate(pack, &doc, &Default::default()).map_err(|e| json!({ "error": e }))?;
+    let e = c.evaluate(pack, &doc, &v0_5_build_opts()).map_err(|e| json!({ "error": e }))?;
     let eval_ms = t2.elapsed().as_secs_f64() * 1000.0;
     let o = |k: &str| e.output(k).unwrap_or(f64::NAN);
     let d = json!({ "rules_dir": c.rules_source(), "rules_ms": rules_ms, "tree_ms": tree_ms, "eval_ms": eval_ms,

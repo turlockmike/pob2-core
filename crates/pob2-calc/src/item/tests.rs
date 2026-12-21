@@ -117,6 +117,8 @@ fn augment_categories_follow_get_socketed_augment_types() {
     assert_eq!(augment_categories(&buckler), (Some("armour"), "buckler".into()));
     let staff = BaseInfo { item_type: "Staff".into(), sub_type: Some("Warstaff".into()), weapon: Some(Default::default()), ..Default::default() };
     assert_eq!(augment_categories(&staff), (Some("weapon"), "quarterstaff".into()));
+    let warstaff_1_0 = BaseInfo { item_type: "Warstaff".into(), weapon: Some(Default::default()), ..Default::default() };
+    assert_eq!(augment_categories(&warstaff_1_0), (Some("weapon"), "quarterstaff".into()));
     let ring = BaseInfo { item_type: "Ring".into(), ..Default::default() };
     assert_eq!(augment_categories(&ring), (None, "ring".into()));
 }

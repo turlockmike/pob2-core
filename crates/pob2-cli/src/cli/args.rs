@@ -14,6 +14,10 @@ usage:
                      [--fulldps 4,8|all|none] [--fields a,b]
                                                      main skill offence / ailments, pools, attributes, defences
                                                      and resistances (CAP-11 §6.4); G = index or gem/label substring
+  pob2 batch [BUILD] --specs FILE [--mains 7,6] [--fields a,b] [--preset P] [--config k=v]...
+                                                     load the Data Pack ONCE and evaluate a JSON array of build
+                                                     variants (FILE or - for stdin), returning merged player +
+                                                     multi-skill minion/offence summaries per variant
   pob2 realism BUILD [--scenario single-boss|boss-adds|pack-clear] [--slam-interval S] [--slam-raw N]
                      [--pack-size N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
                                                      Phase 10 PoE2 Realism Layer (CAP-08 §6.11): 4-Profile Survival
@@ -22,6 +26,10 @@ usage:
                                                      CAP-08 breakdown of one output (--tree: the full formula tree)
   pob2 export BUILD [--format xml|code|build]        re-export the build as PoB2 XML (default), a share code or
                                                      a GGG in-game Build Planner .build JSON (field `build`)
+  pob2 import-ggg CHAR_JSON [--into BUILD.xml] [--out FILE]
+                                                     import GGG character JSON (file or - for stdin), optionally
+                                                     merging Config/minion counts/FullDPS from --into BUILD.xml
+                                                     via pob2_model::merge_character_sync, and export PoB2 XML
   pob2 whatif BUILD [--add IDS] [--remove IDS] [--anoint NODE] [--replace-item SLOT=FILE]...
                     [--config k=v]... [--stat S]... [--fulldps 4,8|all|saved|none] [--no-fulldps]
                     [--fast] [--scorecard] [--main G] [--preset P] [--weapon-set 1|2]
@@ -46,9 +54,18 @@ usage:
                [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
                                                      CAP-09 upgrade sweep ranked by the delta of --stat
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
+  pob2 weights BUILD --slot S [--mode balanced|damage|survival] [--league L] [--max-price N]
+               [--currency divine|chaos|exalted|relative] [--no-flux] [--min-es N] [--min-minion N]
+               [--min-weight N] [--main G] [--preset P] [--config k=v]...
+                                                     character-specific marginal stat weights + Flux-aware
+                                                     PoE2 1.0 Trade2 Weighted Sum link for slot S (single slot,
+                                                     all|gear|jewels|squire, or comma-separated slot list)
+  pob2 sockets BUILD [--radius small|medium|large|very-large] [--max-hops N] [--limit N]
+                                                     rank passive tree Jewel Sockets by Notable & Small
+                                                     Passive density inside radius + hops from current tree
   pob2 encyclopedia [QUERY...] [--topic ID] [--check-trap TEXT] [--status live|redesigned|1.0|poe1-only]
                     [--category C] [--limit N] [--json]
-                                                     offline PoE2 0.5.5 mechanics encyclopedia (no pack needed):
+                                                     offline PoE2 1.0 mechanics encyclopedia (no pack needed):
                                                      ranked search, one topic, or a PoE1-trap check of a term or
                                                      statement (exit 3 when a trap is found); text output unless
                                                      --json (the `encyclopedia` RPC result)
@@ -76,6 +93,8 @@ usage:
 
 global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
+  --rules 0.5|1.0             PoE2 ruleset version (default: from pack or $POB2_RULES)
+  --squire-gear FILE          attach squire-gear/1 JSON to the loaded build before evaluation
   --pretty                    indent JSON output
   --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
   --workers N                 sweep worker threads (default: available cores; ping.workers)
@@ -106,6 +125,9 @@ impl DiagLevel {
 pub struct Args {
     pub pos: Vec<String>,
     pub pack: Option<PathBuf>,
+    pub rules: Option<String>,
+    /// `--squire-gear FILE`: attach `squire-gear/1` JSON to the loaded build before evaluating.
+    pub squire_gear: Option<PathBuf>,
     pub pretty: bool,
     pub diagnostics: DiagLevel,
     pub stdio: bool,
@@ -125,6 +147,10 @@ pub struct Args {
     pub fields: Option<Vec<String>>,
     /// `--main G`: 1-based socket group index or gem / label substring.
     pub main: Option<String>,
+    /// `batch --mains 7,6`: comma-separated socket group indices / names evaluated per variant.
+    pub mains: Vec<String>,
+    /// `batch --specs FILE` (`-` for stdin): JSON array of variant objects.
+    pub specs: Option<String>,
     /// `--fulldps 4,8|all|none`: Full DPS groups of `summary`.
     pub fulldps: Option<String>,
     /// `breakdown --tree`.
@@ -216,6 +242,30 @@ pub struct Args {
     pub points: Option<u32>,
     /// `optimize --no-gate` (allow results that raise a Red Flag).
     pub no_gate: bool,
+    /// `weights --mode balanced|damage|survival`.
+    pub mode: Option<String>,
+    /// `weights --league L`.
+    pub league: Option<String>,
+    /// `weights --max-price N`.
+    pub max_price: Option<f64>,
+    /// `weights --currency C`.
+    pub currency: Option<String>,
+    /// `weights --no-flux`.
+    pub no_flux: bool,
+    /// `weights --min-es N`.
+    pub min_es: Option<u32>,
+    /// `weights --min-minion N`.
+    pub min_minion: Option<u32>,
+    /// `weights --min-weight N`.
+    pub min_weight: Option<f64>,
+    /// `import-ggg --into BUILD.xml`: existing build whose Config/minion counts are preserved.
+    pub into: Option<PathBuf>,
+    /// `import-ggg --out FILE`: write exported PoB2 XML directly to FILE.
+    pub out: Option<PathBuf>,
+    /// `sockets --radius small|medium|large|very-large`.
+    pub radius: Option<String>,
+    /// `sockets --max-hops N`.
+    pub max_hops: Option<u32>,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -226,6 +276,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
         pos: Vec::new(),
         pack: None,
+        rules: None,
+        squire_gear: None,
         pretty: false,
         diagnostics: DiagLevel::Warnings,
         stdio: false,
@@ -242,6 +294,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         weapon_set: None,
         fields: None,
         main: None,
+        mains: Vec::new(),
+        specs: None,
         fulldps: None,
         tree: false,
         actor: None,
@@ -288,6 +342,18 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         window: None,
         points: None,
         no_gate: false,
+        mode: None,
+        league: None,
+        max_price: None,
+        currency: None,
+        no_flux: false,
+        min_es: None,
+        min_minion: None,
+        min_weight: None,
+        into: None,
+        out: None,
+        radius: None,
+        max_hops: None,
         help: false,
         version: false,
         selftest: false,
@@ -311,6 +377,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         };
         match flag.as_str() {
             "--pack" => a.pack = Some(PathBuf::from(value("--pack")?)),
+            "--rules" => {
+                let r = value("--rules")?;
+                let parsed = pob2_calc::RulesVersion::parse(&r)?;
+                a.rules = Some(parsed.as_str().to_owned());
+            }
+            "--squire-gear" => a.squire_gear = Some(PathBuf::from(value("--squire-gear")?)),
             "--pretty" => a.pretty = true,
             "--diagnostics" => {
                 a.diagnostics = match value("--diagnostics")?.as_str() {
@@ -412,6 +484,28 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             }
             "--points" => a.points = Some(positive(&value("--points")?, "--points")?),
             "--no-gate" => a.no_gate = true,
+            "--mode" => a.mode = Some(value("--mode")?),
+            "--league" => a.league = Some(value("--league")?),
+            "--max-price" => {
+                let s = value("--max-price")?;
+                let n: f64 = s.parse().map_err(|_| format!("--max-price {s}: expected positive number"))?;
+                if !n.is_finite() || n <= 0.0 {
+                    return Err(format!("--max-price {s}: expected positive number"));
+                }
+                a.max_price = Some(n);
+            }
+            "--currency" => a.currency = Some(value("--currency")?),
+            "--no-flux" => a.no_flux = true,
+            "--min-es" => a.min_es = Some(value("--min-es")?.parse().map_err(|_| "--min-es needs a non-negative integer".to_owned())?),
+            "--min-minion" => a.min_minion = Some(value("--min-minion")?.parse().map_err(|_| "--min-minion needs a non-negative integer".to_owned())?),
+            "--min-weight" => {
+                let s = value("--min-weight")?;
+                let n: f64 = s.parse().map_err(|_| format!("--min-weight {s}: expected finite number"))?;
+                if !n.is_finite() {
+                    return Err(format!("--min-weight {s}: expected finite number"));
+                }
+                a.min_weight = Some(n);
+            }
             "--item" => a.items.push(PathBuf::from(value("--item")?)),
             "--rune" => a.runes.push(value("--rune")?),
             "--index" => a.index = Some(positive(&value("--index")?, "--index")?),
@@ -442,6 +536,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 a.slam_raw = Some(n);
             }
             "--fields" => a.fields = Some(value("--fields")?.split(',').map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned).collect()),
+            "--mains" => a.mains.extend(list(&value("--mains")?)),
+            "--specs" => a.specs = Some(value("--specs")?),
+            "--into" => a.into = Some(PathBuf::from(value("--into")?)),
+            "--out" => a.out = Some(PathBuf::from(value("--out")?)),
+            "--radius" => a.radius = Some(value("--radius")?),
+            "--max-hops" => a.max_hops = Some(value("--max-hops")?.parse().map_err(|_| "--max-hops needs a non-negative integer".to_owned())?),
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,

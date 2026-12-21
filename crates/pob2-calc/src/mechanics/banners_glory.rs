@@ -40,6 +40,28 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Dread Banner"],
         map: |v| vec![banner_aura(Mod::num("AilmentThreshold", ModKind::More, v))],
     },
+    // Defiance Banner 1.0: "Aura grants N% more Armour and Evasion" & "N% increased Movement Speed".
+    NativeStat {
+        stat: "base_skill_buff_armour_evasion_+%_final_to_apply",
+        gems: &["Defiance Banner"],
+        map: |v| vec![banner_aura(Mod::num("ArmourAndEvasion", ModKind::More, v))],
+    },
+    NativeStat {
+        stat: "base_skill_buff_movement_speed_+%_to_apply",
+        gems: &["Defiance Banner"],
+        map: |v| vec![banner_aura(Mod::num("MovementSpeed", ModKind::Inc, v))],
+    },
+    // Enduring Legacy 1.0 (The Fallen Formation): socketed Banner skills stay active as permanent Auras.
+    NativeStat {
+        stat: "enduring_legacy_base_spirit_reservation_per_socketed_banner",
+        gems: &["Enduring Legacy"],
+        map: |_| {
+            vec![
+                Mod::flag("EnduringLegacy").tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff").with("effectName", "Enduring Legacy")),
+                Mod::flag("Condition:BannerPlanted").tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Buff").with("effectName", "Enduring Legacy")),
+            ]
+        },
+    },
     // The 12 Glory skills 0.5.5: "Requires N Glory".
     NativeStat {
         stat: "active_skill_requires_X_glory",

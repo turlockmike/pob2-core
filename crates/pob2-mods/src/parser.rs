@@ -838,7 +838,7 @@ impl ModParser {
             r = self.parse_mod(line.as_bytes(), 2, &mut fired);
         }
         let res = self.finish(line, r, fired);
-        if self.poe2_extensions && res.status != ParseStatus::Parsed && res.status != ParseStatus::UnresolvedRange {
+        if self.poe2_extensions && (res.status != ParseStatus::Parsed || res.mods.is_empty()) && res.status != ParseStatus::UnresolvedRange {
             // PoB2 #2607: "for each time they have pierced" aliases modTagList's "for each time they've pierced".
             if let Some(norm) = normalize_have_pierced(line) {
                 let mut f2 = Vec::new();

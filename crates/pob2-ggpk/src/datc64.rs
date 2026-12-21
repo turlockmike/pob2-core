@@ -193,6 +193,18 @@ impl Dat64Table {
         self.raw[off] != 0
     }
 
+    /// Reads `SkillGems.IsSupport` across both 0.5 (`Bool`: 0/1) and 1.0 (`Enum` `GemTypes`:
+    /// 0 = ACTIVE, 1 = SUPPORT, 2 = META) so meta gems like `Demon Magus` aren't misclassified.
+    pub fn get_is_support(&self, row: usize, col: &str) -> bool {
+        let c = &self.cols[col];
+        let off = self.row_base(row) + c.offset;
+        if c.kind == "Enum" {
+            i32::from_le_bytes(self.raw[off..off + 4].try_into().expect("enum i32")) == 1
+        } else {
+            self.raw[off] != 0
+        }
+    }
+
     pub fn get_u16(&self, row: usize, col: &str) -> u16 {
         let off = self.row_base(row) + self.cols[col].offset;
         read_u16(&self.raw, off)
@@ -201,6 +213,13 @@ impl Dat64Table {
     pub fn get_i32(&self, row: usize, col: &str) -> i32 {
         let off = self.row_base(row) + self.cols[col].offset;
         i32::from_le_bytes(self.raw[off..off + 4].try_into().expect("i32"))
+    }
+
+    pub fn get_interval(&self, row: usize, col: &str) -> (i32, i32) {
+        let off = self.row_base(row) + self.cols[col].offset;
+        let lo = i32::from_le_bytes(self.raw[off..off + 4].try_into().expect("interval lo"));
+        let hi = i32::from_le_bytes(self.raw[off + 4..off + 8].try_into().expect("interval hi"));
+        (lo, hi)
     }
 
     pub fn get_u32(&self, row: usize, col: &str) -> u32 {
@@ -231,6 +250,28 @@ impl Dat64Table {
         let mut out = Vec::with_capacity(count.min(256));
         for i in 0..count {
             let p = start + i * 16;
+            if p + 8 > self.raw.len() {
+                break;
+            }
+            let k = read_u64(&self.raw, p);
+            if k != KEY_NULL {
+                out.push(k as usize);
+            }
+        }
+        out
+    }
+
+    pub fn get_short_key_list(&self, row: usize, col: &str) -> Vec<usize> {
+        let Some(spec) = self.cols.get(col) else {
+            return Vec::new();
+        };
+        let off = self.row_base(row) + spec.offset;
+        let count = read_u64(&self.raw, off) as usize;
+        let ptr = read_u64(&self.raw, off + 8) as usize;
+        let start = self.data_offset.saturating_add(ptr);
+        let mut out = Vec::with_capacity(count.min(256));
+        for i in 0..count {
+            let p = start + i * 8;
             if p + 8 > self.raw.len() {
                 break;
             }
@@ -279,6 +320,7 @@ impl Dat64Table {
 pub struct PassiveSkillRow {
     pub row: usize,
     pub id: String,
+    pub icon: String,
     pub node_hash: u16,
     pub name: String,
     pub class_start: Vec<usize>,
@@ -297,6 +339,7 @@ pub struct PassiveSkillRow {
     pub free_allocate: bool,
     pub apply_to_armour: bool,
     pub granted_skill: Option<usize>,
+    pub constraint_nodes: Vec<usize>,
     pub stats: Vec<usize>,
     pub stat_values: Vec<i32>,
 }
@@ -306,6 +349,7 @@ pub fn decode_passive_skills(t: &Dat64Table) -> Vec<PassiveSkillRow> {
         .map(|r| PassiveSkillRow {
             row: r,
             id: t.get_str(r, "Id"),
+            icon: t.get_str(r, "Icon"),
             node_hash: t.get_u16(r, "PassiveSkillNodeId"),
             name: t.get_str(r, "Name"),
             class_start: t.get_key_list(r, "ClassStart"),
@@ -324,6 +368,7 @@ pub fn decode_passive_skills(t: &Dat64Table) -> Vec<PassiveSkillRow> {
             free_allocate: t.get_bool(r, "FreeAllocate"),
             apply_to_armour: t.get_bool(r, "ApplyToArmour?"),
             granted_skill: t.get_key(r, "GrantedSkill"),
+            constraint_nodes: t.get_short_key_list(r, "ConstraintNode"),
             stats: t.get_key_list(r, "Stats"),
             stat_values: vec![
                 t.get_i32(r, "Stat1"),
@@ -401,7 +446,7 @@ pub fn decode_skill_gems(t: &Dat64Table) -> Vec<SkillGemRow> {
             str_req: t.get_i32(r, "Str"),
             dex_req: t.get_i32(r, "Dex"),
             int_req: t.get_i32(r, "Int"),
-            is_support: t.get_bool(r, "IsSupport"),
+            is_support: t.get_is_support(r, "IsSupport"),
             gem_colour: t.get_i32(r, "GemColour"),
             min_level_req: t.get_i32(r, "MinLevelReq"),
             tier: t.get_i32(r, "Tier"),
@@ -424,7 +469,7 @@ pub fn decode_granted_effects(t: &Dat64Table) -> Vec<GrantedEffectRow> {
         .map(|r| GrantedEffectRow {
             row: r,
             id: t.get_str(r, "Id"),
-            is_support: t.get_bool(r, "IsSupport"),
+            is_support: t.get_is_support(r, "IsSupport"),
             hash32: t.get_u32(r, "Hash32"),
             cast_time: t.get_i32(r, "CastTime"),
             stat_set: t.get_key(r, "GrantedEffectStatSets"),

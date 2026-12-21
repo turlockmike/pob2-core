@@ -22,8 +22,35 @@ const PLAYER_STATS: [&str; 38] = [
     "EffectiveMovementSpeedMod", "AverageHit", "Speed", "CritChance", "CritMultiplier", "HitChance", "TotalDPS", "TotalDotDPS", "CombinedDPS", "FullDPS", "FullDotDPS", "Str", "Dex", "Int",
 ];
 
-/// Minion output keys always accepted after `Minion.` (oracle `core.MINION_STATS`).
-const MINION_STATS: [&str; 17] = ["Life", "EnergyShield", "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Speed", "AverageHit", "TotalDPS", "TotalDotDPS", "CombinedDPS", "CritChance", "CritMultiplier", "HitChance", "LifeRegenRecovery"];
+/// Minion output keys always accepted after `Minion.` (oracle `core.MINION_STATS` + Squire keys).
+const MINION_STATS: [&str; 26] = [
+    "Life",
+    "EnergyShield",
+    "Armour",
+    "Evasion",
+    "FireResist",
+    "ColdResist",
+    "LightningResist",
+    "ChaosResist",
+    "Speed",
+    "AverageHit",
+    "TotalDPS",
+    "TotalDotDPS",
+    "CombinedDPS",
+    "CritChance",
+    "CritMultiplier",
+    "HitChance",
+    "LifeRegenRecovery",
+    "WhirlingAssaultDPS",
+    "TempestBell1DPS",
+    "TempestBell2DPS",
+    "Str",
+    "Dex",
+    "Int",
+    "LifeRegen",
+    "TotalEHP",
+    "WorstEleEHP",
+];
 
 /// Player keys only `calcs.buildDefenceEstimations` (EHP) writes or rewrites.
 const EHP_KEYS: [&str; 6] = ["TotalEHP", "SecondMinimalMaximumHitTaken", "NetLifeRegen", "NetManaRegen", "NetEnergyShieldRegen", "TotalNetRegen"];

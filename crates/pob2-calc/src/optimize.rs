@@ -21,6 +21,7 @@
 use std::collections::BTreeSet;
 
 use pob2_data::{Diagnostic, Severity};
+use pob2_data::model::node_flags;
 use pob2_tree::{Allocation, EffectiveTree, NodeType, TreeItems};
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +154,7 @@ fn value(eng: &Engine<'_>, snap: &BaseSnapshot, stat: &str, edits: &[OverlayEdit
         // A main-skill selector makes the overlay evaluate the main env, which the flags read.
         stats.push("Life".into());
     }
-    let r = whatif(eng, snap, edits, &WhatifOptions { stats, fulldps: true, ehp: Some(false), scorecard: false, debug_verify: false })?;
+    let r = whatif(eng, snap, edits, &WhatifOptions { stats, fulldps: true, ehp: None, scorecard: false, debug_verify: false })?;
     let v = r.after.get(stat).copied().flatten().unwrap_or(0.0);
     Ok((if v.is_finite() { v } else { 0.0 }, r.red_flags))
 }
@@ -356,20 +357,35 @@ fn rebuild(eng: &Engine<'_>, base: &EffectiveTree, items: &TreeItems, alloc: All
     EffectiveTree::build(&base.ctx, eng.parser, alloc, items, base.options.clone())
 }
 
-/// A refundable node: allocated for both weapon sets, not the class start, not ascendancy, not
-/// a socket holding a jewel, and a leaf (its removal orphans nothing else).
+/// A refundable node: allocated for both weapon sets, actually costs a passive point (not
+/// `FREE_ALLOCATE` campaign tattoos/rewards), not class start / ascendancy / image-only,
+/// not a socket holding a jewel, and a leaf (its removal orphans nothing else).
 fn refundable(t: &EffectiveTree, idx: u32) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
-    t.is_allocated(idx) && !t.is_granted(idx) && n.asc == 0 && !matches!(n.ntype, NodeType::ClassStart | NodeType::AscendClassStart) && t.alloc.nodes.get(&n.hash) == Some(&0) && !t.alloc.jewels.contains_key(&n.hash) && t.orphans_if_removed(idx).len() == 1
+    t.is_allocated(idx)
+        && !t.is_granted(idx)
+        && n.asc == 0
+        && !n.has(node_flags::FREE_ALLOCATE)
+        && matches!(n.ntype, NodeType::Normal | NodeType::Notable | NodeType::Keystone | NodeType::Socket)
+        && t.alloc.nodes.get(&n.hash) == Some(&0)
+        && !t.alloc.jewels.contains_key(&n.hash)
+        && t.orphans_if_removed(idx).len() == 1
 }
 
-/// An allocatable frontier node: unallocated, adjacent to the allocation, with stats, not
-/// ascendancy / class start / socket / attribute travel.
+/// An allocatable frontier node: unallocated, adjacent to the allocation, costs a passive point,
+/// with stats, not ascendancy / class start / socket / attribute travel.
 fn frontier(t: &EffectiveTree, idx: u32, banned: &BTreeSet<u32>) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
-    !t.is_allocated(idx) && !banned.contains(&n.hash) && n.asc == 0 && !n.is_attribute && !n.stats.is_empty() && matches!(n.ntype, NodeType::Normal | NodeType::Notable | NodeType::Keystone) && t.path_dist(idx) == Some(1)
+    !t.is_allocated(idx)
+        && !banned.contains(&n.hash)
+        && n.asc == 0
+        && !n.has(node_flags::FREE_ALLOCATE)
+        && !n.is_attribute
+        && !n.stats.is_empty()
+        && matches!(n.ntype, NodeType::Normal | NodeType::Notable | NodeType::Keystone)
+        && t.path_dist(idx) == Some(1)
 }
 
 /// K-point respec (see the module docs).
@@ -476,7 +492,9 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
         // Verify every intended node survives a fresh pob2-tree build (connected) and point count is unchanged.
         let want: BTreeSet<u32> = tree.alloc.nodes.keys().copied().collect();
         let got: BTreeSet<u32> = tree.allocated().into_iter().map(|i| g.hash(i)).collect();
-        let connected = want.iter().all(|h| got.contains(h)) && added.len() == removed.len();
+        let connected = want.iter().all(|h| got.contains(h))
+            && added.len() == removed.len()
+            && tree.points.allocated == base_tree.points.allocated;
         if connected {
             res.after = best_after;
             res.improved = true;

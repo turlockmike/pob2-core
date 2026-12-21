@@ -3,6 +3,7 @@
 //! `coverage.json`. Same Raw IR ⇒ byte-identical pack (C2).
 
 pub mod compile;
+pub mod ggg_tree;
 pub mod ir;
 pub mod testkit;
 

@@ -15,6 +15,8 @@ use std::f64::consts::PI;
 
 pub(super) const ORBIT_RADII: [f64; 10] = [0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0];
 pub(super) const SKILLS_PER_ORBIT: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 40, 72, 144];
+pub(super) const ORBIT_RADII_1_0: [f64; 10] = [0.0, 82.0, 164.0, 334.0, 488.0, 657.0, 839.0, 250.0, 1076.0, 1320.0];
+pub(super) const SKILLS_PER_ORBIT_1_0: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144];
 
 pub(super) fn calc_orbit_angles(n: u32) -> Vec<f64> {
     let degs: Vec<f64> = match n {
@@ -36,6 +38,7 @@ pub(super) fn calc_orbit_angles(n: u32) -> Vec<f64> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_trees_section(
+    tree_version: &str,
     tables: &HashMap<String, Dat64Table>,
     psg: &PsgGraph,
     csd_passive: &CsdDatabase,
@@ -46,6 +49,13 @@ pub(super) fn build_trees_section(
     s5: &Slice5Report,
     i: &mut Interner,
 ) -> TreesSection {
+    let is_1_0 = tree_version.starts_with("1_");
+    let active_orbit_radii: &[f64; 10] = if is_1_0 { &ORBIT_RADII_1_0 } else { &ORBIT_RADII };
+    let active_skills_per_orbit: &[u32; 10] = if is_1_0 {
+        &SKILLS_PER_ORBIT_1_0
+    } else {
+        &SKILLS_PER_ORBIT
+    };
     let stats_tbl = &tables["Stats"];
     let chars_tbl = &tables["Characters"];
 
@@ -95,7 +105,7 @@ pub(super) fn build_trees_section(
         }
     }
 
-    let orbit_angles: Vec<Vec<f64>> = SKILLS_PER_ORBIT
+    let orbit_angles: Vec<Vec<f64>> = active_skills_per_orbit
         .iter()
         .map(|&n| calc_orbit_angles(n))
         .collect();
@@ -136,7 +146,7 @@ pub(super) fn build_trees_section(
     };
 
     // Base attribute choice options (`passivetree.lua:626-664`: 26297 Str, 14927 Dex, 57022 Int)
-    let base_attr_defs: Vec<(u32, String, Vec<String>)> = [26297u32, 14927u32, 57022u32]
+    let base_attr_defs: Vec<(u32, String, String, Vec<String>)> = [26297u32, 14927u32, 57022u32]
         .into_iter()
         .filter_map(|att_id| {
             let pr = ps_by_hash.get(&att_id)?;
@@ -144,7 +154,7 @@ pub(super) fn build_trees_section(
             if nm.is_empty() || nm.contains("UNUSED") || nm.contains("DNT") {
                 return None;
             }
-            Some((att_id, nm, render_ps_stats(pr)))
+            Some((att_id, nm, pr.icon.clone(), render_ps_stats(pr)))
         })
         .collect();
 
@@ -219,7 +229,7 @@ pub(super) fn build_trees_section(
             g_orbits.insert(pn.radius);
 
             let orb = pn.radius as usize;
-            let r = ORBIT_RADII.get(orb).copied().unwrap_or(0.0);
+            let r = active_orbit_radii.get(orb).copied().unwrap_or(0.0);
             let angle = orbit_angles
                 .get(orb)
                 .and_then(|a| a.get(pn.position as usize))
@@ -287,15 +297,24 @@ pub(super) fn build_trees_section(
                 flags |= node_flags::SINISTER | node_flags::NO_RADIUS;
                 extra_map.insert("aliasPassiveSocket".into(), json!(pr.id));
             }
+            let unlock_nodes: Vec<u32> = pr
+                .constraint_nodes
+                .iter()
+                .filter_map(|&cr| passive_rows.get(cr))
+                .map(|c| u32::from(c.node_hash))
+                .collect();
+            if !unlock_nodes.is_empty() {
+                extra_map.insert("unlockConstraint".into(), json!({ "nodes": unlock_nodes }));
+            }
 
             let mut options: Vec<NodeOption> = Vec::new();
             if pr.attribute {
-                for (att_id, att_name, att_stats) in &base_attr_defs {
+                for (att_id, att_name, att_icon, att_stats) in &base_attr_defs {
                     options.push(NodeOption {
                         id: *att_id,
                         class_name: None,
                         name: i.intern(att_name),
-                        icon: None,
+                        icon: (!att_icon.is_empty()).then(|| i.intern(att_icon)),
                         stats: att_stats.iter().map(|s| i.intern(s)).collect(),
                         extra: Value::Null,
                     });
@@ -311,7 +330,7 @@ pub(super) fn build_trees_section(
                             id: *sw_hash,
                             class_name: Some(i.intern(owner)),
                             name: i.intern(&sw_name),
-                            icon: None,
+                            icon: (!sw_pr.icon.is_empty()).then(|| i.intern(&sw_pr.icon)),
                             stats: sw_stats.iter().map(|s| i.intern(s)).collect(),
                             extra: Value::Null,
                         });
@@ -369,7 +388,7 @@ pub(super) fn build_trees_section(
                 x: nx,
                 y: ny,
                 angle,
-                icon: None,
+                icon: (!pr.icon.is_empty()).then(|| i.intern(&pr.icon)),
                 string_id: Some(i.intern(&pr.id)),
                 recipe,
                 classes_start,
@@ -494,7 +513,7 @@ pub(super) fn build_trees_section(
         });
     }
 
-    let tree_ver_sym = i.intern("0_5");
+    let tree_ver_sym = i.intern(tree_version);
     let tree = Tree {
         version: tree_ver_sym,
         nodes,
@@ -504,8 +523,8 @@ pub(super) fn build_trees_section(
         classes,
         radii,
         constants: TreeConstants {
-            orbit_radii: ORBIT_RADII.to_vec(),
-            skills_per_orbit: SKILLS_PER_ORBIT.to_vec(),
+            orbit_radii: active_orbit_radii.to_vec(),
+            skills_per_orbit: active_skills_per_orbit.to_vec(),
             orbit_angles,
             pss_centre_inner_radius: 130.0,
             extra: Value::Null,

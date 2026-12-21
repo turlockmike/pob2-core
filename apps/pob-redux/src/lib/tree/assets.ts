@@ -61,13 +61,22 @@ export class AssetStore {
     return () => this.listeners.delete(fn);
   }
 
+  private key(name: string, map: Record<string, AssetRect>): AssetRect | undefined {
+    if (name in map) return map[name];
+    if (name.endsWith(".png") || name.endsWith(".PNG")) {
+      const dds = `${name.slice(0, -4)}.dds`;
+      if (dds in map) return map[dds];
+    }
+    return undefined;
+  }
+
   has(name: string): boolean {
-    return name in this.manifest.assets;
+    return this.key(name, this.manifest.assets) !== undefined;
   }
 
   rect(name: string, disabled = false): AssetRect | undefined {
-    if (disabled) return this.manifest.disabled[name] ?? this.manifest.assets[name];
-    return this.manifest.assets[name];
+    if (disabled) return this.key(name, this.manifest.disabled) ?? this.key(name, this.manifest.assets);
+    return this.key(name, this.manifest.assets);
   }
 
   /** A `quiet` load tells nobody when it lands, so a sheet nothing has drawn from yet repaints nothing. */

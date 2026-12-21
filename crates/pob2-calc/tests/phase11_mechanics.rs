@@ -917,3 +917,334 @@ fn drillneck_per_pierce_mods_scale_with_pierced_count_pob2_2607() {
     assert!(out(&p1, "CritChance") > out(&p0, "CritChance"), "1 pierce should boost crit chance");
     assert!(out(&p2, "CritChance") > out(&p1, "CritChance"), "2 pierces should boost crit chance further");
 }
+
+/// Real PoE2 1.0.0 keystones from `poe2-skilltree-export`: Embrace the Night, Indomitable Will,
+/// and Withering Disintegration under `RulesVersion::V1_0`.
+#[test]
+fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
+    use pob2_calc::constants::RulesVersion;
+    use pob2_calc::PerformOptions;
+
+    let eval_1_0 = |class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, overrides: ConfigOverrides| {
+        let mut item_xml = String::new();
+        let mut slots = String::new();
+        for (i, (text, slot)) in items.iter().enumerate() {
+            item_xml.push_str(&format!("<Item id=\"{}\">\n{text}\n</Item>", i + 1));
+            slots.push_str(&format!(r#"<Slot name="{slot}" itemId="{}"/>"#, i + 1));
+        }
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
+<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
+<Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
+</PathOfBuilding2>"#,
+            groups.concat()
+        );
+        let doc: BuildDoc = import(&xml, Some(common::pack()), &ImportOptions::default()).expect("hand-built XML imports");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        evaluate_build_phase2(common::pack(), common::game(), parser(), common::tree_data(), skill_catalog(), &doc, &opts)
+    };
+
+    // 1. Embrace the Night (14793): Spirit = 0, Nightguard = 100 + 10 * level (= 1000 at level 90).
+    let embrace = eval_1_0(
+        "Witch",
+        &[skill(SPARK, &[], "")],
+        &[],
+        "+100 to Spirit\nYou have no Spirit\nBase Maximum Nightguard is 100\n+10 to Maximum Nightguard per Level\nIf you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able\nNightguard Reservation lasts for 5 seconds",
+        ConfigOverrides::default(),
+    );
+    assert_eq!(out(&embrace, "Spirit"), 0.0, "Embrace the Night removes Spirit");
+    assert_eq!(out(&embrace, "Nightguard"), 1000.0, "100 base + 10 * 90 level = 1000 Nightguard");
+
+    // 2. Indomitable Will (16498): ES->Stun/Ailment threshold uses Mana instead of Energy Shield.
+    let threshold_mods = "+500 to maximum Energy Shield\n+2000 to maximum Mana\nAdd 20% of maximum Energy Shield to your Stun Threshold\nAdd 20% of maximum Energy Shield to your Ailment Threshold";
+    let base_th = eval_1_0("Sorceress", &[skill(SPARK, &[], "")], &[], threshold_mods, ConfigOverrides::default());
+    let indo_th = eval_1_0(
+        "Sorceress",
+        &[skill(SPARK, &[], "")],
+        &[],
+        &format!("{threshold_mods}\nModifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead"),
+        ConfigOverrides::default(),
+    );
+    assert!(
+        out(&indo_th, "StunThreshold") > out(&base_th, "StunThreshold") + 200.0,
+        "Indomitable Will switches 20% ES->Stun to 20% Mana->Stun ({} -> {})",
+        out(&base_th, "StunThreshold"),
+        out(&indo_th, "StunThreshold"),
+    );
+    assert!(
+        out(&indo_th, "AilmentThreshold") > out(&base_th, "AilmentThreshold") + 200.0,
+        "Indomitable Will switches 20% ES->Ailment to 20% Mana->Ailment ({} -> {})",
+        out(&base_th, "AilmentThreshold"),
+        out(&indo_th, "AilmentThreshold"),
+    );
+
+    // 3. Withering Disintegration (59451): Withered also increases Chaos Hit damage taken while DoT is disabled.
+    let wither = ("Metadata/Items/Gems/SkillGemWither", "WitherPlayer", "Wither");
+    let chaos_hit_mods = "Gain 100% of Damage as Extra Chaos Damage\n100% chance to Ignite on Hit";
+    let withered_cfg = cfg(&[("multiplierWitheredStackCount", num(10.0))]);
+    let no_wd = eval_1_0("Sorceress", &[skill(INCINERATE, &[], ""), skill(wither, &[], "")], &[], chaos_hit_mods, withered_cfg.clone());
+    let with_wd = eval_1_0(
+        "Sorceress",
+        &[skill(INCINERATE, &[], ""), skill(wither, &[], "")],
+        &[],
+        &format!("{chaos_hit_mods}\nWithered you inflict also increases Chaos Hit Damage Taken\nYou deal no Damage over Time"),
+        withered_cfg,
+    );
+    assert!(no_wd.output("IgniteDPS").unwrap_or(0.0) > 0.0);
+    assert_eq!(with_wd.output("IgniteDPS").unwrap_or(0.0), 0.0, "Withering Disintegration disables DoT");
+    assert!(
+        out(&with_wd, "ChaosMax") > out(&no_wd, "ChaosMax") * 1.4,
+        "Withering Disintegration makes 10x Withered (+50%) boost Chaos Hit damage ({} -> {})",
+        out(&no_wd, "ChaosMax"),
+        out(&with_wd, "ChaosMax"),
+    );
+}
+
+/// PoE2 Impale: `Impale` support (`inflict_impale_X_times_on_hit = 1`) stores 30% of
+/// pre-mitigation Physical hit damage per stack, scales with `ImpaleEffect`, produces
+/// `ImpaleDPS` / `WithImpaleDPS`, and rolls into `CombinedDPS` on both player and minion attacks.
+#[test]
+fn impale_support_adds_poe2_30pct_impale_dps_and_combined_dps() {
+    use pob2_calc::constants::RulesVersion;
+    use pob2_calc::PerformOptions;
+
+    let eval_v1 = |class: &str, groups: &[String], items: &[(&str, &str)]| {
+        let mut item_xml = String::new();
+        let mut slots = String::new();
+        for (i, (text, slot)) in items.iter().enumerate() {
+            item_xml.push_str(&format!("<Item id=\"{}\">\n{text}\n</Item>", i + 1));
+            slots.push_str(&format!(r#"<Slot name="{slot}" itemId="{}"/>"#, i + 1));
+        }
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
+<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
+<Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>"#,
+            groups.concat()
+        );
+        let doc: BuildDoc = import(&xml, Some(common::pack()), &ImportOptions::default()).expect("hand-built XML imports");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        evaluate_build_phase2(common::pack(), common::game(), parser(), common::tree_data(), skill_catalog(), &doc, &opts)
+    };
+
+    let impale = ("Metadata/Items/Gems/SupportGemImpale", "SupportImpalePlayer", "Impale");
+    let mace_strike = ("Metadata/Items/Gems/SkillGemMaceStrike", "Melee", "Mace Strike");
+    let weapon = "Rarity: NORMAL\nSpiked Club\n--------\nOne Handed Mace\nPhysical Damage: 50-100\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.20\n";
+
+    let base = eval_v1("Warrior", &[skill(mace_strike, &[], "")], &[(weapon, "Weapon 1")]);
+    let with_impale = eval_v1("Warrior", &[skill(mace_strike, &[impale], "")], &[(weapon, "Weapon 1")]);
+
+    let base_dps = out(&base, "CombinedDPS");
+    let imp_dps = out(&with_impale, "ImpaleDPS");
+    let combined = out(&with_impale, "CombinedDPS");
+    assert_eq!(out(&with_impale, "ImpaleChance"), 100.0, "Impale support grants 100% Impale chance");
+    assert!(imp_dps > 0.0, "Impale must produce positive ImpaleDPS");
+    // Pure physical attack: Impale stores 30% of pre-mitigation physical hit -> ~30% more CombinedDPS.
+    let ratio = combined / base_dps;
+    assert!((ratio - 1.30).abs() < 0.02, "Impale on pure phys attack must add ~30% CombinedDPS (got ratio {ratio:.4}, base={base_dps:.2}, impale={imp_dps:.2}, combined={combined:.2})");
+
+    // Minion attack (Skeletal Reaver): Impale must also boost minion CombinedDPS by ~30%.
+    let m_base = eval_v1("Witch", &[skill(SKELETAL_REAVER, &[], "")], &[]);
+    let m_imp = eval_v1("Witch", &[skill(SKELETAL_REAVER, &[impale], "")], &[]);
+    let mb = minion_out(&m_base, "CombinedDPS");
+    let mi = minion_out(&m_imp, "CombinedDPS");
+    let m_imp_dps = minion_out(&m_imp, "ImpaleDPS");
+    assert!(m_imp_dps > 0.0, "Impale on Skeletal Reaver must produce positive minion ImpaleDPS");
+    let m_ratio = mi / mb;
+    assert!((m_ratio - 1.30).abs() < 0.02, "Impale on Skeletal Reaver must add ~30% CombinedDPS (got ratio {m_ratio:.4})");
+}
+
+/// PoE2 1.0 redesigned & renamed supports: Brutality I/II (`non_skill_base_all_damage_%_to_gain_as_physical`
+/// and `support_steel_infusion_elemental_damage_+%_final`), Culling Strike I/II
+/// (`culling_strike_vs_rare_or_unique_enemy`), and Impale on the real `packs/poe2-1_0.pack`.
+#[test]
+fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
+    use pob2_calc::constants::RulesVersion;
+    use pob2_calc::gem::SkillCatalog;
+    use pob2_calc::{GameData, PerformOptions};
+    use pob2_data::Pack;
+
+    let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
+    if !pack_path.exists() {
+        return;
+    }
+    let pack = Pack::open(&pack_path).expect("open poe2-1_0.pack");
+    let game = {
+        let g = GameData::from_pack(&pack).expect("game data 1.0");
+        if pack.has_embedded_rules() {
+            let cb = pack.embedded_config_rules().expect("embedded config rules").expect("some");
+            g.with_config_rules_bytes(cb).expect("config rules 1.0")
+        } else {
+            g.with_config_rules(&common::bytes("packs/config-rules.json")).expect("config rules")
+        }
+    };
+    let tree = common::tree_data();
+    let cat = SkillCatalog::from_pack(&pack).expect("skill catalog 1.0");
+
+    let brutality1 = ("Metadata/Items/Gems/SupportGemBrutality", "SupportBrutalityPlayer", "Brutality I");
+    let brutality2 = ("Metadata/Items/Gems/SupportGemBrutalityTwo", "SupportBrutalityPlayerTwo", "Brutality II");
+    let impale = ("Metadata/Items/Gems/SupportGemImpale", "SupportImpalePlayer", "Impale");
+    let cull2 = ("Metadata/Items/Gems/SupportGemCullingStrikeTwo", "SupportCullingStrikePlayerTwo", "Culling Strike II");
+
+    let eval_10 = |groups: &[String], overrides: ConfigOverrides| {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+<Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"><Spectre id="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/></Build>
+<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
+<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Items activeItemSet="1" useSecondWeaponSet="false"><ItemSet id="1" useSecondWeaponSet="false"/></Items>
+<Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>"#,
+            groups.concat()
+        );
+        let doc: BuildDoc = import(&xml, Some(&pack), &ImportOptions::default()).expect("import XML");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        evaluate_build_phase2(&pack, &game, parser(), tree, &cat, &doc, &opts)
+    };
+
+    // 1. Brutality I (+25% Gain as Phys) & Brutality II (+30% Gain as Phys) on Skeletal Reaver.
+    let base = eval_10(&[skill(SKELETAL_REAVER, &[], "")], ConfigOverrides::default());
+    let b1 = eval_10(&[skill(SKELETAL_REAVER, &[brutality1], "")], ConfigOverrides::default());
+    let b2 = eval_10(&[skill(SKELETAL_REAVER, &[brutality2], "")], ConfigOverrides::default());
+    let b_dps = minion_out(&base, "CombinedDPS");
+    let b1_dps = minion_out(&b1, "CombinedDPS");
+    let b2_dps = minion_out(&b2, "CombinedDPS");
+    assert!((b1_dps / b_dps - 1.25).abs() < 0.03, "Brutality I must add ~25% gain-as-phys DPS (ratio={:.4})", b1_dps / b_dps);
+    assert!((b2_dps / b_dps - 1.30).abs() < 0.03, "Brutality II must add ~30% gain-as-phys DPS (ratio={:.4})", b2_dps / b_dps);
+
+    // 2. Brutality II + Impale stack cleanly (1.30 * 1.30 = ~1.69x).
+    let b2_imp = eval_10(&[skill(SKELETAL_REAVER, &[brutality2, impale], "")], ConfigOverrides::default());
+    let b2_imp_dps = minion_out(&b2_imp, "CombinedDPS");
+    assert!((b2_imp_dps / b_dps - 1.69).abs() < 0.05, "Brutality II + Impale must compound (~1.69x, got {:.4})", b2_imp_dps / b_dps);
+
+    // 3. Culling Strike II against a Unique Boss (`enemyIsBoss = "Pinnacle"` -> 5% Unique cull -> 100/95 = 1.0526x).
+    let boss_cfg = cfg(&[("enemyIsBoss", pob2_model::ConfigValue::String("Pinnacle".into()))]);
+    let boss_base = eval_10(&[skill(SKELETAL_REAVER, &[], "")], boss_cfg.clone());
+    let boss_cull = eval_10(&[skill(SKELETAL_REAVER, &[cull2], "")], boss_cfg);
+    assert!((minion_out(&boss_cull, "CullMultiplier") - (100.0 / 95.0)).abs() < 1e-6, "Culling Strike II must apply 5% Unique cull multiplier");
+    assert!(minion_out(&boss_cull, "CombinedDPS") > minion_out(&boss_base, "CombinedDPS") * 1.05, "Culling Strike II must boost boss CombinedDPS");
+
+    // 4. Rage III on a melee minion without innate Rage (Skeletal Warrior) in 1.0: defaults to
+    // sustained max Rage (30 -> +30% more Attack Damage) and respects explicit overrides (15, 0).
+    let warrior = ("Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill", "SummonSkeletalWarriorsPlayer", "Skeletal Warrior Minion");
+    let rage3 = ("Metadata/Items/Gems/SupportGemRageThree", "SupportRagePlayerThree", "Rage III");
+    let w_base = eval_10(&[skill(warrior, &[], "")], ConfigOverrides::default());
+    let w_dps = minion_out(&w_base, "CombinedDPS");
+    let r_default = eval_10(&[skill(warrior, &[rage3], "")], ConfigOverrides::default());
+    let r_15 = eval_10(&[skill(warrior, &[rage3], "")], cfg(&[("multiplierMinionRage", num(15.0))]));
+    let r_0 = eval_10(&[skill(warrior, &[rage3], "")], cfg(&[("multiplierMinionRage", num(0.0))]));
+    assert_eq!(minion_out(&r_default, "Rage"), 30.0, "Rage III defaults to max Rage (30) when unset in 1.0");
+    assert!((minion_out(&r_default, "CombinedDPS") / w_dps - 1.30).abs() < 0.03, "Rage III at 30 Rage must give ~+30% DPS (got {:.4})", minion_out(&r_default, "CombinedDPS") / w_dps);
+    assert_eq!(minion_out(&r_15, "Rage"), 15.0, "explicit multiplierMinionRage=15 must override Rage to 15");
+    assert_eq!(minion_out(&r_0, "Rage"), 0.0, "explicit multiplierMinionRage=0 must override Rage to 0");
+    assert!(minion_out(&r_15, "CombinedDPS") > minion_out(&r_0, "CombinedDPS") * 1.14, "15 Rage must beat 0 Rage by ~15%");
+
+    // 5. Vaal Guard spectre defaults to Explosive Grenade in 1.0 and Multishot II scales grenade
+    // overlap positively (3 grenades * 0.75 dmg = ~2.25x DPS instead of -40%).
+    let spectre = ("Metadata/Items/Gems/SkillGemSummonSpectre", "SummonSpectrePlayer", "Spectre: Vaal Guard");
+    let multishot2 = ("Metadata/Items/Gems/SupportGemScattershotTwo", "SupportMultishotPlayerTwo", "Multishot II");
+    let vg_extra = r#"variantId="SummonSpectre" skillMinion="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving""#;
+    let vg_base = eval_10(&[skill(spectre, &[], vg_extra)], ConfigOverrides::default());
+    let vg_multi = eval_10(&[skill(spectre, &[multishot2], vg_extra)], ConfigOverrides::default());
+    assert_eq!(minion_out(&vg_multi, "ProjectileCount"), 3.0, "Vaal Guard + Multishot II must fire 3 grenade projectiles");
+    let vg_ratio = minion_out(&vg_multi, "CombinedDPS") / minion_out(&vg_base, "CombinedDPS");
+    assert!(vg_ratio > 2.0, "Multishot II on Vaal Guard Explosive Grenade must scale DPS up via AoE overlap (got {vg_ratio:.4}x)");
+
+    // 6. Muster counts Skeletal Warrior even when Last Gasp adds `Duration` to the socket group.
+    let muster = ("Metadata/Items/Gem/SupportGemMuster", "SupportMusterPlayer", "Muster");
+    let last_gasp = ("Metadata/Items/Gem/SupportGemLastGasp", "SupportLastGaspPlayer", "Last Gasp");
+    let cleric = ("Metadata/Items/Gems/SkillGemSkeletalCleric", "SummonSkeletalClericsPlayer", "Skeletal Cleric Minion");
+    let m_without = eval_10(&[skill(spectre, &[muster], vg_extra), skill(cleric, &[], "")], ConfigOverrides::default());
+    let m_with = eval_10(&[skill(spectre, &[muster], vg_extra), skill(cleric, &[], ""), skill(warrior, &[last_gasp], "")], ConfigOverrides::default());
+    assert!(
+        minion_out(&m_with, "CombinedDPS") > minion_out(&m_without, "CombinedDPS") * 1.05,
+        "Muster must count Skeletal Warrior + Last Gasp as a distinct reviving undead minion"
+    );
+
+    // 7. PoE2 1.0 Inherent Rage loss constants: 4s delay, 5 Rage/s loss.
+    assert_eq!(minion_out(&r_default, "InherentRageLossDelay"), 4.0, "1.0 Inherent Rage loss delay must be 4s");
+    assert_eq!(minion_out(&r_default, "InherentRageLoss"), 5.0, "1.0 Inherent Rage loss per second must be 5");
+
+    // 8. PoE2 1.0 Bound Spectres have an innate 20%/s Life Regeneration (non-spectre minions do not).
+    let vg_life = minion_out(&vg_base, "Life");
+    let vg_regen = minion_out(&vg_base, "LifeRegenRecovery");
+    assert!(
+        (vg_regen - vg_life * 0.20).abs() < 1.0,
+        "Vaal Guard Spectre must have 20%/s innate Life regen (life={vg_life}, regen={vg_regen})"
+    );
+    assert_eq!(minion_out(&w_base, "LifeRegenRecovery"), 0.0, "Non-spectre Skeletal Warrior must not get Spectre 20%/s regen");
+
+    // 9. PoE2 1.0 Vaal Guard Oil Grenade applies -10% Elemental Exposure to the enemy when enabled.
+    let spark_alone = eval_10(&[skill(SPARK, &[], "")], ConfigOverrides::default());
+    let spark_with_vg = eval_10(&[skill(SPARK, &[], ""), skill(spectre, &[], vg_extra)], ConfigOverrides::default());
+    let disabled_vg = skill(spectre, &[], vg_extra).replacen(r#"enabled="true""#, r#"enabled="false""#, 1);
+    let spark_disabled_vg = eval_10(&[skill(SPARK, &[], ""), disabled_vg], ConfigOverrides::default());
+    let exp_ratio = out(&spark_with_vg, "TotalDPS") / out(&spark_alone, "TotalDPS");
+    assert!(
+        exp_ratio > 1.09 && exp_ratio < 1.15,
+        "Vaal Guard Oil Grenade must apply -10% Elemental Exposure (expected ~1.10x vs 0% res, got {exp_ratio:.4}x)"
+    );
+    assert_eq!(
+        out(&spark_disabled_vg, "TotalDPS"),
+        out(&spark_alone, "TotalDPS"),
+        "Disabled Vaal Guard must not apply Oil Grenade Exposure"
+    );
+
+    // 10. PoE2 1.0 Summon Demon Magus casts socketed active spells and gains +15% more Damage per socketed skill.
+    let dm_group = |extra_gems: &str| {
+        format!(
+            r#"<Skill enabled="true" slot="" mainActiveSkill="1" mainActiveSkillCalcs="1">
+<Gem nameSpec="Summon Demon Magus" gemId="Metadata/Items/Gems/SkillGemDemonMagus" skillId="DemonMagusPlayer" level="20" quality="0" enabled="true" count="1"/>
+{extra_gems}</Skill>"#
+        )
+    };
+    let lw_gem = r#"<Gem nameSpec="Lightning Warp" gemId="Metadata/Items/Gems/SkillGemLightningWarp" skillId="LightningWarpPlayer" level="18" quality="0" enabled="true" count="1"/>"#;
+    let bl_gem = r#"<Gem nameSpec="Ball Lightning" gemId="Metadata/Items/Gems/SkillGemBallLightning" skillId="BallLightningPlayer" level="18" quality="0" enabled="true" count="1"/>"#;
+    let dm1 = eval_10(&[dm_group(lw_gem)], ConfigOverrides::default());
+    let dm2 = eval_10(&[dm_group(&format!("{lw_gem}\n{bl_gem}"))], ConfigOverrides::default());
+    let dm1_skill = dm1.minion.as_ref().and_then(|m| m.main_skill_id.as_deref());
+    let dm2_skill = dm2.minion.as_ref().and_then(|m| m.main_skill_id.as_deref());
+    assert_eq!(dm1_skill, Some("LightningWarpPlayer"), "Demon Magus must default to first socketed spell");
+    assert_eq!(dm2_skill, Some("LightningWarpPlayer"), "Demon Magus with 2 spells still defaults to first socketed spell");
+    let dm1_dps = minion_out(&dm1, "CombinedDPS");
+    let dm2_dps = minion_out(&dm2, "CombinedDPS");
+    assert!(dm1_dps > 0.0, "Demon Magus casting Lightning Warp must deal positive DPS");
+    let dm_ratio = dm2_dps / dm1_dps;
+    assert!(
+        (dm_ratio - (1.30 / 1.15)).abs() < 0.02,
+        "Second socketed spell must scale Demon Magus damage from +15% to +30% more (expected {:.4}x, got {dm_ratio:.4}x)",
+        1.30 / 1.15
+    );
+}

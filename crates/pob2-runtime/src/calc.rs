@@ -77,6 +77,8 @@ pub fn resolve_rules(pack: &Pack, pack_path: Option<&Path>, explicit: Option<&Pa
 /// Loaded rule tables, game data and parsed trees for one Data Pack.
 pub struct CalcData {
     pub parser: ModParser,
+    /// Parser with `poe2_extensions = true` for PoE2 1.0+ trees/rules.
+    pub parser_ext: ModParser,
     pub game: GameData,
     /// Directory the rule files were read from; `None` when they came from the pack itself.
     pub rules_dir: Option<PathBuf>,
@@ -132,11 +134,13 @@ impl CalcData {
             (parser_bytes, config_bytes)
         };
         let parser = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?;
+        let parser_ext = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?.with_poe2_extensions(true);
         let game = GameData::from_pack(pack)
             .and_then(|g| g.with_config_rules_bytes(cb))
             .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), None))?;
         Ok(CalcData {
             parser,
+            parser_ext,
             game,
             rules_dir: None,
             load_ms: t0.elapsed_ms(),
@@ -194,13 +198,29 @@ impl CalcData {
         self.rules_dir.as_ref().map_or_else(|| "embedded".to_owned(), |d| d.display().to_string())
     }
 
+    /// Whether `version` is a PoE2 `1_0`+ tree label.
+    pub fn is_v1_tree(version: &str) -> bool {
+        version.split('_').next().and_then(|s| s.parse::<u32>().ok()).is_some_and(|m| m >= 1)
+    }
+
+    /// Parser selected for `tree_version` and optional `rules` override (`parser_ext` for 1.0+,
+    /// static PoB2 `parser` for 0.5).
+    pub fn parser_for(&self, tree_version: &str, rules: Option<pob2_calc::RulesVersion>) -> &ModParser {
+        if Self::is_v1_tree(tree_version) || rules == Some(pob2_calc::RulesVersion::V1_0) {
+            &self.parser_ext
+        } else {
+            &self.parser
+        }
+    }
+
     /// The parsed tree context of `version` (built once).
     pub fn tree(&self, pack: &Pack, version: &str) -> Result<Arc<TreeData>, ErrorObject> {
         let mut trees = self.trees.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = trees.get(version) {
             return Ok(Arc::clone(t));
         }
-        let t = Arc::new(TreeData::new(pack, version, &self.parser).map_err(|d| {
+        let parser = self.parser_for(version, None);
+        let t = Arc::new(TreeData::new(pack, version, parser).map_err(|d| {
             ErrorObject::not_found(format!("tree version {version} is not in the Data Pack")).with_data(json!({ "diagnostic": d }))
         })?);
         trees.insert(version.to_owned(), Arc::clone(&t));
@@ -210,7 +230,8 @@ impl CalcData {
     /// End-to-end Phase 1 evaluation of `doc`.
     pub fn evaluate(&self, pack: &Pack, doc: &BuildDoc, opts: &BuildOptions) -> Result<BuildEvaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
-        Ok(evaluate_build_phase1(pack, &self.game, &self.parser, &tree, doc, opts))
+        let parser = self.parser_for(&doc.tree_version, opts.perform.rules);
+        Ok(evaluate_build_phase1(pack, &self.game, parser, &tree, doc, opts))
     }
 
     /// The pack's skill catalog (decoded once; `pack` error with `pack.skills_invalid` when the
@@ -227,7 +248,8 @@ impl CalcData {
     pub fn evaluate_phase2(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options) -> Result<Phase2Evaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        Ok(evaluate_build_phase2(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
+        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        Ok(evaluate_build_phase2(pack, &self.game, parser, &tree, &cat, doc, opts))
     }
 
     /// Full DPS of `doc` (`calcs.calcFullDPS`): every selected socket group's active skills
@@ -235,7 +257,8 @@ impl CalcData {
     pub fn evaluate_full_dps(&self, pack: &Pack, doc: &BuildDoc, opts: &FullDpsOptions) -> Result<FullDpsResult, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        Ok(pob2_calc::evaluate_full_dps(pack, &self.game, &self.parser, &tree, &cat, doc, opts))
+        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        Ok(pob2_calc::evaluate_full_dps(pack, &self.game, parser, &tree, &cat, doc, opts))
     }
 
     /// Breakdown of `stat` for `actor` (`player` default, `minion`) on one Phase 2 evaluation of
@@ -244,7 +267,8 @@ impl CalcData {
     pub fn evaluate_breakdown(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> Result<bd::BreakdownEval, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        Ok(bd::breakdown(pack, &self.game, &self.parser, &tree, &cat, doc, opts, stat, actor))
+        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        Ok(bd::breakdown(pack, &self.game, parser, &tree, &cat, doc, opts, stat, actor))
     }
 }
 
@@ -258,6 +282,21 @@ pub fn coerce_config(s: &str) -> ConfigValue {
             _ => ConfigValue::String(s.to_owned()),
         },
     }
+}
+
+/// Ruleset override (`"0.5"` / `"1.0"`): explicit query param, else `POB2_RULES` env var.
+pub fn summary_rules(p: &SummaryParams) -> Result<Option<pob2_calc::RulesVersion>, ErrorObject> {
+    let raw = p
+        .rules_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| std::env::var("POB2_RULES").ok().filter(|s| !s.trim().is_empty()));
+    raw.as_deref()
+        .map(pob2_calc::RulesVersion::parse)
+        .transpose()
+        .map_err(ErrorObject::bad_args)
 }
 
 /// JSON config value → BuildDoc config value (`null` resets the var to its default).
@@ -386,6 +425,24 @@ pub fn summary(
     let value_of = |k: &str| match (k, full) {
         ("FullDPS", Some(f)) => Some(f.full_dps),
         ("FullDotDPS", Some(f)) => Some(f.full_dot_dps),
+        ("AllDPS", _) => {
+            let p_dps = e2.output("CombinedDPS").or_else(|| e2.output("TotalDPS"));
+            let m_dps = e2
+                .minion
+                .as_ref()
+                .and_then(|m| m.get("CombinedDPS").or_else(|| m.get("TotalDPS")));
+            Some(
+                p_dps.filter(|v| v.is_finite()).unwrap_or(0.0)
+                    + m_dps.filter(|v| v.is_finite()).unwrap_or(0.0),
+            )
+        }
+        ("MinionTotalDPS", _) => {
+            let m_dps = e2
+                .minion
+                .as_ref()
+                .and_then(|m| m.get("TotalDPS").or_else(|| m.get("CombinedDPS")));
+            Some(m_dps.filter(|v| v.is_finite()).unwrap_or(0.0))
+        }
         _ => e2.output(k),
     };
     for k in summary_keys(p) {
@@ -420,6 +477,36 @@ pub fn summary(
     let (minion, infernal_legion_ignite_dps) = minion_summary(e2, &mut diagnostics);
     let overrides: BTreeMap<String, Value> = p.config.clone().unwrap_or_default();
     let unsupported_hooks = e2.unsupported_hooks();
+    let player_spirit = e2.output("Spirit").unwrap_or(0.0);
+    let reservations: Vec<Value> = e2
+        .reservations
+        .iter()
+        .map(|r| {
+            let spirit_total = r.reservation.spirit.flat
+                + if r.reservation.spirit.percent > 0.0 {
+                    (player_spirit * r.reservation.spirit.percent / 100.0).ceil()
+                } else {
+                    0.0
+                };
+            let count = r.reservation.spirit.count.unwrap_or(1.0).max(1.0);
+            let spirit_each = if spirit_total > 0.0 {
+                (spirit_total / count * 10.0).round() / 10.0
+            } else {
+                0.0
+            };
+            json!({
+                "group": r.group,
+                "skillId": r.skill_id,
+                "name": r.name,
+                "count": count,
+                "spiritTotal": spirit_total,
+                "spiritEach": spirit_each,
+                "spirit": { "flat": r.reservation.spirit.flat, "percent": r.reservation.spirit.percent },
+                "mana": { "flat": r.reservation.mana.flat, "percent": r.reservation.mana.percent },
+                "life": { "flat": r.reservation.life.flat, "percent": r.reservation.life.percent },
+            })
+        })
+        .collect();
     SummaryResult {
         schema: SCHEMA.to_owned(),
         pack_hash: Some(pack_hash.to_owned()),
@@ -429,6 +516,7 @@ pub fn summary(
         minion,
         full_dps,
         infernal_legion_ignite_dps,
+        reservations,
         unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
         config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },
@@ -717,9 +805,10 @@ pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc
 pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: Identity, pack_hash: &str) -> Result<ConfigGetResult, ErrorObject> {
     let sp = p.summary_params();
     let ov = summary_overrides(&sp)?;
+    let rules = summary_rules(&sp)?;
     let schema = &c.game.config;
     let set = doc.active_config_set();
-    let cx = ConfigContext::resolve(schema, &c.parser, set, &doc.config.quest_stats, &ov, doc.character.level);
+    let cx = ConfigContext::resolve(schema, c.parser_for(&doc.tree_version, rules), set, &doc.config.quest_stats, &ov, doc.character.level);
     let mut user: std::collections::BTreeSet<String> = set.map(|s| s.inputs.keys().cloned().collect()).unwrap_or_default();
     if !doc.config.quest_stats.is_empty() {
         user.extend(import_quest_rewards(schema, &doc.config.quest_stats).input.into_keys());
@@ -774,7 +863,7 @@ pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: I
 
 /// Item facts of an evaluation's BuildDoc.
 pub fn items_of(c: &CalcData, doc: &BuildDoc, e: &BuildEvaluation) -> Vec<ItemDetail> {
-    item_details(&c.game, &c.parser, doc, &e.equipment)
+    item_details(&c.game, c.parser_for(&doc.tree_version, None), doc, &e.equipment)
 }
 
 /// Phase 1 `inspect` growth: per-item weapon set, env activity, lines (scope / section / parse
@@ -809,9 +898,11 @@ pub fn realism(
         preset: p.preset.clone(),
         config: p.config.clone(),
         weapon_set: p.weapon_set,
+        rules_version: p.rules_version.clone(),
         ..Default::default()
     };
     let overrides = summary_overrides(&sp)?;
+    let rules = summary_rules(&sp)?;
     let main = summary_main(doc, &sp)?;
     let tree = data.tree(pack, &doc.tree_version)?;
     let catalog = data.catalog(pack)?;
@@ -854,6 +945,7 @@ pub fn realism(
             build: pob2_calc::BuildOptions {
                 weapon_set: p.weapon_set,
                 overrides,
+                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),
@@ -865,7 +957,7 @@ pub fn realism(
     };
 
     let (e2, rep) =
-        pob2_calc::evaluate_realism(pack, &data.game, &data.parser, &tree, &catalog, doc, &opts);
+        pob2_calc::evaluate_realism(pack, &data.game, data.parser_for(&doc.tree_version, rules), &tree, &catalog, doc, &opts);
     let red_flags = rep
         .red_flags
         .iter()

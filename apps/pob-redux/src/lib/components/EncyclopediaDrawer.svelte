@@ -8,7 +8,7 @@
   let statusFilter = $state<string>("");
   let entries = $state<Pob2EncyclopediaEntry[]>([]);
   let total = $state(0);
-  let patch = $state("0.5.5");
+  let patch = $state("1.0.0");
   let openId = $state("");
   let detail = $state<Pob2EncyclopediaEntry | null>(null);
   let trapInput = $state("");
@@ -62,7 +62,7 @@
 {#if ui.encyclopediaOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div class="backdrop" role="presentation" onclick={() => (ui.encyclopediaOpen = false)}>
-    <div class="drawer" role="dialog" aria-modal="true" aria-label="PoE2 0.5.5 Encyclopedia" tabindex="-1" onclick={(e) => e.stopPropagation()}>
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="PoE2 1.0 Encyclopedia" tabindex="-1" onclick={(e) => e.stopPropagation()}>
       <header class="dhead">
         <div>
           <h2>PoE2 {patch} Encyclopedia</h2>
@@ -108,7 +108,7 @@
           <input
             class="inp"
             type="search"
-            placeholder="Search PoE2 0.5.5 mechanics (ward, flammability, deflect, remnants)…"
+            placeholder="Search PoE2 1.0 mechanics (ward, flammability, deflect, remnants, flux)…"
             bind:value={query}
             onkeydown={(e) => e.key === "Enter" && search()}
           />

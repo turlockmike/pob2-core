@@ -70,6 +70,14 @@ flowchart TD
 | **Runtime / Adapters** | `pob2-cli`, `pob2-wasm`, `@pob2/sdk` (`sdk/ts`), `ui/`, `pob-redux` | Thin transport shells over `pob2-runtime`: pack discovery and transports (CLI, stdio, Unix socket / Windows named pipe, loopback HTTP+WebSocket), linear-memory `wasm32` C-ABI, and browser/desktop UIs consuming only `pob2-sdk`. Native and WASM stay byte-identical by construction. |
 | **Offline Tools** | `pob2-pack`, `pob2-ggpk`, `pob2-parity` | Build single-file `.pack` bundles directly from PoE2 client files or IR and verify bit-exact parity against the offline Lua oracle. |
 
+### Core vs. UI Boundary Rule (`apps/pob-redux/` is UI-Only)
+
+`pob2-core` (`crates/pob2-*` + `pob2-cli`) is the **single source of truth** for all build modeling, GGG character import/merge (`pob2_model::merge_character_sync` + `pob2 import-ggg`), calculation, optimization, and CLI automation. `apps/pob-redux/` is strictly an opt-in desktop UI adapted on top of `pob2-core`:
+
+- **Put every domain rule in `crates/pob2-*` first**, then have `apps/pob-redux/crates/pob-engine` delegate to it. Never duplicate model/calc/merge logic inside `apps/pob-redux/`.
+- **Never treat `pob-redux.exe` as a CLI engine or automation dependency.** Automation, scripts, and agents call `pob2.exe` directly.
+- **Keep CLI iteration fast:** `cargo build --release -p pob2-cli` builds the full engine CLI in seconds without compiling WebView2/Tauri/Svelte.
+
 ## 2. Two Evaluation Modes: Static PoB2 Parity vs. PoE2-Native Realism & Combo
 
 `pob2-core` separates **oracle-compatible parity calculation** from **PoE2-native combat simulation** so improvements beyond PoB2 never silently corrupt parity metrics:

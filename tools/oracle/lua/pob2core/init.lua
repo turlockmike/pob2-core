@@ -1,7 +1,7 @@
 -- pob2core: a thin, stateful library over Path of Building 2's own calc engine.
 --
 -- All game math comes from the vendored PoB2 checkout (vendor/PathOfBuilding-PoE2,
--- Mike's il-full fork = upstream dev + Infernal Legion). This file only drives
+-- upstream dev + Infernal Legion branch). This file only drives
 -- PoB's public objects: HeadlessWrapper boot, build loading, calcsTab's misc
 -- calculator (the same override path PoB's tooltips and Node Power use), and
 -- the passive spec. It never re-implements a formula.

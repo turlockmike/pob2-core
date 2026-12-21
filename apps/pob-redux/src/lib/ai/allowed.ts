@@ -28,10 +28,12 @@ export const ALLOWED = new Set([
   "get_items",
   "list_items",
   "get_skills",
+  "list_skill_sets",
   "skill_info",
   "get_config",
   "list_config_options",
   "get_notes",
+  "get_loadouts",
   // Gems and gear cannot be chosen without looking them up first. add_gem's own
   // description points at list_gems, and equipping a real unique needs the
   // database rather than invented item text.
@@ -45,6 +47,7 @@ export const ALLOWED = new Set([
   "suggest_cluster_jewels",
   "list_timeless_options",
   "search_timeless_seeds",
+  "get_mercenary",
   "list_bases",
   "list_affixes",
   "weighted_trade_link",
@@ -78,6 +81,9 @@ export const ALLOWED = new Set([
   "unequip_item",
   "set_flask_active",
   "apply_cluster_jewel",
+  "set_mercenary",
+  "equip_mercenary_item",
+  "add_mercenary_gem",
   "rollback",
   // Replaces the tree and gear, but the reply's checkpoint undoes it like any other write.
   "sync_character",

@@ -29,6 +29,9 @@ pub(super) fn canonical_item_type(ic_name: &str) -> &str {
         "Gloves" => "Gloves",
         "Boots" => "Boots",
         "Shields" | "Bucklers" => "Shield",
+        "Tower Shields" => "Tower Shield",
+        "Targes" => "Targe",
+        "Crest Shields" => "Crest Shield",
         "Life Flasks" | "Mana Flasks" | "Hybrid Flasks" | "Utility Flasks" => "Flask",
         "One Hand Axes" => "One Hand Axe",
         "Two Hand Axes" => "Two Hand Axe",
@@ -92,7 +95,13 @@ pub(super) fn build_items_section(
             m.insert("Evasion".into(), json!(at.get_i32(r, "Evasion")));
             m.insert("EnergyShield".into(), json!(at.get_i32(r, "EnergyShield")));
             m.insert("Ward".into(), json!(at.get_i32(r, "Ward")));
-            m.insert("MovementPenalty".into(), json!(at.get_i32(r, "MovementPenalty")));
+            let mp = at.get_i32(r, "MovementPenalty");
+            if mp != 0 {
+                // `ArmourTypes.MovementPenalty` (`IncreasedMovementSpeed`) is stored in
+                // ten-thousandths (e.g. `-400` = `-4%` movement speed); `weapon.rs` subtracts
+                // `MovementPenalty` directly from `1.0`.
+                m.insert("MovementPenalty".into(), json!(-f64::from(mp) / 10000.0));
+            }
             arm_by_bit.insert(br, m);
         }
     }
@@ -176,7 +185,8 @@ pub(super) fn build_items_section(
             extra_map.insert("armour".into(), J::Object(a.clone()));
         }
         if let Some(f) = flask_by_bit.get(&b.row) {
-            extra_map.insert("flask".into(), f.clone());
+            let key = if ic_name == "Charms" { "charm" } else { "flask" };
+            extra_map.insert(key.into(), f.clone());
         }
         let mut req_obj = req_by_bit
             .get(&b.row)
@@ -299,6 +309,14 @@ pub(super) fn build_items_section(
         .iter()
         .map(|s| i.intern(s))
         .collect();
+        let rune_extra = Value::from_json(
+            &json!({
+                "canSocketInUniqueItems": sc_tbl.get_bool(sc_row, "CanSocketInUniqueItems"),
+                "canSocketInJewellery": sc_tbl.get_bool(sc_row, "CanSocketInJewellery"),
+                "canSocketInCorruptedSanctified": sc_tbl.get_bool(sc_row, "CanSocketInCorruptedSanctified"),
+            }),
+            i,
+        );
         for slot in expanded_slots {
             runes.push(RuneEntry {
                 name: i.intern(&name),
@@ -311,7 +329,7 @@ pub(super) fn build_items_section(
                 stat_order: Vec::new(),
                 limit,
                 limit_id,
-                extra: Value::Null,
+                extra: rune_extra.clone(),
             });
         }
     }
@@ -339,11 +357,51 @@ pub(super) fn build_items_section(
     emotions.sort_by(|a, b| i.get(a.id).cmp(i.get(b.id)));
 
     let uniques = build_uniques(tables, loaded_uniques, &base_name_set, i);
+    let affixes = load_seed_affixes(i);
+
     ItemsSection {
         bases,
         uniques,
-        affixes: Vec::new(),
+        affixes,
         runes,
         emotions,
     }
+}
+
+/// Seed item crafting affixes & Vaal corruptions from the sibling `packs/poe2-0_5.pack` when
+/// available so PoB Redux's Craft Item editor works seamlessly on GGPK-built packs.
+fn load_seed_affixes(i: &mut Interner) -> Vec<pob2_data::model::Affix> {
+    let candidates = [
+        std::path::PathBuf::from("packs/poe2-0_5.pack"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack"),
+    ];
+    let Some(ref_pack) = candidates
+        .iter()
+        .find(|p| p.is_file())
+        .and_then(|p| pob2_data::Pack::open(p).ok())
+    else {
+        return Vec::new();
+    };
+    ref_pack
+        .items()
+        .affixes
+        .iter()
+        .map(|a| {
+            let extra_json = a.extra.to_json(ref_pack.symbols());
+            pob2_data::model::Affix {
+                id: i.intern(ref_pack.str(a.id)),
+                pool: i.intern(ref_pack.str(a.pool)),
+                kind: a.kind.map(|s| i.intern(ref_pack.str(s))),
+                affix: a.affix.map(|s| i.intern(ref_pack.str(s))),
+                group: a.group.map(|s| i.intern(ref_pack.str(s))),
+                level: a.level,
+                lines: a.lines.iter().map(|&s| i.intern(ref_pack.str(s))).collect(),
+                stat_order: a.stat_order.clone(),
+                mod_tags: a.mod_tags.iter().map(|&s| i.intern(ref_pack.str(s))).collect(),
+                weight_keys: a.weight_keys.iter().map(|&s| i.intern(ref_pack.str(s))).collect(),
+                weight_vals: a.weight_vals.clone(),
+                extra: pob2_data::Value::from_json(&extra_json, i),
+            }
+        })
+        .collect()
 }

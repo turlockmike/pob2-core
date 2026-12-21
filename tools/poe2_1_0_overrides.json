@@ -1,0 +1,227 @@
+{
+  "schema": "pob2-audit-overrides/1",
+  "description": "Zero-rebuild PoE2 1.0 runtime overrides & unmodelled-mechanic calculators consumed by tools/pob2-audit.py. Edit directly to hot-patch new 1.0 uniques, timeless keystones, campaign quests, or companion formulas with zero Rust compilation.",
+  "campaign_quests": {
+    "endgame_spirit_min_level": 60,
+    "endgame_spirit_bonus": 100,
+    "spirit_quest_keys": [
+      "King In The Mists",
+      "Ignagduk",
+      "Lythara"
+    ],
+    "config_var_mods": {
+      "questAct 4Halls Of The DeadNgamahu's Test": "{value}",
+      "questAct 4Halls Of The DeadTasalio's Test": "{value}",
+      "questAct 4Halls Of The DeadTawhoa's Test": "{value}",
+      "questAct 4Eye of HinekoraTribal Medicine": "{value}",
+      "questAct 3Venom CryptsVenom Draught": "{value}",
+      "questAct 4Abandoned PrisonGoddess of Justice": "{value}"
+    }
+  },
+  "item_config_rules": [
+    {
+      "match_text": "You count as on Low Life",
+      "config": "conditionLowLife=true",
+      "note": "Coward's Legacy: forces Low Life condition active"
+    }
+  ],
+  "regex_mod_rewrites": [
+    {
+      "pattern": "Enemies in your Storms have (-\\d+)% to all Elemental Resistances",
+      "replacement": "Nearby Enemies have {1}% to Elemental Resistances",
+      "note": "Storm Ring Ele Res debuff ({1}% to Enemy Elemental Resistances)"
+    },
+    {
+      "pattern": "Inevitable Attack Critical Hits",
+      "replacement": "Inevitable Critical Hits",
+      "note": "Hinekora's Sight: Inevitable Critical Hits (1.0 Forced Outcome: 100% crit w/ 50% less crit bonus per reroll)"
+    }
+  ],
+  "combat_kit_rules": [
+    {
+      "id": "greentusk_parried",
+      "match_any_items": ["Greentusk"],
+      "configs": ["parryActive=true"],
+      "mods": [
+        "50% more Attack Damage",
+        "Minions deal 50% more Attack Damage"
+      ],
+      "note": "Greentusk Parried debuff (50% more Attack Damage taken via Engage swap)"
+    },
+    {
+      "id": "armour_broken",
+      "match_any_gems": [
+        "Uruk's Smelting",
+        "Armour Demolisher",
+        "Armour Demolisher I",
+        "Armour Demolisher II",
+        "Armour Demolisher III",
+        "Eroding Sands",
+        "Armour Breaker",
+        "Splinter",
+        "Corrosion"
+      ],
+      "configs": ["conditionEnemyArmourBroken=true"],
+      "note": "Armour Broken (+25% more Physical Hit Damage taken in 1.0)"
+    },
+    {
+      "id": "enemy_shocked",
+      "match_any_gems": [
+        "Shock",
+        "Overamplification",
+        "Thunderstorm",
+        "Orb of Storms",
+        "Herald of Thunder",
+        "Falling Thunder",
+        "Gathering Storm",
+        "Shock and Awe",
+        "Esh's Radiance",
+        "Storm Wave",
+        "Spark",
+        "Arc"
+      ],
+      "configs": ["conditionEnemyShocked=true"],
+      "note": "Enemy Shocked (in-kit Lightning/Shock skill or support)"
+    },
+    {
+      "id": "war_banner",
+      "match_any_gems": ["War Banner"],
+      "configs": ["bannerPlanted=true", "bannerValour=50"],
+      "note": "War Banner planted (50 Valour)"
+    },
+    {
+      "id": "enemy_chilled",
+      "match_any_gems": ["Frost Bomb", "Freezing Mark", "Deep Freeze", "Ice Bite I", "Ice Bite II", "Ice Bite III", "Frostflame"],
+      "match_any_items": ["Heatshiver", "Blueflame Bracers", "Winter's Bite"],
+      "configs": ["conditionEnemyChilled=true", "conditionEnemyChilledEffect=30"],
+      "note": "Enemy Chilled (30% Chill — activates Heatshiver / Cold synergies)"
+    },
+    {
+      "id": "sigil_of_power",
+      "match_any_gems": ["Sigil of Power"],
+      "configs": ["sigilOfPowerStages=4"],
+      "note": "Sigil of Power (4 stages)"
+    },
+    {
+      "id": "malice_critical_weakness",
+      "match_any_gems": ["Malice"],
+      "configs": ["conditionEnemyCriticalWeakness=true", "enemyCriticalWeaknessStacks=10"],
+      "note": "Malice Critical Weakness (10 stacks = +10% flat crit in 1.0)"
+    },
+    {
+      "id": "frost_bomb_exposure",
+      "match_any_gems": ["Frost Bomb"],
+      "configs": [
+        "conditionEnemyFireExposure=true",
+        "conditionEnemyColdExposure=true",
+        "conditionEnemyLightningExposure=true"
+      ],
+      "note": "Frost Bomb Elemental Exposure (-30% base in 1.0; engine applies Frost Bomb directly when slotted)"
+    },
+    {
+      "id": "enemy_maimed",
+      "match_any_gems": ["Maim"],
+      "configs": ["conditionEnemyMaimed=true"],
+      "note": "Enemy Maimed (Maim support)"
+    }
+  ],
+  "basic_default_skills": [
+    "Sword Slash",
+    "Dagger Stab",
+    "Quarterstaff Strike",
+    "Mace Strike",
+    "Bow Shot",
+    "Crossbow Shot",
+    "Spear Stab",
+    "Parry",
+    "Raise Shield",
+    "Unarmed Strike"
+  ],
+  "timeless_keystones": [],
+  "unique_notes": [
+    {
+      "name": "Greentusk",
+      "note": "Dual Greentusk swap (Engage applies permanent Parried debuff: 50% more Attack Damage taken, attacks cannot be evaded)"
+    },
+    {
+      "name": "The Hallowed Monarch",
+      "note": "Grants Holyflame Link + Headhunter effect for Linked Minions (steals killed Rare monster modifiers for 60s -> 5x-20x+ mapping DPS)"
+    },
+    {
+      "name": "Hinekora's Sight",
+      "note": "Inevitable Attack Critical Hits (unmodelled crit reroll -> boosts non-capped attack crit builds significantly)"
+    },
+    {
+      "name": "Blood Price",
+      "note": "Attacks gain added Physical damage equal to 20% of their Life Cost (scales strongly with Atalui's Bloodletting)"
+    },
+    {
+      "name": "Mageblood",
+      "note": "Permanent Utility Flask / Charm effects (unmodelled in pob2; explains low pob2 Res/EHP vs poe.ninja XML)"
+    },
+    {
+      "name": "Pale Sovereign's Demand",
+      "note": "PoE2 1.0 Affinity Diamond Jewel (Affinity tiers not yet modelled in pob2-core)"
+    }
+  ],
+  "squire_model": {
+    "enabled": true,
+    "verified_notes_1_0": [
+      "+Level of all Melee Skills works on Squire's OWN Gloves/Weapon (does NOT work on Player's gloves/weapon).",
+      "Whirling Assault has a fixed ~1.5s spin duration and barely scales with Attack Speed beyond the opening swing.",
+      "Weapon Set 2 (Dual Greentusk) Parry Debuff Magnitude nodes scale Parried from 50% MORE up to 105-109.5% MORE Attack Damage Taken.",
+      "Holyflame Link grants 2% of Player Max Life as extra flat Fire Damage to Linked Minion (0 on CI 1 Life; +60+ on Life builds).",
+      "The Fallen Formation + Inspiring Leader grants +25% All Ele Res per Banner (+75% total) for both Player and Squire; Subjugation is bugged on chest-borne banners so drop a 2nd manual War Banner + Subjugation on bosses."
+    ],
+    "gem_base_all_attr_l20": 120,
+    "gem_req_attr_bonus": 25,
+    "feeding_frenzy_2_more": 1.35,
+    "gigantic_following_more": 1.20,
+    "rage_30_more": 1.30,
+    "squire_two_skill_more": 1.40,
+    "parried_more": 1.50,
+    "war_banner_l19_hit_more": 1.298,
+    "war_banner_l19_speed_more": 1.208,
+    "malice_10_cw_flat_crit": 10.0,
+    "whirling_assault_l21_eff": 1.71,
+    "whirling_assault_hits_per_spin": 6.5,
+    "whirling_assault_added_time_s": 1.5,
+    "ancestral_call_2_mult": 1.20,
+    "tempest_bell_l21_q20_shockwave_eff": 1.456,
+    "tempest_bell_hits_per_s": 3.33,
+    "tempest_bell_ailment_phys_extra": 0.60,
+    "holyflame_link_l18_flat_fire_avg": 53.0,
+    "pinnacle_ele_mit_cursed": 0.83,
+    "pinnacle_phys_mit_armour_broken": 1.25,
+    "pinnacle_chaos_mit_withered_10": 1.50,
+    "quarterstaff_presets": [
+      {
+        "label": "Pillar of the Caged God (3x Storm Runes, bare armor)",
+        "phys_avg": 19.2,
+        "ele_avg": 31.5,
+        "aps": 1.40,
+        "crit": 10.0,
+        "crit_multi_add": 0.0,
+        "pillar_str_scaling": true
+      },
+      {
+        "label": "Mid-High Rare Quarterstaff (~550 pDPS, 12% crit)",
+        "phys_avg": 350.0,
+        "ele_avg": 0.0,
+        "aps": 1.57,
+        "crit": 12.0,
+        "crit_multi_add": 0.0,
+        "pillar_str_scaling": false
+      },
+      {
+        "label": "Endgame Crit Rare Quarterstaff (~850 pDPS, 14% crit, +35% multi)",
+        "phys_avg": 500.0,
+        "ele_avg": 0.0,
+        "aps": 1.70,
+        "crit": 14.0,
+        "crit_multi_add": 0.35,
+        "pillar_str_scaling": false
+      }
+    ]
+  }
+}

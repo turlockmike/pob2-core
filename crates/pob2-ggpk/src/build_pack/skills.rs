@@ -1,6 +1,6 @@
 //! Skill gems, granted effects, per-level stats, and skill detail assembly.
 
-use super::stats::{build_cost_types, build_skills_globals, build_stat_set_json};
+use super::stats::{build_cost_types, build_skill_type_id_map, build_skills_globals, build_stat_set_json};
 use crate::datc64::{
     BaseItemTypeRow, Dat64Table, GrantedEffectPerLevelRow, GrantedEffectRow, SkillGemRow,
 };
@@ -38,10 +38,12 @@ pub(super) fn build_skills_and_details(
 
     let (cost_resources, costs_json_arr) = build_cost_types(ct_tbl, stats_tbl);
 
-    // ActiveSkillType id lookup (1-based `SkillType` index matching `skills.lua:1-4`)
+    // Canonical ActiveSkillType id lookup (pinned to parser-rules SkillType IDs across patches)
     let ast_id_by_row: Vec<String> = (0..ast_tbl.row_count)
         .map(|r| ast_tbl.get_str(r, "Id"))
         .collect();
+    let (ast_row_to_id, skill_type_globals_map) = build_skill_type_id_map(ast_tbl);
+    let ast_id = |r: usize| -> u32 { ast_row_to_id.get(r).copied().unwrap_or((r + 1) as u32) };
     let triggered_ast_row: Option<usize> = ast_id_by_row.iter().position(|s| s == "Triggered");
 
     // ItemExperiencePerLevel: (ItemExperienceType row) -> Vec<(Level, PlayerLevel)>
@@ -121,6 +123,7 @@ pub(super) fn build_skills_and_details(
         display_name: String,
         families: Vec<String>,
         is_lineage: bool,
+        is_legacy: bool,
     }
     let mut sg_info_by_ge: HashMap<usize, GemLinkMeta> = HashMap::new();
     let mut gems: Vec<Gem> = Vec::new();
@@ -143,6 +146,11 @@ pub(super) fn build_skills_and_details(
             .get(&g.row)
             .cloned()
             .unwrap_or_else(|| (Vec::new(), false));
+        // In PoE2 1.0, removed/legacy/unreleased support gems remain in `SkillGems.datc64`
+        // for backwards compatibility with Standard items, but have empty `CraftingTypes` and
+        // `Lineage = false` (e.g. Fire Penetration II, Bleed I-IV, Armour Break I-III, DNT-*).
+        let is_legacy =
+            g.is_support && sg_tbl.get_key_list(g.row, "CraftingTypes").is_empty() && !is_lineage;
         let fams: Vec<Sym> = fams_str.iter().map(|s| i.intern(s)).collect();
         let exp_type = sg_tbl.get_key(g.row, "GemLevelProgression");
         let gem_eff_rows = sg_tbl.get_key_list(g.row, "GemEffects");
@@ -176,6 +184,12 @@ pub(super) fn build_skills_and_details(
                 if g.is_support && !tags_vec.iter().any(|t| t == "support") {
                     tags_vec.push("support".into());
                 }
+                if is_lineage && !tags_vec.iter().any(|t| t == "lineage") {
+                    tags_vec.push("lineage".into());
+                }
+                if is_legacy && !tags_vec.iter().any(|t| t == "legacy") {
+                    tags_vec.push("legacy".into());
+                }
                 let order = gemeff_tbl.get_i32_list(eff_r, "GrantedEffectDisplayOrder");
                 let active_display = ge_row_opt
                     .and_then(|gr| ge_tbl.get_key(gr, "ActiveSkill"))
@@ -198,20 +212,28 @@ pub(super) fn build_skills_and_details(
                     raw_nm.clone()
                 };
                 if let Some(gr) = ge_row_opt {
-                    sg_info_by_ge.entry(gr).or_insert_with(|| GemLinkMeta {
-                        exp_type,
-                        display_name: nm_clean.clone(),
-                        families: fams_str.clone(),
-                        is_lineage,
-                    });
+                    sg_info_by_ge
+                        .entry(gr)
+                        .and_modify(|m| m.is_legacy &= is_legacy)
+                        .or_insert_with(|| GemLinkMeta {
+                            exp_type,
+                            display_name: nm_clean.clone(),
+                            families: fams_str.clone(),
+                            is_lineage,
+                            is_legacy,
+                        });
                 }
                 for agr in gemeff_tbl.get_key_list(eff_r, "AdditionalGrantedEffects") {
-                    sg_info_by_ge.entry(agr).or_insert_with(|| GemLinkMeta {
-                        exp_type,
-                        display_name: nm_clean.clone(),
-                        families: fams_str.clone(),
-                        is_lineage,
-                    });
+                    sg_info_by_ge
+                        .entry(agr)
+                        .and_modify(|m| m.is_legacy &= is_legacy)
+                        .or_insert_with(|| GemLinkMeta {
+                            exp_type,
+                            display_name: nm_clean.clone(),
+                            families: fams_str.clone(),
+                            is_lineage,
+                            is_legacy,
+                        });
                 }
                 (
                     if eff_id.is_empty() { bit.id.clone() } else { eff_id },
@@ -229,11 +251,17 @@ pub(super) fn build_skills_and_details(
                 } else {
                     raw_nm.clone()
                 };
-                let tags_vec = if g.is_support {
+                let mut tags_vec = if g.is_support {
                     vec!["support".into()]
                 } else {
                     Vec::new()
                 };
+                if is_lineage {
+                    tags_vec.push("lineage".into());
+                }
+                if is_legacy {
+                    tags_vec.push("legacy".into());
+                }
                 (
                     bit.id.clone(),
                     bit.id.clone(),
@@ -421,15 +449,15 @@ pub(super) fn build_skills_and_details(
             let req_types: Vec<u32> = ge_tbl
                 .get_key_list(ge.row, "SupportTypes")
                 .into_iter()
-                .map(|r| (r + 1) as u32)
+                .map(ast_id)
                 .collect();
             let add_rows = ge_tbl.get_key_list(ge.row, "AddTypes");
             let is_trigger = triggered_ast_row.is_some_and(|tr| add_rows.contains(&tr));
-            let add_types: Vec<u32> = add_rows.into_iter().map(|r| (r + 1) as u32).collect();
+            let add_types: Vec<u32> = add_rows.into_iter().map(ast_id).collect();
             let exc_types: Vec<u32> = ge_tbl
                 .get_key_list(ge.row, "ExcludeTypes")
                 .into_iter()
-                .map(|r| (r + 1) as u32)
+                .map(ast_id)
                 .collect();
             detail_map.insert("requireSkillTypes".into(), json!(req_types));
             detail_map.insert("addSkillTypes".into(), json!(add_types));
@@ -450,6 +478,9 @@ pub(super) fn build_skills_and_details(
                 if m.is_lineage {
                     detail_map.insert("isLineage".into(), json!(true));
                 }
+                if m.is_legacy {
+                    detail_map.insert("legacy".into(), json!(true));
+                }
             }
         } else {
             detail_map.insert("castTime".into(), json!(f64::from(ge.cast_time) / 1000.0));
@@ -459,14 +490,14 @@ pub(super) fn build_skills_and_details(
             if let Some(ar) = active_row {
                 let mut st_obj = Map::new();
                 for tr in as_tbl.get_key_list(ar, "SkillTypes") {
-                    st_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                    st_obj.insert(ast_id(tr).to_string(), json!(true));
                 }
                 detail_map.insert("skillTypes".into(), J::Object(st_obj));
                 let m_rows = as_tbl.get_key_list(ar, "MinionSkillTypes");
                 if !m_rows.is_empty() {
                     let mut mt_obj = Map::new();
                     for tr in m_rows {
-                        mt_obj.insert(((tr + 1) as u32).to_string(), json!(true));
+                        mt_obj.insert(ast_id(tr).to_string(), json!(true));
                     }
                     detail_map.insert("minionSkillTypes".into(), J::Object(mt_obj));
                 }
@@ -509,7 +540,7 @@ pub(super) fn build_skills_and_details(
                 as_tbl
                     .get_key_list(ar, "SkillTypes")
                     .into_iter()
-                    .map(|tr| (tr + 1) as u32)
+                    .map(ast_id)
                     .collect()
             })
             .unwrap_or_default();
@@ -605,7 +636,7 @@ pub(super) fn build_skills_and_details(
     skills_with_details.dedup_by(|a, b| a.0.id == b.0.id);
     let (skills, details): (Vec<Skill>, Vec<Value>) = skills_with_details.into_iter().unzip();
 
-    let skills_globals = build_skills_globals(ast_tbl, i);
+    let skills_globals = build_skills_globals(skill_type_globals_map, i);
     let skills_section = SkillsSection {
         gems,
         skills,

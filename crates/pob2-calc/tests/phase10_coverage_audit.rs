@@ -400,22 +400,30 @@ fn phase10_pack_wide_coverage_audit() {
     let base_bases = scan_base_items(pack, &base_parser);
     let ext_bases = scan_base_items(pack, &ext_parser);
 
-    // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed produces
-    // identical mods in PoE2-Native extended mode!
+    // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed with
+    // non-empty mods produces identical mods in PoE2-Native extended mode! Empty-mod stubs
+    // (`rb.mods.is_empty()`, e.g. PoB2 0.5.5h no-op placeholders like Bones of Ullr or Dodge Roll)
+    // are allowed to be upgraded into real PoE2 mods while remaining `ParseStatus::Parsed`.
     let mut mc_parsed_identical = 0usize;
     let mut mc_newly_parsed = 0usize;
+    let mut mc_stub_upgraded = 0usize;
     for l in &pack.modcache().expect("modcache").lines {
         let line = syms.get(l.line);
         let rb = base_parser.parse_uncached(line);
         let re = ext_parser.parse_uncached(line);
         if rb.status == ParseStatus::Parsed {
             assert_eq!(re.status, ParseStatus::Parsed, "regression on PoB2-parsed line {line:?}");
-            assert_eq!(re.mods, rb.mods, "mods changed on PoB2-parsed line {line:?}");
-            mc_parsed_identical += 1;
+            if rb.mods.is_empty() && !re.mods.is_empty() {
+                mc_stub_upgraded += 1;
+            } else {
+                assert_eq!(re.mods, rb.mods, "mods changed on PoB2-parsed line {line:?}");
+                mc_parsed_identical += 1;
+            }
         } else if re.status == ParseStatus::Parsed {
             mc_newly_parsed += 1;
         }
     }
+    let _ = mc_stub_upgraded;
 
     // Skill hook inventory
     let all_hooks = pack.hooks();
@@ -486,7 +494,7 @@ fn phase10_pack_wide_coverage_audit() {
         ext_bases.parsed as isize - base_bases.parsed as isize,
         base_bases.combat_gap as isize - ext_bases.combat_gap as isize,
     );
-    eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} newly_parsed_in_ext={mc_newly_parsed}");
+    eprintln!("MODCACHE REGRESSION: pob_parsed_identical={mc_parsed_identical} stub_upgraded={mc_stub_upgraded} newly_parsed_in_ext={mc_newly_parsed}");
     // Full skill & hook inventory across all pack hooks and active/support skills.
     let mut hooks_by_kind: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unimpl_other_hooks: Vec<String> = Vec::new();
@@ -568,7 +576,59 @@ fn phase10_pack_wide_coverage_audit() {
     assert_eq!(pre_damage_impl, 16, "16/16 preDamageFunc hooks natively ported");
     assert_eq!(effects_with_unimpl_hook, 0, "0 skill effects with unimplemented hooks");
     assert_eq!(UNMODELLED_FLAGS.len(), 3, "0 PoE2-active UNMODELLED_FLAGS remain (only 3 PoE1-only/party-only)");
-    assert_eq!(mc_parsed_identical, 7798, "ModCache 7,798/7,798 0 regressions");
+    assert_eq!(
+        mc_parsed_identical + mc_stub_upgraded,
+        7798,
+        "ModCache 7,798/7,798 0 regressions (identical + empty-stub upgrades)"
+    );
+}
+
+#[test]
+fn phase10_tree_1_0_coverage_audit() {
+    let p10 = common::repo().join("packs/poe2-1_0.pack");
+    if !p10.is_file() {
+        eprintln!("skipping phase10_tree_1_0_coverage_audit (packs/poe2-1_0.pack absent)");
+        return;
+    }
+    let pack = pob2_data::Pack::open(&p10).expect("open packs/poe2-1_0.pack");
+    let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
+    let ext_parser = ModParser::from_rules_bytes(pb).expect("ext parser").with_poe2_extensions(true);
+    let tree = pack.tree("1_0").expect("tree 1_0");
+    let mut tree_counts = DomainCounts::default();
+    for node in &tree.nodes {
+        let owner = format!("node:{}:{}", node.hash, pack.str(node.name));
+        let stats: Vec<String> = node.stats.iter().map(|s| pack.str(*s).to_string()).collect();
+        if !stats.is_empty() {
+            for (line, st, ex, _) in parse_joined_lines(&ext_parser, &stats, stats.len()) {
+                tree_counts.record(&owner, &line, &st, ex.as_deref());
+            }
+        }
+        for opt in &node.options {
+            let opt_owner = format!("{owner}/opt:{}", pack.str(opt.name));
+            let opt_stats: Vec<String> = opt.stats.iter().map(|s| pack.str(*s).to_string()).collect();
+            if !opt_stats.is_empty() {
+                for (line, st, ex, _) in parse_joined_lines(&ext_parser, &opt_stats, opt_stats.len()) {
+                    tree_counts.record(&opt_owner, &line, &st, ex.as_deref());
+                }
+            }
+        }
+    }
+    eprintln!(
+        "PASSIVE TREE (1_0): parsed={}/{} ({:.2}%), combat_gap={}, non_combat_gap={}",
+        tree_counts.parsed,
+        tree_counts.total,
+        100.0 * tree_counts.parsed as f64 / tree_counts.total.max(1) as f64,
+        tree_counts.combat_gap,
+        tree_counts.non_combat_gap,
+    );
+    eprintln!("--- TOP 40 UNPARSED IN 1_0 ---");
+    for (i, (tpl, cnt, ex, ow)) in tree_counts.top_unparsed(40).iter().enumerate() {
+        eprintln!("  U{:2}. [{:3}x] {}  ({:?} @ {})", i + 1, cnt, tpl, ex, ow);
+    }
+    eprintln!("--- TOP 25 PARTIAL IN 1_0 ---");
+    for (i, (tpl, cnt, ex, rem, ow)) in tree_counts.top_partial(25).iter().enumerate() {
+        eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
+    }
 }
 
 fn skill_catalog() -> &'static SkillCatalog {

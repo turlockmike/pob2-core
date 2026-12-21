@@ -291,7 +291,7 @@ impl SurvivalInputs {
         }
     }
 
-    /// Total effective hit pool (`Aegis + ES + MoM_eff + Life + Runic Ward`).
+    /// Total effective hit pool (`Aegis + Guard + ES + MoM_eff + Life + Runic Ward`).
     pub fn total_hit_pool(&self) -> f64 {
         let mom_eff = if self.mom_share >= 1.0 {
             self.mana_unreserved
@@ -301,7 +301,8 @@ impl SurvivalInputs {
         } else {
             0.0
         };
-        self.shared_aegis + self.es + mom_eff + self.life + self.runic_ward
+        let guard_eff = self.guard_absorb * self.guard_rate;
+        self.shared_aegis + guard_eff + self.es + mom_eff + self.life + self.runic_ward
     }
 }
 

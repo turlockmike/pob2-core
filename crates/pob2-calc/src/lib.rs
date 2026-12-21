@@ -59,6 +59,7 @@ pub mod reservation;
 pub mod resources;
 pub mod skills;
 pub mod snapshot;
+pub mod squire;
 pub(crate) mod stat_keys;
 pub mod survival;
 pub mod sweep;
@@ -70,7 +71,7 @@ pub use pob2_mods as mods;
 pub use pob2_tree as tree_crate;
 
 pub use config::{ConfigContext, ConfigOverrides, ConfigValueIn};
-pub use constants::{ClassBase, GameData};
+pub use constants::{ClassBase, GameData, RulesVersion};
 pub use equipment::{equipment_state, equipment_state_parsed, parse_build_items, EquipContext, EquipmentOptions, EquipmentState, ParsedItemTable};
 pub use item::{ResolvedItem, WeaponData, ArmourData, FlaskData, CharmData, Requirements};
 pub use perform::{evaluate_env, evaluate_phase1, init_env, perform, BuffMode, Env, MainSkillFacts, Output, PerformOptions, Phase1Result, SkillTypeCounts};

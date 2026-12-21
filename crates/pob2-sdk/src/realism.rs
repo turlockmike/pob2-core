@@ -32,6 +32,8 @@ pub struct RealismParams {
     pub config: Option<BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_set: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "rulesVersion")]
+    pub rules_version: Option<String>,
     /// Combat target topology: `"single-boss"` (default), `"boss-adds"`, or `"pack-clear"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario: Option<String>,

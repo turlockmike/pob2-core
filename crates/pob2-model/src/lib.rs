@@ -13,11 +13,14 @@ pub mod pob_xml;
 pub mod quest;
 pub mod resolve;
 pub mod sniff;
+pub mod squire;
 pub mod xmltree;
 
 pub use doc::*;
 pub use error::ImportError;
+pub use ggg::merge_character_sync;
 pub use sniff::sniff;
+pub use squire::attach_squire_gear_json;
 
 use pob2_data::Pack;
 

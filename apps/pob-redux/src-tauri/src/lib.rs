@@ -2,8 +2,10 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 mod art;
+mod build_index;
 mod downloads;
 mod game_data;
+mod game_locale;
 mod tree_art;
 mod mcp;
 mod tools;
@@ -22,15 +24,22 @@ mod links;
 mod link_handler;
 mod diagnostics;
 mod game;
+mod gpu;
 mod trade;
 mod assistant;
 mod item_window;
+mod layout;
+mod overlay_window;
 mod tab_window;
 mod threads;
+mod stretch;
 mod tts;
+mod voxcpm;
 mod voice;
 mod wake;
 mod web;
+mod webview_keys;
+mod window_frame;
 
 use std::sync::Arc;
 
@@ -57,6 +66,7 @@ pub(crate) struct AppState {
     rt: std::sync::RwLock<Runtime>,
     pub(crate) user_dir: PathBuf,
     builds_dirs: std::sync::RwLock<game::BuildsDirs>,
+    build_index: build_index::BuildIndex,
     pub(crate) mcp: mcp::McpState,
     /// True until a game has been chosen, inferred from a file, or set by env.
     first_run: std::sync::atomic::AtomicBool,
@@ -120,7 +130,7 @@ async fn export_diagnostics(app: tauri::AppHandle, state: State<'_, AppState>, p
         })
         .unwrap_or_else(|| "unknown".into());
     let mcp = state.mcp.status();
-    let facts: Vec<(&str, String)> = vec![
+    let mut facts: Vec<(&str, String)> = vec![
         ("Version", app.package_info().version.to_string()),
         ("System", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
         ("Game", state.game().id().to_string()),
@@ -132,6 +142,7 @@ async fn export_diagnostics(app: tauri::AppHandle, state: State<'_, AppState>, p
         ("Last run ended cleanly", if state.session.unclean_exit { "no".into() } else { "yes".into() }),
         ("Safe mode", if state.session.safe_mode { "yes".into() } else { "no".into() }),
     ];
+    facts.extend(diagnostics::graphics_facts(&app));
     let mut secrets = ai::stored_keys(&app);
     secrets.extend(mcp::saved_token(&app));
     secrets.extend(ggg::secrets(&app));
@@ -380,12 +391,15 @@ fn open_on_start() -> Option<String> {
 }
 
 /// How this copy gets updates. The updater replaces the running binary, which on
-/// Linux only works for an AppImage. An AUR install updates through pacman, and
-/// a .deb or .rpm install has to fetch the new package.
+/// Linux only works for an AppImage. An AUR install updates through pacman, a Nix
+/// install through Nix, and a .deb or .rpm install has to fetch the new package.
 #[tauri::command]
 fn update_method() -> &'static str {
     if !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some() {
         return "self";
+    }
+    if std::env::current_exe().is_ok_and(|exe| exe.starts_with("/nix/store")) {
+        return "nix";
     }
     let from_aur = std::fs::read_dir("/var/lib/pacman/local")
         .map(|dir| dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("pob-redux-bin-")))
@@ -448,11 +462,14 @@ async fn read_tree_json(state: State<'_, AppState>, version: String) -> Result<S
     if !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err("invalid tree version".into());
     }
-    let path = state.pob_root().join("TreeData").join(&version).join("tree.json");
+    let pob_root = state.pob_root();
     let engine = state.engine();
     tauri::async_runtime::spawn_blocking(move || {
-        if path.is_file() {
-            return std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+        if !pob_root.as_os_str().is_empty() {
+            let path = pob_root.join("TreeData").join(&version).join("tree.json");
+            if path.is_file() {
+                return std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+            }
         }
         // Standalone pob2-core pack mode: synthesize tree.json directly from the embedded pack.
         let res = engine
@@ -469,13 +486,16 @@ async fn read_tree_keywords(state: State<'_, AppState>, version: String) -> Resu
     if !version.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err("invalid tree version".into());
     }
-    let path = state.pob_root().join("TreeData").join(&version).join("keywords.json");
+    let pob_root = state.pob_root();
     let engine = state.engine();
     tauri::async_runtime::spawn_blocking(move || {
-        if path.is_file() {
-            return std::fs::read_to_string(&path)
-                .map(Some)
-                .map_err(|e| format!("{}: {e}", path.display()));
+        if !pob_root.as_os_str().is_empty() {
+            let path = pob_root.join("TreeData").join(&version).join("keywords.json");
+            if path.is_file() {
+                return std::fs::read_to_string(&path)
+                    .map(Some)
+                    .map_err(|e| format!("{}: {e}", path.display()));
+            }
         }
         match engine.call("tree_keywords", serde_json::json!({ "version": version })) {
             Ok(res) => Ok(Some(serde_json::to_string(&res.result).map_err(|e| e.to_string())?)),
@@ -510,6 +530,16 @@ fn list_builds(state: State<'_, AppState>) -> Result<Vec<BuildEntry>, String> {
     scan_builds(&state.builds_dir())
 }
 
+#[tauri::command]
+async fn index_builds(app: tauri::AppHandle) -> Result<std::collections::HashMap<String, build_index::BuildDetail>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        state.build_index.scan(&state.builds_dir(), &state.pob_root())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 pub(crate) fn scan_builds(root: &Path) -> Result<Vec<BuildEntry>, String> {
     let mut out = Vec::new();
     if !root.is_dir() {
@@ -531,26 +561,23 @@ pub(crate) fn scan_builds(root: &Path) -> Result<Vec<BuildEntry>, String> {
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
         let head = read_head(path, 16384);
-        // Attributes of the <Build> element only; gems further down also carry level="".
-        let tag: &str = head
-            .find("<Build ")
-            .map(|i| {
-                let rest = &head[i..];
-                &rest[..rest.find('>').unwrap_or(rest.len())]
-            })
-            .unwrap_or("");
-        let attr = |name: &str| -> Option<String> {
-            let key = format!(" {name}=\"");
-            let i = tag.find(&key)? + key.len();
-            let j = tag[i..].find('"')? + i;
-            Some(tag[i..j].to_string())
-        };
-        let stat = |name: &str| -> Option<f64> {
-            let key = format!("<PlayerStat stat=\"{name}\" value=\"");
-            let i = head.find(&key)? + key.len();
-            let j = head[i..].find('"')? + i;
-            head[i..j].parse().ok().filter(|v: &f64| v.is_finite())
-        };
+        let mut tag = "";
+        let mut stats: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+        for event in build_index::events(&head) {
+            match event {
+                build_index::Event::Open { name: "Build", attrs, .. } => tag = attrs,
+                build_index::Event::Open { name: "PlayerStat", attrs, .. } => {
+                    let value = build_index::attr(attrs, "value").and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+                    if let (Some(stat), Some(value)) = (build_index::attr(attrs, "stat"), value) {
+                        stats.entry(stat.into_owned()).or_insert(value);
+                    }
+                }
+                build_index::Event::Close("Build") => break,
+                _ => {}
+            }
+        }
+        let attr = |name: &str| build_index::attr(tag, name).map(|v| v.into_owned());
+        let stat = |name: &str| stats.get(name).copied();
         let folder = path
             .parent()
             .and_then(|p| p.strip_prefix(root).ok())
@@ -800,6 +827,30 @@ fn rename_build(state: State<'_, AppState>, path: String, new_name: String) -> R
 }
 
 #[tauri::command]
+fn duplicate_build(state: State<'_, AppState>, path: String, new_name: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    ensure_in_builds(&state.builds_dir(), &src)?;
+    if src.extension().and_then(|e| e.to_str()) != Some("xml") {
+        return Err("only .xml builds can be duplicated".into());
+    }
+    let name = safe_name(&new_name)?;
+    let bytes = std::fs::read(&src).map_err(|e| e.to_string())?;
+    for n in 1..1000 {
+        let dst = src.with_file_name(if n == 1 { format!("{name}.xml") } else { format!("{name} {n}.xml") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&dst) {
+            Ok(mut file) => {
+                use std::io::Write;
+                file.write_all(&bytes).map_err(|e| e.to_string())?;
+                return Ok(dst.to_string_lossy().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {e}", dst.display())),
+        }
+    }
+    Err(format!("too many copies of {name}"))
+}
+
+#[tauri::command]
 fn move_build(state: State<'_, AppState>, path: String, folder: String) -> Result<String, String> {
     let root = state.builds_dir();
     let src = PathBuf::from(&path);
@@ -1014,6 +1065,23 @@ pub(crate) fn read_text_lossy(path: &str) -> Result<String, String> {
 #[tauri::command]
 fn read_text_file(path: String) -> Result<String, String> {
     read_text_lossy(&path)
+}
+
+// The webview names the paths, so only .build files directly in `dir` may be recycled.
+#[tauri::command]
+fn trash_planner_files(dir: String, paths: Vec<String>) -> Result<usize, String> {
+    let Ok(dir) = std::fs::canonicalize(&dir) else { return Ok(0) };
+    let doomed: Vec<PathBuf> = paths
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .filter(|p| p.is_file() && p.parent() == Some(dir.as_path()))
+        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("build")))
+        .collect();
+    if doomed.is_empty() {
+        return Ok(0);
+    }
+    trash::delete_all(&doomed).map_err(|e| e.to_string())?;
+    Ok(doomed.len())
 }
 
 #[tauri::command]
@@ -1234,7 +1302,8 @@ fn serve_pob_asset(
     tauri::async_runtime::spawn_blocking(move || {
         let response = match tree_art::locate(&app, &pob_root, &rel) {
             None => respond(StatusCode::NOT_FOUND, Vec::new(), "text/plain"),
-            Some(path) => {
+            Some(tree_art::Located::Bytes { bytes, mime }) => respond(StatusCode::OK, bytes, mime),
+            Some(tree_art::Located::Path(path)) => {
                 let mime = match path.extension().and_then(|e| e.to_str()) {
                     Some("png") => "image/png",
                     Some("webp") => "image/webp",
@@ -1306,6 +1375,9 @@ fn take_open_link(state: State<'_, AppState>) -> Option<links::Link> {
     state.pending_link.lock().unwrap().take()
 }
 
+#[cfg(target_os = "linux")]
+pub use gpu::prepare as prepare_gpu;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if link_handler::installer_step() {
@@ -1342,10 +1414,15 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("pobasset", serve_pob_asset)
         .register_asynchronous_uri_scheme_protocol("pobart", art::serve)
         .setup(|app| {
+            if let Some(main) = app.get_webview_window("main") {
+                webview_keys::disable_browser_keys(&main);
+            }
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_deep_link::init())?;
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             let handle = app.handle();
             let link = start_link(handle);
             let user_dir = find_user_dir(handle);
@@ -1359,6 +1436,7 @@ pub fn run() {
                 rt: std::sync::RwLock::new(rt),
                 user_dir,
                 builds_dirs: std::sync::RwLock::new(game::load_settings(handle).builds_dirs),
+                build_index: build_index::BuildIndex::default(),
                 mcp: mcp::McpState::new(),
                 first_run: std::sync::atomic::AtomicBool::new(first_run),
                 pending_link: std::sync::Mutex::new(link),
@@ -1374,6 +1452,7 @@ pub fn run() {
             app.manage(voice::VoiceState::new());
             app.manage(wake::WakeState::default());
             app.manage(tts::TtsState::default());
+            app.manage(voxcpm::VoxState::default());
             app.manage(ggg::GggState::default());
             app.manage(community::CommunityState::default());
             // POB_REDUX_MCP=<port> brings the MCP server up at launch (scripts, tests)
@@ -1400,6 +1479,9 @@ pub fn run() {
             gem_dps_parallel,
             app_paths,
             set_builds_dir,
+            gpu::gpu_status,
+            gpu::set_graphics,
+            gpu::end_gpu_trial,
             update_method,
             take_open_link,
             link_handler::link_handlers,
@@ -1408,6 +1490,7 @@ pub fn run() {
             export_diagnostics,
             diagnostics::log_frontend,
             diagnostics::reveal_logs,
+            diagnostics::graphics_info,
             browser::open_link,
             game_status,
             set_game,
@@ -1418,10 +1501,13 @@ pub fn run() {
             game_data::game_data_status,
             read_tree_json,
             read_tree_keywords,
+            game_locale::read_game_locale,
             list_builds,
+            index_builds,
             list_game_builds,
             read_text_file,
             write_text_file,
+            trash_planner_files,
             fetch_build_code,
             mobalytics_resolve,
             maxroll_resolve,
@@ -1439,6 +1525,7 @@ pub fn run() {
             share_build_code,
             set_game_build_meta,
             rename_build,
+            duplicate_build,
             move_build,
             delete_build,
             create_build_folder,
@@ -1448,6 +1535,7 @@ pub fn run() {
             mcp::mcp_status,
             mcp::mcp_start,
             mcp::mcp_stop,
+            mcp::mcp_set_confirm,
             ai_tools,
             ai_instructions,
             ai_log_append,
@@ -1459,6 +1547,7 @@ pub fn run() {
             ai::ai_base_set,
             ai::ai_models,
             ai::ai_warm_model,
+            ai::ai_unload_model,
             ai::ai_chat_stream,
             agent::agent_open,
             agent::agent_send,
@@ -1490,12 +1579,19 @@ pub fn run() {
             wake::wake_setup_save,
             wake::wake_profile_reset,
             wake::wake_transcribe,
+            wake::wake_reject,
             tts::tts_status,
             tts::tts_install,
             tts::tts_voice_install,
             tts::tts_remove,
             tts::tts_speak,
             tts::tts_stop,
+            tts::tts_speak_server,
+            voxcpm::voxcpm_status,
+            voxcpm::voxcpm_install,
+            voxcpm::voxcpm_cancel,
+            voxcpm::voxcpm_remove,
+            voxcpm::voxcpm_speak,
             trade::trade_window_open,
             assistant::assistant_window_open,
             assistant::assistant_window_close,
@@ -1505,8 +1601,16 @@ pub fn run() {
             item_window::item_window_open,
             item_window::item_window_close,
             item_window::item_window_current,
+            overlay_window::overlay_window_open,
+            overlay_window::overlay_window_close,
+            overlay_window::overlay_window_update,
+            overlay_window::overlay_window_state,
+            overlay_window::overlay_hotkeys_set,
             tab_window::tab_window_open,
             tab_window::tab_window_close,
+            tab_window::tab_window_min_size,
+            layout::layout_load,
+            layout::layout_save,
             threads::threads_list,
             threads::thread_load,
             threads::thread_save,
@@ -1520,6 +1624,7 @@ pub fn run() {
                     trade::close(app);
                     assistant::close(app);
                     item_window::close(app);
+                    overlay_window::close_all(app);
                     tab_window::close_all(app);
                 }
                 // Closed by its own button, the OS or a crash: the main window docks the conversation back.
@@ -1533,9 +1638,13 @@ pub fn run() {
                 if let Some(view) = tab_window::view_of(label) {
                     let _ = app.emit_to("main", "tab-window:closed", view);
                 }
+                if let Some(kind) = overlay_window::kind_of(label) {
+                    overlay_window::on_destroyed(app, kind);
+                }
             }
             if let tauri::RunEvent::Exit = event {
                 app.state::<agent::AgentState>().shutdown();
+                voxcpm::shutdown(app);
                 if let Some(marker) = session_marker(app) {
                     let _ = std::fs::remove_file(marker);
                 }

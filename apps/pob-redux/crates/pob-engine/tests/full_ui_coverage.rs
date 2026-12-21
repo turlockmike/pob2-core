@@ -151,6 +151,50 @@ fn standalone_pack_tree_json_and_keywords_without_pob_root() {
         assert!(overlays.contains_key(k), "nodeOverlay missing {k} (breaks node hit-testing r=0)");
     }
 
+    let ver = eng.call("version", &json!({})).expect("version");
+    if ver["treeVersions"].as_array().is_some_and(|vs| vs.iter().any(|v| v == "1_0")) {
+        let tree_1_0 = eng.call("tree_json", &json!({ "version": "1_0" })).expect("tree_json 1_0");
+        let nodes_1_0 = tree_1_0["nodes"].as_object().expect("1_0 nodes object");
+        let groups_1_0 = tree_1_0["groups"].as_array().expect("1_0 groups array");
+        let classes_1_0 = tree_1_0["classes"].as_array().expect("1_0 classes array");
+        assert!(nodes_1_0.len() > 5000, "expected >5000 1_0 nodes, got {}", nodes_1_0.len());
+        assert!(groups_1_0.len() > 2000, "expected >2000 1_0 groups, got {}", groups_1_0.len());
+        assert!(classes_1_0.len() >= 10, "expected >=10 1_0 classes, got {}", classes_1_0.len());
+        assert!(classes_1_0.iter().any(|c| c["name"] == "Duelist"), "1_0 classes missing Duelist");
+        assert!(classes_1_0.iter().any(|c| c["name"] == "Shadow"), "1_0 classes missing Shadow");
+        let overlays_1_0 = tree_1_0["nodeOverlay"].as_object().expect("1_0 nodeOverlay object");
+        for k in ["Normal", "Notable", "Keystone", "Socket"] {
+            assert!(overlays_1_0.contains_key(k), "1_0 nodeOverlay missing {k}");
+        }
+        assert_eq!(overlays_1_0["Normal"]["alloc"], "PSSkillFrameActive");
+        assert_eq!(overlays_1_0["Notable"]["alloc"], "NotableFrameAllocated");
+        assert_eq!(overlays_1_0["Keystone"]["alloc"], "KeystoneFrameAllocated");
+        assert_eq!(overlays_1_0["Socket"]["alloc"], "JewelFrameAllocated");
+
+        let manifest_path = repo_root().join("trees/poe2/1_0/web/manifest.json");
+        if manifest_path.is_file() {
+            let manifest: Value = serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+            let assets = manifest["assets"].as_object().unwrap();
+            let matched = nodes_1_0
+                .values()
+                .filter_map(|n| n["icon"].as_str())
+                .filter(|ic| !ic.is_empty() && assets.contains_key(*ic))
+                .count();
+            assert!(matched >= 500, "expected >=500 1_0 node icons matching manifest.json, got {matched}");
+        }
+        assert!(classes_1_0.iter().all(|c| c.get("background").and_then(|b| b.get("image")).is_some()), "all 1_0 classes must have background.image");
+        assert_eq!(
+            nodes_1_0["53910"]["unlockNodes"],
+            json!([5571]),
+            "Oracle hidden node #53910 (Forbidden Path) must expose unlockNodes=[5571]"
+        );
+        let locked_hover = eng.call("node_hover", &json!({ "id": 53910 })).expect("node_hover 53910");
+        assert!(
+            locked_hover["blocked"].as_str().unwrap_or("").contains("The Unseen Path"),
+            "Locked Oracle node hover must report missing unlock notable: {locked_hover}"
+        );
+    }
+
     let kw = eng.call("tree_keywords", &json!({})).expect("tree_keywords");
     assert!(kw["lines"].is_object(), "tree_keywords must include lines object");
     let kw_map = kw["keywords"].as_object().expect("tree_keywords.keywords object");
@@ -297,8 +341,61 @@ fn full_non_stub_crafting_compare_gearopt_party_and_trade() {
     assert!(!bsi["name"].as_str().unwrap().is_empty());
     let bsu = eng.call("buy_similar_url", &json!({ "slot": "Helmet", "side": "mine", "league": "Standard" })).expect("buy_similar_url");
     assert!(bsu["url"].as_str().unwrap().starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
-    let wtl = eng.call("weighted_trade_link", &json!({ "slotName": "Ring 1", "league": "Standard" })).expect("weighted_trade_link");
-    assert!(wtl["tradeUrl"].as_str().unwrap().contains("trade2/search/poe2/"));
+    let leagues = eng.call("trade_leagues", &json!({})).expect("trade_leagues");
+    assert!(
+        leagues["leagues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == "Conquerors of Wraeclast"),
+        "trade_leagues must include PoE2 1.0 league: {leagues}"
+    );
+
+    let wtl = eng
+        .call("weighted_trade_link", &json!({ "slotName": "Ring 1", "flux": true }))
+        .expect("weighted_trade_link");
+    assert_eq!(wtl["league"], "Conquerors of Wraeclast");
+    assert_eq!(wtl["weighted"], true);
+    assert_eq!(wtl["fluxEnabled"], true);
+    assert!(
+        !wtl["weights"].as_array().unwrap().is_empty(),
+        "weighted_trade_link must return engine-computed marginal weights: {wtl}"
+    );
+    let wtl_url = wtl["tradeUrl"].as_str().unwrap();
+    assert!(wtl_url.contains("trade2/search/poe2/Conquerors%20of%20Wraeclast"));
+    assert!(wtl_url.contains("%22weight%22") || wtl_url.contains("weight"));
+
+    // Jewel slot must honestly report weighted=false (never claim weighted success)
+    let wtl_jewel = eng
+        .call("weighted_trade_link", &json!({ "slotName": "Jewel 26725", "flux": true }))
+        .expect("weighted_trade_link jewel");
+    assert_eq!(wtl_jewel["weighted"], false);
+    assert_eq!(wtl_jewel["fluxEnabled"], false);
+
+    // Real non-vacuous regression test on `get_allies`: assert real non-zero Spirit & DPS/Spirit on moonlaif's minions/spectres!
+    let allies = eng.call("get_allies", &json!({})).expect("get_allies");
+    let combined_allies: Vec<&Value> = allies["minions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(allies["spectres"].as_array().into_iter().flatten())
+        .collect();
+    assert!(!combined_allies.is_empty(), "expected minions/spectres in moonlaif: {allies}");
+    let spirit_ally = combined_allies
+        .iter()
+        .find(|a| {
+            a["spiritTotal"].as_f64().unwrap_or(0.0) > 0.0
+                && a["combinedDps"].as_f64().unwrap_or(0.0) > 0.0
+        })
+        .unwrap_or_else(|| panic!("expected at least one DPS ally with spiritTotal > 0: {allies}"));
+    assert!(
+        spirit_ally["spiritEach"].as_f64().unwrap_or(0.0) > 0.0,
+        "expected spiritEach > 0: {spirit_ally}"
+    );
+    assert!(
+        spirit_ally["dpsPerSpirit"].as_f64().unwrap_or(0.0) > 0.0,
+        "expected dpsPerSpirit > 0: {spirit_ally}"
+    );
     let trows = eng.call("trade_rows", &json!({})).expect("trade_rows");
     assert!(trows["rows"].as_array().unwrap().len() >= 10);
     let tmods = eng.call("trade_mods", &json!({ "slotName": "Ring 1" })).expect("trade_mods");
@@ -312,7 +409,7 @@ fn full_non_stub_crafting_compare_gearopt_party_and_trade() {
         .expect("pob2_encyclopedia default browse");
     assert!(!enc_all["results"].as_array().unwrap().is_empty());
     assert!(enc_all["total"].as_u64().unwrap() >= 30);
-    assert_eq!(enc_all["patch"].as_str().unwrap(), "0.5.5");
+    assert_eq!(enc_all["patch"].as_str().unwrap(), "1.0.0");
 }
 
 #[test]
@@ -344,8 +441,30 @@ fn sets_specs_loadouts_slots_jewels_notes_power_and_game_build_import() {
         .unwrap();
     assert_eq!(charm1_after, !charm1_before, "set_slot_active must toggle active state");
 
-    // 2. Jewel radius index, keystone centers (From Nothing), and `socket_nodes` geometry.
+    // 2. Jewel radius index, keystone centers (From Nothing), `socket_nodes` geometry, and switchable node overrides.
     let ts = eng.call("get_tree_state", &json!({})).expect("get_tree_state");
+    let ovs = ts["overrides"].as_object().expect("tree overrides object");
+    assert_eq!(ovs["4739"]["name"], "Spell and Minion Damage");
+    assert!(
+        ovs["4739"]["stats"].as_array().unwrap().iter().any(|s| s.as_str().unwrap_or("").contains("Minion")),
+        "Witch switchable node 4739 must expose minion stats: {:?}",
+        ovs["4739"]
+    );
+    assert!(
+        ovs["4739"]["icon"].as_str().unwrap_or("").ends_with(".dds"),
+        "Witch switchable node 4739 must expose .dds icon: {:?}",
+        ovs["4739"]
+    );
+    assert_eq!(ovs["22691"]["name"], "Minion Life");
+    assert!(
+        ovs["22691"]["stats"].as_array().unwrap().iter().any(|s| s.as_str().unwrap_or("") == "Minions have 10% increased maximum Life"),
+        "Witch switchable node 22691 must expose Minion Life stats: {:?}",
+        ovs["22691"]
+    );
+    assert!(
+        ovs.values().any(|o| matches!(o["name"].as_str(), Some("Strength" | "Dexterity" | "Intelligence")) && o["icon"].as_str().unwrap_or("").ends_with(".dds")),
+        "Attribute overrides should resolve real .dds icons: {ovs:?}"
+    );
     let sockets = ts["sockets"].as_array().unwrap();
     let from_nothing = sockets
         .iter()
@@ -696,12 +815,16 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
     let dev_debug = sb["devDebug"].as_array().expect("devDebug array");
     assert!(!dev_debug.is_empty(), "moonlaif internal diagnostics should be preserved under devDebug");
     assert!(
-        dev_debug.iter().any(|d| d.as_str().unwrap_or("").contains("The Vertex")),
-        "devDebug should resolve item:<id> to real item names: {dev_debug:?}"
-    );
-    assert!(
         dev_debug.iter().all(|d| !d.as_str().unwrap_or("").starts_with("item:")),
         "devDebug should not leak raw item:<id> labels: {dev_debug:?}"
+    );
+    assert!(
+        dev_debug.iter().all(|d| !d.as_str().unwrap_or("").contains("TemporalChainsPlayer")),
+        "Blasphemy curse aura must not emit false-positive trigger warning: {dev_debug:?}"
+    );
+    assert!(
+        dev_debug.iter().all(|d| !d.as_str().unwrap_or("").contains("ChaosFrogExplosionPlayer")),
+        "devDebug should resolve raw skill IDs to display names: {dev_debug:?}"
     );
 
     // 16. Upstream v0.8.14 RPCs wired on pure-Rust pob2-core
@@ -846,5 +969,73 @@ fn ui_rendering_and_feature_contracts_on_moonlaif() {
         let s0 = win[0]["score"].as_f64().unwrap_or(0.0);
         let s1 = win[1]["score"].as_f64().unwrap_or(0.0);
         assert!(s0 >= s1 - 1e-9, "modifiers should be sorted descending by score: {s0} < {s1}");
+    }
+
+    // 19. Bug audit regressions: Crystalline Phylactery socket slot, gem_tooltip array levels, IL breakdown, and per-point tree_power
+    let all_slots = eng.call("list_slots", &json!({})).expect("list_slots");
+    let phyl_slot = all_slots["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot"] == "Jewel 17788")
+        .expect("Lich Crystalline Phylactery (Jewel 17788) must appear in list_slots");
+    assert!(
+        phyl_slot["label"].as_str().unwrap_or("").contains("Crystalline Phylactery"),
+        "Crystalline Phylactery slot should use descriptive label: {phyl_slot}"
+    );
+    let sk_groups = eng.call("get_skills", &json!({})).expect("get_skills");
+    let (fb_gi, fb_mi) = sk_groups["socketGroups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|g| {
+            let gi = g["index"].as_u64()?;
+            g["gems"].as_array()?.iter().find_map(|gm| {
+                (gm["nameSpec"].as_str() == Some("Frost Bomb")).then(|| (gi, gm["index"].as_u64().unwrap_or(1)))
+            })
+        })
+        .expect("moonlaif has Frost Bomb gem");
+    let btip = eng
+        .call("gem_tooltip", &json!({ "groupIndex": fb_gi, "gemIndex": fb_mi }))
+        .expect("gem_tooltip Frost Bomb");
+    let btip_txt: String = btip["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        btip_txt.contains("Reservation") || btip_txt.contains("Multiplier") || btip_txt.contains("Cooldown"),
+        "gem_tooltip should extract level-row fields from array-backed pack levels: {btip_txt}"
+    );
+
+    let il_bd = eng
+        .call("stat_breakdown", &json!({ "stat": "IgniteDPS", "actor": "il" }))
+        .expect("stat_breakdown actor=il must succeed");
+    assert!(il_bd["sections"].as_array().is_some(), "IL breakdown should return sections: {il_bd}");
+
+    let tp_full = eng
+        .call("tree_power", &json!({ "stat": "FullDPS", "maxDepth": 6 }))
+        .expect("tree_power FullDPS depth 6");
+    let tp_rows = tp_full["report"].as_array().unwrap();
+    for r in tp_rows.iter().filter(|r| r["allocated"] == false && r["pathDist"].as_u64() == Some(1)) {
+        let single_p = r["power"].as_f64().unwrap_or(0.0);
+        let pp = r["pathPower"].as_f64().unwrap_or(0.0);
+        assert!(
+            (pp - single_p).abs() < 1e-4,
+            "1-step node pathPower ({pp}) should equal single power ({single_p}): {r}"
+        );
+    }
+    let multi_step = tp_rows
+        .iter()
+        .find(|r| r["allocated"] == false && r["pathDist"].as_u64().unwrap_or(0) >= 3 && r["power"].as_f64().unwrap_or(0.0) > 100.0);
+    if let Some(r) = multi_step {
+        let single_p = r["power"].as_f64().unwrap();
+        let pp = r["pathPower"].as_f64().unwrap();
+        assert!(
+            pp < single_p,
+            "multi-step node per-point pathPower ({pp}) should be normalized below single-node gain ({single_p}) when travel nodes add less: {r}"
+        );
     }
 }

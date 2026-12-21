@@ -166,6 +166,8 @@ pub struct BreakdownParams {
     pub preset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "rulesVersion")]
+    pub rules_version: Option<String>,
 }
 
 /// Where a breakdown entry comes from.

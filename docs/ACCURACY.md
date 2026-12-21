@@ -3,7 +3,7 @@
 `pob2-core` verifies calculation accuracy through three complementary layers: differential parity against frozen legacy PoB2 (`Lua`) oracle snapshots, pack-wide modifier/hook coverage audits over PoE2 game data, and an explicit ledger of intentional divergences where `pob2-core` fixes PoB2 bugs or models PoE2 mechanics that PoB2 ignores.
 
 - **Date:** `2026-12-09`
-- **Commit:** `6dc92d6` + `AllDps` fast-sweep fix (`crates/pob2-calc/src/sweep/node_power.rs`)
+- **Commit:** `1b5f8ea` + `AllDps` fast-sweep fix (`crates/pob2-calc/src/sweep/node_power.rs`)
 - **Data Pack:** `packs/poe2-0_5.pack` (PoE2 `0.5.5h`, fork commit `0a0f8e4ff27f58789e18c3bcd045407fd721a81c`)
 - **Platform:** `x86_64-pc-windows-msvc`
 
@@ -76,7 +76,30 @@ All **11** deliberate differences from legacy PoB2 are recorded in [divergences.
 
 ---
 
-## 4. Reproducing These Checks
+## 4. PoE2 `0.5.5h` vs. `1.0.0` Rulesets
+
+`pob2-core` supports both Early Access (`0.5` / `0.5.5h`) and Full Release (`1.0` / `1.0.0`, *Conquerors of Wraeclast*) calculation rulesets via `RulesVersion` (`crates/pob2-calc`):
+
+- **Default:** Inferred from the loaded pack's `game_version` (`1.*` → `1.0`, otherwise `0.5`). On `packs/poe2-0_5.pack`, default remains `0.5` so all `0.5.5h` parity checks and `pob2 --selftest` stay bit-exact.
+- **CLI / Env / RPC:** Pass `--rules 1.0` (or `--rules 0.5`) to `summary`, `whatif`, `breakdown`, or `realism`; set `POB2_RULES=1.0`; or pass `"rulesVersion": "1.0"` on RPC params (isolated by `SnapKey`).
+
+| Mechanic | `0.5.5h` (`V0_5`) | `1.0.0` (`V1_0`) |
+|---|---|---|
+| Withered (`WitheredStack`, max 10) | `+5%` `ChaosDamageTaken` (+ Fire w/ Blackflame) | `+5%` `DamageTakenOverTime` across all DoT |
+| Critical Weakness | `+0.5%` base `SelfCritChance` (max 20) | `+1%` flat `SelfTotalCritChance` post-inc (max 10) |
+| Exposure | `-20%` base elemental resist | `-30%` base elemental resist |
+| Damaging Ailments | Ignite `4 s`, Poison `2 s`, Bleed `15%` / `5 s` | Ignite `5 s`, Poison `4 s`, Bleed `30%` / `8 s` |
+| Charms / Impale | `CharmLimit` `3`, `ImpaleStacksMax` `5` | `CharmLimit` `6`, `ImpaleStacksMax` `20` |
+| Oracle Forced Outcome | `cc + 0.7 nc cc + 0.4 nc^2 cc + 0.1 nc^3 cc` | `cc + 0.5 nc cc` (`50%` less crit dmg per miss) |
+| Armour Break / Volatility | Armour `Override = 0`; Volatility active | `+25%` Hit Phys taken on `ArmourFullyBroken`; Volatility removed |
+| Item Quality / Jewel Radii | Uncapped quality; `1.0x` pack radii | `50%` quality cap; `0.7x` radii on `0.5` packs + dynamic `Baryanic Leylines` (`1.4x`) |
+| Shields / Defences / Minions | `Shield`, `Buckler`; manual `multiplierUndeadMinion` | Adds `Tower Shield`, `Targe`, `Crest Shield`; `IndomitableWill`, `EmbraceTheNight`, `CannotDealDamageOverTime`, Spectre Muster |
+
+The embedded encyclopedia (`crates/pob2-encyclopedia/data/poe2_mechanics_1_0_0.json`) and pre-launch overlay ([poe2-1.0.0-patch-notes.overlay.json](../packs/overlays/poe2-1.0.0-patch-notes.overlay.json)) reflect the `1.0.0` ruleset.
+
+---
+
+## 5. Reproducing These Checks
 
 ```bash
 # Differential parity gate (Phases 0-6, requires packs/poe2-0_5.pack)

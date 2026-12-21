@@ -28,11 +28,12 @@ fn parses_flags_anywhere_and_inline_values() {
 
 #[test]
 fn summary_flags_become_summary_params() {
-    let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--fields", "Life, Mana"]).unwrap();
+    let a = p(&["summary", "b.xml", "--config", "enemyIsBoss=Pinnacle", "--config=resistancePenalty=0", "--config", "x=true", "--preset", "boss", "--weapon-set", "2", "--rules", "1.0", "--fields", "Life, Mana"]).unwrap();
     let s = summary_params(&a);
     let c = s.config.unwrap();
     assert_eq!((c["enemyIsBoss"].clone(), c["resistancePenalty"].clone(), c["x"].clone()), (json!("Pinnacle"), json!(0.0), json!(true)));
-    assert_eq!((s.preset.as_deref(), s.weapon_set), (Some("boss"), Some(2)));
+    assert_eq!((s.preset.as_deref(), s.weapon_set, s.rules_version.as_deref()), (Some("boss"), Some(2), Some("1.0")));
+    assert!(p(&["--rules", "9.9"]).is_err());
     assert_eq!(s.fields, Some(vec!["Life".to_owned(), "Mana".to_owned()]));
     assert!(p(&["--config", "novalue"]).is_err());
     assert!(p(&["--weapon-set", "3"]).is_err());
@@ -172,4 +173,47 @@ fn ui_redux_flag_and_binary_discovery() {
     assert_eq!(found, Some(custom_bin));
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn support_upgrade_auto_targets_group_as_main_when_omitted() {
+    let a = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--stat", "AllDPS"]).unwrap();
+    let up = upgrade_params("support", &a, Vec::new()).unwrap();
+    assert_eq!(up.other.get("main"), Some(&json!(6)));
+
+    // Explicit --main is respected.
+    let b = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--main", "7", "--stat", "AllDPS"]).unwrap();
+    let up_b = upgrade_params("support", &b, Vec::new()).unwrap();
+    assert_eq!(up_b.other.get("main"), Some(&json!(7)));
+
+    // FullDPS sweep does not override main.
+    let c = p(&["upgrade", "b.xml", "--kind", "support", "--group", "6", "--stat", "FullDPS"]).unwrap();
+    let up_c = upgrade_params("support", &c, Vec::new()).unwrap();
+    assert!(!up_c.other.contains_key("main"));
+}
+
+#[test]
+fn sockets_flags_parse_cleanly() {
+    let a = p(&["sockets", "b.xml", "--radius", "Small", "--max-hops", "8", "--limit", "10"]).unwrap();
+    assert_eq!(a.pos, vec!["sockets", "b.xml"]);
+    assert_eq!(a.radius.as_deref(), Some("Small"));
+    assert_eq!(a.max_hops, Some(8));
+    assert_eq!(a.limit, Some(10));
+}
+
+#[test]
+fn squire_gear_flag_parses_across_commands() {
+    for cmd in ["summary", "inspect", "whatif", "batch", "nodepower", "upgrade", "optimize", "weights"] {
+        let a = p(&[cmd, "build.xml", "--squire-gear", "squire.json"]).unwrap();
+        assert_eq!(a.pos, vec![cmd, "build.xml"]);
+        assert_eq!(a.squire_gear, Some(PathBuf::from("squire.json")));
+    }
+    let inline = p(&["weights", "build.xml", "--slot", "squire-weapon", "--squire-gear=my_squire.json"]).unwrap();
+    assert_eq!(inline.slot.as_deref(), Some("squire-weapon"));
+    assert_eq!(inline.squire_gear, Some(PathBuf::from("my_squire.json")));
+    assert!(p(&["summary", "build.xml", "--squire-gear"]).is_err());
+
+    // Inline JSON source works without disk I/O.
+    let raw = r#"{"schema":"squire-gear/1","slots":{}}"#;
+    assert_eq!(read_squire_gear_source(raw).unwrap(), raw);
 }

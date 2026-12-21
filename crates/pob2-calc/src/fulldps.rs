@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::BuildDoc;
-use pob2_mods::{ModParser, QueryConfig};
+use pob2_mods::{ModKind, ModParser, QueryConfig};
 use pob2_tree::EffectiveTree;
 
 use crate::config::ConfigContext;
@@ -30,7 +30,7 @@ use crate::constants::GameData;
 use crate::gem::SkillCatalog;
 use crate::perform::{evaluate_env, init_env};
 use crate::phase1::{BuildOptions, TreeData};
-use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, set_inputs, skill_options, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
+use crate::phase2::{eval_weapon_set, run_pass1, run_pass1_shared, run_pass2_with_pass1, run_phase2, skill_options, Pass2Skills, Phase2Evaluation, Phase2Options, SharedPass1};
 use crate::snapshot::TreeEdit;
 use crate::skills::{main_group_weapon_set, resolve_skills, ActiveSkill, SkillContext, SkillOptions, SkillSet};
 use crate::equipment::EquipmentState;
@@ -276,6 +276,32 @@ pub struct FullDpsSkill {
     pub enabled: bool,
 }
 
+fn auto_swarm_count(effect_id: &str, active_count: f64, db: &pob2_mods::ModDB<'_>) -> Option<f64> {
+    if active_count > 1.0 {
+        return None;
+    }
+    let limit_stat = match effect_id {
+        "RavenousSwarmPlayer" => "ActiveRavenousSwarmLimit",
+        "RagingSpiritsPlayer" => "ActiveRagingSpiritLimit",
+        _ => return None,
+    };
+    let q = QueryConfig::new();
+    let base = db.sum(ModKind::Base, &q, &[limit_stat]);
+    let base = if base <= 1.0 && effect_id == "RagingSpiritsPlayer" {
+        // PoE2 1.0 Raging Spirits base limit is 10 (+ any "+N to Maximum number of Summoned Raging Spirits" / Temp Minion bonuses).
+        10.0 + db.sum(ModKind::Base, &q, &["ActiveTemporaryMinionLimit"])
+    } else {
+        base
+    };
+    if base <= 1.0 {
+        return None;
+    }
+    let inc = db.sum(ModKind::Inc, &q, &[limit_stat]);
+    let more = db.more(&q, &[limit_stat]) * db.more(&q, &["ActiveMinionLimit"]);
+    let lim = libm::floor(base * (1.0 + inc / 100.0) * more);
+    (lim > 1.0).then_some(lim)
+}
+
 /// `calcs.getActiveSkillCount(activeSkill)`: the group's `groupCount` (enabled), else the source
 /// gem's `count` — for a Vaal gem enabled by `enableGlobal1` / `enableGlobal2` per granted
 /// effect — else `1, true`.
@@ -283,6 +309,13 @@ pub fn active_skill_count(doc: &BuildDoc, s: &ActiveSkill<'_>) -> (f64, bool) {
     let Some(g) = s.group.checked_sub(1).and_then(|i| doc.groups().get(i)) else { return (s.active_count, true) };
     if g.group_count.is_some() {
         return (s.active_count, true);
+    }
+    // Persistent flat-Spirit auto-summon skills (e.g. Ravenous Swarm, 30 Spirit for 3–7 swarms)
+    // always maintain their full swarm limit in combat; when a build leaves the gem at default
+    // `count=1` (as GGG imports do), scale to `ActiveRavenousSwarmLimit` while respecting any
+    // explicit `count > 1` or `groupCount` override.
+    if let Some(lim) = auto_swarm_count(&s.effect.id, s.active_count, &s.skill_mod_db) {
+        return (lim, true);
     }
     let vaal = s.gem.is_some_and(|gem| gem.tags.iter().any(|t| t == "vaal"));
     let gem = s.gem_index.checked_sub(1).and_then(|i| g.gems.get(i));
@@ -306,10 +339,10 @@ pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tre
 pub(crate) fn full_dps_skill_list_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, edit: Option<&TreeEdit>) -> Vec<FullDpsSkill> {
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level);
     let weapon_set = skill_list_weapon_set(doc, build);
-    let (_effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
+    let (_effective, tinput, equipment) = crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, build.perform.rules);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
     let other = || {
-        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
+        let (_, t, e) = other_set.get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit, build.perform.rules));
         (t, e)
     };
     full_dps_skill_list_inputs(game, cat, doc, build, &config, weapon_set, &tinput, &equipment, &other).0
@@ -345,6 +378,18 @@ pub(crate) fn full_dps_skill_list_inputs<'o>(game: &GameData, cat: &SkillCatalog
 
 /// The Full DPS skill list of a resolved (paired-env merged) skill set.
 pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<FullDpsSkill> {
+    let demon_magus_groups: std::collections::BTreeSet<usize> = set
+        .skills
+        .iter()
+        .filter(|s| s.group > 0 && s.effect.id == "DemonMagusPlayer")
+        .map(|s| s.group)
+        .collect();
+    let squire_groups: std::collections::BTreeSet<usize> = set
+        .skills
+        .iter()
+        .filter(|s| s.group > 0 && crate::squire::is_squire_skill_id(&s.effect.id))
+        .map(|s| s.group)
+        .collect();
     let mut position: BTreeMap<usize, u32> = BTreeMap::new();
     set.skills
         .iter()
@@ -352,7 +397,15 @@ pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<Full
         .map(|s| {
             let pos = position.entry(s.group).or_insert(0);
             *pos += 1;
-            let (count, enabled) = active_skill_count(doc, s);
+            let (count, mut enabled) = active_skill_count(doc, s);
+            // Spells socketed inside Summon Demon Magus are cast by the minion, not separately by the player.
+            if s.effect.id != "DemonMagusPlayer" && demon_magus_groups.contains(&s.group) {
+                enabled = false;
+            }
+            // Attack skills socketed inside Summon Squire belong to the companion, not player FullDPS.
+            if !crate::squire::is_squire_skill_id(&s.effect.id) && squire_groups.contains(&s.group) {
+                enabled = false;
+            }
             FullDpsSkill {
                 group: s.group as u32,
                 active_skill: *pos,
@@ -569,7 +622,7 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     // one weapon set (Phase 12 P1): each is built once per set, before any pass runs.
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
     let set_cells: [OnceCell<(EffectiveTree, TreeInput, EquipmentState)>; 2] = Default::default();
-    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, ws, None));
+    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, ws, None, opts.build.perform.rules));
     let shared_cells: [OnceCell<SharedPass1>; 2] = Default::default();
     let shared = |ws: u8| {
         shared_cells[usize::from(ws - 1)].get_or_init(|| {
@@ -672,7 +725,7 @@ pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser,
     let owned = selected_doc(doc, &opts.selection);
     let doc = owned.as_ref().unwrap_or(doc);
     let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
-    let sets = [set_inputs(pack, game, parser, tree, doc, &config, 1, None), set_inputs(pack, game, parser, tree, doc, &config, 2, None)];
+    let sets = [crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 1, None, opts.build.perform.rules), crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 2, None, opts.build.perform.rules)];
     let mut bad = Vec::new();
     let (mut projected, mut fallback) = (0, 0);
     let shared: Vec<(SharedPass1, pob2_mods::ReadTrace)> = [1u8, 2]
@@ -768,5 +821,16 @@ mod tests {
         assert_eq!(r.dot_dps, 20.0);
         assert_eq!(r.full_dot_dps, 90.0);
         assert_eq!(r.full_dps, (200.0 + 90.0) * 1.1);
+    }
+
+    #[test]
+    fn ravenous_swarm_default_count_uses_active_limit_and_respects_override() {
+        let mut db = pob2_mods::ModDB::new();
+        db.add_mod(pob2_mods::Mod::num("ActiveRavenousSwarmLimit", ModKind::Base, 6.0));
+        assert_eq!(auto_swarm_count("RavenousSwarmPlayer", 1.0, &db), Some(6.0));
+        // Explicit gem count > 1 is respected.
+        assert_eq!(auto_swarm_count("RavenousSwarmPlayer", 3.0, &db), None);
+        // Unrelated skills are untouched.
+        assert_eq!(auto_swarm_count("SummonSpectrePlayer", 1.0, &db), None);
     }
 }

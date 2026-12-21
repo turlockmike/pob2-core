@@ -257,6 +257,15 @@ fn render_item_raw(item: &Item) -> String {
     out.join("\n")
 }
 
+/// Normalize GGG `.png` passive icon keys to `.dds` so all assets resolve uniformly in the sprite sheet.
+pub(crate) fn normalize_tree_icon(raw: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(stem) = raw.strip_suffix(".png").or_else(|| raw.strip_suffix(".PNG")) {
+        std::borrow::Cow::Owned(format!("{stem}.dds"))
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
 impl Engine {
     // -------------------------------------------------------------------------
     // Standalone Pack Tree JSON & Encyclopedia Keywords (Zero POB_REDUX_POB_ROOT)
@@ -264,6 +273,7 @@ impl Engine {
 
     /// Synthesize PoB Redux's `RawTree` JSON directly from `pob2-core`'s `.pack`.
     pub(crate) fn m_tree_json(&self, params: &Value) -> Result<Value> {
+
         let ver = params
             .get("version")
             .and_then(Value::as_str)
@@ -277,7 +287,10 @@ impl Engine {
 
         let max_group = tree.groups.iter().map(|g| g.id as usize).max().unwrap_or(0);
         let mut groups: Vec<Value> = vec![Value::Null; max_group + 1];
+        let mut group_coords: std::collections::HashMap<u32, (f64, f64)> =
+            std::collections::HashMap::with_capacity(tree.groups.len());
         for g in &tree.groups {
+            group_coords.insert(g.id, (g.x, g.y));
             groups[g.id as usize] = json!({
                 "x": g.x,
                 "y": g.y,
@@ -286,12 +299,25 @@ impl Engine {
             });
         }
 
+        // Map ascendancy name -> start group coordinates (used when `1.0` pack lacks explicit `background`).
+        let mut asc_coords: std::collections::HashMap<String, (f64, f64)> = std::collections::HashMap::new();
+        for n in &tree.nodes {
+            if matches!(n.kind, NodeKind::AscendancyStart) {
+                if let (Some(asc), Some(gid)) = (self.pack.opt_str(n.ascendancy), n.group) {
+                    if let Some(&xy) = group_coords.get(&gid) {
+                        asc_coords.entry(asc.to_string()).or_insert(xy);
+                    }
+                }
+            }
+        }
+
         let mut nodes_map = serde_json::Map::with_capacity(tree.nodes.len());
         for n in &tree.nodes {
             let mut obj = serde_json::Map::new();
             obj.insert("skill".into(), json!(n.hash));
             obj.insert("name".into(), json!(self.pack.str(n.name)));
-            obj.insert("icon".into(), json!(self.pack.opt_str(n.icon).unwrap_or("")));
+            let raw_icon = self.pack.opt_str(n.icon).unwrap_or("");
+            obj.insert("icon".into(), json!(normalize_tree_icon(raw_icon).as_ref()));
             let stats: Vec<&str> = n.stats.iter().map(|&s| self.pack.str(s)).collect();
             obj.insert("stats".into(), json!(stats));
             if let Some(gid) = n.group {
@@ -332,7 +358,8 @@ impl Engine {
             if n.has(node_flags::CONTAIN_JEWEL_SOCKET) {
                 obj.insert("containJewelSocket".into(), json!(true));
             }
-            if let Some(asc) = self.pack.opt_str(n.ascendancy) {
+            let asc_opt = self.pack.opt_str(n.ascendancy);
+            if let Some(asc) = asc_opt {
                 obj.insert("ascendancyName".into(), json!(asc));
             }
             if !n.classes_start.is_empty() {
@@ -353,9 +380,10 @@ impl Engine {
                     .iter()
                     .map(|o| {
                         let ostats: Vec<&str> = o.stats.iter().map(|&s| self.pack.str(s)).collect();
+                        let oicon = self.pack.opt_str(o.icon).unwrap_or("");
                         json!({
                             "name": self.pack.str(o.name),
-                            "icon": self.pack.opt_str(o.icon).unwrap_or(""),
+                            "icon": normalize_tree_icon(oicon).as_ref(),
                             "stats": ostats,
                         })
                     })
@@ -368,6 +396,37 @@ impl Engine {
                     obj.insert(key.into(), v.to_json(syms));
                 }
             }
+            if let Some(req_nodes) = n
+                .extra
+                .get(syms, "unlockConstraint")
+                .and_then(|u| u.get(syms, "nodes"))
+            {
+                let unlock_ids: Vec<u32> = req_nodes
+                    .as_arr()
+                    .iter()
+                    .filter_map(|v| v.as_f64().map(|x| x as u32))
+                    .collect();
+                if !unlock_ids.is_empty() {
+                    obj.insert("unlockNodes".into(), json!(unlock_ids));
+                }
+            }
+            if !obj.contains_key("nodeOverlay") && !matches!(n.kind, NodeKind::AscendancyStart | NodeKind::OnlyImage) {
+                if let Some(asc) = asc_opt {
+                    let size = if matches!(n.kind, NodeKind::Notable | NodeKind::Keystone) {
+                        "Large"
+                    } else {
+                        "Small"
+                    };
+                    obj.insert(
+                        "nodeOverlay".into(),
+                        json!({
+                            "alloc": format!("{asc}Frame{size}Allocated"),
+                            "path": format!("{asc}Frame{size}CanAllocate"),
+                            "unalloc": format!("{asc}Frame{size}Normal"),
+                        }),
+                    );
+                }
+            }
             nodes_map.insert(n.hash.to_string(), Value::Object(obj));
         }
 
@@ -376,28 +435,60 @@ impl Engine {
             .classes
             .iter()
             .map(|c| {
+                let cname = self.pack.str(c.name);
                 let ascs: Vec<Value> = c
                     .ascendancies
                     .iter()
                     .map(|a| {
+                        let aid = self.pack.str(a.id);
+                        let aname = self.pack.str(a.name);
                         let mut aobj = serde_json::Map::new();
-                        aobj.insert("id".into(), json!(self.pack.str(a.id)));
-                        aobj.insert("name".into(), json!(self.pack.str(a.name)));
-                        aobj.insert("internalId".into(), json!(self.pack.opt_str(a.internal_id).unwrap_or(self.pack.str(a.id))));
+                        aobj.insert("id".into(), json!(aid));
+                        aobj.insert("name".into(), json!(aname));
+                        aobj.insert("internalId".into(), json!(self.pack.opt_str(a.internal_id).unwrap_or(aid)));
                         for key in ["background", "replace", "replaceBy"] {
                             if let Some(v) = a.extra.get(syms, key) {
                                 aobj.insert(key.into(), v.to_json(syms));
+                            }
+                        }
+                        if !aobj.contains_key("background") {
+                            if let Some(&(gx, gy)) = asc_coords.get(aname).or_else(|| asc_coords.get(aid)) {
+                                aobj.insert(
+                                    "background".into(),
+                                    json!({
+                                        "image": format!("Classes{aname}"),
+                                        "section": "AscendancyBackground",
+                                        "x": gx,
+                                        "y": gy,
+                                        "width": 1500,
+                                        "height": 1500,
+                                    }),
+                                );
                             }
                         }
                         Value::Object(aobj)
                     })
                     .collect();
                 let mut cobj = serde_json::Map::new();
-                cobj.insert("name".into(), json!(self.pack.str(c.name)));
+                cobj.insert("name".into(), json!(cname));
                 cobj.insert("integerId".into(), json!(c.integer_id));
                 cobj.insert("ascendancies".into(), json!(ascs));
                 if let Some(bg) = c.extra.get(syms, "background") {
                     cobj.insert("background".into(), bg.to_json(syms));
+                } else {
+                    cobj.insert(
+                        "background".into(),
+                        json!({
+                            "image": format!("Classes{cname}"),
+                            "section": "AscendancyBackground",
+                            "x": 0,
+                            "y": 0,
+                            "width": 1500,
+                            "height": 1500,
+                            "active": { "width": 2000, "height": 2000 },
+                            "bg": { "width": 2000, "height": 2000 },
+                        }),
+                    );
                 }
                 Value::Object(cobj)
             })
@@ -410,10 +501,10 @@ impl Engine {
             .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()))
             .unwrap_or_else(|| {
                 json!({
-                    "Normal": { "alloc": "PassiveFrameNormalAllocated", "path": "PassiveFrameNormalCanAllocate", "unalloc": "PassiveFrameNormalUnallocated" },
-                    "Notable": { "alloc": "PassiveFrameNotableAllocated", "path": "PassiveFrameNotableCanAllocate", "unalloc": "PassiveFrameNotableUnallocated" },
-                    "Keystone": { "alloc": "PassiveFrameKeystoneAllocated", "path": "PassiveFrameKeystoneCanAllocate", "unalloc": "PassiveFrameKeystoneUnallocated" },
-                    "Socket": { "alloc": "JewelSocketFrameAllocated", "path": "JewelSocketFrameCanAllocate", "unalloc": "JewelSocketFrameUnallocated" },
+                    "Normal": { "alloc": "PSSkillFrameActive", "path": "PSSkillFrameHighlighted", "unalloc": "PSSkillFrame" },
+                    "Notable": { "alloc": "NotableFrameAllocated", "path": "NotableFrameCanAllocate", "unalloc": "NotableFrameUnallocated" },
+                    "Keystone": { "alloc": "KeystoneFrameAllocated", "path": "KeystoneFrameCanAllocate", "unalloc": "KeystoneFrameUnallocated" },
+                    "Socket": { "alloc": "JewelFrameAllocated", "path": "JewelFrameCanAllocate", "unalloc": "JewelFrameUnallocated" },
                 })
             });
 
@@ -2656,10 +2747,10 @@ impl Engine {
         });
         // Find allocated jewel sockets on the active tree
         let mut sockets = Vec::new();
-        if let Some(tree) = self.pack.tree(&self.pack.header().latest_tree_version) {
+        if let Some(tree) = self.active_tree() {
             for &nid in self.doc.passives.nodes.keys() {
                 if let Some(n) = tree.node(nid) {
-                    if n.kind == NodeKind::JewelSocket {
+                    if n.kind == NodeKind::JewelSocket || n.has(node_flags::CONTAIN_JEWEL_SOCKET) {
                         let slot = format!("Jewel {nid}");
                         let item_name = self
                             .doc
@@ -2903,14 +2994,23 @@ impl Engine {
 
     pub(crate) fn m_buy_similar_url(&self, params: &Value) -> Value {
         let info = self.m_buy_similar_info(params);
-        let league = params.get("league").and_then(Value::as_str).unwrap_or("Standard");
+        let league = params
+            .get("league")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Conquerors of Wraeclast");
+        let status = params
+            .get("status")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("securable");
         let name = info["name"].as_str().unwrap_or("");
         let is_unique = info["unique"].as_bool().unwrap_or(false);
         let base = info["baseName"].as_str().unwrap_or("");
         let query = if is_unique && !name.is_empty() {
-            json!({ "query": { "name": name, "type": base, "status": { "option": "online" } } })
+            json!({ "query": { "name": name, "type": base, "status": { "option": status } } })
         } else {
-            json!({ "query": { "type": base, "status": { "option": "online" } } })
+            json!({ "query": { "type": base, "status": { "option": status } } })
         };
         let q_str = serde_json::to_string(&query).unwrap_or_else(|_| "{}".into());
         let url = format!(
@@ -2927,38 +3027,113 @@ impl Engine {
             .or_else(|| params.get("slotName"))
             .and_then(Value::as_str)
             .unwrap_or("Weapon 1");
-        let league = params.get("league").and_then(Value::as_str).unwrap_or("Standard");
+        let league = params
+            .get("league")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Conquerors of Wraeclast");
+        let mode = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("balanced");
         let max_price = params
             .get("max_price")
             .or_else(|| params.get("maxPrice"))
-            .and_then(Value::as_f64)
-            .unwrap_or(50.0);
-        let currency = params.get("currency").and_then(Value::as_str).unwrap_or("divine");
-        let cat = slot_to_poe2_category(slot);
-        let query = json!({
-            "query": {
-                "status": { "option": "online" },
-                "filters": {
-                    "type_filters": { "filters": { "category": { "option": cat } } },
-                    "trade_filters": { "filters": { "price": { "max": max_price, "option": currency } } }
+            .and_then(Value::as_f64);
+        let currency = params
+            .get("currency")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("divine");
+        let flux = params.get("flux").and_then(Value::as_bool).unwrap_or(true);
+        let equipped_name = self
+            .doc
+            .active_item_set()
+            .and_then(|s| s.slot(slot))
+            .and_then(|id| self.doc.items.get(&id))
+            .map(|it| {
+                let t = it.title.as_deref().unwrap_or("");
+                if !t.is_empty() && t != it.base_name {
+                    format!("{t} ({})", it.base_name)
+                } else if !it.base_name.is_empty() {
+                    it.base_name.clone()
+                } else {
+                    t.to_string()
                 }
-            }
-        });
-        let q_str = serde_json::to_string(&query).unwrap_or_else(|_| "{}".into());
-        let url = format!(
-            "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
-            url_encode(league),
-            url_encode(&q_str)
-        );
-        json!({
-            "tradeUrl": url,
-            "itemName": slot,
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| slot.to_string());
+
+        // Prefer the real pure-Rust character-specific marginal weights engine (`pob2-runtime::weights`).
+        let mut wreq = json!({
+            "build": self.build_id,
             "slot": slot,
-            "realm": "poe2",
+            "mode": mode,
             "league": league,
-            "maxPrice": max_price,
             "currency": currency,
-        })
+            "flux": flux,
+            "main": self.doc.selection.main_socket_group.max(1),
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            wreq["fulldps_groups"] = fd;
+        }
+        if let Some(mp) = max_price.filter(|v| *v > 0.0) {
+            wreq["max_price"] = json!(mp);
+        }
+        if let Some(es) = params.get("min_es").or_else(|| params.get("minEs")).and_then(Value::as_u64) {
+            wreq["min_es"] = json!(es);
+        }
+        if let Some(mm) = params.get("min_minion").or_else(|| params.get("minMinion")).and_then(Value::as_u64) {
+            wreq["min_minion"] = json!(mm);
+        }
+        if let Some(mw) = params.get("min_weight").or_else(|| params.get("minWeight")).and_then(Value::as_f64) {
+            wreq["min_weight"] = json!(mw);
+        }
+        let fallback_err: Option<String> = match self.core.call("weights", wreq) {
+            Ok(wres) => {
+                if let Some(url) = wres.get("trade_url").and_then(Value::as_str) {
+                    return json!({
+                        "tradeUrl": url,
+                        "itemName": equipped_name,
+                        "slot": wres.get("slot").and_then(Value::as_str).unwrap_or(slot),
+                        "category": wres.get("category").and_then(Value::as_str).unwrap_or(""),
+                        "realm": "poe2",
+                        "league": league,
+                        "mode": mode,
+                        "maxPrice": max_price.unwrap_or(0.0),
+                        "currency": currency,
+                        "weighted": true,
+                        "fluxEnabled": wres.get("flux_enabled").and_then(Value::as_bool).unwrap_or(flux),
+                        "fluxPricesC": wres.get("flux_prices_c").cloned().unwrap_or(json!({})),
+                        "hardFilters": wres.get("hard_filters").cloned().unwrap_or(json!([])),
+                        "minWeight": wres.get("min_weight").and_then(Value::as_f64).unwrap_or(0.0),
+                        "weights": wres.get("weights").cloned().unwrap_or(json!([])),
+                    });
+                }
+                Some("weights engine returned no trade_url".to_string())
+            }
+            Err(e) => Some(e.message),
+        };
+
+        // Fallback when slot is unsupported by marginal weights (e.g. Jewel socket) or no build loaded.
+        // Delegates to canonical `pob2-runtime` RPC `fallback_trade_link` (single source of truth).
+        let cat = slot_to_poe2_category(slot);
+        self.core
+            .call(
+                "fallback_trade_link",
+                json!({
+                    "slot": slot,
+                    "category": cat,
+                    "league": league,
+                    "mode": mode,
+                    "max_price": max_price,
+                    "currency": currency,
+                    "flux": flux,
+                    "item_name": equipped_name,
+                    "error": fallback_err,
+                }),
+            )
+            .unwrap_or_else(|_| json!({ "tradeUrl": "", "weighted": false }))
     }
 
     pub(crate) fn m_trade_search_start(&mut self, params: &Value) -> Value {
@@ -3107,6 +3282,39 @@ impl Engine {
                 stats.push(json!({ "label": "Evasion", "value": evasion, "fmt": "int" }));
             }
 
+            let active_count = g
+                .group_count
+                .or_else(|| g.gems.iter().find(|x| !x.support && x.enabled).map(|x| x.count))
+                .unwrap_or(1)
+                .max(1);
+            let group_res: Vec<&Value> = sum
+                .get("reservations")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|r| r.get("group").and_then(Value::as_u64) == Some(group_index as u64))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let spirit_total: f64 = group_res
+                .iter()
+                .filter_map(|r| r.get("spiritTotal").and_then(Value::as_f64))
+                .sum();
+            let spirit_each: f64 = group_res
+                .iter()
+                .filter_map(|r| r.get("spiritEach").and_then(Value::as_f64))
+                .sum();
+            let dps_per_spirit = if spirit_each > 0.0 {
+                (combined_dps / spirit_each).round()
+            } else {
+                0.0
+            };
+            if spirit_total > 0.0 {
+                stats.push(json!({ "label": "Spirit cost (each)", "value": spirit_each, "fmt": "num1" }));
+                stats.push(json!({ "label": "Spirit cost (total)", "value": spirit_total, "fmt": "int" }));
+                stats.push(json!({ "label": "DPS per Spirit", "value": dps_per_spirit, "fmt": "int" }));
+            }
+
             let entry = json!({
                 "groupIndex": group_index,
                 "name": display_name,
@@ -3117,7 +3325,10 @@ impl Engine {
                 "sourceSlot": source_slot,
                 "source": source_label,
                 "level": minion_level,
-                "count": g.group_count.unwrap_or(1).max(1),
+                "count": active_count,
+                "spiritEach": spirit_each,
+                "spiritTotal": spirit_total,
+                "dpsPerSpirit": dps_per_spirit,
                 "includeInFullDps": g.include_in_full_dps,
                 "isMainSkill": group_index as u32 == main_group,
                 "combinedDps": combined_dps,
@@ -3144,390 +3355,390 @@ impl Engine {
         Ok(json!({ "minions": minions, "spectres": spectres }))
     }
 
-    fn trade_pick_dps(map: Option<&serde_json::Map<String, Value>>) -> f64 {
-        let Some(m) = map else { return 0.0 };
-        let full = m.get("FullDPS").and_then(Value::as_f64).unwrap_or(0.0);
-        if full > 0.0 {
-            return full;
+    /// Evaluate the DPS and EHP impact of removing each equipped gear item & jewel (delegates to
+    /// canonical `pob2-runtime::weights::trade_slot_impacts`).
+    pub(crate) fn m_trade_slot_impacts(&mut self) -> Result<Value> {
+        let mut req = json!({
+            "build": self.build_id,
+            "main": self.doc.selection.main_socket_group.max(1),
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            req["fulldps"] = fd;
         }
-        let all = m.get("AllDPS").and_then(Value::as_f64).unwrap_or(0.0);
-        if all > 0.0 {
-            return all;
-        }
-        m.get("CombinedDPS").and_then(Value::as_f64).unwrap_or(0.0)
+        self.core
+            .call("trade_slot_impacts", req)
+            .map_err(|e| Error::Other(format!("trade_slot_impacts failed: {}", e.message)))
     }
 
-    /// Evaluate the DPS and EHP impact of removing each equipped gear item & jewel, and flag the
-    /// weakest equipped gear slot for the Trade Upgrade Finder.
-    pub(crate) fn m_trade_slot_impacts(&mut self) -> Result<Value> {
-        let base_sum = self.ensure_summary()?;
-        let base_pl = base_sum.get("player").and_then(Value::as_object);
-        let base_dps = Self::trade_pick_dps(base_pl)
-            .max(base_sum.get("minion").and_then(Value::as_object).and_then(|m| m.get("CombinedDPS")).and_then(Value::as_f64).unwrap_or(0.0));
-        let base_ehp = base_pl
-            .and_then(|m| m.get("TotalEHP"))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
+    /// Candidate PoE2 1.0 affix mods scored by exact DPS / EHP gain when added to `slot`
+    /// (delegates to canonical `pob2-runtime::weights::trade_slot_affixes`).
+    pub(crate) fn m_trade_slot_affixes(&mut self, params: &Value) -> Result<Value> {
+        let mut req = json!({
+            "build": self.build_id,
+            "slot": params.get("slot").and_then(Value::as_str).unwrap_or("Ring 1"),
+            "mode": params.get("mode").and_then(Value::as_str).unwrap_or("balanced"),
+            "upgradesOnly": params.get("upgradesOnly").and_then(Value::as_bool).unwrap_or(true),
+            "main": self.doc.selection.main_socket_group.max(1),
+        });
+        if let Some(fd) = self.default_fulldps_param() {
+            req["fulldps"] = fd;
+        }
+        self.core
+            .call("trade_slot_affixes", req)
+            .map_err(|e| Error::Other(format!("trade_slot_affixes failed: {}", e.message)))
+    }
 
-        let mut candidate_slots: Vec<String> = vec![
-            "Weapon 1".into(),
-            "Weapon 2".into(),
-            "Helmet".into(),
-            "Body Armour".into(),
-            "Gloves".into(),
-            "Boots".into(),
-            "Amulet".into(),
-            "Ring 1".into(),
-            "Ring 2".into(),
-            "Belt".into(),
-        ];
-        let mut jewel_slots: Vec<String> = self
+    // -------------------------------------------------------------------------
+    // v0.9.6 Overview Customization, Regex Pool, Planner & PoE1-only Stubs
+    // -------------------------------------------------------------------------
+
+    pub(crate) fn m_mercenary_stub() -> Value {
+        json!({
+            "available": false,
+            "active": false,
+            "sourceGroup": Value::Null,
+            "grantedBy": Value::Null,
+            "type": Value::Null,
+            "types": [],
+            "level": Value::Null,
+            "effectiveLevel": Value::Null,
+            "itemSet": Value::Null,
+            "sharesItemSet": true,
+            "uniqueSlots": [],
+            "slots": [],
+            "skills": [],
+            "groups": [],
+            "stats": Value::Null,
+            "warnings": [],
+        })
+    }
+
+    fn overview_columns_json(&self) -> Value {
+        let col = |name: &str| {
+            self.overview_columns
+                .get(name)
+                .map(|v| json!(v))
+                .unwrap_or(Value::Null)
+        };
+        json!({
+            "offence": col("offence"),
+            "resources": col("resources"),
+            "resists": col("resists"),
+            "defences": col("defences"),
+        })
+    }
+
+    pub(crate) fn m_get_overview_stats(&mut self, params: &Value) -> Result<Value> {
+        let summary = self.ensure_summary()?;
+        let pl = summary.get("player").and_then(Value::as_object);
+        let mn = summary.get("minion").and_then(Value::as_object);
+        let mut stats = serde_json::Map::new();
+        if let Some(fields) = params.get("fields").and_then(Value::as_array) {
+            for f in fields {
+                if let Some(k) = f.as_str() {
+                    if let Some(minion_key) = k.strip_prefix("Minion.") {
+                        if let Some(v) = mn.and_then(|m| m.get(minion_key)) {
+                            stats.insert(k.to_string(), v.clone());
+                        }
+                    } else if let Some(v) = pl.and_then(|m| m.get(k)) {
+                        stats.insert(k.to_string(), v.clone());
+                    }
+                }
+            }
+        } else if let Some(m) = pl {
+            for (k, v) in m {
+                stats.insert(k.clone(), v.clone());
+            }
+        }
+        let has_minion = mn.is_some_and(|m| !m.is_empty());
+        Ok(json!({
+            "columns": self.overview_columns_json(),
+            "stats": stats,
+            "minion": has_minion,
+        }))
+    }
+
+    pub(crate) fn m_set_overview_stats(&mut self, params: &Value) -> Value {
+        if let Some(cols) = params.get("columns").and_then(Value::as_object) {
+            for (k, v) in cols {
+                if !matches!(k.as_str(), "offence" | "resources" | "resists" | "defences") {
+                    continue;
+                }
+                if v.as_str() == Some("default") || v.is_null() {
+                    self.overview_columns.remove(k);
+                } else if let Some(arr) = v.as_array() {
+                    let list: Vec<String> = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                    self.overview_columns.insert(k.clone(), list);
+                }
+            }
+        }
+        json!({ "columns": self.overview_columns_json() })
+    }
+
+    pub(crate) fn m_overview_stat_catalog(&mut self) -> Result<Value> {
+        let summary = self.ensure_summary()?;
+        let mut entries: Vec<Value> = Vec::new();
+        let format_hint = |k: &str| -> (&'static str, bool, bool) {
+            if k.contains("CritMultiplier") {
+                ("%.0f%%", false, true)
+            } else if k.ends_with("Chance") || k.ends_with("Resist") || k.contains("Reduction") || k.contains("Percent") {
+                ("%.0f%%", true, false)
+            } else if k.contains("Regen") {
+                ("%.1f/s", false, false)
+            } else if k == "Speed" {
+                ("%.2f/s", false, false)
+            } else {
+                ("%.0f", false, false)
+            }
+        };
+        if let Some(pl) = summary.get("player").and_then(Value::as_object) {
+            for k in pl.keys() {
+                let (fmt, pc, is_mod) = format_hint(k);
+                entries.push(json!({
+                    "key": k,
+                    "label": k,
+                    "fmt": fmt,
+                    "pc": pc,
+                    "mod": is_mod,
+                    "minion": false,
+                }));
+            }
+        }
+        if let Some(mn) = summary.get("minion").and_then(Value::as_object) {
+            for k in mn.keys() {
+                let (fmt, pc, is_mod) = format_hint(k);
+                entries.push(json!({
+                    "key": format!("Minion.{k}"),
+                    "label": k,
+                    "fmt": fmt,
+                    "pc": pc,
+                    "mod": is_mod,
+                    "minion": true,
+                }));
+            }
+        }
+        Ok(json!({ "stats": entries }))
+    }
+
+    pub(crate) fn m_import_game_builds(&mut self, params: &Value) -> Result<Value> {
+        let files = params
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Other("import_game_builds requires 'files' array".into()))?;
+        let first = files
+            .first()
+            .ok_or_else(|| Error::Other("import_game_builds received empty files array".into()))?;
+        let raw = first
+            .get("json")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Other("missing json field in first file".into()))?;
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| first.get("name").and_then(Value::as_str));
+        let mut res = self.m_import_game_build(&json!({ "json": raw, "name": name }))?;
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("loadouts".into(), json!(files.len()));
+        }
+        Ok(res)
+    }
+
+    pub(crate) fn m_planner_variants(&self) -> Value {
+        let trees: Vec<Value> = self
+            .specs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                json!({
+                    "id": i + 1,
+                    "title": s.title.clone().unwrap_or_else(|| format!("Tree {}", i + 1)),
+                    "nodes": s.nodes.len(),
+                })
+            })
+            .collect();
+        let item_sets: Vec<Value> = self
             .doc
-            .active_item_set()
+            .item_sets
+            .iter()
             .map(|s| {
-                s.slots
+                json!({
+                    "id": s.id,
+                    "title": s.title.clone().unwrap_or_else(|| format!("Item Set {}", s.id)),
+                })
+            })
+            .collect();
+        let skill_sets: Vec<Value> = self
+            .doc
+            .skill_sets
+            .iter()
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "title": s.title.clone().unwrap_or_else(|| format!("Skill Set {}", s.id)),
+                })
+            })
+            .collect();
+        let open_tree = (self.active_spec + 1) as u32;
+        let open_items = self.doc.selection.active_item_set;
+        let open_skills = self.doc.selection.active_skill_set;
+        let rows = vec![json!({
+            "name": self.build_name,
+            "tree": open_tree,
+            "items": open_items,
+            "skills": open_skills,
+        })];
+        json!({
+            "trees": trees,
+            "itemSets": item_sets,
+            "skillSets": skill_sets,
+            "rows": rows,
+            "open": { "tree": open_tree, "items": open_items, "skills": open_skills },
+        })
+    }
+
+    pub(crate) fn m_item_regex_pool(&self, params: &Value) -> Value {
+        let resolved = self.resolve_target_item(params);
+        let req_base = params.get("baseName").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let req_type = params.get("type").and_then(Value::as_str).filter(|s| !s.is_empty());
+
+        let base_name = resolved
+            .as_ref()
+            .map(|(_, it)| it.base_name.clone())
+            .or_else(|| req_base.map(str::to_string))
+            .unwrap_or_else(|| "Wrapped Quarterstaff".to_string());
+        let base_entry = self.pack.base(&base_name);
+        let item_type = req_type
+            .map(str::to_string)
+            .or_else(|| base_entry.map(|b| self.pack.str(b.item_type).to_string()))
+            .unwrap_or_else(|| "Quarterstaff".to_string());
+        let magic_only = matches!(item_type.as_str(), "Flask" | "Charm");
+        let item_level = params
+            .get("itemLevel")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32)
+            .or_else(|| resolved.as_ref().and_then(|(_, it)| it.item_level))
+            .unwrap_or(82);
+
+        let tags: BTreeSet<String> = if let Some((_, it)) = &resolved {
+            self.base_tags_for_item(it)
+        } else if let Some(b) = base_entry {
+            b.tags.iter().map(|&t| self.pack.str(t).to_string()).collect()
+        } else {
+            BTreeSet::from(["default".to_string()])
+        };
+
+        let mut grouped: BTreeMap<String, (&str, Vec<&pob2_data::model::Affix>)> = BTreeMap::new();
+        for a in &self.pack.items().affixes {
+            let pool = self.pack.str(a.pool);
+            if !matches!(pool, "Item" | "Jewel" | "Flask" | "Charm") {
+                continue;
+            }
+            if !self.affix_matches_tags(a, &tags) {
+                continue;
+            }
+            let kind = self.pack.opt_str(a.kind).unwrap_or("Prefix");
+            if !kind.eq_ignore_ascii_case("Prefix") && !kind.eq_ignore_ascii_case("Suffix") {
+                continue;
+            }
+            let grp = self.pack.opt_str(a.group).unwrap_or(self.pack.str(a.id)).to_string();
+            grouped.entry(grp).or_insert((kind, Vec::new())).1.push(a);
+        }
+
+        let mut families: Vec<Value> = Vec::new();
+        for (grp, (kind, mut list)) in grouped.into_iter().take(120) {
+            list.sort_by(|a, b| {
+                b.level
+                    .unwrap_or(0.0)
+                    .partial_cmp(&a.level.unwrap_or(0.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let template = list
+                .first()
+                .and_then(|a| a.lines.first())
+                .map(|&l| self.pack.str(l).to_string())
+                .unwrap_or_else(|| grp.clone());
+            let lines: Vec<String> = list
+                .first()
+                .map(|a| a.lines.iter().map(|&l| self.pack.str(l).to_string()).collect())
+                .unwrap_or_default();
+            let tiers: Vec<Value> = list
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    json!({
+                        "modId": self.pack.str(a.id),
+                        "tier": i + 1,
+                        "affix": self.pack.opt_str(a.affix).unwrap_or(""),
+                        "level": a.level.unwrap_or(1.0) as u32,
+                        "lines": a.lines.iter().map(|&l| self.pack.str(l)).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            families.push(json!({
+                "id": grp,
+                "affixType": if kind.eq_ignore_ascii_case("Suffix") { "Suffix" } else { "Prefix" },
+                "source": "base",
+                "group": grp,
+                "template": template,
+                "lines": lines,
+                "tags": [],
+                "tiers": tiers,
+            }));
+        }
+
+        let implicits: Vec<String> = resolved
+            .as_ref()
+            .map(|(_, it)| {
+                it.mods
                     .iter()
-                    .filter(|sl| sl.name.starts_with("Jewel ") && sl.item_id != 0)
-                    .map(|sl| sl.name.clone())
+                    .filter(|m| matches!(m.section, ModSection::Implicit))
+                    .map(|m| m.text.clone())
                     .collect()
             })
             .unwrap_or_default();
-        jewel_slots.sort();
-        candidate_slots.extend(jewel_slots);
 
-        let fulldps_groups = self.default_fulldps_param();
-        let mut edits = Vec::new();
-        let mut meta = Vec::new();
-        for slot in &candidate_slots {
-            let item = self
-                .doc
-                .active_item_set()
-                .and_then(|s| s.slot(slot))
-                .and_then(|iid| self.doc.items.get(&iid));
-            let Some(it) = item else { continue };
-            let blank_base = if !it.base_name.is_empty() {
-                it.base_name.as_str()
-            } else if slot.starts_with("Jewel ") {
-                "Sapphire"
-            } else {
-                "Gold Ring"
-            };
-            let blank_raw = format!("Rarity: NORMAL\n{blank_base}\nImplicits: 0\n");
-            edits.push(json!({
-                "id": slot,
-                "label": slot,
-                "edits": [{ "kind": "replace_item", "slot": slot, "item": blank_raw }],
-            }));
-            meta.push((
-                slot.clone(),
-                it.id,
-                item_display_name(it),
-                it.base_name.clone(),
-                it.rarity.as_str().to_string(),
-                slot.starts_with("Jewel "),
-            ));
-        }
-
-        let mut impacts: BTreeMap<String, (f64, f64)> = BTreeMap::new();
-        if !edits.is_empty() {
-            let mut ureq = json!({
-                "build": self.build_id,
-                "kind": "item",
-                "candidates": edits,
-                "stat": "FullDPS",
-                "stats": ["FullDPS", "AllDPS", "CombinedDPS", "TotalEHP"],
-                "scorecard": false,
-                "fulldps": true,
-            });
-            if let Some(fd) = fulldps_groups {
-                ureq["fulldps_groups"] = fd;
-            }
-            if let Ok(res) = self.core.call("upgrade", ureq) {
-                if let Some(rows) = res.get("rows").and_then(Value::as_array) {
-                    for row in rows {
-                        let Some(slot_id) = row.get("id").and_then(Value::as_str) else { continue };
-                        let before = row.get("before").and_then(Value::as_object);
-                        let after = row.get("after").and_then(Value::as_object);
-                        let row_base_dps = {
-                            let d = Self::trade_pick_dps(before);
-                            if d > 0.0 { d } else { base_dps }
-                        };
-                        let row_base_ehp = before
-                            .and_then(|m| m.get("TotalEHP"))
-                            .and_then(Value::as_f64)
-                            .filter(|&v| v > 0.0)
-                            .unwrap_or(base_ehp);
-                        let after_dps = Self::trade_pick_dps(after);
-                        let after_ehp = after.and_then(|m| m.get("TotalEHP")).and_then(Value::as_f64).unwrap_or(row_base_ehp);
-                        let dps_pct = if row_base_dps > 0.0 {
-                            (after_dps - row_base_dps) / row_base_dps * 100.0
-                        } else {
-                            row.pointer("/pct/FullDPS")
-                                .or_else(|| row.pointer("/pct/AllDPS"))
-                                .and_then(Value::as_f64)
-                                .unwrap_or(0.0)
-                        };
-                        let ehp_pct = if row_base_ehp > 0.0 {
-                            (after_ehp - row_base_ehp) / row_base_ehp * 100.0
-                        } else {
-                            row.pointer("/pct/TotalEHP").and_then(Value::as_f64).unwrap_or(0.0)
-                        };
-                        impacts.insert(slot_id.to_string(), (dps_pct, ehp_pct));
-                    }
-                }
-            }
-        }
-
-        let weakest_slot: Option<String> = meta
-            .iter()
-            .filter(|(_, _, _, _, _, is_jewel)| !*is_jewel)
-            .map(|(slot, _, _, _, _, _)| {
-                let (d, e) = impacts.get(slot).copied().unwrap_or((0.0, 0.0));
-                (d.abs() + e.abs(), slot.clone())
-            })
-            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(_, s)| s);
-
-        let slots_json: Vec<Value> = meta
-            .into_iter()
-            .map(|(slot, item_id, item_name, base_name, rarity, is_jewel)| {
-                let (dps_pct, ehp_pct) = impacts.get(&slot).copied().unwrap_or((0.0, 0.0));
-                json!({
-                    "slot": slot,
-                    "itemId": item_id,
-                    "itemName": item_name,
-                    "baseName": base_name,
-                    "rarity": rarity,
-                    "isJewel": is_jewel,
-                    "damageDeltaPct": dps_pct,
-                    "ehpDeltaPct": ehp_pct,
-                    "weakest": weakest_slot.as_deref() == Some(slot.as_str()),
+        let equipped = resolved.map(|(id, it)| {
+            let mods: Vec<Value> = it
+                .mods
+                .iter()
+                .filter(|m| matches!(m.section, ModSection::Explicit | ModSection::Crafted))
+                .map(|m| {
+                    json!({
+                        "line": m.text,
+                        "familyId": Value::Null,
+                        "modId": Value::Null,
+                        "tier": Value::Null,
+                        "values": [],
+                    })
                 })
+                .collect();
+            json!({
+                "itemId": id,
+                "name": item_display_name(&it),
+                "rarity": format!("{:?}", it.rarity),
+                "baseName": it.base_name,
+                "itemLevel": it.item_level,
+                "raw": render_item_raw(&it),
+                "mods": mods,
             })
-            .collect();
-
-        Ok(json!({
-            "baseDps": base_dps,
-            "baseEhp": base_ehp,
-            "slots": slots_json,
-        }))
-    }
-
-    /// Candidate PoE2 0.5.5 affix mods scored by exact DPS / EHP gain when added to `slot`.
-    pub(crate) fn m_trade_slot_affixes(&mut self, params: &Value) -> Result<Value> {
-        let slot = params.get("slot").and_then(Value::as_str).unwrap_or("Ring 1");
-        let mode = params.get("mode").and_then(Value::as_str).unwrap_or("balanced");
-        let upgrades_only = params.get("upgradesOnly").and_then(Value::as_bool).unwrap_or(true);
-
-        let base_sum = self.ensure_summary()?;
-        let base_pl = base_sum.get("player").and_then(Value::as_object);
-        let base_dps = Self::trade_pick_dps(base_pl)
-            .max(base_sum.get("minion").and_then(Value::as_object).and_then(|m| m.get("CombinedDPS")).and_then(Value::as_f64).unwrap_or(0.0));
-        let base_ehp = base_pl
-            .and_then(|m| m.get("TotalEHP"))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
-
-        let item_opt = self
-            .doc
-            .active_item_set()
-            .and_then(|s| s.slot(slot))
-            .and_then(|iid| self.doc.items.get(&iid))
-            .cloned();
-
-        let (item_id, item_name, base_name, rarity, is_unique, current_mods, base_raw) =
-            if let Some(ref it) = item_opt {
-                let mut clean = it.clone();
-                clean.raw = None;
-                let raw = pob2_model::itemtext::build(&clean);
-                let mods: Vec<Value> = it
-                    .mods
-                    .iter()
-                    .map(|m| json!({ "text": m.text, "checked": false }))
-                    .collect();
-                let is_uniq = matches!(it.rarity, pob2_model::Rarity::Unique | pob2_model::Rarity::Relic);
-                (
-                    Some(it.id),
-                    item_display_name(it),
-                    it.base_name.clone(),
-                    it.rarity.as_str().to_string(),
-                    is_uniq,
-                    mods,
-                    raw,
-                )
-            } else {
-                let fallback_base = if slot.starts_with("Jewel ") {
-                    "Sapphire"
-                } else if slot.contains("Amulet") {
-                    "Gold Amulet"
-                } else if slot.contains("Belt") {
-                    "Heavy Belt"
-                } else if slot.contains("Boots") {
-                    "Lattice Sandals"
-                } else if slot.contains("Gloves") {
-                    "Sirenscale Gloves"
-                } else if slot.contains("Helmet") {
-                    "Ancestral Tiara"
-                } else if slot.contains("Body") {
-                    "Runeforged Sacrificial Regalia"
-                } else if slot.contains("Weapon 1") {
-                    "Omen Sceptre"
-                } else if slot.contains("Weapon 2") {
-                    "Tasalian Focus"
-                } else {
-                    "Gold Ring"
-                };
-                let raw = format!("Rarity: RARE\nUpgrade Target\n{fallback_base}\nImplicits: 0\n");
-                (None, format!("Empty {slot}"), fallback_base.to_string(), "RARE".to_string(), false, Vec::new(), raw)
-            };
-
-        let sl_low = slot.to_ascii_lowercase();
-        let mut pool: Vec<&'static str> = vec![
-            "+80 to maximum Life",
-            "+120 to maximum Mana",
-            "20% increased maximum Mana",
-            "+35 to Spirit",
-            "15% increased Mana Regeneration Rate",
-            "+35% to Fire Resistance",
-            "+35% to Cold Resistance",
-            "+35% to Lightning Resistance",
-            "+20% to Chaos Resistance",
-            "+25 to Strength",
-            "+25 to Dexterity",
-            "+25 to Intelligence",
-            "+15 to all Attributes",
-            "Minions have 25% increased maximum Life",
-            "Minions deal 25% increased Damage",
-            "Minions have 8% increased Attack and Cast Speed",
-            "Minions have +20% to all Elemental Resistances",
-            "25% increased Spell Damage",
-            "25% increased Elemental Damage with Attacks",
-            "25% increased Physical Damage",
-            "10% increased Attack Speed",
-            "10% increased Cast Speed",
-            "25% increased Critical Hit Chance",
-            "+25% to Critical Damage Bonus",
-        ];
-        if sl_low.contains("boots") {
-            pool.push("30% increased Movement Speed");
-        }
-        if sl_low.contains("amulet") || sl_low.contains("weapon") || sl_low.contains("jewel") {
-            pool.push("+2 to Level of all Minion Skills");
-            pool.push("+2 to Level of all Spell Skills");
-            pool.push("+2 to Level of all Attack Skills");
-        }
-        if sl_low.contains("amulet") || sl_low.contains("ring") || sl_low.contains("jewel") {
-            pool.push("Offering Skills have 20% increased Buff effect");
-        }
-        if sl_low.contains("helmet") || sl_low.contains("body") || sl_low.contains("gloves") || sl_low.contains("boots") || sl_low.contains("weapon 2") {
-            pool.push("+60 to maximum Energy Shield");
-            pool.push("40% increased Energy Shield");
-            pool.push("40% increased Armour");
-            pool.push("40% increased Evasion Rating");
-        }
-
-        let candidates: Vec<Value> = pool
-            .iter()
-            .enumerate()
-            .map(|(idx, line)| {
-                let with_mod = format!("{}\n{}\n", base_raw.trim_end(), line);
-                json!({
-                    "id": idx.to_string(),
-                    "label": *line,
-                    "edits": [{ "kind": "replace_item", "slot": slot, "item": with_mod }],
-                })
-            })
-            .collect();
-
-        let fulldps_groups = self.default_fulldps_param();
-        let mut ureq = json!({
-            "build": self.build_id,
-            "kind": "item",
-            "candidates": candidates,
-            "stat": "FullDPS",
-            "stats": ["FullDPS", "AllDPS", "CombinedDPS", "TotalEHP"],
-            "scorecard": false,
-            "fulldps": true,
-        });
-        if let Some(fd) = fulldps_groups {
-            ureq["fulldps_groups"] = fd;
-        }
-
-        let mut scored: Vec<(f64, String, f64, f64)> = Vec::new();
-        if let Ok(res) = self.core.call("upgrade", ureq) {
-            if let Some(rows) = res.get("rows").and_then(Value::as_array) {
-                for row in rows {
-                    let Some(idx_s) = row.get("id").and_then(Value::as_str) else { continue };
-                    let Ok(idx) = idx_s.parse::<usize>() else { continue };
-                    let Some(&line) = pool.get(idx) else { continue };
-                    let before = row.get("before").and_then(Value::as_object);
-                    let after = row.get("after").and_then(Value::as_object);
-                    let row_base_dps = {
-                        let d = Self::trade_pick_dps(before);
-                        if d > 0.0 { d } else { base_dps }
-                    };
-                    let row_base_ehp = before
-                        .and_then(|m| m.get("TotalEHP"))
-                        .and_then(Value::as_f64)
-                        .filter(|&v| v > 0.0)
-                        .unwrap_or(base_ehp);
-                    let after_dps = Self::trade_pick_dps(after);
-                    let after_ehp = after.and_then(|m| m.get("TotalEHP")).and_then(Value::as_f64).unwrap_or(row_base_ehp);
-                    let dmg_pct = if row_base_dps > 0.0 {
-                        (after_dps - row_base_dps) / row_base_dps * 100.0
-                    } else {
-                        row.pointer("/pct/FullDPS")
-                            .or_else(|| row.pointer("/pct/AllDPS"))
-                            .and_then(Value::as_f64)
-                            .unwrap_or(0.0)
-                    };
-                    let ehp_pct = if row_base_ehp > 0.0 {
-                        (after_ehp - row_base_ehp) / row_base_ehp * 100.0
-                    } else {
-                        row.pointer("/pct/TotalEHP").and_then(Value::as_f64).unwrap_or(0.0)
-                    };
-                    if upgrades_only && dmg_pct <= 0.05 && ehp_pct <= 0.05 {
-                        continue;
-                    }
-                    let score = match mode {
-                        "damage" => dmg_pct,
-                        "survival" => ehp_pct,
-                        _ => dmg_pct + ehp_pct,
-                    };
-                    scored.push((score, line.to_string(), dmg_pct, ehp_pct));
-                }
-            }
-        }
-
-        scored.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.1.cmp(&b.1))
         });
 
-        let modifiers: Vec<Value> = scored
-            .into_iter()
-            .enumerate()
-            .map(|(i, (score, text, dmg_pct, ehp_pct))| {
-                json!({
-                    "text": text,
-                    "damagePct": dmg_pct,
-                    "ehpPct": ehp_pct,
-                    "score": score,
-                    "checked": i < 6 && score > 0.0,
-                })
-            })
-            .collect();
-
-        Ok(json!({
-            "slot": slot,
-            "itemId": item_id,
-            "itemName": item_name,
+        json!({
+            "game": "poe2",
             "baseName": base_name,
-            "rarity": rarity,
-            "isUnique": is_unique,
-            "currentMods": current_mods,
-            "modifiers": modifiers,
-        }))
+            "itemType": item_type,
+            "itemClass": item_type,
+            "itemLevel": item_level,
+            "magicOnly": magic_only,
+            "availableSources": [{ "id": "base", "label": "Base" }],
+            "activeSources": ["base"],
+            "implicits": implicits,
+            "families": families,
+            "equipped": equipped,
+        })
     }
 }

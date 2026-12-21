@@ -5,16 +5,42 @@ use pob2_data::{Interner, Value};
 use serde_json::{json, Map, Value as J};
 use std::collections::HashMap;
 
+/// Canonical 0.5.5h `SkillType` name → ID table matching `parser-rules-0.5.5h.p2pr.deflate`
+/// and `pob2-calc`'s pinned `SKILL_TYPE_*` constants.
+const CANONICAL_SKILL_TYPES_JSON: &str = include_str!("../../schemas/skill-types-0.5.5h.json");
+
+/// Map each row of `ActiveSkillType.datc64` to its canonical `SkillType` numeric ID so
+/// `parser-rules` `Tag::SkillType` numbers stay aligned even when GGPK adds/reorders rows
+/// between PoE2 patches (e.g. 0.5.5h → 1.0 shifted 280 of 290 `ActiveSkillType` rows).
+pub(super) fn build_skill_type_id_map(ast_tbl: &Dat64Table) -> (Vec<u32>, Map<String, J>) {
+    let canonical: HashMap<String, u32> =
+        serde_json::from_str(CANONICAL_SKILL_TYPES_JSON).unwrap_or_default();
+    let mut next_id: u32 = canonical.values().copied().max().unwrap_or(0) + 1;
+    let mut row_to_id = Vec::with_capacity(ast_tbl.row_count);
+    let mut skill_type_map = Map::new();
+    for (k, &v) in &canonical {
+        skill_type_map.insert(k.clone(), json!(v));
+    }
+    for r in 0..ast_tbl.row_count {
+        let id_str = ast_tbl.get_str(r, "Id");
+        let assigned = if let Some(&cid) = canonical.get(&id_str) {
+            cid
+        } else {
+            let fresh = next_id;
+            next_id += 1;
+            if !id_str.is_empty() {
+                skill_type_map.insert(id_str, json!(fresh));
+            }
+            fresh
+        };
+        row_to_id.push(assigned);
+    }
+    (row_to_id, skill_type_map)
+}
+
 /// Build `SkillsSection::globals` (`SkillType` from `ActiveSkillType.datc64` + standard `ModFlag`
 /// / `KeywordFlag` bitmasks).
-pub(super) fn build_skills_globals(ast_tbl: &Dat64Table, i: &mut Interner) -> Value {
-    let mut skill_type_map = Map::new();
-    for r in 0..ast_tbl.row_count {
-        let id = ast_tbl.get_str(r, "Id");
-        if !id.is_empty() {
-            skill_type_map.insert(id, json!((r + 1) as u32));
-        }
-    }
+pub(super) fn build_skills_globals(skill_type_map: Map<String, J>, i: &mut Interner) -> Value {
     let mod_flags = json!({
         "Attack": 1u64,
         "Spell": 2u64,

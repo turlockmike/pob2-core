@@ -1,6 +1,6 @@
 <script lang="ts">
   import { scrollHint } from "$lib/scroll-hint";
-  import { shortcutKey } from "$lib/keys";
+  import { osKeys, shortcutKey } from "$lib/keys";
   import { onMount, tick } from "svelte";
   import { chat, DEFAULT_WIDTH, experimentDelta, lookupSite, MAX_WIDTH, MIN_WIDTH, type ToolTurn } from "$lib/state/chat.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -86,6 +86,7 @@
   $effect(() => {
     void chat.turns;
     void chat.busy;
+    void handsfree.readError;
     if (stuck && scroller) scroller.scrollTop = scroller.scrollHeight;
   });
 
@@ -113,7 +114,7 @@
   const signed = (n: number, digits = 0) => `${n > 0 ? "+" : ""}${n.toFixed(digits)}`;
 
   function pickTool(name: string) {
-    chat.input = `Use ${name} and tell me what it returns.`;
+    chat.input = m.chat_use_tool({ name });
     box?.focus();
   }
 
@@ -191,7 +192,7 @@
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => (copied = -1), 1400);
     } catch (e) {
-      chat.error = `Could not copy: ${e}`;
+      chat.error = m.chat_copy_failed({ error: String(e) });
     }
   }
 
@@ -202,7 +203,7 @@
       detailsCopied = true;
       setTimeout(() => (detailsCopied = false), 1400);
     } catch (e) {
-      chat.error = `Could not copy: ${e}`;
+      chat.error = m.chat_copy_failed({ error: String(e) });
     }
   }
 
@@ -368,7 +369,7 @@
           <button class="icon" onclick={() => chat.popOut()} disabled={chat.busy} title={m.chat_pop_out_title()} aria-label={m.chat_pop_out()}>
             <Icon name="arrow-square-out" size={17} />
           </button>
-          <button class="icon close" onclick={() => chat.toggle()} title={m.chat_hide_title()} aria-label={m.chat_hide()}>
+          <button class="icon close" onclick={() => chat.toggle()} title={osKeys(m.chat_hide_title())} aria-label={m.chat_hide()}>
             <Icon name="x-square" size={17} />
           </button>
         {/if}
@@ -429,7 +430,7 @@
             <div class="botwrap">
               <div class="turn bot">
                 <div class="botacts">
-                  {#if handsfree.tts?.installed}
+                  {#if handsfree.canSpeak}
                     <button
                       class="copy"
                       class:done={reading === i}
@@ -444,7 +445,7 @@
                     class="copy"
                     class:done={copied === i}
                     onclick={() => copyText(i, turn.text)}
-                    title={copied === i ? "Copied" : "Copy this reply"}
+                    title={copied === i ? m.common_copied() : m.chat_copy_reply()}
                     aria-label={m.chat_copy_reply()}
                   >
                     <Icon name={copied === i ? "check" : "copy"} size={13} />
@@ -530,6 +531,14 @@
             </div>
           </div>
         {/if}
+        {#if handsfree.readError}
+          <div class="failed">
+            <div class="terr">{m.chat_read_aloud_failed({ error: handsfree.readError })}</div>
+            <div class="failacts">
+              <button class="btn sm ghost" onclick={() => (handsfree.readError = null)}>{m.common_close()}</button>
+            </div>
+          </div>
+        {/if}
         {#if !chat.turns.length && !chat.busy}
           <div class="dim empty">
             <div class="egs">
@@ -548,11 +557,11 @@
       <div class="composer">
         {#if slashHits.length}
           <div class="slash scroll-hint" {@attach scrollHint}>
-            <div class="slabel">Built-in tools ({chat.toolNames.length})</div>
+            <div class="slabel">{m.chat_builtin_tools({ count: chat.toolNames.length })}</div>
             {#each slashHits as t, i}
               <button class="srow" class:sel={i === slashIndex} onclick={() => pickTool(t.name)}>
                 <span class="sname">{t.name}</span>
-                <span class="skind" class:ro={t.read_only}>{t.read_only ? "read" : "write"}</span>
+                <span class="skind" class:ro={t.read_only}>{t.read_only ? m.chat_tool_read() : m.chat_tool_write()}</span>
                 <span class="sdesc">{t.description}</span>
               </button>
             {/each}

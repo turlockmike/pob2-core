@@ -13,7 +13,7 @@
       "WardBypass"
     ],
     "id": "runic-ward",
-    "patch": "0.5.5",
+    "patch": "1.0.0",
     "poe1_difference": "PoE1 Ward fully absorbs one hit and then breaks, with a restore delay.",
     "poe2_formula": "WardRegen = 5% of Ward per second (300%/min), continuous, never interrupted by hits; absorbs damage after Life reaches 1",
     "sources": [
@@ -52,8 +52,8 @@
     ]
   },
   "mode": "topic",
-  "patch": "0.5.5",
+  "patch": "1.0.0",
   "query": "runic-ward",
   "schema": "pob2/1",
-  "verified": "2026-11-28"
+  "verified": "2026-12-07"
 }

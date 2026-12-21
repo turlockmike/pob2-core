@@ -480,6 +480,35 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
     e
 }
 
+/// Populate PoE2 1.0 skill stat-map entries that upstream SkillStatMap omitted (pack entries win
+/// whenever already present).
+fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
+    let entries: [(&str, J); 4] = [
+        (
+            "ravenous_swarm_maximum_swarm_count",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "infernal_familiar_minion_burns_for_%_max_life",
+            serde_json::json!([
+                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "MinionModifier", "tags": [], "type": "LIST", "value": {"mod": {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Multiplier:InfernalLegionBaseDamage", "tags": [], "type": "BASE"}}},
+                {"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ExtraMinionSkill", "tags": [], "type": "LIST", "value": {"skillId": "InfernalLegion"}}
+            ]),
+        ),
+        (
+            "infernal_familiar_minion_burn_radius",
+            serde_json::json!([{"$ctor": "skill", "flags": 0, "key": "radius", "keywordFlags": 0, "name": "SkillData", "tags": [], "type": "LIST"}]),
+        ),
+        (
+            "number_of_infernal_familiars_allowed",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveInfernalHoundLimit", "tags": [], "type": "BASE"}]),
+        ),
+    ];
+    for (stat, json) in entries {
+        map.entry(stat.to_string()).or_insert_with(|| decode_stat_map_entry(&json, "SkillStatMap"));
+    }
+}
+
 /// Decode one stat set.
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
     let mut levels = BTreeMap::new();
@@ -639,6 +668,7 @@ impl SkillCatalog {
             cat.effects.insert(id, ge);
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
+        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
         for g in &pack.skills().gems {
             let mut gem = GemData {
                 id: s(g.id),
@@ -658,16 +688,27 @@ impl SkillCatalog {
                 tier: g.tier,
                 natural_max_level: g.natural_max_level.max(0.0) as u32,
             };
-            cat.gem_by_effect.entry(gem.granted_effect_id.clone()).or_insert_with(|| gem.id.clone());
+            let is_legacy = gem.has_tag("legacy");
+            if !is_legacy
+                || cat.gem_by_effect.get(&gem.granted_effect_id).and_then(|old| cat.gems.get(old)).is_none_or(|g| g.has_tag("legacy"))
+            {
+                cat.gem_by_effect.insert(gem.granted_effect_id.clone(), gem.id.clone());
+            }
             cat.gem_by_variant.entry(gem.variant_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_game_id.entry(gem.game_id.clone()).or_insert_with(|| gem.id.clone());
             cat.gem_by_name.entry(gem.name.to_lowercase()).or_default().push(gem.id.clone());
             let support_effect = cat.effects.get(&gem.granted_effect_id).is_some_and(|e| e.support) && gem.granted_effect_id != "SupportBarrage";
             let base = if support_effect { format!("{} support", gem.name.to_lowercase()) } else { gem.name.to_lowercase() };
-            cat.gem_by_base_name.insert(base.clone(), gem.id.clone());
+            let put_base = |map: &mut BTreeMap<String, String>, k: String, id: &str, gems: &BTreeMap<String, GemData>| {
+                if !is_legacy || map.get(&k).and_then(|old| gems.get(old)).is_none_or(|g| g.has_tag("legacy")) {
+                    map.insert(k, id.to_string());
+                }
+            };
+            put_base(&mut cat.gem_by_base_name, base.clone(), &gem.id, &cat.gems);
             if let Some(bt) = &gem.base_type_name {
-                if bt.to_lowercase() != base {
-                    cat.gem_by_base_name.insert(bt.to_lowercase(), gem.id.clone());
+                let btl = bt.to_lowercase();
+                if btl != base {
+                    put_base(&mut cat.gem_by_base_name, btl, &gem.id, &cat.gems);
                 }
             }
             // `Data/Uniques/Special/Generated.lua` (Prism of Belief, loaded after `Data.lua`)
@@ -679,6 +720,13 @@ impl SkillCatalog {
                 gem.name = generated_gem_name(&gem.name);
             }
             cat.gems.insert(gem.id.clone(), gem);
+        }
+        // Prefer live (non-legacy) gems ahead of retired/consolidated legacy duplicates when
+        // resolving by display name (e.g. `Elemental Penetration` in PoE2 1.0).
+        for ids in cat.gem_by_name.values_mut() {
+            if ids.len() > 1 {
+                ids.sort_by_key(|id| cat.gems.get(id).is_some_and(|g| g.has_tag("legacy")));
+            }
         }
         for h in pack.hooks() {
             cat.hooks.insert(s(h.id), h.implemented);
@@ -1240,5 +1288,25 @@ mod tests {
         assert!(gem_is_type(&cat, &gem, "frost bomb", false, true));
         assert!(!gem_is_type(&cat, &gem, "minion", false, true));
         assert!(gem_is_type(&cat, &gem, "corrupted", true, true));
+    }
+
+    #[test]
+    fn poe2_1_0_stat_map_fallbacks_translate_swarm_and_hound_stats() {
+        let mut cat = SkillCatalog::default();
+        install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        let set = StatSet::default();
+        let mut stats = StatTable::default();
+        stats.add("ravenous_swarm_maximum_swarm_count", 6.0);
+        stats.add("infernal_familiar_minion_burns_for_%_max_life", 20.0);
+        stats.add("number_of_infernal_familiars_allowed", 1.0);
+        let db = ModDB::new();
+        let sets = [set.clone()];
+        let mut sel = BTreeSet::new();
+        let r = translate_stats(&cat, &set, &stats, &db, MergeOptions { only_globals: false, not_minion_eligible: false, all_sets: &sets }, &mut sel);
+        assert!(r.unmapped.is_empty());
+        assert!(r.mods.iter().any(|m| m.name == "ActiveRavenousSwarmLimit" && m.number() == Some(6.0)));
+        assert!(r.mods.iter().any(|m| m.name == "ActiveInfernalHoundLimit" && m.number() == Some(1.0)));
+        assert!(r.mods.iter().any(|m| m.name == "ExtraMinionSkill"));
+        assert!(r.mods.iter().any(|m| m.name == "MinionModifier"));
     }
 }

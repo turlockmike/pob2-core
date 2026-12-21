@@ -1,12 +1,13 @@
 //! Item parsing (`parse_item`), `ParsedItem::resolve`, `resolve_item`, and `ItemEdit` mutations.
 
+use std::borrow::Cow;
 use pob2_data::Diagnostic;
 use pob2_model::{Item, ModSection};
 use pob2_mods::lit::Lit;
 use pob2_mods::{ListPayload, Mod, ModKind, ModParser, ModValue};
 
 use super::runes::{augment_categories, infer_runes, rune_lines};
-use super::weapon::{build_for_slot, calc_local, calc_local_flag, scale_mods};
+use super::weapon::{build_for_slot_with_cap, calc_local, calc_local_flag, scale_mods};
 use super::{BondedState, GrantedSkill, ItemLine, LineSection, ParsedItem, Requirements, ResolvedItem};
 use crate::constants::{BaseInfo, GameData};
 use crate::CAP05;
@@ -17,7 +18,13 @@ fn augment_placement(game: &GameData, item: &Item, base: &BaseInfo, categories: 
     let jewellery = matches!(base.item_type.as_str(), "Ring" | "Amulet");
     for name in &item.runes {
         let Some(entries) = game.rune(&name.name) else { continue };
-        let Some(e) = base_type.and_then(|b| entries.get(b)).or_else(|| entries.get(specific)) else { continue };
+        let Some(e) = base_type
+            .and_then(|b| entries.get(b))
+            .or_else(|| entries.get(specific))
+            .or_else(|| matches!(specific.as_str(), "buckler" | "targe").then(|| entries.get("buckler or targe")).flatten())
+        else {
+            continue;
+        };
         let corrupted_like = item.flags.corrupted || item.flags.sanctified;
         if (item.rarity.is_unique() && !e.can_socket_in_unique) || (jewellery && !e.can_socket_in_jewellery) || (corrupted_like && !e.can_socket_in_corrupted) {
             diags.push(Diagnostic::warning("item.augment_placement_invalid", CAP05, subject, format!("augment {:?} cannot normally be socketed in this item; mods still applied", name.name)));
@@ -50,11 +57,17 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
     // Line parsing per section (PoB joins an unparsed line with the next one).
     let mut lines = Vec::new();
     let section_lines = |sec: LineSection, wanted: &[ModSection], lines: &mut Vec<ItemLine>, diags: &mut Vec<Diagnostic>| {
-        let text: Vec<&str> = item.mods.iter().filter(|m| wanted.contains(&m.section)).map(|m| m.text.as_str()).collect();
+        let text: Vec<Cow<'_, str>> = item
+            .mods
+            .iter()
+            .filter(|m| wanted.contains(&m.section))
+            .map(|m| apply_range(&m.text, &m.prefixes))
+            .collect();
         if text.is_empty() {
             return;
         }
-        for r in parser.parse_text(&text.join("\n")) {
+        let joined: Vec<&str> = text.iter().map(Cow::as_ref).collect();
+        for r in parser.parse_text(&joined.join("\n")) {
             if !(r.is_parsed() && r.extra.is_none()) {
                 for mut d in r.diagnostics() {
                     d.subject = subject.clone();
@@ -249,7 +262,7 @@ impl ParsedItem {
         let t = self.base.item_type.as_str();
         if self.base.weapon.is_some() || matches!(t, "Wand" | "Sceptre" | "Staff") {
             "Weapon 1".into()
-        } else if matches!(t, "Quiver" | "Shield") {
+        } else if t == "Quiver" || super::is_shield_type(t) {
             "Weapon 2".into()
         } else if t == "Ring" {
             "Ring 1".into()
@@ -266,8 +279,13 @@ impl ParsedItem {
 
     /// Resolve for an equipped slot number (`GetActiveModListForSlotNum` + local math).
     pub fn resolve(&self, slot_num: Option<u32>, can_use_bonded: bool) -> ResolvedItem {
+        self.resolve_with_cap(slot_num, can_use_bonded, None)
+    }
+
+    /// Resolve with an optional item quality hard cap (PoE2 `1.0.0` enforces a `50%` cap).
+    pub fn resolve_with_cap(&self, slot_num: Option<u32>, can_use_bonded: bool, quality_cap: Option<f64>) -> ResolvedItem {
         let slot_num = if self.per_slot_lists() { slot_num.or(Some(1)) } else { None };
-        build_for_slot(self, self.active_base_iter(can_use_bonded), slot_num)
+        build_for_slot_with_cap(self, self.active_base_iter(can_use_bonded), slot_num, quality_cap)
     }
 }
 
@@ -313,4 +331,78 @@ pub fn edit_item(item: &Item, edit: &ItemEdit) -> Result<Item, Diagnostic> {
         ItemEdit::SetCorrupted(c) => out.flags.corrupted = *c,
     }
     Ok(out)
+}
+
+/// PoB2 `Item:ApplyRange`: resolve `(min-max)` rolls in a mod line when a `{range:...}` prefix is
+/// present (`{range:0.85}`, `{range:0.59,0.06}`). Lines without a `{range:...}` prefix are left
+/// untouched so raw unrolled templates still emit `parse.unresolved_range` (C3).
+fn apply_range<'a>(text: &'a str, prefixes: &[String]) -> Cow<'a, str> {
+    let Some(range_str) = prefixes.iter().find_map(|p| p.strip_prefix("range:")) else {
+        return Cow::Borrowed(text);
+    };
+    if !text.contains('(') {
+        return Cow::Borrowed(text);
+    }
+    let ranges: Vec<f64> = range_str
+        .split(',')
+        .filter_map(|s| s.trim().parse::<f64>().ok())
+        .collect();
+    if ranges.is_empty() {
+        return Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut idx = 0usize;
+    let mut changed = false;
+    while i < bytes.len() {
+        if bytes[i] == b'(' {
+            if let Some(rel_end) = text[i + 1..].find(')') {
+                let inner = &text[i + 1..i + 1 + rel_end];
+                if let Some((min_s, max_s)) = split_range_bounds(inner) {
+                    if let (Ok(min_v), Ok(max_v)) = (min_s.parse::<f64>(), max_s.parse::<f64>()) {
+                        let r = ranges.get(idx).copied().unwrap_or(ranges[0]).clamp(0.0, 1.0);
+                        idx += 1;
+                        let val = min_v + (max_v - min_v) * r;
+                        let dec_a = min_s.split_once('.').map_or(0, |(_, f)| f.len());
+                        let dec_b = max_s.split_once('.').map_or(0, |(_, f)| f.len());
+                        let dec = dec_a.max(dec_b);
+                        if dec == 0 {
+                            let rounded = libm::floor(val + 0.5) as i64;
+                            out.push_str(&rounded.to_string());
+                        } else {
+                            let pow = libm::pow(10.0, dec as f64);
+                            let rounded = libm::floor(val * pow + 0.5) / pow;
+                            let s = format!("{rounded:.dec$}");
+                            out.push_str(s.trim_end_matches('0').trim_end_matches('.'));
+                        }
+                        changed = true;
+                        i = i + 1 + rel_end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
+}
+
+/// Split `min-max` inside `(min-max)`, allowing a leading `-` on either bound (e.g. `-10--5`).
+fn split_range_bounds(inner: &str) -> Option<(&str, &str)> {
+    let b = inner.as_bytes();
+    let start = usize::from(b.first() == Some(&b'-'));
+    let dash = inner[start..].find('-')? + start;
+    let (a, rest) = inner.split_at(dash);
+    let c = rest.strip_prefix('-')?;
+    if a.is_empty() || c.is_empty() {
+        return None;
+    }
+    let valid_num = |s: &str| {
+        let s = s.strip_prefix('-').unwrap_or(s);
+        !s.is_empty() && s.bytes().all(|x| x.is_ascii_digit() || x == b'.') && s.bytes().filter(|&x| x == b'.').count() <= 1
+    };
+    (valid_num(a) && valid_num(c)).then_some((a, c))
 }

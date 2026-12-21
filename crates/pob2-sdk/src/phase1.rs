@@ -39,6 +39,9 @@ pub struct SummaryParams {
     /// Active weapon set (1 or 2); default: the build's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_set: Option<u8>,
+    /// PoE2 engine ruleset version (`"0.5"` or `"1.0"`); default: inferred from pack or `POB2_RULES`.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "rulesVersion")]
+    pub rules_version: Option<String>,
 }
 
 /// `tree_layout`: one tree version (default: the pack's latest).
@@ -181,6 +184,8 @@ pub struct SummaryResult {
     pub full_dps: Option<Vec<Value>>,
     #[serde(rename = "infernalLegionIgniteDPS", default, skip_serializing_if = "Option::is_none")]
     pub infernal_legion_ignite_dps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reservations: Vec<Value>,
     /// Item and active-node stat lines that are not fully parsed.
     pub unparsed_count: u32,
     /// `calc.unsupported_hook` diagnostics of this evaluation.

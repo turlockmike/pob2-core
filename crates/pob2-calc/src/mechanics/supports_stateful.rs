@@ -92,6 +92,38 @@ pub const STATS: &[NativeStat] = &[
         gems: &["Frostfire"],
         map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::IGNITE).tag(enemy("Frozen")).tag(enemy("Unique"))],
     },
+    // Frostfire 1.0: "25% more Magnitude of Ignite inflicted on enemies with Supported Skills
+    // per Freeze consumption" (`support_frostfire_ignite_effect_+%_final_per_freeze_consumption`)
+    // and `consume_all_freeze_on_ignite`. Base Freeze consumptions in PoE2 1.0 are 1 (Normal/Magic),
+    // 2 (Rare), and 3 (Unique). Combined additively with the pack's base `25% more` against
+    // Frozen enemies (`1.25 * (1 + extra) = 1 + (25 + v * n) / 100` -> 1.50x / 1.75x / 2.00x).
+    NativeStat {
+        stat: "support_frostfire_ignite_effect_+%_final_per_freeze_consumption",
+        gems: &["Frostfire"],
+        map: |v| {
+            let extra_more = |n: f64| ((100.0 + 25.0 + v * n) / 125.0 - 1.0) * 100.0;
+            let enemy_neg = |var: &str| Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", var).with("neg", true);
+            vec![
+                // Normal / Magic (1 Freeze consumption)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(1.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy_neg("RareOrUnique")),
+                // Rare (2 Freeze consumptions)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(2.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy("RareOrUnique"))
+                    .tag(enemy_neg("Unique")),
+                // Unique / Boss (3 Freeze consumptions)
+                Mod::num("AilmentMagnitude", ModKind::More, extra_more(3.0))
+                    .with_keywords(KeywordFlags::IGNITE)
+                    .tag(enemy("Frozen"))
+                    .tag(enemy("Unique")),
+            ]
+        },
+    },
+    NativeStat { stat: "consume_all_freeze_on_ignite", gems: &["Frostfire"], map: acknowledged },
     // Varashta's Blessing 0.5.5: "Supported Skills deal 10% more Damage for each different Command
     // Skill you have used in the last 15 seconds"
     // (`support_djinn_lineage_damage_+%_final_per_different_command_in_last_8_seconds`; the stat id
@@ -229,6 +261,49 @@ pub const STATS: &[NativeStat] = &[
         stat: "area_of_effect_+%_per_combo_stack",
         gems: &["Vruun's Inevitability"],
         map: |v| vec![Mod::num("AreaOfEffect", ModKind::Inc, v).tag(Tag::new(TagKind::Multiplier).with("var", "ComboStacks"))],
+    },
+    // ---- PoE2 1.0 stateful support gem stats ----
+    // Practical Magic I / II 1.0: changed from `increased` to `15% / 40% more Spell Damage` buff
+    // on Heavy Stunning an enemy (`support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning`).
+    NativeStat {
+        stat: "support_stunning_magic_grant_spell_damage_+%_final_buff_on_heavy_stunning",
+        gems: &["Practical Magic I", "Practical Magic II"],
+        map: |v| vec![self_buff(Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::SPELL).tag(enemy("HeavyStunned")), PRACTICAL_MAGIC_BUFF)],
+    },
+    // Thrill of the Kill I / II 1.0: dropped `_attack_` so the 25% Gain as Lightning buff applies
+    // to all skills on culling a Shocked enemy.
+    NativeStat {
+        stat: "support_thrill_of_the_kill_buff_grant_%_added_lightning_damage",
+        gems: &["Thrill of the Kill I", "Thrill of the Kill II"],
+        map: |v| vec![self_buff(Mod::num("DamageGainAsLightning", ModKind::Base, v).tag(Tag::condition("CulledShockedEnemyRecently")), THRILL_BUFF)],
+    },
+    // From the Icy Brink 1.0 (Crazed Minions II): "Minions convert 100% of Physical to Cold and
+    // Gain 40% of Damage as Extra Cold Damage if Revived Recently."
+    NativeStat {
+        stat: "support_crazed_minions_minion_non_skill_base_physical_damage_%_to_convert_to_cold_if_revived_recently",
+        gems: &["From the Icy Brink"],
+        map: |v| vec![minion_modifier(Mod::num("PhysicalDamageConvertToCold", ModKind::Base, v).tag(parent_condition("MinionRevivedRecently")))],
+    },
+    NativeStat {
+        stat: "support_crazed_minions_non_skill_base_all_damage_%_to_gain_as_cold_if_revived_recently",
+        gems: &["From the Icy Brink"],
+        map: |v| vec![minion_modifier(Mod::num("DamageGainAsCold", ModKind::Base, v).tag(parent_condition("MinionRevivedRecently")))],
+    },
+    // Open Wound / Open Wound II 1.0: "Enemies Bleeding from Supported Skills take 15% increased
+    // Physical Damage."
+    NativeStat {
+        stat: "support_physical_damage_taken_while_bleeding_+%",
+        gems: &["Open Wound", "Open Wound II"],
+        map: |v| {
+            vec![Mod::num("PhysicalDamageTaken", ModKind::Inc, v)
+                .tag(Tag::new(TagKind::GlobalEffect).with("effectType", "Debuff").with("effectName", "Open Wound").with("effectEnemyCond", "Bleeding"))]
+        },
+    },
+    // Excoriate 1.0: "Supported Melee Skills deal 10% more Damage per Elemental Ailment on target."
+    NativeStat {
+        stat: "support_elemental_assault_melee_damage_+%_final_per_elemental_ailment_on_target",
+        gems: &["Excoriate"],
+        map: |v| ELEMENTAL_AILMENTS.iter().map(|a| Mod::num("Damage", ModKind::More, v).with_flags(ModFlags::MELEE).tag(enemy(a))).collect(),
     },
 ];
 

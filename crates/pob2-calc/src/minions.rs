@@ -142,7 +142,19 @@ impl MinionTemplate {
             mod_list,
             monster_tags: m.monster_tags.iter().map(|s| pack.str(*s).to_string()).collect(),
             // Data.lua: `spectre.limit = "ActiveSpectreLimit"` for every Data/Spectres.lua entry.
-            limit: if m.kind == pob2_data::model::MonsterKind::Spectre { Some("ActiveSpectreLimit".into()) } else { stats.get("limit").and_then(J::as_str).map(str::to_string) },
+            limit: if m.kind == pob2_data::model::MonsterKind::Spectre {
+                Some("ActiveSpectreLimit".into())
+            } else {
+                stats
+                    .get("limit")
+                    .and_then(J::as_str)
+                    .map(str::to_string)
+                    .or_else(|| match id.as_str() {
+                        "RavenousSwarm" => Some("ActiveRavenousSwarmLimit".into()),
+                        "SummonedHellhound" => Some("ActiveInfernalHoundLimit".into()),
+                        _ => None,
+                    })
+            },
             hostile: stats.get("hostile").and_then(J::as_bool).unwrap_or(false),
             spectre_reservation: m.spectre_reservation,
             companion_reservation: m.companion_reservation,
@@ -403,6 +415,12 @@ pub struct MinionSetup {
     pub derived: Vec<DerivedActor>,
     /// `minionData.limit` facts of the summoning skill (CalcPerform skill loop).
     pub limit: Option<MinionLimit>,
+    /// PoE2 1.0 meta minions (e.g. Summon Demon Magus): socketed spell gem levels keyed by
+    /// granted effect ID so `build_minion_skill` caps the minion's spell level to the socketed gem.
+    pub socketed_skill_levels: BTreeMap<String, u32>,
+    /// PoE2 1.0 `Summon Squire` (`SquireCompanionPlayer`) companion setup, when this minion is a
+    /// Squire evaluated by [`crate::squire::evaluate_squire`].
+    pub squire: Option<crate::squire::SquireSetup>,
 }
 
 /// The summoning skill's `minionData.limit` terms (CalcPerform skill loop, CAP-07 §6.4).
@@ -486,7 +504,11 @@ pub fn minion_skill_facts(cat: &SkillCatalog, eff: &GrantedEffect) -> MainSkillF
     MainSkillFacts {
         attack: f("attack"),
         spell: f("spell"),
-        hit: f("hit") || t("Attack") || t("Damage") || t("Projectile"),
+        hit: f("hit")
+            || t("Attack")
+            || t("Damage")
+            || t("Projectile")
+            || (t("Spell") && eff.stat_sets.first().is_some_and(|s| s.stats.iter().any(|st| st.starts_with("spell_minimum_base_") && st.ends_with("_damage")))),
         minion: true,
         duration: f("duration"),
         totem: f("totem"),
@@ -560,6 +582,10 @@ pub fn skill_minion_modifiers(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: 
 /// Own-layer-only [`skill_minion_modifiers`]: collects `MinionModifier` payloads from `db`'s
 /// own skill layer without reading `db.parent()` (the player ModDB), so Pass 1 does not depend
 /// on player/tree `MinionModifier`s; Pass 2 merges the player layer in [`perform_after_attribs`].
+pub(crate) fn skill_minion_modifiers_own_pub(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: &str) -> Vec<Mod> {
+    skill_minion_modifiers_own(db, q, minion_type)
+}
+
 fn skill_minion_modifiers_own(db: &ModDB<'_>, q: &QueryConfig<'_>, minion_type: &str) -> Vec<Mod> {
     if q.source.is_some() {
         return minion_modifier_payloads(db.list(q, &["MinionModifier"]), minion_type);
@@ -670,7 +696,25 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
     };
     let (level, d) = resolve_level(&game.minion, &inputs, &subject);
     diagnostics.extend(d);
-    let base = base_stats(game, kind, &template, level, env.enemy_level);
+    let mut base = base_stats(game, kind, &template, level, env.enemy_level);
+    if env.rules.is_1_0() && kind.monster_damage() && !template.hostile {
+        // PoE2 1.0.0 standardised Spectre / Tamed Beast damage calculations: the scaling from
+        // `monsterDamageTable` to `monsterAllyDamageTable` now sets only their base Physical
+        // Attack Damage instead of applying as a global `Damage MORE` ("Hidden Level Scaling")
+        // to spells, flat added attack damage, and secondary effects like Infernal Legion
+        // (~25% lower at gem lv10, ~55% at lv20, ~70% at lv30 on non-base-attack damage).
+        // Summon Spectre carries its separate `active_skill_hidden_minion_damage_+%_final = 25`
+        // directly on the gem.
+        let t = &game.minion;
+        let mut damage = libm::floor(CombatData::at(&t.ally_damage, level)) * template.damage;
+        if !template.base_damage_ignores_attack_speed {
+            damage *= template.attack_time;
+        }
+        base.base_damage = damage;
+        base.physical_min = libm::floor(damage * (1.0 - template.damage_spread));
+        base.physical_max = libm::floor(damage * (1.0 + template.damage_spread));
+        base.hidden_damage_fixup = 0.0;
+    }
     let player_w1 = env.item("Weapon 1").and_then(|x| x.item.weapon_data.as_ref());
     let use_bow = data_flag(s, "minionUseBowAndQuiver");
     let uses = s.effect.minion_uses.clone();
@@ -714,12 +758,32 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         }
     }
     let skill_list = minion_skill_ids(cat, &template, minion_type, env, s);
-    let main_skill_index = (s.minion_skill_index.unwrap_or(1) as usize).clamp(1, skill_list.len().max(1));
+    let default_index = if env.rules.is_1_0() && skill_list.len() > 1 && skill_list[0] == "MeleeAtAnimationSpeed" {
+        // In PoE2 1.0, mortar/ranged/caster spectres (e.g. Vaal Guard) list the generic
+        // `MeleeAtAnimationSpeed` fallback first and their signature skill (e.g. Explosive
+        // Grenade) second. When the user/import did not explicitly pick a minion skill, default
+        // to the signature skill rather than a melee basic attack.
+        let sig_types: Vec<u32> = ["Grenade", "Projectile", "Spell", "Area"].into_iter().filter_map(|t| cat.skill_types.id(t)).collect();
+        skill_list
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, id)| {
+                id.as_str() != "InfernalLegion"
+                    && cat.effect(id).is_some_and(|e| sig_types.iter().any(|t| e.skill_types.contains(t)))
+            })
+            .map(|(i, _)| i + 1)
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    let main_skill_index = (s.minion_skill_index.map(|i| i as usize).unwrap_or(default_index)).clamp(1, skill_list.len().max(1));
     let main_skill = skill_list.get(main_skill_index - 1).and_then(|id| cat.effect(id)).map(|e| minion_skill_facts(cat, e));
     let derived = skill_list
         .iter()
         .enumerate()
         .filter(|(i, id)| id.as_str() == "InfernalLegion" && i + 1 != main_skill_index)
+        .take(1)
         .map(|_| DerivedActor { id: format!("{} (Infernal Legion)", s.display_name), owner_group: s.group, skill_id: "InfernalLegion".into(), count: 1.0, outputs: Output::default() })
         .collect();
     // Collect only the summoning skill's own-layer `MinionModifier`s in Pass 1; player/tree
@@ -760,6 +824,8 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         main_skill,
         derived,
         limit,
+        socketed_skill_levels: BTreeMap::new(),
+        squire: None,
         actor,
     }))
 }
@@ -774,10 +840,15 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     // `calcs.initModDB(env, modDB)`: the shared base table is the bottom layer. Its mods are
     // the first rows of PoB's minion ModDB; every base value is integral or the only row of its
     // stat, so layered sums / products equal PoB's insertion-order ones.
-    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db((env.mode_buffs, env.mode_combat, env.mode_effective)));
+    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db_for((env.mode_buffs, env.mode_combat, env.mode_effective), env.rules));
     db.set_multiplier("Level", a.level);
     let base = |name: &str, kind: ModKind, v: f64, src: &str| crate::perform::sourced(Mod::num(name, kind, v), src);
     db.add_mod(base("Life", ModKind::Base, a.base.life, "Base"));
+    if env.rules.is_1_0() && setup.spectre {
+        // PoE2 1.0: Bound Spectres have an innate 20% of maximum Life regenerated per second
+        // (verified against live in-game tooltips on Plague Harvester and Vaal Guard).
+        db.add_mod(base("LifeRegenPercent", ModKind::Base, 20.0, "Spectre"));
+    }
     if let Some(es) = a.base.life_to_energy_shield {
         db.add_mod(base("LifeConvertToEnergyShield", ModKind::Base, es, "Base"));
     }
@@ -849,6 +920,36 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     if env.flag(&["DexterityAddedToCompanions"]) && setup.companion {
         db.add_mod(base("Dex", ModKind::Base, r0(get_dex()), "Tandem Assault"));
     }
+    if setup.companion {
+        let extra_rand = env.sum(ModKind::Base, &["CompanionDamageGainAsRandomElement"]);
+        if extra_rand != 0.0 {
+            db.add_mod(base("DamageGainAsRandom", ModKind::Base, extra_rand, "Companions in Presence"));
+        }
+        let ele_res = env.sum(ModKind::Base, &["CompanionElementalResist"]);
+        if ele_res != 0.0 {
+            db.add_mod(base("ElementalResist", ModKind::Base, ele_res, "Companions in Presence"));
+        }
+        for (src, dst) in [
+            ("CompanionFireResist", "FireResist"),
+            ("CompanionColdResist", "ColdResist"),
+            ("CompanionLightningResist", "LightningResist"),
+            ("CompanionChaosResist", "ChaosResist"),
+        ] {
+            let v = env.sum(ModKind::Base, &[src]);
+            if v != 0.0 {
+                db.add_mod(base(dst, ModKind::Base, v, "Companions in Presence"));
+            }
+        }
+        // Idol of Silk (PoE2 1.0): "Companions in your Presence gain N Rage on hit".
+        if env.sum(ModKind::Base, &["CompanionRageOnHit"]) > 0.0 {
+            let mut flag = Mod::flag("Condition:CanGainRage");
+            flag.source_label = Some("Companions in Presence".to_string());
+            db.add_mod(flag);
+            if db.sum(ModKind::Base, &QueryConfig::new(), &["MaximumRage"]) <= 0.0 {
+                db.add_mod(base("MaximumRage", ModKind::Base, 30.0, "Base"));
+            }
+        }
+    }
     db
 }
 
@@ -868,6 +969,7 @@ fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: 
     let (r, db, enemy_back, output, keystones) = {
         let mut menv = Env {
             game: env.game,
+            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),
@@ -934,6 +1036,7 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
     let (r, db, output, keystones) = {
         let mut menv = Env {
             game: env.game,
+            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),
@@ -1071,8 +1174,31 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
         .collect();
     let buff_minion_mods = fx.map(|fx| list_minion_modifiers(&fx.player_mods, &setup.skill_cfg, &minion_type)).unwrap_or_default();
     let minion_buffs = fx.map(|fx| fx.minion_buffs.clone()).unwrap_or_default();
+    let banner_planted = env.flag(&["Condition:BannerPlanted"]) || env.player.get_condition("BannerPlanted", &env.q());
+    let banner_valour = env.sum(ModKind::Base, &["Multiplier:BannerValour"]);
+    let active_banners = env.player.get_multiplier("ActiveBanners", &env.q());
+    let banner_extra_ele_res = if banner_planted && active_banners > 0.0 {
+        env.sum(ModKind::Base, &["BannerExtraElementalResist"]) * active_banners
+    } else {
+        0.0
+    };
     with_minion_env(env, |m| {
         add_minion_modifiers(&mut m.player, &buff_minion_mods);
+        if banner_planted {
+            m.player.set_condition("BannerPlanted", true);
+            m.player.set_condition("BannerActive", true);
+            if banner_valour > 0.0 {
+                m.player.add_mod(Mod::num("Multiplier:BannerValour", ModKind::Base, banner_valour));
+            }
+            if active_banners > 0.0 {
+                m.player.set_multiplier("ActiveBanners", active_banners);
+            }
+            if banner_extra_ele_res != 0.0 {
+                let mut m_res = Mod::num("ElementalResist", ModKind::Base, banner_extra_ele_res);
+                m_res.source_label = Some("Inspiring Leader".to_string());
+                m.player.add_mod(m_res);
+            }
+        }
         let hidden = m.flag(&["HiddenMonster"]);
         let mut table: BTreeMap<String, Vec<Mod>> = BTreeMap::new();
         for b in &minion_buffs {
@@ -1224,6 +1350,7 @@ pub fn create_minion_skills_for<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts:
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     a.skill_list.iter().filter_map(|id| cx.catalog.effect(id)).map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, diags)).collect()
 }
@@ -1398,7 +1525,7 @@ pub(crate) fn minion_inner_mod_fast_safe(base: &CachedMinionBase, m: &Mod) -> bo
 pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffects>) -> Option<CachedMinionBase> {
     let setup_idx = env.main_minion?;
     let setup = env.minion_setups.get(setup_idx)?.clone();
-    if setup.actor.template.hostile || setup.use_bow_and_quiver || !setup.uses.is_empty() {
+    if setup.actor.template.hostile || setup.use_bow_and_quiver || !setup.uses.is_empty() || setup.squire.is_some() {
         return None;
     }
     let base_player_mods = setup.skill_cfg.with(|q| {
@@ -1406,6 +1533,18 @@ pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffec
         q.actors = crate::offence::Off::actors(env);
         skill_minion_modifiers(&env.player, &q, &setup.actor.template.id)
     });
+    let has_parent_stat_buff = fx.is_some_and(|fx| {
+        fx.minion_buffs.iter().any(|b| {
+            b.mods.iter().any(|m| {
+                m.tags
+                    .iter()
+                    .any(|t| matches!(t.kind, Some(pob2_mods::TagKind::PercentStat | pob2_mods::TagKind::PerStat)) && t.str("actor") == Some("parent"))
+            })
+        })
+    });
+    if has_parent_stat_buff {
+        return None;
+    }
     let ((db, coupled), extra_aura_read) = pob2_mods::ReadTrace::scope(|| {
         let q = env.q();
         let coupled = env.flag(&[
@@ -1419,7 +1558,20 @@ pub(crate) fn build_cached_minion_base(env: &mut Env<'_>, fx: Option<&SkillEffec
             ModKind::Base,
             &q,
             &["TakenFromSpectresBeforeYou", "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected"],
-        );
+        ) || (setup.companion
+            && env.player.has_mod(
+                ModKind::Base,
+                &q,
+                &[
+                    "CompanionDamageGainAsRandomElement",
+                    "CompanionElementalResist",
+                    "CompanionFireResist",
+                    "CompanionColdResist",
+                    "CompanionLightningResist",
+                    "CompanionChaosResist",
+                    "CompanionRageOnHit",
+                ],
+            ));
         let db = init_minion_mod_db(env, &setup);
         (db, coupled)
     });
@@ -1848,6 +2000,7 @@ pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     let mut diags = Vec::new();
     Some(build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags))
@@ -1856,7 +2009,13 @@ pub(crate) fn create_minion_main_skill<'a>(cx: &SkillContext<'a>, doc: &BuildDoc
 /// Fast sweep path step 2: compute only the main minion skill's `OffenceResult` and move the
 /// merged minion [`Output`] out of `env.minion` with zero `ModDB` clones.
 pub(crate) fn minion_offence_main_sweep(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, main_skill: Option<ActiveSkill<'_>>) -> Option<Output> {
-    env.minion.as_ref()?;
+    let setup_idx = env.minion.as_ref()?.setup;
+    if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
+        let setup = env.minion_setups[setup_idx].clone();
+        let out = crate::squire::evaluate_squire(env, &setup, config);
+        let _ = env.minion.take();
+        return Some(out);
+    }
     let main_out = main_skill.and_then(|s| {
         with_minion_env(env, |m| {
             let menv: &Env<'_> = m;
@@ -1895,6 +2054,7 @@ pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildD
         weapon1_attack_rate: Some(a.weapon.attack_rate),
         player: &env.player,
         minion_damage_effectiveness: summoner.skill_data.get("minionDamageEffectiveness").copied().unwrap_or(0.0),
+        socketed_levels: (!setup.socketed_skill_levels.is_empty()).then_some(&setup.socketed_skill_levels),
     };
     let mut diags = Vec::new();
     let main_skill = cx.catalog.effect(valid_ids[main_index]).map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags));
@@ -1916,7 +2076,13 @@ pub(crate) fn minion_offence_fulldps_sweep(
     main_skill: Option<ActiveSkill<'_>>,
     il_skill: Option<ActiveSkill<'_>>,
 ) -> Option<(Output, Option<Output>)> {
-    env.minion.as_ref()?;
+    let setup_idx = env.minion.as_ref()?.setup;
+    if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
+        let setup = env.minion_setups[setup_idx].clone();
+        let out = crate::squire::evaluate_squire(env, &setup, config);
+        let _ = env.minion.take();
+        return Some((out, None));
+    }
     let res = main_skill.and_then(|s| {
         with_minion_env(env, |m| {
             let menv: &Env<'_> = m;
@@ -1955,7 +2121,12 @@ pub(crate) fn minion_offence_fulldps_sweep_cached(
     cached_il: Option<&crate::skills::CachedActiveSkill>,
     setup: Option<&MinionSetup>,
 ) -> Option<(Output, Option<Output>)> {
-    env.minion.as_ref()?;
+    let setup_idx = env.minion.as_ref()?.setup;
+    if let Some(sq) = setup.filter(|s| s.squire.is_some()).cloned().or_else(|| env.minion_setups.get(setup_idx).filter(|s| s.squire.is_some()).cloned()) {
+        let out = crate::squire::evaluate_squire(env, &sq, config);
+        let _ = env.minion.take();
+        return Some((out, None));
+    }
     let res = cached_main.and_then(|cs| {
         let run = |m: &mut Env<'_>| {
             let menv: &Env<'_> = m;
@@ -1996,7 +2167,12 @@ pub(crate) fn minion_offence_main_sweep_cached(
     cached_skill: Option<&crate::skills::CachedActiveSkill>,
     setup: Option<&MinionSetup>,
 ) -> Option<Output> {
-    env.minion.as_ref()?;
+    let setup_idx = env.minion.as_ref()?.setup;
+    if let Some(sq) = setup.filter(|s| s.squire.is_some()).cloned().or_else(|| env.minion_setups.get(setup_idx).filter(|s| s.squire.is_some()).cloned()) {
+        let out = crate::squire::evaluate_squire(env, &sq, config);
+        let _ = env.minion.take();
+        return Some(out);
+    }
     let main_out = cached_skill.and_then(|cs| {
         let run = |m: &mut Env<'_>| {
             let menv: &Env<'_> = m;
@@ -2021,6 +2197,22 @@ pub(crate) fn minion_offence_main_sweep_cached(
 /// of the minion skill re-layered over the final minion ModDB, in the minion env (the minion's
 /// output holds its pools and defences; the enemy is the env's after the player's offence).
 pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCatalog, skills: &[ActiveSkill<'_>]) -> Option<MinionOffence> {
+    let setup_idx = env.minion.as_ref()?.setup;
+    if env.minion_setups.get(setup_idx).is_some_and(|s| s.squire.is_some()) {
+        let setup = env.minion_setups[setup_idx].clone();
+        let output = crate::squire::evaluate_squire(env, &setup, config);
+        let main_skill_id = setup
+            .actor
+            .skill_list
+            .get(setup.actor.main_skill_index.saturating_sub(1))
+            .cloned()
+            .unwrap_or_else(|| crate::squire::SQUIRE_SKILL_ID.into());
+        return Some(MinionOffence {
+            main_skill_id,
+            main: OffenceResult { output, ..Default::default() },
+            infernal_legion: None,
+        });
+    }
     let main_index = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)).map(|s| s.actor.main_skill_index)?;
     let main_index = main_index.clamp(1, skills.len().max(1)) - 1;
     let main = skills.get(main_index)?;

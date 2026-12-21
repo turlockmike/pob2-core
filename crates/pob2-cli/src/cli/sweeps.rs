@@ -8,13 +8,18 @@ use serde_json::{json, Value};
 use super::args::Args;
 use super::inspect::{node_ref, strip_identity, summary_params};
 use super::io_cmd::engine_for;
-use super::{bad_input, emit_result, read_build, usage};
+use super::{bad_input, emit_result, load_build, read_build, read_squire_gear, usage};
 
 /// `combo` / `optimize` params of the command flags.
 pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
     let sp = summary_params(args);
     let mut v = json!({});
-    for (k, x) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
+    for (k, x) in [
+        ("main", sp.main.clone()),
+        ("preset", sp.preset.clone().map(Value::from)),
+        ("weapon_set", sp.weapon_set.map(Value::from)),
+        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
+    ] {
         if let Some(x) = x {
             v[k] = x;
         }
@@ -62,9 +67,13 @@ pub(super) fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call(method, params)?;
         strip_identity(&mut v);
         Ok(v)
@@ -101,7 +110,14 @@ pub(super) fn search_cmd(args: &Args, started: Instant) -> i32 {
 /// `fulldps` flag (`None` = the engine default for the stat).
 fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>) -> Option<bool> {
     let sp = summary_params(args);
-    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("config", sp.config.clone().map(|c| json!(c))), ("threads", args.threads.map(Value::from))] {
+    for (k, v) in [
+        ("main", sp.main.clone()),
+        ("preset", sp.preset.clone().map(Value::from)),
+        ("weapon_set", sp.weapon_set.map(Value::from)),
+        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
+        ("config", sp.config.clone().map(|c| json!(c))),
+        ("threads", args.threads.map(Value::from)),
+    ] {
         if let Some(v) = v {
             other.insert(k.to_owned(), v);
         }
@@ -176,9 +192,13 @@ pub(super) fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("nodepower", params)?;
         strip_identity(&mut v);
@@ -197,6 +217,19 @@ pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<Upg
     let mut other = std::collections::BTreeMap::new();
     if let Some(f) = sweep_base(args, &mut other) {
         other.insert("fulldps".to_owned(), json!(f));
+    }
+    let stat = single_stat(args)?;
+    // When sweeping support gems for an explicit `--group G` without `--main`, auto-target
+    // main=G for main-skill-scoped stats (`AllDPS`/`CombinedDPS`/default) so non-main groups
+    // don't silently return 0.0 deltas.
+    if kind == UpgradeKind::Support
+        && args.main.is_none()
+        && args.group.is_some()
+        && matches!(stat.as_deref(), None | Some("AllDPS") | Some("CombinedDPS"))
+    {
+        if let Some(g) = args.group {
+            other.insert("main".to_owned(), json!(g));
+        }
     }
     other.insert("scorecard".to_owned(), json!(args.scorecard));
     if !args.ids.is_empty() {
@@ -229,7 +262,7 @@ pub fn upgrade_params(kind: &str, args: &Args, items: Vec<String>) -> Result<Upg
     }
     Ok(UpgradeParams {
         kind: Some(kind),
-        stat: single_stat(args)?,
+        stat,
         slot: args.slot.clone(),
         group: args.group,
         limit: args.limit,
@@ -262,15 +295,122 @@ pub(super) fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("upgrade", params)?;
         strip_identity(&mut v);
         if let Some(rows) = v.get_mut("rows").and_then(Value::as_array_mut) {
             rows.iter_mut().for_each(strip_identity);
         }
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 weights BUILD --slot S …`: character-specific marginal stat weights + Flux-aware
+/// PoE2 1.0 Trade2 Weighted Sum link.
+pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else {
+        return usage("weights needs BUILD --slot S");
+    };
+    let slot = args.slot.clone().unwrap_or_else(|| "Amulet".to_owned());
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let sp = summary_params(args);
+    let mut params = json!({
+        "slot": slot,
+        "flux": !args.no_flux,
+    });
+    if let Some(m) = &args.mode {
+        params["mode"] = json!(m);
+    }
+    if let Some(l) = &args.league {
+        params["league"] = json!(l);
+    }
+    if let Some(p) = args.max_price {
+        params["max_price"] = json!(p);
+    }
+    if let Some(c) = &args.currency {
+        params["currency"] = json!(c);
+    }
+    if let Some(e) = args.min_es {
+        params["min_es"] = json!(e);
+    }
+    if let Some(m) = args.min_minion {
+        params["min_minion"] = json!(m);
+    }
+    if let Some(w) = args.min_weight {
+        params["min_weight"] = json!(w);
+    }
+    if let Some(m) = sp.main {
+        params["main"] = m;
+    }
+    if let Some(p) = sp.preset {
+        params["preset"] = json!(p);
+    }
+    if let Some(c) = sp.config {
+        params["config"] = json!(c);
+    }
+    if let Some(ws) = sp.weapon_set {
+        params["weapon_set"] = json!(ws);
+    }
+    if let Some(rv) = sp.rules_version {
+        params["rulesVersion"] = json!(rv);
+    }
+    if let Some(fd) = sp.fulldps {
+        params["fulldps_groups"] = fd;
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
+        let mut v = engine.call("weights", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 sockets BUILD [--radius R] [--max-hops N] [--limit N]`: rank passive tree Jewel Sockets
+/// by Notable/Small Passive density inside the chosen radius + shortest-path hops from the build.
+pub(super) fn sockets_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else {
+        return usage("sockets needs exactly one BUILD");
+    };
+    let text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let mut params = json!({});
+    if let Some(rad) = &args.radius {
+        params["radius"] = json!(rad);
+    }
+    if let Some(mh) = args.max_hops {
+        params["max_hops"] = json!(mh);
+    }
+    if let Some(lim) = args.limit {
+        params["limit"] = json!(lim);
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
+        let mut v = engine.call("sockets", params)?;
+        strip_identity(&mut v);
         Ok(v)
     })();
     emit_result(r, args, started)

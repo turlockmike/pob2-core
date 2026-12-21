@@ -2,6 +2,10 @@ __pycache__/
 *.pyc
 *.sock
 /target
-/packs
+/packs/*
+!/packs/overlays/
+/packs/overlays/*
+!/packs/overlays/poe2-1.0.0-patch-notes.overlay.json
 /artifacts
 node_modules
+apps/pob-redux/project.inlang/cache/
