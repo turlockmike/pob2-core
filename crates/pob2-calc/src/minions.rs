@@ -1177,11 +1177,6 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
     let banner_planted = env.flag(&["Condition:BannerPlanted"]) || env.player.get_condition("BannerPlanted", &env.q());
     let banner_valour = env.sum(ModKind::Base, &["Multiplier:BannerValour"]);
     let active_banners = env.player.get_multiplier("ActiveBanners", &env.q());
-    let banner_extra_ele_res = if banner_planted && active_banners > 0.0 {
-        env.sum(ModKind::Base, &["BannerExtraElementalResist"]) * active_banners
-    } else {
-        0.0
-    };
     with_minion_env(env, |m| {
         add_minion_modifiers(&mut m.player, &buff_minion_mods);
         if banner_planted {
@@ -1192,11 +1187,6 @@ pub fn perform_after_buffs(env: &mut Env<'_>, fx: Option<&SkillEffects>) {
             }
             if active_banners > 0.0 {
                 m.player.set_multiplier("ActiveBanners", active_banners);
-            }
-            if banner_extra_ele_res != 0.0 {
-                let mut m_res = Mod::num("ElementalResist", ModKind::Base, banner_extra_ele_res);
-                m_res.source_label = Some("Inspiring Leader".to_string());
-                m.player.add_mod(m_res);
             }
         }
         let hidden = m.flag(&["HiddenMonster"]);

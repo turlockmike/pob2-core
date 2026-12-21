@@ -1505,10 +1505,7 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
             || r == " to all elemental resistances affected targets"
             || r == " to all elemental resistances to affected targets"
         {
-            return Some(vec![
-                with_mult(with_cond(Mod::num("ElementalResist", ModKind::Base, n), "BannerActive"), "ActiveBanners", None),
-                Mod::num("BannerExtraElementalResist", ModKind::Base, n),
-            ]);
+            return Some(vec![Mod::num("BannerExtraElementalResist", ModKind::Base, n)]);
         }
     }
     if let Some(r) = s.strip_prefix("banner skills have ") {
@@ -2369,10 +2366,8 @@ mod tests {
 
         // PoE2 1.0 Knight mechanics: Inspiring Leader (4661), Righteous Bastion (60095), Enduring Legacy
         let il = try_parse("banners also grant +25% to all elemental resistances for affected targets").unwrap();
-        assert_eq!((il[0].name.as_str(), il[0].number()), ("ElementalResist", Some(25.0)));
-        assert!(il[0].tags.iter().any(|t| t.kind == Some(TagKind::Condition) && t.str("var") == Some("BannerActive")));
-        assert!(il[0].tags.iter().any(|t| t.kind == Some(TagKind::Multiplier) && t.str("var") == Some("ActiveBanners")));
-        assert_eq!((il[1].name.as_str(), il[1].number()), ("BannerExtraElementalResist", Some(25.0)));
+        assert_eq!(il.len(), 1);
+        assert_eq!((il[0].name.as_str(), il[0].number()), ("BannerExtraElementalResist", Some(25.0)));
 
         let rb = try_parse("gain guard for 4 seconds equal to 25% of damage blocked").unwrap();
         assert_eq!((rb[0].name.as_str(), rb[0].number()), ("GuardOnBlockDuration", Some(4.0)));

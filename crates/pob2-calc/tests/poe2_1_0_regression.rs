@@ -1183,6 +1183,119 @@ Implicits: 0
     assert!(mdps3 > mdps0 * 1.25, "Fallen Formation must auto-activate War Banner Aura on minions: {mdps0:.1} -> {mdps3:.1}");
 }
 
+/// Regression (Knight 1.0 — Enduring Legacy Aura Magnitude penalty + Inspiring Leader scaling):
+/// Banners socketed inside `The Fallen Formation`'s `Enduring Legacy` inherit `Enduring Legacy`'s
+/// level-scaled `enduring_legacy_aura_effect_+%_final` (`-56% MORE AuraEffect` at Level 14 = `0.44x`),
+/// which scales BOTH the banners' own auras AND `Inspiring Leader`'s `+25%` All Ele Res per banner:
+/// at Level 14 (`0.44x`) + `+40%` increased Aura Magnitude (`1.40x`), each banner grants
+/// `floor(25 * 1.40 * 0.44) = 15%` All Ele Res -> `3 * 15% = +45%` total (verified 1:1 against live
+/// PoE2 1.0 client!). A standalone unplanted `War Banner` outside `Enduring Legacy` must NOT
+/// auto-activate or override the `Enduring Legacy` `War Banner` when `bannerPlanted` is off.
+#[test]
+fn poe2_1_0_enduring_legacy_scales_inspiring_leader_and_ignores_unplanted_standalone_banner() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_inspiring: bool, with_standalone_wb: bool| {
+        let standalone = if with_standalone_wb {
+            r#"
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="15" quality="20"/>
+      </Skill>"#
+        } else {
+            ""
+        };
+        let nodes = if with_inspiring {
+            "50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842,4661"
+        } else {
+            "50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842"
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="79" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+The Fallen Formation
+Lamellar Mail
+Implicits: 1
+16% increased Cooldown Recovery Rate
+Grants Skill: Level 14 Enduring Legacy
+123% increased Armour and Evasion
++60 to Spirit</Item>
+    <Item id="2">Rarity: RARE
+Aura Sceptre
+Omen Sceptre
+Implicits: 0
++200 to all Attributes
+Aura Skills have 40% increased Magnitudes</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Weapon 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="18" quality="0"/>
+      </Skill>
+      <Skill enabled="true" slot="Body Armour" source="Item:1:The Fallen Formation, Lamellar Mail" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemEnduringLegacyReservation" skillId="EnduringLegacyReservationPlayer" nameSpec="Enduring Legacy" level="14" quality="0"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDefianceBanner" skillId="DefianceBannerReservationPlayer" nameSpec="Defiance Banner" level="16" quality="0"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDreadBanner" skillId="DreadBannerReservationPlayer" nameSpec="Dread Banner" level="16" quality="0"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="13" quality="0"/>
+      </Skill>{standalone}
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="{nodes}"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |with_inspiring: bool, with_standalone_wb: bool| {
+        let doc = pob2_model::import(&make_xml(with_inspiring, with_standalone_wb), Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let base = eval(false, false);
+    let el3 = eval(true, false);
+    let el3_plus_standalone = eval(true, true);
+
+    for res in ["FireResist", "ColdResist", "LightningResist"] {
+        let p0 = base.base_eval.player.get(res).unwrap_or(-999.0);
+        let p1 = el3.base_eval.player.get(res).unwrap_or(-999.0);
+        let p2 = el3_plus_standalone.base_eval.player.get(res).unwrap_or(-999.0);
+        assert!(
+            (p1 - (p0 + 45.0)).abs() < 0.01,
+            "L14 Enduring Legacy (0.44x) + 40% Aura Mag (1.40x) * 3 Banners must grant +45% player {res}: {p0} -> {p1}"
+        );
+        assert!(
+            (p2 - p1).abs() < 0.01,
+            "Unplanted standalone War Banner must NOT inflate player {res}: {p1} -> {p2}"
+        );
+        let m0 = base.base_eval.minion.as_ref().and_then(|m| m.get(res)).unwrap_or(-999.0);
+        let m1 = el3.base_eval.minion.as_ref().and_then(|m| m.get(res)).unwrap_or(-999.0);
+        assert!(
+            (m1 - (m0 + 45.0)).abs() < 0.01,
+            "L14 Enduring Legacy + 40% Aura Mag * 3 Banners must grant +45% minion {res}: {m0} -> {m1}"
+        );
+    }
+    // Dread Banner L16 (+4% Max Ele Res) scaled by 1.40 * 0.44 = 0.616 -> floor(2.464) = +2% Max Res (77%).
+    let max_fire = el3.base_eval.player.get("FireResist").unwrap_or(0.0) + el3.base_eval.player.get("MissingFireResist").unwrap_or(0.0);
+    assert!((max_fire - 77.0).abs() < 0.01, "Dread Banner inside L14 Enduring Legacy must grant +2% Max Ele Res (77%): got {max_fire}");
+}
+
 /// Regression (Knight 1.0 #2): `Idol of Silk` (`Companions in your Presence gain 1 Rage on hit`)
 /// grants Companions 30 Rage (+30% MORE Attack Damage) under V1_0 without granting Rage to
 /// non-Companion minions.

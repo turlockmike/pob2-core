@@ -483,7 +483,7 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
 /// Populate PoE2 1.0 skill stat-map entries that upstream SkillStatMap omitted (pack entries win
 /// whenever already present).
 fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
-    let entries: [(&str, J); 4] = [
+    let entries: [(&str, J); 6] = [
         (
             "ravenous_swarm_maximum_swarm_count",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
@@ -502,6 +502,14 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
         (
             "number_of_infernal_familiars_allowed",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveInfernalHoundLimit", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "enduring_legacy_aura_effect_+%_final",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AuraEffect", "tags": [], "type": "MORE"}]),
+        ),
+        (
+            "enduring_legacy_banner_area_of_effect_+%_final",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AreaOfEffect", "tags": [], "type": "MORE"}]),
         ),
     ];
     for (stat, json) in entries {
@@ -1299,6 +1307,8 @@ mod tests {
         stats.add("ravenous_swarm_maximum_swarm_count", 6.0);
         stats.add("infernal_familiar_minion_burns_for_%_max_life", 20.0);
         stats.add("number_of_infernal_familiars_allowed", 1.0);
+        stats.add("enduring_legacy_aura_effect_+%_final", -56.0);
+        stats.add("enduring_legacy_banner_area_of_effect_+%_final", -47.0);
         let db = ModDB::new();
         let sets = [set.clone()];
         let mut sel = BTreeSet::new();
@@ -1306,6 +1316,8 @@ mod tests {
         assert!(r.unmapped.is_empty());
         assert!(r.mods.iter().any(|m| m.name == "ActiveRavenousSwarmLimit" && m.number() == Some(6.0)));
         assert!(r.mods.iter().any(|m| m.name == "ActiveInfernalHoundLimit" && m.number() == Some(1.0)));
+        assert!(r.mods.iter().any(|m| m.name == "AuraEffect" && m.kind == ModKind::More && m.number() == Some(-56.0)));
+        assert!(r.mods.iter().any(|m| m.name == "AreaOfEffect" && m.kind == ModKind::More && m.number() == Some(-47.0)));
         assert!(r.mods.iter().any(|m| m.name == "ExtraMinionSkill"));
         assert!(r.mods.iter().any(|m| m.name == "MinionModifier"));
     }
