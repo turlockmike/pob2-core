@@ -25,7 +25,7 @@ use crate::equipment::{equipment_state, EquipmentOptions, EquipmentState};
 use crate::gem::{GrantedEffect, SkillCatalog, StatMapEntry, StatMapItem};
 use crate::minions::{build_cached_minion_base, build_minion_setup, create_minion_main_skill, create_minion_skills, create_minion_skills_for, create_minion_sweep_skills, install_fast_minion, install_fast_minion_ex, minion_offence, minion_offence_fulldps_sweep, minion_offence_fulldps_sweep_cached, minion_offence_main_sweep, probe_minion_inner_off_trace, probe_minion_off_reads_pools, CachedMinionBase, MinionEvaluation, MinionSetup};
 use crate::offence::{gem_level_quality, offence, offence_on_ex, OffenceResult};
-use crate::buffs::{collect_effects, exposure_facts, split_global_effects, MinionSkillBuffs, SkillBuff, SkillEffects};
+use crate::buffs::{collect_effects_ex, exposure_facts, split_global_effects, MinionSkillBuffs, SkillBuff, SkillEffects, SwapParryInfo};
 use crate::perform::{attribs_bonuses, attribs_bonuses_scoped, attribs_bonuses_traced, buff_radii, init_env, init_env_cached, init_env_cached_ex, misc_buffs_wither, perform, perform_after_requirements, perform_after_requirements_player1_no_wither, perform_after_requirements_player2_no_wither, perform_before_attribs, perform_before_attribs_core1, perform_before_attribs_core1_post_minion, perform_before_attribs_core1_pre_minion, perform_before_attribs_core2, perform_before_attribs_enemy, perform_before_attribs_enemy_player, perform_before_attribs_flasks, perform_before_attribs_tail, perform_defence_core_plan, perform_defence_tail, perform_plan, perform_pre_defence, requirements, Env, InitEnvCache, MainSkillFacts, OffDefPlan, Output, PerformOptions, PlainJewelInitCache, SkillTypeCounts};
 use crate::phase1::{tree_input, BuildOptions, TreeData};
 use crate::reservation::{over_reserved_diagnostics, reservation_entries, ReservationEntry};
@@ -507,6 +507,7 @@ pub(crate) struct CachedPass1StageA {
     pub minion_buffs: Vec<(Vec<CachedActiveSkill>, Vec<Vec<SkillBuff>>)>,
     pub has_player_skill: bool,
     pub has_minion_skill: bool,
+    pub swap_parry: Option<SwapParryInfo>,
     /// Exact backward-closed read trace of Stage A (excludes `collect_effects` reads).
     pub read: ReadTrace,
     /// `true` when Stage A itself observed any write of `perform_defence_tail`.
@@ -573,7 +574,7 @@ pub(crate) fn run_pass1_effects_only(
                 buffs: mb.clone(),
             })
             .collect();
-        collect_effects(&env0, cat, &set0, &sa.buffs, &mbuffs)
+        collect_effects_ex(&env0, cat, &set0, &sa.buffs, &mbuffs, sa.swap_parry)
     };
     let mut effects = if attr_tr_opt.is_some() || def_trace.is_some() {
         let (fx_out, mut tr_cons) = ReadTrace::scope(run_fx);
@@ -1073,9 +1074,9 @@ fn pass1_core<'o>(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: &BuildD
         );
         let mut combined = sa_read.clone();
         combined.merge(&fx_read);
-        let stage_a = sa_data.map(|(skills, buffs, minion_buffs, has_player_skill, has_minion_skill)| {
+        let stage_a = sa_data.map(|(skills, buffs, minion_buffs, has_player_skill, has_minion_skill, swap_parry)| {
             let (read, sa_def_needed) = close_env0(sa_read);
-            CachedPass1StageA { skills, buffs, minion_buffs, has_player_skill, has_minion_skill, read, def_tail_needed: sa_def_needed }
+            CachedPass1StageA { skills, buffs, minion_buffs, has_player_skill, has_minion_skill, swap_parry, read, def_tail_needed: sa_def_needed }
         });
         (out, extra, combined, stage_a)
     } else {
@@ -1117,7 +1118,7 @@ fn pass1_consumers_split<'o>(
     Option<SharedExtra>,
     ReadTrace,
     ReadTrace,
-    Option<(Vec<CachedActiveSkill>, Vec<Vec<SkillBuff>>, Vec<(Vec<CachedActiveSkill>, Vec<Vec<SkillBuff>>)>, bool, bool)>,
+    Option<(Vec<CachedActiveSkill>, Vec<Vec<SkillBuff>>, Vec<(Vec<CachedActiveSkill>, Vec<Vec<SkillBuff>>)>, bool, bool, Option<SwapParryInfo>)>,
 ) {
     let ((set0_raw, main_group, main_enabled, has_paired_env), mut sa_read) = ReadTrace::scope(|| {
         let set0 = if bounds.is_some() || res_pools.is_some() {
@@ -1150,7 +1151,7 @@ fn pass1_consumers_split<'o>(
         popts.main_skill = if shared { set0.main_skill.map(|i| facts[i]) } else { set0.main().map(|s| main_skill_facts(cat, s)) };
         popts.skill_exposure = skill_exposure_sources(env0, &set0);
         popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
-        let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, env0, &set0, minion_diagnostics);
+        let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
         let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
         let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);
         let (exposure, frost_cap) = exposure_facts(env0, &set0);
@@ -1168,7 +1169,8 @@ fn pass1_consumers_split<'o>(
     });
     let _ = setup_skill;
     sa_read.merge(&sa_rest);
-    let (mut effects, fx_read) = ReadTrace::scope(|| collect_effects(env0, cat, &set0, &buffs, &minion_buffs));
+    let swap_parry = probe_swap_parry(game, doc, opts, config, weapon_set, env0, None, &set0, other);
+    let (mut effects, fx_read) = ReadTrace::scope(|| collect_effects_ex(env0, cat, &set0, &buffs, &minion_buffs, swap_parry));
     effects.exposure = exposure;
     effects.frost_bomb_exposure_cap = frost_cap;
     if let (Some(b), Some(pools)) = (bounds, res_pools) {
@@ -1224,12 +1226,17 @@ fn pass1_consumers_split<'o>(
         let mut has_player_skill = false;
         let mut has_minion_skill = false;
         for (i, s) in set0.skills.iter().enumerate() {
-            if s.minion.is_some() {
+            if s.minion.is_some() || (env0.rules.is_1_0() && crate::squire::is_squire_skill_id(&s.effect.id)) {
                 has_minion_skill = true;
             } else {
                 has_player_skill = true;
             }
-            if !buffs[i].is_empty() || !s.skill_mod_db.mods("Condition:CanWither").is_empty() {
+            if !buffs[i].is_empty()
+                || !s.skill_mod_db.mods("Condition:CanWither").is_empty()
+                || s.effect.id == "EngagePlayer"
+                || s.effect.id == "EnduringLegacyReservationPlayer"
+                || s.has_type(cat, "Banner")
+            {
                 cached_skills.push(CachedActiveSkill::from_active(s));
                 cached_buffs.push(buffs[i].clone());
             }
@@ -1239,7 +1246,7 @@ fn pass1_consumers_split<'o>(
             .filter(|mb| mb.buffs.iter().any(|b| !b.is_empty()))
             .map(|mb| (mb.skills.iter().map(CachedActiveSkill::from_active).collect(), mb.buffs))
             .collect();
-        Some((cached_skills, cached_buffs, cached_minion_buffs, has_player_skill, has_minion_skill))
+        Some((cached_skills, cached_buffs, cached_minion_buffs, has_player_skill, has_minion_skill, swap_parry))
     } else {
         None
     };
@@ -1259,6 +1266,59 @@ fn pass1_consumers_split<'o>(
         fx_read,
         sa_data,
     )
+}
+
+/// Lazily probe the inactive weapon set for PoE2 1.0 `Greentusk` (`EngageAppliesParryOnHit`)
+/// and swap-set passive tree `ParryDebuffMagnitude` when an enabled `Engage` skill is present.
+#[allow(clippy::too_many_arguments)]
+fn probe_swap_parry<'o>(
+    game: &GameData,
+    doc: &BuildDoc,
+    opts: &Phase2Options,
+    config: &ConfigContext,
+    weapon_set: u8,
+    env0: &Env<'_>,
+    env_o: Option<&Env<'_>>,
+    set0: &SkillSet<'_>,
+    other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState),
+) -> Option<SwapParryInfo> {
+    if !env0.rules.is_1_0() {
+        return None;
+    }
+    let has_engage = set0.skills.iter().any(|s| s.disabled.is_none() && !s.flag("disable") && s.effect.id == "EngagePlayer");
+    if !has_engage {
+        return None;
+    }
+    if let Some(eo) = env_o {
+        let engage_applies_parry = eo.flag(&["EngageAppliesParryOnHit"]);
+        if engage_applies_parry {
+            return Some(SwapParryInfo {
+                engage_applies_parry: true,
+                parry_debuff_magnitude: eo.calc_mod(&["ParryDebuffMagnitude"]),
+            });
+        }
+        return None;
+    }
+    if env0.flag(&["EngageAppliesParryOnHit"]) {
+        return None;
+    }
+    let swap_slots: [&str; 2] = if weapon_set == 1 { ["Weapon 1 Swap", "Weapon 2 Swap"] } else { ["Weapon 1", "Weapon 2"] };
+    let has_swap_weapon = doc
+        .active_item_set()
+        .is_some_and(|iset| swap_slots.iter().any(|slot| iset.slots.iter().any(|s| s.name == *slot && s.item_id > 0)));
+    if !has_swap_weapon {
+        return None;
+    }
+    let (t_o, eq_o) = other();
+    let eo = init_env(game, doc, t_o, config, eq_o, &opts.build.perform);
+    if eo.flag(&["EngageAppliesParryOnHit"]) {
+        Some(SwapParryInfo {
+            engage_applies_parry: true,
+            parry_debuff_magnitude: eo.calc_mod(&["ParryDebuffMagnitude"]),
+        })
+    } else {
+        None
+    }
 }
 
 /// Pass-1 consumers over an evaluated `env0`: skill resolution, paired env, buffs, minion setups,
@@ -1318,10 +1378,11 @@ fn pass1_consumers<'o>(
     popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
     popts.skill_exposure = skill_exposure_sources(env0, &set0);
     popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
-    let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, env0, &set0, minion_diagnostics);
+    let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
     let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
     let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);
-    let mut effects = collect_effects(env0, cat, &set0, &buffs, &minion_buffs);
+    let swap_parry = probe_swap_parry(game, doc, opts, config, weapon_set, env0, env_o.as_ref(), &set0, other);
+    let mut effects = collect_effects_ex(env0, cat, &set0, &buffs, &minion_buffs, swap_parry);
     (effects.exposure, effects.frost_bomb_exposure_cap) = exposure_facts(env0, &set0);
     let reservations = reservation_entries(cat, &set0);
     let gem_requirements = set0.requirements.clone();
@@ -3294,16 +3355,22 @@ fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts: &SkillOpt
 /// (`minion.unknown_minion` / `minion.unknown_spectre`) and every actor diagnostic
 /// (`minion.level_table_exhausted`, `minion.inheritance_unmodelled`) go to `diagnostics`.
 pub fn minion_setups(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Option<usize>) {
-    let (setups, index) = minion_setups_indexed(pack, game, cat, env, set, diagnostics);
+    let (setups, index) = minion_setups_indexed(pack, game, cat, None, env, set, diagnostics);
     let main = set.main_skill.and_then(|m| index.iter().position(|&i| i == m));
     (setups, main)
 }
 
 /// [`minion_setups`] with the skill-list index of each setup's summoning skill.
-fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
+fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCatalog, doc: Option<&BuildDoc>, env: &Env<'_>, set: &SkillSet<'_>, diagnostics: &mut Vec<Diagnostic>) -> (Vec<MinionSetup>, Vec<usize>) {
     let mut setups = Vec::new();
     let mut index = Vec::new();
     for (i, s) in set.skills.iter().enumerate() {
+        if env.rules.is_1_0() && crate::squire::is_squire_skill_id(&s.effect.id) {
+            let setup = crate::squire::build_squire_setup(game, cat, doc, env, set, s, diagnostics);
+            index.push(i);
+            setups.push(setup);
+            continue;
+        }
         match build_minion_setup(pack, game, cat, env, s) {
             Some(Ok(mut setup)) => {
                 if env.rules.is_1_0() && s.effect.id == "DemonMagusPlayer" {
@@ -3709,7 +3776,19 @@ pub(crate) fn eval_fulldps_pass_on_env(
                 ModKind::Base,
                 &q,
                 &["TakenFromSpectresBeforeYou", "TakenFromCompanionBeforeYou", "TakenFromCompanionBeforeYouFromDeflected"],
-            );
+            ) || (setup.companion
+                && env.player.has_mod(
+                    ModKind::Base,
+                    &q,
+                    &[
+                        "CompanionDamageGainAsRandomElement",
+                        "CompanionElementalResist",
+                        "CompanionFireResist",
+                        "CompanionColdResist",
+                        "CompanionLightningResist",
+                        "CompanionChaosResist",
+                    ],
+                ));
             if coupled {
                 return None;
             }

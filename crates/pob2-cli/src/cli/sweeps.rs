@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::args::Args;
 use super::inspect::{node_ref, strip_identity, summary_params};
 use super::io_cmd::engine_for;
-use super::{bad_input, emit_result, read_build, usage};
+use super::{bad_input, emit_result, load_build, read_build, read_squire_gear, usage};
 
 /// `combo` / `optimize` params of the command flags.
 pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
@@ -67,9 +67,13 @@ pub(super) fn phase10_cmd(method: &str, args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call(method, params)?;
         strip_identity(&mut v);
         Ok(v)
@@ -188,9 +192,13 @@ pub(super) fn sweep_cmd(cmd: &str, args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("nodepower", params)?;
         strip_identity(&mut v);
@@ -287,9 +295,13 @@ pub(super) fn upgrade_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("upgrade", params)?;
         strip_identity(&mut v);
@@ -310,6 +322,10 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
     let slot = args.slot.clone().unwrap_or_else(|| "Amulet".to_owned());
     let text = match read_build(build) {
         Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
         Err(e) => return bad_input(&e),
     };
     let sp = summary_params(args);
@@ -358,7 +374,7 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
     }
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call("weights", params)?;
         strip_identity(&mut v);
         Ok(v)
@@ -376,6 +392,10 @@ pub(super) fn sockets_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let mut params = json!({});
     if let Some(rad) = &args.radius {
         params["radius"] = json!(rad);
@@ -388,7 +408,7 @@ pub(super) fn sockets_cmd(args: &Args, started: Instant) -> i32 {
     }
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call("sockets", params)?;
         strip_identity(&mut v);
         Ok(v)

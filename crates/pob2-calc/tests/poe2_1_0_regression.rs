@@ -709,3 +709,1256 @@ Implicits: 0
     let m1 = on.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
     assert!(m1 > m0 * 1.25, "expected War Banner Aura to raise Skeletal Reaver DPS by >25%, got {m0:.1} -> {m1:.1}");
 }
+
+/// Regression: `The Hallowed Monarch` (linked-minion Headhunter line) and `Cadigan's Epiphany`
+/// (socket-to-jewel conversion line) parse cleanly with zero `parse.unparsed_line` diagnostics.
+#[test]
+fn poe2_1_0_hallowed_monarch_and_cadigans_epiphany_parse_cleanly() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+The Hallowed Monarch
+Lavish Crown
+Implicits: 0
+Grants Skill: Level 18 Holyflame Link
+180% increased Armour and Energy Shield
++15 to all Attributes
++10% to all Elemental Resistances
+On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds</Item>
+    <Item id="2">Rarity: RARE
+Test Gloves
+Sirenscale Gloves
+Sockets: S
+Rune: Cadigan's Epiphany
+Implicits: 1
+{rune}Destroys all Augment Sockets on the item to create a Jewel Socket
++50 to maximum Energy Shield</Item>
+    <ItemSet id="1">
+      <Slot name="Helmet" itemId="1"/>
+      <Slot name="Gloves" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: None,
+        main_active_skill: None,
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    let unparsed: Vec<_> = snap.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unparsed_line").collect();
+    assert!(unparsed.is_empty(), "expected zero unparsed_line diagnostics on Hallowed Monarch + Cadigan's Epiphany, got {unparsed:?}");
+}
+
+/// Regression: `Idol of the Sycophant` (`Companions in your Presence Gain 20% of Damage as Extra
+/// Damage of a random Element`, `-20% to all Elemental Resistances`, `-20% to Chaos Resistance`)
+/// propagates to Companion minions (boosting hit DPS and lowering Companion resists by -20%).
+#[test]
+fn poe2_1_0_idol_of_the_sycophant_applies_to_companions() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_idol: bool| {
+        let sceptre = if with_idol {
+            r#"Rarity: RARE
+Test Sceptre
+Omen Sceptre
+Sockets: S
+Rune: Idol of the Sycophant
+Implicits: 3
+{rune}Companions in your Presence Gain 20% of Damage as Extra Damage of a random Element
+{rune}Companions in your Presence have -20% to all Elemental Resistances
+{rune}Companions in your Presence have -20% to Chaos Resistance"#
+        } else {
+            r#"Rarity: RARE
+Test Sceptre
+Omen Sceptre
+Implicits: 0"#
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">{sceptre}</Item>
+    <Item id="2">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 2" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonBeast" skillId="SummonBeastPlayer" variantId="SummonBeast" nameSpec="Companion: Vaal Guard" level="18" quality="0" count="1" skillMinion="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+    let eval = |with_idol: bool| {
+        let mut doc = pob2_model::import(&make_xml(with_idol), Some(&pack), &Default::default()).expect("import");
+        doc.beasts = vec!["Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving".to_string()];
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+    let base = eval(false);
+    let idol = eval(true);
+    let m0 = base.base_eval.minion.as_ref().expect("base companion minion");
+    let m1 = idol.base_eval.minion.as_ref().expect("idol companion minion");
+    let dps0 = m0.get("TotalDPS").unwrap_or(0.0);
+    let dps1 = m1.get("TotalDPS").unwrap_or(0.0);
+    assert!(dps1 > dps0 * 1.10, "Idol of the Sycophant +20% extra random ele must boost Companion DPS: {dps0:.1} -> {dps1:.1}");
+    // Unbonded Idol of the Sycophant reduces Companion Fire/Cold/Lightning Res by -20% (Chaos Res is Bonded-only).
+    for res_key in ["FireResist", "ColdResist", "LightningResist"] {
+        let r0 = m0.get(res_key).unwrap_or(0.0);
+        let r1 = m1.get(res_key).unwrap_or(0.0);
+        assert!((r1 - (r0 - 20.0)).abs() < 0.01, "expected {res_key} delta -20, got {r0} -> {r1}");
+    }
+    // Bonded line ("Companions in your Presence have -20% to Chaos Resistance") stays inactive without CanUseBonded,
+    // and applies when an explicit non-bonded Companion Chaos Res modifier is present.
+    let c0 = m0.get("ChaosResist").unwrap_or(0.0);
+    let c1 = m1.get("ChaosResist").unwrap_or(0.0);
+    assert!((c1 - c0).abs() < 0.01, "Bonded Companion Chaos Res must stay inactive without Wisdom of the Maji: {c0} -> {c1}");
+    let chaos_doc = {
+        let mut d = pob2_model::import(
+            &make_xml(false).replacen("Implicits: 0", "Implicits: 0\nCompanions in your Presence have -20% to Chaos Resistance", 1),
+            Some(&pack),
+            &Default::default(),
+        )
+        .expect("import");
+        d.beasts = vec!["Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving".to_string()];
+        d
+    };
+    let chaos_snap = BaseSnapshot::build(
+        &pack,
+        &game,
+        &parser,
+        &tree,
+        &cat,
+        &chaos_doc,
+        &Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        },
+        FullDpsSelection::None,
+    );
+    let c2 = chaos_snap.base_eval.minion.as_ref().expect("chaos companion").get("ChaosResist").unwrap_or(0.0);
+    assert!((c2 - (c0 - 20.0)).abs() < 0.01, "expected explicit Companion ChaosResist delta -20, got {c0} -> {c2}");
+}
+
+/// Regression: `Heroic Tragedy` (`by the line of Vorana`) in a socket whose Very Large radius
+/// covers a keystone (`Wildsurge Incantation` 49363 from socket 344) natively transforms it into
+/// `Circular Teachings` (suppressing inherent Strength->Life and granting +1% inc ES per 2 Str).
+#[test]
+fn poe2_1_0_heroic_tragedy_vorana_circular_teachings_replaces_keystone() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let nodes = "344,1433,3041,7554,10156,13855,15782,19240,23039,30979,32964,34617,40377,44733,46318,46358,46628,49363,53396,59795,61525,64370,64770";
+    let make_xml = |with_vorana: bool| {
+        let socket_xml = if with_vorana { r#"<Socket nodeId="344" itemId="1"/>"# } else { "" };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Templar" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+Heroic Tragedy
+Timeless Jewel
+Radius: Very Large
+Implicits: 0
+Remembrancing 1202 songworthy deeds by the line of Vorana
+Passives in radius are Conquered by the Kalguur
+Historic</Item>
+    <Item id="2">Rarity: RARE
+Test Amulet
+Amber Amulet
+Implicits: 0
++400 to Strength</Item>
+    <Item id="3">Rarity: RARE
+Test Chest
+Vile Robe
+Implicits: 0
++500 to maximum Energy Shield</Item>
+    <ItemSet id="1">
+      <Slot name="Amulet" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="5" ascendClassId="0" nodes="{nodes}"><Sockets>{socket_xml}</Sockets></Spec></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+    let eval = |with_vorana: bool| {
+        let doc = pob2_model::import(&make_xml(with_vorana), Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: None,
+            main_active_skill: None,
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+    let off = eval(false);
+    let on = eval(true);
+    let str_val = on.base_eval.player.get("Str").unwrap_or(0.0);
+    let life0 = off.base_eval.player.get("Life").unwrap_or(0.0);
+    let life1 = on.base_eval.player.get("Life").unwrap_or(0.0);
+    let es0 = off.base_eval.player.get("EnergyShield").unwrap_or(0.0);
+    let es1 = on.base_eval.player.get("EnergyShield").unwrap_or(0.0);
+    assert!(str_val >= 400.0, "expected Str >= 400, got {str_val}");
+    // Circular Teachings removes inherent +2 Life per Str (~800+ Life drop) and adds +1% inc ES per 2 Str (~+200% inc ES).
+    assert!(life0 - life1 >= 750.0, "Circular Teachings must suppress inherent Strength->Life: {life0} -> {life1}");
+    assert!(es1 > es0 * 2.2, "Circular Teachings must add +1% inc ES per 2 Str: {es0} -> {es1}");
+}
+
+/// Regression: `Irongrasp` (`Iron Will` removes Str->Life + grants +1% Spell Dmg per 2 Str, which
+/// applies to Attacks via `Crown of Eyes`), and `Vorana's Siege` scales Hit DPS on Isolated enemies.
+#[test]
+fn poe2_1_0_irongrasp_crown_of_eyes_and_voranas_siege_isolated() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+Irongrasp
+Vagabond Armour
+Implicits: 0
++200 to Strength
+Iron Grip
+Iron Will</Item>
+    <Item id="2">Rarity: UNIQUE
+Crown of Eyes
+Vermeil Circlet
+Implicits: 0
+Increases and Reductions to Spell Damage also apply to Attacks</Item>
+    <Item id="3">Rarity: RARE
+Test Staff
+Warding Quarterstaff
+Quality: 20
+Implicits: 0
+150% increased Physical Damage</Item>
+    <Item id="4">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Helmet" itemId="2"/>
+      <Slot name="Weapon 1" itemId="3"/>
+      <Slot name="Ring 1" itemId="4"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Whirling Assault" skillId="WhirlingAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" variantId="WhirlingAssault" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Vorana's Siege" skillId="SupportVoranasSiege" gemId="Metadata/Items/Gem/SupportGemVoranasSiege" variantId="VoranasSiegeSupport" level="1" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#;
+
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let eval = |isolated: bool| {
+        let overrides = pob2_calc::config::ConfigOverrides::default()
+            .set("conditionEnemyIsolated", pob2_model::ConfigValue::Bool(isolated));
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+    let s0 = eval(false);
+    let s1 = eval(true);
+    // Irongrasp Iron Will suppresses inherent Str->Life (level 90 base Life = 16 + 12*90 = 1096).
+    let life = s0.base_eval.player.get("Life").unwrap_or(0.0);
+    assert!((life - 1096.0).abs() < 1.0, "Irongrasp Iron Will must suppress Str->Life (expected 1096, got {life})");
+    // Vorana's Siege boosts Hit DPS on Isolated targets.
+    let d0 = s0.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
+    let d1 = s1.base_eval.offence.output.get("TotalDPS").unwrap_or(0.0);
+    assert!(d1 > d0 * 1.24, "Vorana's Siege must boost Isolated Hit DPS: {d0:.1} -> {d1:.1}");
+}
+
+/// Regression (Knight 1.0 #1): `Inspiring Leader` (`4661`: "Banners also grant +25% to all
+/// Elemental Resistances for affected targets") + `The Fallen Formation` (`Grants Skill: Level 15
+/// Enduring Legacy`) auto-activates permanent Banner Auras and scales `+25%` per active Banner
+/// (`+25%` for 1 Banner, `+75%` for 3 Banners) for BOTH Player and Minions/Companions.
+#[test]
+fn poe2_1_0_inspiring_leader_and_fallen_formation_permanent_three_banners() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_fallen: bool, with_inspiring: bool, banner_count: usize| {
+        let chest = if with_fallen {
+            r#"Rarity: UNIQUE
+The Fallen Formation
+Lamellar Mail
+Implicits: 1
+18% increased Cooldown Recovery Rate
+Grants Skill: Level 15 Enduring Legacy
+120% increased Armour and Evasion
++60 to Spirit
++15 to Strength and Dexterity
+10 Life Regeneration per second
+Allies in your Presence Regenerate Life equal to 3% of your maximum Life per second
+Allies in your Presence Regenerate Mana equal to 2% of your maximum Mana per second
+Allies in your Presence gain 25% of the total Armour on your equipped Armour Items
+Allies in your Presence gain 25% of the total Evasion on your equipped Armour Items"#
+        } else {
+            r#"Rarity: RARE
+Plain Armour
+Lamellar Mail
+Implicits: 0
++60 to Spirit"#
+        };
+        let mut skills = String::from(
+            r#"<Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="18" quality="0"/>
+      </Skill>"#,
+        );
+        if banner_count >= 1 {
+            skills.push_str(
+                r#"
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="18" quality="0"/>
+      </Skill>"#,
+            );
+        }
+        if banner_count >= 2 {
+            skills.push_str(
+                r#"
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDefianceBanner" skillId="DefianceBannerReservationPlayer" nameSpec="Defiance Banner" level="18" quality="0"/>
+      </Skill>"#,
+            );
+        }
+        if banner_count >= 3 {
+            skills.push_str(
+                r#"
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDreadBanner" skillId="DreadBannerReservationPlayer" nameSpec="Dread Banner" level="18" quality="0"/>
+      </Skill>"#,
+            );
+        }
+        // Real connected Duelist path to Inspiring Leader (4661); toggle ONLY 4661 between base & test.
+        let nodes = if with_inspiring {
+            "50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842,4661"
+        } else {
+            "50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842"
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">{chest}</Item>
+    <Item id="2">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">{skills}</SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="{nodes}"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |with_fallen: bool, with_inspiring: bool, banner_count: usize, banner_planted: bool| {
+        let doc = pob2_model::import(&make_xml(with_fallen, with_inspiring, banner_count), Some(&pack), &Default::default()).expect("import");
+        let mut overrides = pob2_calc::config::ConfigOverrides::default();
+        if banner_planted {
+            overrides = overrides.set("bannerPlanted", pob2_model::ConfigValue::Bool(true));
+        }
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    // Baseline: no Fallen Formation, no Inspiring Leader, no bannerPlanted config.
+    let base = eval(false, false, 3, false);
+    // Fallen Formation + Inspiring Leader + 3 Banners WITHOUT bannerPlanted config: auto-active!
+    let ff3 = eval(true, true, 3, false);
+    // Single Banner + Inspiring Leader + bannerPlanted config -> +25% Ele Res.
+    let one = eval(false, true, 1, true);
+
+    let unparsed: Vec<_> = ff3.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unparsed_line").collect();
+    assert!(unparsed.is_empty(), "The Fallen Formation + Inspiring Leader must parse with 0 unparsed_line: {unparsed:?}");
+
+    for res in ["FireResist", "ColdResist", "LightningResist"] {
+        let p0 = base.base_eval.player.get(res).unwrap_or(-999.0);
+        let p1 = one.base_eval.player.get(res).unwrap_or(-999.0);
+        let p3 = ff3.base_eval.player.get(res).unwrap_or(-999.0);
+        assert!((p1 - (p0 + 25.0)).abs() < 0.01, "1 Banner + Inspiring Leader must grant +25% player {res}: {p0} -> {p1}");
+        assert!((p3 - (p0 + 75.0)).abs() < 0.01, "3 Banners + Fallen Formation + Inspiring Leader must grant +75% player {res}: {p0} -> {p3}");
+
+        let m0 = base.base_eval.minion.as_ref().and_then(|m| m.get(res)).unwrap_or(-999.0);
+        let m1 = one.base_eval.minion.as_ref().and_then(|m| m.get(res)).unwrap_or(-999.0);
+        let m3 = ff3.base_eval.minion.as_ref().and_then(|m| m.get(res)).unwrap_or(-999.0);
+        assert!((m1 - (m0 + 25.0)).abs() < 0.01, "1 Banner + Inspiring Leader must grant +25% minion {res}: {m0} -> {m1}");
+        assert!((m3 - (m0 + 75.0)).abs() < 0.01, "3 Banners + Fallen Formation + Inspiring Leader must grant +75% minion {res}: {m0} -> {m3}");
+    }
+    // Dread Banner +4% Max Ele Res (max = FireResist + MissingFireResist: 75 -> 79), Defiance Banner
+    // +30% Movement Speed, and War Banner DPS aura all auto-apply with Fallen Formation (no bannerPlanted config).
+    let max_fire_0 = base.base_eval.player.get("FireResist").unwrap_or(0.0) + base.base_eval.player.get("MissingFireResist").unwrap_or(0.0);
+    let max_fire_3 = ff3.base_eval.player.get("FireResist").unwrap_or(0.0) + ff3.base_eval.player.get("MissingFireResist").unwrap_or(0.0);
+    assert!((max_fire_3 - (max_fire_0 + 4.0)).abs() < 0.01, "Fallen Formation must auto-activate Dread Banner +4% Max Res: {max_fire_0} -> {max_fire_3}");
+    let ms0 = base.base_eval.player.get("EffectiveMovementSpeedMod").unwrap_or(0.0);
+    let ms3 = ff3.base_eval.player.get("EffectiveMovementSpeedMod").unwrap_or(0.0);
+    assert!(ms3 >= ms0 + 0.25, "Fallen Formation must auto-activate Defiance Banner +30% Movement Speed: {ms0:.3} -> {ms3:.3}");
+    let mdps0 = base.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let mdps3 = ff3.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    assert!(mdps3 > mdps0 * 1.25, "Fallen Formation must auto-activate War Banner Aura on minions: {mdps0:.1} -> {mdps3:.1}");
+}
+
+/// Regression (Knight 1.0 #2): `Idol of Silk` (`Companions in your Presence gain 1 Rage on hit`)
+/// grants Companions 30 Rage (+30% MORE Attack Damage) under V1_0 without granting Rage to
+/// non-Companion minions.
+#[test]
+fn poe2_1_0_idol_of_silk_grants_companion_30_rage() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_idol: bool, companion: bool| {
+        let sceptre = if with_idol {
+            r#"Rarity: RARE
+Test Sceptre
+Omen Sceptre
+Sockets: S
+Rune: Idol of Silk
+Implicits: 1
+{rune}Companions in your Presence gain 1 Rage on hit"#
+        } else {
+            r#"Rarity: RARE
+Test Sceptre
+Omen Sceptre
+Implicits: 0"#
+        };
+        let gem = if companion {
+            r#"<Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonBeast" skillId="SummonBeastPlayer" variantId="SummonBeast" nameSpec="Companion: Vaal Guard" level="18" quality="0" count="1" skillMinion="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/>"#
+        } else {
+            r#"<Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="18" quality="0"/>"#
+        };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">{sceptre}</Item>
+    <Item id="2">Rarity: RARE
+Attr Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 2" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">{gem}</Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |with_idol: bool, companion: bool| {
+        let mut doc = pob2_model::import(&make_xml(with_idol, companion), Some(&pack), &Default::default()).expect("import");
+        if companion {
+            doc.beasts = vec!["Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving".to_string()];
+        }
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let c0 = eval(false, true);
+    let c1 = eval(true, true);
+    let cm0 = c0.base_eval.minion.as_ref().expect("base companion");
+    let cm1 = c1.base_eval.minion.as_ref().expect("idol companion");
+    assert_eq!(cm0.get("Rage").unwrap_or(0.0), 0.0, "Companion without Idol of Silk should have 0 Rage");
+    assert_eq!(cm1.get("Rage").unwrap_or(0.0), 30.0, "Idol of Silk must grant Companion 30 Rage under V1_0");
+    let dps0 = cm0.get("TotalDPS").unwrap_or(0.0);
+    let dps1 = cm1.get("TotalDPS").unwrap_or(0.0);
+    assert!(
+        (dps1 / dps0 - 1.30).abs() < 0.02,
+        "Idol of Silk 30 Rage must grant +30% MORE Companion Attack DPS, got x{:.4} ({dps0:.1} -> {dps1:.1})",
+        dps1 / dps0
+    );
+
+    // Non-companion minion (Skeletal Reaver) must NOT gain extra Rage or DPS from CompanionRageOnHit.
+    let s0 = eval(false, false);
+    let s1 = eval(true, false);
+    let sr0 = s0.base_eval.minion.as_ref().and_then(|m| m.get("Rage")).unwrap_or(0.0);
+    let sr1 = s1.base_eval.minion.as_ref().and_then(|m| m.get("Rage")).unwrap_or(0.0);
+    assert!((sr1 - sr0).abs() < 0.01, "Non-companion minion Rage must be unchanged by Idol of Silk: {sr0} -> {sr1}");
+    let sd0 = s0.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let sd1 = s1.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    assert!((sd1 - sd0).abs() < 0.01, "Non-companion minion DPS must be unchanged by Idol of Silk: {sd0} -> {sd1}");
+}
+
+/// Regression (Knight 1.0 #3): `Greentusk` in Weapon Swap + `Engage` parses all 4 lines cleanly,
+/// emits `"Parry Debuff"` (`50%` Attack DamageTaken scaled by `ParryDebuffMagnitude`, incl. swap
+/// weapon set) when `parryActive` is enabled OR on Boss/Pinnacle preset, and sets
+/// `Condition:EnemyParried` so `Ulaman's Gaze` makes Critical Hit Chance Lucky.
+#[test]
+fn poe2_1_0_greentusk_engage_swap_parry_debuff_and_ulamans_gaze() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_greentusk_swap: bool, with_ulaman: bool, with_reprisal: bool| {
+        let swap_slots = if with_greentusk_swap {
+            r#"<Slot name="Weapon 1 Swap" itemId="4"/>
+      <Slot name="Weapon 2 Swap" itemId="5"/>"#
+        } else {
+            ""
+        };
+        let gloves = if with_ulaman {
+            r#"Rarity: RARE
+Parry Gloves
+Sirenscale Gloves
+Sockets: S
+Rune: Ulaman's Gaze
+Implicits: 1
+{rune}Critical Hit chance is Lucky against Parried enemies
++50 to maximum Energy Shield"#
+        } else {
+            r#"Rarity: RARE
+Plain Gloves
+Sirenscale Gloves
+Implicits: 0
++50 to maximum Energy Shield"#
+        };
+        // Allocate Reprisal ("25% increased Parried Debuff Magnitude") via Amulet anoint so the
+        // exact +25% ParryDebuffMagnitude scaling is isolated without travel-node noise.
+        let amulet_line = if with_reprisal {
+            "{enchant}Allocates Reprisal\n"
+        } else {
+            ""
+        };
+        let nodes = "50986";
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Main Staff
+Warding Quarterstaff
+Quality: 20
+Implicits: 0
+150% increased Physical Damage
+Adds 40 to 80 Physical Damage</Item>
+    <Item id="2">{gloves}</Item>
+    <Item id="3">Rarity: RARE
+Attr Amulet
+Amber Amulet
+Implicits: 1
+{amulet_line}+200 to all Attributes
+200% increased Critical Hit Chance</Item>
+    <Item id="4">Rarity: UNIQUE
+Greentusk
+Sanctuary Sword
+Implicits: 1
+Parried lasts for an additional +2 seconds
+Adds 12 to 17 Physical Damage
+13% increased Attack Speed
++17 to Dexterity
+Engage applies Parried on Hit while in Off-hand
+Hits do not remove the Parried Debuff while in your Main Hand
+All Hits count as Consuming the Parried Debuff while in your Main Hand</Item>
+    <Item id="5">Rarity: UNIQUE
+Greentusk
+Sanctuary Sword
+Implicits: 1
+Parried lasts for an additional +1 second
+Adds 10 to 20 Physical Damage
+12% increased Attack Speed
++11 to Dexterity
+Engage applies Parried on Hit while in Off-hand
+Hits do not remove the Parried Debuff while in your Main Hand
+All Hits count as Consuming the Parried Debuff while in your Main Hand</Item>
+    <ItemSet id="1" title="Default" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Gloves" itemId="2"/>
+      <Slot name="Amulet" itemId="3"/>
+      {swap_slots}
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="false">
+      <Gem nameSpec="Whirling Assault" skillId="WhirlingAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" variantId="WhirlingAssault" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" mainActiveSkill="1" set1="false" set2="true">
+      <Gem nameSpec="Engage" skillId="EngagePlayer" gemId="Metadata/Items/Gems/SkillGemEngage" variantId="Engage" level="18" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="{nodes}"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |greentusk: bool, ulaman: bool, reprisal: bool, boss: &str, parry_cfg: bool| {
+        let doc = pob2_model::import(&make_xml(greentusk, ulaman, reprisal), Some(&pack), &Default::default()).expect("import");
+        let mut overrides = pob2_calc::config::ConfigOverrides::default()
+            .set("enemyIsBoss", pob2_model::ConfigValue::String(boss.into()));
+        if parry_cfg {
+            overrides = overrides.set("parryActive", pob2_model::ConfigValue::Bool(true));
+        }
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    // Mapping without parryActive: Greentusk stays off.
+    let map_no_gt = eval(false, false, false, "None", false);
+    let map_gt_off = eval(true, false, false, "None", false);
+    let d_map_0 = map_no_gt.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    let d_map_1 = map_gt_off.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    assert!((d_map_1 - d_map_0).abs() < 0.01, "Mapping without parryActive must not auto-apply Greentusk Parry: {d_map_0} -> {d_map_1}");
+
+    // Pinnacle preset WITHOUT parryActive: Greentusk + Engage auto-activates Parry Debuff!
+    let pin_no_gt = eval(false, false, true, "Pinnacle", false);
+    let pin_gt = eval(true, false, true, "Pinnacle", false);
+    let pin_gt_ulaman = eval(true, true, true, "Pinnacle", false);
+
+    let unparsed: Vec<_> = pin_gt_ulaman.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unparsed_line").collect();
+    assert!(unparsed.is_empty(), "Greentusk + Ulaman's Gaze must parse with 0 unparsed_line: {unparsed:?}");
+
+    let d0 = pin_no_gt.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    let d1 = pin_gt.base_eval.offence.output.get("AverageDamage").unwrap_or(0.0);
+    let ratio = d1 / d0;
+    // 50% base Attack DamageTaken * (1 + 0.25 Reprisal) = 62.5% -> trunc(62.5) = 62% more -> 1.62x.
+    assert!(
+        (ratio - 1.62).abs() < 0.02,
+        "Greentusk + Engage + Reprisal (+25% mag) on Pinnacle must apply ~1.62x Parry Debuff, got x{ratio:.4} ({d0:.1} -> {d1:.1})"
+    );
+
+    // Ulaman's Gaze ("Critical Hit chance is Lucky against Parried enemies") activates cleanly!
+    let cc_plain = pin_gt.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
+    let cc_lucky = pin_gt_ulaman.base_eval.offence.output.get("CritChance").unwrap_or(0.0);
+    let p = cc_plain / 100.0;
+    let expected_lucky = (1.0 - (1.0 - p) * (1.0 - p)) * 100.0;
+    assert!(
+        (cc_lucky - expected_lucky).abs() < 0.5 && cc_lucky > cc_plain + 5.0,
+        "Ulaman's Gaze must apply Lucky CritChance against Greentusk-Parried enemy: {cc_plain:.2}% -> {cc_lucky:.2}% (expected ~{expected_lucky:.2}%)"
+    );
+}
+
+/// Regression (Knight 1.0 #4): `Holyflame Link` (`HolyflameLinkPlayer`) grants linked minions
+/// level-scaled less damage taken (`-52%` Lv18, `-53%` Lv19 with Fire Mastery, `-54%` Lv20),
+/// exact pack flat Fire damage, AND `2%` of Player Max Life as extra flat Fire damage (`0` on CI
+/// `1` Life, `+60` on `3,000` Life), updating immediately on `+100 Life` player gear `whatif`.
+#[test]
+fn poe2_1_0_holyflame_link_scales_with_level_and_player_max_life() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let game = GameData::from_pack(&pack).expect("game data");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_link: bool, with_fire_mastery: bool, extra_life: u32, ci: bool| {
+        let link_skill = if with_link {
+            let fm = if with_fire_mastery {
+                r#"<Gem nameSpec="Fire Mastery" skillId="SupportFireMasteryPlayer" gemId="Metadata/Items/Gems/SupportGemFireMastery" variantId="FireMasterySupport" level="1" quality="0" enabled="true"/>"#
+            } else {
+                ""
+            };
+            format!(
+                r#"<Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem nameSpec="Holyflame Link" skillId="HolyflameLinkPlayer" gemId="Metadata/Items/Gem/SkillGemHolyflameLink" variantId="HolyflameLink" level="18" quality="0" enabled="true"/>
+        {fm}
+      </Skill>"#
+            )
+        } else {
+            String::new()
+        };
+        let ci_line = if ci { "Chaos Inoculation\n" } else { "" };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Life Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes
++{extra_life} to maximum Life
+{ci_line}</Item>
+    <ItemSet id="1">
+      <Slot name="Ring 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="18" quality="0"/>
+    </Skill>
+    {link_skill}
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |with_link: bool, with_fm: bool, extra_life: u32, ci: bool| {
+        let doc = pob2_model::import(&make_xml(with_link, with_fm, extra_life, ci), Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        (doc.clone(), opts.clone(), BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None))
+    };
+
+    let (_, _, no_link) = eval(false, false, 1500, false);
+    let (_, _, link_ci) = eval(true, false, 0, true);
+    let (_, _, link_life) = eval(true, false, 1500, false);
+    let (_, _, link_fm) = eval(true, true, 1500, false);
+
+    let unsupported: Vec<_> = link_life.base_eval.diagnostics.iter().filter(|d| d.subject.contains("HolyflameLink")).collect();
+    assert!(unsupported.is_empty(), "HolyflameLinkPlayer must not emit unsupported diagnostics: {unsupported:?}");
+
+    let dps_none = no_link.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let dps_ci = link_ci.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let dps_life = link_life.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+    let dps_fm = link_fm.base_eval.minion.as_ref().and_then(|m| m.get("TotalDPS")).unwrap_or(0.0);
+
+    // CI player has Life = 1 -> Holyflame Link adds ONLY base flat Fire (43-60 at Lv18), boosting DPS over no-link.
+    assert_eq!(link_ci.base_eval.player.get("Life").unwrap_or(0.0), 1.0);
+    assert!(dps_ci > dps_none * 1.05, "Holyflame Link Lv18 base flat Fire must boost CI minion DPS: {dps_none:.1} -> {dps_ci:.1}");
+
+    // 3,000+ Life player adds +60 flat Fire on top of base 43-60 -> substantially higher DPS than CI!
+    let player_life = link_life.base_eval.player.get("Life").unwrap_or(0.0);
+    assert!(player_life >= 2800.0, "expected player Life >= 2800, got {player_life}");
+    assert!(dps_life > dps_ci * 1.08, "Holyflame Link 2% Player Max Life must boost Life build over CI: {dps_ci:.1} -> {dps_life:.1}");
+
+    // Linked Fire Mastery (+1 level -> Lv19) raises Holyflame Link base Fire further!
+    assert!(dps_fm > dps_life, "Fire Mastery (+1 level) on Holyflame Link must raise minion DPS: {dps_life:.1} -> {dps_fm:.1}");
+
+    // Minion DamageTaken MORE (-52% at Lv18 -> 0.48x taken) verified via minion ModDB.
+    let m_dt_none = no_link.base_eval.minion.as_ref().expect("no_link minion").mod_db.more(&pob2_mods::QueryConfig::new(), &["DamageTaken"]);
+    let m_dt_lv18 = link_life.base_eval.minion.as_ref().expect("lv18 minion").mod_db.more(&pob2_mods::QueryConfig::new(), &["DamageTaken"]);
+    let m_dt_lv19 = link_fm.base_eval.minion.as_ref().expect("lv19 minion").mod_db.more(&pob2_mods::QueryConfig::new(), &["DamageTaken"]);
+    assert!((m_dt_none - 1.0).abs() < 0.01, "baseline minion DamageTaken more=1.0, got {m_dt_none}");
+    assert!((m_dt_lv18 - 0.48).abs() < 0.01, "Holyflame Link Lv18 must grant 52% less DamageTaken (0.48), got {m_dt_lv18}");
+    assert!((m_dt_lv19 - 0.47).abs() < 0.01, "Holyflame Link Lv19 (+Fire Mastery) must grant 53% less DamageTaken (0.47), got {m_dt_lv19}");
+
+    // Whatif +100 Life on player Ring must IMMEDIATELY increase minion DPS!
+    let eng = Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+    let ring_plus_100 = "Rarity: RARE\nLife Ring\nGold Ring\nImplicits: 0\n+200 to all Attributes\n+1600 to maximum Life\n";
+    let res = whatif(
+        &eng,
+        &link_life,
+        &[OverlayEdit::ReplaceItem { slot: "Ring 1".into(), raw: ring_plus_100.into() }],
+        &WhatifOptions {
+            stats: vec!["Life".into(), "AllDPS".into()],
+            fulldps: false,
+            ehp: None,
+            scorecard: false,
+            debug_verify: false,
+        },
+    )
+    .expect("whatif +100 Life");
+    let life_before = res.before.get("Life").copied().flatten().unwrap_or(0.0);
+    let life_after = res.after.get("Life").copied().flatten().unwrap_or(0.0);
+    let dps_before = res.before.get("AllDPS").copied().flatten().unwrap_or(0.0);
+    let dps_after = res.after.get("AllDPS").copied().flatten().unwrap_or(0.0);
+    assert!((life_after - (life_before + 100.0)).abs() < 1.0, "expected +100 Life: {life_before} -> {life_after}");
+    assert!(dps_after > dps_before + 1.0, "+100 Player Life must immediately increase Holyflame-Linked minion DPS: {dps_before:.2} -> {dps_after:.2}");
+}
+
+/// Regression (Knight 1.0 #5): `Righteous Bastion` (`60095`: "Gain Guard for 4 seconds equal to
+/// 25% of Damage Blocked") grants deterministic Guard EHP & survival-matrix credit ONLY when
+/// `BlockChance > 0` (and strictly `0` when `BlockChance == 0`).
+#[test]
+fn poe2_1_0_righteous_bastion_guard_on_block_ehp_and_survival() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let make_xml = |with_shield: bool, with_rb: bool| {
+        let shield_slot = if with_shield { r#"<Slot name="Weapon 2" itemId="2"/>"# } else { "" };
+        // Connected Knight Ascendancy path: 39383 (Knight Start) -> 19198 (travel) -> 60095 (Righteous Bastion).
+        let nodes = if with_rb { "50986,39383,19198,60095" } else { "50986,39383,19198" };
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Life Ring
+Gold Ring
+Implicits: 0
++200 to all Attributes
++1000 to maximum Life</Item>
+    <Item id="2">Rarity: RARE
+Test Shield
+Splintered Tower Shield
+Implicits: 0
++20% to Block chance
++500 to Armour</Item>
+    <ItemSet id="1">
+      <Slot name="Ring 1" itemId="1"/>
+      {shield_slot}
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="{nodes}"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let eval = |with_shield: bool, with_rb: bool| {
+        let doc = pob2_model::import(&make_xml(with_shield, with_rb), Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides: pob2_calc::config::ConfigOverrides::default()
+                    .set("enemyIsBoss", pob2_model::ConfigValue::String("Pinnacle".into())),
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: None,
+            main_active_skill: None,
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let no_shield_off = eval(false, false);
+    let no_shield_on = eval(false, true);
+    let shield_off = eval(true, false);
+    let shield_on = eval(true, true);
+
+    let unparsed: Vec<_> = shield_on.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unparsed_line").collect();
+    assert!(unparsed.is_empty(), "Righteous Bastion must parse cleanly with 0 unparsed_line: {unparsed:?}");
+
+    // 0% Block: strictly 0 Guard and identical TotalEHP.
+    assert_eq!(no_shield_on.base_eval.player.get("EffectiveBlockChance").unwrap_or(0.0), 0.0);
+    assert_eq!(no_shield_on.base_eval.player.get("RighteousBastionGuard").unwrap_or(0.0), 0.0);
+    assert_eq!(no_shield_on.base_eval.player.get("sharedGuardAbsorb").unwrap_or(0.0), 0.0);
+    let ehp_ns_0 = no_shield_off.base_eval.player.get("TotalEHP").unwrap_or(0.0);
+    let ehp_ns_1 = no_shield_on.base_eval.player.get("TotalEHP").unwrap_or(0.0);
+    assert!((ehp_ns_1 - ehp_ns_0).abs() < 0.01, "Righteous Bastion must give 0 EHP when BlockChance == 0: {ehp_ns_0} -> {ehp_ns_1}");
+
+    // Shield Knight (BlockChance > 0): deterministic Guard EHP + SurvivalMatrix credit!
+    let blk = shield_on.base_eval.player.get("EffectiveBlockChance").unwrap_or(0.0);
+    let rb_guard = shield_on.base_eval.player.get("RighteousBastionGuard").unwrap_or(0.0);
+    let ehp_s_0 = shield_off.base_eval.player.get("TotalEHP").unwrap_or(0.0);
+    let ehp_s_1 = shield_on.base_eval.player.get("TotalEHP").unwrap_or(0.0);
+    let max_hit_0 = shield_off.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0);
+    let max_hit_1 = shield_on.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0);
+    assert!(blk > 20.0, "expected Shield BlockChance > 20%, got {blk}");
+    assert!(rb_guard > 100.0, "expected RighteousBastionGuard > 100 on Shield Knight, got {rb_guard}");
+    assert!(ehp_s_1 > ehp_s_0 + 200.0, "Righteous Bastion must boost Shield Knight TotalEHP: {ehp_s_0:.1} -> {ehp_s_1:.1}");
+    assert!(max_hit_1 > max_hit_0 + 100.0, "Righteous Bastion must boost Shield Knight MaxHit: {max_hit_0:.1} -> {max_hit_1:.1}");
+
+    let cfg = pob2_calc::survival::SurvivalConfig::default();
+    let sinp_0 = pob2_calc::survival::SurvivalInputs::from_eval(&shield_off.base_eval, &game, &cfg);
+    let sinp_1 = pob2_calc::survival::SurvivalInputs::from_eval(&shield_on.base_eval, &game, &cfg);
+    assert!(
+        sinp_1.total_hit_pool() > sinp_0.total_hit_pool() + 100.0,
+        "SurvivalInputs::total_hit_pool must include Righteous Bastion Guard: {} -> {}",
+        sinp_0.total_hit_pool(),
+        sinp_1.total_hit_pool()
+    );
+}
+
+/// Regression (PoE2 1.0 Native `Summon Squire` Engine):
+/// Verifies calibrated Squire attributes (`459 Str / 185 Dex / 230 Int`), Life (`962` with
+/// `Irongrasp` + `+92%` Minion Life, vs standard `+2/Str` without `Irongrasp`), Life Regen
+/// (`173.2/s` with `-10%` recovery rate), `Whirling Assault` + `Tempest Bell` DPS with `Duality`
+/// Finality combo-lock + `Irongrasp` + `Crown of Eyes`, FullDPS suppression of socketed Squire
+/// attacks, default-kit diagnostic (`minion.squire_gear_defaulted`), and deterministic positive
+/// `AllDPS` deltas across all player & `"Squire:Gloves"` `whatif` perturbations.
+#[test]
+fn poe2_1_0_summon_squire_calibrated_engine_and_whatif_deltas() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="73" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1">
+      <Input name="bannerPlanted" boolean="true"/>
+      <Input name="multiplierValour" number="50"/>
+      <Input name="parryActive" boolean="true"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Companion Band
+Gold Ring
+Implicits: 0
++103 to Strength
++150 to Dexterity
++150 to Intelligence
++1000 to maximum Life
+Companions gain your Strength
+Minions have 92% increased maximum Life
+Minions deal 204% increased Damage
+Minions have 10% reduced Life Recovery rate</Item>
+    <ItemSet id="1">
+      <Slot name="Ring 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Summon Squire" skillId="SquireCompanionPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Whirling Assault" skillId="WhirlingAssaultPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Tempest Bell" skillId="TempestBellPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Feeding Frenzy II" level="1" quality="0" enabled="true"/>
+      <Gem nameSpec="Ancestral Call II" level="1" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" includeInFullDPS="false" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Holyflame Link" skillId="HolyflameLinkPlayer" gemId="Metadata/Items/Gem/SkillGemHolyflameLink" variantId="HolyflameLink" level="18" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" includeInFullDPS="false" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="War Banner" skillId="WarBannerReservationPlayer" gemId="Metadata/Items/Gem/SkillGemWarBanner" variantId="WarBanner" level="18" quality="20" enabled="true"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#;
+
+    let squire_json = r#"{
+      "schema": "squire-gear/1",
+      "slots": {
+        "weapon": {
+          "name": "Duality",
+          "base": "Runemastered Warding Quarterstaff",
+          "rarity": "UNIQUE",
+          "quality": 20,
+          "sockets": 3,
+          "runes": ["Greater Iron Rune", "Greater Iron Rune", "Greater Iron Rune"],
+          "phys_min": 387,
+          "phys_max": 639,
+          "fire_min": 12,
+          "fire_max": 24,
+          "aps": 1.58,
+          "crit_chance": 10.0,
+          "crit_multi_add_pct": 20.0,
+          "runic_ward": 49,
+          "finality_combo_lock": true,
+          "finality_sec_per_combo": 0.5,
+          "finality_guard_amount": 752
+        },
+        "body": {
+          "name": "Irongrasp",
+          "base": "Knight Armour",
+          "rarity": "UNIQUE",
+          "armour": 402,
+          "evasion": 363,
+          "str": 124,
+          "iron_will": true
+        },
+        "helmet": {
+          "name": "Crown of Eyes",
+          "base": "Vermeil Circlet",
+          "rarity": "UNIQUE",
+          "es": 192,
+          "str": 22,
+          "dex": 10,
+          "int": 10,
+          "fire_res": -10,
+          "spell_dmg_applies_to_attacks": true
+        },
+        "gloves": {
+          "name": "Iron Grips",
+          "base": "Sectioned Bracers",
+          "rarity": "RARE",
+          "str": 12,
+          "dex": 5,
+          "flat_phys_min": 6,
+          "flat_phys_max": 11,
+          "flat_fire_min": 10,
+          "flat_fire_max": 17,
+          "flat_cold_min": 4,
+          "flat_cold_max": 5,
+          "inc_attack_speed_pct": 12.0,
+          "inc_crit_chance_pct": 22.0,
+          "cold_res": 13
+        },
+        "boots": {
+          "name": "Stride Spurs",
+          "base": "Runeforged Studded Boots",
+          "rarity": "RARE",
+          "str": 12,
+          "fire_res": 15,
+          "lightning_res": 18,
+          "chaos_res": 11
+        }
+      }
+    }"#;
+
+    let opts = Phase2Options {
+        build: BuildOptions {
+            overrides: pob2_calc::config::ConfigOverrides::default()
+                .set("enemyIsBoss", pob2_model::ConfigValue::String("Pinnacle".into())),
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+    let eng = Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+
+    // 1. Default Squire kit (before attaching `--squire-gear`): emits `minion.squire_gear_defaulted`
+    // and still produces positive DPS responding to Player perturbations.
+    let doc_default = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import default");
+    let snap_default = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_default, &opts, FullDpsSelection::Saved);
+    assert!(
+        snap_default.base_eval.diagnostics.iter().any(|d| d.code == "minion.squire_gear_defaulted"),
+        "expected minion.squire_gear_defaulted when no Squire ItemSet is attached"
+    );
+    let default_dps = snap_default.base_eval.minion.as_ref().and_then(|m| m.get("CombinedDPS")).unwrap_or(0.0);
+    assert!(default_dps > 1_000.0, "expected positive default Squire DPS, got {default_dps}");
+
+    // 2. Attached calibrated Squire kit (`Duality` + `Irongrasp` + `Crown of Eyes`).
+    let mut doc = doc_default;
+    assert_eq!(pob2_model::attach_squire_gear_json(&mut doc, squire_json).expect("attach squire gear"), 5);
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::Saved);
+    assert!(
+        !snap.base_eval.diagnostics.iter().any(|d| d.code == "minion.squire_gear_defaulted"),
+        "attached Squire gear must not emit minion.squire_gear_defaulted"
+    );
+
+    let m = snap.base_eval.minion.as_ref().expect("Summon Squire minion evaluation");
+    assert_eq!(m.actor.template.id, "SquireCompanion");
+    assert_eq!(m.actor.level, 72.0);
+    assert_eq!(m.get("Str"), Some(459.0), "calibrated Squire Str");
+    assert_eq!(m.get("Dex"), Some(185.0), "calibrated Squire Dex");
+    assert_eq!(m.get("Int"), Some(230.0), "calibrated Squire Int");
+    assert_eq!(m.get("Life"), Some(962.0), "calibrated Squire Life (Irongrasp + 92% Minion Life)");
+    assert_eq!(m.get("LifeRegen"), Some(173.2), "calibrated Squire LifeRegen (20% * 0.90 recovery)");
+
+    let wa_dps = m.get("WhirlingAssaultDPS").unwrap_or(0.0);
+    let tb1_dps = m.get("TempestBell1DPS").unwrap_or(0.0);
+    let tb2_dps = m.get("TempestBell2DPS").unwrap_or(0.0);
+    let combined = m.get("CombinedDPS").unwrap_or(0.0);
+    let worst_ele_ehp = m.get("WorstEleEHP").unwrap_or(0.0);
+    assert!(wa_dps > 5_000.0, "expected positive Whirling Assault DPS, got {wa_dps}");
+    assert!(tb1_dps > wa_dps * 1.4, "expected Tempest Bell 1-Bell DPS > 1.4x WA DPS: wa={wa_dps}, tb1={tb1_dps}");
+    assert!(tb2_dps > tb1_dps, "expected 2-Bell DPS > 1-Bell DPS: tb1={tb1_dps}, tb2={tb2_dps}");
+    assert!((combined - tb1_dps).abs() < 1e-6, "CombinedDPS must equal TempestBell1DPS");
+    assert!(worst_ele_ehp > 10_000.0, "expected substantial Squire WorstEleEHP with 80% less + Holyflame Link, got {worst_ele_ehp}");
+
+    // FullDPS must include Summon Squire's DPS and suppress socketed Whirling Assault / Tempest Bell as player rows.
+    let fd = snap.fulldps.as_ref().expect("FullDPS built");
+    assert!((fd.result.full_dps - tb1_dps).abs() < 1e-6, "FullDPS must equal Squire 1-Bell DPS: fd={}, tb1={}", fd.result.full_dps, tb1_dps);
+    assert_eq!(fd.result.skills.len(), 1, "expected exactly 1 FullDPS actor row (Summon Squire), got {:?}", fd.result.skills);
+    assert!(fd.result.skills[0].is_minion, "FullDPS row must be the Summon Squire minion");
+
+    // 3. Removing `Irongrasp` restores standard Str -> Life (+2 Life per Squire Str).
+    let plain_body = "Rarity: RARE\nPlain Vest\nKnight Armour\nImplicits: 0\n+400 to Armour\n";
+    let res_no_ig = whatif(
+        &eng,
+        &snap,
+        &[OverlayEdit::ReplaceItem { slot: "Squire:Body Armour".into(), raw: plain_body.into() }],
+        &WhatifOptions {
+            stats: vec!["Minion.Life".into(), "AllDPS".into()],
+            fulldps: false,
+            ehp: None,
+            scorecard: false,
+            debug_verify: true,
+        },
+    )
+    .expect("whatif without Irongrasp");
+    let life_without_ig = res_no_ig.after.get("Minion.Life").copied().flatten().unwrap_or(0.0);
+    assert!(
+        life_without_ig > 2_000.0,
+        "without Irongrasp, Squire must gain +2 Life/Str (expected >2000, got {life_without_ig})"
+    );
+
+    // 4. All 6 required `whatif` perturbations must produce positive, deterministic `AllDPS` deltas!
+    let check_delta = |label: &str, edits: Vec<OverlayEdit>, verify: bool| -> f64 {
+        let r = whatif(
+            &eng,
+            &snap,
+            &edits,
+            &WhatifOptions {
+                stats: vec!["AllDPS".into(), "Minion.Str".into(), "Minion.WhirlingAssaultDPS".into(), "Minion.TempestBell1DPS".into()],
+                fulldps: false,
+                ehp: None,
+                scorecard: false,
+                debug_verify: verify,
+            },
+        )
+        .unwrap_or_else(|e| panic!("whatif {label} failed: {e:?}"));
+        let before = r.before.get("AllDPS").copied().flatten().unwrap_or(0.0);
+        let after = r.after.get("AllDPS").copied().flatten().unwrap_or(0.0);
+        let delta = r.delta.get("AllDPS").copied().flatten().unwrap_or(0.0);
+        assert!(
+            delta > 1.0 && (after - before - delta).abs() < 1e-6,
+            "{label}: expected positive AllDPS delta, got before={before:.2}, after={after:.2}, delta={delta:.2}"
+        );
+        delta
+    };
+
+    let d_str = check_delta("Player +50 Str (Sturdy Ally)", vec![OverlayEdit::AddCustomMod { line: "+50 to Strength".into() }], true);
+    let d_life = check_delta("Player +100 Life (Holyflame Link)", vec![OverlayEdit::AddCustomMod { line: "+100 to maximum Life".into() }], true);
+    let d_crit = check_delta("Player +40% Minion Crit Chance", vec![OverlayEdit::AddCustomMod { line: "Minions have 40% increased Critical Hit Chance".into() }], true);
+    let d_cmult = check_delta("Player +30% Minion Crit Multi", vec![OverlayEdit::AddCustomMod { line: "Minions have 30% increased Critical Damage Bonus".into() }], true);
+    let d_aura = check_delta("Player +15% Aura Magnitude (War Banner)", vec![OverlayEdit::AddCustomMod { line: "Aura Skills have 15% increased Magnitudes".into() }], true);
+
+    let upgraded_gloves = "\
+Rarity: RARE
+Iron Grips
+Sectioned Bracers
+Implicits: 0
++12 to Strength
++5 to Dexterity
+Adds 6 to 11 Physical Damage to Attacks
+Adds 10 to 17 Fire Damage to Attacks
+Adds 4 to 5 Cold Damage to Attacks
+12% increased Attack Speed
+22% increased Critical Hit Chance
++13% to Cold Resistance
++2 to Level of all Melee Skills
+Critical Hit Chance is Lucky against Parried enemies
+";
+    let d_gloves = check_delta(
+        "Squire:Gloves +2 Melee Skills + Ulaman's Gaze",
+        vec![OverlayEdit::ReplaceItem { slot: "Squire:Gloves".into(), raw: upgraded_gloves.into() }],
+        true,
+    );
+
+    assert!(d_str > 100.0 && d_life > 50.0 && d_crit > 100.0 && d_cmult > 100.0 && d_aura > 50.0 && d_gloves > 1_000.0);
+
+    // 5. `OverlayEdit::ReplaceRune` on a Squire slot (`Squire:Gloves`) updates Squire Str & AllDPS deterministically.
+    let rune_gloves = "Rarity: RARE\nSocketed Grips\nSectioned Bracers\nSockets: S\nRune: None\nImplicits: 0\n+10% to Cold Resistance\n";
+    let mut doc_rune = doc.clone();
+    {
+        let id = doc_rune.items.keys().next_back().copied().unwrap_or(0) + 1;
+        doc_rune.items.insert(id, pob2_model::itemtext::parse(id, rune_gloves));
+        let sq_set = doc_rune.ensure_squire_item_set();
+        if let Some(sl) = sq_set.slots.iter_mut().find(|s| s.name == "Gloves") {
+            sl.item_id = id;
+        }
+    }
+    let snap_rune = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_rune, &opts, FullDpsSelection::None);
+    let r_rune = whatif(
+        &eng,
+        &snap_rune,
+        &[OverlayEdit::ReplaceRune { slot: "Squire:Gloves".into(), socket: 0, rune: "Greater Robust Rune".into() }],
+        &WhatifOptions {
+            stats: vec!["Minion.Str".into(), "AllDPS".into()],
+            fulldps: false,
+            ehp: None,
+            scorecard: false,
+            debug_verify: true,
+        },
+    )
+    .expect("whatif Squire:Gloves ReplaceRune");
+    let rune_str_delta = r_rune.delta.get("Minion.Str").copied().flatten().unwrap_or(0.0);
+    let rune_dps_delta = r_rune.delta.get("AllDPS").copied().flatten().unwrap_or(0.0);
+    assert!(rune_str_delta >= 12.0, "expected Greater Robust Rune on Squire:Gloves to add >=12 Str, got {rune_str_delta}");
+    assert!(rune_dps_delta > 10.0, "expected Greater Robust Rune on Squire:Gloves to raise AllDPS, got {rune_dps_delta}");
+}

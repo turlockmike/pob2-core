@@ -99,11 +99,37 @@ fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
             }
         }
     }
-    // "Grants Skill: <Name>"
-    if let Some(name) = s.strip_prefix("grants skill: ") {
-        let name = name.trim();
+    // "Grants Skill: [Level <N>] <Name>"
+    if let Some(rest) = s.strip_prefix("grants skill: ") {
+        let rest = rest.trim();
+        let (level, name) = if let Some(after_lvl) = rest.strip_prefix("level ") {
+            if let Some((lvl, tail)) = take_num(after_lvl) {
+                (Some(lvl), tail.trim())
+            } else {
+                (None, rest)
+            }
+        } else {
+            (None, rest)
+        };
         if !name.is_empty() {
-            return Some(vec![extra_skill_mod(name)]);
+            if name == "enduring legacy" {
+                let mut tbl = LitTable::default();
+                tbl.map.insert("skillId".into(), Lit::Str("EnduringLegacyReservationPlayer".into()));
+                tbl.map.insert("name".into(), Lit::Str("Enduring Legacy".into()));
+                tbl.map.insert("level".into(), Lit::Num(level.unwrap_or(1.0)));
+                return Some(vec![
+                    Mod::new("ExtraSkill", ModKind::List, ModValue::List(ListPayload::Custom(tbl))),
+                    Mod::flag("EnduringLegacy"),
+                ]);
+            }
+            if name == "holyflame link" {
+                let mut tbl = LitTable::default();
+                tbl.map.insert("skillId".into(), Lit::Str("HolyflameLinkPlayer".into()));
+                tbl.map.insert("name".into(), Lit::Str("Holyflame Link".into()));
+                tbl.map.insert("level".into(), Lit::Num(level.unwrap_or(1.0)));
+                return Some(vec![Mod::new("ExtraSkill", ModKind::List, ModValue::List(ListPayload::Custom(tbl)))]);
+            }
+            return Some(vec![extra_skill_mod(rest)]);
         }
     }
     // "Grants Sands of Time" / "Grants Thaumaturgical Dynamism"
@@ -623,6 +649,23 @@ fn parse_armour_deflect_block_recoup(s: &str) -> Option<Vec<Mod>> {
         }
         if r == " of physical damage prevented recouped as energy shield per enemy power" {
             return Some(vec![with_mult(Mod::num("PhysicalDamagePreventedRecoupedAsES", ModKind::Base, n), "EnemyPower", None)]);
+        }
+    }
+    // Righteous Bastion (Knight 1.0): "Gain Guard for 4 seconds equal to 25% of Damage Blocked"
+    if let Some(r) = s.strip_prefix("gain guard for ") {
+        if let Some((secs, r)) = take_num(r) {
+            if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
+                if let Some(r) = r.strip_prefix(" equal to ") {
+                    if let Some((pct, r)) = take_pct(r) {
+                        if r == " of damage blocked" {
+                            return Some(vec![
+                                Mod::num("GuardOnBlockDuration", ModKind::Base, secs),
+                                Mod::num("GuardOnBlockPercent", ModKind::Base, pct),
+                            ]);
+                        }
+                    }
+                }
+            }
         }
     }
     // Parrying & Block
@@ -1458,8 +1501,21 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
     }
     if let Some(r) = s.strip_prefix("banners also grant ") {
         let (n, r) = take_pct(r)?;
-        if r == " to all elemental resistances affected targets" {
-            return Some(vec![with_cond(Mod::num("ElementalResist", ModKind::Base, n), "BannerActive")]);
+        if r == " to all elemental resistances for affected targets"
+            || r == " to all elemental resistances affected targets"
+            || r == " to all elemental resistances to affected targets"
+        {
+            return Some(vec![
+                with_mult(with_cond(Mod::num("ElementalResist", ModKind::Base, n), "BannerActive"), "ActiveBanners", None),
+                Mod::num("BannerExtraElementalResist", ModKind::Base, n),
+            ]);
+        }
+    }
+    if let Some(r) = s.strip_prefix("banner skills have ") {
+        let (n, r) = take_pct(r)?;
+        let (sign, r) = take_inc_red(r.trim_start())?;
+        if r == " aura magnitude" || r == " aura magnitudes" {
+            return Some(vec![Mod::num("BannerAuraMagnitude", ModKind::Inc, sign * n)]);
         }
     }
     if let Some((n, r)) = take_num(s) {
@@ -2310,6 +2366,24 @@ mod tests {
         assert_eq!(try_parse("you can apply +2 maximum impales on targets").unwrap()[0].name, "ImpaleStacksMax");
         assert_eq!(try_parse("15% increased damage if you've consumed a frenzy charge in the past 8 seconds").unwrap()[0].name, "Damage");
         assert_eq!(try_parse("2% of damage is taken from mana before life if you've used a mana flask in the past 8 seconds").unwrap()[0].name, "DamageTakenFromManaBeforeLife");
+
+        // PoE2 1.0 Knight mechanics: Inspiring Leader (4661), Righteous Bastion (60095), Enduring Legacy
+        let il = try_parse("banners also grant +25% to all elemental resistances for affected targets").unwrap();
+        assert_eq!((il[0].name.as_str(), il[0].number()), ("ElementalResist", Some(25.0)));
+        assert!(il[0].tags.iter().any(|t| t.kind == Some(TagKind::Condition) && t.str("var") == Some("BannerActive")));
+        assert!(il[0].tags.iter().any(|t| t.kind == Some(TagKind::Multiplier) && t.str("var") == Some("ActiveBanners")));
+        assert_eq!((il[1].name.as_str(), il[1].number()), ("BannerExtraElementalResist", Some(25.0)));
+
+        let rb = try_parse("gain guard for 4 seconds equal to 25% of damage blocked").unwrap();
+        assert_eq!((rb[0].name.as_str(), rb[0].number()), ("GuardOnBlockDuration", Some(4.0)));
+        assert_eq!((rb[1].name.as_str(), rb[1].number()), ("GuardOnBlockPercent", Some(25.0)));
+
+        let el = try_parse("grants skill: level 15 enduring legacy").unwrap();
+        assert_eq!(el[0].name, "ExtraSkill");
+        assert_eq!(el[1].name, "EnduringLegacy");
+
+        let bm = try_parse("banner skills have 12% increased aura magnitudes").unwrap();
+        assert_eq!((bm[0].name.as_str(), bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));
 
         assert!(try_parse("completely unrelated text 123%").is_none());
     }

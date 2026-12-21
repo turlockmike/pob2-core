@@ -1329,11 +1329,8 @@ impl Engine {
         f(b)
     }
 
-    /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
-    pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
-        let t0 = Timer::now();
-        let doc = pob2_model::import(text, Some(&self.pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
-        let load_ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
+    /// Register an already-imported [`BuildDoc`] as the newest build (zero-IO, C1-safe).
+    pub fn load_doc(&self, doc: BuildDoc, name: Option<String>, load_ms: f64) -> InfoResult {
         let name = name.filter(|n| !n.is_empty()).or_else(|| doc.character.name.clone());
         let mut st = self.state.write().unwrap_or_else(|e| e.into_inner());
         st.next_build += 1;
@@ -1346,7 +1343,33 @@ impl Engine {
         }
         st.builds.insert(key, b);
         st.last = Some(key);
-        Ok(info)
+        info
+    }
+
+    /// Import `text` (format sniffed per CAP-02), optionally attach `squire-gear/1` JSON via
+    /// [`pob2_model::attach_squire_gear_json`], and register it as the newest build (zero-IO,
+    /// C1-safe).
+    pub fn load_with_squire_gear(
+        &self,
+        text: &str,
+        name: Option<String>,
+        squire_gear_json: Option<&str>,
+    ) -> Result<InfoResult, ErrorObject> {
+        let t0 = Timer::now();
+        let mut doc = pob2_model::import(text, Some(&self.pack), &Default::default())
+            .map_err(|e| ErrorObject::from_import(&e))?;
+        if let Some(sg) = squire_gear_json {
+            pob2_model::attach_squire_gear_json(&mut doc, sg)
+                .map_err(|e| ErrorObject::from_import(&e))?;
+            pob2_model::resolve::resolve(&mut doc, &self.pack);
+        }
+        let load_ms = if self.wasm_mode { 0.0 } else { t0.elapsed_ms() };
+        Ok(self.load_doc(doc, name, load_ms))
+    }
+
+    /// Import `text` (format sniffed per CAP-02) and register it as the newest build.
+    pub fn load(&self, text: &str, name: Option<String>) -> Result<InfoResult, ErrorObject> {
+        self.load_with_squire_gear(text, name, None)
     }
 }
 
@@ -1532,5 +1555,44 @@ mod tests {
         let bye = e.handle_text(r#"{"id":2,"method":"shutdown"}"#, "stdio").unwrap();
         assert!(bye.shutdown);
         assert_eq!(bye.response["result"]["bye"], true);
+    }
+
+    #[test]
+    fn summary_fields_supports_all_dps_and_minion_total_dps_without_unknown_warning() {
+        let e = calc_engine();
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/moonlaif.char.json")).unwrap();
+        e.load(&text, None).unwrap();
+        let s = e
+            .call(
+                "summary",
+                json!({ "main": 5, "fields": ["AllDPS", "MinionTotalDPS", "CombinedDPS", "Life"] }),
+            )
+            .unwrap();
+        assert!(s["player"]["AllDPS"].as_f64().is_some(), "AllDPS missing: {s}");
+        assert!(s["player"]["MinionTotalDPS"].as_f64().is_some(), "MinionTotalDPS missing: {s}");
+        let unknown = s["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "output.field_unknown");
+        assert!(!unknown, "unexpected output.field_unknown diagnostic: {}", s["diagnostics"]);
+    }
+
+    #[test]
+    fn load_with_squire_gear_attaches_squire_item_set() {
+        let e = engine();
+        let sg = r#"{
+            "schema": "squire-gear/1",
+            "slots": {
+                "weapon": { "name": "Test Staff", "base": "Gothic Quarterstaff", "phys_min": 100, "phys_max": 200, "aps": 1.4, "crit_chance": 10.0 },
+                "gloves": { "name": "Test Gloves", "base": "Plated Gauntlets", "str": 25, "melee_skill_levels": 2 }
+            }
+        }"#;
+        let info = e.load_with_squire_gear(MICRO_XML, Some("squire_test".into()), Some(sg)).unwrap();
+        assert_eq!(info.name.as_deref(), Some("squire_test"));
+        let b = e.build_ref(None).unwrap();
+        let set = b.doc.squire_item_set().expect("Squire ItemSet attached");
+        assert!(set.slot("Weapon 1").is_some());
+        assert!(set.slot("Gloves").is_some());
     }
 }

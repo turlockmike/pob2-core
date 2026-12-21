@@ -10,10 +10,10 @@
 //! charges. Minion, party, guard, warcry and link buffs are outside the player / enemy surface
 //! and are reported as `calc.unsupported_hook` when present.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::Diagnostic;
-use pob2_mods::{Mod, ModDB, ModKind, ModValue, QueryConfig, TagKind};
+use pob2_mods::{Mod, ModDB, ModFlags, ModKind, ModValue, QueryConfig, TagKind};
 
 use crate::gem::SkillCatalog;
 use crate::offence::Off;
@@ -388,17 +388,78 @@ fn minion_curses(env: &Env<'_>, cat: &SkillCatalog, minion: &MinionSkillBuffs<'_
     out
 }
 
+/// Swap weapon-set Parry facts for PoE2 1.0 `Greentusk` + `Engage` when `Greentusk` is
+/// equipped in the inactive weapon set (potentially with swap-set passive tree `ParryDebuffMagnitude`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SwapParryInfo {
+    pub engage_applies_parry: bool,
+    pub parry_debuff_magnitude: f64,
+}
+
 /// Buff section of `calcs.perform` over a skill set: Buff / Aura on the player, Debuff /
 /// AuraDebuff and Curse (limit + priority slots) on the enemy. `buffs[i]` belongs to
 /// `set.skills[i]`; `minions` are the minion skills of every summoning skill in skill order,
 /// whose curses fill the slots after the player's (`{curses, minionCurses}`).
 pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, buffs: &[Vec<SkillBuff>], minions: &[MinionSkillBuffs<'_>]) -> SkillEffects {
+    collect_effects_ex(env, cat, set, buffs, minions, None)
+}
+
+/// [`collect_effects`] with optional swap-weapon-set Parry facts ([`SwapParryInfo`]).
+pub fn collect_effects_ex(
+    env: &Env<'_>,
+    cat: &SkillCatalog,
+    set: &SkillSet<'_>,
+    buffs: &[Vec<SkillBuff>],
+    minions: &[MinionSkillBuffs<'_>],
+    swap_parry: Option<SwapParryInfo>,
+) -> SkillEffects {
     let mut fx = SkillEffects::default();
     let mut player_buffs: BTreeMap<String, (usize, Vec<Mod>, bool)> = BTreeMap::new();
     let mut debuffs: BTreeMap<String, (usize, Vec<Mod>)> = BTreeMap::new();
     let mut curses: Vec<Curse> = Vec::new();
     let enemy_q = env.qe();
     let mut order = 0usize;
+
+    // PoE2 1.0 Banner tracking: count distinct enabled Banner skills (`War Banner`, `Defiance
+    // Banner`, `Dread Banner`, excluding `Liberator's Chariot`) for `Inspiring Leader` scaling,
+    // and auto-activate `BannerPlanted` when `The Fallen Formation` (`Enduring Legacy`) is active.
+    let mut active_banner_names: BTreeSet<&str> = BTreeSet::new();
+    let mut has_enduring_legacy = env.flag(&["EnduringLegacy"]);
+    let mut has_engage = false;
+    let mut engage_own_greentusk = false;
+    let mut engage_parry_mag = 1.0_f64;
+    for s in &set.skills {
+        if s.disabled.is_some() || s.flag("disable") {
+            continue;
+        }
+        if s.effect.id == "EnduringLegacyReservationPlayer"
+            || s.supports.iter().any(|sp| sp.effect_id == "SupportEnduringLegacyReservationPlayer")
+        {
+            has_enduring_legacy = true;
+        }
+        if s.has_type(cat, "Banner") && s.effect.id != "MountedChargePlayer" {
+            active_banner_names.insert(s.effect.name.as_str());
+        }
+        if s.effect.id == "EngagePlayer" {
+            has_engage = true;
+            let sq = SkillQ { s, env };
+            if sq.flag_nil("EngageAppliesParryOnHit") {
+                engage_own_greentusk = true;
+            }
+            engage_parry_mag = engage_parry_mag.max(sq.calc_mod(&["ParryDebuffMagnitude"]));
+        }
+    }
+    let active_banners = active_banner_names.len() as f64;
+    if active_banners > 0.0 {
+        fx.player_multipliers.push(("ActiveBanners".into(), active_banners));
+        if has_enduring_legacy {
+            fx.player_conditions.push("BannerPlanted".into());
+            fx.player_conditions.push("BannerActive".into());
+            let mut m = Mod::flag("Condition:BannerPlanted");
+            m.source_label = Some("Enduring Legacy".into());
+            fx.player_mods.push(m);
+        }
+    }
     // The buff loop has no actor check: skills swapped in from the paired other-set env
     // (`in_env_set = false`) apply their buffs here, computed over that env's player.
     for (i, s) in set.skills.iter().enumerate() {
@@ -432,7 +493,9 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
         }
         let totem = s.flag("totem");
         for b in buffs.get(i).into_iter().flatten() {
-            if b.cond.as_deref().is_some_and(|c| !sq.cond(c)) {
+            if b.cond.as_deref().is_some_and(|c| {
+                !(sq.cond(c) || (has_enduring_legacy && active_banners > 0.0 && matches!(c, "BannerPlanted" | "BannerActive")))
+            }) {
                 continue;
             }
             if b.enemy_cond.as_deref().is_some_and(|c| !env.enemy.get_condition(c, &enemy_q)) {
@@ -470,17 +533,24 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
                     if !env.mode_buffs {
                         continue;
                     }
+                    let is_banner = s.has_type(cat, "Banner");
                     if !(env.flag(&["SelfAurasCannotAffectAllies"]) || env.flag(&["SelfAurasOnlyAffectYou"]) || env.flag(&["SelfAuraSkillsCannotAffectAllies"])) {
-                        let n = ["AuraEffect", "BuffEffect"];
+                        let inc = if is_banner {
+                            sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect", "BannerAuraMagnitude"])
+                        } else {
+                            sq.sum(ModKind::Inc, &["AuraEffect", "BuffEffect"])
+                        };
+                        let more = sq.more(&["AuraEffect", "BuffEffect"]) * sq.calc_mod(&["Magnitude"]);
                         let mut mods = b.mods.clone();
                         mods.extend(extra_aura_mods(env, s, "ExtraAuraEffect"));
-                        fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: b.name.clone(), mods, skill_inc: sq.sum(ModKind::Inc, &n), skill_more: sq.more(&n) * sq.calc_mod(&["Magnitude"]), allies_only_grant: false });
+                        fx.minion_buffs.push(MinionBuff { kind: "Aura".into(), name: b.name.clone(), mods, skill_inc: inc, skill_more: more, allies_only_grant: false });
                     }
                     if sq.data("auraCannotAffectSelf") {
                         continue;
                     }
                     let names = ["AuraEffect", "BuffEffect", "BuffEffectOnSelf", "AuraEffectOnSelf", "AuraBuffEffect", "SkillAuraEffectOnSelf"];
-                    let mult = (1.0 + sq.sum(ModKind::Inc, &names) / 100.0) * sq.more(&names) * sq.calc_mod(&["Magnitude"]);
+                    let banner_inc = if is_banner { sq.sum(ModKind::Inc, &["BannerAuraMagnitude"]) } else { 0.0 };
+                    let mult = (1.0 + (sq.sum(ModKind::Inc, &names) + banner_inc) / 100.0) * sq.more(&names) * sq.calc_mod(&["Magnitude"]);
                     fx.player_conditions.push("AffectedByAura".into());
                     if let Some(rest) = b.name.strip_prefix("Vaal ") {
                         fx.player_conditions.push(format!("AffectedBy{}", rest.replace(' ', "")));
@@ -508,6 +578,9 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
                     }
                     fx.enemy_conditions.push(affected.clone());
                     fx.player_conditions.push(affected);
+                    if b.name == "Parry Debuff" {
+                        fx.enemy_conditions.push("Parried".into());
+                    }
                     let (mult, extra) = if b.kind == "AuraDebuff" {
                         let extra = extra_aura_mods(env, s, "ExtraAuraDebuffEffect");
                         let n = ["AuraEffect", "BuffEffect", "DebuffEffect"];
@@ -592,12 +665,53 @@ pub fn collect_effects(env: &Env<'_>, cat: &SkillCatalog, set: &SkillSet<'_>, bu
                     let affected = format!("AffectedBy{}", b.name.replace(' ', ""));
                     fx.enemy_conditions.push(affected.clone());
                     fx.player_conditions.push(affected);
+                    if b.name == "Parry Debuff" {
+                        fx.enemy_conditions.push("Parried".into());
+                    }
                     let specific = sq.calc_mod(&[&format!("{}Magnitude", b.name.replace(' ', ""))]);
                     let mult = (1.0 + sq.sum(ModKind::Inc, &["DebuffEffect"]) / 100.0) * sq.more(&["DebuffEffect"]) * sq.calc_mod(&["Magnitude"]) * specific;
                     let src = scaled(&b.mods, mult * stacks, false);
                     order += 1;
                     let e = debuffs.entry(b.name.clone()).or_insert((order, Vec::new()));
                     merge_buff(&mut e.1, src);
+                }
+            }
+        }
+    }
+
+    // PoE2 1.0 Greentusk + Engage: "Engage applies Parried on Hit while in Off-hand".
+    // Activates when `parryActive` config is enabled OR on Boss/Pinnacle/Uber presets, scaling the
+    // 50% base Attack (or Spell via ParryDebuffAffectsSpells) Parry Debuff by `ParryDebuffMagnitude`
+    // (including Weapon Swap passive tree nodes when Greentusk is in the swap set) and setting
+    // `Condition:EnemyParried` so `Ulaman's Gaze` activates cleanly.
+    if env.rules.is_1_0() && env.mode_effective && has_engage {
+        let active_greentusk = env.flag(&["EngageAppliesParryOnHit"]) || engage_own_greentusk;
+        let swap_greentusk = swap_parry.is_some_and(|sp| sp.engage_applies_parry);
+        if active_greentusk || swap_greentusk {
+            let parry_configured = env.flag(&["Condition:ParryActive"]) || env.player.get_condition("ParryActive", &env.q());
+            let is_boss = env.enemy.flag(&enemy_q, &["Condition:Unique"]);
+            if parry_configured || is_boss {
+                let mut parry_mag = env.calc_mod(&["ParryDebuffMagnitude"]).max(engage_parry_mag);
+                if let Some(sp) = swap_parry.filter(|sp| sp.engage_applies_parry) {
+                    parry_mag = parry_mag.max(sp.parry_debuff_magnitude);
+                }
+                let debuff_mult = (1.0 + env.sum(ModKind::Inc, &["DebuffEffect"]) / 100.0) * env.more(&["DebuffEffect"]) * parry_mag;
+                let flags = if env.flag(&["ParryDebuffAffectsSpells"]) { ModFlags::SPELL } else { ModFlags::ATTACK };
+                let mut parry_mod = Mod::num("DamageTaken", ModKind::More, 50.0).with_flags(flags);
+                parry_mod.source_label = Some("Greentusk".into());
+                let src = scaled(&[parry_mod], debuff_mult, false);
+                order += 1;
+                let e = debuffs.entry("Parry Debuff".into()).or_insert((order, Vec::new()));
+                merge_buff(&mut e.1, src);
+                fx.enemy_conditions.push("AffectedByParryDebuff".into());
+                fx.enemy_conditions.push("Parried".into());
+                fx.player_conditions.push("AffectedByParryDebuff".into());
+                fx.player_conditions.push("ParryActive".into());
+                fx.player_conditions.push("EnemyParried".into());
+                for cond_flag in ["Condition:ParryActive", "Condition:EnemyParried"] {
+                    let mut m = Mod::flag(cond_flag);
+                    m.source_label = Some("Greentusk".into());
+                    fx.player_mods.push(m);
                 }
             }
         }
@@ -756,8 +870,12 @@ pub(crate) fn apply_effects_non_wither(env: &mut Env<'_>, fx: &SkillEffects) {
     env.player.add_list(fx.player_mods.clone());
     env.enemy.add_list(fx.enemy_mods.clone());
     for (name, v) in &fx.player_multipliers {
-        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` is assigned.
-        let cur = if name == "CurseOnEnemy" { 0.0 } else { env.player.multipliers.get(name).copied().unwrap_or(0.0) };
+        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` / `ActiveBanners` are assigned.
+        let cur = if matches!(name.as_str(), "CurseOnEnemy" | "ActiveBanners") {
+            0.0
+        } else {
+            env.player.multipliers.get(name).copied().unwrap_or(0.0)
+        };
         env.player.set_multiplier(name, cur + v);
     }
     env.diagnostics.extend(fx.diagnostics.iter().cloned());
@@ -793,8 +911,12 @@ pub fn apply_effects(env: &mut Env<'_>, fx: &SkillEffects) {
     env.player.add_list(fx.player_mods.clone());
     env.enemy.add_list(fx.enemy_mods.clone());
     for (name, v) in &fx.player_multipliers {
-        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` is assigned.
-        let cur = if name == "CurseOnEnemy" { 0.0 } else { env.player.multipliers.get(name).copied().unwrap_or(0.0) };
+        // `BuffOnSelf` accumulates (`(multipliers[x] or 0) + 1`); `CurseOnEnemy` / `ActiveBanners` are assigned.
+        let cur = if matches!(name.as_str(), "CurseOnEnemy" | "ActiveBanners") {
+            0.0
+        } else {
+            env.player.multipliers.get(name).copied().unwrap_or(0.0)
+        };
         env.player.set_multiplier(name, cur + v);
     }
     env.diagnostics.extend(fx.diagnostics.iter().cloned());

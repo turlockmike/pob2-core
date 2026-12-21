@@ -55,10 +55,11 @@ usage:
                                                      CAP-09 upgrade sweep ranked by the delta of --stat
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
   pob2 weights BUILD --slot S [--mode balanced|damage|survival] [--league L] [--max-price N]
-               [--currency divine|chaos|exalted] [--no-flux] [--min-es N] [--min-minion N]
+               [--currency divine|chaos|exalted|relative] [--no-flux] [--min-es N] [--min-minion N]
                [--min-weight N] [--main G] [--preset P] [--config k=v]...
                                                      character-specific marginal stat weights + Flux-aware
-                                                     PoE2 1.0 Trade2 Weighted Sum link for slot S
+                                                     PoE2 1.0 Trade2 Weighted Sum link for slot S (single slot,
+                                                     all|gear|jewels|squire, or comma-separated slot list)
   pob2 sockets BUILD [--radius small|medium|large|very-large] [--max-hops N] [--limit N]
                                                      rank passive tree Jewel Sockets by Notable & Small
                                                      Passive density inside radius + hops from current tree
@@ -93,6 +94,7 @@ usage:
 global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
   --rules 0.5|1.0             PoE2 ruleset version (default: from pack or $POB2_RULES)
+  --squire-gear FILE          attach squire-gear/1 JSON to the loaded build before evaluation
   --pretty                    indent JSON output
   --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
   --workers N                 sweep worker threads (default: available cores; ping.workers)
@@ -124,6 +126,8 @@ pub struct Args {
     pub pos: Vec<String>,
     pub pack: Option<PathBuf>,
     pub rules: Option<String>,
+    /// `--squire-gear FILE`: attach `squire-gear/1` JSON to the loaded build before evaluating.
+    pub squire_gear: Option<PathBuf>,
     pub pretty: bool,
     pub diagnostics: DiagLevel,
     pub stdio: bool,
@@ -273,6 +277,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         pos: Vec::new(),
         pack: None,
         rules: None,
+        squire_gear: None,
         pretty: false,
         diagnostics: DiagLevel::Warnings,
         stdio: false,
@@ -377,6 +382,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 let parsed = pob2_calc::RulesVersion::parse(&r)?;
                 a.rules = Some(parsed.as_str().to_owned());
             }
+            "--squire-gear" => a.squire_gear = Some(PathBuf::from(value("--squire-gear")?)),
             "--pretty" => a.pretty = true,
             "--diagnostics" => {
                 a.diagnostics = match value("--diagnostics")?.as_str() {

@@ -527,6 +527,36 @@ impl TreeGraph {
             }
         }
 
+        // PoE2 1.0 packs may omit `world.legion.legion_passives`; supply the canonical Kalguur
+        // (Heroic Tragedy) timeless keystones when absent so conquered keystones resolve natively.
+        const KALGUUR_KEYSTONES: [(&str, &str, &[&str]); 3] = [
+            (
+                "kalguur_keystone_1",
+                "Circular Teachings",
+                &["Gain no inherent bonus from Strength", "1% increased Energy Shield per 2 Strength"],
+            ),
+            (
+                "kalguur_keystone_2",
+                "Black Scythe Training",
+                &["Gain no inherent bonus from Dexterity", "1% increased Armour per 2 Dexterity"],
+            ),
+            (
+                "kalguur_keystone_3",
+                "Knightly Tenets",
+                &["Gain no inherent bonus from Intelligence", "1% increased Evasion Rating per 2 Intelligence"],
+            ),
+        ];
+        for (id, name, stats) in KALGUUR_KEYSTONES {
+            if !legion.iter().any(|l| l.id == id) {
+                legion.push(LegionNode {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    stats: stats.iter().map(|s| (*s).to_string()).collect(),
+                    ntype: NodeType::Keystone,
+                });
+            }
+        }
+
         let quest_points = pack.config().quest_rewards.as_arr().iter().filter_map(|q| q.get(syms, "questPoints").and_then(Value::as_f64)).sum();
 
         let meta: Vec<Meta> = nodes.iter().map(|n| Meta { asc: n.asc, start: n.ntype.is_start(), locked: !n.unlock.is_empty(), ntype: n.ntype }).collect();

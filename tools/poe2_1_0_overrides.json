@@ -137,17 +137,7 @@
     "Raise Shield",
     "Unarmed Strike"
   ],
-  "timeless_keystones": [
-    {
-      "jewel": "Heroic Tragedy",
-      "match_text": "line of Vorana",
-      "keystone": "Circular Teaching",
-      "mods": [
-        "1% increased maximum Energy Shield per 2 Strength"
-      ],
-      "note": "Vorana Circular Teaching (+1% inc ES per 2 Str; Str no longer grants Life)"
-    }
-  ],
+  "timeless_keystones": [],
   "unique_notes": [
     {
       "name": "Greentusk",
@@ -176,6 +166,13 @@
   ],
   "squire_model": {
     "enabled": true,
+    "verified_notes_1_0": [
+      "+Level of all Melee Skills works on Squire's OWN Gloves/Weapon (does NOT work on Player's gloves/weapon).",
+      "Whirling Assault has a fixed ~1.5s spin duration and barely scales with Attack Speed beyond the opening swing.",
+      "Weapon Set 2 (Dual Greentusk) Parry Debuff Magnitude nodes scale Parried from 50% MORE up to 105-109.5% MORE Attack Damage Taken.",
+      "Holyflame Link grants 2% of Player Max Life as extra flat Fire Damage to Linked Minion (0 on CI 1 Life; +60+ on Life builds).",
+      "The Fallen Formation + Inspiring Leader grants +25% All Ele Res per Banner (+75% total) for both Player and Squire; Subjugation is bugged on chest-borne banners so drop a 2nd manual War Banner + Subjugation on bosses."
+    ],
     "gem_base_all_attr_l20": 120,
     "gem_req_attr_bonus": 25,
     "feeding_frenzy_2_more": 1.35,

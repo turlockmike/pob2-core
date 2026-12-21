@@ -501,6 +501,17 @@ pub struct GemInstance {
     pub xml_extra: XmlAttrs,
 }
 
+/// True when `g` represents the `Summon Squire` / `SquireCompanionPlayer` companion skill.
+pub(crate) fn is_squire_gem(g: &GemInstance) -> bool {
+    g.name_spec.trim().eq_ignore_ascii_case("Summon Squire")
+        || g.skill_id
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("SquireCompanionPlayer") || s.eq_ignore_ascii_case("SummonSquirePlayer"))
+        || g.resolved_gem
+            .as_deref()
+            .is_some_and(|s| s.ends_with("SummonSquire") || s.ends_with("SquireCompanion"))
+}
+
 // ---------------------------------------------------------------------------
 // Config, selection, passthrough
 // ---------------------------------------------------------------------------
@@ -653,6 +664,61 @@ impl BuildDoc {
     }
     pub fn active_skill_set(&self) -> Option<&SkillSet> {
         self.skill_sets.iter().find(|s| s.id == self.selection.active_skill_set).or_else(|| self.skill_sets.first())
+    }
+
+    fn squire_item_set_index(&self) -> Option<usize> {
+        if let Some(ss) = self.active_skill_set() {
+            for group in &ss.groups {
+                for gem in &group.gems {
+                    if !is_squire_gem(gem) {
+                        continue;
+                    }
+                    if let Some(id) = gem.xml_extra.get("skillMinionItemSet").and_then(|v| v.trim().parse::<u32>().ok()) {
+                        if let Some(idx) = self.item_sets.iter().position(|s| s.id == id) {
+                            return Some(idx);
+                        }
+                    }
+                }
+            }
+        }
+        self.item_sets
+            .iter()
+            .position(|s| s.title.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("Squire")))
+    }
+
+    /// Return the Companion/Squire [`ItemSet`], if any.
+    ///
+    /// Resolution order:
+    /// 1. Any `Summon Squire` / `SquireCompanionPlayer` gem in the active [`SkillSet`] whose
+    ///    `xml_extra["skillMinionItemSet"]` points to an existing [`ItemSet`].
+    /// 2. The first [`ItemSet`] whose `title` matches `"Squire"` (case-insensitive).
+    pub fn squire_item_set(&self) -> Option<&ItemSet> {
+        self.squire_item_set_index().map(|idx| &self.item_sets[idx])
+    }
+
+    /// Mutable reference to the Squire [`ItemSet`], using the same lookup order as
+    /// [`BuildDoc::squire_item_set`].
+    pub fn squire_item_set_mut(&mut self) -> Option<&mut ItemSet> {
+        let idx = self.squire_item_set_index()?;
+        self.item_sets.get_mut(idx)
+    }
+
+    /// Return the existing Squire [`ItemSet`], or create and append a new one titled `"Squire"`
+    /// with a fresh unused `id`.
+    pub fn ensure_squire_item_set(&mut self) -> &mut ItemSet {
+        if let Some(idx) = self.squire_item_set_index() {
+            return &mut self.item_sets[idx];
+        }
+        let next_id = self.item_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        self.item_sets.push(ItemSet {
+            id: next_id,
+            title: Some("Squire".into()),
+            use_second_weapon_set: false,
+            slots: Vec::new(),
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        self.item_sets.last_mut().expect("just pushed Squire ItemSet")
     }
     /// Socket groups of the active skill set.
     pub fn groups(&self) -> &[SocketGroup] {

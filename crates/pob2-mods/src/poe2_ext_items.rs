@@ -485,6 +485,18 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "on-kill effects happen twice" => vec![f("OnKillEffectsTwice")],
         "parried enemies take more spell damage instead of more attack damage" => vec![f("ParryDebuffAffectsSpells")],
         "parrying applies {num} stacks of critical weakness" => vec![b("CriticalWeaknessOnParry", a)],
+        // Greentusk (PoE2 1.0 Sanctuary Sword)
+        "engage applies parried on hit while in off-hand" => vec![f("EngageAppliesParryOnHit")],
+        "hits do not remove the parried debuff while in your main hand" => vec![f("ParryNotConsumedOnHit")],
+        "all hits count as consuming the parried debuff while in your main hand" => vec![f("HitsCountAsConsumingParry")],
+        "parried lasts for an additional {num} second" | "parried lasts for an additional {num} seconds" => vec![b("ParriedDuration", a)],
+        // The Fallen Formation (PoE2 1.0 Lamellar Mail) & Legacy of The Fallen Formation
+        "allies in your presence regenerate life equal to {num}% of your maximum life per second" => vec![b("AllyLifeRegenFromPlayerLifePercent", a)],
+        "allies in your presence regenerate mana equal to {num}% of your maximum mana per second" => vec![b("AllyManaRegenFromPlayerManaPercent", a)],
+        "allies in your presence gain {num}% of the total armour on your equipped armour items" => vec![b("AllyArmourFromPlayerArmourPercent", a)],
+        "allies in your presence gain {num}% of the total evasion on your equipped armour items" => vec![b("AllyEvasionFromPlayerEvasionPercent", a)],
+        "allies in your presence gain added attack damage equal to {num}% of your main hand weapon's damage" => vec![b("AllyAddedAttackDamageFromMainHandPercent", a)],
+        "banner skills have {num}% increased aura magnitude" | "banner skills have {num}% increased aura magnitudes" => vec![inc("BannerAuraMagnitude", a)],
         "pin enemies which are primed for pinning" => vec![f("CanPin"), f("PinPrimedEnemies")],
         "projectiles pierce all ignited enemies" => vec![f("PierceIgnitedEnemies")],
         "projectiles from spells chain {num} times" => vec![b("ChainCountMax", a).with_flags(ModFlags::SPELL | ModFlags::PROJECTILE)],
@@ -523,6 +535,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "trigger skills refund half of energy spent" => vec![b("TriggerEnergyHalfRefundChance", 100.0)],
         "when you consume a charge trigger chaotic surge to gain {num} chaos surges" => vec![b("ChaoticSurgeOnChargeConsume", a)],
         "when you kill a rare monster, you gain its modifiers for {num} seconds" => vec![b("RareMonsterModifierDuration", a)],
+        "on killing a rare monster, a random linked minion gains its modifiers for {num} seconds" => vec![b("LinkedMinionRareMonsterModifierDuration", a)],
         "withered you inflict has infinite duration" => vec![f("WitherInfiniteDuration")],
         "you can have any number of companions of different types" => vec![f("UnlimitedDistinctCompanions")],
         "you can have two companions of different types" => vec![b("ActiveCompanionLimit", 1.0)],
@@ -635,6 +648,7 @@ fn rules_rune(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "{num} to armour per undead minion" => vec![per(b("Armour", a), "UndeadMinion")],
         "{num}% of chaos damage from hits taken as damage of a random element" => vec![b("ChaosDamageTakenAsRandomElement", a)],
         "{num}% to maximum block chance if you've blocked with a raised shield recently" => vec![c(b("BlockChanceMax", a), "BlockedWithRaisedShieldRecently")],
+        "destroys all augment sockets on the item to create a jewel socket" => vec![f("CreatesJewelSocketFromAugmentSockets")],
         _ => return None,
     })
 }
@@ -1444,5 +1458,24 @@ mod tests {
         let bm_arm = p("+50 to Armour per Undead Minion").unwrap();
         assert_eq!((bm_arm[0].name.as_str(), bm_arm[0].number()), ("Armour", Some(50.0)));
         assert_eq!(bm_arm[0].tags, vec![Tag::new(TagKind::Multiplier).with("var", "UndeadMinion")]);
+
+        // Greentusk (PoE2 1.0)
+        assert_eq!(p("Engage applies Parried on Hit while in Off-hand").unwrap()[0].name, "EngageAppliesParryOnHit");
+        assert_eq!(p("Hits do not remove the Parried Debuff while in your Main Hand").unwrap()[0].name, "ParryNotConsumedOnHit");
+        assert_eq!(p("All Hits count as Consuming the Parried Debuff while in your Main Hand").unwrap()[0].name, "HitsCountAsConsumingParry");
+        assert_eq!(p("Parried lasts for an additional +1 second").unwrap()[0].number(), Some(1.0));
+        assert_eq!(p("Parried lasts for an additional +2 seconds").unwrap()[0].number(), Some(2.0));
+
+        // The Fallen Formation & Legacy of The Fallen Formation (PoE2 1.0)
+        let ff_life = p("Allies in your Presence Regenerate Life equal to 3% of your maximum Life per second").unwrap();
+        assert_eq!((ff_life[0].name.as_str(), ff_life[0].number()), ("AllyLifeRegenFromPlayerLifePercent", Some(3.0)));
+        let ff_mana = p("Allies in your Presence Regenerate Mana equal to 2% of your maximum Mana per second").unwrap();
+        assert_eq!((ff_mana[0].name.as_str(), ff_mana[0].number()), ("AllyManaRegenFromPlayerManaPercent", Some(2.0)));
+        let ff_arm = p("Allies in your Presence gain 25% of the total Armour on your equipped Armour Items").unwrap();
+        assert_eq!((ff_arm[0].name.as_str(), ff_arm[0].number()), ("AllyArmourFromPlayerArmourPercent", Some(25.0)));
+        let ff_ev = p("Allies in your Presence gain 25% of the total Evasion on your equipped Armour Items").unwrap();
+        assert_eq!((ff_ev[0].name.as_str(), ff_ev[0].number()), ("AllyEvasionFromPlayerEvasionPercent", Some(25.0)));
+        let ff_bm = p("Banner Skills have 12% increased Aura Magnitudes").unwrap();
+        assert_eq!((ff_bm[0].name.as_str(), ff_bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));
     }
 }

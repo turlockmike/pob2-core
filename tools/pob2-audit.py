@@ -223,17 +223,20 @@ def _build_runtime_overrides(meta, overrides, include_combat_kit=True):
     notes = []
 
     # 1. Campaign quests & baseline endgame Spirit
-    # Only inject baseline campaign Spirit when XML came from poe.ninja AND omits the Spirit quests
-    # (King In The Mists / Ignagduk / Lythara). PoB2-exported shares already carry those quest inputs.
+    # Only inject baseline campaign Spirit when XML came from poe.ninja AND omits both the Spirit
+    # quest config inputs (King In The Mists / Ignagduk / Lythara) and the campaign Skull passive
+    # nodes (14354 Gemrot +30, 46213 Gembloom +30, 55625 Gemcrust +40) exported by GGG OAuth sync.
     cq = overrides.get("campaign_quests") or {}
     lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
     min_lvl = int(cq.get("endgame_spirit_min_level", 60))
     sp_bonus = int(cq.get("endgame_spirit_bonus", 0))
     spirit_keys = cq.get("spirit_quest_keys") or ["King In The Mists", "Ignagduk", "Lythara"]
     cfg_inputs = meta.get("config_inputs", {})
+    node_id_set = set(meta.get("node_ids", []))
     has_spirit_quests = any(any(sk in k for sk in spirit_keys) for k in cfg_inputs)
+    has_spirit_skulls = bool(node_id_set & {14354, 46213, 55625})
     has_ninja_spirit = _to_float(meta.get("xml_player_stats", {}).get("Spirit")) is not None
-    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit and not has_spirit_quests:
+    if sp_bonus > 0 and lvl >= min_lvl and has_ninja_spirit and not has_spirit_quests and not has_spirit_skulls:
         mods.append("+%d to Spirit" % sp_bonus)
         notes.append("Campaign Spirit +%d (lvl %d >= %d)" % (sp_bonus, lvl, min_lvl))
     cfg_map = cq.get("config_var_mods") or {}
@@ -544,11 +547,21 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         raw = src_path.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
         if raw.lstrip().startswith("<"):
             xml_text = raw
+            xml_file = src_path
+            tmp_dir = None
+        elif raw.lstrip().startswith("{"):
+            # Native `.build` JSON format -> convert via `pob2 export --format xml`
+            exp = _run_pob2_json(exe, pack, ["export", str(src_path), "--format", "xml"])
+            xml_text = exp["xml"]
+            tmp_dir = tempfile.TemporaryDirectory(prefix="pob2_audit_")
+            xml_file = Path(tmp_dir.name) / "build.xml"
+            xml_file.write_text(xml_text, encoding="utf-8", newline="\n")
         else:
             pf = _load_fetch_module()
             xml_text = pf.decode_code(raw)
-        xml_file = src_path
-        tmp_dir = None
+            tmp_dir = tempfile.TemporaryDirectory(prefix="pob2_audit_")
+            xml_file = Path(tmp_dir.name) / "build.xml"
+            xml_file.write_text(xml_text, encoding="utf-8", newline="\n")
     else:
         pf = _load_fetch_module()
         xml_text = pf.fetch_xml(source)
@@ -672,6 +685,12 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
             if diff_pct >= 10.0:
                 gaps.append("%s divergence: pob2=%.0f vs poe.ninja_xml=%.0f (%.0f%% diff)" % (label, pv, xv, diff_pct))
 
+    # Detect missing campaign Spirit Skull nodes on GGG-synced characters (which export real Skull nodes)
+    node_set = set(meta.get("node_ids", []))
+    char_lvl = int(_to_float(meta["build_attrib"].get("level")) or 0)
+    if char_lvl >= 65 and (node_set & {14354, 46213}) and 55625 not in node_set:
+        gaps.append("Missing campaign Spirit reward: Gemcrust Skull (+40 base Spirit, Act 5 The Hallowed Tombs -> Blighted Crypt / Blighted Revulsion, node 55625) is not allocated on this character.")
+
     # Detect unreserved Spirit with count=1 Spectre/Skeleton minions (poe.ninja XML omits raised count)
     sp_free = _to_float(pl.get("SpiritUnreserved")) or 0.0
     if sp_free >= 80.0:
@@ -734,6 +753,7 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         "unparsed_lines": unparsed_lines,
         "tree": {
             "allocated": len(meta["node_ids"]),
+            "node_ids": sorted(set(meta["node_ids"])),
             "attr_overrides": meta["attr_override_counts"],
             "variant_overrides": meta["variant_overrides"],
             "ascendancy": tree_nodes["ascendancy"],
@@ -743,6 +763,178 @@ def audit(source, preset="pinnacle", main_group=None, save_path=None, pob2_exe=N
         },
         "gaps": gaps,
     }
+
+
+def _campaign_summary(res):
+    node_set = set((res.get("tree") or {}).get("node_ids") or [])
+    skulls = {
+        "gemrot_act1_30sp": 14354 in node_set,
+        "gembloom_act3_30sp": 46213 in node_set,
+        "gemcrust_act5_40sp": 55625 in node_set,
+    }
+    gaps = [g for g in (res.get("gaps") or []) if "campaign" in g.lower() or "skull" in g.lower()]
+    return {"skulls": skulls, "campaign_gaps": gaps}
+
+
+def compare_audits(res_a, res_b):
+    """Build a structured side-by-side comparison of two `audit()` results (A vs B)."""
+    ba, bb = res_a.get("build") or {}, res_b.get("build") or {}
+    pa, pb = res_a.get("pob2_player") or {}, res_b.get("pob2_player") or {}
+    ma, mb = res_a.get("pob2_minion") or {}, res_b.get("pob2_minion") or {}
+    ta, tb = res_a.get("tree") or {}, res_b.get("tree") or {}
+
+    def _metric(label, va, vb):
+        fa, fb = _to_float(va) or 0.0, _to_float(vb) or 0.0
+        delta = fb - fa
+        pct = ((delta / fa) * 100.0) if abs(fa) > 1e-6 else None
+        return {"label": label, "a": fa, "b": fb, "delta": round(delta, 2), "pct": round(pct, 1) if pct is not None else None}
+
+    metrics = [
+        _metric("CleanFullDPS (Pinnacle)", res_a.get("pob2_clean_fullDPS"), res_b.get("pob2_clean_fullDPS")),
+        _metric("CleanFullDPS (Mapping)", res_a.get("pob2_mapping_clean_fullDPS"), res_b.get("pob2_mapping_clean_fullDPS")),
+        _metric("AllDPS (Player/Minion)", pa.get("AllDPS") or pa.get("CombinedDPS"), pb.get("AllDPS") or pb.get("CombinedDPS")),
+        _metric("Main Minion CombinedDPS", ma.get("CombinedDPS"), mb.get("CombinedDPS")),
+        _metric("TotalEHP", pa.get("TotalEHP"), pb.get("TotalEHP")),
+        _metric("Life", pa.get("Life"), pb.get("Life")),
+        _metric("EnergyShield", pa.get("EnergyShield"), pb.get("EnergyShield")),
+        _metric("Armour", pa.get("Armour"), pb.get("Armour")),
+        _metric("BlockChance", pa.get("BlockChance"), pb.get("BlockChance")),
+        _metric("Spirit (Total)", pa.get("Spirit"), pb.get("Spirit")),
+        _metric("Spirit (Free)", pa.get("SpiritUnreserved"), pb.get("SpiritUnreserved")),
+        _metric("Strength", pa.get("Str"), pb.get("Str")),
+        _metric("Dexterity", pa.get("Dex"), pb.get("Dex")),
+        _metric("Intelligence", pa.get("Int"), pb.get("Int")),
+    ]
+
+    asc_a = {x[2] for x in (ta.get("ascendancy") or [])}
+    asc_b = {x[2] for x in (tb.get("ascendancy") or [])}
+    ks_a = {x[1] for x in (ta.get("keystones") or [])}
+    ks_b = {x[1] for x in (tb.get("keystones") or [])}
+    not_a = set(ta.get("notables") or [])
+    not_b = set(tb.get("notables") or [])
+    nodes_a = set(ta.get("node_ids") or [])
+    nodes_b = set(tb.get("node_ids") or [])
+
+    def _active_skills(res):
+        out = set()
+        for sg in res.get("skill_groups") or []:
+            if not sg.get("enabled", True):
+                continue
+            gems = [g["name"] for g in sg.get("gems") or [] if g.get("enabled", True) and g.get("name")]
+            if gems:
+                out.add(gems[0])
+        return out
+
+    sk_a, sk_b = _active_skills(res_a), _active_skills(res_b)
+    uniq_a = {u.get("name", "").split(",")[0].strip() for u in (res_a.get("unique_details") or []) if u.get("name")}
+    uniq_b = {u.get("name", "").split(",")[0].strip() for u in (res_b.get("unique_details") or []) if u.get("name")}
+
+    return {
+        "a": {
+            "source": res_a.get("source"),
+            "class": ba.get("class"),
+            "ascendancy": ba.get("ascendancy"),
+            "level": ba.get("level"),
+            "res": [pa.get("FireResist"), pa.get("ColdResist"), pa.get("LightningResist"), pa.get("ChaosResist")],
+            "allocated_nodes": ta.get("allocated", 0),
+            "attr_overrides": ta.get("attr_overrides") or {},
+            "campaign": _campaign_summary(res_a),
+        },
+        "b": {
+            "source": res_b.get("source"),
+            "class": bb.get("class"),
+            "ascendancy": bb.get("ascendancy"),
+            "level": bb.get("level"),
+            "res": [pb.get("FireResist"), pb.get("ColdResist"), pb.get("LightningResist"), pb.get("ChaosResist")],
+            "allocated_nodes": tb.get("allocated", 0),
+            "attr_overrides": tb.get("attr_overrides") or {},
+            "campaign": _campaign_summary(res_b),
+        },
+        "metrics": metrics,
+        "tree_diff": {
+            "shared_nodes": len(nodes_a & nodes_b),
+            "only_in_a_count": len(nodes_a - nodes_b),
+            "only_in_b_count": len(nodes_b - nodes_a),
+            "ascendancy_shared": sorted(asc_a & asc_b),
+            "ascendancy_only_a": sorted(asc_a - asc_b),
+            "ascendancy_only_b": sorted(asc_b - asc_a),
+            "keystones_shared": sorted(ks_a & ks_b),
+            "keystones_only_a": sorted(ks_a - ks_b),
+            "keystones_only_b": sorted(ks_b - ks_a),
+            "notables_shared_count": len(not_a & not_b),
+            "notables_only_a": sorted(not_a - not_b),
+            "notables_only_b": sorted(not_b - not_a),
+        },
+        "skills_diff": {
+            "shared": sorted(sk_a & sk_b),
+            "only_a": sorted(sk_a - sk_b),
+            "only_b": sorted(sk_b - sk_a),
+        },
+        "uniques_diff": {
+            "shared": sorted(uniq_a & uniq_b),
+            "only_a": sorted(uniq_a - uniq_b),
+            "only_b": sorted(uniq_b - uniq_a),
+        },
+    }
+
+
+def print_compare_report(cmp_res):
+    a, b = cmp_res["a"], cmp_res["b"]
+    la = Path(str(a["source"])).name if a["source"] and not str(a["source"]).startswith("http") else str(a["source"])
+    lb = Path(str(b["source"])).name if b["source"] and not str(b["source"]).startswith("http") else str(b["source"])
+    print("=== BUILD COMPARISON (A vs B) ===")
+    print("  A: %s (%s %s, Lvl %s, %d nodes) | %s" % (la, a["class"], a["ascendancy"], a["level"], a["allocated_nodes"], a["source"]))
+    print("  B: %s (%s %s, Lvl %s, %d nodes) | %s" % (lb, b["class"], b["ascendancy"], b["level"], b["allocated_nodes"], b["source"]))
+    ra = "/".join(_fmt_num(x) for x in a["res"])
+    rb = "/".join(_fmt_num(x) for x in b["res"])
+    print("  Res (F/C/L/Ch): A=%s  |  B=%s" % (ra, rb))
+
+    print("\n[METRICS (B - A)]")
+    print("  %-26s %12s %12s %14s %8s" % ("Metric", "Build A", "Build B", "Delta", "Pct"))
+    for m in cmp_res["metrics"]:
+        if abs(m["a"]) < 1e-6 and abs(m["b"]) < 1e-6:
+            continue
+        pct_s = ("%+.1f%%" % m["pct"]) if m["pct"] is not None else "n/a"
+        print("  %-26s %12s %12s %+14.1f %8s" % (m["label"], _fmt_num(m["a"]), _fmt_num(m["b"]), m["delta"], pct_s))
+
+    td = cmp_res["tree_diff"]
+    print("\n[PASSIVE TREE DIFF: shared=%d | only A=%d | only B=%d]" % (td["shared_nodes"], td["only_in_a_count"], td["only_in_b_count"]))
+    if td["ascendancy_shared"] or td["ascendancy_only_a"] or td["ascendancy_only_b"]:
+        print("  Ascendancy shared : %s" % (", ".join(td["ascendancy_shared"]) or "none"))
+        if td["ascendancy_only_a"]:
+            print("  Ascendancy only A : %s" % ", ".join(td["ascendancy_only_a"]))
+        if td["ascendancy_only_b"]:
+            print("  Ascendancy only B : %s" % ", ".join(td["ascendancy_only_b"]))
+    if td["keystones_only_a"] or td["keystones_only_b"]:
+        print("  Keystones only A  : %s" % (", ".join(td["keystones_only_a"]) or "none"))
+        print("  Keystones only B  : %s" % (", ".join(td["keystones_only_b"]) or "none"))
+    print("  Notables shared=%d | only A (%d): %s" % (
+        td["notables_shared_count"], len(td["notables_only_a"]), ", ".join(td["notables_only_a"][:14]) or "none"
+    ))
+    print("                      only B (%d): %s" % (
+        len(td["notables_only_b"]), ", ".join(td["notables_only_b"][:14]) or "none"
+    ))
+
+    sd = cmp_res["skills_diff"]
+    print("\n[ACTIVE SKILLS DIFF]")
+    print("  Shared : %s" % (", ".join(sd["shared"]) or "none"))
+    if sd["only_a"]:
+        print("  Only A : %s" % ", ".join(sd["only_a"]))
+    if sd["only_b"]:
+        print("  Only B : %s" % ", ".join(sd["only_b"]))
+
+    ud = cmp_res["uniques_diff"]
+    if ud["only_a"] or ud["only_b"]:
+        print("\n[KEY UNIQUES DIFF]")
+        if ud["only_a"]:
+            print("  Only A : %s" % ", ".join(ud["only_a"]))
+        if ud["only_b"]:
+            print("  Only B : %s" % ", ".join(ud["only_b"]))
+
+    ca, cb = a["campaign"], b["campaign"]
+    print("\n[CAMPAIGN SPIRIT SKULLS (Act1 +30 / Act3 +30 / Act5 +40)]")
+    print("  A: %s %s" % (ca["skulls"], ("| " + "; ".join(ca["campaign_gaps"])) if ca["campaign_gaps"] else ""))
+    print("  B: %s %s" % (cb["skulls"], ("| " + "; ".join(cb["campaign_gaps"])) if cb["campaign_gaps"] else ""))
 
 
 def _fmt_num(v, suffix=""):
@@ -933,6 +1125,12 @@ def selftest():
         assert res["build"]["level"] == 90
         assert res["build"]["class"] == "Witch"
         assert res["timing_s"]["total"] < 15.0
+        p2 = Path(td) / "mini2.xml"
+        p2.write_text(malice_xml, encoding="utf-8")
+        res2 = audit(str(p2), preset="pinnacle")
+        cmp_res = compare_audits(res, res2)
+        assert cmp_res["a"]["class"] == "Witch" and cmp_res["b"]["class"] == "Monk"
+        assert "Malice" in cmp_res["skills_diff"]["only_b"]
     print("pob2-audit selftest: PASS (%.2fs)" % res["timing_s"]["total"])
     return 0
 
@@ -940,9 +1138,11 @@ def selftest():
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="pob2-audit.py",
-        description="One-command PoE2 build audit & DPS analyzer for poe.ninja, pob2://, pobb.in, or XML.",
+        description="One-command PoE2 build audit & DPS analyzer for poe.ninja, pob2://, pobb.in, .build, or XML.",
     )
-    ap.add_argument("source", nargs="?", help="poe.ninja URL, pob2:// URI, pobb.in URL, share code, or local XML path")
+    ap.add_argument("source", nargs="?", help="poe.ninja URL, pob2:// URI, pobb.in URL, share code, .build, or local XML path")
+    ap.add_argument("source_b", nargs="?", help="Optional second build when used with --compare A B")
+    ap.add_argument("--compare", nargs="?", const="__POS__", metavar="BUILD_B", help="Compare two builds side-by-side (`--compare A B` or `A --compare B`)")
     ap.add_argument("--preset", default="pinnacle", choices=["mapping", "boss", "pinnacle", "uber"], help="calc preset (default: pinnacle)")
     ap.add_argument("--main", type=int, default=None, help="override main socket group index")
     ap.add_argument("--save", metavar="FILE", help="save fetched UTF-8 XML to FILE")
@@ -953,9 +1153,45 @@ def main(argv=None):
     ap.add_argument("--no-combat-kit", action="store_true", help="disable automatic in-kit combat toggles (Greentusk Parry, Shock, Armour Break, War Banner, Chill, Sigil, Exposure)")
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON instead of text report")
     ap.add_argument("--selftest", action="store_true", help="run offline self-test and exit")
-    args = ap.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    args = ap.parse_args(raw_argv)
     if args.selftest:
         return selftest()
+
+    if args.compare is not None:
+        if args.compare == "__POS__":
+            if not args.source or not args.source_b:
+                ap.error("--compare requires two build sources (e.g. `--compare A B` or `A --compare B`)")
+            src_a, src_b = args.source, args.source_b
+        else:
+            if not args.source:
+                ap.error("--compare requires a first build source (e.g. `A --compare B` or `--compare A B`)")
+            # Preserve CLI order whether user wrote `--compare A B` or `A --compare B`
+            cmp_idx = next((i for i, tok in enumerate(raw_argv) if tok == "--compare" or tok.startswith("--compare=")), -1)
+            src_idx = next((i for i, tok in enumerate(raw_argv) if tok == args.source), -1)
+            if cmp_idx != -1 and src_idx != -1 and cmp_idx < src_idx:
+                src_a, src_b = args.compare, args.source
+            else:
+                src_a, src_b = args.source, args.compare
+        kw = dict(
+            preset=args.preset,
+            main_group=args.main,
+            pob2_exe=args.pob2,
+            pack_path=args.pack,
+            overrides_path=args.overrides,
+            use_overrides=not args.no_overrides,
+            include_combat_kit=not args.no_combat_kit,
+        )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            fa = pool.submit(audit, src_a, **kw)
+            fb = pool.submit(audit, src_b, **kw)
+            cmp_res = compare_audits(fa.result(), fb.result())
+        if args.json:
+            print(json.dumps(cmp_res, indent=2))
+        else:
+            print_compare_report(cmp_res)
+        return 0
+
     if not args.source:
         ap.error("SOURCE is required (or --selftest)")
     res = audit(

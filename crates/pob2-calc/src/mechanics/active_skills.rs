@@ -79,6 +79,17 @@ fn arctic_howl(name: &str, v: f64) -> Vec<Mod> {
         )]
 }
 
+/// Holyflame Link 1.0 (`HolyflameLinkPlayer`): linked-minion buff (`applyNotPlayer` + `applyMinions`).
+fn holyflame_link_buff(m: Mod) -> Mod {
+    m.tag(
+        Tag::new(TagKind::GlobalEffect)
+            .with("effectType", "Buff")
+            .with("effectName", "Holyflame Link")
+            .with("applyNotPlayer", true)
+            .with("applyMinions", true),
+    )
+}
+
 /// PoB2 `SkillType.Attack` (Data/Global.lua; pinned by a phase11 test against the catalog).
 pub const SKILL_TYPE_ATTACK: f64 = 1.0;
 /// PoB2 `SkillType.SkillGrantedBySupport` (Data/Global.lua; pinned by a phase11 test).
@@ -174,6 +185,44 @@ pub const STATS: &[NativeStat] = &[
     // Blood Hunt 0.5.5: "Enemies lose Life equal to 25% of Consumed Blood Loss". Blood Loss is not
     // simulated; the ratio is published as `BloodHuntExplosionPctBloodLoss`.
     NativeStat { stat: "blood_hunt_explosion_%_blood_loss_to_deal_as_life_loss", gems: &["Blood Hunt"], map: |v| vec![skill_data(BLOOD_HUNT_KEY, v)] },
+    // Holyflame Link 1.0 (`HolyflameLinkPlayer`): linked Minions/Companions take less damage and
+    // gain flat Fire damage + 2% of Player maximum Life as extra flat Fire damage (resolved against
+    // the parent player's post-defence `Life`, so 0 on CI 1 Life and +60 on 3,000 Life).
+    NativeStat {
+        stat: "flame_link_minimum_fire_attack_damage",
+        gems: &["Holyflame Link"],
+        map: |v| vec![holyflame_link_buff(Mod::num("FireMin", ModKind::Base, v))],
+    },
+    NativeStat {
+        stat: "flame_link_maximum_fire_attack_damage",
+        gems: &["Holyflame Link"],
+        map: |v| vec![holyflame_link_buff(Mod::num("FireMax", ModKind::Base, v))],
+    },
+    NativeStat {
+        stat: "flame_link_minions_take_damage_+%_final",
+        gems: &["Holyflame Link"],
+        map: |v| vec![holyflame_link_buff(Mod::num("DamageTaken", ModKind::More, v))],
+    },
+    NativeStat {
+        stat: "flame_link_added_fire_attack_damage_from_life_%",
+        gems: &["Holyflame Link"],
+        map: |v| {
+            let pct = || {
+                Tag::new(TagKind::PercentStat)
+                    .with("actor", "parent")
+                    .with("stat", "Life")
+                    .with("percent", v)
+                    .with("floor", true)
+                    .with("unscalable", true)
+            };
+            vec![
+                holyflame_link_buff(Mod::num("FireMin", ModKind::Base, 1.0).tag(pct())),
+                holyflame_link_buff(Mod::num("FireMax", ModKind::Base, 1.0).tag(pct())),
+            ]
+        },
+    },
+    NativeStat { stat: "link_skills_can_target_minions", gems: &["Holyflame Link"], map: super::supports::acknowledged },
+    NativeStat { stat: "link_grace_period_ms_override", gems: &["Holyflame Link"], map: super::supports::acknowledged },
 ];
 
 /// Config-derived conditions and multipliers.

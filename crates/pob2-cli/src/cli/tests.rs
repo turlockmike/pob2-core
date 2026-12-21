@@ -200,3 +200,20 @@ fn sockets_flags_parse_cleanly() {
     assert_eq!(a.max_hops, Some(8));
     assert_eq!(a.limit, Some(10));
 }
+
+#[test]
+fn squire_gear_flag_parses_across_commands() {
+    for cmd in ["summary", "inspect", "whatif", "batch", "nodepower", "upgrade", "optimize", "weights"] {
+        let a = p(&[cmd, "build.xml", "--squire-gear", "squire.json"]).unwrap();
+        assert_eq!(a.pos, vec![cmd, "build.xml"]);
+        assert_eq!(a.squire_gear, Some(PathBuf::from("squire.json")));
+    }
+    let inline = p(&["weights", "build.xml", "--slot", "squire-weapon", "--squire-gear=my_squire.json"]).unwrap();
+    assert_eq!(inline.slot.as_deref(), Some("squire-weapon"));
+    assert_eq!(inline.squire_gear, Some(PathBuf::from("my_squire.json")));
+    assert!(p(&["summary", "build.xml", "--squire-gear"]).is_err());
+
+    // Inline JSON source works without disk I/O.
+    let raw = r#"{"schema":"squire-gear/1","slots":{}}"#;
+    assert_eq!(read_squire_gear_source(raw).unwrap(), raw);
+}

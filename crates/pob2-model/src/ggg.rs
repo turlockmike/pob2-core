@@ -854,6 +854,7 @@ fn push_lines_rune_only(item: &mut Item, data: &Value) {
 /// - Per-skill `include_in_full_dps`, `group_count`, `main_active_skill`, active gem `count`, and
 ///   skill-part/minion-skill `xml_extra` attributes
 /// - `selection.main_socket_group` (re-matched by active gem + minion identity)
+/// - `"Squire"` [`ItemSet`] and its referenced [`Item`]s (with item/set ID collision remapping)
 /// - `import_meta` fallback (`last_realm` / `last_character_name`) when `incoming` omits them.
 ///
 /// Returns `true` if any field on `incoming` was updated.
@@ -965,6 +966,83 @@ pub fn merge_character_sync(existing: &BuildDoc, incoming: &mut BuildDoc) -> boo
                     mutated = true;
                 }
             }
+        }
+    }
+
+    // Preserve the "Squire" ItemSet (and its referenced items) across GGG character syncs,
+    // remapping any ItemId or ItemSet id that collides with freshly imported player items/sets.
+    if incoming.squire_item_set().is_none() {
+        if let Some(existing_squire) = existing.squire_item_set() {
+            let mut id_map: BTreeMap<u32, u32> = BTreeMap::new();
+            let mut next_item_id = incoming.items.keys().next_back().copied().unwrap_or(0) + 1;
+            let mut remapped_slots = Vec::with_capacity(existing_squire.slots.len());
+
+            for slot in &existing_squire.slots {
+                let new_item_id = if slot.item_id == 0 {
+                    0
+                } else if let Some(&mapped) = id_map.get(&slot.item_id) {
+                    mapped
+                } else if let Some(orig_item) = existing.items.get(&slot.item_id) {
+                    let assigned = if !incoming.items.contains_key(&slot.item_id) {
+                        slot.item_id
+                    } else {
+                        while incoming.items.contains_key(&next_item_id) {
+                            next_item_id += 1;
+                        }
+                        let id = next_item_id;
+                        next_item_id += 1;
+                        id
+                    };
+                    let mut cloned = orig_item.clone();
+                    cloned.id = assigned;
+                    incoming.items.insert(assigned, cloned);
+                    id_map.insert(slot.item_id, assigned);
+                    assigned
+                } else if !incoming.items.contains_key(&slot.item_id) {
+                    slot.item_id
+                } else {
+                    0
+                };
+                remapped_slots.push(ItemSlot {
+                    name: slot.name.clone(),
+                    item_id: new_item_id,
+                    xml_extra: slot.xml_extra.clone(),
+                });
+            }
+
+            let new_set_id = if incoming.item_sets.iter().all(|s| s.id != existing_squire.id) {
+                existing_squire.id
+            } else {
+                incoming.item_sets.iter().map(|s| s.id).max().unwrap_or(0) + 1
+            };
+
+            incoming.item_sets.push(ItemSet {
+                id: new_set_id,
+                title: existing_squire.title.clone().or_else(|| Some("Squire".into())),
+                use_second_weapon_set: existing_squire.use_second_weapon_set,
+                slots: remapped_slots,
+                rune_slots: existing_squire.rune_slots.clone(),
+                xml_extra: existing_squire.xml_extra.clone(),
+            });
+
+            // Keep any Summon Squire gem in the active skill set pointing at the preserved ItemSet id.
+            let active_ss = incoming.selection.active_skill_set;
+            let ss_idx = incoming
+                .skill_sets
+                .iter()
+                .position(|s| s.id == active_ss)
+                .or_else(|| (!incoming.skill_sets.is_empty()).then_some(0));
+            if let Some(idx) = ss_idx {
+                for group in &mut incoming.skill_sets[idx].groups {
+                    for gem in &mut group.gems {
+                        if is_squire_gem(gem) {
+                            gem.xml_extra.insert("skillMinionItemSet".into(), new_set_id.to_string());
+                        }
+                    }
+                }
+            }
+
+            mutated = true;
         }
     }
 
@@ -1097,5 +1175,111 @@ mod tests {
         let exported = crate::export_xml(&doc);
         let reparsed = crate::pob_xml::import(&exported, SourceFormat::Xml).unwrap();
         assert_eq!(reparsed.import_link(), (Some("example_minion_witch".into()), Some("pc".into())));
+    }
+
+    #[test]
+    fn merge_character_sync_preserves_squire_item_set_and_remaps_colliding_ids() {
+        let mut existing = BuildDoc::empty(SourceFormat::Xml, "1_0");
+        existing.items.insert(
+            1,
+            crate::itemtext::parse(1, "Rarity: RARE\nOld Player Weapon\nQuarterstaff\nImplicits: 0\n+10 to Strength"),
+        );
+        existing.item_sets.push(ItemSet {
+            id: 1,
+            title: None,
+            use_second_weapon_set: false,
+            slots: vec![ItemSlot { name: "Weapon 1".into(), item_id: 1, xml_extra: BTreeMap::new() }],
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        existing.skill_sets.push(SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(mk_gem("Summon Squire", "SquireCompanionPlayer", None, 1), true, 1)],
+            xml_extra: BTreeMap::new(),
+        });
+
+        let squire_json = r#"{
+          "schema": "squire-gear/1",
+          "slots": {
+            "weapon": { "name": "Duality", "base": "Runemastered Warding Quarterstaff", "rarity": "UNIQUE", "phys_min": 300, "phys_max": 500, "aps": 1.5, "crit_chance": 10.0 },
+            "body": { "name": "Irongrasp", "base": "Knight Armour", "rarity": "UNIQUE", "armour": 400, "str": 100, "iron_will": true }
+          }
+        }"#;
+        // Attaches Squire items at IDs 2 and 3 in ItemSet id 2.
+        assert_eq!(crate::attach_squire_gear_json(&mut existing, squire_json).unwrap(), 2);
+
+        // Freshly imported GGG character already occupies item IDs 1, 2, 3 and ItemSet id 1 (and even 2 to test set ID remap).
+        let mut incoming = BuildDoc::empty(SourceFormat::GggJson, "1_0");
+        for id in 1..=3u32 {
+            incoming.items.insert(
+                id,
+                crate::itemtext::parse(
+                    id,
+                    &format!("Rarity: RARE\nFresh Player Item {id}\nVermeil Circlet\nImplicits: 0\n+{id}0 to maximum Life"),
+                ),
+            );
+        }
+        incoming.item_sets.push(ItemSet {
+            id: 1,
+            title: None,
+            use_second_weapon_set: false,
+            slots: vec![
+                ItemSlot { name: "Weapon 1".into(), item_id: 1, xml_extra: BTreeMap::new() },
+                ItemSlot { name: "Body Armour".into(), item_id: 2, xml_extra: BTreeMap::new() },
+                ItemSlot { name: "Helmet".into(), item_id: 3, xml_extra: BTreeMap::new() },
+            ],
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        incoming.item_sets.push(ItemSet {
+            id: 2,
+            title: Some("Alt Player".into()),
+            use_second_weapon_set: false,
+            slots: Vec::new(),
+            rune_slots: Vec::new(),
+            xml_extra: BTreeMap::new(),
+        });
+        incoming.skill_sets.push(SkillSet {
+            id: 1,
+            title: None,
+            groups: vec![mk_group(mk_gem("Summon Squire", "SquireCompanionPlayer", None, 1), false, 1)],
+            xml_extra: BTreeMap::new(),
+        });
+
+        assert!(merge_character_sync(&existing, &mut incoming));
+
+        // Fresh player items 1..=3 must remain untouched.
+        assert_eq!(incoming.items[&1].title.as_deref(), Some("Fresh Player Item 1"));
+        assert_eq!(incoming.items[&2].title.as_deref(), Some("Fresh Player Item 2"));
+        assert_eq!(incoming.items[&3].title.as_deref(), Some("Fresh Player Item 3"));
+
+        // Squire ItemSet preserved with remapped ItemSet id (3) and non-colliding item IDs (4, 5).
+        let squire_set = incoming.squire_item_set().expect("squire ItemSet preserved");
+        assert_eq!(squire_set.id, 3);
+        assert_eq!(squire_set.title.as_deref(), Some("Squire"));
+        let wep_id = squire_set.slot("Weapon 1").expect("Squire weapon slot");
+        let body_id = squire_set.slot("Body Armour").expect("Squire body slot");
+        assert!(wep_id > 3 && body_id > 3 && wep_id != body_id);
+        assert_eq!(incoming.items[&wep_id].title.as_deref(), Some("Duality"));
+        assert_eq!(incoming.items[&wep_id].id, wep_id);
+        assert_eq!(incoming.items[&body_id].title.as_deref(), Some("Irongrasp"));
+        assert_eq!(incoming.items[&body_id].id, body_id);
+
+        // Summon Squire gem updated to point at the remapped ItemSet id.
+        assert_eq!(
+            incoming.skill_sets[0].groups[0].gems[0]
+                .xml_extra
+                .get("skillMinionItemSet")
+                .map(String::as_str),
+            Some("3")
+        );
+
+        // Verify XML round-trip after sync.
+        let xml = crate::export_xml(&incoming);
+        let reparsed = crate::pob_xml::import(&xml, SourceFormat::Xml).unwrap();
+        let rp_squire = reparsed.squire_item_set().expect("squire set survives XML round-trip");
+        assert_eq!(rp_squire.id, 3);
+        assert_eq!(reparsed.items[&rp_squire.slot("Weapon 1").unwrap()].title.as_deref(), Some("Duality"));
     }
 }

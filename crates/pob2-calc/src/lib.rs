@@ -59,6 +59,7 @@ pub mod reservation;
 pub mod resources;
 pub mod skills;
 pub mod snapshot;
+pub mod squire;
 pub(crate) mod stat_keys;
 pub mod survival;
 pub mod sweep;

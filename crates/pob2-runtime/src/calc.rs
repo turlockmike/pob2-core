@@ -425,6 +425,24 @@ pub fn summary(
     let value_of = |k: &str| match (k, full) {
         ("FullDPS", Some(f)) => Some(f.full_dps),
         ("FullDotDPS", Some(f)) => Some(f.full_dot_dps),
+        ("AllDPS", _) => {
+            let p_dps = e2.output("CombinedDPS").or_else(|| e2.output("TotalDPS"));
+            let m_dps = e2
+                .minion
+                .as_ref()
+                .and_then(|m| m.get("CombinedDPS").or_else(|| m.get("TotalDPS")));
+            Some(
+                p_dps.filter(|v| v.is_finite()).unwrap_or(0.0)
+                    + m_dps.filter(|v| v.is_finite()).unwrap_or(0.0),
+            )
+        }
+        ("MinionTotalDPS", _) => {
+            let m_dps = e2
+                .minion
+                .as_ref()
+                .and_then(|m| m.get("TotalDPS").or_else(|| m.get("CombinedDPS")));
+            Some(m_dps.filter(|v| v.is_finite()).unwrap_or(0.0))
+        }
         _ => e2.output(k),
     };
     for k in summary_keys(p) {

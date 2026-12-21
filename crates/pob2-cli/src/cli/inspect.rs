@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::args::Args;
 use super::io_cmd::engine_for;
-use super::{bad_input, discover, emit_result, read_build, usage};
+use super::{bad_input, discover, emit_result, load_build, read_build, read_squire_gear, read_squire_gear_source, usage};
 
 /// Summary params of the `summary` command flags.
 pub fn summary_params(args: &Args) -> SummaryParams {
@@ -54,10 +54,14 @@ pub(super) fn config_cmd(args: &Args, started: Instant) -> i32 {
         Some(Ok(t)) => Some(t),
         None => None,
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
         if let Some(t) = &text {
-            engine.load(t, None)?;
+            load_build(&engine, t, squire_json.as_deref())?;
         }
         let mut v = if sub == "list" {
             let p = ConfigSchemaParams { section: args.section.clone(), keyword: args.keyword.clone() };
@@ -84,9 +88,13 @@ pub(super) fn summary_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<SummaryResult, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut s = engine.summary_of(None, &summary_params(args))?;
         s.identity = Identity::default();
         Ok(s)
@@ -101,9 +109,13 @@ pub(super) fn realism_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let sp = summary_params(args);
         let params = json!({
             "main": sp.main,
@@ -139,9 +151,13 @@ pub(super) fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let sp = summary_params(args);
         let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set, "rulesVersion": sp.rules_version });
         let mut v = engine.call(if args.tree { "breakdown_tree" } else { "breakdown" }, params)?;
@@ -159,16 +175,24 @@ pub(super) fn export_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         if args.format.as_deref() == Some("build") {
             let chosen = discover(args)?;
             let pack = &chosen.pack;
-            let doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            let mut doc = pob2_model::import(&text, Some(pack), &Default::default()).map_err(|e| ErrorObject::from_import(&e))?;
+            if let Some(sg) = squire_json.as_deref() {
+                pob2_model::attach_squire_gear_json(&mut doc, sg).map_err(|e| ErrorObject::from_import(&e))?;
+                pob2_model::resolve::resolve(&mut doc, pack);
+            }
             let (out, diagnostics) = pob2_model::ggg_build::export_with_diagnostics(&doc, pack);
             return Ok(json!({ "schema": "pob2/1", "pack_hash": pack.pack_hash(), "format": "build", "build": out, "diagnostics": diagnostics }));
         }
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let mut v = engine.call("export", json!({ "format": args.format.as_deref().unwrap_or("xml") }))?;
         strip_identity(&mut v);
         Ok(v)
@@ -330,9 +354,13 @@ pub(super) fn whatif_cmd(args: &Args, started: Instant) -> i32 {
         Ok(t) => t,
         Err(e) => return bad_input(&e),
     };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
-        engine.load(&text, None)?;
+        load_build(&engine, &text, squire_json.as_deref())?;
         let params = serde_json::to_value(&p).map_err(|e| ErrorObject::new(ErrorCode::Internal, e.to_string()))?;
         let mut v = engine.call("whatif", params)?;
         strip_identity(&mut v);
@@ -353,6 +381,8 @@ struct BatchSpec {
     mains: Option<Vec<Value>>,
     #[serde(default)]
     fields: Option<Vec<String>>,
+    #[serde(default, alias = "squireGear")]
+    squire_gear: Option<String>,
 }
 
 /// `pob2 batch [BUILD] --specs FILE [--mains 7,6] [--fields a,b]`:
@@ -382,6 +412,10 @@ pub(super) fn batch_cmd(args: &Args, started: Instant) -> i32 {
         Some(Err(e)) => return bad_input(&e),
         None => None,
     };
+    let default_squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
 
     let r = (|| -> Result<Value, ErrorObject> {
         let engine = engine_for(args, started)?;
@@ -406,8 +440,13 @@ pub(super) fn batch_cmd(args: &Args, started: Instant) -> i32 {
                     "batch variant {label:?} has neither xml nor path and no default BUILD was given"
                 )));
             };
+            let variant_squire_json = if let Some(src) = spec.squire_gear.as_deref() {
+                Some(read_squire_gear_source(src).map_err(ErrorObject::bad_args)?)
+            } else {
+                default_squire_json.clone()
+            };
 
-            engine.load(&xml, None)?;
+            load_build(&engine, &xml, variant_squire_json.as_deref())?;
 
             let mains: Vec<Option<Value>> = if let Some(ms) = spec.mains.filter(|v| !v.is_empty()) {
                 ms.into_iter().map(Some).collect()

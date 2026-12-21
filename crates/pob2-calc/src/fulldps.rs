@@ -384,6 +384,12 @@ pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<Full
         .filter(|s| s.group > 0 && s.effect.id == "DemonMagusPlayer")
         .map(|s| s.group)
         .collect();
+    let squire_groups: std::collections::BTreeSet<usize> = set
+        .skills
+        .iter()
+        .filter(|s| s.group > 0 && crate::squire::is_squire_skill_id(&s.effect.id))
+        .map(|s| s.group)
+        .collect();
     let mut position: BTreeMap<usize, u32> = BTreeMap::new();
     set.skills
         .iter()
@@ -394,6 +400,10 @@ pub(crate) fn full_dps_skills_of(doc: &BuildDoc, set: &SkillSet<'_>) -> Vec<Full
             let (count, mut enabled) = active_skill_count(doc, s);
             // Spells socketed inside Summon Demon Magus are cast by the minion, not separately by the player.
             if s.effect.id != "DemonMagusPlayer" && demon_magus_groups.contains(&s.group) {
+                enabled = false;
+            }
+            // Attack skills socketed inside Summon Squire belong to the companion, not player FullDPS.
+            if !crate::squire::is_squire_skill_id(&s.effect.id) && squire_groups.contains(&s.group) {
                 enabled = false;
             }
             FullDpsSkill {
