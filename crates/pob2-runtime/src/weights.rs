@@ -996,11 +996,16 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
         } else if meta.archetype == SlotArchetype::SquireGloves {
+            // Verified PoE2 1.0 Gloves pool (`poe2db_1_0.json`): Gloves roll +Melee, Attack Speed,
+            // Crit Chance, Flat Phys/Fire/Cold/Lightning to Attacks, Strength, and `Ulaman's Gaze`
+            // (Gloves do NOT roll explicit Critical Damage Bonus in PoE2 1.0).
             defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+2 to Level of all Melee Skills", unit: 2.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
+            defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "14% increased Attack Speed", unit: 14.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "add_fire_atk", label: "Added Attack Fire Damage", mod_line: "Adds 15 to 25 Fire Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1573130764", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 });
+            defs.push(ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 5 to 35 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+20% to Critical Damage Bonus", unit: 20.0, trade_id: "explicit.stat_2694482655", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+25 to Strength", unit: 25.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "lucky_crit_parried", label: "Lucky Crit vs Parried", mod_line: "Critical Hit Chance is Lucky against Parried enemies", unit: 1.0, trade_id: "rune.stat_935518591", max_weight: 80.0 });
         } else if meta.archetype == SlotArchetype::SquireArmour {
@@ -1568,15 +1573,17 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
         // Build exact PoE2 Trade2 Weighted Sum query JSON.
         let mut filters_obj = serde_json::Map::new();
         if meta.archetype == SlotArchetype::Jewel {
-            filters_obj.insert(
-                "type_filters".into(),
+            // Trade2 rejects combining top-level `"type": "Sapphire"|"Ruby"|"Emerald"` with
+            // `type_filters.filters.category = "jewel"` — only set `category` when `trade_type` is None.
+            let type_filter_inner = if meta.trade_type.is_some() {
+                json!({ "rarity": { "option": "nonunique" } })
+            } else {
                 json!({
-                    "filters": {
-                        "category": { "option": meta.trade_category },
-                        "rarity": { "option": "nonunique" }
-                    }
-                }),
-            );
+                    "category": { "option": meta.trade_category },
+                    "rarity": { "option": "nonunique" }
+                })
+            };
+            filters_obj.insert("type_filters".into(), json!({ "filters": type_filter_inner }));
             hard_filter_desc.push(match meta.trade_type {
                 Some(jt) => format!("Non-Unique {jt} Jewel"),
                 None => "Non-Unique Jewel".into(),
@@ -1618,10 +1625,11 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
         }
         if let Some(mp) = params.max_price {
             if mp > 0.0 {
+                let mp_val = if (mp.fract()).abs() < 1e-9 { json!(mp.round() as i64) } else { json!(mp) };
                 let price_filter = if is_relative_currency(currency) {
-                    json!({ "max": mp })
+                    json!({ "max": mp_val })
                 } else {
-                    json!({ "max": mp, "option": currency })
+                    json!({ "max": mp_val, "option": currency })
                 };
                 filters_obj.insert(
                     "trade_filters".into(),
@@ -1639,12 +1647,12 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             .collect();
         let min_weight = params.min_weight.unwrap_or(match meta.archetype {
             SlotArchetype::Sceptre => 200.0,
-            SlotArchetype::Jewel => 45.0,
+            SlotArchetype::Jewel => 25.0,
             SlotArchetype::Quiver
             | SlotArchetype::CasterWeapon
             | SlotArchetype::AttackWeapon
-            | SlotArchetype::SquireWeapon
-            | SlotArchetype::SquireGloves => 100.0,
+            | SlotArchetype::SquireWeapon => 100.0,
+            SlotArchetype::SquireGloves => 40.0,
             SlotArchetype::SquireArmour => 120.0,
             _ => match meta.pob_slot {
                 "Amulet" => 120.0,
@@ -2704,7 +2712,7 @@ mod tests {
                 )
                 .unwrap();
             let price = &res["trade_query"]["query"]["filters"]["trade_filters"]["filters"]["price"];
-            assert_eq!(price["max"], json!(500.0), "currency={cur:?}");
+            assert_eq!(price["max"], json!(500), "currency={cur:?}");
             assert!(
                 price.get("option").is_none(),
                 "currency={cur:?} must omit price.option, got {price}"
@@ -2723,8 +2731,18 @@ mod tests {
             )
             .unwrap();
         let div_price = &div_res["trade_query"]["query"]["filters"]["trade_filters"]["filters"]["price"];
-        assert_eq!(div_price["max"], json!(5.0));
+        assert_eq!(div_price["max"], json!(5));
         assert_eq!(div_price["option"], json!("divine"));
+
+        // Regression: Sapphire jewel must NOT emit both `type: "Sapphire"` and `category: "jewel"`.
+        let sap_res = eng
+            .weights(&WeightsParams { slot: Some("sapphire".into()), ..Default::default() }, &tok)
+            .unwrap();
+        assert_eq!(sap_res["trade_query"]["query"]["type"], json!("Sapphire"));
+        assert!(
+            sap_res["trade_query"]["query"]["filters"]["type_filters"]["filters"].get("category").is_none(),
+            "sapphire query must omit category when type is set"
+        );
     }
 
     #[test]

@@ -61,7 +61,7 @@
       "category": "Items",
       "status": "Live",
       "patch": "1.0.0",
-      "summary": "Equipment has augment sockets that take Runes, Soul Cores, Talismans and Idols. Augments add fixed modifiers by item class; Aldur's Legacy Runes are the 0.5 league legacy rune family. Augments are not skill-gem sockets.",
+      "summary": "Equipment has augment sockets that take Runes, Soul Cores, Talismans and Idols. Augments add fixed modifiers by item class; Aldur's Legacy Runes are the 0.5 league legacy rune family. Augments are not skill-gem sockets. Watch Limit: 1 augments (e.g. Saqawal's Rune of the Sky is Limit: 1 across all equipped items) and permanent socket-replacing augments (Cadigan's Epiphany destroys ALL augment sockets on Gloves and replaces them with 1 permanent Jewel Socket, so never pay extra for 2S Gloves when using Cadigan's Epiphany).",
       "poe2_formula": null,
       "poe1_difference": "PoE1 item sockets hold skill and support gems and form links; PoE2 item sockets only hold augments.",
       "engine_stats": [],
@@ -72,12 +72,39 @@
         "idols",
         "augment sockets",
         "aldur's legacy runes",
-        "aldurs legacy runes"
+        "aldurs legacy runes",
+        "saqawal's rune of the sky",
+        "cadigan's epiphany"
       ],
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Socket two Saqawal's Rune of the Sky",
+          "match_all": [
+            "saqawal",
+            "2x|two|second|double|dual|both"
+          ],
+          "unless": [
+            "limit 1",
+            "only one"
+          ],
+          "correction": "Saqawal's Rune of the Sky is Limit: 1 — you cannot socket two copies."
+        },
+        {
+          "claim": "Buy 2S Gloves for Cadigan's Epiphany",
+          "match_all": [
+            "cadigan",
+            "2s|two socket|2 socket|second socket|extra socket"
+          ],
+          "unless": [
+            "destroys all",
+            "1s"
+          ],
+          "correction": "Cadigan's Epiphany destroys ALL augment sockets on Gloves and replaces them with 1 permanent Jewel Socket — buy cheap 1S Gloves instead of 2S."
+        }
+      ]
     },
     {
       "id": "weapon-innate-skills",
