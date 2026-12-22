@@ -1539,9 +1539,10 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         .map(|s| libm::floor(squire_str / s.fire_per_str_step) * avg(s.fire_per_str_min, s.fire_per_str_max))
         .sum();
 
-    let phys_flat = wep_avg(|s| (s.phys_min, s.phys_max))
+    let phys_flat = (wep_avg(|s| (s.phys_min, s.phys_max))
         + non_wep_flat(|s| (s.flat_phys_min, s.flat_phys_max))
-        + m_flat("PhysicalMin", "PhysicalMax");
+        + m_flat("PhysicalMin", "PhysicalMax"))
+        * if has_socketed_early("heft") { 1.15 } else { 1.0 };
     let fire_flat = wep_avg(|s| (s.fire_min, s.fire_max))
         + non_wep_flat(|s| (s.flat_fire_min, s.flat_fire_max))
         + sprinkler_fire
@@ -1573,7 +1574,18 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let phys_as_cold = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsCold"]) / 100.0;
     let phys_as_light = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsLightning"]) / 100.0;
     let phys_as_rand = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsRandom"]) / 100.0;
-    let phys_as_chaos = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsChaos"]) / 100.0;
+    let phys_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsChaos"])
+        + if has_socketed_early("uul-netol's embrace") { 40.0 } else { 0.0 })
+        / 100.0;
+    let fire_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["FireDamageGainAsChaos"])
+        + if has_socketed_early("xoph's pyre") { 40.0 } else { 0.0 })
+        / 100.0;
+    let cold_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["ColdDamageGainAsChaos"])
+        + if has_socketed_early("tul's stillness") { 40.0 } else { 0.0 })
+        / 100.0;
+    let light_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["LightningDamageGainAsChaos"])
+        + if has_socketed_early("esh's radiance") { 40.0 } else { 0.0 })
+        / 100.0;
 
     let all_as_fire = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsFire"])
         + all_slots.iter().map(|s| s.gain_as_extra_fire_pct).sum::<f64>()
@@ -1592,12 +1604,21 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let total_fire = fire_flat + phys_flat * phys_as_fire + all_base_pe * all_as_fire + rand_per_ele;
     let total_cold = cold_flat + phys_flat * phys_as_cold + all_base_pe * all_as_cold + rand_per_ele;
     let total_light = light_flat + phys_flat * phys_as_light + all_base_pe * all_as_light + rand_per_ele;
-    let total_chaos = chaos_flat + phys_flat * phys_as_chaos + all_base_pe * all_as_chaos;
+    let total_chaos = chaos_flat
+        + phys_flat * phys_as_chaos
+        + fire_flat * fire_as_chaos
+        + cold_flat * cold_as_chaos
+        + light_flat * light_as_chaos
+        + all_base_pe * all_as_chaos;
 
     // Enemy Mitigation (Resistances, Curses, Exposure, Armour Break, Uruk's Smelting, Wither, Shock, Parry)
+    let invert_ele_res = has_socketed_early("rakiata's flow");
     let enemy_res_mit = |elem_res: &str, is_ele: bool| -> f64 {
         let stats: &[&str] = if is_ele { &[elem_res, "ElementalResist"] } else { &[elem_res] };
-        let res = env.enemy.sum(ModKind::Base, &eq_atk, stats).min(75.0);
+        let mut res = env.enemy.sum(ModKind::Base, &eq_atk, stats).min(75.0);
+        if is_ele && invert_ele_res {
+            res = -res;
+        }
         (1.0 - res / 100.0).max(0.0)
     };
     let enemy_taken = |type_taken: &str| -> f64 {
@@ -1705,6 +1726,9 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     } else if has_socketed("close combat") && !minion_has_source("CloseCombat") && !minion_has_source("Close Combat") {
         more_self *= 1.20;
     }
+    if has_socketed("concentrated area") && !minion_has_source("ConcentratedArea") && !minion_has_source("Concentrated Area") {
+        more_self *= 1.30;
+    }
     if has_socketed("momentum") && !minion_has_source("Momentum") {
         more_self *= 1.25;
     }
@@ -1753,7 +1777,10 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let base_crit = weapon_crit + minion_flat_crit + enemy_base_crit + malice_flat_crit;
     let gear_inc_crit: f64 = gear.non_weapon_slots().iter().map(|s| s.inc_crit_chance_pct).sum();
     let inc_crit = minion_db.sum(ModKind::Inc, &mq_atk, &["CritChance"]) + gear_inc_crit;
-    let more_crit = minion_db.more(&mq_atk, &["CritChance"]);
+    let mut more_crit = minion_db.more(&mq_atk, &["CritChance"]);
+    if has_socketed("supercritical") {
+        more_crit *= 0.80;
+    }
     let raw_crit = ((base_crit / 100.0) * (1.0 + inc_crit / 100.0).max(0.0) * more_crit + enemy_total_crit / 100.0).clamp(0.0, 1.0);
     let lucky_crit = (gear.has_lucky_crit_vs_parried() && parried_active) || minion_db.flag(&mq_atk, &["CritChanceLucky"]);
     let eff_crit = if lucky_crit {
@@ -1765,7 +1792,8 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     // Crit Multiplier (PoE2 base +100% Crit Damage Bonus -> 2.0x; scales with both Base and Inc CritMultiplier)
     let base_crit_bonus = minion_db.sum(ModKind::Base, &mq_atk, &["CritMultiplier"]).max(100.0);
     let gear_crit_multi_add: f64 = all_slots.iter().map(|s| s.crit_multi_add_pct).sum();
-    let crit_multi_inc = (1.0 + minion_db.sum(ModKind::Inc, &mq_atk, &["CritMultiplier"]) / 100.0).max(0.0);
+    let supercrit_inc = if has_socketed("supercritical") { 75.0 } else { 0.0 };
+    let crit_multi_inc = (1.0 + (minion_db.sum(ModKind::Inc, &mq_atk, &["CritMultiplier"]) + supercrit_inc) / 100.0).max(0.0);
     let crit_multi_more = minion_db.more(&mq_atk, &["CritMultiplier"]).max(0.0);
     let crit_multi = (1.0 + ((base_crit_bonus + gear_crit_multi_add) / 100.0) * crit_multi_inc * crit_multi_more).max(1.0);
     let crit_factor = 1.0 + eff_crit * (crit_multi - 1.0);
