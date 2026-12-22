@@ -146,6 +146,8 @@ pub fn parse(id: u32, raw: &str) -> Item {
         unique_res: Default::default(),
         item_level: None,
         quality: None,
+        catalyst: None,
+        catalyst_quality: None,
         rune_sockets: 0,
         jewel_sockets: 0,
         runes: Vec::new(),
@@ -200,6 +202,12 @@ pub fn parse(id: u32, raw: &str) -> Item {
                     "Unique ID" => item.unique_id = Some(v.to_owned()),
                     "Item Level" => item.item_level = leading_u32(v),
                     "Quality" => item.quality = leading_u32(v),
+                    "Catalyst" => {
+                        if !v.is_empty() && v != "None" {
+                            item.catalyst = Some(v.to_owned());
+                        }
+                    }
+                    "CatalystQuality" => item.catalyst_quality = leading_u32(v),
                     "Sockets" => {
                         for s in v.split_whitespace() {
                             if s.eq_ignore_ascii_case("J") {
@@ -222,6 +230,16 @@ pub fn parse(id: u32, raw: &str) -> Item {
                     _ => {}
                 }
                 continue;
+            }
+            if let Some(rest) = line.strip_prefix("Quality (") {
+                if let Some((kind, val)) = rest.split_once("):") {
+                    let cat = kind.trim().trim_end_matches("Modifiers").trim();
+                    if !cat.is_empty() {
+                        item.catalyst = Some(cat.to_owned());
+                        item.catalyst_quality = leading_u32(val.trim());
+                    }
+                    continue;
+                }
             }
             if has_implicits_line {
                 // Unrecognised header-zone line (kept in `raw`).

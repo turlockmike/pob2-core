@@ -22,6 +22,7 @@ fn augment_placement(game: &GameData, item: &Item, base: &BaseInfo, categories: 
             .and_then(|b| entries.get(b))
             .or_else(|| entries.get(specific))
             .or_else(|| matches!(specific.as_str(), "buckler" | "targe").then(|| entries.get("buckler or targe")).flatten())
+            .or_else(|| (specific == "shield").then(|| entries.get("non-parrying shields")).flatten())
         else {
             continue;
         };
@@ -54,14 +55,56 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
     let infer = item.runes.is_empty() && !rune_texts.is_empty();
     let runes: Vec<String> = if infer { infer_runes(game, &categories, &rune_texts, socket_count) } else { item.runes.iter().map(|r| r.name.clone()).collect() };
 
+    // PoE2 1.0 Catalyst quality + Jewel Suffix/Prefix Effect (`Potent Liquid of Ferocity`, etc.).
+    let is_jewel = base.item_type.eq_ignore_ascii_case("Jewel");
+    let (mut suffix_eff_pct, mut prefix_eff_pct) = (0.0_f64, 0.0_f64);
+    if is_jewel {
+        for m in &item.mods {
+            if matches!(m.section, ModSection::Explicit | ModSection::Crafted | ModSection::Fractured | ModSection::Desecrated) {
+                let resolved = apply_range(&m.text, &m.prefixes);
+                let low = resolved.trim().to_ascii_lowercase();
+                if let Some(pct) = parse_leading_pct(&low, "% increased effect of suffixes") {
+                    suffix_eff_pct += pct;
+                } else if let Some(pct) = parse_leading_pct(&low, "% increased effect of prefixes") {
+                    prefix_eff_pct += pct;
+                }
+            }
+        }
+    }
+    let catalyst_q = item.catalyst_quality.unwrap_or(0) as f64;
+    let catalyst_kind = item.catalyst.as_deref();
+
     // Line parsing per section (PoB joins an unparsed line with the next one).
     let mut lines = Vec::new();
     let section_lines = |sec: LineSection, wanted: &[ModSection], lines: &mut Vec<ItemLine>, diags: &mut Vec<Diagnostic>| {
+        let is_explicit_zone = matches!(sec, LineSection::Explicit);
         let text: Vec<Cow<'_, str>> = item
             .mods
             .iter()
             .filter(|m| wanted.contains(&m.section))
-            .map(|m| apply_range(&m.text, &m.prefixes))
+            .map(|m| {
+                let mut line = apply_range(&m.text, &m.prefixes);
+                let cat_scale = if catalyst_q > 0.0 && catalyst_matches(catalyst_kind, &m.prefixes) {
+                    1.0 + catalyst_q / 100.0
+                } else {
+                    1.0
+                };
+                let aff_scale = if is_jewel && is_explicit_zone {
+                    if suffix_eff_pct > 0.0 && m.prefixes.iter().any(|p| p == "suffix") {
+                        1.0 + suffix_eff_pct / 100.0
+                    } else if prefix_eff_pct > 0.0 && m.prefixes.iter().any(|p| p == "prefix") {
+                        1.0 + prefix_eff_pct / 100.0
+                    } else {
+                        1.0
+                    }
+                } else {
+                    1.0
+                };
+                if (cat_scale - 1.0).abs() > 1e-9 || (aff_scale - 1.0).abs() > 1e-9 {
+                    line = Cow::Owned(scale_line_numbers(&line, cat_scale, aff_scale));
+                }
+                line
+            })
             .collect();
         if text.is_empty() {
             return;
@@ -194,9 +237,6 @@ pub fn parse_item(game: &GameData, parser: &ModParser, item: &Item, character_le
             }));
         }
         lines.push(l);
-    }
-    if item.mods.iter().any(|m| m.prefixes.iter().any(|p| p.starts_with("tags:"))) && item.properties.iter().any(|p| p.name.starts_with("Quality (")) {
-        diags.push(Diagnostic::warning("item.local_math_unmodelled", CAP05, &subject, "catalyst quality scaling of tagged lines is not modelled"));
     }
     if item.mods.iter().any(|m| m.text.contains('(') && m.text.contains('-') && m.text.contains(')')) {
         diags.push(Diagnostic::info("item.local_math_unmodelled", CAP05, &subject, "line with an unrolled range: resolve the roll before parsing (CAP-03 parse.unresolved_range)"));
@@ -405,4 +445,80 @@ fn split_range_bounds(inner: &str) -> Option<(&str, &str)> {
         !s.is_empty() && s.bytes().all(|x| x.is_ascii_digit() || x == b'.') && s.bytes().filter(|&x| x == b'.').count() <= 1
     };
     (valid_num(a) && valid_num(c)).then_some((a, c))
+}
+
+fn parse_leading_pct(low: &str, suffix: &str) -> Option<f64> {
+    let rest = low.strip_suffix(suffix)?;
+    rest.trim().trim_start_matches('+').parse::<f64>().ok()
+}
+
+/// Match PoE2 1.0 Catalyst type against a mod line's `{tags:...}` prefix list.
+fn catalyst_matches(catalyst: Option<&str>, prefixes: &[String]) -> bool {
+    let Some(cat) = catalyst else { return false };
+    let cat_low = cat.trim().to_ascii_lowercase();
+    let wanted: &[&str] = match cat_low.as_str() {
+        "necrotic" | "minion" => &["minion", "minion_damage", "minion_speed", "minion_life"],
+        "adaptive" | "intrinsic" | "attribute" | "attributes" => &["attribute"],
+        "flesh" | "fertile" | "life" => &["life"],
+        "neural" | "mana" => &["mana"],
+        "carapace" | "tempering" | "defence" | "defences" => &["defences", "armour", "evasion", "energy_shield"],
+        "reaver" | "abrasive" | "attack" => &["attack"],
+        "sibilant" | "imbued" | "caster" => &["caster"],
+        "skittering" | "accelerating" | "speed" => &["speed"],
+        "xoph" | "xoph's" | "fire" => &["fire", "fire_resistance"],
+        "tul" | "tul's" | "cold" => &["cold", "cold_resistance"],
+        "esh" | "esh's" | "lightning" => &["lightning", "lightning_resistance"],
+        "chayula" | "chayula's" | "noxious" | "chaos" => &["chaos", "chaos_resistance"],
+        "uul-netol" | "uul-netol's" | "physical" => &["physical", "physical_damage"],
+        "turbulent" | "elemental" => &["elemental", "elemental_damage", "fire", "cold", "lightning"],
+        "prismatic" | "resistance" | "resistances" => &["resistance", "elemental_resistance", "fire_resistance", "cold_resistance", "lightning_resistance", "chaos_resistance"],
+        _ => return false,
+    };
+    prefixes.iter().any(|p| {
+        p.strip_prefix("tags:")
+            .is_some_and(|list| list.split(',').any(|t| wanted.contains(&t.trim())))
+    })
+}
+
+/// Scale all numeric tokens in a resolved mod line by catalyst quality then jewel affix effect,
+/// flooring integer values at each step to match PoE2's in-game tooltip rounding.
+fn scale_line_numbers(line: &str, cat_scale: f64, aff_scale: f64) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            let tok = &line[start..i];
+            if let Ok(v) = tok.parse::<f64>() {
+                let dec = tok.split_once('.').map_or(0, |(_, f)| f.len());
+                if dec == 0 {
+                    let mut n = v;
+                    if (cat_scale - 1.0).abs() > 1e-9 {
+                        n = libm::floor(n * cat_scale + 1e-9);
+                    }
+                    if (aff_scale - 1.0).abs() > 1e-9 {
+                        n = libm::floor(n * aff_scale + 1e-9);
+                    }
+                    out.push_str(&(n as i64).to_string());
+                } else {
+                    let pow = libm::pow(10.0, dec as f64);
+                    let scaled = libm::floor(v * cat_scale * aff_scale * pow + 1e-9) / pow;
+                    let s = format!("{scaled:.dec$}");
+                    out.push_str(s.trim_end_matches('0').trim_end_matches('.'));
+                }
+                continue;
+            }
+            out.push_str(tok);
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }

@@ -156,6 +156,11 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
                 gathered.push(e);
             }
         }
+        if specific == "shield" {
+            if let Some(e) = entries.get("non-parrying shields") {
+                gathered.push(e);
+            }
+        }
         if gathered.is_empty() {
             diags.push(Diagnostic::warning("item.unknown_rune_for_slot", CAP05, subject, format!("augment {name:?} has no entry for slot category {:?}/{specific:?}; no mods applied", base_type.unwrap_or("-"))));
         }

@@ -1495,6 +1495,12 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         .iter()
         .find(|g| !g.is_support && (g.name.eq_ignore_ascii_case("Tempest Bell") || g.effect_id.as_deref() == Some("TempestBellPlayer")));
     let active_attack_count = squire.socketed_gems.iter().filter(|g| !g.is_support).count();
+    let has_socketed_early = |prefix: &str| -> bool {
+        squire
+            .socketed_gems
+            .iter()
+            .any(|g| g.name.to_ascii_lowercase().starts_with(prefix))
+    };
 
     // Squire's OWN `+Level of all Melee Skills` (Weapons & Gloves ONLY — never Player's!).
     let squire_melee_levels = gear.weapon.melee_skill_levels
@@ -1569,7 +1575,10 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let phys_as_rand = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsRandom"]) / 100.0;
     let phys_as_chaos = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsChaos"]) / 100.0;
 
-    let all_as_fire = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsFire"]) + all_slots.iter().map(|s| s.gain_as_extra_fire_pct).sum::<f64>()) / 100.0;
+    let all_as_fire = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsFire"])
+        + all_slots.iter().map(|s| s.gain_as_extra_fire_pct).sum::<f64>()
+        + if has_socketed_early("fire attunement") { 25.0 } else { 0.0 })
+        / 100.0;
     let all_as_cold = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsCold"]) + all_slots.iter().map(|s| s.gain_as_extra_cold_pct).sum::<f64>()) / 100.0;
     let all_as_light = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsLightning"]) + all_slots.iter().map(|s| s.gain_as_extra_light_pct).sum::<f64>()) / 100.0;
     let all_as_rand = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsRandom"]) + all_slots.iter().map(|s| s.gain_as_extra_rand_pct).sum::<f64>()) / 100.0;
@@ -1640,10 +1649,15 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         1.0
     };
 
+    let ele_arm_mult = if has_socketed_early("elemental armament ii") {
+        1.35
+    } else if has_socketed_early("elemental armament") {
+        1.25
+    } else {
+        1.0
+    };
     let mit_hit = (total_phys * phys_taken
-        + total_fire * fire_mit
-        + total_cold * cold_mit
-        + total_light * light_mit
+        + (total_fire * fire_mit + total_cold * cold_mit + total_light * light_mit) * ele_arm_mult
         + total_chaos * chaos_mit)
         * extra_parry_mult;
 
@@ -1651,9 +1665,9 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     // War Banner scaled by AuraEffect + BannerAuraMagnitude, Idol of Silk Rage 30, etc.).
     let mut more_self = minion_db.more(&mq_atk, &["Damage"]);
 
-    // Summon Squire 2-skill bonus (+40% MORE when 2+ active attack skills are socketed).
-    if active_attack_count >= 2 {
-        more_self *= 1.40;
+    // Summon Squire multi-skill bonus (+20% MORE per unique active skill used in past 8s, capped at 5).
+    if active_attack_count >= 1 {
+        more_self *= 1.0 + 0.20 * (active_attack_count.min(5) as f64);
     }
 
     // Socketed Squire supports not already baked into `minion_db` (checked by source label to prevent double-counting).
@@ -1686,6 +1700,14 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     if has_socketed("vorana's siege") && is_boss && !minion_has_source("Vorana") {
         more_self *= 1.25;
     }
+    if has_socketed("close combat ii") && !minion_has_source("CloseCombat") && !minion_has_source("Close Combat") {
+        more_self *= 1.25;
+    } else if has_socketed("close combat") && !minion_has_source("CloseCombat") && !minion_has_source("Close Combat") {
+        more_self *= 1.20;
+    }
+    if has_socketed("momentum") && !minion_has_source("Momentum") {
+        more_self *= 1.25;
+    }
     let ac_mult = if has_socketed("ancestral call") && !minion_has_source("AncestralCall") && !minion_has_source("Ancestral Call") {
         1.20
     } else {
@@ -1694,7 +1716,12 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
 
     // Attack Speed
     let minion_as_inc = minion_db.sum(ModKind::Inc, &mq_atk, &["Speed"]);
-    let minion_as_more = minion_db.more(&mq_atk, &["Speed"]);
+    let mut minion_as_more = minion_db.more(&mq_atk, &["Speed"]);
+    if has_socketed("rapid attacks ii") {
+        minion_as_more *= 1.20;
+    } else if has_socketed("rapid attacks") {
+        minion_as_more *= 1.15;
+    }
     let gear_squire_as: f64 = gear.non_weapon_slots().iter().map(|s| s.inc_attack_speed_pct).sum();
     let pillar_as = if gear.pillar_pct_per_str() > 0.0 {
         squire_dex / 10.0
@@ -1743,14 +1770,48 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let crit_multi = (1.0 + ((base_crit_bonus + gear_crit_multi_add) / 100.0) * crit_multi_inc * crit_multi_more).max(1.0);
     let crit_factor = 1.0 + eff_crit * (crit_multi - 1.0);
 
-    // Whirling Assault DPS (fixed ~1.5s spin duration; scales with Squire's own +Melee Skill Levels)
+    // Whirling Assault / Sunder / Molten Forge / Eviscerate DPS (scales with Squire's own +Melee Skill Levels)
+    let sunder_gem = squire
+        .socketed_gems
+        .iter()
+        .find(|g| !g.is_support && g.name.eq_ignore_ascii_case("Sunder"));
+    let mf_gem = squire
+        .socketed_gems
+        .iter()
+        .find(|g| !g.is_support && g.name.eq_ignore_ascii_case("Molten Forge"));
+    let evis_gem = squire
+        .socketed_gems
+        .iter()
+        .find(|g| !g.is_support && g.name.eq_ignore_ascii_case("Eviscerate"));
+
     let wa_dps = if let Some(wa) = wa_gem {
         let wa_eff_lvl = wa.eff_level as i32 + squire_melee_levels;
         let wa_eff = whirling_assault_eff(wa_eff_lvl);
         let wa_hits_per_s = 6.5 / (1.0 / eff_aps.max(0.3) + 1.5);
         mit_hit * wa_eff * inc_factor * more_self * crit_factor * wa_hits_per_s * ac_mult
+    } else if let Some(ev) = evis_gem {
+        // PoE2 1.0 Eviscerate: 2 sweeping strikes (~1.58x each @ L20 = 3.16x combined, 1.45x AS mult)
+        let lvl = (ev.eff_level as i32 + squire_melee_levels).clamp(1, 30);
+        let ev_eff = 3.16 * libm::pow(1.035, (lvl - 20) as f64);
+        mit_hit * ev_eff * inc_factor * more_self * crit_factor * (eff_aps * 1.45) * ac_mult
+    } else if sunder_gem.is_some() || mf_gem.is_some() {
+        // PoE2 1.0 Sunder (~4.75x @ L20, 0.55x AS mult) + optional Molten Forge (~2.40x slam + magma eruptions on 6s CD)
+        let mut total = 0.0;
+        if let Some(su) = sunder_gem {
+            let lvl = (su.eff_level as i32 + squire_melee_levels).clamp(1, 30);
+            let su_eff = 4.75 * libm::pow(1.035, (lvl - 20) as f64);
+            let su_aps = eff_aps * 0.55;
+            total += mit_hit * su_eff * inc_factor * more_self * crit_factor * su_aps * ac_mult;
+        }
+        if let Some(mf) = mf_gem {
+            let lvl = (mf.eff_level as i32 + squire_melee_levels).clamp(1, 30);
+            let mf_eff = 2.40 * libm::pow(1.035, (lvl - 20) as f64);
+            let mf_hps = if sunder_gem.is_some() { 0.35 } else { 0.167 * 3.0 };
+            total += mit_hit * mf_eff * inc_factor * more_self * crit_factor * mf_hps;
+        }
+        total
     } else if tb_gem.is_none() {
-        // Generic melee attack fallback when neither Whirling Assault nor Tempest Bell is socketed.
+        // Generic melee attack fallback when no known melee skill is socketed.
         mit_hit * inc_factor * more_self * crit_factor * eff_aps * ac_mult
     } else {
         0.0

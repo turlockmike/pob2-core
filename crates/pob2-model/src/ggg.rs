@@ -437,6 +437,8 @@ impl Ctx<'_> {
             unique_res: Res::Unchecked,
             item_level: i(data, "ilvl").filter(|&l| l > 0).map(|l| l as u32),
             quality: base_quality.then_some(0),
+            catalyst: None,
+            catalyst_quality: None,
             rune_sockets: 0,
             jewel_sockets: 0,
             runes: Vec::new(),

@@ -1092,6 +1092,17 @@ fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "minions recover {num}% of maximum life on killing a poisoned enemy" => vec![c(b("MinionLifeOnKillPercent", a), "EnemyPoisoned")],
         "minions recover {num}% of their maximum life when they block" => vec![b("MinionLifeOnBlockPercent", a)],
         "minions are aggressive" => vec![f("MinionsAggressive")],
+        "minions deal {num}% increased damage if you've hit recently" => vec![Mod::new(
+            "MinionModifier",
+            ModKind::List,
+            ModValue::List(crate::ListPayload::Wrapped {
+                inner: Box::new(inc("Damage", a)),
+                fields: Default::default(),
+            }),
+        )],
+        "{num}% increased effect of suffixes" => vec![inc("LocalSuffixEffect", a)],
+        "{num}% increased effect of prefixes" => vec![inc("LocalPrefixEffect", a)],
+        "{num}% to maximum quality" => vec![b("MaxQuality", a)],
         "minions deal {num}% of your life as additional cold damage with attacks" => vec![b("MinionColdDamageFromLifePercent", a)],
         "minions explode on death, dealing {num}% of their maximum" => vec![b("MinionExplodeOnDeathLifePercent", a)],
         "life as physical damage to enemies within {num} metres" => vec![b("MinionExplodeOnDeathRadius", a)],

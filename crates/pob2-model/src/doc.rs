@@ -342,6 +342,10 @@ pub struct Item {
     pub unique_res: Res,
     pub item_level: Option<u32>,
     pub quality: Option<u32>,
+    #[serde(default)]
+    pub catalyst: Option<String>,
+    #[serde(default)]
+    pub catalyst_quality: Option<u32>,
     pub rune_sockets: u32,
     pub jewel_sockets: u32,
     pub runes: Vec<RuneRef>,

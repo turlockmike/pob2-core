@@ -152,3 +152,26 @@ fn edit_item_never_mutates_the_original() {
     assert!(edit_item(&base, &ItemEdit::RemoveLine { index: 9 }).is_err());
     assert!(edit_item(&base, &ItemEdit::SetCorrupted(true)).unwrap().flags.corrupted);
 }
+
+#[test]
+fn catalyst_and_jewel_suffix_effect_scale_numeric_lines() {
+    let jewel = pob2_model::itemtext::parse(
+        10,
+        "Rarity: RARE\nEagle Shard\nSapphire\nCatalyst: Necrotic\nCatalystQuality: 20\nImplicits: 0\n\
+         {tags:caster_speed,minion_speed,minion}{suffix}{range:1}Minions have (2-4)% increased Attack and Cast Speed\n\
+         {tags:minion_damage,damage,minion,critical}{suffix}{range:1}Minions have (16-24)% increased Critical Damage Bonus\n\
+         {prefix}{crafted}{range:1}(40-60)% increased Effect of Suffixes",
+    );
+    assert_eq!(jewel.catalyst.as_deref(), Some("Necrotic"));
+    assert_eq!(jewel.catalyst_quality, Some(20));
+
+    let ring = pob2_model::itemtext::parse(
+        11,
+        "Rarity: RARE\nGhoul Band\nAmethyst Ring\nCatalyst: Necrotic\nCatalystQuality: 40\nImplicits: 1\n\
+         {tags:chaos_resistance}{range:1}+(7-13)% to Chaos Resistance\n\
+         {tags:minion_damage,damage,minion,critical}{suffix}{range:0.25}Minions have (31-35)% increased Critical Damage Bonus\n\
+         {tags:minion_damage,damage,minion}{prefix}{desecrated}{range:0.8}Minions deal (15-25)% increased Damage if you've Hit Recently",
+    );
+    assert_eq!(ring.catalyst.as_deref(), Some("Necrotic"));
+    assert_eq!(ring.catalyst_quality, Some(40));
+}
