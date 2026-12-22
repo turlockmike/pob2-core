@@ -759,6 +759,9 @@ mod tests {
         ("Withered only affects chaos damage", "withered", "Damage Taken Over Time", Some("DamageTakenOverTime")),
         ("Critical Weakness gives 0.5% base crit per stack up to 20 stacks", "critical-weakness", "+1% Total Critical Hit Chance", Some("SelfTotalCritChance")),
         ("Stack Volatility in my build", "volatility-removed", "removed in PoE2 1.0.0", None),
+        ("Use 20 Gemcutter's Prism on Summon Squire for Q20", "granted-skills-no-prism", "CANNOT receive Gemcutter's Prisms", None),
+        ("Buy a Prism of Belief for Summon Squire", "granted-skills-no-prism", "CANNOT roll on Prism of Belief", None),
+        ("Corrupt Summon Squire to Level 21", "granted-skills-no-prism", "cannot be Vaal-corrupted", None),
     ];
 
     #[test]
@@ -805,6 +808,8 @@ mod tests {
             "Deflect turns part of a hit into reduced damage",
             "Spirit reserves auras",
             "Hit the bench in your hideout",
+            "Summon Squire cannot take Gemcutter's Prisms and stays at Q0",
+            "Skills granted by passives or gear cannot have a Prism",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }

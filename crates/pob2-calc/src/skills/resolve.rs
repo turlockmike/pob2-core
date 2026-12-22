@@ -10,7 +10,7 @@ use pob2_mods::{ListPayload, Mod, ModDB, ModKind, ModValue, QueryConfig};
 
 use super::active::build_skill_ex;
 use super::groups::{plan_groups, Draft, EnvFacts, GroupPlan};
-use super::stat_map::{blasphemy_instances, crossbow_ammo_for, payload_key, reservation_with_pools};
+use super::stat_map::{blasphemy_instances, crossbow_ammo_for, payload_key, reservation_with_pools, PoolReservation};
 use super::supports::{add_best_support, apply_gem_mods, gem_property_list, SupportInstance};
 use super::weapon_sets::WeaponSetBinding;
 use super::{ActiveSkill, GemRequirementRow, SkillContext, SkillOptions, SkillSet, DEFAULT_SKILL_ID};
@@ -460,13 +460,42 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
                     continue;
                 }
                 produced = true;
+                // Passive/ascendancy-granted and item-granted skills cannot receive Gemcutter's
+                // Prisms (base quality is always 0%) or Vaal Orb +1 corruption levels. External
+                // `SupportedGemProperty` quality/level mods (e.g. Dialla's Desire) still apply
+                // via `apply_gem_mods` below.
+                let is_granted = gp.from_item
+                    || ae.from_item
+                    || ae.from_tree
+                    || ae.id == "SquireCompanionPlayer"
+                    || ae.id.starts_with("CulturalBanner");
                 let mut level = gp.level as i64;
-                if let Some(c) = gp.corrupt_level {
-                    level = (level + c as i64).max(1);
+                if !is_granted {
+                    if let Some(c) = gp.corrupt_level {
+                        level = (level + c as i64).max(1);
+                    }
                 }
-                let mut quality = gp.quality;
+                let mut quality = if is_granted {
+                    if gp.quality > 0.0 && !skip_diags {
+                        diags.push(
+                            Diagnostic::warning(
+                                "skill.granted_quality_ignored",
+                                CAP06,
+                                &ae.name,
+                                format!(
+                                    "{} is granted by a passive/item and cannot take Gemcutter's Prism quality ({}% ignored)",
+                                    ae.name, gp.quality
+                                ),
+                            )
+                            .at(format!("groups[{}].gems[{}]", g.index, k + 1)),
+                        );
+                    }
+                    0.0
+                } else {
+                    gp.quality
+                };
                 let gem_properties = match gp.gem {
-                    Some(gem) => apply_gem_mods(cat, gem, gp.corrupted, &props, &mut level, &mut quality),
+                    Some(gem) => apply_gem_mods(cat, gem, !is_granted && gp.corrupted, &props, &mut level, &mut quality),
                     None => Vec::new(),
                 };
                 drafts.push(Draft {
@@ -636,6 +665,56 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
         if skills[i].has_type(cat, "IsBlasphemy") && res_pools != Some([false, false, false]) {
             let n = blasphemy_instances(&skills, i);
             skills[i].reservation = reservation_with_pools(cat, &skills[i], n, res_pools);
+        }
+    }
+    // PoE2 1.0 `Enduring Legacy` (granted by The Fallen Formation):
+    // Reserves 60 Spirit per socketed Banner skill, replacing each Banner's standalone 30-Spirit
+    // reservation while honoring each Banner's ReservationEfficiency (e.g. Q20 = 10%) and any
+    // additional flat reservation / multipliers from supports (e.g. Refraction II +10 Spirit).
+    if res_pools != Some([false, false, false]) {
+        let el_indices: Vec<usize> = skills
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.effect.id == "EnduringLegacyReservationPlayer" && s.disabled.is_none())
+            .map(|(i, _)| i)
+            .collect();
+        for el_i in el_indices {
+            let el_group = skills[el_i].group;
+            let banner_idxs: Vec<usize> = skills
+                .iter()
+                .enumerate()
+                .filter(|&(j, t)| {
+                    j != el_i
+                        && t.group == el_group
+                        && t.disabled.is_none()
+                        && t.has_type(cat, "Banner")
+                        && t.supports.iter().any(|sp| sp.effect_id == "SupportEnduringLegacyReservationPlayer")
+                })
+                .map(|(j, _)| j)
+                .collect();
+            if !banner_idxs.is_empty() {
+                let mut raw_total = 0.0_f64;
+                let mut base_total = 0.0_f64;
+                for &j in &banner_idxs {
+                    let b = &skills[j];
+                    let prev = b.reservation.spirit;
+                    let extra = (prev.base_flat - 30.0).max(0.0);
+                    let b_base = 60.0 + extra;
+                    base_total += b_base;
+                    let eff_denom = (1.0 + prev.efficiency.max(-100.0) / 100.0) * prev.efficiency_more;
+                    if prev.more > 0.0 && prev.inc > -100.0 && eff_denom > 0.0 {
+                        let mult = b.reservation.multiplier.max(0.0);
+                        raw_total += b_base * mult * (100.0 + prev.inc) / 100.0 * prev.more / eff_denom;
+                    }
+                    skills[j].reservation.spirit = PoolReservation::default();
+                }
+                skills[el_i].reservation.applies = true;
+                skills[el_i].reservation.spirit = PoolReservation {
+                    flat: round0(raw_total).max(0.0),
+                    base_flat: base_total,
+                    ..Default::default()
+                };
+            }
         }
     }
 

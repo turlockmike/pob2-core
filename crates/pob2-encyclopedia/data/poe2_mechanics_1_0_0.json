@@ -1872,6 +1872,62 @@
           "correction": "In PoE2 1.0, rare Helmets cap at +2 to Level of all Minion Skills (+3 Minion Skills rolls on Amulets, +4/+5 on Sceptres)."
         }
       ]
+    },
+    {
+      "id": "granted-skills-no-prism",
+      "title": "Passive- and Item-Granted Skills Cannot Use Prisms or Vaal Corruption",
+      "category": "Skills",
+      "status": "Live",
+      "patch": "1.0.0",
+      "summary": "In PoE2 1.0, skills granted by Ascendancy/passive tree nodes (such as Summon Squire, Kalguuran/Maraketh/Ezomyte/Karui/Vaal Standard, or Summon Demon Magus) or equipped items (such as Malice, Enduring Legacy, Holyflame Link, Raise Shield, Heart of Ice, or Sceptre Skeletal Warriors) are NOT socketable skill gems: they CANNOT receive Gemcutter's Prisms (base quality is always 0%), CANNOT be Vaal-corrupted to Level 21, and CANNOT roll as +Level targets on Prism of Belief. Their level scales strictly with character level (for passive-granted skills) or the granting item's skill level, plus global +Level modifiers; quality can only come from external modifiers (such as Dialla's Desire).",
+      "poe2_formula": "Passive/item-granted skill base quality = 0% (no Gemcutter's Prism); Vaal corrupt level = 0; excluded from Prism of Belief.",
+      "poe1_difference": "PoE2 grants many signature ascendancy and item skills directly in the Skills Panel with support sockets, making them look like skill gems even though Gemcutter's Prisms, Vaal Orbs, and Prism of Belief cannot target them.",
+      "engine_stats": [],
+      "aliases": [
+        "granted skills prism",
+        "gemcutter prism granted skill",
+        "prism of belief granted skill",
+        "summon squire quality",
+        "summon squire prism"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast (in-game verified)"
+      ],
+      "traps": [
+        {
+          "claim": "Apply Gemcutter's Prisms (Q20 / 20% quality) to a passive- or item-granted skill such as Summon Squire, Standards, Enduring Legacy, Holyflame Link, or Malice",
+          "match_all": [
+            "gemcutter|gcp|q20|quality",
+            "summon squire|squire|kalguuran standard|maraketh standard|ezomyte standard|karui standard|vaal standard|enduring legacy|holyflame link|malice|raise shield|demon magus|granted skill|passive granted|item granted"
+          ],
+          "unless": [
+            "dialla|0 quality|q0|zero quality|always 0"
+          ],
+          "correction": "Skills granted by passives/ascendancy or equipment (Summon Squire, Standards, Enduring Legacy, Holyflame Link, Malice, Raise Shield, etc.) CANNOT receive Gemcutter's Prisms — their base quality is always 0% (only external modifiers like Dialla's Desire can grant them quality)."
+        },
+        {
+          "claim": "Use Prism of Belief to gain +Levels to a passive- or item-granted skill such as Summon Squire or Enduring Legacy",
+          "match_all": [
+            "prism of belief|prism",
+            "summon squire|kalguuran standard|maraketh standard|ezomyte standard|karui standard|vaal standard|enduring legacy|holyflame link|malice|raise shield|demon magus|granted skill|passive granted|item granted"
+          ],
+          "unless": [
+            "whirling assault|tempest bell|gemcutter|gcp|excluded|ineligible"
+          ],
+          "correction": "Skills granted by passives/ascendancy or equipment (Summon Squire, Standards, Enduring Legacy, Holyflame Link, Malice, etc.) CANNOT take Gemcutter's Prisms and CANNOT roll on Prism of Belief."
+        },
+        {
+          "claim": "Vaal-corrupt a passive- or item-granted skill like Summon Squire to Level 21",
+          "match_all": [
+            "l21|level 21|vaal|corrupt",
+            "summon squire|enduring legacy|holyflame link|malice|kalguuran standard|maraketh standard|granted skill"
+          ],
+          "unless": [
+            "whirling assault|tempest bell|character level|item level|global"
+          ],
+          "correction": "Passive- and item-granted skills cannot be Vaal-corrupted to Level 21; their level comes strictly from character level or the granting item's skill level plus global +Level modifiers."
+        }
+      ]
     }
   ]
 }

@@ -305,6 +305,32 @@
       "parity_impact": "affects adv01_warrior_armour_block/saved, adv05_dual_weapon_sets/ws1, and p5_03_ehp_armour_evasion_block_deflect against frozen 0a0f8e4ff oracle JSONs until snapshots are regenerated post-#2609",
       "introduced_in": "upstream-sync-pob2-2609",
       "review_by": "next oracle snapshot refresh"
+    },
+    {
+      "id": "beyond_pob.enduring_legacy_reservation_and_granted_quality",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "player.SpiritReserved",
+          "player.SpiritUnreserved",
+          "minion.*"
+        ],
+        "applies_when": "the build uses Enduring Legacy (The Fallen Formation) with socketed Banners, or an XML sets non-zero Gemcutter's Prism quality on a passive-/item-granted skill (e.g. Summon Squire)"
+      },
+      "justification": "In live PoE2 1.0, Enduring Legacy reserves 60 Spirit per socketed Banner skill (replacing each Banner's standalone 30-Spirit reservation: e.g. 3 Q20 Banners reserve round(180 / 1.10) = 164 Spirit, verified 1:1 against live PoE2 1.0 client). Upstream PoB2 Lua leaves EnduringLegacyReservationPlayer at 0 Spirit and lets each socketed Banner reserve 30 Spirit (81 total instead of 164). Likewise, passive-/ascendancy-granted and item-granted skills cannot receive Gemcutter's Prism quality or Vaal +1 corruption in PoE2 1.0; Rust zeroes authored quality/corrupt_level on granted skills (emitting skill.granted_quality_ignored when non-zero) while still permitting external SupportedGemProperty modifiers.",
+      "evidence": {
+        "fork": "PoE2 1.0.0 live client + poe2db.tw Enduring Legacy ('Reserves 60 Spirit per socketed Banner skill')",
+        "rust": "crates/pob2-calc/src/skills/resolve.rs",
+        "rust_test": "crates/pob2-calc/tests/poe2_1_0_regression.rs (poe2_1_0_enduring_legacy_reserves_60_spirit_per_banner, poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption)",
+        "analysis": "PoE2 1.0 Knight Squire live client calibration"
+      },
+      "allowed": "skip (Rust matches live PoE2 1.0 client)",
+      "parity_impact": "none on the Phase 0..6 gating corpus (no pre-1.0 fixture uses Enduring Legacy or sets quality on a passive-granted skill)",
+      "introduced_in": "poe2-1_0-knight-calibration",
+      "review_by": "next pack refresh"
     }
   ]
 }

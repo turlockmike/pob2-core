@@ -2075,3 +2075,121 @@ Critical Hit Chance is Lucky against Parried enemies
     assert!(rune_str_delta >= 12.0, "expected Greater Robust Rune on Squire:Gloves to add >=12 Str, got {rune_str_delta}");
     assert!(rune_dps_delta > 10.0, "expected Greater Robust Rune on Squire:Gloves to raise AllDPS, got {rune_dps_delta}");
 }
+
+/// Regression (PoE2 1.0): `Enduring Legacy` (`The Fallen Formation`) reserves `60` Spirit per
+/// socketed Banner skill (replacing each Banner's standalone `30` Spirit reservation):
+/// 3× Q0 Banners = `180` Spirit, 3× Q20 Banners (`10%` ResEff) = `round(180 / 1.10) = 164` Spirit.
+#[test]
+fn poe2_1_0_enduring_legacy_reserves_60_spirit_per_banner() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let eval_q = |banner_q: u32| {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="91" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+The Fallen Formation
+Lamellar Mail
+Implicits: 1
+16% increased Cooldown Recovery Rate
+Grants Skill: Level 14 Enduring Legacy
++60 to Spirit</Item>
+    <Item id="2">Rarity: RARE
+Test Sceptre
+Omen Sceptre
+Implicits: 0
++160 to Spirit
++200 to all Attributes</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Weapon 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+      <Skill enabled="true" slot="Body Armour" source="Item:1:The Fallen Formation, Lamellar Mail" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemEnduringLegacyReservation" skillId="EnduringLegacyReservationPlayer" nameSpec="Enduring Legacy" level="14" quality="0"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDefianceBanner" skillId="DefianceBannerReservationPlayer" nameSpec="Defiance Banner" level="18" quality="{banner_q}"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemDreadBanner" skillId="DreadBannerReservationPlayer" nameSpec="Dread Banner" level="18" quality="{banner_q}"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="18" quality="{banner_q}"/>
+      </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986"/></Tree>
+</PathOfBuilding2>"#
+        );
+        let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let q0 = eval_q(0);
+    let q20 = eval_q(20);
+    assert_eq!(q0.base_eval.player.get("SpiritReserved"), Some(180.0), "3x Q0 Banners inside Enduring Legacy must reserve 180 Spirit");
+    assert_eq!(q20.base_eval.player.get("SpiritReserved"), Some(164.0), "3x Q20 Banners inside Enduring Legacy must reserve 164 Spirit (round(180/1.10))");
+}
+
+/// Regression (PoE2 1.0): Passive-granted skills (`Summon Squire`) cannot receive Gemcutter's
+/// Prisms or Vaal +1 corruption; authored `quality="20"` / `corruptLevel="1"` must be ignored
+/// with `skill.granted_quality_ignored` and produce identical Squire attributes/DPS to `Q0`.
+#[test]
+fn poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let eval_sq = |q: u32, corrupt: i32| {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="91" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" skillId="SquireCompanionPlayer" nameSpec="Summon Squire" level="20" quality="{q}" corrupted="{}" corruptLevel="{corrupt}"/>
+        <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" skillId="WhirlingAssaultPlayer" nameSpec="Whirling Assault" level="20" quality="20"/>
+      </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,52006"/></Tree>
+</PathOfBuilding2>"#,
+            corrupt > 0
+        );
+        let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).expect("import");
+        let opts = Phase2Options {
+            build: BuildOptions {
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let clean = eval_sq(0, 0);
+    let dirty = eval_sq(20, 1);
+    let str_clean = clean.base_eval.minion.as_ref().and_then(|m| m.get("Str")).unwrap_or(0.0);
+    let str_dirty = dirty.base_eval.minion.as_ref().and_then(|m| m.get("Str")).unwrap_or(0.0);
+    assert_eq!(str_clean, str_dirty, "Summon Squire Q20/corruptLevel=1 must not grant fake Str ({str_clean} vs {str_dirty})");
+    assert!(
+        dirty.base_eval.diagnostics.iter().any(|d| d.code == "skill.granted_quality_ignored"),
+        "expected skill.granted_quality_ignored diagnostic on Q20 Summon Squire"
+    );
+}
