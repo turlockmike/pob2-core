@@ -36,11 +36,13 @@ pub const CFG_UNDEAD_MINION: &str = "multiplierUndeadMinion";
 pub const CFG_MISSING_UNRESERVED_LIFE: &str = "multiplierMissingUnreservedLifePercent";
 /// PoB2 config var "Is enemy Armour Broken?".
 pub const CFG_ENEMY_ARMOUR_BROKEN: &str = "conditionEnemyArmourBroken";
+/// PoE2 1.0.1 Assassin `Soul Collector` config var: current Killstreak count (milestones at 150 / 200 / 350 / 450).
+pub const CFG_KILLSTREAK: &str = "multiplierKillstreak";
 /// Low Life threshold at 0.5.5 ("Low Life: 35% or less of maximum Life").
 pub const LOW_LIFE_PERCENT: f64 = 35.0;
 
 /// The PoE2-native config vars this module reads (not in PoB2's config schema).
-pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_VOLATILITY, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE];
+pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_VOLATILITY, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE, CFG_KILLSTREAK];
 
 /// `(alias condition, actor, source condition)` — the alias holds while `actor` has the source.
 pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
@@ -97,6 +99,30 @@ pub fn config_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> 
     ] {
         if v > 0.0 {
             out.push(sourced(Mod::num(&format!("Multiplier:{name}"), ModKind::Base, v)));
+        }
+    }
+    // PoE2 1.0.1 Assassin `Soul Collector` Killstreak milestones (hidden per-kill bonuses removed):
+    // 150 = 30% inc Damage, 200 = Enemies Haunted (4s), 350 = Intimidate on Kill, 450 = 10% inc MS.
+    if rules.is_1_0() {
+        let ks = config.number(CFG_KILLSTREAK).unwrap_or(0.0).max(0.0);
+        if ks > 0.0 {
+            out.push(sourced(Mod::num("Multiplier:Killstreak", ModKind::Base, ks)));
+            if ks >= 150.0 {
+                out.push(label(Mod::num("Damage", ModKind::Inc, 30.0), "Soul Collector (150 Killstreak)"));
+            }
+            if ks >= 200.0 {
+                out.push(label(Mod::flag("Condition:EnemyHaunted"), "Soul Collector (200 Killstreak)"));
+            }
+            if ks >= 350.0 {
+                out.push(label(Mod::flag("Condition:EnemyIntimidated"), "Soul Collector (350 Killstreak)"));
+                out.push(label(
+                    super::supports::wrap_list("EnemyModifier", label(Mod::flag("Condition:Intimidated"), "Soul Collector (350 Killstreak)")),
+                    "Soul Collector (350 Killstreak)",
+                ));
+            }
+            if ks >= 450.0 {
+                out.push(label(Mod::num("MovementSpeed", ModKind::Inc, 10.0), "Soul Collector (450 Killstreak)"));
+            }
         }
     }
     out

@@ -181,7 +181,7 @@ pub fn init_mod_db_for(db: &mut ModDB<'_>, game: &GameData, modes: (bool, bool, 
 }
 
 /// The player-only base mods of `calcs.initEnv` (after `initModDB`).
-fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext) {
+fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext, rules: RulesVersion) {
     let c = |k: &str| game.char_const(k);
     let base = |name: &str, v: f64| sourced(Mod::num(name, ModKind::Base, v), "Base");
     let level_tag = |b: f64| mult("Level", &[("base", Lit::Num(b))]);
@@ -216,7 +216,15 @@ fn init_player_base(db: &mut ModDB<'_>, game: &GameData, config: &ConfigContext)
     db.add_mod(sourced(Mod::num("MovementSpeed", ModKind::Inc, c("movement_velocity_+%_per_10_rampage_stacks")).tag(rampage), "Base"));
     db.add_mod(sourced(Mod::num("Speed", ModKind::Inc, 5.0).with_flags(ModFlags::ATTACK).tag(mult("SoulEater", &[])), "Base"));
     db.add_mod(sourced(Mod::num("Speed", ModKind::Inc, 5.0).with_flags(ModFlags::CAST).tag(mult("SoulEater", &[])), "Base"));
-    db.add_mod(base("ActiveTrapLimit", c("base_number_of_traps_allowed")));
+    let trap_limit = if rules.is_1_0() {
+        c("base_number_of_traps_allowed").max(7.0)
+    } else {
+        c("base_number_of_traps_allowed")
+    };
+    db.add_mod(base("ActiveTrapLimit", trap_limit));
+    if rules.is_1_0() {
+        db.add_mod(base("BuriedBladeLimit", 12.0));
+    }
     db.add_mod(base("ActiveMineLimit", c("base_number_of_remote_mines_allowed")));
     for (n, v) in [("MineThrowCount", 1.0), ("TrapThrowCount", 1.0), ("ActiveBrandLimit", 3.0), ("EnemyCurseLimit", 1.0), ("EnemyMarkLimit", 1.0), ("SocketedCursesHexLimitValue", 1.0), ("ProjectileCount", 1.0)] {
         db.add_mod(base(n, v));
@@ -361,7 +369,7 @@ pub(crate) fn build_init_env_cache(game: &GameData, doc: &BuildDoc, tree: &TreeI
     }
     pre_equip_player.set_multiplier("Level", level.clamp(1.0, 100.0));
     init_mod_db_for(&mut pre_equip_player, game, modes, resolved_rules);
-    init_player_base(&mut pre_equip_player, game, config);
+    init_player_base(&mut pre_equip_player, game, config, resolved_rules);
     pre_equip_player.add_list(config.player_mods.iter().cloned());
     pre_equip_player.add_list(crate::mechanics::conditions::alias_mods());
     pre_equip_player.add_list(crate::mechanics::config_mods_for(config, resolved_rules));
@@ -999,7 +1007,7 @@ pub fn init_env<'a>(game: &'a GameData, doc: &BuildDoc, tree: &'a TreeInput, con
     }
     env.player.set_multiplier("Level", env.level.clamp(1.0, 100.0));
     init_mod_db_for(&mut env.player, game, modes, rules);
-    init_player_base(&mut env.player, game, config);
+    init_player_base(&mut env.player, game, config, rules);
 
     init_mod_db_for(&mut env.enemy, game, modes, rules);
     let acc_idx = (env.enemy_level.max(1.0) as usize).saturating_sub(1);

@@ -480,10 +480,11 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
     e
 }
 
-/// Populate PoE2 1.0 skill stat-map entries that upstream SkillStatMap omitted (pack entries win
-/// whenever already present).
+/// Populate PoE2 1.0 / 1.0.1 skill stat-map entries that upstream SkillStatMap omitted (pack
+/// entries win whenever already present).
 fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
-    let entries: [(&str, J); 6] = [
+    let ignite_kw = pob2_mods::KeywordFlags::IGNITE.0;
+    let entries: [(&str, J); 12] = [
         (
             "ravenous_swarm_maximum_swarm_count",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
@@ -511,9 +512,160 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
             "enduring_legacy_banner_area_of_effect_+%_final",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AreaOfEffect", "tags": [], "type": "MORE"}]),
         ),
+        // PoE2 1.0.1 Trap / Buried Blade / Aftershock / Living Bomb stat fallbacks:
+        (
+            "base_number_of_additional_traps_to_attempt_to_throw",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "TrapThrowCount", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "contingency_plan_additional_traps_to_attempt_to_throw",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "TrapThrowCount", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "support_multitrap_additional_cooldown_uses",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AdditionalCooldownUses", "tags": [], "type": "BASE"}]),
+        ),
+        (
+            "active_skill_aftershock_damage_+%_final",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "AftershockDamage", "tags": [], "type": "MORE"}]),
+        ),
+        (
+            "active_skill_ignite_effect_+%_final",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": ignite_kw, "name": "AilmentMagnitude", "tags": [], "type": "MORE"}]),
+        ),
+        (
+            "base_maximum_number_of_blade_pillars_allowed",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "BuriedBladeLimit", "tags": [], "type": "BASE"}]),
+        ),
     ];
     for (stat, json) in entries {
         map.entry(stat.to_string()).or_insert_with(|| decode_stat_map_entry(&json, "SkillStatMap"));
+    }
+}
+
+/// Apply verified PoE2 `1.0.1` skill & support balance/bugfix overrides onto a `1.0.0` Data Pack.
+///
+/// Only runs when `pack.header().game_version == "1.0.0"` so:
+/// - `0.5.5h` packs remain 100% untouched for Phase 0..6 parity;
+/// - future native `1.0.1+` GGPK-extracted packs never double-apply balance multipliers.
+fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
+    let set_cstat = |eff: &mut GrantedEffect, set_idx: usize, key: &str, val: f64| {
+        if let Some(ss) = eff.stat_sets.get_mut(set_idx) {
+            if let Some(pair) = ss.constant_stats.iter_mut().find(|(k, _)| k == key) {
+                pair.1 = val;
+            } else {
+                ss.constant_stats.push((key.to_string(), val));
+            }
+        }
+    };
+
+    // 1. Azmerian Swarm & Ravenous Swarm are undamageable minions (Last Gasp / Pale Sovereign fix).
+    if let Some(undamageable_id) = cat.skill_types.id("MinionsAreUndamagable").or_else(|| cat.skill_types.id("MinionsAreUndamageable")) {
+        for id in ["RavenousSwarmPlayer", "AzmerianSwarmPlayer"] {
+            if let Some(eff) = cat.effects.get_mut(id) {
+                eff.skill_types.insert(undamageable_id);
+            }
+        }
+    }
+
+    // 2. Heart of Ice (Whispering Ice / Pandemonius) can now be supported by damage-modifying supports.
+    if let Some(eff) = cat.effects.get_mut("HeartOfIcePlayer") {
+        if let Some(dmg_id) = cat.skill_types.id("Damage") {
+            eff.skill_types.insert(dmg_id);
+        }
+        if let Some(hit_id) = cat.skill_types.id("Hit") {
+            eff.skill_types.insert(hit_id);
+        }
+    }
+
+    // 3. Multitrap Support: +2 traps thrown (was +1), 20% less damage (was 30%), -1 cooldown count.
+    if let Some(eff) = cat.effects.get_mut("SupportMultiTrapPlayer") {
+        set_cstat(eff, 0, "base_number_of_additional_traps_to_attempt_to_throw", 2.0);
+        set_cstat(eff, 0, "support_clustertrap_damage_+%_final", -20.0);
+        set_cstat(eff, 0, "support_multitrap_additional_cooldown_uses", -1.0);
+    }
+
+    // 4. Contingency Plan: +2 traps thrown (was +1).
+    if let Some(eff) = cat.effects.get_mut("ContingencyPlanPlayer") {
+        set_cstat(eff, 0, "contingency_plan_additional_traps_to_attempt_to_throw", 2.0);
+    }
+
+    // 5. Streamlined Rounds Support: mana cost multiplier 120% -> 100% (remove manaMultiplier).
+    if let Some(eff) = cat.effects.get_mut("SupportStreamlinedRoundsPlayer") {
+        for row in eff.levels.values_mut() {
+            row.values.remove("manaMultiplier");
+        }
+    }
+
+    // 6. Skills that create Molten Fissures: aftershocks deal 40% less damage (was 70% less).
+    if let Some(eff) = cat.effects.get_mut("VolcanicFissurePlayer") {
+        set_cstat(eff, 0, "active_skill_aftershock_damage_+%_final", -40.0);
+    }
+
+    // 7. Living Bomb: quality now grants 30% more Ignite Magnitude at Q20 (1.5% per quality, was Flammability).
+    if let Some(eff) = cat.effects.get_mut("LivingBombPlayer") {
+        eff.quality_stats = vec![("active_skill_ignite_effect_+%_final".to_string(), 1.5)];
+    }
+
+    // 8. Cyclone: ~28% more base damage at all levels.
+    if let Some(eff) = cat.effects.get_mut("CyclonePlayer") {
+        for row in eff.levels.values_mut() {
+            if let Some(bm) = row.values.get_mut("baseMultiplier") {
+                *bm *= 1.28;
+            }
+        }
+        for ss in &mut eff.stat_sets {
+            for sl in ss.levels.values_mut() {
+                if let Some(bm) = sl.extra.get_mut("baseMultiplier") {
+                    *bm *= 1.28;
+                }
+            }
+        }
+    }
+
+    // 9. Worldcutter: 15% more damage at all levels; Blood Pools (SS[1]) deal 40% more damage.
+    if let Some(eff) = cat.effects.get_mut("WorldcutterPlayer") {
+        for row in eff.levels.values_mut() {
+            if let Some(bm) = row.values.get_mut("baseMultiplier") {
+                *bm *= 1.15;
+            }
+        }
+        if let Some(ss0) = eff.stat_sets.first_mut() {
+            for sl in ss0.levels.values_mut() {
+                if let Some(bm) = sl.extra.get_mut("baseMultiplier") {
+                    *bm *= 1.15;
+                }
+            }
+        }
+        if let Some(ss1) = eff.stat_sets.get_mut(1) {
+            if let Some(dot_idx) = ss1.stats.iter().position(|s| s == "base_physical_damage_to_deal_per_minute") {
+                let col = dot_idx + 1;
+                for sl in ss1.levels.values_mut() {
+                    if let Some(v) = sl.values.get_mut(&col) {
+                        *v *= 1.40;
+                    }
+                }
+            }
+        }
+    }
+
+    // 10. Blade Vortex: channeling MS penalty 35% (was 70%), 85% slower durability loss vs Normal/Magic (was 65%).
+    if let Some(eff) = cat.effects.get_mut("BladeVortexPlayer") {
+        set_cstat(eff, 0, "movement_speed_+%_final_while_performing_action", -35.0);
+        for si in [1usize, 2usize] {
+            set_cstat(eff, si, "blade_vortex_blade_hits_vs_normal_and_magic_monsters_use_+%_durability", -85.0);
+        }
+    }
+
+    // 11. Buried Blades: default limit 10 -> 12.
+    for id in [
+        "TriggeredBladePillarOnHitPlayer",
+        "TriggeredBladePillarPlayer",
+        "TriggeredBuriedBladeFromFrenzyChargePlayer",
+    ] {
+        if let Some(eff) = cat.effects.get_mut(id) {
+            set_cstat(eff, 0, "base_maximum_number_of_blade_pillars_allowed", 12.0);
+        }
     }
 }
 
@@ -677,6 +829,9 @@ impl SkillCatalog {
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        if pack.header().game_version.trim() == "1.0.0" {
+            install_poe2_1_0_1_skill_overrides(&mut cat);
+        }
         for g in &pack.skills().gems {
             let mut gem = GemData {
                 id: s(g.id),

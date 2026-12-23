@@ -541,11 +541,11 @@ mod tests {
     #[test]
     fn builtin_catalog_is_patch_stamped_and_large_enough() {
         let enc = Encyclopedia::builtin();
-        assert_eq!(enc.patch(), "1.0.0");
-        assert_eq!(enc.verified(), "2026-12-07");
-        assert!(enc.entries().len() >= 35, "only {} entries", enc.entries().len());
+        assert_eq!(enc.patch(), "1.0.1");
+        assert_eq!(enc.verified(), "2026-12-23");
+        assert!(enc.entries().len() >= 45, "only {} entries", enc.entries().len());
         for e in enc.entries() {
-            assert_eq!(e.patch, "1.0.0", "{}: patch {}", e.id, e.patch);
+            assert_eq!(e.patch, "1.0.1", "{}: patch {}", e.id, e.patch);
             assert!(!e.sources.is_empty(), "{} has no sources", e.id);
         }
     }
@@ -762,6 +762,14 @@ mod tests {
         ("Use 20 Gemcutter's Prism on Summon Squire for Q20", "granted-skills-no-prism", "CANNOT receive Gemcutter's Prisms", None),
         ("Buy a Prism of Belief for Summon Squire", "granted-skills-no-prism", "CANNOT roll on Prism of Belief", None),
         ("Corrupt Summon Squire to Level 21", "granted-skills-no-prism", "cannot be Vaal-corrupted", None),
+        ("Bloodvial of Eldra is armour only", "forgemarks-and-bloodvials", "Shield, Foci, and Buckler", None),
+        ("Target: Cadigan's Forge removes all reservation including support gem reservation", "cadigans-forge", "base reservation", Some("SpiritReserved")),
+        ("Heart of Ice is ineligible for damage modifying support gems", "squire-and-undamageable-minions", "CAN be supported by damage-modifying", None),
+        ("Summon Squire checks player attributes for its skill gems", "squire-and-undamageable-minions", "OWN attributes", None),
+        ("Alpha's Howl on Squire disables Squire's skills", "squire-and-undamageable-minions", "no longer disables", None),
+        ("Last Gasp kills Ravenous Swarm or Azmerian Swarm", "squire-and-undamageable-minions", "undamageable minions", None),
+        ("Base active trap limit is 5 traps", "traps", "7", Some("ActiveTrapLimit")),
+        ("Entwined Realities uses Medium radius around Keystones", "entwined-realities", "Very Large", None),
     ];
 
     #[test]
@@ -774,9 +782,9 @@ mod tests {
             assert_eq!(w.matched, TrapMatch::Claim, "{text:?}");
             assert!(w.claim.is_some(), "{text:?}");
             assert!(w.correction.contains(fix), "{text:?}: correction {:?} lacks {fix:?}", w.correction);
-            assert!(w.message.starts_with("WRONG FOR PoE2 1.0.0"), "{}", w.message);
-            assert_eq!(w.patch, "1.0.0");
-            assert!(!w.citations.is_empty() && w.citations.iter().all(|c| c.starts_with("[PoE2 1.0.0] ")), "{text:?}: {:?}", w.citations);
+            assert!(w.message.starts_with("WRONG FOR PoE2 1.0.1"), "{}", w.message);
+            assert_eq!(w.patch, "1.0.1");
+            assert!(!w.citations.is_empty() && w.citations.iter().all(|c| c.starts_with("[PoE2 1.0.1] ")), "{text:?}: {:?}", w.citations);
             if let Some(stat) = stat {
                 assert!(w.engine_stats.iter().any(|s| s == stat), "{text:?}: {stat} not in {:?}", w.engine_stats);
             }
@@ -810,6 +818,11 @@ mod tests {
             "Hit the bench in your hideout",
             "Summon Squire cannot take Gemcutter's Prisms and stays at Q0",
             "Skills granted by passives or gear cannot have a Prism",
+            "Bloodvial of Eldra works on Armour, Shields, Foci, and Bucklers in 1.0.1",
+            "Target: Cadigan's Forge only removes the base reservation; support reservation still applies",
+            "Base active trap limit is 7 in PoE2 1.0.1",
+            "Entwined Realities uses Very Large radius around allocated Keystones",
+            "Summon Squire checks its own attributes for skill gems",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }

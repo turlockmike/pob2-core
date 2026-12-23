@@ -358,6 +358,7 @@ pub(crate) fn reservation_with_pools(cat: &SkillCatalog, s: &ActiveSkill<'_>, bl
     let get = |k: &str| s.skill_data.get(k).copied().or_else(|| row.and_then(|r| r.get(k))).unwrap_or(0.0);
     s.cfg.with(|q| {
         let mult = floor_to(db.more(q, &["ReservationMultiplier"]), 4);
+        let no_base_res = db.flag(q, &["HasNoBaseReservation"]);
         let mut spirit_flat = get("spiritReservationFlat");
         let mut spirit_pct = get("spiritReservationPercent");
         if let Some(info) = s.minion.as_deref().and_then(|m| cat.monsters.get(m)) {
@@ -367,14 +368,23 @@ pub(crate) fn reservation_with_pools(cat: &SkillCatalog, s: &ActiveSkill<'_>, bl
                 spirit_pct = info.companion_reservation.unwrap_or(spirit_pct);
             }
         }
+        let mut mana = (get("manaReservationFlat"), get("manaReservationPercent"));
+        let mut life = (get("lifeReservationFlat"), get("lifeReservationPercent"));
+        // PoE2 1.0.1 Infiltrator `Target: Cadigan's Forge`: removes ONLY the chosen skill's base
+        // reservation; additional reservation & reservation multipliers from socketed support gems
+        // (`ExtraSpirit`, `ReservationMultiplier`) still apply.
+        if no_base_res {
+            spirit_flat = 0.0;
+            spirit_pct = 0.0;
+            mana = (0.0, 0.0);
+            life = (0.0, 0.0);
+        }
         spirit_flat += db.sum(ModKind::Base, q, &["ExtraSpirit"]);
         if let Some(r) = row.filter(|r| !r.cost.is_empty()) {
             if db.flag(q, &["ManaCostGainAsReservation"]) {
                 spirit_flat = db.sum(ModKind::Base, q, &["ManaCostBase"]) + r.cost.get("Mana").copied().unwrap_or(0.0);
             }
         }
-        let mut mana = (get("manaReservationFlat"), get("manaReservationPercent"));
-        let mut life = (get("lifeReservationFlat"), get("lifeReservationPercent"));
         if let Some(r) = row.filter(|r| !r.cost.is_empty()) {
             if db.flag(q, &["LifeCostGainAsReservation"]) {
                 life.0 = db.sum(ModKind::Base, q, &["LifeCostBase"]) + r.cost.get("Life").copied().unwrap_or(0.0);

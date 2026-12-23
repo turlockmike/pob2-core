@@ -1939,7 +1939,59 @@ fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
         "remove ignite on you when you use a mana flask" => {
             return Some(vec![Mod::flag("RemoveIgniteOnManaFlaskUse")]);
         }
+        // PoE2 1.0.1 Oracle `Entwined Realities` (Very Large radius around allocated Keystones).
+        "non-keystone passive skills in very large radius of allocated keystone passive skills can be allocated without being connected to your tree" => {
+            let mut to = crate::lit::LitTable::new();
+            to.seq = vec![crate::lit::Lit::Str("Notable".into()), crate::lit::Lit::Str("Normal".into())];
+            let mut t = crate::lit::LitTable::new();
+            t.set("from", crate::lit::Lit::Str("Keystone".into()));
+            t.set("radiusIndex", crate::lit::Lit::Num(4.0));
+            t.set("to", crate::lit::Lit::Table(to));
+            return Some(vec![Mod::new(
+                "AllocateFromNodeRadius",
+                ModKind::List,
+                crate::ModValue::List(crate::ListPayload::Custom(t)),
+            )]);
+        }
         _ => {}
+    }
+
+    // PoE2 1.0.1 Infiltrator `Target: Cadigan's Forge`: base reservation removed (support reservation still applies).
+    if let Some(r) = s.strip_prefix("chosen skill has ") {
+        if let Some((n, r)) = take_pct(r) {
+            if matches!(
+                r,
+                " increased runic ward cost efficiency and no reservation"
+                    | " increased runic ward cost efficiency and no base reservation"
+            ) {
+                return Some(vec![
+                    Mod::num("WardCostEfficiency", ModKind::Inc, n),
+                    Mod::flag("HasNoBaseReservation"),
+                ]);
+            }
+        }
+    }
+
+    // PoE2 1.0.1 `Firestarter`: "Enemies Ignited by you have -15% to Fire Resistance"
+    if let Some(r) = s.strip_prefix("enemies ignited by you have ") {
+        if let Some((n, r)) = take_pct(r) {
+            if let Some(r) = r.strip_prefix(" to ") {
+                if let Some((dt, rem)) = take_dmg_type(r) {
+                    if rem == " resistance" {
+                        let inner = Mod::num(&format!("{dt}Resist"), ModKind::Base, n)
+                            .tag(Tag::condition("Ignited"));
+                        return Some(vec![Mod::new(
+                            "EnemyModifier",
+                            ModKind::List,
+                            crate::ModValue::List(crate::ListPayload::Wrapped {
+                                inner: Box::new(inner),
+                                fields: std::collections::BTreeMap::new(),
+                            }),
+                        )]);
+                    }
+                }
+            }
+        }
     }
 
     // "Base Maximum Nightguard is 100" / "Nightguard Reservation lasts for 5 seconds"
@@ -2168,6 +2220,27 @@ fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
         if rest == " chance to not destroy corpses when consuming them" {
             return Some(vec![Mod::num("CorpseNotDestroyedChance", ModKind::Base, n)]);
         }
+        // PoE2 1.0.1 `Harmony of Elements`: "+1% to all Maximum Elemental Resistances"
+        if rest == " to all maximum elemental resistances" {
+            return Some(vec![
+                Mod::num("FireResistMax", ModKind::Base, n),
+                Mod::num("ColdResistMax", ModKind::Base, n),
+                Mod::num("LightningResistMax", ModKind::Base, n),
+            ]);
+        }
+        // PoE2 1.0.1 `Infinite Incantation`: "6% increased Cast Speed per Spell Echoed recently, up to 30%"
+        if let Some(r) = rest.strip_prefix(" increased cast speed per spell echoed recently, up to ") {
+            if let Some((cap, rem)) = take_pct(r) {
+                if rem.is_empty() && n > 0.0 {
+                    let limit = (cap / n).floor().max(1.0);
+                    return Some(vec![with_mult(
+                        Mod::num("Speed", ModKind::Inc, n).with_flags(ModFlags::CAST),
+                        "SpellsEchoedRecently",
+                        Some(limit),
+                    )]);
+                }
+            }
+        }
         if let Some(r) = rest.strip_prefix(" of damage is taken from mana before life if you've used a mana flask in the past ") {
             if let Some((_secs, r)) = take_num(r) {
                 if let Some(r) = r.strip_prefix(' ').and_then(strip_seconds) {
@@ -2218,6 +2291,36 @@ fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
                 " movement speed penalty while readied" => return Some(vec![with_cond(Mod::num("MovementSpeedPenalty", ModKind::Inc, sign * n), "Readied")]),
                 " damage while a buried blade is in your presence" => return Some(vec![with_cond(Mod::num("Damage", ModKind::Inc, sign * n), "BuriedBladeInPresence")]),
                 " mana cost efficiency of skills used by totems" => return Some(vec![Mod::num("TotemManaCostEfficiency", ModKind::Inc, sign * n)]),
+                // PoE2 1.0.1 `Potent Incantation`: "25% increased Mana Cost Efficiency of Spells while you are on low mana"
+                " mana cost efficiency of spells while you are on low mana" => {
+                    return Some(vec![with_cond(
+                        Mod::num("ManaCostEfficiency", ModKind::Inc, sign * n).with_flags(ModFlags::SPELL),
+                        "LowMana",
+                    )]);
+                }
+                // PoE2 1.0.1 `Harmony of Elements`: "25% increased Exposure Effect"
+                " exposure effect" => {
+                    return Some(vec![
+                        Mod::num("FireExposureEffect", ModKind::Inc, sign * n),
+                        Mod::num("ColdExposureEffect", ModKind::Inc, sign * n),
+                        Mod::num("LightningExposureEffect", ModKind::Inc, sign * n),
+                    ]);
+                }
+                // PoE2 1.0.1 `Explosives Expert` & trap notables
+                " critical damage bonus with traps" => {
+                    return Some(vec![Mod::num("CritMultiplier", ModKind::Inc, sign * n).with_keywords(KeywordFlags::TRAP)]);
+                }
+                " trap detonation time" => return Some(vec![Mod::num("TrapDetonationTime", ModKind::Inc, sign * n)]),
+                // PoE2 1.0.1 `Flamewalker` / `Frostwalker` / `Stormwalker`
+                " movement speed penalty from using fire skills while moving" => {
+                    return Some(vec![Mod::num("MovementSpeedPenalty", ModKind::Inc, sign * n).with_keywords(KeywordFlags::FIRE)]);
+                }
+                " movement speed penalty from using cold skills while moving" => {
+                    return Some(vec![Mod::num("MovementSpeedPenalty", ModKind::Inc, sign * n).with_keywords(KeywordFlags::COLD)]);
+                }
+                " movement speed penalty from using lightning skills while moving" => {
+                    return Some(vec![Mod::num("MovementSpeedPenalty", ModKind::Inc, sign * n).with_keywords(KeywordFlags::LIGHTNING)]);
+                }
                 " spell damage while wielding a martial weapon" => {
                     return Some(vec![with_cond(
                         Mod::num("Damage", ModKind::Inc, sign * n).with_flags(ModFlags::SPELL),
@@ -2358,6 +2461,32 @@ mod tests {
         assert_eq!(try_parse("you deal no damage over time").unwrap()[0].name, "CannotDealDamageOverTime");
         let es_stun = try_parse("add 15% of maximum energy shield to your stun threshold").unwrap();
         assert_eq!((es_stun[0].name.as_str(), es_stun[0].kind.clone(), es_stun[0].number()), ("StunThreshold", ModKind::Base, Some(1.0)));
+
+        // PoE2 1.0.1 tree patterns
+        let er = try_parse("non-keystone passive skills in very large radius of allocated keystone passive skills can be allocated without being connected to your tree").unwrap();
+        assert_eq!(er[0].name, "AllocateFromNodeRadius");
+        let ii = try_parse("6% increased cast speed per spell echoed recently, up to 30%").unwrap();
+        assert_eq!((ii[0].name.as_str(), ii[0].number(), ii[0].flags), ("Speed", Some(6.0), ModFlags::CAST));
+        let pi = try_parse("25% increased mana cost efficiency of spells while you are on low mana").unwrap();
+        assert_eq!((pi[0].name.as_str(), pi[0].number(), pi[0].flags), ("ManaCostEfficiency", Some(25.0), ModFlags::SPELL));
+        let ask = try_parse("+2% to maximum resistances of each elemental damage type you have been hit with recently").unwrap();
+        assert_eq!((ask[0].name.as_str(), ask[0].number()), ("ElementalResistMax", Some(2.0)));
+        let he = try_parse("+1% to all maximum elemental resistances").unwrap();
+        assert_eq!(he.len(), 3);
+        let ee_exp = try_parse("25% increased exposure effect").unwrap();
+        assert_eq!(ee_exp.len(), 3);
+        assert_eq!(ee_exp[0].name, "FireExposureEffect");
+        let ee_crit = try_parse("40% increased critical damage bonus with traps").unwrap();
+        assert_eq!((ee_crit[0].name.as_str(), ee_crit[0].keyword_flags), ("CritMultiplier", KeywordFlags::TRAP));
+        let ee_det = try_parse("15% reduced trap detonation time").unwrap();
+        assert_eq!((ee_det[0].name.as_str(), ee_det[0].number()), ("TrapDetonationTime", Some(-15.0)));
+        let fw = try_parse("5% reduced movement speed penalty from using fire skills while moving").unwrap();
+        assert_eq!((fw[0].name.as_str(), fw[0].number(), fw[0].keyword_flags), ("MovementSpeedPenalty", Some(-5.0), KeywordFlags::FIRE));
+        let fs = try_parse("enemies ignited by you have -15% to fire resistance").unwrap();
+        assert_eq!(fs[0].name, "EnemyModifier");
+        let cf = try_parse("chosen skill has 100% increased runic ward cost efficiency and no reservation").unwrap();
+        assert_eq!(cf.len(), 2);
+        assert_eq!(cf[1].name, "HasNoBaseReservation");
         assert!(es_stun[0].tags.iter().any(|t| t.kind == Some(TagKind::PercentStat) && t.str("stat") == Some("EnergyShield") && t.num("percent") == Some(15.0)));
         assert_eq!(try_parse("add 12% of maximum energy shield to your ailment threshold").unwrap()[0].name, "AilmentThreshold");
         assert_eq!(try_parse("you can apply +2 maximum impales on targets").unwrap()[0].name, "ImpaleStacksMax");

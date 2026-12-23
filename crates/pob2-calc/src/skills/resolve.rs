@@ -450,6 +450,10 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
             }
         }
         let mut produced = false;
+        let is_squire_group = g.gems.iter().any(|gp| {
+            gp.enabled
+                && gp.primary(cat).is_some_and(|e| crate::squire::is_squire_skill_id(&e.id))
+        });
         for (k, gp) in g.gems.iter().enumerate() {
             if !gp.enabled || gp.effects.is_empty() {
                 continue;
@@ -527,7 +531,11 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
                 });
             }
             if !skip_diags {
-                if let (Some(gem), false) = (gp.gem, gp.from_item) {
+                // PoE2 1.0.1: Summon Squire checks its OWN attributes (not the player's) for
+                // Skill Gems socketed in its group.
+                let is_squire_socketed = is_squire_group
+                    && gp.primary(cat).is_none_or(|e| !crate::squire::is_squire_skill_id(&e.id));
+                if let (Some(gem), false, false) = (gp.gem, gp.from_item, is_squire_socketed) {
                     let se = gp.primary(cat);
                     let support = se.is_some_and(|e| e.support);
                     let lvl = se.map(|e| validate_gem_level(e, gp.level, Some(gem.natural_max_level))).unwrap_or(gp.level);

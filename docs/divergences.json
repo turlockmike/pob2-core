@@ -331,6 +331,33 @@
       "parity_impact": "none on the Phase 0..6 gating corpus (no pre-1.0 fixture uses Enduring Legacy or sets quality on a passive-granted skill)",
       "introduced_in": "poe2-1_0-knight-calibration",
       "review_by": "next pack refresh"
+    },
+    {
+      "id": "beyond_pob.poe2_1_0_1_patch_overrides",
+      "kind": "beyond_pob",
+      "scope": {
+        "corpus": [
+          "*"
+        ],
+        "metrics": [
+          "player.ActiveTrapLimit",
+          "player.SpiritReserved",
+          "offence.*",
+          "minion.*"
+        ],
+        "applies_when": "evaluating under RulesVersion::V1_0 / tree 1_0 on packs/poe2-1_0.pack (game_version 1.0.0)"
+      },
+      "justification": "Applies official Path of Exile 2 1.0.1 Patch Notes (2026-12-23, post 24252) in Rust ahead of live 1.0.1 GGPK pack extraction: base ActiveTrapLimit 5->7 and BuriedBladeLimit 10->12; Ravenous Swarm & Azmerian Swarms marked MinionsAreUndamagable (disqualifying Last Gasp); Heart of Ice granted Damage+Hit skill types (allowing damage-modifying supports); Multitrap (+2 traps, 20% less damage, -1 cooldown count), Contingency Plan (+2 traps), Streamlined Rounds (100% mana mult), Volcanic Fissure aftershocks (40% less damage), Living Bomb quality (30% more Ignite Magnitude at Q20), Cyclone (+28% base damage), Worldcutter (+15% base damage, +40% Blood Pools), Blade Vortex (35% channeling MS penalty, 85% slower durability loss vs Normal/Magic); Target: Cadigan's Forge base-reservation-only removal (keeping support reservation); Squire checking its own attributes for socketed skill gems; Assassin Soul Collector 150/200/350/450 Killstreak milestones; and 1_0 tree overrides for Entwined Realities (Very Large radius), Potent Incantation, Adaptive Skin, Burnout, Firestarter, Flame/Frost/Stormwalker, and merged Shaper of Storms. Skill overrides gate on pack game_version == \"1.0.0\" and node overrides are idempotent so a future native poe2-1_0_1.pack never double-applies them.",
+      "evidence": {
+        "fork": "Official Path of Exile 2 1.0.1 Patch Notes (https://pathofexile2.com/community/post/24252)",
+        "rust": "crates/pob2-calc/src/{gem.rs,perform/init.rs,mechanics/conditions.rs,skills/stat_map.rs,skills/resolve.rs,squire.rs}; crates/pob2-tree/src/node.rs; crates/pob2-mods/src/poe2_ext_tree.rs",
+        "rust_test": "crates/pob2-calc/tests/poe2_1_0_regression.rs (poe2_1_0_1_*); crates/pob2-encyclopedia/src/lib.rs",
+        "analysis": "PoE2 1.0.1 Patch Notes update"
+      },
+      "allowed": "skip (Rust matches official PoE2 1.0.1; 0.5.5h packs and V0_5 ruleset untouched)",
+      "parity_impact": "none on the Phase 0..6 gating corpus (all changes gated on 1.0 pack / V1_0 ruleset / 1_0 tree)",
+      "introduced_in": "poe2-1_0_1-patch-notes",
+      "review_by": "poe2-1_0_1.pack GGPK extraction"
     }
   ]
 }

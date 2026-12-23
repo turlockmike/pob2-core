@@ -216,6 +216,11 @@ pub struct SquireSocketedGem {
     pub quality: u32,
     /// Calibrated Squire attribute grant `[Str, Dex, Int]` (`+50` pure / `+25,+25` hybrid).
     pub attr_bonus: [i32; 3],
+    /// Gem level & attribute requirements checked against Squire's own stats (PoE2 1.0.1).
+    pub req_level: f64,
+    pub req_str: f64,
+    pub req_dex: f64,
+    pub req_int: f64,
 }
 
 /// Pass-1 extracted facts for a `Summon Squire` socket group.
@@ -1094,6 +1099,20 @@ pub fn build_squire_setup(
                     socketed_skill_levels.insert(eid.to_string(), eff_lvl);
                 }
             }
+            let (req_level, req_str, req_dex, req_int) = if let Some(gd) = gem_data {
+                let lvl = effect
+                    .map(|e| crate::gem::validate_gem_level(e, g.level, Some(gd.natural_max_level)))
+                    .unwrap_or(g.level);
+                let rl = effect.and_then(|e| e.level(lvl)).map(|r| r.level_requirement).unwrap_or(0.0);
+                (
+                    rl,
+                    crate::gem::gem_stat_requirement(rl, gd.req_str, is_support),
+                    crate::gem::gem_stat_requirement(rl, gd.req_dex, is_support),
+                    crate::gem::gem_stat_requirement(rl, gd.req_int, is_support),
+                )
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
             socketed_gems.push(SquireSocketedGem {
                 name,
                 effect_id,
@@ -1101,6 +1120,10 @@ pub fn build_squire_setup(
                 eff_level: eff_lvl,
                 quality: qual,
                 attr_bonus,
+                req_level,
+                req_str,
+                req_dex,
+                req_int,
             });
         }
     } else {
@@ -1119,6 +1142,10 @@ pub fn build_squire_setup(
                     eff_level: o.level.max(1),
                     quality: round0(o.quality).max(0.0) as u32,
                     attr_bonus,
+                    req_level: 0.0,
+                    req_str: 0.0,
+                    req_dex: 0.0,
+                    req_int: 0.0,
                 });
             }
         }
@@ -1870,10 +1897,18 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let primary_dps = if tb_gem.is_some() { eff_1bell_dps } else { wa_dps };
     let avg_hit = mit_hit * inc_factor * more_self * crit_factor;
 
+    // PoE2 1.0.1: Squire checks its OWN attributes (not the player's) for socketed Skill Gems.
+    let unmet_squire_gems = squire
+        .socketed_gems
+        .iter()
+        .filter(|g| !g.is_support && (g.req_str > squire_str || g.req_dex > squire_dex || g.req_int > squire_int))
+        .count() as f64;
+
     // Populate `MinionOutputs`
     out.set("Str", squire_str);
     out.set("Dex", squire_dex);
     out.set("Int", squire_int);
+    out.set("SquireUnmetGemReqs", unmet_squire_gems);
     out.set("Life", squire_life);
     out.set("LifeInc", life_inc);
     out.set("LifeMore", life_more);

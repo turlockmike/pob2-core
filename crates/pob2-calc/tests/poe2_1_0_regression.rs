@@ -2193,3 +2193,250 @@ fn poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption() {
         "expected skill.granted_quality_ignored diagnostic on Q20 Summon Squire"
     );
 }
+
+/// Regression (PoE2 1.0.1):
+/// - Base ActiveTrapLimit 5 -> 7 and BuriedBladeLimit 10 -> 12 under `RulesVersion::V1_0` (`V0_5` untouched).
+/// - `Ravenous Swarm` & `Azmerian Swarms` carry `MinionsAreUndamagable` so `Last Gasp` is ineligible.
+/// - `Heart of Ice` carries `Damage` + `Hit` so damage-modifying supports can support it.
+/// - `Multitrap`, `Contingency Plan`, `Streamlined Rounds`, `Volcanic Fissure`, `Living Bomb`,
+///   `Cyclone`, `Worldcutter`, `Blade Vortex`, and `Buried Blade` carry 1.0.1 values.
+#[test]
+fn poe2_1_0_1_skill_support_and_limit_overrides() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    // 1. Undamageable swarms disqualify `Last Gasp` via native `excludeSkillTypes: ["MinionsAreUndamagable"]`.
+    let last_gasp = cat.effect("SupportLastGaspPlayer").expect("Last Gasp");
+    for swarm_id in ["RavenousSwarmPlayer", "AzmerianSwarmPlayer"] {
+        let sw = cat.effect(swarm_id).expect(swarm_id);
+        assert!(
+            cat.skill_types.has(&sw.skill_types, "MinionsAreUndamagable"),
+            "{swarm_id} must carry MinionsAreUndamagable in 1.0.1"
+        );
+        let t = pob2_calc::skills::SupportTarget {
+            effect: sw,
+            has_gem: true,
+            source_from_item: false,
+            skill_types: &sw.skill_types,
+            minion_skill_types: sw.minion_skill_types.as_ref(),
+            summon: None,
+            actor_is_player: true,
+        };
+        assert!(
+            pob2_calc::skills::can_support(&cat, last_gasp, false, &t).is_err(),
+            "Last Gasp must NOT be able to support undamageable {swarm_id}"
+        );
+    }
+
+    // 2. Heart of Ice can now be supported by damage-modifying supports (`Damage` + `Hit`).
+    let hoi = cat.effect("HeartOfIcePlayer").expect("Heart of Ice");
+    assert!(cat.skill_types.has(&hoi.skill_types, "Damage"), "Heart of Ice must have Damage skill type in 1.0.1");
+    assert!(cat.skill_types.has(&hoi.skill_types, "Hit"), "Heart of Ice must have Hit skill type in 1.0.1");
+
+    // 3. Multitrap (+2 traps, -20% damage, -1 cooldown uses) & Streamlined Rounds (no mana mult).
+    let mt = cat.effect("SupportMultiTrapPlayer").expect("Multitrap");
+    let mt_cs = &mt.stat_sets[0].constant_stats;
+    assert!(mt_cs.iter().any(|(k, v)| k == "base_number_of_additional_traps_to_attempt_to_throw" && *v == 2.0));
+    assert!(mt_cs.iter().any(|(k, v)| k == "support_clustertrap_damage_+%_final" && *v == -20.0));
+    assert!(mt_cs.iter().any(|(k, v)| k == "support_multitrap_additional_cooldown_uses" && *v == -1.0));
+
+    let sr = cat.effect("SupportStreamlinedRoundsPlayer").expect("Streamlined Rounds");
+    assert!(
+        sr.levels.values().all(|r| r.get("manaMultiplier").is_none()),
+        "Streamlined Rounds must have 100% mana multiplier (no manaMultiplier) in 1.0.1"
+    );
+
+    // 4. Molten Fissures aftershock -40%, Living Bomb Q20 = 30% more Ignite Magnitude, Blade Vortex -35% MS, Buried Blade 12.
+    let vf = cat.effect("VolcanicFissurePlayer").expect("Volcanic Fissure");
+    assert!(vf.stat_sets[0].constant_stats.iter().any(|(k, v)| k == "active_skill_aftershock_damage_+%_final" && *v == -40.0));
+
+    let lb = cat.effect("LivingBombPlayer").expect("Living Bomb");
+    assert_eq!(lb.quality_stats, vec![("active_skill_ignite_effect_+%_final".to_string(), 1.5)]);
+
+    let bv = cat.effect("BladeVortexPlayer").expect("Blade Vortex");
+    assert!(bv.stat_sets[0].constant_stats.iter().any(|(k, v)| k == "movement_speed_+%_final_while_performing_action" && *v == -35.0));
+    assert!(bv.stat_sets[1].constant_stats.iter().any(|(k, v)| k == "blade_vortex_blade_hits_vs_normal_and_magic_monsters_use_+%_durability" && *v == -85.0));
+
+    let bb = cat.effect("TriggeredBladePillarPlayer").expect("Buried Blade");
+    assert!(bb.stat_sets[0].constant_stats.iter().any(|(k, v)| k == "base_maximum_number_of_blade_pillars_allowed" && *v == 12.0));
+
+    let cyc = cat.effect("CyclonePlayer").expect("Cyclone");
+    let cyc_bm = cyc.level(20).and_then(|r| r.get("baseMultiplier")).unwrap();
+    assert!((cyc_bm - 0.56 * 1.28).abs() < 1e-6, "Cyclone L20 baseMultiplier should be +28% ({cyc_bm})");
+
+    let wc = cat.effect("WorldcutterPlayer").expect("Worldcutter");
+    let wc_bm = wc.level(20).and_then(|r| r.get("baseMultiplier")).unwrap();
+    assert!((wc_bm - 2.9 * 1.15).abs() < 1e-6, "Worldcutter L20 baseMultiplier should be +15% ({wc_bm})");
+
+    // 5. Base ActiveTrapLimit = 7 under V1_0; 1_0 tree overrides.
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Stormweaver" mainSocketGroup="1"/>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemLivingBombPlayer" skillId="LivingBombPlayer" nameSpec="Living Bomb" level="20" quality="20"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None);
+    assert_eq!(snap.base_eval.output("ActiveTrapLimit"), Some(7.0), "PoE2 1.0.1 base ActiveTrapLimit must be 7");
+
+    // 6. Verify 1_0 tree node overrides (`Entwined Realities` Very Large radius, `Potent Incantation`, `Burnout`, `Adaptive Skin`, `Firestarter`, `Shaper of Storms`).
+    let g = &tree.ctx.graph;
+    let node_mods = |hash: u32| -> &[pob2_mods::Mod] {
+        let idx = g.index(hash).unwrap_or_else(|| panic!("missing 1_0 node {hash}"));
+        &tree.ctx.catalog.base(idx).mods
+    };
+    let er_mods = node_mods(32905);
+    assert!(
+        er_mods.iter().any(|m| {
+            m.name == "AllocateFromNodeRadius"
+                && matches!(&m.value, pob2_mods::ModValue::List(pob2_mods::ListPayload::Custom(t)) if t.get("radiusIndex").and_then(pob2_mods::lit::Lit::as_f64) == Some(4.0))
+        }),
+        "Entwined Realities (32905) must use Very Large radius (radiusIndex=4), got {er_mods:?}"
+    );
+    let pi_mods = node_mods(19125);
+    assert!(pi_mods.iter().any(|m| m.name == "Damage" && m.number() == Some(25.0)));
+    assert!(!pi_mods.iter().any(|m| m.name == "Speed" && m.number() == Some(-5.0)), "Potent Incantation must no longer have -5% Cast Speed");
+    assert!(pi_mods.iter().any(|m| m.name == "ManaCostEfficiency" && m.number() == Some(25.0)));
+    assert!(node_mods(43250).iter().any(|m| m.name == "ElementalResistMax" && m.number() == Some(2.0)), "Adaptive Skin must grant +2% Max Res");
+    assert!(node_mods(35324).iter().any(|m| m.name == "GemProperty"), "Burnout must grant +1 to Level of all Fire Skills");
+    assert!(node_mods(54911).iter().any(|m| m.name == "EnemyModifier"), "Firestarter must lower Ignited enemy Fire Res by -15%");
+    assert!(node_mods(39640).iter().len() >= 2, "Merged Shaper of Storms must grant both Shock and Chill contributions");
+}
+
+/// Regression (PoE2 1.0.1):
+/// - Infiltrator `Target: Cadigan's Forge` (`HasNoBaseReservation`) removes ONLY the base
+///   reservation of the chosen skill while preserving additional support Spirit reservation.
+/// - Assassin `Soul Collector` Killstreak milestones (150/200/350/450) apply only at milestones.
+/// - Squire checks its OWN attributes for socketed Skill Gems (never firing player unmet-req
+///   warnings), and equipping `Alpha's Howl` on Squire keeps all Squire skills active.
+#[test]
+fn poe2_1_0_1_cadigans_forge_killstreak_and_squire_fixes() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    // 1. Target: Cadigan's Forge: base reservation (30 Spirit) removed, support reservation (+10 Spirit from Vitality I) STILL applies!
+    let xml_cadigan = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Ring
+Iron Ring
+Implicits: 0
++100 to Spirit
+Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation</Item>
+    <ItemSet id="1"><Slot name="Ring 1" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemRavenousSwarm" skillId="RavenousSwarmPlayer" nameSpec="Ravenous Swarm" level="18" quality="0"/>
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SupportGemVitality" skillId="SupportVitalityPlayer" nameSpec="Vitality I" level="1" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447"/></Tree>
+</PathOfBuilding2>"#;
+    let doc_c = pob2_model::import(xml_cadigan, Some(&pack), &Default::default()).expect("import cadigan");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+    let snap_c = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_c, &opts, FullDpsSelection::None);
+    let reserved = snap_c.base_eval.player.get("SpiritReserved").unwrap_or(-1.0);
+    assert!(
+        reserved > 0.0 && reserved < 30.0,
+        "Target: Cadigan's Forge must remove base 30 Spirit while retaining support reservation (got {reserved})"
+    );
+
+    // 2. Assassin `Soul Collector` Killstreak milestones (149 -> no bonus, 450 -> +10% MovementSpeed & +30% Damage).
+    let mut cfg_149 = pob2_calc::ConfigContext::default();
+    cfg_149.input.insert("multiplierKillstreak".into(), pob2_model::ConfigValue::Number(149.0));
+    let m149 = pob2_calc::mechanics::config_mods_for(&cfg_149, pob2_calc::RulesVersion::V1_0);
+    assert!(!m149.iter().any(|m| m.name == "Damage" || m.name == "MovementSpeed"), "no hidden killstreak bonus below 150");
+
+    let mut cfg_450 = pob2_calc::ConfigContext::default();
+    cfg_450.input.insert("multiplierKillstreak".into(), pob2_model::ConfigValue::Number(450.0));
+    let m450 = pob2_calc::mechanics::config_mods_for(&cfg_450, pob2_calc::RulesVersion::V1_0);
+    assert!(m450.iter().any(|m| m.name == "Damage" && m.number() == Some(30.0)));
+    assert!(m450.iter().any(|m| m.name == "Condition:EnemyHaunted"));
+    assert!(m450.iter().any(|m| m.name == "Condition:EnemyIntimidated"));
+    assert!(m450.iter().any(|m| m.name == "MovementSpeed" && m.number() == Some(10.0)));
+
+    // 3. Squire checks its OWN attributes (low-Dex/Int player does NOT trigger `skill.gem_requirement_unmet`
+    //    for Squire's socketed `Whirling Assault`), and `Alpha's Howl` on Squire keeps skills active.
+    let xml_squire = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="91" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+Alpha's Howl
+Armoured Cap
+Implicits: 0
++100 to Spirit
+Doubles Presence Area of Effect
++50 to Evasion Rating
++25% to Cold Resistance
+Cannot be Frozen</Item>
+    <Item id="2">Rarity: RARE
+Squire Staff
+Gothic Quarterstaff
+Physical Damage: 300-500
+Critical Hit Chance: 10%
+Attacks per Second: 1.50
+Implicits: 0
++80 to Dexterity
++80 to Intelligence</Item>
+    <ItemSet id="1"/>
+    <ItemSet id="2" title="Squire">
+      <Slot name="Weapon 1" itemId="2"/>
+      <Slot name="Helmet" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" skillId="SquireCompanionPlayer" nameSpec="Summon Squire" level="20" quality="0"/>
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" skillId="WhirlingAssaultPlayer" nameSpec="Whirling Assault" level="20" quality="20"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,52006"/></Tree>
+</PathOfBuilding2>"#;
+    let doc_sq = pob2_model::import(xml_squire, Some(&pack), &Default::default()).expect("import squire");
+    let snap_sq = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_sq, &opts, FullDpsSelection::None);
+    assert!(
+        !snap_sq.base_eval.diagnostics.iter().any(|d| d.code == "skill.gem_requirement_unmet" && d.subject == "Whirling Assault"),
+        "Squire's socketed Whirling Assault must NOT be checked against player attributes"
+    );
+    let sq_out = snap_sq.base_eval.minion.as_ref().expect("Squire minion output");
+    assert_eq!(sq_out.get("SquireUnmetGemReqs"), Some(0.0), "Squire meets its own Whirling Assault attributes");
+    assert!(
+        sq_out.get("CombinedDPS").unwrap_or(0.0) > 100.0,
+        "Alpha's Howl on Squire must NOT disable Squire skills (DPS={:?})",
+        sq_out.get("CombinedDPS")
+    );
+}

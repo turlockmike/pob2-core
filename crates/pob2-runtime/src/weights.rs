@@ -942,6 +942,10 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             }
             if meta.pob_slot == "Amulet" {
                 defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 10% increased Magnitudes", unit: 10.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
+                if !uses_minions {
+                    // PoE2 1.0.1 buffed Amulet % Spell Damage (T1 Incanter's 42-48%, midpoint 45%).
+                    defs.push(ProbeDef { stat_key: "spell_dmg", label: "% Increased Spell Damage", mod_line: "45% increased Spell Damage", unit: 45.0, trade_id: "explicit.stat_2974417149", max_weight: 6.0 });
+                }
             }
             if uses_minions && meta.pob_slot == "Belt" {
                 defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 });

@@ -69,20 +69,20 @@ fn check_trap_catches_and_corrects_the_named_poe1_traps() {
         let (code, out, err) = encyc(&["--check-trap", text, "--json"]);
         assert_eq!(code, 3, "{text:?}: exit {code}, stderr {err}");
         let r = json(&out);
-        assert_eq!((r["mode"].as_str(), r["ok"].as_bool(), r["patch"].as_str()), (Some("check_trap"), Some(false), Some("1.0.0")), "{text:?}");
+        assert_eq!((r["mode"].as_str(), r["ok"].as_bool(), r["patch"].as_str()), (Some("check_trap"), Some(false), Some("1.0.1")), "{text:?}");
         let t = &r["traps"][0];
         assert_eq!(t["id"], id, "{text:?}: {r}");
         assert_eq!(t["matched"], "claim", "{text:?}");
         assert!(t["correction"].as_str().unwrap().contains(fix), "{text:?}: {}", t["correction"]);
-        assert!(t["message"].as_str().unwrap().starts_with("WRONG FOR PoE2 1.0.0"), "{}", t["message"]);
+        assert!(t["message"].as_str().unwrap().starts_with("WRONG FOR PoE2 1.0.1"), "{}", t["message"]);
         let cites = t["citations"].as_array().unwrap();
-        assert!(!cites.is_empty() && cites.iter().all(|c| c.as_str().unwrap().starts_with("[PoE2 1.0.0] ")), "{text:?}: {cites:?}");
+        assert!(!cites.is_empty() && cites.iter().all(|c| c.as_str().unwrap().starts_with("[PoE2 1.0.1] ")), "{text:?}: {cites:?}");
         assert!(t["engine_stats"].as_array().unwrap().iter().any(|s| s == stat), "{text:?}: {stat} not in {}", t["engine_stats"]);
 
         // Text mode prints the same correction and citations.
         let (code, out, _) = encyc(&["--check-trap", text]);
         assert_eq!(code, 3);
-        assert!(out.starts_with("WRONG FOR PoE2 1.0.0") && out.contains("  cite: [PoE2 1.0.0] ") && out.contains(stat), "{out}");
+        assert!(out.starts_with("WRONG FOR PoE2 1.0.1") && out.contains("  cite: [PoE2 1.0.1] ") && out.contains(stat), "{out}");
     }
 }
 
@@ -127,7 +127,7 @@ fn topic_status_and_search_modes() {
     assert!(e["traps"].as_array().unwrap().iter().any(|t| t["claim"].as_str().unwrap().contains("Energy Shield")));
     let (code, out, _) = encyc(&["--topic", "Runic Ward"]);
     assert_eq!(code, 0);
-    assert!(out.starts_with("Runic Ward [runic-ward]") && out.contains("sources (PoE2 1.0.0)"), "{out}");
+    assert!(out.starts_with("Runic Ward [runic-ward]") && out.contains("sources (PoE2 1.0.1)"), "{out}");
 
     let (code, out, err) = encyc(&["--topic", "defle"]);
     assert_eq!((code, out.as_str()), (1, ""));
