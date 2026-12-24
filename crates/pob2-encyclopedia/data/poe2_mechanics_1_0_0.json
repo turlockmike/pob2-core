@@ -2272,13 +2272,13 @@
     },
     {
       "id": "adaptive-catalyst",
-      "title": "Adaptive Catalyst (PoE2 Resistance Catalyst; NOT Prismatic Catalyst)",
+      "title": "PoE2 Breach Catalysts (Jewellery vs Refined Jewel Catalysts; No Prismatic)",
       "category": "Crafting",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "In PoE2 1.0, the Jewellery All-Resistance quality currency is Adaptive Catalyst (1% quality per use) and Refined Adaptive Catalyst (2% quality per use, 10x for 20% quality — usually much cheaper per percent). PoE1's Prismatic Catalyst does not exist in PoE2.",
-      "poe2_formula": "10x Refined Adaptive Catalyst = 20% Resistance Quality on Rings/Amulets (scales elemental & chaos/minion resistance mods by 1.2x, floored).",
-      "poe1_difference": "PoE1 calls the Resistance Catalyst 'Prismatic Catalyst'.",
+      "summary": "In PoE2 1.0, Breach Catalysts split into Standard Catalysts (Rings & Amulets) and Refined Catalysts (Jewels ONLY — cannot be used on Rings/Amulets). There is NO All-Elemental Resistance ('Prismatic') Catalyst in PoE2: resistance quality on Rings/Amulets is single-element via Xoph's Catalyst (Fire), Tul's Catalyst (Cold), Esh's Catalyst (Lightning), and Chayula's Catalyst (Chaos). Adaptive Catalyst enhances ATTRIBUTE modifiers (Str/Dex/Int), NOT Resistances. Necrotic Catalyst enhances Minion modifiers. On Rare jewellery, each Catalyst normally adds +1% quality (with a chance to add +1% extra), so budget 16-20 catalysts (worst-case 20) to reach 20% quality.",
+      "poe2_formula": "Standard Catalyst (Rings/Amulets): normally +1% quality/click (small chance for +1% extra) -> budget 16-20 per 20% piece; Xoph=Fire, Tul=Cold, Esh=Lightning, Chayula=Chaos, Adaptive=Attributes, Necrotic=Minions. Refined Catalysts = Jewels ONLY.",
+      "poe1_difference": "PoE1 has a Prismatic Catalyst for all elemental resistances and no separate Refined Jewel catalysts.",
       "engine_stats": [
         "FireResist",
         "ColdResist",
@@ -2288,9 +2288,14 @@
         "prismatic catalyst",
         "prismatic catalysts",
         "refined adaptive catalyst",
-        "resistance catalyst"
+        "resistance catalyst",
+        "necrotic catalyst",
+        "xoph's catalyst",
+        "tul's catalyst",
+        "esh's catalyst"
       ],
       "sources": [
+        "PoE2DB Catalysts (https://poe2db.tw/us/Catalysts)",
         "PoE2 1.0.1 Conquerors of Wraeclast live Breach Catalysts"
       ],
       "traps": [
@@ -2300,9 +2305,32 @@
             "prismatic catalyst"
           ],
           "unless": [
-            "not prismatic|adaptive catalyst|poe1"
+            "no prismatic|not prismatic|poe1"
           ],
-          "correction": "PoE1's Prismatic Catalyst does not exist in PoE2 1.0 — use Adaptive Catalyst or Refined Adaptive Catalyst (2% quality each, 10x for 20%)."
+          "correction": "PoE1's Prismatic Catalyst does not exist in PoE2 1.0 — resistance catalysts are single-element: Xoph's (Fire), Tul's (Cold), Esh's (Lightning), Chayula's (Chaos). Budget 16-20 per 20% rare piece (+1% per click, chance for +1% extra)."
+        },
+        {
+          "claim": "Use Adaptive Catalyst for Resistances on Rings/Amulets",
+          "match_all": [
+            "adaptive catalyst",
+            "resist|all ele|fire|cold|lightning"
+          ],
+          "unless": [
+            "attribute|not resist|not all"
+          ],
+          "correction": "Adaptive Catalyst enhances ATTRIBUTE modifiers (Strength/Dexterity/Intelligence), NOT Resistances. Use Xoph's (Fire), Tul's (Cold), Esh's (Lightning), or Chayula's (Chaos) Catalyst for resistances."
+        },
+        {
+          "claim": "Use Refined Catalysts on Rings or Amulets (or claim 2% per click)",
+          "match_all": [
+            "refined",
+            "catalyst",
+            "ring|amulet|jewellery|jewelry|2%|10x"
+          ],
+          "unless": [
+            "jewel only|jewels only|cannot be used on ring"
+          ],
+          "correction": "Refined Catalysts apply to JEWELS ONLY (not Rings or Amulets). Standard Catalysts for Rings/Amulets normally add +1% quality per click (with a chance for +1% extra) — budget 16-20 per 20% rare piece."
         }
       ]
     },
