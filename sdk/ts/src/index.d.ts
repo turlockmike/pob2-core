@@ -302,7 +302,7 @@ export interface PlayerSummary {
   TotalEHP?: number | null; Life?: number | null; LifeUnreserved?: number | null; Mana?: number | null; ManaUnreserved?: number | null;
   EnergyShield?: number | null; Armour?: number | null; Evasion?: number | null; Spirit?: number | null; PhysicalDamageReduction?: number | null;
   FireResist?: number | null; ColdResist?: number | null; LightningResist?: number | null; ChaosResist?: number | null;
-  BlockChance?: number | null; SpellBlockChance?: number | null; EffectiveMovementSpeedMod?: number | null;
+  BlockChance?: number | null; SpellBlockChance?: number | null; EffectiveMovementSpeedMod?: number | null; LootRarity?: number | null;
   PhysicalMaximumHitTaken?: number | null; FireMaximumHitTaken?: number | null; ColdMaximumHitTaken?: number | null;
   LightningMaximumHitTaken?: number | null; ChaosMaximumHitTaken?: number | null;
   Str?: number | null; Dex?: number | null; Int?: number | null;
