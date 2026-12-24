@@ -30,7 +30,7 @@ pub(super) fn tag_distance_ramp(tag: &Tag, cfg: &QueryConfig<'_>, value: &mut Co
         (0..ramp.len()).find_map(|i| {
             let (d0, v0) = point(i)?;
             let (d1, v1) = point(i + 1)?;
-            (dist <= d1).then(|| v0 + (v1 - v0) * (dist - d0) / (d1 - d0))
+            (dist <= d1).then_some(v0 + (v1 - v0) * (dist - d0) / (d1 - d0))
         })
     };
     if let Some(k) = factor {

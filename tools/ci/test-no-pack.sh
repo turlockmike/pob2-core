@@ -18,7 +18,9 @@ PACK_UNIT_TESTS=(
   engine::tests::encyclopedia_rpc_matches_the_sdk_handler
   engine::tests::framing_ignores_blank_lines_and_rejects_bad_input
   engine::tests::in_process_call_uses_the_transport_dispatch
+  engine::tests::load_with_squire_gear_attaches_squire_item_set
   engine::tests::phase2_set_main_evaluate_and_config_methods
+  engine::tests::summary_fields_supports_all_dps_and_minion_total_dps_without_unknown_warning
   sessions::tests::edits_mutate_a_cloned_build_doc
   tests::wasm_encyclopedia_is_byte_identical_to_native
   tests::wasm_engine_full_phase6_surface
