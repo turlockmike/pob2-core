@@ -409,7 +409,7 @@ fn full_non_stub_crafting_compare_gearopt_party_and_trade() {
         .expect("pob2_encyclopedia default browse");
     assert!(!enc_all["results"].as_array().unwrap().is_empty());
     assert!(enc_all["total"].as_u64().unwrap() >= 30);
-    assert_eq!(enc_all["patch"].as_str().unwrap(), "1.0.0");
+    assert_eq!(enc_all["patch"].as_str().unwrap(), "1.0.1");
 }
 
 #[test]
