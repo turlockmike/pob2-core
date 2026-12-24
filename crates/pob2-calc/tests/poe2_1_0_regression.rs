@@ -2528,3 +2528,142 @@ Implicits: 0
         "+3 Attack Skills + single-element Fire header + WED must significantly increase Squire DPS"
     );
 }
+
+#[test]
+fn squire_gear_reuses_shared_player_resolve_item_and_mod_parser() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+
+    // 1. Headerless rare Quarterstaff with Quality, local % Phys, flat Fire/Lightning, local AS,
+    //    local Crit, weapon runes (Greater Iron Rune + Storm Rune), +3 Melee, WED, +Crit Multi,
+    //    +Max Rage, and Gain Extra Random Element must match `pob2_calc::item::resolve_item` exactly.
+    let staff = pob2_model::itemtext::parse(
+        1,
+        "Rarity: RARE\nStorm Spire\nGothic Quarterstaff\nQuality: 20\nSockets: S S\nRune: Greater Iron Rune\nRune: Storm Rune\nImplicits: 0\n150% increased Physical Damage\nAdds 60 to 100 Fire Damage\n15% increased Attack Speed\n25% increased Critical Hit Chance\n+30% to Critical Damage Bonus\n55% increased Elemental Damage with Attacks\n+3 to Level of all Melee Skills\n+10 to Maximum Rage\nGain 20% of Damage as Extra Damage of a random Element",
+    );
+    let resolved_staff = pob2_calc::item::resolve_item(&game, &parser, &staff, Some(1), false, 100).expect("resolve staff");
+    let wd = resolved_staff.weapon_data.as_ref().expect("weapon_data");
+    let sq_staff = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 1", &staff);
+    assert_eq!(sq_staff.phys_min, wd.get("PhysicalMin").unwrap_or(0.0));
+    assert_eq!(sq_staff.phys_max, wd.get("PhysicalMax").unwrap_or(0.0));
+    assert_eq!(sq_staff.fire_min, wd.get("FireMin").unwrap_or(0.0));
+    assert_eq!(sq_staff.fire_max, wd.get("FireMax").unwrap_or(0.0));
+    assert_eq!(sq_staff.lightning_min, wd.get("LightningMin").unwrap_or(0.0));
+    assert_eq!(sq_staff.lightning_max, wd.get("LightningMax").unwrap_or(0.0));
+    assert!(sq_staff.lightning_max > 0.0, "Storm Rune must add local lightning damage via resolve_item");
+    assert_eq!(sq_staff.aps, wd.attack_rate);
+    assert_eq!(sq_staff.crit_chance, wd.crit_chance);
+    assert!(sq_staff.has_crit_chance);
+    assert_eq!(sq_staff.melee_skill_levels, 3);
+    assert_eq!(sq_staff.crit_multi_add_pct, 30.0);
+    assert_eq!(sq_staff.inc_ele_damage_pct, 55.0);
+    assert_eq!(sq_staff.max_rage_add, 10.0);
+    assert_eq!(sq_staff.gain_as_extra_rand_pct, 20.0);
+
+    // 2. Headerless Dreaming Quarterstaff (0% base crit) stays 0% straight from `resolve_item`.
+    let dreaming = pob2_model::itemtext::parse(
+        2,
+        "Rarity: RARE\nSilent Pole\nDreaming Quarterstaff\nQuality: 20\nImplicits: 0\n+3 to Level of all Attack Skills",
+    );
+    let sq_dream = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 1", &dreaming);
+    assert!(sq_dream.has_crit_chance);
+    assert_eq!(sq_dream.crit_chance, 0.0);
+    assert_eq!(sq_dream.melee_skill_levels, 3);
+    assert!(sq_dream.phys_max > 0.0);
+
+    // 3. Headerless rare Armour with local % Armour, flat Armour, Quality, and Greater Robust Rune
+    //    must match `resolve_item`'s `armour_data` and extract rune Strength via `pob2-mods`.
+    let vest = pob2_model::itemtext::parse(
+        3,
+        "Rarity: RARE\nTitan Plate\nKnight Armour\nQuality: 20\nSockets: S\nRune: Greater Robust Rune\nImplicits: 0\n+100 to Armour\n80% increased Armour\n+90 to maximum Life\n+25% to Fire Resistance\n+15% to all Elemental Resistances",
+    );
+    let resolved_vest = pob2_calc::item::resolve_item(&game, &parser, &vest, None, false, 100).expect("resolve vest");
+    let ad = resolved_vest.armour_data.as_ref().expect("armour_data");
+    let sq_vest = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Body Armour", &vest);
+    assert_eq!(sq_vest.armour, ad.armour);
+    assert_eq!(sq_vest.evasion, ad.evasion);
+    assert_eq!(sq_vest.str_val, 12.0, "Greater Robust Rune must grant +12 Str");
+    assert_eq!(sq_vest.life, 90.0);
+    assert_eq!(sq_vest.fire_res, 40.0);
+    assert_eq!(sq_vest.cold_res, 15.0);
+    assert_eq!(sq_vest.lightning_res, 15.0);
+
+    // 4. Baked-in `squire-gear/1` Irongrasp (headers + runes already baked into +124 Str) must NOT
+    //    double-count runes or add base armour on top of header `Armour: 402`, while `edit_item`
+    //    (`raw == None`, e.g. `ReplaceRune`) re-resolves live runes cleanly.
+    let irongrasp = pob2_model::itemtext::parse(
+        4,
+        "Rarity: UNIQUE\nIrongrasp\nKnight Armour\nArmour: 402\nEvasion: 363\nSockets: S S\nRune: Greater Robust Rune\nRune: Greater Robust Rune\nImplicits: 0\n+124 to Strength\n+402 to Armour\n+363 to Evasion Rating\nIron Will\nIron Grip",
+    );
+    let sq_ig = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Body Armour", &irongrasp);
+    assert_eq!(sq_ig.str_val, 124.0, "must not double-count baked squire-gear/1 runes");
+    assert_eq!(sq_ig.armour, 402.0);
+    assert_eq!(sq_ig.evasion, 363.0);
+    assert!(sq_ig.iron_will && sq_ig.no_str_life);
+
+    let edited_ig = pob2_calc::item::edit_item(
+        &irongrasp,
+        &pob2_calc::item::ItemEdit::SetRune { socket: 0, rune: "None".into() },
+    )
+    .expect("edit Irongrasp rune");
+    assert!(edited_ig.raw.is_none());
+    let sq_ig_edited = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Body Armour", &edited_ig);
+    assert_eq!(sq_ig_edited.str_val, 136.0, "raw==None after ReplaceRune re-resolves remaining live rune (+12 Str)");
+
+    // 5. Full in-game clipboard paste with BOTH `Elemental Damage:` header and explicit per-element
+    //    Fire + Lightning mods + `{rune}` lines preserves separate Fire/Lightning ranges & extra ele.
+    let pasted = pob2_model::itemtext::parse(
+        5,
+        "Rarity: RARE\nBeast Spire\nSkullcrusher Quarterstaff\nQuality: 20\nPhysical Damage: 196-406\nElemental Damage: 84-137, 15-232\nCritical Hit Chance: 10.00%\nAttacks per Second: 1.31\nSockets: S S\nImplicits: 2\n{rune}18% increased Physical Damage\n{rune}Gain 5% of Damage as Extra Damage of all Elements\n{fractured}Adds 84 to 137 Fire Damage\n169% increased Physical Damage\nAdds 15 to 232 Lightning Damage\n+3 to Level of all Melee Skills\n5% increased Attack Speed",
+    );
+    let sq_pasted = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 1", &pasted);
+    assert_eq!((sq_pasted.fire_min, sq_pasted.fire_max), (84.0, 137.0));
+    assert_eq!((sq_pasted.lightning_min, sq_pasted.lightning_max), (15.0, 232.0));
+    assert_eq!(sq_pasted.melee_skill_levels, 3);
+    assert_eq!(
+        (sq_pasted.gain_as_extra_fire_pct, sq_pasted.gain_as_extra_cold_pct, sq_pasted.gain_as_extra_light_pct),
+        (5.0, 5.0, 5.0)
+    );
+
+    // 6. Unique mechanics via shared `Some(&game), Some(&parser)` path: Crown of Eyes, Duality,
+    //    Pillar of the Caged God, Brutus' Lead Sprinkler, Ulaman's Gaze Gloves.
+    let coe = pob2_model::itemtext::parse(
+        6,
+        "Rarity: UNIQUE\nCrown of Eyes\nVermeil Circlet\nEnergy Shield: 192\nImplicits: 0\n+22 to Strength\n+10 to Dexterity\n+10 to Intelligence\n-10% to Fire Resistance\nIncreases and Reductions to Spell Damage also apply to Attacks",
+    );
+    let sq_coe = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Helmet", &coe);
+    assert!(sq_coe.spell_dmg_applies_to_attacks);
+    assert_eq!((sq_coe.str_val, sq_coe.dex_val, sq_coe.int_val, sq_coe.fire_res, sq_coe.es), (22.0, 10.0, 10.0, -10.0, 192.0));
+
+    let duality = pob2_model::itemtext::parse(
+        7,
+        "Rarity: UNIQUE\nDuality\nRunemastered Warding Quarterstaff\nQuality: 20\nRunic Ward: 49\nPhysical Damage: 387-639\nElemental Damage: 12-24\nCritical Hit Chance: 10%\nAttacks per Second: 1.58\nImplicits: 0\n+49 to maximum Runic Ward\n+20% to Critical Damage Bonus\n10% increased Weapon Damage per 5 Strength\nGain Finality for 0.5 seconds per Combo expended when using Skills\nGain 752 Guard for 0.5 seconds per Combo expended when using Skills",
+    );
+    let sq_dual = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 1", &duality);
+    assert_eq!((sq_dual.phys_min, sq_dual.phys_max, sq_dual.aps, sq_dual.crit_chance), (387.0, 639.0, 1.58, 10.0));
+    assert_eq!((sq_dual.runic_ward, sq_dual.crit_multi_add_pct, sq_dual.pillar_str_pct_per_str), (49.0, 20.0, 2.0));
+    assert!(sq_dual.finality_combo_lock);
+    assert_eq!((sq_dual.finality_sec_per_combo, sq_dual.finality_guard_amount), (0.5, 752.0));
+
+    let brutus = pob2_model::itemtext::parse(
+        8,
+        "Rarity: UNIQUE\nBrutus' Lead Sprinkler\nRuneforged Morning Star\nImplicits: 0\n+25 to Strength\n6 to 12 Added Attack Fire Damage per 25 Strength",
+    );
+    let sq_brutus = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 2", &brutus);
+    assert_eq!(sq_brutus.str_val, 25.0);
+    assert_eq!((sq_brutus.fire_per_str_min, sq_brutus.fire_per_str_max, sq_brutus.fire_per_str_step), (6.0, 12.0, 25.0));
+
+    let gloves = pob2_model::itemtext::parse(
+        9,
+        "Rarity: RARE\nRage Palm\nBound Cuffs\nImplicits: 0\n+12 to Strength\nAdds 6 to 11 Physical Damage to Attacks\nAdds 10 to 17 Fire Damage to Attacks\n12% increased Attack Speed\n22% increased Critical Hit Chance\n+2 to Level of all Melee Skills\nCritical Hit Chance is Lucky against Parried enemies",
+    );
+    let sq_gloves = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Gloves", &gloves);
+    assert_eq!(sq_gloves.str_val, 12.0);
+    assert_eq!((sq_gloves.flat_phys_min, sq_gloves.flat_phys_max), (6.0, 11.0));
+    assert_eq!((sq_gloves.flat_fire_min, sq_gloves.flat_fire_max), (10.0, 17.0));
+    assert_eq!((sq_gloves.inc_attack_speed_pct, sq_gloves.inc_crit_chance_pct, sq_gloves.melee_skill_levels), (12.0, 22.0, 2));
+    assert!(sq_gloves.lucky_crit_vs_parried);
+}

@@ -301,6 +301,7 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
                     if raw.trim().is_empty() {
                         return Err(invalid(format!("empty replacement item for {slot}")));
                     }
+                    p.has_item = true;
                     p.has_general = true;
                     p.item_fast = false;
                 } else {
@@ -329,6 +330,7 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
                     let sq_slot = crate::squire::strip_squire_slot(slot).ok_or_else(|| invalid(format!("unknown Squire slot {slot}")))?;
                     let (_, it) = squire_slot_item(doc, sq_slot).ok_or_else(|| invalid(format!("no item in slot {slot}")))?;
                     crate::item::edit_item(it, &crate::item::ItemEdit::SetRune { socket: *socket, rune: rune.clone() }).map_err(|d| invalid(format!("{slot} has no rune socket {}: {}", socket + 1, d.message)))?;
+                    p.has_item = true;
                     p.has_general = true;
                     p.item_fast = false;
                 } else {

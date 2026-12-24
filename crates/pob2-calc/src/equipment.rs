@@ -108,6 +108,8 @@ pub struct EquipmentState {
     pub can_use_bonded: bool,
     /// Flags read from the tree mod list.
     pub tree_flags: BTreeMap<String, bool>,
+    /// Pre-resolved Summon Squire gear (from `doc.squire_item_set()` via the shared item pipeline).
+    pub squire_gear: Option<crate::squire::SquireGear>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -712,6 +714,9 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
                     .with_data(serde_json::json!({"count": count, "limit": max, "names": names})),
             );
         }
+    }
+    if doc.squire_item_set().is_some() {
+        st.squire_gear = Some(crate::squire::extract_squire_gear_with_cap(game, Some(parser), Some(doc), opts.quality_cap));
     }
     st
 }
