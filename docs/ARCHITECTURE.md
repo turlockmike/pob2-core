@@ -139,7 +139,7 @@ pob2-core/
 │   ├── pob2-tree/                     # Passive tree graph, Weapon Set I/II, pathing, jewels
 │   ├── pob2-calc/
 │   │   ├── src/
-│   │   │   ├── phase1.rs, phase2.rs   # Pools/defence & single-skill offence orchestration
+│   │   │   ├── phase1.rs, phase2/     # Pools/defence & single-skill offence orchestration
 │   │   │   ├── offence/               # Single-skill offence & DPS pipeline
 │   │   │   │   ├── mod.rs             # Top-level offence orchestration & re-exports
 │   │   │   │   ├── state.rs           # Pass, OffenceResult, Off state & query helpers
@@ -197,7 +197,7 @@ pob2-core/
 │   │   │   │   ├── active_skills.rs   # Flagship 0.5.5 active-skill native stat mappings
 │   │   │   │   ├── supports.rs        # Native stat map for unmapped 0.5.5 supports & skills
 │   │   │   │   └── supports_stateful.rs # State-gated & enemy-condition 0.5.5 support gems
-│   │   │   ├── snapshot.rs, breakdown.rs
+│   │   │   ├── snapshot/, breakdown.rs
 │   │   │   ├── overlay/               # What-if overlays, 5-Dimension Scorecard & Red Flags
 │   │   │   │   ├── mod.rs
 │   │   │   │   ├── edits.rs           # OverlayEdit wire parsing, validation, Plan & BuildDoc cloning
