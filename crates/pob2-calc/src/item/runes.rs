@@ -106,6 +106,32 @@ pub fn augment_categories(base: &BaseInfo) -> (Option<&'static str>, String) {
     (base_type, specific)
 }
 
+/// Whether a PoE2 1.0 rune/idol slot key in the pack matches an item's `(base_type, specific)`
+/// augment categories (including composite 1.0 keys like `"martial weapon wand or staff"`,
+/// `"martial or caster weapon"`, `"caster weapon"`, `"buckler or targe"`, and `"non-parrying shields"`).
+pub(super) fn slot_matches_rune_key(base_type: Option<&str>, specific: &str, key: &str) -> bool {
+    if key == "all" || Some(key) == base_type || key == specific {
+        return true;
+    }
+    match key {
+        "buckler or targe" => matches!(specific, "buckler" | "targe"),
+        "non-parrying shields" => specific == "shield",
+        "martial weapon" => base_type == Some("weapon"),
+        "caster weapon" => {
+            base_type == Some("caster") || matches!(specific, "wand" | "staff" | "sceptre")
+        }
+        "martial or caster weapon" => {
+            base_type == Some("weapon")
+                || base_type == Some("caster")
+                || matches!(specific, "wand" | "staff" | "sceptre")
+        }
+        "martial weapon wand or staff" => {
+            base_type == Some("weapon") || matches!(specific, "wand" | "staff")
+        }
+        _ => false,
+    }
+}
+
 /// `item:UpdateRunes()`: rune lines from the pack by slot category, combined per
 /// `type:bonded:statOrder`, ordered by stat order.
 pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories: &(Option<&'static str>, String), runes: &[String], socket_count: usize, subject: &str, diags: &mut Vec<Diagnostic>) -> Vec<ItemLine> {
@@ -139,28 +165,11 @@ pub(super) fn rune_lines<'k>(game: &'k GameData, parser: &ModParser, categories:
             diags.push(Diagnostic::warning("item.unknown_rune_for_slot", CAP05, subject, format!("augment {name:?} is not in the pack")));
             continue;
         };
-        let mut gathered = Vec::new();
-        // PoE2 1.0 universal-slot runes (e.g. Robust/Adept/Resolve Runes) store their base
-        // attribute bonus under `"all"` alongside slot-specific bonded lines (`"armour"`, etc.).
-        if let Some(e) = entries.get("all") {
-            gathered.push(e);
-        }
-        if let Some(e) = base_type.and_then(|b| entries.get(b)) {
-            gathered.push(e);
-        }
-        if let Some(e) = entries.get(specific) {
-            gathered.push(e);
-        }
-        if matches!(specific.as_str(), "buckler" | "targe") {
-            if let Some(e) = entries.get("buckler or targe") {
-                gathered.push(e);
-            }
-        }
-        if specific == "shield" {
-            if let Some(e) = entries.get("non-parrying shields") {
-                gathered.push(e);
-            }
-        }
+        let gathered: Vec<_> = entries
+            .iter()
+            .filter(|(slot_key, _)| slot_matches_rune_key(base_type, specific, slot_key))
+            .map(|(_, e)| e)
+            .collect();
         if gathered.is_empty() {
             diags.push(Diagnostic::warning("item.unknown_rune_for_slot", CAP05, subject, format!("augment {name:?} has no entry for slot category {:?}/{specific:?}; no mods applied", base_type.unwrap_or("-"))));
         }
@@ -308,7 +317,7 @@ pub fn infer_runes(game: &GameData, categories: &(Option<&'static str>, String),
     let mut grouped: BTreeMap<String, Vec<RuneCandidate<'_>>> = BTreeMap::new();
     for (name, entries) in &game.runes {
         for (slot, e) in entries {
-            if Some(slot.as_str()) != base_type && slot != specific {
+            if !slot_matches_rune_key(base_type, specific, slot) {
                 continue;
             }
             let bonded = e.bonded_lines.iter().map(|l| format!("Bonded: {l}"));

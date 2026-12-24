@@ -2667,3 +2667,43 @@ fn squire_gear_reuses_shared_player_resolve_item_and_mod_parser() {
     assert_eq!((sq_gloves.inc_attack_speed_pct, sq_gloves.inc_crit_chance_pct, sq_gloves.melee_skill_levels), (12.0, 22.0, 2));
     assert!(sq_gloves.lucky_crit_vs_parried);
 }
+
+#[test]
+fn composite_weapon_rune_slot_keys_resolve_sycophant_and_aldur_on_quarterstaff() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+
+    // PoE2 1.0 composite slot key `"martial weapon wand or staff"` (Idol of the Sycophant)
+    // must resolve on Quarterstaves without emitting `item.unknown_rune_for_slot`.
+    let staff = pob2_model::itemtext::parse(
+        10,
+        "Rarity: RARE\nSycophant Spire\nSinister Quarterstaff\nQuality: 20\nSockets: S S\nRune: Idol of the Sycophant\nRune: Saqawal's Rune of the Sky\nImplicits: 0\n170% increased Physical Damage\n+3 to Level of all Attack Skills",
+    );
+    let parsed = pob2_calc::item::parse_item(&game, &parser, &staff, 100).expect("parse staff");
+    assert!(
+        !parsed.diagnostics.iter().any(|d| d.code == "item.unknown_rune_for_slot"),
+        "Idol of the Sycophant must resolve on Sinister Quarterstaff without warning: {:?}",
+        parsed.diagnostics
+    );
+    assert!(
+        parsed.lines.iter().any(|l| format!("{:?}", l.result.raw).contains("DamageGainAsRandom")),
+        "expected Idol of the Sycophant DamageGainAsRandom mod in parsed.lines: {:?}",
+        parsed.lines.iter().map(|l| &l.result.raw).collect::<Vec<_>>()
+    );
+
+    let sq = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Weapon 1", &staff);
+    assert!(
+        (sq.gain_as_extra_rand_pct - 20.0).abs() < 1e-6,
+        "expected Idol of the Sycophant +20% Extra Random Element on Squire staff, got {}",
+        sq.gain_as_extra_rand_pct
+    );
+    assert!(
+        (sq.gain_as_extra_fire_pct - 5.0).abs() < 1e-6
+            && (sq.gain_as_extra_cold_pct - 5.0).abs() < 1e-6
+            && (sq.gain_as_extra_light_pct - 5.0).abs() < 1e-6,
+        "expected Saqawal's Rune of the Sky +5% Extra All Elements"
+    );
+}
