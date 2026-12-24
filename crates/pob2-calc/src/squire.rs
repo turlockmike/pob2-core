@@ -1077,16 +1077,42 @@ pub fn squire_base_life(level: f64) -> f64 {
     501.0 * libm::pow(1.03, level - 72.0)
 }
 
-/// PoE2 1.0 `Whirling Assault` per-hit damage effectiveness (L13 ~1.30 -> L21 ~1.71).
+/// Exact PoE2 1.0 `Whirling Assault` (`WhirlingAssaultPlayer`) per-hit base damage multiplier
+/// from `poe2db.tw` (`1.0.0`, L11=87% .. L20=163% .. L25=237% .. L30=344% .. L35=499%, ~+7.7%/lvl).
 fn whirling_assault_eff(gem_level: i32) -> f64 {
-    let lvl = gem_level.clamp(1, 30);
-    1.71 * libm::pow(1.035, (lvl - 21) as f64)
+    const TABLE: [f64; 25] = [
+        0.87, 0.93, 1.00, 1.06, 1.14, // 11..=15
+        1.22, 1.31, 1.41, 1.52, 1.63, // 16..=20
+        1.76, 1.90, 2.04, 2.20, 2.37, // 21..=25
+        2.55, 2.75, 2.96, 3.19, 3.44, // 26..=30
+        3.70, 3.99, 4.30, 4.63, 4.99, // 31..=35
+    ];
+    if gem_level < 11 {
+        0.87 * libm::pow(1.077, (gem_level.max(1) - 11) as f64)
+    } else if gem_level <= 35 {
+        TABLE[(gem_level - 11) as usize]
+    } else {
+        4.99 * libm::pow(1.077, (gem_level.min(40) - 35) as f64)
+    }
 }
 
-/// PoE2 1.0 `Tempest Bell` shockwave effectiveness (L21 Q20 ~1.456; L13 Q0 ~1.05).
+/// Exact PoE2 1.0 `Tempest Bell` (`TempestBellPlayer`) shockwave damage multiplier from
+/// `poe2db.tw` (`1.0.0`, L3=54% .. L20=119% .. L25=140% .. L30=164% .. L35=194%).
 fn tempest_bell_eff(gem_level: i32, quality: u32) -> f64 {
-    let lvl = gem_level.clamp(1, 30);
-    let base = 1.38 * libm::pow(1.035, (lvl - 21) as f64);
+    const TABLE: [f64; 33] = [
+        0.54, 0.59, 0.63, 0.68, 0.72, 0.76, 0.79, 0.83, // 3..=10
+        0.86, 0.89, 0.93, 0.96, 1.00, 1.04, 1.07, 1.11, // 11..=18
+        1.15, 1.19, 1.23, 1.27, 1.31, 1.35, 1.40, 1.44, // 19..=26
+        1.49, 1.54, 1.59, 1.64, 1.70, 1.76, 1.81, 1.87, // 27..=34
+        1.94,                                           // 35
+    ];
+    let base = if gem_level < 3 {
+        0.54 * libm::pow(1.034, (gem_level.max(1) - 3) as f64)
+    } else if gem_level <= 35 {
+        TABLE[(gem_level - 3) as usize]
+    } else {
+        1.94 * libm::pow(1.034, (gem_level.min(40) - 35) as f64)
+    };
     base * (1.0 + 0.00275 * quality as f64)
 }
 
@@ -2129,8 +2155,10 @@ mod tests {
     #[test]
     fn calibrated_base_life_and_skill_eff() {
         assert_eq!(round0(squire_base_life(72.0) * 1.92), 962.0);
-        assert!((whirling_assault_eff(21) - 1.71).abs() < 1e-9);
-        assert!((tempest_bell_eff(21, 20) - 1.38 * 1.055).abs() < 1e-9);
+        assert!((whirling_assault_eff(20) - 1.63).abs() < 1e-9);
+        assert!((whirling_assault_eff(21) - 1.76).abs() < 1e-9);
+        assert!((whirling_assault_eff(25) - 2.37).abs() < 1e-9);
+        assert!((tempest_bell_eff(21, 20) - 1.23 * 1.055).abs() < 1e-9);
     }
 
     #[test]
