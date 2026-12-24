@@ -174,7 +174,7 @@ mod tests {
     fn modes_and_errors() {
         let q = |v: serde_json::Value| encyclopedia(&serde_json::from_value(v).unwrap());
         let r = q(json!({ "query": "block", "limit": 2 })).unwrap();
-        assert_eq!((r.mode.as_str(), r.patch.as_str()), ("search", "1.0.0"));
+        assert_eq!((r.mode.as_str(), r.patch.as_str()), ("search", "1.0.1"));
         let hits = r.results.unwrap();
         assert_eq!((hits.len(), hits[0].id.as_str(), hits[0].match_kind), (2, "block", MatchKind::Exact));
         assert!(r.total.unwrap() >= 2);
