@@ -891,7 +891,16 @@ impl Engine {
                 None => calc::summary_main(&b.doc, &q.summary_params())?,
             };
             let d = pob2_calc::LinkOptions::default();
-            let o = pob2_calc::LinkOptions { group, stat, beam: p.beam.map_or(d.beam, |v| v as usize), top: p.top.map_or(d.top, |v| v as usize), gate, threads };
+            let o = pob2_calc::LinkOptions {
+                group,
+                stat,
+                beam: p.beam.map_or(d.beam, |v| v as usize),
+                top: p.top.map_or(d.top, |v| v as usize),
+                gate,
+                no_lineage: p.no_lineage.unwrap_or(false),
+                exclude: p.exclude.clone().unwrap_or_default(),
+                threads,
+            };
             links_result(pob2_calc::optimize_links(&eng, &snap, &o, &ctl).map_err(overlay_error)?, sdk_edit, sdk_red_flag)
         } else {
             let o = pob2_calc::RespecOptions { points: p.points.unwrap_or(2), stat, gate, threads };

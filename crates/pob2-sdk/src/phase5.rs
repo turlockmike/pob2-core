@@ -24,7 +24,7 @@ use serde_json::Value;
 /// movement speed, the enemy crit inputs of EHP, and the Full DPS roll-up. Keys already in
 /// [`crate::SUMMARY_PLAYER_KEYS`] keep their v0 position; keys the engine does not produce are
 /// omitted, exactly as PoB leaves them unset.
-pub const SUMMARY_PHASE5_KEYS: [&str; 14] = [
+pub const SUMMARY_PHASE5_KEYS: [&str; 15] = [
     "TotalEHP",
     "PhysicalMaximumHitTaken",
     "FireMaximumHitTaken",
@@ -33,6 +33,7 @@ pub const SUMMARY_PHASE5_KEYS: [&str; 14] = [
     "ChaosMaximumHitTaken",
     "PhysicalDamageReduction",
     "EffectiveMovementSpeedMod",
+    "LootRarity",
     "EnemyCritChance",
     "EnemyCritEffect",
     "FullDPS",

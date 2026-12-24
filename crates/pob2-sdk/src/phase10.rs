@@ -249,6 +249,12 @@ pub struct OptimizeParams {
     /// Refuse results that raise a Red Flag (default `true`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<bool>,
+    /// `links`: exclude expensive Lineage supports not already socketed in the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_lineage: Option<bool>,
+    /// `links`: support gem names to exclude from candidate consideration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude: Option<Vec<String>>,
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
 }

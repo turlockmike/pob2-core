@@ -770,6 +770,11 @@ mod tests {
         ("Last Gasp kills Ravenous Swarm or Azmerian Swarm", "squire-and-undamageable-minions", "undamageable minions", None),
         ("Base active trap limit is 5 traps", "traps", "7", Some("ActiveTrapLimit")),
         ("Entwined Realities uses Medium radius around Keystones", "entwined-realities", "Very Large", None),
+        ("Use 20% Prismatic Catalysts on my Gold Amulet", "adaptive-catalyst", "Refined Adaptive Catalyst", Some("FireResist")),
+        ("Socket two Idol of Sirrius in a 2S Rattling Sceptre", "runes-soul-cores-idols", "Limited to: 1", None),
+        ("Extract Amanamu's Gaze from old Bones of Ullr to reuse it", "runes-soul-cores-idols", "CANNOT be extracted", None),
+        ("Socket Exploit Weakness with Uruk's Smelting", "armour-break-and-uruks-smelting", "Uruk's Smelting", Some("FullDPS")),
+        ("Impale Support lets the same skill extract its own Impale stacks", "impale", "cannot Extract Impale", Some("ImpaleDPS")),
     ];
 
     #[test]
@@ -823,6 +828,10 @@ mod tests {
             "Base active trap limit is 7 in PoE2 1.0.1",
             "Entwined Realities uses Very Large radius around allocated Keystones",
             "Summon Squire checks its own attributes for skill gems",
+            "Use Refined Adaptive Catalyst on PoE2 Rings and Amulets",
+            "Idol of Sirrius is Limited to 1 per character",
+            "Amanamu's Gaze cannot be extracted from equipped boots",
+            "Never pair Exploit Weakness with Uruk's Smelting because it consumes armour break",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }
