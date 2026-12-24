@@ -992,10 +992,20 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });
             defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
         } else if meta.archetype == SlotArchetype::SquireWeapon {
+            // Full PoE2 1.0 Martial Weapon pool (Quarterstaff / Mace / Sword / etc.):
+            // includes both +Melee (`explicit.stat_9187492`) and +Attack Skills (`crafted.stat_3035140377`
+            // from Perfect Essence of Battle + `explicit.stat_3035140377`), %Phys, all flat damage types,
+            // WED, local weapon Crit (`explicit.stat_2375316951`), Base Crit Bonus, Local AS, and STR.
             defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+3 to Level of all Melee Skills", unit: 3.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
+            defs.push(ProbeDef { stat_key: "attack_lvl_crafted", label: "+Attack Skill Levels (Essence)", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "crafted.stat_3035140377", max_weight: 60.0 });
+            defs.push(ProbeDef { stat_key: "attack_lvl", label: "+Attack Skill Levels", mod_line: "+3 to Level of all Attack Skills", unit: 3.0, trade_id: "explicit.stat_3035140377", max_weight: 60.0 });
+            defs.push(ProbeDef { stat_key: "phys_pct", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "add_phys", label: "Added Physical Damage", mod_line: "Adds 80 to 140 Physical Damage", unit: 110.0, trade_id: "explicit.stat_1940865751", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "add_fire", label: "Added Fire Damage", mod_line: "Adds 80 to 140 Fire Damage", unit: 110.0, trade_id: "explicit.stat_709508406", max_weight: 8.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "add_cold", label: "Added Cold Damage", mod_line: "Adds 80 to 140 Cold Damage", unit: 110.0, trade_id: "explicit.stat_1037193709", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "add_light", label: "Added Lightning Damage", mod_line: "Adds 80 to 140 Lightning Damage", unit: 110.0, trade_id: "explicit.stat_3336890334", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "wed", label: "% Elemental Damage with Attacks", mod_line: "80% increased Elemental Damage with Attacks", unit: 80.0, trade_id: "explicit.stat_387439868", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "+30% to Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_2694482655", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
@@ -1105,7 +1115,7 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             // AttackWeapon (Mace / Bow / Crossbow / Quarterstaff / Spear / Sword / Axe / Dagger / Claw / Flail).
             defs.push(ProbeDef { stat_key: "phys_dmg", label: "% Increased Physical Damage", mod_line: "80% increased Physical Damage", unit: 80.0, trade_id: "explicit.stat_1509134228", max_weight: 6.0 });
             defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed (Local)", mod_line: "15% increased Attack Speed", unit: 15.0, trade_id: "explicit.stat_210067635", max_weight: 10.0 });
-            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 6.0 });
+            defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance (Local)", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_2375316951", max_weight: 6.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 });
             defs.push(ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 });
         }
@@ -1592,11 +1602,29 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                 Some(jt) => format!("Non-Unique {jt} Jewel"),
                 None => "Non-Unique Jewel".into(),
             });
+        } else if meta.is_squire {
+            filters_obj.insert(
+                "type_filters".into(),
+                json!({ "filters": { "category": { "option": meta.trade_category }, "rarity": { "option": "nonunique" } } }),
+            );
+            hard_filter_desc.push("Non-Unique".into());
         } else {
             filters_obj.insert(
                 "type_filters".into(),
                 json!({ "filters": { "category": { "option": meta.trade_category } } }),
             );
+        }
+        // Exclude 0% base-crit Quarterstaff traps (e.g. Dreaming Quarterstaff) whenever crit scales DPS.
+        if meta.trade_category == "weapon.warstaff"
+            && weights
+                .iter()
+                .any(|w| w.id == "explicit.stat_2375316951" || w.id == "explicit.stat_2694482655")
+        {
+            filters_obj.insert(
+                "equipment_filters".into(),
+                json!({ "filters": { "crit": { "min": 10.0 } } }),
+            );
+            hard_filter_desc.push(">= 10% Base Crit (excludes 0% crit bases)".into());
         }
         let auto_min_es = params.min_es.or_else(|| {
             if base_es > base_life * 0.8 && meta.archetype == SlotArchetype::Armour {
@@ -2812,5 +2840,82 @@ mod tests {
                 &tok,
             )
             .is_err());
+    }
+
+    #[test]
+    fn squire_weapon_weights_cover_full_poe2_1_0_pool_and_block_zero_crit_bases() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pack_path = root.join("packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return;
+        }
+        let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
+        let opts = crate::engine::EngineOptions {
+            rules_dir: Some(root.join("packs")),
+            ..Default::default()
+        };
+        let eng = Engine::new(pack, opts);
+        let mini_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="50986,52006"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Staff
+Sinister Quarterstaff
+Physical Damage: 250-400
+Critical Hit Chance: 13%
+Attacks per Second: 1.30
+Implicits: 0
++3 to Level of all Melee Skills</Item>
+    <ItemSet id="1"/>
+    <ItemSet id="2" title="Squire"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem nameSpec="Summon Squire" level="20" enabled="true"/>
+      <Gem nameSpec="Whirling Assault" level="20" enabled="true"/>
+    </Skill>
+  </SkillSet></Skills>
+</PathOfBuilding2>"#;
+        eng.load(mini_xml, None).unwrap();
+        let tok = CancelToken::new();
+        let res = eng
+            .weights(
+                &WeightsParams {
+                    slot: Some("squire-weapon".into()),
+                    ..Default::default()
+                },
+                &tok,
+            )
+            .unwrap();
+        let w_ids: Vec<&str> = res["weights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["id"].as_str())
+            .collect();
+        for required in [
+            "explicit.stat_9187492",
+            "crafted.stat_3035140377",
+            "explicit.stat_1509134228",
+            "explicit.stat_1940865751",
+            "explicit.stat_709508406",
+            "explicit.stat_1037193709",
+            "explicit.stat_3336890334",
+            "explicit.stat_2375316951",
+            "explicit.stat_2694482655",
+        ] {
+            assert!(w_ids.contains(&required), "missing {required} in squire-weapon weights: {w_ids:?}");
+        }
+        assert!(!w_ids.contains(&"explicit.stat_587431675"), "must use local weapon crit ID explicit.stat_2375316951");
+        assert_eq!(
+            res["trade_query"]["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"],
+            json!("nonunique")
+        );
+        assert_eq!(
+            res["trade_query"]["query"]["filters"]["equipment_filters"]["filters"]["crit"]["min"],
+            json!(10.0)
+        );
     }
 }
