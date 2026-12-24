@@ -945,6 +945,7 @@ pub fn defence(env: &mut Env<'_>) {
     apply_indomitable_will(env);
     crate::recovery::recovery(env);
     movement_speed(env);
+    env.out("LootRarity", env.sum(ModKind::Inc, &["LootRarity"]));
     allies_taken_before_you(env);
 }
 
@@ -1008,6 +1009,7 @@ pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan)
     if !plan.skip_movement_speed {
         movement_speed(env);
     }
+    env.out("LootRarity", env.sum(ModKind::Inc, &["LootRarity"]));
     if !plan.skip_allies_taken {
         allies_taken_before_you(env);
     }

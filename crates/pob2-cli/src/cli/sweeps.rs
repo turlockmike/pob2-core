@@ -52,6 +52,12 @@ pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
         if args.no_gate {
             v["gate"] = json!(false);
         }
+        if args.no_lineage {
+            v["no_lineage"] = json!(true);
+        }
+        if !args.exclude.is_empty() {
+            v["exclude"] = json!(args.exclude);
+        }
     }
     Ok(v)
 }

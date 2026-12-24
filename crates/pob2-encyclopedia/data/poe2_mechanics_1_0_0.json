@@ -61,9 +61,9 @@
       "category": "Items",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Equipment has augment sockets that take Runes, Soul Cores, Talismans and Idols. Augments add fixed modifiers by item class; Aldur's Legacy Runes are the 0.5 league legacy rune family. Augments are not skill-gem sockets. Watch Limit: 1 augments (e.g. Saqawal's Rune of the Sky is Limit: 1 across all equipped items) and permanent socket-replacing augments (Cadigan's Epiphany destroys ALL augment sockets on Gloves and replaces them with 1 permanent Jewel Socket, so never pay extra for 2S Gloves when using Cadigan's Epiphany).",
+      "summary": "Equipment has augment sockets that take Runes, Soul Cores, Talismans, Abyssal Gazes, and Idols. Augments add fixed modifiers by item class; Aldur's Legacy Runes are the 0.5 league legacy rune family. Augments are not skill-gem sockets. Socketed augments can be overwritten but CANNOT be extracted/reclaimed (replacing an equipped piece requires budgeting a fresh copy of expensive augments like Amanamu's Gaze, Idol of Ralakesh, or Idol of Sirrius). Watch Limit: 1 augments (Saqawal's Rune of the Sky, Idol of Sirrius, Idol of Ralakesh, Rabbit Idol, and Amanamu's Gaze are each Limit: 1 across all equipped items) and permanent socket-replacing augments (Cadigan's Epiphany destroys ALL augment sockets on Gloves and replaces them with 1 permanent Jewel Socket, so never pay extra for 2S Gloves when using Cadigan's Epiphany).",
       "poe2_formula": null,
-      "poe1_difference": "PoE1 item sockets hold skill and support gems and form links; PoE2 item sockets only hold augments.",
+      "poe1_difference": "PoE1 item sockets hold skill and support gems and form links; PoE2 item sockets only hold non-extractable augments.",
       "engine_stats": [],
       "aliases": [
         "runes",
@@ -74,7 +74,11 @@
         "aldur's legacy runes",
         "aldurs legacy runes",
         "saqawal's rune of the sky",
-        "cadigan's epiphany"
+        "cadigan's epiphany",
+        "idol of sirrius",
+        "idol of ralakesh",
+        "rabbit idol",
+        "amanamu's gaze"
       ],
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
@@ -91,6 +95,28 @@
             "only one"
           ],
           "correction": "Saqawal's Rune of the Sky is Limit: 1 — you cannot socket two copies."
+        },
+        {
+          "claim": "Socket two Idol of Sirrius, Idol of Ralakesh, Rabbit Idol, or Amanamu's Gaze",
+          "match_all": [
+            "idol of sirrius|idol of ralakesh|rabbit idol|amanamu's gaze|amanamus gaze",
+            "2x|two|second|double|dual|both"
+          ],
+          "unless": [
+            "limit 1|limited to 1|only one|cannot socket"
+          ],
+          "correction": "Idol of Sirrius, Idol of Ralakesh, Rabbit Idol, and Amanamu's Gaze are each Limited to: 1 across your character — you cannot socket two copies."
+        },
+        {
+          "claim": "Extract, reclaim, or move a socketed Rune, Soul Core, Idol, or Amanamu's Gaze to a new item",
+          "match_all": [
+            "amanamu's gaze|amanamus gaze|idol of sirrius|idol of ralakesh|rabbit idol|soul core|rune",
+            "extract|unsocket|reclaim|pull out|reuse from old|move from old"
+          ],
+          "unless": [
+            "cannot be extracted|cannot extract|non-extractable|overwritten"
+          ],
+          "correction": "In PoE2 1.0, socketed Runes, Soul Cores, Idols, and Abyssal Gazes (such as Amanamu's Gaze) can be overwritten but CANNOT be extracted or moved to another item — replacing an equipped item requires buying a fresh copy."
         },
         {
           "claim": "Buy 2S Gloves for Cadigan's Epiphany",
@@ -541,9 +567,9 @@
       "category": "Ailments",
       "status": "Redesigned",
       "patch": "1.0.1",
-      "summary": "Impale stores 30% of hit physical damage per stack, up to 20 stacks in PoE2 1.0.0 (raised from 5 base cap in 0.5.5). Stored damage is extracted on subsequent hits.",
-      "poe2_formula": "impale damage per stack = 30% of impaling hit physical damage; ImpaleStacksMax = 20 in 1.0.0",
-      "poe1_difference": "PoE1 impale stores 10% for 5 hits with 5 stacks.",
+      "summary": "Impale stores 30% of hit physical damage per stack, up to 20 stacks in PoE2 1.0.0 (raised from 5 base cap in 0.5.5). Impale Support grants 'Supported Skills cannot Extract Impale', so another Attack source (such as Raging Spirits, Ravenous Swarm, Skeletal Reavers, or Skeletal Warriors on minion builds) must hit the target to extract stored Impales.",
+      "poe2_formula": "impale damage per stack = 30% of impaling hit physical damage; ImpaleStacksMax = 20 in 1.0.0; Impale Support cannot self-extract",
+      "poe1_difference": "PoE1 impale stores 10% for 5 hits with 5 stacks and the impaling skill extracts its own stacks.",
       "engine_stats": [
         "ImpaleChance",
         "ImpaleDPS",
@@ -567,6 +593,17 @@
           ],
           "unless": [],
           "correction": "PoE2 1.0.0 Impale stores 30% of the impaling hit's physical damage per stack up to 20 stacks (ImpaleStacksMax = 20); not PoE1's 10% for 5 hits (engine: ImpaleChance, ImpaleDPS, ImpaleStacksMax)."
+        },
+        {
+          "claim": "Impale Support extracts its own Impale stacks on the supported skill",
+          "match_all": [
+            "impale",
+            "extract its own|self-extract|self extract|same skill extracts"
+          ],
+          "unless": [
+            "cannot extract|cannot self-extract|other ally|another attack"
+          ],
+          "correction": "In PoE2 1.0, Impale Support states 'Supported Skills cannot Extract Impale' — a separate Attack skill or ally (e.g. Raging Spirits, Ravenous Swarm, Skeletal Reavers) is required to extract stored Impale stacks."
         }
       ]
     },
@@ -2230,6 +2267,68 @@
         "PoE2 1.0.1 Patch Notes (https://pathofexile2.com/community/post/24252)",
         "crates/pob2-calc/src/gem.rs",
         "crates/pob2-tree/src/node.rs"
+      ],
+      "traps": []
+    },
+    {
+      "id": "adaptive-catalyst",
+      "title": "Adaptive Catalyst (PoE2 Resistance Catalyst; NOT Prismatic Catalyst)",
+      "category": "Crafting",
+      "status": "Redesigned",
+      "patch": "1.0.1",
+      "summary": "In PoE2 1.0, the Jewellery All-Resistance quality currency is Adaptive Catalyst (1% quality per use) and Refined Adaptive Catalyst (2% quality per use, 10x for 20% quality — usually much cheaper per percent). PoE1's Prismatic Catalyst does not exist in PoE2.",
+      "poe2_formula": "10x Refined Adaptive Catalyst = 20% Resistance Quality on Rings/Amulets (scales elemental & chaos/minion resistance mods by 1.2x, floored).",
+      "poe1_difference": "PoE1 calls the Resistance Catalyst 'Prismatic Catalyst'.",
+      "engine_stats": [
+        "FireResist",
+        "ColdResist",
+        "LightningResist"
+      ],
+      "aliases": [
+        "prismatic catalyst",
+        "prismatic catalysts",
+        "refined adaptive catalyst",
+        "resistance catalyst"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast live Breach Catalysts"
+      ],
+      "traps": [
+        {
+          "claim": "Use Prismatic Catalysts on PoE2 Rings/Amulets",
+          "match_all": [
+            "prismatic catalyst"
+          ],
+          "unless": [
+            "not prismatic|adaptive catalyst|poe1"
+          ],
+          "correction": "PoE1's Prismatic Catalyst does not exist in PoE2 1.0 — use Adaptive Catalyst or Refined Adaptive Catalyst (2% quality each, 10x for 20%)."
+        }
+      ]
+    },
+    {
+      "id": "gigantic-minions-and-reservation",
+      "title": "Gigantic Minions vs Hulking Minions Reservation Trap",
+      "category": "Minions",
+      "status": "Live",
+      "patch": "1.0.1",
+      "summary": "Hulking Minions support (+20% MORE Dmg & Life) carries a 130% Spirit reservation multiplier, and Gigantic Following imposes -25% Minion Reservation Efficiency — both cut total Spectre count and are net pack-DPS losses on Spirit-constrained Spectre builds. Pale Sovereign's Demand with Greater Leadership Affinity (requiring 7 equipped items with a Minion-tagged mod; note Melee Splash alone lacks the Minion tag) grants 'Your Minions are Gigantic' (+20% MORE Damage & Life) with 0 Spirit penalty.",
+      "poe2_formula": "Hulking Minions = 1.30x Spirit reservation; Greater Leadership Affinity (7/7 Minion-tag items) = free Gigantic (+20% MORE Dmg/Life, 1.00x Spirit).",
+      "poe1_difference": "PoE2-native Spirit reservation & Pale Sovereign's Demand affinity scaling.",
+      "engine_stats": [
+        "Spirit",
+        "SpiritUnreserved",
+        "FullDPS"
+      ],
+      "aliases": [
+        "hulking minions",
+        "gigantic following",
+        "greater leadership",
+        "gigantic minions"
+      ],
+      "sources": [
+        "crates/pob2-calc/src/reservation.rs",
+        "crates/pob2-calc/src/minions.rs"
       ],
       "traps": []
     }

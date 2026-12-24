@@ -59,6 +59,9 @@ fn phase10_flags_build_params() {
     let o = p(&["optimize", "b.xml", "--kind", "respec", "--points", "3", "--stat", "Life", "--no-gate"]).unwrap();
     let v = phase10_params("optimize", &o).unwrap();
     assert_eq!(v, json!({ "kind": "respec", "points": 3, "stat": "Life", "gate": false }));
+    let ol = p(&["optimize", "b.xml", "--kind", "links", "--group", "10", "--no-lineage", "--exclude", "Exploit Weakness,Heft"]).unwrap();
+    let vl = phase10_params("optimize", &ol).unwrap();
+    assert_eq!(vl, json!({ "kind": "links", "group": 10, "no_lineage": true, "exclude": ["Exploit Weakness", "Heft"] }));
     assert!(phase10_params("optimize", &p(&["optimize", "b.xml"]).unwrap()).is_err());
     assert!(p(&["combo", "b.xml", "--window", "0"]).is_err());
     assert!(p(&["optimize", "b.xml", "--points", "0"]).is_err());

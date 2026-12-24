@@ -49,12 +49,18 @@ pub struct LinkOptions {
     pub top: usize,
     /// Refuse sets that add a Red Flag or whose Mana cost exceeds the unreserved Mana.
     pub gate: bool,
+    /// Exclude Lineage supports not already socketed in this group.
+    #[serde(default)]
+    pub no_lineage: bool,
+    /// Case-insensitive support gem names to exclude from candidate consideration.
+    #[serde(default)]
+    pub exclude: Vec<String>,
     pub threads: usize,
 }
 
 impl Default for LinkOptions {
     fn default() -> Self {
-        LinkOptions { group: 1, stat: "FullDPS".into(), beam: DEFAULT_BEAM, top: DEFAULT_TOP, gate: true, threads: 1 }
+        LinkOptions { group: 1, stat: "FullDPS".into(), beam: DEFAULT_BEAM, top: DEFAULT_TOP, gate: true, no_lineage: false, exclude: Vec::new(), threads: 1 }
     }
 }
 
@@ -221,8 +227,48 @@ pub fn optimize_links(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &LinkOptions,
         })
         .collect();
     let mut diagnostics = Vec::new();
+    let mut excluded_lower: BTreeSet<String> = opts.exclude.iter().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+    // Automatic PoE2 1.0 anti-synergy guard when `gate` is enabled:
+    // `Exploit Weakness` consumes Fully Broken Armour immediately, dropping `Uruk's Smelting`
+    // uptime (+30% Ele as Extra vs Fully Broken Armour) on any group using it.
+    if opts.gate {
+        let all_enabled_supports: BTreeSet<String> = groups
+            .iter()
+            .filter(|g| g.enabled)
+            .flat_map(|g| g.gems.iter().filter(|x| x.enabled))
+            .map(|x| {
+                let (gem, _) = gem_effect(cat, x);
+                gem.map_or_else(|| x.name_spec.clone(), |g| g.name.clone()).to_ascii_lowercase()
+            })
+            .collect();
+        let orig_lower: BTreeSet<String> = original.iter().map(|s| s.to_ascii_lowercase()).collect();
+        if all_enabled_supports.contains("uruk's smelting") && !orig_lower.contains("exploit weakness") {
+            excluded_lower.insert("exploit weakness".to_owned());
+            diagnostics.push(Diagnostic::info(
+                "optimize.anti_synergy",
+                CAP09,
+                "Exploit Weakness",
+                "excluded: consumes Fully Broken Armour immediately, dropping Uruk's Smelting uptime",
+            ));
+        }
+        if all_enabled_supports.contains("exploit weakness") && !orig_lower.contains("uruk's smelting") {
+            excluded_lower.insert("uruk's smelting".to_owned());
+            diagnostics.push(Diagnostic::info(
+                "optimize.anti_synergy",
+                CAP09,
+                "Uruk's Smelting",
+                "excluded: Exploit Weakness consumes Fully Broken Armour immediately, breaking Uruk's Smelting uptime",
+            ));
+        }
+    }
     let pool = support_pool(eng, snap, opts.group, None)?;
-    let fresh: Vec<String> = pool.names.into_iter().filter(|n| !lineage_elsewhere.contains(n)).collect();
+    let fresh: Vec<String> = pool
+        .names
+        .into_iter()
+        .filter(|n| !lineage_elsewhere.contains(n))
+        .filter(|n| !(opts.no_lineage && lineage_of(n)))
+        .filter(|n| !excluded_lower.contains(&n.to_ascii_lowercase()))
+        .collect();
     let (before, _) = value(eng, snap, &opts.stat, &[], false)?;
     // Rank the new supports by their marginal value on the current links.
     let ranked: Vec<f64> = collect(par_run(fresh.len(), opts.threads, ctl, |i| value(eng, snap, &opts.stat, &[OverlayEdit::AddSupport { group: opts.group, gem: fresh[i].clone(), level: None }], false).map(|v| v.0 - before)))?;

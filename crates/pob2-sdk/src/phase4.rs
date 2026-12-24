@@ -9,7 +9,7 @@ pub const SUMMARY_MINION_ID_KEYS: [&str; 3] = ["MinionType", "MinionName", "Mini
 /// Numeric members of `summary.minion` (`output.Minion[key]`), in emission order. A key the
 /// engine does not produce for the minion is omitted, exactly as PoB leaves it unset; a
 /// non-finite value is `null` with `output.non_finite`.
-pub const SUMMARY_MINION_KEYS: [&str; 34] = [
+pub const SUMMARY_MINION_KEYS: [&str; 35] = [
     "Life",
     "EnergyShield",
     "Armour",
@@ -30,6 +30,7 @@ pub const SUMMARY_MINION_KEYS: [&str; 34] = [
     "Int",
     "TotalEHP",
     "WorstEleEHP",
+    "EffectiveMovementSpeedMod",
     "Speed",
     "AverageHit",
     "TotalDPS",

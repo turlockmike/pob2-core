@@ -74,6 +74,7 @@ usage:
                                                      SustainedRotationDPS, BurstWindowDPS, per-skill uptime
                                                      and direct vs enabled DPS (--apl: DSL text file)
   pob2 optimize BUILD --kind links|respec [--group N] [--points K] [--stat S] [--no-gate]
+                      [--no-lineage] [--exclude GEMS]
                                                      CAP-09 §14 optimizers: best support links of group N
                                                      (Lineage / Spirit / Mana legal) or a K-point respec
                                                      (connected); default stat FullDPS
@@ -242,6 +243,10 @@ pub struct Args {
     pub points: Option<u32>,
     /// `optimize --no-gate` (allow results that raise a Red Flag).
     pub no_gate: bool,
+    /// `optimize --no-lineage` (exclude Lineage supports not already socketed).
+    pub no_lineage: bool,
+    /// `optimize --exclude A,B` (support gem names to exclude from link search).
+    pub exclude: Vec<String>,
     /// `weights --mode balanced|damage|survival`.
     pub mode: Option<String>,
     /// `weights --league L`.
@@ -342,6 +347,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         window: None,
         points: None,
         no_gate: false,
+        no_lineage: false,
+        exclude: Vec::new(),
         mode: None,
         league: None,
         max_price: None,
@@ -484,6 +491,15 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             }
             "--points" => a.points = Some(positive(&value("--points")?, "--points")?),
             "--no-gate" => a.no_gate = true,
+            "--no-lineage" => a.no_lineage = true,
+            "--exclude" => {
+                for s in value("--exclude")?.split(',') {
+                    let t = s.trim();
+                    if !t.is_empty() {
+                        a.exclude.push(t.to_owned());
+                    }
+                }
+            }
             "--mode" => a.mode = Some(value("--mode")?),
             "--league" => a.league = Some(value("--league")?),
             "--max-price" => {
