@@ -2,7 +2,7 @@
 
 An **opt-in** full-featured desktop build planner UI (Tauri 2 + Svelte 5) powered directly by the pure-Rust `pob2-core` engine in this repository — **zero LuaJIT**, zero `POB_REDUX_POB_ROOT` required.
 
-> **Just want to run it on Windows?** Download [`pob2-windows-x86_64.zip`](https://github.com/turlockmike/pob2-core/releases/download/pack-0.5.5h/pob2-windows-x86_64.zip) from [Releases](https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h), unzip, and double-click `pob-redux.exe` (includes `packs/poe2-0_5.pack` — no Rust or Bun needed).
+> **Just want to run it on Windows?** Download [`pob2-windows-x86_64.zip`](https://github.com/turlockmike/pob2-core/releases/download/pob-redux-v0.9.7/pob2-windows-x86_64.zip) from [Releases](https://github.com/turlockmike/pob2-core/releases/tag/pob-redux-v0.9.7), unzip, and double-click `pob-redux.exe` (includes `packs/poe2-0_5.pack` — no Rust or Bun needed).
 
 `apps/pob-redux/` is intentionally excluded from `pob2-core`'s root Cargo workspace so core builds, tests, `pob2-trace`, `pob2-wasm`, and CI remain 100% pure Rust with no WebView, Node, or Bun dependencies unless you opt in here.
 

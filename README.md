@@ -13,11 +13,11 @@ A fast, standalone Path of Exile 2 (`0.5.5`+) build planner and calculation engi
 
 Just want to open the app and start planning builds without installing Rust or building anything?
 
-1. Download **[pob2-windows-x86_64.zip](https://github.com/turlockmike/pob2-core/releases/download/pack-0.5.5h/pob2-windows-x86_64.zip)** from [Releases (`pack-0.5.5h`)](https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h).
+1. Download **[pob2-windows-x86_64.zip](https://github.com/turlockmike/pob2-core/releases/download/pob-redux-v0.9.7/pob2-windows-x86_64.zip)** from [Releases (`pob-redux-v0.9.7`)](https://github.com/turlockmike/pob2-core/releases/tag/pob-redux-v0.9.7).
 2. Unzip it anywhere.
 3. Double-click **`pob-redux.exe`** for the full desktop UI — or run `pob2.exe ui` in a terminal for the lightweight browser UI.
 
-Everything is already inside the zip (`pob-redux.exe`, `pob2.exe`, and `packs/poe2-0_5.pack`).
+Everything is already inside the zip (`pob-redux.exe`, `pob2.exe`, and the PoE2 1.0 data in `packs/poe2-1_0.pack`).
 
 ---
 
