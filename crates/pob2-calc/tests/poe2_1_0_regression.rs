@@ -2811,3 +2811,64 @@ Implicits: 0
         "20% increased Attack Speed must scale PoE2 1.0 Whirling Assault (+1.5s Added Attack Time) by exact 1.20x, got {ratio:.6} (plain={wa_plain:.1}, fast={wa_fast:.1})"
     );
 }
+
+#[test]
+fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let vermin_id = "Metadata/Monsters/NettleAnt/NettleAntMonster_";
+    let tpl = cat.template(vermin_id).expect("Serrated Vermin template must be registered for 1.0.1");
+    assert_eq!(tpl.name, "Serrated Vermin");
+    assert_eq!(tpl.spectre_reservation, Some(32.0));
+    assert!((tpl.attack_time - 0.69).abs() < 1e-9);
+    assert!(tpl.base_damage_ignores_attack_speed);
+    let ant = cat.template("Metadata/Monsters/NettleAnt/NettleAnt__").expect("Nettle Ant template must be registered");
+    assert_eq!(ant.name, "Nettle Ant");
+    assert_eq!(ant.spectre_reservation, Some(38.0));
+
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="93" className="Witch" ascendClassName="Infernalist" mainSocketGroup="1">
+    <Spectre id="Metadata/Monsters/NettleAnt/NettleAntMonster_"/>
+  </Build>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1"/></Tree>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true">
+      <Gem nameSpec="Spectre: Serrated Vermin" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/NettleAnt/NettleAntMonster_" level="30" quality="23" enabled="true" count="1"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import vermin xml");
+    assert!(
+        !doc.diagnostics.iter().any(|d| d.code == "import.unknown_spectre"),
+        "Serrated Vermin must resolve without import.unknown_spectre: {:?}",
+        doc.diagnostics
+    );
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+    let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::Saved);
+    let m = snap.base_eval.minion.as_ref().expect("Serrated Vermin minion eval");
+    let dps = m.get("TotalDPS").unwrap_or(0.0);
+    let speed = m.get("Speed").unwrap_or(0.0);
+    let spirit_max = snap.base_eval.player.get("Spirit").unwrap_or(0.0);
+    let spirit_unres = snap.base_eval.player.get("SpiritUnreserved").unwrap_or(0.0);
+    let spirit_res = spirit_max - spirit_unres;
+    assert!((m.actor.level - 60.0).abs() < 1e-6, "L30 Bind Spectre must be Minion Level 60, got {}", m.actor.level);
+    assert!((speed - 1.0 / 0.69).abs() < 0.01, "expected ~1.449 base APS, got {speed}");
+    assert!((spirit_res - 32.0).abs() < 1e-6, "expected 32 Spirit reservation for Serrated Vermin, got {spirit_res}");
+    assert!(dps > 500.0, "expected substantial bare L30 Q23 Serrated Vermin DPS, got {dps}");
+}

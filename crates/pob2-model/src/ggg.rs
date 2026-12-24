@@ -727,6 +727,16 @@ impl Ctx<'_> {
         g
     }
 
+    /// Built-in PoE2 1.0.1 Spectres added after the base 1.0.0 pack export (e.g. Act 6
+    /// `Serrated Vermin` / `Nettle Ant`), used when the base pack lacks the monster entry.
+    fn builtin_1_0_1_spectre(name: &str) -> Option<(&'static str, &'static str)> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "serrated vermin" => Some(("Metadata/Monsters/NettleAnt/NettleAntMonster_", "Serrated Vermin")),
+            "nettle ant" => Some(("Metadata/Monsters/NettleAnt/NettleAnt__", "Nettle Ant")),
+            _ => None,
+        }
+    }
+
     /// Spectre / companion by name + reservation (Lua compares `spectreReservation` /
     /// `companionReservation` exactly; ties resolve by metadata id order).
     fn pick_minion(&mut self, g: &mut GemInstance, name: &str, companion: bool, loc: &str) {
@@ -734,34 +744,41 @@ impl Ctx<'_> {
         let res_of = |m: &pob2_data::model::Monster| if companion { m.companion_reservation } else { m.spectre_reservation };
         let exact = cands.iter().find(|m| g.reservation.is_some() && res_of(m) == g.reservation);
         let chosen = match exact {
-            Some(m) => Some(*m),
+            Some(m) => Some((self.pack.str(m.id).to_owned(), self.pack.str(m.name).to_owned())),
             None => {
                 let first = cands.first().copied();
                 let what = if companion { "companion" } else { "spectre" };
                 match first {
-                    Some(m) => self.diags.push(diag::warning(
-                        "import.unknown_spectre",
-                        name,
-                        format!(
-                            "no {what} named {name:?} with reservation {:?}; picked {} by name",
-                            g.reservation,
-                            self.pack.str(m.id)
-                        ),
-                        format!("{loc}.typeLine"),
-                    )),
-                    None => self.diags.push(diag::error(
-                        "import.unknown_spectre",
-                        name,
-                        format!("no {what} named {name:?} in the pack"),
-                        format!("{loc}.typeLine"),
-                    )),
+                    Some(m) => {
+                        self.diags.push(diag::warning(
+                            "import.unknown_spectre",
+                            name,
+                            format!(
+                                "no {what} named {name:?} with reservation {:?}; picked {} by name",
+                                g.reservation,
+                                self.pack.str(m.id)
+                            ),
+                            format!("{loc}.typeLine"),
+                        ));
+                        Some((self.pack.str(m.id).to_owned(), self.pack.str(m.name).to_owned()))
+                    }
+                    None => match Self::builtin_1_0_1_spectre(name) {
+                        Some((id, display)) => Some((id.to_owned(), display.to_owned())),
+                        None => {
+                            self.diags.push(diag::error(
+                                "import.unknown_spectre",
+                                name,
+                                format!("no {what} named {name:?} in the pack"),
+                                format!("{loc}.typeLine"),
+                            ));
+                            None
+                        }
+                    },
                 }
-                first
             }
         };
         match chosen {
-            Some(m) => {
-                let id = self.pack.str(m.id).to_owned();
+            Some((id, display)) => {
                 let list = if companion { &mut self.doc.beasts } else { &mut self.doc.spectres };
                 if !list.contains(&id) {
                     list.push(id.clone());
@@ -769,7 +786,7 @@ impl Ctx<'_> {
                 // PoB renames `Spectre: {0}` to `Spectre: <minion name>` once the minion is
                 // selected (CalcDefence.lua "for socket group"); the oracle's groups show that name.
                 if g.name_spec.contains("{0}") {
-                    g.name_spec = g.name_spec.replace("{0}", self.pack.str(m.name)).trim_end().to_owned();
+                    g.name_spec = g.name_spec.replace("{0}", &display).trim_end().to_owned();
                 }
                 g.skill_minion = Some(id);
                 g.minion_res = Res::Resolved;

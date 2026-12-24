@@ -667,6 +667,54 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
             set_cstat(eff, 0, "base_maximum_number_of_blade_pillars_allowed", 12.0);
         }
     }
+
+    // 12. PoE2 1.0.1 Spectres added after the base 1.0.0 pack export (Act 6 `Serrated Vermin`
+    //     and `Nettle Ant`, datamined from `poe2db.tw` / `poe2spectrewiki.com`).
+    for (id, name, life, damage, spectre_res, comp_res) in [
+        ("Metadata/Monsters/NettleAnt/NettleAntMonster_", "Serrated Vermin", 1.0, 1.0, 32.0, 30.0),
+        ("Metadata/Monsters/NettleAnt/NettleAnt__", "Nettle Ant", 0.7, 0.7, 38.0, 24.9),
+    ] {
+        cat.monsters.entry(id.to_string()).or_insert_with(|| MonsterInfo {
+            name: name.to_string(),
+            spectre_reservation: Some(spectre_res),
+            companion_reservation: Some(comp_res),
+        });
+        cat.templates.entry(id.to_string()).or_insert_with(|| {
+            std::sync::Arc::new(crate::minions::MinionTemplate {
+                id: id.to_string(),
+                name: name.to_string(),
+                life,
+                energy_shield: None,
+                armour: None,
+                evasion: Some(0.3),
+                resists: [0.0, 0.0, 0.0, 0.0],
+                companion_resists: [0.0, 0.0, 0.0, 0.0],
+                damage,
+                damage_spread: 0.2,
+                attack_time: 0.69,
+                base_damage_ignores_attack_speed: true,
+                crit_chance: 5.0,
+                attack_range: Some(11.0),
+                weapon_type1: None,
+                weapon_type2: None,
+                skill_list: vec!["MeleeAtAnimationSpeed".into()],
+                mod_list: Vec::new(),
+                monster_tags: vec![
+                    "beast".into(),
+                    "fast_movement".into(),
+                    "insect".into(),
+                    "not_int".into(),
+                    "not_str".into(),
+                    "red_blood".into(),
+                    "Unarmed_onhit_audio".into(),
+                ],
+                limit: Some("ActiveSpectreLimit".into()),
+                hostile: false,
+                spectre_reservation: Some(spectre_res),
+                companion_reservation: Some(comp_res),
+            })
+        });
+    }
 }
 
 /// Decode one stat set.

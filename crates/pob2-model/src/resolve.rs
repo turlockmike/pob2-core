@@ -297,7 +297,7 @@ pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
                 }
                 if gem.minion_res == Res::Unchecked {
                     if let Some(m) = gem.skill_minion.as_deref() {
-                        let found = pack.spectre(m).is_some() || pack.minion(m).is_some();
+                        let found = pack.spectre(m).is_some() || pack.minion(m).is_some() || is_known_builtin_1_0_1_spectre(m);
                         gem.minion_res = Res::from_bool(found);
                         if !found {
                             d.push(diag::warning(
@@ -316,7 +316,7 @@ pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
     // Spectres / companions
     for (list, field) in [(&doc.spectres, "spectres"), (&doc.beasts, "beasts")] {
         for (n, id) in list.iter().enumerate() {
-            if pack.spectre(id).is_none() && pack.minion(id).is_none() {
+            if pack.spectre(id).is_none() && pack.minion(id).is_none() && !is_known_builtin_1_0_1_spectre(id) {
                 d.push(diag::warning(
                     "import.unknown_spectre",
                     id.as_str(),
@@ -347,4 +347,11 @@ pub fn resolve(doc: &mut BuildDoc, pack: &Pack) {
     }
 
     doc.diagnostics.extend(d);
+}
+
+fn is_known_builtin_1_0_1_spectre(id: &str) -> bool {
+    matches!(
+        id,
+        "Metadata/Monsters/NettleAnt/NettleAntMonster_" | "Metadata/Monsters/NettleAnt/NettleAnt__"
+    )
 }
