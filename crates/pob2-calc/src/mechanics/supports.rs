@@ -373,6 +373,59 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     NativeStat { stat: "squish_dynamic_minion_effects_levels_if_level_insufficient", gems: &["Summon Demon Magus"], map: acknowledged },
     // Vaal Guard Oil Grenade: slow debuff metadata acknowledged (Elemental Exposure handled via GlobalEffect Debuff).
     NativeStat { stat: "skill_base_oil_movement_speed_+%_final_to_apply", gems: &["Oil Grenade"], map: acknowledged },
+
+    // ---- PoE2 1.0.1 lineage & newly added support gem stats ----
+    // Innocence's Ambition (`SupportFlamepiercePlayer`): initial projectiles always pierce Ignited
+    // enemies and gain 20-30 added Fire Damage after piercing an Ignited target; cannot Ignite.
+    NativeStat {
+        stat: "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy",
+        gems: &["Innocence's Ambition"],
+        map: |v| vec![Mod::num("FireMin", ModKind::Base, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Ignited"))],
+    },
+    NativeStat {
+        stat: "flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy",
+        gems: &["Innocence's Ambition"],
+        map: |v| vec![Mod::num("FireMax", ModKind::Base, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Ignited"))],
+    },
+    NativeStat {
+        stat: "flamepierce_pierce_one_ignited_enemy",
+        gems: &["Innocence's Ambition"],
+        map: |_| vec![Mod::num("PierceCount", ModKind::Base, 1.0).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Ignited"))],
+    },
+    // Sin's Lament (`SupportFreezeforkPlayer`): projectiles always fork when hitting a Frozen target
+    // and gain 40-60 added Cold Damage on forked projectiles; cannot build up Freeze.
+    NativeStat {
+        stat: "freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy",
+        gems: &["Sin's Lament"],
+        map: |v| vec![Mod::num("ColdMin", ModKind::Base, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Frozen"))],
+    },
+    NativeStat {
+        stat: "freezefork_maximum_added_cold_damage_if_forked_from_frozen_enemy",
+        gems: &["Sin's Lament"],
+        map: |v| vec![Mod::num("ColdMax", ModKind::Base, v).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Frozen"))],
+    },
+    NativeStat {
+        stat: "freezefork_fork_once_on_hitting_frozen_enemy",
+        gems: &["Sin's Lament"],
+        map: |_| vec![Mod::num("ForkCountMax", ModKind::Base, 1.0).tag(Tag::new(TagKind::ActorCondition).with("actor", "enemy").with("var", "Frozen"))],
+    },
+    // Toxic Residue (`SupportToxicResiduePlayer`): gas clouds apply residue giving 15% more Poison Magnitude.
+    NativeStat {
+        stat: "support_toxic_residue_poison_effect_+%_final",
+        gems: &["Toxic Residue"],
+        map: |v| vec![Mod::num("AilmentMagnitude", ModKind::More, v).with_keywords(KeywordFlags::POISON)],
+    },
+    NativeStat { stat: "support_poison_gas_clouds_applies_residue_to_projectile", gems: &["Toxic Residue"], map: acknowledged },
+    // Scattered Fragments (`SupportScatteredFragmentsPlayer`): 30% more Projectile Speed + scatter distribution.
+    NativeStat {
+        stat: "support_scattered_fragments_projectile_speed_+%_final",
+        gems: &["Scattered Fragments"],
+        map: |v| vec![Mod::num("ProjectileSpeed", ModKind::More, v)],
+    },
+    NativeStat { stat: "support_scattered_fragments_projectile_speed_+%_variation_final", gems: &["Scattered Fragments"], map: acknowledged },
+    NativeStat { stat: "skill_fragment_min_firing_distance_override", gems: &["Scattered Fragments"], map: acknowledged },
+    NativeStat { stat: "skill_fragment_max_firing_distance_override", gems: &["Scattered Fragments"], map: acknowledged },
+    NativeStat { stat: "skill_fragments_use_normal_distribution", gems: &["Scattered Fragments"], map: acknowledged },
 ];
 
 /// The native mapping of `stat` at `value`, when PoB2 has none.

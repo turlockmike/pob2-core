@@ -1763,8 +1763,8 @@
       "category": "Crafting",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Forgemarks (Incurable/Undying/Scarlet/Crimson Hides, Gold, Iron) and Bloodvials (Eldra/Rithva/Sevira/Komaki) remove a chosen unfractured modifier and imprint an unrevealed veil; multiple Forgemarks/Bloodvials can be stacked before a single Reveal locks all of them as Fractured. In PoE2 1.0.1, Bloodvial of Eldra gained Shield, Foci, and Buckler modifiers in addition to Armour (Helmet/Body/Gloves/Boots); previously it was Armour-only. Also fixed in 1.0.1: Sceptres with Bloodmarked by Komaki can now be Reforged.",
-      "poe2_formula": "Bloodvial of Eldra (1.0.1) eligible slots = Armour (Helmet/Body/Gloves/Boots) + Shields, Foci, and Bucklers (ilvl >= 65).",
+      "summary": "Forgemarks (Incurable/Undying/Scarlet/Crimson Hides, Gold, Iron, Raw Bloodstone for Jewels) and Bloodvials (Eldra/Rithva/Sevira/Komaki, Bloodstone of Sevira for Jewels) remove a chosen unfractured modifier and imprint an unrevealed veil; multiple Forgemarks/Bloodvials can be stacked before a single Reveal locks all of them as Fractured. In PoE2 1.0.1, Bloodvial of Eldra (ilvl >= 65) gained Tower Shield, Crest Shield, Targe, Focus, and Buckler modifiers in addition to Armour (Helmet/Body/Gloves/Boots; NOT Belts): Shields/Bucklers/Targes have 4 mods (+1 Totem, 20-30% CDR, +(2-4)% Max Block, 75-100% Reduced Extra Crit Dmg), Focus has 3 mods (no Max Block). Bloodvial of Komaki (ilvl >= 65) covers Weapons including Sceptres (2 mods: 20-30% Puppet Master Effect, 3 Rage/s to Allies; NOT Quivers), and Sceptres with Bloodmarked by Komaki can now be Reforged. Abyssal Desecration: Omen of the Sovereign/Liege/Blackblooded work ONLY on Preserved/Ancient Jawbone (Weapons/Quivers) and Collarbone (Rings/Amulets/Belts) — NEVER on Ribs (Armour/Shield/Focus/Buckler) or Gnawed bones (max ilvl 64).",
+      "poe2_formula": "Bloodvial of Eldra (1.0.1) = Armour + Shields/Foci/Bucklers (NOT Belts, ilvl >= 65); Bloodvial of Komaki = Weapons + Sceptres (NOT Quivers); Abyssal Lord Omens = Preserved/Ancient Jawbone & Collarbone ONLY (allows_lord_omens=false on Rib & Gnawed).",
       "poe1_difference": "PoE2 1.0-native targeted crafting system with no PoE1 equivalent.",
       "engine_stats": [],
       "aliases": [
@@ -1793,6 +1793,17 @@
             "shield|foci|focus|buckler|1.0.0|previously|used to"
           ],
           "correction": "In PoE2 1.0.1, Bloodvial of Eldra was expanded to also have Shield, Foci, and Buckler modifiers in addition to Armour."
+        },
+        {
+          "claim": "Use Omen of the Sovereign, Liege, or Blackblooded with a Preserved/Ancient Rib on Armour, Shield, or Focus",
+          "match_all": [
+            "sovereign|liege|blackblooded",
+            "rib|armour|armor|helmet|boots|gloves|chest|focus|shield|buckler"
+          ],
+          "unless": [
+            "cannot|not|false|never|weapons|jewellery|jawbone|collarbone|ineligible"
+          ],
+          "correction": "Abyssal Lord Omens (Omen of the Sovereign/Liege/Blackblooded) ONLY work on Preserved/Ancient Jawbones (Weapons/Quivers) and Collarbones (Amulets/Rings/Belts) — never on Ribs (Armour/Shield/Focus/Buckler) or Gnawed bones."
         }
       ]
     },
@@ -1941,8 +1952,8 @@
       "category": "Items",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Key PoE2 1.0.1 itemization caps & buffed jewellery tiers: Helmets cap at +2 to Level of all Minion Skills (not +3); Boots require ilvl >= 82 for T1 35% Movement Speed (Hellion's); Gloves only roll suffix Item Rarity (15-18% T1); Corvus Mantle rolls implicit +1-2 Temporary Minion Limit. Buffed in 1.0.1 (existing items update via Divine Orb): Ring % inc Fire/Cold/Lightning/Chaos Damage is now T4 12-14%, T3 15-18%, T2 19-23%, T1 24-28% (~50% more common); Amulet % inc Spell Damage is now Apprentice's 14-18%, Adept's 19-23%, Scholar's 24-28%, Professor's 29-34%, Occultist's 35-41%, Incanter's 42-48% (was 39-45%); Cast Speed on Rings/Amulets rolls 25% more often and Life Regen 20% less often; Runeforged Exquisite Vest grants 340 Evasion (was 187) and no longer erroneously gains ES; Runemastered Irongrasp Ward +40%; two Puppet Master mods enabled in core Sceptre pool.",
-      "poe2_formula": "Helmet max +Minion = +2; Boots 35% MS min ilvl = 82; Ring % Ele/Chaos T1 = 24-28%; Amulet % Spell T1 (Incanter's) = 42-48%.",
+      "summary": "Key PoE2 1.0.1 itemization caps & client-verified jewellery tiers: Helmets cap at +2 to Level of all Minion Skills (not +3); Boots require ilvl >= 82 for T1 35% Movement Speed (Hellion's); Gloves only roll suffix Item Rarity (15-18% T1); Corvus Mantle rolls implicit +1-2 Temporary Minion Limit. Verified in 1.0.1 client Mods.datc64: Ring % inc Fire/Cold/Lightning/Chaos Damage has 6 tiers — T6 12-14% (i8), T5 15-18% (i16), T4 19-23% (i33), T3 24-28% (i46), T2 29-34% (i65), T1 35-40% (i75) (+50% roll weight); Amulet % inc Spell Damage has 6 tiers — Apprentice's 14-18% (i1), Adept's 19-23% (i16), Scholar's 24-28% (i33), Professor's 29-34% (i46), Occultist's 35-41% (i60), Incanter's 42-48% (i75); Ring Cast Speed has 5 tiers (up to i60 19-20%) vs Amulet 6 tiers (adds i66 21-24%, +25% weight); Ring Life Regen caps at 7 tiers (i47 13.1-18/s) vs Amulet 10 tiers (i75 29.1-33/s, -20% weight); Runeforged Exquisite Vest grants 340 Evasion, 142 Ward, 0 ES; Runemastered Knight Armour (Irongrasp) grants 130 Ward (+40%); core Sceptre suffix pool includes Puppet Master chance (of Manipulation i55 20-35%, of the Master i75 36-50%).",
+      "poe2_formula": "Helmet max +Minion = +2; Boots 35% MS min ilvl = 82; Ring % Ele/Chaos = 6 tiers up to T1 35-40% (i75); Amulet % Spell = 6 tiers up to T1 42-48% (i75); Ring Life Regen = 7 tiers (i47) vs Amulet 10 tiers (i75).",
       "poe1_difference": "PoE1 helmets can roll +2/+3 minion gems and jewellery uses different tier brackets.",
       "engine_stats": [],
       "aliases": [
@@ -1969,6 +1980,18 @@
             "not|cannot|cap|max.*\\+2|amulet"
           ],
           "correction": "In PoE2 1.0, rare Helmets cap at +2 to Level of all Minion Skills (+3 Minion Skills rolls on Amulets, +4/+5 on Sceptres)."
+        },
+        {
+          "claim": "Ring % increased Elemental or Chaos Damage caps at 24-28% in PoE2 1.0.1",
+          "match_all": [
+            "ring",
+            "24-28|24–28|caps at 28|max 28",
+            "fire|cold|lightning|chaos|elemental"
+          ],
+          "unless": [
+            "35-40|35–40|t3|tier 3|i46|6 tiers"
+          ],
+          "correction": "In PoE2 1.0.1, Ring % increased Fire/Cold/Lightning/Chaos Damage has 6 tiers up to T2 29-34% (ilvl 65) and T1 35-40% (ilvl 75) — 24-28% is T3 (ilvl 46), not T1."
         }
       ]
     },
@@ -2071,8 +2094,8 @@
       "category": "Minions",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Key PoE2 1.0.1 minion, Squire, and item-skill fixes: (1) Azmerian Swarm and Ravenous Swarm are now counted as undamageable minions (MinionsAreUndamagable) by support gems; (2) Last Gasp and Pale Sovereign's Demand can no longer kill undamageable minions; (3) Heart of Ice (Whispering Ice / Pandemonius) CAN now be supported by damage-modifying support gems; (4) Summon Squire checks its OWN attributes (not the player's) for socketed Skill Gems; (5) equipping Alpha's Howl on Squire no longer disables Squire's skills.",
-      "poe2_formula": "AzmerianSwarm & RavenousSwarm carry MinionsAreUndamagable (excludes Last Gasp); HeartOfIce carries Damage+Hit; Squire checks Squire Str/Dex/Int for socketed skill gems.",
+      "summary": "Key PoE2 1.0.1 minion, Squire, and item-skill fixes: (1) Azmerian Swarm and Ravenous Swarm are now counted as undamageable minions (MinionsAreUndamagable) by support gems; (2) Ravenous Swarm carries ReserveInAllSets (NO Weapon Set I/II toggle — always reserves its base 30 Spirit plus any support Spirit across both weapon sets); (3) Last Gasp and Pale Sovereign's Demand can no longer kill undamageable minions; (4) Heart of Ice (Whispering Ice / Pandemonius) carries Hit+Cold+Spell and CAN now be supported by damage-modifying support gems; (5) Summon Squire checks its OWN attributes (not the player's) for socketed Skill Gems; (6) equipping Alpha's Howl on Squire no longer disables Squire's skills.",
+      "poe2_formula": "AzmerianSwarm & RavenousSwarm carry MinionsAreUndamagable (excludes Last Gasp); RavenousSwarm carries ReserveInAllSets (always reserves in both weapon sets); HeartOfIce carries Damage+Hit; Squire checks Squire Str/Dex/Int for socketed skill gems.",
       "poe1_difference": "PoE2 1.0.1 minion and Knight Squire mechanics with no PoE1 counterpart.",
       "engine_stats": [
         "SquireUnmetGemReqs",
@@ -2139,6 +2162,17 @@
             "fixed in 1.0.1|no longer"
           ],
           "correction": "Fixed in PoE2 1.0.1: Azmerian Swarm and Ravenous Swarm are undamageable minions, and Last Gasp / Pale Sovereign's Demand can no longer kill undamageable minions."
+        },
+        {
+          "claim": "Uncheck Weapon Set II on Ravenous Swarm to save 40 Spirit on swap",
+          "match_all": [
+            "ravenous swarm",
+            "weapon set|ws2|ws 2|set 2|set ii|uncheck|toggle off"
+          ],
+          "unless": [
+            "no weapon set|cannot|always reserves|both weapon sets|reserveinallsets"
+          ],
+          "correction": "Ravenous Swarm carries ReserveInAllSets and has NO Weapon Set I/II toggle — it always reserves its base 30 Spirit (plus any support Spirit) in BOTH Weapon Sets."
         }
       ]
     },
@@ -2148,13 +2182,14 @@
       "category": "Crafting",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "New PoE2 1.0.1 Conquerors of Wraeclast crafting items & fixes: 2 new Sanguar-exclusive Essences (Essence of the Sanguar, Bloodbound Essence); new Bat Idol (Hunting Grounds reward); 2 new Amulet bases (Enriched Crimson Amulet, Enriched Bloodstone Amulet); Verisium Upgrades added for Redbeak, Bluetongue, Greentusk, Edge of Confluence, Winter's Bite, Seske's Spoon, Viper's Pledge, and Ancestral Arbalest; Abyssal Omens (Omen of the Blackblooded, Omen of the Sovereign, Omen of the Liege) fixed to work on Swords, Traps, and Daggers; Sceptres with Bloodmarked by Komaki can be Reforged; Runeforging an item with a skill-granting mod no longer removes that skill.",
-      "poe2_formula": null,
+      "summary": "Client-verified PoE2 1.0.1 crafting items & Verisium upgrades: (1) Essence of the Sanguar (Suffix i63, Staves & Wands ONLY — NOT Focus/Sceptre): Empowered Spells inflict Corrupted Blood on Hit equal to 20-30% of Damage Dealt; (2) Bloodbound Essence (Suffix i63, 14 Martial Weapons incl. Traps — NOT Claws/Wands/Staves/Sceptres): Critical Hits with this weapon inflict Corrupted Blood on Hit equal to 21-27% of Damage Dealt; (3) Essence of the Breach (Prefix i72, BOTH Rings & Amulets): self-fracturing {Fractured, Crafted} +20% to Maximum Quality (apply Forgemarks/Bloodvials BEFORE Essence of the Breach); (4) Bat Idol (dlvl 65, req 50, Limited to: 1): Boots = Blood Ground while moving (25% max Life/s Phys) + Bonded 2% Life regen/s while Sprinting; Sceptre = Minions Leech 8% Phys Attack Dmg as Life + Bonded 25% shared Leech to player; (5) Enriched Crimson Amulet (dlvl 65, implicit 1.5-3% Life Regen/s) & Enriched Bloodstone Amulet (dlvl 65, implicit 5-7% inc Max Life); (6) 8 Verisium Unique upgrades to Runeforged bases: Edge of Confluence (Runeforged Arced Blade 46-85, 10% crit), Ancestral Arbalest (Runeforged Piercing Crossbow 27-129, 12% crit), Redbeak (Runeforged Shortsword 74-110, 5% crit), Bluetongue (Runeforged Shortsword 47-71, 8% crit), Greentusk (Runeforged Sanctuary Sword 57-95), Winter's Bite (Runeforged Glass Shank 30-56, 100% Cold convert implicit), Seske's Spoon (Runeforged Crone Knife 27-55, 25% Cold implicit), Viper's Pledge (Runeforged Bloodletting Dagger 20-53, 16% crit); (7) Abyssal Omens fixed on Swords/Traps/Daggers; Komaki Sceptres Reforgeable.",
+      "poe2_formula": "Essence of the Sanguar = Staves & Wands ONLY (Suffix i63); Bloodbound Essence = 14 Martial Weapons incl. Traps (NOT Claws/Caster); Essence of the Breach = Rings & Amulets (Prefix i72, Fractured+Crafted +20% Max Quality); Bat Idol = Limit 1 (Boots/Sceptre); Enriched Crimson = 1.5-3% Life Regen/s; Enriched Bloodstone = 5-7% inc Max Life.",
       "poe1_difference": "PoE2 1.0.1 Conquerors of Wraeclast crafting currencies and Verisium Unique upgrades with no PoE1 equivalent.",
       "engine_stats": [],
       "aliases": [
         "essence of the sanguar",
         "bloodbound essence",
+        "essence of the breach",
         "bat idol",
         "enriched crimson amulet",
         "enriched bloodstone amulet",
@@ -2165,9 +2200,33 @@
         "sanguar essences"
       ],
       "sources": [
-        "PoE2 1.0.1 Patch Notes (https://pathofexile2.com/community/post/24252)"
+        "PoE2 1.0.1 Patch Notes (https://pathofexile2.com/community/post/24252)",
+        "PoE2 1.0.1 Client Bundles2 (Mods.datc64, Essences.datc64, SoulCores.datc64, Expedition2VerisiumCrafts.datc64)"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Use Essence of the Sanguar on a Focus or Sceptre",
+          "match_all": [
+            "essence of the sanguar",
+            "focus|foci|sceptre|scepter"
+          ],
+          "unless": [
+            "not focus|not sceptre|staves and wands only|wands and staves only|ineligible|cannot"
+          ],
+          "correction": "Essence of the Sanguar (Suffix i63) targets Staves and Wands ONLY (StaffWandNoFocus) — it cannot be applied to Foci or Sceptres."
+        },
+        {
+          "claim": "Use Bloodbound Essence on a Claw, Wand, Staff, or Sceptre",
+          "match_all": [
+            "bloodbound essence",
+            "claw|wand|staff|staves|sceptre|scepter"
+          ],
+          "unless": [
+            "not claw|not wand|ineligible|cannot|martial"
+          ],
+          "correction": "Bloodbound Essence (Suffix i63) targets 14 Martial Weapons including Traps (Swords, Axes, Maces, Spears, Bows, Quarterstaves, Daggers, Crossbows, Flails, Talismans, Traps) — NOT Claws, Wands, Staves, or Sceptres."
+        }
+      ]
     },
     {
       "id": "entwined-realities",
@@ -2232,8 +2291,8 @@
       "category": "Skills",
       "status": "Live",
       "patch": "1.0.1",
-      "summary": "Verified PoE2 1.0.1 balance updates: New Supports Toxic Residue and Scattered Fragments; enabled Unique drops Goldshaper (Mace), Gatecrasher (Crossbow), and Zalatl's Ire (Talisman). Skills/Supports: Streamlined Rounds mana mult 120%->100%; Molten Fissures aftershocks 40% less damage (was 70% less); Living Bomb quality 30% more Ignite Magnitude (was 20% Flammability); Cyclone +28% base damage; Worldcutter +15% damage (+40% Blood Pools); Blade Vortex channeling MS penalty 35% (was 70%) and 85% slower durability loss vs Normal/Magic; Fire Trap 160-449% attack dmg at L5-20; Shadow Extraction Backstab 197-374% at L7-20; Crossbow mana costs reduced 10-62%; Herald of Plague & Contagion poison spread 3-5 enemies; Queen's Procession scales off Weapon with 2 Impales at 200% more magnitude and 3.5m radius. Passives: Potent Incantation 25% Spell Dmg, no -5% Cast Speed, +25% Mana Cost Efficiency of Spells on Low Mana; Adaptive Skin +2% Max Res per recent elemental hit type (was +1%); Burnout +1 Level of all Fire Skills; Firestarter -15% Fire Res on Ignited enemies (was -5%); Flame/Frost/Stormwalker 5% reduced MS penalty using matching ele skills; new notables Infinite Incantation (6% Cast Speed per Spell Echoed recently, max 30%), Harmony of Elements (+1% all Max Ele Res, 25% Exposure Effect), and Explosives Expert (40% Trap Crit Bonus, 15% reduced Trap Detonation Time); Prospero's Pact moved adjacent to Throatseeker.",
-      "poe2_formula": "Streamlined Rounds mana mult = 100%; Molten Fissures aftershock = -40% MORE; Living Bomb Q20 = +30% MORE Ignite Magnitude; Potent Incantation = +25% Spell Dmg + 25% Low-Mana Spell Cost Efficiency; Adaptive Skin = +2% Max Ele Res; Firestarter = -15% Fire Res.",
+      "summary": "Verified PoE2 1.0.1 balance & support updates: New Supports Toxic Residue (CreatesGasCloud, 120% cost, 15% more Poison Magnitude) and Scattered Fragments (Fragment, 100% cost, 30% more Projectile Speed); Lineage Supports Innocence's Ambition (min lvl 1, 100% cost, Projectile Pierce Ignited + 20-30 Added Fire, Cannot Ignite) and Sin's Lament (min lvl 65, 100% cost, Projectile Fork Frozen + 40-60 Added Cold, Cannot Freeze); enabled Unique drops Goldshaper (Mace), Gatecrasher (Crossbow), and Zalatl's Ire (Talisman). Skills/Supports: Streamlined Rounds mana mult 120%->100%; Molten Fissures aftershocks 40% less damage (was 70% less); Living Bomb quality 30% more Ignite Magnitude (was 20% Flammability); Cyclone +28% base damage; Worldcutter +15% damage (+40% Blood Pools); Blade Vortex channeling MS penalty 35% (was 70%) and 85% slower durability loss vs Normal/Magic; Fire Trap 160-449% attack dmg at L5-20; Shadow Extraction Backstab 197-374% at L7-20; Crossbow mana costs reduced 10-62%; Herald of Plague & Contagion poison spread 3-5 enemies; Queen's Procession scales off Weapon with 2 Impales at 200% more magnitude and 3.5m radius. Passives: Potent Incantation 25% Spell Dmg, no -5% Cast Speed, +25% Mana Cost Efficiency of Spells on Low Mana; Adaptive Skin +2% Max Res per recent elemental hit type (was +1%); Burnout +1 Level of all Fire Skills; Firestarter -15% Fire Res on Ignited enemies (was -5%); Flame/Frost/Stormwalker 5% reduced MS penalty using matching ele skills; new notables Infinite Incantation (6% Cast Speed per Spell Echoed recently, max 30%), Harmony of Elements (+1% all Max Ele Res, 25% Exposure Effect), and Explosives Expert (+40% Trap Crit Damage Bonus, 15% reduced Trap Detonation Time); Prospero's Pact moved adjacent to Throatseeker.",
+      "poe2_formula": "Innocence's Ambition = Pierce Ignited + 20-30 Fire (Cannot Ignite); Sin's Lament = Fork Frozen + 40-60 Cold (Cannot Freeze); Toxic Residue = +15% MORE Poison Magnitude (120% cost); Scattered Fragments = +30% MORE Projectile Speed; Streamlined Rounds mana mult = 100%; Molten Fissures aftershock = -40% MORE; Living Bomb Q20 = +30% MORE Ignite Magnitude; Potent Incantation = +25% Spell Dmg + 25% Low-Mana Spell Cost Efficiency; Adaptive Skin = +2% Max Ele Res; Firestarter = -15% Fire Res.",
       "poe1_difference": "PoE2 1.0.1 live balance values.",
       "engine_stats": [
         "AftershockDamage",
@@ -2258,6 +2317,8 @@
         "blade vortex",
         "toxic residue",
         "scattered fragments",
+        "innocence's ambition",
+        "sin's lament",
         "goldshaper",
         "gatecrasher",
         "zalatl's ire",

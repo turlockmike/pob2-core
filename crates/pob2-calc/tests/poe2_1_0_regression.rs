@@ -2872,3 +2872,170 @@ fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
     assert!((spirit_res - 32.0).abs() < 1e-6, "expected 32 Spirit reservation for Serrated Vermin, got {spirit_res}");
     assert!(dps > 500.0, "expected substantial bare L30 Q23 Serrated Vermin DPS, got {dps}");
 }
+
+#[test]
+fn poe2_1_0_1_reconciled_bases_bat_idol_verisium_weapons_lineage_supports_and_ravenous_sets() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    // 1. Enriched Amulets & Runeforged Armour fixes.
+    let crimson = game.base("Enriched Crimson Amulet").expect("Enriched Crimson Amulet base");
+    assert_eq!((crimson.item_type.as_str(), crimson.req_level), ("Amulet", Some(65.0)));
+    assert!(crimson.implicit.as_deref().unwrap_or("").contains("Regenerate (1.5-3)%"));
+    let bloodstone = game.base("Enriched Bloodstone Amulet").expect("Enriched Bloodstone Amulet base");
+    assert_eq!((bloodstone.item_type.as_str(), bloodstone.req_level), ("Amulet", Some(65.0)));
+    assert!(bloodstone.implicit.as_deref().unwrap_or("").contains("(5-7)% increased maximum Life"));
+
+    let vest = game.base("Runeforged Exquisite Vest").expect("Runeforged Exquisite Vest base");
+    let vest_arm = vest.armour.as_ref().expect("vest armour");
+    assert_eq!((vest_arm.evasion, vest_arm.energy_shield, vest_arm.ward), (340.0, 0.0, 142.0));
+
+    // 2. All 7 Verisium Unique Runeforged Weapon bases (covering all 8 Verisium upgrades).
+    for (name, exp_type, dmg_key, exp_max, exp_crit) in [
+        ("Runeforged Arced Blade", "Two Hand Sword", "PhysicalMax", 85.0, 10.0),
+        ("Runeforged Piercing Crossbow", "Crossbow", "PhysicalMax", 129.0, 12.0),
+        ("Runeforged Shortsword", "One Hand Sword", "PhysicalMax", 110.0, 5.0),
+        ("Runeforged Sanctuary Sword", "One Hand Sword", "PhysicalMax", 95.0, 5.0),
+        ("Runeforged Glass Shank", "Dagger", "ColdMax", 56.0, 15.0),
+        ("Runeforged Crone Knife", "Dagger", "ColdMax", 14.0, 17.0),
+        ("Runeforged Bloodletting Dagger", "Dagger", "PhysicalMax", 53.0, 16.0),
+    ] {
+        let b = game.base(name).unwrap_or_else(|| panic!("missing Verisium base {name}"));
+        assert_eq!(b.item_type, exp_type, "{name}");
+        let w = b.weapon.as_ref().unwrap_or_else(|| panic!("missing weapon block on {name}"));
+        if name == "Runeforged Arced Blade" {
+            // Pack already defines Runeforged Arced Blade (5% crit, 86 max) or 1.0.1 override (10% crit, 85 max).
+            assert!(w.damage.get(dmg_key).copied().unwrap_or(0.0) >= 85.0, "{name}: {w:?}");
+        } else {
+            assert_eq!(w.damage.get(dmg_key).copied(), Some(exp_max), "{name}");
+            assert_eq!(w.crit_chance_base, exp_crit, "{name}");
+        }
+    }
+    // Winter's Bite Runeforged Glass Shank converts 100% of base weapon damage to Cold (0 Physical).
+    let wb = game.base("Runeforged Glass Shank").unwrap().weapon.as_ref().unwrap();
+    assert_eq!(wb.damage.get("PhysicalMin"), None);
+    assert_eq!((wb.damage.get("ColdMin"), wb.damage.get("ColdMax")), (Some(&30.0), Some(&56.0)));
+
+    // 3. Bat Idol (`Limited to: 1` on Boots & Sceptre, clean parsing, duplicate triggers limit diagnostic).
+    let bat_slots = game.rune("Bat Idol").expect("Bat Idol must be registered");
+    assert!(bat_slots.contains_key("boots") && bat_slots.contains_key("sceptre"));
+    assert_eq!(bat_slots["boots"].limit, Some(1.0));
+    assert_eq!(bat_slots["boots"].limit_id.as_deref(), Some("GenericLimit1"));
+
+    // 4. New 1.0.1 Supports (`Toxic Residue` & `Scattered Fragments`) registered in SkillCatalog.
+    assert!(cat.effect("SupportToxicResiduePlayer").is_some(), "Toxic Residue effect");
+    assert!(cat.effect("SupportScatteredFragmentsPlayer").is_some(), "Scattered Fragments effect");
+    assert!(cat.gem("Metadata/Items/Gem/SupportGemToxicResidue").is_some(), "Toxic Residue gem");
+    assert!(cat.gem("Metadata/Items/Gems/SupportGemScatteredFragments").is_some(), "Scattered Fragments gem");
+
+    // 5. End-to-end build eval: Enriched Bloodstone Amulet + Bat Idol (Boots + Sceptre duplicate -> Limit:1)
+    //    + Innocence's Ambition (added Fire vs Ignited, CannotIgnite, 0 unmapped stats)
+    //    + Sin's Lament (added Cold vs Frozen, CannotFreeze, 0 unmapped stats)
+    //    + Ravenous Swarm (`ReserveInAllSets`: reserves 40 Spirit in BOTH Weapon Set 1 and Weapon Set 2!).
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="85" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Bloodstone Test
+Enriched Bloodstone Amulet
+Implicits: 1
+7% increased maximum Life
++100 to Spirit
++150 to all Attributes</Item>
+    <Item id="2">Rarity: RARE
+Bat Boots
+Lattice Sandals
+Sockets: S
+Rune: Bat Idol
+Implicits: 0</Item>
+    <Item id="3">Rarity: RARE
+Bat Sceptre
+Omen Sceptre
+Sockets: S
+Rune: Bat Idol
+Implicits: 0</Item>
+    <Item id="4">Rarity: RARE
+Swap Sword
+Runeforged Sanctuary Sword
+Implicits: 0</Item>
+    <ItemSet id="1" weaponSet="1">
+      <Slot name="Amulet" itemId="1"/>
+      <Slot name="Boots" itemId="2"/>
+      <Slot name="Weapon 1" itemId="3"/>
+      <Slot name="Weapon 1 Swap" itemId="4"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0"/>
+      <Gem enabled="true" nameSpec="Innocence's Ambition" skillId="SupportFlamepiercePlayer" level="1" quality="0"/>
+      <Gem enabled="true" nameSpec="Sin's Lament" skillId="SupportFreezeforkPlayer" level="1" quality="0"/>
+    </Skill>
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="false">
+      <Gem enabled="true" nameSpec="Ravenous Swarm" skillId="RavenousSwarmPlayer" level="18" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>"#;
+    let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import 1.0.1 xml");
+    let eval_with = |ws: u8, enemy_ignited: bool, enemy_frozen: bool| {
+        let overrides = pob2_calc::config::ConfigOverrides::default()
+            .set("conditionEnemyIgnited", pob2_model::ConfigValue::Bool(enemy_ignited))
+            .set("conditionEnemyFrozen", pob2_model::ConfigValue::Bool(enemy_frozen));
+        let opts = Phase2Options {
+            build: BuildOptions {
+                overrides,
+                weapon_set: Some(ws),
+                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                ..Default::default()
+            },
+            main_socket_group: Some(1),
+            main_active_skill: Some(1),
+        };
+        BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, FullDpsSelection::None)
+    };
+
+    let base_snap = eval_with(1, false, false);
+    let cond_snap = eval_with(1, true, true);
+    let ws2_snap = eval_with(2, false, false);
+
+    // Zero unparsed lines from Enriched Bloodstone Amulet, Bat Idol, or Runeforged Sanctuary Sword.
+    let unparsed: Vec<_> = base_snap.base_eval.diagnostics.iter().filter(|d| d.code == "parse.unparsed_line").collect();
+    assert!(unparsed.is_empty(), "expected zero unparsed_line diagnostics, got {unparsed:?}");
+
+    // Duplicate Bat Idol across Boots + Sceptre triggers `item.augment_limit_exceeded`.
+    assert!(
+        base_snap.base_eval.diagnostics.iter().any(|d| d.code == "item.augment_limit_exceeded" && d.subject == "Bat Idol"),
+        "duplicate Bat Idol (Limited to: 1) must emit item.augment_limit_exceeded: {:?}",
+        base_snap.base_eval.diagnostics
+    );
+
+    // Innocence's Ambition & Sin's Lament add 20-30 Fire (when Ignited) + 40-60 Cold (when Frozen)
+    // and emit zero unmapped stats for their flamepierce_/freezefork_ keys.
+    let unmapped_101: Vec<_> = cond_snap
+        .base_eval
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "skill.unmapped_stat" && format!("{:?}", d.data).contains("flamepierce") || format!("{:?}", d.data).contains("freezefork"))
+        .collect();
+    assert!(unmapped_101.is_empty(), "Innocence's Ambition / Sin's Lament must have zero unmapped stats: {unmapped_101:?}");
+    let fire_base = base_snap.base_eval.offence.output.get("FireMin").unwrap_or(0.0);
+    let fire_cond = cond_snap.base_eval.offence.output.get("FireMin").unwrap_or(0.0);
+    let cold_base = base_snap.base_eval.offence.output.get("ColdMin").unwrap_or(0.0);
+    let cold_cond = cond_snap.base_eval.offence.output.get("ColdMin").unwrap_or(0.0);
+    assert!(fire_cond > fire_base + 9.0, "Innocence's Ambition must add FireMin when enemy Ignited (scaled by Spark damage eff): {fire_base} -> {fire_cond}");
+    assert!(cold_cond > cold_base + 18.0, "Sin's Lament must add ColdMin when enemy Frozen (scaled by Spark damage eff): {cold_base} -> {cold_cond}");
+
+    // Ravenous Swarm (`ReserveInAllSets`) reserves 40 Spirit on BOTH Weapon Set 1 and Weapon Set 2!
+    let sp_res_ws1 = base_snap.base_eval.player.get("SpiritReserved").unwrap_or(0.0);
+    let sp_res_ws2 = ws2_snap.base_eval.player.get("SpiritReserved").unwrap_or(0.0);
+    assert!(sp_res_ws1 >= 30.0, "Ravenous Swarm must reserve Spirit on WS1, got {sp_res_ws1}");
+    assert!((sp_res_ws2 - sp_res_ws1).abs() < 1e-6, "Ravenous Swarm (ReserveInAllSets) must reserve identical Spirit on WS2 ({sp_res_ws2}) as WS1 ({sp_res_ws1})");
+}
