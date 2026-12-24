@@ -62,7 +62,7 @@ pub struct SquireSlotGear {
     pub chaos_min: f64,
     pub chaos_max: f64,
     pub aps: f64,
-    pub crit_chance: f64,
+    pub crit_chance: Option<f64>,
 
     // Defences / pools / attributes
     pub armour: f64,
@@ -229,8 +229,8 @@ pub fn format_squire_item_text(gear: &SquireSlotGear) -> String {
     if gear.chaos_max > 0.0 {
         lines.push(format!("Chaos Damage: {}-{}", fmt_num(gear.chaos_min), fmt_num(gear.chaos_max)));
     }
-    if gear.crit_chance > 0.0 {
-        lines.push(format!("Critical Hit Chance: {}%", fmt_num(gear.crit_chance)));
+    if let Some(cc) = gear.crit_chance.filter(|&c| c.is_finite() && c >= 0.0) {
+        lines.push(format!("Critical Hit Chance: {}%", fmt_num(cc)));
     }
     if gear.aps > 0.0 {
         lines.push(format!("Attacks per Second: {}", fmt_num(gear.aps)));
@@ -772,5 +772,12 @@ mod tests {
         assert_eq!(attach_squire_gear_json(&mut doc, partial).unwrap(), 1);
         assert_eq!(doc.items.len(), 1);
         assert_eq!(doc.squire_item_set().unwrap().slots.len(), 1);
+
+        // Explicit 0% base crit (e.g. Dreaming Quarterstaff) must emit `Critical Hit Chance: 0%`,
+        // while omitted `crit_chance` must omit the header so base/fallback logic applies.
+        let zero_crit = r#"{"schema":"squire-gear/1","slots":{"weapon":{"name":"Viper","base":"Dreaming Quarterstaff","rarity":"RARE","phys_min":300,"phys_max":450,"aps":1.4,"crit_chance":0.0}}}"#;
+        attach_squire_gear_json(&mut doc, zero_crit).unwrap();
+        let raw = doc.items.values().next().unwrap().raw.as_deref().unwrap();
+        assert!(raw.contains("Critical Hit Chance: 0%"), "expected explicit 0% crit header, got:\n{raw}");
     }
 }

@@ -102,6 +102,9 @@ pub struct SquireSlotStats {
     pub chaos_max: f64,
     pub aps: f64,
     pub crit_chance: f64,
+    /// `true` when `crit_chance` came from an explicit header or item base (so `0.0%` bases like
+    /// `Dreaming Quarterstaff` stay `0%` instead of falling back to `10%`).
+    pub has_crit_chance: bool,
     // Defences, pools, attributes
     pub armour: f64,
     pub evasion: f64,
@@ -125,6 +128,7 @@ pub struct SquireSlotStats {
     pub flat_chaos_max: f64,
     // Global offense % stats on Squire gear
     pub inc_damage_pct: f64,
+    pub inc_ele_damage_pct: f64,
     pub inc_attack_speed_pct: f64,
     pub inc_crit_chance_pct: f64,
     pub crit_multi_add_pct: f64,
@@ -252,6 +256,7 @@ pub fn default_squire_gear() -> SquireGear {
             phys_max: 420.0,
             aps: 1.50,
             crit_chance: 10.0,
+            has_crit_chance: true,
             ..Default::default()
         },
         defaulted: true,
@@ -583,7 +588,7 @@ fn apply_squire_mod_line(
             out.accuracy += val;
             return;
         }
-        "to level of all melee skills" => {
+        "to level of all melee skills" | "to level of all attack skills" => {
             if is_weapon || is_gloves {
                 out.melee_skill_levels += round0(val) as i32;
             }
@@ -669,6 +674,9 @@ fn apply_squire_mod_line(
             }
             "increased damage" | "increased attack damage" | "increased melee damage" => {
                 out.inc_damage_pct += val;
+            }
+            "increased elemental damage with attacks" | "increased elemental damage" => {
+                out.inc_ele_damage_pct += val;
             }
             "increased armour" => {
                 *local_armour_inc += val;
@@ -762,6 +770,24 @@ pub fn parse_squire_item(game: Option<&GameData>, slot: &str, item: &Item) -> Sq
                     out.fire_max = total_hi;
                     has_weapon_headers = true;
                 }
+            } else if let Some(v) = ln.strip_prefix("Fire Damage:") {
+                if let Some((lo, hi)) = parse_range_pair(v) {
+                    out.fire_min += lo;
+                    out.fire_max += hi;
+                    has_weapon_headers = true;
+                }
+            } else if let Some(v) = ln.strip_prefix("Cold Damage:") {
+                if let Some((lo, hi)) = parse_range_pair(v) {
+                    out.cold_min += lo;
+                    out.cold_max += hi;
+                    has_weapon_headers = true;
+                }
+            } else if let Some(v) = ln.strip_prefix("Lightning Damage:") {
+                if let Some((lo, hi)) = parse_range_pair(v) {
+                    out.lightning_min += lo;
+                    out.lightning_max += hi;
+                    has_weapon_headers = true;
+                }
             } else if let Some(v) = ln.strip_prefix("Chaos Damage:") {
                 if let Some((lo, hi)) = parse_range_pair(v) {
                     out.chaos_min = lo;
@@ -771,6 +797,7 @@ pub fn parse_squire_item(game: Option<&GameData>, slot: &str, item: &Item) -> Sq
             } else if let Some(v) = ln.strip_prefix("Critical Hit Chance:").or_else(|| ln.strip_prefix("Critical Strike Chance:")) {
                 if let Some((cc, _)) = take_first_num(v) {
                     out.crit_chance = cc;
+                    out.has_crit_chance = true;
                     has_weapon_headers = true;
                 }
             } else if let Some(v) = ln.strip_prefix("Attacks per Second:") {
@@ -891,7 +918,8 @@ pub fn parse_squire_item(game: Option<&GameData>, slot: &str, item: &Item) -> Sq
             }
         }
 
-        // 4. Fallback to `game.base` when weapon or armour tooltip headers were absent (e.g. PoB2-crafted item text).
+        // 4. Fallback to `game.base` when weapon or armour tooltip headers were absent (e.g. PoB2-crafted item text),
+        // or when a weapon header omitted `Critical Hit Chance:` (e.g. `0%` base-crit bases like `Dreaming Quarterstaff`).
         if let Some(base) = game.base(&item.base_name) {
             let qual = item.quality.unwrap_or(0) as f64;
             if is_weapon && !has_weapon_headers {
@@ -903,6 +931,12 @@ pub fn parse_squire_item(game: Option<&GameData>, slot: &str, item: &Item) -> Sq
                     out.phys_max = round0((base_hi + out.phys_max) * phys_mult);
                     out.aps = round_to(w.attack_rate_base * (1.0 + local_as_inc / 100.0), 2);
                     out.crit_chance = round_to((w.crit_chance_base + local_crit_flat) * (1.0 + local_crit_inc / 100.0), 2);
+                    out.has_crit_chance = true;
+                }
+            } else if is_weapon && !out.has_crit_chance {
+                if let Some(w) = base.weapon.as_ref() {
+                    out.crit_chance = round_to((w.crit_chance_base + local_crit_flat) * (1.0 + local_crit_inc / 100.0), 2);
+                    out.has_crit_chance = true;
                 }
             }
             if !is_weapon && !has_armour_headers {
@@ -1231,7 +1265,11 @@ pub fn build_squire_setup(
         damage_spread: 0.0,
         attack_time: 1.0 / gear.weapon.aps.max(0.5),
         base_damage_ignores_attack_speed: true,
-        crit_chance: gear.weapon.crit_chance.max(5.0),
+        crit_chance: if gear.weapon.has_crit_chance {
+            gear.weapon.crit_chance.max(0.0)
+        } else {
+            gear.weapon.crit_chance.max(5.0)
+        },
         attack_range: Some(13.0),
         weapon_type1: Some("Staff".into()),
         weapon_type2: None,
@@ -1259,7 +1297,11 @@ pub fn build_squire_setup(
     let weapon = MinionWeapon {
         weapon_type: "Staff".into(),
         attack_rate: gear.weapon.aps.max(0.5),
-        crit_chance: gear.weapon.crit_chance.max(5.0),
+        crit_chance: if gear.weapon.has_crit_chance {
+            gear.weapon.crit_chance.max(0.0)
+        } else {
+            gear.weapon.crit_chance.max(5.0)
+        },
         physical_min: gear.weapon.phys_min,
         physical_max: gear.weapon.phys_max,
         range: Some(13.0),
@@ -1592,9 +1634,15 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     };
     let pillar_inc = gear.pillar_pct_per_str() * squire_str;
     let squire_gear_inc: f64 = all_slots.iter().map(|s| s.inc_damage_pct).sum();
+    let squire_gear_ele_inc: f64 = all_slots.iter().map(|s| s.inc_ele_damage_pct).sum();
     let minion_inc_dmg = minion_db.sum(ModKind::Inc, &mq_atk, &["Damage"]);
     let total_inc_dmg = minion_inc_dmg + iron_will_inc + pillar_inc + squire_gear_inc;
     let inc_factor = (1.0 + total_inc_dmg / 100.0).max(0.0);
+    let ele_inc_ratio = if squire_gear_ele_inc != 0.0 && inc_factor > 0.0 {
+        (1.0 + (total_inc_dmg + squire_gear_ele_inc) / 100.0).max(0.0) / inc_factor
+    } else {
+        1.0
+    };
 
     // Extra Damage Conversions (from minion_db: Greater Rune of Leadership, Idol of the Sycophant, Chaotic/Unholy Might, etc.)
     let phys_as_fire = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsFire"]) / 100.0;
@@ -1705,7 +1753,7 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         1.0
     };
     let mit_hit = (total_phys * phys_taken
-        + (total_fire * fire_mit + total_cold * cold_mit + total_light * light_mit) * ele_arm_mult
+        + (total_fire * fire_mit + total_cold * cold_mit + total_light * light_mit) * ele_arm_mult * ele_inc_ratio
         + total_chaos * chaos_mit)
         * extra_parry_mult;
 
@@ -1788,9 +1836,24 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let eff_aps = weapon_aps * (1.0 + total_inc_as / 100.0).max(0.1) * minion_as_more;
 
     // Crit Chance & Lucky Crit (Ulaman's Gaze)
-    let mh_crit = if gear.weapon.crit_chance > 0.0 { gear.weapon.crit_chance } else { 10.0 };
+    let mh_crit = if gear.weapon.has_crit_chance {
+        gear.weapon.crit_chance.max(0.0)
+    } else if gear.weapon.crit_chance > 0.0 {
+        gear.weapon.crit_chance
+    } else {
+        10.0
+    };
     let weapon_crit = match &gear.weapon2 {
-        Some(w2) => 0.5 * (mh_crit + if w2.crit_chance > 0.0 { w2.crit_chance } else { mh_crit }),
+        Some(w2) => {
+            let oh_crit = if w2.has_crit_chance {
+                w2.crit_chance.max(0.0)
+            } else if w2.crit_chance > 0.0 {
+                w2.crit_chance
+            } else {
+                mh_crit
+            };
+            0.5 * (mh_crit + oh_crit)
+        }
         None => mh_crit,
     };
     let enemy_base_crit = env.enemy.sum(ModKind::Base, &eq_atk, &["SelfCritChance"]);
@@ -2006,5 +2069,23 @@ mod tests {
         assert_eq!((b.fire_per_str_min, b.fire_per_str_max, b.fire_per_str_step), (6.0, 12.0, 25.0));
         assert_eq!((b.gain_as_extra_fire_pct, b.gain_as_extra_cold_pct, b.gain_as_extra_light_pct), (5.0, 5.0, 5.0));
         assert_eq!(canonical_squire_slot("Weapon 2"), Some("Weapon 2"));
+    }
+
+    #[test]
+    fn parse_squire_weapon_respects_zero_crit_attack_skills_single_ele_and_wed() {
+        // Dreaming Quarterstaff (0% base crit) + single-element Fire Damage header + Perfect Essence of Battle (+3 Attack Skills) + WED
+        let dreaming = pob2_model::itemtext::parse(
+            4,
+            "Rarity: RARE\nViper Pole\nDreaming Quarterstaff\nQuality: 20\nPhysical Damage: 319-446\nFire Damage: 84-122\nCold Damage: 10-20\nLightning Damage: 5-150\nCritical Hit Chance: 0%\nAttacks per Second: 1.40\nImplicits: 0\n+3 to Level of all Attack Skills\n55% increased Elemental Damage with Attacks\nGain 20% of Damage as Extra Damage of a random Element",
+        );
+        let d = parse_squire_item(None, "Weapon 1", &dreaming);
+        assert!(d.has_crit_chance);
+        assert_eq!(d.crit_chance, 0.0);
+        assert_eq!((d.fire_min, d.fire_max), (84.0, 122.0));
+        assert_eq!((d.cold_min, d.cold_max), (10.0, 20.0));
+        assert_eq!((d.lightning_min, d.lightning_max), (5.0, 150.0));
+        assert_eq!(d.melee_skill_levels, 3);
+        assert_eq!(d.inc_ele_damage_pct, 55.0);
+        assert_eq!(d.gain_as_extra_rand_pct, 20.0);
     }
 }

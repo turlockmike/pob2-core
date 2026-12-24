@@ -2440,3 +2440,91 @@ Implicits: 0
         sq_out.get("CombinedDPS")
     );
 }
+
+#[test]
+fn squire_zero_crit_dreaming_staff_attack_skills_and_generic_limit1_augments() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+
+    // 1. Dreaming Quarterstaff (`0%` base crit) must evaluate at 0% weapon crit (not silently bumped to 10%),
+    //    AND distinct Limit-1 augments (`Rabbit Idol` + `The Greatwolf's Rune of Willpower`) must NOT warn,
+    //    while duplicate Limit-1 (`2x Rabbit Idol`) MUST still warn.
+    let mk_xml = |w_block: &str, body_runes: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="95" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Chest
+Lamellar Mail
+Sockets: S S
+{body_runes}
+Implicits: 0
++100 to Armour</Item>
+    <Item id="2">{w_block}</Item>
+    <ItemSet id="1"><Slot name="Body Armour" itemId="1"/></ItemSet>
+    <ItemSet id="2" title="Squire"><Slot name="Weapon 1" itemId="2"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" skillId="SquireCompanionPlayer" nameSpec="Summon Squire" level="20" quality="0"/>
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" skillId="WhirlingAssaultPlayer" nameSpec="Whirling Assault" level="20" quality="20"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,52006"/></Tree>
+</PathOfBuilding2>"#
+        )
+    };
+
+    let dreaming_0crit = "Rarity: RARE\nViper Pole\nDreaming Quarterstaff\nPhysical Damage: 350-500\nCritical Hit Chance: 0%\nAttacks per Second: 1.40\nImplicits: 0";
+    let sinister_13crit = "Rarity: RARE\nCrit Pole\nSinister Quarterstaff\nPhysical Damage: 350-500\nCritical Hit Chance: 13%\nAttacks per Second: 1.40\nImplicits: 0";
+    let sinister_atk3 = "Rarity: RARE\nCrit Pole\nSinister Quarterstaff\nPhysical Damage: 350-500\nFire Damage: 80-120\nCritical Hit Chance: 13%\nAttacks per Second: 1.40\nImplicits: 0\n+3 to Level of all Attack Skills\n50% increased Elemental Damage with Attacks";
+
+    let distinct_runes = "Rune: Rabbit Idol\nRune: The Greatwolf's Rune of Willpower";
+    let dup_runes = "Rune: Rabbit Idol\nRune: Rabbit Idol";
+
+    let d0 = pob2_model::import(&mk_xml(dreaming_0crit, distinct_runes), Some(&pack), &Default::default()).unwrap();
+    let s0 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &d0, &opts, FullDpsSelection::None);
+    let m0 = s0.base_eval.minion.as_ref().expect("minion");
+    assert_eq!(m0.get("CritChance"), Some(0.0), "Dreaming Quarterstaff (0% base crit, no Malice) must have 0% CritChance");
+    assert!(
+        !s0.base_eval.diagnostics.iter().any(|d| d.code == "item.augment_limit_exceeded"),
+        "distinct Limit-1 augments must NOT trigger item.augment_limit_exceeded: {:?}",
+        s0.base_eval.diagnostics
+    );
+
+    let d1 = pob2_model::import(&mk_xml(sinister_13crit, dup_runes), Some(&pack), &Default::default()).unwrap();
+    let s1 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &d1, &opts, FullDpsSelection::None);
+    let m1 = s1.base_eval.minion.as_ref().expect("minion");
+    assert!(m1.get("CritChance").unwrap_or(0.0) >= 13.0, "Sinister 13% crit staff must have >= 13% CritChance");
+    assert!(
+        m1.get("CombinedDPS").unwrap_or(0.0) > m0.get("CombinedDPS").unwrap_or(0.0) * 1.10,
+        "13% crit staff must beat 0% crit Dreaming Quarterstaff"
+    );
+    assert!(
+        s1.base_eval.diagnostics.iter().any(|d| d.code == "item.augment_limit_exceeded" && d.subject == "Rabbit Idol"),
+        "duplicate Limit-1 augment (2x Rabbit Idol) MUST trigger item.augment_limit_exceeded"
+    );
+
+    let d2 = pob2_model::import(&mk_xml(sinister_atk3, distinct_runes), Some(&pack), &Default::default()).unwrap();
+    let s2 = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &d2, &opts, FullDpsSelection::None);
+    let m2 = s2.base_eval.minion.as_ref().expect("minion");
+    assert!(
+        m2.get("CombinedDPS").unwrap_or(0.0) > m1.get("CombinedDPS").unwrap_or(0.0) * 1.15,
+        "+3 Attack Skills + single-element Fire header + WED must significantly increase Squire DPS"
+    );
+}

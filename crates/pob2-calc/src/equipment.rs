@@ -690,7 +690,14 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     for (name, count) in &augment_counts {
         if let Some(e) = game.rune(name).and_then(|m| m.values().next()) {
             if let Some(max) = e.limit {
-                let key = e.limit_id.clone().unwrap_or_else(|| name.clone());
+                // PoE2 1.0 `Limited to: 1` augments packed with the synthetic `"GenericLimit1"`
+                // tag are limited per distinct augment name (e.g. Rabbit Idol + Greatwolf's Rune
+                // of Willpower may both be socketed simultaneously), whereas real shared group
+                // IDs (e.g. BondLimit) continue to share a single cap across members.
+                let key = match e.limit_id.as_deref() {
+                    Some("GenericLimit1") | None => name.clone(),
+                    Some(shared) => shared.to_owned(),
+                };
                 let l = limits.entry(key).or_insert((0, max, Vec::new()));
                 l.0 += count;
                 l.2.push(name.clone());
