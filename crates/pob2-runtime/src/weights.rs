@@ -1011,8 +1011,9 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
         } else if meta.archetype == SlotArchetype::SquireGloves {
             // Verified PoE2 1.0 Gloves pool (`poe2db_1_0.json`): Gloves roll +Melee, Attack Speed,
-            // Crit Chance, Flat Phys/Fire/Cold/Lightning to Attacks, Strength, and `Ulaman's Gaze`
-            // (Gloves do NOT roll explicit Critical Damage Bonus in PoE2 1.0).
+            // Crit Chance, Flat Phys/Fire/Cold/Lightning to Attacks, Strength, `Ulaman's Gaze`,
+            // `Essence of Hysteria` (`(25-29)% increased Critical Damage Bonus`), and
+            // `Essence of Horror` (`60% increased effect of Socketed Augment Items`).
             defs.push(ProbeDef { stat_key: "melee_lvl", label: "+Melee Skill Levels", mod_line: "+2 to Level of all Melee Skills", unit: 2.0, trade_id: "explicit.stat_9187492", max_weight: 60.0 });
             defs.push(ProbeDef { stat_key: "attack_speed", label: "Attack Speed", mod_line: "14% increased Attack Speed", unit: 14.0, trade_id: "explicit.stat_681332047", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "add_phys_atk", label: "Added Attack Physical Damage", mod_line: "Adds 15 to 25 Physical Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_3032590688", max_weight: 10.0 });
@@ -1020,6 +1021,9 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             defs.push(ProbeDef { stat_key: "add_cold_atk", label: "Added Attack Cold Damage", mod_line: "Adds 15 to 25 Cold Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_4067062424", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "add_light_atk", label: "Added Attack Lightning Damage", mod_line: "Adds 5 to 35 Lightning Damage to Attacks", unit: 20.0, trade_id: "explicit.stat_1754445556", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "crit_chance", label: "Critical Hit Chance", mod_line: "25% increased Critical Hit Chance", unit: 25.0, trade_id: "explicit.stat_587431675", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "crit_dmg_crafted", label: "Critical Damage Bonus (Essence)", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "crafted.stat_3556824919", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "crit_dmg", label: "Critical Damage Bonus", mod_line: "27% increased Critical Damage Bonus", unit: 27.0, trade_id: "explicit.stat_3556824919", max_weight: 8.0 });
+            defs.push(ProbeDef { stat_key: "augment_effect_crafted", label: "Socketed Augment Effect (Horror)", mod_line: "60% increased effect of Socketed Augment Items", unit: 60.0, trade_id: "crafted.stat_2081918629", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+25 to Strength", unit: 25.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "lucky_crit_parried", label: "Lucky Crit vs Parried", mod_line: "Critical Hit Chance is Lucky against Parried enemies", unit: 1.0, trade_id: "rune.stat_935518591", max_weight: 80.0 });
         } else if meta.archetype == SlotArchetype::SquireArmour {

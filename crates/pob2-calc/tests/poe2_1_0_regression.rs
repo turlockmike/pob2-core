@@ -2591,13 +2591,15 @@ fn squire_gear_reuses_shared_player_resolve_item_and_mod_parser() {
     assert_eq!(sq_vest.cold_res, 15.0);
     assert_eq!(sq_vest.lightning_res, 15.0);
 
-    // 4. Baked-in `squire-gear/1` Irongrasp (headers + runes already baked into +124 Str) must NOT
+    // 4. Baked-in `squire-gear/1` Irongrasp (tagged `squireGearBakedRunes="true"` by
+    //    `attach_squire_gear_json`, with runes already baked into +124 Str) must NOT
     //    double-count runes or add base armour on top of header `Armour: 402`, while `edit_item`
     //    (`raw == None`, e.g. `ReplaceRune`) re-resolves live runes cleanly.
-    let irongrasp = pob2_model::itemtext::parse(
+    let mut irongrasp = pob2_model::itemtext::parse(
         4,
         "Rarity: UNIQUE\nIrongrasp\nKnight Armour\nArmour: 402\nEvasion: 363\nSockets: S S\nRune: Greater Robust Rune\nRune: Greater Robust Rune\nImplicits: 0\n+124 to Strength\n+402 to Armour\n+363 to Evasion Rating\nIron Will\nIron Grip",
     );
+    irongrasp.xml_extra.insert("squireGearBakedRunes".into(), "true".into());
     let sq_ig = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Body Armour", &irongrasp);
     assert_eq!(sq_ig.str_val, 124.0, "must not double-count baked squire-gear/1 runes");
     assert_eq!(sq_ig.armour, 402.0);
@@ -2705,5 +2707,107 @@ fn composite_weapon_rune_slot_keys_resolve_sycophant_and_aldur_on_quarterstaff()
             && (sq.gain_as_extra_cold_pct - 5.0).abs() < 1e-6
             && (sq.gain_as_extra_light_pct - 5.0).abs() < 1e-6,
         "expected Saqawal's Rune of the Sky +5% Extra All Elements"
+    );
+}
+
+#[test]
+fn squire_gloves_resolve_runes_with_armour_headers_inc_crit_multi_and_emergent_possibility() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+
+    // 1. Trade2 / PoB2 Squire Gloves WITH `Armour:` headers AND `Rune: Ulaman's Gaze` must NOT
+    //    strip `item.runes`, and `Essence of Hysteria` `26% increased Critical Damage Bonus` must
+    //    land in `crit_multi_inc_pct` (NOT base `crit_multi_add_pct`).
+    let gloves = pob2_model::itemtext::parse(
+        11,
+        "Rarity: RARE\nCorpse Grip\nMassive Mitts\nArmour: 245\nSockets: S S\nRune: Ulaman's Gaze\nRune: The Greatwolf's Rune of Claws\nImplicits: 0\nAdds 11 to 18 Physical Damage to Attacks\n34% increased Critical Hit Chance\n{crafted}26% increased Critical Damage Bonus",
+    );
+    let sq = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Gloves", &gloves);
+    assert!(sq.lucky_crit_vs_parried, "Ulaman's Gaze must resolve on Squire Gloves even when Armour header is present");
+    assert_eq!(sq.crit_multi_add_pct, 0.0, "Gloves `% increased Critical Damage Bonus` must NOT enter base crit_multi_add_pct");
+    assert!((sq.crit_multi_inc_pct - 26.0).abs() < 1e-6, "expected crit_multi_inc_pct=26, got {}", sq.crit_multi_inc_pct);
+    assert!((sq.flat_phys_min - 16.0).abs() < 1e-6 && (sq.flat_phys_max - 30.0).abs() < 1e-6, "expected 11+5 to 18+12 flat phys from Greatwolf's Rune of Claws, got ({}, {})", sq.flat_phys_min, sq.flat_phys_max);
+    assert_eq!(sq.socketed_rune_count, 1, "only Greatwolf's Rune of Claws is a Rune (Ulaman's Gaze is AbyssalEye)");
+
+    // 2. `Essence of Horror` (`60% increased effect of Socketed Augment Items`) scales integer
+    //    augment mods using PoE2 truncation (`floor(8 * 1.6) = 12%` AS on `Idol of Sirrius`,
+    //    `floor(5 * 1.6) = 8` / `floor(12 * 1.6) = 19` on `Greatwolf's Rune of Claws`, while
+    //    `floor(1 * 1.6) = 1%` per rune on `Emergent Possibility`).
+    let horror_3s = pob2_model::itemtext::parse(
+        12,
+        "Rarity: RARE\nHorror Mitts\nMassive Mitts\nArmour: 245\nSockets: S S S\nRune: Ulaman's Gaze\nRune: Emergent Possibility\nRune: Idol of Sirrius\nImplicits: 0\n{crafted}60% increased effect of Socketed Augment Items",
+    );
+    let sq_h = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Gloves", &horror_3s);
+    assert!(sq_h.lucky_crit_vs_parried);
+    assert!((sq_h.gain_as_extra_rand_per_rune_pct - 1.0).abs() < 1e-6, "floor(1 * 1.6) = 1% per rune, got {}", sq_h.gain_as_extra_rand_per_rune_pct);
+    assert!((sq_h.inc_attack_speed_pct - 12.0).abs() < 1e-6, "expected 12% AS from Idol of Sirrius * 1.6 (truncated), got {}", sq_h.inc_attack_speed_pct);
+    assert_eq!(sq_h.socketed_rune_count, 1, "only Emergent Possibility is kind=Rune");
+
+    // 3. `Legacy of Deathblow` (`Culling Strike`) sets `can_cull`.
+    let cull_gloves = pob2_model::itemtext::parse(
+        13,
+        "Rarity: RARE\nCull Mitts\nMassive Mitts\nSockets: S\nRune: Legacy of Deathblow\nImplicits: 0",
+    );
+    let sq_c = pob2_calc::squire::parse_squire_item(Some(&game), Some(&parser), "Gloves", &cull_gloves);
+    assert!(sq_c.can_cull, "Legacy of Deathblow must set can_cull");
+
+    // 4. PoE2 1.0 Added Attack Time: Attack Speed modifiers scale Whirling Assault's full
+    //    `(1 / weapon_aps + 1.5s)` base + added attack time proportionally (NOT unscaled Total Attack Time).
+    let base_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Staff
+Sinister Quarterstaff
+Physical Damage: 300-500
+Critical Hit Chance: 12%
+Attacks per Second: 1.30
+Implicits: 0</Item>
+    <Item id="2">Rarity: RARE
+Plain Gloves
+Massive Mitts
+Implicits: 0</Item>
+    <Item id="3">Rarity: RARE
+Fast Gloves
+Massive Mitts
+Implicits: 0
+20% increased Attack Speed</Item>
+    <ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet>
+    <ItemSet id="2" title="Squire"><Slot name="Weapon 1" itemId="1"/><Slot name="Gloves" itemId="2"/></ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true">
+      <Gem nameSpec="Summon Squire" skillId="SquireCompanionPlayer" level="20" quality="0" enabled="true" skillMinionItemSet="2"/>
+      <Gem nameSpec="Whirling Assault" skillId="WhirlingAssaultPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>"#;
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+    let opts = Phase2Options {
+        build: BuildOptions {
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(1),
+        main_active_skill: Some(1),
+    };
+    let doc_plain = pob2_model::import(base_xml, Some(&pack), &Default::default()).expect("parse plain");
+    let fast_xml = base_xml.replace(r#"Slot name="Gloves" itemId="2""#, r#"Slot name="Gloves" itemId="3""#);
+    let doc_fast = pob2_model::import(&fast_xml, Some(&pack), &Default::default()).expect("parse fast");
+    let snap_plain = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_plain, &opts, FullDpsSelection::Saved);
+    let snap_fast = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc_fast, &opts, FullDpsSelection::Saved);
+    let wa_plain = snap_plain.base_eval.minion.as_ref().and_then(|m| m.get("WhirlingAssaultDPS")).unwrap_or(0.0);
+    let wa_fast = snap_fast.base_eval.minion.as_ref().and_then(|m| m.get("WhirlingAssaultDPS")).unwrap_or(0.0);
+    let ratio = wa_fast / wa_plain;
+    assert!(
+        (ratio - 1.20).abs() < 1e-4,
+        "20% increased Attack Speed must scale PoE2 1.0 Whirling Assault (+1.5s Added Attack Time) by exact 1.20x, got {ratio:.6} (plain={wa_plain:.1}, fast={wa_fast:.1})"
     );
 }

@@ -432,7 +432,10 @@ pub fn attach_squire_gear_json(doc: &mut BuildDoc, json_str: &str) -> Result<usi
         let id = next_id;
         next_id += 1;
         let text = format_squire_item_text(gear);
-        let item = itemtext::parse(id, &text);
+        let mut item = itemtext::parse(id, &text);
+        if !item.runes.is_empty() {
+            item.xml_extra.insert("squireGearBakedRunes".into(), "true".into());
+        }
         doc.items.insert(id, item);
         new_slots.push(ItemSlot {
             name: slot_name.to_owned(),

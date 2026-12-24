@@ -132,9 +132,18 @@ pub struct SquireSlotStats {
     // Global offense % stats on Squire gear
     pub inc_damage_pct: f64,
     pub inc_ele_damage_pct: f64,
+    pub inc_fire_damage_pct: f64,
+    pub inc_cold_damage_pct: f64,
+    pub inc_light_damage_pct: f64,
     pub inc_attack_speed_pct: f64,
+    pub inc_speed_per_corrupted_item_pct: f64,
     pub inc_crit_chance_pct: f64,
+    /// Additive base Crit Damage Bonus (`+X% to Critical Damage Bonus`, e.g. local weapon base).
     pub crit_multi_add_pct: f64,
+    /// Increased Crit Damage Bonus (`X% increased Critical Damage Bonus`, e.g. Gloves Essence of Hysteria).
+    pub crit_multi_inc_pct: f64,
+    /// Optional weapon base crit override (e.g. `Legacy of Northpaw` -> 7%).
+    pub override_weapon_base_crit: Option<f64>,
     // Resistances
     pub fire_res: f64,
     pub cold_res: f64,
@@ -143,6 +152,12 @@ pub struct SquireSlotStats {
     // Skill levels & special unique/item mechanics
     pub melee_skill_levels: i32,
     pub lucky_crit_vs_parried: bool,
+    pub can_cull: bool,
+    pub crit_can_cull: bool,
+    pub corrupted: bool,
+    /// Number of socketed `Rune`-kind augments on this slot (for `Emergent Possibility`).
+    pub socketed_rune_count: u32,
+    pub gain_as_extra_rand_per_rune_pct: f64,
     pub iron_will: bool,
     pub no_str_life: bool,
     pub spell_dmg_applies_to_attacks: bool,
@@ -467,6 +482,24 @@ fn apply_resolved_squire_mods(
             }
             continue;
         }
+        if m.name == "CanCull" && m.kind == ModKind::Flag && m.value.truthy() {
+            out.can_cull = true;
+            continue;
+        }
+        if m.name == "CritCanCull" && m.kind == ModKind::Flag && m.value.truthy() {
+            out.crit_can_cull = true;
+            continue;
+        }
+        if m.name == "Speed" && m.kind == ModKind::Inc && !is_non_attack_scope {
+            if let Some(mult_tag) = m.tags.iter().find(|t| t.kind == Some(TagKind::Multiplier)) {
+                if mult_tag.str("var") == Some("CorruptedItem") && (m.flags.0 == 0 || m.flags.contains(ModFlags::ATTACK)) {
+                    if let Some(val) = m.number() {
+                        out.inc_speed_per_corrupted_item_pct += val;
+                    }
+                    continue;
+                }
+            }
+        }
         if m.name == "GemProperty" && m.kind == ModKind::List {
             if (is_weapon || is_gloves) && is_unconditional_squire_mod(m) {
                 if let Some(prop) = crate::skills::gem_property(&m.value, m) {
@@ -578,6 +611,7 @@ fn apply_resolved_squire_mods(
                 "DamageGainAsLightning" if !is_non_attack_scope => out.gain_as_extra_light_pct += val,
                 "DamageGainAsChaos" if !is_non_attack_scope => out.gain_as_extra_chaos_pct += val,
                 "DamageGainAsRandom" | "DamageGainAsRandomElement" if !is_non_attack_scope => out.gain_as_extra_rand_pct += val,
+                "DamageGainAsRandomElementPerSocketable" if !is_non_attack_scope => out.gain_as_extra_rand_per_rune_pct += val,
                 "DamageGainAsElemental" if !is_non_attack_scope => {
                     out.gain_as_extra_fire_pct += val;
                     out.gain_as_extra_cold_pct += val;
@@ -597,11 +631,17 @@ fn apply_resolved_squire_mods(
             ModKind::Inc if !is_non_attack_scope => match m.name.as_str() {
                 "Damage" | "PhysicalDamage" if (m.flags.0 & !atk_mask.0) == 0 => out.inc_damage_pct += val,
                 "ElementalDamage" if (m.flags.0 & !atk_mask.0) == 0 => out.inc_ele_damage_pct += val,
+                "FireDamage" if (m.flags.0 & !atk_mask.0) == 0 => out.inc_fire_damage_pct += val,
+                "ColdDamage" if (m.flags.0 & !atk_mask.0) == 0 => out.inc_cold_damage_pct += val,
+                "LightningDamage" if (m.flags.0 & !atk_mask.0) == 0 => out.inc_light_damage_pct += val,
                 "Speed" if m.flags.0 == 0 || m.flags.contains(ModFlags::ATTACK) => out.inc_attack_speed_pct += val,
                 "CritChance" => out.inc_crit_chance_pct += val,
-                "CritMultiplier" => out.crit_multi_add_pct += val,
+                "CritMultiplier" => out.crit_multi_inc_pct += val,
                 _ => {}
             },
+            ModKind::Override if !is_non_attack_scope && m.name.as_str() == "WeaponBaseCritChance" => {
+                out.override_weapon_base_crit = Some(val);
+            }
             _ => {}
         }
     }
@@ -632,6 +672,14 @@ fn apply_squire_special_line(raw_line: &str, out: &mut SquireSlotStats) -> bool 
     }
     if lower.contains("critical hit chance is lucky against parried enemies") {
         out.lucky_crit_vs_parried = true;
+        return true;
+    }
+    if lower == "culling strike" {
+        out.can_cull = true;
+        return true;
+    }
+    if lower.contains("critical strikes have culling strike") || lower.contains("critical hits have culling strike") {
+        out.crit_can_cull = true;
         return true;
     }
     if lower.contains("increased weapon damage per") && lower.contains("strength") {
@@ -784,7 +832,8 @@ fn apply_squire_fallback_line(raw_line: &str, is_weapon: bool, is_gloves: bool, 
                 "reduced attack speed" if !is_weapon => out.inc_attack_speed_pct -= val,
                 "increased critical hit chance" | "increased critical strike chance" if !is_weapon => out.inc_crit_chance_pct += val,
                 "reduced critical hit chance" | "reduced critical strike chance" if !is_weapon => out.inc_crit_chance_pct -= val,
-                "to critical damage bonus" | "increased critical damage bonus" | "to critical strike multiplier" => out.crit_multi_add_pct += val,
+                "to critical damage bonus" | "to critical strike multiplier" => out.crit_multi_add_pct += val,
+                "increased critical damage bonus" => out.crit_multi_inc_pct += val,
                 "increased physical damage" if !is_weapon => out.inc_damage_pct += val,
                 "increased damage" | "increased attack damage" | "increased melee damage" => out.inc_damage_pct += val,
                 "increased elemental damage with attacks" | "increased elemental damage" => out.inc_ele_damage_pct += val,
@@ -817,6 +866,7 @@ pub fn parse_squire_item_with_cap(
     let mut out = SquireSlotStats {
         name: item.display_name(),
         base_name: item.base_name.clone(),
+        corrupted: item.flags.corrupted,
         ..Default::default()
     };
 
@@ -849,12 +899,31 @@ pub fn parse_squire_item_with_cap(
     // Primary path: delegate weapon/armour/rune local math & global mod parsing to the shared
     // player `crate::item::parse_item` + `ParsedItem::resolve_with_cap` pipeline.
     if let (Some(game), Some(parser)) = (game, parser) {
-        // `squire-gear/1` items with tooltip headers (`item.raw.is_some()`, no `{rune}` lines)
-        // already baked socketed rune bonuses into their explicit lines & tooltip headers; strip
-        // `runes` on that snapshot so `parse_item` never double-counts them, while edited items
-        // (`item.raw.is_none()` after `ReplaceRune`) and standard PoB2/clipboard items resolve
-        // all socketed runes through `crate::item` natively.
-        let baked_squire_runes = item.raw.is_some() && !has_rune_section && (headers.has_weapon_headers || headers.has_armour_headers);
+        // Count socketed `Rune`-kind augments (used by `Emergent Possibility`) across both
+        // standard items and `squire-gear/1` snapshots before any baked-rune stripping.
+        let sock_cap = (item.rune_sockets as usize).max(item.runes.len());
+        out.socketed_rune_count = item
+            .runes
+            .iter()
+            .take(sock_cap)
+            .filter(|r| {
+                let rn = r.name.trim();
+                !rn.is_empty()
+                    && rn != "None"
+                    && game
+                        .rune(rn)
+                        .is_some_and(|entries| entries.values().any(|e| e.kind.eq_ignore_ascii_case("Rune")))
+            })
+            .count() as u32;
+
+        // `squire-gear/1` JSON items tagged with `squireGearBakedRunes="true"` already baked their
+        // socketed rune bonuses into explicit lines & tooltip headers; strip `runes` ONLY on that
+        // untouched snapshot (`item.raw.is_some() && !has_rune_section`) so `parse_item` never
+        // double-counts them, while edited items (`ReplaceRune` clears `raw`) and all standard
+        // PoB2 / Trade2 clipboard items resolve all socketed `Rune:` lines natively.
+        let baked_squire_runes = item.raw.is_some()
+            && !has_rune_section
+            && item.xml_extra.get("squireGearBakedRunes").map(String::as_str) == Some("true");
         let item_for_resolve: Cow<'_, Item> = if baked_squire_runes && !item.runes.is_empty() {
             let mut stripped = item.clone();
             stripped.runes.clear();
@@ -1624,14 +1693,22 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let pillar_inc = gear.pillar_pct_per_str() * squire_str;
     let squire_gear_inc: f64 = all_slots.iter().map(|s| s.inc_damage_pct).sum();
     let squire_gear_ele_inc: f64 = all_slots.iter().map(|s| s.inc_ele_damage_pct).sum();
+    let squire_gear_fire_inc: f64 = all_slots.iter().map(|s| s.inc_fire_damage_pct).sum();
+    let squire_gear_cold_inc: f64 = all_slots.iter().map(|s| s.inc_cold_damage_pct).sum();
+    let squire_gear_light_inc: f64 = all_slots.iter().map(|s| s.inc_light_damage_pct).sum();
     let minion_inc_dmg = minion_db.sum(ModKind::Inc, &mq_atk, &["Damage"]);
     let total_inc_dmg = minion_inc_dmg + iron_will_inc + pillar_inc + squire_gear_inc;
     let inc_factor = (1.0 + total_inc_dmg / 100.0).max(0.0);
-    let ele_inc_ratio = if squire_gear_ele_inc != 0.0 && inc_factor > 0.0 {
-        (1.0 + (total_inc_dmg + squire_gear_ele_inc) / 100.0).max(0.0) / inc_factor
-    } else {
-        1.0
+    let elem_ratio = |extra_inc: f64| -> f64 {
+        if extra_inc != 0.0 && inc_factor > 0.0 {
+            (1.0 + (total_inc_dmg + extra_inc) / 100.0).max(0.0) / inc_factor
+        } else {
+            1.0
+        }
     };
+    let fire_inc_ratio = elem_ratio(squire_gear_ele_inc + squire_gear_fire_inc);
+    let cold_inc_ratio = elem_ratio(squire_gear_ele_inc + squire_gear_cold_inc);
+    let light_inc_ratio = elem_ratio(squire_gear_ele_inc + squire_gear_light_inc);
 
     // Extra Damage Conversions (from minion_db: Greater Rune of Leadership, Idol of the Sycophant, Chaotic/Unholy Might, etc.)
     let phys_as_fire = minion_db.sum(ModKind::Base, &mq_atk, &["PhysicalDamageGainAsFire"]) / 100.0;
@@ -1657,7 +1734,16 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         / 100.0;
     let all_as_cold = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsCold"]) + all_slots.iter().map(|s| s.gain_as_extra_cold_pct).sum::<f64>()) / 100.0;
     let all_as_light = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsLightning"]) + all_slots.iter().map(|s| s.gain_as_extra_light_pct).sum::<f64>()) / 100.0;
-    let all_as_rand = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsRandom"]) + all_slots.iter().map(|s| s.gain_as_extra_rand_pct).sum::<f64>()) / 100.0;
+    let total_squire_runes: f64 = all_slots.iter().map(|s| s.socketed_rune_count as f64).sum();
+    let emergent_rand_pct: f64 = all_slots
+        .iter()
+        .map(|s| s.gain_as_extra_rand_per_rune_pct)
+        .sum::<f64>()
+        * total_squire_runes;
+    let all_as_rand = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsRandom"])
+        + all_slots.iter().map(|s| s.gain_as_extra_rand_pct).sum::<f64>()
+        + emergent_rand_pct)
+        / 100.0;
     let all_as_chaos = (minion_db.sum(ModKind::Base, &mq_atk, &["DamageGainAsChaos"]) + all_slots.iter().map(|s| s.gain_as_extra_chaos_pct).sum::<f64>()) / 100.0;
 
     let base_ele_flat = fire_flat + cold_flat + light_flat;
@@ -1742,7 +1828,7 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         1.0
     };
     let mit_hit = (total_phys * phys_taken
-        + (total_fire * fire_mit + total_cold * cold_mit + total_light * light_mit) * ele_arm_mult * ele_inc_ratio
+        + (total_fire * fire_mit * fire_inc_ratio + total_cold * cold_mit * cold_inc_ratio + total_light * light_mit * light_inc_ratio) * ele_arm_mult
         + total_chaos * chaos_mit)
         * extra_parry_mult;
 
@@ -1810,7 +1896,12 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     } else if has_socketed("rapid attacks") {
         minion_as_more *= 1.15;
     }
-    let gear_squire_as: f64 = gear.non_weapon_slots().iter().map(|s| s.inc_attack_speed_pct).sum();
+    let corrupted_items: f64 = all_slots.iter().filter(|s| s.corrupted).count() as f64;
+    let gear_squire_as: f64 = gear
+        .non_weapon_slots()
+        .iter()
+        .map(|s| s.inc_attack_speed_pct + s.inc_speed_per_corrupted_item_pct * corrupted_items)
+        .sum();
     let pillar_as = if gear.pillar_pct_per_str() > 0.0 {
         squire_dex / 10.0
     } else {
@@ -1822,7 +1913,8 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         Some(w2) => 0.5 * (mh_aps + if w2.aps > 0.0 { w2.aps } else { mh_aps }),
         None => mh_aps,
     };
-    let eff_aps = weapon_aps * (1.0 + total_inc_as / 100.0).max(0.1) * minion_as_more;
+    let as_mult = (1.0 + total_inc_as / 100.0).max(0.1) * minion_as_more;
+    let eff_aps = weapon_aps * as_mult;
 
     // Crit Chance & Lucky Crit (Ulaman's Gaze)
     let mh_crit = if gear.weapon.has_crit_chance {
@@ -1832,19 +1924,22 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     } else {
         10.0
     };
-    let weapon_crit = match &gear.weapon2 {
-        Some(w2) => {
-            let oh_crit = if w2.has_crit_chance {
-                w2.crit_chance.max(0.0)
-            } else if w2.crit_chance > 0.0 {
-                w2.crit_chance
-            } else {
-                mh_crit
-            };
-            0.5 * (mh_crit + oh_crit)
-        }
-        None => mh_crit,
-    };
+    let weapon_crit = all_slots
+        .iter()
+        .find_map(|s| s.override_weapon_base_crit)
+        .unwrap_or_else(|| match &gear.weapon2 {
+            Some(w2) => {
+                let oh_crit = if w2.has_crit_chance {
+                    w2.crit_chance.max(0.0)
+                } else if w2.crit_chance > 0.0 {
+                    w2.crit_chance
+                } else {
+                    mh_crit
+                };
+                0.5 * (mh_crit + oh_crit)
+            }
+            None => mh_crit,
+        });
     let enemy_base_crit = env.enemy.sum(ModKind::Base, &eq_atk, &["SelfCritChance"]);
     let enemy_total_crit = env.enemy.sum(ModKind::Base, &eq_atk, &["SelfTotalCritChance"]);
     let minion_flat_crit = minion_db.sum(ModKind::Base, &mq_atk, &["CritChance"]);
@@ -1871,11 +1966,25 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     // Crit Multiplier (PoE2 base +100% Crit Damage Bonus -> 2.0x; scales with both Base and Inc CritMultiplier)
     let base_crit_bonus = minion_db.sum(ModKind::Base, &mq_atk, &["CritMultiplier"]).max(100.0);
     let gear_crit_multi_add: f64 = all_slots.iter().map(|s| s.crit_multi_add_pct).sum();
+    let gear_crit_multi_inc: f64 = all_slots.iter().map(|s| s.crit_multi_inc_pct).sum();
     let supercrit_inc = if has_socketed("supercritical") { 75.0 } else { 0.0 };
-    let crit_multi_inc = (1.0 + (minion_db.sum(ModKind::Inc, &mq_atk, &["CritMultiplier"]) + supercrit_inc) / 100.0).max(0.0);
+    let crit_multi_inc = (1.0 + (minion_db.sum(ModKind::Inc, &mq_atk, &["CritMultiplier"]) + gear_crit_multi_inc + supercrit_inc) / 100.0).max(0.0);
     let crit_multi_more = minion_db.more(&mq_atk, &["CritMultiplier"]).max(0.0);
     let crit_multi = (1.0 + ((base_crit_bonus + gear_crit_multi_add) / 100.0) * crit_multi_inc * crit_multi_more).max(1.0);
     let crit_factor = 1.0 + eff_crit * (crit_multi - 1.0);
+
+    // Culling Strike (PoE2 1.0: 5% threshold vs Unique/Boss, 10% vs Rare; matches `offence/damage.rs`).
+    let cull_threshold = if is_boss { 5.0 } else { 10.0 };
+    let has_cull = all_slots.iter().any(|s| s.can_cull) || minion_db.flag(&mq_atk, &["CanCull"]);
+    let has_crit_cull = all_slots.iter().any(|s| s.crit_can_cull) || minion_db.flag(&mq_atk, &["CritCanCull"]);
+    let regular_cull = if has_cull { cull_threshold } else { 0.0 };
+    let critical_cull = if has_crit_cull && eff_crit > 0.0 {
+        cull_threshold * (1.0 - libm::pow(1.0 - eff_crit, eff_aps.max(1.0)))
+    } else {
+        0.0
+    };
+    let cull_pct = regular_cull.max(critical_cull).clamp(0.0, 99.0);
+    let cull_mult = 100.0 / (100.0 - cull_pct);
 
     // Whirling Assault / Sunder / Molten Forge / Eviscerate DPS (scales with Squire's own +Melee Skill Levels)
     let sunder_gem = squire
@@ -1894,7 +2003,11 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     let wa_dps = if let Some(wa) = wa_gem {
         let wa_eff_lvl = wa.eff_level as i32 + squire_melee_levels;
         let wa_eff = whirling_assault_eff(wa_eff_lvl);
-        let wa_hits_per_s = 6.5 / (1.0 / eff_aps.max(0.3) + 1.5);
+        // PoE2 1.0: Whirling Assault has `+1.5 s` Added Attack Time (replaces 0.5 Total Attack Time).
+        // Per GGG's 1.0 rule, Added Attack Time adds to the weapon's base attack time (`1 / weapon_aps`)
+        // and Attack Speed modifiers (`as_mult`) apply to the full base + added time as normal.
+        let wa_base_time = 1.0 / weapon_aps.max(0.3) + 1.5;
+        let wa_hits_per_s = 6.5 * as_mult / wa_base_time;
         mit_hit * wa_eff * inc_factor * more_self * crit_factor * wa_hits_per_s * ac_mult
     } else if let Some(ev) = evis_gem {
         // PoE2 1.0 Eviscerate: 2 sweeping strikes (~1.58x each @ L20 = 3.16x combined, 1.45x AS mult)
@@ -1946,6 +2059,9 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
         (wa_dps, wa_dps)
     };
 
+    let wa_dps = wa_dps * cull_mult;
+    let eff_1bell_dps = eff_1bell_dps * cull_mult;
+    let eff_2bell_dps = eff_2bell_dps * cull_mult;
     let primary_dps = if tb_gem.is_some() { eff_1bell_dps } else { wa_dps };
     let avg_hit = mit_hit * inc_factor * more_self * crit_factor;
 
@@ -1981,6 +2097,7 @@ pub fn evaluate_squire(env: &Env<'_>, setup: &MinionSetup, _config: &ConfigConte
     out.set("AverageHit", avg_hit);
     out.set("CritChance", eff_crit * 100.0);
     out.set("CritMultiplier", crit_multi);
+    out.set("CullMultiplier", cull_mult);
     out.set("HitChance", 100.0);
     out.set("TotalDPS", primary_dps);
     out.set("TotalDotDPS", 0.0);
