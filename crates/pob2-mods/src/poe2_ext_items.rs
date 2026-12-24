@@ -664,6 +664,28 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "breaks {num} armour on critical hit" => vec![b("ArmourBreakOnCrit", a)],
         "every {num} seconds, gain a verisium infusion" => vec![b("VerisiumInfusionInterval", a)],
         "unblockable" => vec![f("CannotBeBlocked")],
+        "bolts pierce {num} additional target" | "bolts pierce {num} additional targets" => vec![b("PierceCount", a).with_flags(ModFlags::PROJECTILE)],
+        "ambushing hits with this weapon inflict corrupted blood on hit equal to {num}% of damage dealt" => vec![b("AmbushingCorruptedBloodPercent", a)],
+        // PoE2 1.0.1 Bat Idol, Sanguar/Bloodbound Essences & Komaki Sceptre Bloodmark
+        "drop blood ground while moving, dealing {num}% of your maximum life per second as physical damage" => vec![b("BloodGroundWhileMovingLifePercent", a)],
+        "regenerate {num}% of maximum life per second while sprinting" => vec![c(b("LifeRegenPercent", a), "Sprinting")],
+        "minions leech {num}% of physical attack damage as life" => vec![Mod::new(
+            "MinionModifier",
+            ModKind::List,
+            ModValue::List(crate::ListPayload::Wrapped {
+                inner: Box::new(b("PhysicalDamageLifeLeech", a).with_flags(ModFlags::ATTACK)),
+                fields: Default::default(),
+            }),
+        )],
+        "minions leeching life from their hits also causes you to leech {num}% of that much life" => vec![b("MinionLifeLeechSharedWithParentPercent", a)],
+        "empowered spells inflict corrupted blood on hit equal to {num}% of damage dealt"
+        | "empowered spells inflict corrupted blood onhit equal to {num}% of damage dealt" => vec![b("EmpoweredSpellCorruptedBloodPercent", a)],
+        "critical hits with this weapon inflicts corrupted blood on hit equal to {num}% of damage dealt"
+        | "critical hits with this weapon inflict corrupted blood on hit equal to {num}% of damage dealt"
+        | "critical hits with this weapon inflicts corrupted blood onhit equal to {num}% of damage dealt"
+        | "critical hits with this weapon inflict corrupted blood onhit equal to {num}% of damage dealt" => vec![b("WeaponCritCorruptedBloodPercent", a)],
+        "allies in your presence regenerate {num} rage per second if you have gained rage recently"
+        | "allies in your presence regenerate {num} rage per second if you've gained rage recently" => vec![c(b("AllyRageRegen", a), "GainedRageRecently")],
         // charm / flask affixes
         "also grants {num} guard" => vec![c(b("CharmGuard", a), "UsingCharm")],
         "recover {num} life when used" => vec![b("FlaskInstantLifeOnUse", a)],
@@ -1416,6 +1438,25 @@ mod tests {
         assert_eq!((m[0].kind.clone(), m[0].tags.clone()), (ModKind::More, vec![Tag::condition("LowMana")]));
         let m = p("Increases and Reductions to Cold and Fire Damage in Radius are Transformed to apply to Lightning Damage").unwrap();
         assert_eq!(m[0].value, ModValue::Str("Cold,Fire>Lightning".into()));
+        // PoE2 1.0.1 Bat Idol, Sanguar/Bloodbound Essences, Komaki Sceptre & Verisium Weapon Implicits
+        let m = p("Drop Blood Ground while moving, dealing 25% of your maximum Life per second as Physical Damage").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("BloodGroundWhileMovingLifePercent", Some(25.0)));
+        let m = p("Regenerate 2% of maximum Life per second while Sprinting").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number(), m[0].tags.clone()), ("LifeRegenPercent", Some(2.0), vec![Tag::condition("Sprinting")]));
+        let m = p("Minions Leech 8% of Physical Attack Damage as Life").unwrap();
+        assert_eq!(m[0].name.as_str(), "MinionModifier");
+        let m = p("Minions Leeching Life from their Hits also causes you to Leech 25% of that much Life").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("MinionLifeLeechSharedWithParentPercent", Some(25.0)));
+        let m = p("Empowered Spells inflict Corrupted Blood on Hit equal to 25% of Damage Dealt").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("EmpoweredSpellCorruptedBloodPercent", Some(25.0)));
+        let m = p("Critical Hits with this weapon inflicts Corrupted Blood on Hit equal to 24% of Damage Dealt").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("WeaponCritCorruptedBloodPercent", Some(24.0)));
+        let m = p("Allies in your Presence Regenerate 3 Rage per second if you have gained Rage Recently").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("AllyRageRegen", Some(3.0)));
+        let m = p("Bolts Pierce 1 additional target").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("PierceCount", Some(1.0)));
+        let m = p("Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to 30% of Damage dealt").unwrap();
+        assert_eq!((m[0].name.as_str(), m[0].number()), ("AmbushingCorruptedBloodPercent", Some(30.0)));
     }
 
     #[test]

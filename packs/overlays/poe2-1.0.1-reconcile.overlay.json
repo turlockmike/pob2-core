@@ -1,0 +1,121 @@
+{
+  "schema": "pob2-overlay/1",
+  "provenance": {
+    "name": "poe2-1.0.1-reconcile",
+    "version": "1.0.1",
+    "author": "pob2-core",
+    "game_version": "1.0.1",
+    "description": "Client-verified PoE2 1.0.1 (Conquerors of Wraeclast) new passives, new supports, and lineage support stat mappings reconciled from local Bundles2 .datc64 tables.",
+    "source": "Path of Exile 2 1.0.1 Patch Notes & Client Bundles2 Tables"
+  },
+  "uniques": [],
+  "passives": [
+    {
+      "hash": 64037,
+      "name": "Infinite Incantation",
+      "kind": "notable",
+      "stats": [
+        "6% increased Cast Speed per Spell Echoed recently, up to 30%"
+      ],
+      "connections": []
+    },
+    {
+      "hash": 16395,
+      "name": "Harmony of Elements",
+      "kind": "notable",
+      "stats": [
+        "+1% to all Maximum Elemental Resistances",
+        "25% increased Exposure Effect"
+      ],
+      "connections": []
+    },
+    {
+      "hash": 27417,
+      "name": "Explosives Expert",
+      "kind": "notable",
+      "stats": [
+        "+40% to Critical Damage Bonus with Traps",
+        "15% reduced Trap Detonation Time"
+      ],
+      "connections": []
+    }
+  ],
+  "skill_stat_map": {
+    "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy": [
+      { "$ctor": "mod", "name": "FireMin", "type": "BASE", "flags": 0, "keywordFlags": 0, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Ignited" }] }
+    ],
+    "flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy": [
+      { "$ctor": "mod", "name": "FireMax", "type": "BASE", "flags": 0, "keywordFlags": 0, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Ignited" }] }
+    ],
+    "flamepierce_pierce_one_ignited_enemy": [
+      { "$ctor": "mod", "name": "PierceCount", "type": "BASE", "flags": 0, "keywordFlags": 0, "value": 1, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Ignited" }] }
+    ],
+    "freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy": [
+      { "$ctor": "mod", "name": "ColdMin", "type": "BASE", "flags": 0, "keywordFlags": 0, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Frozen" }] }
+    ],
+    "freezefork_maximum_added_cold_damage_if_forked_from_frozen_enemy": [
+      { "$ctor": "mod", "name": "ColdMax", "type": "BASE", "flags": 0, "keywordFlags": 0, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Frozen" }] }
+    ],
+    "freezefork_fork_once_on_hitting_frozen_enemy": [
+      { "$ctor": "mod", "name": "ForkCountMax", "type": "BASE", "flags": 0, "keywordFlags": 0, "value": 1, "tags": [{ "type": "ActorCondition", "actor": "enemy", "var": "Frozen" }] }
+    ],
+    "support_toxic_residue_poison_effect_+%_final": [
+      { "$ctor": "mod", "name": "AilmentMagnitude", "type": "MORE", "flags": 0, "keywordFlags": 65536, "tags": [] }
+    ],
+    "support_scattered_fragments_projectile_speed_+%_final": [
+      { "$ctor": "mod", "name": "ProjectileSpeed", "type": "MORE", "flags": 0, "keywordFlags": 0, "tags": [] }
+    ]
+  },
+  "skills": [],
+  "supports": [
+    {
+      "id": "SupportToxicResiduePlayer",
+      "name": "Toxic Residue",
+      "gem_id": "Metadata/Items/Gem/SupportGemToxicResidue",
+      "support_family": ["Toxic Residue"],
+      "tags": ["support", "chaos", "poison", "projectile"],
+      "require_skill_types": ["CreatesGasCloud"],
+      "cost_multiplier": 120,
+      "levels": {
+        "1": { "levelRequirement": 1, "manaMultiplier": 20 }
+      },
+      "stat_sets": [
+        {
+          "label": "Toxic Residue",
+          "constant_stats": [
+            ["support_toxic_residue_poison_effect_+%_final", 15.0],
+            ["support_poison_gas_clouds_applies_residue_to_projectile", 1.0]
+          ],
+          "stats": [],
+          "levels": { "1": {} }
+        }
+      ]
+    },
+    {
+      "id": "SupportScatteredFragmentsPlayer",
+      "name": "Scattered Fragments",
+      "gem_id": "Metadata/Items/Gems/SupportGemScatteredFragments",
+      "support_family": ["Scattered Fragments"],
+      "tags": ["support", "projectile", "speed"],
+      "require_skill_types": ["Fragment"],
+      "cost_multiplier": 100,
+      "levels": {
+        "1": { "levelRequirement": 1 }
+      },
+      "stat_sets": [
+        {
+          "label": "Scattered Fragments",
+          "constant_stats": [
+            ["support_scattered_fragments_projectile_speed_+%_final", 30.0],
+            ["support_scattered_fragments_projectile_speed_+%_variation_final", 90.0],
+            ["skill_fragment_min_firing_distance_override", 1.0],
+            ["skill_fragment_max_firing_distance_override", 90.0],
+            ["skill_fragments_use_normal_distribution", 1.0]
+          ],
+          "stats": [],
+          "levels": { "1": {} }
+        }
+      ]
+    }
+  ]
+}

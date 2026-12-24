@@ -496,6 +496,9 @@ impl GameData {
             };
             runes.entry(info.name.clone()).or_default().insert(info.category.clone(), info);
         }
+        if pack.header().game_version.trim() == "1.0.0" {
+            install_poe2_1_0_1_item_overrides(&mut bases, &mut runes);
+        }
         let mut classes = BTreeMap::new();
         for t in pack.trees() {
             for c in &t.classes {
@@ -683,6 +686,238 @@ fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
         flask,
         charm,
     }
+}
+
+/// Apply verified PoE2 `1.0.1` base item & augment additions/fixes onto a `1.0.0` Data Pack.
+///
+/// Only runs when `pack.header().game_version == "1.0.0"` so `0.5.5h` packs stay untouched and
+/// future native `1.0.1+` GGPK packs never get overwritten.
+fn install_poe2_1_0_1_item_overrides(
+    bases: &mut BTreeMap<String, Arc<BaseInfo>>,
+    runes: &mut BTreeMap<String, BTreeMap<String, RuneInfo>>,
+) {
+    // 1. New 1.0.1 Enriched Amulet bases (`BaseItemTypes.datc64`, dlvl 65).
+    for (name, implicit) in [
+        ("Enriched Crimson Amulet", "Regenerate (1.5-3)% of maximum Life per second"),
+        ("Enriched Bloodstone Amulet", "(5-7)% increased maximum Life"),
+    ] {
+        bases.entry(name.to_string()).or_insert_with(|| {
+            Arc::new(BaseInfo {
+                name: name.to_string(),
+                item_type: "Amulet".into(),
+                tags: vec!["amulet".into()],
+                implicit: Some(implicit.into()),
+                req_level: Some(65.0),
+                ..Default::default()
+            })
+        });
+    }
+
+    // 2. Armour base fixes in 1.0.1:
+    //    - `Runeforged Exquisite Vest`: 340 Evasion, 0 Energy Shield, 142 Ward, 3% MS penalty.
+    //    - `Runemastered Knight Armour` (Irongrasp Verisium upgrade): 175 Armour, 159 Evasion, 130 Ward (+40%).
+    if let Some(vest) = bases.get_mut("Runeforged Exquisite Vest") {
+        let mut info = (**vest).clone();
+        info.armour = Some(BaseArmour {
+            armour: 0.0,
+            evasion: 340.0,
+            energy_shield: 0.0,
+            ward: 142.0,
+            block_chance: None,
+            movement_penalty: Some(0.03),
+        });
+        info.tags.retain(|t| t != "int_armour");
+        *vest = Arc::new(info);
+    }
+    if let Some(knight) = bases.get_mut("Runemastered Knight Armour") {
+        let mut info = (**knight).clone();
+        let mut arm = info.armour.unwrap_or_default();
+        arm.armour = 175.0;
+        arm.evasion = 159.0;
+        arm.energy_shield = 0.0;
+        arm.ward = 130.0;
+        arm.movement_penalty = Some(0.04);
+        info.armour = Some(arm);
+        *knight = Arc::new(info);
+    }
+
+    // 3. New 1.0.1 Verisium Unique Runeforged Weapon bases (`Expedition2VerisiumCrafts.datc64`).
+    //    Includes `Winter's Bite` (`Runeforged Glass Shank`, 100% base damage converted to Cold)
+    //    and `Seske's Spoon` (`Runeforged Crone Knife`, 25% base damage Cold).
+    #[allow(clippy::type_complexity)]
+    let verisium_weapons: [(
+        &str,
+        &str,
+        &str,
+        f64,
+        (f64, f64, f64),
+        &[(&str, f64)],
+        f64,
+        f64,
+        f64,
+        Option<f64>,
+        Option<&str>,
+    ); 7] = [
+        (
+            "Runeforged Arced Blade",
+            "Two Hand Sword",
+            "two_hand_sword",
+            48.0,
+            (55.0, 40.0, 0.0),
+            &[("PhysicalMin", 46.0), ("PhysicalMax", 85.0)],
+            1.40,
+            10.0,
+            16.0,
+            None,
+            None,
+        ),
+        (
+            "Runeforged Piercing Crossbow",
+            "Crossbow",
+            "crossbow",
+            65.0,
+            (74.0, 74.0, 0.0),
+            &[("PhysicalMin", 27.0), ("PhysicalMax", 129.0)],
+            1.55,
+            12.0,
+            120.0,
+            Some(0.85),
+            Some("Bolts Pierce 1 additional target"),
+        ),
+        (
+            "Runeforged Shortsword",
+            "One Hand Sword",
+            "one_hand_sword",
+            48.0,
+            (40.0, 55.0, 0.0),
+            &[("PhysicalMin", 74.0), ("PhysicalMax", 110.0)],
+            1.55,
+            5.0,
+            13.0,
+            None,
+            None,
+        ),
+        (
+            "Runeforged Sanctuary Sword",
+            "One Hand Sword",
+            "one_hand_sword",
+            50.0,
+            (41.0, 58.0, 0.0),
+            &[("PhysicalMin", 57.0), ("PhysicalMax", 95.0)],
+            1.45,
+            5.0,
+            13.0,
+            None,
+            None,
+        ),
+        (
+            "Runeforged Glass Shank",
+            "Dagger",
+            "dagger",
+            50.0,
+            (0.0, 58.0, 41.0),
+            &[("ColdMin", 30.0), ("ColdMax", 56.0)],
+            1.85,
+            15.0,
+            14.0,
+            None,
+            None,
+        ),
+        (
+            "Runeforged Crone Knife",
+            "Dagger",
+            "dagger",
+            48.0,
+            (0.0, 55.0, 55.0),
+            &[("PhysicalMin", 20.0), ("PhysicalMax", 41.0), ("ColdMin", 7.0), ("ColdMax", 14.0)],
+            1.80,
+            17.0,
+            14.0,
+            None,
+            None,
+        ),
+        (
+            "Runeforged Bloodletting Dagger",
+            "Dagger",
+            "dagger",
+            50.0,
+            (0.0, 58.0, 41.0),
+            &[("PhysicalMin", 20.0), ("PhysicalMax", 53.0)],
+            1.70,
+            16.0,
+            14.0,
+            None,
+            Some("Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to (21-37)% of Damage dealt"),
+        ),
+    ];
+    for (name, item_type, tag, dlvl, (req_str, req_dex, req_int), dmg, aps, crit, range, reload, implicit) in verisium_weapons {
+        bases.entry(name.to_string()).or_insert_with(|| {
+            let damage = dmg.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
+            Arc::new(BaseInfo {
+                name: name.to_string(),
+                item_type: item_type.into(),
+                tags: vec![tag.into()],
+                implicit: implicit.map(str::to_string),
+                req_str,
+                req_dex,
+                req_int,
+                req_level: Some(dlvl),
+                weapon: Some(BaseWeapon {
+                    damage,
+                    attack_rate_base: aps,
+                    crit_chance_base: crit,
+                    range,
+                    reload_time_base: reload,
+                }),
+                ..Default::default()
+            })
+        });
+    }
+
+    // 4. New 1.0.1 `Bat Idol` augment (`Metadata/Items/SoulCores/IdolBat`, dlvl 65, req 50,
+    //    `Limited to: 1` `GenericLimit1`, Boots & Sceptre slots).
+    runes.entry("Bat Idol".into()).or_insert_with(|| {
+        let mut slots = BTreeMap::new();
+        slots.insert(
+            "boots".into(),
+            RuneInfo {
+                name: "Bat Idol".into(),
+                category: "boots".into(),
+                kind: "Idol".into(),
+                level_req: 50.0,
+                local_mod: false,
+                lines: vec!["Drop Blood Ground while moving, dealing 25% of your maximum Life per second as Physical Damage".into()],
+                stat_order: vec![0.0],
+                bonded_lines: vec!["Regenerate 2% of maximum Life per second while Sprinting".into()],
+                bonded_stat_order: vec![0.0],
+                limit: Some(1.0),
+                limit_id: Some("GenericLimit1".into()),
+                can_socket_in_unique: true,
+                can_socket_in_jewellery: false,
+                can_socket_in_corrupted: false,
+            },
+        );
+        slots.insert(
+            "sceptre".into(),
+            RuneInfo {
+                name: "Bat Idol".into(),
+                category: "sceptre".into(),
+                kind: "Idol".into(),
+                level_req: 50.0,
+                local_mod: false,
+                lines: vec!["Minions Leech 8% of Physical Attack Damage as Life".into()],
+                stat_order: vec![0.0],
+                bonded_lines: vec!["Minions Leeching Life from their Hits also causes you to Leech 25% of that much Life".into()],
+                bonded_stat_order: vec![0.0],
+                limit: Some(1.0),
+                limit_id: Some("GenericLimit1".into()),
+                can_socket_in_unique: true,
+                can_socket_in_jewellery: false,
+                can_socket_in_corrupted: false,
+            },
+        );
+        slots
+    });
 }
 
 /// Convert a pack value to JSON (helper for config option metadata).

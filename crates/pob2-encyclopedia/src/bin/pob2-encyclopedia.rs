@@ -193,7 +193,7 @@ mod tests {
 
         let (out, _) = run(&args("--json"));
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v["patch"], "1.0.0");
+        assert_eq!(v["patch"], "1.0.1");
 
         assert_eq!(run(&args("qqqqzz")).1, 1);
         assert!(run(&args("--schema")).0.contains("EncyclopediaEntry"));

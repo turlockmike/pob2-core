@@ -559,12 +559,19 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
         }
     };
 
-    // 1. Azmerian Swarm & Ravenous Swarm are undamageable minions (Last Gasp / Pale Sovereign fix).
+    // 1. Azmerian Swarm & Ravenous Swarm are undamageable minions (Last Gasp / Pale Sovereign fix),
+    //    and Ravenous Swarm carries `ReserveInAllSets` (no Weapon Set I/II toggle; always reserves
+    //    40 Spirit across both weapon sets).
     if let Some(undamageable_id) = cat.skill_types.id("MinionsAreUndamagable").or_else(|| cat.skill_types.id("MinionsAreUndamageable")) {
         for id in ["RavenousSwarmPlayer", "AzmerianSwarmPlayer"] {
             if let Some(eff) = cat.effects.get_mut(id) {
                 eff.skill_types.insert(undamageable_id);
             }
+        }
+    }
+    if let Some(reserve_all_id) = cat.skill_types.id("ReserveInAllSets") {
+        if let Some(eff) = cat.effects.get_mut("RavenousSwarmPlayer") {
+            eff.skill_types.insert(reserve_all_id);
         }
     }
 
@@ -714,6 +721,126 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
                 companion_reservation: Some(comp_res),
             })
         });
+    }
+
+    // 13. PoE2 1.0.1 new support gems (`Toxic Residue` & `Scattered Fragments`) and verified
+    //     Lineage support constants (`Innocence's Ambition` & `Sin's Lament`).
+    if let Some(eff) = cat.effects.get_mut("SupportFlamepiercePlayer") {
+        set_cstat(eff, 0, "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy", 20.0);
+        set_cstat(eff, 0, "flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy", 30.0);
+    }
+    if let Some(eff) = cat.effects.get_mut("SupportFreezeforkPlayer") {
+        set_cstat(eff, 0, "freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy", 40.0);
+        set_cstat(eff, 0, "freezefork_maximum_added_cold_damage_if_forked_from_frozen_enemy", 60.0);
+    }
+    if !cat.effects.contains_key("SupportToxicResiduePlayer") {
+        let mut req_types = Vec::new();
+        if let Some(t) = cat.skill_types.id("CreatesGasCloud") {
+            req_types.push(t);
+        }
+        let mut levels = BTreeMap::new();
+        let mut lv1 = LevelRow { level_requirement: 1.0, ..Default::default() };
+        lv1.values.insert("manaMultiplier".into(), 20.0);
+        levels.insert(1, lv1);
+        cat.effects.insert(
+            "SupportToxicResiduePlayer".into(),
+            GrantedEffect {
+                id: "SupportToxicResiduePlayer".into(),
+                name: "Toxic Residue".into(),
+                support: true,
+                cast_time: Some(1.0),
+                require_skill_types: req_types,
+                levels,
+                stat_sets: vec![StatSet {
+                    label: "Toxic Residue".into(),
+                    constant_stats: vec![
+                        ("support_toxic_residue_poison_effect_+%_final".into(), 15.0),
+                        ("support_poison_gas_clouds_applies_residue_to_projectile".into(), 1.0),
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+    }
+    if !cat.effects.contains_key("SupportScatteredFragmentsPlayer") {
+        let mut req_types = Vec::new();
+        if let Some(t) = cat.skill_types.id("Fragment") {
+            req_types.push(t);
+        }
+        let mut levels = BTreeMap::new();
+        levels.insert(1, LevelRow { level_requirement: 1.0, ..Default::default() });
+        cat.effects.insert(
+            "SupportScatteredFragmentsPlayer".into(),
+            GrantedEffect {
+                id: "SupportScatteredFragmentsPlayer".into(),
+                name: "Scattered Fragments".into(),
+                support: true,
+                cast_time: Some(1.0),
+                require_skill_types: req_types,
+                levels,
+                stat_sets: vec![StatSet {
+                    label: "Scattered Fragments".into(),
+                    constant_stats: vec![
+                        ("support_scattered_fragments_projectile_speed_+%_final".into(), 30.0),
+                        ("support_scattered_fragments_projectile_speed_+%_variation_final".into(), 90.0),
+                        ("skill_fragment_min_firing_distance_override".into(), 1.0),
+                        ("skill_fragment_max_firing_distance_override".into(), 90.0),
+                        ("skill_fragments_use_normal_distribution".into(), 1.0),
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+    }
+}
+
+/// Register PoE2 1.0.1 new gem entries (`Toxic Residue`, `Scattered Fragments`) onto a `1.0.0`
+/// Data Pack after the pack gem table is indexed. Never overwrites native 1.0.1+ pack gems.
+fn install_poe2_1_0_1_gem_overrides(cat: &mut SkillCatalog) {
+    let extras = [
+        (
+            "Metadata/Items/Gem/SupportGemToxicResidue",
+            "Toxic Residue",
+            "SupportToxicResidue",
+            "SupportToxicResiduePlayer",
+            vec!["support", "chaos", "poison", "projectile"],
+            vec!["Toxic Residue"],
+        ),
+        (
+            "Metadata/Items/Gems/SupportGemScatteredFragments",
+            "Scattered Fragments",
+            "SupportScatteredFragments",
+            "SupportScatteredFragmentsPlayer",
+            vec!["support", "projectile", "speed"],
+            vec!["Scattered Fragments"],
+        ),
+    ];
+    for (id, name, variant, eff_id, tags, family) in extras {
+        if cat.gems.contains_key(id) || cat.gem_by_effect.contains_key(eff_id) {
+            continue;
+        }
+        let gem = GemData {
+            id: id.into(),
+            name: name.into(),
+            base_type_name: Some(format!("{name} Support")),
+            game_id: id.into(),
+            variant_id: variant.into(),
+            granted_effect_id: eff_id.into(),
+            support: true,
+            tags: tags.into_iter().map(str::to_string).collect(),
+            gem_family: family.into_iter().map(str::to_string).collect(),
+            tier: 1.0,
+            natural_max_level: 1,
+            ..Default::default()
+        };
+        cat.gem_by_effect.insert(eff_id.into(), id.into());
+        cat.gem_by_variant.entry(variant.into()).or_insert_with(|| id.into());
+        cat.gem_by_game_id.entry(id.into()).or_insert_with(|| id.into());
+        cat.gem_by_name.entry(name.to_lowercase()).or_default().push(id.into());
+        cat.gem_by_base_name.entry(format!("{} support", name.to_lowercase())).or_insert_with(|| id.into());
+        cat.gems.insert(id.into(), gem);
     }
 }
 
@@ -931,6 +1058,9 @@ impl SkillCatalog {
                 gem.name = generated_gem_name(&gem.name);
             }
             cat.gems.insert(gem.id.clone(), gem);
+        }
+        if pack.header().game_version.trim() == "1.0.0" {
+            install_poe2_1_0_1_gem_overrides(&mut cat);
         }
         // Prefer live (non-legacy) gems ahead of retired/consolidated legacy duplicates when
         // resolving by display name (e.g. `Elemental Penetration` in PoE2 1.0).

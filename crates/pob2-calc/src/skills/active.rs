@@ -588,6 +588,12 @@ pub(super) fn build_skill_ex<'a>(cx: &SkillContext<'a>, d: Draft<'a>, player: Op
         cfg.skill_cond.insert("UndeadMinionSkill".into(), true);
     }
 
+    // PoE2 1.0+: skills carrying `ReserveInAllSets` (e.g. `Ravenous Swarm`) have no Weapon Set
+    // I/II toggle and always reserve their Spirit in both weapon sets.
+    if has(&skill_types, "ReserveInAllSets") {
+        skill_data.entry("reservesInAllWeaponSets".into()).or_insert(1.0);
+    }
+
     let using_set = d.using_set;
     let mut skill = ActiveSkill {
         group: d.group,

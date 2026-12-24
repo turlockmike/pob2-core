@@ -2208,6 +2208,9 @@ fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
 
     // Percentage-prefixed 1.0 patterns
     if let Some((n, rest)) = take_pct(s) {
+        if rest == " to critical damage bonus with traps" {
+            return Some(vec![Mod::num("CritMultiplier", ModKind::Base, n).with_keywords(KeywordFlags::TRAP)]);
+        }
         if rest == " of armour applies to elemental damage from hits" {
             return Some(vec![Mod::num("ArmourAppliesToElementalDamageTaken", ModKind::Base, n)]);
         }
@@ -2478,6 +2481,8 @@ mod tests {
         assert_eq!(ee_exp[0].name, "FireExposureEffect");
         let ee_crit = try_parse("40% increased critical damage bonus with traps").unwrap();
         assert_eq!((ee_crit[0].name.as_str(), ee_crit[0].keyword_flags), ("CritMultiplier", KeywordFlags::TRAP));
+        let ee_crit_base = try_parse("+40% to critical damage bonus with traps").unwrap();
+        assert_eq!((ee_crit_base[0].name.as_str(), ee_crit_base[0].kind.clone(), ee_crit_base[0].number(), ee_crit_base[0].keyword_flags), ("CritMultiplier", ModKind::Base, Some(40.0), KeywordFlags::TRAP));
         let ee_det = try_parse("15% reduced trap detonation time").unwrap();
         assert_eq!((ee_det[0].name.as_str(), ee_det[0].number()), ("TrapDetonationTime", Some(-15.0)));
         let fw = try_parse("5% reduced movement speed penalty from using fire skills while moving").unwrap();

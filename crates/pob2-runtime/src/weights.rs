@@ -940,6 +940,13 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                 defs.push(ProbeDef { stat_key: "minion_dmg", label: "Minion % Damage", mod_line: "Minions deal 25% increased Damage", unit: 25.0, trade_id: "explicit.stat_1589917703", max_weight: 6.0 });
                 defs.push(ProbeDef { stat_key: "minion_as", label: "Minion Attack & Cast Speed", mod_line: "Minions have 10% increased Attack Speed", unit: 10.0, trade_id: "explicit.stat_3091578504", max_weight: 8.0 });
             }
+            if !uses_minions && matches!(meta.pob_slot, "Ring 1" | "Ring 2") {
+                // PoE2 1.0.1 buffed Ring % Elemental/Chaos Damage (6 tiers up to T1 35-40%, midpoint 37.5%).
+                defs.push(ProbeDef { stat_key: "fire_dmg", label: "% Increased Fire Damage", mod_line: "37.5% increased Fire Damage", unit: 37.5, trade_id: "explicit.stat_3962278098", max_weight: 6.0 });
+                defs.push(ProbeDef { stat_key: "cold_dmg", label: "% Increased Cold Damage", mod_line: "37.5% increased Cold Damage", unit: 37.5, trade_id: "explicit.stat_3291658075", max_weight: 6.0 });
+                defs.push(ProbeDef { stat_key: "light_dmg", label: "% Increased Lightning Damage", mod_line: "37.5% increased Lightning Damage", unit: 37.5, trade_id: "explicit.stat_2231156303", max_weight: 6.0 });
+                defs.push(ProbeDef { stat_key: "chaos_dmg", label: "% Increased Chaos Damage", mod_line: "37.5% increased Chaos Damage", unit: 37.5, trade_id: "explicit.stat_736967255", max_weight: 6.0 });
+            }
             if meta.pob_slot == "Amulet" {
                 defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 10% increased Magnitudes", unit: 10.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
                 if !uses_minions {
@@ -981,6 +988,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             defs.push(ProbeDef { stat_key: "ally_crit_dmg", label: "Allies Crit Damage Bonus", mod_line: "Allies in your Presence have 30% increased Critical Damage Bonus", unit: 30.0, trade_id: "explicit.stat_3057012405", max_weight: 8.0 });
             defs.push(ProbeDef { stat_key: "aura_mag", label: "Aura Magnitudes", mod_line: "Aura Skills have 15% increased Magnitudes", unit: 15.0, trade_id: "explicit.stat_315791320", max_weight: 10.0 });
             defs.push(ProbeDef { stat_key: "minion_aoe", label: "Minion Area of Effect", mod_line: "Minions have 15% increased Area of Effect", unit: 15.0, trade_id: "explicit.stat_3811191316", max_weight: 6.0 });
+            // PoE2 1.0.1 enabled `Puppet Master` chance in core Sceptre suffix pool (T1 of the Master 36-50%).
+            defs.push(ProbeDef { stat_key: "puppet_master_chance", label: "Puppet Master Chance on Command", mod_line: "43% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill", unit: 43.0, trade_id: "explicit.stat_2840930496", max_weight: 6.0 });
             defs.push(ProbeDef { stat_key: "int", label: "Intelligence", mod_line: "+30 to Intelligence", unit: 30.0, trade_id: "pseudo.pseudo_total_intelligence", max_weight: 4.0 });
             defs.push(ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 });
             defs.push(ProbeDef { stat_key: "mana", label: "Maximum Mana", mod_line: "+100 to maximum Mana", unit: 100.0, trade_id: "pseudo.pseudo_total_mana", max_weight: 2.0 });

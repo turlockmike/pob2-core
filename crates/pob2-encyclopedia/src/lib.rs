@@ -777,6 +777,11 @@ mod tests {
         ("Extract Amanamu's Gaze from old Bones of Ullr to reuse it", "runes-soul-cores-idols", "CANNOT be extracted", None),
         ("Socket Exploit Weakness with Uruk's Smelting", "armour-break-and-uruks-smelting", "Uruk's Smelting", Some("FullDPS")),
         ("Impale Support lets the same skill extract its own Impale stacks", "impale", "cannot Extract Impale", Some("ImpaleDPS")),
+        ("Use Omen of the Sovereign with a Preserved Rib on my Helmet", "forgemarks-and-bloodvials", "never on Ribs", None),
+        ("Ring increased Fire Damage caps at 24-28% in PoE2 1.0.1", "slot-mod-caps-1-0", "35-40%", None),
+        ("Uncheck Weapon Set II on Ravenous Swarm to save 40 Spirit", "squire-and-undamageable-minions", "ReserveInAllSets", None),
+        ("Use Essence of the Sanguar on a Focus or Sceptre", "sanguar-1-0-1-crafting", "Staves and Wands ONLY", None),
+        ("Use Bloodbound Essence on a Claw or Wand", "sanguar-1-0-1-crafting", "14 Martial Weapons", None),
     ];
 
     #[test]
@@ -835,6 +840,11 @@ mod tests {
             "Idol of Sirrius is Limited to 1 per character",
             "Amanamu's Gaze cannot be extracted from equipped boots",
             "Never pair Exploit Weakness with Uruk's Smelting because it consumes armour break",
+            "Ring Fire Damage has 6 tiers up to T1 35-40% at ilvl 75 in 1.0.1",
+            "Ravenous Swarm has no Weapon Set toggle and always reserves in both weapon sets",
+            "Essence of the Sanguar targets Staves and Wands only, not Focus or Sceptre",
+            "Bloodbound Essence targets martial weapons and traps, not Claws or Wands",
+            "Omen of the Sovereign works on Preserved Jawbones and Collarbones, not Ribs",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }

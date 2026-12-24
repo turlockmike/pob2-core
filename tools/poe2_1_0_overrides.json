@@ -141,7 +141,11 @@
   "unique_notes": [
     {
       "name": "Greentusk",
-      "note": "Dual Greentusk swap (Engage applies permanent Parried debuff: 50% more Attack Damage taken, attacks cannot be evaded)"
+      "note": "Dual Greentusk swap (Engage applies permanent Parried debuff: 50% more Attack Damage taken, attacks cannot be evaded; 1.0.1 Verisium upgrade -> Runeforged Sanctuary Sword 57-95 Phys)"
+    },
+    {
+      "name": "Winter's Bite",
+      "note": "PoE2 1.0.1 Verisium upgrade -> Runeforged Glass Shank (30-56 base Cold Damage via 100% Cold convert implicit, 15% crit, 1.85 APS)"
     },
     {
       "name": "The Hallowed Monarch",
