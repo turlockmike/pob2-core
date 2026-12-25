@@ -19,7 +19,8 @@ See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`.
 1. **C1 — Pure Cross-Platform Rust:** Core crates (`pob2-data`, `pob2-model`, `pob2-mods`, `pob2-tree`, `pob2-calc`, `pob2-sdk`, `pob2-runtime`) stay zero-IO, zero-network, and WASM-safe.
 2. **C2 — Bit-Exact Determinism:** Same `.pack` + `BuildDoc` + query produces identical `f64` outputs across OS, threads, and WASM.
 3. **C3 — Zero Silent Drops:** Emit structured `Diagnostic`s and track intentional PoE2 divergences in `docs/divergences.json`.
-4. **Git Hygiene — Keep `main` Merged & Up to Date:** Never leave verified changes uncommitted or stranded on side branches across sessions. Run clippy/tests/selftest + public-repo hygiene checks, commit cleanly, and keep `main` merged and up to date (never leave dirty working trees behind).
+4. **Fix-on-Sight Bug Rule (Non-Negotiable):** Whenever you discover ANY broken code, test, script, or tool in this workspace, diagnose and fix it immediately without asking permission, add a regression test, verify clippy/tests/selftest pass, and report the fix.
+5. **Git Hygiene — Keep `main` Merged & Up to Date:** Never leave verified changes uncommitted or stranded on side branches across sessions. Run clippy/tests/selftest + public-repo hygiene checks, commit cleanly, and keep `main` merged and up to date (never leave dirty working trees behind).
 
 ## Fast Verification Commands
 
