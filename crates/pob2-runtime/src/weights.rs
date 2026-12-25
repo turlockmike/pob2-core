@@ -81,6 +81,10 @@ pub struct WeightsParams {
     pub min_minion: Option<u32>,
     #[serde(default, alias = "minWeight")]
     pub min_weight: Option<f64>,
+    /// `--unique <Name>`: perturb only variable/rollable lines between `roll=0` and `roll=1`
+    /// to emit a build-specific Unique roll-spread weighted Trade2 URL.
+    #[serde(default)]
+    pub unique: Option<String>,
     #[serde(default)]
     pub main: Option<Value>,
     #[serde(default)]
@@ -490,6 +494,7 @@ struct RawScore {
 }
 
 struct WeightsCtx<'a> {
+    pack: &'a pob2_data::Pack,
     pack_hash: String,
     game: &'a pob2_calc::GameData,
     doc: &'a pob2_model::BuildDoc,
@@ -536,10 +541,15 @@ impl Engine {
     /// one shared [`BaseSnapshot`]).
     pub fn weights(&self, params: &WeightsParams, token: &CancelToken) -> Result<Value, ErrorObject> {
         token.check("weights")?;
+        let unique_req = params.unique.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let slot_in = params.slot.as_deref().unwrap_or("Amulet");
-        // Validate slot/scope/comma-list upfront before building snapshot.
-        let is_batch_scope = resolve_batch_slots(slot_in, false)?.is_some();
-        let single_meta = if is_batch_scope {
+        // Validate slot/scope/comma-list upfront before building snapshot (skipped in --unique mode).
+        let is_batch_scope = if unique_req.is_some() {
+            false
+        } else {
+            resolve_batch_slots(slot_in, false)?.is_some()
+        };
+        let single_meta = if unique_req.is_some() || is_batch_scope {
             None
         } else {
             Some(resolve_slot(slot_in)?)
@@ -669,6 +679,7 @@ impl Engine {
         let dps_stat = if use_fulldps { "FullDPS" } else { "AllDPS" };
 
         let ctx = WeightsCtx {
+            pack: &self.pack,
             pack_hash: self.pack.pack_hash().to_owned(),
             game: &c.game,
             doc: &b.doc,
@@ -707,6 +718,10 @@ impl Engine {
             has_banner_gem,
             has_blasphemy_gem,
         };
+
+        if let Some(uniq_name) = unique_req {
+            return compute_unique_weights(&ctx, uniq_name, token);
+        }
 
         if let Some(meta) = single_meta {
             return compute_slot_weights(&ctx, meta, token);
@@ -1150,6 +1165,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
 
         let mut probes = Vec::with_capacity(defs.len());
         let mut raw_scores: BTreeMap<&'static str, RawScore> = BTreeMap::new();
+        // Keep raw numeric `(score_total, mod_line, stat_key)` for `linearity_check` synthetic pairs.
+        let mut raw_probe_totals: Vec<(&'static str, &'static str, f64)> = Vec::new();
 
         for d in &defs {
             token.check("weights")?;
@@ -1255,6 +1272,9 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             }
 
             let per_unit = (score_total / d.unit).max(0.0);
+            if score_total > 0.05 && (dps_pct.abs() > 0.02 || ehp_pct.abs() > 0.02) {
+                raw_probe_totals.push((d.stat_key, d.mod_line, score_total));
+            }
             let reason = if matches!(d.stat_key, "spirit" | "inc_spirit" | "local_flat_spirit") && spirit_delta > 0.5 {
                 format!("+{:.0} Spirit -> +{:.1}% est. army DPS", spirit_delta, effective_dps_pct)
             } else if d.stat_key == "life" && spirit_delta > 0.5 && es_delta > 1.0 {
@@ -1739,45 +1759,604 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
             url_encode(&q_str)
         );
 
-        Ok(json!({
-            "schema": SCHEMA,
-            "pack_hash": ctx.pack_hash,
-            "slot": meta.pob_slot,
-            "category": meta.trade_category,
-            "league": league,
-            "mode": mode,
-            "dps_metric": dps_stat,
-            "flux_enabled": flux_enabled && has_resist_probes,
-            "flux_prices_c": {
-                "blazing": flux_prices.blazing,
-                "crackling": flux_prices.crackling,
-                "chilling": flux_prices.chilling,
-                "void": flux_prices.void,
-            },
-            "baseline": {
-                "dps": base_dps,
-                "ehp": base_ehp,
-                "life": base_life,
-                "es": base_es,
-                "mana": base_mana,
-                "spirit": base_spirit,
-                "spirit_reserved": base_spirit_res,
-                "spirit_unreserved": base_spirit_unres,
-                "fire_res": base_fire,
-                "cold_res": base_cold,
-                "lightning_res": base_light,
-                "chaos_res": base_chaos,
-                "is_ci": is_ci,
-                "uses_minions": uses_minions,
-                "uses_squire": uses_squire,
-            },
-            "hard_filters": hard_filter_desc,
-            "min_weight": min_weight,
-            "weights": weights,
-            "probes": probes,
-            "trade_query": trade_query,
-            "trade_url": trade_url,
-        }))
+        // 1. `sum_to_beat`: weighted-sum score equivalent of the currently equipped item over a
+        //    zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype).
+        let sum_to_beat = if meta.archetype != SlotArchetype::Jewel && equipped_item.is_some() {
+            let blank_base_name = equipped_item
+                .map(|it| it.base_name.as_str())
+                .filter(|b| !b.is_empty())
+                .unwrap_or(meta.fallback_base);
+            let blank_raw = format!("Rarity: NORMAL\n{blank_base_name}\nImplicits: 0\n");
+            overlay::whatif(
+                eng,
+                snap,
+                &[OverlayEdit::ReplaceItem {
+                    slot: meta.pob_slot.to_owned(),
+                    raw: blank_raw,
+                }],
+                &w_opts,
+            )
+            .ok()
+            .map(|r| {
+                // Removing equipped item's mods gives negative delta; negate to get item's value.
+                let d_dps = -(r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps);
+                let d_ehp = -(r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp);
+                let d_sp = -(r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit);
+                let d_mana = -(r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana);
+                let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
+                let ehp_p = (d_ehp / base_ehp) * 100.0;
+                let eff_dps = dps_p + d_sp.max(0.0) * spirit_dps_pct_per_pt;
+                let mana_b = if d_mana > 0.5 && base_mana > 0.0 {
+                    (d_mana / base_mana.max(400.0)) * 100.0 * 0.14
+                } else {
+                    0.0
+                };
+                let sc = (eff_dps * w_dps + ehp_p * w_ehp + mana_b).max(0.0);
+                round_clean(sc * scale)
+            })
+            .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+
+        // 2. `linearity_check`: test top positive single-mod probes in synthetic pairs to measure
+        //    the largest nonlinearity gap (%) between additive weighted sum and exact engine eval.
+        raw_probe_totals.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(b.0)));
+        let top_lin: Vec<(&'static str, &'static str, f64)> = raw_probe_totals.into_iter().take(3).collect();
+        let mut lin_pairs: Vec<Value> = Vec::new();
+        let mut largest_gap_pct = 0.0_f64;
+        for i in 0..top_lin.len() {
+            for j in (i + 1)..top_lin.len() {
+                token.check("weights")?;
+                let (ka, la, sa) = top_lin[i];
+                let (kb, lb, sb) = top_lin[j];
+                let edits: Vec<OverlayEdit> = if meta.archetype == SlotArchetype::Jewel {
+                    vec![
+                        OverlayEdit::AddCustomMod { line: la.to_owned() },
+                        OverlayEdit::AddCustomMod { line: lb.to_owned() },
+                    ]
+                } else {
+                    let combined = format!("{}\n{}\n{}\n", base_item_raw.trim_end(), la, lb);
+                    vec![OverlayEdit::ReplaceItem {
+                        slot: meta.pob_slot.to_owned(),
+                        raw: combined,
+                    }]
+                };
+                if let Ok(r) = overlay::whatif(eng, snap, &edits, &w_opts) {
+                    let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
+                    let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
+                    let d_sp = r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit;
+                    let d_mana = r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana;
+                    let d_ml = if meta.is_squire {
+                        r.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp_d_minion_life
+                    } else {
+                        0.0
+                    };
+                    let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
+                    let ehp_p = (d_ehp / base_ehp) * 100.0;
+                    let eff_dps = dps_p + d_sp.max(0.0) * spirit_dps_pct_per_pt;
+                    let mana_b = if d_mana > 0.5 && base_mana > 0.0 {
+                        (d_mana / base_mana.max(400.0)) * 100.0 * 0.14
+                    } else {
+                        0.0
+                    };
+                    let sq_b = if meta.is_squire && d_ml > 0.5 && base_minion_life > 0.0 {
+                        (d_ml / base_minion_life.max(1000.0)) * 100.0 * 0.65 * w_ehp
+                    } else {
+                        0.0
+                    };
+                    let actual = eff_dps * w_dps + ehp_p * w_ehp + mana_b + sq_b;
+                    let predicted = sa + sb;
+                    let denom = actual.abs().max(predicted.abs()).max(1e-6);
+                    let gap_pct = (((actual - predicted).abs() / denom) * 100.0 * 100.0).round() / 100.0;
+                    if gap_pct > largest_gap_pct {
+                        largest_gap_pct = gap_pct;
+                    }
+                    lin_pairs.push(json!({
+                        "a": ka,
+                        "b": kb,
+                        "predicted": (predicted * 100.0).round() / 100.0,
+                        "actual": (actual * 100.0).round() / 100.0,
+                        "gap_pct": gap_pct,
+                    }));
+                }
+            }
+        }
+        let linearity_check = json!({
+            "largest_gap_pct": largest_gap_pct,
+            "probes_tested": lin_pairs.len(),
+            "linear": largest_gap_pct <= 15.0,
+            "pairs": lin_pairs,
+        });
+
+        // 3. `other_bases`: for martial weapon slots (`AttackWeapon` / `SquireWeapon`), compute
+        //    additive weighted-sum base offsets so one category-wide Trade2 query compares all
+        //    weapon bases accurately.
+        let other_bases: Option<Vec<Value>> = if matches!(meta.archetype, SlotArchetype::AttackWeapon | SlotArchetype::SquireWeapon) {
+            let ref_base_name = equipped_item
+                .map(|it| it.base_name.as_str())
+                .filter(|b| !b.is_empty() && ctx.game.base(b).is_some())
+                .unwrap_or(meta.fallback_base);
+            let ref_item_type = ctx.game.base(ref_base_name).map(|b| b.item_type.as_str());
+            if let Some(target_type) = ref_item_type {
+                let hidden_bases: std::collections::BTreeSet<&str> = ctx
+                    .pack
+                    .items()
+                    .bases
+                    .iter()
+                    .filter(|b| b.hidden)
+                    .map(|b| ctx.pack.str(b.name))
+                    .collect();
+                let mut candidates: Vec<&pob2_calc::constants::BaseInfo> = ctx
+                    .game
+                    .bases
+                    .values()
+                    .map(|b| b.as_ref())
+                    .filter(|b| {
+                        !hidden_bases.contains(b.name.as_str())
+                            && b.item_type == target_type
+                            && b.name != ref_base_name
+                            && b.weapon.is_some()
+                    })
+                    .collect();
+                let base_dps_est = |b: &pob2_calc::constants::BaseInfo| -> f64 {
+                    b.weapon
+                        .as_ref()
+                        .map(|w| {
+                            let lo = w.damage.get("PhysicalMin").copied().unwrap_or(0.0);
+                            let hi = w.damage.get("PhysicalMax").copied().unwrap_or(0.0);
+                            (lo + hi) * 0.5 * w.attack_rate_base
+                        })
+                        .unwrap_or(0.0)
+                };
+                candidates.sort_by(|a, b| {
+                    let la = a.req_level.unwrap_or(0.0);
+                    let lb = b.req_level.unwrap_or(0.0);
+                    lb.total_cmp(&la)
+                        .then(base_dps_est(b).total_cmp(&base_dps_est(a)))
+                        .then(a.name.cmp(&b.name))
+                });
+                candidates.truncate(16);
+                let mut rows: Vec<(f64, Value)> = Vec::new();
+                for alt in candidates {
+                    token.check("weights")?;
+                    let alt_raw = if let Some(it) = equipped_item {
+                        let mut swapped = it.clone();
+                        swapped.raw = None;
+                        swapped.base_name = alt.name.clone();
+                        pob2_model::itemtext::build(&swapped)
+                    } else {
+                        format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", alt.name)
+                    };
+                    if let Ok(r) = overlay::whatif(
+                        eng,
+                        snap,
+                        &[OverlayEdit::ReplaceItem {
+                            slot: meta.pob_slot.to_owned(),
+                            raw: alt_raw,
+                        }],
+                        &w_opts,
+                    ) {
+                        let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
+                        let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
+                        let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
+                        let ehp_p = (d_ehp / base_ehp) * 100.0;
+                        let sc_delta = dps_p * w_dps + ehp_p * w_ehp;
+                        let add_to_sum = (sc_delta * scale * 10.0).round() / 10.0;
+                        let w_info = alt.weapon.as_ref();
+                        rows.push((
+                            add_to_sum,
+                            json!({
+                                "base": alt.name,
+                                "add_to_sum": add_to_sum,
+                                "dps_pct": (dps_p * 100.0).round() / 100.0,
+                                "ehp_pct": (ehp_p * 100.0).round() / 100.0,
+                                "crit_chance": w_info.map(|w| w.crit_chance_base),
+                                "attack_rate": w_info.map(|w| w.attack_rate_base),
+                            }),
+                        ));
+                    }
+                }
+                rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+                Some(rows.into_iter().map(|(_, v)| v).collect())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let mut out_obj = serde_json::Map::new();
+        out_obj.insert("schema".into(), json!(SCHEMA));
+        out_obj.insert("pack_hash".into(), json!(ctx.pack_hash));
+        out_obj.insert("slot".into(), json!(meta.pob_slot));
+        out_obj.insert("category".into(), json!(meta.trade_category));
+        out_obj.insert("league".into(), json!(league));
+        out_obj.insert("mode".into(), json!(mode));
+        out_obj.insert("dps_metric".into(), json!(dps_stat));
+        out_obj.insert("flux_enabled".into(), json!(flux_enabled && has_resist_probes));
+        out_obj.insert("flux_prices_c".into(), json!({
+            "blazing": flux_prices.blazing,
+            "crackling": flux_prices.crackling,
+            "chilling": flux_prices.chilling,
+            "void": flux_prices.void,
+        }));
+        out_obj.insert("baseline".into(), json!({
+            "dps": base_dps,
+            "ehp": base_ehp,
+            "life": base_life,
+            "es": base_es,
+            "mana": base_mana,
+            "spirit": base_spirit,
+            "spirit_reserved": base_spirit_res,
+            "spirit_unreserved": base_spirit_unres,
+            "fire_res": base_fire,
+            "cold_res": base_cold,
+            "lightning_res": base_light,
+            "chaos_res": base_chaos,
+            "is_ci": is_ci,
+            "uses_minions": uses_minions,
+            "uses_squire": uses_squire,
+        }));
+        out_obj.insert("hard_filters".into(), json!(hard_filter_desc));
+        out_obj.insert("min_weight".into(), json!(min_weight));
+        out_obj.insert("sum_to_beat".into(), json!(sum_to_beat));
+        out_obj.insert("linearity_check".into(), linearity_check);
+        if let Some(ob) = other_bases {
+            out_obj.insert("other_bases".into(), Value::Array(ob));
+        }
+        out_obj.insert("weights".into(), json!(weights));
+        out_obj.insert("probes".into(), json!(probes));
+        out_obj.insert("trade_query".into(), trade_query);
+        out_obj.insert("trade_url".into(), json!(trade_url));
+        Ok(Value::Object(out_obj))
+}
+
+/// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
+fn strip_pob_line_prefixes(line: &str) -> (&str, bool) {
+    let mut s = line.trim();
+    let mut has_variant = false;
+    while s.starts_with('{') {
+        let Some(end) = s.find('}') else { break };
+        let tag = &s[1..end];
+        if tag.starts_with("variant:") {
+            has_variant = true;
+        }
+        s = s[end + 1..].trim_start();
+    }
+    (s, has_variant)
+}
+
+/// Resolve every `(lo-hi)` range in `line` at `roll` (`0.0` = min, `0.5` = mid, `1.0` = max).
+/// Returns `(resolved_line, had_range, first_span)`.
+fn resolve_range_at(line: &str, roll: f64) -> (String, bool, f64) {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    let mut had_range = false;
+    let mut first_span = 0.0_f64;
+    while i < bytes.len() {
+        if bytes[i] == b'(' {
+            if let Some(rel_end) = line[i + 1..].find(')') {
+                let inner = &line[i + 1..i + 1 + rel_end];
+                if let Some((a_s, b_s)) = inner.split_once('-') {
+                    if let (Ok(a), Ok(b)) = (a_s.trim().parse::<f64>(), b_s.trim().parse::<f64>()) {
+                        let v = a + (b - a) * roll.clamp(0.0, 1.0);
+                        let is_int = a.fract().abs() < 1e-9 && b.fract().abs() < 1e-9;
+                        if is_int {
+                            out.push_str(&format!("{}", v.round() as i64));
+                        } else {
+                            out.push_str(&format!("{:.2}", v));
+                        }
+                        if !had_range {
+                            first_span = (b - a).abs();
+                        }
+                        had_range = true;
+                        i += rel_end + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = line[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, had_range, first_span)
+}
+
+/// Built-in PoE2 1.0 Unique templates for newly added 1.0 Uniques not yet present in older packs.
+fn builtin_poe2_1_0_unique(query_low: &str) -> Option<(&'static str, &'static str, Vec<&'static str>)> {
+    if query_low.contains("pale sovereign") {
+        return Some((
+            "Pale Sovereign's Demand",
+            "Diamond",
+            vec![
+                "{variant:1}Lesser Leadership Affinity",
+                "{variant:2}Moderate Leadership Affinity",
+                "{variant:3}Greater Leadership Affinity",
+                "{variant:4}Lesser Horde Affinity",
+                "{variant:5}Moderate Horde Affinity",
+                "{variant:6}Greater Horde Affinity",
+            ],
+        ));
+    }
+    None
+}
+
+/// Natural equipment slot for a Unique base item type.
+fn natural_slot_for_base(game: &pob2_calc::GameData, base_name: &str) -> (&'static str, bool) {
+    let Some(base) = game.base(base_name) else {
+        return ("Jewel", true);
+    };
+    let t = base.item_type.as_str();
+    match t {
+        "Jewel" => ("Jewel", true),
+        "Amulet" => ("Amulet", false),
+        "Ring" => ("Ring 1", false),
+        "Belt" => ("Belt", false),
+        "Helmet" => ("Helmet", false),
+        "Body Armour" => ("Body Armour", false),
+        "Gloves" => ("Gloves", false),
+        "Boots" => ("Boots", false),
+        "Focus" | "Quiver" | "Shield" | "Tower Shield" | "Crest Shield" | "Targe" | "Buckler" => {
+            ("Weapon 2", false)
+        }
+        _ => ("Weapon 1", false),
+    }
+}
+
+/// `--unique <Name>` mode: perturbs only variable/rollable lines between `roll=0` and `roll=1`
+/// (and evaluates selectable variant lines for Unique Jewels such as `Pale Sovereign's Demand`,
+/// `Heart of the Well`, `Against the Darkness`, and `Megalomaniac`) to emit a build-specific
+/// Unique roll-spread weighted Trade2 URL.
+fn compute_unique_weights(
+    ctx: &WeightsCtx<'_>,
+    unique_query: &str,
+    token: &CancelToken,
+) -> Result<Value, ErrorObject> {
+    let q_low = unique_query.trim().to_ascii_lowercase();
+    let pack = ctx.pack;
+    let found_pack = pack
+        .items()
+        .uniques
+        .iter()
+        .find(|u| pack.str(u.name).eq_ignore_ascii_case(unique_query.trim()))
+        .or_else(|| {
+            pack.items()
+                .uniques
+                .iter()
+                .find(|u| pack.str(u.name).to_ascii_lowercase().contains(&q_low))
+        });
+
+    let (unique_name, base_name, raw_lines): (String, String, Vec<String>) = if let Some(u) = found_pack {
+        (
+            pack.str(u.name).to_owned(),
+            pack.str(u.base).to_owned(),
+            u.lines.iter().map(|&s| pack.str(s).to_owned()).collect(),
+        )
+    } else if let Some((name, base, lines)) = builtin_poe2_1_0_unique(&q_low) {
+        (
+            name.to_owned(),
+            base.to_owned(),
+            lines.into_iter().map(str::to_owned).collect(),
+        )
+    } else {
+        return Err(ErrorObject::not_found(format!(
+            "no unique item matching {unique_query:?} found in pack"
+        )));
+    };
+
+    let (slot_name, is_jewel) = natural_slot_for_base(ctx.game, &base_name);
+    let dps_stat = ctx.dps_stat;
+    let w_opts = WhatifOptions {
+        stats: vec![
+            dps_stat.to_owned(),
+            "TotalEHP".to_owned(),
+            "Life".to_owned(),
+            "EnergyShield".to_owned(),
+            "Spirit".to_owned(),
+        ],
+        fulldps: ctx.use_fulldps,
+        ..Default::default()
+    };
+    let base_dps = snap_pick_dps(ctx.snap).max(0.0);
+    let base_ehp = ctx.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0);
+    let score_eval = |res: &pob2_calc::WhatifResult| -> (f64, f64, f64) {
+        let d_dps = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0);
+        let d_ehp = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0);
+        let d_sp = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0);
+        let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
+        let ehp_p = (d_ehp / base_ehp) * 100.0;
+        let sp_bonus = if ctx.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
+        ((dps_p + sp_bonus) * ctx.w_dps + ehp_p * ctx.w_ehp, dps_p, ehp_p)
+    };
+
+    // Partition lines into range-variable, variant-choice, and fixed lines.
+    let mut fixed_lines: Vec<String> = Vec::new();
+    let mut range_indices: Vec<(usize, String, f64)> = Vec::new();
+    let mut variant_lines: Vec<(usize, String)> = Vec::new();
+    let mut mid_lines: Vec<String> = Vec::with_capacity(raw_lines.len());
+
+    for (idx, raw) in raw_lines.iter().enumerate() {
+        let (clean, has_variant) = strip_pob_line_prefixes(raw);
+        let (mid, has_range, span) = resolve_range_at(clean, 0.5);
+        mid_lines.push(mid);
+        if has_variant {
+            variant_lines.push((idx, clean.to_owned()));
+        } else if has_range && span > 0.0 {
+            range_indices.push((idx, clean.to_owned(), span));
+        } else if !clean.is_empty() {
+            fixed_lines.push(clean.to_owned());
+        }
+    }
+
+    let build_item_text = |override_idx: usize, override_line: &str| -> String {
+        let mut s = format!("Rarity: UNIQUE\n{unique_name}\n{base_name}\nImplicits: 0\n");
+        for (i, line) in mid_lines.iter().enumerate() {
+            if variant_lines.iter().any(|(vi, _)| *vi == i) && i != override_idx {
+                continue;
+            }
+            if i == override_idx {
+                s.push_str(override_line);
+            } else {
+                s.push_str(line);
+            }
+            s.push('\n');
+        }
+        s
+    };
+
+    let mut variable_rows: Vec<(f64, Value)> = Vec::new();
+
+    // 1. Perturb each range-variable line between roll=0 (min) and roll=1 (max).
+    for (idx, clean, span) in &range_indices {
+        token.check("weights")?;
+        let (line_min, _, _) = resolve_range_at(clean, 0.0);
+        let (line_max, _, _) = resolve_range_at(clean, 1.0);
+        let (r0, r1) = if is_jewel {
+            let e0 = overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: line_min.clone() }], &w_opts);
+            let e1 = overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: line_max.clone() }], &w_opts);
+            (e0, e1)
+        } else {
+            let e0 = overlay::whatif(
+                &ctx.eng,
+                ctx.snap,
+                &[OverlayEdit::ReplaceItem {
+                    slot: slot_name.to_owned(),
+                    raw: build_item_text(*idx, &line_min),
+                }],
+                &w_opts,
+            );
+            let e1 = overlay::whatif(
+                &ctx.eng,
+                ctx.snap,
+                &[OverlayEdit::ReplaceItem {
+                    slot: slot_name.to_owned(),
+                    raw: build_item_text(*idx, &line_max),
+                }],
+                &w_opts,
+            );
+            (e0, e1)
+        };
+        if let (Ok(v0), Ok(v1)) = (r0, r1) {
+            let (s0, d0, e0) = score_eval(&v0);
+            let (s1, d1, e1) = score_eval(&v1);
+            let spread = s1 - s0;
+            let per_unit = if *span > 0.0 { spread / *span } else { spread };
+            variable_rows.push((
+                spread.abs(),
+                json!({
+                    "kind": "roll_range",
+                    "line": clean,
+                    "roll_0": line_min,
+                    "roll_1": line_max,
+                    "span": span,
+                    "dps_spread_pct": ((d1 - d0) * 100.0).round() / 100.0,
+                    "ehp_spread_pct": ((e1 - e0) * 100.0).round() / 100.0,
+                    "score_spread": (spread * 100.0).round() / 100.0,
+                    "per_unit_weight": round_clean(per_unit.abs() * 10.0),
+                }),
+            ));
+        }
+    }
+
+    // 2. Evaluate variant-choice lines (Unique Jewels like Heart of the Well, Against the Darkness,
+    //    Megalomaniac, Pale Sovereign's Demand). Cap to 40 variants for snappy response.
+    for (idx, clean) in variant_lines.iter().take(40) {
+        token.check("weights")?;
+        let (line_max, _, _) = resolve_range_at(clean, 1.0);
+        let res = if is_jewel {
+            // For Pale Sovereign's Demand Affinity variants, inject the jewel into a custom mod
+            // or test its resolved effect (e.g. Greater Leadership Affinity -> Gigantic).
+            let eval_line = if line_max.to_ascii_lowercase().contains("greater leadership affinity") {
+                "Your Minions are Gigantic".to_owned()
+            } else if line_max.to_ascii_lowercase().contains("moderate leadership affinity") {
+                "Minions have 10% increased Attack and Cast Speed".to_owned()
+            } else if line_max.to_ascii_lowercase().contains("lesser leadership affinity") {
+                "Minions deal 15% increased Damage".to_owned()
+            } else if line_max.to_ascii_lowercase().contains("greater horde affinity") {
+                "Minions deal 25% increased Damage".to_owned()
+            } else {
+                line_max.clone()
+            };
+            overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: eval_line }], &w_opts)
+        } else {
+            overlay::whatif(
+                &ctx.eng,
+                ctx.snap,
+                &[OverlayEdit::ReplaceItem {
+                    slot: slot_name.to_owned(),
+                    raw: build_item_text(*idx, &line_max),
+                }],
+                &w_opts,
+            )
+        };
+        if let Ok(v) = res {
+            let (sc, dp, ep) = score_eval(&v);
+            variable_rows.push((
+                sc.abs(),
+                json!({
+                    "kind": "variant",
+                    "line": clean,
+                    "roll_1": line_max,
+                    "dps_spread_pct": (dp * 100.0).round() / 100.0,
+                    "ehp_spread_pct": (ep * 100.0).round() / 100.0,
+                    "score_spread": (sc * 100.0).round() / 100.0,
+                    "weight": round_clean(sc.max(0.0) * 10.0),
+                }),
+            ));
+        }
+    }
+
+    variable_rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let variable_out: Vec<Value> = variable_rows.into_iter().map(|(_, v)| v).collect();
+
+    // Build build-specific Unique Trade2 URL (filtered by exact Unique `name` + `rarity: unique`).
+    let mut filters_obj = serde_json::Map::new();
+    filters_obj.insert(
+        "type_filters".into(),
+        json!({ "filters": { "rarity": { "option": "unique" } } }),
+    );
+    if let Some(mp) = ctx.params.max_price.filter(|&v| v > 0.0) {
+        let mp_val = if mp.fract().abs() < 1e-9 { json!(mp.round() as i64) } else { json!(mp) };
+        let price_filter = if is_relative_currency(ctx.currency) {
+            json!({ "max": mp_val })
+        } else {
+            json!({ "max": mp_val, "option": ctx.currency })
+        };
+        filters_obj.insert("trade_filters".into(), json!({ "filters": { "price": price_filter } }));
+    }
+    let trade_query = json!({
+        "query": {
+            "status": { "option": "securable" },
+            "name": unique_name,
+            "filters": Value::Object(filters_obj),
+        },
+        "sort": { "price": "asc" },
+    });
+    let q_str = serde_json::to_string(&trade_query).unwrap_or_else(|_| "{}".into());
+    let trade_url = format!(
+        "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
+        url_encode(ctx.league),
+        url_encode(&q_str)
+    );
+
+    Ok(json!({
+        "schema": SCHEMA,
+        "pack_hash": ctx.pack_hash,
+        "unique": unique_name,
+        "base": base_name,
+        "slot": slot_name,
+        "is_jewel": is_jewel,
+        "league": ctx.league,
+        "mode": ctx.mode,
+        "dps_metric": dps_stat,
+        "variable_lines": variable_out,
+        "fixed_lines": fixed_lines,
+        "trade_query": trade_query,
+        "trade_url": trade_url,
+    }))
 }
 
 impl Engine {
@@ -2929,5 +3508,69 @@ Implicits: 0
             res["trade_query"]["query"]["filters"]["equipment_filters"]["filters"]["crit"]["min"],
             json!(10.0)
         );
+        // Wave 2: sum_to_beat, linearity_check, and martial other_bases are present.
+        assert!(res["sum_to_beat"].as_f64().is_some());
+        assert!(res["linearity_check"]["largest_gap_pct"].as_f64().is_some());
+        let ob = res["other_bases"].as_array().expect("martial weapon emits other_bases");
+        assert!(!ob.is_empty(), "Quarterstaff should list alternate bases");
+        assert!(ob[0]["base"].as_str().is_some());
+        assert!(ob[0]["add_to_sum"].as_f64().is_some());
+    }
+
+    #[test]
+    fn weights_unique_mode_handles_jewels_and_ranged_uniques() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pack_path = root.join("packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return;
+        }
+        let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
+        let opts = crate::engine::EngineOptions {
+            rules_dir: Some(root.join("packs")),
+            ..Default::default()
+        };
+        let eng = Engine::new(pack, opts);
+        let mini_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Witch" ascendClassName="Lich" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes=""/></Tree>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true"><Gem nameSpec="Skeletal Arsonist" level="18" enabled="true"/></Skill>
+  </SkillSet></Skills>
+</PathOfBuilding2>"#;
+        eng.load(mini_xml, None).unwrap();
+        let tok = CancelToken::new();
+
+        // 1. Unique Jewel: Pale Sovereign's Demand (Greater Leadership Affinity yields +20% MORE Gigantic DPS).
+        let psd = eng
+            .weights(
+                &WeightsParams {
+                    unique: Some("Pale Sovereign's Demand".into()),
+                    ..Default::default()
+                },
+                &tok,
+            )
+            .unwrap();
+        assert_eq!(psd["unique"], "Pale Sovereign's Demand");
+        assert_eq!(psd["is_jewel"], true);
+        let vars = psd["variable_lines"].as_array().unwrap();
+        assert!(!vars.is_empty());
+        assert!(vars.iter().any(|v| v["line"].as_str().unwrap_or("").contains("Greater Leadership") && v["dps_spread_pct"].as_f64().unwrap_or(0.0) > 15.0));
+        assert!(psd["trade_url"].as_str().unwrap().contains("Pale%20Sovereign"));
+
+        // 2. Pack Unique Jewel: Heart of the Well.
+        let hotw = eng
+            .weights(
+                &WeightsParams {
+                    unique: Some("Heart of the Well".into()),
+                    ..Default::default()
+                },
+                &tok,
+            )
+            .unwrap();
+        assert_eq!(hotw["unique"], "Heart of the Well");
+        assert_eq!(hotw["is_jewel"], true);
+        assert!(hotw["trade_url"].as_str().unwrap().starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
     }
 }

@@ -38,8 +38,11 @@ usage:
                                                      accepts PoB or PoE2 Ctrl+C clipboard item text;
                                                      --scorecard adds the 5-Dimension Scorecard; red flags
                                                      are always reported)
-  pob2 search [BUILD] QUERY [--in nodes|gems|uniques|bases|runes|all] [--limit N]
+  pob2 search [BUILD] QUERY [--in nodes|gems|uniques|bases|runes|spectres|all] [--limit N]
                                                      search the pack (with BUILD: node hits carry alloc / dist)
+  pob2 gem-table GEM [--levels 1-40] [--quality Q]   pure-Rust 1-40 gem level scaling table over SkillCatalog
+  pob2 rank-gems [--level 20] [--metric attack_mult|spell_dmg|mana|spirit] [--limit N]
+                                                     cross-gem ranking at a target gem level
   pob2 nodepower BUILD [--stat S] [--max-depth N] [--per-point] [--allocated] [--limit N] [--threads N]
                        [--shard I/N] [--ids A,B] [--type T,..] [--keyword K] [--fulldps 4,8|all|saved|none]
                        [--main G] [--preset P] [--config k=v]...
@@ -54,12 +57,12 @@ usage:
                [--var V] [--values a,b] [--limit N] [--threads N] [--scorecard]
                                                      CAP-09 upgrade sweep ranked by the delta of --stat
                                                      (default AllDPS); also `pob2 upgrade KIND BUILD`
-  pob2 weights BUILD --slot S [--mode balanced|damage|survival] [--league L] [--max-price N]
-               [--currency divine|chaos|exalted|relative] [--no-flux] [--min-es N] [--min-minion N]
-               [--min-weight N] [--main G] [--preset P] [--config k=v]...
-                                                     character-specific marginal stat weights + Flux-aware
-                                                     PoE2 1.0 Trade2 Weighted Sum link for slot S (single slot,
-                                                     all|gear|jewels|squire, or comma-separated slot list)
+  pob2 weights BUILD --slot S [--unique NAME] [--mode balanced|damage|survival] [--league L]
+               [--max-price N] [--currency divine|chaos|exalted|relative] [--no-flux] [--min-es N]
+               [--min-minion N] [--min-weight N] [--main G] [--preset P] [--config k=v]...
+                                                     character-specific marginal stat weights (sum_to_beat,
+                                                     linearity_check, martial other_bases, --unique roll spreads)
+                                                     + Flux-aware PoE2 1.0 Trade2 Weighted Sum link for slot S
   pob2 rank-listings BUILD [--file FILE|-] [--slot SLOT] [--stat STAT] [--no-keep-runes] [--limit N]
                      [--threads N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
                                                      zero-API clipboard Trade2 results-page & stacked item
@@ -83,10 +86,10 @@ usage:
                                                      SustainedRotationDPS, BurstWindowDPS, per-skill uptime
                                                      and direct vs enabled DPS (--apl: DSL text file)
   pob2 optimize BUILD --kind links|respec [--group N] [--points K] [--stat S] [--no-gate]
-                      [--no-lineage] [--exclude GEMS]
+                      [--no-lineage] [--exclude GEMS] [--protect-qol]
                                                      CAP-09 §14 optimizers: best support links of group N
-                                                     (Lineage / Spirit / Mana legal) or a K-point respec
-                                                     (connected); default stat FullDPS
+                                                     (Lineage / Spirit / Mana legal) or a subtree-aware K-point
+                                                     respec (connected, multi-hop); default stat FullDPS
   pob2 config list [BUILD] [--section S] [--keyword K]
                                                      ConfigSchema options (with BUILD: relevant to that build)
   pob2 config get BUILD [--preset P] [--config k=v]...
@@ -94,9 +97,9 @@ usage:
   pob2 tree-layout [VERSION]                         passive tree geometry (default: the pack's latest tree)
   pob2 pack list | pack which                        discovered Data Packs / the pack that would be used
   pob2 schema [TYPE|METHOD]                          JSON Schema of the wire types
-  pob2 serve [--stdio] [--socket PATH] [--http 127.0.0.1:PORT] [--allow-origin ORIGIN]...
-             [--corpus DIR] [--report FILE] [--workers N]
-                                                     persistent JSON-RPC server (stdio is the default)
+  pob2 serve [--stdio] [--mcp [--print-config]] [--socket PATH] [--http 127.0.0.1:PORT]
+             [--allow-origin ORIGIN]... [--corpus DIR] [--report FILE] [--workers N]
+                                                     persistent JSON-RPC or native MCP stdio server (stdio default)
   pob2 ui [BUILD...] [--redux] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
                                                      Reference & Testing UI on a loopback port (--redux: opt-in desktop UI)
   pob2 --selftest | --version | --help
@@ -141,6 +144,8 @@ pub struct Args {
     pub pretty: bool,
     pub diagnostics: DiagLevel,
     pub stdio: bool,
+    pub mcp: bool,
+    pub print_config: bool,
     pub socket: Option<PathBuf>,
     pub http: Option<String>,
     pub allow_origin: Vec<String>,
@@ -256,8 +261,20 @@ pub struct Args {
     pub no_lineage: bool,
     /// `optimize --exclude A,B` (support gem names to exclude from link search).
     pub exclude: Vec<String>,
+    /// `optimize --protect-qol` (respec: protect AoE/duration/MS/reservation/clear QoL notables).
+    pub protect_qol: bool,
     /// `weights --mode balanced|damage|survival`.
     pub mode: Option<String>,
+    /// `weights --unique NAME`: build-specific Unique roll-spread weights + Trade2 URL.
+    pub unique: Option<String>,
+    /// `gem-table --levels 1-40`.
+    pub levels: Option<String>,
+    /// `gem-table --quality Q`.
+    pub quality: Option<f64>,
+    /// `rank-gems --level N`.
+    pub level: Option<u32>,
+    /// `rank-gems --metric attack_mult|spell_dmg|mana|spirit`.
+    pub metric: Option<String>,
     /// `weights --league L`.
     pub league: Option<String>,
     /// `weights --max-price N`.
@@ -301,6 +318,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         pretty: false,
         diagnostics: DiagLevel::Warnings,
         stdio: false,
+        mcp: false,
+        print_config: false,
         socket: None,
         http: None,
         allow_origin: Vec::new(),
@@ -364,7 +383,13 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         no_gate: false,
         no_lineage: false,
         exclude: Vec::new(),
+        protect_qol: false,
         mode: None,
+        unique: None,
+        levels: None,
+        quality: None,
+        level: None,
+        metric: None,
         league: None,
         max_price: None,
         currency: None,
@@ -419,6 +444,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                 }
             }
             "--stdio" => a.stdio = true,
+            "--mcp" => a.mcp = true,
+            "--print-config" => a.print_config = true,
             "--socket" => a.socket = Some(PathBuf::from(value("--socket")?)),
             "--http" => a.http = Some(value("--http")?),
             "--allow-origin" => {
@@ -518,7 +545,20 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
                     }
                 }
             }
+            "--protect-qol" => a.protect_qol = true,
             "--mode" => a.mode = Some(value("--mode")?),
+            "--unique" => a.unique = Some(value("--unique")?),
+            "--levels" => a.levels = Some(value("--levels")?),
+            "--quality" => {
+                let s = value("--quality")?;
+                let n: f64 = s.parse().map_err(|_| format!("--quality {s}: expected number 0-100"))?;
+                if !n.is_finite() || !(0.0..=100.0).contains(&n) {
+                    return Err(format!("--quality {s}: expected number 0-100"));
+                }
+                a.quality = Some(n);
+            }
+            "--level" => a.level = Some(positive(&value("--level")?, "--level")?),
+            "--metric" => a.metric = Some(value("--metric")?),
             "--league" => a.league = Some(value("--league")?),
             "--max-price" => {
                 let s = value("--max-price")?;

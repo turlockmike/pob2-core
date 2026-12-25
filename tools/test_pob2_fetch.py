@@ -25,10 +25,31 @@ def test_cli_exit_codes():
     assert tool.main(["--selftest"]) == 0
     assert tool.main(["https://example.com/nope", "--resolve-only"]) == 1
     assert tool.main(["https://pobb.in/abc", "--resolve-only"]) == 0
+    assert tool.main(["https://mobalytics.gg/poe-2/builds/test-build", "--resolve-only"]) == 0
+
+
+def test_mobalytics_preloaded_state_parser():
+    tool = load_tool()
+    html = (
+        '<!doctype html><html><script>window.__PRELOADED_STATE__ = {'
+        '"build":{"className":"Duelist","ascendancyName":"Knight","level":90,'
+        '"allocatedNodes":[1001,1002],'
+        '"skillGems":[{"activeGem":{"name":"Summon Squire","level":20},"supportGems":["Melee Splash"]}],'
+        '"equipment":{"amulet":{"rarity":"RARE","name":"Test Locket","base":"Solar Amulet","explicitMods":["+3 to Level of all Minion Skills"]}}'
+        '}};</script></html>'
+    )
+    xml = tool.parse_mobalytics_html(html)
+    assert '<Build level="90" className="Duelist" ascendClassName="Knight"' in xml
+    assert 'nodes="1001,1002"' in xml
+    assert 'nameSpec="Summon Squire"' in xml
+    assert 'nameSpec="Melee Splash"' in xml
+    assert 'name="Amulet"' in xml
+    assert "Solar Amulet" in xml
 
 
 if __name__ == "__main__":
     test_selftest_passes()
     test_cli_exit_codes()
+    test_mobalytics_preloaded_state_parser()
     print("test_pob2_fetch: ok")
     sys.exit(0)

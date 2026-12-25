@@ -27,6 +27,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.sax.saxutils as xml_esc
 import zlib
 
 USER_AGENT = "pob2-fetch/0.1 (+offline pob2 companion)"
@@ -61,6 +62,45 @@ POENINJA_POB2_OVERVIEW_RE = re.compile(
     r"^pob2://poeninja/overview/code\?(.+)$",
     re.IGNORECASE,
 )
+MOBALYTICS_BUILD_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?mobalytics\.gg/poe-2/(?:profile/[^/?#]+/)?builds/([^/?#]+)",
+    re.IGNORECASE,
+)
+MOBALYTICS_SLOT_MAP = {
+    "weapon": "Weapon 1",
+    "weapon1": "Weapon 1",
+    "weapon_1": "Weapon 1",
+    "mainhand": "Weapon 1",
+    "main_hand": "Weapon 1",
+    "weapon2": "Weapon 2",
+    "weapon_2": "Weapon 2",
+    "offhand": "Weapon 2",
+    "off_hand": "Weapon 2",
+    "helmet": "Helmet",
+    "helm": "Helmet",
+    "head": "Helmet",
+    "body": "Body Armour",
+    "bodyarmour": "Body Armour",
+    "body_armour": "Body Armour",
+    "bodyarmor": "Body Armour",
+    "chest": "Body Armour",
+    "gloves": "Gloves",
+    "hands": "Gloves",
+    "boots": "Boots",
+    "feet": "Boots",
+    "amulet": "Amulet",
+    "neck": "Amulet",
+    "ring1": "Ring 1",
+    "ring_1": "Ring 1",
+    "leftring": "Ring 1",
+    "left_ring": "Ring 1",
+    "ring2": "Ring 2",
+    "ring_2": "Ring 2",
+    "rightring": "Ring 2",
+    "right_ring": "Ring 2",
+    "belt": "Belt",
+    "waist": "Belt",
+}
 POENINJA_LEAGUE_SLUGS = {
     "conquerorsofwraeclast": "conquerors-of-wraeclast",
     "conquerorsofwraeclasthc": "conquerors-of-wraeclast-hc",
@@ -155,12 +195,15 @@ def resolve(link):
         league, account, name, tm = pn
         overview = POENINJA_LEAGUE_SLUGS.get(league.lower(), league)
         return "poe.ninja-character", _poeninja_overview_url(overview, account, name, tm)
+    if MOBALYTICS_BUILD_RE.match(link):
+        url = link if re.match(r"^https?://", link, re.IGNORECASE) else "https://" + link
+        return "mobalytics", url
     for label, pattern, template in SITES:
         m = re.match(pattern, link)
         if m:
             return label, template.format(id=m.group(1))
     raise FetchError(
-        "unsupported link %r (supported: %s, poe.ninja/poe2/profile/..., poe.ninja/poe2/builds/..., pob2://poeninja/...; or pass --raw URL)"
+        "unsupported link %r (supported: %s, mobalytics.gg/poe-2/builds/..., poe.ninja/poe2/profile/..., poe.ninja/poe2/builds/..., pob2://poeninja/...; or pass --raw URL)"
         % (link, ", ".join(s[0] for s in SITES))
     )
 
@@ -232,6 +275,255 @@ def fetch_raw(url, timeout=TIMEOUT_S):
     return data.decode("utf-8", errors="replace")
 
 
+def extract_mobalytics_state(html):
+    """Extract JSON from `window.__PRELOADED_STATE__ = ...` in a Mobalytics build HTML page."""
+    m = re.search(r"window\.__PRELOADED_STATE__\s*=\s*", html)
+    if not m:
+        raise FetchError("mobalytics page missing window.__PRELOADED_STATE__ payload")
+    pos = m.end()
+    while pos < len(html) and html[pos] in " \t\r\n":
+        pos += 1
+    dec = json.JSONDecoder()
+    if html.startswith("JSON.parse(", pos):
+        pos += len("JSON.parse(")
+        while pos < len(html) and html[pos] in " \t\r\n":
+            pos += 1
+        try:
+            raw_str, _ = dec.raw_decode(html, pos)
+        except ValueError as e:
+            raise FetchError("mobalytics JSON.parse string decode failed: %s" % e)
+        if not isinstance(raw_str, str):
+            raise FetchError("mobalytics JSON.parse argument is not a string")
+        try:
+            state = json.loads(raw_str)
+        except ValueError as e:
+            raise FetchError("mobalytics inner JSON decode failed: %s" % e)
+        return state
+    try:
+        state, _ = dec.raw_decode(html, pos)
+    except ValueError as e:
+        raise FetchError("mobalytics __PRELOADED_STATE__ JSON decode failed: %s" % e)
+    if not isinstance(state, dict):
+        raise FetchError("mobalytics __PRELOADED_STATE__ is not a JSON object")
+    return state
+
+
+def _moba_norm_slot(raw):
+    if not raw:
+        return None
+    key = re.sub(r"[^a-z0-9_]", "", str(raw).strip().lower())
+    return MOBALYTICS_SLOT_MAP.get(key)
+
+
+def _moba_walk_dicts(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _moba_walk_dicts(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _moba_walk_dicts(item)
+
+
+def _moba_extract_passives(state):
+    nodes = []
+    seen = set()
+    for d in _moba_walk_dicts(state):
+        for key in ("allocatedNodes", "passiveNodes", "passives", "nodes"):
+            val = d.get(key)
+            if isinstance(val, list) and val:
+                for entry in val:
+                    cand = entry
+                    if isinstance(entry, dict):
+                        cand = entry.get("hash") or entry.get("skill") or entry.get("id") or entry.get("nodeId")
+                    if isinstance(cand, int) and cand > 0:
+                        if cand not in seen:
+                            seen.add(cand)
+                            nodes.append(cand)
+                    elif isinstance(cand, str) and cand.isdigit():
+                        n = int(cand)
+                        if n > 0 and n not in seen:
+                            seen.add(n)
+                            nodes.append(n)
+                if nodes:
+                    return nodes
+    return nodes
+
+
+def _moba_extract_skills(state):
+    groups = []
+    for d in _moba_walk_dicts(state):
+        for key in ("skillGems", "gemGroups", "skills"):
+            val = d.get(key)
+            if not isinstance(val, list) or not val:
+                continue
+            parsed_groups = []
+            for entry in val:
+                if not isinstance(entry, dict):
+                    continue
+                active = entry.get("activeGem") or entry.get("activeSkill") or entry.get("gem") or entry
+                name = None
+                if isinstance(active, dict):
+                    name = active.get("name") or active.get("title") or active.get("nameSpec")
+                elif isinstance(active, str):
+                    name = active
+                if not name:
+                    continue
+                lvl = int((active.get("level") if isinstance(active, dict) else None) or entry.get("level") or 20)
+                qual = int((active.get("quality") if isinstance(active, dict) else None) or entry.get("quality") or 0)
+                gems = [{"name": str(name).strip(), "level": lvl, "quality": qual}]
+                sups = (
+                    entry.get("supportGems")
+                    or entry.get("supports")
+                    or entry.get("linkedGems")
+                    or []
+                )
+                if isinstance(sups, list):
+                    for s in sups:
+                        if isinstance(s, dict):
+                            sn = s.get("name") or s.get("title") or s.get("nameSpec")
+                            if sn:
+                                gems.append({
+                                    "name": str(sn).strip(),
+                                    "level": int(s.get("level") or 1),
+                                    "quality": int(s.get("quality") or 0),
+                                })
+                        elif isinstance(s, str) and s.strip():
+                            gems.append({"name": s.strip(), "level": 1, "quality": 0})
+                parsed_groups.append(gems)
+            if parsed_groups:
+                groups = parsed_groups
+                return groups
+    return groups
+
+
+def _moba_extract_gear(state):
+    items = []
+    used_slots = set()
+    for d in _moba_walk_dicts(state):
+        for key in ("equipment", "gear", "items"):
+            val = d.get(key)
+            candidates = []
+            if isinstance(val, dict):
+                for sk, item in val.items():
+                    if isinstance(item, dict):
+                        candidates.append((sk, item))
+            elif isinstance(val, list):
+                for item in val:
+                    if isinstance(item, dict):
+                        sk = item.get("slot") or item.get("slotName") or item.get("slotSlug")
+                        candidates.append((sk, item))
+            for sk, item in candidates:
+                slot = _moba_norm_slot(sk or item.get("slot") or item.get("slotName"))
+                if not slot or slot in used_slots:
+                    continue
+                name = str(item.get("name") or item.get("title") or "").strip()
+                base = str(item.get("base") or item.get("baseName") or item.get("baseType") or "").strip()
+                if not name and not base:
+                    continue
+                rarity = str(item.get("rarity") or "RARE").strip().upper()
+                if rarity not in ("NORMAL", "MAGIC", "RARE", "UNIQUE", "RELIC"):
+                    rarity = "UNIQUE" if item.get("isUnique") else "RARE"
+                implicits = [str(m).strip() for m in (item.get("implicitMods") or item.get("implicits") or []) if str(m).strip()]
+                explicits = [str(m).strip() for m in (item.get("explicitMods") or item.get("mods") or item.get("stats") or []) if str(m).strip()]
+                used_slots.add(slot)
+                items.append({
+                    "slot": slot,
+                    "rarity": rarity,
+                    "name": name,
+                    "base": base or name,
+                    "implicits": implicits,
+                    "explicits": explicits,
+                })
+            if items:
+                return items
+    return items
+
+
+def _moba_extract_character(state):
+    cls_name = "Witch"
+    asc_name = "None"
+    level = 90
+    found_level = False
+    for d in _moba_walk_dicts(state):
+        c = d.get("className") or d.get("characterClass") or d.get("class")
+        if isinstance(c, dict):
+            c = c.get("name") or c.get("slug")
+        if isinstance(c, str) and c.strip():
+            cls_name = c.strip().title()
+        a = d.get("ascendancyName") or d.get("ascendancy") or d.get("ascendClassName")
+        if isinstance(a, dict):
+            a = a.get("name") or a.get("slug")
+        if isinstance(a, str) and a.strip():
+            asc_name = a.strip().title()
+        if not found_level:
+            clv = d.get("characterLevel")
+            if isinstance(clv, int) and 1 <= clv <= 100:
+                level = clv
+                found_level = True
+            elif any(k in d for k in ("className", "characterClass", "ascendancyName", "ascendancy", "allocatedNodes", "skillGems", "equipment")):
+                lv = d.get("level")
+                if isinstance(lv, int) and 1 <= lv <= 100:
+                    level = lv
+                    found_level = True
+    return cls_name, asc_name, level
+
+
+def mobalytics_state_to_pob2_xml(state):
+    """Convert a parsed Mobalytics `__PRELOADED_STATE__` dict into valid PoB2 XML."""
+    cls_name, asc_name, level = _moba_extract_character(state)
+    nodes = _moba_extract_passives(state)
+    skills = _moba_extract_skills(state)
+    gear = _moba_extract_gear(state)
+    if not nodes and not skills and not gear:
+        raise FetchError("mobalytics __PRELOADED_STATE__ contained no passives, skills, or gear")
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<PathOfBuilding2>",
+        '  <Build level="%d" className="%s" ascendClassName="%s" mainSocketGroup="1" targetVersion="0_1"/>'
+        % (level, xml_esc.escape(cls_name, {'"': "&quot;"}), xml_esc.escape(asc_name, {'"': "&quot;"})),
+        '  <Tree activeSpec="1">',
+        '    <Spec treeVersion="1_0" nodes="%s"/>' % ",".join(str(n) for n in nodes),
+        "  </Tree>",
+        '  <Items activeItemSet="1">',
+    ]
+    slots_xml = []
+    for idx, it in enumerate(gear, 1):
+        body = ["Rarity: %s" % it["rarity"]]
+        if it["rarity"] in ("RARE", "UNIQUE", "RELIC") and it["name"]:
+            body.append(it["name"])
+        body.append(it["base"])
+        body.append("Implicits: %d" % len(it["implicits"]))
+        body.extend(it["implicits"])
+        body.extend(it["explicits"])
+        lines.append('    <Item id="%d">%s</Item>' % (idx, xml_esc.escape("\n".join(body))))
+        slots_xml.append('      <Slot name="%s" itemId="%d"/>' % (xml_esc.escape(it["slot"], {'"': "&quot;"}), idx))
+    lines.append('    <ItemSet id="1">')
+    lines.extend(slots_xml)
+    lines.append("    </ItemSet>")
+    lines.append("  </Items>")
+    lines.append('  <Skills activeSkillSet="1">')
+    lines.append('    <SkillSet id="1">')
+    for grp in skills:
+        lines.append('      <Skill enabled="true" mainActiveSkill="1" includeInFullDPS="true">')
+        for gm in grp:
+            lines.append(
+                '        <Gem nameSpec="%s" level="%d" quality="%d" enabled="true"/>'
+                % (xml_esc.escape(gm["name"], {'"': "&quot;"}), gm["level"], gm["quality"])
+            )
+        lines.append("      </Skill>")
+    lines.append("    </SkillSet>")
+    lines.append("  </Skills>")
+    lines.append("</PathOfBuilding2>")
+    return "\n".join(lines) + "\n"
+
+
+def parse_mobalytics_html(html):
+    """Extract `window.__PRELOADED_STATE__` from a Mobalytics PoE2 build page and emit PoB2 XML."""
+    return validate(mobalytics_state_to_pob2_xml(extract_mobalytics_state(html)))
+
+
 # @spec CAP-02#5
 def fetch(link, raw=False, timeout=TIMEOUT_S):
     """Link (or bare share code) → validated build text."""
@@ -241,6 +533,8 @@ def fetch(link, raw=False, timeout=TIMEOUT_S):
     if not re.match(r"^(?:(?:https?|pob2)://)?[A-Za-z0-9.-]+(?:\.[a-z]{2,})?/", link):
         return validate(link)  # a bare share code passes straight through
     label, url = resolve(link)
+    if label == "mobalytics":
+        return parse_mobalytics_html(fetch_raw(url, timeout))
     if label == "poe.ninja-profile":
         try:
             return validate(fetch_raw(url, timeout))
@@ -326,6 +620,45 @@ def selftest():
         resolve("pob2://poeninja/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast")[1]
         == "https://poe.ninja/poe2/pob/raw/overview/code?account=Acct-1234&name=CharName&overview=conquerors-of-wraeclast",
     )
+    check(
+        "mobalytics PoE2 build URL resolves",
+        resolve("https://mobalytics.gg/poe-2/builds/sample-minion-guide")
+        == ("mobalytics", "https://mobalytics.gg/poe-2/builds/sample-minion-guide"),
+    )
+    moba_payload = {
+        "apolloState": {
+            "PoE2Build:1": {
+                "className": "Witch",
+                "ascendancyName": "Lich",
+                "level": 92,
+                "allocatedNodes": [28544, 29123, 49605],
+                "skillGems": [
+                    {
+                        "activeGem": {"name": "Skeletal Arsonist", "level": 20, "quality": 20},
+                        "supportGems": [{"name": "Feeding Frenzy", "level": 1, "quality": 0}],
+                    }
+                ],
+                "equipment": {
+                    "helmet": {
+                        "rarity": "RARE",
+                        "name": "Blight Crown",
+                        "base": "Ancestral Tiara",
+                        "implicitMods": [],
+                        "explicitMods": ["+2 to Level of all Minion Skills", "+80 to maximum Energy Shield"],
+                    }
+                },
+            }
+        }
+    }
+    moba_html = "<html><head><script>window.__PRELOADED_STATE__ = %s;</script></head><body></body></html>" % json.dumps(moba_payload)
+    moba_xml = parse_mobalytics_html(moba_html)
+    check("mobalytics HTML emits valid PoB2 XML", "<PathOfBuilding2>" in moba_xml)
+    check("mobalytics XML keeps class/ascendancy/level", 'className="Witch" ascendClassName="Lich"' in moba_xml and 'level="92"' in moba_xml)
+    check("mobalytics XML keeps passives", 'nodes="28544,29123,49605"' in moba_xml)
+    check("mobalytics XML keeps skills and supports", 'nameSpec="Skeletal Arsonist"' in moba_xml and 'nameSpec="Feeding Frenzy"' in moba_xml)
+    check("mobalytics XML keeps gear", 'name="Helmet"' in moba_xml and "Ancestral Tiara" in moba_xml and "+2 to Level of all Minion Skills" in moba_xml)
+    moba_html_jp = "<html><script>window.__PRELOADED_STATE__ = JSON.parse(%s);</script></html>" % json.dumps(json.dumps(moba_payload))
+    check("mobalytics JSON.parse() form parses identically", parse_mobalytics_html(moba_html_jp) == moba_xml)
     check("codec round trip", decode_code(code) == xml)
     check("padded / wrapped code decodes", decode_code(code[:20] + "\n" + code[20:] + "=" * (-len(code) % 4)) == xml)
     check("code validates to itself", validate(" " + code + "\n") == code)

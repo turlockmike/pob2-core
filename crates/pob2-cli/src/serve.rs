@@ -15,6 +15,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Default)]
 pub struct ServeOptions {
     pub stdio: bool,
+    pub mcp: bool,
     pub socket: Option<PathBuf>,
     pub http: Option<SocketAddr>,
     pub allow_origins: Vec<String>,
@@ -102,6 +103,14 @@ pub fn run(engine: Arc<Engine>, opts: ServeOptions) -> Result<i32, StartupError>
                 }}));
             }
         }
+    }
+
+    if opts.mcp {
+        crate::mcp::run_stdio(&engine);
+        engine.request_shutdown();
+        signals::cleanup();
+        let _ = io::stdout().flush();
+        return Ok(0);
     }
 
     if opts.stdio {

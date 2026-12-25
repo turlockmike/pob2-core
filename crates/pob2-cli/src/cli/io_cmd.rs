@@ -229,6 +229,20 @@ pub(super) fn serve_cmd(args: &Args, started: Instant) -> i32 {
     if args.pos.len() > 1 {
         return usage("serve takes no positional arguments");
     }
+    if args.print_config {
+        let exe = std::env::current_exe().ok();
+        let pack = args
+            .pack
+            .clone()
+            .or_else(|| discovery::discover(None).chosen.map(|c| c.path));
+        let cfg = crate::mcp::print_config_json(exe.as_deref(), pack.as_deref());
+        let mut s = serde_json::to_string_pretty(&cfg).unwrap_or_else(|_| "{}".to_owned());
+        s.push('\n');
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(s.as_bytes());
+        let _ = out.flush();
+        return exit::SUCCESS;
+    }
     let http = match args.http.as_deref().map(crate::http::parse_loopback_addr) {
         Some(Err(e)) => return non_loopback(&e),
         Some(Ok(a)) => Some(a),
@@ -250,7 +264,8 @@ pub(super) fn serve_cmd(args: &Args, started: Instant) -> i32 {
     };
     engine.warm_up();
     let opts = ServeOptions {
-        stdio: args.stdio || (args.socket.is_none() && http.is_none()),
+        stdio: !args.mcp && (args.stdio || (args.socket.is_none() && http.is_none())),
+        mcp: args.mcp,
         socket: args.socket.clone(),
         http,
         allow_origins: args.allow_origin.clone(),
@@ -444,6 +459,7 @@ pub(super) fn ui_cmd(args: &Args, started: Instant) -> i32 {
     }
     let opts = ServeOptions {
         stdio: false,
+        mcp: false,
         socket: None,
         http: Some(addr),
         allow_origins: args.allow_origin.clone(),

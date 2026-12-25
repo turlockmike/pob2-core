@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use crate::discovery::{self, Chosen};
 use inspect::{batch_cmd, breakdown_cmd, config_cmd, export_cmd, import_ggg_cmd, realism_cmd, summary_cmd, whatif_cmd};
 use io_cmd::{encyclopedia_cmd, engine_for, pack_cmd, schema_cmd, selftest, serve_cmd, tree_layout_cmd, ui_cmd};
-use sweeps::{audit_gear_cmd, phase10_cmd, rank_listings_cmd, search_cmd, sockets_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
+use sweeps::{audit_gear_cmd, gem_table_cmd, phase10_cmd, rank_gems_cmd, rank_listings_cmd, search_cmd, sockets_cmd, sweep_cmd, upgrade_cmd, weights_cmd};
 
 /// Process outcome: exit code (stdout/stderr already written).
 pub fn run(argv: &[String], started: Instant) -> i32 {
@@ -55,6 +55,8 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         "import-ggg" => import_ggg_cmd(&args, started),
         "whatif" => whatif_cmd(&args, started),
         "search" => search_cmd(&args, started),
+        "gem-table" => gem_table_cmd(&args, started),
+        "rank-gems" => rank_gems_cmd(&args, started),
         "encyclopedia" | "encyc" => encyclopedia_cmd(&args, started),
         "nodepower" => sweep_cmd("nodepower", &args, started),
         "power-report" => sweep_cmd("power-report", &args, started),

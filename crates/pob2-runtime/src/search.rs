@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Domains `search` serves; `all` = every one of them.
-pub const SEARCH_DOMAINS: [&str; 5] = ["nodes", "gems", "uniques", "bases", "runes"];
+pub const SEARCH_DOMAINS: [&str; 6] = ["nodes", "gems", "uniques", "bases", "runes", "spectres"];
 
 /// Default `limit` (CAP-11 §6.2).
 pub const DEFAULT_LIMIT: u32 = 20;
@@ -186,6 +186,44 @@ pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: 
                     out.push(Ranked { score: nm.map(|(s, _)| s).unwrap_or(3), dist_key: 0, domain: d, id_key: name.to_owned(), hit: hit(NodeRef::Text(name.to_owned()), name, d, spans, other) });
                 }
             }
+            "spectres" => {
+                for sp in &pack.monsters().spectres {
+                    let name = pack.str(sp.name);
+                    let id = pack.str(sp.id);
+                    let nm = name_match(name, &q);
+                    let mut spans: Vec<MatchSpan> = nm.iter().map(|(_, s)| s.clone()).collect();
+                    if let Some((start, end)) = find_span(&folded(id), &q) {
+                        spans.push(MatchSpan { field: "id".into(), start, end });
+                    }
+                    if spans.is_empty() {
+                        continue;
+                    }
+                    let mut other = BTreeMap::new();
+                    if let Some(res) = sp.spectre_reservation {
+                        other.insert("spirit_cost".to_owned(), json!(res));
+                        other.insert("spectre_reservation".to_owned(), json!(res));
+                    }
+                    if let Some(cres) = sp.companion_reservation {
+                        other.insert("companion_reservation".to_owned(), json!(cres));
+                    }
+                    if let Some(cat) = sp.monster_category.map(|c| pack.str(c)) {
+                        other.insert("monster_category".to_owned(), json!(cat));
+                    }
+                    other.insert("life_mult".to_owned(), json!(sp.life));
+                    other.insert("damage_mult".to_owned(), json!(sp.damage));
+                    let skills: Vec<&str> = sp.skill_list.iter().map(|&s| pack.str(s)).collect();
+                    if !skills.is_empty() {
+                        other.insert("skills".to_owned(), json!(skills));
+                    }
+                    out.push(Ranked {
+                        score: nm.map(|(s, _)| s).unwrap_or(3),
+                        dist_key: 0,
+                        domain: d,
+                        id_key: id.to_owned(),
+                        hit: hit(NodeRef::Text(id.to_owned()), name, d, spans, other),
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -208,7 +246,26 @@ mod tests {
         assert_eq!(name_match("Fire Damage", &folded("FIRE")).unwrap().0, 1);
         assert_eq!(name_match("Fire Damage", &folded("dam")).unwrap().0, 2);
         assert!(domains(Some("mods")).is_err());
-        assert_eq!(domains(Some("all")).unwrap().len(), 5);
+        assert_eq!(domains(Some("all")).unwrap().len(), 6);
+        assert_eq!(domains(Some("spectres")).unwrap(), vec!["spectres"]);
         assert_eq!(domains(None).unwrap(), vec!["nodes"]);
+    }
+
+    #[test]
+    fn search_spectres_domain_returns_ids_names_and_spirit_costs() {
+        let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return;
+        }
+        let pack = pob2_data::Pack::open(&pack_path).unwrap();
+        let hits = search(&pack, "Vaal Guard", &["spectres"], None, 10, None);
+        assert!(!hits.is_empty(), "expected Vaal Guard spectre hit in poe2-1_0.pack");
+        let h = &hits[0];
+        assert_eq!(h.domain.as_deref(), Some("spectres"));
+        assert!(h.other.get("spirit_cost").and_then(Value::as_f64).unwrap_or(0.0) > 0.0);
+        match &h.id {
+            NodeRef::Text(id) => assert!(id.starts_with("Metadata/Monsters/"), "unexpected spectre id {id}"),
+            other => panic!("expected Text monster id, got {other:?}"),
+        }
     }
 }

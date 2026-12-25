@@ -58,6 +58,9 @@ pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
         if !args.exclude.is_empty() {
             v["exclude"] = json!(args.exclude);
         }
+        if args.protect_qol {
+            v["protect_qol"] = json!(true);
+        }
     }
     Ok(v)
 }
@@ -360,6 +363,9 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
     if let Some(w) = args.min_weight {
         params["min_weight"] = json!(w);
     }
+    if let Some(u) = &args.unique {
+        params["unique"] = json!(u);
+    }
     if let Some(m) = sp.main {
         params["main"] = m;
     }
@@ -546,6 +552,49 @@ pub(super) fn audit_gear_cmd(args: &Args, started: Instant) -> i32 {
         let mut v = engine.call("audit_gear", params)?;
         strip_identity(&mut v);
         Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 gem-table GEM [--levels 1-40] [--quality Q]`: 1–40 gem scaling table over `SkillCatalog`.
+pub(super) fn gem_table_cmd(args: &Args, started: Instant) -> i32 {
+    if args.pos.len() < 2 {
+        return usage("gem-table needs GEM [--levels 1-40]");
+    }
+    let gem = args.pos[1..].join(" ");
+    let mut params = json!({ "gem": gem });
+    if let Some(l) = &args.levels {
+        params["levels"] = json!(l);
+    }
+    if let Some(q) = args.quality {
+        params["quality"] = json!(q);
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.call("gem_table", params)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 rank-gems [--level 20] [--metric attack_mult|spell_dmg|mana|spirit] [--limit N]`:
+/// cross-gem ranking over `SkillCatalog`.
+pub(super) fn rank_gems_cmd(args: &Args, started: Instant) -> i32 {
+    if args.pos.len() > 1 {
+        return usage("rank-gems takes no positional arguments");
+    }
+    let mut params = json!({});
+    if let Some(lv) = args.level {
+        params["level"] = json!(lv);
+    }
+    if let Some(m) = &args.metric {
+        params["metric"] = json!(m);
+    }
+    if let Some(lim) = args.limit {
+        params["limit"] = json!(lim);
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        engine.call("rank_gems", params)
     })();
     emit_result(r, args, started)
 }

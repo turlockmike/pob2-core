@@ -904,7 +904,13 @@ impl Engine {
             };
             links_result(pob2_calc::optimize_links(&eng, &snap, &o, &ctl).map_err(overlay_error)?, sdk_edit, sdk_red_flag)
         } else {
-            let o = pob2_calc::RespecOptions { points: p.points.unwrap_or(2), stat, gate, threads };
+            let o = pob2_calc::RespecOptions {
+                points: p.points.unwrap_or(2),
+                stat,
+                gate,
+                protect_qol: p.protect_qol.unwrap_or(false),
+                threads,
+            };
             respec_result(pob2_calc::optimize_respec(&eng, &snap, &o, &ctl).map_err(overlay_error)?, sdk_edit, sdk_red_flag)
         };
         token.check("optimize")?;

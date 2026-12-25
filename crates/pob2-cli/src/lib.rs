@@ -12,6 +12,7 @@ pub mod client;
 pub mod corpus;
 pub mod discovery;
 pub mod http;
+pub mod mcp;
 pub mod selftest;
 pub mod serve;
 pub mod wire;

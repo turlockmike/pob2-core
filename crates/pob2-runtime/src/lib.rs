@@ -10,6 +10,7 @@ pub mod audit;
 pub mod calc;
 pub mod clock;
 pub mod engine;
+pub mod gems;
 pub mod listings;
 pub mod phase6;
 pub mod search;

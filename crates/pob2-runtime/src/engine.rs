@@ -718,6 +718,14 @@ impl Engine {
                 to_value(&self.audit_gear(&p, &ctx.token)?)
             }
             "sockets" => Ok(self.sockets(&req.params)?),
+            "gem_table" => {
+                let p: crate::gems::GemTableParams = req.params_as()?;
+                Ok(self.gem_table(&p)?)
+            }
+            "rank_gems" => {
+                let p: crate::gems::RankGemsParams = req.params_as()?;
+                Ok(self.rank_gems(&p)?)
+            }
             "trade_slot_impacts" => {
                 let p: crate::weights::TradeSlotImpactsParams = req.params_as()?;
                 Ok(self.trade_slot_impacts(&p, &ctx.token)?)
