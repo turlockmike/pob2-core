@@ -575,15 +575,7 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
         }
     }
 
-    // 2. Heart of Ice (Whispering Ice / Pandemonius) can now be supported by damage-modifying supports.
-    if let Some(eff) = cat.effects.get_mut("HeartOfIcePlayer") {
-        if let Some(dmg_id) = cat.skill_types.id("Damage") {
-            eff.skill_types.insert(dmg_id);
-        }
-        if let Some(hit_id) = cat.skill_types.id("Hit") {
-            eff.skill_types.insert(hit_id);
-        }
-    }
+    // 2. Heart of Ice: see `install_poe2_1_0_1_heart_of_ice` (client packs need it too).
 
     // 3. Multitrap Support: +2 traps thrown (was +1), 20% less damage (was 30%), -1 cooldown count.
     if let Some(eff) = cat.effects.get_mut("SupportMultiTrapPlayer") {
@@ -675,55 +667,7 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
         }
     }
 
-    // 12. PoE2 1.0.1 Spectres added after the base 1.0.0 pack export (Act 6 `Serrated Vermin`
-    //     and `Nettle Ant`, datamined from `poe2db.tw` / `poe2spectrewiki.com`).
-    for (id, name, life, damage, spectre_res, comp_res) in [
-        ("Metadata/Monsters/NettleAnt/NettleAntMonster_", "Serrated Vermin", 1.0, 1.0, 32.0, 30.0),
-        ("Metadata/Monsters/NettleAnt/NettleAnt__", "Nettle Ant", 0.7, 0.7, 38.0, 24.9),
-    ] {
-        cat.monsters.entry(id.to_string()).or_insert_with(|| MonsterInfo {
-            name: name.to_string(),
-            spectre_reservation: Some(spectre_res),
-            companion_reservation: Some(comp_res),
-        });
-        cat.templates.entry(id.to_string()).or_insert_with(|| {
-            std::sync::Arc::new(crate::minions::MinionTemplate {
-                id: id.to_string(),
-                name: name.to_string(),
-                life,
-                energy_shield: None,
-                armour: None,
-                evasion: Some(0.3),
-                resists: [0.0, 0.0, 0.0, 0.0],
-                companion_resists: [0.0, 0.0, 0.0, 0.0],
-                damage,
-                damage_spread: 0.2,
-                attack_time: 0.69,
-                base_damage_ignores_attack_speed: true,
-                crit_chance: 5.0,
-                attack_range: Some(11.0),
-                weapon_type1: None,
-                weapon_type2: None,
-                skill_list: vec!["MeleeAtAnimationSpeed".into()],
-                mod_list: Vec::new(),
-                monster_tags: vec![
-                    "beast".into(),
-                    "fast_movement".into(),
-                    "insect".into(),
-                    "not_int".into(),
-                    "not_str".into(),
-                    "red_blood".into(),
-                    "Unarmed_onhit_audio".into(),
-                ],
-                limit: Some("ActiveSpectreLimit".into()),
-                hostile: false,
-                spectre_reservation: Some(spectre_res),
-                companion_reservation: Some(comp_res),
-            })
-        });
-    }
-
-    // 13. PoE2 1.0.1 new support gems (`Toxic Residue` & `Scattered Fragments`) and verified
+    // 12. PoE2 1.0.1 new support gems (`Toxic Residue` & `Scattered Fragments`) and verified
     //     Lineage support constants (`Innocence's Ambition` & `Sin's Lament`).
     if let Some(eff) = cat.effects.get_mut("SupportFlamepiercePlayer") {
         set_cstat(eff, 0, "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy", 20.0);
@@ -793,6 +737,67 @@ fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
                 ..Default::default()
             },
         );
+    }
+}
+
+/// Heart of Ice (Whispering Ice / Pandemonius) can be supported by damage-modifying supports since
+/// 1.0.1, but the 1.0.1 client tables still lack its `Hit` skill type. Runs for every `1.x` pack.
+fn install_poe2_1_0_1_heart_of_ice(cat: &mut SkillCatalog) {
+    let ids = ["Damage", "Hit"].map(|t| cat.skill_types.id(t));
+    if let Some(eff) = cat.effects.get_mut("HeartOfIcePlayer") {
+        eff.skill_types.extend(ids.into_iter().flatten());
+    }
+}
+
+/// Register the PoE2 1.0.1 spectres the client tables do not list as spectres (Act 6 `Serrated
+/// Vermin` and `Nettle Ant`, datamined from `poe2db.tw` / `poe2spectrewiki.com`).
+///
+/// Runs for every `1.x` pack, 1.0.1 client packs included: those lack them too. Pack entries win.
+fn install_poe2_1_0_1_spectres(cat: &mut SkillCatalog) {
+    for (id, name, life, damage, spectre_res, comp_res) in [
+        ("Metadata/Monsters/NettleAnt/NettleAntMonster_", "Serrated Vermin", 1.0, 1.0, 32.0, 30.0),
+        ("Metadata/Monsters/NettleAnt/NettleAnt__", "Nettle Ant", 0.7, 0.7, 38.0, 24.9),
+    ] {
+        cat.monsters.entry(id.to_string()).or_insert_with(|| MonsterInfo {
+            name: name.to_string(),
+            spectre_reservation: Some(spectre_res),
+            companion_reservation: Some(comp_res),
+        });
+        cat.templates.entry(id.to_string()).or_insert_with(|| {
+            std::sync::Arc::new(crate::minions::MinionTemplate {
+                id: id.to_string(),
+                name: name.to_string(),
+                life,
+                energy_shield: None,
+                armour: None,
+                evasion: Some(0.3),
+                resists: [0.0, 0.0, 0.0, 0.0],
+                companion_resists: [0.0, 0.0, 0.0, 0.0],
+                damage,
+                damage_spread: 0.2,
+                attack_time: 0.69,
+                base_damage_ignores_attack_speed: true,
+                crit_chance: 5.0,
+                attack_range: Some(11.0),
+                weapon_type1: None,
+                weapon_type2: None,
+                skill_list: vec!["MeleeAtAnimationSpeed".into()],
+                mod_list: Vec::new(),
+                monster_tags: vec![
+                    "beast".into(),
+                    "fast_movement".into(),
+                    "insect".into(),
+                    "not_int".into(),
+                    "not_str".into(),
+                    "red_blood".into(),
+                    "Unarmed_onhit_audio".into(),
+                ],
+                limit: Some("ActiveSpectreLimit".into()),
+                hostile: false,
+                spectre_reservation: Some(spectre_res),
+                companion_reservation: Some(comp_res),
+            })
+        });
     }
 }
 
@@ -1004,6 +1009,10 @@ impl SkillCatalog {
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
+        if crate::constants::RulesVersion::from_game_version(&pack.header().game_version).is_1_0() {
+            install_poe2_1_0_1_spectres(&mut cat);
+            install_poe2_1_0_1_heart_of_ice(&mut cat);
+        }
         if pack.header().game_version.trim() == "1.0.0" {
             install_poe2_1_0_1_skill_overrides(&mut cat);
         }

@@ -304,7 +304,9 @@ pub const NATIVE_STATS: &[NativeStat] = &[
     // Overchannel 1.0: "Supported Skills deal 15% more Damage."
     NativeStat { stat: "support_overflowing_channel_damage_+%_final", gems: &["Overchannel"], map: damage_more },
     // Multitrap 1.0.1: "Supported Skills deal 20% less Damage." (was 30% in 1.0.0)
+    // The 1.0.1 client renamed the stat; 1.0.0 packs still carry the old name.
     NativeStat { stat: "support_clustertrap_damage_+%_final", gems: &["Multitrap"], map: damage_more },
+    NativeStat { stat: "support_multithrow_damage_+%_final", gems: &["Multitrap"], map: damage_more },
     // Tremors 1.0: "Supported Skills deal 35% less Damage."
     NativeStat { stat: "support_unstable_earth_damage_+%_final", gems: &["Tremors"], map: damage_more },
     // Fusillade 1.0: "Supported Skills have 20% less Skill Speed."

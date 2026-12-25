@@ -499,6 +499,9 @@ impl GameData {
         if pack.header().game_version.trim() == "1.0.0" {
             install_poe2_1_0_1_item_overrides(&mut bases, &mut runes);
         }
+        if RulesVersion::from_game_version(&pack.header().game_version).is_1_0() {
+            fill_poe2_1_0_1_base_gaps(&mut bases);
+        }
         let mut classes = BTreeMap::new();
         for t in pack.trees() {
             for c in &t.classes {
@@ -685,6 +688,37 @@ fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
         armour,
         flask,
         charm,
+    }
+}
+
+/// Fill what the client's base-item tables do not carry for bases added in PoE2 1.0.1: implicit
+/// text, and the Cold damage of the two daggers used only by converted Verisium uniques.
+///
+/// Runs for every `1.x` pack and never replaces a value that is already there.
+fn fill_poe2_1_0_1_base_gaps(bases: &mut BTreeMap<String, Arc<BaseInfo>>) {
+    for (name, implicit) in [
+        ("Enriched Crimson Amulet", "Regenerate (1.5-3)% of maximum Life per second"),
+        ("Enriched Bloodstone Amulet", "(5-7)% increased maximum Life"),
+        ("Runeforged Piercing Crossbow", "Bolts Pierce 1 additional target"),
+        (
+            "Runeforged Bloodletting Dagger",
+            "Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to (21-37)% of Damage dealt",
+        ),
+    ] {
+        if let Some(base) = bases.get_mut(name).filter(|b| b.implicit.is_none()) {
+            Arc::make_mut(base).implicit = Some(implicit.into());
+        }
+    }
+    // `Winter's Bite`: 100% of base damage is Cold. `Seske's Spoon`: 25% is Cold.
+    let cold_daggers: [(&str, &[(&str, f64)]); 2] = [
+        ("Runeforged Glass Shank", &[("ColdMin", 30.0), ("ColdMax", 56.0)]),
+        ("Runeforged Crone Knife", &[("PhysicalMin", 20.0), ("PhysicalMax", 41.0), ("ColdMin", 7.0), ("ColdMax", 14.0)]),
+    ];
+    for (name, damage) in cold_daggers {
+        let Some(base) = bases.get_mut(name) else { continue };
+        if let Some(weapon) = Arc::make_mut(base).weapon.as_mut().filter(|w| !w.damage.contains_key("ColdMax")) {
+            weapon.damage = damage.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
+        }
     }
 }
 

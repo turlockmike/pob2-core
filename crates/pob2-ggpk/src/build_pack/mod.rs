@@ -236,8 +236,34 @@ pub fn build_pack_from_client_with_overlays(
     semantics_path: Option<&Path>,
     overlay_paths: &[std::path::PathBuf],
 ) -> Result<BuildPackOutput, String> {
+    build_pack_from_client_as_version(
+        poe2_dir,
+        schema_path,
+        uniques_catalog_path,
+        semantics_path,
+        overlay_paths,
+        None,
+    )
+}
+
+/// [`build_pack_from_client_with_overlays`] with the pack's `game_version` label overridden.
+///
+/// A patch such as 1.0.1 can keep the 1.0.0 table layout, so the schema's own version is not
+/// always the client's. The label matters: `pob2-calc` patches packs labelled exactly `1.0.0` up to
+/// 1.0.1 while loading, which would apply some balance changes twice to 1.0.1 client data.
+pub fn build_pack_from_client_as_version(
+    poe2_dir: &Path,
+    schema_path: &Path,
+    uniques_catalog_path: Option<&Path>,
+    semantics_path: Option<&Path>,
+    overlay_paths: &[std::path::PathBuf],
+    game_version: Option<&str>,
+) -> Result<BuildPackOutput, String> {
     let t_start = Instant::now();
-    let schema = SchemaFile::load(schema_path)?;
+    let mut schema = SchemaFile::load(schema_path)?;
+    if let Some(v) = game_version {
+        schema.game_version = v.to_string();
+    }
     let semantics = match semantics_path {
         Some(p) => Some(SemanticBundle::load(p)?),
         None => None,

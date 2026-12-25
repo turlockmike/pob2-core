@@ -29,6 +29,9 @@ Data packs are optional for the pack-free CI subset, and required for parity and
   cargo run --release -p pob2-ggpk -- build-pack
   # Or pass an explicit game directory:
   cargo run --release -p pob2-ggpk -- build-pack --poe2 "D:\SteamLibrary\steamapps\common\Path of Exile 2"
+  # 1.x client. Label the pack with the client's patch when it is newer than the schema: a pack
+  # labelled 1.0.0 is patched up to 1.0.1 while loading, so 1.0.1 data must say 1.0.1.
+  cargo run --release -p pob2-ggpk -- build-pack --schema crates/pob2-ggpk/schemas/poe2-1.0.0.schema.json --game-version 1.0.1 --out packs/poe2-1_0.pack
   ```
 - **Option C — Build from an open-source `PathOfBuilding-PoE2` Lua checkout (requires `luajit`):**
   ```bash

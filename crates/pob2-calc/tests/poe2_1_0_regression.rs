@@ -2241,8 +2241,18 @@ fn poe2_1_0_1_skill_support_and_limit_overrides() {
     let mt = cat.effect("SupportMultiTrapPlayer").expect("Multitrap");
     let mt_cs = &mt.stat_sets[0].constant_stats;
     assert!(mt_cs.iter().any(|(k, v)| k == "base_number_of_additional_traps_to_attempt_to_throw" && *v == 2.0));
-    assert!(mt_cs.iter().any(|(k, v)| k == "support_clustertrap_damage_+%_final" && *v == -20.0));
-    assert!(mt_cs.iter().any(|(k, v)| k == "support_multitrap_additional_cooldown_uses" && *v == -1.0));
+    // The 1.0.1 client renamed both stats; whichever name the pack carries must still do something.
+    for (names, want) in [
+        (["support_clustertrap_damage_+%_final", "support_multithrow_damage_+%_final"], -20.0),
+        (["support_multitrap_additional_cooldown_uses", "base_added_cooldown_count"], -1.0),
+    ] {
+        let (stat, v) = mt_cs.iter().find(|(k, _)| names.contains(&k.as_str())).unwrap_or_else(|| panic!("Multitrap lacks {names:?}"));
+        assert_eq!(*v, want, "{stat}");
+        assert!(
+            cat.global_stat_map.contains_key(stat) || pob2_calc::mechanics::native_stat_mods(stat, *v).is_some_and(|m| !m.is_empty()),
+            "Multitrap's {stat} is not mapped, so it would be ignored"
+        );
+    }
 
     let sr = cat.effect("SupportStreamlinedRoundsPlayer").expect("Streamlined Rounds");
     assert!(
@@ -2266,11 +2276,12 @@ fn poe2_1_0_1_skill_support_and_limit_overrides() {
 
     let cyc = cat.effect("CyclonePlayer").expect("Cyclone");
     let cyc_bm = cyc.level(20).and_then(|r| r.get("baseMultiplier")).unwrap();
-    assert!((cyc_bm - 0.56 * 1.28).abs() < 1e-6, "Cyclone L20 baseMultiplier should be +28% ({cyc_bm})");
+    // Client tables round to whole percents; the 1.0.0 patch multiplies exactly.
+    assert!((cyc_bm - 0.56 * 1.28).abs() < 0.01, "Cyclone L20 baseMultiplier should be +28% ({cyc_bm})");
 
     let wc = cat.effect("WorldcutterPlayer").expect("Worldcutter");
     let wc_bm = wc.level(20).and_then(|r| r.get("baseMultiplier")).unwrap();
-    assert!((wc_bm - 2.9 * 1.15).abs() < 1e-6, "Worldcutter L20 baseMultiplier should be +15% ({wc_bm})");
+    assert!((wc_bm - 2.9 * 1.15).abs() < 0.01, "Worldcutter L20 baseMultiplier should be +15% ({wc_bm})");
 
     // 5. Base ActiveTrapLimit = 7 under V1_0; 1_0 tree overrides.
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");

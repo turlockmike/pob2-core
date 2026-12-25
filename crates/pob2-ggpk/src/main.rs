@@ -3,7 +3,9 @@
 
 use pob2_data::format::{deflate, inflate, with_optional_sections};
 use pob2_data::Pack;
-use pob2_ggpk::build_pack::{build_pack_from_client_with_overlays, verify_pack_against_ref};
+use pob2_ggpk::build_pack::{
+    build_pack_from_client_as_version, build_pack_from_client_with_overlays, verify_pack_against_ref,
+};
 use pob2_ggpk::bundle::{read_u32, BundleIndex};
 use pob2_ggpk::csd::{describe_passive_points, CsdDatabase, CsdPassiveParityReport};
 use pob2_ggpk::datc64::{
@@ -42,9 +44,11 @@ usage:
   pob2-ggpk build-pack [--poe2 DIR] [--out packs/poe2-0_5.pack]
                        [--schema FILE] [--semantics FILE] [--uniques-catalog FILE]
                        [--parser-rules FILE] [--config-rules FILE] [--no-rules]
-                       [--overlay FILE]...
+                       [--overlay FILE]... [--game-version VERSION]
       Compile a self-contained schema-2 .pack directly from Steam/Standalone PoE2
       (auto-detects Steam library folders & Content.ggpk when --poe2 is omitted).
+      --game-version labels the pack when the client is newer than the schema's version
+      (e.g. 1.0.1 data read with the unchanged 1.0.0 table layout).
 
   pob2-ggpk verify-pack [--poe2 DIR] [--ref packs/poe2-0_5.pack] [--out FILE]
                         [--semantics FILE] [--uniques-catalog FILE] [--overlay FILE]...
@@ -86,6 +90,7 @@ struct CliArgs {
     config_rules: Option<PathBuf>,
     no_rules: bool,
     overlays: Vec<PathBuf>,
+    game_version: Option<String>,
     pack_out: Option<PathBuf>,
     out_dir: Option<PathBuf>,
     gem_map_out: Option<PathBuf>,
@@ -151,6 +156,13 @@ fn parse_cli(argv: impl IntoIterator<Item = String>) -> Result<CliArgs, String> 
             "--overlay" => {
                 a.overlays
                     .push(it.next().ok_or("--overlay requires a path")?.into());
+            }
+            "--game-version" => {
+                let v = it.next().ok_or("--game-version requires a version")?;
+                if v.is_empty() || !v.starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err(format!("--game-version must look like 1.0.1, got '{v}'"));
+                }
+                a.game_version = Some(v);
             }
             "--semantics" => {
                 a.semantics_path = Some(it.next().ok_or("--semantics requires a path")?.into())
@@ -657,12 +669,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .clone()
             .unwrap_or_else(|| PathBuf::from("packs/poe2-0_5.pack"));
 
-        let built = build_pack_from_client_with_overlays(
+        let built = build_pack_from_client_as_version(
             &poe2_path,
             &schema_path,
             uniques_path.as_deref(),
             semantics_path.as_deref(),
             &args.overlays,
+            args.game_version.as_deref(),
         )?;
         let (final_bytes, schema_ver) = if args.no_rules {
             (built.pack_bytes, 1u32)
@@ -1314,6 +1327,12 @@ mod tests {
         assert!(bp.poe2_explicit);
         assert_eq!(bp.pack_out, Some(PathBuf::from("out.pack")));
         assert!(bp.no_rules);
+        assert_eq!(bp.game_version, None);
+
+        let versioned = parse_cli(["build-pack", "--game-version", "1.0.1"].map(String::from))
+            .expect("parse --game-version");
+        assert_eq!(versioned.game_version.as_deref(), Some("1.0.1"));
+        assert!(parse_cli(["build-pack", "--game-version", "--out"].map(String::from)).is_err());
 
         let er = parse_cli([
             "export-rules".to_string(),
