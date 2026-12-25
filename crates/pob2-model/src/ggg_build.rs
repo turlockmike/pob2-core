@@ -459,14 +459,12 @@ pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diag
             // The class root is implied by the ascendancy; the ascendancy start node is written
             // (GGG's own files list it, e.g. moon_blaster's AscendancyMercenary3 start).
             Some((n, _)) if n.has(node_flags::CLASS_START) => {}
-            Some((n, sid)) => {
-                let additional_text = if let Some(attr) = doc.passives.attribute_choices.get(&hash) {
-                    Some(format!("Allocate {}", attr.name()))
-                } else if n.has(node_flags::ATTRIBUTE) {
-                    Some("Allocate Strength".to_owned())
-                } else {
-                    None
-                };
+            Some((_, sid)) => {
+                let additional_text = doc
+                    .passives
+                    .attribute_choices
+                    .get(&hash)
+                    .map(|attr| format!("Allocate {}", attr.name()));
                 passives.push(OutPassive {
                     id: sanitize_build_text(sid),
                     weapon_set: Some(a.weapon_set).filter(|w| (1..=2).contains(w)),
