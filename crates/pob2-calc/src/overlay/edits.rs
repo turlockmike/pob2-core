@@ -32,6 +32,8 @@ pub enum OverlayEdit {
     GrantPassive { node: u32 },
     /// `override.repSlotName` / `repItem`: PoB item text equipped in `slot`.
     ReplaceItem { slot: String, raw: String },
+    /// Unequip the item in `slot` (used by gear slot auditing and what-if strip tests).
+    RemoveItem { slot: String },
     /// `repRune`: the augment in socket `socket` of the item in `slot`.
     ///
     /// `socket` is **0-based** (Rust [`crate::item::ItemEdit::SetRune`] / [`EquipOverrides`]);
@@ -64,6 +66,7 @@ impl OverlayEdit {
             OverlayEdit::SetAttributeChoice { .. } => "set_attribute_choice",
             OverlayEdit::GrantPassive { .. } => "grant_passive",
             OverlayEdit::ReplaceItem { .. } => "replace_item",
+            OverlayEdit::RemoveItem { .. } => "remove_item",
             OverlayEdit::ReplaceRune { .. } => "replace_rune",
             OverlayEdit::ToggleFlask { .. } => "toggle_flask",
             OverlayEdit::ToggleCharm { .. } => "toggle_charm",
@@ -138,6 +141,7 @@ pub fn edits_from_json(e: &J) -> Result<Vec<OverlayEdit>, Diagnostic> {
         }
         "grant_passive" => one(OverlayEdit::GrantPassive { node: u32_of("node")? }),
         "replace_item" => one(OverlayEdit::ReplaceItem { slot: str_of("slot")?, raw: str_of("raw").or_else(|_| str_of("item"))? }),
+        "remove_item" => one(OverlayEdit::RemoveItem { slot: str_of("slot")? }),
         "replace_rune" => {
             let index = u32_of("index")?;
             let socket = (index as usize).checked_sub(1).ok_or_else(|| invalid("replace_rune index is 1-based"))?;
@@ -324,6 +328,16 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
                     }
                 }
             }
+            OverlayEdit::RemoveItem { slot } => {
+                p.has_item = true;
+                p.has_general = true;
+                p.item_fast = false;
+                if let Some((_, old)) = slot_item(doc, slot) {
+                    if tree_neutral_new(eng, slot, old) {
+                        p.item_tree_change = true;
+                    }
+                }
+            }
             OverlayEdit::ReplaceRune { slot, socket, rune } => {
                 replacements += 1;
                 if crate::squire::is_squire_slot_prefix(slot) {
@@ -505,6 +519,19 @@ impl Plan<'_> {
                         if let Some(set) = doc.item_sets.get_mut(set_index) {
                             set.slots.retain(|s| !drops.contains(&s.name));
                         }
+                    }
+                }
+                OverlayEdit::RemoveItem { slot } => {
+                    if let Some(sq_slot) = crate::squire::strip_squire_slot(slot) {
+                        let set = doc.ensure_squire_item_set();
+                        set.slots.retain(|s| s.name != sq_slot);
+                    } else if let Some(node) = slot.strip_prefix("Jewel ").and_then(|s| s.parse::<u32>().ok()) {
+                        doc.passives.jewel_sockets.remove(&node);
+                        if let Some(set) = doc.item_sets.get_mut(set_index) {
+                            set.slots.retain(|s| s.name != *slot);
+                        }
+                    } else if let Some(set) = doc.item_sets.get_mut(set_index) {
+                        set.slots.retain(|s| s.name != *slot);
                     }
                 }
                 OverlayEdit::ReplaceRune { slot, socket, rune } => {

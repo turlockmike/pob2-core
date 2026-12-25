@@ -6,9 +6,11 @@
 //! [`server`] (cancellation / coalescing / subscriber hub) and [`engine`] so native and WASM
 //! responses stay byte-identical by construction.
 
+pub mod audit;
 pub mod calc;
 pub mod clock;
 pub mod engine;
+pub mod listings;
 pub mod phase6;
 pub mod search;
 pub mod server;

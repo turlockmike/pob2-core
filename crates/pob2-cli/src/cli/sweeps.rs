@@ -421,3 +421,131 @@ pub(super) fn sockets_cmd(args: &Args, started: Instant) -> i32 {
     })();
     emit_result(r, args, started)
 }
+
+/// `pob2 rank-listings BUILD [--file FILE|-] [--slot SLOT] [--stat STAT] [--preset P] [--config k=v]...`:
+/// zero-API clipboard Trade2 results-page & stacked item ranker.
+pub(super) fn rank_listings_cmd(args: &Args, started: Instant) -> i32 {
+    let (build, file_src) = match (args.pos.as_slice(), args.file.as_deref()) {
+        ([_, build], Some(f)) => (build.as_str(), f),
+        ([_, build, f], None) => (build.as_str(), f.as_str()),
+        _ => return usage("rank-listings needs BUILD --file FILE|-"),
+    };
+    if build == "-" && file_src == "-" {
+        return bad_input("rank-listings cannot read both BUILD and --file from stdin ('-')");
+    }
+    let build_text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let listings_text = match read_build(file_src) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e.replace("BUILD file", "listings file")),
+    };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let stat = match single_stat(args) {
+        Ok(s) => s,
+        Err(e) => return usage(&e),
+    };
+    let sp = summary_params(args);
+    let mut params = json!({
+        "text": listings_text,
+        "keep_player_augments": !args.no_keep_runes,
+    });
+    if let Some(s) = &args.slot {
+        params["slot"] = json!(s);
+    }
+    if let Some(s) = stat {
+        params["stat"] = json!(s);
+    }
+    if let Some(lim) = args.limit {
+        params["limit"] = json!(lim);
+    }
+    if let Some(th) = args.threads.or(args.workers) {
+        params["threads"] = json!(th);
+    }
+    if let Some(m) = sp.main {
+        params["main"] = m;
+    }
+    if let Some(p) = sp.preset {
+        params["preset"] = json!(p);
+    }
+    if let Some(c) = sp.config {
+        params["config"] = json!(c);
+    }
+    if let Some(ws) = sp.weapon_set {
+        params["weapon_set"] = json!(ws);
+    }
+    if let Some(rv) = sp.rules_version {
+        params["rulesVersion"] = json!(rv);
+    }
+    if let Some(fd) = sp.fulldps {
+        params["fulldps_groups"] = fd;
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        load_build(&engine, &build_text, squire_json.as_deref())?;
+        let mut v = engine.call("rank_listings", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}
+
+/// `pob2 audit-gear BUILD [--stat STAT] [--include-jewels] [--main G] [--preset P] [--config k=v]...`:
+/// single-snapshot weakest-slot gear audit (strip-slot impact, leave-one-mod-out dead-mod detection, grade).
+pub(super) fn audit_gear_cmd(args: &Args, started: Instant) -> i32 {
+    let [_, build] = args.pos.as_slice() else {
+        return usage("audit-gear needs exactly one BUILD");
+    };
+    let build_text = match read_build(build) {
+        Ok(t) => t,
+        Err(e) => return bad_input(&e),
+    };
+    let squire_json = match read_squire_gear(args) {
+        Ok(s) => s,
+        Err(e) => return bad_input(&e),
+    };
+    let stat = match single_stat(args) {
+        Ok(s) => s,
+        Err(e) => return usage(&e),
+    };
+    let sp = summary_params(args);
+    let mut params = json!({
+        "include_jewels": args.include_jewels,
+    });
+    if let Some(s) = stat {
+        params["stat"] = json!(s);
+    }
+    if let Some(th) = args.threads.or(args.workers) {
+        params["threads"] = json!(th);
+    }
+    if let Some(m) = sp.main {
+        params["main"] = m;
+    }
+    if let Some(p) = sp.preset {
+        params["preset"] = json!(p);
+    }
+    if let Some(c) = sp.config {
+        params["config"] = json!(c);
+    }
+    if let Some(ws) = sp.weapon_set {
+        params["weapon_set"] = json!(ws);
+    }
+    if let Some(rv) = sp.rules_version {
+        params["rulesVersion"] = json!(rv);
+    }
+    if let Some(fd) = sp.fulldps {
+        params["fulldps_groups"] = fd;
+    }
+    let r = (|| -> Result<Value, ErrorObject> {
+        let engine = engine_for(args, started)?;
+        load_build(&engine, &build_text, squire_json.as_deref())?;
+        let mut v = engine.call("audit_gear", params)?;
+        strip_identity(&mut v);
+        Ok(v)
+    })();
+    emit_result(r, args, started)
+}

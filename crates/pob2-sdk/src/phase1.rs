@@ -163,6 +163,50 @@ pub struct SummaryConfig {
     pub overrides: BTreeMap<String, Value>,
 }
 
+/// One damage-dealing socket group reported when the selected main skill returns 0 DPS.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DamageDealer {
+    pub group: u32,
+    pub name: String,
+    pub dps: f64,
+    pub is_minion: bool,
+}
+
+/// Pre-flight warning when the selected main skill returns 0 DPS, listing the top actual damage dealers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ZeroDamageCheck {
+    pub main_group: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_skill: Option<String>,
+    pub dealers: Vec<DamageDealer>,
+}
+
+/// One ticked `<Config>` flag whose buff/charge/condition has no apparent generator in enabled skills, gear, or passives.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PaddingFlag {
+    pub var: String,
+    pub value: Value,
+    pub reason: String,
+}
+
+/// One unparsed modifier line on an equipped item, active passive node, or active gem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UnreadLine {
+    pub source: String,
+    pub line: String,
+}
+
+/// Pre-flight build honesty checks attached to [`SummaryResult`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SummaryChecks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zero_damage: Option<ZeroDamageCheck>,
+    #[serde(default)]
+    pub padding_flags: Vec<PaddingFlag>,
+    #[serde(default)]
+    pub unread_lines: Vec<UnreadLine>,
+}
+
 /// `summary` (CAP-11 §6.4, v0 shape plus Rust additions). Phase 1 fills `player` with the keys
 /// the engine computes (pools, attributes, defences, resistances, movement); Phase 4 fills
 /// `minion` ([`crate::SUMMARY_MINION_KEYS`]) and `infernalLegionIgniteDPS` (never part of
@@ -191,6 +235,9 @@ pub struct SummaryResult {
     /// `calc.unsupported_hook` diagnostics of this evaluation.
     #[serde(default)]
     pub unsupported_hooks: Vec<Diagnostic>,
+    /// Pre-flight build honesty checks (zero-damage fallback dealers, PoB-warrior padding flags, unread lines).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<SummaryChecks>,
     pub config: SummaryConfig,
     #[serde(default)]
     pub diagnostics: Vec<Diagnostic>,

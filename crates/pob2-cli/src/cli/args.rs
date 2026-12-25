@@ -60,6 +60,15 @@ usage:
                                                      character-specific marginal stat weights + Flux-aware
                                                      PoE2 1.0 Trade2 Weighted Sum link for slot S (single slot,
                                                      all|gear|jewels|squire, or comma-separated slot list)
+  pob2 rank-listings BUILD [--file FILE|-] [--slot SLOT] [--stat STAT] [--no-keep-runes] [--limit N]
+                     [--threads N] [--main G] [--preset P] [--config k=v]... [--weapon-set 1|2]
+                                                     zero-API clipboard Trade2 results-page & stacked item
+                                                     ranker: ranked deltas, per-currency Pareto price_steps,
+                                                     and single-RedFlag better_but_break listings
+  pob2 audit-gear BUILD [--stat STAT] [--include-jewels] [--threads N] [--main G] [--preset P]
+                  [--config k=v]... [--weapon-set 1|2]
+                                                     single-snapshot weakest-slot gear audit: strip-slot
+                                                     impact, leave-one-mod-out dead-mod detection, and grade
   pob2 sockets BUILD [--radius small|medium|large|very-large] [--max-hops N] [--limit N]
                                                      rank passive tree Jewel Sockets by Notable & Small
                                                      Passive density inside radius + hops from current tree
@@ -271,6 +280,12 @@ pub struct Args {
     pub radius: Option<String>,
     /// `sockets --max-hops N`.
     pub max_hops: Option<u32>,
+    /// `rank-listings --file FILE|-`: Trade2 page / stacked clipboard item text file (`-` = stdin).
+    pub file: Option<String>,
+    /// `rank-listings --no-keep-runes`: do not carry over equipped runes/anoint onto candidates.
+    pub no_keep_runes: bool,
+    /// `audit-gear --include-jewels`: also audit socketed passive-tree jewels.
+    pub include_jewels: bool,
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
@@ -361,6 +376,9 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         out: None,
         radius: None,
         max_hops: None,
+        file: None,
+        no_keep_runes: false,
+        include_jewels: false,
         help: false,
         version: false,
         selftest: false,
@@ -558,6 +576,9 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--out" => a.out = Some(PathBuf::from(value("--out")?)),
             "--radius" => a.radius = Some(value("--radius")?),
             "--max-hops" => a.max_hops = Some(value("--max-hops")?.parse().map_err(|_| "--max-hops needs a non-negative integer".to_owned())?),
+            "--file" => a.file = Some(value("--file")?),
+            "--no-keep-runes" => a.no_keep_runes = true,
+            "--include-jewels" => a.include_jewels = true,
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,

@@ -22,7 +22,7 @@ use crate::clock::Timer;
 use crate::phase6::ENGINE_SNAP_CAP;
 use crate::server::{id_key, CallCtx, Hub};
 use crate::sessions::{self, SessionRev, Sessions, SnapCache};
-use pob2_calc::{BuildOptions, FullDpsOptions, Phase2Options};
+use pob2_calc::{BuildOptions, FullDpsOptions, FullDpsSelection, Phase2Options};
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::BuildDoc;
 use pob2_sdk::*;
@@ -163,7 +163,7 @@ pub struct Outcome {
 
 pub struct Engine {
     pub(crate) pack: Arc<Pack>,
-    opts: EngineOptions,
+    pub(crate) opts: EngineOptions,
     boot_ms: f64,
     wasm_mode: bool,
     preloaded_calc: Option<Arc<CalcData>>,
@@ -708,6 +708,14 @@ impl Engine {
             "weights" => {
                 let p: crate::weights::WeightsParams = req.params_as()?;
                 Ok(self.weights(&p, &ctx.token)?)
+            }
+            "rank_listings" => {
+                let p: crate::listings::RankListingsParams = req.params_as()?;
+                to_value(&self.rank_listings(&p, &ctx.token)?)
+            }
+            "audit_gear" => {
+                let p: crate::audit::AuditGearParams = req.params_as()?;
+                to_value(&self.audit_gear(&p, &ctx.token)?)
             }
             "sockets" => Ok(self.sockets(&req.params)?),
             "trade_slot_impacts" => {
@@ -1277,7 +1285,7 @@ impl Engine {
             }
             None => None,
         };
-        let e2 = c.evaluate_phase2(&self.pack, &b.doc, &Phase2Options { build: bopts, main_socket_group: Some(main), main_active_skill: None })?;
+        let e2 = c.evaluate_phase2(&self.pack, &b.doc, &Phase2Options { build: bopts.clone(), main_socket_group: Some(main), main_active_skill: None })?;
         let items = calc::items_of(&c, &b.doc, &e1);
         let info = build::info_in(&b.doc, b.identity(), b.load_ms, &self.pack);
         let mut bref = BuildSummaryRef::from(&info);
@@ -1285,7 +1293,22 @@ impl Engine {
             bref.main_socket_group = main;
             bref.main_skill = b.doc.groups().get(main as usize - 1).and_then(|g| g.gems.first()).map(|g| g.name_spec.clone());
         }
-        Ok(calc::summary(&e1, &e2, &items, bref, b.identity(), self.pack.pack_hash(), p, full.as_ref()))
+        let main_dps = e2.output("CombinedDPS").or_else(|| e2.output("TotalDPS")).filter(|v| v.is_finite()).unwrap_or(0.0)
+            + e2.minion.as_ref().and_then(|m| m.get("CombinedDPS").or_else(|| m.get("TotalDPS"))).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let all_dealers = if main_dps <= 0.0 && full.as_ref().is_none_or(|f| f.skills.iter().all(|s| s.dps <= 0.0)) {
+            let threads = if self.wasm_mode || cfg!(target_arch = "wasm32") {
+                1
+            } else {
+                (self.opts.workers.max(1) as usize).min(MAX_FULL_DPS_THREADS)
+            };
+            c.evaluate_full_dps(&self.pack, &b.doc, &FullDpsOptions { build: bopts, selection: FullDpsSelection::All, threads }).ok()
+        } else {
+            None
+        };
+        let checks = calc::build_summary_checks(&b.doc, &e1, &e2, &items, bref.main_socket_group, bref.main_skill.as_deref(), full.as_ref(), all_dealers.as_ref());
+        let mut res = calc::summary(&e1, &e2, &items, bref, b.identity(), self.pack.pack_hash(), p, full.as_ref());
+        res.checks = Some(checks);
+        Ok(res)
     }
 
     /// `set_main`: make `group` the main socket group of the build, publishing a new Snapshot
@@ -1594,5 +1617,226 @@ mod tests {
         let set = b.doc.squire_item_set().expect("Squire ItemSet attached");
         assert!(set.slot("Weapon 1").is_some());
         assert!(set.slot("Gloves").is_some());
+    }
+
+    #[test]
+    fn summary_checks_detects_zero_damage_padding_flags_and_unread_lines() {
+        let e = calc_engine();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="75" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Strange Hood
+Kamasan Tiara
+Implicits: 0
++50 to maximum Energy Shield
+Completely Fictional Unparsed Line For Test</Item>
+    <ItemSet id="1">
+      <Slot name="Helmet" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" nameSpec="War Banner" level="10" quality="0"/>
+    </Skill>
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+  <Config activeConfigSet="1"><ConfigSet id="1">
+    <Input name="multiplierRage" number="25"/>
+    <Input name="conditionKilledRecently" boolean="true"/>
+    <Input name="usePowerCharges" boolean="true"/>
+  </ConfigSet></Config>
+</PathOfBuilding2>"#;
+        e.load(xml, None).unwrap();
+        let s = e.call("summary", json!({ "main": 1 })).unwrap();
+        let checks = &s["checks"];
+        assert!(checks["zero_damage"].is_object(), "War Banner main skill must trigger zero_damage: {checks}");
+        let dealers = checks["zero_damage"]["dealers"].as_array().unwrap();
+        assert!(dealers.iter().any(|d| d["group"] == 2 && d["dps"].as_f64().unwrap_or(0.0) > 0.0), "Spark group 2 must appear in zero_damage.dealers: {dealers:?}");
+        let pflags = checks["padding_flags"].as_array().unwrap();
+        assert!(pflags.iter().any(|f| f["var"] == "multiplierRage"), "multiplierRage must be flagged: {pflags:?}");
+        assert!(pflags.iter().any(|f| f["var"] == "conditionKilledRecently"), "conditionKilledRecently must be flagged: {pflags:?}");
+        assert!(pflags.iter().any(|f| f["var"] == "usePowerCharges"), "usePowerCharges must be flagged: {pflags:?}");
+        let unread = checks["unread_lines"].as_array().unwrap();
+        assert!(unread.iter().any(|u| u["line"].as_str().unwrap_or("").contains("Completely Fictional Unparsed Line")), "unread_lines must surface unparsed item line: {unread:?}");
+    }
+
+    #[test]
+    fn rank_listings_ranks_builds_pareto_frontier_and_detects_better_but_break() {
+        let e = calc_engine();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Starter Helm
+Kamasan Tiara
+Sockets: S
+Rune: Iron Rune
+Implicits: 0
++40 to maximum Energy Shield
++45% to Fire Resistance
++45% to Cold Resistance
++45% to Lightning Resistance</Item>
+    <Item id="2">Rarity: RARE
+Res Chest
+Hexer's Robe
+Implicits: 0
++200 to all Attributes
++100% to Fire Resistance
++100% to Cold Resistance
++100% to Lightning Resistance</Item>
+    <ItemSet id="1">
+      <Slot name="Helmet" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+        e.load(xml, None).unwrap();
+        let listings = r#"Item Class: Helmets
+Rarity: Rare
+Cheap Upgrade
+Kamasan Tiara
+--------
+Sockets: S
+--------
+Item Level: 80
+--------
++10% to Fire Resistance (rune)
+Bonded: +10 to Spirit (rune)
+--------
++90 to maximum Energy Shield
++45% to Fire Resistance
++45% to Cold Resistance
++45% to Lightning Resistance
++20% to Critical Damage Bonus
+--------
+Note: ~b/o 1 divine
+
+Item Class: Helmets
+Rarity: Rare
+Dominated Expensive
+Kamasan Tiara
+--------
+Sockets: S
+--------
+Item Level: 80
+--------
++60 to maximum Energy Shield
++45% to Fire Resistance
++45% to Cold Resistance
++45% to Lightning Resistance
+--------
+Note: ~b/o 5 divine
+
+Item Class: Helmets
+Rarity: Rare
+Best Clean
+Kamasan Tiara
+--------
+Sockets: S
+--------
+Item Level: 82
+--------
++120 to maximum Energy Shield
++45% to Fire Resistance
++45% to Cold Resistance
++45% to Lightning Resistance
++45% to Critical Damage Bonus
+Some Unparsed Experimental Line
+--------
+Note: ~b/o 8 divine
+"#;
+        let res = e
+            .call(
+                "rank_listings",
+                json!({
+                    "text": listings,
+                    "slot": "Helmet",
+                    "stat": "TotalEHP"
+                }),
+            )
+            .unwrap();
+        assert_eq!(res["total_parsed"], 3);
+        assert_eq!(res["evaluated"], 3);
+        let ranked = res["ranked"].as_array().unwrap();
+        assert_eq!(ranked[0]["name"], "Best Clean, Kamasan Tiara");
+        assert!(ranked[0]["not_counted"].as_array().unwrap().iter().any(|v| v.as_str().unwrap_or("").contains("Some Unparsed Experimental Line")));
+        assert_eq!(ranked[0]["applied_runes"], json!(["Iron Rune"]));
+        // Pareto frontier for "divine": Cheap Upgrade (1d) -> Best Clean (8d); Dominated Expensive (5d) is excluded!
+        let div_steps = res["price_steps"]["divine"].as_array().unwrap();
+        assert_eq!(div_steps.len(), 2, "dominated 5d listing must be pruned from Pareto frontier: {div_steps:?}");
+        assert_eq!(div_steps[0]["price"], 1.0);
+        assert_eq!(div_steps[1]["price"], 8.0);
+    }
+
+    #[test]
+    fn audit_gear_detects_dead_mods_unparsed_mods_and_sorts_weakest_first() {
+        let e = calc_engine();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Strong Wand
+Withered Wand
+Implicits: 0
++3 to Level of all Lightning Spell Skills
+80% increased Spell Damage
+25% increased Cast Speed
++40% to Critical Damage Bonus</Item>
+    <Item id="2">Rarity: RARE
+Weak Ring
+Iron Ring
+Implicits: 0
+Adds 1 to 2 Physical Damage to Attacks
++10 to Accuracy Rating
+Fictional Unparsed Ring Mechanic</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+        e.load(xml, None).unwrap();
+        let res = e.call("audit_gear", json!({})).unwrap();
+        assert_eq!(res["slots_audited"], 2);
+        let slots = res["slots"].as_array().unwrap();
+        // Weakest-first: Ring 1 (dead attack mods on a spell build) must rank weaker than Strong Wand!
+        assert_eq!(slots[0]["slot"], "Ring 1", "weakest slot must come first: {slots:?}");
+        assert!(
+            slots[0]["dead_mods"].as_array().unwrap().len() >= 2,
+            "Attack damage & Accuracy on a Spark spell build must be detected as dead_mods: {}",
+            slots[0]
+        );
+        assert!(
+            slots[0]["unparsed_mods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str().unwrap_or("").contains("Fictional Unparsed Ring Mechanic")),
+            "Unparsed line must be reported in unparsed_mods, not dead_mods: {}",
+            slots[0]
+        );
+        assert!(
+            slots[0]["score"].as_f64().unwrap() < slots[1]["score"].as_f64().unwrap(),
+            "Weak Ring score must be strictly lower than Strong Wand score"
+        );
     }
 }

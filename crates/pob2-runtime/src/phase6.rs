@@ -485,6 +485,7 @@ pub(crate) fn sdk_edit(e: &OverlayEdit) -> Edit {
         },
         OverlayEdit::GrantPassive { node } => Edit::GrantPassive { notable: NodeRef::Id(*node) },
         OverlayEdit::ReplaceItem { slot, raw } => Edit::ReplaceItem { slot: slot.clone(), item: raw.clone() },
+        OverlayEdit::RemoveItem { slot } => Edit::ReplaceItem { slot: slot.clone(), item: String::new() },
         OverlayEdit::ReplaceRune { slot, socket, rune } => Edit::ReplaceRune { slot: slot.clone(), index: *socket as u32 + 1, rune: rune.clone() },
         OverlayEdit::ToggleFlask { slot } => Edit::ToggleFlask { slot: slot.clone() },
         OverlayEdit::ToggleCharm { slot } => Edit::ToggleCharm { slot: slot.clone() },

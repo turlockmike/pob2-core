@@ -220,3 +220,35 @@ fn squire_gear_flag_parses_across_commands() {
     let raw = r#"{"schema":"squire-gear/1","slots":{}}"#;
     assert_eq!(read_squire_gear_source(raw).unwrap(), raw);
 }
+
+#[test]
+fn rank_listings_and_audit_gear_flags_parse_cleanly() {
+    let r = p(&[
+        "rank-listings",
+        "build.xml",
+        "--file",
+        "page.txt",
+        "--slot",
+        "helmet",
+        "--stat",
+        "AllDPS",
+        "--no-keep-runes",
+        "--preset",
+        "boss",
+        "--config",
+        "bannerPlanted=true",
+    ])
+    .unwrap();
+    assert_eq!(r.pos, vec!["rank-listings", "build.xml"]);
+    assert_eq!(r.file.as_deref(), Some("page.txt"));
+    assert_eq!(r.slot.as_deref(), Some("helmet"));
+    assert_eq!(r.stats, vec!["AllDPS"]);
+    assert!(r.no_keep_runes);
+    assert_eq!(r.preset.as_deref(), Some("boss"));
+    assert_eq!(r.config, vec![("bannerPlanted".into(), "true".into())]);
+
+    let a = p(&["audit-gear", "build.xml", "--stat", "FullDPS", "--include-jewels"]).unwrap();
+    assert_eq!(a.pos, vec!["audit-gear", "build.xml"]);
+    assert_eq!(a.stats, vec!["FullDPS"]);
+    assert!(a.include_jewels);
+}

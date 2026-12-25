@@ -519,8 +519,316 @@ pub fn summary(
         reservations,
         unparsed_count: (unparsed_line_count(items) + unparsed_tree_lines(e1)) as u32,
         unsupported_hooks,
+        checks: None,
         config: SummaryConfig { preset: p.preset.clone(), context_hash: format!("{:016x}", e2.config.context_hash), overrides },
         diagnostics,
+    }
+}
+
+/// Collect all unparsed item, tree, and gem modifier lines directly for `summary.checks.unread_lines`.
+fn collect_unread_lines(e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]) -> Vec<UnreadLine> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut push = |source: String, line: String| {
+        let line = line.trim().to_owned();
+        if line.is_empty() {
+            return;
+        }
+        if seen.insert((source.clone(), line.clone())) {
+            out.push(UnreadLine { source, line });
+        }
+    };
+    for it in items {
+        for l in &it.lines {
+            if l.parse_status != "parsed" {
+                push(format!("item:{}", it.slot), l.text.clone());
+            }
+        }
+    }
+    for &idx in e1.tree.active.keys() {
+        let hash = e1.tree.ctx.graph.hash(idx);
+        let name = &e1.tree.ctx.graph.node(idx).name;
+        for p in &e1.tree.stats(idx).parse {
+            if p.status != pob2_mods::ParseStatus::Parsed {
+                push(format!("tree:{hash}:{name}"), p.line.clone());
+            }
+        }
+    }
+    for d in &e2.diagnostics {
+        if d.code == "skill.stat_unmapped" {
+            push(format!("gem:{}", d.subject), d.message.clone());
+        }
+    }
+    out
+}
+
+/// Gather lowercased enabled gem names + active item/tree lines + parsed mod names to verify
+/// whether ticked PoB-warrior `<Config>` checkboxes have an actual in-build generator.
+struct BuildSourceCorpus {
+    texts: Vec<String>,
+    mod_names: std::collections::BTreeSet<String>,
+    gem_names: Vec<String>,
+}
+
+impl BuildSourceCorpus {
+    fn from_build(doc: &BuildDoc, e1: &BuildEvaluation, items: &[ItemDetail]) -> Self {
+        let mut texts = Vec::new();
+        let mut mod_names = std::collections::BTreeSet::new();
+        let mut gem_names = Vec::new();
+        for g in doc.groups().iter().filter(|g| g.enabled) {
+            for gem in g.gems.iter().filter(|gem| gem.enabled) {
+                if !gem.name_spec.trim().is_empty() {
+                    let low = gem.name_spec.to_ascii_lowercase();
+                    gem_names.push(low.clone());
+                    texts.push(low);
+                }
+            }
+        }
+        for it in items.iter().filter(|i| i.active) {
+            for l in &it.lines {
+                texts.push(l.text.to_ascii_lowercase());
+            }
+        }
+        for &idx in e1.tree.active.keys() {
+            for l in &e1.tree.stats(idx).lines {
+                texts.push(l.to_ascii_lowercase());
+            }
+            for m in &e1.tree.stats(idx).mods {
+                mod_names.insert(m.name.clone());
+            }
+        }
+        for m in &e1.equipment.item_mods {
+            mod_names.insert(m.name.clone());
+        }
+        Self { texts, mod_names, gem_names }
+    }
+
+    fn has_text_matching(&self, pred: impl Fn(&str) -> bool) -> bool {
+        self.texts.iter().any(|t| pred(t))
+    }
+
+    fn has_mod(&self, names: &[&str]) -> bool {
+        names.iter().any(|n| self.mod_names.contains(*n))
+    }
+
+    fn has_gem_containing(&self, needles: &[&str]) -> bool {
+        self.gem_names.iter().any(|g| needles.iter().any(|n| g.contains(n)))
+    }
+}
+
+/// Detect PoB-warrior `<Config>` checkboxes/multipliers ticked without any enabled skill, item,
+/// or passive source generating them.
+fn detect_padding_flags(doc: &BuildDoc, e1: &BuildEvaluation, e2: &Phase2Evaluation, items: &[ItemDetail]) -> Vec<PaddingFlag> {
+    let cfg = &e2.config;
+    let corpus = BuildSourceCorpus::from_build(doc, e1, items);
+    let mut flags = Vec::new();
+
+    let is_bool_on = |var: &str| {
+        cfg.user_set.contains(var) && matches!(cfg.input.get(var), Some(ConfigValue::Bool(true)))
+    };
+
+    // 1. conditionEnemyShocked
+    if is_bool_on("conditionEnemyShocked") {
+        let shock_chance = e2.offence.output.get("ShockChance").unwrap_or(0.0);
+        let lightning_hit = e2.offence.output.get("LightningAverage").unwrap_or(0.0) > 0.0
+            || e2.minion.as_ref().and_then(|m| m.get("LightningAverage")).unwrap_or(0.0) > 0.0;
+        let has_src = shock_chance > 0.0
+            || lightning_hit
+            || corpus.has_mod(&["ShockChance", "AllDamageCanShock", "ShockedGroundTrailDuration"])
+            || corpus.has_gem_containing(&["shock", "lightning", "spark", "arc", "ball lightning", "storm", "voltaic", "tempest", "herald of thunder", "skeletal storm mage"])
+            || corpus.has_text_matching(|t| {
+                t.contains("shocked ground")
+                    || t.contains("chance to shock")
+                    || t.contains("always shock")
+                    || t.contains("damage can shock")
+                    || t.contains("lightning damage")
+            });
+        if !has_src {
+            flags.push(PaddingFlag {
+                var: "conditionEnemyShocked".into(),
+                value: json!(true),
+                reason: "Enemy Shocked is ticked, but no enabled skill, item, or passive appears to deal Lightning damage or inflict Shock".into(),
+            });
+        }
+    }
+
+    // 2. multiplierRage
+    if cfg.user_set.contains("multiplierRage") {
+        if let Some(ConfigValue::Number(n)) = cfg.input.get("multiplierRage") {
+            if *n > 0.0 {
+                let has_src = corpus.has_mod(&["RageOnHit", "RageRegen", "AlliesGainRage", "RageOnMeleeHit"])
+                    || corpus.has_gem_containing(&["rage", "berserk", "raging cry", "ancestral cry"])
+                    || corpus.has_text_matching(|t| {
+                        t.contains("rage") && (t.contains("gain") || t.contains("grant") || t.contains("regenerate") || t.contains("per second") || t.contains("on hit") || t.contains("on melee"))
+                    });
+                if !has_src {
+                    flags.push(PaddingFlag {
+                        var: "multiplierRage".into(),
+                        value: json!(*n),
+                        reason: format!("Rage is set to {n}, but no enabled skill, item, or passive appears to generate Rage"),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. conditionFullEnergyShield
+    if is_bool_on("conditionFullEnergyShield") {
+        let es = e2.player.get("EnergyShield").unwrap_or(0.0);
+        if es <= 0.0 {
+            flags.push(PaddingFlag {
+                var: "conditionFullEnergyShield".into(),
+                value: json!(true),
+                reason: "Full Energy Shield is ticked, but the character has 0 maximum Energy Shield".into(),
+            });
+        } else {
+            let es_regen = e2.player.get("EnergyShieldRegenRecovery").unwrap_or(0.0);
+            let has_sustain = es_regen > 0.0
+                || corpus.has_mod(&["EnergyShieldLeech", "SacrificeESDoesNotInterruptRecharge", "GhostReaver", "ZealotsOath"])
+                || corpus.has_text_matching(|t| {
+                    t.contains("always on full energy shield")
+                        || t.contains("leech energy shield")
+                        || t.contains("energy shield recharge is not interrupted")
+                        || t.contains("regenerate") && t.contains("energy shield")
+                });
+            if !has_sustain {
+                flags.push(PaddingFlag {
+                    var: "conditionFullEnergyShield".into(),
+                    value: json!(true),
+                    reason: "Full Energy Shield is ticked, but no continuous ES regen, ES leech, or uninterruptible recharge source was found".into(),
+                });
+            }
+        }
+    }
+
+    // 4. conditionKilledRecently
+    if is_bool_on("conditionKilledRecently") {
+        let has_src = corpus.has_text_matching(|t| {
+            t.contains("writhing jar")
+                || t.contains("worms")
+                || t.contains("kills count as your kills")
+                || t.contains("counts as you killing")
+        });
+        if !has_src {
+            flags.push(PaddingFlag {
+                var: "conditionKilledRecently".into(),
+                value: json!(true),
+                reason: "Killed Recently is ticked; no on-kill/worm/ally-kill-attribution generator was found (unreliable vs single-target bosses)".into(),
+            });
+        }
+    }
+
+    // 5. Charges: usePowerCharges / useFrenzyCharges / useEnduranceCharges
+    for (var, charge_word, mod_hints, gem_hints) in [
+        (
+            "usePowerCharges",
+            "power charge",
+            &["PowerChargeOnCritChance", "PowerChargeOnKillChance", "GainPowerCharge", "PowerChargesMin"][..],
+            &["profane ritual", "siphoning strike", "killing palm", "lingering illusion", "charge profusion", "resonance"][..],
+        ),
+        (
+            "useFrenzyCharges",
+            "frenzy charge",
+            &["FrenzyChargeOnCritChance", "FrenzyChargeOnKillChance", "GainFrenzyCharge", "FrenzyChargesMin"][..],
+            &["combat frenzy", "cull the weak", "sniper's mark", "snipers mark", "charge profusion", "resonance"][..],
+        ),
+        (
+            "useEnduranceCharges",
+            "endurance charge",
+            &["EnduranceChargeOnCritChance", "EnduranceChargeOnKillChance", "GainEnduranceCharge", "EnduranceChargesMin"][..],
+            &["enduring cry", "break endurance", "charge profusion", "resonance", "armour explosion"][..],
+        ),
+    ] {
+        if is_bool_on(var) {
+            let has_src = corpus.has_mod(mod_hints)
+                || corpus.has_gem_containing(gem_hints)
+                || corpus.has_text_matching(|t| {
+                    t.contains(charge_word)
+                        && (t.contains("gain")
+                            || t.contains("generate")
+                            || t.contains("grant")
+                            || t.contains("minimum")
+                            || t.contains("on crit")
+                            || t.contains("on kill")
+                            || t.contains("on block")
+                            || t.contains("on heavy stun")
+                            || t.contains("every "))
+                });
+            if !has_src {
+                flags.push(PaddingFlag {
+                    var: var.into(),
+                    value: json!(true),
+                    reason: format!("{var} is ticked, but no enabled skill, item, or passive appears to generate {charge_word}s"),
+                });
+            }
+        }
+    }
+
+    flags
+}
+
+/// Build pre-flight honesty checks (`summary.checks`): zero-damage fallback dealers, PoB-warrior
+/// padding flags, and direct unread item/tree/gem lines.
+#[allow(clippy::too_many_arguments)]
+pub fn build_summary_checks(
+    doc: &BuildDoc,
+    e1: &BuildEvaluation,
+    e2: &Phase2Evaluation,
+    items: &[ItemDetail],
+    main_group: u32,
+    main_skill: Option<&str>,
+    full: Option<&FullDpsResult>,
+    all_dealers: Option<&FullDpsResult>,
+) -> SummaryChecks {
+    let p_dps = e2
+        .output("CombinedDPS")
+        .or_else(|| e2.output("TotalDPS"))
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let m_dps = e2
+        .minion
+        .as_ref()
+        .and_then(|m| m.get("CombinedDPS").or_else(|| m.get("TotalDPS")))
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let main_dps = p_dps + m_dps;
+
+    let zero_damage = if main_dps <= 0.0 {
+        let src = all_dealers.or(full);
+        let mut dealers: Vec<DamageDealer> = src
+            .map(|f| {
+                f.skills
+                    .iter()
+                    .filter(|s| s.dps.is_finite() && s.dps > 0.0 && !s.is_derived)
+                    .map(|s| DamageDealer {
+                        group: s.group,
+                        name: s.name.clone(),
+                        dps: (s.dps * 100.0).round() / 100.0,
+                        is_minion: s.is_minion,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        dealers.sort_by(|a, b| {
+            b.dps
+                .partial_cmp(&a.dps)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.group.cmp(&b.group))
+        });
+        dealers.truncate(8);
+        Some(ZeroDamageCheck {
+            main_group,
+            main_skill: main_skill.map(str::to_owned),
+            dealers,
+        })
+    } else {
+        None
+    };
+
+    SummaryChecks {
+        zero_damage,
+        padding_flags: detect_padding_flags(doc, e1, e2, items),
+        unread_lines: collect_unread_lines(e1, e2, items),
     }
 }
 

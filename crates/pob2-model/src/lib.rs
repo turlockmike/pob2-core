@@ -9,6 +9,7 @@ pub mod error;
 pub mod ggg;
 pub mod ggg_build;
 pub mod itemtext;
+pub mod listings;
 pub mod pob_xml;
 pub mod quest;
 pub mod resolve;
