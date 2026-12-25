@@ -38,12 +38,13 @@ fn malformed(msg: impl Into<String>, pos: u64) -> ImportError {
 }
 
 fn element_from(start: &BytesStart<'_>, pos: u64) -> Result<XmlElement, ImportError> {
-    let name = std::str::from_utf8(start.name().as_ref()).map_err(|_| malformed("element name is not UTF-8", pos))?.to_owned();
-    let mut el = XmlElement::new(name);
+    let mut el = XmlElement::new(start.name().as_ref().to_owned());
     for attr in start.attributes() {
         let attr = attr.map_err(|e| malformed(format!("bad attribute: {e}"), pos))?;
-        let key = std::str::from_utf8(attr.key.as_ref()).map_err(|_| malformed("attribute name is not UTF-8", pos))?.to_owned();
-        let value = attr.unescape_value().map_err(|e| malformed(format!("bad attribute value: {e}"), pos))?.into_owned();
+        let key = attr.key.as_ref().to_owned();
+        // Not `normalized_value`: that turns literal newlines into spaces, and PoB saves multi-line
+        // quest rewards in attributes.
+        let value = quick_xml::escape::unescape(&attr.value).map_err(|e| malformed(format!("bad attribute value: {e}"), pos))?.into_owned();
         el.attrs.push((key, value));
     }
     Ok(el)
@@ -56,9 +57,30 @@ pub fn parse(text: &str) -> Result<XmlElement, ImportError> {
     reader.config_mut().trim_text(false);
     let mut stack: Vec<XmlElement> = Vec::new();
     let mut root: Option<XmlElement> = None;
+    // Still-escaped text run. quick-xml splits text at every `&…;` reference; the pieces are joined
+    // before unescaping so whitespace next to a reference is not mistaken for pretty-printing.
+    let mut run: Option<(String, u64)> = None;
     loop {
         let pos = reader.buffer_position();
         let ev = reader.read_event().map_err(|e| malformed(format!("{e}"), pos))?;
+        match &ev {
+            Event::Text(t) => {
+                run.get_or_insert_with(|| (String::new(), pos)).0.push_str(t);
+                continue;
+            }
+            Event::GeneralRef(name) => {
+                let raw = &mut run.get_or_insert_with(|| (String::new(), pos)).0;
+                raw.push('&');
+                raw.push_str(name);
+                raw.push(';');
+                continue;
+            }
+            _ => {}
+        }
+        if let Some((raw, at)) = run.take() {
+            let s = quick_xml::escape::unescape(&raw).map_err(|e| malformed(format!("bad text: {e}"), at))?;
+            push_text(&mut stack, &s, root.is_some(), at)?;
+        }
         match ev {
             Event::Start(s) => {
                 if root.is_some() {
@@ -85,14 +107,8 @@ pub fn parse(text: &str) -> Result<XmlElement, ImportError> {
                     None => root = Some(el),
                 }
             }
-            Event::Text(t) => {
-                let s = t.unescape().map_err(|e| malformed(format!("bad text: {e}"), pos))?;
-                push_text(&mut stack, &s, root.is_some(), pos)?;
-            }
-            Event::CData(c) => {
-                let s = std::str::from_utf8(c.as_ref()).map_err(|_| malformed("CDATA is not UTF-8", pos))?.to_owned();
-                push_text(&mut stack, &s, root.is_some(), pos)?;
-            }
+            Event::Text(_) | Event::GeneralRef(_) => {} // Joined into `run` above.
+            Event::CData(c) => push_text(&mut stack, &c, root.is_some(), pos)?,
             Event::Comment(_) | Event::Decl(_) | Event::PI(_) | Event::DocType(_) => {}
             Event::Eof => break,
         }
@@ -129,10 +145,11 @@ pub fn root_name(text: &str) -> Result<Option<String>, ImportError> {
         let pos = reader.buffer_position();
         match reader.read_event().map_err(|e| malformed(format!("{e}"), pos))? {
             Event::Start(s) | Event::Empty(s) => {
-                return Ok(Some(String::from_utf8_lossy(s.name().as_ref()).into_owned()));
+                return Ok(Some(s.name().as_ref().to_owned()));
             }
             Event::Eof => return Ok(None),
-            Event::Text(t) if !t.iter().all(|b| b.is_ascii_whitespace()) => {
+            Event::GeneralRef(_) => return Err(malformed("text before the root element", pos)),
+            Event::Text(t) if !t.bytes().all(|b| b.is_ascii_whitespace()) => {
                 return Err(malformed("text before the root element", pos));
             }
             _ => {}
@@ -236,6 +253,16 @@ mod tests {
         let mut out = String::new();
         write_element(&root, 0, &mut out);
         assert_eq!(parse(&out).unwrap(), root);
+    }
+
+    #[test]
+    fn references_keep_surrounding_whitespace_and_attribute_newlines() {
+        let root = parse("<R q=\"+5% Life\n+10 Spirit &amp; more\">  &lt; &amp; &#62;\n&quot;x&quot; </R>").unwrap();
+        assert_eq!(root.attr("q"), Some("+5% Life\n+10 Spirit & more"));
+        assert_eq!(root.children, vec![XmlNode::Text("  < & >\n\"x\" ".into())]);
+        assert!(parse("<R>&nope;</R>").is_err());
+        assert!(parse("&amp;<R/>").is_err());
+        assert!(root_name("&amp;<R/>").is_err());
     }
 
     #[test]
