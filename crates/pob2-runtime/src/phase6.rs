@@ -293,12 +293,32 @@ impl Engine {
         };
         let version = tree.as_ref().map(|(_, v)| v.as_str());
         let results = crate::search::search(&self.pack, &query, &domains, version, limit, tree.as_ref().map(|_| &annot as crate::search::NodeAnnot<'_>));
+        let enc = pob2_encyclopedia::Encyclopedia::builtin();
+        let exact_lookup = enc.lookup(&query).is_some();
+        let poe1_traps: Vec<pob2_encyclopedia::TrapWarning> = enc
+            .check_poe1_traps(&query)
+            .into_iter()
+            .filter(|w| {
+                w.status == pob2_encyclopedia::Status::PoE1Only
+                    || w.matched == pob2_encyclopedia::TrapMatch::Claim
+                    || exact_lookup
+            })
+            .collect();
+        let warning = if !poe1_traps.is_empty()
+            && (results.is_empty() || poe1_traps.iter().any(|w| w.status == pob2_encyclopedia::Status::PoE1Only))
+        {
+            Some(poe1_traps.iter().map(|w| w.message.as_str()).collect::<Vec<_>>().join(" | "))
+        } else {
+            None
+        };
         Ok(SearchResult {
             schema: SCHEMA.to_owned(),
             pack_hash: Some(self.pack.pack_hash().to_owned()),
             query,
             domain: Some(p.domain.clone().unwrap_or_else(|| "nodes".to_owned())),
             results,
+            poe1_traps,
+            warning,
             diagnostics: Vec::new(),
         })
     }
@@ -917,5 +937,87 @@ impl Engine {
         r.pack_hash = Some(self.pack.pack_hash().to_owned());
         r.identity = b.identity.clone();
         Ok(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{Engine, EngineOptions};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn test_engine() -> Option<Engine> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pack_path = root.join("packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return None;
+        }
+        let pack = Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
+        Some(Engine::new(
+            pack,
+            EngineOptions {
+                rules_dir: Some(root.join("packs")),
+                ..Default::default()
+            },
+        ))
+    }
+
+    #[test]
+    fn search_auto_injects_poe1_traps_without_false_positives() {
+        let Some(eng) = test_engine() else { return };
+
+        // PoE1-only queries emit poe1_traps + top-level warning when hits are empty
+        for (query, expected_id) in [
+            ("Spell Suppression", "spell-suppression"),
+            ("Orb of Alteration", "poe1-removed-currencies"),
+            ("Recombinator", "recombinator"),
+            ("Enlighten", "poe1-removed-supports"),
+            ("Quicksilver", "utility-flasks"),
+            ("Cluster Jewel", "cluster-jewels"),
+            ("Crafting Bench", "crafting-bench"),
+        ] {
+            let res = eng
+                .search(&SearchParams {
+                    query: Some(query.into()),
+                    domain: Some("all".into()),
+                    limit: Some(5),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(
+                res.poe1_traps.iter().any(|w| w.id == expected_id),
+                "query {query:?}: expected trap `{expected_id}`, got {:?}",
+                res.poe1_traps
+            );
+            if res.results.is_empty() {
+                assert!(res.warning.as_deref().is_some_and(|w| !w.is_empty()), "query {query:?} expected warning");
+            }
+            // Wire JSON preserves existing keys (`results`, `query`, `in`) and adds `poe1_traps`
+            let v = serde_json::to_value(&res).unwrap();
+            assert!(v.get("results").is_some());
+            assert!(v.get("poe1_traps").and_then(Value::as_array).is_some_and(|a| !a.is_empty()));
+        }
+
+        // Valid PoE2 queries do NOT emit false-positive poe1_traps
+        for clean_query in ["Skeletal", "Chaos Inoculation", "Vaal Guard", "fire"] {
+            let res = eng
+                .search(&SearchParams {
+                    query: Some(clean_query.into()),
+                    domain: Some("all".into()),
+                    limit: Some(5),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(
+                res.poe1_traps.is_empty(),
+                "false positive poe1_traps on {clean_query:?}: {:?}",
+                res.poe1_traps
+            );
+            assert!(res.warning.is_none(), "unexpected warning on {clean_query:?}");
+            let v = serde_json::to_value(&res).unwrap();
+            assert!(v.get("poe1_traps").is_none(), "empty poe1_traps must be omitted from JSON");
+            assert!(v.get("warning").is_none(), "None warning must be omitted from JSON");
+        }
     }
 }

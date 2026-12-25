@@ -41,6 +41,25 @@ pub fn run(argv: &[String], started: Instant) -> i32 {
         let v = VersionInfo::current(d.chosen.as_ref().map(|c| c.pack.pack_hash().to_owned()));
         return emit(&serde_json::to_value(v).unwrap_or_default(), &args, exit::SUCCESS);
     }
+    if args.skill {
+        if args.pos.len() > 1 || (args.skill_topic.is_some() && !args.pos.is_empty()) {
+            return usage("--skill takes at most one TOPIC (overview, traps, calc, weights, mcp)");
+        }
+        let topic = args
+            .skill_topic
+            .as_deref()
+            .or_else(|| args.pos.first().map(String::as_str))
+            .unwrap_or("overview");
+        return match crate::skill::render_topic(topic) {
+            Ok(md) => {
+                let mut out = std::io::stdout().lock();
+                let _ = out.write_all(md.as_bytes());
+                let _ = out.flush();
+                exit::SUCCESS
+            }
+            Err(e) => bad_input(&e),
+        };
+    }
     if args.selftest {
         return selftest(&args, started);
     }

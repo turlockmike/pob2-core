@@ -557,6 +557,13 @@ pub struct SearchResult {
     #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
     pub results: Vec<SearchHit>,
+    /// Automatic PoE1-vs-PoE2 anti-hallucination warnings when the search query references a
+    /// PoE1-only term, a known false claim, or an exact redesigned mechanic.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poe1_traps: Vec<pob2_encyclopedia::TrapWarning>,
+    /// Concise top-level warning when `results` is empty and `poe1_traps` matched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     #[serde(default)]
     pub diagnostics: Vec<Diagnostic>,
 }

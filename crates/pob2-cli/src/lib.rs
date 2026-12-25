@@ -15,6 +15,7 @@ pub mod http;
 pub mod mcp;
 pub mod selftest;
 pub mod serve;
+pub mod skill;
 pub mod wire;
 
 pub use pob2_runtime::{calc, engine, phase6, search, server, sessions, Engine, EngineOptions, Outcome};

@@ -1080,7 +1080,7 @@ export interface OptimizeResult extends ResultBase, BuildIdentity {
   evals?: number;
   rows?: OptimizeRow[];
 }
-export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[] }
+export interface SearchResult extends ResultBase { query: string; in?: string; results: SearchHit[]; poe1_traps?: TrapWarning[]; warning?: string }
 
 /** `subscribe` target. */
 export type SubscribeTarget = string | { build?: string; session?: string; events?: string[] } | string[];

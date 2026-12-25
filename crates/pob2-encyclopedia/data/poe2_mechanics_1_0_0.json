@@ -29,7 +29,30 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc (reservation stage)"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Auras reserve Mana and scale with Mana Reservation Efficiency (PoE1)",
+          "match_all": [
+            "reserve mana|reserving mana|mana reservation|mana reserved",
+            "aura|herald|buff|efficiency|spirit|minion|determination|grace|hatred|wrath|pride"
+          ],
+          "unless": [
+            "poe1|instead of mana|not mana|spirit instead"
+          ],
+          "correction": "In PoE2 1.0.1, persistent buffs, auras, heralds, and permanent minions reserve Spirit (a separate flat resource pool), NOT Mana. Scale Spirit and ReservationEfficiency (engine: Spirit, SpiritReserved, ReservationEfficiency)."
+        },
+        {
+          "claim": "Run PoE1 Mana auras (Determination, Grace, Hatred, Wrath, Pride) in PoE2",
+          "match_all": [
+            "determination|grace|hatred|wrath|pride",
+            "aura|reserve|run determination|run grace|run hatred|run wrath|run pride|use determination|use grace|use hatred|use wrath|use pride|socket determination|socket grace|socket hatred|socket wrath|socket pride"
+          ],
+          "unless": [
+            "poe1|removed|does not exist"
+          ],
+          "correction": "PoE1 Mana-reserving auras (Determination, Grace, Hatred, Wrath, Pride) do not exist in PoE2 1.0.1. PoE2 persistent buffs and heralds reserve flat Spirit instead of Mana (engine: Spirit, SpiritReserved)."
+        }
+      ]
     },
     {
       "id": "charms",
@@ -223,7 +246,19 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc (conversion stage)"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Converted damage scales with both original and final damage types (PoE1 conversion double-dipping)",
+          "match_all": [
+            "conver|double dip",
+            "both physical and elemental|both phys and ele|both original and final|original type|source type|scales with both|scale with both|double dip conversion|double dipping conversion"
+          ],
+          "unless": [
+            "final type only|only final|poe1"
+          ],
+          "correction": "In PoE2 1.0.1, converted damage is scaled ONLY by modifiers to its FINAL damage type — modifiers to the original pre-conversion type do NOT apply (no PoE1 double-dipping; engine: Conversion)."
+        }
+      ]
     },
     {
       "id": "block",
@@ -249,7 +284,19 @@
         "crates/pob2-calc/src/defence.rs",
         "docs/POE2-BEYOND-POB-AUDIT.md §4 Profile 1 (red-flash slams are unblockable)"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Base maximum Block Chance is 75% by default (PoE1 Block cap)",
+          "match_all": [
+            "block",
+            "base cap 75|base max 75|75 base|default 75|cap is 75|caps at 75|75 cap|75 max"
+          ],
+          "unless": [
+            "turtle charm|50|raised to 75|poe1|spell block"
+          ],
+          "correction": "In PoE2 1.0.1, Unified Block covers attacks, spells, and projectiles with a 50% base cap (raised up to 75% via sources like Turtle Charm) — not PoE1's 75% default cap (engine: BlockChance, BlockChanceMax)."
+        }
+      ]
     },
     {
       "id": "evasion",
@@ -276,7 +323,19 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/defence.rs"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Evasion only works against attacks and spells ignore evasion (PoE1 Evasion)",
+          "match_all": [
+            "evasion|evade",
+            "only attacks|attacks only|only against attacks|only works on attacks|only applies to attacks|spells ignore evasion|spells bypass evasion"
+          ],
+          "unless": [
+            "poe1|all hits|red flash|slam"
+          ],
+          "correction": "In PoE2 1.0.1, Evasion applies to ALL non-red-flash hits — including spells and area hits, not just attacks (engine: Evasion, EvadeChance)."
+        }
+      ]
     },
     {
       "id": "deflect",
@@ -329,7 +388,19 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/defence.rs"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Armour formula uses PoE1's 5x hit damage constant (Armour / (Armour + 5 * damage))",
+          "match_all": [
+            "armour|armor",
+            "5x|factor 5|5 times|5 damage|5 raw|5 hit"
+          ],
+          "unless": [
+            "poe1|factor 10|10x|10 times|10 raw"
+          ],
+          "correction": "In PoE2 1.0.1, Armour uses factor 10 — reduction = Armour / (Armour + 10 * raw_damage) — requiring twice as much Armour per point of hit damage as PoE1's factor 5 (engine: Armour, ArmourDefense, PhysicalDamageTaken)."
+        }
+      ]
     },
     {
       "id": "runic-ward",
@@ -499,7 +570,19 @@
       "sources": [
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Mageblood grants permanent magic utility flasks (PoE1 Mageblood)",
+          "match_all": [
+            "mageblood",
+            "utility flask|permanent flask|4 magic|four magic|leftmost|permanent utility"
+          ],
+          "unless": [
+            "poe1|legacy duplicate"
+          ],
+          "correction": "PoE2 Mageblood is Redesigned: it scales with duplicate legacy copies (up to 14 Legacy duplicates) and does not grant permanent utility flasks, because PoE2 has no utility flasks (engine: FlaskEffect)."
+        }
+      ]
     },
     {
       "id": "voices",
@@ -671,7 +754,19 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/ailments.rs"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Moving targets take 3x Bleed damage (PoE1 Bleed)",
+          "match_all": [
+            "bleed",
+            "3x|triple|three times|210"
+          ],
+          "unless": [
+            "poe1|doubled|2x|aggravated"
+          ],
+          "correction": "In PoE2 1.0.1, Bleed deals 30% of pre-mitigation Physical hit damage per second over an 8 s base duration, and moving or Aggravated targets take 2x (doubled) bleed damage — not PoE1's 3x (engine: Bleed, BleedDPS, BleedChance)."
+        }
+      ]
     },
     {
       "id": "poison",
@@ -696,7 +791,19 @@
         "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
         "crates/pob2-calc/src/ailments.rs"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Poison stacks infinitely by default (PoE1 Poison)",
+          "match_all": [
+            "poison",
+            "infinit|unlimited|stack without limit|stacks without limit|stacks endlessly|without cap"
+          ],
+          "unless": [
+            "poe1|strongest|poisonstacksmax|one stack|1 stack"
+          ],
+          "correction": "In PoE2 1.0.1, only 1 Poison stack applies by default (the strongest) unless PoisonStacksMax > 1, with a 4 s base duration — it does NOT stack infinitely by default like PoE1 (engine: Poison, PoisonDPS, PoisonStacksMax)."
+        }
+      ]
     },
     {
       "id": "chill",
@@ -1540,7 +1647,8 @@
             "evad|evasion|block|dodge"
           ],
           "unless": [
-            "dodge roll"
+            "dodge roll",
+            "non red flash"
           ],
           "correction": "Red-flash boss attacks are unevadable and unblockable in PoE2 0.5.5 (Evasion = Block = 0% against them). Size the guaranteed max hit instead (engine: PhysicalMaximumHitTaken and the other *MaximumHitTaken keys); dodge roll timing is the only avoidance."
         }
@@ -1637,7 +1745,19 @@
         "PoE2 1.0.0 Patch Notes (Exposure)",
         "crates/pob2-calc/src/buffs.rs"
       ],
-      "traps": []
+      "traps": [
+        {
+          "claim": "Elemental Exposure lowers enemy resistance by -10% (PoE1) or -20% (outdated 0.5.5)",
+          "match_all": [
+            "exposure",
+            "10|20"
+          ],
+          "unless": [
+            "poe1|0 5|30|upgraded from|previously|was 20"
+          ],
+          "correction": "In PoE2 1.0.1, base Elemental Exposure lowers matching enemy elemental resistance by -30% (upgraded from -20% in 0.5.5, and much stronger than PoE1's -10%)."
+        }
+      ]
     },
     {
       "id": "forced-outcome",
@@ -2420,6 +2540,471 @@
         "crates/pob2-calc/src/minions.rs"
       ],
       "traps": []
+    },
+    {
+      "id": "poe1-removed-currencies",
+      "title": "Removed PoE1 Crafting, Flask & Map Currencies",
+      "category": "Crafting",
+      "status": "PoE1Only",
+      "patch": "1.0.1",
+      "summary": "PoE1 crafting/socket/flask/map currencies — Orb of Alteration, Orb of Scouring, Orb of Fusing, Chromatic Orb, Blessed Orb, Orb of Regret, Glassblower's Bauble, Cartographer's Chisel, Instilling Orb, and Enkindling Orb — do NOT exist in PoE2 1.0.1. PoE2 replaces them with ground-up Magic/Rare crafting (Transmute/Augment/Regal/Exalt/Chaos, Essences/Alloys, Omens, Forgemarks, Bloodvials, Abyssal Desecration), Jeweller's Orbs directly on Skill Gems (no socket colours or links on gear), Gold passive respec, no Bauble flask-quality crafting, and Waystones without Chisels.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 relies on Alteration/Scouring spam, Fusings/Chromatics on gear sockets, Regret Orbs for respec, Baubles/Instilling/Enkindling on flasks, and Chisels on Maps.",
+      "engine_stats": [],
+      "aliases": [
+        "orb of alteration",
+        "alteration orb",
+        "orb of scouring",
+        "scouring orb",
+        "orb of fusing",
+        "fusing orb",
+        "chromatic orb",
+        "blessed orb",
+        "orb of regret",
+        "regret orb",
+        "glassblower's bauble",
+        "glassblowers bauble",
+        "cartographer's chisel",
+        "cartographers chisel",
+        "instilling orb",
+        "enkindling orb"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "PoE2 1.0.1 Conquerors of Wraeclast crafting currencies"
+      ],
+      "traps": [
+        {
+          "claim": "Use Orb of Alteration or Orb of Scouring to roll items in PoE2",
+          "match_all": [
+            "alteration|scouring|alt spam|scour and alch|alt regal"
+          ],
+          "unless": [
+            "poe1|removed|replaced"
+          ],
+          "correction": "Orb of Alteration and Orb of Scouring do NOT exist in PoE2 1.0.1. Craft via Transmute/Augment/Regal/Exalt/Chaos, Essences/Alloys, Omens, Forgemarks, Bloodvials, and Abyssal Desecration."
+        },
+        {
+          "claim": "Use Orb of Fusing, Chromatic Orb, Blessed Orb, Glassblower's Bauble, Cartographer's Chisel, Instilling Orb, or Enkindling Orb in PoE2",
+          "match_all": [
+            "orb of fusing|fusing orb|chromatic orb|blessed orb|glassblower|cartographer|instilling orb|enkindling orb"
+          ],
+          "unless": [
+            "poe1|removed|replaced"
+          ],
+          "correction": "Orb of Fusing, Chromatic Orb, Blessed Orb, Glassblower's Bauble, Cartographer's Chisel, Instilling Orb, and Enkindling Orb do NOT exist in PoE2 1.0.1. Support sockets live on Skill Gems (Lesser/Greater/Perfect Jeweller's Orbs, no colors), and endgame uses Waystones + Precursor Tablets."
+        }
+      ]
+    },
+    {
+      "id": "recombinator",
+      "title": "Recombinator (Does Not Exist in PoE2 1.0.1)",
+      "category": "Crafting",
+      "status": "PoE1Only",
+      "patch": "1.0.1",
+      "summary": "There is NO Recombinator in Path of Exile 2 (1.0.1 Conquerors of Wraeclast). Never recommend recombinating bases or transferring fractured/explicit mods between two items via a Recombinator.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 Settlers/Sentinel Recombinators merge modifiers from two donor items into one output item.",
+      "engine_stats": [],
+      "aliases": [
+        "recombinators",
+        "recombinate",
+        "recombinating",
+        "recombination"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast (verified absent)"
+      ],
+      "traps": [
+        {
+          "claim": "Use a Recombinator to combine two items in PoE2 1.0.1",
+          "match_all": [
+            "recombinat"
+          ],
+          "unless": [
+            "poe1|removed|absent"
+          ],
+          "correction": "There is NO Recombinator in PoE2 1.0.1. Use targeted Essences/Alloys, Omens, Forgemarks, Bloodvials, Void/Elemental Fluxes, and Abyssal Desecration instead."
+        }
+      ]
+    },
+    {
+      "id": "poe1-removed-supports",
+      "title": "Removed / PoE1-Only Support Gems",
+      "category": "Skills",
+      "status": "PoE1Only",
+      "patch": "1.0.1",
+      "summary": "PoE1 staple supports — Enlighten Support, Empower Support, Enhance Support, Spell Echo, Multistrike, Cast When Damage Taken (CWDT), Lifetap, Arcane Surge — and removed PoE2 Early Access supports Brutus' Brain and Catha's Brilliance do NOT exist in PoE2 1.0.1. PoE2 uses Spirit-based Meta trigger gems (Cast on Freeze/Shock/Ignite/Crit/Minion Death), Inspiration/Cost Efficiency, Spell Cascade/Unleash, and 1.0.1 Lineage Supports instead.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 builds heavily rely on Enlighten/Empower/Enhance, Spell Echo, Multistrike, CWDT, Lifetap, and Arcane Surge.",
+      "engine_stats": [],
+      "aliases": [
+        "enlighten support",
+        "enlighten",
+        "empower support",
+        "enhance support",
+        "spell echo",
+        "multistrike",
+        "cast when damage taken",
+        "cwdt",
+        "lifetap support",
+        "lifetap",
+        "arcane surge",
+        "brutus' brain",
+        "brutus brain",
+        "catha's brilliance",
+        "cathas brilliance"
+      ],
+      "sources": [
+        "PoE2 1.0.0 Conquerors of Wraeclast (removed supports)",
+        "crates/pob2-calc/src/gem.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Socket Enlighten, Empower, Enhance, Spell Echo, Multistrike, CWDT, Lifetap, Arcane Surge, Brutus' Brain, or Catha's Brilliance in PoE2 1.0.1",
+          "match_all": [
+            "enlighten|empower support|enhance support|spell echo|multistrike|cast when damage taken|cwdt|lifetap|arcane surge|brutus brain|brutus s brain|catha s brilliance|cathas brilliance"
+          ],
+          "unless": [
+            "poe1|removed|echoed|infinite incantation"
+          ],
+          "correction": "Enlighten, Empower, Enhance, Spell Echo, Multistrike, CWDT, Lifetap, Arcane Surge, Brutus' Brain, and Catha's Brilliance do NOT exist in PoE2 1.0.1. Use pob2 search --in gems to pick valid PoE2 1.0.1 supports."
+        }
+      ]
+    },
+    {
+      "id": "poe1-guard-and-travel-skills",
+      "title": "PoE1 Instant Guard & Spammable Travel Skills",
+      "category": "Skills",
+      "status": "PoE1Only",
+      "patch": "1.0.1",
+      "summary": "PoE1 instant guard skills (Molten Shell, Steelskin, Immortal Call) and universal spammable travel skills (Flame Dash, Frostblink, Whirling Blades, PoE1 Shield Charge, Dash) do NOT exist in PoE2 1.0.1. PoE2 gives every character a built-in Dodge Roll (with i-frames against non-red-flash hits) and Blink (a 60 Spirit persistent meta skill that turns Dodge Roll into a teleport).",
+      "poe2_formula": "Every character has free Dodge Roll (universal i-frames vs non-red-flash hits); Blink reserves 60 Spirit.",
+      "poe1_difference": "PoE1 characters rely on CWDT/left-click Guard skills (Molten Shell, Steelskin, Immortal Call) and spammable movement gems (Flame Dash, Frostblink, Whirling Blades).",
+      "engine_stats": [],
+      "aliases": [
+        "molten shell",
+        "steelskin",
+        "immortal call",
+        "flame dash",
+        "frostblink",
+        "whirling blades",
+        "shield charge",
+        "guard skills"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "PoE2 1.0.1 Conquerors of Wraeclast"
+      ],
+      "traps": [
+        {
+          "claim": "Use PoE1 guard skills (Molten Shell, Steelskin, Immortal Call) or travel skills (Flame Dash, Frostblink, Whirling Blades)",
+          "match_all": [
+            "molten shell|steelskin|immortal call|flame dash|frostblink|whirling blades|guard skill"
+          ],
+          "unless": [
+            "poe1|removed|replaced"
+          ],
+          "correction": "Molten Shell, Steelskin, Immortal Call, Flame Dash, Frostblink, and Whirling Blades do NOT exist in PoE2 1.0.1. PoE2 uses universal Dodge Roll (i-frames vs non-red-flash hits) and Blink (60 Spirit meta skill)."
+        }
+      ]
+    },
+    {
+      "id": "poe1-endgame-maps-scarabs",
+      "title": "PoE1 Maps, Scarabs, Sextants, Eldritch Altars & Maven Invitations",
+      "category": "Endgame",
+      "status": "PoE1Only",
+      "patch": "1.0.1",
+      "summary": "PoE1 Atlas endgame items and systems — Maps, Scarabs, Sextants, Eldritch Altars (Eater of Worlds / Searing Exarch), Maven Invitations, and Kirac Missions — do NOT exist in PoE2 1.0.1. PoE2 endgame uses Waystones, Precursor Tablets socketed into Lost Towers, and an infinite branching Atlas of Biomes and Pinnacle Bosses.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 uses finite Atlas Maps juiced with Scarabs, Sextants, Eldritch Altars, Maven witnessing, and Kirac Missions.",
+      "engine_stats": [],
+      "aliases": [
+        "scarabs",
+        "winged scarab",
+        "sextants",
+        "awakened sextant",
+        "eldritch altars",
+        "eldritch altar",
+        "maven invitation",
+        "maven invitations",
+        "kirac mission",
+        "kirac missions"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast endgame Atlas"
+      ],
+      "traps": [
+        {
+          "claim": "Juice PoE2 endgame with PoE1 Scarabs, Sextants, Eldritch Altars, Maven Invitations, or Kirac Missions",
+          "match_all": [
+            "scarab|sextant|eldritch altar|maven invitation|kirac|eater of worlds|searing exarch"
+          ],
+          "unless": [
+            "poe1|removed|replaced"
+          ],
+          "correction": "PoE1 Scarabs, Sextants, Eldritch Altars, Maven Invitations, and Kirac Missions do NOT exist in PoE2 1.0.1. PoE2 endgame uses Waystones, Precursor Tablets in Towers, and the infinite Atlas with Biomes."
+        }
+      ]
+    },
+    {
+      "id": "critical-damage-bonus",
+      "title": "Critical Damage Bonus (+100% Base / 200% Total)",
+      "category": "Offence",
+      "status": "Redesigned",
+      "patch": "1.0.1",
+      "summary": "In PoE2 1.0.1, base Critical Damage Bonus is +100% (so an unmodified critical hit deals 200% total damage, vs PoE1's 150% total / +50% bonus). Modifiers use additive '+X% to Critical Damage Bonus' and multiplicative '% increased Critical Damage Bonus' rather than PoE1's flat Critical Strike Multiplier.",
+      "poe2_formula": "CritMultiplier = 1 + (1.00 + sum_base_bonus/100) * (1 + sum_inc_bonus/100) * more_bonus (2.00x base = +100% Critical Damage Bonus)",
+      "poe1_difference": "PoE1 base Critical Strike Multiplier is 150% (+50% bonus) and stacks purely additively.",
+      "engine_stats": [
+        "CritMultiplier",
+        "CritChance",
+        "CritEffect"
+      ],
+      "aliases": [
+        "critical damage bonus",
+        "crit damage bonus",
+        "critical strike multiplier",
+        "crit multi"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md",
+        "crates/pob2-calc/src/offence/damage.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Base Critical Strike Multiplier in PoE2 is 150% (+50% bonus) like PoE1",
+          "match_all": [
+            "crit|critical",
+            "150|50 bonus|50% bonus|base 150|150% base|150% total"
+          ],
+          "unless": [
+            "poe1|200|100 bonus|100% bonus|2 0x"
+          ],
+          "correction": "In PoE2 1.0.1, base Critical Damage Bonus is +100% (200% total crit damage, 2.0x) — NOT PoE1's 150% (+50% bonus) — and scales with additive '+X% to Critical Damage Bonus' multiplied by '% increased Critical Damage Bonus' (engine: CritMultiplier, CritChance, CritEffect)."
+        }
+      ]
+    },
+    {
+      "id": "gold-passive-respec",
+      "title": "Gold Passive Tree Respec (No Orb of Regret)",
+      "category": "Passive Tree",
+      "status": "Redesigned",
+      "patch": "1.0.1",
+      "summary": "Respeccing passive tree nodes in PoE2 1.0.1 costs Gold at The Hooded One or Doryani (scaled by character level). Orb of Regret does not exist in PoE2.",
+      "poe2_formula": null,
+      "poe1_difference": "PoE1 passive respecs require Orbs of Regret (or Refund Points from quests).",
+      "engine_stats": [],
+      "aliases": [
+        "passive respec",
+        "gold respec",
+        "hooded one respec",
+        "doryani respec"
+      ],
+      "sources": [
+        "docs/POE2-MECHANICS-ENCYCLOPEDIA.md"
+      ],
+      "traps": [
+        {
+          "claim": "Use Orbs of Regret to respec passive tree nodes in PoE2",
+          "match_all": [
+            "regret",
+            "respec|passive|tree|refund|node"
+          ],
+          "unless": [
+            "poe1|gold|removed"
+          ],
+          "correction": "Orb of Regret does NOT exist in PoE2 1.0.1 — respec passive tree nodes with Gold at The Hooded One or Doryani."
+        }
+      ]
+    },
+    {
+      "id": "active-skill-gem-cap",
+      "title": "Active Skill Gem Cap (9 Slots) & Gem-Owned Support Sockets",
+      "category": "Skills",
+      "status": "Redesigned",
+      "patch": "1.0.1",
+      "summary": "Characters have 9 default Active Skill Gem slots in the Skills Panel; item- and ascendancy-granted skills (e.g. Sceptre Skeletal Warriors, Summon Squire, Standards, Malice, Enduring Legacy, Raise Shield) are FREE and do not consume the 9-slot cap. Support sockets live directly on each Skill Gem and are upgraded up to 5 support sockets via Lesser/Greater/Perfect Jeweller's Orbs with no socket colours.",
+      "poe2_formula": "Default Active Skill Gem slots = 9 (granted skills are free); max support sockets per skill gem = 5 (via Lesser/Greater/Perfect Jeweller's Orbs).",
+      "poe1_difference": "PoE1 active gems live inside coloured, linked sockets on equipped gear rather than a 9-slot Skills Panel with gem-owned support sockets.",
+      "engine_stats": [],
+      "aliases": [
+        "skill gem cap",
+        "active gem cap",
+        "9 skill slots",
+        "jeweller's orb sockets"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast"
+      ],
+      "traps": [
+        {
+          "claim": "Item- or ascendancy-granted skills consume one of your 9 Active Skill Gem slots",
+          "match_all": [
+            "granted skill|sceptre skill|ascendancy skill|summon squire|malice|enduring legacy",
+            "9 slot|gem slot|active slot|consumes a slot|takes a slot|uses a slot"
+          ],
+          "unless": [
+            "free|extra|separate"
+          ],
+          "correction": "Default Active Skill Gem capacity is 9 slots, and item-/ascendancy-granted skills (Sceptre Skeletal Warriors, Summon Squire, Standards, Malice, Enduring Legacy, Raise Shield) are FREE and do not consume those 9 slots."
+        }
+      ]
+    },
+    {
+      "id": "essences-and-alloys-1-0",
+      "title": "PoE2 1.0.1 Essences & Verisium Alloys Rules",
+      "category": "Crafting",
+      "status": "Live",
+      "patch": "1.0.1",
+      "summary": "Verified PoE2 1.0.1 Essence & Alloy laws: (1) ALL Essences (Lesser, Normal, Greater, Perfect, Corrupted) and Verisium Alloys stamp the { Crafted } tag and consume the 1/1 Crafted mod limit per item (only socketing the permanent rune Astrid's Creativity expands the cap to 2 Crafted mods at the permanent cost of 1 Rune socket); (2) Greater Essences upgrade Magic -> Rare ONLY (NEVER usable on Rare items or with Omen of Crystallisation); (3) Perfect/Corrupted Essences and Alloys operate Rare -> Rare, add an ilvl 1 modifier (Whittle-magnet), and CANNOT remove Fractured modifiers (so with 2/3 suffixes Fractured and 3/3 suffixes full, a Suffix Perfect/Corrupted Essence like Essence of Horror deterministically removes ONLY the 3rd unfractured suffix with zero Crystallisation Omen needed).",
+      "poe2_formula": "Crafted cap = 1 (2 with Astrid's Creativity consuming 1 Rune socket); Greater Essence = Magic->Rare ONLY; Perfect/Corrupted Essence & Alloy = Rare->Rare (ilvl 1, never removes Fractured mods).",
+      "poe1_difference": "PoE1 Essences reforge Rare items freely without a 1/1 Crafted cap or Magic-only Greater Essence restriction.",
+      "engine_stats": [],
+      "aliases": [
+        "greater essence",
+        "perfect essence",
+        "verisium alloy",
+        "astrid's creativity",
+        "astrids creativity",
+        "crafted mod cap"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast (in-game & client verified)"
+      ],
+      "traps": [
+        {
+          "claim": "Use a Greater Essence on a Rare item or with Omen of Crystallisation",
+          "match_all": [
+            "greater essence",
+            "rare item|rare base|rare boots|rare gloves|rare helmet|rare ring|rare amulet|rare weapon|crystallisation|crystallization"
+          ],
+          "unless": [
+            "magic|upgrade magic|only magic|perfect essence"
+          ],
+          "correction": "In PoE2 1.0.1, Greater Essences are Magic -> Rare ONLY (never usable on Rare items or with Omen of Crystallisation), and ALL Essences (including Greater) stamp { Crafted } and consume the 1/1 Crafted mod cap. Use Perfect/Corrupted Essences for Rare -> Rare."
+        },
+        {
+          "claim": "Greater Essences do not count as Crafted mods or allow stacking multiple Essence mods freely",
+          "match_all": [
+            "greater essence|two essence|2 essence|multiple essence",
+            "horror|second essence|stack essence|crafted cap|without crafted"
+          ],
+          "unless": [
+            "astrid|stamps crafted|stamp crafted|consumes the 1"
+          ],
+          "correction": "ALL Essences (Lesser, Normal, Greater, Perfect, Corrupted) and Verisium Alloys stamp { Crafted } and consume the 1/1 Crafted mod cap (only Astrid's Creativity allows 2 Crafted mods by permanently consuming 1 Rune socket)."
+        },
+        {
+          "claim": "Perfect/Corrupted Essences can remove Fractured modifiers",
+          "match_all": [
+            "essence",
+            "remove fractured|delete fractured|overwrite fractured|brick fractured"
+          ],
+          "unless": [
+            "protected|safe|intact"
+          ],
+          "correction": "Perfect/Corrupted Essences and Alloys CANNOT remove Fractured modifiers — if 2 of 3 suffixes are Fractured and 3/3 suffixes are full, a Suffix Essence (e.g. Essence of Horror) deterministically replaces ONLY the 3rd unfractured suffix."
+        }
+      ]
+    },
+    {
+      "id": "desecration-and-fracturing-1-0",
+      "title": "PoE2 1.0.1 Abyssal Desecration & Fracturing Orb Rules",
+      "category": "Crafting",
+      "status": "Live",
+      "patch": "1.0.1",
+      "summary": "Verified PoE2 1.0.1 Abyssal Desecration & Fracturing Orb rules: (1) Abyssal Lord Omens (Omen of the Sovereign / Liege / Blackblooded) work ONLY on Preserved/Ancient Jawbones (Weapons/Quivers) and Collarbones (Jewellery/Belts) — NEVER on Ribs (Armour/Focus/Shields/Bucklers), Craniums (Jewels), Altered Collarbones, or ANY Gnawed bone (Gnawed caps at item ilvl <= 64); (2) Omen of Abyssal Echoes MUST be activated BEFORE opening the Well of Souls and is ALWAYS consumed on reveal (even if you pick from the first 3 options without rerolling); (3) Fracturing Orb requires >= 4 fracturable (non-desecrated, non-unrevealed) explicit modifiers — Desecrated mods cannot be fractured and do NOT count toward the 4-mod requirement.",
+      "poe2_formula": "Lord Omens = Preserved/Ancient Jawbone & Collarbone ONLY; Gnawed max ilvl = 64; Abyssal Echoes = activate pre-Well, always consumed on reveal; Fracturing Orb gate >= 4 non-desecrated revealed explicits.",
+      "poe1_difference": "PoE1 Fracturing Orb checks any 4 explicit mods without PoE2's Desecrated-mod exclusion or Well of Souls Omen rules.",
+      "engine_stats": [],
+      "aliases": [
+        "abyssal desecration",
+        "omen of abyssal echoes",
+        "abyssal echoes",
+        "fracturing orb",
+        "well of souls",
+        "gnawed rib",
+        "gnawed jawbone",
+        "gnawed collarbone"
+      ],
+      "sources": [
+        "PoE2 1.0.1 Conquerors of Wraeclast (in-game & client verified)"
+      ],
+      "traps": [
+        {
+          "claim": "Activate Omen of Abyssal Echoes after opening the Well of Souls, or keep it unconsumed if you skip the reroll",
+          "match_all": [
+            "abyssal echoes",
+            "after opening|inside well|refund|kept|saved|unconsumed|only consumed if|if you reroll"
+          ],
+          "unless": [
+            "before opening|always consumed"
+          ],
+          "correction": "In PoE2 1.0.1, Omen of Abyssal Echoes MUST be activated BEFORE opening the Well of Souls, and it is ALWAYS consumed on reveal once activated (even if you choose from the first 3 options without clicking reroll)."
+        },
+        {
+          "claim": "Desecrated modifiers can be fractured or count toward Fracturing Orb's 4-modifier requirement",
+          "match_all": [
+            "fracturing orb|fracture",
+            "desecrated"
+          ],
+          "unless": [
+            "excluded|non-desecrated|non desecrated|ineligible"
+          ],
+          "correction": "In PoE2 1.0.1, Fracturing Orb requires >= 4 fracturable (non-desecrated, non-unrevealed) explicit modifiers — Desecrated mods cannot be fractured and do NOT count toward the 4-mod gate."
+        },
+        {
+          "claim": "Use Abyssal Lord Omens on a Cranium or Gnawed bone, or use Gnawed bones on ilvl 65+ endgame bases",
+          "match_all": [
+            "gnawed|cranium",
+            "sovereign|liege|blackblooded|ilvl 65|ilvl 75|ilvl 80|ilvl 82|endgame"
+          ],
+          "unless": [
+            "64|max ilvl 64|ineligible"
+          ],
+          "correction": "Gnawed bones cap at item ilvl <= 64 (unusable on i65+ endgame bases), and Abyssal Lord Omens (Sovereign/Liege/Blackblooded) ONLY apply to Preserved/Ancient Jawbones and Collarbones — NEVER Craniums, Ribs, or Gnawed bones."
+        }
+      ]
+    },
+    {
+      "id": "accuracy-distance-scaling",
+      "title": "Accuracy Distance Penalty (2m–12m) & All-Hit Evasion",
+      "category": "Combat",
+      "status": "Redesigned",
+      "patch": "1.0.1",
+      "summary": "In PoE2 1.0.1, attack Accuracy suffers a range penalty beyond 2 metres, scaling linearly up to -90% Accuracy at 12 metres (unless mitigated by Accuracy penalty reduction or NoAccuracyDistancePenalty). Conversely, Evasion applies against all non-red-flash hits (attacks and spells alike), not just attacks.",
+      "poe2_formula": "penalty = 1 - ((clamp(distance, 2m, 12m) - 2m) / 10m) * (90% * acc_pen_mod); hitChance = clamp(round(acc * 1.25 / (acc + eva * 0.3) * 100), 5, 100)",
+      "poe1_difference": "PoE1 Accuracy has no built-in distance falloff up to -90% at 12m, and PoE1 Evasion applies only to attacks.",
+      "engine_stats": [
+        "Accuracy",
+        "HitChance",
+        "Evasion",
+        "EvadeChance"
+      ],
+      "aliases": [
+        "accuracy distance",
+        "accuracy falloff",
+        "accuracy range penalty",
+        "hit chance distance"
+      ],
+      "sources": [
+        "crates/pob2-calc/src/offence/crit_hit.rs",
+        "crates/pob2-calc/src/defence.rs"
+      ],
+      "traps": [
+        {
+          "claim": "Accuracy has the same value at all ranges in PoE2 (ignoring the 2m-12m distance penalty)",
+          "match_all": [
+            "accuracy",
+            "same at all range|independent of distance|ignores distance|constant at range|any distance|all distances"
+          ],
+          "unless": [
+            "2m|12m|90|falloff|penalty"
+          ],
+          "correction": "In PoE2 1.0.1, attack Accuracy suffers a linear distance penalty starting past 2 m and reaching up to -90% at 12 m (engine: Accuracy, HitChance)."
+        }
+      ]
     }
   ]
 }

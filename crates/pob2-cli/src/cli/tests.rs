@@ -252,3 +252,21 @@ fn rank_listings_and_audit_gear_flags_parse_cleanly() {
     assert_eq!(a.stats, vec!["FullDPS"]);
     assert!(a.include_jewels);
 }
+
+#[test]
+fn skill_flag_parses_default_positional_and_inline_topics() {
+    let d = p(&["--skill"]).unwrap();
+    assert!(d.skill);
+    assert!(d.skill_topic.is_none());
+    assert!(d.pos.is_empty());
+
+    let pos = p(&["--skill", "traps"]).unwrap();
+    assert!(pos.skill);
+    assert!(pos.skill_topic.is_none());
+    assert_eq!(pos.pos, vec!["traps"]);
+
+    let inl = p(&["--skill=calc"]).unwrap();
+    assert!(inl.skill);
+    assert_eq!(inl.skill_topic.as_deref(), Some("calc"));
+    assert!(inl.pos.is_empty());
+}

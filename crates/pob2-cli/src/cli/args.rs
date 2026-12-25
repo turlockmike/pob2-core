@@ -102,6 +102,7 @@ usage:
                                                      persistent JSON-RPC or native MCP stdio server (stdio default)
   pob2 ui [BUILD...] [--redux] [--corpus DIR] [--report FILE] [--no-open] [--port N] [--workers N]
                                                      Reference & Testing UI on a loopback port (--redux: opt-in desktop UI)
+  pob2 --skill [TOPIC]                               zero-pack PoE2 1.0.1 LLM grounding guide (overview|traps|calc|weights|mcp)
   pob2 --selftest | --version | --help
 
 global flags:
@@ -306,6 +307,9 @@ pub struct Args {
     pub help: bool,
     pub version: bool,
     pub selftest: bool,
+    /// `--skill [TOPIC]`: print portable PoE2 1.0.1 LLM grounding markdown (zero pack load).
+    pub skill: bool,
+    pub skill_topic: Option<String>,
 }
 
 /// Parse arguments (without argv\[0\]).
@@ -407,6 +411,8 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         help: false,
         version: false,
         selftest: false,
+        skill: false,
+        skill_topic: None,
     };
     let mut it = argv.iter().cloned();
     while let Some(arg) = it.next() {
@@ -622,6 +628,12 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--help" | "-h" => a.help = true,
             "--version" | "-V" => a.version = true,
             "--selftest" => a.selftest = true,
+            "--skill" => {
+                a.skill = true;
+                if let Some(t) = inline {
+                    a.skill_topic = Some(t);
+                }
+            }
             other => return Err(format!("unknown flag {other}")),
         }
     }

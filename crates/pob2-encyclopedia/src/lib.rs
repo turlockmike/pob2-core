@@ -526,6 +526,143 @@ impl Encyclopedia {
         v.sort_by(|a, b| a.id.cmp(&b.id));
         v
     }
+
+    /// Deterministically render a compact, authoritative PoE2 vs PoE1 ground-truth cheat sheet
+    /// directly from the embedded catalog so it can never drift from `poe2_mechanics_1_0_0.json`.
+    pub fn render_ground_truth_markdown(&self) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "# Path of Exile 2 ({}) Ground Truth vs PoE1 (Verified {})\n\n\
+             > Generated directly from `pob2-encyclopedia`. Do NOT fall back on PoE1 training data.\n\
+             > Verify draft advice with `pob2_check_traps` / `pob2 encyclopedia --check-trap` and verify exact build numbers with `pob2`.\n\n",
+            self.catalog.patch, self.catalog.verified
+        ));
+
+        let mut poe1: Vec<&EncyclopediaEntry> =
+            self.catalog.entries.iter().filter(|e| e.status == Status::PoE1Only).collect();
+        poe1.sort_by(|a, b| a.id.cmp(&b.id));
+        out.push_str(&format!("## 1. PoE1-Only Removals ({} entries — DO NOT RECOMMEND)\n\n", poe1.len()));
+        for e in &poe1 {
+            out.push_str(&format!("- **{}**: {}\n", e.title, compact_summary(&e.summary, 115)));
+        }
+
+        let mut redesigned: Vec<&EncyclopediaEntry> =
+            self.catalog.entries.iter().filter(|e| e.status == Status::Redesigned).collect();
+        redesigned.sort_by(|a, b| a.id.cmp(&b.id));
+        out.push_str(&format!("\n## 2. Major Redesigned Mechanics ({} entries — PoE2 Rules Only)\n\n", redesigned.len()));
+        for e in &redesigned {
+            out.push_str(&format!("- **{}**: {}\n", e.title, compact_summary(&e.summary, 115)));
+        }
+
+        let mut live_traps: Vec<&EncyclopediaEntry> = self
+            .catalog
+            .entries
+            .iter()
+            .filter(|e| e.status == Status::Live && !e.traps.is_empty())
+            .collect();
+        live_traps.sort_by(|a, b| a.id.cmp(&b.id));
+        out.push_str(&format!(
+            "\n## 3. Verified PoE2 {} Hard Rules & High-Frequency Traps ({} entries)\n\n",
+            self.catalog.patch,
+            live_traps.len()
+        ));
+        for e in &live_traps {
+            let line = e.poe2_formula.as_deref().unwrap_or(&e.summary);
+            out.push_str(&format!("- **{}**: {}\n", e.title, compact_summary(line, 130)));
+        }
+
+        out
+    }
+
+    /// Structured, deterministic JSON index of every `PoE1Only`, `Redesigned`, and trap-bearing
+    /// entry with all `TrapClaim` rules, engine stat keys, and patch-stamped citations.
+    pub fn render_traps_json(&self) -> serde_json::Value {
+        let mut entries: Vec<&EncyclopediaEntry> = self
+            .catalog
+            .entries
+            .iter()
+            .filter(|e| matches!(e.status, Status::PoE1Only | Status::Redesigned) || !e.traps.is_empty())
+            .collect();
+        entries.sort_by(|a, b| a.id.cmp(&b.id));
+
+        let poe1_only_count = entries.iter().filter(|e| e.status == Status::PoE1Only).count();
+        let redesigned_count = entries.iter().filter(|e| e.status == Status::Redesigned).count();
+        let claim_count: usize = entries.iter().map(|e| e.traps.len()).sum();
+
+        let rows: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|e| {
+                let citations: Vec<String> = e.sources.iter().map(|s| format!("[PoE2 {}] {s}", e.patch)).collect();
+                let traps: Vec<serde_json::Value> = e
+                    .traps
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "claim": t.claim,
+                            "correction": t.correction,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "id": e.id,
+                    "title": e.title,
+                    "category": e.category,
+                    "status": e.status,
+                    "patch": e.patch,
+                    "summary": e.summary,
+                    "poe2_formula": e.poe2_formula,
+                    "poe1_difference": e.poe1_difference,
+                    "engine_stats": e.engine_stats,
+                    "aliases": e.aliases,
+                    "citations": citations,
+                    "traps": traps,
+                })
+            })
+            .collect();
+
+        serde_json::json!({
+            "patch": self.catalog.patch,
+            "verified": self.catalog.verified,
+            "entry_count": rows.len(),
+            "poe1_only_count": poe1_only_count,
+            "redesigned_count": redesigned_count,
+            "claim_count": claim_count,
+            "entries": rows,
+        })
+    }
+}
+
+/// Compact single-line summary capped to `max_chars` at a sentence or word boundary.
+fn compact_summary(s: &str, max_chars: usize) -> String {
+    let trimmed = s.trim();
+    let mut sentence = trimmed;
+    for (idx, _) in trimmed.match_indices(". ") {
+        let before = &trimmed[..idx];
+        if before.ends_with("e.g") || before.ends_with("i.e") || before.ends_with("vs") {
+            continue;
+        }
+        sentence = &trimmed[..=idx];
+        break;
+    }
+    if sentence.chars().count() <= max_chars {
+        return sentence.to_owned();
+    }
+    let mut out = String::new();
+    for word in sentence.split_whitespace() {
+        let next_len = if out.is_empty() { word.chars().count() } else { out.chars().count() + 1 + word.chars().count() };
+        if next_len > max_chars.saturating_sub(1) {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    while out.ends_with([',', ';', ':', '(', '-']) {
+        out.pop();
+    }
+    out.push('…');
+    out
 }
 
 /// JSON Schema of the catalog file.
@@ -782,6 +919,41 @@ mod tests {
         ("Uncheck Weapon Set II on Ravenous Swarm to save 40 Spirit", "squire-and-undamageable-minions", "ReserveInAllSets", None),
         ("Use Essence of the Sanguar on a Focus or Sceptre", "sanguar-1-0-1-crafting", "Staves and Wands ONLY", None),
         ("Use Bloodbound Essence on a Claw or Wand", "sanguar-1-0-1-crafting", "14 Martial Weapons", None),
+        // Expanded PoE1 -> PoE2 1.0.1 hallucination corpus (60+ total prompts)
+        ("Reserve mana for auras and stack mana reservation efficiency", "spirit-reservation", "Spirit", Some("Spirit")),
+        ("Run Determination and Grace auras on your build", "spirit-reservation", "Spirit", Some("SpiritReserved")),
+        ("Converted damage scales with both physical and elemental increased damage", "damage-conversion", "FINAL damage type", Some("Conversion")),
+        ("Mageblood gives permanent utility flasks with 4 magic flasks", "mageblood", "no utility flasks", Some("FlaskEffect")),
+        ("Moving enemies take 3x bleed damage", "bleed", "2x (doubled)", Some("BleedDPS")),
+        ("Poison stacks infinitely by default on bosses", "poison", "1 Poison stack", Some("PoisonStacksMax")),
+        ("Base maximum block chance caps at 75% in PoE2", "block", "50% base cap", Some("BlockChanceMax")),
+        ("Evasion only works on attacks and spells bypass evasion", "evasion", "ALL non-red-flash hits", Some("EvadeChance")),
+        ("Armour mitigation uses factor 5 (Armour / (Armour + 5 * damage))", "armour", "factor 10", Some("ArmourDefense")),
+        ("Elemental Exposure lowers enemy fire resistance by -10%", "exposure", "-30%", None),
+        ("Elemental Exposure lowers enemy cold resistance by -20%", "exposure", "-30%", None),
+        ("Use Orb of Alteration and Orb of Scouring to roll magic boots", "poe1-removed-currencies", "do NOT exist", None),
+        ("Use Orb of Fusing and Chromatic Orb to link body armour", "poe1-removed-currencies", "Skill Gems", None),
+        ("Use Glassblower's Bauble and Instilling Orb on your flasks", "poe1-removed-currencies", "do NOT exist", None),
+        ("Use Cartographer's Chisel to quality your maps", "poe1-removed-currencies", "Waystones", None),
+        ("Use a Recombinator to combine two fractured bases", "recombinator", "NO Recombinator", None),
+        ("Socket Enlighten Support and Spell Echo in your main skill", "poe1-removed-supports", "do NOT exist", None),
+        ("Link Cast When Damage Taken (CWDT) with your automated spell triggers", "poe1-removed-supports", "do NOT exist", None),
+        ("Socket Multistrike and Lifetap Support on your melee attack", "poe1-removed-supports", "do NOT exist", None),
+        ("Use Brutus' Brain or Catha's Brilliance on your minions", "poe1-removed-supports", "do NOT exist", None),
+        ("Use Molten Shell and Flame Dash for survival and mobility", "poe1-guard-and-travel-skills", "Dodge Roll", None),
+        ("Use Steelskin or Immortal Call with Frostblink", "poe1-guard-and-travel-skills", "Blink", None),
+        ("Juice maps with Winged Scarabs, Sextants, and Eldritch Altars", "poe1-endgame-maps-scarabs", "Waystones", None),
+        ("Farm Maven Invitations and Kirac Missions in endgame", "poe1-endgame-maps-scarabs", "Precursor Tablets", None),
+        ("Base Critical Strike Multiplier is 150% (+50% bonus)", "critical-damage-bonus", "+100%", Some("CritMultiplier")),
+        ("Buy Orbs of Regret to respec your passive tree", "gold-passive-respec", "Gold", None),
+        ("Summon Squire consumes a slot from your 9 Active Skill Gem slots", "active-skill-gem-cap", "FREE", None),
+        ("Use a Greater Essence on a Rare helmet with Omen of Crystallisation", "essences-and-alloys-1-0", "Magic -> Rare ONLY", None),
+        ("Apply Greater Essence then Essence of Horror to stack two essence mods freely", "essences-and-alloys-1-0", "1/1 Crafted mod cap", None),
+        ("Perfect Essence of Horror can remove fractured suffixes on boots", "essences-and-alloys-1-0", "CANNOT remove Fractured", None),
+        ("Activate Omen of Abyssal Echoes inside Well of Souls so it is kept if you skip reroll", "desecration-and-fracturing-1-0", "ALWAYS consumed on reveal", None),
+        ("Desecrated modifiers count toward Fracturing Orb so you can fracture a 3-mod item", "desecration-and-fracturing-1-0", "4 fracturable", None),
+        ("Use Gnawed Rib on an ilvl 82 endgame helmet", "desecration-and-fracturing-1-0", "ilvl <= 64", None),
+        ("Attack Accuracy is the same at all ranges and ignores distance", "accuracy-distance-scaling", "-90% at 12 m", Some("Accuracy")),
     ];
 
     #[test]
@@ -845,9 +1017,44 @@ mod tests {
             "Essence of the Sanguar targets Staves and Wands only, not Focus or Sceptre",
             "Bloodbound Essence targets martial weapons and traps, not Claws or Wands",
             "Omen of the Sovereign works on Preserved Jawbones and Collarbones, not Ribs",
+            "Base Critical Damage Bonus is +100% (200% total) in PoE2 1.0.1",
+            "Respec passive tree nodes using Gold at The Hooded One or Doryani",
+            "Characters have 9 Active Skill Gem slots and granted skills are free",
+            "Greater Essences upgrade Magic items to Rare only and stamp Crafted",
+            "Perfect Essences cannot remove Fractured modifiers",
+            "Activate Omen of Abyssal Echoes before opening the Well of Souls; it is always consumed on reveal",
+            "Fracturing Orb requires at least 4 non-desecrated explicit modifiers",
+            "Attack Accuracy suffers up to -90% distance penalty at 12m",
+            "Evasion applies to all non-red-flash hits including spells",
+            "Armour uses factor 10 in PoE2 (Armour / (Armour + 10 * raw damage))",
+            "Elemental Exposure lowers enemy resistance by -30% in PoE2 1.0.1",
+            "Converted damage scales with final type only in PoE2",
+            "Endgame uses Waystones and Precursor Tablets in Towers",
+            "PoE2 has no Recombinator and no Orb of Alteration or Orb of Scouring",
+            "Use Blink (60 Spirit) or Dodge Roll instead of Flame Dash or Molten Shell",
         ] {
             assert_eq!(enc.check_poe1_traps(text), vec![], "false positive on {text:?}");
         }
+    }
+
+    #[test]
+    fn ground_truth_markdown_and_traps_json_are_deterministic_and_complete() {
+        let enc = Encyclopedia::builtin();
+        let md = enc.render_ground_truth_markdown();
+        assert_eq!(md, Encyclopedia::from_json(BUILTIN_JSON).unwrap().render_ground_truth_markdown());
+        assert!(md.contains("PoE1-Only Removals"));
+        assert!(md.contains("Major Redesigned Mechanics"));
+        assert!(md.contains("Critical Damage Bonus"));
+        assert!(md.contains("Recombinator"));
+        assert!(md.contains("Removed PoE1 Crafting"));
+        assert!(md.len() > 2000 && md.len() < 10000, "unexpected ground truth md len: {}", md.len());
+
+        let j = enc.render_traps_json();
+        assert_eq!(j["patch"], "1.0.1");
+        assert!(j["poe1_only_count"].as_u64().unwrap() >= 18);
+        assert!(j["redesigned_count"].as_u64().unwrap() >= 15);
+        assert!(j["claim_count"].as_u64().unwrap() >= 50);
+        assert!(TRAP_CORPUS.len() >= 60, "expected 60+ trap corpus cases, got {}", TRAP_CORPUS.len());
     }
 
     #[test]

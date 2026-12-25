@@ -94,13 +94,30 @@ python3 tools/pob2-fetch.py https://pobb.in/<id> | ./target/release/pob2 summary
 
 ---
 
-## For AI Assistants & Automation
+## Zero-Hallucination LLM Grounding (MCP + `--skill`)
 
-- **Full CLI reference:** `pob2 --help`
-- **Persistent JSON-RPC server (stdio / loopback HTTP / WebSocket):** `pob2 serve --stdio`
-- **Machine-readable wire schemas:** `pob2 schema`
-- **Pack discovery check:** `pob2 pack which` (looks for `--pack PATH`, `$POB2_PACK`, `./packs/poe2-0_5.pack`, `<exe dir>/packs/`, user data dir, system data dir)
-- **Check a build note for PoE1-vs-PoE2 traps (zero-pack):** `pob2 encyclopedia --check-trap "spell suppression"`
+Connect any LLM or coding assistant (Claude Code, Codex, Cursor, Gemini CLI, Claude Desktop, ChatGPT) directly to `pob2-core` so it calculates exact PoE2 `1.0.1` numbers and never falls back on PoE1 training data:
+
+- **Native MCP stdio server (warm in-memory Data Pack, 11 core tools + 3 resources + 2 prompts):**
+  ```bash
+  # Print ready-to-paste mcpServers JSON config
+  pob2 serve --mcp --print-config
+  ```
+  Advertises `pob2_check_traps`, `pob2_encyclopedia`, `pob2_search` (with automatic `poe1_traps` injection), `pob2_summary`, `pob2_whatif`, `pob2_weights`, `pob2_rank_listings`, `pob2_audit_gear`, `pob2_optimize`, `pob2_upgrade`, and `pob2_module`, plus native MCP resources (`pob2://poe2-ground-truth`, `pob2://poe2-traps`, `pob2://poe2-calc-contract`) and prompts (`poe2_verify_claim`, `poe2_build_review`).
+- **Built-in portable skill manual (zero pack load, instant stdout markdown):**
+  ```bash
+  pob2 --skill            # PoE2 1.0.1 Ground-Truth Contract & top PoE1->PoE2 traps
+  pob2 --skill traps      # Full auto-generated PoE2 1.0.1 vs PoE1 cheat sheet
+  pob2 --skill calc       # Calculation rules (AllDPS/FullDPS, summary.checks, whatif, realism)
+  pob2 --skill weights    # Trade2 weights, rank-listings, audit-gear, optimize, sockets
+  pob2 --skill mcp        # MCP setup, tools, resources, prompts, and verification loop
+  ```
+- **Other CLI / automation primitives:**
+  - Full CLI reference: `pob2 --help`
+  - Persistent JSON-RPC server (stdio / loopback HTTP / WebSocket): `pob2 serve --stdio`
+  - Machine-readable wire schemas: `pob2 schema`
+  - Pack discovery check: `pob2 pack which`
+  - Trap-check a proposal (zero-pack, exit `3` on trap): `pob2 encyclopedia --check-trap "spell suppression"`
 
 ---
 

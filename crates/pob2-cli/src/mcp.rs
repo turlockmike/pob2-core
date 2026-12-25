@@ -5,13 +5,15 @@
 //!
 //! Features:
 //! - MCP JSON-RPC 2.0 `initialize` (`2025-06-18` / `2024-11-05`), `notifications/initialized`,
-//!   `ping`, `tools/list`, and `tools/call`.
-//! - Upfront `INSTRUCTIONS` guardrails (AllDPS/FullDPS on minion builds, never invent numbers,
-//!   check `summary.checks` for `zero_damage`/`padding_flags`/`unread_lines`).
+//!   `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, and
+//!   `prompts/get`.
+//! - Upfront `INSTRUCTIONS` guardrails (read `pob2://poe2-ground-truth`, verify with
+//!   `pob2_check_traps`, AllDPS/FullDPS on minion builds, never invent numbers, check
+//!   `summary.checks` for `zero_damage`/`padding_flags`/`unread_lines`).
 //! - `ToolAnnotations` (`readOnlyHint`, `idempotentHint`, `destructiveHint`, `openWorldHint`).
 //! - 60 KB JSON-preserving [`fit`] recursive array-halver so responses never blow LLM context.
 //! - Structured `{error, message, tool, next_tools}` recovery hints on failure.
-//! - 10 high-frequency `core` tools plus progressive discovery via `pob2_module`.
+//! - 11 high-frequency `core` tools plus progressive discovery via `pob2_module`.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
@@ -31,17 +33,18 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 2] = ["2025-06-18", "2024-11-05"];
 
 /// Upfront LLM guardrails sent in the MCP `initialize` result.
 pub const INSTRUCTIONS: &str = "\
-pob2-core native Path of Exile 2 calculation engine (warm in-memory Data Pack).
+pob2-core native Path of Exile 2 (1.0.1 Conquerors of Wraeclast) calculation engine & anti-hallucination oracle (warm in-memory Data Pack).
 Guardrails:
-1. Always use AllDPS or FullDPS on minion builds (CombinedDPS is player-only and returns 0 on pure-minion builds).
-2. Never invent or estimate numbers; compute every DPS, EHP, Spirit, resistance, and upgrade delta through pob2 tools.
-3. Always inspect summary.checks (zero_damage, padding_flags, unread_lines) before trusting headline numbers.
-4. Use pob2_weights for Trade2 weighted-sum queries, sum_to_beat, linearity_check, martial other_bases, and --unique roll spreads; never hand-craft Trade2 stat filters.
-5. Use pob2_encyclopedia (with check_trap) to verify PoE2 1.0 mechanics before recommending crafts or interactions.
-6. Call pob2_module with action=\"list\" to discover extended tools (gem_table, rank_gems, nodepower, breakdown, sockets, realism, combo, inspect, groups, config_get, export).";
+1. Read MCP resource `pob2://poe2-ground-truth` at session start if unsure of PoE2 1.0.1 vs PoE1 mechanics (and `pob2://poe2-calc-contract` for calculation rules).
+2. Before recommending ANY PoE2 mechanic, craft, gem link, passive, or defensive layer, verify with `pob2_check_traps` or `pob2_encyclopedia` — NEVER fall back on PoE1 training data.
+3. Always use AllDPS or FullDPS on minion builds (CombinedDPS is player-only and returns 0 on pure-minion builds).
+4. Never invent or estimate numbers; compute every DPS, EHP, Spirit, resistance, and upgrade delta through pob2 tools.
+5. Always inspect summary.checks (zero_damage, padding_flags, unread_lines) before trusting headline numbers.
+6. Use pob2_weights for Trade2 weighted-sum queries, sum_to_beat, linearity_check, martial other_bases, and --unique roll spreads; never hand-craft Trade2 stat filters.
+7. Call pob2_module with action=\"list\" to discover extended tools (gem_table, rank_gems, nodepower, breakdown, sockets, realism, combo, inspect, groups, config_get, export).";
 
-/// Core 10 high-frequency tool names advertised by `tools/list`.
-pub const CORE_TOOLS: [&str; 10] = [
+/// Core 11 high-frequency tool names advertised by `tools/list`.
+pub const CORE_TOOLS: [&str; 11] = [
     "pob2_summary",
     "pob2_whatif",
     "pob2_weights",
@@ -51,6 +54,7 @@ pub const CORE_TOOLS: [&str; 10] = [
     "pob2_upgrade",
     "pob2_search",
     "pob2_encyclopedia",
+    "pob2_check_traps",
     "pob2_module",
 ];
 
@@ -271,7 +275,7 @@ fn read_only_annotations() -> Value {
     })
 }
 
-/// The `tools/list` schema for the 10 core tools.
+/// The `tools/list` schema for the 11 core tools.
 pub fn tool_definitions() -> Value {
     let ann = read_only_annotations();
     json!([
@@ -451,7 +455,7 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "pob2_encyclopedia",
-            "description": "Query the offline PoE2 1.0 mechanics encyclopedia or trap-check a proposal (check_trap catches PoE1 traps and verified 1.0 impossibilities).",
+            "description": "Query the offline PoE2 1.0.1 mechanics encyclopedia or trap-check a proposal (check_trap catches PoE1 traps and verified 1.0.1 impossibilities).",
             "annotations": ann,
             "inputSchema": {
                 "type": "object",
@@ -463,6 +467,18 @@ pub fn tool_definitions() -> Value {
                     "category": { "type": "string" },
                     "limit": { "type": "integer" }
                 }
+            }
+        },
+        {
+            "name": "pob2_check_traps",
+            "description": "Zero-IO PoE2 1.0.1 anti-hallucination check: validate draft advice, crafting steps, gem/aura suggestions, or mechanic claims against PoE1-only removals, redesigned systems, and outdated 0.x/1.0.0 rules before replying.",
+            "annotations": ann,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": "Draft advice, claim, or question to verify against PoE2 1.0.1 ground truth." }
+                },
+                "required": ["text"]
             }
         },
         {
@@ -573,6 +589,30 @@ fn dispatch_tool(engine: &Engine, cache: &BuildCache, name: &str, args: Value) -
                 engine.call("search", Value::Object(map))
             }
             "pob2_encyclopedia" => engine.call("encyclopedia", Value::Object(map)),
+            "pob2_check_traps" => {
+                let text = map
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| ErrorObject::bad_args("pob2_check_traps requires non-empty string `text`"))?;
+                let enc = pob2_encyclopedia::Encyclopedia::builtin();
+                let warnings = enc.check_poe1_traps(text);
+                let clean = warnings.is_empty();
+                let hint = if clean {
+                    "No PoE1 traps or known false PoE2 claims detected. Verify exact build deltas with pob2_summary/pob2_whatif."
+                } else {
+                    "PoE1 trap or false PoE2 claim detected! Replace each flagged claim with its verified `correction` before answering."
+                };
+                Ok(json!({
+                    "patch": enc.patch(),
+                    "verified": enc.verified(),
+                    "clean": clean,
+                    "trap_count": warnings.len(),
+                    "warnings": warnings,
+                    "hint": hint,
+                }))
+            }
             "pob2_module" => {
                 let action = map
                     .get("action")
@@ -654,6 +694,154 @@ fn dispatch_tool(engine: &Engine, cache: &BuildCache, name: &str, args: Value) -
     }
 }
 
+/// MCP `resources/list` catalog.
+pub fn resource_definitions() -> Value {
+    json!([
+        {
+            "uri": "pob2://poe2-ground-truth",
+            "name": "PoE2 1.0.1 Ground Truth vs PoE1",
+            "description": "Auto-generated PoE2 1.0.1 vs PoE1 cheat sheet (PoE1 removals, redesigned systems, and verified 1.0.1 hard rules).",
+            "mimeType": "text/markdown"
+        },
+        {
+            "uri": "pob2://poe2-traps",
+            "name": "PoE2 1.0.1 Trap & Hallucination Index",
+            "description": "Structured JSON index of every PoE1Only/Redesigned mechanic and verified TrapClaim with citations and engine stat keys.",
+            "mimeType": "application/json"
+        },
+        {
+            "uri": "pob2://poe2-calc-contract",
+            "name": "pob2-core Calculation & Verification Contract",
+            "description": "Mandatory verification rules for accurate pob2 calculation calls (AllDPS/FullDPS on minions, summary.checks, weights, rank-listings, audit-gear).",
+            "mimeType": "text/markdown"
+        }
+    ])
+}
+
+fn read_resource(uri: &str) -> Result<Value, (i32, String)> {
+    let enc = pob2_encyclopedia::Encyclopedia::builtin();
+    match uri {
+        "pob2://poe2-ground-truth" => Ok(json!({
+            "contents": [{
+                "uri": uri,
+                "mimeType": "text/markdown",
+                "text": enc.render_ground_truth_markdown()
+            }]
+        })),
+        "pob2://poe2-traps" => {
+            let text = serde_json::to_string_pretty(&enc.render_traps_json()).unwrap_or_else(|_| "{}".to_owned());
+            Ok(json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": text
+                }]
+            }))
+        }
+        "pob2://poe2-calc-contract" => Ok(json!({
+            "contents": [{
+                "uri": uri,
+                "mimeType": "text/markdown",
+                "text": crate::skill::calc_contract_markdown()
+            }]
+        })),
+        other => Err((-32602, format!("Unknown resource URI: {other:?}"))),
+    }
+}
+
+/// MCP `prompts/list` catalog.
+pub fn prompt_definitions() -> Value {
+    json!([
+        {
+            "name": "poe2_verify_claim",
+            "description": "Verify a Path of Exile 2 mechanics, crafting, or build claim against PoE2 1.0.1 ground truth before answering.",
+            "arguments": [
+                {
+                    "name": "claim",
+                    "description": "The PoE2 mechanic, crafting step, or build claim to verify.",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "poe2_build_review",
+            "description": "Zero-hallucination PoE2 1.0.1 build audit workflow using pob2_summary, pob2_audit_gear, pob2_weights, pob2_optimize, and pob2_check_traps.",
+            "arguments": [
+                {
+                    "name": "build_path",
+                    "description": "Optional path to a PoB2 XML, share code, or GGG character JSON file.",
+                    "required": false
+                }
+            ]
+        }
+    ])
+}
+
+fn get_prompt(name: &str, arguments: &Value) -> Result<Value, (i32, String)> {
+    let enc = pob2_encyclopedia::Encyclopedia::builtin();
+    match name {
+        "poe2_verify_claim" => {
+            let claim = arguments
+                .get("claim")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| (-32602, "prompt `poe2_verify_claim` requires non-empty argument `claim`".to_owned()))?;
+            let text = format!(
+                "Verify the following Path of Exile 2 ({patch}) claim before answering:\n\
+                 Claim: \"{claim}\"\n\n\
+                 Required verification steps:\n\
+                 1. Call `pob2_check_traps` with `text` set to the claim to catch PoE1-only items/mechanics, redesigned rules, or outdated PoE2 0.x/1.0.0 values.\n\
+                 2. Call `pob2_encyclopedia` (`query` or `topic`) to retrieve the exact PoE2 {patch} formula, PoE1 difference, engine stat keys, and patch-stamped citations.\n\
+                 3. Call `pob2_search` (`in: \"all\"`) to verify whether any named skill, support, unique, base, rune, passive node, or spectre actually exists in the loaded PoE2 {patch} Data Pack.\n\
+                 4. Answer strictly from verified tool output — NEVER fall back on PoE1 training data.\n\n\
+                 --- PoE2 {patch} Ground-Truth Reference ---\n\
+                 {gt}",
+                patch = enc.patch(),
+                gt = enc.render_ground_truth_markdown(),
+            );
+            Ok(json!({
+                "description": format!("Verify a PoE2 {} claim against offline ground truth and Data Pack.", enc.patch()),
+                "messages": [{
+                    "role": "user",
+                    "content": { "type": "text", "text": text }
+                }]
+            }))
+        }
+        "poe2_build_review" => {
+            let build_target = arguments
+                .get("build_path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|p| format!("Target build file: `{p}`\n"))
+                .unwrap_or_else(|| "Target build: use the user's provided `build_path`, inline PoB2 XML/share code, or cached `build` id.\n".to_owned());
+            let text = format!(
+                "Perform a zero-hallucination Path of Exile 2 ({patch}) build review.\n\
+                 {build_target}\n\
+                 Required workflow:\n\
+                 1. Run `pob2_summary` and inspect `summary.checks` (`zero_damage`, `padding_flags`, `unread_lines`). On minion builds, ALWAYS evaluate `AllDPS` or `FullDPS` (never `CombinedDPS`).\n\
+                 2. Run `pob2_audit_gear` (with `include_jewels: true`) to identify the weakest slots and dead mods.\n\
+                 3. Run `pob2_weights` on the weakest slots (`currency: \"relative\"` or user budget) to obtain exact marginal stat weights, `sum_to_beat`, and Trade2 URLs — never hand-craft Trade2 filters.\n\
+                 4. Run `pob2_optimize` (`kind: \"links\"` and/or `kind: \"respec\"`) and `pob2_whatif` (`scorecard: true`) so every recommended change has exact before/after/delta/pct numbers.\n\
+                 5. Before presenting your final recommendations, run `pob2_check_traps` on your drafted advice to guarantee zero PoE1 hallucinations or PoE2 {patch} crafting/skill traps.\n\n\
+                 --- Calculation Contract ---\n\
+                 {contract}",
+                patch = enc.patch(),
+                contract = crate::skill::calc_contract_markdown(),
+            );
+            Ok(json!({
+                "description": format!("Zero-hallucination PoE2 {} build audit workflow.", enc.patch()),
+                "messages": [{
+                    "role": "user",
+                    "content": { "type": "text", "text": text }
+                }]
+            }))
+        }
+        other => Err((-32602, format!("Unknown prompt: {other:?}"))),
+    }
+}
+
 /// Handle one JSON-RPC 2.0 MCP message. Returns `None` for notifications (no response sent).
 pub fn handle_message(engine: &Engine, raw_line: &str) -> Option<Value> {
     let cache = BuildCache::default();
@@ -701,7 +889,9 @@ fn handle_message_with_cache(engine: &Engine, cache: &BuildCache, raw_line: &str
                 "result": {
                     "protocolVersion": negotiated,
                     "capabilities": {
-                        "tools": { "listChanged": false }
+                        "tools": {},
+                        "resources": { "subscribe": false, "listChanged": false },
+                        "prompts": { "listChanged": false }
                     },
                     "serverInfo": {
                         "name": "pob2",
@@ -736,6 +926,51 @@ fn handle_message_with_cache(engine: &Engine, cache: &BuildCache, raw_line: &str
                     "isError": is_error
                 }
             }))
+        }
+        "resources/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id_val,
+            "result": {
+                "resources": resource_definitions()
+            }
+        })),
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            match read_resource(uri) {
+                Ok(result) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "result": result
+                })),
+                Err((code, message)) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "error": { "code": code, "message": message }
+                })),
+            }
+        }
+        "prompts/list" => Some(json!({
+            "jsonrpc": "2.0",
+            "id": id_val,
+            "result": {
+                "prompts": prompt_definitions()
+            }
+        })),
+        "prompts/get" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match get_prompt(name, &arguments) {
+                Ok(result) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "result": result
+                })),
+                Err((code, message)) => Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "error": { "code": code, "message": message }
+                })),
+            }
         }
         other => Some(json!({
             "jsonrpc": "2.0",
@@ -829,6 +1064,17 @@ mod tests {
         .unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         assert!(init["result"]["instructions"].as_str().unwrap().contains("AllDPS"));
+        assert!(init["result"]["instructions"].as_str().unwrap().contains("pob2://poe2-ground-truth"));
+        assert!(init["result"]["instructions"].as_str().unwrap().contains("pob2_check_traps"));
+        assert_eq!(init["result"]["capabilities"]["tools"], json!({}));
+        assert_eq!(
+            init["result"]["capabilities"]["resources"],
+            json!({ "subscribe": false, "listChanged": false })
+        );
+        assert_eq!(
+            init["result"]["capabilities"]["prompts"],
+            json!({ "listChanged": false })
+        );
 
         let init24 = handle_message_with_cache(
             &eng,
@@ -888,5 +1134,122 @@ mod tests {
         let err_body: Value = serde_json::from_str(err_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(err_body["tool"], "pob2_summary");
         assert!(!err_body["next_tools"].as_array().unwrap().is_empty());
+
+        // 6. pob2_check_traps catches PoE1 traps and passes true PoE2 advice
+        let trap_resp = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"pob2_check_traps","arguments":{"text":"Use Orb of Alteration and Spell Suppression with Enlighten Support"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(trap_resp["result"]["isError"], json!(false));
+        let trap_body: Value = serde_json::from_str(trap_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(trap_body["clean"], json!(false));
+        assert!(trap_body["trap_count"].as_u64().unwrap() >= 2);
+        assert_eq!(trap_body["patch"], "1.0.1");
+
+        let clean_resp = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"pob2_check_traps","arguments":{"text":"Chaos removes Energy Shield at 2x rate and Spirit reserves auras in PoE2 1.0.1"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(clean_resp["result"]["isError"], json!(false));
+        let clean_body: Value = serde_json::from_str(clean_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(clean_body["clean"], json!(true));
+        assert_eq!(clean_body["trap_count"], json!(0));
+
+        // 7. pob2_search auto-injects poe1_traps on PoE1-only queries without false positives
+        let trap_search = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"pob2_search","arguments":{"query":"Spell Suppression","in":"all"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(trap_search["result"]["isError"], json!(false));
+        let trap_search_body: Value = serde_json::from_str(trap_search["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(!trap_search_body["poe1_traps"].as_array().unwrap().is_empty());
+        assert_eq!(trap_search_body["poe1_traps"][0]["id"], "spell-suppression");
+        assert!(trap_search_body["warning"].as_str().unwrap().contains("PoE1-ONLY"));
+
+        let clean_search = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"pob2_search","arguments":{"query":"Chaos Inoculation","in":"nodes"}}}"#,
+        )
+        .unwrap();
+        let clean_search_body: Value = serde_json::from_str(clean_search["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(clean_search_body.get("poe1_traps").is_none());
+
+        // 8. resources/list & resources/read (all 3 URIs + invalid URI)
+        let res_list = handle_message_with_cache(&eng, &cache, r#"{"jsonrpc":"2.0","id":12,"method":"resources/list"}"#).unwrap();
+        let resources = res_list["result"]["resources"].as_array().unwrap();
+        assert_eq!(resources.len(), 3);
+
+        for (uri, mime, needle) in [
+            ("pob2://poe2-ground-truth", "text/markdown", "PoE1-Only Removals"),
+            ("pob2://poe2-traps", "application/json", "spell-suppression"),
+            ("pob2://poe2-calc-contract", "text/markdown", "AllDPS"),
+        ] {
+            let req = json!({"jsonrpc": "2.0", "id": 13, "method": "resources/read", "params": {"uri": uri}}).to_string();
+            let resp = handle_message_with_cache(&eng, &cache, &req).unwrap();
+            let content = &resp["result"]["contents"][0];
+            assert_eq!(content["uri"], uri);
+            assert_eq!(content["mimeType"], mime);
+            let txt = content["text"].as_str().unwrap();
+            assert!(txt.contains(needle), "resource {uri} missing {needle}");
+            if mime == "application/json" {
+                let parsed: Value = serde_json::from_str(txt).unwrap();
+                assert_eq!(parsed["patch"], "1.0.1");
+            }
+        }
+        let bad_res = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"pob2://nope"}}"#,
+        )
+        .unwrap();
+        assert_eq!(bad_res["error"]["code"], json!(-32602));
+
+        // 9. prompts/list & prompts/get (both prompts + missing arg + unknown prompt)
+        let pr_list = handle_message_with_cache(&eng, &cache, r#"{"jsonrpc":"2.0","id":15,"method":"prompts/list"}"#).unwrap();
+        let prompts = pr_list["result"]["prompts"].as_array().unwrap();
+        assert_eq!(prompts.len(), 2);
+
+        let pr_verify = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":16,"method":"prompts/get","params":{"name":"poe2_verify_claim","arguments":{"claim":"Chaos bypasses ES"}}}"#,
+        )
+        .unwrap();
+        let verify_text = pr_verify["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(verify_text.contains("Chaos bypasses ES"));
+        assert!(verify_text.contains("pob2_check_traps"));
+
+        let pr_missing = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":17,"method":"prompts/get","params":{"name":"poe2_verify_claim","arguments":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(pr_missing["error"]["code"], json!(-32602));
+
+        let pr_review = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":18,"method":"prompts/get","params":{"name":"poe2_build_review","arguments":{"build_path":"my_build.xml"}}}"#,
+        )
+        .unwrap();
+        let review_text = pr_review["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert!(review_text.contains("my_build.xml"));
+        assert!(review_text.contains("pob2_audit_gear"));
+
+        let pr_unknown = handle_message_with_cache(
+            &eng,
+            &cache,
+            r#"{"jsonrpc":"2.0","id":19,"method":"prompts/get","params":{"name":"does_not_exist"}}"#,
+        )
+        .unwrap();
+        assert_eq!(pr_unknown["error"]["code"], json!(-32602));
     }
 }
