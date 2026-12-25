@@ -561,6 +561,7 @@ pub(crate) fn run_pass2_sweep(
                     skill_requirements: Vec::new(),
                     config_low_es: config.flag("conditionLowEnergyShield"),
                     config_low_life: config.flag("conditionLowLife"),
+                    config_nearby_ally_set: config.nearby_ally_explicit,
                     unlucky_worst_of: config.number("EHPUnluckyWorstOf").unwrap_or(1.0),
                     diagnostics: Vec::new(),
                     parent: None,

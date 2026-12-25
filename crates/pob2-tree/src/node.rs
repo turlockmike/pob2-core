@@ -249,6 +249,8 @@ pub enum Replacement {
     Switch { option: usize },
     /// Attribute choice (`hashOverrides`).
     Attribute { option: usize },
+    /// Explicit `<VariantOverride>` / GGG `skill_overrides` choice (campaign quest / multi-choice ascendancy node).
+    Variant { option: usize },
     /// Timeless conquest by the jewel in `socket`.
     Conquered { socket: u32, conqueror: String, legion: Option<String> },
 }
@@ -298,6 +300,7 @@ pub fn resolve_node(
     idx: u32,
     allocated: bool,
     attribute: Option<&str>,
+    variant_override: Option<&str>,
     conquest: Option<&Conquest>,
     diags: &mut Vec<Diagnostic>,
 ) -> Option<ResolvedNode> {
@@ -328,6 +331,29 @@ pub fn resolve_node(
             r.stats = cat.option(idx, o).clone();
             r.replaced.push(Replacement::Attribute { option: o });
             changed = true;
+        }
+    }
+    if let Some(ov) = variant_override {
+        if !n.options.is_empty() {
+            let ov_trim = ov.trim();
+            let ov_num = ov_trim.parse::<u32>().ok();
+            let pick = ov_num
+                .and_then(|id| n.options.iter().position(|o| o.id == id))
+                .or_else(|| n.options.iter().position(|o| o.name.eq_ignore_ascii_case(ov_trim)))
+                .or_else(|| {
+                    n.options
+                        .iter()
+                        .position(|o| o.class_name.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(ov_trim)))
+                });
+            if let Some(o) = pick {
+                r.name = n.options[o].name.clone();
+                r.stats = cat.option(idx, o).clone();
+                if (n.asc != 0 || n.has(pob2_data::model::node_flags::FREE_ALLOCATE)) && allocated {
+                    r.stats = process_stats(parser, &r.stats.lines, &format!("Tree:{}", n.hash));
+                }
+                r.replaced.push(Replacement::Variant { option: o });
+                changed = true;
+            }
         }
     }
     if let Some(c) = conquest {

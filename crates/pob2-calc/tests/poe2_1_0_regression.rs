@@ -3050,3 +3050,260 @@ Implicits: 0</Item>
     assert!(sp_res_ws1 >= 30.0, "Ravenous Swarm must reserve Spirit on WS1, got {sp_res_ws1}");
     assert!((sp_res_ws2 - sp_res_ws1).abs() < 1e-6, "Ravenous Swarm (ReserveInAllSets) must reserve identical Spirit on WS2 ({sp_res_ws2}) as WS1 ({sp_res_ws1})");
 }
+
+/// Regression (Wave 1 Calc Accuracy Fixes):
+/// 1. Enduring Legacy weapon-set gating, strongest-wins when `bannerPlanted` is also ticked, and
+///    `BannerLifeRegenPercent` (`Inspiring Leader`) scaling on player and minions.
+/// 2. `NearbyAlly` auto-bridging when `MinionPresenceCount > 0` (and explicit config override).
+/// 3. `ManaBeforeLifeIfManaExceedsLife` (`Harmony Within`, strictly hit-gated, never DoT),
+///    `ElectrocuteImmune` (`ElectrocuteAvoidChance == 100`), `TotemLifeRegenPercent` (`TotemLifeRegen`).
+/// 4. `CanNotUseBody` (`The Bringer of Rain`) and `CanNotUseOtherRings` (`Thief's Torment`) slot disablers.
+/// 5. Support sweep for Spectres checks summoned minion `skill_list` sub-skills' skill types.
+#[test]
+fn wave1_calc_accuracy_enduring_legacy_nearby_ally_mods_disablers_and_spectre_sweeps() {
+    let Some(pack) = open_1_0_pack() else { return };
+    let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
+    let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+    let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
+    let game = GameData::from_pack(&pack).expect("game data").with_config_rules_bytes(cfg_rules).expect("config rules");
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
+    let cat = SkillCatalog::from_pack(&pack).expect("catalog");
+
+    let eval_opts = |ws: Option<u8>, overrides: pob2_calc::config::ConfigOverrides, main: u32| Phase2Options {
+        build: BuildOptions {
+            weapon_set: ws,
+            overrides,
+            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            ..Default::default()
+        },
+        main_socket_group: Some(main),
+        main_active_skill: Some(1),
+    };
+
+    // --- 1. Enduring Legacy: WS-gated, strongest-wins when planted, and BannerLifeRegenPercent ---
+    let el_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+The Fallen Formation
+Lamellar Mail
+Implicits: 0
+Grants Skill: Level 14 Enduring Legacy
++60 to Spirit</Item>
+    <Item id="2">Rarity: RARE
+Aura Sceptre
+Omen Sceptre
+Implicits: 0
++200 to all Attributes
+Aura Skills have 40% increased Magnitudes</Item>
+    <ItemSet id="1">
+      <Slot name="Body Armour" itemId="1"/>
+      <Slot name="Weapon 1" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1" set1="true" set2="true">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSkeletonMelee" skillId="SummonSkeletonMeleePlayer" nameSpec="Skeletal Reaver" level="18" quality="0"/>
+    </Skill>
+    <Skill enabled="true" slot="Body Armour" source="Item:1:The Fallen Formation, Lamellar Mail" mainActiveSkill="1" set1="true" set2="false">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemEnduringLegacyReservation" skillId="EnduringLegacyReservationPlayer" nameSpec="Enduring Legacy" level="14" quality="0"/>
+      <Gem enabled="true" gemId="Metadata/Items/Gem/SkillGemWarBanner" skillId="WarBannerReservationPlayer" nameSpec="War Banner" level="15" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="50986,59779,42350,61438,28510,45969,25374,53589,48670,51299,35265,31903,37258,28304,21762,28175,48026,20842,4661"/></Tree>
+</PathOfBuilding2>"#;
+    let el_doc = pob2_model::import(el_xml, Some(&pack), &Default::default()).unwrap();
+    let mut ov_el = pob2_calc::config::ConfigOverrides::default();
+    ov_el.extra_custom_lines.push("Banners also grant 3% of Life Regenerated per second to affected targets".into());
+    let ws1_el = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &el_doc, &eval_opts(Some(1), ov_el.clone(), 1), FullDpsSelection::None);
+    let mut ov_planted = ov_el.clone();
+    ov_planted = ov_planted.set("bannerPlanted", pob2_model::ConfigValue::Bool(true));
+    let ws1_planted = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &el_doc, &eval_opts(Some(1), ov_planted, 1), FullDpsSelection::None);
+    let ws2_off = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &el_doc, &eval_opts(Some(2), ov_el, 1), FullDpsSelection::None);
+
+    let fire_el = ws1_el.base_eval.player.get("FireResist").unwrap_or(-999.0);
+    let fire_planted = ws1_planted.base_eval.player.get("FireResist").unwrap_or(-999.0);
+    let fire_ws2 = ws2_off.base_eval.player.get("FireResist").unwrap_or(-999.0);
+    assert!(fire_el > fire_ws2 + 10.0, "EL banner active on WS1 (+15% res) must not leak into WS2 where EL is disabled: ws1={fire_el}, ws2={fire_ws2}");
+    assert!(fire_planted > fire_el + 15.0, "Strongest-wins: planted banner (1.40x -> +35%) must beat L14 Enduring Legacy (0.616x -> +15%): el={fire_el}, planted={fire_planted}");
+    let regen_ws1 = ws1_el.base_eval.player.get("LifeRegenRecovery").unwrap_or(0.0);
+    let regen_ws2 = ws2_off.base_eval.player.get("LifeRegenRecovery").unwrap_or(0.0);
+    assert!(regen_ws1 > regen_ws2 + 5.0, "BannerLifeRegenPercent must grant player life regen when banner active: ws1={regen_ws1}, ws2={regen_ws2}");
+
+    // --- 2. NearbyAlly auto-bridging from MinionPresenceCount (and explicit config override) ---
+    let mut ov_ally = pob2_calc::config::ConfigOverrides::default();
+    ov_ally.extra_custom_lines.push("+40% to Fire Resistance while you have an Ally in your Presence".into());
+    let ally_auto = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &el_doc, &eval_opts(Some(2), ov_ally.clone(), 1), FullDpsSelection::None);
+    let ov_ally_zero = ov_ally.set("multiplierNearbyAlly", pob2_model::ConfigValue::Number(0.0));
+    let ally_override_zero = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &el_doc, &eval_opts(Some(2), ov_ally_zero, 1), FullDpsSelection::None);
+    let fire_auto = ally_auto.base_eval.player.get("FireResist").unwrap_or(-999.0);
+    let fire_override = ally_override_zero.base_eval.player.get("FireResist").unwrap_or(-999.0);
+    assert!((fire_auto - (fire_override + 40.0)).abs() < 0.01, "NearbyAlly auto-bridging must grant +40% Fire Res when minions present and respect explicit 0 override: auto={fire_auto}, override0={fire_override}");
+
+    // --- 3. Harmony Within (hit-only, Mana > Life), ElectrocuteImmune, TotemLifeRegen ---
+    let util_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" nameSpec="Dark Effigy" level="18" quality="0"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+    let util_doc = pob2_model::import(util_xml, Some(&pack), &Default::default()).unwrap();
+    let mut ov_base = pob2_calc::config::ConfigOverrides::default();
+    ov_base.extra_custom_lines.push("+3000 to maximum Mana".into());
+    let snap_base = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &util_doc, &eval_opts(None, ov_base.clone(), 1), FullDpsSelection::None);
+
+    let mut ov_hw = ov_base.clone();
+    ov_hw.extra_custom_lines.push("Hit damage is taken from Mana before Life if your current Mana is higher than your current Life".into());
+    ov_hw.extra_custom_lines.push("You cannot be Electrocuted".into());
+    ov_hw.extra_custom_lines.push("Totems regenerate 5% of maximum Life per second".into());
+    let snap_hw = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &util_doc, &eval_opts(None, ov_hw, 1), FullDpsSelection::None);
+
+    let max_hit_base = snap_base.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0);
+    let max_hit_hw = snap_hw.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0);
+    let dot_ehp_base = snap_base.base_eval.player.get("PhysicalDotEHP").unwrap_or(0.0);
+    let dot_ehp_hw = snap_hw.base_eval.player.get("PhysicalDotEHP").unwrap_or(0.0);
+    assert!(max_hit_hw > max_hit_base + 1000.0, "Harmony Within must increase hit pool when Mana > Life: {max_hit_base} -> {max_hit_hw}");
+    assert!((dot_ehp_hw - dot_ehp_base).abs() < 1e-3, "Harmony Within must NOT affect DoT pool: {dot_ehp_base} -> {dot_ehp_hw}");
+    assert_eq!(snap_hw.base_eval.player.get("ElectrocuteAvoidChance"), Some(100.0), "ElectrocuteImmune must set ElectrocuteAvoidChance = 100");
+    let totem_regen = snap_hw.base_eval.offence.output.get("TotemLifeRegen").unwrap_or(0.0);
+    let totem_life = snap_hw.base_eval.offence.output.get("TotemLife");
+    let totem_pct = snap_hw.base_eval.offence.output.get("TotemLifeRegenPercent");
+    let ms = &snap_hw.base_eval.main_skill;
+    assert!(totem_regen > 0.0, "TotemLifeRegenPercent must emit positive TotemLifeRegen, got {totem_regen} (TotemLife={totem_life:?}, pct={totem_pct:?}, main={ms:?})");
+
+    // When Mana <= Life, Harmony Within must have zero effect on hit pool!
+    let mut ov_low_mana_base = pob2_calc::config::ConfigOverrides::default();
+    ov_low_mana_base.extra_custom_lines.push("+5000 to maximum Life".into());
+    let mut ov_low_mana_hw = ov_low_mana_base.clone();
+    ov_low_mana_hw.extra_custom_lines.push("Hit damage is taken from Mana before Life if your current Mana is higher than your current Life".into());
+    let s_lm_base = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &util_doc, &eval_opts(None, ov_low_mana_base, 1), FullDpsSelection::None);
+    let s_lm_hw = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &util_doc, &eval_opts(None, ov_low_mana_hw, 1), FullDpsSelection::None);
+    assert!((s_lm_hw.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0) - s_lm_base.base_eval.player.get("PhysicalMaximumHitTaken").unwrap_or(0.0)).abs() < 1e-3, "Harmony Within must be inert when Mana <= Life");
+
+    // --- 4. CanNotUseBody (The Bringer of Rain) and CanNotUseOtherRings (Thief's Torment) ---
+    let disabler_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: UNIQUE
+The Bringer of Rain
+Decorated Helm
+Implicits: 0
+Cannot use Body Armour
++100 to maximum Life</Item>
+    <Item id="2">Rarity: RARE
+Test Chest
+Lamellar Mail
+Implicits: 0
++500 to maximum Life</Item>
+    <Item id="3">Rarity: UNIQUE
+Thief's Torment
+Emerald Ring
+Implicits: 0
+Can't use other Rings
++20 to all Elemental Resistances</Item>
+    <Item id="4">Rarity: RARE
+Blocked Ring
+Ruby Ring
+Implicits: 0
++40% to Fire Resistance
++250 to maximum Life</Item>
+    <ItemSet id="1">
+      <Slot name="Helmet" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+      <Slot name="Ring 1" itemId="3"/>
+      <Slot name="Ring 2" itemId="4"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1"><Gem enabled="true" nameSpec="Spark" level="10" quality="0"/></Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+    let dis_doc = pob2_model::import(disabler_xml, Some(&pack), &Default::default()).unwrap();
+    let dis_snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &dis_doc, &eval_opts(None, Default::default(), 1), FullDpsSelection::None);
+    let eq_items = &dis_snap.sets[0].equipment.items;
+    assert!(eq_items.iter().any(|s| s.slot == "Helmet"), "The Bringer of Rain must remain equipped");
+    assert!(!eq_items.iter().any(|s| s.slot == "Body Armour"), "CanNotUseBody must disable Body Armour");
+    assert!(eq_items.iter().any(|s| s.slot == "Ring 1"), "Thief's Torment in Ring 1 must remain equipped");
+    assert!(!eq_items.iter().any(|s| s.slot == "Ring 2"), "CanNotUseOtherRings must disable Ring 2");
+
+    // --- 5. Spectre support_pool inspects summoned minion skill_list sub-skills ---
+    let spectre_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" skillId="SummonSpectrePlayer" nameSpec="Summon Spectre" level="18" quality="0" skillMinion="Metadata/Monsters/VaalGuard/VaalGuardGrenadier"/>
+    </Skill>
+  </SkillSet></Skills>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/></Tree>
+</PathOfBuilding2>"#;
+    let spec_doc = pob2_model::import(spectre_xml, Some(&pack), &Default::default()).unwrap();
+    let spec_snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &spec_doc, &eval_opts(None, Default::default(), 1), FullDpsSelection::None);
+    let eng = pob2_calc::overlay::Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+    let pool = pob2_calc::sweep::support_pool(&eng, &spec_snap, 1, None).expect("spectre support pool");
+    assert!(!pool.names.is_empty(), "Spectre support_pool must find eligible supports");
+    assert!(
+        pool.names.iter().any(|n| n.contains("Brutality") || n.contains("Martial Tempo") || n.contains("Feeding Frenzy") || n.contains("Minion")),
+        "Spectre support_pool must include valid attack/minion supports: {:?}",
+        &pool.names[..pool.names.len().min(15)]
+    );
+
+    // --- 6. Legacy <Config> quest entries skipped when PoE2 1.0 tree quest nodes are allocated ---
+    let quest = pob2_calc::config::QuestReward {
+        description: "Act 1".into(),
+        area: "Freythorn".into(),
+        info: "King In The Mists".into(),
+        stat: Some("+30 to Spirit".into()),
+        options: vec![],
+        use_config: true,
+    };
+    let q_opt = pob2_calc::config::ConfigOption {
+        index: 1,
+        var: quest.var(),
+        section: None,
+        kind: pob2_calc::config::OptionType::Check,
+        label: None,
+        list: vec![],
+        default: None,
+        default_placeholder: None,
+        apply_hook: None,
+        generated: true,
+        gates: vec![],
+    };
+    let q_schema = pob2_calc::config::ConfigSchema::new(vec![q_opt], vec![quest]);
+    let with_legacy = pob2_calc::config::ConfigContext::resolve_ex(
+        &q_schema,
+        &parser,
+        None,
+        &["+30 to Spirit".to_string()],
+        &Default::default(),
+        80,
+        false,
+    );
+    let skip_legacy = pob2_calc::config::ConfigContext::resolve_ex(
+        &q_schema,
+        &parser,
+        None,
+        &["+30 to Spirit".to_string()],
+        &Default::default(),
+        80,
+        true,
+    );
+    assert!(
+        with_legacy.player_mods.iter().any(|m| m.source_label.as_deref().is_some_and(|s| s.starts_with("Quest:"))),
+        "resolve_ex(..., false) must apply legacy quest mods"
+    );
+    assert!(
+        skip_legacy.player_mods.iter().all(|m| !m.source_label.as_deref().is_some_and(|s| s.starts_with("Quest:"))),
+        "resolve_ex(..., true) must suppress legacy quest mods when tree quest nodes are present"
+    );
+}

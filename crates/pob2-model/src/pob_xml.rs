@@ -222,18 +222,49 @@ impl XCtx {
                 }
                 "Overrides" => {
                     for o in child.elements() {
-                        if o.name != "AttributeOverride" {
-                            self.diags.push(diag::info(
-                                "import.unknown_attribute",
-                                o.name.as_str(),
-                                "unexpected element in Overrides ignored (PoB ignores it too)",
-                                "Tree/Spec/Overrides",
-                            ));
-                            continue;
-                        }
-                        for (key, attr) in [("strNodes", Attribute::Str), ("dexNodes", Attribute::Dex), ("intNodes", Attribute::Int)] {
-                            for h in parse_id_list(o.attr(key).unwrap_or("")) {
-                                self.doc.passives.attribute_choices.insert(h, attr);
+                        match o.name.as_str() {
+                            "AttributeOverride" => {
+                                for (key, attr) in [("strNodes", Attribute::Str), ("dexNodes", Attribute::Dex), ("intNodes", Attribute::Int)] {
+                                    for h in parse_id_list(o.attr(key).unwrap_or("")) {
+                                        self.doc.passives.attribute_choices.insert(h, attr);
+                                    }
+                                }
+                            }
+                            "VariantOverride" => {
+                                let node_id = o.attr("nodeId").or_else(|| o.attr("node")).and_then(|s| s.trim().parse::<u32>().ok());
+                                let target = o
+                                    .attr("variantId")
+                                    .or_else(|| o.attr("optionId"))
+                                    .or_else(|| o.attr("variant"))
+                                    .or_else(|| o.attr("name"))
+                                    .or_else(|| o.attr("option"))
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned)
+                                    .or_else(|| {
+                                        let t = o.text();
+                                        let t = t.trim();
+                                        (!t.is_empty()).then(|| t.to_owned())
+                                    });
+                                match (node_id, target) {
+                                    (Some(id), Some(val)) => {
+                                        self.doc.passives.node_overrides.insert(id, val);
+                                    }
+                                    _ => self.diags.push(diag::info(
+                                        "import.unknown_attribute",
+                                        "VariantOverride",
+                                        "VariantOverride without valid nodeId and variantId/name ignored",
+                                        "Tree/Spec/Overrides",
+                                    )),
+                                }
+                            }
+                            _ => {
+                                self.diags.push(diag::info(
+                                    "import.unknown_attribute",
+                                    o.name.as_str(),
+                                    "unexpected element in Overrides ignored (PoB ignores it too)",
+                                    "Tree/Spec/Overrides",
+                                ));
                             }
                         }
                     }
@@ -854,6 +885,46 @@ fn export_spec(w: &mut W, doc: &BuildDoc) {
         &BTreeMap::new(),
         true,
     );
+    for (node_id, val) in &p.node_overrides {
+        let attr_key = if val.parse::<u32>().is_ok() { "variantId" } else { "name" };
+        w.open(
+            4,
+            "VariantOverride",
+            &[("nodeId", node_id.to_string()), (attr_key, val.clone())],
+            &BTreeMap::new(),
+            true,
+        );
+    }
     w.close(3, "Overrides");
     w.close(2, "Spec");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variant_override_parses_and_roundtrips() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="3" ascendClassId="2" nodes="12345,67890">
+      <Overrides>
+        <AttributeOverride strNodes="111" dexNodes="222" intNodes=""/>
+        <VariantOverride nodeId="12345" variantId="99901"/>
+        <VariantOverride nodeId="67890" name="Campaign Reward B"/>
+      </Overrides>
+    </Spec>
+  </Tree>
+</PathOfBuilding2>"#;
+        let doc = import(xml, SourceFormat::Xml).expect("xml imports cleanly");
+        assert_eq!(doc.passives.node_overrides.get(&12345).map(String::as_str), Some("99901"));
+        assert_eq!(doc.passives.node_overrides.get(&67890).map(String::as_str), Some("Campaign Reward B"));
+        let exported = export(&doc);
+        assert!(exported.contains(r#"<VariantOverride nodeId="12345" variantId="99901"/>"#), "{exported}");
+        assert!(exported.contains(r#"<VariantOverride nodeId="67890" name="Campaign Reward B"/>"#), "{exported}");
+        let doc2 = import(&exported, SourceFormat::Xml).expect("round-trip re-import");
+        assert_eq!(doc2.passives.node_overrides, doc.passives.node_overrides);
+    }
 }

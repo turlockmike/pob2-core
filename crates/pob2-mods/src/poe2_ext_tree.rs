@@ -1507,6 +1507,16 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
         {
             return Some(vec![Mod::num("BannerExtraElementalResist", ModKind::Base, n)]);
         }
+        if r == " of life regenerated per second to affected targets"
+            || r == " of life regenerated per second for affected targets"
+            || r == " of maximum life regenerated per second to affected targets"
+            || r == " of maximum life regenerated per second for affected targets"
+            || r == " life regeneration per second to affected targets"
+            || r == " life regeneration per second for affected targets"
+            || r == " of life regenerated per second"
+        {
+            return Some(vec![Mod::num("BannerLifeRegenPercent", ModKind::Base, n)]);
+        }
     }
     if let Some(r) = s.strip_prefix("banner skills have ") {
         let (n, r) = take_pct(r)?;

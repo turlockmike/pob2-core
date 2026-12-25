@@ -946,6 +946,7 @@ pub fn defence(env: &mut Env<'_>) {
     crate::recovery::recovery(env);
     movement_speed(env);
     env.out("LootRarity", env.sum(ModKind::Inc, &["LootRarity"]));
+    electrocute_avoidance(env);
     allies_taken_before_you(env);
 }
 
@@ -1010,8 +1011,21 @@ pub(crate) fn defence_plan(env: &mut Env<'_>, plan: &crate::perform::OffDefPlan)
         movement_speed(env);
     }
     env.out("LootRarity", env.sum(ModKind::Inc, &["LootRarity"]));
+    electrocute_avoidance(env);
     if !plan.skip_allies_taken {
         allies_taken_before_you(env);
+    }
+}
+
+/// Electrocute avoidance / immunity (PoE2 1.0 `ElectrocuteImmune` passive/item flag).
+fn electrocute_avoidance(env: &mut Env<'_>) {
+    let electrocute_avoid = if env.flag(&["ElectrocuteImmune", "ElementalAilmentImmune"]) {
+        100.0
+    } else {
+        libm::floor(f64::min(env.sum(ModKind::Base, &["AvoidElectrocute", "AvoidAilments", "AvoidElementalAilments"]), 100.0))
+    };
+    if electrocute_avoid > 0.0 {
+        env.out("ElectrocuteAvoidChance", electrocute_avoid);
     }
 }
 

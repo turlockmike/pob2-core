@@ -537,7 +537,8 @@ impl BaseSnapshot {
     /// parallel and are kept in pass index order).
     #[allow(clippy::too_many_arguments)]
     pub fn build(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, fulldps_sel: FullDpsSelection) -> Arc<BaseSnapshot> {
-        let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+        let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+        let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
         let parsed_items = Arc::new(parse_build_items(game, parser, doc));
         let rules = opts.build.perform.rules.unwrap_or_else(|| game.default_rules());
         let radius_scale = (rules.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);

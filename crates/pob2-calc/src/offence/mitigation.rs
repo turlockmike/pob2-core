@@ -262,7 +262,8 @@ pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     off.o[0].set("TotemsSummoned", off.env.override_num(&["TotemsSummoned"]).unwrap_or(limit));
     let life_mod = off.calc_mod(scfg, &["TotemLife"]);
     off.o[0].set("TotemLifeMod", life_mod);
-    let mult = tables.totem_life_mult.get(&(totem_id as u32)).copied().unwrap_or(f64::NAN);
+    let default_mult = if off.env.rules.is_1_0() { 1.0 } else { f64::NAN };
+    let mult = tables.totem_life_mult.get(&(totem_id as u32)).copied().unwrap_or(default_mult);
     let life = round0(libm::floor(crate::constants::CombatData::at(&tables.ally_life, totem_level) * mult) * life_mod);
     off.o[0].set("TotemLife", life);
     off.o[0].set("TotemLevel", totem_level);
@@ -270,6 +271,14 @@ pub(super) fn minion_and_totem_stats(off: &mut Off<'_, '_>, scfg: &OCfg) {
     for k in ["TotemEnergyShield", "TotemBlockChance", "TotemArmour"] {
         let v = off.sum(ModKind::Base, scfg, &[k]);
         off.o[0].set(k, v);
+    }
+    let regen_pct = off.sum(ModKind::Base, scfg, &["TotemLifeRegenPercent"]);
+    let regen_flat = off.sum(ModKind::Base, scfg, &["TotemLifeRegen"]);
+    if regen_pct != 0.0 || regen_flat != 0.0 {
+        let life_safe = if life.is_finite() { life } else { 0.0 };
+        let regen = (life_safe * regen_pct / 100.0 + regen_flat) * off.calc_mod(scfg, &["TotemLifeRegen"]);
+        off.o[0].set("TotemLifeRegenPercent", regen_pct);
+        off.o[0].set("TotemLifeRegen", regen);
     }
 }
 

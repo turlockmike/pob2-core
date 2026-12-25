@@ -388,7 +388,8 @@ pub(crate) trait Phase2Probe {
 /// [`evaluate_build_phase2`] with an optional [`Phase2Probe`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &Phase2Options, probe: Option<&mut dyn Phase2Probe>, edit: Option<&TreeEdit>) -> Phase2Evaluation {
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+    let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
     let weapon_set = eval_weapon_set(doc, opts);
     let rules = opts.build.perform.rules;
     let (effective, tinput, equipment) = set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, rules);

@@ -379,6 +379,10 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "blind targets when you poison them" => vec![f("BlindOnPoison")],
         "breaks armour equal to {num}% of damage from hits with this weapon" => vec![b("ArmourBreakPercentOfHitDamage", a).with_flags(ModFlags::WEAPON)],
         "cannot use life flasks" => vec![f("CannotUseLifeFlasks")],
+        "cannot use body armour" | "can't use body armour" | "cannot use chest armour" | "can't use chest armour" => {
+            vec![f("CanNotUseBody").tag(Tag::new(TagKind::DisablesItem).with("slotName", "Body Armour"))]
+        }
+        "cannot use other rings" | "can't use other rings" => vec![f("CanNotUseOtherRings")],
         "convert {num}% of fire damage with mace skills to cold damage" => vec![b("FireDamageConvertToCold", a).with_flags(ModFlags::MACE)],
         "convert {num}% of maximum energy shield to maximum divinity" => vec![b("EnergyShieldConvertToDivinity", a)],
         "copy a random modifier from each enemy in your presence when you shapeshift to an animal form" => vec![f("CopyEnemyModifiersOnShapeshift")],

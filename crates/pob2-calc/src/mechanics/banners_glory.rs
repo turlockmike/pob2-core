@@ -62,6 +62,13 @@ pub const STATS: &[NativeStat] = &[
             ]
         },
     },
+    // Enduring Legacy 1.0: level-scaled Aura Effect MORE multiplier (e.g. -56% at Level 14 -> 0.44x)
+    // applied when Enduring Legacy activates socketed Banner auras.
+    NativeStat {
+        stat: "enduring_legacy_aura_effect_+%_final",
+        gems: &["Enduring Legacy"],
+        map: |v| vec![Mod::num("EnduringLegacyAuraEffect", ModKind::More, v)],
+    },
     // The 12 Glory skills 0.5.5: "Requires N Glory".
     NativeStat {
         stat: "active_skill_requires_X_glory",

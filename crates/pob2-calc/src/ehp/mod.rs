@@ -120,7 +120,7 @@ pub fn build_defence_estimations(env: &mut Env<'_>, config: &ConfigContext) -> E
 
     let mut hit = mitigation::compute_hit_mitigation(env, config, &misc, cat, dot, specific_avoid);
     let layers = pools::compute_pool_layers(env, &mut res);
-    let ctx = PoolCtx::of(env);
+    let ctx = PoolCtx::of(env, dot);
     recovery::compute_ehp_and_recoup(env, config, &misc, &ctx, &hit, cat, dot, specific_avoid, &mut res);
     max_hit::compute_max_hit_taken(env, &misc, &ctx, &mut hit, &layers);
     recovery::compute_degens(env, config, &hit, &layers, dot);

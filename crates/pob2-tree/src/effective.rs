@@ -47,6 +47,8 @@ pub struct Allocation {
     /// Node hash → weapon set (0 = both, 1 / 2).
     pub nodes: BTreeMap<u32, u8>,
     pub attribute_choices: BTreeMap<u32, Attribute>,
+    /// Explicit `<VariantOverride>` / GGG `skill_overrides` choices (node hash → variantId or option name).
+    pub node_overrides: BTreeMap<u32, String>,
     /// Socket hash → item id.
     pub jewels: BTreeMap<u32, u32>,
 }
@@ -61,6 +63,7 @@ impl Allocation {
             secondary_ascendancy: doc.character.secondary_ascendancy.clone().filter(|a| !a.is_empty() && a != "None"),
             nodes: doc.passives.nodes.iter().map(|(&h, n)| (h, n.weapon_set)).collect(),
             attribute_choices: doc.passives.attribute_choices.clone(),
+            node_overrides: doc.passives.node_overrides.clone(),
             jewels: doc.passives.jewel_sockets.clone(),
         }
     }
@@ -371,10 +374,11 @@ impl EffectiveTree {
         for i in 0..g.len() as u32 {
             let n = g.node(i);
             let attr = alloc.attribute_choices.get(&n.hash).map(|a| a.name());
-            if !(n.has(node_flags::SWITCHABLE) || attr.is_some() || conquest.contains_key(&i)) {
+            let variant = alloc.node_overrides.get(&n.hash).map(String::as_str);
+            if !(n.has(node_flags::SWITCHABLE) || attr.is_some() || variant.is_some() || conquest.contains_key(&i)) {
                 continue;
             }
-            if let Some(r) = resolve_node(&ctx.catalog, parser, cx, i, alloc_now[i as usize], attr, conquest.get(&i), &mut diags) {
+            if let Some(r) = resolve_node(&ctx.catalog, parser, cx, i, alloc_now[i as usize], attr, variant, conquest.get(&i), &mut diags) {
                 resolved.insert(i, r);
             }
         }
@@ -581,7 +585,8 @@ impl EffectiveTree {
                 let Some(i) = g.index(h).filter(|&i| g.node(i).is_attribute) else { continue };
                 t.alloc.attribute_choices.insert(h, a);
                 let cx = ReplaceCtx { class: &t.alloc.class, ascendancy: t.alloc.ascendancy.as_deref() };
-                match resolve_node(&t.ctx.catalog, parser, cx, i, self.paths.alloc[i as usize], Some(a.name()), conquest.get(&i), &mut diags) {
+                let variant = t.alloc.node_overrides.get(&h).map(String::as_str);
+                match resolve_node(&t.ctx.catalog, parser, cx, i, self.paths.alloc[i as usize], Some(a.name()), variant, conquest.get(&i), &mut diags) {
                     Some(r) => t.resolved.insert(i, r),
                     None => t.resolved.remove(&i),
                 };

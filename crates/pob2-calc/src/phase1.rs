@@ -159,10 +159,19 @@ impl BuildEvaluation {
     }
 }
 
+/// True when the build allocates any disconnected PoE2 1.0 `FREE_ALLOCATE` campaign quest node
+/// on `graph` (so legacy `<Config>` `quest*` entries should not be double-counted).
+pub fn doc_has_tree_quest_nodes(graph: &pob2_tree::TreeGraph, doc: &BuildDoc) -> bool {
+    doc.passives.nodes.keys().any(|&h| {
+        graph.index(h).is_some_and(|i| graph.node(i).has(pob2_data::model::node_flags::FREE_ALLOCATE))
+    })
+}
+
 /// One-call end-to-end Phase 1 evaluation of a BuildDoc (CAP-08 §5): config, effective tree,
 /// equipment and the player pipeline, with `tree` the parsed context of `doc.tree_version`.
 pub fn evaluate_build_phase1(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, opts: &BuildOptions) -> BuildEvaluation {
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.overrides, doc.character.level);
+    let skip_legacy_quests = doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+    let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.overrides, doc.character.level, skip_legacy_quests);
     let weapon_set = opts.weapon_set.unwrap_or_else(|| doc_weapon_set(doc)).clamp(1, 2);
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
     let rules = opts.perform.rules.unwrap_or_else(|| game.default_rules());

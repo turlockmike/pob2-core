@@ -257,7 +257,7 @@ pub fn overlay_full_dps(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayE
     let (eopts, esel) = p.options(snap);
     let doc = p.edited_doc(eng, snap);
     let config = if p.config_changed {
-        Cow::Owned(ConfigContext::resolve(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level))
+        Cow::Owned(ConfigContext::resolve_ex(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level, crate::phase1::doc_has_tree_quest_nodes(&eng.tree.ctx.graph, &doc)))
     } else {
         Cow::Borrowed(&snap.config)
     };
@@ -281,7 +281,7 @@ pub fn overlay_main_eval(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[Overlay
     let (eopts, _) = p.options(snap);
     let doc = p.edited_doc(eng, snap);
     let config = if p.config_changed {
-        Cow::Owned(ConfigContext::resolve(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level))
+        Cow::Owned(ConfigContext::resolve_ex(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level, crate::phase1::doc_has_tree_quest_nodes(&eng.tree.ctx.graph, &doc)))
     } else {
         Cow::Borrowed(&snap.config)
     };
@@ -364,7 +364,7 @@ pub fn whatif(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &[OverlayEdit], opts
         WhatifPath::General => {
             let doc = p.edited_doc(eng, snap);
             let config = if p.config_changed {
-                Cow::Owned(ConfigContext::resolve(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level))
+                Cow::Owned(ConfigContext::resolve_ex(&eng.game.config, eng.parser, doc.active_config_set(), &doc.config.quest_stats, &eopts.build.overrides, doc.character.level, crate::phase1::doc_has_tree_quest_nodes(&eng.tree.ctx.graph, &doc)))
             } else {
                 Cow::Borrowed(&snap.config)
             };

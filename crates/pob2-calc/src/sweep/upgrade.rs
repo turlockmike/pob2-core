@@ -196,6 +196,34 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
         })
         .collect();
     list.sort();
+    // Precompute resolved minion/spectre/beast sub-skill effects and unioned skill types per active
+    // skill so supports valid for a Spectre's or Beast's `skill_list` sub-skills (e.g. Attack /
+    // Projectile / Spell / Area / Strike) are never wrongly excluded by the generic summoning gem.
+    let active_minion_info: Vec<(Option<BTreeSet<u32>>, Vec<&crate::gem::GrantedEffect>)> = actives
+        .iter()
+        .map(|a| {
+            let tmpl_id = a
+                .minion
+                .as_deref()
+                .or_else(|| a.effect.minion_list.first().map(String::as_str));
+            let Some(mid) = tmpl_id else {
+                return (None, Vec::new());
+            };
+            let Some(tmpl) = cat.template(mid) else {
+                return (None, Vec::new());
+            };
+            let mut combined = a.minion_skill_types.clone().unwrap_or_default();
+            let mut subs = Vec::new();
+            for sid in &tmpl.skill_list {
+                if let Some(sub_eff) = cat.effect(sid) {
+                    combined.extend(sub_eff.skill_types.iter().copied());
+                    subs.push(sub_eff);
+                }
+            }
+            let combined_opt = (!combined.is_empty()).then_some(combined);
+            (combined_opt, subs)
+        })
+        .collect();
     let mut pool = SupportPool::default();
     for (name, id) in list {
         if present.contains(name) {
@@ -203,9 +231,34 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
             continue;
         }
         let eff = cat.gems.get(id).and_then(|g| cat.effect(&g.granted_effect_id)).expect("support effect");
-        let ok = actives.iter().any(|a| {
-            let t = SupportTarget { effect: a.effect, has_gem: a.gem.is_some(), source_from_item: a.from_item, skill_types: &a.skill_types, minion_skill_types: a.minion_skill_types.as_ref(), summon: None, actor_is_player: true };
-            can_support(cat, eff, false, &t).is_ok()
+        let ok = actives.iter().zip(&active_minion_info).any(|(a, (combined_minion_types, sub_effects))| {
+            let t = SupportTarget {
+                effect: a.effect,
+                has_gem: a.gem.is_some(),
+                source_from_item: a.from_item,
+                skill_types: &a.skill_types,
+                minion_skill_types: combined_minion_types.as_ref().or(a.minion_skill_types.as_ref()),
+                summon: None,
+                actor_is_player: true,
+            };
+            if can_support(cat, eff, false, &t).is_ok() {
+                return true;
+            }
+            if !eff.ignore_minion_types {
+                return sub_effects.iter().any(|sub| {
+                    let st = SupportTarget {
+                        effect: sub,
+                        has_gem: a.gem.is_some(),
+                        source_from_item: a.from_item,
+                        skill_types: &sub.skill_types,
+                        minion_skill_types: sub.minion_skill_types.as_ref(),
+                        summon: None,
+                        actor_is_player: false,
+                    };
+                    can_support(cat, eff, false, &st).is_ok()
+                });
+            }
+            false
         });
         if !ok {
             pool.skipped += 1;

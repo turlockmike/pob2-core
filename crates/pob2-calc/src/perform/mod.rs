@@ -422,6 +422,8 @@ pub struct Env<'a> {
     pub config_low_es: bool,
     /// `configInput.conditionLowLife`.
     pub config_low_life: bool,
+    /// Explicit `multiplierNearbyAlly` or `conditionNearbyAlly` set in `<Config>`.
+    pub config_nearby_ally_set: bool,
     /// `configInput.EHPUnluckyWorstOf` (1 when unset).
     pub unlucky_worst_of: f64,
     pub diagnostics: Vec<Diagnostic>,

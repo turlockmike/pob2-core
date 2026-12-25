@@ -72,6 +72,8 @@ pub struct PoolCtx {
     pub es_bypass: [f64; 5],
     pub mind_over_matter: [f64; 5],
     pub shared_mind_over_matter: f64,
+    /// `Harmony Within`: Hit damage is taken from Mana before Life while current Mana > current Life (hits only, never DoT).
+    pub mana_before_life_if_mana_exceeds_life: bool,
     pub guard_rate: [f64; 5],
     pub shared_guard_rate: f64,
     pub guard_absorb: [f64; 5],
@@ -86,7 +88,7 @@ pub struct PoolCtx {
 
 impl PoolCtx {
     /// Read the facts from the actor's outputs and ModDB.
-    pub(super) fn of(env: &Env<'_>) -> PoolCtx {
+    pub(super) fn of(env: &Env<'_>, dot: bool) -> PoolCtx {
         let o = &env.output;
         let per = |keys: &[&str; 5]| -> [f64; 5] { std::array::from_fn(|i| o.num(keys[i])) };
         let mut allies = Vec::new();
@@ -119,6 +121,7 @@ impl PoolCtx {
             es_bypass: per(&DMG_ES_BYPASS),
             mind_over_matter: per(&DMG_MOM),
             shared_mind_over_matter: o.num("sharedMindOverMatter"),
+            mana_before_life_if_mana_exceeds_life: !dot && env.flag(&["ManaBeforeLifeIfManaExceedsLife"]),
             guard_rate: per(&DMG_GUARD_RATE),
             shared_guard_rate: o.num("sharedGuardAbsorbRate"),
             guard_absorb: per(&DMG_GUARD_ABSORB),
@@ -202,12 +205,18 @@ pub fn reduce_pools_by_damage(ctx: &PoolCtx, pools: Option<Pools>, damage: &[Opt
         before_es[i] = (rem > 0.0).then_some(rem);
     }
     let lbh = ctx.life_loss_below_half_prevented;
+    // Harmony Within: checked at the start of the hit; applies only to hits (`!dot`) while current Mana > current Life.
+    let harmony_hit = ctx.mana_before_life_if_mana_exceeds_life && p.mana > p.life;
     for i in (0..5).rev() {
         let Some(mut rem) = before_es[i] else { continue };
         let es_mult = if i == CHAOS && !ctx.chaos_not_double_es { 2.0 } else { 1.0 };
         let es_bypass = ctx.es_bypass[i] / 100.0;
         let life_hit_pool = life_hit_pool_with_loss_prevention(p.life, ctx.life, ctx.prevented_life_loss, lbh);
-        let mom_effect = f64::min(ctx.shared_mind_over_matter + ctx.mind_over_matter[i], 100.0) / 100.0;
+        let mom_effect = if harmony_hit {
+            1.0
+        } else {
+            f64::min(ctx.shared_mind_over_matter + ctx.mind_over_matter[i], 100.0) / 100.0
+        };
         let mom_pool = if mom_effect < 1.0 { f64::min(life_hit_pool / (1.0 - mom_effect) - life_hit_pool, p.mana) } else { p.mana };
         if p.energy_shield > 0.0 && ctx.eternal_life {
             let t = f64::min(rem, p.energy_shield / (1.0 - es_bypass) / es_mult);
@@ -359,6 +368,9 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     let es_cap = o(env, "EnergyShieldRecoveryCap");
     let mana_unreserved = f64::max(env.output.get("ManaUnreserved").unwrap_or(0.0), 0.0);
     let shared_mom = f64::min(env.sum(ModKind::Base, &["DamageTakenFromManaBeforeLife"]), 100.0);
+    // Harmony Within (PoE2 1.0): "Hit damage is taken from Mana before Life if your current Mana
+    // is higher than your current Life" — strictly hit-gated (never alters DoT `mel` pools).
+    let harmony_hit = env.flag(&["ManaBeforeLifeIfManaExceedsLife"]) && mana_unreserved > life_hit_pool;
     env.out("sharedMindOverMatter", shared_mom);
     let mom_pools = |mom: f64, mut pool: f64, mut hit_pool: f64| -> (f64, f64) {
         let protected = pool / (mom / 100.0) * (1.0 - mom / 100.0);
@@ -374,7 +386,7 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
             )
         }
     };
-    let (shared_mel, shared_hit) = if shared_mom > 0.0 {
+    let (shared_mel, mut shared_hit) = if shared_mom > 0.0 {
         res.only_shared_mind_over_matter = true;
         let mut pool = mana_unreserved;
         let mut hit_pool = pool;
@@ -393,13 +405,26 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
     } else {
         (life_recoverable, life_hit_pool)
     };
+    if harmony_hit {
+        let mut hit_pool = mana_unreserved;
+        let es_bypass = minimum_bypass / 100.0;
+        if es_protects_mana && es_bypass < 1.0 {
+            if es_bypass > 0.0 {
+                let mana_protected = f64::min(hit_pool / es_bypass - hit_pool, es_cap);
+                hit_pool = f64::max(hit_pool - mana_protected, -life_hit_pool) + f64::min(hit_pool + life_hit_pool, mana_protected) / es_bypass;
+            } else {
+                hit_pool += es_cap;
+            }
+        }
+        shared_hit = shared_hit.max(mom_pools(100.0, hit_pool, hit_pool).1);
+    }
     env.out("sharedManaEffectiveLife", shared_mel);
     env.out("sharedMoMHitPool", shared_hit);
     for i in 0..5 {
         let own = f64::min(env.sum(ModKind::Base, &[DMG_MOM_MOD[i]]), 100.0 - shared_mom);
         env.out(DMG_MOM[i], own);
         let bypass = o(env, DMG_ES_BYPASS[i]);
-        let (mel, hit) = if own > 0.0 || (bypass > minimum_bypass && shared_mom > 0.0) {
+        let (mel, mut hit) = if own > 0.0 || (bypass > minimum_bypass && shared_mom > 0.0) {
             let mom = own + shared_mom;
             res.section_any_specific_types = true;
             res.any_specific_mind_over_matter = true;
@@ -420,6 +445,18 @@ pub(super) fn compute_pool_layers(env: &mut Env<'_>, res: &mut EhpResult) -> Poo
         } else {
             (shared_mel, shared_hit)
         };
+        if harmony_hit {
+            let mut hit_pool = mana_unreserved;
+            if es_protects_mana && bypass < 100.0 {
+                if bypass > 0.0 {
+                    let mana_protected = es_cap / (1.0 - bypass / 100.0) * (bypass / 100.0);
+                    hit_pool = f64::max(hit_pool - mana_protected, -life_hit_pool) + f64::min(hit_pool + life_hit_pool, mana_protected) / (bypass / 100.0);
+                } else {
+                    hit_pool += es_cap;
+                }
+            }
+            hit = hit.max(mom_pools(100.0, hit_pool, hit_pool).1);
+        }
         env.out(DMG_MANA_EFF_LIFE[i], mel);
         env.out(DMG_MOM_HIT_POOL[i], hit);
     }

@@ -337,7 +337,8 @@ pub fn full_dps_skill_list(pack: &Pack, game: &GameData, parser: &ModParser, tre
 /// [`full_dps_skill_list`] over the what-if tree of `edit`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn full_dps_skill_list_edited(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, build: &BuildOptions, edit: Option<&TreeEdit>) -> Vec<FullDpsSkill> {
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level);
+    let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+    let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level, skip_legacy_quests);
     let weapon_set = skill_list_weapon_set(doc, build);
     let (_effective, tinput, equipment) = crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, build.perform.rules);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
@@ -620,7 +621,8 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
 
     // Config, effective tree / tree input / equipment and pass 1 are the same for every pass of
     // one weapon set (Phase 12 P1): each is built once per set, before any pass runs.
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+    let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
     let set_cells: [OnceCell<(EffectiveTree, TreeInput, EquipmentState)>; 2] = Default::default();
     let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, ws, None, opts.build.perform.rules));
     let shared_cells: [OnceCell<SharedPass1>; 2] = Default::default();
@@ -724,7 +726,8 @@ pub fn evaluate_full_dps_reference(pack: &Pack, game: &GameData, parser: &ModPar
 pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, cat: &SkillCatalog, doc: &BuildDoc, opts: &FullDpsOptions) -> (Vec<String>, usize, usize) {
     let owned = selected_doc(doc, &opts.selection);
     let doc = owned.as_ref().unwrap_or(doc);
-    let config = ConfigContext::resolve(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level);
+    let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
+    let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
     let sets = [crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 1, None, opts.build.perform.rules), crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 2, None, opts.build.perform.rules)];
     let mut bad = Vec::new();
     let (mut projected, mut fallback) = (0, 0);

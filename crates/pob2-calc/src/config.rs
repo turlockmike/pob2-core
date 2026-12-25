@@ -9,7 +9,7 @@
 //! per-query overrides (never mutating the BuildDoc), validates values and produces the player
 //! and enemy config mod lists exactly as `ConfigTab:BuildModList` does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{ConfigSet, ConfigValue};
@@ -460,6 +460,10 @@ pub struct ConfigContext {
     pub enemy_level: f64,
     /// `enemyIsBoss` value.
     pub boss: String,
+    /// Explicit user-configured or overridden config vars (not schema defaults).
+    pub user_set: BTreeSet<String>,
+    /// True when `<Config>` or overrides explicitly set `multiplierNearbyAlly` or `conditionNearbyAlly`.
+    pub nearby_ally_explicit: bool,
     pub context_hash: u64,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -666,6 +670,20 @@ impl ConfigContext {
         overrides: &ConfigOverrides,
         character_level: u32,
     ) -> ConfigContext {
+        Self::resolve_ex(schema, parser, set, quest_stats, overrides, character_level, false)
+    }
+
+    /// Resolve config like [`Self::resolve`], optionally skipping legacy `<Config>` quest entries
+    /// (`skip_legacy_quests = true`) when PoE2 1.0 campaign quest nodes are allocated on the passive tree.
+    pub fn resolve_ex(
+        schema: &ConfigSchema,
+        parser: &ModParser,
+        set: Option<&ConfigSet>,
+        quest_stats: &[String],
+        overrides: &ConfigOverrides,
+        character_level: u32,
+        skip_legacy_quests: bool,
+    ) -> ConfigContext {
         let mut cx = ConfigContext::default();
         let mut user_set: BTreeMap<String, bool> = BTreeMap::new();
         let mut user_placeholders: BTreeMap<String, bool> = BTreeMap::new();
@@ -748,7 +766,9 @@ impl ConfigContext {
             _ => "None".into(),
         };
         cx.enemy_level = enemy_level(&cx, character_level);
-        cx.build_mod_lists(schema, parser, set, overrides, &user_set);
+        cx.user_set = user_set.keys().cloned().collect();
+        cx.nearby_ally_explicit = cx.user_set.contains("multiplierNearbyAlly") || cx.user_set.contains("conditionNearbyAlly");
+        cx.build_mod_lists(schema, parser, set, overrides, &user_set, skip_legacy_quests);
         let mut canon = String::new();
         for (k, v) in &cx.input {
             canon.push_str(&format!("i:{k}={};", value_text(v)));
@@ -764,13 +784,16 @@ impl ConfigContext {
     }
 
     /// `ConfigTab:BuildModList`: apply every option in schema order, then custom blocks.
-    fn build_mod_lists(&mut self, schema: &ConfigSchema, parser: &ModParser, set: Option<&ConfigSet>, ov: &ConfigOverrides, user_set: &BTreeMap<String, bool>) {
+    fn build_mod_lists(&mut self, schema: &ConfigSchema, parser: &ModParser, set: Option<&ConfigSet>, ov: &ConfigOverrides, user_set: &BTreeMap<String, bool>, skip_legacy_quests: bool) {
         let mut player = Vec::new();
         let mut enemy = Vec::new();
         let mut diags = Vec::new();
         for o in &schema.options {
             let Some(val) = self.applied_value(o) else { continue };
             if o.generated {
+                if skip_legacy_quests {
+                    continue;
+                }
                 if let Some(q) = schema.quest_for_var(&o.var) {
                     let text = match (&q.stat, &val) {
                         (Some(stat), _) => Some(stat.clone()),

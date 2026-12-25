@@ -994,6 +994,7 @@ fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: 
             skill_requirements: Vec::new(),
             config_low_es: false,
             config_low_life: false,
+            config_nearby_ally_set: false,
             unlucky_worst_of: env.unlucky_worst_of,
             diagnostics: Vec::new(),
             parent: Some(&env.player),
@@ -1061,6 +1062,7 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
             skill_requirements: Vec::new(),
             config_low_es: false,
             config_low_life: false,
+            config_nearby_ally_set: false,
             unlucky_worst_of: env.unlucky_worst_of,
             diagnostics: Vec::new(),
             parent: Some(&env.player),
@@ -1116,6 +1118,7 @@ pub fn perform_enemy_modifiers(env: &mut Env<'_>) {
 pub fn perform_minion_limits(env: &mut Env<'_>) {
     let mut seen = std::collections::BTreeSet::new();
     let limits: Vec<MinionLimit> = env.minion_setups.iter().filter(|s| !s.disabled).filter_map(|s| s.limit.clone()).collect();
+    let mut total_presence = 0.0_f64;
     for l in limits {
         let first = f64::max(l.base, env.output.get(&l.name).unwrap_or(0.0));
         env.output.set_str(&l.name, first);
@@ -1123,10 +1126,42 @@ pub fn perform_minion_limits(env: &mut Env<'_>) {
         let v = f64::max(lim, first);
         env.output.set_str(&l.name, v);
         if seen.insert(l.name.clone()) {
+            total_presence += v;
             for name in ["Multiplier:SummonedMinion", "Multiplier:MinionPresenceCount"] {
                 env.new_mod(Mod::num(name, ModKind::Base, v).tag(pob2_mods::Tag::condition("Combat")), "Config");
             }
         }
+    }
+    // Also count active enabled non-hostile minions without a positive `limit` key (e.g. Spirit-
+    // reserving Skeletal Reavers/Spectres, Summon Squire, Companions) so `MinionPresenceCount`
+    // and `NearbyAlly` work uniformly on every ally build.
+    if total_presence == 0.0 {
+        let extra_allies: f64 = env
+            .minion_setups
+            .iter()
+            .filter(|s| !s.disabled && !s.actor.template.hostile)
+            .map(|s| s.actor.count.max(1.0))
+            .sum();
+        if extra_allies > 0.0 {
+            total_presence = extra_allies;
+            env.new_mod(Mod::num("Multiplier:MinionPresenceCount", ModKind::Base, extra_allies).tag(pob2_mods::Tag::condition("Combat")), "Config");
+        }
+    }
+    // Auto-bridge `NearbyAlly` when `MinionPresenceCount > 0` and `<Config>` did not explicitly
+    // override `multiplierNearbyAlly` / `conditionNearbyAlly`, so "while you have an Ally in your
+    // Presence" passives work automatically on minion/Squire/companion builds.
+    let presence = if total_presence > 0.0 {
+        total_presence
+    } else {
+        env.player.sum(ModKind::Base, &env.q(), &["Multiplier:MinionPresenceCount"])
+    };
+    if presence > 0.0
+        && !env.config_nearby_ally_set
+        && !env.player.conditions.contains_key("NearbyAlly")
+        && env.player.mods("Multiplier:NearbyAlly").is_empty()
+    {
+        env.new_mod(Mod::num("Multiplier:NearbyAlly", ModKind::Base, presence).tag(pob2_mods::Tag::condition("Combat")), "MinionPresence");
+        env.new_mod(Mod::flag("Condition:NearbyAlly").tag(pob2_mods::Tag::condition("Combat")), "MinionPresence");
     }
 }
 
