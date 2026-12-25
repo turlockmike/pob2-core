@@ -109,12 +109,16 @@ pub struct RespecOptions {
     pub stat: String,
     /// Refuse steps that add a Red Flag.
     pub gate: bool,
+    /// Protect mechanically essential QoL Notables (AoE, duration, movement speed, reservation
+    /// efficiency, freeze/chill/clear utility) that read 0 on single-target DPS.
+    #[serde(default)]
+    pub protect_qol: bool,
     pub threads: usize,
 }
 
 impl Default for RespecOptions {
     fn default() -> Self {
-        RespecOptions { points: 2, stat: "FullDPS".into(), gate: true, threads: 1 }
+        RespecOptions { points: 2, stat: "FullDPS".into(), gate: true, protect_qol: false, threads: 1 }
     }
 }
 
@@ -403,10 +407,71 @@ fn rebuild(eng: &Engine<'_>, base: &EffectiveTree, items: &TreeItems, alloc: All
     EffectiveTree::build(&base.ctx, eng.parser, alloc, items, base.options.clone())
 }
 
-/// A refundable node: allocated for both weapon sets, actually costs a passive point (not
-/// `FREE_ALLOCATE` campaign tattoos/rewards), not class start / ascendancy / image-only,
-/// not a socket holding a jewel, and a leaf (its removal orphans nothing else).
-fn refundable(t: &EffectiveTree, idx: u32) -> bool {
+/// Maximum number of multi-hop Notable/Keystone bridge targets evaluated per allocation step
+/// (keeps runtime deterministic and fast on large trees while covering all nearby clusters).
+const MAX_BRIDGE_TARGETS: usize = 160;
+
+/// Returns `true` when `idx` is a Notable whose stats provide mechanically essential QoL
+/// (AoE, duration, movement speed, reservation efficiency, spirit, freeze/chill/clear utility)
+/// that often reads `0` on single-target boss DPS.
+pub fn is_qol_notable(t: &EffectiveTree, idx: u32) -> bool {
+    let g = &t.ctx.graph;
+    let n = g.node(idx);
+    if n.ntype != NodeType::Notable {
+        return false;
+    }
+    let has_qol_mod = t.raw_mods(idx).iter().any(|m| {
+        matches!(
+            m.name.as_str(),
+            "AreaOfEffect"
+                | "Duration"
+                | "MovementSpeed"
+                | "SpiritReservationEfficiency"
+                | "ReservationEfficiency"
+                | "ManaReservationEfficiency"
+                | "LifeReservationEfficiency"
+                | "Spirit"
+                | "EnemyFreezeTime"
+                | "FreezeChance"
+                | "ChillEffect"
+                | "EnemyChillDuration"
+                | "MeleeSplash"
+                | "ChainCountMax"
+                | "PierceCount"
+                | "ForkCount"
+                | "PresenceAreaOfEffect"
+                | "CurseAreaOfEffect"
+                | "BannerAreaOfEffect"
+                | "Onslaught"
+        )
+    });
+    if has_qol_mod {
+        return true;
+    }
+    n.stats.iter().any(|line| {
+        let low = line.to_ascii_lowercase();
+        low.contains("area of effect")
+            || low.contains("presence area")
+            || low.contains("duration")
+            || low.contains("movement speed")
+            || low.contains("reservation efficiency")
+            || low.contains("spirit")
+            || low.contains("freeze")
+            || low.contains("chill")
+            || low.contains("melee splash")
+            || low.contains("chain")
+            || low.contains("pierce")
+            || low.contains("fork")
+            || low.contains("explode")
+            || low.contains("onslaught")
+            || low.contains("proliferat")
+    })
+}
+
+/// A single node eligible to be part of a refunded leaf or dead-end subtree: allocated for both
+/// weapon sets, costs a passive point (not `FREE_ALLOCATE` campaign rewards), not class start /
+/// ascendancy / image-only, not a socket holding a jewel, and not QoL-protected when enabled.
+fn refundable_node(t: &EffectiveTree, idx: u32, protect_qol: bool) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
     t.is_allocated(idx)
@@ -416,11 +481,37 @@ fn refundable(t: &EffectiveTree, idx: u32) -> bool {
         && matches!(n.ntype, NodeType::Normal | NodeType::Notable | NodeType::Keystone | NodeType::Socket)
         && t.alloc.nodes.get(&n.hash) == Some(&0)
         && !t.alloc.jewels.contains_key(&n.hash)
-        && t.orphans_if_removed(idx).len() == 1
+        && !(protect_qol && is_qol_notable(t, idx))
 }
 
-/// An allocatable frontier node: unallocated, adjacent to the allocation, costs a passive point,
-/// with stats, not ascendancy / class start / socket / attribute travel.
+/// Collect candidate dead-end refund subtrees (`1..=max_pts` nodes) rooted at any allocated node
+/// whose entire `orphans_if_removed` dependency set is refundable.
+fn refund_subtrees(t: &EffectiveTree, max_pts: usize, protect_qol: bool) -> Vec<(u32, Vec<u32>)> {
+    let g = &t.ctx.graph;
+    let mut seen: BTreeSet<Vec<u32>> = BTreeSet::new();
+    let mut out = Vec::new();
+    for idx in 0..g.len() as u32 {
+        if !t.is_allocated(idx) {
+            continue;
+        }
+        let orphans = t.orphans_if_removed(idx);
+        if orphans.is_empty() || orphans.len() > max_pts {
+            continue;
+        }
+        if !orphans.iter().all(|&o| refundable_node(t, o, protect_qol)) {
+            continue;
+        }
+        let mut hashes: Vec<u32> = orphans.iter().map(|&o| g.hash(o)).collect();
+        hashes.sort_unstable();
+        if seen.insert(hashes.clone()) {
+            out.push((g.hash(idx), hashes));
+        }
+    }
+    out
+}
+
+/// An allocatable single-hop frontier node: unallocated, adjacent to the allocation, costs a
+/// passive point, with stats, not ascendancy / class start / socket / attribute travel.
 fn frontier(t: &EffectiveTree, idx: u32, banned: &BTreeSet<u32>) -> bool {
     let g = &t.ctx.graph;
     let n = g.node(idx);
@@ -434,7 +525,81 @@ fn frontier(t: &EffectiveTree, idx: u32, banned: &BTreeSet<u32>) -> bool {
         && t.path_dist(idx) == Some(1)
 }
 
-/// K-point respec (see the module docs).
+/// Collect allocatable candidates within `max_pts` budget: all `dist == 1` frontier nodes plus
+/// multi-hop frontier bridges (`2..=max_pts` via `pob2-tree` BFS shortest path) to reachable
+/// unallocated Notables and Keystones. Each returned path is ordered root-to-target.
+fn frontier_and_bridges(t: &EffectiveTree, max_pts: usize, banned: &BTreeSet<u32>) -> Vec<(u32, Vec<u32>)> {
+    let g = &t.ctx.graph;
+    let mut out: Vec<(u32, Vec<u32>)> = Vec::new();
+    let mut seen_paths: BTreeSet<Vec<u32>> = BTreeSet::new();
+    // 1. All dist == 1 frontier nodes.
+    for idx in 0..g.len() as u32 {
+        if frontier(t, idx, banned) {
+            let h = g.hash(idx);
+            let p = vec![h];
+            if seen_paths.insert(p.clone()) {
+                out.push((h, p));
+            }
+        }
+    }
+    if max_pts < 2 {
+        return out;
+    }
+    // 2. Multi-hop BFS bridges to reachable Notables and Keystones within `2..=max_pts`.
+    let mut bridges: Vec<(u32, u32, Vec<u32>)> = Vec::new();
+    for idx in 0..g.len() as u32 {
+        let n = g.node(idx);
+        if t.is_allocated(idx)
+            || banned.contains(&n.hash)
+            || n.asc != 0
+            || n.has(node_flags::FREE_ALLOCATE)
+            || n.stats.is_empty()
+            || !matches!(n.ntype, NodeType::Notable | NodeType::Keystone)
+        {
+            continue;
+        }
+        let Some(d) = t.path_dist(idx) else {
+            continue;
+        };
+        if d < 2 || usize::from(d) > max_pts {
+            continue;
+        }
+        let Some(path) = t.path_to(idx, 0) else {
+            continue;
+        };
+        if path.nodes.is_empty() || path.nodes.len() > max_pts || path.cost as usize > max_pts {
+            continue;
+        }
+        let valid_path = path.nodes.iter().all(|&pi| {
+            let pn = g.node(pi);
+            !t.is_allocated(pi)
+                && !banned.contains(&pn.hash)
+                && pn.asc == 0
+                && !pn.has(node_flags::FREE_ALLOCATE)
+                && matches!(pn.ntype, NodeType::Normal | NodeType::Notable | NodeType::Keystone | NodeType::Socket)
+        });
+        if !valid_path {
+            continue;
+        }
+        // `path.nodes` is target-first; reverse to root-to-target so every prefix is connected.
+        let hashes: Vec<u32> = path.nodes.iter().rev().map(|&pi| g.hash(pi)).collect();
+        bridges.push((path.cost, n.hash, hashes));
+    }
+    bridges.sort_by_key(|(cost, hash, _)| (*cost, *hash));
+    bridges.truncate(MAX_BRIDGE_TARGETS);
+    for (_, target_hash, hashes) in bridges {
+        let mut sorted_key = hashes.clone();
+        sorted_key.sort_unstable();
+        if seen_paths.insert(sorted_key) {
+            out.push((target_hash, hashes));
+        }
+    }
+    out
+}
+
+/// Subtree-aware K-point respec: refunds dead-end leaves or multi-node subtrees (`1..=points`),
+/// then allocates `dist == 1` frontier nodes or multi-hop BFS bridges to high-value notables,
+/// with optional `--protect-qol` protection and RedFlag gating.
 pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptions, ctl: &SweepControl<'_>) -> Result<RespecResult, Diagnostic> {
     if opts.points == 0 || opts.points > MAX_RESPEC_POINTS {
         return Err(Diagnostic::error("optimize.bad_points", CAP09, opts.points.to_string(), format!("points must be in 1..={MAX_RESPEC_POINTS}")));
@@ -448,6 +613,8 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
     let mut diagnostics = Vec::new();
     let mut removed: Vec<RespecNode> = Vec::new();
     let mut added: Vec<RespecNode> = Vec::new();
+    let mut removed_boundaries: Vec<usize> = Vec::new();
+    let mut added_boundaries: Vec<usize> = Vec::new();
     let mut tree = base_tree.clone();
     let mut current = before;
     let edits_of = |rem: &[RespecNode], add: &[RespecNode]| -> Vec<OverlayEdit> {
@@ -460,59 +627,126 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
         }
         v
     };
-    // Pick the best candidate by `score` (max), ties on hash; gated candidates are skipped.
-    let pick = |cands: &[u32], rem: &[RespecNode], add: &[RespecNode], removing: bool, evaluated: &mut u32| -> Result<Option<(u32, f64)>, Diagnostic> {
+
+    // 1. Subtree-aware refund phase: refund up to `opts.points` in single-leaf or multi-node
+    //    dead-end subtrees, choosing least stat loss per refunded point.
+    while removed.len() < opts.points as usize {
+        let rem_budget = opts.points as usize - removed.len();
+        let cands = refund_subtrees(&tree, rem_budget, opts.protect_qol);
+        if cands.is_empty() {
+            diagnostics.push(Diagnostic::warning("optimize.no_refund", CAP09, "respec", "no refundable leaf or dead-end subtree left"));
+            break;
+        }
         let edits: Vec<Vec<OverlayEdit>> = cands
             .iter()
-            .map(|&h| {
-                let step = RespecNode { id: h, name: String::new(), step: 0.0 };
-                if removing {
-                    edits_of(&[rem, std::slice::from_ref(&step)].concat(), add)
-                } else {
-                    edits_of(rem, &[add, std::slice::from_ref(&step)].concat())
-                }
+            .map(|(_, hashes)| {
+                let mut rem = removed.clone();
+                rem.extend(hashes.iter().map(|&h| RespecNode { id: h, name: String::new(), step: 0.0 }));
+                edits_of(&rem, &added)
             })
             .collect();
         let vals = collect(par_run(edits.len(), opts.threads, ctl, |i| value(eng, snap, &opts.stat, &edits[i], opts.gate)))?;
-        *evaluated += vals.len() as u32;
+        evaluated += vals.len() as u32;
         let mut order: Vec<usize> = (0..cands.len()).collect();
-        order.sort_by(|&a, &b| vals[b].0.total_cmp(&vals[a].0).then(cands[a].cmp(&cands[b])));
-        Ok(order.into_iter().find(|&i| !opts.gate || new_flags(&base_flags, &vals[i].1).is_empty()).map(|i| (cands[i], vals[i].0)))
-    };
-    // 1. Refund K leaves (least loss first).
-    for _ in 0..opts.points {
-        let cands: Vec<u32> = (0..g.len() as u32).filter(|&i| refundable(&tree, i)).map(|i| g.hash(i)).collect();
-        let Some((h, v)) = pick(&cands, &removed, &added, true, &mut evaluated)? else {
-            diagnostics.push(Diagnostic::warning("optimize.no_refund", CAP09, "respec", "no refundable leaf node left"));
+        order.sort_by(|&a, &b| {
+            let pa = (vals[a].0 - current) / (cands[a].1.len() as f64);
+            let pb = (vals[b].0 - current) / (cands[b].1.len() as f64);
+            pb.total_cmp(&pa)
+                .then(cands[a].1.len().cmp(&cands[b].1.len()))
+                .then(cands[a].0.cmp(&cands[b].0))
+        });
+        let Some(best_i) = order.into_iter().find(|&i| !opts.gate || new_flags(&base_flags, &vals[i].1).is_empty()) else {
+            diagnostics.push(Diagnostic::warning("optimize.no_refund", CAP09, "respec", "no gated refundable leaf or dead-end subtree left"));
             break;
         };
-        removed.push(RespecNode { id: h, name: g.index(h).map(|i| g.node(i).name.clone()).unwrap_or_default(), step: v - current });
+        let (root_hash, ref subtree_hashes) = cands[best_i];
+        let v = vals[best_i].0;
+        let per_node_step = (v - current) / (subtree_hashes.len() as f64);
+        for &h in subtree_hashes {
+            removed.push(RespecNode {
+                id: h,
+                name: g.index(h).map(|i| g.node(i).name.clone()).unwrap_or_default(),
+                step: per_node_step,
+            });
+        }
+        removed_boundaries.push(removed.len());
         current = v;
-        let (alloc, _) = tree.deallocate(&[h]);
+        let (alloc, _) = tree.deallocate(&[root_hash]);
         tree = rebuild(eng, base_tree, &items, alloc);
     }
-    // 2. Allocate up to `removed.len()` frontier nodes (best gain first).
+
+    // 2. Multi-hop frontier bridging allocation phase: allocate up to `removed.len()` points via
+    //    `dist == 1` frontier nodes or `2..=remaining` BFS shortest-path bridges to Notables/Keystones.
     let banned: BTreeSet<u32> = removed.iter().map(|n| n.id).collect();
-    for _ in 0..removed.len() {
-        let cands: Vec<u32> = (0..g.len() as u32).filter(|&i| frontier(&tree, i, &banned)).map(|i| g.hash(i)).collect();
-        let Some((h, v)) = pick(&cands, &removed, &added, false, &mut evaluated)? else {
-            diagnostics.push(Diagnostic::warning("optimize.no_frontier", CAP09, "respec", "no allocatable frontier node"));
+    while added.len() < removed.len() {
+        let add_budget = removed.len() - added.len();
+        let cands = frontier_and_bridges(&tree, add_budget, &banned);
+        if cands.is_empty() {
+            diagnostics.push(Diagnostic::warning("optimize.no_frontier", CAP09, "respec", "no allocatable frontier node or bridge target"));
+            break;
+        }
+        let edits: Vec<Vec<OverlayEdit>> = cands
+            .iter()
+            .map(|(_, hashes)| {
+                let mut add = added.clone();
+                add.extend(hashes.iter().map(|&h| RespecNode { id: h, name: String::new(), step: 0.0 }));
+                edits_of(&removed, &add)
+            })
+            .collect();
+        let vals = collect(par_run(edits.len(), opts.threads, ctl, |i| value(eng, snap, &opts.stat, &edits[i], opts.gate)))?;
+        evaluated += vals.len() as u32;
+        let mut order: Vec<usize> = (0..cands.len()).collect();
+        order.sort_by(|&a, &b| {
+            let da = vals[a].0 - current;
+            let db = vals[b].0 - current;
+            let pa = da / (cands[a].1.len() as f64);
+            let pb = db / (cands[b].1.len() as f64);
+            pb.total_cmp(&pa)
+                .then(db.total_cmp(&da))
+                .then(cands[a].1.len().cmp(&cands[b].1.len()))
+                .then(cands[a].0.cmp(&cands[b].0))
+        });
+        let Some(best_i) = order.into_iter().find(|&i| !opts.gate || new_flags(&base_flags, &vals[i].1).is_empty()) else {
+            diagnostics.push(Diagnostic::warning("optimize.no_frontier", CAP09, "respec", "no gated allocatable frontier node or bridge target"));
             break;
         };
-        added.push(RespecNode { id: h, name: g.index(h).map(|i| g.node(i).name.clone()).unwrap_or_default(), step: v - current });
-        current = v;
+        let (_, ref path_hashes) = cands[best_i];
+        let v = vals[best_i].0;
+        let per_node_step = (v - current) / (path_hashes.len() as f64);
         let mut alloc = tree.alloc.clone();
-        alloc.nodes.insert(h, 0);
+        for &h in path_hashes {
+            added.push(RespecNode {
+                id: h,
+                name: g.index(h).map(|i| g.node(i).name.clone()).unwrap_or_default(),
+                step: per_node_step,
+            });
+            alloc.nodes.insert(h, 0);
+        }
+        added_boundaries.push(added.len());
+        current = v;
         tree = rebuild(eng, base_tree, &items, alloc);
     }
-    // 3. Keep the shortest equal-point prefix `1..=max_m` that strictly achieves the peak target
-    //    stat (never padding with trailing 0-gain arbitrary-hash swaps once no remaining step
-    //    strictly improves the stat, while still allowing multi-hop bridging to a better notable).
+
+    // 3. Evaluate valid equal-point prefix pairs (where both `removed[..m]` and `added[..m]` end
+    //    on step boundaries so every refunded subtree and every allocated bridge is complete and
+    //    connected). Pick the shortest equal-point prefix that strictly achieves the peak stat.
+    let rem_set: BTreeSet<usize> = removed_boundaries.into_iter().collect();
+    let add_set: BTreeSet<usize> = added_boundaries.into_iter().collect();
     let max_m = removed.len().min(added.len());
+    let mut valid_ms: Vec<usize> = rem_set
+        .intersection(&add_set)
+        .copied()
+        .filter(|&m| m > 0 && m <= max_m)
+        .collect();
+    if max_m > 0 && !valid_ms.contains(&max_m) {
+        valid_ms.push(max_m);
+    }
+    valid_ms.sort_unstable();
+
     let mut best_m = 0usize;
     let mut best_after = before;
     let mut best_flags: Vec<RedFlag> = Vec::new();
-    for m in 1..=max_m {
+    for m in valid_ms {
         let edits_m = edits_of(&removed[..m], &added[..m]);
         let (v, flags_m) = value(eng, snap, &opts.stat, &edits_m, true)?;
         evaluated += 1;
@@ -523,7 +757,17 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
             best_flags = flags_m;
         }
     }
-    let mut res = RespecResult { stat: opts.stat.clone(), points: opts.points, before, after: before, points_before: base_tree.points.allocated, points_after: base_tree.points.allocated, connected: true, evaluated, ..Default::default() };
+    let mut res = RespecResult {
+        stat: opts.stat.clone(),
+        points: opts.points,
+        before,
+        after: before,
+        points_before: base_tree.points.allocated,
+        points_after: base_tree.points.allocated,
+        connected: true,
+        evaluated,
+        ..Default::default()
+    };
     if best_m > 0 {
         removed.truncate(best_m);
         added.truncate(best_m);
@@ -556,4 +800,116 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
     res.delta = res.after - res.before;
     res.diagnostics = diagnostics;
     Ok(res)
+}
+
+#[cfg(test)]
+mod respec_tests {
+    use super::*;
+    use crate::constants::{GameData, RulesVersion};
+    use crate::phase1::TreeData;
+    use crate::perform::PerformOptions;
+    use pob2_data::Pack;
+    use pob2_mods::ModParser;
+    use std::path::Path;
+
+    fn load_1_0() -> Option<(Pack, GameData, ModParser, TreeData, crate::gem::SkillCatalog)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pack_path = root.join("packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return None;
+        }
+        let pack = Pack::open(&pack_path).ok()?;
+        let rules = pack.embedded_parser_rules().ok().flatten()?;
+        let parser = ModParser::from_rules_bytes(rules).ok()?.with_poe2_extensions(true);
+        let cfg_rules = pack.embedded_config_rules().ok().flatten()?;
+        let game = GameData::from_pack(&pack).ok()?.with_config_rules_bytes(cfg_rules).ok()?;
+        let tree = TreeData::new(&pack, "1_0", &parser).ok()?;
+        let cat = crate::gem::SkillCatalog::from_pack(&pack).ok()?;
+        Some((pack, game, parser, tree, cat))
+    }
+
+    #[test]
+    fn protect_qol_identifies_aoe_ms_reservation_notables_and_blocks_refunding_them() {
+        let Some((pack, _game, parser, tree, _cat)) = load_1_0() else {
+            return;
+        };
+        let g = &tree.ctx.graph;
+        let base_alloc = Allocation { tree_version: "1_0".into(), class: "Witch".into(), ..Default::default() };
+        let empty_items = TreeItems::default();
+        let et = EffectiveTree::build(&tree.ctx, &parser, base_alloc, &empty_items, pob2_tree::TreeOptions::default());
+        // Find a reachable QoL notable (e.g. Movement Speed, Area of Effect, or Reservation Efficiency).
+        let (qol_idx, path) = (0..g.len() as u32)
+            .filter(|&i| is_qol_notable(&et, i))
+            .filter_map(|i| et.path_to(i, 0).map(|p| (i, p)))
+            .min_by_key(|(_, p)| p.cost)
+            .expect("pack has reachable QoL notable");
+        let qol_hash = g.hash(qol_idx);
+        let mut alloc = et.alloc.clone();
+        for &ni in &path.nodes {
+            alloc.nodes.insert(g.hash(ni), 0);
+        }
+        let et2 = EffectiveTree::build(&tree.ctx, &parser, alloc, &empty_items, pob2_tree::TreeOptions::default());
+        assert!(et2.is_allocated(qol_idx));
+        // Without protect_qol, the QoL notable leaf is refundable.
+        let unprot = refund_subtrees(&et2, path.nodes.len(), false);
+        assert!(unprot.iter().any(|(_, hs)| hs.contains(&qol_hash)), "expected QoL notable to be refundable when protect_qol=false");
+        // With protect_qol=true, NO candidate refund subtree may contain the QoL notable!
+        let prot = refund_subtrees(&et2, path.nodes.len(), true);
+        assert!(!prot.iter().any(|(_, hs)| hs.contains(&qol_hash)), "protect_qol=true must block refunding QoL notable or any subtree containing it");
+        let _ = pack;
+    }
+
+    #[test]
+    fn subtree_refund_and_multihop_bridge_stay_connected() {
+        let Some((pack, game, parser, tree, cat)) = load_1_0() else {
+            return;
+        };
+        let g = &tree.ctx.graph;
+        let base_alloc = Allocation { tree_version: "1_0".into(), class: "Witch".into(), ..Default::default() };
+        let empty_items = TreeItems::default();
+        let et = EffectiveTree::build(&tree.ctx, &parser, base_alloc, &empty_items, pob2_tree::TreeOptions::default());
+        // Allocate a 4-node path to a notable, then verify refund_subtrees finds multi-node subtrees (>1 node)
+        // and frontier_and_bridges finds multi-hop (>1 node) bridge targets.
+        let (_, path) = (0..g.len() as u32)
+            .filter(|&i| g.node(i).ntype == NodeType::Notable && g.node(i).asc == 0)
+            .filter_map(|i| et.path_to(i, 0).map(|p| (i, p)))
+            .find(|(_, p)| p.cost >= 3 && p.cost <= 5)
+            .expect("pack has notable 3-5 hops from Witch start");
+        let nodes_csv: Vec<String> = path.nodes.iter().map(|&i| g.hash(i).to_string()).collect();
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes="{}"/></Tree>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" includeInFullDPS="true"><Gem nameSpec="Skeletal Arsonist" level="18" enabled="true"/></Skill>
+  </SkillSet></Skills>
+</PathOfBuilding2>"#,
+            nodes_csv.join(",")
+        );
+        let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).unwrap();
+        let opts = crate::Phase2Options {
+            build: crate::BuildOptions { perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() }, ..Default::default() },
+            main_socket_group: Some(1),
+            main_active_skill: None,
+        };
+        let snap = BaseSnapshot::build(&pack, &game, &parser, &tree, &cat, &doc, &opts, crate::FullDpsSelection::Saved);
+        let eng = Engine { pack: &pack, game: &game, parser: &parser, tree: &tree, cat: &cat };
+        let subtrees = refund_subtrees(main_tree(&snap), 3, false);
+        assert!(subtrees.iter().any(|(_, hs)| hs.len() >= 2), "expected multi-node dead-end subtrees");
+        let bridges = frontier_and_bridges(main_tree(&snap), 3, &BTreeSet::new());
+        assert!(bridges.iter().any(|(_, hs)| hs.len() >= 2), "expected multi-hop frontier bridge candidates");
+
+        let ctl = SweepControl::default();
+        let res = optimize_respec(
+            &eng,
+            &snap,
+            &RespecOptions { points: 3, stat: "AllDPS".into(), gate: true, protect_qol: true, threads: 1 },
+            &ctl,
+        )
+        .unwrap();
+        assert!(res.connected);
+        assert_eq!(res.points_before, res.points_after);
+    }
 }

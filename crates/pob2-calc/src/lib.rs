@@ -28,6 +28,7 @@
 //! Tree input arrives through the self-contained [`tree::TreeInput`]; [`phase1::tree_input`]
 //! fills it from a `pob2_tree::EffectiveTree`.
 
+pub mod affinity;
 pub mod ailments;
 pub mod breakdown;
 pub mod buffs;

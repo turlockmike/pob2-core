@@ -782,6 +782,13 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     if doc.squire_item_set().is_some() {
         st.squire_gear = Some(crate::squire::extract_squire_gear_with_cap(game, Some(parser), Some(doc), opts.quality_cap));
     }
+    // Lazy PoE2 1.0 Affinity Engine (`Pale Sovereign's Demand` / equipped-item tag thresholds).
+    if crate::affinity::needs_affinity(&st.items, config) {
+        let aff = crate::affinity::resolve_affinities(parser, &st.items, config);
+        st.item_mods.extend(aff.mods);
+        st.multipliers.extend(aff.multipliers);
+        st.conditions.extend(aff.conditions);
+    }
     st
 }
 

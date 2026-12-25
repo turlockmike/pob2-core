@@ -255,6 +255,10 @@ pub struct OptimizeParams {
     /// `links`: support gem names to exclude from candidate consideration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclude: Option<Vec<String>>,
+    /// `respec`: protect mechanically essential QoL Notables (AoE, duration, movement speed,
+    /// reservation efficiency, freeze/chill/clear utility) that read 0 on single-target DPS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_qol: Option<bool>,
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
 }

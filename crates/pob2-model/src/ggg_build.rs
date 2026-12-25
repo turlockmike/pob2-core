@@ -110,7 +110,8 @@ pub fn import(text: &str, pack: &Pack) -> Result<BuildDoc, ImportError> {
             continue;
         };
         let ws = weapon_set(p, &loc, &mut d);
-        for k in p.as_object().into_iter().flat_map(|o| o.keys()).filter(|k| *k != "id" && *k != "weapon_set") {
+        let add_text = p.get("additional_text").and_then(Value::as_str).map(str::trim);
+        for k in p.as_object().into_iter().flat_map(|o| o.keys()).filter(|k| *k != "id" && *k != "weapon_set" && *k != "additional_text") {
             d.push(diag::info("import.unknown_attribute", k.as_str(), format!("unknown passive key {k:?} not imported"), format!("{loc}.{k}")));
         }
         match by_sid.get(sid) {
@@ -126,6 +127,9 @@ pub fn import(text: &str, pack: &Pack) -> Result<BuildDoc, ImportError> {
                     }
                 }
                 doc.passives.nodes.insert(hash, AllocNode { weapon_set: ws, res: Res::Resolved });
+                if let Some(attr) = add_text.and_then(|t| t.strip_prefix("Allocate ")).and_then(Attribute::from_name) {
+                    doc.passives.attribute_choices.insert(hash, attr);
+                }
             }
             None => {
                 unresolved_passives += 1;
@@ -399,6 +403,17 @@ struct OutPassive {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     weapon_set: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    additional_text: Option<String>,
+}
+
+/// Strip `{` and `}` braces from `.build` text fields so GGG's in-game BuildPlanner parser
+/// never breaks on embedded template/markup braces.
+pub fn sanitize_build_text(s: &str) -> String {
+    if !s.contains('{') && !s.contains('}') {
+        return s.to_owned();
+    }
+    s.chars().filter(|&c| c != '{' && c != '}').collect()
 }
 
 #[derive(Serialize)]
@@ -444,7 +459,20 @@ pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diag
             // The class root is implied by the ascendancy; the ascendancy start node is written
             // (GGG's own files list it, e.g. moon_blaster's AscendancyMercenary3 start).
             Some((n, _)) if n.has(node_flags::CLASS_START) => {}
-            Some((_, sid)) => passives.push(OutPassive { id: sid.to_owned(), weapon_set: Some(a.weapon_set).filter(|w| (1..=2).contains(w)) }),
+            Some((n, sid)) => {
+                let additional_text = if let Some(attr) = doc.passives.attribute_choices.get(&hash) {
+                    Some(format!("Allocate {}", attr.name()))
+                } else if n.has(node_flags::ATTRIBUTE) {
+                    Some("Allocate Strength".to_owned())
+                } else {
+                    None
+                };
+                passives.push(OutPassive {
+                    id: sanitize_build_text(sid),
+                    weapon_set: Some(a.weapon_set).filter(|w| (1..=2).contains(w)),
+                    additional_text: additional_text.map(|t| sanitize_build_text(&t)),
+                });
+            }
             None => d.push(diag::warning(
                 "export.unknown_node",
                 hash.to_string(),
@@ -455,7 +483,11 @@ pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diag
     }
     for el in doc.passthrough.children_of(PASSTHROUGH_SECTION).filter(|e| e.name == "Passive") {
         if let Some(id) = el.attr("id") {
-            passives.push(OutPassive { id: id.to_owned(), weapon_set: el.attr("weapon_set").and_then(|w| w.parse().ok()).filter(|w| (1..=2).contains(w)) });
+            passives.push(OutPassive {
+                id: sanitize_build_text(id),
+                weapon_set: el.attr("weapon_set").and_then(|w| w.parse().ok()).filter(|w| (1..=2).contains(w)),
+                additional_text: el.attr("additional_text").map(sanitize_build_text),
+            });
         }
     }
 
@@ -484,9 +516,16 @@ pub fn export_with_diagnostics(doc: &BuildDoc, pack: &Pack) -> (String, Vec<Diag
     }
 
     let out = OutBuild {
-        name: doc.character.name.clone().unwrap_or_default(),
-        author: doc.passthrough.section_attrs.get(PASSTHROUGH_SECTION).and_then(|a| a.get("author")).cloned().unwrap_or_default(),
-        ascendancy,
+        name: sanitize_build_text(&doc.character.name.clone().unwrap_or_default()),
+        author: sanitize_build_text(
+            &doc.passthrough
+                .section_attrs
+                .get(PASSTHROUGH_SECTION)
+                .and_then(|a| a.get("author"))
+                .cloned()
+                .unwrap_or_default(),
+        ),
+        ascendancy: sanitize_build_text(&ascendancy),
         passives,
         skills,
     };
@@ -551,5 +590,52 @@ mod tests {
         assert_eq!(kind(&json!([])), "an array");
         assert_eq!(kind(&json!(true)), "a boolean");
         assert_eq!(kind(&Value::Null), "null");
+    }
+
+    #[test]
+    fn sanitize_build_text_strips_braces_without_altering_clean_text() {
+        assert_eq!(sanitize_build_text("Clean Build Name"), "Clean Build Name");
+        assert_eq!(sanitize_build_text("Build {v1.0} [Minion]"), "Build v1.0 [Minion]");
+        assert_eq!(sanitize_build_text("{{nested}}"), "nested");
+    }
+
+    #[test]
+    fn export_emits_additional_text_on_attribute_passives_and_sanitizes_braces() {
+        let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
+        if !pack_path.is_file() {
+            return;
+        }
+        let pack = Pack::open(&pack_path).unwrap();
+        let ver = pack.header().latest_tree_version.clone();
+        let tree = pack.tree(&ver).unwrap();
+        let attr_node = tree
+            .nodes
+            .iter()
+            .find(|n| n.has(node_flags::ATTRIBUTE) && pack.opt_str(n.string_id).is_some())
+            .expect("pack has an attribute travel node");
+        let sid = pack.opt_str(attr_node.string_id).unwrap().to_owned();
+
+        let mut doc = BuildDoc::empty(SourceFormat::Xml, ver);
+        doc.character.name = Some("Spectre {1.0} Build".into());
+        doc.character.class = "Witch".into();
+        doc.passthrough
+            .section_attrs
+            .entry(PASSTHROUGH_SECTION.into())
+            .or_default()
+            .insert("author".into(), "Tester {alpha}".into());
+        doc.passives.nodes.insert(attr_node.hash, AllocNode { weapon_set: 0, res: Res::Resolved });
+        doc.passives.attribute_choices.insert(attr_node.hash, Attribute::Int);
+
+        let (json_out, _) = export_with_diagnostics(&doc, &pack);
+        let parsed: Value = serde_json::from_str(&json_out).unwrap();
+        assert_eq!(parsed["name"], "Spectre 1.0 Build");
+        assert_eq!(parsed["author"], "Tester alpha");
+        let p0 = parsed["passives"].as_array().unwrap().iter().find(|p| p["id"] == sid).unwrap();
+        assert_eq!(p0["additional_text"], "Allocate Intelligence");
+
+        // Round-trip import restores attribute choice without unknown_attribute warning.
+        let re = import(&json_out, &pack).unwrap();
+        assert_eq!(re.passives.attribute_choices.get(&attr_node.hash), Some(&Attribute::Int));
+        assert!(!re.diagnostics.iter().any(|d| d.code == "import.unknown_attribute"));
     }
 }
