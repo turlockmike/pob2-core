@@ -129,6 +129,13 @@ fn parse_grants_and_triggers(s: &str) -> Option<Vec<Mod>> {
                 tbl.map.insert("level".into(), Lit::Num(level.unwrap_or(1.0)));
                 return Some(vec![Mod::new("ExtraSkill", ModKind::List, ModValue::List(ListPayload::Custom(tbl)))]);
             }
+            if name == "transience" {
+                let mut tbl = LitTable::default();
+                tbl.map.insert("skillId".into(), Lit::Str("TransiencePlayer".into()));
+                tbl.map.insert("name".into(), Lit::Str("Transience".into()));
+                tbl.map.insert("level".into(), Lit::Num(level.unwrap_or(1.0)));
+                return Some(vec![Mod::new("ExtraSkill", ModKind::List, ModValue::List(ListPayload::Custom(tbl)))]);
+            }
             return Some(vec![extra_skill_mod(rest)]);
         }
     }
@@ -2520,6 +2527,16 @@ mod tests {
         let el = try_parse("grants skill: level 15 enduring legacy").unwrap();
         assert_eq!(el[0].name, "ExtraSkill");
         assert_eq!(el[1].name, "EnduringLegacy");
+
+        let tr = try_parse("grants skill: level 19 transience").unwrap();
+        assert_eq!(tr.len(), 1);
+        assert_eq!(tr[0].name, "ExtraSkill");
+        assert!(matches!(
+            &tr[0].value,
+            ModValue::List(ListPayload::Custom(t))
+                if t.get("skillId").and_then(Lit::as_str) == Some("TransiencePlayer")
+                    && t.get("level").and_then(Lit::as_f64) == Some(19.0)
+        ));
 
         let bm = try_parse("banner skills have 12% increased aura magnitudes").unwrap();
         assert_eq!((bm[0].name.as_str(), bm[0].number()), ("BannerAuraMagnitude", Some(12.0)));

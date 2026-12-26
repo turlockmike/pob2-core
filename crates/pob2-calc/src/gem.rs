@@ -484,7 +484,7 @@ pub fn decode_stat_map_entry(v: &J, effect_id: &str) -> StatMapEntry {
 /// entries win whenever already present).
 fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>) {
     let ignite_kw = pob2_mods::KeywordFlags::IGNITE.0;
-    let entries: [(&str, J); 12] = [
+    let entries: [(&str, J); 14] = [
         (
             "ravenous_swarm_maximum_swarm_count",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "ActiveRavenousSwarmLimit", "tags": [], "type": "BASE"}]),
@@ -536,6 +536,15 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
         (
             "base_maximum_number_of_blade_pillars_allowed",
             serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "BuriedBladeLimit", "tags": [], "type": "BASE"}]),
+        ),
+        // PoE2 1.0 Chronal Sceptre `Transience` aura (`TransiencePlayer`):
+        (
+            "base_skill_aura_buff_skill_speed_+%_to_apply",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "Speed", "tags": [{"type": "GlobalEffect", "effectType": "Aura"}], "type": "INC"}]),
+        ),
+        (
+            "base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply",
+            serde_json::json!([{"$ctor": "mod", "flags": 0, "keywordFlags": 0, "name": "CooldownRecovery", "tags": [{"type": "GlobalEffect", "effectType": "Aura"}], "type": "INC"}]),
         ),
     ];
     for (stat, json) in entries {
@@ -1651,6 +1660,8 @@ mod tests {
         stats.add("number_of_infernal_familiars_allowed", 1.0);
         stats.add("enduring_legacy_aura_effect_+%_final", -56.0);
         stats.add("enduring_legacy_banner_area_of_effect_+%_final", -47.0);
+        stats.add("base_skill_aura_buff_skill_speed_+%_to_apply", 8.0);
+        stats.add("base_skill_aura_buff_cooldown_recovery_speed_+%_to_apply", 17.0);
         let db = ModDB::new();
         let sets = [set.clone()];
         let mut sel = BTreeSet::new();
@@ -1662,5 +1673,7 @@ mod tests {
         assert!(r.mods.iter().any(|m| m.name == "AreaOfEffect" && m.kind == ModKind::More && m.number() == Some(-47.0)));
         assert!(r.mods.iter().any(|m| m.name == "ExtraMinionSkill"));
         assert!(r.mods.iter().any(|m| m.name == "MinionModifier"));
+        assert!(r.mods.iter().any(|m| m.name == "Speed" && m.kind == ModKind::Inc && m.number() == Some(8.0) && m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect) && t.str("effectType") == Some("Aura"))));
+        assert!(r.mods.iter().any(|m| m.name == "CooldownRecovery" && m.kind == ModKind::Inc && m.number() == Some(17.0) && m.tags.iter().any(|t| t.kind == Some(TagKind::GlobalEffect) && t.str("effectType") == Some("Aura"))));
     }
 }
