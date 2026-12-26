@@ -21,6 +21,7 @@ See also `CONTRIBUTING.md` and `docs/ARCHITECTURE.md`.
 3. **C3 — Zero Silent Drops:** Emit structured `Diagnostic`s and track intentional PoE2 divergences in `docs/divergences.json`.
 4. **Fix-on-Sight Bug Rule (Non-Negotiable):** Whenever you discover ANY broken code, test, script, or tool in this workspace, diagnose and fix it immediately without asking permission, add a regression test, verify clippy/tests/selftest pass, and report the fix.
 5. **Git Hygiene — Keep `main` Merged & Up to Date:** Never leave verified changes uncommitted or stranded on side branches across sessions. Run clippy/tests/selftest + public-repo hygiene checks, commit cleanly, and keep `main` merged and up to date (never leave dirty working trees behind).
+6. **Zero Hardcoding — Pure Game Rules & Data-Driven Computation (Non-Negotiable):** Never hardcode per-slot mod lists, preferred mod substrings, stat-threshold heuristics, or guessed mechanics. Always read the authoritative game data (`.pack`, `poe2db_1_0.json`, client `.datc64`, exact currency/skill descriptions) first and derive every pool, constraint, and probability directly from game rules and data. The only permitted exception is an explicitly documented upstream game or data bug (tracked in `docs/divergences.json`).
 
 ## Fast Verification Commands
 
