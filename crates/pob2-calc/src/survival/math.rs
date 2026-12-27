@@ -1,11 +1,11 @@
-//! Exact PoE2 `0.5` pool depletion, raw hit mitigation, max-hit bisection, and log-space binomial quantile.
+//! Exact PoE2 pool depletion, raw hit mitigation, max-hit bisection, and log-space binomial quantile.
 
 use serde::{Deserialize, Serialize};
 
 use super::{finite_opt, SurvivalInputs, CHAOS, COLD, FIRE, LIGHTNING, PHYS};
 use crate::ehp::armour_reduction_f;
 
-/// Snapshot of mutable player pools during exact PoE2 `0.5` hit depletion.
+/// Snapshot of mutable player pools during exact PoE2 hit depletion.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PoolSnapshot {
     pub aegis: f64,
@@ -33,7 +33,7 @@ impl PoolSnapshot {
     }
 }
 
-/// Exact PoE2 `0.5` pool depletion stack for one post-mitigation hit of type `dmg_idx`:
+/// Exact PoE2 pool depletion stack for one post-mitigation hit of type `dmg_idx`:
 /// `Aegis/SorceryWard/Guard -> ES (Chaos 2x) -> MoM Mana -> Life to 1 -> Runic Ward -> Final 1 Life`.
 pub fn deplete_hit_pools(
     mut p: PoolSnapshot,
@@ -79,7 +79,7 @@ pub fn deplete_hit_pools(
         rem -= absorbed;
     }
 
-    // 4. Life down to 1 -> Runic Ward (0.5: below 1 Life, never breaks on hit) -> Final 1 Life
+    // 4. Life down to 1 -> Runic Ward (below 1 Life, never breaks on hit) -> Final 1 Life
     if p.life > 0.0 && rem > 0.0 {
         let above_one = (p.life - 1.0).max(0.0);
         let t1 = rem.min(above_one);

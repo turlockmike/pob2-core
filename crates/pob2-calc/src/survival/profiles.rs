@@ -89,7 +89,7 @@ pub struct PackSwarmReport {
     pub es_recharge_active_in_swarm: bool,
     /// Effective ES Recharge/s during swarm (`0.0` when interrupted).
     pub es_recharge_effective_per_sec: f64,
-    /// Uninterruptible `0.5` Runic Ward recovery/s during swarm.
+    /// Uninterruptible Runic Ward recovery/s during swarm.
     pub ward_recovery_per_sec: f64,
     pub swarm_incoming_dps: f64,
     pub swarm_active_recovery: f64,

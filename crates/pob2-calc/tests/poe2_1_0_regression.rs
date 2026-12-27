@@ -1312,7 +1312,7 @@ Aura Skills have 40% increased Magnitudes</Item>
 }
 
 /// Regression (Knight 1.0 #2): `Idol of Silk` (`Companions in your Presence gain 1 Rage on hit`)
-/// grants Companions 30 Rage (+30% MORE Attack Damage) under V1_0 without granting Rage to
+/// grants Companions 30 Rage (+30% MORE Attack Damage) without granting Rage to
 /// non-Companion minions.
 #[test]
 fn poe2_1_0_idol_of_silk_grants_companion_30_rage() {
@@ -2298,7 +2298,7 @@ fn poe2_1_0_1_skill_support_and_limit_overrides() {
     let wc_bm = wc.level(20).and_then(|r| r.get("baseMultiplier")).unwrap();
     assert!((wc_bm - 2.9 * 1.15).abs() < 0.01, "Worldcutter L20 baseMultiplier should be +15% ({wc_bm})");
 
-    // 5. Base ActiveTrapLimit = 7 under V1_0; 1_0 tree overrides.
+    // 5. Base ActiveTrapLimit = 7; 1_0 tree overrides.
     let tree = TreeData::new(&pack, "1_0", &parser).expect("1_0 tree");
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>

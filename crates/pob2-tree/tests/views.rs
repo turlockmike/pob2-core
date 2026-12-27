@@ -1,4 +1,4 @@
-//! CAP-11 §5.3 tree views on the real 0.5 pack and moonlaif: `tree_layout` geometry and
+//! CAP-11 §5.3 tree views on the 1.0 pack and moonlaif: `tree_layout` geometry and
 //! content address, `tree_state` against the moonlaif PoB2 oracle (allocation, granted passives,
 //! class starts, attribute choices, points, `pathDist`), `node_detail` parse status / path /
 //! orphans, and JSON field compatibility with `sdk/ts/src/index.d.ts`.

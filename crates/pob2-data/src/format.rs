@@ -345,7 +345,7 @@ mod tests {
 
     fn meta() -> HeaderMeta {
         HeaderMeta {
-            game_version: "0.5".into(),
+            game_version: "1.0.1".into(),
             fork_commit: "abc".into(),
             exporter_version: "x/1".into(),
             ir_schema: 1,

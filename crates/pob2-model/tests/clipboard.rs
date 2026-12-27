@@ -2,7 +2,7 @@
 //! `itemtext::parse` as PoB item text, so XML import, `replace_item` and the calc engine all
 //! accept it. Fixtures are under `tests/fixtures/clipboard/`; `pob_spec_*` are verbatim game
 //! pastes from PoB2's own `spec/System/TestItemParse_spec.lua`, `alfred_example` is the task's
-//! sample verbatim (its base `Expert Hexer's Robe` is not in the 0.5 pack).
+//! sample verbatim (its base `Expert Hexer's Robe` is not in the pack).
 
 mod common;
 
@@ -255,7 +255,7 @@ fn every_fixture_round_trips_as_pob_text() {
 }
 
 /// Every rare/unique fixture base (and the magic bases after longest-base resolution) is in
-/// the 0.5 pack, so the calc engine can look it up.
+/// the pack, so the calc engine can look it up.
 #[test]
 fn every_fixture_base_is_in_the_pack() {
     for name in ALL.into_iter().filter(|n| *n != "alfred_example") {

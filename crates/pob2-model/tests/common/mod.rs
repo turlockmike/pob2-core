@@ -1,4 +1,4 @@
-//! Shared fixtures for pob2-model integration tests: the real 0.5 Data Pack and moonlaif inputs.
+//! Shared fixtures for pob2-model integration tests: the 1.0 Data Pack and moonlaif inputs.
 #![allow(dead_code)]
 
 use pob2_data::Pack;

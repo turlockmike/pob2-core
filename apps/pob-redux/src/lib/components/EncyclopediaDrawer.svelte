@@ -191,7 +191,6 @@
   .pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-1); background: var(--bg-2); color: var(--fg-1); }
   .pill.ok { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 45%, transparent); }
   .pill.info { color: var(--focus); border-color: color-mix(in oklch, var(--focus) 45%, transparent); }
-  .pill.warn { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 45%, transparent); }
   .pill.bad { color: var(--bad); border-color: color-mix(in oklch, var(--bad) 50%, transparent); }
   .stat-links { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .stat-chip { border: 1px solid var(--line-1); background: var(--bg-2); color: var(--focus); font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 999px; cursor: pointer; }

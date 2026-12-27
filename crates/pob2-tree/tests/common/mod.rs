@@ -1,4 +1,4 @@
-//! Shared fixtures for pob2-tree integration tests: the real 0.5 Data Pack, the CAP-03 parser
+//! Shared fixtures for pob2-tree integration tests: the 1.0 Data Pack, the CAP-03 parser
 //! rules and the oracle snapshots.
 #![allow(dead_code)]
 

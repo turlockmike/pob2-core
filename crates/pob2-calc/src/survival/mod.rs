@@ -4,7 +4,7 @@
 //! (`< 0.5 ms`, zero RNG) PoE2 survival profiles:
 //! 1. [`RedFlashSlamReport`]: unevadable/unblockable boss slams, Armour DR collapse at slam scale,
 //!    dual-bound Deflect (`GuaranteedMaxHit` vs `DeflectedMaxHit` + `OneShotRisk`, never averaged),
-//!    and exact `0.5` pool depletion (`Aegis/SorceryWard -> ES (Chaos 2x) -> MoM -> Life to 1 ->
+//!    and exact pool depletion (`Aegis/SorceryWard -> ES (Chaos 2x) -> MoM -> Life to 1 ->
 //!    Runic Ward -> 1 Life`).
 //! 2. [`PackSwarmReport`]: entropy-paced multi-hit swarm, 50% Block / Deflect / Armour mitigation,
 //!    exact **ES Recharge Interruption** (`dt_hit_dmg < 4.0 s -> ESRecharge = 0/s`, incl. Turtle
