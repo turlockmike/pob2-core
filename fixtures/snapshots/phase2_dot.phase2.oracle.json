@@ -1,6 +1,6 @@
 {
-  "capture_time": "2026-12-27T09:25:46Z",
-  "content_sha256": "4d9ac6a4d2a749a62c51d93552d96c3a80d226e833ac1faf9e0c694f4783e1c1",
+  "capture_time": "2026-12-27T12:31:34Z",
+  "content_sha256": "e5c2a0b2b41b7e7bd5427905b9736d6ebfa6cc26ece23aeb6a1380c36af652b3",
   "corpus_id": "phase2_dot",
   "evaluate": [
     "Fireball",
@@ -31,7 +31,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_server_lua_sha256": "78f3b21454df0fad6b17571b45a8acadce586930253ac0ce415cdd0d8f7b0e8c",
     "probe_version": "1.0.0",
     "version": "0.1.0"
@@ -71,14 +71,14 @@
   },
   "schema": "pob2-oracle-phase2/1",
   "timing": {
-    "generated_xml": true,
-    "oracle_boot_s": 1.5381037998013198,
-    "oracle_wall_ms": 1856.8669001106173,
+    "generated_xml": false,
+    "oracle_boot_s": 1.4825679999776185,
+    "oracle_wall_ms": 1172.2579000052065,
     "variants_ms": {
-      "mapping": 512.17770017683506,
-      "pinnacle": 259.81949991546571,
-      "saved": 356.81969998404384,
-      "uber": 219.10880017094314
+      "mapping": 260.24780003353953,
+      "pinnacle": 313.73210018500686,
+      "saved": 306.87570013105869,
+      "uber": 269.01550008915365
     }
   },
   "traps": [

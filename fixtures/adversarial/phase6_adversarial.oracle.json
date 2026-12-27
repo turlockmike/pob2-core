@@ -213673,8 +213673,8 @@
       }
     }
   },
-  "capture_time": "2026-12-27T09:33:02Z",
-  "content_sha256": "a01e997f42d1d2ce7a43c7be2d63b9da5c69361b7aaffa307b2620cc36078010",
+  "capture_time": "2026-12-27T12:34:45Z",
+  "content_sha256": "b2b7bc78050eaad58033b4594bd81b2248bce3bbf86e69d39679f3a77017e399",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
@@ -213693,7 +213693,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase6_probe_lua_sha256": "08e2df79052601177c58cb27409442ce62f637c78d5f3f97b82c9f0a9eab67f1",
@@ -213740,72 +213740,67 @@
       "p6_01_radius_jewel_cache_key": {
         "spark": {
           "ops": {
-            "candidates": 33.968300092965364,
-            "invariants": 150.4263998940587,
-            "np_alloc_refund": 17.45050004683435,
-            "np_full": 3401.9748000428081,
-            "whatif_split": 23.174499860033393
+            "candidates": 51.883199950680137,
+            "invariants": 136.29440008662641,
+            "np_alloc_refund": 18.294600071385503,
+            "np_full": 3528.6175000946969,
+            "whatif_split": 24.369900114834309
           },
-          "total": 3826.3107999227941
+          "total": 4069.4778999313712
         }
       },
       "p6_02_dual_weapon_set_sweep": {
         "fireball_main": {
           "ops": {
-            "np_depth2": 186.35269999504089,
-            "np_refund": 70.0441999360919
+            "np_depth2": 207.46650011278689,
+            "np_refund": 76.784800039604306
           },
-          "total": 725.44289985671639
+          "total": 759.59809985943139
         },
         "spark_main": {
           "ops": {
-            "candidates": 54.106900002807379,
-            "np_depth2": 202.63219997286797,
-            "np_refund": 270.31249995343387,
-            "whatif_alloc": 29.890999896451831,
-            "whatif_set_main": 3.8929001893848181
+            "candidates": 30.759199988096952,
+            "np_depth2": 209.27589992061257,
+            "np_refund": 122.2978001460433,
+            "whatif_alloc": 30.386999947950244,
+            "whatif_set_main": 4.0684000123292208
           },
-          "total": 815.1470001321286
+          "total": 590.55129997432232
         }
       },
       "p6_03_item_rune_support_upgrades": {
         "spark": {
           "ops": {
-            "config_sweep": 24.008200038224459,
-            "config_sweep_shock": 17.369400011375546,
-            "errors": 3.0430001206696033,
-            "invariants": 104.5717999804765,
-            "support_sweep": 561.02539994753897,
-            "whatif_edits": 106.64590005762875
+            "config_sweep": 26.321900077164173,
+            "config_sweep_shock": 20.550400018692017,
+            "errors": 2.7648000977933407,
+            "invariants": 109.92330010049045,
+            "support_sweep": 618.7600998673588,
+            "whatif_edits": 79.654800007119775
           },
-          "total": 1026.469400152564
+          "total": 1016.5029999334365
         }
       },
       "p6_04_allocated_refund_and_orphans": {
         "boneshatter": {
           "ops": {
-            "anoint_current": 4.1714999824762344,
-            "anoint_sweep": 126.86310010030866,
-            "candidates": 31.392999924719334,
-            "invariants": 161.06409998610616,
-            "np_depth2_alloc": 199.96230001561344,
-            "np_refund": 40.567399933934212,
-            "path_power": 85.586899891495705,
-            "whatif_orphans": 13.710400089621544
+            "anoint_current": 2.6296998839825392,
+            "anoint_sweep": 45.791700016707182,
+            "candidates": 86.804700084030628,
+            "invariants": 150.06359992548823,
+            "np_depth2_alloc": 212.74530002847314,
+            "np_refund": 120.97240006551147,
+            "path_power": 81.484100082889199,
+            "whatif_orphans": 9.3983998522162437
           },
-          "total": 832.12399994954467
+          "total": 1049.7612000908703
         }
       }
     },
-    "generated_xml": [
-      "p6_01_radius_jewel_cache_key",
-      "p6_02_dual_weapon_set_sweep",
-      "p6_03_item_rune_support_upgrades",
-      "p6_04_allocated_refund_and_orphans"
-    ],
-    "oracle_boot_s": 4.324122300138697,
+    "generated_xml": [],
+    "oracle_boot_s": 4.0733980000950396,
     "oracle_processes": 3,
-    "oracle_wall_ms": 13674.613600131124
+    "oracle_wall_ms": 11668.694700114429
   },
   "unparsed_failures": []
 }

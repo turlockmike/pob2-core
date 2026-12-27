@@ -85,7 +85,10 @@ local skillTypeName
 local function type_names(set)
 	if not skillTypeName then
 		skillTypeName = {}
-		for name, v in pairs(SkillType) do skillTypeName[v] = name end
+		-- Some values have two names (Damage / Hit); pairs() order is random, so take the first by name.
+		for name, v in pairs(SkillType) do
+			if not skillTypeName[v] or name < skillTypeName[v] then skillTypeName[v] = name end
+		end
 	end
 	local out = {}
 	for v, on in pairs(set or {}) do

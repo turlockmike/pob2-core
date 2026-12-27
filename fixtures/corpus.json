@@ -50,7 +50,7 @@
         "allocated_nodes": 148,
         "socket_groups": 10,
         "tree_version": "1_0",
-        "unresolved_tree_nodes_at_boot": 14,
+        "unresolved_tree_nodes_at_boot": 12,
         "unresolved_tree_nodes_allocated": 0
       },
       "snapshots": {
@@ -101,7 +101,7 @@
         "sha256": "a536217f2a93579eb8c763f50a7910c4e3f6e5e00fb2f7530e71c7a2ffd32502"
       },
       "format": "pob_xml",
-      "game_version": "0.5",
+      "game_version": "1.0",
       "tree_version": "1_0",
       "gating_phase": 2,
       "provenance": {
@@ -149,7 +149,7 @@
         "sha256": "12d2dfba0b8acab5cbd57605f8c9b7301398e6a106f8e4d293b1952cc67cd457"
       },
       "format": "pob_xml",
-      "game_version": "0.5",
+      "game_version": "1.0",
       "tree_version": "1_0",
       "gating_phase": 2,
       "provenance": {

@@ -273,7 +273,7 @@ def write_or_check(snap, path, check):
         return 1
     full = rel(path)
     prev = S.loads(open(full).read()) if os.path.exists(full) else None
-    drift = S.diff(core(prev), core(snap)) if prev else None
+    drift = S.diff(core(prev), core(snap), rel=S.LIVE_REL) if prev else None
     if check:
         if prev is None:
             print(f"capture_phase1_oracle: no stored snapshot at {path}", file=sys.stderr)
@@ -283,7 +283,7 @@ def write_or_check(snap, path, check):
             for p, a, b in drift[:40]:
                 print(f"  {p}: stored={a!r} live={b!r}")
             return 1
-        print(f"STABLE {path}: live oracle matches stored snapshot exactly (content_sha256 {snap['content_sha256'][:16]})")
+        print(f"STABLE {path}: live oracle reproduces the stored snapshot (content_sha256 {snap['content_sha256'][:16]})")
         return 0
     os.makedirs(os.path.dirname(full), exist_ok=True)
     with open(full + ".tmp", "w", encoding="ascii", newline="\n") as f:

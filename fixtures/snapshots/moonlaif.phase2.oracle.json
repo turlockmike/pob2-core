@@ -5,8 +5,8 @@
     "group": 5,
     "skill": "FrostBombPlayer"
   },
-  "capture_time": "2026-12-27T09:25:41Z",
-  "content_sha256": "7ee3f15ccf6b720d6ac95314bd0a75da544bfed66027dfae80ddb1c81a4938c7",
+  "capture_time": "2026-12-27T12:31:30Z",
+  "content_sha256": "d4d421651f3601f05016b2b4a51e7f5d7fca943f7853eb6c76cefd14a651fce9",
   "corpus_id": "moonlaif",
   "evaluated_groups": [
     5,
@@ -36,7 +36,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_server_lua_sha256": "78f3b21454df0fad6b17571b45a8acadce586930253ac0ce415cdd0d8f7b0e8c",
     "probe_version": "1.0.0",
     "version": "0.1.0"
@@ -71,13 +71,13 @@
   "precision": 17,
   "schema": "pob2-oracle-phase2/1",
   "timing": {
-    "oracle_boot_s": 1.5884423998650163,
-    "oracle_wall_ms": 3104.1224000509828,
+    "oracle_boot_s": 1.4827878999058157,
+    "oracle_wall_ms": 2976.7030000220984,
     "variants_ms": {
-      "mapping": 804.59830001927912,
-      "pinnacle": 918.37730002589524,
-      "saved": 731.88370000571012,
-      "uber": 623.59850015491247
+      "mapping": 617.97480005770922,
+      "pinnacle": 738.35649993270636,
+      "saved": 789.70029996708035,
+      "uber": 805.98740000277758
     }
   },
   "variant_order": [

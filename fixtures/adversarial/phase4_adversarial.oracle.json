@@ -180509,13 +180509,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -180537,13 +180537,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -183034,13 +183034,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -183062,13 +183062,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -185595,13 +185595,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -185623,13 +185623,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -188168,13 +188168,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -188196,13 +188196,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -190702,7 +190702,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -190722,7 +190722,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -193343,13 +193343,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -193396,14 +193396,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -195806,13 +195806,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -195833,13 +195833,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -198364,13 +198364,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -198392,13 +198392,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -200907,13 +200907,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -200935,13 +200935,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -203486,13 +203486,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -203514,13 +203514,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -206077,13 +206077,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -206105,13 +206105,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -208629,7 +208629,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -208649,7 +208649,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -211288,13 +211288,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -211341,14 +211341,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -213769,13 +213769,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -213796,13 +213796,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -216323,13 +216323,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -216351,13 +216351,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -218866,13 +218866,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -218894,13 +218894,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -221445,13 +221445,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -221473,13 +221473,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -224036,13 +224036,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -224064,13 +224064,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -226579,7 +226579,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -226599,7 +226599,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -229238,13 +229238,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -229291,14 +229291,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -231719,13 +231719,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -231746,13 +231746,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -234250,13 +234250,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -234278,13 +234278,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -236775,13 +236775,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -236803,13 +236803,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -239336,13 +239336,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -239364,13 +239364,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -241909,13 +241909,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -241937,13 +241937,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -244443,7 +244443,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -244463,7 +244463,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -247084,13 +247084,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -247137,14 +247137,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -249547,13 +249547,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -249574,13 +249574,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -252060,13 +252060,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -252088,13 +252088,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -254585,13 +254585,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -254613,13 +254613,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -257146,13 +257146,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -257174,13 +257174,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -259719,13 +259719,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -259747,13 +259747,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -262253,7 +262253,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -262273,7 +262273,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -264894,13 +264894,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -264947,14 +264947,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -267357,13 +267357,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -267384,13 +267384,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -271126,13 +271126,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -271154,13 +271154,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -273651,13 +273651,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -273679,13 +273679,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -276212,13 +276212,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -276240,13 +276240,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -278785,13 +278785,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -278813,13 +278813,13 @@
                     "Attack",
                     "AttackInPlace",
                     "CausesBurning",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -281319,7 +281319,7 @@
                 "lifeTableValue": 2490,
                 "main_skill": {
                   "baseSkillTypes": [
-                    "Hit"
+                    "Damage"
                   ],
                   "corrupted": false,
                   "id": "InfernalLegion",
@@ -281339,7 +281339,7 @@
                   "skillFlags": [],
                   "skillTypes": [
                     "CausesBurning",
-                    "Hit"
+                    "Damage"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -283960,13 +283960,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -284013,14 +284013,14 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MinionsAreUndamagable",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
                     "RangedAttack",
-                    "Strike",
                     "SupportedByBrutusBrain"
                   ],
                   "statSetCount": 1,
@@ -286423,13 +286423,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -286450,13 +286450,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -288939,13 +288939,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -288966,13 +288966,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -291331,13 +291331,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -291358,13 +291358,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -293696,13 +293696,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -293723,13 +293723,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -296108,13 +296108,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -296135,13 +296135,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -298602,13 +298602,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -298629,13 +298629,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -301003,13 +301003,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -301030,13 +301030,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -303377,13 +303377,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -303404,13 +303404,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -305780,13 +305780,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -305807,13 +305807,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -308462,13 +308462,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -308489,13 +308489,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -310899,13 +310899,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -310926,13 +310926,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -313318,13 +313318,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -313345,13 +313345,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -315775,13 +315775,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -315802,13 +315802,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -318493,13 +318493,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -318520,13 +318520,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -320930,13 +320930,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -320957,13 +320957,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -323349,13 +323349,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -323376,13 +323376,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -325806,13 +325806,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -325833,13 +325833,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -328377,13 +328377,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -328404,13 +328404,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -330787,13 +330787,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -330814,13 +330814,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -333170,13 +333170,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -333197,13 +333197,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -335582,13 +335582,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -335609,13 +335609,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -338273,13 +338273,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -338300,13 +338300,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -340710,13 +340710,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -340737,13 +340737,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -343129,13 +343129,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -343156,13 +343156,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -345586,13 +345586,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -345613,13 +345613,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -348541,13 +348541,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -348568,13 +348568,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -350933,13 +350933,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -350960,13 +350960,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -353298,13 +353298,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -353325,13 +353325,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -355692,13 +355692,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -355719,13 +355719,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -358255,13 +358255,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -358282,13 +358282,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -360647,13 +360647,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -360674,13 +360674,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -363021,13 +363021,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -363048,13 +363048,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -365424,13 +365424,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -365451,13 +365451,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -368097,13 +368097,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -368124,13 +368124,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -370534,13 +370534,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -370561,13 +370561,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -372953,13 +372953,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -372980,13 +372980,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -375410,13 +375410,13 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -375437,13 +375437,13 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -378477,7 +378477,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -378504,7 +378504,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -381004,7 +381004,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -381031,7 +381031,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -384025,7 +384025,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -384052,7 +384052,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -386552,7 +386552,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -386579,7 +386579,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -389560,7 +389560,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -389587,7 +389587,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -392078,7 +392078,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -392105,7 +392105,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -395090,7 +395090,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -395117,7 +395117,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -397617,7 +397617,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -397644,7 +397644,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -400015,7 +400015,7 @@
                     "baseSkillTypes": [
                       "Attack",
                       "CrossbowSkill",
-                      "Hit",
+                      "Damage",
                       "Projectile",
                       "ProjectilesFromUser",
                       "RangedAttack",
@@ -400044,7 +400044,7 @@
                     "skillTypes": [
                       "Attack",
                       "CrossbowSkill",
-                      "Hit",
+                      "Damage",
                       "Projectile",
                       "ProjectilesFromUser",
                       "RangedAttack",
@@ -400064,8 +400064,8 @@
                     "baseSkillTypes": [
                       "Attack",
                       "CrossbowAmmoSkill",
+                      "Damage",
                       "DoesNotBreakStealth",
-                      "Hit",
                       "UsableWhileMoving"
                     ],
                     "castTime": 0.5,
@@ -400087,8 +400087,8 @@
                     "skillTypes": [
                       "Attack",
                       "CrossbowAmmoSkill",
+                      "Damage",
                       "DoesNotBreakStealth",
-                      "Hit",
                       "UsableWhileMoving"
                     ],
                     "slotName": "Weapon 1",
@@ -400192,8 +400192,8 @@
                       "AttackInPlace",
                       "AttackInPlaceIsDefault",
                       "Bow",
+                      "Damage",
                       "GroundTargetedProjectile",
-                      "Hit",
                       "ProjectileNoCollision",
                       "ProjectileNumber",
                       "ProjectileSpeed",
@@ -400232,8 +400232,8 @@
                       "AttackInPlace",
                       "AttackInPlaceIsDefault",
                       "Bow",
+                      "Damage",
                       "GroundTargetedProjectile",
-                      "Hit",
                       "ProjectileNoCollision",
                       "ProjectileNumber",
                       "ProjectileSpeed",
@@ -400340,7 +400340,7 @@
                       "Attack",
                       "AttackInPlace",
                       "CannotCreateJaggedGround",
-                      "Hit",
+                      "Damage",
                       "Melee",
                       "Nova",
                       "Slam",
@@ -400377,7 +400377,7 @@
                       "Attack",
                       "AttackInPlace",
                       "CannotCreateJaggedGround",
-                      "Hit",
+                      "Damage",
                       "Melee",
                       "Nova",
                       "Slam",
@@ -401334,7 +401334,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -401361,7 +401361,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -403843,7 +403843,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -403870,7 +403870,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -406846,7 +406846,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -406873,7 +406873,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -409373,7 +409373,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -409400,7 +409400,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -412000,7 +412000,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -412027,7 +412027,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -412056,7 +412056,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -414261,7 +414261,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -414438,7 +414438,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -414465,7 +414465,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -416947,7 +416947,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -416974,7 +416974,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -419397,7 +419397,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -419424,7 +419424,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -421838,7 +421838,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -421865,7 +421865,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -424263,7 +424263,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -424290,7 +424290,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -426690,7 +426690,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -426717,7 +426717,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -426746,7 +426746,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -428818,7 +428818,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -428878,7 +428878,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -428951,7 +428951,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -429100,7 +429100,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -429127,7 +429127,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -431275,7 +431275,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -431335,7 +431335,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -431581,7 +431581,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -431608,7 +431608,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -433723,7 +433723,7 @@
                 "SpiritUnreserved": 106,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -433783,7 +433783,7 @@
                 "SpiritReserved": 84,
                 "SpiritUnreserved": 106,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -434003,7 +434003,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -434030,7 +434030,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -436149,7 +436149,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -436209,7 +436209,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -436416,7 +436416,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -436443,7 +436443,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -438546,7 +438546,7 @@
                 "SpiritUnreserved": 106,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -438606,7 +438606,7 @@
                 "SpiritReserved": 84,
                 "SpiritUnreserved": 106,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -438813,7 +438813,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -438840,7 +438840,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -440905,7 +440905,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -440965,7 +440965,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -441220,7 +441220,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -441247,7 +441247,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -441276,7 +441276,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -443481,7 +443481,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -443609,7 +443609,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -443636,7 +443636,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -446069,7 +446069,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -446096,7 +446096,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -448470,7 +448470,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -448497,7 +448497,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -450862,7 +450862,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -450889,7 +450889,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -453238,7 +453238,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -453265,7 +453265,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -455615,7 +455615,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -455642,7 +455642,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -455671,7 +455671,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -457877,7 +457877,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -458005,7 +458005,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -458032,7 +458032,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -460466,7 +460466,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -460493,7 +460493,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -462868,7 +462868,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -462895,7 +462895,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -465261,7 +465261,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -465288,7 +465288,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -467638,7 +467638,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -467665,7 +467665,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -470045,7 +470045,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -470072,7 +470072,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -470101,7 +470101,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -472306,7 +472306,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -472434,7 +472434,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -472461,7 +472461,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -474894,7 +474894,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -474921,7 +474921,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -477295,7 +477295,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -477322,7 +477322,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -479687,7 +479687,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -479714,7 +479714,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -482063,7 +482063,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -482090,7 +482090,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -484469,7 +484469,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -484496,7 +484496,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -484525,7 +484525,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -486730,7 +486730,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -486858,7 +486858,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -486885,7 +486885,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -489318,7 +489318,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -489345,7 +489345,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -491719,7 +491719,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -491746,7 +491746,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -494111,7 +494111,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -494138,7 +494138,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -496487,7 +496487,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -496514,7 +496514,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -498991,7 +498991,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Hit",
+                          "Damage",
                           "DamageOverTime"
                         ],
                         "superseded": false
@@ -499724,7 +499724,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Hit",
+                    "Damage",
                     "DamageOverTime"
                   ],
                   "superseded": false
@@ -499888,7 +499888,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -499915,7 +499915,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -499944,7 +499944,7 @@
                       "reason": "accepted",
                       "reason_consistent": true,
                       "requireSkillTypes": [
-                        "Hit",
+                        "Damage",
                         "DamageOverTime"
                       ],
                       "superseded": false
@@ -502016,7 +502016,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -502076,7 +502076,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -502149,7 +502149,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -502277,7 +502277,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -502304,7 +502304,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -504452,7 +504452,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -504512,7 +504512,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -504737,7 +504737,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -504764,7 +504764,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -506879,7 +506879,7 @@
                 "SpiritUnreserved": 106,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -506939,7 +506939,7 @@
                 "SpiritReserved": 84,
                 "SpiritUnreserved": 106,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -507138,7 +507138,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -507165,7 +507165,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -509284,7 +509284,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -509344,7 +509344,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -509530,7 +509530,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -509557,7 +509557,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -511660,7 +511660,7 @@
                 "SpiritUnreserved": 106,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -511720,7 +511720,7 @@
                 "SpiritReserved": 84,
                 "SpiritUnreserved": 106,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -511906,7 +511906,7 @@
                   "baseSkillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -511933,7 +511933,7 @@
                   "skillTypes": [
                     "Attack",
                     "AttackInPlace",
-                    "Hit",
+                    "Damage",
                     "Melee",
                     "MeleeSingleTarget",
                     "MirageArcherCanUse",
@@ -513998,7 +513998,7 @@
                 "SpiritUnreserved": 120,
                 "TotalCompanionLife": 1743,
                 "TotalDPS": 0,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "TotalSpectreLife": 7570
               },
               "player_absent": [],
@@ -514058,7 +514058,7 @@
                 "SpiritReserved": 122,
                 "SpiritUnreserved": 120,
                 "Str": 7,
-                "TotalEHP": 2516.7238790050078,
+                "TotalEHP": 2516.7238790050073,
                 "Ward": 0
               },
               "reservation": {
@@ -514410,11 +514410,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -514437,11 +514437,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -516949,11 +516949,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -516976,11 +516976,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -519568,11 +519568,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -519595,11 +519595,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -522107,11 +522107,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -522134,11 +522134,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -524725,11 +524725,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -524752,11 +524752,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -527264,11 +527264,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -527291,11 +527291,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -529780,11 +529780,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -529807,11 +529807,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -532246,11 +532246,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -532273,11 +532273,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -534794,11 +534794,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -534821,11 +534821,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -537333,11 +537333,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -537360,11 +537360,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -539946,11 +539946,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -539973,11 +539973,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -542485,11 +542485,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -542512,11 +542512,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -545799,11 +545799,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -545826,11 +545826,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -548338,11 +548338,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -548365,11 +548365,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -550906,11 +550906,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -550933,11 +550933,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -553242,11 +553242,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -553269,11 +553269,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -555598,11 +555598,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -555625,11 +555625,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -557958,11 +557958,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -557985,11 +557985,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -560294,11 +560294,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -560321,11 +560321,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -562650,11 +562650,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -562677,11 +562677,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -564989,11 +564989,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -565016,11 +565016,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -567325,11 +567325,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -567352,11 +567352,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -569681,11 +569681,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -569708,11 +569708,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -572041,11 +572041,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -572068,11 +572068,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -574377,11 +574377,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -574404,11 +574404,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -576733,11 +576733,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -576760,11 +576760,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -579092,11 +579092,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -579119,11 +579119,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -581428,11 +581428,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -581455,11 +581455,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -583784,11 +583784,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -583811,11 +583811,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -586480,11 +586480,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -586507,11 +586507,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -588816,11 +588816,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -588843,11 +588843,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -591172,11 +591172,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "castTime": 1,
                   "corrupted": false,
@@ -591199,11 +591199,11 @@
                     "AttackInPlace",
                     "Damage",
                     "Melee",
+                    "MeleeSingleTarget",
                     "MirageArcherCanUse",
                     "Projectile",
                     "ProjectilesFromUser",
-                    "RangedAttack",
-                    "Strike"
+                    "RangedAttack"
                   ],
                   "statSetCount": 1,
                   "statSetIndex": 1,
@@ -593397,8 +593397,8 @@
       }
     }
   },
-  "capture_time": "2026-12-27T09:27:14Z",
-  "content_sha256": "4cc241f147f4d6496934a3a00750045ae0e73e923df6b93485a68337f2afaf05",
+  "capture_time": "2026-12-27T12:32:48Z",
+  "content_sha256": "8330faa17ac8aea24c4c9d6cfb70a7afe3b370d759c58dd142f0567129f133e2",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
@@ -593417,7 +593417,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_server_lua_sha256": "36794c5c86ded0bc39cbd41029017aef1ff64d2ed58af2cb91a9d66fc6b3fb36",
@@ -593462,28 +593462,19 @@
   "schema": "pob2-oracle-phase4/1",
   "timing": {
     "builds_ms": {
-      "p4_01_skeletons_supports_levels": 6118.0898000020534,
-      "p4_02_spectres_templates_skills": 3365.6134000048041,
-      "p4_03_infernal_legion_tiers": 6717.7273000124842,
-      "p4_04_minion_inheritance": 3678.0161000788212,
-      "p4_05_companion_and_totem": 4615.9957000054419,
-      "p4_06_multi_minion_weapon_sets": 6969.0629998221993,
-      "p4_07_minion_debuffs_offerings": 4428.4523001406342,
-      "p4_08_minion_level_sources": 2131.1272999737412
+      "p4_01_skeletons_supports_levels": 5674.4558999780566,
+      "p4_02_spectres_templates_skills": 2750.9876999538392,
+      "p4_03_infernal_legion_tiers": 5406.7944998387247,
+      "p4_04_minion_inheritance": 2919.042699970305,
+      "p4_05_companion_and_totem": 4041.8346000369638,
+      "p4_06_multi_minion_weapon_sets": 5560.0083998870105,
+      "p4_07_minion_debuffs_offerings": 3837.9444000311196,
+      "p4_08_minion_level_sources": 1804.3102000374347
     },
-    "generated_xml": [
-      "p4_01_skeletons_supports_levels",
-      "p4_02_spectres_templates_skills",
-      "p4_03_infernal_legion_tiers",
-      "p4_04_minion_inheritance",
-      "p4_05_companion_and_totem",
-      "p4_06_multi_minion_weapon_sets",
-      "p4_07_minion_debuffs_offerings",
-      "p4_08_minion_level_sources"
-    ],
-    "oracle_boot_s": 5.7362098000012338,
+    "generated_xml": [],
+    "oracle_boot_s": 5.3956191998440772,
     "oracle_processes": 4,
-    "oracle_wall_ms": 38048.576900037006
+    "oracle_wall_ms": 32018.37470009923
   },
   "unparsed_failures": []
 }

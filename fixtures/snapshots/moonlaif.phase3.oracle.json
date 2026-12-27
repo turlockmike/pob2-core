@@ -8,8 +8,8 @@
     "blasphemy_group": 9,
     "frost_bomb_group": 5
   },
-  "capture_time": "2026-12-27T09:26:04Z",
-  "content_sha256": "4faccfeb589f8225064d18cabbd58278686eb68a4d60bd16050aafbab4605ece",
+  "capture_time": "2026-12-27T12:31:48Z",
+  "content_sha256": "8e45c0c22dd9a529009a2760bcd9ead45cca00a89f6b9fb32b14796fef9037a3",
   "corpus_id": "moonlaif",
   "evaluated_groups": [
     5,
@@ -39,7 +39,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase3_probe_lua_sha256": "69b74da2f474f6d0085cac9064773f99144d25c63b21d5576014bfdbee931b5c",
     "phase3_server_lua_sha256": "a5efd3612b29dc4830715fcb99b6cd5c75b2919ccbba8d6ecf03e30b7ad712bb",
@@ -77,14 +77,14 @@
   "precision": 17,
   "schema": "pob2-oracle-phase3/1",
   "timing": {
-    "oracle_boot_s": 1.450569000095129,
+    "oracle_boot_s": 1.3498070000205189,
     "oracle_processes": 1,
-    "oracle_wall_ms": 4646.3814000599086,
+    "oracle_wall_ms": 3876.9187000580132,
     "variants_ms": {
-      "mapping": 599.03769986703992,
-      "pinnacle": 716.73400001600385,
-      "saved": 888.76499980688095,
-      "uber": 966.56879992224276
+      "mapping": 645.39099996909499,
+      "pinnacle": 536.71459993347526,
+      "saved": 776.69740002602339,
+      "uber": 542.1726000495255
     }
   },
   "variant_order": [
@@ -2809,11 +2809,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -2859,11 +2859,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -2942,7 +2942,7 @@
                 "reason": "accepted",
                 "reason_consistent": true,
                 "requireSkillTypes": [
-                  "Hit",
+                  "Damage",
                   "Spell",
                   "DamageOverTime",
                   "Attack"
@@ -10623,11 +10623,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -10673,11 +10673,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -10756,7 +10756,7 @@
                 "reason": "accepted",
                 "reason_consistent": true,
                 "requireSkillTypes": [
-                  "Hit",
+                  "Damage",
                   "Spell",
                   "DamageOverTime",
                   "Attack"
@@ -18573,11 +18573,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -18623,11 +18623,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -18706,7 +18706,7 @@
                 "reason": "accepted",
                 "reason_consistent": true,
                 "requireSkillTypes": [
-                  "Hit",
+                  "Damage",
                   "Spell",
                   "DamageOverTime",
                   "Attack"
@@ -23794,7 +23794,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   }
@@ -24097,7 +24097,7 @@
                   "AreaSpell",
                   "AttackInPlace",
                   "Chaos",
-                  "Hit",
+                  "Damage",
                   "InbuiltTrigger",
                   "SkillGrantedBySupport",
                   "Spell",
@@ -24219,7 +24219,7 @@
                   "AreaSpell",
                   "AttackInPlace",
                   "Chaos",
-                  "Hit",
+                  "Damage",
                   "InbuiltTrigger",
                   "SkillGrantedBySupport",
                   "Spell",
@@ -24789,7 +24789,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   },
@@ -24984,11 +24984,11 @@
                   "Cascadable",
                   "Cold",
                   "Cooldown",
+                  "Damage",
                   "DetonatesAfterTime",
                   "Duration",
                   "GeneratesInfusion",
                   "GeneratesRemnants",
-                  "Hit",
                   "Invokable",
                   "Limit",
                   "Multicastable",
@@ -25034,11 +25034,11 @@
                   "Cascadable",
                   "Cold",
                   "Cooldown",
+                  "Damage",
                   "DetonatesAfterTime",
                   "Duration",
                   "GeneratesInfusion",
                   "GeneratesRemnants",
-                  "Hit",
                   "Invokable",
                   "Limit",
                   "Multicastable",
@@ -25117,7 +25117,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit",
+                      "Damage",
                       "Spell",
                       "DamageOverTime",
                       "Attack"
@@ -25743,7 +25743,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   },
@@ -25785,7 +25785,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   },
@@ -25806,7 +25806,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   }
@@ -26063,7 +26063,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   },
@@ -26109,7 +26109,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   }
@@ -26943,7 +26943,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Hit"
+                      "Damage"
                     ],
                     "superseded": false
                   }
@@ -27245,7 +27245,7 @@
               "reason": "accepted",
               "reason_consistent": true,
               "requireSkillTypes": [
-                "Hit"
+                "Damage"
               ],
               "superseded": false
             },
@@ -30160,11 +30160,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -30210,11 +30210,11 @@
               "Cascadable",
               "Cold",
               "Cooldown",
+              "Damage",
               "DetonatesAfterTime",
               "Duration",
               "GeneratesInfusion",
               "GeneratesRemnants",
-              "Hit",
               "Invokable",
               "Limit",
               "Multicastable",
@@ -30293,7 +30293,7 @@
                 "reason": "accepted",
                 "reason_consistent": true,
                 "requireSkillTypes": [
-                  "Hit",
+                  "Damage",
                   "Spell",
                   "DamageOverTime",
                   "Attack"

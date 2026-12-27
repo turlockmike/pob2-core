@@ -1,5 +1,5 @@
 {
-  "capture_time": "2026-12-27T09:27:43Z",
+  "capture_time": "2026-12-27T12:33:16Z",
   "companion_selection": {
     "candidates": 144,
     "ids": [
@@ -26,7 +26,7 @@
     ],
     "rule": "monsterCategory Beast, display name unique among Spectres.lua, name not in ['Porcupine Crab'], sorted by id, 20 picked at round(k x (n - 1) / 19)"
   },
-  "content_sha256": "4a0d0b7f50b19fa8ad44dc658d80be0a270cbaee4f0910fc1ee14d32773fa03e",
+  "content_sha256": "fcdc57cb562f45f9eb59de3145dfd82f5ac28a230eeca2b0fd3a0459e12066d2",
   "counts": {
     "companion": {
       "evaluations": 40,
@@ -124,7 +124,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_server_lua_sha256": "36794c5c86ded0bc39cbd41029017aef1ff64d2ed58af2cb91a9d66fc6b3fb36",
@@ -268322,28 +268322,26 @@
   },
   "timing": {
     "chunks_ms": {
-      "companion#0": 253.30949993804097,
-      "minion#0": 655.00330016948283,
-      "minion_exhausted#0": 1957.0188000798225,
-      "spectre#0": 2489.4491999875754,
-      "spectre#1": 782.74459997192025,
-      "spectre#10": 2516.6349001228809,
-      "spectre#11": 812.99919984303415,
-      "spectre#12": 1965.8529998268932,
-      "spectre#2": 2658.4586000535637,
-      "spectre#3": 788.78519986756146,
-      "spectre#4": 2514.4157998729497,
-      "spectre#5": 837.29319996200502,
-      "spectre#6": 2515.4726000037044,
-      "spectre#7": 774.04869999736547,
-      "spectre#8": 2623.0198000557721,
-      "spectre#9": 774.07559985294938
+      "companion#0": 242.53590009175241,
+      "minion#0": 753.01090022549033,
+      "minion_exhausted#0": 1908.9921000413597,
+      "spectre#0": 2420.6685000099242,
+      "spectre#1": 822.52120017074049,
+      "spectre#10": 2742.24380007945,
+      "spectre#11": 862.24450008012354,
+      "spectre#12": 1907.2305001318455,
+      "spectre#2": 2464.9740001186728,
+      "spectre#3": 784.98380002565682,
+      "spectre#4": 2406.2240000348538,
+      "spectre#5": 758.65590013563633,
+      "spectre#6": 2461.7863998282701,
+      "spectre#7": 756.4265001565218,
+      "spectre#8": 2447.0702998805791,
+      "spectre#9": 858.01900015212595
     },
-    "generated_xml": [
-      "phase4_sweep_host"
-    ],
-    "oracle_boot_s": 12.925093499710783,
+    "generated_xml": [],
+    "oracle_boot_s": 12.282735999906436,
     "oracle_processes": 9,
-    "oracle_wall_ms": 26961.842400021851
+    "oracle_wall_ms": 26187.11379985325
   }
 }

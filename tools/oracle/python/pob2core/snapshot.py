@@ -388,9 +388,14 @@ def validate(text, entry=None, phase=0):
     return probs
 
 
+LIVE_REL = 1e-13  # relative tolerance between two live captures, see `diff`
+
+
 # @spec CAP-12#11
-def diff(a, b, path=""):
-    """Exact structural diff of two JSON values; returns [(path, a, b)] (floats compared bitwise)."""
+def diff(a, b, path="", rel=0.0):
+    """Structural diff of two JSON values; returns [(path, a, b)]. Floats are compared bitwise, or
+    within relative `rel` for two live captures: PoB2 sums in `pairs()` order, which LuaJIT varies
+    from run to run, so a last digit can move."""
     out = []
     if isinstance(a, dict) and isinstance(b, dict):
         for k in sorted(set(a) | set(b)):
@@ -398,12 +403,14 @@ def diff(a, b, path=""):
             if k not in a or k not in b:
                 out.append((p, a.get(k, "<absent>"), b.get(k, "<absent>")))
             else:
-                out.extend(diff(a[k], b[k], p))
+                out.extend(diff(a[k], b[k], p, rel))
     elif isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
             out.append((path + ".length", len(a), len(b)))
         for i, (x, y) in enumerate(zip(a, b)):
-            out.extend(diff(x, y, f"{path}[{i}]"))
+            out.extend(diff(x, y, f"{path}[{i}]", rel))
+    elif rel and isinstance(a, float) and isinstance(b, float) and abs(a - b) <= rel * max(abs(a), abs(b)):
+        pass
     elif type(a) is not type(b) or (a != b) or (isinstance(a, float) and math.copysign(1, a) != math.copysign(1, b)):
         out.append((path, a, b))
     return out

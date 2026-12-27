@@ -1,8 +1,8 @@
 {
   "anchor_failures": [],
   "build_failures": [],
-  "capture_time": "2026-12-27T09:32:48Z",
-  "content_sha256": "6ff10f5ade3c1c233b46ce62dc972cec5c225b0ad4d33cddf78be0946048c63c",
+  "capture_time": "2026-12-27T12:34:33Z",
+  "content_sha256": "25165123a0205b97a3d0ad5d8680516cd576997fb81757a7cfcaea1ebe11dc48",
   "corpus_id": "moonlaif",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "input": {
@@ -27,7 +27,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase6_probe_lua_sha256": "08e2df79052601177c58cb27409442ce62f637c78d5f3f97b82c9f0a9eab67f1",
@@ -66,53 +66,53 @@
   "precision": 17,
   "schema": "pob2-oracle-phase6/1",
   "timing": {
-    "oracle_boot_s": 4.4211599996779114,
+    "oracle_boot_s": 4.2246173999737948,
     "oracle_processes": 3,
-    "oracle_wall_ms": 37088.151599979028,
+    "oracle_wall_ms": 35111.917700152844,
     "units_ms": {
       "g4_fd48": {
         "ops": {
-          "invariants": 1021.1323001421988,
-          "np_d2_fulldps": 1116.912400117144,
-          "whatif_top": 97.250899998471141
+          "invariants": 1080.0616999622434,
+          "np_d2_fulldps": 1069.3294999655336,
+          "whatif_top": 92.064599972218275
         },
-        "total": 3246.9391000922769
+        "total": 3068.5823999810964
       },
       "g4_full": {
         "ops": {
-          "np_full": 9269.5647000800818
+          "np_full": 9001.3765001203865
         },
-        "total": 10347.103199921548
+        "total": 9831.6407999955118
       },
       "g4_sweeps": {
         "ops": {
-          "anoint_current": 7.1904000360518694,
-          "anoint_sweep": 138.91010009683669,
-          "config_sweep": 95.784999895840883,
-          "errors": 2.8528999537229538,
-          "invariants": 984.18569983914495,
-          "path_power": 399.72619991749525,
-          "support_sweep": 2067.9852999746799
+          "anoint_current": 9.377199923619628,
+          "anoint_sweep": 238.82990004494786,
+          "config_sweep": 121.47879996336997,
+          "errors": 2.6124999858438969,
+          "invariants": 684.37889986671507,
+          "path_power": 393.91819993034005,
+          "support_sweep": 1973.8719000015408
         },
-        "total": 4712.2172999661416
+        "total": 4428.4302000887692
       },
       "g4_whatif": {
         "ops": {
-          "candidates": 30.231199925765395,
-          "candidates_alloc": 30.187300173565745,
-          "np_d2_alldps": 718.79830001853406,
-          "np_d2_pair": 771.03710011579096,
-          "whatif_alloc": 29.179299948737025,
-          "whatif_unalloc": 279.87409988418221
+          "candidates": 33.174100099131465,
+          "candidates_alloc": 30.219699954614043,
+          "np_d2_alldps": 730.20000010728836,
+          "np_d2_pair": 781.15699999034405,
+          "whatif_alloc": 27.161900186911225,
+          "whatif_unalloc": 325.30730008147657
         },
-        "total": 2800.9413999971002
+        "total": 2835.6141000986099
       },
       "g8": {
         "ops": {
-          "np_d2_alldps": 1086.0754000023007,
-          "np_full_il": 9814.7692000493407
+          "np_d2_alldps": 840.42249992489815,
+          "np_full_il": 9154.088000068441
         },
-        "total": 11431.396200088784
+        "total": 10595.825199969113
       }
     }
   },

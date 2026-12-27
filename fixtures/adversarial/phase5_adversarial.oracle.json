@@ -71409,8 +71409,8 @@
       }
     }
   },
-  "capture_time": "2026-12-27T09:39:52Z",
-  "content_sha256": "61d40618e3a3aa883af9ac05d5aa52d4b0e55f082450cdf9c5880b8545602e57",
+  "capture_time": "2026-12-27T12:33:57Z",
+  "content_sha256": "29297b88ba2fad10ad683a4cb2c5fbd969258c18d055eff6dc4bb21493c7c553",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
@@ -71429,7 +71429,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_probe_version": "1.0.0",
@@ -71474,26 +71474,18 @@
   "schema": "pob2-oracle-phase5/1",
   "timing": {
     "builds_ms": {
-      "p5_01_fulldps_player_ailments": 7681.3409000169486,
-      "p5_02_fulldps_minions_il_weaponsets": 10875.396699877456,
-      "p5_03_ehp_armour_evasion_block_deflect": 3586.4326001610607,
-      "p5_04_ehp_es_ci_mom_eb_spectre": 3217.8384000435472,
-      "p5_05_ehp_edge_cases": 2994.417899986729,
-      "p5_06_breakdowns_multi_source": 2265.830900054425,
-      "p5_07_ci_enemy_crit_ailment_degen": 2862.3203998431563
+      "p5_01_fulldps_player_ailments": 7165.0295001454651,
+      "p5_02_fulldps_minions_il_weaponsets": 9461.8662998545915,
+      "p5_03_ehp_armour_evasion_block_deflect": 3556.0657000169158,
+      "p5_04_ehp_es_ci_mom_eb_spectre": 2659.1115000192076,
+      "p5_05_ehp_edge_cases": 2724.2783000692725,
+      "p5_06_breakdowns_multi_source": 1672.6693999953568,
+      "p5_07_ci_enemy_crit_ailment_degen": 2480.6476999074221
     },
-    "generated_xml": [
-      "p5_01_fulldps_player_ailments",
-      "p5_02_fulldps_minions_il_weaponsets",
-      "p5_03_ehp_armour_evasion_block_deflect",
-      "p5_04_ehp_es_ci_mom_eb_spectre",
-      "p5_05_ehp_edge_cases",
-      "p5_06_breakdowns_multi_source",
-      "p5_07_ci_enemy_crit_ailment_degen"
-    ],
-    "oracle_boot_s": 5.7056878998409957,
+    "generated_xml": [],
+    "oracle_boot_s": 5.5558335999958217,
     "oracle_processes": 4,
-    "oracle_wall_ms": 33508.374999975786
+    "oracle_wall_ms": 29742.655100068077
   },
   "unparsed_failures": []
 }

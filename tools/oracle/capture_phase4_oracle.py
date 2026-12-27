@@ -6,7 +6,7 @@ USAGE
   tools/oracle/capture_phase4_oracle.py --regen      rebuild every Phase 4 XML fixture (p4_01..p4_08 + sweep host) first
   tools/oracle/capture_phase4_oracle.py --only moonlaif|adversarial|templates
   tools/oracle/capture_phase4_oracle.py --check      re-capture live and require the stored snapshots to be reproduced
-                                                     byte-for-byte (content minus capture_time/timing/diagnostics)
+                                                     (floats to a last-digit tolerance; content minus capture_time/timing/diagnostics)
   tools/oracle/capture_phase4_oracle.py --selftest   offline unit checks of the snapshot helpers (no oracle)
 
 Drives tools/oracle/lua/phase4_server.lua (pob2core.phase4_probe over phase2_probe/phase1_probe and PoB2 at the
@@ -457,18 +457,17 @@ def write_or_check(snap, path, check):
         return 1
     full = rel(path)
     prev = S.loads(open(full).read()) if os.path.exists(full) else None
-    drift = S.diff(core(prev), core(snap)) if prev else None
+    drift = S.diff(core(prev), core(snap), rel=S.LIVE_REL) if prev else None
     if check:
         if prev is None:
             print(f"capture_phase4_oracle: no stored snapshot at {path}", file=sys.stderr)
             return 1
-        same_bytes = S.dumps(core(prev)) == S.dumps(core(snap))
-        if drift or not same_bytes:
-            print(f"DRIFT {path}: {len(drift or [])} difference(s) vs live oracle (byte-identical core: {same_bytes})")
-            for p, a, b in (drift or [])[:40]:
+        if drift:
+            print(f"DRIFT {path}: {len(drift)} difference(s) vs live oracle")
+            for p, a, b in drift[:40]:
                 print(f"  {p}: stored={a!r} live={b!r}")
             return 1
-        print(f"STABLE {path}: live oracle reproduces the stored snapshot byte-for-byte "
+        print(f"STABLE {path}: live oracle reproduces the stored snapshot "
               f"(content_sha256 stored {prev['content_sha256'][:16]} live {snap['content_sha256'][:16]})")
         return 0
     os.makedirs(os.path.dirname(full), exist_ok=True)

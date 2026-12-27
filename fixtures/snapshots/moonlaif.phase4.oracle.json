@@ -14,8 +14,8 @@
     }
   },
   "anchor_failures": [],
-  "capture_time": "2026-12-27T09:26:35Z",
-  "content_sha256": "6c032ee4895a0cf577f8e518a4d054a4c0edf877b9c36b0e45790b97f699282e",
+  "capture_time": "2026-12-27T12:32:16Z",
+  "content_sha256": "3043a695dea5ada396d2a13b6a0e60cb820816e84f63460a1c83a0b5e7c9de82",
   "corpus_id": "moonlaif",
   "evaluated_groups": [
     1,
@@ -48,7 +48,7 @@
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
-    "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
+    "phase2_probe_lua_sha256": "e81239bc64b13a0d828e5affd29e05991e550307fe18878b131c7df9e12ecf4b",
     "phase2_probe_version": "1.0.0",
     "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_server_lua_sha256": "36794c5c86ded0bc39cbd41029017aef1ff64d2ed58af2cb91a9d66fc6b3fb36",
@@ -88,14 +88,14 @@
   "precision": 17,
   "schema": "pob2-oracle-phase4/1",
   "timing": {
-    "oracle_boot_s": 1.3952518000733107,
+    "oracle_boot_s": 1.3856237998697907,
     "oracle_processes": 1,
-    "oracle_wall_ms": 6156.1841999646276,
+    "oracle_wall_ms": 6072.7975000627339,
     "variants_ms": {
-      "mapping": 994.05660014599562,
-      "pinnacle": 1315.1890998706222,
-      "saved": 1291.3506999611855,
-      "uber": 1133.6930000688881
+      "mapping": 1124.3296000175178,
+      "pinnacle": 1318.1197999510914,
+      "saved": 1209.234100067988,
+      "uber": 1010.2191001642495
     }
   },
   "variant_order": [
