@@ -38,7 +38,10 @@ function M.boot()
 		stderr:write("\n")
 	end
 	local t0 = now_ms()
+	local corrections = require("pob2core.corrections")
+	corrections.install()
 	dofile("HeadlessWrapper.lua")
+	corrections.check()
 	booted = true
 	M.boot_ms = now_ms() - t0
 end

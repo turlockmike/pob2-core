@@ -23,6 +23,7 @@ PRECISION = 17
 VOLATILE_KEYS = ("capture_time", "timing", "content_sha256")
 # Timing keys the oracle mixes into results; moved to the snapshot's `timing` section (CAP-12 §7.2).
 TIMING_KEYS = frozenset({"load_ms", "boot_ms", "ms", "_ms", "wall_ms"})
+CORRECTIONS_LUA = os.path.join(LUA_DIR, "pob2core", "corrections.lua")
 DEFAULT_CORPUS = os.path.join(REPO_ROOT, "fixtures", "corpus.json")
 LOAD_KEY = {"ggg_json": "json", "pob_xml": "xml", "pob_code": "code"}  # corpus format -> v0 load param
 _MS_LINE = re.compile(r"(\btime:\s*)[\d.]+(\s*ms\b)", re.I)
@@ -141,6 +142,13 @@ def strip_timing(o):
 
 
 # @spec CAP-12#5, CAP-12#6.1
+def correction_ids():
+    """IDs of the upstream corrections the oracle applies (tools/oracle/lua/pob2core/corrections.lua)."""
+    with open(CORRECTIONS_LUA, encoding="utf-8") as f:
+        return sorted(set(re.findall(r'^\s*id = "([^"]+)",$', f.read(), re.M)))
+
+
+# @spec CAP-12#4, CAP-12#5
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:

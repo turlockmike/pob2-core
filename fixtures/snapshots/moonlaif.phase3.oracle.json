@@ -8,8 +8,8 @@
     "blasphemy_group": 9,
     "frost_bomb_group": 5
   },
-  "capture_time": "2026-12-27T07:23:38Z",
-  "content_sha256": "d392fd1ec06f145b4eaca87259ace7c28bb9272514fea02ccb054d614c104dfa",
+  "capture_time": "2026-12-27T09:26:04Z",
+  "content_sha256": "4faccfeb589f8225064d18cabbd58278686eb68a4d60bd16050aafbab4605ece",
   "corpus_id": "moonlaif",
   "evaluated_groups": [
     5,
@@ -25,9 +25,17 @@
   "invariant_failures": [],
   "kind": "moonlaif",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase3_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
@@ -69,14 +77,14 @@
   "precision": 17,
   "schema": "pob2-oracle-phase3/1",
   "timing": {
-    "oracle_boot_s": 1.5532053001224995,
+    "oracle_boot_s": 1.450569000095129,
     "oracle_processes": 1,
-    "oracle_wall_ms": 5261.3451001234353,
+    "oracle_wall_ms": 4646.3814000599086,
     "variants_ms": {
-      "mapping": 829.64779995381832,
-      "pinnacle": 888.32239992916584,
-      "saved": 1136.4963999949396,
-      "uber": 762.32550013810396
+      "mapping": 599.03769986703992,
+      "pinnacle": 716.73400001600385,
+      "saved": 888.76499980688095,
+      "uber": 966.56879992224276
     }
   },
   "variant_order": [
@@ -1270,11 +1278,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -2120,7 +2128,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -2172,12 +2180,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -2351,12 +2359,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -2510,7 +2518,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -2518,7 +2526,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -2599,8 +2607,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 30198.705355463808,
             "Ward": 0
@@ -3897,11 +3905,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "StoredUses": 1,
             "Str": 87,
             "StunAvoidChance": 50,
@@ -4751,7 +4759,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -4803,12 +4811,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -4982,12 +4990,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -5141,7 +5149,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -5149,7 +5157,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -5230,8 +5238,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 30198.705355463808,
             "Ward": 0
@@ -6390,12 +6398,12 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
+            "SpiritReserved": 207,
             "SpiritReservedMod": 0.81967213114754101,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -7234,7 +7242,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -7286,12 +7294,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -7465,12 +7473,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -7624,7 +7632,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -7632,7 +7640,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -7713,8 +7721,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 30198.705355463808,
             "Ward": 0
@@ -9008,11 +9016,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -9918,7 +9926,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -9970,12 +9978,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -10149,12 +10157,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -10308,7 +10316,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -10316,7 +10324,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -10397,8 +10405,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -11708,11 +11716,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "StoredUses": 1,
             "Str": 87,
             "StunAvoidChance": 50,
@@ -12622,7 +12630,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -12674,12 +12682,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -12853,12 +12861,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -13012,7 +13020,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -13020,7 +13028,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -13101,8 +13109,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -14280,12 +14288,12 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
+            "SpiritReserved": 207,
             "SpiritReservedMod": 0.81967213114754101,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -15184,7 +15192,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -15236,12 +15244,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -15415,12 +15423,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -15574,7 +15582,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -15582,7 +15590,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -15663,8 +15671,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -16958,11 +16966,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -17868,7 +17876,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -17920,12 +17928,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -18099,12 +18107,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -18258,7 +18266,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -18266,7 +18274,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -18347,8 +18355,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -19658,11 +19666,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "StoredUses": 1,
             "Str": 87,
             "StunAvoidChance": 50,
@@ -20572,7 +20580,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -20624,12 +20632,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -20803,12 +20811,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -20962,7 +20970,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -20970,7 +20978,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -21051,8 +21059,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -22230,12 +22238,12 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
+            "SpiritReserved": 207,
             "SpiritReservedMod": 0.81967213114754101,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -23134,7 +23142,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -23186,12 +23194,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -23365,12 +23373,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -23524,7 +23532,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -23532,7 +23540,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -23613,8 +23621,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 29212.546340605571,
             "Ward": 0
@@ -25969,8 +25977,8 @@
                 "quality": 20,
                 "rejected_supports": [],
                 "skillData": {
-                  "SpiritReservedBase": 35,
-                  "spiritReservationFlat": 50
+                  "SpiritReservedBase": 23,
+                  "spiritReservationFlat": 33
                 },
                 "skillFlags": [],
                 "skillPartName": "Basic Attack",
@@ -28534,11 +28542,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -29455,7 +29463,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -29507,12 +29515,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -29686,12 +29694,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -29845,7 +29853,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -29853,7 +29861,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -29934,8 +29942,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 27073.53037600662,
             "Ward": 0
@@ -31245,11 +31253,11 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReserved": 207,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "StoredUses": 1,
             "Str": 87,
             "StunAvoidChance": 50,
@@ -32170,7 +32178,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -32222,12 +32230,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -32401,12 +32409,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -32560,7 +32568,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -32568,7 +32576,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -32649,8 +32657,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 27073.53037600662,
             "Ward": 0
@@ -33828,12 +33836,12 @@
             "SpiritCharges": 0,
             "SpiritChargesMax": 0,
             "SpiritHasOverride": false,
-            "SpiritReserved": 219,
+            "SpiritReserved": 207,
             "SpiritReservedMod": 0.81967213114754101,
-            "SpiritReservedPercent": 47.402597402597401,
+            "SpiritReservedPercent": 44.805194805194802,
             "SpiritUncancellableReservation": 0,
-            "SpiritUnreserved": 243,
-            "SpiritUnreservedPercent": 52.597402597402599,
+            "SpiritUnreserved": 255,
+            "SpiritUnreservedPercent": 55.194805194805198,
             "Str": 87,
             "StunAvoidChance": 50,
             "StunDuration": 0.52800000000000002,
@@ -34743,7 +34751,7 @@
                   "LifePercent": 0,
                   "Mana": 0,
                   "ManaPercent": 0,
-                  "Spirit": 35,
+                  "Spirit": 23,
                   "SpiritPercent": 0,
                   "group": 8,
                   "label": "",
@@ -34795,12 +34803,12 @@
                 },
                 "Spirit": {
                   "CancellableReservation": 100,
-                  "Reserved": 219,
-                  "ReservedPercent": 47.402597402597401,
+                  "Reserved": 207,
+                  "ReservedPercent": 44.805194805194802,
                   "UncancellableReservation": 0,
-                  "Unreserved": 243,
-                  "UnreservedPercent": 52.597402597402599,
-                  "actorReservedBase": 219,
+                  "Unreserved": 255,
+                  "UnreservedPercent": 55.194805194805198,
+                  "actorReservedBase": 207,
                   "actorReservedPercent": 0,
                   "actorUncancellable": 0,
                   "max": 462
@@ -34974,12 +34982,12 @@
                       "more": 1
                     },
                     "Spirit": {
-                      "baseFlat": 50,
+                      "baseFlat": 33,
                       "efficiency": 41,
                       "efficiencyMore": 1,
                       "inc": 0,
                       "more": 1,
-                      "reservedBase": 35
+                      "reservedBase": 23
                     }
                   },
                   "reservationMultiplier": 1,
@@ -35133,7 +35141,7 @@
                   "total": 26
                 },
                 {
-                  "base": 50,
+                  "base": 33,
                   "count": "x 1",
                   "efficiency": "x 0.7092",
                   "efficiencyMore": false,
@@ -35141,7 +35149,7 @@
                   "more": false,
                   "mult": false,
                   "skillName": "Spectre: Bogfelled Commoner",
-                  "total": 35
+                  "total": 23
                 },
                 {
                   "base": 90,
@@ -35222,8 +35230,8 @@
             "SpellBlockChance": 0,
             "SpellBlockChanceMax": 50,
             "Spirit": 462,
-            "SpiritReserved": 219,
-            "SpiritUnreserved": 243,
+            "SpiritReserved": 207,
+            "SpiritUnreserved": 255,
             "Str": 87,
             "TotalEHP": 27073.53037600662,
             "Ward": 0

@@ -143,6 +143,7 @@ def header(kind, pins):
             "phase3_server_lua_sha256": S.sha256_file(SERVER), "phase3_probe_lua_sha256": S.sha256_file(PROBE_LUA),
             "phase2_probe_lua_sha256": S.sha256_file(PROBE2_LUA), "phase1_probe_lua_sha256": S.sha256_file(PROBE1_LUA),
             "init_lua_sha256": S.sha256_file(os.path.join(lua, "pob2core", "init.lua")),
+            "corrections": S.correction_ids(), "corrections_lua_sha256": S.sha256_file(S.CORRECTIONS_LUA),
             "restart_every_builds": RESTART_EVERY,
         },
     }

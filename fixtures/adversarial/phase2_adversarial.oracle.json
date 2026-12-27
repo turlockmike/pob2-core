@@ -454,8 +454,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -485,8 +485,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -514,7 +514,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -558,7 +558,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -581,7 +581,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -1851,7 +1851,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -1878,7 +1878,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -1906,7 +1906,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -3243,8 +3243,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -3274,8 +3274,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -3303,7 +3303,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -3347,7 +3347,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -3370,7 +3370,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -4640,7 +4640,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -4667,7 +4667,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -4695,7 +4695,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -5993,8 +5993,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -6024,8 +6024,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -6053,7 +6053,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -6097,7 +6097,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -6120,7 +6120,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -7368,7 +7368,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -7395,7 +7395,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -7423,7 +7423,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -8743,8 +8743,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -8774,8 +8774,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -8803,7 +8803,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -8847,7 +8847,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -8870,7 +8870,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -10140,7 +10140,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -10167,7 +10167,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -10195,7 +10195,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -11515,8 +11515,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -11546,8 +11546,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -11575,7 +11575,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -11619,7 +11619,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -11642,7 +11642,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -12912,7 +12912,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -12939,7 +12939,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -12967,7 +12967,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -13879,8 +13879,8 @@
                     "baseSkillTypes": [
                       "Area",
                       "Attack",
-                      "Damage",
                       "GeneratesCharges",
+                      "Hit",
                       "Melee",
                       "Strike",
                       "Totemable"
@@ -13910,8 +13910,8 @@
                     "skillTypes": [
                       "Area",
                       "Attack",
-                      "Damage",
                       "GeneratesCharges",
+                      "Hit",
                       "Melee",
                       "Strike",
                       "Totemable"
@@ -13939,7 +13939,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage",
+                          "Hit",
                           "DamageOverTime"
                         ],
                         "superseded": false
@@ -13983,7 +13983,7 @@
                         "reason_consistent": true,
                         "requireSkillTypes": [
                           "Attack",
-                          "Damage",
+                          "Hit",
                           "AND"
                         ],
                         "superseded": false
@@ -14006,7 +14006,7 @@
                         "reason_consistent": true,
                         "requireSkillTypes": [
                           "Melee",
-                          "Damage",
+                          "Hit",
                           "AND"
                         ],
                         "superseded": false
@@ -14157,7 +14157,7 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
+                      "Hit",
                       "Melee",
                       "Strike"
                     ],
@@ -14184,7 +14184,7 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
+                      "Hit",
                       "Melee",
                       "Strike"
                     ],
@@ -14212,7 +14212,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage",
+                          "Hit",
                           "DamageOverTime"
                         ],
                         "superseded": false
@@ -14337,8 +14337,8 @@
               "baseSkillTypes": [
                 "Area",
                 "Attack",
-                "Damage",
                 "GeneratesCharges",
+                "Hit",
                 "Melee",
                 "Strike",
                 "Totemable"
@@ -14368,8 +14368,8 @@
               "skillTypes": [
                 "Area",
                 "Attack",
-                "Damage",
                 "GeneratesCharges",
+                "Hit",
                 "Melee",
                 "Strike",
                 "Totemable"
@@ -14397,7 +14397,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage",
+                    "Hit",
                     "DamageOverTime"
                   ],
                   "superseded": false
@@ -14441,7 +14441,7 @@
                   "reason_consistent": true,
                   "requireSkillTypes": [
                     "Attack",
-                    "Damage",
+                    "Hit",
                     "AND"
                   ],
                   "superseded": false
@@ -14464,7 +14464,7 @@
                   "reason_consistent": true,
                   "requireSkillTypes": [
                     "Melee",
-                    "Damage",
+                    "Hit",
                     "AND"
                   ],
                   "superseded": false
@@ -14892,8 +14892,8 @@
                 "baseSkillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -14923,8 +14923,8 @@
                 "skillTypes": [
                   "Area",
                   "Attack",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Strike",
                   "Totemable"
@@ -14952,7 +14952,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -14996,7 +14996,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -15019,7 +15019,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Melee",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -16289,7 +16289,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -16316,7 +16316,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -16344,7 +16344,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -17815,7 +17815,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -17845,7 +17845,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -19140,7 +19140,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -19178,7 +19178,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -19212,7 +19212,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -20539,7 +20539,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -20569,7 +20569,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -21881,7 +21881,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -21919,7 +21919,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -21953,7 +21953,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -23388,7 +23388,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -23418,7 +23418,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -24735,7 +24735,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -24773,7 +24773,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -24807,7 +24807,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -26242,7 +26242,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -26272,7 +26272,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -27589,7 +27589,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -27627,7 +27627,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -27661,7 +27661,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -28551,7 +28551,7 @@
                       "Attack",
                       "Barrageable",
                       "Bow",
-                      "Damage",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -28581,7 +28581,7 @@
                       "Attack",
                       "Barrageable",
                       "Bow",
-                      "Damage",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -28694,7 +28694,7 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chains",
-                      "Damage",
+                      "Hit",
                       "Lightning",
                       "MirageArcherCanUse",
                       "Projectile",
@@ -28732,7 +28732,7 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chains",
-                      "Damage",
+                      "Hit",
                       "Lightning",
                       "MirageArcherCanUse",
                       "Projectile",
@@ -28766,7 +28766,7 @@
                         "reason_consistent": true,
                         "requireSkillTypes": [
                           "Attack",
-                          "Damage",
+                          "Hit",
                           "AND"
                         ],
                         "superseded": false
@@ -28841,7 +28841,7 @@
                 "Attack",
                 "Barrageable",
                 "Bow",
-                "Damage",
+                "Hit",
                 "MirageArcherCanUse",
                 "Projectile",
                 "ProjectilesFromUser",
@@ -28871,7 +28871,7 @@
                 "Attack",
                 "Barrageable",
                 "Bow",
-                "Damage",
+                "Hit",
                 "MirageArcherCanUse",
                 "Projectile",
                 "ProjectilesFromUser",
@@ -29469,7 +29469,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -29499,7 +29499,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -30816,7 +30816,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -30854,7 +30854,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -30888,7 +30888,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -32225,7 +32225,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -32255,7 +32255,7 @@
                   "Attack",
                   "Barrageable",
                   "Bow",
-                  "Damage",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -33572,7 +33572,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -33610,7 +33610,7 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chains",
-                  "Damage",
+                  "Hit",
                   "Lightning",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -33644,7 +33644,7 @@
                     "reason_consistent": true,
                     "requireSkillTypes": [
                       "Attack",
-                      "Damage",
+                      "Hit",
                       "AND"
                     ],
                     "superseded": false
@@ -35248,8 +35248,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -35279,8 +35279,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -36896,7 +36896,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -36927,8 +36927,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -36959,7 +36959,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -38572,8 +38572,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -38603,8 +38603,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -40242,7 +40242,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -40273,8 +40273,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -40305,7 +40305,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -41918,8 +41918,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -41949,8 +41949,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -43588,7 +43588,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -43619,8 +43619,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -43651,7 +43651,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -44560,8 +44560,8 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
                       "DualWieldOnly",
+                      "Hit",
                       "Melee",
                       "Strike"
                     ],
@@ -44591,8 +44591,8 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
                       "DualWieldOnly",
+                      "Hit",
                       "Melee",
                       "Strike"
                     ],
@@ -44746,7 +44746,7 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
+                      "Hit",
                       "Melee",
                       "Physical",
                       "Strike",
@@ -44777,8 +44777,8 @@
                       "Area",
                       "Attack",
                       "AttackInPlace",
-                      "Damage",
                       "GeneratesCharges",
+                      "Hit",
                       "Melee",
                       "Physical",
                       "Strike",
@@ -44809,7 +44809,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -44883,8 +44883,8 @@
                 "Area",
                 "Attack",
                 "AttackInPlace",
-                "Damage",
                 "DualWieldOnly",
+                "Hit",
                 "Melee",
                 "Strike"
               ],
@@ -44914,8 +44914,8 @@
                 "Area",
                 "Attack",
                 "AttackInPlace",
-                "Damage",
                 "DualWieldOnly",
+                "Hit",
                 "Melee",
                 "Strike"
               ],
@@ -45691,8 +45691,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -45722,8 +45722,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "DualWieldOnly",
+                  "Hit",
                   "Melee",
                   "Strike"
                 ],
@@ -47361,7 +47361,7 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -47392,8 +47392,8 @@
                   "Area",
                   "Attack",
                   "AttackInPlace",
-                  "Damage",
                   "GeneratesCharges",
+                  "Hit",
                   "Melee",
                   "Physical",
                   "Strike",
@@ -47424,7 +47424,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -48541,7 +48541,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -48578,8 +48578,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -48613,7 +48613,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -48636,7 +48636,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -48657,7 +48657,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -48703,7 +48703,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -49929,7 +49929,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -49965,8 +49965,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -49999,7 +49999,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -50022,7 +50022,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -51287,7 +51287,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -51324,8 +51324,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -51359,7 +51359,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -51382,7 +51382,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -51403,7 +51403,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -51449,7 +51449,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -52687,7 +52687,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -52723,8 +52723,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -52757,7 +52757,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -52780,7 +52780,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -54059,7 +54059,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -54096,8 +54096,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -54131,7 +54131,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -54154,7 +54154,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -54175,7 +54175,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -54221,7 +54221,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -55469,7 +55469,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -55505,8 +55505,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -55539,7 +55539,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -55562,7 +55562,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -56837,7 +56837,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -56874,8 +56874,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -56909,7 +56909,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -56932,7 +56932,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -56953,7 +56953,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -56999,7 +56999,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -58247,7 +58247,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -58283,8 +58283,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -58317,7 +58317,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -58340,7 +58340,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -59420,7 +59420,7 @@
                     "baseSkillTypes": [
                       "Chains",
                       "ConsumesInfusion",
-                      "Damage",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -59457,8 +59457,8 @@
                     "skillTypes": [
                       "Chains",
                       "ConsumesInfusion",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -59492,7 +59492,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -59515,7 +59515,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -59536,7 +59536,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -59582,7 +59582,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage",
+                          "Hit",
                           "Spell",
                           "AND"
                         ],
@@ -59758,7 +59758,7 @@
                     "baseSkillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -59794,8 +59794,8 @@
                     "skillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -59828,7 +59828,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -59851,7 +59851,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -59949,7 +59949,7 @@
               "baseSkillTypes": [
                 "Chains",
                 "ConsumesInfusion",
-                "Damage",
+                "Hit",
                 "Invokable",
                 "Lightning",
                 "Multicastable",
@@ -59986,8 +59986,8 @@
               "skillTypes": [
                 "Chains",
                 "ConsumesInfusion",
-                "Damage",
                 "Duration",
+                "Hit",
                 "Invokable",
                 "Lightning",
                 "Multicastable",
@@ -60021,7 +60021,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -60044,7 +60044,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -60065,7 +60065,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -60111,7 +60111,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage",
+                    "Hit",
                     "Spell",
                     "AND"
                   ],
@@ -60327,7 +60327,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -60364,8 +60364,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -60399,7 +60399,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -60422,7 +60422,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -60443,7 +60443,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -60489,7 +60489,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -61737,7 +61737,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -61773,8 +61773,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -61807,7 +61807,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -61830,7 +61830,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -63115,7 +63115,7 @@
                 "baseSkillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -63152,8 +63152,8 @@
                 "skillTypes": [
                   "Chains",
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -63187,7 +63187,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -63210,7 +63210,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -63231,7 +63231,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -63277,7 +63277,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "Spell",
                       "AND"
                     ],
@@ -64535,7 +64535,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -64571,8 +64571,8 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -64605,7 +64605,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -64628,7 +64628,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -65952,8 +65952,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -66016,8 +66016,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -66051,7 +66051,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -66072,7 +66072,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -66093,7 +66093,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -67358,8 +67358,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -67398,8 +67398,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -67433,7 +67433,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -67454,7 +67454,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -68723,9 +68723,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -68764,9 +68764,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -68795,7 +68795,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -70060,8 +70060,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -70124,8 +70124,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -70159,7 +70159,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -70180,7 +70180,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -70201,7 +70201,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -71444,8 +71444,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -71484,8 +71484,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -71519,7 +71519,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -71540,7 +71540,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -72787,9 +72787,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -72828,9 +72828,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -72859,7 +72859,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -74144,8 +74144,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -74208,8 +74208,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -74243,7 +74243,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -74264,7 +74264,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -74285,7 +74285,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -75550,8 +75550,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -75590,8 +75590,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -75625,7 +75625,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -75646,7 +75646,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -76915,9 +76915,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -76956,9 +76956,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -76987,7 +76987,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -78272,8 +78272,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -78336,8 +78336,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -78371,7 +78371,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -78392,7 +78392,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -78413,7 +78413,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -79678,8 +79678,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -79718,8 +79718,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -79753,7 +79753,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -79774,7 +79774,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -81043,9 +81043,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -81084,9 +81084,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -81115,7 +81115,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -82197,8 +82197,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -82261,8 +82261,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -82296,7 +82296,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -82317,7 +82317,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -82338,7 +82338,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -82488,8 +82488,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -82528,8 +82528,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -82563,7 +82563,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -82584,7 +82584,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -82686,9 +82686,9 @@
                       "Area",
                       "AreaSpell",
                       "Channel",
-                      "Damage",
                       "Fire",
                       "GainsStages",
+                      "Hit",
                       "Nova",
                       "Spell",
                       "Totemable",
@@ -82725,9 +82725,9 @@
                       "Area",
                       "AreaSpell",
                       "Channel",
-                      "Damage",
                       "Fire",
                       "GainsStages",
+                      "Hit",
                       "Nova",
                       "Spell",
                       "Totemable",
@@ -82756,7 +82756,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -82831,8 +82831,8 @@
                 "Area",
                 "AreaSpell",
                 "ConsumesInfusion",
-                "Damage",
                 "Fire",
+                "Hit",
                 "Invokable",
                 "Multicastable",
                 "Projectile",
@@ -82895,8 +82895,8 @@
                 "Area",
                 "AreaSpell",
                 "ConsumesInfusion",
-                "Damage",
                 "Fire",
+                "Hit",
                 "Invokable",
                 "Multicastable",
                 "Projectile",
@@ -82930,7 +82930,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -82951,7 +82951,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -82972,7 +82972,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 }
@@ -83195,8 +83195,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -83259,8 +83259,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -83294,7 +83294,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -83315,7 +83315,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -83336,7 +83336,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -84601,8 +84601,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -84641,8 +84641,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -84676,7 +84676,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -84697,7 +84697,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -85966,9 +85966,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -86007,9 +86007,9 @@
                   "Area",
                   "AreaSpell",
                   "Channel",
-                  "Damage",
                   "Fire",
                   "GainsStages",
+                  "Hit",
                   "Nova",
                   "Spell",
                   "Totemable",
@@ -86038,7 +86038,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -87564,8 +87564,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -87597,8 +87597,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -87627,7 +87627,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -87648,7 +87648,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -87669,7 +87669,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -87692,7 +87692,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -88965,8 +88965,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -89002,8 +89002,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -89032,7 +89032,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -90339,10 +90339,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -90380,10 +90380,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -90414,7 +90414,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -90435,7 +90435,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -91789,8 +91789,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -91822,8 +91822,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -91852,7 +91852,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -91873,7 +91873,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -91894,7 +91894,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -91917,7 +91917,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -93212,8 +93212,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -93249,8 +93249,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -93279,7 +93279,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -94608,10 +94608,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -94649,10 +94649,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -94683,7 +94683,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -94704,7 +94704,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -96060,8 +96060,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -96093,8 +96093,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -96123,7 +96123,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -96144,7 +96144,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -96165,7 +96165,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -96188,7 +96188,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -97483,8 +97483,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -97520,8 +97520,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -97550,7 +97550,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -98879,10 +98879,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -98920,10 +98920,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -98954,7 +98954,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -98975,7 +98975,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -100329,8 +100329,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -100362,8 +100362,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -100392,7 +100392,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -100413,7 +100413,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -100434,7 +100434,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -100457,7 +100457,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -101752,8 +101752,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -101789,8 +101789,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -101819,7 +101819,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -103148,10 +103148,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -103189,10 +103189,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -103223,7 +103223,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -103244,7 +103244,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -104601,8 +104601,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -104634,8 +104634,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -104664,7 +104664,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -104685,7 +104685,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -104706,7 +104706,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -104729,7 +104729,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -106024,8 +106024,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -106061,8 +106061,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -106091,7 +106091,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -107420,10 +107420,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -107461,10 +107461,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -107495,7 +107495,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -107516,7 +107516,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -108440,7 +108440,7 @@
                       "Attack",
                       "Barrageable",
                       "Bow",
-                      "Damage",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -108470,7 +108470,7 @@
                       "Attack",
                       "Barrageable",
                       "Bow",
-                      "Damage",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -108534,8 +108534,8 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chaos",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "RangedAttack",
@@ -108567,8 +108567,8 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chaos",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "RangedAttack",
@@ -108597,7 +108597,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -108618,7 +108618,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -108639,7 +108639,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -108662,7 +108662,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -108815,8 +108815,8 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chaos",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "RangedAttack",
@@ -108852,8 +108852,8 @@
                       "Bow",
                       "CanBecomeArrowRain",
                       "Chaos",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "MirageArcherCanUse",
                       "Projectile",
                       "RangedAttack",
@@ -108882,7 +108882,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -108964,10 +108964,10 @@
                       "Chaos",
                       "CreatesGasCloud",
                       "CreatesGroundEffect",
-                      "Damage",
                       "Duration",
                       "Fire",
                       "GroundTargetedProjectile",
+                      "Hit",
                       "Limit",
                       "MirageArcherCanUse",
                       "Projectile",
@@ -109005,10 +109005,10 @@
                       "Chaos",
                       "CreatesGasCloud",
                       "CreatesGroundEffect",
-                      "Damage",
                       "Duration",
                       "Fire",
                       "GroundTargetedProjectile",
+                      "Hit",
                       "Limit",
                       "MirageArcherCanUse",
                       "Projectile",
@@ -109039,7 +109039,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -109060,7 +109060,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -109162,8 +109162,8 @@
                 "Bow",
                 "CanBecomeArrowRain",
                 "Chaos",
-                "Damage",
                 "Duration",
+                "Hit",
                 "MirageArcherCanUse",
                 "Projectile",
                 "RangedAttack",
@@ -109195,8 +109195,8 @@
                 "Bow",
                 "CanBecomeArrowRain",
                 "Chaos",
-                "Damage",
                 "Duration",
+                "Hit",
                 "MirageArcherCanUse",
                 "Projectile",
                 "RangedAttack",
@@ -109225,7 +109225,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -109246,7 +109246,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -109267,7 +109267,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -109290,7 +109290,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 }
@@ -109740,8 +109740,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -109773,8 +109773,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -109803,7 +109803,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -109824,7 +109824,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -109845,7 +109845,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -109868,7 +109868,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -111163,8 +111163,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -111200,8 +111200,8 @@
                   "Bow",
                   "CanBecomeArrowRain",
                   "Chaos",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "MirageArcherCanUse",
                   "Projectile",
                   "RangedAttack",
@@ -111230,7 +111230,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -112559,10 +112559,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -112600,10 +112600,10 @@
                   "Chaos",
                   "CreatesGasCloud",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
                   "Fire",
                   "GroundTargetedProjectile",
+                  "Hit",
                   "Limit",
                   "MirageArcherCanUse",
                   "Projectile",
@@ -112634,7 +112634,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -112655,7 +112655,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -113805,7 +113805,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -113863,7 +113863,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -113896,7 +113896,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -113917,7 +113917,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -115161,8 +115161,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -115201,8 +115201,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -115237,7 +115237,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -115258,7 +115258,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -115279,7 +115279,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -116531,8 +116531,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -116574,8 +116574,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -116610,7 +116610,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -117849,7 +117849,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -117907,7 +117907,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -117940,7 +117940,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -117961,7 +117961,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -119183,8 +119183,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -119223,8 +119223,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -119259,7 +119259,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -119280,7 +119280,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -119301,7 +119301,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -120531,8 +120531,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -120574,8 +120574,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -120610,7 +120610,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -121871,7 +121871,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -121929,7 +121929,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -121962,7 +121962,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -121983,7 +121983,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -123227,8 +123227,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -123267,8 +123267,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -123303,7 +123303,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -123324,7 +123324,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -123345,7 +123345,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -124597,8 +124597,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -124640,8 +124640,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -124676,7 +124676,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -125937,7 +125937,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -125995,7 +125995,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -126028,7 +126028,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -126049,7 +126049,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -127293,8 +127293,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -127333,8 +127333,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -127369,7 +127369,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -127390,7 +127390,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -127411,7 +127411,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -128663,8 +128663,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -128706,8 +128706,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -128742,7 +128742,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -129810,7 +129810,7 @@
                     "baseSkillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -129868,7 +129868,7 @@
                     "skillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -129901,7 +129901,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -129922,7 +129922,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -130045,8 +130045,8 @@
                   {
                     "baseSkillTypes": [
                       "ConsumesInfusion",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -130085,8 +130085,8 @@
                     "skillFlags": [],
                     "skillTypes": [
                       "ConsumesInfusion",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -130121,7 +130121,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -130142,7 +130142,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -130163,7 +130163,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -130291,8 +130291,8 @@
                       "Cold",
                       "ConsumesInfusion",
                       "CreatesGroundEffect",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Nova",
@@ -130334,8 +130334,8 @@
                       "Cold",
                       "ConsumesInfusion",
                       "CreatesGroundEffect",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Nova",
@@ -130370,7 +130370,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -130443,7 +130443,7 @@
               "baseSkillTypes": [
                 "Area",
                 "Cold",
-                "Damage",
+                "Hit",
                 "Multicastable",
                 "Projectile",
                 "ProjectilesFromUser",
@@ -130501,7 +130501,7 @@
               "skillTypes": [
                 "Area",
                 "Cold",
-                "Damage",
+                "Hit",
                 "Multicastable",
                 "Projectile",
                 "ProjectilesFromUser",
@@ -130534,7 +130534,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -130555,7 +130555,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 }
@@ -130767,7 +130767,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -130825,7 +130825,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -130858,7 +130858,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -130879,7 +130879,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -132123,8 +132123,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -132163,8 +132163,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -132199,7 +132199,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -132220,7 +132220,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -132241,7 +132241,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -133493,8 +133493,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -133536,8 +133536,8 @@
                   "Cold",
                   "ConsumesInfusion",
                   "CreatesGroundEffect",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Nova",
@@ -133572,7 +133572,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -134878,8 +134878,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -134942,9 +134942,9 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
                   "GeneratesCharges",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -134980,7 +134980,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -135020,7 +135020,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -135041,7 +135041,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -135062,7 +135062,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -136315,7 +136315,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -136351,7 +136351,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -136403,7 +136403,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -137653,8 +137653,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -137693,8 +137693,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -137728,7 +137728,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -138993,8 +138993,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -139034,8 +139034,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -140300,8 +140300,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -140362,8 +140362,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -141686,8 +141686,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -141750,9 +141750,9 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
                   "GeneratesCharges",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -141788,7 +141788,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -141828,7 +141828,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -141849,7 +141849,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -141870,7 +141870,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -143145,7 +143145,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -143181,7 +143181,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -143233,7 +143233,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -144505,8 +144505,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -144545,8 +144545,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -144580,7 +144580,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -145867,8 +145867,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -145908,8 +145908,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -147196,8 +147196,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -147258,8 +147258,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -148582,8 +148582,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -148646,9 +148646,9 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
                   "GeneratesCharges",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -148684,7 +148684,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -148724,7 +148724,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -148745,7 +148745,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -148766,7 +148766,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -150041,7 +150041,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -150077,7 +150077,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -150129,7 +150129,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -151401,8 +151401,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -151441,8 +151441,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -151476,7 +151476,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -152763,8 +152763,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -152804,8 +152804,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -154092,8 +154092,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -154154,8 +154154,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -155258,8 +155258,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -155322,9 +155322,9 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
                       "GeneratesCharges",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -155360,7 +155360,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -155400,7 +155400,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -155421,7 +155421,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       },
@@ -155442,7 +155442,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage",
+                          "Hit",
                           "DamageOverTime"
                         ],
                         "superseded": false
@@ -155715,7 +155715,7 @@
                     "baseSkillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -155751,7 +155751,7 @@
                     "skillTypes": [
                       "Area",
                       "Cold",
-                      "Damage",
+                      "Hit",
                       "Multicastable",
                       "Projectile",
                       "ProjectilesFromUser",
@@ -155803,7 +155803,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -155903,8 +155903,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -155943,8 +155943,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -155978,7 +155978,7 @@
                         "reason": "accepted",
                         "reason_consistent": true,
                         "requireSkillTypes": [
-                          "Damage"
+                          "Hit"
                         ],
                         "superseded": false
                       }
@@ -156055,8 +156055,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -156096,8 +156096,8 @@
                       "Area",
                       "AreaSpell",
                       "ConsumesInfusion",
-                      "Damage",
                       "Fire",
+                      "Hit",
                       "Invokable",
                       "Multicastable",
                       "Projectile",
@@ -156159,8 +156159,8 @@
                   {
                     "baseSkillTypes": [
                       "ConsumesInfusion",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -156221,8 +156221,8 @@
                     "skillFlags": [],
                     "skillTypes": [
                       "ConsumesInfusion",
-                      "Damage",
                       "Duration",
+                      "Hit",
                       "Invokable",
                       "Lightning",
                       "Multicastable",
@@ -156334,8 +156334,8 @@
                 "Area",
                 "AreaSpell",
                 "ConsumesInfusion",
-                "Damage",
                 "Fire",
+                "Hit",
                 "Invokable",
                 "Multicastable",
                 "Projectile",
@@ -156398,9 +156398,9 @@
                 "Area",
                 "AreaSpell",
                 "ConsumesInfusion",
-                "Damage",
                 "Fire",
                 "GeneratesCharges",
+                "Hit",
                 "Invokable",
                 "Multicastable",
                 "Projectile",
@@ -156436,7 +156436,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -156476,7 +156476,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -156497,7 +156497,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage"
+                    "Hit"
                   ],
                   "superseded": false
                 },
@@ -156518,7 +156518,7 @@
                   "reason": "accepted",
                   "reason_consistent": true,
                   "requireSkillTypes": [
-                    "Damage",
+                    "Hit",
                     "DamageOverTime"
                   ],
                   "superseded": false
@@ -156759,8 +156759,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -156823,9 +156823,9 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
                   "GeneratesCharges",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -156861,7 +156861,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -156901,7 +156901,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -156922,7 +156922,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   },
@@ -156943,7 +156943,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage",
+                      "Hit",
                       "DamageOverTime"
                     ],
                     "superseded": false
@@ -158218,7 +158218,7 @@
                 "baseSkillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -158254,7 +158254,7 @@
                 "skillTypes": [
                   "Area",
                   "Cold",
-                  "Damage",
+                  "Hit",
                   "Multicastable",
                   "Projectile",
                   "ProjectilesFromUser",
@@ -158306,7 +158306,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -159578,8 +159578,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -159618,8 +159618,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -159653,7 +159653,7 @@
                     "reason": "accepted",
                     "reason_consistent": true,
                     "requireSkillTypes": [
-                      "Damage"
+                      "Hit"
                     ],
                     "superseded": false
                   }
@@ -160940,8 +160940,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -160981,8 +160981,8 @@
                   "Area",
                   "AreaSpell",
                   "ConsumesInfusion",
-                  "Damage",
                   "Fire",
+                  "Hit",
                   "Invokable",
                   "Multicastable",
                   "Projectile",
@@ -162269,8 +162269,8 @@
               "main_skill": {
                 "baseSkillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -162331,8 +162331,8 @@
                 "skillFlags": [],
                 "skillTypes": [
                   "ConsumesInfusion",
-                  "Damage",
                   "Duration",
+                  "Hit",
                   "Invokable",
                   "Lightning",
                   "Multicastable",
@@ -163434,14 +163434,22 @@
       }
     }
   },
-  "capture_time": "2026-12-27T07:24:35Z",
-  "content_sha256": "f979c40140acf218a46dad7f66549681ac714f2d06588ab5d0b86295090366bc",
+  "capture_time": "2026-12-27T09:25:58Z",
+  "content_sha256": "18f7e401e4463cb4d78fd1b594a63ca91f97d23e078fd200c36ff58ad7e61d90",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "kind": "adversarial",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
@@ -163485,14 +163493,14 @@
   "schema": "pob2-oracle-phase2/1",
   "timing": {
     "builds_ms": {
-      "p2_01_2h_melee_phys": 1567.8419999312609,
-      "p2_02_bow_conversion": 1706.3084999099374,
-      "p2_03_dual_wield": 1107.3119000066072,
-      "p2_04_spell_crit_pen_exposure": 1923.9932000637054,
-      "p2_05_ignite": 9736.6021000780165,
-      "p2_06_bleed_poison": 16518.701999913901,
-      "p2_07_ailment_buildup": 11085.468100151047,
-      "p2_08_support_traps": 10110.7541997917
+      "p2_01_2h_melee_phys": 1274.9479999765754,
+      "p2_02_bow_conversion": 1361.3418999593705,
+      "p2_03_dual_wield": 1088.5648999828845,
+      "p2_04_spell_crit_pen_exposure": 1534.2979999259114,
+      "p2_05_ignite": 1509.5281000249088,
+      "p2_06_bleed_poison": 1522.8031999431551,
+      "p2_07_ailment_buildup": 1385.1465999614447,
+      "p2_08_support_traps": 1244.0094000194222
     },
     "generated_xml": [
       "p2_01_2h_melee_phys",
@@ -163504,7 +163512,7 @@
       "p2_07_ailment_buildup",
       "p2_08_support_traps"
     ],
-    "oracle_boot_s": 2.4999639999587089,
-    "oracle_wall_ms": 53882.098899921402
+    "oracle_boot_s": 1.5036770000588149,
+    "oracle_wall_ms": 10950.07640006952
   }
 }

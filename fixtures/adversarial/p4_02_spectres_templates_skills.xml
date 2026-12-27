@@ -36,8 +36,8 @@
 		<PlayerStat stat="Nightguard" value="0"/>
 		<PlayerStat stat="ReservedNightguard" value="0"/>
 		<PlayerStat stat="Spirit" value="242"/>
-		<PlayerStat stat="SpiritUnreserved" value="-78"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="-32.231404958678"/>
+		<PlayerStat stat="SpiritUnreserved" value="-19"/>
+		<PlayerStat stat="SpiritUnreservedPercent" value="-7.8512396694215"/>
 		<PlayerStat stat="Life" value="1170"/>
 		<PlayerStat stat="Spec:LifeInc" value="0"/>
 		<PlayerStat stat="LifeUnreserved" value="1170"/>
@@ -115,7 +115,7 @@
 		<MinionStat stat="ReservationDPS" value="0"/>
 		<MinionStat stat="CombinedDPS" value="90.164067205688"/>
 		<MinionStat stat="Life" value="2490"/>
-		<MinionStat stat="LifeRegenRecovery" value="0"/>
+		<MinionStat stat="LifeRegenRecovery" value="498"/>
 		<MinionStat stat="LifeLeechGainRate" value="0"/>
 		<MinionStat stat="EnergyShield" value="0"/>
 		<MinionStat stat="EnergyShieldRegenRecovery" value="0"/>

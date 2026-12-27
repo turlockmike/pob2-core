@@ -36,8 +36,8 @@
 		<PlayerStat stat="Nightguard" value="0"/>
 		<PlayerStat stat="ReservedNightguard" value="0"/>
 		<PlayerStat stat="Spirit" value="242"/>
-		<PlayerStat stat="SpiritUnreserved" value="110"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="45.454545454545"/>
+		<PlayerStat stat="SpiritUnreserved" value="120"/>
+		<PlayerStat stat="SpiritUnreservedPercent" value="49.586776859504"/>
 		<PlayerStat stat="Life" value="1170"/>
 		<PlayerStat stat="Spec:LifeInc" value="0"/>
 		<PlayerStat stat="LifeUnreserved" value="1170"/>
@@ -92,10 +92,10 @@
 		<PlayerStat stat="ChaosResistOverCap" value="0"/>
 		<PlayerStat stat="EffectiveMovementSpeedMod" value="0.97"/>
 		<PlayerStat stat="PresenceRadiusMetres" value="4"/>
-		<PlayerStat stat="FullDPS" value="293.76747870371"/>
+		<PlayerStat stat="FullDPS" value="294.37298041654"/>
 		<PlayerStat stat="FullDotDPS" value="0"/>
 		<FullDPSSkill skillPart="Skeletal Warrior: Basic Attack" source="" stat="2x Skeletal Warrior Minion" value="113.54633872417"/>
-		<FullDPSSkill skillPart="Lightless Moray: Basic Attack" source="" stat="Spectre: Lightless Moray" value="99.695108807575"/>
+		<FullDPSSkill skillPart="Lightless Moray: Basic Attack" source="" stat="Spectre: Lightless Moray" value="100.30061052041"/>
 		<FullDPSSkill skillPart="Skeletal Warrior: Basic Attack" source="" stat="Skeletal Warrior Minion" value="47.582281171962"/>
 		<FullDPSSkill skillPart="Skeletal Warrior: Basic Attack" source="" stat="Skeletal Warrior Minion" value="32.94375"/>
 		<PlayerStat stat="PowerCharges" value="0"/>

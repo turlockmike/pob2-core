@@ -1,6 +1,6 @@
 {
-  "capture_time": "2026-12-27T07:23:33Z",
-  "content_sha256": "bbb18e75d65933594b67dd9318d6fa13dad48c6ecbd1fa6445c89345ef913fb1",
+  "capture_time": "2026-12-27T09:25:46Z",
+  "content_sha256": "4d9ac6a4d2a749a62c51d93552d96c3a80d226e833ac1faf9e0c694f4783e1c1",
   "corpus_id": "phase2_dot",
   "evaluate": [
     "Fireball",
@@ -17,9 +17,17 @@
   "kind": "corpus",
   "main": "Fireball",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
@@ -64,13 +72,13 @@
   "schema": "pob2-oracle-phase2/1",
   "timing": {
     "generated_xml": true,
-    "oracle_boot_s": 1.4948740999680012,
-    "oracle_wall_ms": 1749.963500071317,
+    "oracle_boot_s": 1.5381037998013198,
+    "oracle_wall_ms": 1856.8669001106173,
     "variants_ms": {
-      "mapping": 283.50599994882941,
-      "pinnacle": 341.42470010556281,
-      "saved": 266.85150014236569,
-      "uber": 321.39869988895953
+      "mapping": 512.17770017683506,
+      "pinnacle": 259.81949991546571,
+      "saved": 356.81969998404384,
+      "uber": 219.10880017094314
     }
   },
   "traps": [

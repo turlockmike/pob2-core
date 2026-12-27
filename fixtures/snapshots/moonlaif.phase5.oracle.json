@@ -12,9 +12,9 @@
       "ChaosMaximumHitTaken": 30200,
       "ColdMaximumHitTaken": 53052,
       "FireMaximumHitTaken": 53052,
-      "FullDPS_4_8": 76432.248563859161,
-      "FullDPS_all": 149975.50342864924,
-      "FullDotDPS_4_8": 1389.7493173381263,
+      "FullDPS_4_8": 79157.945359442063,
+      "FullDPS_all": 154786.04357738054,
+      "FullDotDPS_4_8": 1495.0159878348677,
       "LightningMaximumHitTaken": 53052,
       "PhysicalMaximumHitTaken": 13263,
       "TotalEHP": 30198.705355463808
@@ -23,9 +23,9 @@
       "ChaosMaximumHitTaken": 30200,
       "ColdMaximumHitTaken": 47367,
       "FireMaximumHitTaken": 47367,
-      "FullDPS_4_8": 75492.518313293316,
-      "FullDPS_all": 138353.5538362551,
-      "FullDotDPS_4_8": 714.83343737119537,
+      "FullDPS_4_8": 78166.763056821816,
+      "FullDPS_all": 142752.49863050555,
+      "FullDotDPS_4_8": 768.97855186992706,
       "LightningMaximumHitTaken": 47367,
       "PhysicalMaximumHitTaken": 13263,
       "TotalEHP": 29212.546340605571
@@ -34,9 +34,9 @@
       "ChaosMaximumHitTaken": 30200,
       "ColdMaximumHitTaken": 47367,
       "FireMaximumHitTaken": 47367,
-      "FullDPS_4_8": 75492.518313293316,
-      "FullDPS_all": 138353.5538362551,
-      "FullDotDPS_4_8": 714.83343737119537,
+      "FullDPS_4_8": 78166.763056821816,
+      "FullDPS_all": 142752.49863050555,
+      "FullDotDPS_4_8": 768.97855186992706,
       "LightningMaximumHitTaken": 47367,
       "PhysicalMaximumHitTaken": 13263,
       "TotalEHP": 29212.546340605571
@@ -45,16 +45,16 @@
       "ChaosMaximumHitTaken": 30200,
       "ColdMaximumHitTaken": 40191,
       "FireMaximumHitTaken": 40191,
-      "FullDPS_4_8": 22710.19806794135,
-      "FullDPS_all": 41684.3896208109,
-      "FullDotDPS_4_8": 214.45003121135861,
+      "FullDPS_4_8": 23512.551341824874,
+      "FullDPS_all": 43004.813203673948,
+      "FullDotDPS_4_8": 230.6935655609781,
       "LightningMaximumHitTaken": 40191,
       "PhysicalMaximumHitTaken": 13263,
       "TotalEHP": 27073.53037600662
     }
   },
-  "capture_time": "2026-12-27T07:20:47Z",
-  "content_sha256": "f119d1c709b02423e0584e0a271f42588ce186950f17958f7a015beebc33ce14",
+  "capture_time": "2026-12-27T09:27:55Z",
+  "content_sha256": "0eca265b8d14f1498121fc5d2d2b8839807b2123595a6947d28b0b7e970660c6",
   "corpus_id": "moonlaif",
   "evaluate": {
     "breakdowns": [
@@ -113,15 +113,23 @@
   "invariant_failures": [],
   "kind": "moonlaif",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe + phase5_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
     "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
     "phase2_probe_version": "1.0.0",
-    "phase4_probe_lua_sha256": "ef62ef3b69296bb1f611db7ab3711eda1b8e041a6f88e72e0b99e3cd4458a65d",
+    "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_probe_version": "1.0.0",
     "phase5_probe_lua_sha256": "26f227ddce2c2371d11a27f1b7961562c2ed2d0d1fc83d2da2b9a5c81413ecb4",
     "phase5_server_lua_sha256": "620c1f0e07d68306b4b797e425da4d9cf65fac40be8dd39d3bf33ed5c6420d57",
@@ -159,14 +167,14 @@
   "precision": 17,
   "schema": "pob2-oracle-phase5/1",
   "timing": {
-    "oracle_boot_s": 3.0986359999515116,
+    "oracle_boot_s": 2.9545385998208076,
     "oracle_processes": 2,
-    "oracle_wall_ms": 16145.96000011079,
+    "oracle_wall_ms": 10656.986800022423,
     "variants_ms": {
-      "mapping": 6737.0460999663919,
-      "pinnacle": 3958.4258999675512,
-      "saved": 3691.9855999294668,
-      "uber": 1728.4383999649435
+      "mapping": 1762.4729999806732,
+      "pinnacle": 3443.6735999770463,
+      "saved": 3716.1066001281142,
+      "uber": 1710.1070999633521
     }
   },
   "variant_order": [
@@ -613,11 +621,11 @@
             "id": "IgniteDPS_g4_IL",
             "kind": "il_ignite_dps",
             "mainSocketGroup": 4,
-            "output": 5614.2100000000009,
+            "output": 5711.0235000000011,
             "outputs": {
               "IgniteChance": 100,
-              "IgniteDPS": 5614.2100000000009,
-              "IgniteDamage": 33024.764705882364,
+              "IgniteDPS": 5711.0235000000011,
+              "IgniteDamage": 33594.255882352947,
               "IgniteDuration": 5.882352941176471,
               "IgniteEffMult": 1.3900000000000001,
               "IgniteStacksMax": 1
@@ -638,8 +646,8 @@
                 ],
                 "row_sums": {
                   "BASE": 0,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "rows": {
                   "BASE": [],
@@ -653,7 +661,7 @@
                       "source": "Item:17:Cataclysm Essence, Sapphire",
                       "tags": [],
                       "type": "INC",
-                      "value": 15
+                      "value": 30
                     },
                     {
                       "flags": 0,
@@ -957,10 +965,10 @@
                       "keywordFlags": 0,
                       "layer": 1,
                       "name": "Damage",
-                      "source": "Hidden Level Scaling",
+                      "source": "Skill:SummonSpectrePlayer",
                       "tags": [],
                       "type": "MORE",
-                      "value": 463.99999999999994
+                      "value": 25
                     },
                     {
                       "flags": 0,
@@ -1005,29 +1013,28 @@
                   "BASE": 0,
                   "FLAG": 0,
                   "INC": 28,
-                  "MORE": 5,
+                  "MORE": 4,
                   "OVERRIDE": 0
                 },
                 "source_kinds": {
                   "BASE": {},
                   "FLAG": {},
                   "INC": {
-                    "Item": 147,
+                    "Item": 162,
                     "Skill": 131,
                     "Tree": 296
                   },
                   "MORE": {
                     "Gigantic": 20,
-                    "Hidden Level Scaling": 463.99999999999994,
-                    "Skill": 95
+                    "Skill": 120
                   },
                   "OVERRIDE": {}
                 },
                 "sums": {
                   "BASE": 0,
                   "FLAG": false,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "top_sources": {
                   "BASE": [],
@@ -1050,6 +1057,11 @@
                     },
                     {
                       "count": 1,
+                      "source": "Item:17:Cataclysm Essence, Sapphire",
+                      "value": 30
+                    },
+                    {
+                      "count": 1,
                       "source": "Tree:17324",
                       "value": 20
                     },
@@ -1062,11 +1074,6 @@
                       "count": 1,
                       "source": "Tree:5788",
                       "value": 16
-                    },
-                    {
-                      "count": 1,
-                      "source": "Item:17:Cataclysm Essence, Sapphire",
-                      "value": 15
                     },
                     {
                       "count": 1,
@@ -1096,9 +1103,9 @@
                   ],
                   "MORE": [
                     {
-                      "count": 1,
-                      "source": "Hidden Level Scaling",
-                      "value": 463.99999999999994
+                      "count": 2,
+                      "source": "Skill:SummonSpectrePlayer",
+                      "value": 50
                     },
                     {
                       "count": 1,
@@ -1109,11 +1116,6 @@
                       "count": 1,
                       "source": "Skill:SupportMusterPlayer",
                       "value": 35
-                    },
-                    {
-                      "count": 1,
-                      "source": "Skill:SummonSpectrePlayer",
-                      "value": 25
                     },
                     {
                       "count": 1,
@@ -4083,11 +4085,11 @@
         },
         "fulldps": {
           "all": {
-            "FullDPS": 149975.50342864924,
-            "FullDotDPS": 1389.7493173381263,
+            "FullDPS": 154786.04357738054,
+            "FullDotDPS": 1495.0159878348677,
             "best": {
               "IgniteDPS": {
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -4113,7 +4115,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 5049.9392253171118,
+                    "dps": 5225.7221161571742,
                     "name": "Skeletal Warrior Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Warrior: Basic Attack"
@@ -4127,7 +4129,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 5049.9392253171118,
+                  "FullDPS": 5225.7221161571742,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -4192,7 +4194,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54241.51954351554,
+                    "dps": 56105.591032617886,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -4206,7 +4208,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54241.51954351554,
+                  "FullDPS": 56105.591032617886,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -4270,7 +4272,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 29332.433715200004,
+                    "dps": 30399.701346559999,
                     "name": "Skeletal Storm Mage Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Storm Mage: Arc"
@@ -4284,7 +4286,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 29332.433715200004,
+                  "FullDPS": 30399.701346559999,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -4295,7 +4297,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 1389.7493173381263,
+                    "dps": 1495.0159878348677,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -4304,14 +4306,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20800.979703005502,
+                    "dps": 21557.338338989317,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 1389.7493173381263,
+                    "dps": 1495.0159878348677,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -4325,12 +4327,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 22190.729020343628,
+                  "FullDPS": 23052.354326824185,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 1389.7493173381263,
+                  "IgniteDPS": 1495.0159878348677,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 1389.7493173381263
+                  "TotalDotDPS": 1495.0159878348677
                 }
               },
               {
@@ -4361,7 +4363,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 26391.339057140085,
+                    "dps": 27233.131888088428,
                     "name": "Skeletal Reaver Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Reaver: Basic Attack"
@@ -4375,7 +4377,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 26391.339057140085,
+                  "FullDPS": 27233.131888088428,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -4387,7 +4389,7 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 5049.9392253171118,
+                "dps": 5225.7221161571742,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
@@ -4401,7 +4403,7 @@
               },
               {
                 "count": 1,
-                "dps": 54241.51954351554,
+                "dps": 56105.591032617886,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -4414,28 +4416,28 @@
               },
               {
                 "count": 1,
-                "dps": 29332.433715200004,
+                "dps": 30399.701346559999,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
               },
               {
                 "count": 1,
-                "dps": 20800.979703005502,
+                "dps": 21557.338338989317,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 26391.339057140085,
+                "dps": 27233.131888088428,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -4444,28 +4446,28 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54241.51954351554,
+                "dps": 56105.591032617886,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 29332.433715200004,
+                "dps": 30399.701346559999,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
               },
               {
                 "count": 1,
-                "dps": 26391.339057140085,
+                "dps": 27233.131888088428,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20800.979703005502,
+                "dps": 21557.338338989317,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
@@ -4479,14 +4481,14 @@
               },
               {
                 "count": 1,
-                "dps": 5049.9392253171118,
+                "dps": 5225.7221161571742,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -4506,20 +4508,20 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 149975.50342864924,
+              "FullDPS": 154786.04357738054,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 1389.7493173381263,
+              "IgniteDPS": 1495.0159878348677,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 1389.7493173381263
+              "TotalDotDPS": 1495.0159878348677
             }
           },
           "il_4_8": {
-            "FullDPS": 76432.248563859161,
-            "FullDotDPS": 1389.7493173381263,
+            "FullDPS": 79157.945359442063,
+            "FullDotDPS": 1495.0159878348677,
             "best": {
               "IgniteDPS": {
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -4537,7 +4539,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54241.51954351554,
+                    "dps": 56105.591032617886,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -4551,7 +4553,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54241.51954351554,
+                  "FullDPS": 56105.591032617886,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -4562,7 +4564,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 1389.7493173381263,
+                    "dps": 1495.0159878348677,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -4571,14 +4573,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20800.979703005502,
+                    "dps": 21557.338338989317,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 1389.7493173381263,
+                    "dps": 1495.0159878348677,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -4592,12 +4594,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 22190.729020343628,
+                  "FullDPS": 23052.354326824185,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 1389.7493173381263,
+                  "IgniteDPS": 1495.0159878348677,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 1389.7493173381263
+                  "TotalDotDPS": 1495.0159878348677
                 }
               }
             ],
@@ -4608,21 +4610,21 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 54241.51954351554,
+                "dps": 56105.591032617886,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20800.979703005502,
+                "dps": 21557.338338989317,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -4631,21 +4633,21 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54241.51954351554,
+                "dps": 56105.591032617886,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20800.979703005502,
+                "dps": 21557.338338989317,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 1389.7493173381263,
+                "dps": 1495.0159878348677,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -4659,12 +4661,12 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 76432.248563859161,
+              "FullDPS": 79157.945359442063,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 1389.7493173381263,
+              "IgniteDPS": 1495.0159878348677,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 1389.7493173381263
+              "TotalDotDPS": 1495.0159878348677
             }
           },
           "saved": {
@@ -5293,11 +5295,11 @@
             "id": "IgniteDPS_g4_IL",
             "kind": "il_ignite_dps",
             "mainSocketGroup": 4,
-            "output": 2786.9100000000003,
+            "output": 2834.9684999999999,
             "outputs": {
               "IgniteChance": 100,
-              "IgniteDPS": 2786.9100000000003,
-              "IgniteDamage": 15146.250000000002,
+              "IgniteDPS": 2834.9684999999999,
+              "IgniteDamage": 15407.4375,
               "IgniteDuration": 5.4347826086956523,
               "IgniteEffMult": 0.68999999999999995,
               "IgniteStacksMax": 1
@@ -5318,8 +5320,8 @@
                 ],
                 "row_sums": {
                   "BASE": 0,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "rows": {
                   "BASE": [],
@@ -5333,7 +5335,7 @@
                       "source": "Item:17:Cataclysm Essence, Sapphire",
                       "tags": [],
                       "type": "INC",
-                      "value": 15
+                      "value": 30
                     },
                     {
                       "flags": 0,
@@ -5637,10 +5639,10 @@
                       "keywordFlags": 0,
                       "layer": 1,
                       "name": "Damage",
-                      "source": "Hidden Level Scaling",
+                      "source": "Skill:SummonSpectrePlayer",
                       "tags": [],
                       "type": "MORE",
-                      "value": 463.99999999999994
+                      "value": 25
                     },
                     {
                       "flags": 0,
@@ -5685,29 +5687,28 @@
                   "BASE": 0,
                   "FLAG": 0,
                   "INC": 28,
-                  "MORE": 5,
+                  "MORE": 4,
                   "OVERRIDE": 0
                 },
                 "source_kinds": {
                   "BASE": {},
                   "FLAG": {},
                   "INC": {
-                    "Item": 147,
+                    "Item": 162,
                     "Skill": 131,
                     "Tree": 296
                   },
                   "MORE": {
                     "Gigantic": 20,
-                    "Hidden Level Scaling": 463.99999999999994,
-                    "Skill": 95
+                    "Skill": 120
                   },
                   "OVERRIDE": {}
                 },
                 "sums": {
                   "BASE": 0,
                   "FLAG": false,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "top_sources": {
                   "BASE": [],
@@ -5730,6 +5731,11 @@
                     },
                     {
                       "count": 1,
+                      "source": "Item:17:Cataclysm Essence, Sapphire",
+                      "value": 30
+                    },
+                    {
+                      "count": 1,
                       "source": "Tree:17324",
                       "value": 20
                     },
@@ -5742,11 +5748,6 @@
                       "count": 1,
                       "source": "Tree:5788",
                       "value": 16
-                    },
-                    {
-                      "count": 1,
-                      "source": "Item:17:Cataclysm Essence, Sapphire",
-                      "value": 15
                     },
                     {
                       "count": 1,
@@ -5776,9 +5777,9 @@
                   ],
                   "MORE": [
                     {
-                      "count": 1,
-                      "source": "Hidden Level Scaling",
-                      "value": 463.99999999999994
+                      "count": 2,
+                      "source": "Skill:SummonSpectrePlayer",
+                      "value": 50
                     },
                     {
                       "count": 1,
@@ -5789,11 +5790,6 @@
                       "count": 1,
                       "source": "Skill:SupportMusterPlayer",
                       "value": 35
-                    },
-                    {
-                      "count": 1,
-                      "source": "Skill:SummonSpectrePlayer",
-                      "value": 25
                     },
                     {
                       "count": 1,
@@ -8769,11 +8765,11 @@
         },
         "fulldps": {
           "all": {
-            "FullDPS": 138353.5538362551,
-            "FullDotDPS": 714.83343737119537,
+            "FullDPS": 142752.49863050555,
+            "FullDotDPS": 768.97855186992706,
             "best": {
               "IgniteDPS": {
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -8799,7 +8795,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 4878.0921441609999,
+                    "dps": 5052.1490907226362,
                     "name": "Skeletal Warrior Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Warrior: Basic Attack"
@@ -8813,7 +8809,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 4878.0921441609999,
+                  "FullDPS": 5052.1490907226362,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -8878,7 +8874,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54090.684250305545,
+                    "dps": 55954.627812889747,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -8892,7 +8888,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54090.684250305545,
+                  "FullDPS": 55954.627812889747,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -8956,7 +8952,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 19508.173619200003,
+                    "dps": 20218.055253760002,
                     "name": "Skeletal Storm Mage Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Storm Mage: Arc"
@@ -8970,7 +8966,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 19508.173619200003,
+                  "FullDPS": 20218.055253760002,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -8981,7 +8977,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -8990,14 +8986,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20687.000625616569,
+                    "dps": 21443.156692062144,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -9011,12 +9007,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 21401.834062987764,
+                  "FullDPS": 22212.135243932073,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 714.83343737119537,
+                  "IgniteDPS": 768.97855186992706,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 714.83343737119537
+                  "TotalDotDPS": 768.97855186992706
                 }
               },
               {
@@ -9047,7 +9043,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 26069.381904122944,
+                    "dps": 26910.143373723236,
                     "name": "Skeletal Reaver Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Reaver: Basic Attack"
@@ -9061,7 +9057,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 26069.381904122944,
+                  "FullDPS": 26910.143373723236,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -9073,7 +9069,7 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 4878.0921441609999,
+                "dps": 5052.1490907226362,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
@@ -9087,7 +9083,7 @@
               },
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -9100,28 +9096,28 @@
               },
               {
                 "count": 1,
-                "dps": 19508.173619200003,
+                "dps": 20218.055253760002,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 26069.381904122944,
+                "dps": 26910.143373723236,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -9130,28 +9126,28 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 26069.381904122944,
+                "dps": 26910.143373723236,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 19508.173619200003,
+                "dps": 20218.055253760002,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
@@ -9165,14 +9161,14 @@
               },
               {
                 "count": 1,
-                "dps": 4878.0921441609999,
+                "dps": 5052.1490907226362,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -9192,20 +9188,20 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 138353.5538362551,
+              "FullDPS": 142752.49863050555,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 714.83343737119537,
+              "IgniteDPS": 768.97855186992706,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 714.83343737119537
+              "TotalDotDPS": 768.97855186992706
             }
           },
           "il_4_8": {
-            "FullDPS": 75492.518313293316,
-            "FullDotDPS": 714.83343737119537,
+            "FullDPS": 78166.763056821816,
+            "FullDotDPS": 768.97855186992706,
             "best": {
               "IgniteDPS": {
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -9223,7 +9219,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54090.684250305545,
+                    "dps": 55954.627812889747,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -9237,7 +9233,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54090.684250305545,
+                  "FullDPS": 55954.627812889747,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -9248,7 +9244,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -9257,14 +9253,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20687.000625616569,
+                    "dps": 21443.156692062144,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -9278,12 +9274,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 21401.834062987764,
+                  "FullDPS": 22212.135243932073,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 714.83343737119537,
+                  "IgniteDPS": 768.97855186992706,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 714.83343737119537
+                  "TotalDotDPS": 768.97855186992706
                 }
               }
             ],
@@ -9294,21 +9290,21 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -9317,21 +9313,21 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -9345,12 +9341,12 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 75492.518313293316,
+              "FullDPS": 78166.763056821816,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 714.83343737119537,
+              "IgniteDPS": 768.97855186992706,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 714.83343737119537
+              "TotalDotDPS": 768.97855186992706
             }
           },
           "saved": {
@@ -9979,11 +9975,11 @@
             "id": "IgniteDPS_g4_IL",
             "kind": "il_ignite_dps",
             "mainSocketGroup": 4,
-            "output": 2786.9100000000003,
+            "output": 2834.9684999999999,
             "outputs": {
               "IgniteChance": 100,
-              "IgniteDPS": 2786.9100000000003,
-              "IgniteDamage": 15146.250000000002,
+              "IgniteDPS": 2834.9684999999999,
+              "IgniteDamage": 15407.4375,
               "IgniteDuration": 5.4347826086956523,
               "IgniteEffMult": 0.68999999999999995,
               "IgniteStacksMax": 1
@@ -10004,8 +10000,8 @@
                 ],
                 "row_sums": {
                   "BASE": 0,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "rows": {
                   "BASE": [],
@@ -10019,7 +10015,7 @@
                       "source": "Item:17:Cataclysm Essence, Sapphire",
                       "tags": [],
                       "type": "INC",
-                      "value": 15
+                      "value": 30
                     },
                     {
                       "flags": 0,
@@ -10323,10 +10319,10 @@
                       "keywordFlags": 0,
                       "layer": 1,
                       "name": "Damage",
-                      "source": "Hidden Level Scaling",
+                      "source": "Skill:SummonSpectrePlayer",
                       "tags": [],
                       "type": "MORE",
-                      "value": 463.99999999999994
+                      "value": 25
                     },
                     {
                       "flags": 0,
@@ -10371,29 +10367,28 @@
                   "BASE": 0,
                   "FLAG": 0,
                   "INC": 28,
-                  "MORE": 5,
+                  "MORE": 4,
                   "OVERRIDE": 0
                 },
                 "source_kinds": {
                   "BASE": {},
                   "FLAG": {},
                   "INC": {
-                    "Item": 147,
+                    "Item": 162,
                     "Skill": 131,
                     "Tree": 296
                   },
                   "MORE": {
                     "Gigantic": 20,
-                    "Hidden Level Scaling": 463.99999999999994,
-                    "Skill": 95
+                    "Skill": 120
                   },
                   "OVERRIDE": {}
                 },
                 "sums": {
                   "BASE": 0,
                   "FLAG": false,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "top_sources": {
                   "BASE": [],
@@ -10416,6 +10411,11 @@
                     },
                     {
                       "count": 1,
+                      "source": "Item:17:Cataclysm Essence, Sapphire",
+                      "value": 30
+                    },
+                    {
+                      "count": 1,
                       "source": "Tree:17324",
                       "value": 20
                     },
@@ -10428,11 +10428,6 @@
                       "count": 1,
                       "source": "Tree:5788",
                       "value": 16
-                    },
-                    {
-                      "count": 1,
-                      "source": "Item:17:Cataclysm Essence, Sapphire",
-                      "value": 15
                     },
                     {
                       "count": 1,
@@ -10462,9 +10457,9 @@
                   ],
                   "MORE": [
                     {
-                      "count": 1,
-                      "source": "Hidden Level Scaling",
-                      "value": 463.99999999999994
+                      "count": 2,
+                      "source": "Skill:SummonSpectrePlayer",
+                      "value": 50
                     },
                     {
                       "count": 1,
@@ -10475,11 +10470,6 @@
                       "count": 1,
                       "source": "Skill:SupportMusterPlayer",
                       "value": 35
-                    },
-                    {
-                      "count": 1,
-                      "source": "Skill:SummonSpectrePlayer",
-                      "value": 25
                     },
                     {
                       "count": 1,
@@ -13455,11 +13445,11 @@
         },
         "fulldps": {
           "all": {
-            "FullDPS": 138353.5538362551,
-            "FullDotDPS": 714.83343737119537,
+            "FullDPS": 142752.49863050555,
+            "FullDotDPS": 768.97855186992706,
             "best": {
               "IgniteDPS": {
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -13485,7 +13475,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 4878.0921441609999,
+                    "dps": 5052.1490907226362,
                     "name": "Skeletal Warrior Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Warrior: Basic Attack"
@@ -13499,7 +13489,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 4878.0921441609999,
+                  "FullDPS": 5052.1490907226362,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -13564,7 +13554,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54090.684250305545,
+                    "dps": 55954.627812889747,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -13578,7 +13568,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54090.684250305545,
+                  "FullDPS": 55954.627812889747,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -13642,7 +13632,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 19508.173619200003,
+                    "dps": 20218.055253760002,
                     "name": "Skeletal Storm Mage Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Storm Mage: Arc"
@@ -13656,7 +13646,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 19508.173619200003,
+                  "FullDPS": 20218.055253760002,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -13667,7 +13657,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -13676,14 +13666,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20687.000625616569,
+                    "dps": 21443.156692062144,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -13697,12 +13687,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 21401.834062987764,
+                  "FullDPS": 22212.135243932073,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 714.83343737119537,
+                  "IgniteDPS": 768.97855186992706,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 714.83343737119537
+                  "TotalDotDPS": 768.97855186992706
                 }
               },
               {
@@ -13733,7 +13723,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 26069.381904122944,
+                    "dps": 26910.143373723236,
                     "name": "Skeletal Reaver Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Reaver: Basic Attack"
@@ -13747,7 +13737,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 26069.381904122944,
+                  "FullDPS": 26910.143373723236,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -13759,7 +13749,7 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 4878.0921441609999,
+                "dps": 5052.1490907226362,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
@@ -13773,7 +13763,7 @@
               },
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -13786,28 +13776,28 @@
               },
               {
                 "count": 1,
-                "dps": 19508.173619200003,
+                "dps": 20218.055253760002,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 26069.381904122944,
+                "dps": 26910.143373723236,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -13816,28 +13806,28 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 26069.381904122944,
+                "dps": 26910.143373723236,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 19508.173619200003,
+                "dps": 20218.055253760002,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
@@ -13851,14 +13841,14 @@
               },
               {
                 "count": 1,
-                "dps": 4878.0921441609999,
+                "dps": 5052.1490907226362,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -13878,20 +13868,20 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 138353.5538362551,
+              "FullDPS": 142752.49863050555,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 714.83343737119537,
+              "IgniteDPS": 768.97855186992706,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 714.83343737119537
+              "TotalDotDPS": 768.97855186992706
             }
           },
           "il_4_8": {
-            "FullDPS": 75492.518313293316,
-            "FullDotDPS": 714.83343737119537,
+            "FullDPS": 78166.763056821816,
+            "FullDotDPS": 768.97855186992706,
             "best": {
               "IgniteDPS": {
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -13909,7 +13899,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 54090.684250305545,
+                    "dps": 55954.627812889747,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -13923,7 +13913,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 54090.684250305545,
+                  "FullDPS": 55954.627812889747,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -13934,7 +13924,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -13943,14 +13933,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 20687.000625616569,
+                    "dps": 21443.156692062144,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 714.83343737119537,
+                    "dps": 768.97855186992706,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -13964,12 +13954,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 21401.834062987764,
+                  "FullDPS": 22212.135243932073,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 714.83343737119537,
+                  "IgniteDPS": 768.97855186992706,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 714.83343737119537
+                  "TotalDotDPS": 768.97855186992706
                 }
               }
             ],
@@ -13980,21 +13970,21 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -14003,21 +13993,21 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 54090.684250305545,
+                "dps": 55954.627812889747,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 20687.000625616569,
+                "dps": 21443.156692062144,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 714.83343737119537,
+                "dps": 768.97855186992706,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -14031,12 +14021,12 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 75492.518313293316,
+              "FullDPS": 78166.763056821816,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 714.83343737119537,
+              "IgniteDPS": 768.97855186992706,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 714.83343737119537
+              "TotalDotDPS": 768.97855186992706
             }
           },
           "saved": {
@@ -14664,11 +14654,11 @@
             "id": "IgniteDPS_g4_IL",
             "kind": "il_ignite_dps",
             "mainSocketGroup": 4,
-            "output": 836.07300000000009,
+            "output": 850.4905500000001,
             "outputs": {
               "IgniteChance": 100,
-              "IgniteDPS": 836.07300000000009,
-              "IgniteDamage": 4543.8750000000009,
+              "IgniteDPS": 850.4905500000001,
+              "IgniteDamage": 4622.2312500000007,
               "IgniteDuration": 5.4347826086956523,
               "IgniteEffMult": 0.20699999999999999,
               "IgniteStacksMax": 1
@@ -14689,8 +14679,8 @@
                 ],
                 "row_sums": {
                   "BASE": 0,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "rows": {
                   "BASE": [],
@@ -14704,7 +14694,7 @@
                       "source": "Item:17:Cataclysm Essence, Sapphire",
                       "tags": [],
                       "type": "INC",
-                      "value": 15
+                      "value": 30
                     },
                     {
                       "flags": 0,
@@ -15008,10 +14998,10 @@
                       "keywordFlags": 0,
                       "layer": 1,
                       "name": "Damage",
-                      "source": "Hidden Level Scaling",
+                      "source": "Skill:SummonSpectrePlayer",
                       "tags": [],
                       "type": "MORE",
-                      "value": 463.99999999999994
+                      "value": 25
                     },
                     {
                       "flags": 0,
@@ -15056,29 +15046,28 @@
                   "BASE": 0,
                   "FLAG": 0,
                   "INC": 28,
-                  "MORE": 5,
+                  "MORE": 4,
                   "OVERRIDE": 0
                 },
                 "source_kinds": {
                   "BASE": {},
                   "FLAG": {},
                   "INC": {
-                    "Item": 147,
+                    "Item": 162,
                     "Skill": 131,
                     "Tree": 296
                   },
                   "MORE": {
                     "Gigantic": 20,
-                    "Hidden Level Scaling": 463.99999999999994,
-                    "Skill": 95
+                    "Skill": 120
                   },
                   "OVERRIDE": {}
                 },
                 "sums": {
                   "BASE": 0,
                   "FLAG": false,
-                  "INC": 574,
-                  "MORE": 15.42
+                  "INC": 589,
+                  "MORE": 3.4199999999999999
                 },
                 "top_sources": {
                   "BASE": [],
@@ -15101,6 +15090,11 @@
                     },
                     {
                       "count": 1,
+                      "source": "Item:17:Cataclysm Essence, Sapphire",
+                      "value": 30
+                    },
+                    {
+                      "count": 1,
                       "source": "Tree:17324",
                       "value": 20
                     },
@@ -15113,11 +15107,6 @@
                       "count": 1,
                       "source": "Tree:5788",
                       "value": 16
-                    },
-                    {
-                      "count": 1,
-                      "source": "Item:17:Cataclysm Essence, Sapphire",
-                      "value": 15
                     },
                     {
                       "count": 1,
@@ -15147,9 +15136,9 @@
                   ],
                   "MORE": [
                     {
-                      "count": 1,
-                      "source": "Hidden Level Scaling",
-                      "value": 463.99999999999994
+                      "count": 2,
+                      "source": "Skill:SummonSpectrePlayer",
+                      "value": 50
                     },
                     {
                       "count": 1,
@@ -15160,11 +15149,6 @@
                       "count": 1,
                       "source": "Skill:SupportMusterPlayer",
                       "value": 35
-                    },
-                    {
-                      "count": 1,
-                      "source": "Skill:SummonSpectrePlayer",
-                      "value": 25
                     },
                     {
                       "count": 1,
@@ -18159,11 +18143,11 @@
         },
         "fulldps": {
           "all": {
-            "FullDPS": 41684.3896208109,
-            "FullDotDPS": 214.45003121135861,
+            "FullDPS": 43004.813203673948,
+            "FullDotDPS": 230.6935655609781,
             "best": {
               "IgniteDPS": {
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -18189,7 +18173,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 1503.5662630499605,
+                    "dps": 1556.1951715827302,
                     "name": "Skeletal Warrior Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Warrior: Basic Attack"
@@ -18203,7 +18187,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 1503.5662630499605,
+                  "FullDPS": 1556.1951715827302,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -18268,7 +18252,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 16262.783875570591,
+                    "dps": 16821.997872589156,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -18282,7 +18266,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 16262.783875570591,
+                  "FullDPS": 16821.997872589156,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -18346,7 +18330,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 5852.4520857599991,
+                    "dps": 6065.4165761280001,
                     "name": "Skeletal Storm Mage Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Storm Mage: Arc"
@@ -18360,7 +18344,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 5852.4520857599991,
+                  "FullDPS": 6065.4165761280001,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -18371,7 +18355,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 214.45003121135861,
+                    "dps": 230.6935655609781,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -18380,14 +18364,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 6232.9641611594006,
+                    "dps": 6459.859903674741,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 214.45003121135861,
+                    "dps": 230.6935655609781,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -18401,12 +18385,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 6447.4141923707593,
+                  "FullDPS": 6690.5534692357187,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 214.45003121135861,
+                  "IgniteDPS": 230.6935655609781,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 214.45003121135861
+                  "TotalDotDPS": 230.6935655609781
                 }
               },
               {
@@ -18437,7 +18421,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 7896.5568474162383,
+                    "dps": 8149.0337574949845,
                     "name": "Skeletal Reaver Minion",
                     "rollup": false,
                     "skillPart": "Skeletal Reaver: Basic Attack"
@@ -18451,7 +18435,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 7896.5568474162383,
+                  "FullDPS": 8149.0337574949845,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -18463,7 +18447,7 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 1503.5662630499605,
+                "dps": 1556.1951715827302,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
@@ -18477,7 +18461,7 @@
               },
               {
                 "count": 1,
-                "dps": 16262.783875570591,
+                "dps": 16821.997872589156,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -18490,28 +18474,28 @@
               },
               {
                 "count": 1,
-                "dps": 5852.4520857599991,
+                "dps": 6065.4165761280001,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
               },
               {
                 "count": 1,
-                "dps": 6232.9641611594006,
+                "dps": 6459.859903674741,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 7896.5568474162383,
+                "dps": 8149.0337574949845,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -18520,28 +18504,28 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 16262.783875570591,
+                "dps": 16821.997872589156,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 7896.5568474162383,
+                "dps": 8149.0337574949845,
                 "name": "Skeletal Reaver Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Reaver: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 6232.9641611594006,
+                "dps": 6459.859903674741,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 5852.4520857599991,
+                "dps": 6065.4165761280001,
                 "name": "Skeletal Storm Mage Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Storm Mage: Arc"
@@ -18555,14 +18539,14 @@
               },
               {
                 "count": 1,
-                "dps": 1503.5662630499605,
+                "dps": 1556.1951715827302,
                 "name": "Skeletal Warrior Minion",
                 "rollup": false,
                 "skillPart": "Skeletal Warrior: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -18582,20 +18566,20 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 41684.3896208109,
+              "FullDPS": 43004.813203673948,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 214.45003121135861,
+              "IgniteDPS": 230.6935655609781,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 214.45003121135861
+              "TotalDotDPS": 230.6935655609781
             }
           },
           "il_4_8": {
-            "FullDPS": 22710.19806794135,
-            "FullDotDPS": 214.45003121135861,
+            "FullDPS": 23512.551341824874,
+            "FullDotDPS": 230.6935655609781,
             "best": {
               "IgniteDPS": {
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "source": "Spectre: Bogfelled Commoner"
               }
             },
@@ -18613,7 +18597,7 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 16262.783875570591,
+                    "dps": 16821.997872589156,
                     "name": "Spectre: Gargantuan Wasp",
                     "rollup": false,
                     "skillPart": "Gargantuan Wasp: Basic Attack"
@@ -18627,7 +18611,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 16262.783875570591,
+                  "FullDPS": 16821.997872589156,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -18638,7 +18622,7 @@
               {
                 "best": {
                   "IgniteDPS": {
-                    "dps": 214.45003121135861,
+                    "dps": 230.6935655609781,
                     "source": "Spectre: Bogfelled Commoner"
                   }
                 },
@@ -18647,14 +18631,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 6232.9641611594006,
+                    "dps": 6459.859903674741,
                     "name": "Spectre: Bogfelled Commoner",
                     "rollup": false,
                     "skillPart": "Bogfelled Commoner: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 214.45003121135861,
+                    "dps": 230.6935655609781,
                     "name": "Best Ignite DPS",
                     "rollup": true,
                     "source": "Spectre: Bogfelled Commoner"
@@ -18668,12 +18652,12 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 6447.4141923707593,
+                  "FullDPS": 6690.5534692357187,
                   "FullDoTComponentDPS": 0,
-                  "IgniteDPS": 214.45003121135861,
+                  "IgniteDPS": 230.6935655609781,
                   "ImpaleDPS": 0,
                   "PoisonDPS": 0,
-                  "TotalDotDPS": 214.45003121135861
+                  "TotalDotDPS": 230.6935655609781
                 }
               }
             ],
@@ -18684,21 +18668,21 @@
             "rollup_skills": [
               {
                 "count": 1,
-                "dps": 16262.783875570591,
+                "dps": 16821.997872589156,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 6232.9641611594006,
+                "dps": 6459.859903674741,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -18707,21 +18691,21 @@
             "skills": [
               {
                 "count": 1,
-                "dps": 16262.783875570591,
+                "dps": 16821.997872589156,
                 "name": "Spectre: Gargantuan Wasp",
                 "rollup": false,
                 "skillPart": "Gargantuan Wasp: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 6232.9641611594006,
+                "dps": 6459.859903674741,
                 "name": "Spectre: Bogfelled Commoner",
                 "rollup": false,
                 "skillPart": "Bogfelled Commoner: Basic Attack"
               },
               {
                 "count": 1,
-                "dps": 214.45003121135861,
+                "dps": 230.6935655609781,
                 "name": "Best Ignite DPS",
                 "rollup": true,
                 "source": "Spectre: Bogfelled Commoner"
@@ -18735,12 +18719,12 @@
               "CullMultiplier": 0,
               "CullingDPS": 0,
               "DecayDPS": 0,
-              "FullDPS": 22710.19806794135,
+              "FullDPS": 23512.551341824874,
               "FullDoTComponentDPS": 0,
-              "IgniteDPS": 214.45003121135861,
+              "IgniteDPS": 230.6935655609781,
               "ImpaleDPS": 0,
               "PoisonDPS": 0,
-              "TotalDotDPS": 214.45003121135861
+              "TotalDotDPS": 230.6935655609781
             }
           },
           "saved": {

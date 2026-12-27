@@ -34,8 +34,8 @@
 		<PlayerStat stat="Nightguard" value="0"/>
 		<PlayerStat stat="ReservedNightguard" value="0"/>
 		<PlayerStat stat="Spirit" value="242"/>
-		<PlayerStat stat="SpiritUnreserved" value="110"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="45.454545454545"/>
+		<PlayerStat stat="SpiritUnreserved" value="120"/>
+		<PlayerStat stat="SpiritUnreservedPercent" value="49.586776859504"/>
 		<PlayerStat stat="Life" value="1"/>
 		<PlayerStat stat="Spec:LifeInc" value="0"/>
 		<PlayerStat stat="LifeUnreserved" value="1"/>
@@ -90,10 +90,10 @@
 		<PlayerStat stat="ChaosResistOverCap" value="0"/>
 		<PlayerStat stat="EffectiveMovementSpeedMod" value="0.97"/>
 		<PlayerStat stat="PresenceRadiusMetres" value="4"/>
-		<PlayerStat stat="FullDPS" value="204.48391647789"/>
+		<PlayerStat stat="FullDPS" value="205.90519186858"/>
 		<PlayerStat stat="FullDotDPS" value="0"/>
-		<FullDPSSkill skillPart="Bramble Ape: Basic Attack" source="" stat="Companion: Bramble Ape" value="104.78880767031"/>
-		<FullDPSSkill skillPart="Lightless Moray: Basic Attack" source="" stat="Spectre: Lightless Moray" value="99.695108807575"/>
+		<FullDPSSkill skillPart="Bramble Ape: Basic Attack" source="" stat="Companion: Bramble Ape" value="105.60458134818"/>
+		<FullDPSSkill skillPart="Lightless Moray: Basic Attack" source="" stat="Spectre: Lightless Moray" value="100.30061052041"/>
 		<PlayerStat stat="PowerCharges" value="0"/>
 		<PlayerStat stat="PowerChargesMax" value="3"/>
 		<PlayerStat stat="FrenzyCharges" value="0"/>
@@ -101,20 +101,20 @@
 		<PlayerStat stat="EnduranceCharges" value="0"/>
 		<PlayerStat stat="EnduranceChargesMax" value="3"/>
 		<PlayerStat stat="ActiveMinionLimit" value="0"/>
-		<MinionStat stat="AverageDamage" value="149.54266321136"/>
+		<MinionStat stat="AverageDamage" value="150.45091578061"/>
 		<MinionStat stat="Speed" value="0.66666666666667"/>
 		<MinionStat stat="Speed" value="0.66666666666667"/>
-		<MinionStat stat="TotalDPS" value="99.695108807575"/>
+		<MinionStat stat="TotalDPS" value="100.30061052041"/>
 		<MinionStat stat="TotalDot" value="0"/>
-		<MinionStat stat="WithBleedDPS" value="99.695108807575"/>
-		<MinionStat stat="WithIgniteDPS" value="99.695108807575"/>
-		<MinionStat stat="WithPoisonDPS" value="99.695108807575"/>
+		<MinionStat stat="WithBleedDPS" value="100.30061052041"/>
+		<MinionStat stat="WithIgniteDPS" value="100.30061052041"/>
+		<MinionStat stat="WithPoisonDPS" value="100.30061052041"/>
 		<MinionStat stat="TotalDotDPS" value="0"/>
 		<MinionStat stat="CullingDPS" value="0"/>
 		<MinionStat stat="ReservationDPS" value="0"/>
-		<MinionStat stat="CombinedDPS" value="99.695108807575"/>
+		<MinionStat stat="CombinedDPS" value="100.30061052041"/>
 		<MinionStat stat="Life" value="3586"/>
-		<MinionStat stat="LifeRegenRecovery" value="0"/>
+		<MinionStat stat="LifeRegenRecovery" value="717.2"/>
 		<MinionStat stat="LifeLeechGainRate" value="0"/>
 		<MinionStat stat="EnergyShield" value="398"/>
 		<MinionStat stat="EnergyShieldRegenRecovery" value="0"/>

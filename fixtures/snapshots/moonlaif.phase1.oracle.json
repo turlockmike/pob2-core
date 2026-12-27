@@ -1,7 +1,7 @@
 {
-  "capture_time": "2026-12-27T07:23:21Z",
+  "capture_time": "2026-12-27T09:25:29Z",
   "config_variant": "saved",
-  "content_sha256": "6bd3e5b6cec77d9d49f51ae0c706a474053c19248f7abcb9a676ea361d58e08e",
+  "content_sha256": "44f864f456b2e2965665ee617579cd1e4971e78b4979f7457e8683f417e3edf1",
   "corpus_id": "moonlaif",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "info": {
@@ -20,9 +20,17 @@
   },
   "kind": "moonlaif",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_server_lua_sha256": "e77b416df48f19fac01571e9f5922ac0f61ddf8a4c5e6b14537e76ef4885c64c",
@@ -3028,8 +3036,8 @@
       "SpellBlockChance": 0,
       "SpellBlockChanceMax": 50,
       "Spirit": 462,
-      "SpiritReserved": 219,
-      "SpiritUnreserved": 243,
+      "SpiritReserved": 207,
+      "SpiritUnreserved": 255,
       "Str": 87,
       "TotalEHP": 29212.546340605571,
       "Ward": 0
@@ -6648,6 +6656,15 @@
           "granted": false,
           "isAttribute": false,
           "mods": [
+            {
+              "flags": 0,
+              "keywordFlags": 0,
+              "name": "SocketedJewelEffect",
+              "source": "Tree:17788",
+              "tags": [],
+              "type": "INC",
+              "value": 100
+            },
             {
               "flags": 0,
               "keywordFlags": 0,
@@ -14829,7 +14846,7 @@
   },
   "schema": "pob2-oracle-phase1/1",
   "timing": {
-    "oracle_boot_s": 1.5462352999020368,
-    "oracle_wall_ms": 802.10700002498925
+    "oracle_boot_s": 1.5010417001321912,
+    "oracle_wall_ms": 534.26439990289509
   }
 }

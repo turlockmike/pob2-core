@@ -124,6 +124,7 @@ def header(kind, pins):
             "luajit": S._luajit_version(), "float_digits": 17,
             "phase1_server_lua_sha256": S.sha256_file(SERVER), "phase1_probe_lua_sha256": S.sha256_file(PROBE_LUA),
             "init_lua_sha256": S.sha256_file(os.path.join(pob2core.LUA_DIR, "pob2core", "init.lua")),
+            "corrections": S.correction_ids(), "corrections_lua_sha256": S.sha256_file(S.CORRECTIONS_LUA),
         },
     }
 

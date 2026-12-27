@@ -17740,7 +17740,7 @@
       "input": {
         "format": "pob_xml",
         "path": "fixtures/adversarial/p5_02_fulldps_minions_il_weaponsets.xml",
-        "sha256": "3b9fec4afe015c5fc32ff3c4583cd97743444c9ca972d608da870907bb1d5cec"
+        "sha256": "001a035660766cb1532ec0e3e1c1da7b90800f58f02f0c4e3662e9cf5bd83cb2"
       },
       "intent": "Mixed player + minion Full DPS across both weapon sets: two Infernal Legion minion groups (IL I Skeletal Warriors, IL II Skeletal Brutes) and a player Fireball + Ignite compete for the single best ignite; a Skeletal Reaver group and a Spark group are bound to Weapon Set II (each gets its own env when the main skill is in Set I, and vice versa); a Lightless Moray spectre adds plain minion hit DPS. Variants flag subsets, every group, and flip the main skill to Set II.",
       "main": "IL I Warriors",
@@ -19166,7 +19166,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 282.06247327104035,
+                "FullDPS": 282.66797498387388,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -19243,7 +19243,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -19257,7 +19257,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -19318,7 +19318,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -19341,7 +19341,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -19369,7 +19369,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 282.06247327104035,
+                  "FullDPS": 282.66797498387388,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -19378,7 +19378,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 506.7747510936702,
+                "FullDPS": 507.38025280650373,
                 "FullDotDPS": 3.0402540131060407,
                 "best": {
                   "IgniteDPS": {
@@ -19462,7 +19462,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -19476,7 +19476,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -19599,7 +19599,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -19647,7 +19647,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -19688,7 +19688,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 506.7747510936702,
+                  "FullDPS": 507.38025280650373,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 3.0402540131060407,
                   "ImpaleDPS": 0,
@@ -21333,7 +21333,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 315.31719082255728,
+                "FullDPS": 315.99476348367619,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -21410,7 +21410,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 115.41983761408734,
+                        "dps": 116.09741027520624,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -21424,7 +21424,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 115.41983761408734,
+                      "FullDPS": 116.09741027520624,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -21485,7 +21485,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -21508,7 +21508,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -21536,7 +21536,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 315.31719082255728,
+                  "FullDPS": 315.99476348367619,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -21545,7 +21545,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 764.0829556973855,
+                "FullDPS": 764.76052835850442,
                 "FullDotDPS": 5.4217172557805116,
                 "best": {
                   "IgniteDPS": {
@@ -21629,7 +21629,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 115.41983761408734,
+                        "dps": 116.09741027520624,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -21643,7 +21643,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 115.41983761408734,
+                      "FullDPS": 116.09741027520624,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -21766,7 +21766,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -21820,7 +21820,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -21855,7 +21855,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 764.0829556973855,
+                  "FullDPS": 764.76052835850442,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 5.4217172557805116,
                   "ImpaleDPS": 0,
@@ -23506,7 +23506,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 282.06247327104035,
+                "FullDPS": 282.66797498387388,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -23583,7 +23583,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -23597,7 +23597,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -23658,7 +23658,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -23681,7 +23681,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -23709,7 +23709,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 282.06247327104035,
+                  "FullDPS": 282.66797498387388,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -23718,7 +23718,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 506.7747510936702,
+                "FullDPS": 507.38025280650373,
                 "FullDotDPS": 3.0402540131060407,
                 "best": {
                   "IgniteDPS": {
@@ -23802,7 +23802,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -23816,7 +23816,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -23939,7 +23939,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -23987,7 +23987,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -24028,7 +24028,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 506.7747510936702,
+                  "FullDPS": 507.38025280650373,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 3.0402540131060407,
                   "ImpaleDPS": 0,
@@ -25679,7 +25679,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 282.06247327104035,
+                "FullDPS": 282.66797498387388,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -25756,7 +25756,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -25770,7 +25770,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -25831,7 +25831,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -25854,7 +25854,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -25882,7 +25882,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 282.06247327104035,
+                  "FullDPS": 282.66797498387388,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -25891,7 +25891,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 506.7747510936702,
+                "FullDPS": 507.38025280650373,
                 "FullDotDPS": 3.0402540131060407,
                 "best": {
                   "IgniteDPS": {
@@ -25975,7 +25975,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -25989,7 +25989,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -26112,7 +26112,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -26160,7 +26160,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -26201,7 +26201,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 506.7747510936702,
+                  "FullDPS": 507.38025280650373,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 3.0402540131060407,
                   "ImpaleDPS": 0,
@@ -27889,7 +27889,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 92.219889122853459,
+                "FullDPS": 92.418166634125868,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -27966,7 +27966,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -27980,7 +27980,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -28041,7 +28041,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -28064,7 +28064,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -28092,7 +28092,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 92.219889122853459,
+                  "FullDPS": 92.418166634125868,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -28101,7 +28101,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 159.63357246964239,
+                "FullDPS": 159.8318499809148,
                 "FullDotDPS": 0.91207620393181221,
                 "best": {
                   "IgniteDPS": {
@@ -28185,7 +28185,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -28199,7 +28199,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -28322,7 +28322,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -28370,7 +28370,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -28411,7 +28411,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 159.63357246964239,
+                  "FullDPS": 159.8318499809148,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0.91207620393181221,
                   "ImpaleDPS": 0,
@@ -30100,7 +30100,7 @@
                 }
               },
               "minions_only": {
-                "FullDPS": 92.219889122853459,
+                "FullDPS": 92.418166634125868,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -30177,7 +30177,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -30191,7 +30191,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -30252,7 +30252,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -30275,7 +30275,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -30303,7 +30303,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 92.219889122853459,
+                  "FullDPS": 92.418166634125868,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -30312,7 +30312,7 @@
                 }
               },
               "saved": {
-                "FullDPS": 159.63357246964239,
+                "FullDPS": 159.8318499809148,
                 "FullDotDPS": 0.91207620393181221,
                 "best": {
                   "IgniteDPS": {
@@ -30396,7 +30396,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -30410,7 +30410,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -30533,7 +30533,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -30581,7 +30581,7 @@
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -30622,7 +30622,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 159.63357246964239,
+                  "FullDPS": 159.8318499809148,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0.91207620393181221,
                   "ImpaleDPS": 0,
@@ -38181,7 +38181,7 @@
       "input": {
         "format": "pob_xml",
         "path": "fixtures/adversarial/p5_04_ehp_es_ci_mom_eb_spectre.xml",
-        "sha256": "4442fa324d5f36a59cc01a850754e40caf6fded5ddaadfc067affd6bbf86fb5b"
+        "sha256": "7a16f572ce4c3c3e2ca3ced573857cb5d59f9fdaff51214c7f95a3d2a2faf5d4"
       },
       "intent": "Energy-shield EHP with keystone interactions and ally life sharing: Chaos Inoculation (Life 1, chaos immunity), Mind Over Matter (mana takes a share before life), Eldritch Battery (ES protects mana), large ES gear, plus a Lightless Moray spectre and a Bramble Ape companion with 'taken from your Spectres' / Damageable Companion's Life before you' lines so TotalSpectreLife / TotalCompanionLife join the hit pools. Variants run every preset and drop the sharing lines.",
       "main": "Lightless Moray",
@@ -39265,7 +39265,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 238.16103094682606,
+                "FullDPS": 239.76486429444168,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -39282,7 +39282,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 115.41983761408734,
+                        "dps": 116.09741027520624,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -39296,7 +39296,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 115.41983761408734,
+                      "FullDPS": 116.09741027520624,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -39311,7 +39311,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 122.74119333273872,
+                        "dps": 123.66745401923544,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -39325,7 +39325,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 122.74119333273872,
+                      "FullDPS": 123.66745401923544,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -39337,14 +39337,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 122.74119333273872,
+                    "dps": 123.66745401923544,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -39353,14 +39353,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 122.74119333273872,
+                    "dps": 123.66745401923544,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 115.41983761408734,
+                    "dps": 116.09741027520624,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -39374,7 +39374,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 238.16103094682606,
+                  "FullDPS": 239.76486429444168,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -40490,7 +40490,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 204.48391647788947,
+                "FullDPS": 205.9051918685841,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -40507,7 +40507,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -40521,7 +40521,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -40536,7 +40536,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 104.78880767031426,
+                        "dps": 105.60458134817537,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -40550,7 +40550,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 104.78880767031426,
+                      "FullDPS": 105.60458134817537,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -40562,14 +40562,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -40578,14 +40578,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -40599,7 +40599,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 204.48391647788947,
+                  "FullDPS": 205.9051918685841,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -41748,7 +41748,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 204.48391647788947,
+                "FullDPS": 205.9051918685841,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -41765,7 +41765,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -41779,7 +41779,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -41794,7 +41794,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 104.78880767031426,
+                        "dps": 105.60458134817537,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -41808,7 +41808,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 104.78880767031426,
+                      "FullDPS": 105.60458134817537,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -41820,14 +41820,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -41836,14 +41836,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -41857,7 +41857,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 204.48391647788947,
+                  "FullDPS": 205.9051918685841,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -43006,7 +43006,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 204.48391647788947,
+                "FullDPS": 205.9051918685841,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -43023,7 +43023,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 99.695108807575195,
+                        "dps": 100.30061052040872,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -43037,7 +43037,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 99.695108807575195,
+                      "FullDPS": 100.30061052040872,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -43052,7 +43052,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 104.78880767031426,
+                        "dps": 105.60458134817537,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -43066,7 +43066,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 104.78880767031426,
+                      "FullDPS": 105.60458134817537,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -43078,14 +43078,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -43094,14 +43094,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 104.78880767031426,
+                    "dps": 105.60458134817537,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 99.695108807575195,
+                    "dps": 100.30061052040872,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -43115,7 +43115,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 204.48391647788947,
+                  "FullDPS": 205.9051918685841,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -44263,7 +44263,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 69.022878999542058,
+                "FullDPS": 69.491276206010227,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -44280,7 +44280,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -44294,7 +44294,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -44309,7 +44309,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 35.524138135694464,
+                        "dps": 35.794257830890245,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -44323,7 +44323,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 35.524138135694464,
+                      "FullDPS": 35.794257830890245,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -44335,14 +44335,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 35.524138135694464,
+                    "dps": 35.794257830890245,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -44351,14 +44351,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 35.524138135694464,
+                    "dps": 35.794257830890245,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -44372,7 +44372,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 69.022878999542058,
+                  "FullDPS": 69.491276206010227,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -45488,7 +45488,7 @@
             },
             "fulldps": {
               "saved": {
-                "FullDPS": 69.022878999542058,
+                "FullDPS": 69.491276206010227,
                 "FullDotDPS": 0,
                 "best": {},
                 "direct_skills_match": true,
@@ -45505,7 +45505,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 33.498740863847587,
+                        "dps": 33.697018375119981,
                         "name": "Spectre: Lightless Moray",
                         "rollup": false,
                         "skillPart": "Lightless Moray: Basic Attack"
@@ -45519,7 +45519,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 33.498740863847587,
+                      "FullDPS": 33.697018375119981,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -45534,7 +45534,7 @@
                     "skills": [
                       {
                         "count": 1,
-                        "dps": 35.524138135694464,
+                        "dps": 35.794257830890245,
                         "name": "Companion: Bramble Ape",
                         "rollup": false,
                         "skillPart": "Bramble Ape: Basic Attack"
@@ -45548,7 +45548,7 @@
                       "CullMultiplier": 0,
                       "CullingDPS": 0,
                       "DecayDPS": 0,
-                      "FullDPS": 35.524138135694464,
+                      "FullDPS": 35.794257830890245,
                       "FullDoTComponentDPS": 0,
                       "IgniteDPS": 0,
                       "ImpaleDPS": 0,
@@ -45560,14 +45560,14 @@
                 "rollup_skills": [
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 35.524138135694464,
+                    "dps": 35.794257830890245,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
@@ -45576,14 +45576,14 @@
                 "skills": [
                   {
                     "count": 1,
-                    "dps": 35.524138135694464,
+                    "dps": 35.794257830890245,
                     "name": "Companion: Bramble Ape",
                     "rollup": false,
                     "skillPart": "Bramble Ape: Basic Attack"
                   },
                   {
                     "count": 1,
-                    "dps": 33.498740863847587,
+                    "dps": 33.697018375119981,
                     "name": "Spectre: Lightless Moray",
                     "rollup": false,
                     "skillPart": "Lightless Moray: Basic Attack"
@@ -45597,7 +45597,7 @@
                   "CullMultiplier": 0,
                   "CullingDPS": 0,
                   "DecayDPS": 0,
-                  "FullDPS": 69.022878999542058,
+                  "FullDPS": 69.491276206010227,
                   "FullDoTComponentDPS": 0,
                   "IgniteDPS": 0,
                   "ImpaleDPS": 0,
@@ -65073,21 +65073,29 @@
       }
     }
   },
-  "capture_time": "2026-12-27T07:21:21Z",
-  "content_sha256": "6c8b04aa2cb99ef512e89cc2f603e287d10b451eb0773ca1ab8da570bbd77fb4",
+  "capture_time": "2026-12-27T09:28:26Z",
+  "content_sha256": "7aa7b130440988a5b92a4e64328593cb3b5583487101a3ab232b5dd1c037a1bb",
   "fork_commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65",
   "invariant_failures": [],
   "kind": "adversarial",
   "oracle": {
+    "corrections": [
+      "minion_hidden_damage_stat",
+      "minion_hidden_level_scaling",
+      "socketed_jewel_effect_wording",
+      "spectre_life_regeneration",
+      "spectre_reservation_discount"
+    ],
+    "corrections_lua_sha256": "d82fbe8a745cfc9950571dc9c132ff41acea59af2003f5d9cd8e279469f2fc32",
     "engine": "pob2core-v0 + phase1_probe + phase2_probe + phase4_probe + phase5_probe",
     "float_digits": 17,
-    "init_lua_sha256": "26888ff7d5231ed6d0a7c322062b7f2f80ae60b3ce9df1df365798bcdbc9a0d2",
+    "init_lua_sha256": "e987be1296617ec49d96345a27029c3df89039dfb31e03faa1e450df2402243d",
     "luajit": "cannot open",
     "phase1_probe_lua_sha256": "f9696fae2ffee3a722d288de8ff6065d70c110f5312d5080946e1446e0d9b816",
     "phase1_probe_version": "1.0.0",
     "phase2_probe_lua_sha256": "fb9eeb465999ab5b7e9c169c112bd27b9a1d2b750e152d71cd8182afdd38a69e",
     "phase2_probe_version": "1.0.0",
-    "phase4_probe_lua_sha256": "ef62ef3b69296bb1f611db7ab3711eda1b8e041a6f88e72e0b99e3cd4458a65d",
+    "phase4_probe_lua_sha256": "7bc88025b8967d42ae9c699c76ee3fe64b3838019d457ea98ddfa1abcfee495d",
     "phase4_probe_version": "1.0.0",
     "phase5_probe_lua_sha256": "26f227ddce2c2371d11a27f1b7961562c2ed2d0d1fc83d2da2b9a5c81413ecb4",
     "phase5_server_lua_sha256": "620c1f0e07d68306b4b797e425da4d9cf65fac40be8dd39d3bf33ed5c6420d57",
@@ -65130,12 +65138,12 @@
   "schema": "pob2-oracle-phase5/1",
   "timing": {
     "builds_ms": {
-      "p5_01_fulldps_player_ailments": 8728.1925999559462,
-      "p5_02_fulldps_minions_il_weaponsets": 11353.207999840379,
-      "p5_03_ehp_armour_evasion_block_deflect": 4235.8270999975502,
-      "p5_04_ehp_es_ci_mom_eb_spectre": 3547.8644999675453,
-      "p5_05_ehp_edge_cases": 3569.3655000068247,
-      "p5_06_breakdowns_multi_source": 2152.2415999788791
+      "p5_01_fulldps_player_ailments": 7788.1466001272202,
+      "p5_02_fulldps_minions_il_weaponsets": 11341.420999960974,
+      "p5_03_ehp_armour_evasion_block_deflect": 3637.0635000057518,
+      "p5_04_ehp_es_ci_mom_eb_spectre": 2902.6532999705523,
+      "p5_05_ehp_edge_cases": 2954.3486000038683,
+      "p5_06_breakdowns_multi_source": 2240.3627999592572
     },
     "generated_xml": [
       "p5_01_fulldps_player_ailments",
@@ -65145,9 +65153,9 @@
       "p5_05_ehp_edge_cases",
       "p5_06_breakdowns_multi_source"
     ],
-    "oracle_boot_s": 4.8454925001133233,
+    "oracle_boot_s": 4.2818977003917098,
     "oracle_processes": 3,
-    "oracle_wall_ms": 33611.986299976707
+    "oracle_wall_ms": 30889.310200000182
   },
   "unparsed_failures": []
 }

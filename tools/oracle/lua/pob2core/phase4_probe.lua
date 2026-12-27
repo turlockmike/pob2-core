@@ -399,7 +399,7 @@ local function reservation(skill)
 	return {
 		spiritReservationFlat = sd.spiritReservationFlat, spiritReservationPercent = sd.spiritReservationPercent,
 		SpiritReservedBase = sd.SpiritReservedBase, SpiritReservedPercent = sd.SpiritReservedPercent,
-		spectreReservation = m and m.minionData and m.minionData.spectreReservation or nil,
+		spectreReservation = m and m.minionData and (m.minionData.boundSpiritReservation or m.minionData.spectreReservation) or nil,
 		companionReservation = m and m.minionData and m.minionData.companionReservation or nil,
 	}
 end
@@ -537,14 +537,13 @@ end
 -- PoB's base-stat expressions (CalcActiveSkill createMinionSkills / CalcPerform initMinionModDB) over PoB's own
 -- data tables, kept only as the live cross-check of the PoB-computed values (test_template_invariants).
 -- @spec CAP-07#6.2, CAP-07#10.4
-local function derived(md, L, monsterDamage, companion)
+local function derived(md, L, companion)
 	local d = data
-	local dt = (monsterDamage or md.hostile) and d.monsterDamageTable or d.monsterAllyDamageTable
+	local dt = md.hostile and d.monsterDamageTable or d.monsterAllyDamageTable
 	local lifeTable = md.hostile and d.monsterLifeTable or d.monsterAllyLifeTable
 	local dmg = m_floor(dt[L]) * md.damage
 	if not md.baseDamageIgnoresAttackSpeed then dmg = dmg * md.attackTime end
 	local fix = 0
-	if monsterDamage then fix = round(d.monsterAllyDamageTable[L] / dt[L] * d.misc.SpectreBeastDamageFixup, 2) - 1 end
 	return {
 		life = m_floor(lifeTable[L] * md.life), armour = round(d.monsterArmourTable[L] * (md.armour or 1)),
 		evasion = round(d.monsterEvasionTable[L] * (md.evasion or 1)), baseDamage = dmg, hiddenDamageFixup = fix,
@@ -565,7 +564,6 @@ local function sweep_one(C, id, L, kind)
 	if not m then return { level = L, error = "host skill built no minion" } end
 	if m.type ~= id then return { level = L, error = "host built " .. tostring(m.type) } end
 	local md = m.minionData
-	local monsterDamage = kind ~= "minion"
 	local tmplWeapon = not (m.uses and m.uses["Weapon 1"]) and not (skill.skillData.minionUseBowAndQuiver)
 	local tables = obj()
 	for _, t in ipairs(P.TABLES) do tables[t] = env.data[t] and env.data[t][m.level] or nil end
@@ -579,7 +577,7 @@ local function sweep_one(C, id, L, kind)
 			AttackRate = m.weaponData1.AttackRate, CritChance = m.weaponData1.CritChance } or nil,
 		template_weapon = tmplWeapon, base = base_rows(m.modDB), output = (named(m.output, P.SWEEP_OUT_KEYS)),
 		main_skill = m.mainSkill and m.mainSkill.activeEffect.grantedEffect.id or nil, skills = skills,
-		derived = derived(md, m.level, monsterDamage, kind == "companion"),
+		derived = derived(md, m.level, kind == "companion"),
 		summonBeast = skill_flags(skill, env.mode).summonBeast and true or false,
 	}
 end

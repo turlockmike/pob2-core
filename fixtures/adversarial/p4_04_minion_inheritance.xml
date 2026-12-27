@@ -34,8 +34,8 @@
 		<PlayerStat stat="Nightguard" value="0"/>
 		<PlayerStat stat="ReservedNightguard" value="0"/>
 		<PlayerStat stat="Spirit" value="60"/>
-		<PlayerStat stat="SpiritUnreserved" value="-26"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="-43.333333333333"/>
+		<PlayerStat stat="SpiritUnreserved" value="-16"/>
+		<PlayerStat stat="SpiritUnreservedPercent" value="-26.666666666667"/>
 		<PlayerStat stat="Life" value="1330"/>
 		<PlayerStat stat="Spec:LifeInc" value="0"/>
 		<PlayerStat stat="LifeUnreserved" value="1330"/>
