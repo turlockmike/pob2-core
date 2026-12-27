@@ -328,9 +328,6 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "gain {num} rage when critically hit by an enemy" => vec![b("RageWhenCritByEnemy", a), f("Condition:CanGainRage")],
         "gain {num} rage when hit by an enemy during effect" => vec![c(b("RageWhenHit", a), "UsingFlask"), f("Condition:CanGainRage")],
         "gain {num} guard for {num} seconds per combo expended when using skills" => vec![b("GuardPerComboExpended", a), b("GuardPerComboDuration", d)],
-        "gain physical thorns damage equal to {num}% - {num}% of maximum life" => {
-            vec![per_stat(b("PhysicalThornsMin", a), "Life", 100.0), per_stat(b("PhysicalThornsMax", d), "Life", 100.0)]
-        }
         "gain tailwind on critical hit, no more than once per second" => vec![f("Condition:CanGainTailwind"), f("TailwindOnCrit")],
         "hits with this weapon have {num}% chance to trigger molten shower per {num} strength" => {
             vec![per_stat(b("TriggerMoltenShowerChance", a).with_flags(ModFlags::WEAPON), "Str", d)]
@@ -1412,8 +1409,6 @@ mod tests {
         let m = p("15% chance to gain Onslaught for 3 seconds when you kill an enemy affected by Abyssal Wasting").unwrap();
         assert_eq!(m[0].tags, vec![Tag::condition("EnemyAbyssalWasted")]);
         assert_eq!(m[1].number(), Some(3.0));
-        let m = p("Gain Physical Thorns damage equal to 8% - 12% of maximum Life").unwrap();
-        assert_eq!((m[0].number(), m[1].number()), (Some(8.0), Some(12.0)));
     }
 
     #[test]

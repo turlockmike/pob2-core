@@ -396,13 +396,12 @@ fn phase10_pack_wide_coverage_audit() {
 
     // Zero-regression check across ALL 10,022 ModCache lines: every line PoB2 parsed with
     // non-empty mods produces identical mods in PoE2-Native extended mode! Empty-mod stubs
-    // (`rb.mods.is_empty()`, e.g. PoB2 0.5.5h no-op placeholders like Bones of Ullr or Dodge Roll)
+    // (`rb.mods.is_empty()`, e.g. PoB2 no-op placeholders like Bones of Ullr or Dodge Roll)
     // are allowed to be upgraded into real PoE2 mods while remaining `ParseStatus::Parsed`.
     let mut mc_parsed_identical = 0usize;
     let mut mc_newly_parsed = 0usize;
     let mut mc_stub_upgraded = 0usize;
-    for l in &pack.modcache().expect("modcache").lines {
-        let line = syms.get(l.line);
+    for (line, ..) in &common::modcache() {
         let rb = base_parser.parse_uncached(line);
         let re = ext_parser.parse_uncached(line);
         if rb.status == ParseStatus::Parsed {
@@ -561,68 +560,29 @@ fn phase10_pack_wide_coverage_audit() {
         ext_tree.combat_gap, ext_uniques.combat_gap, ext_runes.combat_gap, ext_bases.combat_gap
     );
 
-    // Regression gates locking in 100% pack-wide Phase 10 coverage blitz
-    assert_eq!(ext_tree.combat_gap, 0, "100.00% combat coverage across all 4,914 passive tree nodes (0 combat gaps)");
-    assert_eq!(ext_tree.parsed, ext_tree.total, "every passive tree stat line parsed cleanly in PoE2-native mode");
-    assert_eq!(ext_uniques.combat_gap, 0, "unique_combat_gaps must be 0 (every unique combat line parses)");
-    assert_eq!(ext_runes.combat_gap, 0, "rune_combat_gaps must be 0 (runes / soul cores / idols / abyssal eyes)");
-    assert_eq!(ext_bases.combat_gap, 0, "base_item_combat_gaps must be 0 (base implicits, flask / charm, all affix pools)");
-    assert_eq!(pre_damage_impl, 16, "16/16 preDamageFunc hooks natively ported");
+    // The lines nothing here (nor PoB2) understands yet, all of them mechanics added in 1.0. A new
+    // one is a parser regression or new game data; a parsed one has to leave the list.
+    let mut gaps = String::new();
+    for (domain, d) in [("tree", &ext_tree), ("unique", &ext_uniques), ("rune", &ext_runes), ("base", &ext_bases)] {
+        for tpl in d.unparsed_patterns.keys().chain(d.partial_patterns.keys()).collect::<std::collections::BTreeSet<_>>() {
+            gaps.push_str(&format!("{domain}\t{tpl}\n"));
+        }
+    }
+    let path = common::repo().join("fixtures/baselines/unparsed-lines-1_0.tsv");
+    if std::env::var_os("POB2_WRITE_BASELINE").is_some() {
+        std::fs::write(&path, &gaps).expect("write the list");
+    }
+    let known = std::fs::read_to_string(&path).expect("fixtures/baselines/unparsed-lines-1_0.tsv");
+    let (new, parsed): (Vec<&str>, Vec<&str>) = (gaps.lines().filter(|l| !known.lines().any(|k| k == *l)).collect(), known.lines().filter(|l| !gaps.lines().any(|g| g == *l)).collect());
+    assert!(new.is_empty() && parsed.is_empty(), "newly unparsed: {new:#?}\nnow parsed, remove from the list: {parsed:#?}");
+    assert_eq!((pre_damage_impl, pre_damage_total), (20, 20), "every preDamageFunc hook natively ported: {unimpl_pre_damage:?}");
     assert_eq!(effects_with_unimpl_hook, 0, "0 skill effects with unimplemented hooks");
     assert_eq!(UNMODELLED_FLAGS.len(), 3, "0 PoE2-active UNMODELLED_FLAGS remain (only 3 PoE1-only/party-only)");
     assert_eq!(
         mc_parsed_identical + mc_stub_upgraded,
-        7798,
-        "ModCache 7,798/7,798 0 regressions (identical + empty-stub upgrades)"
+        9182,
+        "ModCache lines parsed as PoB2 parses them (identical + empty-stub upgrades)"
     );
-}
-
-#[test]
-fn phase10_tree_1_0_coverage_audit() {
-    let p10 = common::repo().join("packs/poe2-1_0.pack");
-    if !p10.is_file() {
-        eprintln!("skipping phase10_tree_1_0_coverage_audit (packs/poe2-1_0.pack absent)");
-        return;
-    }
-    let pack = pob2_data::Pack::open(&p10).expect("open packs/poe2-1_0.pack");
-    let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
-    let ext_parser = ModParser::from_rules_bytes(pb).expect("ext parser").with_poe2_extensions(true);
-    let tree = pack.tree("1_0").expect("tree 1_0");
-    let mut tree_counts = DomainCounts::default();
-    for node in &tree.nodes {
-        let owner = format!("node:{}:{}", node.hash, pack.str(node.name));
-        let stats: Vec<String> = node.stats.iter().map(|s| pack.str(*s).to_string()).collect();
-        if !stats.is_empty() {
-            for (line, st, ex, _) in parse_joined_lines(&ext_parser, &stats, stats.len()) {
-                tree_counts.record(&owner, &line, &st, ex.as_deref());
-            }
-        }
-        for opt in &node.options {
-            let opt_owner = format!("{owner}/opt:{}", pack.str(opt.name));
-            let opt_stats: Vec<String> = opt.stats.iter().map(|s| pack.str(*s).to_string()).collect();
-            if !opt_stats.is_empty() {
-                for (line, st, ex, _) in parse_joined_lines(&ext_parser, &opt_stats, opt_stats.len()) {
-                    tree_counts.record(&opt_owner, &line, &st, ex.as_deref());
-                }
-            }
-        }
-    }
-    eprintln!(
-        "PASSIVE TREE (1_0): parsed={}/{} ({:.2}%), combat_gap={}, non_combat_gap={}",
-        tree_counts.parsed,
-        tree_counts.total,
-        100.0 * tree_counts.parsed as f64 / tree_counts.total.max(1) as f64,
-        tree_counts.combat_gap,
-        tree_counts.non_combat_gap,
-    );
-    eprintln!("--- TOP 40 UNPARSED IN 1_0 ---");
-    for (i, (tpl, cnt, ex, ow)) in tree_counts.top_unparsed(40).iter().enumerate() {
-        eprintln!("  U{:2}. [{:3}x] {}  ({:?} @ {})", i + 1, cnt, tpl, ex, ow);
-    }
-    eprintln!("--- TOP 25 PARTIAL IN 1_0 ---");
-    for (i, (tpl, cnt, ex, rem, ow)) in tree_counts.top_partial(25).iter().enumerate() {
-        eprintln!("  P{:2}. [{:3}x] {}  (rem={:?}, {:?} @ {})", i + 1, cnt, tpl, rem, ex, ow);
-    }
 }
 
 fn skill_catalog() -> &'static SkillCatalog {
@@ -668,11 +628,10 @@ fn eval_xml(groups: &[String], items: &[(&str, &str)], custom: &str, overrides: 
 
 #[test]
 fn batch1_pre_damage_hooks_fire_without_unsupported_warnings() {
-    // 1. All 14 registered native preDamageFunc hooks report is_native == true
+    // 1. The native preDamageFunc hooks report is_native == true
     for hook in [
         "skills:skills.BonestormPlayer.preDamageFunc",
         "skills:skills.ChaosFrogExplosionPlayer.preDamageFunc",
-        "skills:skills.InfernalLegion.preDamageFunc",
         "skills:skills.DetonatingArrowPlayer.preDamageFunc",
         "skills:skills.EnemyExplode.preDamageFunc",
         "skills:skills.FlameblastPlayer.preDamageFunc",

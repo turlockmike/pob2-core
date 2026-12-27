@@ -1,5 +1,4 @@
-//! CAP-03 §11.1 cache-parity gate: every line of PoB2's `Data/ModCache.lua` (stored in the data
-//! pack's `modcache` section) is parsed by the Rust parser and compared structurally — mod list
+//! CAP-03 §11.1 cache-parity gate: every line of PoB2 0.28.1's `Data/ModCache.lua` is parsed by the Rust parser and compared structurally — mod list
 //! and remainder — against PoB2's cached result. Numbers compare at the cache's own serialisation
 //! precision (`writeLuaTable` uses `tostring`, i.e. `%.14g`).
 
@@ -13,6 +12,13 @@ use pob2_mods::{ModParser, ParseStatus};
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// PoB2 0.28.1's `Data/ModCache.lua` (`pob2-pack dump-modcache`): line, mod list (`None` = PoB2
+/// cannot parse it), unparsed remainder.
+fn modcache() -> Vec<(String, Option<serde_json::Value>, Option<String>)> {
+    let bytes = std::fs::read(repo().join("fixtures/snapshots/modcache.json.deflate")).expect("ModCache fixture");
+    serde_json::from_slice(&pob2_data::format::inflate("modcache", &bytes).expect("inflate")).expect("ModCache JSON")
 }
 
 /// Parser from the rules embedded in the pack.
@@ -42,25 +48,24 @@ fn same14(a: &Lit, b: &Lit) -> bool {
 #[test]
 fn modcache_golden_parity() {
     let pack = Pack::open(repo().join("packs/poe2-1_0.pack")).expect("pack opens");
-    let syms = pack.symbols();
-    let lines = &pack.modcache().expect("modcache section").lines;
+    let lines = modcache();
     let t0 = Instant::now();
     let p = parser_for(&pack);
     let load_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (mut pob_parsed, mut pob_unparsed) = (0usize, 0usize);
     let (mut rs_parsed, mut rs_unparsed) = (0usize, 0usize);
-    let (mut exact, mut mismatch, mut exact_parsed) = (0usize, 0usize, 0usize);
+    let (mut exact, mut exact_parsed) = (0usize, 0usize);
+    let mut mismatches = Vec::new();
     let mut regressions = Vec::new();
     let mut improvements = Vec::new();
     let mut report = String::new();
     let t1 = Instant::now();
-    for l in lines {
-        let line = syms.get(l.line);
+    for (line, pob_mods, cached_extra) in &lines {
+        let parsed = pob_mods.is_some();
         let r = p.parse_uncached(line);
-        let cached_mods = if l.parsed { Some(Lit::from_json(&l.mods.to_json(syms))) } else { None };
-        let cached_extra = l.extra.as_sym().map(|s| syms.get(s).to_string());
-        if l.parsed {
+        let cached_mods = pob_mods.as_ref().map(Lit::from_json);
+        if parsed {
             pob_parsed += 1;
         } else {
             pob_unparsed += 1;
@@ -69,11 +74,11 @@ fn modcache_golden_parity() {
             rs_parsed += 1;
         } else {
             rs_unparsed += 1;
-            if l.parsed {
+            if parsed {
                 regressions.push(line.to_string());
             }
         }
-        if r.raw.is_some() && !l.parsed {
+        if r.raw.is_some() && !parsed {
             improvements.push(line.to_string());
         }
         let mods_eq = match (&r.raw, &cached_mods) {
@@ -81,13 +86,13 @@ fn modcache_golden_parity() {
             (None, None) => true,
             _ => false,
         };
-        if mods_eq && r.extra == cached_extra {
+        if mods_eq && r.extra == *cached_extra {
             exact += 1;
-            if l.parsed {
+            if parsed {
                 exact_parsed += 1;
             }
         } else {
-            mismatch += 1;
+            mismatches.push(line.as_str());
             report.push_str(&format!(
                 "LINE {line:?}\n  status {:?}\n  rust  {} extra={:?}\n  pob   {} extra={:?}\n",
                 r.status,
@@ -111,14 +116,22 @@ fn modcache_golden_parity() {
     }
     eprintln!(
         "modcache: lines={} pob_parsed={pob_parsed} pob_unparsed={pob_unparsed} rust_parsed={rs_parsed} rust_unparsed={rs_unparsed} \
-         exact={exact} exact_parsed={exact_parsed} mismatch={mismatch} regressions={} improvements={} rules_load_ms={load_ms:.1} parse_ms={parse_ms:.1}",
+         exact={exact} exact_parsed={exact_parsed} mismatch={} regressions={} improvements={} rules_load_ms={load_ms:.1} parse_ms={parse_ms:.1}",
         lines.len(),
+        mismatches.len(),
         regressions.len(),
         improvements.len()
     );
-    assert_eq!(lines.len(), 10_022);
-    assert_eq!(pob_unparsed, 1_438);
+    assert_eq!(lines.len(), 12_448);
+    assert_eq!(pob_unparsed, 2_066);
     assert!(regressions.is_empty(), "Rust leaves PoB2-parsed lines unparsed: {regressions:?}");
     assert!(rs_unparsed <= pob_unparsed);
-    assert_eq!(mismatch, 0, "structural mismatches against ModCache (set POB2_MODCACHE_REPORT=path for details)");
+// PoB2 reads the first line as an unscoped `LocalEffect`; `tools/oracle/lua/pob2core/corrections.lua`
+    // gives the wording a rule of its own.
+    let socketed = "100% increased Effect of bonuses gained from Socketed Jewel";
+    assert_eq!(
+        mismatches,
+        [socketed.to_string(), format!("{socketed} 50% more Mana Cost of Skills if you have no Energy Shield")],
+        "structural mismatches against ModCache (set POB2_MODCACHE_REPORT=path for details)"
+    );
 }

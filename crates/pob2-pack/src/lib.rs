@@ -96,6 +96,17 @@ pub fn run_exporter(luajit: &str, exporter: &Path, fork: &Path, out: &Path) -> R
     Ok(())
 }
 
+/// PoB2's `ModCache.lua` verdicts of a reference pack (`pob2-pack dump-modcache`): each line's mod
+/// list (`null` when PoB2 cannot parse it) and unparsed remainder.
+pub fn modcache_json(pack: &pob2_data::Pack) -> Result<J, String> {
+    let syms = pack.symbols();
+    let lines = &pack.modcache().map_err(|e| e.to_string())?.lines;
+    if lines.is_empty() {
+        return Err("the pack has no ModCache; build it from a Path of Building checkout".into());
+    }
+    Ok(lines.iter().map(|l| serde_json::json!([syms.get(l.line), l.parsed.then(|| l.mods.to_json(syms)), l.extra.as_sym().map(|x| syms.get(x))])).collect())
+}
+
 /// The items section of a pack as JSON with every symbol resolved (`pob2-pack dump-items`), so two
 /// packs, or a pack and another tool's export, can be compared by ID.
 pub fn items_json(pack: &pob2_data::Pack) -> J {

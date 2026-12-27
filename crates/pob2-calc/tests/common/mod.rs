@@ -34,6 +34,13 @@ pub fn json(rel: &str) -> J {
     serde_json::from_slice(&bytes(rel)).expect("fixture JSON")
 }
 
+/// PoB2 0.28.1's `Data/ModCache.lua` (`pob2-pack dump-modcache`): line, mod list (`None` = PoB2
+/// cannot parse it), unparsed remainder.
+pub fn modcache() -> Vec<(String, Option<serde_json::Value>, Option<String>)> {
+    let bytes = std::fs::read(repo().join("fixtures/snapshots/modcache.json.deflate")).expect("ModCache fixture");
+    serde_json::from_slice(&pob2_data::format::inflate("modcache", &bytes).expect("inflate")).expect("ModCache JSON")
+}
+
 pub fn pack() -> &'static Pack {
     static P: OnceLock<Pack> = OnceLock::new();
     P.get_or_init(|| Pack::open(repo().join("packs/poe2-1_0.pack")).expect("packs/poe2-1_0.pack opens"))
@@ -56,6 +63,26 @@ pub fn game() -> &'static GameData {
         let g = GameData::from_pack(pk).expect("game data");
         let cb = pk.embedded_config_rules().expect("embedded config rules").expect("some");
         g.with_config_rules_bytes(cb).expect("embedded config rules")
+    })
+}
+
+/// The game data as PoB2 models it ([`GameData::pob_model`]), for whole-build totals of the oracle.
+pub fn pob_game() -> &'static GameData {
+    static G: OnceLock<GameData> = OnceLock::new();
+    G.get_or_init(|| {
+        let mut g = game().clone();
+        g.pob_model = true;
+        g
+    })
+}
+
+/// The skill catalog as PoB2 models it.
+pub fn pob_catalog() -> &'static pob2_calc::SkillCatalog {
+    static C: OnceLock<pob2_calc::SkillCatalog> = OnceLock::new();
+    C.get_or_init(|| {
+        let mut c = pob2_calc::SkillCatalog::from_pack(pack()).expect("skill catalog");
+        c.pob_model = true;
+        c
     })
 }
 
@@ -219,7 +246,7 @@ pub fn variant_options(variant: &J) -> BuildOptions {
 /// Build a case from a BuildDoc, its probe and the variant's config / weapon set.
 fn make_case(name: String, doc: BuildDoc, probe: J, variant: &J) -> Case {
     let ov = variant_overrides(variant);
-    let config = ConfigContext::resolve(&game().config, parser(), doc.active_config_set(), &doc.config.quest_stats, &ov, doc.character.level);
+    let config = ConfigContext::resolve(&game().config, parser(), doc.active_config_set(), &ov, doc.character.level);
     let ws = variant.get("weapon_set").and_then(J::as_u64).or_else(|| probe.pointer("/build/weaponSet").and_then(J::as_u64)).unwrap_or(1) as u8;
     let tree = tree_from_probe(&probe["tree"]);
     Case { name, doc, tree, config, eq_opts: EquipmentOptions { weapon_set: ws, ..Default::default() }, probe, variant: variant.clone() }

@@ -1,0 +1,808 @@
+tree	Ambushing Hits inflict Corrupted Blood equal to {num}% of Damage
+tree	Blind enemies {num} metres in front of you every {num} seconds while Blocking
+tree	Blind you inflict with Hits against Enemies is also applied to You
+tree	Bone Spells remove {num} Defiler if able to gain {num}% increased Critical Hit Chance
+tree	Brinerot Arc Chains an additional time
+tree	Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison
+tree	Chaos area damage dealt when Extracting Impales inflicts Neurotoxin
+tree	Choose a culture from which to learn and unlock passive benefits
+tree	Collect all Remnants in your Presence when Stealth breaks
+tree	Conduit of the Stormy Seas also Triggers Brinerot Arc when you use a Strike within its radius
+tree	Conduit of the Stormy Seas creates two Conduits
+tree	Consuming Redblade-Forged causes a Forged Mirage to Echo the Strike
+tree	Create {num} Tempests with {num}% less Durability
+tree	Curses on Enemies Pinned by you do not expire
+tree	Dagger Skills have {num}% chance to double number of Projectiles fired
+tree	Darkness Remnants you create also grant {num} Shadowcloak
+tree	Deflect Hits you take if you haven't Deflected Recently
+tree	Deflect all Hits while in Stealth
+tree	Deflected Hits do not break Stealth
+tree	Deflecting grants a Frenzy Charge if you haven't Deflected Recently
+tree	Electrocute you inflict with Hazards can be Consumed an additional time
+tree	Enables a set of passives associated with the selected Skill
+tree	Enemies Cannot Leech Life From you while you have a Totem
+tree	Enemies Pinned by you cannot deal Critical Hits
+tree	Enemies Pinned by you deal {num}% reduced Damage
+tree	Enemies killed by your Melee Totems have a {num}% chance to Explode, dealing {num}% of their maximum Life as Fire Damage
+tree	Enemies within {num} metres have {num}% reduced Stealth detection range
+tree	Enemies within {num} metres of your Shades are Haunted
+tree	Enemies you Kill inflict {num}% of their Decay on another enemy within {num} metres
+tree	Enemies you kill on Blood Ground have a {num}% chance to explode, dealing a tenth of their maximum Life as Physical Damage
+tree	Enemies your Undead Minions Critically Hit have {num}% reduced Life Regeneration Rate for {num} seconds
+tree	Every {num} seconds, Consume a Corpse in your Presence to gain {num} Defiler
+tree	Exposure you inflict does not expire on Enemies affected by an Elemental Ailment
+tree	Final Strikes can be performed twice in succession
+tree	First Trap: {num}% Surpassing chance to Rearm
+tree	First Trap: {num}% chance for Damage with Hits to be Lucky
+tree	First Trap: {num}% increased Damage
+tree	Fissures Branch an additional time
+tree	Fissures created by Empowered Attacks create Jagged Ground with a radius of {num} metres at the end of the Fissures
+tree	Fragment Skills fire {num} additional Projectiles
+tree	Fragment Skills fire {num} additional Projectiles if no Fragments have been triggered Recently
+tree	Fragment Skills have {num}% increased Area of Effect per second of Detonation Time
+tree	Fragments have a {num}% chance to Detonate a second time
+tree	Freeze you inflict can be Consumed {num} times before being removed
+tree	Freeze you inflict with Hazards can be Consumed an additional time
+tree	Gain Champion of Sarn for {num} seconds when you enter a Sand Stance
+tree	Gain Champion of Theopolis for {num} seconds when you enter a Blood Stance
+tree	Gain Onslaught for {num} seconds on Killing Blow with Boosted Skills
+tree	Gain Onslaught when you use a Flask
+tree	Gain added Cold Attack damage equal to {num}% of thrown weapon's Cold damage
+tree	Gain added Fire Attack damage equal to {num}% of thrown weapon's Fire damage
+tree	Gain added Lightning Attack damage equal to {num}% of thrown weapon's Lightning damage
+tree	Gain {num} Killstreak per Power of slain enemies
+tree	Gain {num} Rage when you kill a Bleeding Enemy
+tree	Gain {num} Rage when you summon a Totem
+tree	Gain {num} Reaper's Touch per Power of slain Rare or Unique Enemies
+tree	Gain {num} Satiated each second while standing on Blood Ground
+tree	Gain {num} Valour every {num} seconds while a Rare or Unique monster is in your Presence
+tree	Gain {num} Valour per {num} Glory consumed
+tree	Generate {num} Glory when you kill an enemy
+tree	Hazards gain {num}% Critical Damage Bonus per second while armed, up to {num}%
+tree	Hits from your Sand Disks inflict {num} Wind Blade
+tree	Hits ignore Physical Damage Reduction of Pinned Enemy Monsters
+tree	Hits taken while Sprinting only cause {num}% Heavy Stun buildup
+tree	Hits with Empowered Attacks Impale
+tree	Impales inflicted are Spectral
+tree	Impales inflicted on targets Pinned by you have {num}% increased Magnitude
+tree	Increases and Reductions to Mana Regeneration Rate also
+tree	Increases and reductions to Magnitude of Bleeding also apply to Blood Ground damage over time
+tree	Intimidate enemies in your Presence on kill
+tree	Lightning Damage from Hits against enemies on Shocked Ground Contributes to Electrocution Buildup
+tree	Lightning damage from Hits does not Contribute to Shock Chance
+tree	Lose {num} Defiler when you take Physical Damage from a Hit
+tree	Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana
+tree	Mana Flasks gain {num} charges per Second while they have less than {num} charges
+tree	Minions gain {num}% increased Movement Speed if they have dealt a Critical Hit Recently
+tree	Molten Eruptions grant Redblade-Forged on Hit
+tree	Movement Speed bonus from Sprinting is halved
+tree	Non-Instant Skills with Cooldowns have {num} Cooldown use
+tree	Non-Necrotic Poison you inflict has {num}% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of {num} seconds
+tree	Non-Persistent Area Fire Skills are Detonators
+tree	Overgrow allied Plants in your Presence when you use a Flask
+tree	Parried Debuff lasts for an additional {num} second
+tree	Prevent {num}% of Life Loss from Hits per Rage, up to a maximum of {num}%, then lose
+tree	Raise Shield inflicts Parried on Hit
+tree	Regenerate {num} Darkness per second
+tree	Regenerate {num}% of maximum Life per second if you have collected a Remnant Recently
+tree	Regenerate {num}% of maximum Mana per second if you have collected a Remnant Recently
+tree	Remove Bleeding on you when you use a Life Flask
+tree	Remove Chill on you when you use a Mana Flask
+tree	Remove Corrupted Blood equal to {num}% of your maximum Life per second
+tree	Remove Corrupted Blood from you when you use a Life Flask
+tree	Remove Poison on you when you use a Life Flask
+tree	Remove Shock on you when you use a Mana Flask
+tree	Remove a Curse on you when you use a Mana Flask
+tree	Remove all Damaging Ailments on you when you place a Banner
+tree	Repeatable Attacks have {num}% chance to Repeat an additional time
+tree	Repeatable Spells have {num}% chance to Repeat an additional time
+tree	Second Trap: {num}% Surpassing chance to Rearm
+tree	Second Trap: {num}% chance for Damage with Hits to be Lucky
+tree	Second Trap: {num}% increased Immobilisation Buildup
+tree	Select a Skill learned from your time with a Warband
+tree	Select a Warband to reveal new Passive Skills
+tree	Select a clever trick learned in your youth
+tree	Select {num} free Weapon Mastery for each Weapon Set
+tree	Skills can store up to double their maximum Glory
+tree	Skills consuming Heat Gain {num}% of Damage as Extra Fire damage
+tree	Skills detonated by Detonators deal {num}% more Damage
+tree	Skills gain {num} Glory when you use a Boosted Skill
+tree	Skills that consume Darkness count as consuming {num}% increased amount of Darkness
+tree	Skills that have consumed a Frenzy Charge Gain {num}% of Damage as Extra Cold Damage
+tree	Skills that have consumed a Frenzy Charge Gain {num}% of Damage as Extra Fire Damage
+tree	Skills that have consumed a Frenzy Charge Gain {num}% of Damage as Extra Lightning Damage
+tree	Skills used by Overgrown Totems have:
+tree	Skills which Throw Traps have {num} Cooldown use
+tree	Slams have {num}% chance to cause an additional Aftershock
+tree	Spells which do not already consume Power Charges consume a Power Charge if able to deal {num}% more Damage
+tree	Successfully Parrying a Melee Hit grants {num}% increased damage to your next Projectile Attack
+tree	Summon {num} additional Infernal Hounds
+tree	Sword Skills used from Ready Stance have {num}% chance to be Echoed
+tree	Take {num} Physical Damage from Hits while you have Defiler
+tree	Targets you Electrocute are Shocked
+tree	Tempests destroyed by Projectiles Trigger Icy Slam under enemies within their radius
+tree	Tempests no longer copy Projectiles
+tree	Third Trap: {num}% Surpassing chance to Rearm
+tree	Third Trap: {num}% chance for Damage with Hits to be Lucky
+tree	Third Trap: {num}% increased Magnitude of Non-Damaging Ailments
+tree	Totems' Action Speed cannot be modified to below base value
+tree	Traps Triggered by breaking Stealth gain bonuses based on order Triggered:
+tree	Traps Triggered by breaking Stealth grant bonuses to the skills they Trigger based on order Triggered:
+tree	Trigger Dart Traps when one of your Hazards detonate
+tree	Unique Bosses drop Prospero's Coins when slain
+tree	Unlocks: Soul Contracts
+tree	Warcries do not expend their Cooldown when used
+tree	When you become Honourbound, gain a random non-damaging Shrine buff for {num} seconds
+tree	When you create a Shade consume all your Power Charges to create an additional Shade per Power Charge consumed
+tree	When you have both Champion of Sarn and Champion of Theopolis become a Master of the Arena for {num} seconds instead
+tree	You Recoup {num}% of damage taken by your Shades as Life
+tree	You and your Keeper of the Flame Melee Hits grant the other Flame Training
+tree	You are Unaffected by Chill while Dodge Rolling
+tree	You discovered Maligaro's Workshop and stole the Black Venom, granting:
+tree	You have Onslaught while at maximum Satiated
+tree	You have Stolen Sight while a Blinded enemy is in your Presence
+tree	You infiltrated the forges of Kalguur, and returned with the secrets of Runeforging:
+tree	You secretly entered the Lord's Labyrinth, taking its defences for your own:
+tree	Your Blood Ground applies Blood Fever on enemies, causing them to gain {num}% of their maximum Life as Corrupted Blood per second
+tree	Your Companions use your Life Flasks when reaching Low Life
+tree	Your Melee Totems can be Overgrown
+tree	Your Molten Fissures Aftershock every {num} seconds
+tree	Your Shades are Spectral
+tree	Your Strikes are Vampirically Boosted once every {num} seconds
+tree	Your Totems apply Ravenous on Hit for {num} seconds
+tree	Your Totems cannot die if they have been Summoned Recently
+tree	Your Totems grant Onslaught to allies in their Presence if they have been Summoned for {num} seconds
+tree	Your Warcries cause your Molten Fissures to Aftershock
+tree	Your next Strike Skill is Vampirically Boosted after using a Life Flask
+tree	apply to amount of Mana Recovered by Flasks
+tree	that much Life over {num} seconds
+tree	{num} second to Energy Shield Recharge Delay when you enter Stealth
+tree	{num} to Maximum Darkness
+tree	{num} to Shade Limit
+tree	{num} to maximum Runic Ward per {num} Armour and Evasion on Equipped Body Armour
+tree	{num} to maximum Runic Ward per {num} Energy Shield on Equipped Body Armour
+tree	{num}% Increased Blind Effect per Darkness spent in the last {num} seconds up to {num}%
+tree	{num}% Increased Chaos Damage per Darkness spent in the last {num} seconds up to {num}%
+tree	{num}% Surpassing chance per monster Power for Freeze you inflict to be Consumable {num} time before being removed
+tree	{num}% Surpassing chance to Pierce a target
+tree	{num}% chance for Attacks to Maim on Hit against Bleeding Enemies
+tree	{num}% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps
+tree	{num}% chance to Wither on Hit for {num} seconds per Necrotic Poison on targets
+tree	{num}% chance to Wither on Hit for {num} seconds with Ambushing Dagger Skills
+tree	{num}% chance to gain a random Elemental Infusion when you use a Mana Flask
+tree	{num}% increased Area of Effect for Attacks per Enemy you've Ignited in the past {num} seconds, up to {num}%
+tree	{num}% increased Chance to Block if you've Blocked a Hit with a Blocking Skill Recently
+tree	{num}% increased Chaos Damage over Time per {num}% Capped Chaos Resistance
+tree	{num}% increased Critical Damage Bonus against High Alert Enemies
+tree	{num}% increased Critical Damage Bonus for each Enemy you've Pinned in the past {num} seconds, up to {num}%
+tree	{num}% increased Critical Damage Bonus with Ambushing Skills
+tree	{num}% increased Critical Hit Chance against targets that are on Low Life
+tree	{num}% increased Damage against High Alert Enemies
+tree	{num}% increased Damage if you've inflicted a Damaging Ailment in the past {num} seconds
+tree	{num}% increased Damage if your Hits have Extracted Impale in the past {num} seconds
+tree	{num}% increased Electrocution Duration
+tree	{num}% increased Flask Charges gained on kill from High Alert Enemies
+tree	{num}% increased Immobilisation Buildup with Ambushing Skills
+tree	{num}% increased Impale Magnitude per Impale you have extracted in the past {num} seconds, up to {num}%
+tree	{num}% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of {num}%
+tree	{num}% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to {num}%
+tree	{num}% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently
+tree	{num}% increased Magnitude of Curses you inflict on targets per Impale on them up to {num}%
+tree	{num}% increased Magnitude of Poison you inflict per Impale on target
+tree	{num}% increased Movement Speed Penalty from using Skills while moving
+tree	{num}% increased Physical Damage per Blinded Enemy in your Presence
+tree	{num}% increased Skill Effect Duration for Plant Skills
+tree	{num}% increased Skill Effect Duration per Enemy you've Frozen in the past {num} seconds, up to {num}%
+tree	{num}% increased effect of Intimidate
+tree	{num}% increased effect of Intimidate inflicted by Boosted Skills
+tree	{num}% less effect of Archon Buffs on you
+tree	{num}% less effects of Rage
+tree	{num}% more Area of Effect of Ground Surfaces you create
+tree	{num}% more Armour from Equipped Boots while you have a Totem
+tree	{num}% of Blood Loss on enemies Leeched as Life on Killing Blow
+tree	{num}% of Damage from Hits is taken from your nearest Shade's Life before you
+tree	{num}% of Life Flask Recovery applied Instantly when on Low Life
+tree	{num}% of Life Recovery from Flasks also applies to Mana
+tree	{num}% of Mana Recovery from Flasks also applies to Life
+tree	{num}% of Physical Damage prevented Recouped as Energy Shield per monster Power
+tree	{num}% reduced Life Regeneration Rate of targets per Impale you have Extracted from them in the past {num} seconds
+tree	{num}% reduced additional Life Loss from Corrupted Blood
+tree	{num}% reduced duration of Chill inflicted on you while you have a Totem
+tree	{num}% reduced duration of Ignites inflicted on you while you have a Totem
+tree	{num}% reduced duration of Shock inflicted on you while you have a Totem
+unique	After spending {num} mana your next Plant skill will be Overgrown
+unique	Aftershocks of Slam skills have {num}% chance to create Jagged Ground
+unique	Aggravate Bleeding on targets you Freeze
+unique	All Damage dealt by Minions Contributes to Freeze Buildup
+unique	Ambushing Hits inflict Poison
+unique	Ammunition Skills load {num}% increased number of Bolts
+unique	Ancestral Boost has {num}% increased effect on your skills per summoned Spirit of Ngamahu
+unique	Attacks that consume Blood-Soaked deal {num} to {num} Added Physical
+unique	Base Type Id: Metadata/Items/Armours/BodyArmours/FourBodyDexInt{num}
+unique	Base Type Id: Metadata/Items/Armours/Shields/FourShieldDex{num}
+unique	Bejewelled
+unique	Bells you create are Immune to Elemental Ailments
+unique	Benefits granted by Archmage also apply to Attacks
+unique	Benefits granted by Mana Tempest also apply to Attacks
+unique	Bleeding Enemies you Kill with Hits Shatter
+unique	Bow Attacks Sacrifice a random Reviving Minion to fire {num} additional Arrows
+unique	Bow Attacks that Sacrifice a Minion Gain {num}% of Damage as Extra Physical Damage
+unique	Bow Attacks that Sacrifice a Minion are Pinning
+unique	Bow Rain Skills fire {num}% increased number of Projectiles
+unique	Break your Armour equal to {num}% of Physical Damage you deal with Hits
+unique	Breaks {num} Armour on Hit
+unique	Cannot be Light Stunned while Channeling
+unique	Cannot be used more than once per second
+unique	Chance to Deflect Hits is Lucky if Stealth has broken Recently
+unique	Consume a Corpse in your Presence every {num} seconds
+unique	Consume all Power Charges every {num} seconds to cause Mana Flasks to gain {num} Flask Charges per Power Charge Consumed
+unique	Consume {num} Crushing Pressure to Trigger Mountain's Wake every {num} seconds while moving
+unique	Critical Hits Break {num} Armour
+unique	Critical Hits Impale
+unique	Damage per {num} Blood Loss on you
+unique	Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Critically Hit
+unique	Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain {num}% of damage as Chaos damage
+unique	Deal Physical damage equal to {num}% of target's Corrupted Blood when inflicting Parried
+unique	Deflect all Hits you take while you have Endurance Charges
+unique	Enemies Pinned by you are Pacified
+unique	Enemies in your Presence Gain {num}% of their Physical Damage as Extra Fire Damage
+unique	Enemies in your Presence have double Power
+unique	Enemies killed with this Weapon explode, dealing {num}% of their maximum Life as Physical Damage per Impale on them to targets within {num} metres
+unique	Enemies that stay within {num} metres for {num} seconds
+unique	Enemies you Heavy Stun are permanently Crushed
+unique	Enemies you Hinder are Dazed
+unique	Extra blood
+unique	Extracting Impales causes you to recover {num}% of Extracted damage as life over {num} seconds
+unique	Feral
+unique	Final Strikes can be performed twice in succession
+unique	Flammability cannot be inflicted on you
+unique	Freeze you inflict can be Consumed {num} times before being removed
+unique	Freezes targets with Opening Blows, no more than once per enemy
+unique	Fully Broken Armour
+unique	Gain Deflection Rating equal to {num}% of Missing Armour
+unique	Gain Fortified when you Block a Hit while your Shield is Raised
+unique	Gain Redblade Ferocity for {num} seconds when your Warcry counts at least {num} Power
+unique	Gain Sand-Ingrained after inflicting a total of {num} Wind Blades
+unique	Gain Sand-Ingrained after using a Skill from Ready Stance
+unique	Gain Unholy Might for {num} seconds when your Minions Revive
+unique	Gain {num} Crushing Pressure every {num} seconds while stationary, up to a maximum of {num}
+unique	Gain {num} Daresso's Dance whenever you Consume a Frenzy Charge
+unique	Gain {num} Entropic Wasting every {num} seconds if you haven't Perfectly Timed a Skill Recently
+unique	Gain {num} Explosive Rhythm every {num} time you use a Grenade Skill
+unique	Gain {num} Frenzy Charge every {num} second while at maximum Sacrificial Flame
+unique	Gain {num} Life Flask Charges when you Consume a Corpse
+unique	Gain {num} Magic Barrier when you inflict Parried
+unique	Gain {num} Mana Flask Charges when you Consume a Corpse
+unique	Gain {num} Rage per second while Sprinting
+unique	Gain {num} Rage when any Life Flask effect ends if you have at least {num} Strength
+unique	Gain {num} Reaper's Touch per Power of slain Rare or Unique Enemies
+unique	Gain {num} Reckoning when Hit by an Enemy
+unique	Gain {num} Tailwind when you enter Stealth
+unique	Gain {num} Valour for every metre travelled
+unique	Gains {num} Charges when you use a skill per {num}% of maximum Life in that Skill's Upfront Cost
+unique	Generate {num} Glory when Hit by an Enemy
+unique	Grants {num}% of this item's Armour to Allies in your Presence
+unique	Heavy Stuns targets with Opening Blows
+unique	Hits Daze enemies that are on full life
+unique	Hits against you Break Armour equal to {num}% of Physical Damage
+unique	Hits from your Sand Disks inflict {num} Wind Blade
+unique	Hits that Freeze targets always inflict Bleeding
+unique	Hits which inflict Wind Blades on Unique targets inflict {num} Wind Blade
+unique	Hits with this Weapon Impale Frozen Enemies {num} times
+unique	Hits with this Weapon Impale {num} times
+unique	Hits with this weapon do not count towards the number of Hits Bells take to destroy
+unique	Ignites inflicted with this Weapon Spread to other
+unique	Inactive Ammunition Skills Overload a bolt every second
+unique	Incubating a new Modifier on drop
+unique	Inflict Corrupted Blood equal to {num}% of your maximum Life when you Block
+unique	Inflict Sundered Armour on Knocking back enemies with
+unique	Inflicts Bleeding on Hit
+unique	Insufficient Mana doesn't prevent your Sword Skills
+unique	Intimidate enemies when they Hit you
+unique	Life Regeneration can Overflow Maximum Life
+unique	Lose all Entropic Wasting when you Perfectly Time a Skill
+unique	Lose all Rage when you use a Warcry to empower {num} additional Attack per {num} Rage Lost
+unique	Lose {num} Daresso's Dance when you take damage from a Hit
+unique	Lose {num} Endurance Charge when you take Damage from a Deflected Hit
+unique	Lose {num}% of current Runic Ward when Effect ends to gain
+unique	Lose {num}% of your maximum Mana when you Block
+unique	Losing Life causes you to gain that much Corrupted Blood
+unique	Mark Skills have {num} to Limit
+unique	Minion to deal {num}% more Damage
+unique	Modifiers which make Ignite deal damage faster also affect how quickly it Spreads
+unique	No Movement Speed Penalty from Blocking Skills
+unique	Packleader
+unique	Physical damage taken this way causes Blood Loss
+unique	Place up to your Totem Limit when placing a Ballista Totem
+unique	Poison inflicted with this weapon is Necrotic
+unique	Possessed by Spirit Of The Boar
+unique	Prevent {num}% of Damage from Deflected Hits while you have a Magic Barrier
+unique	Projectile Attacks Chain an additional time
+unique	Projectile Attacks have {num}% chance to Chain
+unique	Projectile Attacks with this weapon advance Death's Chords
+unique	Projectiles from Dagger Skills can Chain from any number of Bleeding targets
+unique	Rain Skills fire an additional Projectile
+unique	Raise Zombie does not Consume a Corpse or Power Charge
+unique	Raised Zombies are always empowered
+unique	Raised Zombies have infinite Duration
+unique	Rallies for {num}% of Weapon Damage
+unique	Recover Energy Shield equal to {num}% of Armour over {num} seconds when you Block
+unique	Recover {num}% of maximum Life per maximum Rage over {num} seconds when you Warcry while at maximum Rage
+unique	Regenerate {num} Life per second per {num} Corrupted Blood removed by your Hits Recently
+unique	Runic Influx
+unique	Shade duration is infinite
+unique	Shades cannot be damaged by enemies while you have no Equipped Helmet
+unique	Skills have {num}% chance to not expend their Cooldowns when used
+unique	Skills which create Bells have {num} to Limit
+unique	Skills which leap into the air Trigger Thunderous Impact when you land
+unique	Skills which leap into the air grant Agility when you land
+unique	Skills which require Glory generate {num} Glory every
+unique	Spells you cast remove {num}% of your maximum Life from a nearby
+unique	Strike skills which create Bells are Ancestrally Boosted
+unique	Strikes are Ancestrally Boosted, no more than once every {num} seconds
+unique	Stun Threshold is Doubled while Blocking
+unique	Surprise enemies in your Presence when you break Stealth
+unique	Take Physical Damage equal to {num}% of your maximum Life plus maximum Energy Shield when you Raise a Zombie
+unique	Take Physical Damage equal to {num}% of your maximum Life when you use an Attack
+unique	Take {num} Chaos Damage per second per Entropic Wasting while not on Low Life
+unique	Targets you have Extracted Impale from cannot ever recover life
+unique	That Spell deals {num}% more Chaos Damage over Time per Flask Charge removed this way
+unique	The next {num} Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted
+unique	Totems gain Fire Thorns damage equal to {num}% of their maximum Life
+unique	Treat Cold Damage as though it was Physical for determining Impale Magnitude
+unique	Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies
+unique	Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target
+unique	Trigger Curtain Call when your Marks Activate
+unique	Trigger Eternal Screams when you Pin a target
+unique	Trigger Geyser Skill when you use a Flask
+unique	Trigger Raise Husk if a Minion is killed this way
+unique	Trigger Suspend in Time on casting a Spell
+unique	Undead Minions cannot be killed
+unique	Undead Minions deal {num}% less damage per {num}% of maximum Life they have missing
+unique	Use a Random Charm when you Deflect a Hit
+unique	Wayfarer
+unique	When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood
+unique	When you cast a Spell, set a Mana Flask with greater than {num}% of maximum Charges remaining to {num}%
+unique	Wind Skills which can be boosted by Elemental Ground Surfaces have:
+unique	You are Blood-Soaked
+unique	You count as on Low Life if you reached Low Life in the past {num} seconds
+unique	You have Divine Strikes while your Armour is Fully Broken
+unique	You have Executioner
+unique	Your Armour cannot be Broken
+unique	Your Minions Gain Unholy Might for {num} seconds when they Revive
+unique	Your Totems Ignite Enemies within a radius of {num} metres as though dealing Base Fire Damage equal to {num}% of their maximum Life
+unique	be a Power Charge Remnant instead
+unique	second if you have used a Life Flask Recently
+unique	{num} seconds to Minion Revival timer when you cast Bunkerbuster
+unique	{num} to Level of all Soul Crystal: {{num}} Skills
+unique	{num} to maximum Life per Charm
+unique	{num}% Surpassing chance to Pierce a target
+unique	{num}% chance for Recouped Life or Mana to have {num}% increased Recoup Speed
+unique	{num}% chance to Sunder Fully Broken Armour on hit
+unique	{num}% chance to count as being boosted by Chilled Ground
+unique	{num}% chance to count as being boosted by Ignited Ground,
+unique	{num}% chance to count as being boosted by Shocked Ground,
+unique	{num}% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for {num} seconds
+unique	{num}% chance when you spawn a Remnant for it to
+unique	{num}% increased Critical Hit chance with Ambushing Skills
+unique	{num}% increased Freeze Buildup inflicted on Parried targets
+unique	{num}% increased Mana Regeneration Rate per {num} Reserved Spirit
+unique	{num}% increased Spell Damage per {num} Unreserved Spirit
+unique	{num}% of Fire Damage prevented Recouped as Life
+unique	{num}% of that amount as Guard for {num} seconds
+unique	{num}% reduced additional Life Loss from Corrupted Blood
+unique	{num}% to Block chance per {num}% of maximum Mana you have
+rune	After spending {num} mana your next Plant skill will be Overgrown
+rune	Bonded: Cannot be Light Stunned while Channeling
+rune	Bonded: Sword Skills used from Ready Stance have {num}% chance to be Echoed
+rune	Bonded: {num}% increased Critical Hit chance with Ambushing Skills
+rune	Bonded: {num}% increased Skill Effect Duration for Plant Skills
+rune	Bonded: {num}% increased effects of Rage
+rune	Enemies you Heavy Stun are permanently Crushed
+rune	Hits Daze enemies that are on full life
+rune	Parried Debuff lasts for an additional {num} second
+rune	Poisons you inflict deal Damage {num}% slower
+rune	Runic Influx
+rune	Stun Threshold is Doubled while Blocking
+rune	Treat Cold Damage as though it was Physical for determining Impale Magnitude
+rune	Use a Random Charm when you Deflect a Hit
+rune	Your Energy Shield Recharge starts when your Minions are Revived by the timer
+rune	{num}% increased Skill Effect Duration for Plant Skills
+rune	{num}% to maximum Block chance if you've Blocked a Hit with a Blocking Skill Recently
+base	A random Curse is inflicted on you when you use a Skill, ignoring Curse Limit
+base	After spending {num} mana your next Plant skill will be Overgrown
+base	Aftershocks of Slam skills have {num}% chance to create Jagged Ground
+base	Aggravate Bleeding on targets you Freeze
+base	Aimed Shot
+base	All Damage dealt by Minions Contributes to Freeze Buildup
+base	All Extra Content in Map has a chance to be infuenced by the Sanguar
+base	Ambushing Hits inflict Corrupted Blood equal to {num}% of Damage
+base	Ambushing Hits inflict Poison
+base	Ambushing Hits with this weapon Break {num} Armour
+base	Ambushing Hits with this weapon inflict Bleeding
+base	Ambushing Strikes are Lunaris Boosted
+base	Ammunition Skills load {num}% increased number of Bolts
+base	Ancestral Boost has {num}% increased effect on your skills per summoned Spirit of Ngamahu
+base	Attacks that consume Blood-Soaked deal {num} to {num} Added Physical
+base	Bejewelled
+base	Bells you create are Immune to Elemental Ailments
+base	Benefits granted by Archmage also apply to Attacks
+base	Benefits granted by Mana Tempest also apply to Attacks
+base	Bleeding Enemies you Kill with Hits Shatter
+base	Blocking Skills can Block Hits from any direction
+base	Blood from slain Enemies in Map merge to summon the Sanguar
+base	Bow Attacks Sacrifice a random Reviving Minion to fire {num} additional Arrows
+base	Bow Attacks that Sacrifice a Minion Gain {num}% of Damage as Extra Physical Damage
+base	Bow Attacks that Sacrifice a Minion are Pinning
+base	Bow Rain Skills fire {num}% increased number of Projectiles
+base	Break your Armour equal to {num}% of Physical Damage you deal with Hits
+base	Breaks {num} Armour on Hit
+base	Buried Blades are Ancestrally Boosted
+base	Can Consume Electrocution from targets as though it was Freeze
+base	Can be Tempered in Soulflames
+base	Cannot be Light Stunned while Channeling
+base	Cannot be used more than once per second
+base	Cannot gain Stealth if Stealth has broken Recently
+base	Cast Level {num} Fire Burst on Hit
+base	Chance to Deflect Hits is Lucky if Stealth has broken Recently
+base	Chance to Evade Hits is Lucky if Stealth has broken Recently
+base	Consume a Corpse in your Presence every {num} seconds
+base	Consume all Power Charges every {num} seconds to cause Mana Flasks to gain {num} Flask Charges per Power Charge Consumed
+base	Consume all Power Charges when you enter Stealth to gain equivalent Reaper's Touch
+base	Consume {num} Crushing Pressure to Trigger Mountain's Wake every {num} seconds while moving
+base	Consumes a Void Charge to Trigger Level {num} Void Shot when you fire Arrows with a Non-Triggered Skill
+base	Contains {num} additional Shrines to Romira
+base	Critical Hits Break {num} Armour
+base	Critical Hits Impale
+base	Culling Strike against Unique Enemies
+base	Currently Tempered with the Soulflame of Captain Oran
+base	Currently Tempered with the Soulflame of {num}
+base	Curse Skills have {num}% reduced Skill Effect Duration
+base	DNT-UNUSED Obliterated #{num}
+base	DNT-UNUSED Socketed Augments have no Effect
+base	DNT-UNUSED Travel Skills you use grant Stealth, no more than once every {num} seconds
+base	Dagger Skills have {num}% chance to double number of Projectiles fired
+base	Damage of Ambushing Hits with this weapon is Lucky
+base	Damage per {num} Blood Loss on you
+base	Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Critically Hit
+base	Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain {num}% of damage as Chaos damage
+base	Deal Physical damage equal to {num}% of target's Corrupted Blood when inflicting Parried
+base	Deflect all Hits you take while you have Endurance Charges
+base	Deflecting grants a Frenzy Charge if you haven't Deflected Recently
+base	Enemies Pinned by you are Pacified
+base	Enemies in your Presence Gain {num}% of their Physical Damage as Extra Fire Damage
+base	Enemies in your Presence have double Power
+base	Enemies in your Storms have {num}% to all Elemental Resistances
+base	Enemies killed with this Weapon explode, dealing {num}% of their maximum Life as Physical Damage per Impale on them to targets within {num} metres
+base	Enemies take {num}% increased Cold Damage for each time you have Consumed Freeze from them in the past {num} seconds
+base	Enemies that stay within {num} metres for {num} seconds
+base	Enemies you Heavy Stun are permanently Crushed
+base	Enemies you Hinder are Dazed
+base	Enemies you Shock are Blinded for {num} seconds
+base	Essence Monsters in Map are Bloodbound
+base	Extra blood
+base	Extract an additional Impale on Hit
+base	Extracting Impales causes you to recover {num}% of Extracted damage as life over {num} seconds
+base	Extracts an additional Impale on Hit
+base	Fangs of Agnar inflicts Bleeding
+base	Feral
+base	Final Strikes can be performed twice in succession
+base	Fissures Branch an additional time
+base	Flammability cannot be inflicted on you
+base	Freeze you inflict can be Consumed {num} times before being removed
+base	Freezes targets with Opening Blows, no more than once per enemy
+base	Fully Broken Armour
+base	Gain Blood-Soaked after using a Skill from Ready Stance
+base	Gain Corrupted Blood equal to {num}% of your maximum Life on Hit
+base	Gain Deflection Rating equal to {num}% of Missing Armour
+base	Gain Fortified when you Block a Hit while your Shield is Raised
+base	Gain Fortified when you Block a Hit with a Quarterstaff Blocking Skill
+base	Gain Redblade Ferocity for {num} seconds when your Warcry counts at least {num} Power
+base	Gain Sand-Ingrained after inflicting a total of {num} Wind Blades
+base	Gain Sand-Ingrained after using a Skill from Ready Stance
+base	Gain Unholy Might for {num} seconds when your Minions Revive
+base	Gain a {num} Glory on reaching Maximum Rage
+base	Gain {num} Crushing Pressure every {num} seconds while stationary, up to a maximum of {num}
+base	Gain {num} Daresso's Dance whenever you Consume a Frenzy Charge
+base	Gain {num} Darkness on Hit with Chaos Skills
+base	Gain {num} Darkness when you enter Stealth
+base	Gain {num} Entropic Wasting every {num} seconds if you haven't Perfectly Timed a Skill Recently
+base	Gain {num} Explosive Rhythm every {num} time you use a Grenade Skill
+base	Gain {num} Frenzy Charge every {num} second while at maximum Sacrificial Flame
+base	Gain {num} Life Flask Charges when you Consume a Corpse
+base	Gain {num} Magic Barrier when you inflict Parried
+base	Gain {num} Mana Flask Charges when you Consume a Corpse
+base	Gain {num} Rage per second while Sprinting
+base	Gain {num} Rage when any Life Flask effect ends if you have at least {num} Strength
+base	Gain {num} Reaper's Touch per Power of slain Rare or Unique Enemies
+base	Gain {num} Reaper's Touch when you Hit a Rare or Unique Enemy with Unarmed Attacks
+base	Gain {num} Reckoning when Hit by an Enemy
+base	Gain {num} Tailwind after expending a total of {num} Combo
+base	Gain {num} Tailwind when you enter Stealth
+base	Gain {num} Time-Infused Sand per Wind Blade you cause to activate, up to a maximum of {num}
+base	Gain {num} Valour for every metre travelled
+base	Gain {num}% increased Critical Hit Chance each second, up to {num}%. This Critical Hit Chance is lost whenever you Critically Hit
+base	Gains {num} Charges when you use a skill per {num}% of maximum Life in that Skill's Upfront Cost
+base	Gains {num} to {num} Added Chaos damage per Rage
+base	Generate {num} Glory when Hit by an Enemy
+base	Generate {num} Glory when you kill an enemy
+base	Grants {num}
+base	Grants {num}% of this item's Armour to Allies in your Presence
+base	Hand of Chayula Echoes an additional time for each Curse on you
+base	Heavy Stuns targets with Opening Blows
+base	Hits Daze enemies that are on full life
+base	Hits Impale Frozen Enemies {num} times
+base	Hits Inflict Corrupted Blood equal to {num}% of Damage
+base	Hits against you Break Armour equal to {num}% of Physical Damage
+base	Hits from your Sand Disks inflict {num} Wind Blade
+base	Hits have {num}% chance to refresh Bleeding Duration
+base	Hits that Freeze targets always inflict Bleeding
+base	Hits which inflict Wind Blades on Unique targets inflict {num} Wind Blade
+base	Hits with Empowered Attacks Impale
+base	Hits with this Weapon Impale Frozen Enemies {num} times
+base	Hits with this Weapon Impale {num} times
+base	Hits with this weapon do not count towards the number of Hits Bells take to destroy
+base	Hulking Form
+base	Ignites inflicted with this Weapon Spread to other
+base	Ignore Strength Requirements to equip Melee Weapons and Melee Skills
+base	Impales inflicted with this Weapon are Electrified
+base	Impales {num} time on Hit with Slam Skills
+base	Impaling Hits with this Weapon Impale {num} time
+base	Inactive Ammunition Skills Overload a bolt every second
+base	Increases and reductions to Projectile speed also apply to Projectile Damage
+base	Inflict Anaemia on Hit, increasing additional Life Loss from Corrupted Blood by {num}%
+base	Inflict Corrupted Blood equal to {num}% of your maximum Life when you Block
+base	Inflict Haunted for {num} seconds on Blinding an enemy
+base	Inflict Sundered Armour on Knocking back enemies with
+base	Inflict {num} Critical Weakness on Enemies within {num} metres of Shades you create
+base	Inflicts Bleeding on Hit
+base	Inflicts Corrupted Blood equal to {num}% of Physical Hit Damage
+base	Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past {num} seconds
+base	Insufficient Mana doesn't prevent your Sword Skills
+base	Intimidate enemies in your Presence on kill
+base	Intimidate enemies when they Hit you
+base	Life Regeneration can Overflow Maximum Life
+base	Lightning damage from Hits does not Contribute to Shock Chance
+base	Lose all Entropic Wasting when you Perfectly Time a Skill
+base	Lose all Rage when you use a Warcry to empower {num} additional Attack per {num} Rage Lost
+base	Lose {num} Daresso's Dance when you take damage from a Hit
+base	Lose {num} Endurance Charge when you take Damage from a Deflected Hit
+base	Lose {num}% of current Runic Ward when Effect ends to gain
+base	Lose {num}% of your maximum Mana when you Block
+base	Losing Life causes you to gain that much Corrupted Blood
+base	Lunar Blessing remains active in Bear and Wyvern Forms
+base	Maintain Ready Stance when you Parry
+base	Map contains Caedron, the Hyena Lord and many packs of lesser beasts
+base	Map contains Chetza, the Feathered Plague and many packs of mutated wildlife
+base	Map contains Gorian, the Moving Earth and many packs of their brood of vermin
+base	Map contains Karash, The Dune Dweller and many packs of arachnoids
+base	Map contains The Black Crow and many packs of bramble beasts
+base	Map contains The Crimson Wildwood
+base	Map contains The Sandstrider and many packs aquatic mutations
+base	Map contains Xilozoma, the Maw-Beast and many packs of beasts infused with the elements
+base	Map contains Zekoa, the Headcrusher and many packs of brutish quadrapeds
+base	Map contains a Bloodbound Feeder
+base	Mark Skills have {num} to Limit
+base	Maximum base Critical Hit Chance for Spells is {num}%
+base	Minion to deal {num}% more Damage
+base	Minions deal {num}% increased Damage per {num} of your maximum Life
+base	Minions have {num}% increased Critical Hit Chance per {num} of your maximum Life
+base	Modifiers which make Ignite deal damage faster also affect how quickly it Spreads
+base	No Movement Speed Penalty from Blocking Skills
+base	Non-Channelling Spells Gain {num}% of Damage as extra Fire damage for each {num} current Mana you have
+base	Non-Channelling Spells cost an additional {num}% of your maximum Mana
+base	Packleader
+base	Parried Debuff lasts for an additional {num} second
+base	Physical damage taken this way causes Blood Loss
+base	Pinned you inflict on Rare or Unique targets can be Consumed {num} time before being removed
+base	Place up to your Totem Limit when placing a Ballista Totem
+base	Poison inflicted with this weapon is Necrotic
+base	Possessed by Spirit Of The Boar
+base	Prevent {num}% of Damage from Deflected Hits while you have a Magic Barrier
+base	Projectile Attacks Chain an additional time
+base	Projectile Attacks have {num}% chance to Chain
+base	Projectile Attacks with this weapon advance Death's Chords
+base	Projectiles from Dagger Skills can Chain from any number of Bleeding targets
+base	Purifies on Killing Blow
+base	Quarterstaff Skills deal {num} to {num} Added Physical Damage per {num}% Block Chance
+base	Rain Skills fire an additional Projectile
+base	Raise Zombie does not Consume a Corpse or Power Charge
+base	Raised Zombies are always empowered
+base	Raised Zombies have infinite Duration
+base	Rallies for {num}% of Weapon Damage
+base	Ready Stance has {num}% less Movement Speed Penalty
+base	Recover Energy Shield equal to {num}% of Armour over {num} seconds when you Block
+base	Recover {num}% of maximum Life per maximum Rage over {num} seconds when you Warcry while at maximum Rage
+base	Recover {num}% of your maximum Life on reaching Low Life, no more than once every {num} seconds
+base	Regenerate Mana equal to {num}% of maximum Life per second
+base	Regenerate {num} Life per second per {num} Corrupted Blood removed by your Hits Recently
+base	Remove Bleeding on you when you use a Life Flask
+base	Remove Corrupted Blood equal to {num}% of your maximum Life per second
+base	Repeatable Attacks have {num}% chance to Repeat an additional time
+base	Repeatable Spells have {num}% chance to Repeat an additional time
+base	Runic Influx
+base	Sacrifice {num}% of maximum Energy Shield when you Attack
+base	Shade duration is infinite
+base	Shades cannot be damaged by enemies while you have no Equipped Helmet
+base	Shrine Buffs you gain become Vampiric Shrine Buffs
+base	Skills deal {num}% increased Damage per Combo consumed
+base	Skills detonated by Detonators deal {num}% more Damage
+base	Skills generate {num} Glory when you Warcry
+base	Skills have {num}% chance to not expend their Cooldowns when used
+base	Skills which Throw Traps have {num} Cooldown use
+base	Skills which can be boosted by Elemental Ground Surfaces can
+base	Skills which create Bells have {num} to Limit
+base	Skills which leap into the air Trigger Thunderous Impact when you land
+base	Skills which leap into the air grant Agility when you land
+base	Skills which require Glory generate {num} Glory every
+base	Snares targets Hit
+base	Socketed Hex Curse Skills are Triggered by Doedre's Effigy when Summoned
+base	Spells which do not already consume Power Charges consume a Power Charge if able to deal {num}% more Damage
+base	Spells you cast remove {num}% of your maximum Life from a nearby
+base	Spend a Frenzy Charge if able when Hitting an enemy to Trigger Buried Blade
+base	Spend a Power Charge if able when you Hit an enemy to Trigger Moonbeams
+base	Spend an Endurance Charge if able when you Slam to Trigger Crater
+base	Strike skills which create Bells are Ancestrally Boosted
+base	Strikes are Ancestrally Boosted, no more than once every {num} seconds
+base	Strongboxes in Map summon Bloodbound Rare monsters
+base	Stun Threshold is Doubled while Blocking
+base	Summoning Circles are bent to the will of Romira
+base	Surprise enemies in your Presence when you break Stealth
+base	Sword Skills used from Ready Stance have {num}% chance to be Echoed
+base	Take Physical Damage equal to {num}% of your maximum Life plus maximum Energy Shield when you Raise a Zombie
+base	Take Physical Damage equal to {num}% of your maximum Life when you use an Attack
+base	Take {num} Chaos Damage per second per Entropic Wasting while not on Low Life
+base	Targets you have Extracted Impale from cannot ever recover life
+base	That Spell deals {num}% more Chaos Damage over Time per Flask Charge removed this way
+base	The final bolt of Crossbow Attacks inflicts Bleeding on Hit
+base	The next {num} Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted
+base	Totems gain Fire Thorns damage equal to {num}% of their maximum Life
+base	Trap Rearm time is {num} seconds
+base	Trarthan Rebellion Technique
+base	Treat Cold Damage as though it was Physical for determining Impale Magnitude
+base	Trigger Accelerated Growth when you Drench an enemy
+base	Trigger Anchor Drop Skill when you Heavy Stun Rare and Unique Enemies
+base	Trigger Blood Moon Crystals on Hitting a Bleeding and Frozen target
+base	Trigger Blood Nova when you use a Life Flask
+base	Trigger Blood Pool when your Sand Disks expire
+base	Trigger Bone Shrapnel when Pinning an enemy
+base	Trigger Curtain Call when your Marks Activate
+base	Trigger Elemental Discharge when you Consume Ignite
+base	Trigger Engulf In Darkness on Hit with Chaos Skills
+base	Trigger Eternal Screams when you Pin a target
+base	Trigger Flesh Chunks on kill
+base	Trigger Geyser Skill when you use a Flask
+base	Trigger Ice Fragments when you Hit a Frozen enemy
+base	Trigger Impaling Blade when you Heavy Stun an enemy
+base	Trigger Level {num} Bone Nova when you Hit a Bleeding Enemy
+base	Trigger Level {num} Create Lesser Shrine when you Kill an Enemy
+base	Trigger Level {num} Death Aura when Equipped
+base	Trigger Level {num} Fire Burst on Kill
+base	Trigger Level {num} Fog of War when your Trap is triggered
+base	Trigger Level {num} Glimpse of Eternity when Hit
+base	Trigger Level {num} Icicle Burst when you Hit a Frozen Enemy
+base	Trigger Level {num} Intimidating Cry on Hit
+base	Trigger Level {num} Lightning Bolt when you deal a Critical Hit
+base	Trigger Level {num} Lightning Warp on Hit with this Weapon
+base	Trigger Level {num} Shade Form when Hit
+base	Trigger Level {num} Spirit Burst when you Use a Skill while you have a Spirit Charge
+base	Trigger Level {num} Storm Cascade when you Attack
+base	Trigger Level {num} Summon Spectral Wolf on Kill
+base	Trigger Level {num} Twister when you gain Avian's Might or Avian's Flight
+base	Trigger Level {num} Void Gaze when you use a Skill
+base	Trigger Raise Husk if a Minion is killed this way
+base	Trigger Skittering Stone on Slam
+base	Trigger Socketed Curse Spell when you Cast a Curse Spell, with a {num} second Cooldown
+base	Trigger Suspend in Time on casting a Spell
+base	Trigger Toxic Pustule when you Poison an enemy
+base	Trigger a Socketed Cold Spell on Melee Critical Hit, with a {num} second Cooldown
+base	Triggers Level {num} Abberath's Fury when Equipped
+base	Triggers Level {num} Cold Aegis when Equipped
+base	Triggers Level {num} Death Walk when Equipped
+base	Triggers Level {num} Elemental Aegis when Equipped
+base	Triggers Level {num} Fire Aegis when Equipped
+base	Triggers Level {num} Lightning Aegis when Equipped
+base	Triggers Level {num} Manifest Dancing Dervishes on Rampage
+base	Triggers Level {num} Physical Aegis when Equipped
+base	Triggers Level {num} Spectral Spirits when Equipped
+base	Undead Minions cannot be killed
+base	Undead Minions deal {num}% less damage per {num}% of maximum Life they have missing
+base	Use a Random Charm when you Deflect a Hit
+base	Walking Calamity remains active in Werewolf and Wyvern Forms
+base	Warcries grant {num} Rage per {num} Power of Enemies in range
+base	Warcries inflict Blind
+base	Wayfarer
+base	When Corrupted Blood reaches half your maximum Life, remove it to gain Petrified Blood
+base	When stealing {num}, instead become possessed by a random Azmerian Spirit for {num} seconds
+base	When stealing {num}, instead gain a random Abyss Modifier for {num} seconds
+base	When stealing {num}, instead gain a random Rare Monster Modifier for {num} seconds
+base	When stealing {num}, instead gain a random Runic Modifier for {num} seconds
+base	When stealing {num}, instead gain a random Shrine buff for {num} seconds
+base	When you cast a Spell, set a Mana Flask with greater than {num}% of maximum Charges remaining to {num}%
+base	Wind Blades you inflict cause all Wind Blades on targets to not expire
+base	Wind Skills which can be boosted by Elemental Ground Surfaces have:
+base	You are Blood-Soaked
+base	You are Sand-Ingrained
+base	You are Unaffected by Curses
+base	You are Unaffected by Ignite
+base	You are Unaffected by Ignite or Shock if Maximum Life and Maximum Mana are within {num}
+base	You are Unaffected by Poison
+base	You are Unaffected by Shock
+base	You count as on Low Life if you reached Low Life in the past {num} seconds
+base	You have Divine Strikes while on Low Energy Shield
+base	You have Divine Strikes while your Armour is Fully Broken
+base	You have Executioner
+base	You take {num}% of damage from Blocked Hits while Blocking
+base	Your Armour cannot be Broken
+base	Your Minions Gain Unholy Might for {num} seconds when they Revive
+base	Your Sand Disks are Vampiric
+base	Your Sand Disks deal {num}% more Damage against Frozen enemies
+base	Your Skills treat Electrocuted targets as though also Frozen
+base	Your Strikes are Holyflame Boosted once every {num} seconds
+base	Your Strikes are Vampirically Boosted once every {num} seconds
+base	Your Totems Ignite Enemies within a radius of {num} metres as though dealing Base Fire Damage equal to {num}% of their maximum Life
+base	also be Boosted by Blood Ground
+base	be a Power Charge Remnant instead
+base	second if you have used a Life Flask Recently
+base	{num} seconds to Minion Revival timer when you cast Bunkerbuster
+base	{num} seconds to base Energy Shield Recharge delay
+base	{num} to Limit for Cold Skills
+base	{num} to Limit for Fire Skills
+base	{num} to Limit for Lightning Skills
+base	{num} to Maximum Darkness
+base	{num} to Shade Limit
+base	{num} to maximum Life per Charm
+base	{num} to maximum Sockets
+base	{num} to maximum number of Summoned Totems which cast Spells
+base	{num} to maximum number of Summoned Totems which use Attacks
+base	{num}% Surpassing chance to Pierce a target
+base	{num}% chance for Recouped Life or Mana to have {num}% increased Recoup Speed
+base	{num}% chance for Slam Skills to create Jagged Ground
+base	{num}% chance to Curse Non-Cursed Enemies with Enfeeble on Hit
+base	{num}% chance to Sunder Fully Broken Armour on hit
+base	{num}% chance to Trigger Level {num} Create Lesser Shrine when you Kill an Enemy
+base	{num}% chance to Trigger Level {num} Molten Burst on Melee Hit
+base	{num}% chance to Trigger Level {num} Raise Spiders on Kill
+base	{num}% chance to Trigger Level {num} Shade Form when you Use a Socketed Skill
+base	{num}% chance to Trigger Level {num} Summon Raging Spirit on Kill
+base	{num}% chance to Trigger Level {num} Summon Spectral Wolf on Critical Hit with this Weapon
+base	{num}% chance to Trigger Level {num} Summon Volatile Anomaly on Kill
+base	{num}% chance to Trigger Level {num} Tentacle Whip on Kill
+base	{num}% chance to count as being boosted by Chilled Ground
+base	{num}% chance to count as being boosted by Ignited Ground,
+base	{num}% chance to count as being boosted by Shocked Ground,
+base	{num}% chance to double Projectiles of Merging Skills
+base	{num}% chance to gain Archon of Undeath when you create an Offering
+base	{num}% chance when collecting an Elemental Infusion to gain another different Elemental Infusion
+base	{num}% chance when you Reload an empty clip for that Crossbow skill to not expend Ammunition for {num} seconds
+base	{num}% chance when you spawn a Remnant for it to
+base	{num}% increased Attack Damage if you've Blocked a Hit with a Blocking Skill Recently
+base	{num}% increased Broken Stance Magnitude
+base	{num}% increased Cold Damage if you've collected a Cold Infusion in the past {num} seconds
+base	{num}% increased Critical Damage Bonus with Ambushing Skills
+base	{num}% increased Critical Hit chance with Ambushing Skills
+base	{num}% increased Electrocution Duration
+base	{num}% increased Fire Damage if you've collected a Fire Infusion in the past {num} seconds
+base	{num}% increased Freeze Buildup inflicted on Ignited targets
+base	{num}% increased Freeze Buildup inflicted on Parried targets
+base	{num}% increased Immobilisation Buildup with Ambushing Skills
+base	{num}% increased Lightning Damage if you've collected a Lightning Infusion in the past {num} seconds
+base	{num}% increased Magnitude of Critical Weakness inflicted
+base	{num}% increased Magnitude of Poison you inflict per Shade you have
+base	{num}% increased Mana Regeneration Rate per {num} Reserved Spirit
+base	{num}% increased Opening Blow Threshold
+base	{num}% increased Skill Speed while in Storm Skills you use yourself
+base	{num}% increased Spell Damage per {num} Unreserved Spirit
+base	{num}% increased bonuses gained from Shapeshifting forms
+base	{num}% less Magnitude of Ignite you inflict
+base	{num}% of Blood Loss on enemies Leeched as Life on Killing Blow
+base	{num}% of Damage from Hits is taken from your nearest Shade's Life before you
+base	{num}% of Damage with Werewolf and Ice Fragment Skills Converted to Lightning Damage
+base	{num}% of Fire Damage prevented Recouped as Life
+base	{num}% of Life Recovery from Flasks also applies to Mana
+base	{num}% of Mana Recovery from Flasks also applies to Life
+base	{num}% of Physical damage taken as Lightning damage while Blocking
+base	{num}% of that amount as Guard for {num} seconds
+base	{num}% reduced additional Life Loss from Corrupted Blood
+base	{num}% to Block chance per {num}% of maximum Mana you have
+base	{num}% to all Elemental Resistances per Rune in your Equipment

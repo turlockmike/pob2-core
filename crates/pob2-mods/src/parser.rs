@@ -558,7 +558,7 @@ impl ModParser {
                     };
                 }
             }
-            "DMGTHORNSBASE" => {
+            "DMGTHORNSBASE" | "DMGTHORNS_LIFE" => {
                 let Some(dt) = dmg_type(self, &form_cap[0]) else {
                     return Ok((Some(Lit::Table(LitTable::new())), Some(line)));
                 };
@@ -569,6 +569,14 @@ impl ModParser {
                 mod_name = Lit::Table(n);
                 if !mod_flag.truthy() {
                     mod_flag = LitTable::new().with("flags", MODFLAG_THORNS).into();
+                }
+                if form == "DMGTHORNS_LIFE" {
+                    // "8% - 12%" are the minimum and the maximum damage, not a roll range.
+                    let life = |cap: usize| -> Lit {
+                        let tag = LitTable::new().with("type", "PercentStat").with("stat", "Life").with("percent", cap_number(Some(&form_cap[cap])).map_or(Lit::Nil, Lit::Num));
+                        LitTable::new().with("tag", tag).into()
+                    };
+                    extra_tags = Lit::Table(LitTable { seq: vec![life(1), life(2)], map: LitTable::new().with("tag", true).map });
                 }
             }
             "FLAG" => {

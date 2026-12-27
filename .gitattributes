@@ -7,3 +7,4 @@ fixtures/** text eol=lf
 *.f32 binary
 *.png binary
 *.ico binary
+*.deflate binary

@@ -65,6 +65,35 @@ fn oracle_item_lines(probe: &J) -> Vec<OracleLine> {
     out
 }
 
+/// `line` with every `(min-max)` roll range at its maximum: PoB2 keeps the ranges of an imported
+/// item in its text and the roll beside it.
+fn highest_roll(line: &str) -> String {
+    let max = |range: &str| {
+        let (min, max) = range.split_at(range.char_indices().skip(1).find(|(_, c)| *c == '-')?.0);
+        (min.parse::<f64>().is_ok() && max[1..].parse::<f64>().is_ok()).then(|| max[1..].to_string())
+    };
+    let (mut out, mut rest) = (String::new(), line);
+    while let Some((before, tail)) = rest.split_once('(') {
+        out.push_str(before);
+        match tail.split_once(')').and_then(|(range, after)| Some((max(range)?, after))) {
+            Some((roll, after)) => {
+                out.push_str(&roll);
+                rest = after;
+            }
+            None => {
+                out.push('(');
+                rest = tail;
+            }
+        }
+    }
+    out + rest
+}
+
+/// `line` in lower case without its numbers.
+fn wording(line: &str) -> String {
+    highest_roll(line).to_lowercase().chars().filter(|c| !c.is_ascii_digit() && *c != '.').collect()
+}
+
 /// Compare one oracle item line with the Rust parse; `None` when they agree.
 ///
 /// PoB2 `Item:ParseRaw` semantics: a `"<a>\n<b>"` line was parsed as `"<a> <b>"` (lines joined
@@ -76,7 +105,7 @@ fn oracle_item_lines(probe: &J) -> Vec<OracleLine> {
 /// * PoB2 produced nothing without a remainder (display lines such as "Reflects opposite Ring"
 ///   that the item class handles) → Rust must not invent mods for it.
 fn check_item_line(p: &ModParser, l: &OracleLine) -> Option<String> {
-    let r = p.parse_item_line(&l.line.replace('\n', " "));
+    let r = p.parse_item_line(&highest_roll(&l.line).replace('\n', " "));
     let item_extra = if r.raw.is_none() && !l.rune { Some(l.line.clone()) } else { r.extra.clone() };
     let ok = match &l.unparsed {
         Some(rem) => r.status != ParseStatus::Parsed && item_extra.as_deref() == Some(rem.as_str()),
@@ -88,11 +117,16 @@ fn check_item_line(p: &ModParser, l: &OracleLine) -> Option<String> {
     })
 }
 
+/// PoB2 0.28.1's `Data/ModCache.lua` (`pob2-pack dump-modcache`): line, mod list (`None` = PoB2
+/// cannot parse it), unparsed remainder.
+fn modcache() -> Vec<(String, Option<serde_json::Value>, Option<String>)> {
+    let bytes = std::fs::read(repo().join("fixtures/snapshots/modcache.json.deflate")).expect("ModCache fixture");
+    serde_json::from_slice(&pob2_data::format::inflate("modcache", &bytes).expect("inflate")).expect("ModCache JSON")
+}
+
 /// PoB2's verdict for every ModCache line: `true` = parsed fully (mods, no remainder).
 fn modcache_verdicts() -> HashMap<String, bool> {
-    let pack = Pack::open(repo().join("packs/poe2-1_0.pack")).expect("pack opens");
-    let syms = pack.symbols();
-    pack.modcache().expect("modcache section").lines.iter().map(|l| (syms.get(l.line).to_string(), l.parsed && l.extra.as_sym().is_none())).collect()
+    modcache().into_iter().map(|(line, mods, extra)| (line, mods.is_some() && extra.is_none())).collect()
 }
 
 /// PoB2 `PassiveTree:ProcessNode` line handling: a line that does not parse fully is retried
@@ -173,8 +207,9 @@ fn moonlaif_char_json_lines_parse_unless_pob_cannot() {
     let p = parser();
     let ch = load("fixtures/moonlaif.char.json");
     let snap = load("fixtures/snapshots/moonlaif.phase1.oracle.json");
-    // lines PoB2 itself leaves unparsed (the oracle's per-line remainders)
-    let pob_unparsed: BTreeSet<String> = oracle_item_lines(&snap["probe"]).into_iter().filter(|l| l.unparsed.is_some()).map(|l| l.line).collect();
+    // lines PoB2 itself leaves unparsed (the oracle's per-line remainders, or its ModCache)
+    let oracle = oracle_item_lines(&snap["probe"]).into_iter().filter(|l| l.unparsed.is_some()).map(|l| wording(&l.line));
+    let pob_unparsed: BTreeSet<String> = oracle.chain(modcache_verdicts().iter().filter(|(_, ok)| !**ok).map(|(l, _)| wording(l))).collect();
     let mut total = 0;
     let mut bad = Vec::new();
     for group in ["equipment", "jewels"] {
@@ -188,7 +223,7 @@ fn moonlaif_char_json_lines_parse_unless_pob_cannot() {
                     let text = m.as_str().or_else(|| m["description"].as_str()).expect("mod text");
                     for r in p.parse_text(text) {
                         total += 1;
-                        if r.status != ParseStatus::Parsed && !pob_unparsed.contains(&r.line) {
+                        if r.status != ParseStatus::Parsed && !pob_unparsed.contains(&wording(&r.line)) {
                             bad.push(format!("{slot}/{key} {:?}: {:?} extra={:?}", r.line, r.status, r.extra));
                         }
                     }
