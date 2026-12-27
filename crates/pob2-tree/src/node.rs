@@ -135,62 +135,6 @@ pub struct NodeCatalog {
     legion: Vec<NodeStats>,
 }
 
-/// Apply verified PoE2 1.0.1 passive/ascendancy stat overrides onto `1_0` tree packs whose
-/// underlying GGPK data still carries 1.0.0 text. Idempotent once a live 1.0.1 pack is built,
-/// and never touches `0_5` trees.
-fn apply_poe2_1_0_1_node_overrides(version: &str, hash: u32, stats: &[String]) -> Option<Vec<String>> {
-    if !version.starts_with("1_") {
-        return None;
-    }
-    match hash {
-        // Oracle `Entwined Realities`: Medium -> Very Large radius around allocated Keystones.
-        32905 if stats.iter().any(|s| s.contains("Medium Radius")) => {
-            Some(stats.iter().map(|s| s.replace("Medium Radius", "Very Large Radius")).collect())
-        }
-        // `Potent Incantation`: 25% inc Spell Damage (was 30%), no -5% Cast Speed, +25% Mana Cost Efficiency on Low Mana.
-        19125 if stats.iter().any(|s| s.contains("5% reduced Cast Speed")) => Some(vec![
-            "25% increased Spell Damage".into(),
-            "25% increased Mana Cost Efficiency of Spells while you are on Low Mana".into(),
-        ]),
-        // `Adaptive Skin`: +2% max res per elemental hit recently (was +1%).
-        43250 if stats.iter().any(|s| s.contains("+1%")) => {
-            Some(stats.iter().map(|s| s.replace("+1%", "+2%")).collect())
-        }
-        // `Burnout`: additionally +1 to Level of all Fire Skills.
-        35324 if !stats.iter().any(|s| s.contains("Level of all Fire Skills")) => {
-            let mut out = stats.to_vec();
-            out.push("+1 to Level of all Fire Skills".into());
-            Some(out)
-        }
-        // `Firestarter`: Enemies Ignited by you have -15% to Fire Resistance (was -5%).
-        54911 if stats.iter().any(|s| s.contains("-5% to Fire")) => {
-            Some(stats.iter().map(|s| s.replace("-5% to Fire", "-15% to Fire")).collect())
-        }
-        // `Flamewalker` / `Frostwalker` / `Stormwalker`: +5% reduced MS penalty using matching ele skills.
-        62963 if !stats.iter().any(|s| s.contains("Movement Speed Penalty")) => {
-            let mut out = stats.to_vec();
-            out.push("5% reduced Movement Speed Penalty from using Fire Skills while moving".into());
-            Some(out)
-        }
-        48699 if !stats.iter().any(|s| s.contains("Movement Speed Penalty")) => {
-            let mut out = stats.to_vec();
-            out.push("5% reduced Movement Speed Penalty from using Cold Skills while moving".into());
-            Some(out)
-        }
-        13515 if !stats.iter().any(|s| s.contains("Movement Speed Penalty")) => {
-            let mut out = stats.to_vec();
-            out.push("5% reduced Movement Speed Penalty from using Lightning Skills while moving".into());
-            Some(out)
-        }
-        // Stormweaver `Shaper of Storms`: merged with `Shaper of Winter` in 1.0.1.
-        39640 if !stats.iter().any(|s| s.contains("Chill")) => {
-            let mut out = stats.to_vec();
-            out.push("All Damage from Hits Contributes to Chill Magnitude".into());
-            Some(out)
-        }
-        _ => None,
-    }
-}
 
 impl NodeCatalog {
     /// Parse every node, option and legion node of `graph`.
@@ -199,9 +143,7 @@ impl NodeCatalog {
         let mut options = Vec::with_capacity(graph.len());
         for (i, n) in graph.nodes.iter().enumerate() {
             let src = format!("Tree:{}", n.hash);
-            let patched = apply_poe2_1_0_1_node_overrides(&graph.version, n.hash, &n.stats);
-            let node_stats = patched.as_deref().unwrap_or(&n.stats);
-            let mut st = process_stats(parser, node_stats, &src);
+            let mut st = process_stats(parser, &n.stats, &src);
             if n.ntype == NodeType::Normal {
                 if let Some(classes) = graph.start_neighbours.get(&(i as u32)) {
                     for c in classes {
@@ -287,7 +229,7 @@ pub struct ReplaceCtx<'a> {
 
 /// Attribute names PoB checks before adding `+3 to Tribute` (`isValueInArray(attributes, node.dn)`).
 const ATTRIBUTE_NAMES: [&str; 4] = ["Dexterity", "Intelligence", "Strength", "Attribute"];
-/// `legionNodes[201]` of tree `0_5`.
+/// Id of the `+3 to Tribute` legion node.
 const ABYSS_SMALL_TRIBUTE: &str = "abyss_small_tribute";
 
 /// Resolve one node in PoB order: switchable → attribute choice → timeless conquest. Returns

@@ -62,28 +62,20 @@ fn end_to_end_phase1_and_cold_start_costs() {
     let slack = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
     let t = std::time::Instant::now();
     let pk = pack();
-    let parser = if pk.has_embedded_rules() {
-        pob2_mods::ModParser::from_rules_bytes(pk.embedded_parser_rules().expect("embedded parser rules").expect("some")).expect("parser rules")
-    } else {
-        pob2_mods::ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules")
-    };
+    let parser = pob2_mods::ModParser::from_rules_bytes(pk.embedded_parser_rules().expect("embedded parser rules").expect("some")).expect("parser rules");
     let parser_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = std::time::Instant::now();
     let g = pob2_calc::GameData::from_pack(pk).expect("game data");
-    let game = if pk.has_embedded_rules() {
-        g.with_config_rules_bytes(pk.embedded_config_rules().expect("embedded config rules").expect("some")).expect("config rules")
-    } else {
-        g.with_config_rules(&bytes("packs/config-rules.json")).expect("config rules")
-    };
+    let game = g.with_config_rules_bytes(pk.embedded_config_rules().expect("embedded config rules").expect("some")).expect("config rules");
     let game_ms = t.elapsed().as_secs_f64() * 1e3;
     let t = std::time::Instant::now();
-    let tree = pob2_calc::TreeData::new(pack(), "0_5", &parser).expect("tree 0_5");
+    let tree = pob2_calc::TreeData::new(pack(), "1_0", &parser).expect("tree 1_0");
     let tree_ms = t.elapsed().as_secs_f64() * 1e3;
     let c = moonlaif();
     let opts = pob2_calc::BuildOptions::default();
     let _ = pob2_calc::evaluate_build_phase1(pack(), &game, &parser, &tree, &c.doc, &opts);
     let e2e_us = best_us(20, || pob2_calc::evaluate_build_phase1(pack(), &game, &parser, &tree, &c.doc, &opts));
-    eprintln!("cold start: parser rules {parser_ms:.1} ms, game data + config rules {game_ms:.1} ms, tree 0_5 context {tree_ms:.1} ms; moonlaif end-to-end evaluate_build_phase1 {e2e_us:.1} us (slack {slack}x)");
+    eprintln!("cold start: parser rules {parser_ms:.1} ms, game data + config rules {game_ms:.1} ms, tree 1_0 context {tree_ms:.1} ms; moonlaif end-to-end evaluate_build_phase1 {e2e_us:.1} us (slack {slack}x)");
     if !enforce_budgets() {
         return;
     }

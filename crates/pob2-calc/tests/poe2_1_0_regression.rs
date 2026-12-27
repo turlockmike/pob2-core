@@ -3,24 +3,20 @@
 use pob2_calc::gem::SkillCatalog;
 use pob2_calc::overlay::{whatif, OverlayEdit, WhatifOptions};
 use pob2_calc::snapshot::BaseSnapshot;
-use pob2_calc::{BuildOptions, Engine, FullDpsSelection, GameData, PerformOptions, Phase2Options, TreeData};
+use pob2_calc::{BuildOptions, Engine, FullDpsSelection, GameData, Phase2Options, TreeData};
 use pob2_data::Pack;
 use pob2_mods::ModParser;
 use std::path::Path;
 
-fn open_1_0_pack() -> Option<Pack> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
-    if !p.exists() {
-        return None;
-    }
-    Some(Pack::open(&p).expect("open packs/poe2-1_0.pack"))
+fn open_1_0_pack() -> Pack {
+    Pack::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack")).expect("open packs/poe2-1_0.pack")
 }
 
 #[test]
 fn pack_1_0_skill_types_match_parser_rules_canonical_ids() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
-    // These numeric IDs are baked into parser-rules-0.5.5h.p2pr.deflate and pob2-calc constants.
+    // These numeric IDs are baked into the parser rules.
     assert_eq!(cat.skill_types.id("Attack"), Some(1));
     assert_eq!(cat.skill_types.id("Spell"), Some(2));
     assert_eq!(cat.skill_types.id("Minion"), Some(6));
@@ -38,7 +34,7 @@ fn pack_1_0_skill_types_match_parser_rules_canonical_ids() {
 
 #[test]
 fn bones_of_ullr_reduces_undead_spectre_spirit_reservation_in_1_0() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -82,7 +78,7 @@ Implicits: 0
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import build");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -117,7 +113,7 @@ Implicits: 0
 
 #[test]
 fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -153,7 +149,7 @@ fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -185,7 +181,7 @@ fn pack_1_0_support_pool_excludes_removed_legacy_gems() {
 
 #[test]
 fn all_slot_robust_rune_and_warstaff_dps_work_in_1_0() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -232,7 +228,7 @@ Implicits: 0
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -248,7 +244,7 @@ Implicits: 0
 
 #[test]
 fn empty_base_flags_attack_skills_and_raging_spirits_auto_count_work_in_1_0() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -302,7 +298,7 @@ Implicits: 0
     let doc = pob2_model::import(melee_xml, Some(&pack), &Default::default()).expect("import melee");
     let opts1 = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -317,7 +313,7 @@ Implicits: 0
     let opts2 = Phase2Options {
         build: BuildOptions {
             weapon_set: Some(2),
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(2),
@@ -349,7 +345,7 @@ Implicits: 0
     let mdoc = pob2_model::import(minion_xml, Some(&pack), &Default::default()).expect("import minion");
     let mopts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -368,7 +364,7 @@ Implicits: 0
 
 #[test]
 fn frostfire_1_0_scales_ignite_by_freeze_consumptions() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -415,7 +411,7 @@ Implicits: 0
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -449,7 +445,7 @@ Implicits: 0
 
 #[test]
 fn distinct_1_0_runes_sharing_stat_order_do_not_collide() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -491,7 +487,7 @@ Implicits: 0
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: None,
@@ -510,7 +506,7 @@ Implicits: 0
 /// still report `parse.unresolved_range`.
 #[test]
 fn poe2_1_0_range_prefixes_resolve_on_items() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -552,7 +548,7 @@ Implicits: 0
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: None,
@@ -575,7 +571,7 @@ Implicits: 0
 /// by `ParryDebuffMagnitude` (80% from Legacy of Dunkelhalt -> 90% more Attack Damage taken).
 #[test]
 fn poe2_1_0_buckler_runes_and_parry_debuff_magnitude_scale_attack_dps() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -632,7 +628,7 @@ Implicits: 0
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -655,7 +651,7 @@ Implicits: 0
 /// to minions so planted Banners boost minion attack damage and attack speed.
 #[test]
 fn poe2_1_0_war_banner_aura_applies_to_minions() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -695,7 +691,7 @@ Implicits: 0
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -714,7 +710,7 @@ Implicits: 0
 /// (socket-to-jewel conversion line) parse cleanly with zero `parse.unparsed_line` diagnostics.
 #[test]
 fn poe2_1_0_hallowed_monarch_and_cadigans_epiphany_parse_cleanly() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -754,7 +750,7 @@ Implicits: 1
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: None,
@@ -770,7 +766,7 @@ Implicits: 1
 /// propagates to Companion minions (boosting hit DPS and lowering Companion resists by -20%).
 #[test]
 fn poe2_1_0_idol_of_the_sycophant_applies_to_companions() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -824,7 +820,7 @@ Implicits: 0
         doc.beasts = vec!["Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving".to_string()];
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -869,7 +865,7 @@ Implicits: 0
         &chaos_doc,
         &Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -886,7 +882,7 @@ Implicits: 0
 /// `Circular Teachings` (suppressing inherent Strength->Life and granting +1% inc ES per 2 Str).
 #[test]
 fn poe2_1_0_heroic_tragedy_vorana_circular_teachings_replaces_keystone() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -933,7 +929,7 @@ Implicits: 0
         let doc = pob2_model::import(&make_xml(with_vorana), Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: None,
@@ -958,7 +954,7 @@ Implicits: 0
 /// applies to Attacks via `Crown of Eyes`), and `Vorana's Siege` scales Hit DPS on Isolated enemies.
 #[test]
 fn poe2_1_0_irongrasp_crown_of_eyes_and_voranas_siege_isolated() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -1016,7 +1012,7 @@ Implicits: 0
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1041,7 +1037,7 @@ Implicits: 0
 /// (`+25%` for 1 Banner, `+75%` for 3 Banners) for BOTH Player and Minions/Companions.
 #[test]
 fn poe2_1_0_inspiring_leader_and_fallen_formation_permanent_three_banners() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -1138,7 +1134,7 @@ Implicits: 0
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1193,7 +1189,7 @@ Implicits: 0
 /// auto-activate or override the `Enduring Legacy` `War Banner` when `bannerPlanted` is off.
 #[test]
 fn poe2_1_0_enduring_legacy_scales_inspiring_leader_and_ignores_unplanted_standalone_banner() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -1259,7 +1255,7 @@ Aura Skills have 40% increased Magnitudes</Item>
         let doc = pob2_model::import(&make_xml(with_inspiring, with_standalone_wb), Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1301,7 +1297,7 @@ Aura Skills have 40% increased Magnitudes</Item>
 /// non-Companion minions.
 #[test]
 fn poe2_1_0_idol_of_silk_grants_companion_30_rage() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -1359,7 +1355,7 @@ Implicits: 0
         }
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1399,7 +1395,7 @@ Implicits: 0
 /// `Condition:EnemyParried` so `Ulaman's Gaze` makes Critical Hit Chance Lucky.
 #[test]
 fn poe2_1_0_greentusk_engage_swap_parry_debuff_and_ulamans_gaze() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -1509,7 +1505,7 @@ All Hits count as Consuming the Parried Debuff while in your Main Hand</Item>
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1559,7 +1555,7 @@ All Hits count as Consuming the Parried Debuff while in your Main Hand</Item>
 /// `1` Life, `+60` on `3,000` Life), updating immediately on `+100 Life` player gear `whatif`.
 #[test]
 fn poe2_1_0_holyflame_link_scales_with_level_and_player_max_life() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let game = GameData::from_pack(&pack).expect("game data");
@@ -1614,7 +1610,7 @@ Implicits: 0
         let doc = pob2_model::import(&make_xml(with_link, with_fm, extra_life, ci), Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1685,7 +1681,7 @@ Implicits: 0
 /// `BlockChance > 0` (and strictly `0` when `BlockChance == 0`).
 #[test]
 fn poe2_1_0_righteous_bastion_guard_on_block_ehp_and_survival() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -1731,7 +1727,7 @@ Implicits: 0
             build: BuildOptions {
                 overrides: pob2_calc::config::ConfigOverrides::default()
                     .set("enemyIsBoss", pob2_model::ConfigValue::String("Pinnacle".into())),
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: None,
@@ -1788,7 +1784,7 @@ Implicits: 0
 /// `AllDPS` deltas across all player & `"Squire:Gloves"` `whatif` perturbations.
 #[test]
 fn poe2_1_0_summon_squire_calibrated_engine_and_whatif_deltas() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -1915,7 +1911,7 @@ Minions have 10% reduced Life Recovery rate</Item>
         build: BuildOptions {
             overrides: pob2_calc::config::ConfigOverrides::default()
                 .set("enemyIsBoss", pob2_model::ConfigValue::String("Pinnacle".into())),
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2081,7 +2077,7 @@ Critical Hit Chance is Lucky against Parried enemies
 /// 3× Q0 Banners = `180` Spirit, 3× Q20 Banners (`10%` ResEff) = `round(180 / 1.10) = 164` Spirit.
 #[test]
 fn poe2_1_0_enduring_legacy_reserves_60_spirit_per_banner() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2127,7 +2123,7 @@ Implicits: 0
         let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -2147,7 +2143,7 @@ Implicits: 0
 /// with `skill.granted_quality_ignored` and produce identical Squire attributes/DPS to `Q0`.
 #[test]
 fn poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2174,7 +2170,7 @@ fn poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption() {
         let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).expect("import");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -2195,14 +2191,14 @@ fn poe2_1_0_granted_skill_ignores_gcp_quality_and_vaal_corruption() {
 }
 
 /// Regression (PoE2 1.0.1):
-/// - Base ActiveTrapLimit 5 -> 7 and BuriedBladeLimit 10 -> 12 under `RulesVersion::V1_0` (`V0_5` untouched).
+/// - Base ActiveTrapLimit 5 -> 7 and BuriedBladeLimit 10 -> 12.
 /// - `Ravenous Swarm` & `Azmerian Swarms` carry `MinionsAreUndamagable` so `Last Gasp` is ineligible.
 /// - `Heart of Ice` carries `Damage` + `Hit` so damage-modifying supports can support it.
 /// - `Multitrap`, `Contingency Plan`, `Streamlined Rounds`, `Volcanic Fissure`, `Living Bomb`,
 ///   `Cyclone`, `Worldcutter`, `Blade Vortex`, and `Buried Blade` carry 1.0.1 values.
 #[test]
 fn poe2_1_0_1_skill_support_and_limit_overrides() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2299,7 +2295,7 @@ fn poe2_1_0_1_skill_support_and_limit_overrides() {
     let doc = pob2_model::import(xml, Some(&pack), &Default::default()).expect("import");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2340,7 +2336,7 @@ fn poe2_1_0_1_skill_support_and_limit_overrides() {
 ///   warnings), and equipping `Alpha's Howl` on Squire keeps all Squire skills active.
 #[test]
 fn poe2_1_0_1_cadigans_forge_killstreak_and_squire_fixes() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2372,7 +2368,7 @@ Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation</I
     let doc_c = pob2_model::import(xml_cadigan, Some(&pack), &Default::default()).expect("import cadigan");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2388,12 +2384,12 @@ Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation</I
     // 2. Assassin `Soul Collector` Killstreak milestones (149 -> no bonus, 450 -> +10% MovementSpeed & +30% Damage).
     let mut cfg_149 = pob2_calc::ConfigContext::default();
     cfg_149.input.insert("multiplierKillstreak".into(), pob2_model::ConfigValue::Number(149.0));
-    let m149 = pob2_calc::mechanics::config_mods_for(&cfg_149, pob2_calc::RulesVersion::V1_0);
+    let m149 = pob2_calc::mechanics::config_mods(&cfg_149);
     assert!(!m149.iter().any(|m| m.name == "Damage" || m.name == "MovementSpeed"), "no hidden killstreak bonus below 150");
 
     let mut cfg_450 = pob2_calc::ConfigContext::default();
     cfg_450.input.insert("multiplierKillstreak".into(), pob2_model::ConfigValue::Number(450.0));
-    let m450 = pob2_calc::mechanics::config_mods_for(&cfg_450, pob2_calc::RulesVersion::V1_0);
+    let m450 = pob2_calc::mechanics::config_mods(&cfg_450);
     assert!(m450.iter().any(|m| m.name == "Damage" && m.number() == Some(30.0)));
     assert!(m450.iter().any(|m| m.name == "Condition:EnemyHaunted"));
     assert!(m450.iter().any(|m| m.name == "Condition:EnemyIntimidated"));
@@ -2454,7 +2450,7 @@ Implicits: 0
 
 #[test]
 fn squire_zero_crit_dreaming_staff_attack_skills_and_generic_limit1_augments() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2463,7 +2459,7 @@ fn squire_zero_crit_dreaming_staff_attack_skills_and_generic_limit1_augments() {
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2542,7 +2538,7 @@ Implicits: 0
 
 #[test]
 fn squire_gear_reuses_shared_player_resolve_item_and_mod_parser() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2683,7 +2679,7 @@ fn squire_gear_reuses_shared_player_resolve_item_and_mod_parser() {
 
 #[test]
 fn composite_weapon_rune_slot_keys_resolve_sycophant_and_aldur_on_quarterstaff() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2723,7 +2719,7 @@ fn composite_weapon_rune_slot_keys_resolve_sycophant_and_aldur_on_quarterstaff()
 
 #[test]
 fn squire_gloves_resolve_runes_with_armour_headers_inc_crit_multi_and_emergent_possibility() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2803,7 +2799,7 @@ Implicits: 0
     let cat = SkillCatalog::from_pack(&pack).expect("catalog");
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2825,7 +2821,7 @@ Implicits: 0
 
 #[test]
 fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -2865,7 +2861,7 @@ fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
     );
     let opts = Phase2Options {
         build: BuildOptions {
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(1),
@@ -2886,7 +2882,7 @@ fn poe2_1_0_1_serrated_vermin_spectre_resolves_and_evaluates() {
 
 #[test]
 fn poe2_1_0_1_reconciled_bases_bat_idol_verisium_weapons_lineage_supports_and_ravenous_sets() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("config rules");
@@ -3005,7 +3001,7 @@ Implicits: 0</Item>
             build: BuildOptions {
                 overrides,
                 weapon_set: Some(ws),
-                perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -3062,7 +3058,7 @@ Implicits: 0</Item>
 /// 5. Support sweep for Spectres checks summoned minion `skill_list` sub-skills' skill types.
 #[test]
 fn wave1_calc_accuracy_enduring_legacy_nearby_ally_mods_disablers_and_spectre_sweeps() {
-    let Some(pack) = open_1_0_pack() else { return };
+    let pack = open_1_0_pack();
     let rules = pack.embedded_parser_rules().expect("read embedded parser rules").expect("embedded parser rules present");
     let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
     let cfg_rules = pack.embedded_config_rules().expect("read config rules").expect("embedded config rules present");
@@ -3074,7 +3070,7 @@ fn wave1_calc_accuracy_enduring_legacy_nearby_ally_mods_disablers_and_spectre_sw
         build: BuildOptions {
             weapon_set: ws,
             overrides,
-            perform: PerformOptions { rules: Some(pob2_calc::constants::RulesVersion::V1_0), ..Default::default() },
+            
             ..Default::default()
         },
         main_socket_group: Some(main),

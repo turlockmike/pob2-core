@@ -18,9 +18,9 @@ use serde_json::{json, Value};
 pub struct WasmEngine(Engine);
 
 impl WasmEngine {
-    /// Initialize from in-memory Data Pack and rule bytes (CAP-11 §5.4).
-    pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Self, ErrorObject> {
-        Engine::from_bytes(pack_bytes, parser_rules, config_rules).map(Self)
+    /// Initialize from the bytes of a Data Pack (CAP-11 §5.4).
+    pub fn from_bytes(pack_bytes: Vec<u8>) -> Result<Self, ErrorObject> {
+        Engine::from_bytes(pack_bytes).map(Self)
     }
 
     /// Handle one UTF-8 JSON-RPC request or batch payload on the `"wasm"` transport.
@@ -96,26 +96,15 @@ pub extern "C" fn pob2_dealloc(ptr: *mut u8, len: usize) {
     }
 }
 
-/// Initialize the WASM engine from in-memory Data Pack, `parser-rules.json` and
-/// `config-rules.json` bytes (CAP-11 §5.4). Pass zero-length rule slices with a schema 2
-/// single-file pack to use its embedded rules. Returns `0` on success, non-zero on error; a JSON
+/// Initialize the WASM engine from the bytes of a Data Pack (CAP-11 §5.4). Returns `0` on success, non-zero on error; a JSON
 /// status / error object is written into the result buffer (`pob2_result_ptr` / `pob2_result_len`).
 #[no_mangle]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn pob2_init(
-    pack_ptr: *const u8,
-    pack_len: usize,
-    parser_ptr: *const u8,
-    parser_len: usize,
-    config_ptr: *const u8,
-    config_len: usize,
-) -> i32 {
+pub extern "C" fn pob2_init(pack_ptr: *const u8, pack_len: usize) -> i32 {
     let init = || -> Result<serde_json::Value, ErrorObject> {
-        // SAFETY: host allocated or pinned these slices for the duration of `pob2_init`.
+        // SAFETY: host allocated or pinned this slice for the duration of `pob2_init`.
         let pack_bytes = unsafe { read_slice(pack_ptr, pack_len) }.map_err(ErrorObject::bad_args)?.to_vec();
-        let parser_bytes = unsafe { read_slice(parser_ptr, parser_len) }.map_err(ErrorObject::bad_args)?;
-        let config_bytes = unsafe { read_slice(config_ptr, config_len) }.map_err(ErrorObject::bad_args)?;
-        let eng = WasmEngine::from_bytes(pack_bytes, parser_bytes, config_bytes)?;
+        let eng = WasmEngine::from_bytes(pack_bytes)?;
         let out = json!({
             "ok": true,
             "pack_hash": eng.pack().pack_hash(),
@@ -210,16 +199,11 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    /// Pack, parser rules, config rules and the moonlaif build. The rule files are optional beside a
-    /// schema 2 pack: without them the bytes come from the pack itself.
-    fn load_assets() -> (Vec<u8>, Vec<u8>, Vec<u8>, String) {
+    /// Pack bytes and the moonlaif build.
+    fn load_assets() -> (Vec<u8>, String) {
         let root = repo_root();
-        let pack = std::fs::read(root.join("packs/poe2-0_5.pack")).expect("pack bytes");
-        let embedded = pob2_data::Pack::from_bytes(pack.clone()).expect("pack opens");
-        let parser = std::fs::read(root.join("packs/parser-rules.json")).unwrap_or_else(|_| embedded.embedded_parser_rules().unwrap().expect("parser rules").to_vec());
-        let config = std::fs::read(root.join("packs/config-rules.json")).unwrap_or_else(|_| embedded.embedded_config_rules().unwrap().expect("config rules").to_vec());
-        let moonlaif = std::fs::read_to_string(root.join("fixtures/moonlaif.char.json")).expect("moonlaif fixture");
-        (pack, parser, config, moonlaif)
+        let pack = std::fs::read(root.join("packs/poe2-1_0.pack")).expect("pack bytes");
+        (pack, std::fs::read_to_string(root.join("fixtures/moonlaif.char.json")).expect("moonlaif fixture"))
     }
 
     fn read_result_json() -> Value {
@@ -247,8 +231,8 @@ mod tests {
     /// `engine::tests::encyclopedia_rpc_matches_the_sdk_handler` checks the native side).
     #[test]
     fn wasm_encyclopedia_is_byte_identical_to_native() {
-        let (pack, parser, config, _) = load_assets();
-        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let (pack, _) = load_assets();
+        let eng = WasmEngine::from_bytes(pack).expect("init engine");
         let caps = eng.call("capabilities", json!({})).unwrap();
         assert!(caps["methods"].as_array().unwrap().iter().any(|m| m == "encyclopedia"));
         for params in [
@@ -272,8 +256,8 @@ mod tests {
     /// reports re-bind / disable notices, and undo restores the imported build.
     #[test]
     fn wasm_session_replace_item_keeps_innate_group() {
-        let (pack, parser, config, moonlaif) = load_assets();
-        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let (pack, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack).expect("init engine");
         eng.call("load", json!({ "json": moonlaif })).unwrap();
         let sid = eng.call("session_open", json!({})).unwrap()["session"].as_str().unwrap().to_owned();
         let group1 = |rev: u64| {
@@ -315,8 +299,8 @@ Wooden Club", Some("skill.innate_unbound")),
 
     #[test]
     fn wasm_engine_phase10_combo_and_optimize() {
-        let (pack, parser, config, moonlaif) = load_assets();
-        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let (pack, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack).expect("init engine");
         let caps = eng.call("capabilities", json!({})).unwrap();
         use pob2_sdk::{ComboResult, OptimizeResult, PHASE10_METHODS};
         for m in PHASE10_METHODS {
@@ -344,8 +328,8 @@ Wooden Club", Some("skill.innate_unbound")),
 
     #[test]
     fn wasm_engine_full_phase6_surface() {
-        let (pack, parser, config, moonlaif) = load_assets();
-        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let (pack, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack).expect("init engine");
 
         let caps = eng.call("capabilities", json!({})).unwrap();
         assert_eq!(caps["transport"], "wasm");
@@ -394,7 +378,7 @@ Wooden Club", Some("skill.innate_unbound")),
         let cg = eng.call("config_get", json!({})).unwrap();
         assert_eq!(cg["context_hash"], summary["config"]["context_hash"]);
 
-        let layout = eng.call("tree_layout", json!({ "tree_version": "0_5" })).unwrap();
+        let layout = eng.call("tree_layout", json!({ "tree_version": "1_0" })).unwrap();
         assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
         let tstate = eng.call("tree_state", json!({})).unwrap();
         let reachable_id = tstate["nodes"]
@@ -492,8 +476,8 @@ Wooden Club", Some("skill.innate_unbound")),
     #[test]
     fn c_abi_roundtrip_and_batch() {
         let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let (pack, parser, config, moonlaif) = load_assets();
-        let rc = pob2_init(pack.as_ptr(), pack.len(), parser.as_ptr(), parser.len(), config.as_ptr(), config.len());
+        let (pack, moonlaif) = load_assets();
+        let rc = pob2_init(pack.as_ptr(), pack.len());
         assert_eq!(rc, 0, "pob2_init failed: {}", read_result_json());
         let init_res = read_result_json();
         assert_eq!(init_res["ok"], true);
@@ -516,56 +500,18 @@ Wooden Club", Some("skill.innate_unbound")),
         pob2_dealloc(std::ptr::null_mut(), 0);
     }
 
-    /// Drop volatile keys (`ms`, `*_ms`, `pack_hash`) so results from two packs compare.
-    fn strip_volatile(v: &mut Value) {
-        match v {
-            Value::Object(m) => {
-                m.retain(|k, _| k != "ms" && !k.ends_with("_ms") && k != "pack_hash");
-                m.values_mut().for_each(strip_volatile);
-            }
-            Value::Array(a) => a.iter_mut().for_each(strip_volatile),
-            _ => {}
-        }
-    }
-
     #[test]
-    fn wasm_engine_single_file_pack_uses_embedded_rules() {
-        let (pack, parser, config, moonlaif) = load_assets();
-        let p_bin = pob2_mods::rules::RuleSet::from_bytes(&parser).unwrap().to_postcard().unwrap();
-        let c_bin = pob2_calc::config::ConfigRules::from_bytes(&config).unwrap().to_postcard().unwrap();
-        let single = pob2_data::format::with_optional_sections(&pack, &[("parser_rules", &p_bin), ("config_rules", &c_bin)]).expect("embed rules").0;
-        let schema1 = pob2_data::format::with_optional_sections(&pack, &[]).expect("strip optional sections").0;
-        // Zero-length rule slices: the engine reads the binary postcard rules from the pack itself.
-        let a = WasmEngine::from_bytes(single.clone(), &[], &[]).expect("single-file init");
-        assert_eq!(a.pack().schema(), 2);
-        let b = WasmEngine::from_bytes(schema1.clone(), &parser, &config).expect("external-rules init");
-        let mut sums = Vec::new();
-        for eng in [&a, &b] {
-            eng.call("load", json!({ "json": moonlaif })).unwrap();
-            let mut s = eng.call("summary", json!({})).unwrap();
-            strip_volatile(&mut s);
-            sums.push(s);
-        }
-        assert_eq!(sums[0], sums[1], "embedded and external rules give the same summary");
-        assert_eq!(sums[0]["player"]["Life"], 1747.0);
-        // A schema 1 pack with no rule bytes is a clean `pack` error, not a panic.
-        let err = WasmEngine::from_bytes(schema1, &[], &[]).err().expect("rules required");
+    fn wasm_engine_refuses_a_pack_without_rules() {
+        let (pack, _) = load_assets();
+        let stripped = pob2_data::format::with_optional_sections(&pack, &[]).expect("strip optional sections").0;
+        let err = WasmEngine::from_bytes(stripped).err().expect("rules required");
         assert_eq!(err.code, ErrorCode::Pack);
-        // Through the C ABI as well: zero-length rule slices with the single-file pack.
-        let _abi = ABI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let ptr = pob2_alloc(single.len());
-        // SAFETY: `ptr` has `single.len()` writable bytes.
-        unsafe { std::ptr::copy_nonoverlapping(single.as_ptr(), ptr, single.len()) };
-        let rc = pob2_init(ptr, single.len(), std::ptr::null(), 0, std::ptr::null(), 0);
-        pob2_dealloc(ptr, single.len());
-        assert_eq!(rc, 0, "pob2_init with embedded rules: {}", read_result_json());
-        assert_eq!(read_result_json()["pack_hash"], a.pack().pack_hash());
     }
 
     #[test]
     fn wasm_engine_realism_rpc_surface() {
-        let (pack, parser, config, moonlaif) = load_assets();
-        let eng = WasmEngine::from_bytes(pack, &parser, &config).expect("init engine");
+        let (pack, moonlaif) = load_assets();
+        let eng = WasmEngine::from_bytes(pack).expect("init engine");
         eng.call("load", json!({ "json": moonlaif })).expect("load moonlaif");
 
         let r = eng

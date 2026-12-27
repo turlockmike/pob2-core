@@ -81,7 +81,7 @@ fn m2_mock_results() -> Vec<(&'static str, Value)> {
             "SummaryResult",
             json!({
                 "schema": "pob2/1", "build_id": "b1", "snapshot_id": "s2",
-                "build": {"source": "xml", "load_ms": 12.5, "class": "Witch", "ascendancy": "Lich", "level": 97, "treeVersion": "0_5", "allocatedNodes": 128, "mainSocketGroup": 6, "mainSkill": "Rolling Slam"},
+                "build": {"source": "xml", "load_ms": 12.5, "class": "Witch", "ascendancy": "Lich", "level": 97, "treeVersion": "1_0", "allocatedNodes": 128, "mainSocketGroup": 6, "mainSkill": "Rolling Slam"},
                 "player": {"Life": 1503.0, "AverageHit": 912.3333333333334, "Speed": 1.6625, "CritChance": 8.5, "CritMultiplier": 2.5, "HitChance": 92.47,
                     "TotalDPS": 1402.5841234, "TotalDotDPS": 0, "CombinedDPS": 1715.0841234, "BleedDPS": 312.5},
                 "unparsed_count": 3,

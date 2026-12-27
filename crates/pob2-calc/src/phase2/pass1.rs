@@ -758,8 +758,7 @@ fn pass1_consumers_split<'o>(
     let ((buffs, minion_setups, setup_skill, main_minion, minion_buffs, exposure, frost_cap, reservations, gem_requirements, extra), sa_rest) = ReadTrace::scope(|| {
         let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
         let facts: Vec<MainSkillFacts> = if shared { set0.skills.iter().map(|s| main_skill_facts(cat, s)).collect() } else { Vec::new() };
-        let rules = popts.rules.unwrap_or_else(|| game.default_rules());
-        popts.main_skill = if shared { set0.main_skill.map(|i| facts[i]) } else { set0.main().map(|s| main_skill_facts(cat, s)) };
+                popts.main_skill = if shared { set0.main_skill.map(|i| facts[i]) } else { set0.main().map(|s| main_skill_facts(cat, s)) };
         popts.skill_exposure = skill_exposure_sources(env0, &set0);
         popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
         let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
@@ -821,7 +820,7 @@ fn pass1_consumers_split<'o>(
                         || st.limit.is_some()
                         || st.spectre
                         || st.companion
-                        || st.actor.skill_list.iter().filter_map(|id| cat.effect(id)).any(|e| effect_may_curse(cat, e) || (env0.rules.is_1_0() && effect_may_debuff(cat, e)))
+                        || st.actor.skill_list.iter().filter_map(|id| cat.effect(id)).any(|e| effect_may_curse(cat, e) || (effect_may_debuff(cat, e)))
                     {
                         return true;
                     }
@@ -837,7 +836,7 @@ fn pass1_consumers_split<'o>(
         let mut has_player_skill = false;
         let mut has_minion_skill = false;
         for (i, s) in set0.skills.iter().enumerate() {
-            if s.minion.is_some() || (env0.rules.is_1_0() && crate::squire::is_squire_skill_id(&s.effect.id)) {
+            if s.minion.is_some() || (crate::squire::is_squire_skill_id(&s.effect.id)) {
                 has_minion_skill = true;
             } else {
                 has_player_skill = true;
@@ -893,9 +892,6 @@ fn probe_swap_parry<'o>(
     set0: &SkillSet<'_>,
     other: &dyn Fn() -> (&'o TreeInput, &'o EquipmentState),
 ) -> Option<SwapParryInfo> {
-    if !env0.rules.is_1_0() {
-        return None;
-    }
     let has_engage = set0.skills.iter().any(|s| s.disabled.is_none() && !s.flag("disable") && s.effect.id == "EngagePlayer");
     if !has_engage {
         return None;
@@ -985,8 +981,7 @@ fn pass1_consumers<'o>(
     };
     debug_assert!(pre.iter().all(|(g, i)| i.is_none_or(|i| set0.skills[i].group == *g)), "paired_positions mirrors with_paired_env");
     let buffs: Vec<Vec<SkillBuff>> = set0.skills.iter_mut().map(split_global_effects).collect();
-    let rules = popts.rules.unwrap_or_else(|| game.default_rules());
-    popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
+        popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
     popts.skill_exposure = skill_exposure_sources(env0, &set0);
     popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
     let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
@@ -1037,7 +1032,7 @@ fn pass1_consumers<'o>(
                         || st.limit.is_some()
                         || st.spectre
                         || st.companion
-                        || st.actor.skill_list.iter().filter_map(|id| cat.effect(id)).any(|e| effect_may_curse(cat, e) || (env0.rules.is_1_0() && effect_may_debuff(cat, e)))
+                        || st.actor.skill_list.iter().filter_map(|id| cat.effect(id)).any(|e| effect_may_curse(cat, e) || (effect_may_debuff(cat, e)))
                     {
                         return true;
                     }

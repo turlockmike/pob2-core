@@ -54,7 +54,7 @@ fn inspect_reports_every_reference_resolved() {
     assert!(ins.runes.iter().all(|r| r.status == ResolutionStatus::Resolved));
     assert!(ins.gems.iter().all(|g| g.status == ResolutionStatus::Resolved));
     assert!(ins.gems.iter().all(|g| g.id.starts_with("Metadata/Items/Gems/")), "{:#?}", ins.gems);
-    assert_eq!(ins.tree.version, "0_5");
+    assert_eq!(ins.tree.version, "1_0");
     assert_eq!(ins.tree.allocated, 128);
     assert!(ins.tree.unknown.is_empty());
     assert_eq!(ins.tree.jewels, Some(5));
@@ -74,7 +74,7 @@ fn unresolved_references_surface_in_inspect() {
 Mystery Sceptre
 Implicits: 0</Item><ItemSet id="1"><Slot name="Weapon 1" itemId="1"/></ItemSet></Items>
 <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Not A Gem" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes="1,7960"/></Tree></PathOfBuilding2>"#;
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes="1,7960"/></Tree></PathOfBuilding2>"#;
     let doc = pob2_model::import(xml, Some(pack()), &Default::default()).unwrap();
     let ins = build::inspect(&doc, Identity::default(), Some(pack().pack_hash()));
     assert_valid("InspectResult", &serde_json::to_value(&ins).unwrap());

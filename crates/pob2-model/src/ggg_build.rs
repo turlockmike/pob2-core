@@ -600,9 +600,6 @@ mod tests {
     #[test]
     fn export_emits_additional_text_on_attribute_passives_and_sanitizes_braces() {
         let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = Pack::open(&pack_path).unwrap();
         let ver = pack.header().latest_tree_version.clone();
         let tree = pack.tree(&ver).unwrap();

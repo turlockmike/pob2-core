@@ -58,7 +58,7 @@ fn moon_blaster_imports() {
     assert_eq!(doc.character.name.as_deref(), Some("moon_blaster"));
     assert_eq!(doc.passives.ascendancy_internal_id.as_deref(), Some("Mercenary3"));
     assert_eq!((doc.passives.class_id, doc.passives.ascend_class_id), (Some(9), Some(3)));
-    assert_eq!(doc.tree_version, "0_5");
+    assert_eq!(doc.tree_version, "1_0");
 
     // 156 passives: 108 shared, 24 weapon set 1, 24 weapon set 2; every stringId resolves.
     assert_eq!(doc.passives.nodes.len(), 156);
@@ -66,12 +66,12 @@ fn moon_blaster_imports() {
     assert_eq!((ws(0), ws(1), ws(2)), (108, 24, 24));
     assert!(doc.passives.nodes.values().all(|a| a.res == Res::Resolved));
     assert_eq!(doc.passthrough.children_of(ggg_build::PASSTHROUGH_SECTION).count(), 0);
-    let attr107 = ggg_build::node_hash_for_string_id(pack(), "0_5", "attributes107").expect("attributes107 in tree");
+    let attr107 = ggg_build::node_hash_for_string_id(pack(), "1_0", "attributes107").expect("attributes107 in tree");
     assert!(doc.passives.nodes.contains_key(&attr107));
     // GGG lists the ascendancy start node; export must keep it.
-    let asc_starts = doc.passives.nodes.keys().filter(|&&h| pack().node("0_5", h).is_some_and(|n| n.has(pob2_data::model::node_flags::ASCENDANCY_START))).count();
+    let asc_starts = doc.passives.nodes.keys().filter(|&&h| pack().node("1_0", h).is_some_and(|n| n.has(pob2_data::model::node_flags::ASCENDANCY_START))).count();
     assert_eq!(asc_starts, 1);
-    assert_eq!(ggg_build::string_id_index(pack(), "0_5").get("attributes107"), Some(&attr107));
+    assert_eq!(ggg_build::string_id_index(pack(), "1_0").get("attributes107"), Some(&attr107));
     assert!(ggg_build::string_id_index(pack(), "9_9").is_empty());
 
     // 12 skills, 41 supports, every gem resolved across the mixed Gem/Gems prefixes.
@@ -150,7 +150,7 @@ fn exports_xml_and_character_builds() {
         d.passives
             .nodes
             .keys()
-            .filter(|&&h| pack().node("0_5", h).is_some_and(|n| n.has(pob2_data::model::node_flags::CLASS_START)))
+            .filter(|&&h| pack().node("1_0", h).is_some_and(|n| n.has(pob2_data::model::node_flags::CLASS_START)))
             .count()
     };
     assert_eq!(d2.passives.nodes.len() + starts(&d1), d1.passives.nodes.len());

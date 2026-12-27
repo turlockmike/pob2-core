@@ -15,22 +15,18 @@ pub fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// `packs/poe2-0_5.pack` (built by `pob2-pack build`; gitignored, so a missing pack fails loudly).
+/// `packs/poe2-1_0.pack` (built by `pob2-pack build`; gitignored, so a missing pack fails loudly).
 pub fn pack() -> &'static Pack {
     static PACK: OnceLock<Pack> = OnceLock::new();
     PACK.get_or_init(|| {
-        let path = repo().join("packs/poe2-0_5.pack");
+        let path = repo().join("packs/poe2-1_0.pack");
         Pack::open(&path).unwrap_or_else(|e| panic!("cannot open {}: {e} (cargo run --release -p pob2-pack -- build ...)", path.display()))
     })
 }
 
-/// Parser rule bytes embedded in the pack (fallback for a schema 1 pack: `packs/parser-rules.json`).
+/// Parser rule bytes embedded in the pack.
 pub fn rules_bytes() -> Vec<u8> {
-    if let Some(b) = pack().embedded_parser_rules().expect("embedded parser rules") {
-        return b.to_vec();
-    }
-    let path = repo().join("packs/parser-rules.json");
-    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    pack().embedded_parser_rules().expect("embedded parser rules").expect("some").to_vec()
 }
 
 /// Parser from [`rules_bytes`].
@@ -39,10 +35,10 @@ pub fn parser() -> &'static ModParser {
     P.get_or_init(|| ModParser::from_rules_bytes(&rules_bytes()).expect("rules load"))
 }
 
-/// Shared tree context for `0_5` (graph + parsed node catalog).
+/// Shared tree context for `1_0` (graph + parsed node catalog).
 pub fn ctx() -> &'static Arc<TreeContext> {
     static C: OnceLock<Arc<TreeContext>> = OnceLock::new();
-    C.get_or_init(|| Arc::new(TreeContext::new(pack(), "0_5", parser()).expect("tree 0_5")))
+    C.get_or_init(|| Arc::new(TreeContext::new(pack(), "1_0", parser()).expect("tree 1_0")))
 }
 
 pub fn catalog() -> &'static NodeCatalog {

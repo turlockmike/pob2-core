@@ -77,8 +77,6 @@ pub struct AuditGearParams {
     pub config: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub weapon_set: Option<u8>,
-    #[serde(default, rename = "rulesVersion")]
-    pub rules_version: Option<String>,
     #[serde(default, alias = "fulldps")]
     pub fulldps_groups: Option<Value>,
 }
@@ -301,24 +299,21 @@ impl Engine {
             preset: p.preset.clone(),
             config: p.config.clone(),
             weapon_set: p.weapon_set,
-            rules_version: p.rules_version.clone(),
             fulldps: p.fulldps_groups.clone(),
             ..Default::default()
         };
         let overrides = calc::summary_overrides(&sp)?;
-        let rules = calc::summary_rules(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let fulldps_sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(FullDpsSelection::Saved);
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let parser = &c.parser;
 
         let p2_opts = Phase2Options {
             build: BuildOptions {
                 weapon_set: p.weapon_set,
                 overrides,
-                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),

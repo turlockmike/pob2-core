@@ -1,7 +1,7 @@
 //! Phase 10 Track C: Automated Pack-Wide Coverage Audit & Batch #1 Burn-Down Verification.
 //!
-//! 1. Scans EVERY passive node (`0_5` tree), EVERY unique item, EVERY rune/soul core/idol,
-//!    and EVERY active/support/minion skill + hook in `packs/poe2-0_5.pack` in both
+//! 1. Scans EVERY passive node (`1_0` tree), EVERY unique item, EVERY rune/soul core/idol,
+//!    and EVERY active/support/minion skill + hook in `packs/poe2-1_0.pack` in both
 //!    Static PoB2 Parity Mode (`poe2_extensions = false`) and PoE2-Native Phase 10 Mode
 //!    (`poe2_extensions = true`), verifying zero regressions and exact before/after metrics.
 //! 2. Deterministically tests every Batch #1 ported `preDamageFunc` hook and `offence.rs` flag.
@@ -317,7 +317,7 @@ fn scan_base_items(pack: &pob2_data::Pack, parser: &ModParser) -> DomainCounts {
 
 /// Run the full pack scan with `parser`, returning `(tree, uniques, runes)` counts.
 fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCounts, DomainCounts, DomainCounts) {
-    let tree = pack.tree("0_5").expect("tree 0_5");
+    let tree = pack.tree("1_0").expect("tree 1_0");
     let mut tree_counts = DomainCounts::default();
     for node in &tree.nodes {
         let owner = format!("node:{}:{}", node.hash, pack.str(node.name));
@@ -379,17 +379,11 @@ fn scan_pack_domains(pack: &pob2_data::Pack, parser: &ModParser) -> (DomainCount
 #[test]
 fn phase10_pack_wide_coverage_audit() {
     let pack = common::pack();
-    let (base_parser, ext_parser) = if pack.has_embedded_rules() {
+    let (base_parser, ext_parser) = {
         let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
         (
             ModParser::from_rules_bytes(pb).expect("base parser"),
             ModParser::from_rules_bytes(pb).expect("ext parser").with_poe2_extensions(true),
-        )
-    } else {
-        let rules_bytes = common::bytes("packs/parser-rules.json");
-        (
-            ModParser::from_rules_json(&rules_bytes).expect("base parser"),
-            ModParser::from_rules_json(&rules_bytes).expect("ext parser").with_poe2_extensions(true),
         )
     };
     let cat = SkillCatalog::from_pack(pack).expect("skill catalog");
@@ -440,7 +434,7 @@ fn phase10_pack_wide_coverage_audit() {
 
     eprintln!("=== PHASE 10 PACK-WIDE COVERAGE AUDIT (BEFORE vs AFTER BATCH #1) ===");
     eprintln!(
-        "PASSIVE TREE (0_5):  base parsed={}/{} ({:.2}%, combat_gap={})  ->  ext parsed={}/{} ({:.2}%, combat_gap={})  [delta: +{} parsed, -{} combat_gap]",
+        "PASSIVE TREE (1_0):  base parsed={}/{} ({:.2}%, combat_gap={})  ->  ext parsed={}/{} ({:.2}%, combat_gap={})  [delta: +{} parsed, -{} combat_gap]",
         base_tree.parsed,
         base_tree.total,
         100.0 * base_tree.parsed as f64 / base_tree.total as f64,
@@ -661,7 +655,7 @@ fn eval_xml(groups: &[String], items: &[(&str, &str)], custom: &str, overrides: 
 <PathOfBuilding2>
 <Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
 </PathOfBuilding2>"#,

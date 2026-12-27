@@ -68,7 +68,7 @@ fn m1_mock_results() -> Vec<(&'static str, Value)> {
             "SummaryResult",
             json!({
                 "schema": "pob2/1", "build_id": "b1", "snapshot_id": "s1",
-                "build": {"source": "xml", "load_ms": 12.5, "class": "Witch", "ascendancy": "Lich", "level": 97, "treeVersion": "0_5", "allocatedNodes": 128, "mainSocketGroup": 8, "mainSkill": "Frost Bomb"},
+                "build": {"source": "xml", "load_ms": 12.5, "class": "Witch", "ascendancy": "Lich", "level": 97, "treeVersion": "1_0", "allocatedNodes": 128, "mainSocketGroup": 8, "mainSkill": "Frost Bomb"},
                 "player": {"TotalEHP": 18234.567891234, "Life": 1503.0, "Spirit": 245.0, "ChaosResist": -12.0, "PhysicalDamageReduction": 5.125, "FullDotDPS": null, "EffectiveMovementSpeedMod": 1.1},
                 "minion": {"type": "RaisedSkeletonWarriors", "Life": 4012.5},
                 "fullDPS": [{"name": "Frost Bomb", "part": "", "dps": 575.60316666667, "count": 1, "source": "Frost Bomb"}],
@@ -81,7 +81,7 @@ fn m1_mock_results() -> Vec<(&'static str, Value)> {
         (
             "TreeLayoutResult",
             json!({
-                "schema": "pob2/1", "tree_version": "0_5", "layout_hash": "layout-0_5-packmock0001",
+                "schema": "pob2/1", "tree_version": "1_0", "layout_hash": "layout-1_0-packmock0001",
                 "bounds": {"min_x": -1000.0, "min_y": -700.0, "max_x": 1200.0, "max_y": 500.0},
                 "nodes": [
                     {"id": 1, "name": "Witch", "type": "class_start", "x": 0.0, "y": 0.0, "group": 1, "orbit": 0, "orbit_index": 0, "class_start": "Witch", "icon_key": "start", "is_jewel_socket": false, "is_attribute": false},
@@ -104,7 +104,7 @@ fn m1_mock_results() -> Vec<(&'static str, Value)> {
                 ],
                 "points": {"normal": 6, "ascendancy": 2, "secondary": 0, "ws1": 1, "ws2": 2, "available": 3},
                 "jewels": [{"socket": 15, "item": "Grand Spectrum"}],
-                "diagnostics": [{"code": "tree.unknown_node", "severity": "warning", "cap": "CAP-04", "subject": "node:99999", "message": "node 99999 is not in tree 0_5"}]
+                "diagnostics": [{"code": "tree.unknown_node", "severity": "warning", "cap": "CAP-04", "subject": "node:99999", "message": "node 99999 is not in tree 1_0"}]
             }),
         ),
         (
@@ -135,7 +135,7 @@ fn m1_mock_results() -> Vec<(&'static str, Value)> {
                 "charms": [{"slot": "Charm 1", "name": "Thawing Charm", "base": "Thawing Charm", "status": "resolved", "active": false}],
                 "runes": [{"slot": "Helmet", "index": 0, "name": "Greater Iron Rune", "status": "resolved"}],
                 "gems": [],
-                "tree": {"version": "0_5", "allocated": 128, "ws1": 4, "ws2": 3, "unknown": [99999]},
+                "tree": {"version": "1_0", "allocated": 128, "ws1": 4, "ws2": 3, "unknown": [99999]},
                 "config": [{"var": "enemyIsBoss", "value": "Pinnacle", "status": "resolved"}]
             }),
         ),
@@ -162,14 +162,14 @@ fn m1_mock_results_validate_and_round_trip() {
 fn real_tree_views_convert_to_schema_valid_results() {
     let rules = pack().embedded_parser_rules().expect("embedded parser rules").expect("schema 2 pack");
     let parser = pob2_mods::ModParser::from_rules_bytes(rules).expect("parser rules");
-    let ctx = Arc::new(pob2_tree::TreeContext::new(pack(), "0_5", &parser).expect("tree 0_5"));
+    let ctx = Arc::new(pob2_tree::TreeContext::new(pack(), "1_0", &parser).expect("tree 1_0"));
     let tree = pob2_tree::EffectiveTree::from_doc(&ctx, pack(), &parser, moonlaif());
-    let layout = TreeLayoutResult::from_view(pob2_tree::tree_layout(pack(), "0_5").unwrap(), Some(pack().pack_hash()));
+    let layout = TreeLayoutResult::from_view(pob2_tree::tree_layout(pack(), "1_0").unwrap(), Some(pack().pack_hash()));
     assert_eq!(layout.nodes.len(), 4914);
     let lv = serde_json::to_value(&layout).unwrap();
     assert_valid("TreeLayoutResult", &lv);
     // Byte-identical to the view's own serialization apart from the result envelope members.
-    let mut view = serde_json::to_value(pob2_tree::tree_layout(pack(), "0_5").unwrap()).unwrap();
+    let mut view = serde_json::to_value(pob2_tree::tree_layout(pack(), "1_0").unwrap()).unwrap();
     for k in ["schema", "pack_hash", "diagnostics"] {
         view[k] = lv[k].clone();
     }

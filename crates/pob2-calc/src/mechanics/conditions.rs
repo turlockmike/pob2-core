@@ -21,15 +21,12 @@
 use pob2_mods::{Mod, ModKind, Tag, TagKind};
 
 use crate::config::ConfigContext;
-use crate::constants::RulesVersion;
 use crate::perform::sourced as label;
 
 /// PoE2-native config var: "Do you have an Archon buff?" (`Condition:ArchonBuff`).
 pub const CFG_ARCHON_BUFF: &str = "conditionArchonBuff";
 /// PoE2-native config var: "Is the skill cast by an Invocation?" (`Condition:InvocationSpell`).
 pub const CFG_INVOCATION_SPELL: &str = "conditionInvocationSpell";
-/// PoE2-native config var: "# of Volatility stacks" (`Multiplier:Volatility`).
-pub const CFG_VOLATILITY: &str = "multiplierVolatility";
 /// PoE2-native config var: "# of Undead Minions" (`Multiplier:UndeadMinion`).
 pub const CFG_UNDEAD_MINION: &str = "multiplierUndeadMinion";
 /// PoE2-native config var: missing unreserved Life % override.
@@ -38,11 +35,11 @@ pub const CFG_MISSING_UNRESERVED_LIFE: &str = "multiplierMissingUnreservedLifePe
 pub const CFG_ENEMY_ARMOUR_BROKEN: &str = "conditionEnemyArmourBroken";
 /// PoE2 1.0.1 Assassin `Soul Collector` config var: current Killstreak count (milestones at 150 / 200 / 350 / 450).
 pub const CFG_KILLSTREAK: &str = "multiplierKillstreak";
-/// Low Life threshold at 0.5.5 ("Low Life: 35% or less of maximum Life").
+/// Low Life threshold ("Low Life: 35% or less of maximum Life").
 pub const LOW_LIFE_PERCENT: f64 = 35.0;
 
 /// The PoE2-native config vars this module reads (not in PoB2's config schema).
-pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_VOLATILITY, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE, CFG_KILLSTREAK];
+pub const NATIVE_CONFIG_VARS: &[&str] = &[CFG_ARCHON_BUFF, CFG_INVOCATION_SPELL, CFG_UNDEAD_MINION, CFG_MISSING_UNRESERVED_LIFE, CFG_KILLSTREAK];
 
 /// `(alias condition, actor, source condition)` — the alias holds while `actor` has the source.
 pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
@@ -59,7 +56,7 @@ pub const CONDITION_ALIASES: &[(&str, &str, &str)] = &[
 ];
 
 fn sourced(m: Mod) -> Mod {
-    label(m, "PoE2 0.5.5 condition wiring")
+    label(m, "PoE2 condition wiring")
 }
 
 /// The lazy alias FLAG mods of [`CONDITION_ALIASES`].
@@ -73,28 +70,20 @@ pub fn alias_mods() -> Vec<Mod> {
         .collect()
 }
 
-/// The config-derived condition and multiplier mods (`V0_5` ruleset).
+/// The config-derived condition and multiplier mods.
 pub fn config_mods(config: &ConfigContext) -> Vec<Mod> {
-    config_mods_for(config, RulesVersion::V0_5)
-}
-
-/// The config-derived condition and multiplier mods under an explicit [`RulesVersion`].
-pub fn config_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> {
     let mut out = Vec::new();
     for (var, cond) in [(CFG_ARCHON_BUFF, "ArchonBuff"), (CFG_INVOCATION_SPELL, "InvocationSpell")] {
         if config.flag(var) {
             out.push(sourced(Mod::flag(&format!("Condition:{cond}"))));
         }
     }
-    out.extend(armour_break_mods_for(config, rules));
+    out.extend(armour_break_mods(config));
     let missing_mana = missing_percent(config.number("multiplierCurrentManaPercentage"));
     let missing_life = config.number(CFG_MISSING_UNRESERVED_LIFE).unwrap_or(if config.flag("conditionLowLife") { 100.0 - LOW_LIFE_PERCENT } else { 0.0 });
-    // Volatility was removed in PoE2 1.0.0.
-    let volatility = if rules.is_1_0() { 0.0 } else { config.number(CFG_VOLATILITY).unwrap_or(0.0).max(0.0) };
     for (name, v) in [
         ("MissingManaPercent", missing_mana),
         ("MissingUnreservedLifePercent", missing_life.clamp(0.0, 100.0)),
-        ("Volatility", volatility),
         ("UndeadMinion", config.number(CFG_UNDEAD_MINION).unwrap_or(0.0).max(0.0)),
     ] {
         if v > 0.0 {
@@ -103,7 +92,7 @@ pub fn config_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> 
     }
     // PoE2 1.0.1 Assassin `Soul Collector` Killstreak milestones (hidden per-kill bonuses removed):
     // 150 = 30% inc Damage, 200 = Enemies Haunted (4s), 350 = Intimidate on Kill, 450 = 10% inc MS.
-    if rules.is_1_0() {
+    {
         let ks = config.number(CFG_KILLSTREAK).unwrap_or(0.0).max(0.0);
         if ks > 0.0 {
             out.push(sourced(Mod::num("Multiplier:Killstreak", ModKind::Base, ks)));
@@ -128,15 +117,9 @@ pub fn config_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> 
     out
 }
 
-/// PoB2's "Is enemy Armour Broken?" / "# of Broken Armour" closures (`V0_5` ruleset).
+/// PoB2's "Is enemy Armour Broken?" / "# of Broken Armour" closures. Fully Broken and Sundered
+/// Armour also make the enemy take more Physical Damage from Hits (`ArmourFullyBroken` handling).
 pub fn armour_break_mods(config: &ConfigContext) -> Vec<Mod> {
-    armour_break_mods_for(config, RulesVersion::V0_5)
-}
-
-/// [`armour_break_mods`] under an explicit [`RulesVersion`].
-/// Under `V1_0`, Fully Broken Armour / Sundered Armour also causes enemies to take
-/// 25% increased Physical Damage from Hits.
-pub fn armour_break_mods_for(config: &ConfigContext, rules: RulesVersion) -> Vec<Mod> {
     if !config.flag(CFG_ENEMY_ARMOUR_BROKEN) {
         return Vec::new();
     }
@@ -186,7 +169,6 @@ mod tests {
         }
         let mut cx = ConfigContext::default();
         cx.input.insert(CFG_ARCHON_BUFF.into(), pob2_model::ConfigValue::Bool(true));
-        cx.input.insert(CFG_VOLATILITY.into(), pob2_model::ConfigValue::Number(7.0));
         cx.input.insert(CFG_UNDEAD_MINION.into(), pob2_model::ConfigValue::Number(3.0));
         cx.input.insert("multiplierCurrentManaPercentage".into(), pob2_model::ConfigValue::Number(40.0));
         cx.input.insert("conditionLowLife".into(), pob2_model::ConfigValue::Bool(true));
@@ -209,7 +191,6 @@ mod tests {
         }
         assert_eq!(player.get_multiplier("MissingManaPercent", &q), 60.0);
         assert_eq!(player.get_multiplier("MissingUnreservedLifePercent", &q), 65.0);
-        assert_eq!(player.get_multiplier("Volatility", &q), 7.0);
         assert_eq!(player.get_multiplier("UndeadMinion", &q), 3.0);
         // Without the enemy state nothing fires.
         let calm = ModDB::new();

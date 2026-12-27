@@ -32,7 +32,6 @@ pub fn summary_params(args: &Args) -> SummaryParams {
         config: (!config.is_empty()).then_some(config),
         preset: args.preset.clone(),
         weapon_set: args.weapon_set,
-        rules_version: args.rules.clone(),
         fields: args.fields.clone(),
         main,
         fulldps,
@@ -122,7 +121,6 @@ pub(super) fn realism_cmd(args: &Args, started: Instant) -> i32 {
             "preset": sp.preset,
             "config": sp.config,
             "weapon_set": sp.weapon_set,
-            "rulesVersion": sp.rules_version,
             "scenario": args.scenario,
             "pack_size": args.pack_size,
             "slam_interval": args.slam_interval,
@@ -159,7 +157,7 @@ pub(super) fn breakdown_cmd(args: &Args, started: Instant) -> i32 {
         let engine = engine_for(args, started)?;
         load_build(&engine, &text, squire_json.as_deref())?;
         let sp = summary_params(args);
-        let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set, "rulesVersion": sp.rules_version });
+        let params = json!({ "stat": stat, "actor": args.actor, "main": sp.main, "preset": sp.preset, "config": sp.config, "weapon_set": sp.weapon_set });
         let mut v = engine.call(if args.tree { "breakdown_tree" } else { "breakdown" }, params)?;
         strip_identity(&mut v);
         Ok(v)
@@ -327,7 +325,7 @@ pub fn whatif_params(args: &Args) -> Result<WhatifParams, String> {
             other.insert("fulldps_groups".to_owned(), sp.fulldps.clone().unwrap_or(Value::Null));
         }
     }
-    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from)), ("rulesVersion", sp.rules_version.clone().map(Value::from))] {
+    for (k, v) in [("main", sp.main.clone()), ("preset", sp.preset.clone().map(Value::from)), ("weapon_set", sp.weapon_set.map(Value::from))] {
         if let Some(v) = v {
             other.insert(k.to_owned(), v);
         }

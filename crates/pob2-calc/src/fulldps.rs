@@ -340,10 +340,10 @@ pub(crate) fn full_dps_skill_list_edited(pack: &Pack, game: &GameData, parser: &
     let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
     let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &build.overrides, doc.character.level, skip_legacy_quests);
     let weapon_set = skill_list_weapon_set(doc, build);
-    let (_effective, tinput, equipment) = crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, build.perform.rules);
+    let (_effective, tinput, equipment) = crate::phase2::set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
     let other = || {
-        let (_, t, e) = other_set.get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit, build.perform.rules));
+        let (_, t, e) = other_set.get_or_init(|| crate::phase2::set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
         (t, e)
     };
     full_dps_skill_list_inputs(game, cat, doc, build, &config, weapon_set, &tinput, &equipment, &other).0
@@ -624,7 +624,7 @@ pub fn evaluate_full_dps(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
     let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
     let set_cells: [OnceCell<(EffectiveTree, TreeInput, EquipmentState)>; 2] = Default::default();
-    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, ws, None, opts.build.perform.rules));
+    let inputs = |ws: u8| set_cells[usize::from(ws - 1)].get_or_init(|| crate::phase2::set_inputs(pack, game, parser, tree, doc, &config, ws, None));
     let shared_cells: [OnceCell<SharedPass1>; 2] = Default::default();
     let shared = |ws: u8| {
         shared_cells[usize::from(ws - 1)].get_or_init(|| {
@@ -728,7 +728,7 @@ pub fn shared_pass1_mismatches(pack: &Pack, game: &GameData, parser: &ModParser,
     let doc = owned.as_ref().unwrap_or(doc);
     let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
     let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
-    let sets = [crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 1, None, opts.build.perform.rules), crate::phase2::set_inputs_for(pack, game, parser, tree, doc, &config, 2, None, opts.build.perform.rules)];
+    let sets = [crate::phase2::set_inputs(pack, game, parser, tree, doc, &config, 1, None), crate::phase2::set_inputs(pack, game, parser, tree, doc, &config, 2, None)];
     let mut bad = Vec::new();
     let (mut projected, mut fallback) = (0, 0);
     let shared: Vec<(SharedPass1, pob2_mods::ReadTrace)> = [1u8, 2]

@@ -1,19 +1,15 @@
-//! The calculation side of the CLI and server (CAP-11 §6.4, §5.3; CAP-08): the mod parser rules
-//! (`parser-rules.json`) and config rules (`config-rules.json`) — embedded in a schema 2
-//! single-file Data Pack, else shipped beside it — the
-//! decoded game data, the skill catalog and one parsed tree context per tree version, plus the
-//! builders of the Phase 2 `summary` (pools, defences and the main skill's offence / ailments,
-//! plus the Phase 5 EHP / maximum hit taken and Full DPS roll-up), the Phase 5 `breakdown` /
-//! `breakdown_tree` converters, the `config_schema` / `config_get` results and the Phase 1
-//! `inspect` item facts.
+//! The calculation side of the CLI and server (CAP-11 §6.4, §5.3; CAP-08): the mod parser and
+//! config rules embedded in the Data Pack, the decoded game data, the skill catalog and one parsed
+//! tree context per tree version, plus the builders of the Phase 2 `summary` (pools, defences and
+//! the main skill's offence / ailments, plus the Phase 5 EHP / maximum hit taken and Full DPS
+//! roll-up), the Phase 5 `breakdown` / `breakdown_tree` converters, the `config_schema` /
+//! `config_get` results and the Phase 1 `inspect` item facts.
 //!
 //! Loading the rules and parsing a tree takes seconds, so nothing here runs at engine boot:
-//! [`CalcData::shared`] loads on first use and caches process-wide by `(rules dir, pack hash)`
-//! (rules dir empty for embedded rules: the pack hash already covers them), so every engine in a
-//! process (server listeners, parity runs) shares one immutable copy.
+//! [`CalcData::shared`] loads on first use and caches process-wide by pack hash, so every engine in
+//! a process (server listeners, parity runs) shares one immutable copy.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::clock::Timer;
@@ -29,59 +25,11 @@ use pob2_mods::ModParser;
 use pob2_sdk::*;
 use serde_json::{json, Value};
 
-/// File name of the mod parser rules beside the pack.
-pub const PARSER_RULES: &str = "parser-rules.json";
-/// File name of the config template rules beside the pack.
-pub const CONFIG_RULES: &str = "config-rules.json";
-
-/// Directories searched for the rule files, in order: the pack's directory, `./packs`, then the
-/// executable's `packs/` and own directory.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn rules_candidates(pack_path: Option<&Path>) -> Vec<PathBuf> {
-    let mut v = Vec::new();
-    if let Some(p) = pack_path {
-        let dir = if p.is_dir() { p.to_path_buf() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() };
-        v.push(if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir });
-    }
-    v.push(PathBuf::from("packs"));
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        v.push(dir.join("packs"));
-        v.push(dir);
-    }
-    v
-}
-
-/// First candidate directory holding `parser-rules.json`.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn find_rules_dir(pack_path: Option<&Path>) -> Option<PathBuf> {
-    rules_candidates(pack_path).into_iter().find(|d| d.join(PARSER_RULES).is_file())
-}
-
-/// Where the rules for `pack` come from: `Ok(None)` when the pack embeds them (schema 2,
-/// preferred), else the first directory beside the pack holding the JSON files; `Err` with the
-/// searched directories when neither exists.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn resolve_rules(pack: &Pack, pack_path: Option<&Path>, explicit: Option<&Path>) -> Result<Option<PathBuf>, String> {
-    if pack.has_embedded_rules() {
-        return Ok(None);
-    }
-    if let Some(d) = explicit {
-        return Ok(Some(d.to_path_buf()));
-    }
-    find_rules_dir(pack_path).map(Some).ok_or_else(|| {
-        let searched: Vec<String> = rules_candidates(pack_path).iter().map(|p| p.display().to_string()).collect();
-        format!("{PARSER_RULES} not embedded in the pack and not found beside it (searched {})", searched.join(", "))
-    })
-}
-
 /// Loaded rule tables, game data and parsed trees for one Data Pack.
 pub struct CalcData {
+    /// Path of Building's parser rules plus the native extensions ([`ModParser::with_poe2_extensions`]).
     pub parser: ModParser,
-    /// Parser with `poe2_extensions = true` for PoE2 1.0+ trees/rules.
-    pub parser_ext: ModParser,
     pub game: GameData,
-    /// Directory the rule files were read from; `None` when they came from the pack itself.
-    pub rules_dir: Option<PathBuf>,
     /// Time to load the parser rules, game data and config rules.
     pub load_ms: f64,
     trees: Mutex<BTreeMap<String, Arc<TreeData>>>,
@@ -89,136 +37,52 @@ pub struct CalcData {
     catalog: OnceLock<Result<Arc<SkillCatalog>, String>>,
 }
 
-/// `pack` error for missing / unreadable rule files (`pack.rules_missing`).
-pub fn rules_error(msg: String, dir: Option<&Path>) -> ErrorObject {
-    ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({
-        "diagnostic": Diagnostic::error("pack.rules_missing", "CAP-11", "rules", msg),
-        "dir": dir.map(|d| d.display().to_string()),
-    }))
+/// `pack` error for a pack whose calculation data cannot be loaded.
+fn calc_error(code: &'static str, msg: String) -> ErrorObject {
+    ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({ "diagnostic": Diagnostic::error(code, "CAP-11", "pack", msg) }))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-type Cache = Mutex<BTreeMap<(PathBuf, String), Arc<CalcData>>>;
+type Cache = Mutex<BTreeMap<String, Arc<CalcData>>>;
 
 impl CalcData {
-    /// Load parser and config rules strictly from in-memory bytes (zero filesystem, `wasm32`-safe).
-    /// When `parser_bytes` and `config_bytes` are both empty, reads the embedded rules from a
-    /// schema 2 single-file Data Pack (CAP-11 §5.4, CAP-01 §6).
-    pub fn from_bytes(pack: &Pack, parser_bytes: &[u8], config_bytes: &[u8]) -> Result<CalcData, ErrorObject> {
+    /// Decode the parser rules, config rules and game data of `pack`. Refuses a pack for a game
+    /// version this engine does not support.
+    pub fn load(pack: &Pack) -> Result<CalcData, ErrorObject> {
         let t0 = Timer::now();
-        let (pb, cb) = if parser_bytes.is_empty() && config_bytes.is_empty() {
-            if !pack.has_embedded_rules() {
-                return Err(rules_error(
-                    format!("{PARSER_RULES} / {CONFIG_RULES} not embedded in the pack and no rule bytes were supplied"),
-                    None,
-                ));
-            }
-            let pb = match pack.embedded_parser_rules() {
-                Ok(Some(b)) => b,
-                Ok(None) => return Err(rules_error(format!("{PARSER_RULES} section missing from the pack"), None)),
-                Err(e) => return Err(rules_error(format!("embedded {PARSER_RULES}: {e}"), None)),
-            };
-            let cb = match pack.embedded_config_rules() {
-                Ok(Some(b)) => b,
-                Ok(None) => return Err(rules_error(format!("{CONFIG_RULES} section missing from the pack"), None)),
-                Err(e) => return Err(rules_error(format!("embedded {CONFIG_RULES}: {e}"), None)),
-            };
-            (pb, cb)
-        } else {
-            if parser_bytes.is_empty() {
-                return Err(rules_error(format!("{PARSER_RULES} bytes are empty"), None));
-            }
-            if config_bytes.is_empty() {
-                return Err(rules_error(format!("{CONFIG_RULES} bytes are empty"), None));
-            }
-            (parser_bytes, config_bytes)
+        pack.require_supported_game().map_err(|e| calc_error(e.code, e.message))?;
+        let section = |name: &str, got: Result<Option<&[u8]>, pob2_data::PackError>| match got {
+            Ok(Some(b)) => Ok(b.to_vec()),
+            Ok(None) => Err(calc_error("pack.rules_missing", format!("the pack has no {name}; rebuild it with `pob2-ggpk build-pack`"))),
+            Err(e) => Err(calc_error("pack.rules_missing", format!("embedded {name}: {e}"))),
         };
-        let parser = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?;
-        let parser_ext = ModParser::from_rules_bytes(pb).map_err(|e| rules_error(format!("{PARSER_RULES}: {e:?}"), None))?.with_poe2_extensions(true);
-        let game = GameData::from_pack(pack)
-            .and_then(|g| g.with_config_rules_bytes(cb))
-            .map_err(|e| rules_error(format!("game data / {CONFIG_RULES}: {e}"), None))?;
-        Ok(CalcData {
-            parser,
-            parser_ext,
-            game,
-            rules_dir: None,
-            load_ms: t0.elapsed_ms(),
-            trees: Mutex::new(BTreeMap::new()),
-            catalog: OnceLock::new(),
-        })
-    }
-
-    /// Load parser and config rules for `pack`: binary `postcard` (or JSON) rules embedded in the
-    /// pack itself (schema 2 single-file pack), else external JSON files from `dir` (older packs).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn load(pack: &Pack, dir: Option<&Path>) -> Result<CalcData, ErrorObject> {
-        let t0 = Timer::now();
-        let embedded = pack.has_embedded_rules();
-        let dir = if embedded { None } else { dir };
-        let mut data = if embedded {
-            Self::from_bytes(pack, &[], &[])?
-        } else {
-            let dir = dir.ok_or_else(|| rules_error(format!("{PARSER_RULES} not embedded in the pack and no rules directory given"), None))?;
-            let parser_bytes = std::fs::read(dir.join(PARSER_RULES))
-                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(PARSER_RULES).display()), Some(dir)))?;
-            let config_bytes = std::fs::read(dir.join(CONFIG_RULES))
-                .map_err(|e| rules_error(format!("cannot read {}: {e}", dir.join(CONFIG_RULES).display()), Some(dir)))?;
-            Self::from_bytes(pack, &parser_bytes, &config_bytes).map_err(|mut err| {
-                if let Some(d) = err.data.as_mut().and_then(Value::as_object_mut) {
-                    d.insert("dir".to_owned(), json!(dir.display().to_string()));
-                }
-                err
-            })?
-        };
-        data.rules_dir = dir.map(Path::to_path_buf);
-        data.load_ms = t0.elapsed_ms();
-        Ok(data)
+        let parser_rules = section("parser rules", pack.embedded_parser_rules())?;
+        let config_rules = section("config rules", pack.embedded_config_rules())?;
+        let parser = ModParser::from_rules_bytes(&parser_rules).map_err(|e| calc_error("pack.rules_missing", format!("parser rules: {e:?}")))?.with_poe2_extensions(true);
+        let game = GameData::from_pack(pack).and_then(|g| g.with_config_rules_bytes(&config_rules)).map_err(|e| calc_error("pack.rules_missing", format!("game data / config rules: {e}")))?;
+        Ok(CalcData { parser, game, load_ms: t0.elapsed_ms(), trees: Mutex::new(BTreeMap::new()), catalog: OnceLock::new() })
     }
 
     /// This data without the rules and actors Path of Building does not have, to compare
     /// whole-build totals with it ([`GameData::pob_model`]). For the parity gate only.
     pub fn into_pob_model(mut self) -> CalcData {
-        self.parser_ext = self.parser_ext.with_poe2_extensions(false);
+        self.parser = self.parser.with_poe2_extensions(false);
         self.game.pob_model = true;
         self
     }
 
-    /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use (`dir` is ignored
-    /// when the pack embeds its rules).
+    /// Process-wide shared [`CalcData`] of `pack`, loaded on first use.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn shared(pack: &Pack, dir: Option<&Path>) -> Result<Arc<CalcData>, ErrorObject> {
+    pub fn shared(pack: &Pack) -> Result<Arc<CalcData>, ErrorObject> {
         static CACHE: OnceLock<Cache> = OnceLock::new();
-        let dir = if pack.has_embedded_rules() { None } else { dir };
-        let key = (dir.map(Path::to_path_buf).unwrap_or_default(), pack.pack_hash().to_owned());
         let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
         let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(d) = c.get(&key) {
+        if let Some(d) = c.get(pack.pack_hash()) {
             return Ok(Arc::clone(d));
         }
-        let d = Arc::new(CalcData::load(pack, dir)?);
-        c.insert(key, Arc::clone(&d));
+        let d = Arc::new(CalcData::load(pack)?);
+        c.insert(pack.pack_hash().to_owned(), Arc::clone(&d));
         Ok(d)
-    }
-
-    /// `"embedded"` or the rules directory, for diagnostics and selftest output.
-    pub fn rules_source(&self) -> String {
-        self.rules_dir.as_ref().map_or_else(|| "embedded".to_owned(), |d| d.display().to_string())
-    }
-
-    /// Whether `version` is a PoE2 `1_0`+ tree label.
-    pub fn is_v1_tree(version: &str) -> bool {
-        version.split('_').next().and_then(|s| s.parse::<u32>().ok()).is_some_and(|m| m >= 1)
-    }
-
-    /// Parser selected for `tree_version` and optional `rules` override (`parser_ext` for 1.0+,
-    /// static PoB2 `parser` for 0.5).
-    pub fn parser_for(&self, tree_version: &str, rules: Option<pob2_calc::RulesVersion>) -> &ModParser {
-        if Self::is_v1_tree(tree_version) || rules == Some(pob2_calc::RulesVersion::V1_0) {
-            &self.parser_ext
-        } else {
-            &self.parser
-        }
     }
 
     /// The parsed tree context of `version` (built once).
@@ -227,7 +91,7 @@ impl CalcData {
         if let Some(t) = trees.get(version) {
             return Ok(Arc::clone(t));
         }
-        let parser = self.parser_for(version, None);
+        let parser = &self.parser;
         let t = Arc::new(TreeData::new(pack, version, parser).map_err(|d| {
             ErrorObject::not_found(format!("tree version {version} is not in the Data Pack")).with_data(json!({ "diagnostic": d }))
         })?);
@@ -238,7 +102,7 @@ impl CalcData {
     /// End-to-end Phase 1 evaluation of `doc`.
     pub fn evaluate(&self, pack: &Pack, doc: &BuildDoc, opts: &BuildOptions) -> Result<BuildEvaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
-        let parser = self.parser_for(&doc.tree_version, opts.perform.rules);
+        let parser = &self.parser;
         Ok(evaluate_build_phase1(pack, &self.game, parser, &tree, doc, opts))
     }
 
@@ -261,7 +125,7 @@ impl CalcData {
     pub fn evaluate_phase2(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options) -> Result<Phase2Evaluation, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        let parser = &self.parser;
         Ok(evaluate_build_phase2(pack, &self.game, parser, &tree, &cat, doc, opts))
     }
 
@@ -270,7 +134,7 @@ impl CalcData {
     pub fn evaluate_full_dps(&self, pack: &Pack, doc: &BuildDoc, opts: &FullDpsOptions) -> Result<FullDpsResult, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        let parser = &self.parser;
         Ok(pob2_calc::evaluate_full_dps(pack, &self.game, parser, &tree, &cat, doc, opts))
     }
 
@@ -280,7 +144,7 @@ impl CalcData {
     pub fn evaluate_breakdown(&self, pack: &Pack, doc: &BuildDoc, opts: &Phase2Options, stat: &str, actor: Option<&str>) -> Result<bd::BreakdownEval, ErrorObject> {
         let tree = self.tree(pack, &doc.tree_version)?;
         let cat = self.catalog(pack)?;
-        let parser = self.parser_for(&doc.tree_version, opts.build.perform.rules);
+        let parser = &self.parser;
         Ok(bd::breakdown(pack, &self.game, parser, &tree, &cat, doc, opts, stat, actor))
     }
 }
@@ -297,19 +161,15 @@ pub fn coerce_config(s: &str) -> ConfigValue {
     }
 }
 
-/// Ruleset override (`"0.5"` / `"1.0"`): explicit query param, else `POB2_RULES` env var.
-pub fn summary_rules(p: &SummaryParams) -> Result<Option<pob2_calc::RulesVersion>, ErrorObject> {
-    let raw = p
-        .rules_version
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| std::env::var("POB2_RULES").ok().filter(|s| !s.trim().is_empty()));
-    raw.as_deref()
-        .map(pob2_calc::RulesVersion::parse)
-        .transpose()
-        .map_err(ErrorObject::bad_args)
+/// Refuses a request that names rules other than 1.x. Older clients could pick a ruleset per
+/// request (`rulesVersion`); `"1.0"` is still accepted because it asks for what the engine does.
+pub fn check_rules_version(params: &Value) -> Result<(), ErrorObject> {
+    let Some(v) = params.get("rulesVersion").or_else(|| params.get("rules_version")) else { return Ok(()) };
+    let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    match v.is_null() || text.trim().is_empty() || text.trim().split('.').next() == Some("1") {
+        true => Ok(()),
+        false => Err(ErrorObject::bad_args(format!("rules version {text} is not supported: pob2 calculates Path of Exile 2 1.0 only"))),
+    }
 }
 
 /// JSON config value → BuildDoc config value (`null` resets the var to its default).
@@ -1126,10 +986,9 @@ pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc
 pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: Identity, pack_hash: &str) -> Result<ConfigGetResult, ErrorObject> {
     let sp = p.summary_params();
     let ov = summary_overrides(&sp)?;
-    let rules = summary_rules(&sp)?;
     let schema = &c.game.config;
     let set = doc.active_config_set();
-    let cx = ConfigContext::resolve(schema, c.parser_for(&doc.tree_version, rules), set, &doc.config.quest_stats, &ov, doc.character.level);
+    let cx = ConfigContext::resolve(schema, &c.parser, set, &doc.config.quest_stats, &ov, doc.character.level);
     let mut user: std::collections::BTreeSet<String> = set.map(|s| s.inputs.keys().cloned().collect()).unwrap_or_default();
     if !doc.config.quest_stats.is_empty() {
         user.extend(import_quest_rewards(schema, &doc.config.quest_stats).input.into_keys());
@@ -1184,7 +1043,7 @@ pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: I
 
 /// Item facts of an evaluation's BuildDoc.
 pub fn items_of(c: &CalcData, doc: &BuildDoc, e: &BuildEvaluation) -> Vec<ItemDetail> {
-    item_details(&c.game, c.parser_for(&doc.tree_version, None), doc, &e.equipment)
+    item_details(&c.game, &c.parser, doc, &e.equipment)
 }
 
 /// Phase 1 `inspect` growth: per-item weapon set, env activity, lines (scope / section / parse
@@ -1219,11 +1078,9 @@ pub fn realism(
         preset: p.preset.clone(),
         config: p.config.clone(),
         weapon_set: p.weapon_set,
-        rules_version: p.rules_version.clone(),
         ..Default::default()
     };
     let overrides = summary_overrides(&sp)?;
-    let rules = summary_rules(&sp)?;
     let main = summary_main(doc, &sp)?;
     let tree = data.tree(pack, &doc.tree_version)?;
     let catalog = data.catalog(pack)?;
@@ -1266,7 +1123,6 @@ pub fn realism(
             build: pob2_calc::BuildOptions {
                 weapon_set: p.weapon_set,
                 overrides,
-                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),
@@ -1278,7 +1134,7 @@ pub fn realism(
     };
 
     let (e2, rep) =
-        pob2_calc::evaluate_realism(pack, &data.game, data.parser_for(&doc.tree_version, rules), &tree, &catalog, doc, &opts);
+        pob2_calc::evaluate_realism(pack, &data.game, &data.parser, &tree, &catalog, doc, &opts);
     let red_flags = rep
         .red_flags
         .iter()
@@ -1337,7 +1193,7 @@ mod tests {
         assert_eq!(k.iter().position(|x| x == "LifeUnreserved"), Some(2));
         assert!(k.iter().position(|x| x == "SpiritReserved") > k.iter().position(|x| x == "IgniteDPS"));
         assert_eq!(summary_keys(&SummaryParams { fields: Some(vec!["Life".into()]), ..Default::default() }), vec!["Life".to_owned()]);
-        let mut doc = BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5");
+        let mut doc = BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0");
         let opt = |gates: Vec<(String, Value)>| ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::Check, label: None, list: vec![], default: None, default_placeholder: None, apply_hook: None, generated: false, gates };
         assert_eq!(gate_status(&opt(vec![]), &doc), Some("active"));
         assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!("Demon Form"))]), &doc), Some("inactive"));
@@ -1347,10 +1203,14 @@ mod tests {
     }
 
     #[test]
-    fn rules_are_searched_beside_the_pack_first() {
-        let c = rules_candidates(Some(Path::new("/opt/pob2/poe2-0_5.pack")));
-        assert_eq!(c[0], PathBuf::from("/opt/pob2"));
-        assert_eq!(c[1], PathBuf::from("packs"));
-        assert_eq!(rules_candidates(Some(Path::new("x.pack")))[0], PathBuf::from("."));
+    fn requests_naming_older_rules_are_refused() {
+        for ok in [json!({}), json!({ "rulesVersion": null }), json!({ "rulesVersion": "1.0" }), json!({ "rules_version": "1" })] {
+            assert!(check_rules_version(&ok).is_ok(), "{ok}");
+        }
+        for old in [json!({ "rulesVersion": "0.5" }), json!({ "rules_version": "0.5.5h" }), json!({ "rulesVersion": 0.5 })] {
+            let e = check_rules_version(&old).unwrap_err();
+            assert_eq!(e.code, ErrorCode::BadArgs);
+            assert!(e.message.contains("0.5") && e.message.contains("1.0 only"), "{}", e.message);
+        }
     }
 }

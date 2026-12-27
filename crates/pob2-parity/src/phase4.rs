@@ -11,7 +11,7 @@
 //!   skill lists / counts of actors `exact`):
 //!   - `minion.present`, `minion.type`, `minion.kind`, `minion.main_skill_id`, `minion.skills`,
 //!     `minion.weaponData1.type` (`exact`); `minion.level`, `minion.count`,
-//!     `minion.hiddenDamageFixup`, `minion.weaponData1.*` (`float`);
+//!     `minion.weaponData1.*` (`float`);
 //!   - `minion.output.*`: every requested minion output (`named`, minus the Phase 5 keys) and
 //!     `minion.absent_keys_present` (`exact` `[]`) for the outputs PoB did not produce;
 //!   - `minion.LifeInc` / `minion.LifeMore` / `minion.LifeNetScaling` against `queries.Life` and
@@ -129,7 +129,7 @@ pub fn evaluation_facts4(e: &Phase2Evaluation, want: &Value) -> Value {
             let t = &m.actor.template;
             json!({
                 "type": t.id, "kind": kind_name(m.actor.kind), "level": num(m.actor.level), "count": num(m.actor.count),
-                "hiddenDamageFixup": num(m.actor.base.hidden_damage_fixup), "main_skill_id": m.main_skill_id, "skills": m.actor.skill_list,
+                "main_skill_id": m.main_skill_id, "skills": m.actor.skill_list,
                 "weapon": output_json(m.actor.weapon.source().iter().map(|(k, v)| (k.as_str(), *v))), "weapon_range": m.actor.weapon.range.map(num),
                 "weapon_type": m.actor.weapon.weapon_type, "output": output_json(m.output.iter()), "queries": queries,
                 "spectreReservation": t.spectre_reservation.map(num), "companionReservation": t.companion_reservation.map(num),
@@ -171,7 +171,7 @@ fn minion_metrics(m: &Value, want: &Value, build: &str, metrics: &mut Vec<Parity
     }
     push(metrics, codes, compare_exact("minion.type", m.get("type"), want.get("type"), build));
     push(metrics, codes, compare_exact("minion.kind", m.get("kind"), want.get("kind"), build));
-    for k in ["level", "count", "hiddenDamageFixup"] {
+    for k in ["level", "count"] {
         push_float(metrics, codes, &format!("minion.{k}"), m.get(k), &want[k], build);
     }
     push(metrics, codes, compare_exact("minion.main_skill_id", m.get("main_skill_id"), Some(&want["main_skill_id"]), build));
@@ -476,12 +476,12 @@ pub fn sweep_eval_facts(g: &GameData, r: &Phase2Evaluation, want: &Value) -> Val
         "monsterDamageTable": at(&t.monster_damage), "monsterArmourTable": at(&g.combat.monster_armour), "monsterEvasionTable": at(&g.combat.monster_evasion) });
     let b = &m.actor.base;
     let res = if want["summonBeast"].as_bool() == Some(true) { m.actor.template.companion_resists } else { m.actor.template.resists };
-    let derived = json!({ "life": num(b.life), "armour": num(b.armour), "evasion": num(b.evasion), "baseDamage": num(b.base_damage), "hiddenDamageFixup": num(b.hidden_damage_fixup),
+    let derived = json!({ "life": num(b.life), "armour": num(b.armour), "evasion": num(b.evasion), "baseDamage": num(b.base_damage),
         "physicalMin": num(b.physical_min), "physicalMax": num(b.physical_max), "esConvert": b.life_to_energy_shield.map(num), "fireResist": num(res[0]), "chaosResist": num(res[3]) });
     let output: Map<String, Value> = want["output"].as_object().into_iter().flatten().filter_map(|(k, _)| m.get(k).map(|v| (k.clone(), num(v)))).collect();
     let exhausted = r.diagnostics.iter().any(|x| x.code == "minion.level_table_exhausted" && x.subject.contains(&format!("group {} ", m.group)));
     json!({
-        "minion_level": num(lvl), "hiddenDamageFixup": num(b.hidden_damage_fixup), "lifeTableValue": life_table, "tables": tables, "base": base_rows(m), "derived": derived,
+        "minion_level": num(lvl), "lifeTableValue": life_table, "tables": tables, "base": base_rows(m), "derived": derived,
         "template_weapon": !m.actor.weapon.from_player, "weapon": output_json(m.actor.weapon.source().iter().map(|(k, v)| (k.as_str(), *v))),
         "skills": m.actor.skill_list, "main_skill": m.main_skill_id, "output": output, "level_table_exhausted": exhausted,
     })
@@ -583,20 +583,22 @@ pub fn sweep_metrics(rust: &Value, levels: &[Value], build: &str) -> (Vec<Parity
         if has != json!(true) {
             continue;
         }
-        for k in ["minion_level", "hiddenDamageFixup", "lifeTableValue"] {
+        for k in ["minion_level", "lifeTableValue"] {
             push_float(&mut metrics, &mut codes, &format!("{l}.{k}"), r.get(k), &want[k], build);
         }
         for (k, v) in want["tables"].as_object().into_iter().flatten() {
             push_float(&mut metrics, &mut codes, &format!("{l}.tables.{k}"), r["tables"].get(k), v, build);
         }
         let rk: Vec<&String> = r["base"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
-        let wk: Vec<&String> = want["base"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
+        // PoB adds its (corrected, always 0) hidden level scaling as a row; the engine has no such mod.
+        let base: Vec<(&String, &Value)> = want["base"].as_object().into_iter().flatten().filter(|(k, v)| !(k.ends_with(":Hidden Level Scaling") && v.as_f64() == Some(0.0))).collect();
+        let wk: Vec<&String> = base.iter().map(|(k, _)| *k).collect();
         push(&mut metrics, &mut codes, compare_exact(&format!("{l}.base_row_keys"), Some(&json!(rk)), Some(&json!(wk)), build));
-        for (k, v) in want["base"].as_object().into_iter().flatten() {
+        for (k, v) in base {
             push_float(&mut metrics, &mut codes, &format!("{l}.base.{k}"), r["base"].get(k), v, build);
         }
         let dv = &want["derived"];
-        for k in ["life", "armour", "evasion", "baseDamage", "hiddenDamageFixup", "physicalMin", "physicalMax", "fireResist", "chaosResist"] {
+        for k in ["life", "armour", "evasion", "baseDamage", "physicalMin", "physicalMax", "fireResist", "chaosResist"] {
             push_float(&mut metrics, &mut codes, &format!("{l}.derived.{k}"), r["derived"].get(k), &dv[k], build);
         }
         let es = |v: Option<&Value>| v.filter(|x| x.is_number()).cloned().unwrap_or(Value::Null);
@@ -704,7 +706,7 @@ mod tests {
     /// A minimal oracle evaluation (spectre with one IL actor) and the matching Rust facts.
     fn fixture() -> (Value, Value) {
         let want = json!({
-            "minion": { "type": "Metadata/Monsters/X", "kind": "spectre", "level": 76, "count": 1, "hiddenDamageFixup": 0, "main_skill_id": "MeleeAtAnimationSpeed",
+            "minion": { "type": "Metadata/Monsters/X", "kind": "spectre", "level": 76, "count": 1, "main_skill_id": "MeleeAtAnimationSpeed",
                 "skills": [{ "id": "MeleeAtAnimationSpeed" }], "weaponData1": { "AttackRate": 1.2, "type": "None" },
                 "named": { "Life": 81173, "CombinedDPS": 58965.52393253295, "FullDPS": 9 }, "absent": ["IgniteDPS", "LifeInc"],
                 "queries": { "Life": { "INC": 279, "MORE": 1.2 }, "flags": {} } },
@@ -715,7 +717,7 @@ mod tests {
         });
         let rust = json!({
             "offence": { "SpiritReserved": 219 },
-            "minion": { "type": "Metadata/Monsters/X", "kind": "spectre", "level": 76, "count": 1, "hiddenDamageFixup": 0, "main_skill_id": "MeleeAtAnimationSpeed",
+            "minion": { "type": "Metadata/Monsters/X", "kind": "spectre", "level": 76, "count": 1, "main_skill_id": "MeleeAtAnimationSpeed",
                 "skills": ["MeleeAtAnimationSpeed"], "weapon": { "AttackRate": 1.2 }, "weapon_range": null, "weapon_type": "None",
                 "output": { "Life": 81173, "CombinedDPS": 58965.52393253295, "LifeInc": 279, "LifeMore": 1.2, "LifeNetScaling": 4.548 },
                 "queries": { "Life": { "INC": 279, "MORE": 1.2 } }, "spectreReservation": 84, "companionReservation": 42.3 },
@@ -774,10 +776,10 @@ mod tests {
 
     #[test]
     fn sweep_metrics_compare_levels_and_flip_on_a_nudged_row() {
-        let want = vec![json!({ "level": 40, "minion_level": 40, "hiddenDamageFixup": 0, "lifeTableValue": 51, "tables": { "monsterLifeTable": 15 }, "base": { "Life:BASE:Base": 27 },
+        let want = vec![json!({ "level": 40, "minion_level": 40, "lifeTableValue": 51, "tables": { "monsterLifeTable": 15 }, "base": { "Life:BASE:Base": 27 },
             "derived": { "life": 27, "esConvert": 20 }, "template_weapon": true, "weapon": { "AttackRate": 1 }, "skills": ["A"], "main_skill": "A", "output": { "Life": 22 },
             "level_table_exhausted": false })];
-        let rust = json!({ "0": { "minion_level": 40, "hiddenDamageFixup": 0, "lifeTableValue": 51, "tables": { "monsterLifeTable": 15 }, "base": { "Life:BASE:Base": 27 },
+        let rust = json!({ "0": { "minion_level": 40, "lifeTableValue": 51, "tables": { "monsterLifeTable": 15 }, "base": { "Life:BASE:Base": 27 },
             "derived": { "life": 27, "esConvert": 20 }, "template_weapon": true, "weapon": { "AttackRate": 1 }, "skills": ["A"], "main_skill": "A", "output": { "Life": 22 },
             "level_table_exhausted": false } });
         let (m, c) = sweep_metrics(&rust, &want, "host/minion/A");

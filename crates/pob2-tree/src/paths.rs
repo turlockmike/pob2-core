@@ -49,7 +49,6 @@ pub struct PathState {
     pub alt_start: Vec<u32>,
     pub leap_jewels: Vec<LeapJewel>,
     pub leap_maps: Vec<LeapMap>,
-    pub radius_scale: Option<f64>,
 }
 
 impl PathState {
@@ -62,7 +61,6 @@ impl PathState {
             alt_start: Vec::new(),
             leap_jewels: Vec::new(),
             leap_maps: Vec::new(),
-            radius_scale: None,
         }
     }
 }
@@ -383,14 +381,14 @@ fn leap_providers_in(g: &TreeGraph, st: &PathState, alloc: &[bool]) -> BTreeMap<
     };
     for j in st.leap_jewels.iter().filter(|j| j.active) {
         if j.intuitive {
-            for &i in g.in_radius_scaled(j.socket, j.radius, st.radius_scale).iter() {
+            for &i in g.in_radius(j.socket, j.radius).iter() {
                 if eligible(i) {
                     out.entry(i).or_default().push(j.socket);
                 }
             }
         }
         for &k in &j.keystones {
-            for &i in g.in_radius_scaled(k, j.radius, st.radius_scale).iter() {
+            for &i in g.in_radius(k, j.radius).iter() {
                 if eligible(i) {
                     out.entry(i).or_default().push(j.socket);
                 }
@@ -405,7 +403,7 @@ fn leap_providers_in(g: &TreeGraph, st: &PathState, alloc: &[bool]) -> BTreeMap<
             if !alloc[k as usize] {
                 continue;
             }
-            for &i in g.in_radius_scaled(k, m.radius, st.radius_scale).iter() {
+            for &i in g.in_radius(k, m.radius).iter() {
                 if eligible(i) && m.to.contains(&g.meta(i).ntype) {
                     out.entry(i).or_default().push(k);
                 }
@@ -604,7 +602,7 @@ impl PathIndex {
                             let vt = g.meta(v).ntype;
                             for m in &st.leap_maps {
                                 if m.to.contains(&xt) && m.from == vt {
-                                    for &a in g.in_radius_scaled(v, m.radius, st.radius_scale).iter() {
+                                    for &a in g.in_radius(v, m.radius).iter() {
                                         if alloc[a as usize] {
                                             ileaps.entry(x).or_default().push(a);
                                         }
@@ -660,7 +658,7 @@ impl PathIndex {
                         if !alloc[j.socket as usize] {
                             continue;
                         }
-                        if (j.intuitive && g.is_in_radius_scaled(j.socket, j.radius, d, st.radius_scale)) || j.keystones.iter().any(|&k| g.is_in_radius_scaled(k, j.radius, d, st.radius_scale)) {
+                        if (j.intuitive && g.is_in_radius(j.socket, j.radius, d)) || j.keystones.iter().any(|&k| g.is_in_radius(k, j.radius, d)) {
                             prune = false;
                             ileaps.entry(j.socket).or_default().push(d);
                             break;
@@ -669,7 +667,7 @@ impl PathIndex {
                     for m in &st.leap_maps {
                         if m.from == NodeType::Keystone && m.to.contains(&g.meta(d).ntype) {
                             for &k in g.keystone_by_name.values() {
-                                if g.is_in_radius_scaled(k, m.radius, d, st.radius_scale) {
+                                if g.is_in_radius(k, m.radius, d) {
                                     prune = false;
                                     ileaps.entry(k).or_default().push(d);
                                 }
@@ -939,10 +937,10 @@ fn nodes_in_leap_radius(g: &TreeGraph, st: &PathState, alloc: &[bool], n: u32) -
     let mut out = Vec::new();
     for j in st.leap_jewels.iter().filter(|j| j.socket == n) {
         if j.intuitive {
-            out.extend(g.in_radius_scaled(n, j.radius, st.radius_scale).iter().copied().filter(|&a| alloc[a as usize]));
+            out.extend(g.in_radius(n, j.radius).iter().copied().filter(|&a| alloc[a as usize]));
         }
         for &k in &j.keystones {
-            out.extend(g.in_radius_scaled(k, j.radius, st.radius_scale).iter().copied().filter(|&a| alloc[a as usize]));
+            out.extend(g.in_radius(k, j.radius).iter().copied().filter(|&a| alloc[a as usize]));
         }
     }
     out

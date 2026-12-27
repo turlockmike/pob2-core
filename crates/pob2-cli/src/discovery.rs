@@ -51,7 +51,7 @@ impl Discovery {
     /// The `pack` error for "no pack anywhere" (`pack.not_found` listing every searched path).
     pub fn not_found_error(&self) -> ErrorObject {
         let paths: Vec<String> = self.searched.iter().map(|s| s.path.display().to_string()).collect();
-        let msg = "no Data Pack found; download packs/poe2-0_5.pack with `python3 tools/get-pack.py` (or from https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h), build from a local PoE2 install with `cargo run --release -p pob2-ggpk -- build-pack`, or pass --pack PATH / set POB2_PACK";
+        let msg = "no Data Pack found; download packs/poe2-1_0.pack with `python3 tools/get-pack.py` (or from https://github.com/turlockmike/pob2-core/releases/tag/pack-0.5.5h), build from a local PoE2 install with `cargo run --release -p pob2-ggpk -- build-pack`, or pass --pack PATH / set POB2_PACK";
         ErrorObject::new(ErrorCode::Pack, msg).with_data(json!({
             "diagnostic": Diagnostic::error("pack.not_found", "CAP-11", "pack", msg).with_data(json!({ "searched": paths })),
             "searched": self.searched_json(),

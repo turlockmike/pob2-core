@@ -121,18 +121,16 @@ impl<'s> OverlayEval<'s> {
         let i = usize::from(ws.clamp(1, 2) - 1);
         self.sets[i].get_or_init(|| {
             let base = &self.snap.sets[i];
-            let rules = self.snap.opts.build.perform.rules.unwrap_or_else(|| self.eng.game.default_rules());
-            let radius_scale = (rules.is_1_0() && !self.eng.game.default_rules().is_1_0()).then_some(0.7);
             let (diags, tin): (Cow<'s, [Diagnostic]>, Cow<'s, TreeInput>) = if self.reuse_tree {
                 (Cow::Borrowed(&base.effective.diagnostics[..]), Cow::Borrowed(&base.tree_input))
             } else {
-                let (eff, tin) = crate::phase2::set_tree_for(self.eng.pack, self.eng.parser, self.eng.tree, self.doc, &self.config, base.weapon_set, self.tree_edit, radius_scale);
+                let (eff, tin) = crate::phase2::set_tree(self.eng.pack, self.eng.parser, self.eng.tree, self.doc, &self.config, base.weapon_set, self.tree_edit);
                 (Cow::Owned(eff.diagnostics), Cow::Owned(tin))
             };
             let eq = if self.reuse_eq {
                 Cow::Borrowed(&*base.equipment)
             } else {
-                Cow::Owned(equipment_state_parsed(self.eng.game, self.eng.parser, self.doc, &self.snap.parsed_items, &tin, &self.config, &EquipmentOptions { weapon_set: base.weapon_set, quality_cap: rules.is_1_0().then_some(50.0), overrides: self.overrides.clone() }))
+                Cow::Owned(equipment_state_parsed(self.eng.game, self.eng.parser, self.doc, &self.snap.parsed_items, &tin, &self.config, &EquipmentOptions { weapon_set: base.weapon_set, overrides: self.overrides.clone() }))
             };
             SetIn { diags, tin, eq }
         })

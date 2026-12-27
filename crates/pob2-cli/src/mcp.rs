@@ -1042,14 +1042,10 @@ mod tests {
     fn mcp_handshake_tools_list_and_calls_work_over_warm_engine() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let eng = Engine::new(
             pack,
             EngineOptions {
-                rules_dir: Some(root.join("packs")),
                 ..Default::default()
             },
         );

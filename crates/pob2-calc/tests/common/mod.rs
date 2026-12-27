@@ -36,34 +36,26 @@ pub fn json(rel: &str) -> J {
 
 pub fn pack() -> &'static Pack {
     static P: OnceLock<Pack> = OnceLock::new();
-    P.get_or_init(|| Pack::open(repo().join("packs/poe2-0_5.pack")).expect("packs/poe2-0_5.pack opens"))
+    P.get_or_init(|| Pack::open(repo().join("packs/poe2-1_0.pack")).expect("packs/poe2-1_0.pack opens"))
 }
 
 pub fn parser() -> &'static ModParser {
     static P: OnceLock<ModParser> = OnceLock::new();
     P.get_or_init(|| {
         let pk = pack();
-        if pk.has_embedded_rules() {
-            let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
-            ModParser::from_rules_bytes(pb).expect("embedded parser rules load")
-        } else {
-            ModParser::from_rules_json(&bytes("packs/parser-rules.json")).expect("parser rules load")
-        }
+        let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
+        ModParser::from_rules_bytes(pb).expect("embedded parser rules load")
     })
 }
 
-/// Game data with the config template rules from the schema-2 pack (or `packs/config-rules.json` fallback).
+/// Game data with the config template rules of the pack.
 pub fn game() -> &'static GameData {
     static G: OnceLock<GameData> = OnceLock::new();
     G.get_or_init(|| {
         let pk = pack();
         let g = GameData::from_pack(pk).expect("game data");
-        if pk.has_embedded_rules() {
-            let cb = pk.embedded_config_rules().expect("embedded config rules").expect("some");
-            g.with_config_rules_bytes(cb).expect("embedded config rules")
-        } else {
-            g.with_config_rules(&bytes("packs/config-rules.json")).expect("config rules")
-        }
+        let cb = pk.embedded_config_rules().expect("embedded config rules").expect("some");
+        g.with_config_rules_bytes(cb).expect("embedded config rules")
     })
 }
 
@@ -102,12 +94,12 @@ pub fn process_stats(id: u32, lines: &[String]) -> Vec<Mod> {
     out
 }
 
-/// Notable / keystone catalog of tree 0_5 (`notableMap` / `keystoneMap`, lower-case names).
+/// Notable / keystone catalog of tree 1_0 (`notableMap` / `keystoneMap`, lower-case names).
 pub fn catalog() -> Arc<BTreeMap<String, NodeInput>> {
     static C: OnceLock<Arc<BTreeMap<String, NodeInput>>> = OnceLock::new();
     Arc::clone(C.get_or_init(|| {
         let pk = pack();
-        let tree = pk.tree("0_5").expect("tree 0_5");
+        let tree = pk.tree("1_0").expect("tree 1_0");
         let mut m = BTreeMap::new();
         for n in &tree.nodes {
             let kind = match n.kind {
@@ -152,7 +144,7 @@ pub fn tree_from_probe(t: &J) -> TreeInput {
             granted: false,
         });
     }
-    TreeInput { tree_version: t["treeVersion"].as_str().unwrap_or("0_5").to_string(), nodes, jewel_mods: Vec::new(), socketed_jewel_effect: socketed, passive_catalog: catalog() }
+    TreeInput { tree_version: t["treeVersion"].as_str().unwrap_or("1_0").to_string(), nodes, jewel_mods: Vec::new(), socketed_jewel_effect: socketed, passive_catalog: catalog() }
 }
 
 /// Every CAP-08 Phase 1 player output key the parity tests compare with the oracle.
@@ -195,10 +187,10 @@ impl Case {
     }
 }
 
-/// Parsed tree 0_5 context and passive catalog for the end-to-end pipeline (built once).
+/// Parsed tree 1_0 context and passive catalog for the end-to-end pipeline (built once).
 pub fn tree_data() -> &'static TreeData {
     static T: OnceLock<TreeData> = OnceLock::new();
-    T.get_or_init(|| TreeData::new(pack(), "0_5", parser()).expect("tree 0_5"))
+    T.get_or_init(|| TreeData::new(pack(), "1_0", parser()).expect("tree 1_0"))
 }
 
 /// Config overrides of an adversarial variant (`config` values and `custom_mods`).

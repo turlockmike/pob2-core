@@ -9,16 +9,16 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The compiled pack (`packs/poe2-0_5.pack`, built by `pob2-pack build`). `packs/` is
+/// The compiled pack (`packs/poe2-1_0.pack`, built by `pob2-pack build`). `packs/` is
 /// gitignored, so a missing pack fails loudly with the command that builds it.
 pub fn pack() -> &'static Pack {
     static PACK: OnceLock<Pack> = OnceLock::new();
     PACK.get_or_init(|| {
-        let path = repo_root().join("packs/poe2-0_5.pack");
+        let path = repo_root().join("packs/poe2-1_0.pack");
         Pack::open(&path).unwrap_or_else(|e| {
             panic!(
                 "cannot open {}: {e}\nbuild it with: cargo run --release -p pob2-pack -- build \
-                 --fork vendor/PathOfBuilding-PoE2 --ir-out packs/ir --out packs/poe2-0_5.pack --coverage packs/coverage.json",
+                 --fork vendor/PathOfBuilding-PoE2 --ir-out packs/ir --out packs/poe2-1_0.pack --coverage packs/coverage.json",
                 path.display()
             )
         })

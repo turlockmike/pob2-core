@@ -1,7 +1,7 @@
 //! Dump every spectre in a Data Pack as JSON (one record per line, inside one array).
 //!
 //! Usage: cargo run --release -p pob2-data --example dump_spectres -- [pack] [out.json]
-//!   pack defaults to packs/poe2-0_5.pack; out defaults to stdout.
+//!   pack defaults to packs/poe2-1_0.pack; out defaults to stdout.
 //!
 //! Each record: id, name, category, tags, spirit (spectre reservation), companionSpirit,
 //! life and damage multipliers, skills ([{id, name}], name empty for monster-only skills)
@@ -15,7 +15,7 @@ use std::io::Write;
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let pack_path = args.next().unwrap_or_else(|| "packs/poe2-0_5.pack".into());
+    let pack_path = args.next().unwrap_or_else(|| "packs/poe2-1_0.pack".into());
     let out_path = args.next();
     let p = Pack::open(&pack_path).unwrap_or_else(|e| panic!("open {pack_path}: {e:?}"));
     let lines: Vec<String> = p

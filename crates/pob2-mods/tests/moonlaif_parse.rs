@@ -15,18 +15,11 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Rules bytes from `packs/poe2-0_5.pack` embedded rules (fallback: `packs/parser-rules.json`).
+/// Parser from the rules embedded in the pack.
 fn parser() -> ModParser {
-    let pack_path = repo().join("packs/poe2-0_5.pack");
-    if let Ok(pack) = Pack::open(&pack_path) {
-        if pack.has_embedded_rules() {
-            let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
-            return ModParser::from_rules_bytes(pb).expect("embedded rules load");
-        }
-    }
-    let path = repo().join("packs/parser-rules.json");
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run gen/extract_rules.lua)", path.display()));
-    ModParser::from_rules_json(&bytes).expect("rules load")
+    let pack = Pack::open(repo().join("packs/poe2-1_0.pack")).expect("pack opens");
+    let rules = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
+    ModParser::from_rules_bytes(rules).expect("embedded rules load")
 }
 
 fn load(rel: &str) -> J {
@@ -97,7 +90,7 @@ fn check_item_line(p: &ModParser, l: &OracleLine) -> Option<String> {
 
 /// PoB2's verdict for every ModCache line: `true` = parsed fully (mods, no remainder).
 fn modcache_verdicts() -> HashMap<String, bool> {
-    let pack = Pack::open(repo().join("packs/poe2-0_5.pack")).expect("pack opens");
+    let pack = Pack::open(repo().join("packs/poe2-1_0.pack")).expect("pack opens");
     let syms = pack.symbols();
     pack.modcache().expect("modcache section").lines.iter().map(|l| (syms.get(l.line).to_string(), l.parsed && l.extra.as_sym().is_none())).collect()
 }

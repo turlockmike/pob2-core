@@ -35,7 +35,7 @@ fn identity_matches_oracle_info() {
     assert_eq!(doc.character.ascendancy.as_deref(), info["ascendancy"].as_str());
     assert_eq!(doc.character.level, 97);
     assert_eq!(u64::from(doc.character.level), info["level"].as_u64().unwrap());
-    assert_eq!(doc.tree_version, "0_5");
+    assert_eq!(doc.tree_version, "1_0");
     assert_eq!(doc.tree_version, info["treeVersion"]);
     assert_eq!(doc.passives.allocated_count(), 128);
     assert_eq!(doc.passives.allocated_count() as u64, info["allocatedNodes"].as_u64().unwrap());
@@ -72,7 +72,7 @@ fn fifteen_equipment_entries_mapped() {
 #[test]
 fn five_jewels_on_sockets() {
     let doc = moonlaif();
-    let tree = pack().tree("0_5").unwrap();
+    let tree = pack().tree("1_0").unwrap();
     assert_eq!(doc.passives.jewel_sockets.len(), 5);
     for j in raw_character()["jewels"].as_array().unwrap() {
         let x = j["x"].as_u64().unwrap() as usize;
@@ -134,7 +134,7 @@ fn amulet_anoint_allocates_warlord_leader() {
     let a = &amulet.anoints[0];
     assert_eq!(a.name, "Warlord Leader");
     assert_eq!(a.res, Res::Resolved);
-    let node = pack().node("0_5", a.hash.unwrap()).unwrap();
+    let node = pack().node("1_0", a.hash.unwrap()).unwrap();
     assert_eq!(pack().str(node.name), "Warlord Leader");
     assert!(amulet.lines(ModSection::Enchant).any(|m| m.text == "Allocates Warlord Leader"));
 }
@@ -207,7 +207,7 @@ fn every_reference_resolves_in_the_pack() {
     let ch = raw_character();
     for h in ch["passives"]["hashes"].as_array().unwrap() {
         let h = h.as_u64().unwrap() as u32;
-        assert!(pack.node("0_5", h).is_some(), "raw node {h}");
+        assert!(pack.node("1_0", h).is_some(), "raw node {h}");
     }
     let mut raw_supports = 0;
     for skill in ch["skills"].as_array().unwrap() {
@@ -284,7 +284,7 @@ fn pack_open_and_moonlaif_import_meet_latency_budgets() {
     // `latency` example). Unoptimised test builds get a 20x allowance so the check still catches
     // order-of-magnitude regressions without flaking.
     let slack = if cfg!(debug_assertions) { 20.0 } else { 1.0 };
-    let path = repo_root().join("packs/poe2-0_5.pack");
+    let path = repo_root().join("packs/poe2-1_0.pack");
     let open_ms = best_ms(3, || Pack::open(&path).expect("pack opens"));
     let text = moonlaif_json();
     let opts = ImportOptions::default();
@@ -302,7 +302,7 @@ fn pack_open_and_moonlaif_import_meet_latency_budgets() {
 fn builtin_thorns_player_skill_imports_without_unknown_gem() {
     let xml = r#"<PathOfBuilding2>
         <Build level="50" className="Warrior" ascendClassName="None" mainSocketGroup="1"/>
-        <Tree activeSpec="1"><Spec treeVersion="0_5" nodes="1"/></Tree>
+        <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1"/></Tree>
         <Items activeItemSet="1"><ItemSet id="1"/></Items>
         <Skills activeSkillSet="1">
             <SkillSet id="1">

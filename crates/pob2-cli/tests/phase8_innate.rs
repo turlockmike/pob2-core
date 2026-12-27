@@ -18,9 +18,9 @@ fn repo() -> PathBuf {
 }
 
 fn engine() -> Engine {
-    let p = repo().join("packs/poe2-0_5.pack");
+    let p = repo().join("packs/poe2-1_0.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
-    let opts = EngineOptions { pack_path: Some(p.display().to_string()), rules_dir: Some(repo().join("packs")), ..EngineOptions::default() };
+    let opts = EngineOptions { pack_path: Some(p.display().to_string()), ..EngineOptions::default() };
     let e = Engine::new(Arc::new(pack), opts);
     e.load(&std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap(), None).unwrap();
     e

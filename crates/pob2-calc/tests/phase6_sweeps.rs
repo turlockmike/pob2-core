@@ -27,7 +27,7 @@ use pob2_calc::sweep::{
     anoint_pool, anoint_sweep, compute_heatmap_scale, config_sweep, item_sweep, node_power_multi, power_report_multi, rune_sweep, select_candidates, support_pool, support_sweep, sweep_json, CandidateSet, ItemCandidate, SweepControl, SweepResult, SweepRow, SweepSpec, UpgradeResult, UpgradeSpec, PAIR,
 };
 use pob2_calc::overlay::offence_defence;
-use pob2_calc::{whatif, BaseSnapshot, BuildOptions, Engine, OverlayEdit, Phase2Options, RulesVersion, SkillCatalog, TreeEdit, WhatifOptions};
+use pob2_calc::{whatif, BaseSnapshot, BuildOptions, Engine, OverlayEdit, Phase2Options, SkillCatalog, TreeEdit, WhatifOptions};
 use serde_json::{json, Value as J};
 
 const MOONLAIF_ORACLE: &str = "fixtures/snapshots/moonlaif.phase6.oracle.json";
@@ -792,26 +792,17 @@ fn o_rows(r: &SweepResult) -> Vec<SweepRow> {
     r.rows.clone()
 }
 
-/// The spectre sub-skill widening of `support_pool` is a 1.0 rule. Under 0.5 rules the pool is the
-/// oracle's (PoB2 `canGrantedEffectSupportActiveSkill` against the summoning skill alone); under
-/// 1.0 rules the same group also offers the supports its spectre's own skills could take.
+/// `support_pool` also offers the supports a spectre's own skills could take, where PoB2 checks the
+/// summoning skill alone, and leaves out gems the client no longer drops.
 #[test]
-fn spectre_sub_skill_supports_are_offered_under_1_0_rules_only() {
+fn spectre_sub_skill_supports_are_offered_on_top_of_the_oracle_pool() {
     let unit = &moonlaif_oracle()["units"]["g4_sweeps"];
     let oracle: BTreeSet<String> = unit["results"]["support_sweep"]["rows"].as_array().unwrap().iter().map(|r| id_str(&r["id"])).collect();
-    let pool = |rules: RulesVersion| -> BTreeSet<String> {
-        let mut opts = unit_opts(4, "Pinnacle");
-        opts.build.perform.rules = Some(rules);
-        let s = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), moonlaif_doc(), &opts, FullDpsSelection::None);
-        support_pool(&engine(), &s, 4, None).expect("support pool").names.into_iter().collect()
-    };
-    assert_eq!(pool(RulesVersion::V0_5), oracle, "0.5 rules replay the oracle's pool");
-    // What the 1.0 widening adds today, so gating it cannot switch it off; not verified in game.
-    let v1 = pool(RulesVersion::V1_0);
-    let extra: Vec<&str> = v1.difference(&oracle).map(String::as_str).collect();
-    assert_eq!(extra, ["Atalui's Bloodletting", "Clash", "Efficiency I", "Efficiency II", "Lifetap", "Nova Projectiles II", "Practiced Combo", "Rising Tempest", "Wind Wave"]);
-    let gone: Vec<&str> = oracle.difference(&v1).map(String::as_str).collect();
-    assert_eq!(gone, ["Brutus' Brain"], "removed in 1.0");
+    let s = BaseSnapshot::build(pack(), game(), parser(), tree_data(), catalog(), moonlaif_doc(), &unit_opts(4, "Pinnacle"), FullDpsSelection::None);
+    let pool: BTreeSet<String> = support_pool(&engine(), &s, 4, None).expect("support pool").names.into_iter().collect();
+    let extra: Vec<&str> = pool.difference(&oracle).map(String::as_str).collect();
+    let gone: Vec<&str> = oracle.difference(&pool).map(String::as_str).collect();
+    assert_eq!((extra, gone), (vec![], vec![]));
 }
 
 #[test]

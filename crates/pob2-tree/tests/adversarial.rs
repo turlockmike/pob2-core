@@ -171,17 +171,17 @@ fn baryanic_leylines_upgrades_non_unique_time_lost_jewel_radius_pob2_1804() {
     use pob2_tree::{Allocation, TreeContext, TreeItems, TreeOptions};
 
     let ext_parser = pob2_mods::ModParser::from_rules_bytes(&rules_bytes()).expect("rules").with_poe2_extensions(true);
-    let ext_ctx = Arc::new(TreeContext::new(pack(), "0_5", &ext_parser).expect("tree context"));
+    let ext_ctx = Arc::new(TreeContext::new(pack(), "1_0", &ext_parser).expect("tree context"));
     let g = &ext_ctx.graph;
 
     // Synthesised +40% radius tiers exist at 12..16 with exact PoB2 #1804 outer radii.
     assert!(g.radii.len() >= 16, "expected >=16 radii with #1804 tiers, got {}", g.radii.len());
     assert_eq!((g.radii[12].outer, g.radii[13].outer, g.radii[14].outer, g.radii[15].outer), (1400.0, 1610.0, 1820.0, 2100.0));
 
-    // Locate the real Baryanic Leylines passive in the 0_5 pack and a regular jewel socket.
+    // Locate the real Baryanic Leylines passive in the 1_0 pack and a regular jewel socket.
     let baryanic_idx = (0..g.len() as u32)
         .find(|&i| g.node(i).name.eq_ignore_ascii_case("Baryanic Leylines"))
-        .expect("Baryanic Leylines node present in 0_5 pack");
+        .expect("Baryanic Leylines node present in 1_0 pack");
     let baryanic_hash = g.hash(baryanic_idx);
     let socket_idx = g.sockets.iter().copied().find(|&s| g.has_radius(s) && g.in_radius(s, 12).len() > g.in_radius(s, 0).len()).expect("socket with strictly larger +40% Small radius");
     let socket_hash = g.hash(socket_idx);
@@ -191,7 +191,7 @@ fn baryanic_leylines_upgrades_non_unique_time_lost_jewel_radius_pob2_1804() {
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
 <Build level="90" className="Sorceress" ascendClassName="Disciple of Varashta" mainSocketGroup="1" targetVersion="0_1"/>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="0" ascendClassId="0" nodes=""><Sockets><Socket nodeId="{socket_hash}" itemId="1"/></Sockets></Spec></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="0" ascendClassId="0" nodes=""><Sockets><Socket nodeId="{socket_hash}" itemId="1"/></Sockets></Spec></Tree>
 <Items activeItemSet="1"><Item id="1">
 Rarity: {rarity}
 {title}
@@ -207,7 +207,7 @@ Radius: Small
     let doc_unique = make_doc("UNIQUE", "Unique Time-Lost", "Time-Lost Diamond");
 
     let mut base_alloc = Allocation {
-        tree_version: "0_5".into(),
+        tree_version: "1_0".into(),
         class: "Sorceress".into(),
         ascendancy: Some("Disciple of Varashta".into()),
         ..Default::default()

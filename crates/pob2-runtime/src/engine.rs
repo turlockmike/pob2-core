@@ -29,14 +29,13 @@ use pob2_sdk::*;
 use pob2_tree::EffectiveTree;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 /// Tiny PoB2 XML fixture used by the in-memory `selftest` and unit tests.
-pub const MICRO_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Raise Zombie" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree></PathOfBuilding2>"#;
+pub const MICRO_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/><Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Raise Zombie" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/></Tree></PathOfBuilding2>"#;
 
 /// Methods the Phase 0 server answers in addition to [`PHASE0_METHODS`] (v0 `shutdown`).
 pub const EXTRA_METHODS: [&str; 1] = ["shutdown"];
@@ -133,9 +132,6 @@ pub struct EngineOptions {
     pub started: Instant,
     /// `ping.workers` / ready record `workers`.
     pub workers: u32,
-    /// Directory of `parser-rules.json` / `config-rules.json`; `None` = search beside
-    /// `pack_path`, then `./packs`, then the executable's directory (`calc::find_rules_dir`).
-    pub rules_dir: Option<PathBuf>,
 }
 
 impl Default for EngineOptions {
@@ -146,7 +142,6 @@ impl Default for EngineOptions {
             #[cfg(not(target_arch = "wasm32"))]
             started: Instant::now(),
             workers: 1,
-            rules_dir: None,
         }
     }
 }
@@ -170,9 +165,6 @@ pub struct Engine {
     selftest_hook: Option<SelftestHook>,
     pub(crate) state: RwLock<State>,
     shutdown: (Mutex<bool>, Condvar),
-    /// Rules directory chosen at boot (file existence checks only).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    rules_dir: Option<PathBuf>,
     /// `tree_layout` results by tree version (content-addressed, immutable).
     layouts: Mutex<BTreeMap<String, Arc<Value>>>,
     /// Cancellation registry, coalescing and `snapshot_changed` subscribers.
@@ -195,10 +187,6 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, ErrorObject> {
 impl Engine {
     pub fn new(pack: Arc<Pack>, opts: EngineOptions) -> Engine {
         #[cfg(not(target_arch = "wasm32"))]
-        let rules_dir = opts.rules_dir.clone().or_else(|| calc::find_rules_dir(opts.pack_path.as_deref().map(std::path::Path::new)));
-        #[cfg(target_arch = "wasm32")]
-        let rules_dir = opts.rules_dir.clone();
-        #[cfg(not(target_arch = "wasm32"))]
         let boot_ms = opts.started.elapsed().as_secs_f64() * 1000.0;
         #[cfg(target_arch = "wasm32")]
         let boot_ms = 0.0;
@@ -211,7 +199,6 @@ impl Engine {
             selftest_hook: None,
             state: RwLock::new(State::default()),
             shutdown: (Mutex::new(false), Condvar::new()),
-            rules_dir,
             layouts: Mutex::new(BTreeMap::new()),
             hub: Hub::default(),
             snap_lru: SnapCache::with_capacity(ENGINE_SNAP_CAP),
@@ -219,16 +206,15 @@ impl Engine {
         }
     }
 
-    /// Initialize an in-memory WASM-mode [`Engine`] strictly from pack and rule bytes
-    /// (zero filesystem, zero threads, `wasm32`-safe; CAP-11 §5.4). Pass empty rule slices with a
-    /// schema 2 single-file pack to use its embedded rules.
-    pub fn from_bytes(pack_bytes: Vec<u8>, parser_rules: &[u8], config_rules: &[u8]) -> Result<Engine, ErrorObject> {
+    /// Initialize an in-memory WASM-mode [`Engine`] from the bytes of a Data Pack
+    /// (zero filesystem, zero threads, `wasm32`-safe; CAP-11 §5.4).
+    pub fn from_bytes(pack_bytes: Vec<u8>) -> Result<Engine, ErrorObject> {
         let pack = Pack::from_bytes(pack_bytes).map_err(|e| {
             ErrorObject::new(ErrorCode::Pack, format!("{}: {}", e.code, e.message)).with_data(json!({
                 "diagnostic": Diagnostic::error(e.code, "CAP-01", "pack", e.message),
             }))
         })?;
-        let calc = CalcData::from_bytes(&pack, parser_rules, config_rules)?;
+        let calc = CalcData::load(&pack)?;
         Ok(Engine {
             pack: Arc::new(pack),
             opts: EngineOptions::default(),
@@ -238,7 +224,6 @@ impl Engine {
             selftest_hook: None,
             state: RwLock::new(State::default()),
             shutdown: (Mutex::new(false), Condvar::new()),
-            rules_dir: None,
             layouts: Mutex::new(BTreeMap::new()),
             hub: Hub::default(),
             snap_lru: SnapCache::with_capacity(ENGINE_SNAP_CAP),
@@ -274,26 +259,19 @@ impl Engine {
     }
 
     /// Calculation data (parser rules, game data, trees), loaded on first use and shared
-    /// process-wide: preloaded bytes first, else rules embedded in the pack, else the JSON files
-    /// beside it; `pack` error with `pack.rules_missing` when neither exists.
+    /// process-wide; `pack` error with `pack.rules_missing` / `pack.unsupported_game` when the pack
+    /// cannot be used.
     pub fn calc(&self) -> Result<Arc<CalcData>, ErrorObject> {
         if let Some(c) = &self.preloaded_calc {
             return Ok(Arc::clone(c));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.pack.has_embedded_rules() {
-                return CalcData::shared(&self.pack, None);
-            }
-            let dir = self.rules_dir.as_deref().ok_or_else(|| {
-                let searched: Vec<String> = calc::rules_candidates(self.opts.pack_path.as_deref().map(std::path::Path::new)).iter().map(|p| p.display().to_string()).collect();
-                calc::rules_error(format!("{} not embedded in the pack and not found beside it (searched {})", calc::PARSER_RULES, searched.join(", ")), None)
-            })?;
-            CalcData::shared(&self.pack, Some(dir))
+            CalcData::shared(&self.pack)
         }
         #[cfg(target_arch = "wasm32")]
         {
-            CalcData::from_bytes(&self.pack, &[], &[]).map(Arc::new)
+            CalcData::load(&self.pack).map(Arc::new)
         }
     }
 
@@ -490,6 +468,7 @@ impl Engine {
         if req.method != "cancel" {
             ctx.token.check(&req.method)?;
         }
+        calc::check_rules_version(&req.params)?;
         match req.method.as_str() {
             "capabilities" | "hello" => to_value(&self.capabilities(transport)),
             "ping" => to_value(&PingResult {
@@ -894,12 +873,11 @@ impl Engine {
         if let Some(ws) = x.weapon_set.filter(|w| !(1..=2).contains(w)) {
             return Err(ErrorObject::bad_args(format!("breakdown: weapon_set must be 1 or 2, got {ws}")));
         }
-        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, rules_version: p.rules_version.clone(), ..Default::default() };
+        let sp = SummaryParams { main: x.main.clone(), preset: p.preset.clone(), config: p.config.clone(), weapon_set: x.weapon_set, ..Default::default() };
         let overrides = calc::summary_overrides(&sp)?;
-        let rules = calc::summary_rules(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let c = self.calc()?;
-        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
+        let opts = Phase2Options { build: BuildOptions { weapon_set: x.weapon_set, overrides, ..Default::default() }, main_socket_group: Some(main), main_active_skill: None };
         let e = c.evaluate_breakdown(&self.pack, &b.doc, &opts, p.stat.trim(), p.actor.as_deref())?;
         match tree {
             true => to_value(&calc::breakdown_tree_result(&e, b.identity(), self.pack.pack_hash())?),
@@ -1241,7 +1219,7 @@ impl Engine {
         }
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
-        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, c.parser_for(&b.doc.tree_version, None), &b.doc));
+        let t = Arc::new(EffectiveTree::from_doc(&td.ctx, &self.pack, &c.parser, &b.doc));
         Ok(Arc::clone(b.tree.get_or_init(|| t)))
     }
 
@@ -1282,11 +1260,10 @@ impl Engine {
             return Err(ErrorObject::bad_args(format!("summary: weapon_set must be 1 or 2, got {ws}")));
         }
         let overrides = calc::summary_overrides(p)?;
-        let rules = calc::summary_rules(p)?;
         let main = calc::summary_main(&b.doc, p)?;
         let selection = calc::summary_fulldps(&b.doc, p)?;
         let c = self.calc()?;
-        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, perform: pob2_calc::PerformOptions { rules, ..Default::default() }, ..Default::default() };
+        let bopts = BuildOptions { weapon_set: p.weapon_set, overrides, ..Default::default() };
         let e1 = c.evaluate(&self.pack, &b.doc, &bopts)?;
         let full = match selection {
             Some(selection) => {
@@ -1447,7 +1424,7 @@ mod tests {
     use super::*;
 
     fn engine() -> Engine {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack");
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
         let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
         Engine::new(Arc::new(pack), EngineOptions::default())
     }
@@ -1520,7 +1497,7 @@ mod tests {
         assert_eq!(e.call("summary", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({})).unwrap_err().code, ErrorCode::NoBuild);
         assert_eq!(e.call("tree_state", json!({ "mode": 3 })).unwrap_err().code, ErrorCode::BadArgs);
-        let layout = e.call("tree_layout", json!({ "tree_version": "0_5" })).unwrap();
+        let layout = e.call("tree_layout", json!({ "tree_version": "1_0" })).unwrap();
         assert_eq!(layout["nodes"].as_array().map(Vec::len), Some(4914));
         assert_eq!(e.call("tree_layout", json!({ "tree_version": "9_9" })).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(e.call("frobnicate", json!({})).unwrap_err().code, ErrorCode::NoMethod);
@@ -1533,9 +1510,9 @@ mod tests {
     /// An engine with the repo's rule files (Phase 1-2 methods).
     fn calc_engine() -> Engine {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let p = root.join("packs/poe2-0_5.pack");
+        let p = root.join("packs/poe2-1_0.pack");
         let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
-        let opts = EngineOptions { pack_path: Some(p.display().to_string()), rules_dir: Some(root.join("packs")), ..EngineOptions::default() };
+        let opts = EngineOptions { pack_path: Some(p.display().to_string()), ..EngineOptions::default() };
         Engine::new(Arc::new(pack), opts)
     }
 
@@ -1661,7 +1638,7 @@ Completely Fictional Unparsed Line For Test</Item>
       <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
     </Skill>
   </SkillSet></Skills>
-  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/></Tree>
   <Config activeConfigSet="1"><ConfigSet id="1">
     <Input name="multiplierRage" number="25"/>
     <Input name="conditionKilledRecently" boolean="true"/>
@@ -1717,7 +1694,7 @@ Implicits: 0
       <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
     </Skill>
   </SkillSet></Skills>
-  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/></Tree>
 </PathOfBuilding2>"#;
         e.load(xml, None).unwrap();
         let listings = r#"Item Class: Helmets
@@ -1829,7 +1806,7 @@ Fictional Unparsed Ring Mechanic</Item>
       <Gem enabled="true" nameSpec="Spark" level="15" quality="0"/>
     </Skill>
   </SkillSet></Skills>
-  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/></Tree>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/></Tree>
 </PathOfBuilding2>"#;
         e.load(xml, None).unwrap();
         let res = e.call("audit_gear", json!({})).unwrap();

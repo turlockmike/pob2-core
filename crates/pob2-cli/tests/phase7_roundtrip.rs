@@ -42,13 +42,13 @@ fn repo() -> PathBuf {
 /// Shared pack + rules engine so all round-trip tests run in milliseconds.
 fn make_engine() -> Engine {
     static PACK: OnceLock<Arc<Pack>> = OnceLock::new();
-    let p = repo().join("packs/poe2-0_5.pack");
+    let p = repo().join("packs/poe2-1_0.pack");
     let pack = PACK
         .get_or_init(|| Arc::new(Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()))))
         .clone();
     let opts = EngineOptions {
         pack_path: Some(p.display().to_string()),
-        rules_dir: Some(repo().join("packs")),
+       
         ..EngineOptions::default()
     };
     Engine::new(pack, opts)

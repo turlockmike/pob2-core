@@ -107,7 +107,6 @@ usage:
 
 global flags:
   --pack PATH                 Data Pack file or directory (else $POB2_PACK, ./packs, exe dir, data dirs)
-  --rules 0.5|1.0             PoE2 ruleset version (default: from pack or $POB2_RULES)
   --squire-gear FILE          attach squire-gear/1 JSON to the loaded build before evaluation
   --pretty                    indent JSON output
   --diagnostics LEVEL         none | errors | warnings (default: errors+warnings) | full
@@ -139,7 +138,6 @@ impl DiagLevel {
 pub struct Args {
     pub pos: Vec<String>,
     pub pack: Option<PathBuf>,
-    pub rules: Option<String>,
     /// `--squire-gear FILE`: attach `squire-gear/1` JSON to the loaded build before evaluating.
     pub squire_gear: Option<PathBuf>,
     pub pretty: bool,
@@ -317,7 +315,6 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
         pos: Vec::new(),
         pack: None,
-        rules: None,
         squire_gear: None,
         pretty: false,
         diagnostics: DiagLevel::Warnings,
@@ -433,11 +430,7 @@ pub fn parse_args(argv: &[String]) -> Result<Args, String> {
         };
         match flag.as_str() {
             "--pack" => a.pack = Some(PathBuf::from(value("--pack")?)),
-            "--rules" => {
-                let r = value("--rules")?;
-                let parsed = pob2_calc::RulesVersion::parse(&r)?;
-                a.rules = Some(parsed.as_str().to_owned());
-            }
+            "--rules" => return Err("--rules was removed: pob2 calculates Path of Exile 2 1.0 only".into()),
             "--squire-gear" => a.squire_gear = Some(PathBuf::from(value("--squire-gear")?)),
             "--pretty" => a.pretty = true,
             "--diagnostics" => {

@@ -72,7 +72,7 @@ pub(super) fn minion_skill_buffs<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, opts
         let Some(setup) = pending.filter(|st| st.group == s.group && st.skill_id == s.effect.id && s.minion.is_some()) else { continue };
         pending = next.next();
         let may_curse = setup.actor.skill_list.iter().filter_map(|id| cx.catalog.effect(id)).any(|e| effect_may_curse(cx.catalog, e));
-        let may_debuff = env.rules.is_1_0() && !setup.disabled && setup.actor.skill_list.iter().filter_map(|id| cx.catalog.effect(id)).any(|e| effect_may_debuff(cx.catalog, e));
+        let may_debuff = !setup.disabled && setup.actor.skill_list.iter().filter_map(|id| cx.catalog.effect(id)).any(|e| effect_may_debuff(cx.catalog, e));
         if !extra_may_inject && !may_curse && !may_debuff {
             continue;
         }
@@ -103,7 +103,7 @@ pub(super) fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCat
     let mut setups = Vec::new();
     let mut index = Vec::new();
     for (i, s) in set.skills.iter().enumerate() {
-        if env.rules.is_1_0() && crate::squire::is_squire_skill_id(&s.effect.id) {
+        if crate::squire::is_squire_skill_id(&s.effect.id) {
             let setup = crate::squire::build_squire_setup(game, cat, doc, env, set, s, diagnostics);
             index.push(i);
             setups.push(setup);
@@ -111,7 +111,7 @@ pub(super) fn minion_setups_indexed(pack: &Pack, game: &GameData, cat: &SkillCat
         }
         match build_minion_setup(pack, game, cat, env, s) {
             Some(Ok(mut setup)) => {
-                if env.rules.is_1_0() && s.effect.id == "DemonMagusPlayer" {
+                if s.effect.id == "DemonMagusPlayer" {
                     // PoE2 1.0 Summon Demon Magus casts active Spell skills socketed in the same
                     // group and gains +15% more Damage per socketed skill.
                     let mut socketed: Vec<(&str, u32)> = Vec::new();

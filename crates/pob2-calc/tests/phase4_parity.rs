@@ -138,7 +138,6 @@ fn minion_diff(d: &mut Diff, ctx: &str, m: Option<&MinionEvaluation>, want: &J) 
     d.eq(ctx, "kind", kind, want["kind"].as_str().unwrap_or_default());
     d.json(ctx, "level", Some(m.actor.level), &want["level"]);
     d.json(ctx, "count", Some(m.actor.count), &want["count"]);
-    d.json(ctx, "hiddenDamageFixup", Some(m.actor.base.hidden_damage_fixup), &want["hiddenDamageFixup"]);
     d.eq(ctx, "main_skill_id", m.main_skill_id.as_deref(), want["main_skill_id"].as_str());
     let skills: Vec<&str> = want["skills"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str()).collect();
     d.eq(ctx, "skills", m.actor.skill_list.iter().map(String::as_str).collect::<Vec<_>>(), skills);
@@ -362,7 +361,6 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
         return;
     };
     d.json(ctx, "minion_level", Some(m.actor.level), &want["minion_level"]);
-    d.json(ctx, "hiddenDamageFixup", Some(m.actor.base.hidden_damage_fixup), &want["hiddenDamageFixup"]);
     let lvl = m.actor.level;
     let t = &g.minion;
     let at = |v: &[f64]| pob2_calc::constants::CombatData::at(v, lvl);
@@ -381,7 +379,7 @@ fn sweep_diff(d: &mut Diff, ctx: &str, g: &GameData, r: &Phase2Evaluation, want:
     // Derived base stats (PoB's expressions) through the actor.
     let b = &m.actor.base;
     let dv = &want["derived"];
-    for (k, got) in [("life", b.life), ("armour", b.armour), ("evasion", b.evasion), ("baseDamage", b.base_damage), ("hiddenDamageFixup", b.hidden_damage_fixup), ("physicalMin", b.physical_min), ("physicalMax", b.physical_max)] {
+    for (k, got) in [("life", b.life), ("armour", b.armour), ("evasion", b.evasion), ("baseDamage", b.base_damage), ("physicalMin", b.physical_min), ("physicalMax", b.physical_max)] {
         d.json(ctx, &format!("derived.{k}"), Some(got), &dv[k]);
     }
     d.eq(ctx, "derived.esConvert", b.life_to_energy_shield, dv["esConvert"].as_f64());

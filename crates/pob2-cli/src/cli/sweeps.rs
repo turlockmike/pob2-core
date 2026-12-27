@@ -18,7 +18,6 @@ pub fn phase10_params(method: &str, args: &Args) -> Result<Value, String> {
         ("main", sp.main.clone()),
         ("preset", sp.preset.clone().map(Value::from)),
         ("weapon_set", sp.weapon_set.map(Value::from)),
-        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
     ] {
         if let Some(x) = x {
             v[k] = x;
@@ -123,7 +122,6 @@ fn sweep_base(args: &Args, other: &mut std::collections::BTreeMap<String, Value>
         ("main", sp.main.clone()),
         ("preset", sp.preset.clone().map(Value::from)),
         ("weapon_set", sp.weapon_set.map(Value::from)),
-        ("rulesVersion", sp.rules_version.clone().map(Value::from)),
         ("config", sp.config.clone().map(|c| json!(c))),
         ("threads", args.threads.map(Value::from)),
     ] {
@@ -378,9 +376,6 @@ pub(super) fn weights_cmd(args: &Args, started: Instant) -> i32 {
     if let Some(ws) = sp.weapon_set {
         params["weapon_set"] = json!(ws);
     }
-    if let Some(rv) = sp.rules_version {
-        params["rulesVersion"] = json!(rv);
-    }
     if let Some(fd) = sp.fulldps {
         params["fulldps_groups"] = fd;
     }
@@ -484,9 +479,6 @@ pub(super) fn rank_listings_cmd(args: &Args, started: Instant) -> i32 {
     if let Some(ws) = sp.weapon_set {
         params["weapon_set"] = json!(ws);
     }
-    if let Some(rv) = sp.rules_version {
-        params["rulesVersion"] = json!(rv);
-    }
     if let Some(fd) = sp.fulldps {
         params["fulldps_groups"] = fd;
     }
@@ -539,9 +531,6 @@ pub(super) fn audit_gear_cmd(args: &Args, started: Instant) -> i32 {
     }
     if let Some(ws) = sp.weapon_set {
         params["weapon_set"] = json!(ws);
-    }
-    if let Some(rv) = sp.rules_version {
-        params["rulesVersion"] = json!(rv);
     }
     if let Some(fd) = sp.fulldps {
         params["fulldps_groups"] = fd;

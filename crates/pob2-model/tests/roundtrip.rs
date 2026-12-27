@@ -75,7 +75,7 @@ Line two &amp; three</Notes>
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec title="Main" treeVersion="0_5" classId="3" ascendClassId="3" nodes="7960,14761" masteryEffects="">
+		<Spec title="Main" treeVersion="1_0" classId="3" ascendClassId="3" nodes="7960,14761" masteryEffects="">
 			<Sockets>
 				<Socket nodeId="7960" itemId="2"/>
 			</Sockets>
@@ -85,7 +85,7 @@ Line two &amp; three</Notes>
 			<WeaponSet1 nodes="14761"/>
 			<URL>https://example.invalid/tree</URL>
 		</Spec>
-		<Spec title="Leveling" treeVersion="0_5" classId="3" ascendClassId="0" nodes=""/>
+		<Spec title="Leveling" treeVersion="1_0" classId="3" ascendClassId="0" nodes=""/>
 	</Tree>
 	<TreeView searchStr="" zoomLevel="3"/>
 </PathOfBuilding2>

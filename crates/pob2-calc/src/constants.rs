@@ -111,52 +111,6 @@ pub struct RuneInfo {
     pub can_socket_in_corrupted: bool,
 }
 
-/// PoE2 ruleset version governing engine-level constants & mechanics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
-pub enum RulesVersion {
-    /// Early Access `0.5.5h` mechanics (preserves exact 0.5.5h pack parity).
-    #[default]
-    V0_5,
-    /// Full Release `1.0.0` ("Conquerors of Wraeclast") mechanics.
-    V1_0,
-}
-
-impl RulesVersion {
-    /// Parse a CLI / RPC / env rules selector (`"0.5"`, `"0.5.5h"`, `"1.0"`, `"1.0.0"`).
-    pub fn parse(s: &str) -> Result<Self, String> {
-        let t = s.trim();
-        if t == "0.5" || t.starts_with("0.5.") {
-            Ok(Self::V0_5)
-        } else if t == "1.0" || t.starts_with("1.0.") || t == "1" {
-            Ok(Self::V1_0)
-        } else {
-            Err(format!("unsupported rules version {s:?}: expected \"0.5\" or \"1.0\""))
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::V0_5 => "0.5",
-            Self::V1_0 => "1.0",
-        }
-    }
-
-    #[inline]
-    pub fn is_1_0(self) -> bool {
-        matches!(self, Self::V1_0)
-    }
-
-    /// Infer default ruleset from `pack.header().game_version` (`1.*` -> `V1_0`, else `V0_5`).
-    pub fn from_game_version(v: &str) -> Self {
-        let t = v.trim();
-        if t.starts_with("1.") || t == "1" {
-            Self::V1_0
-        } else {
-            Self::V0_5
-        }
-    }
-}
-
 /// Decoded static data for one Data Pack.
 #[derive(Debug, Clone)]
 pub struct GameData {
@@ -192,27 +146,16 @@ pub struct GameData {
     /// `calcs.initModDB` result per `(buffs, combat, effective, rules_1_0)` mode, built once and leaked
     /// (at most 16 small tables per `GameData`) so minion ModDBs can layer over it as a
     /// `'static` parent instead of re-adding ~90 base mods per actor (CAP-07 §10.6).
-    pub(crate) init_db_cache: [std::sync::OnceLock<&'static pob2_mods::ModDB<'static>>; 16],
+    pub(crate) init_db_cache: [std::sync::OnceLock<&'static pob2_mods::ModDB<'static>>; 8],
 }
 
 impl GameData {
-    /// Default ruleset inferred from the loaded pack's `game_version`.
-    #[inline]
-    pub fn default_rules(&self) -> RulesVersion {
-        RulesVersion::from_game_version(&self.game_version)
-    }
-
-    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple under the pack's default rules.
+    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple.
     pub fn init_db(&self, modes: (bool, bool, bool)) -> &'static pob2_mods::ModDB<'static> {
-        self.init_db_for(modes, self.default_rules())
-    }
-
-    /// The cached `calcs.initModDB(env, modDB)` ModDB of a mode triple and explicit [`RulesVersion`].
-    pub fn init_db_for(&self, modes: (bool, bool, bool), rules: RulesVersion) -> &'static pob2_mods::ModDB<'static> {
-        let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2 | (usize::from(rules.is_1_0()) << 3);
+        let i = usize::from(modes.0) | usize::from(modes.1) << 1 | usize::from(modes.2) << 2;
         self.init_db_cache[i].get_or_init(|| {
             let mut db = pob2_mods::ModDB::new();
-            crate::perform::init_mod_db_for(&mut db, self, modes, rules);
+            crate::perform::init_mod_db(&mut db, self, modes);
             Box::leak(Box::new(db))
         })
     }
@@ -506,9 +449,6 @@ impl GameData {
             };
             runes.entry(info.name.clone()).or_default().insert(info.category.clone(), info);
         }
-        if pack.header().game_version.trim() == "1.0.0" {
-            install_poe2_1_0_1_item_overrides(&mut bases, &mut runes);
-        }
         let mut classes = BTreeMap::new();
         for t in pack.trees() {
             for c in &t.classes {
@@ -580,20 +520,6 @@ impl GameData {
     /// `data.gameConstants[key]` (0 when absent).
     pub fn game_const(&self, key: &str) -> f64 {
         self.game.get(key).copied().unwrap_or(0.0)
-    }
-
-    /// `data.misc[key]`, with `RulesVersion` 1.0 overrides.
-    pub fn misc_for(&self, key: &str, rules: RulesVersion) -> f64 {
-        if rules.is_1_0() {
-            match key {
-                "IgniteDurationBase" => return 5.0,
-                "PoisonDurationBase" => return 4.0,
-                "BleedDurationBase" => return 8.0,
-                "BleedPercentBase" => return 0.30,
-                _ => {}
-            }
-        }
-        self.misc(key)
     }
 
     /// `data.misc[key]`, falling back to the documented PoB2 default when the pack lacks it.
@@ -701,237 +627,6 @@ fn decode_base(pack: &Pack, b: &pob2_data::model::Base) -> BaseInfo {
     }
 }
 
-/// Apply verified PoE2 `1.0.1` base item & augment additions/fixes onto a `1.0.0` Data Pack.
-///
-/// Only runs when `pack.header().game_version == "1.0.0"` so `0.5.5h` packs stay untouched and
-/// future native `1.0.1+` GGPK packs never get overwritten.
-fn install_poe2_1_0_1_item_overrides(
-    bases: &mut BTreeMap<String, Arc<BaseInfo>>,
-    runes: &mut BTreeMap<String, BTreeMap<String, RuneInfo>>,
-) {
-    // 1. New 1.0.1 Enriched Amulet bases (`BaseItemTypes.datc64`, dlvl 65).
-    for (name, implicit) in [
-        ("Enriched Crimson Amulet", "Regenerate (1.5-3)% of maximum Life per second"),
-        ("Enriched Bloodstone Amulet", "(5-7)% increased maximum Life"),
-    ] {
-        bases.entry(name.to_string()).or_insert_with(|| {
-            Arc::new(BaseInfo {
-                name: name.to_string(),
-                item_type: "Amulet".into(),
-                tags: vec!["amulet".into()],
-                implicit: Some(implicit.into()),
-                req_level: Some(65.0),
-                ..Default::default()
-            })
-        });
-    }
-
-    // 2. Armour base fixes in 1.0.1:
-    //    - `Runeforged Exquisite Vest`: 340 Evasion, 0 Energy Shield, 142 Ward, 3% MS penalty.
-    //    - `Runemastered Knight Armour` (Irongrasp Verisium upgrade): 175 Armour, 159 Evasion, 130 Ward (+40%).
-    if let Some(vest) = bases.get_mut("Runeforged Exquisite Vest") {
-        let mut info = (**vest).clone();
-        info.armour = Some(BaseArmour {
-            armour: 0.0,
-            evasion: 340.0,
-            energy_shield: 0.0,
-            ward: 142.0,
-            block_chance: None,
-            movement_penalty: Some(0.03),
-        });
-        info.tags.retain(|t| t != "int_armour");
-        *vest = Arc::new(info);
-    }
-    if let Some(knight) = bases.get_mut("Runemastered Knight Armour") {
-        let mut info = (**knight).clone();
-        let mut arm = info.armour.unwrap_or_default();
-        arm.armour = 175.0;
-        arm.evasion = 159.0;
-        arm.energy_shield = 0.0;
-        arm.ward = 130.0;
-        arm.movement_penalty = Some(0.04);
-        info.armour = Some(arm);
-        *knight = Arc::new(info);
-    }
-
-    // 3. New 1.0.1 Verisium Unique Runeforged Weapon bases (`Expedition2VerisiumCrafts.datc64`).
-    //    Includes `Winter's Bite` (`Runeforged Glass Shank`, 100% base damage converted to Cold)
-    //    and `Seske's Spoon` (`Runeforged Crone Knife`, 25% base damage Cold).
-    #[allow(clippy::type_complexity)]
-    let verisium_weapons: [(
-        &str,
-        &str,
-        &str,
-        f64,
-        (f64, f64, f64),
-        &[(&str, f64)],
-        f64,
-        f64,
-        f64,
-        Option<f64>,
-        Option<&str>,
-    ); 7] = [
-        (
-            "Runeforged Arced Blade",
-            "Two Hand Sword",
-            "two_hand_sword",
-            48.0,
-            (55.0, 40.0, 0.0),
-            &[("PhysicalMin", 46.0), ("PhysicalMax", 85.0)],
-            1.40,
-            10.0,
-            16.0,
-            None,
-            None,
-        ),
-        (
-            "Runeforged Piercing Crossbow",
-            "Crossbow",
-            "crossbow",
-            65.0,
-            (74.0, 74.0, 0.0),
-            &[("PhysicalMin", 27.0), ("PhysicalMax", 129.0)],
-            1.55,
-            12.0,
-            120.0,
-            Some(0.85),
-            Some("Bolts Pierce 1 additional target"),
-        ),
-        (
-            "Runeforged Shortsword",
-            "One Hand Sword",
-            "one_hand_sword",
-            48.0,
-            (40.0, 55.0, 0.0),
-            &[("PhysicalMin", 74.0), ("PhysicalMax", 110.0)],
-            1.55,
-            5.0,
-            13.0,
-            None,
-            None,
-        ),
-        (
-            "Runeforged Sanctuary Sword",
-            "One Hand Sword",
-            "one_hand_sword",
-            50.0,
-            (41.0, 58.0, 0.0),
-            &[("PhysicalMin", 57.0), ("PhysicalMax", 95.0)],
-            1.45,
-            5.0,
-            13.0,
-            None,
-            None,
-        ),
-        (
-            "Runeforged Glass Shank",
-            "Dagger",
-            "dagger",
-            50.0,
-            (0.0, 58.0, 41.0),
-            &[("ColdMin", 30.0), ("ColdMax", 56.0)],
-            1.85,
-            15.0,
-            14.0,
-            None,
-            None,
-        ),
-        (
-            "Runeforged Crone Knife",
-            "Dagger",
-            "dagger",
-            48.0,
-            (0.0, 55.0, 55.0),
-            &[("PhysicalMin", 20.0), ("PhysicalMax", 41.0), ("ColdMin", 7.0), ("ColdMax", 14.0)],
-            1.80,
-            17.0,
-            14.0,
-            None,
-            None,
-        ),
-        (
-            "Runeforged Bloodletting Dagger",
-            "Dagger",
-            "dagger",
-            50.0,
-            (0.0, 58.0, 41.0),
-            &[("PhysicalMin", 20.0), ("PhysicalMax", 53.0)],
-            1.70,
-            16.0,
-            14.0,
-            None,
-            Some("Ambushing Hits with this Weapon inflict Corrupted Blood on Hit equal to (21-37)% of Damage dealt"),
-        ),
-    ];
-    for (name, item_type, tag, dlvl, (req_str, req_dex, req_int), dmg, aps, crit, range, reload, implicit) in verisium_weapons {
-        bases.entry(name.to_string()).or_insert_with(|| {
-            let damage = dmg.iter().map(|(k, v)| ((*k).to_string(), *v)).collect();
-            Arc::new(BaseInfo {
-                name: name.to_string(),
-                item_type: item_type.into(),
-                tags: vec![tag.into()],
-                implicit: implicit.map(str::to_string),
-                req_str,
-                req_dex,
-                req_int,
-                req_level: Some(dlvl),
-                weapon: Some(BaseWeapon {
-                    damage,
-                    attack_rate_base: aps,
-                    crit_chance_base: crit,
-                    range,
-                    reload_time_base: reload,
-                }),
-                ..Default::default()
-            })
-        });
-    }
-
-    // 4. New 1.0.1 `Bat Idol` augment (`Metadata/Items/SoulCores/IdolBat`, dlvl 65, req 50,
-    //    `Limited to: 1` `GenericLimit1`, Boots & Sceptre slots).
-    runes.entry("Bat Idol".into()).or_insert_with(|| {
-        let mut slots = BTreeMap::new();
-        slots.insert(
-            "boots".into(),
-            RuneInfo {
-                name: "Bat Idol".into(),
-                category: "boots".into(),
-                kind: "Idol".into(),
-                level_req: 50.0,
-                local_mod: false,
-                lines: vec!["Drop Blood Ground while moving, dealing 25% of your maximum Life per second as Physical Damage".into()],
-                stat_order: vec![0.0],
-                bonded_lines: vec!["Regenerate 2% of maximum Life per second while Sprinting".into()],
-                bonded_stat_order: vec![0.0],
-                limit: Some(1.0),
-                limit_id: Some("GenericLimit1".into()),
-                can_socket_in_unique: true,
-                can_socket_in_jewellery: false,
-                can_socket_in_corrupted: false,
-            },
-        );
-        slots.insert(
-            "sceptre".into(),
-            RuneInfo {
-                name: "Bat Idol".into(),
-                category: "sceptre".into(),
-                kind: "Idol".into(),
-                level_req: 50.0,
-                local_mod: false,
-                lines: vec!["Minions Leech 8% of Physical Attack Damage as Life".into()],
-                stat_order: vec![0.0],
-                bonded_lines: vec!["Minions Leeching Life from their Hits also causes you to Leech 25% of that much Life".into()],
-                bonded_stat_order: vec![0.0],
-                limit: Some(1.0),
-                limit_id: Some("GenericLimit1".into()),
-                can_socket_in_unique: true,
-                can_socket_in_jewellery: false,
-                can_socket_in_corrupted: false,
-            },
-        );
-        slots
-    });
-}
 
 /// Convert a pack value to JSON (helper for config option metadata).
 pub(crate) fn value_json(pack: &Pack, v: &Value) -> J {

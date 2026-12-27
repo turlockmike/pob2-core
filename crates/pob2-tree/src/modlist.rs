@@ -8,7 +8,6 @@
 //! Lists are ordered `Vec`s (PoB `ModList` arrays); each entry carries PoB's `parsedLine` marker,
 //! which jewel-produced mods use to inherit their socket's weapon set.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use pob2_data::model::node_flags;
@@ -38,7 +37,7 @@ pub struct RadiusJewel<'a> {
     /// `None` = PoB's `defaultRadiusJewelFunc` (type Self, tallies attributes).
     pub func: Option<&'a JewelFunc>,
     /// `node.nodesInRadius[jewelRadiusIndex]` (sorted node indices).
-    pub nodes: Cow<'a, [u32]>,
+    pub nodes: &'a [u32],
     /// `rad.effectScale` (corrupted-jewel effect).
     pub effect_scale: Option<f64>,
 }

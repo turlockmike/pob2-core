@@ -557,202 +557,6 @@ fn install_poe2_1_0_stat_map_fallbacks(map: &mut BTreeMap<String, StatMapEntry>)
     }
 }
 
-/// Apply verified PoE2 `1.0.1` skill & support balance/bugfix overrides onto a `1.0.0` Data Pack.
-///
-/// Only runs when `pack.header().game_version == "1.0.0"` so:
-/// - `0.5.5h` packs remain 100% untouched for Phase 0..6 parity;
-/// - future native `1.0.1+` GGPK-extracted packs never double-apply balance multipliers.
-fn install_poe2_1_0_1_skill_overrides(cat: &mut SkillCatalog) {
-    let set_cstat = |eff: &mut GrantedEffect, set_idx: usize, key: &str, val: f64| {
-        if let Some(ss) = eff.stat_sets.get_mut(set_idx) {
-            if let Some(pair) = ss.constant_stats.iter_mut().find(|(k, _)| k == key) {
-                pair.1 = val;
-            } else {
-                ss.constant_stats.push((key.to_string(), val));
-            }
-        }
-    };
-
-    // 1. Azmerian Swarm & Ravenous Swarm are undamageable minions (Last Gasp / Pale Sovereign fix),
-    //    and Ravenous Swarm carries `ReserveInAllSets` (no Weapon Set I/II toggle; always reserves
-    //    40 Spirit across both weapon sets).
-    if let Some(undamageable_id) = cat.skill_types.id("MinionsAreUndamagable").or_else(|| cat.skill_types.id("MinionsAreUndamageable")) {
-        for id in ["RavenousSwarmPlayer", "AzmerianSwarmPlayer"] {
-            if let Some(eff) = cat.effects.get_mut(id) {
-                eff.skill_types.insert(undamageable_id);
-            }
-        }
-    }
-    if let Some(reserve_all_id) = cat.skill_types.id("ReserveInAllSets") {
-        if let Some(eff) = cat.effects.get_mut("RavenousSwarmPlayer") {
-            eff.skill_types.insert(reserve_all_id);
-        }
-    }
-
-    // 2. Heart of Ice: see `install_poe2_1_0_1_heart_of_ice` (client packs need it too).
-
-    // 3. Multitrap Support: +2 traps thrown (was +1), 20% less damage (was 30%), -1 cooldown count.
-    if let Some(eff) = cat.effects.get_mut("SupportMultiTrapPlayer") {
-        set_cstat(eff, 0, "base_number_of_additional_traps_to_attempt_to_throw", 2.0);
-        set_cstat(eff, 0, "support_clustertrap_damage_+%_final", -20.0);
-        set_cstat(eff, 0, "support_multitrap_additional_cooldown_uses", -1.0);
-    }
-
-    // 4. Contingency Plan: +2 traps thrown (was +1).
-    if let Some(eff) = cat.effects.get_mut("ContingencyPlanPlayer") {
-        set_cstat(eff, 0, "contingency_plan_additional_traps_to_attempt_to_throw", 2.0);
-    }
-
-    // 5. Streamlined Rounds Support: mana cost multiplier 120% -> 100% (remove manaMultiplier).
-    if let Some(eff) = cat.effects.get_mut("SupportStreamlinedRoundsPlayer") {
-        for row in eff.levels.values_mut() {
-            row.values.remove("manaMultiplier");
-        }
-    }
-
-    // 6. Skills that create Molten Fissures: aftershocks deal 40% less damage (was 70% less).
-    if let Some(eff) = cat.effects.get_mut("VolcanicFissurePlayer") {
-        set_cstat(eff, 0, "active_skill_aftershock_damage_+%_final", -40.0);
-    }
-
-    // 7. Living Bomb: quality now grants 30% more Ignite Magnitude at Q20 (1.5% per quality, was Flammability).
-    if let Some(eff) = cat.effects.get_mut("LivingBombPlayer") {
-        eff.quality_stats = vec![("active_skill_ignite_effect_+%_final".to_string(), 1.5)];
-    }
-
-    // 8. Cyclone: ~28% more base damage at all levels.
-    if let Some(eff) = cat.effects.get_mut("CyclonePlayer") {
-        for row in eff.levels.values_mut() {
-            if let Some(bm) = row.values.get_mut("baseMultiplier") {
-                *bm *= 1.28;
-            }
-        }
-        for ss in &mut eff.stat_sets {
-            for sl in ss.levels.values_mut() {
-                if let Some(bm) = sl.extra.get_mut("baseMultiplier") {
-                    *bm *= 1.28;
-                }
-            }
-        }
-    }
-
-    // 9. Worldcutter: 15% more damage at all levels; Blood Pools (SS[1]) deal 40% more damage.
-    if let Some(eff) = cat.effects.get_mut("WorldcutterPlayer") {
-        for row in eff.levels.values_mut() {
-            if let Some(bm) = row.values.get_mut("baseMultiplier") {
-                *bm *= 1.15;
-            }
-        }
-        if let Some(ss0) = eff.stat_sets.first_mut() {
-            for sl in ss0.levels.values_mut() {
-                if let Some(bm) = sl.extra.get_mut("baseMultiplier") {
-                    *bm *= 1.15;
-                }
-            }
-        }
-        if let Some(ss1) = eff.stat_sets.get_mut(1) {
-            if let Some(dot_idx) = ss1.stats.iter().position(|s| s == "base_physical_damage_to_deal_per_minute") {
-                let col = dot_idx + 1;
-                for sl in ss1.levels.values_mut() {
-                    if let Some(v) = sl.values.get_mut(&col) {
-                        *v *= 1.40;
-                    }
-                }
-            }
-        }
-    }
-
-    // 10. Blade Vortex: channeling MS penalty 35% (was 70%), 85% slower durability loss vs Normal/Magic (was 65%).
-    if let Some(eff) = cat.effects.get_mut("BladeVortexPlayer") {
-        set_cstat(eff, 0, "movement_speed_+%_final_while_performing_action", -35.0);
-        for si in [1usize, 2usize] {
-            set_cstat(eff, si, "blade_vortex_blade_hits_vs_normal_and_magic_monsters_use_+%_durability", -85.0);
-        }
-    }
-
-    // 11. Buried Blades: default limit 10 -> 12.
-    for id in [
-        "TriggeredBladePillarOnHitPlayer",
-        "TriggeredBladePillarPlayer",
-        "TriggeredBuriedBladeFromFrenzyChargePlayer",
-    ] {
-        if let Some(eff) = cat.effects.get_mut(id) {
-            set_cstat(eff, 0, "base_maximum_number_of_blade_pillars_allowed", 12.0);
-        }
-    }
-
-    // 12. PoE2 1.0.1 new support gems (`Toxic Residue` & `Scattered Fragments`) and verified
-    //     Lineage support constants (`Innocence's Ambition` & `Sin's Lament`).
-    if let Some(eff) = cat.effects.get_mut("SupportFlamepiercePlayer") {
-        set_cstat(eff, 0, "flamepierce_minimum_added_fire_damage_if_pierced_ignited_enemy", 20.0);
-        set_cstat(eff, 0, "flamepierce_maximum_added_fire_damage_if_pierced_ignited_enemy", 30.0);
-    }
-    if let Some(eff) = cat.effects.get_mut("SupportFreezeforkPlayer") {
-        set_cstat(eff, 0, "freezefork_minimum_added_cold_damage_if_forked_from_frozen_enemy", 40.0);
-        set_cstat(eff, 0, "freezefork_maximum_added_cold_damage_if_forked_from_frozen_enemy", 60.0);
-    }
-    if !cat.effects.contains_key("SupportToxicResiduePlayer") {
-        let mut req_types = Vec::new();
-        if let Some(t) = cat.skill_types.id("CreatesGasCloud") {
-            req_types.push(t);
-        }
-        let mut levels = BTreeMap::new();
-        let mut lv1 = LevelRow { level_requirement: 1.0, ..Default::default() };
-        lv1.values.insert("manaMultiplier".into(), 20.0);
-        levels.insert(1, lv1);
-        cat.effects.insert(
-            "SupportToxicResiduePlayer".into(),
-            GrantedEffect {
-                id: "SupportToxicResiduePlayer".into(),
-                name: "Toxic Residue".into(),
-                support: true,
-                cast_time: Some(1.0),
-                require_skill_types: req_types,
-                levels,
-                stat_sets: vec![StatSet {
-                    label: "Toxic Residue".into(),
-                    constant_stats: vec![
-                        ("support_toxic_residue_poison_effect_+%_final".into(), 15.0),
-                        ("support_poison_gas_clouds_applies_residue_to_projectile".into(), 1.0),
-                    ],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            },
-        );
-    }
-    if !cat.effects.contains_key("SupportScatteredFragmentsPlayer") {
-        let mut req_types = Vec::new();
-        if let Some(t) = cat.skill_types.id("Fragment") {
-            req_types.push(t);
-        }
-        let mut levels = BTreeMap::new();
-        levels.insert(1, LevelRow { level_requirement: 1.0, ..Default::default() });
-        cat.effects.insert(
-            "SupportScatteredFragmentsPlayer".into(),
-            GrantedEffect {
-                id: "SupportScatteredFragmentsPlayer".into(),
-                name: "Scattered Fragments".into(),
-                support: true,
-                cast_time: Some(1.0),
-                require_skill_types: req_types,
-                levels,
-                stat_sets: vec![StatSet {
-                    label: "Scattered Fragments".into(),
-                    constant_stats: vec![
-                        ("support_scattered_fragments_projectile_speed_+%_final".into(), 30.0),
-                        ("support_scattered_fragments_projectile_speed_+%_variation_final".into(), 90.0),
-                        ("skill_fragment_min_firing_distance_override".into(), 1.0),
-                        ("skill_fragment_max_firing_distance_override".into(), 90.0),
-                        ("skill_fragments_use_normal_distribution".into(), 1.0),
-                    ],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            },
-        );
-    }
-}
 
 /// Heart of Ice (Whispering Ice / Pandemonius) can be supported by damage-modifying supports since
 /// 1.0.1, but the 1.0.1 client tables still lack its `Hit` skill type. Runs for every `1.x` pack.
@@ -815,53 +619,6 @@ fn install_poe2_1_0_1_spectres(cat: &mut SkillCatalog) {
     }
 }
 
-/// Register PoE2 1.0.1 new gem entries (`Toxic Residue`, `Scattered Fragments`) onto a `1.0.0`
-/// Data Pack after the pack gem table is indexed. Never overwrites native 1.0.1+ pack gems.
-fn install_poe2_1_0_1_gem_overrides(cat: &mut SkillCatalog) {
-    let extras = [
-        (
-            "Metadata/Items/Gem/SupportGemToxicResidue",
-            "Toxic Residue",
-            "SupportToxicResidue",
-            "SupportToxicResiduePlayer",
-            vec!["support", "chaos", "poison", "projectile"],
-            vec!["Toxic Residue"],
-        ),
-        (
-            "Metadata/Items/Gems/SupportGemScatteredFragments",
-            "Scattered Fragments",
-            "SupportScatteredFragments",
-            "SupportScatteredFragmentsPlayer",
-            vec!["support", "projectile", "speed"],
-            vec!["Scattered Fragments"],
-        ),
-    ];
-    for (id, name, variant, eff_id, tags, family) in extras {
-        if cat.gems.contains_key(id) || cat.gem_by_effect.contains_key(eff_id) {
-            continue;
-        }
-        let gem = GemData {
-            id: id.into(),
-            name: name.into(),
-            base_type_name: Some(format!("{name} Support")),
-            game_id: id.into(),
-            variant_id: variant.into(),
-            granted_effect_id: eff_id.into(),
-            support: true,
-            tags: tags.into_iter().map(str::to_string).collect(),
-            gem_family: family.into_iter().map(str::to_string).collect(),
-            tier: 1.0,
-            natural_max_level: 1,
-            ..Default::default()
-        };
-        cat.gem_by_effect.insert(eff_id.into(), id.into());
-        cat.gem_by_variant.entry(variant.into()).or_insert_with(|| id.into());
-        cat.gem_by_game_id.entry(id.into()).or_insert_with(|| id.into());
-        cat.gem_by_name.entry(name.to_lowercase()).or_default().push(id.into());
-        cat.gem_by_base_name.entry(format!("{} support", name.to_lowercase())).or_insert_with(|| id.into());
-        cat.gems.insert(id.into(), gem);
-    }
-}
 
 /// Decode one stat set.
 fn decode_stat_set(v: &J, effect_id: &str) -> StatSet {
@@ -1023,13 +780,8 @@ impl SkillCatalog {
         }
         cat.global_stat_map = details.stat_map.to_json(syms).as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), decode_stat_map_entry(x, "SkillStatMap"))).collect()).unwrap_or_default();
         install_poe2_1_0_stat_map_fallbacks(&mut cat.global_stat_map);
-        if crate::constants::RulesVersion::from_game_version(&pack.header().game_version).is_1_0() {
-            install_poe2_1_0_1_spectres(&mut cat);
-            install_poe2_1_0_1_heart_of_ice(&mut cat);
-        }
-        if pack.header().game_version.trim() == "1.0.0" {
-            install_poe2_1_0_1_skill_overrides(&mut cat);
-        }
+        install_poe2_1_0_1_spectres(&mut cat);
+        install_poe2_1_0_1_heart_of_ice(&mut cat);
         for g in &pack.skills().gems {
             let mut gem = GemData {
                 id: s(g.id),
@@ -1081,9 +833,6 @@ impl SkillCatalog {
                 gem.name = generated_gem_name(&gem.name);
             }
             cat.gems.insert(gem.id.clone(), gem);
-        }
-        if pack.header().game_version.trim() == "1.0.0" {
-            install_poe2_1_0_1_gem_overrides(&mut cat);
         }
         // Prefer live (non-legacy) gems ahead of retired/consolidated legacy duplicates when
         // resolving by display name (e.g. `Elemental Penetration` in PoE2 1.0).

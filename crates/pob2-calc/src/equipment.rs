@@ -54,8 +54,6 @@ pub struct EquipOverrides {
 pub struct EquipmentOptions {
     /// Active weapon set (1 or 2).
     pub weapon_set: u8,
-    /// Optional item quality cap (PoE2 `1.0.0` enforces 50%).
-    pub quality_cap: Option<f64>,
     pub overrides: EquipOverrides,
 }
 
@@ -471,7 +469,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
     }
     // Every chosen slot's item resolved once (pure in `parsed`, slot number and bonded state);
     // kept index-aligned with `chosen`.
-    let mut resolved: Vec<ResolvedItem> = chosen.iter().map(|c| c.parsed.resolve_with_cap(c.slot_num, st.can_use_bonded, opts.quality_cap)).collect();
+    let mut resolved: Vec<ResolvedItem> = chosen.iter().map(|c| c.parsed.resolve(c.slot_num, st.can_use_bonded)).collect();
 
     // Item disablers (`CanNotUseHelm`, `CanNotUseBody` / The Bringer of Rain,
     // `CanNotUseOtherRings` / Thief's Torment, and general `DisablesItem` tags).
@@ -708,7 +706,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
             };
             let other = other.and_then(|o| chosen.iter().find(|c| c.env_slot == o)).filter(|c| !c.parsed.name.contains("Kalandra's Touch"));
             if let Some(o) = other {
-                let copied: Vec<Mod> = o.parsed.resolve_with_cap(num, st.can_use_bonded, opts.quality_cap).mods.iter().filter(|m| !has_socketed_in(m)).map(|m| with_source(m, &resolved.mod_source)).collect();
+                let copied: Vec<Mod> = o.parsed.resolve(num, st.can_use_bonded).mods.iter().filter(|m| !has_socketed_in(m)).map(|m| with_source(m, &resolved.mod_source)).collect();
                 st.item_mods.extend(scale_mods(&copied, scale));
                 if resolved.corrupted {
                     bump(&mut st.multipliers, "CorruptedItem", 1.0);
@@ -791,7 +789,7 @@ pub fn equipment_state_parsed(game: &GameData, parser: &ModParser, doc: &BuildDo
         }
     }
     if doc.squire_item_set().is_some() {
-        st.squire_gear = Some(crate::squire::extract_squire_gear_with_cap(game, Some(parser), Some(doc), opts.quality_cap));
+        st.squire_gear = Some(crate::squire::extract_squire_gear(game, Some(parser), Some(doc)));
     }
     let (tag_counts, inferred) = crate::affinity::item_tag_multipliers(&st.items);
     let reads_tags = |m: &Mod| m.tags.iter().any(|t| t.str("var").is_some_and(|v| v.starts_with("AffinityItem")));

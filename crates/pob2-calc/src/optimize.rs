@@ -805,34 +805,28 @@ pub fn optimize_respec(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &RespecOptio
 #[cfg(test)]
 mod respec_tests {
     use super::*;
-    use crate::constants::{GameData, RulesVersion};
+    use crate::constants::GameData;
     use crate::phase1::TreeData;
-    use crate::perform::PerformOptions;
     use pob2_data::Pack;
     use pob2_mods::ModParser;
     use std::path::Path;
 
-    fn load_1_0() -> Option<(Pack, GameData, ModParser, TreeData, crate::gem::SkillCatalog)> {
+    fn load_1_0() -> (Pack, GameData, ModParser, TreeData, crate::gem::SkillCatalog) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return None;
-        }
-        let pack = Pack::open(&pack_path).ok()?;
-        let rules = pack.embedded_parser_rules().ok().flatten()?;
-        let parser = ModParser::from_rules_bytes(rules).ok()?.with_poe2_extensions(true);
-        let cfg_rules = pack.embedded_config_rules().ok().flatten()?;
-        let game = GameData::from_pack(&pack).ok()?.with_config_rules_bytes(cfg_rules).ok()?;
-        let tree = TreeData::new(&pack, "1_0", &parser).ok()?;
-        let cat = crate::gem::SkillCatalog::from_pack(&pack).ok()?;
-        Some((pack, game, parser, tree, cat))
+        let pack = Pack::open(&pack_path).unwrap();
+        let rules = pack.embedded_parser_rules().unwrap().expect("embedded rules");
+        let parser = ModParser::from_rules_bytes(rules).unwrap().with_poe2_extensions(true);
+        let cfg_rules = pack.embedded_config_rules().unwrap().expect("embedded rules");
+        let game = GameData::from_pack(&pack).unwrap().with_config_rules_bytes(cfg_rules).unwrap();
+        let tree = TreeData::new(&pack, "1_0", &parser).unwrap();
+        let cat = crate::gem::SkillCatalog::from_pack(&pack).unwrap();
+        (pack, game, parser, tree, cat)
     }
 
     #[test]
     fn protect_qol_identifies_aoe_ms_reservation_notables_and_blocks_refunding_them() {
-        let Some((pack, _game, parser, tree, _cat)) = load_1_0() else {
-            return;
-        };
+        let (pack, _game, parser, tree, _cat) = load_1_0();
         let g = &tree.ctx.graph;
         let base_alloc = Allocation { tree_version: "1_0".into(), class: "Witch".into(), ..Default::default() };
         let empty_items = TreeItems::default();
@@ -861,9 +855,7 @@ mod respec_tests {
 
     #[test]
     fn subtree_refund_and_multihop_bridge_stay_connected() {
-        let Some((pack, game, parser, tree, cat)) = load_1_0() else {
-            return;
-        };
+        let (pack, game, parser, tree, cat) = load_1_0();
         let g = &tree.ctx.graph;
         let base_alloc = Allocation { tree_version: "1_0".into(), class: "Witch".into(), ..Default::default() };
         let empty_items = TreeItems::default();
@@ -890,7 +882,7 @@ mod respec_tests {
         );
         let doc = pob2_model::import(&xml, Some(&pack), &Default::default()).unwrap();
         let opts = crate::Phase2Options {
-            build: crate::BuildOptions { perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() }, ..Default::default() },
+            build: crate::BuildOptions::default(),
             main_socket_group: Some(1),
             main_active_skill: None,
         };

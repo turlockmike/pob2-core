@@ -15,12 +15,8 @@ fn parser() -> &'static pob2_mods::ModParser {
     static P: OnceLock<pob2_mods::ModParser> = OnceLock::new();
     P.get_or_init(|| {
         let pk = common::pack();
-        if pk.has_embedded_rules() {
-            let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
-            pob2_mods::ModParser::from_rules_bytes(pb).expect("embedded parser rules load").with_poe2_extensions(true)
-        } else {
-            pob2_mods::ModParser::from_rules_json(&common::bytes("packs/parser-rules.json")).expect("parser rules load").with_poe2_extensions(true)
-        }
+        let pb = pk.embedded_parser_rules().expect("embedded parser rules").expect("some");
+        pob2_mods::ModParser::from_rules_bytes(pb).expect("embedded parser rules load").with_poe2_extensions(true)
     })
 }
 
@@ -50,7 +46,7 @@ fn eval(class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, ov
 <PathOfBuilding2>
 <Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
 </PathOfBuilding2>"#,
@@ -919,11 +915,9 @@ fn drillneck_per_pierce_mods_scale_with_pierced_count_pob2_2607() {
 }
 
 /// Real PoE2 1.0.0 keystones from `poe2-skilltree-export`: Embrace the Night, Indomitable Will,
-/// and Withering Disintegration under `RulesVersion::V1_0`.
+/// and Withering Disintegration.
 #[test]
 fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
-    use pob2_calc::constants::RulesVersion;
-    use pob2_calc::PerformOptions;
 
     let eval_1_0 = |class: &str, groups: &[String], items: &[(&str, &str)], custom: &str, overrides: ConfigOverrides| {
         let mut item_xml = String::new();
@@ -937,7 +931,7 @@ fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
 <PathOfBuilding2>
 <Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
 </PathOfBuilding2>"#,
@@ -947,7 +941,7 @@ fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1017,8 +1011,6 @@ fn poe2_1_0_keystones_match_skilltree_export_mechanics() {
 /// `ImpaleDPS` / `WithImpaleDPS`, and rolls into `CombinedDPS` on both player and minion attacks.
 #[test]
 fn impale_support_adds_poe2_30pct_impale_dps_and_combined_dps() {
-    use pob2_calc::constants::RulesVersion;
-    use pob2_calc::PerformOptions;
 
     let eval_v1 = |class: &str, groups: &[String], items: &[(&str, &str)]| {
         let mut item_xml = String::new();
@@ -1032,7 +1024,7 @@ fn impale_support_adds_poe2_30pct_impale_dps_and_combined_dps() {
 <PathOfBuilding2>
 <Build level="90" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
 </PathOfBuilding2>"#,
@@ -1041,7 +1033,7 @@ fn impale_support_adds_poe2_30pct_impale_dps_and_combined_dps() {
         let doc: BuildDoc = import(&xml, Some(common::pack()), &ImportOptions::default()).expect("hand-built XML imports");
         let opts = Phase2Options {
             build: BuildOptions {
-                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),
@@ -1082,24 +1074,16 @@ fn impale_support_adds_poe2_30pct_impale_dps_and_combined_dps() {
 /// (`culling_strike_vs_rare_or_unique_enemy`), and Impale on the real `packs/poe2-1_0.pack`.
 #[test]
 fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
-    use pob2_calc::constants::RulesVersion;
     use pob2_calc::gem::SkillCatalog;
-    use pob2_calc::{GameData, PerformOptions};
+    use pob2_calc::GameData;
     use pob2_data::Pack;
 
     let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
-    if !pack_path.exists() {
-        return;
-    }
     let pack = Pack::open(&pack_path).expect("open poe2-1_0.pack");
     let game = {
         let g = GameData::from_pack(&pack).expect("game data 1.0");
-        if pack.has_embedded_rules() {
-            let cb = pack.embedded_config_rules().expect("embedded config rules").expect("some");
-            g.with_config_rules_bytes(cb).expect("config rules 1.0")
-        } else {
-            g.with_config_rules(&common::bytes("packs/config-rules.json")).expect("config rules")
-        }
+        let cb = pack.embedded_config_rules().expect("embedded config rules").expect("some");
+        g.with_config_rules_bytes(cb).expect("config rules 1.0")
     };
     let tree = common::tree_data();
     let cat = SkillCatalog::from_pack(&pack).expect("skill catalog 1.0");
@@ -1115,7 +1099,7 @@ fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
 <PathOfBuilding2>
 <Build level="80" className="Witch" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"><Spectre id="Metadata/Monsters/VaalMonsters/Living/VaalGuardMortarLiving"/></Build>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="1" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false"><ItemSet id="1" useSecondWeaponSet="false"/></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
 </PathOfBuilding2>"#,
@@ -1125,7 +1109,7 @@ fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
         let opts = Phase2Options {
             build: BuildOptions {
                 overrides,
-                perform: PerformOptions { rules: Some(RulesVersion::V1_0), ..Default::default() },
+                
                 ..Default::default()
             },
             main_socket_group: Some(1),

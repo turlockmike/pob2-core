@@ -33,7 +33,7 @@ fn load_archetype_manifest() -> Vec<ArchetypeEntry> {
             let id = e["id"].as_str().expect("entry id").to_owned();
             assert!(ids.insert(id.clone()), "duplicate archetype id {id}");
             assert_eq!(e["format"].as_str(), Some("pob_xml"), "{id}: format");
-            assert_eq!(e["tree_version"].as_str(), Some("0_5"), "{id}: tree_version");
+            assert_eq!(e["tree_version"].as_str(), Some("1_0"), "{id}: tree_version");
             assert_eq!(e["gating_phase"].as_u64(), Some(7), "{id}: gating_phase");
             let tags = e["archetype_tags"].as_array().expect("archetype_tags");
             assert!(!tags.is_empty(), "{id}: empty archetype_tags");
@@ -62,7 +62,7 @@ fn read_archetype_xml(repo_rel: &str) -> String {
 fn assert_clean_resolution(id: &str, raw: &str, doc: &BuildDoc) {
     assert!(raw.contains("<PathOfBuilding2"), "{id}: must be PoE2 XML");
     assert!(!raw.contains("<PathOfBuilding>"), "{id}: PoE1 baggage forbidden");
-    assert_eq!(doc.tree_version, "0_5", "{id}: must target tree 0_5");
+    assert_eq!(doc.tree_version, "1_0", "{id}: must target tree 1_0");
     assert_eq!(doc.error_count(), 0, "{id}: import errors: {:#?}", doc.diagnostics);
     for (item_id, item) in &doc.items {
         assert_eq!(item.base_res, Res::Resolved, "{id}: item {item_id} ({}) base unresolved", item.base_name);

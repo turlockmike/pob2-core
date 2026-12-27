@@ -741,7 +741,7 @@ pub fn collect_effects_ex(
 
     for m in minions {
         curses.extend(minion_curses(env, cat, m, &enemy_q));
-        if env.rules.is_1_0() && env.mode_effective {
+        if env.mode_effective {
             // PoE2 1.0: minion skills that apply enemy Debuffs (e.g. Vaal Guard's Oil Grenade
             // -10% Elemental Exposure) feed into the shared enemy debuff table before exposure.
             for (s, mbuffs) in m.skills.iter().zip(&m.buffs) {
@@ -790,7 +790,7 @@ pub fn collect_effects_ex(
     // 50% base Attack (or Spell via ParryDebuffAffectsSpells) Parry Debuff by `ParryDebuffMagnitude`
     // (including Weapon Swap passive tree nodes when Greentusk is in the swap set) and setting
     // `Condition:EnemyParried` so `Ulaman's Gaze` activates cleanly.
-    if env.rules.is_1_0() && env.mode_effective && has_engage {
+    if env.mode_effective && has_engage {
         let active_greentusk = env.flag(&["EngageAppliesParryOnHit"]) || engage_own_greentusk;
         let swap_greentusk = swap_parry.is_some_and(|sp| sp.engage_applies_parry);
         if active_greentusk || swap_greentusk {
@@ -899,8 +899,7 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
         env.new_mod(Mod::num("Multiplier:FrostBombExposureCap", ModKind::Base, frost_bomb_cap), "Frost Bomb");
         let pulses = env.player.get_multiplier("FrostBombExposurePulse", &env.q());
         // PoE2 1.0.0 upgraded Frost Bomb's initial exposure from 20% to 30% (+2%/pulse up to cap).
-        let base = if env.rules.is_1_0() { 30.0 } else { 20.0 };
-        let v = f64::min(base + 2.0 * pulses, frost_bomb_cap);
+        let v = f64::min(30.0 + 2.0 * pulses, frost_bomb_cap);
         for e in EXPOSURE_ELEMENTS {
             let mut m = Mod::num(&format!("{e}Exposure"), ModKind::Base, v);
             m.source_label = Some("Frost Bomb".into());
@@ -933,13 +932,8 @@ pub fn apply_exposure(env: &mut Env<'_>, skills: &[ExposureSkill], frost_bomb_ca
         let mut magnitude = 0.0;
         let mut source: Option<String> = None;
         for (value, src) in rows {
-            let eff_val = if env.rules.is_1_0() && src.as_deref() == Some("Config") && value == 20.0 {
-                30.0
-            } else {
-                value
-            };
             let se = skill_effect(src.as_deref(), i);
-            let v = libm::floor((eff_val + extra) * ((global + se) / 100.0 + 1.0) * on_self);
+            let v = libm::floor((value + extra) * ((global + se) / 100.0 + 1.0) * on_self);
             if v > magnitude {
                 magnitude = v;
                 source = src;

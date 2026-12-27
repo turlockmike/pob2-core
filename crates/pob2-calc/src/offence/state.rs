@@ -269,9 +269,9 @@ impl<'r, 'a> Off<'r, 'a> {
         }
     }
 
-    /// `data.misc[key]` under the active [`RulesVersion`].
+    /// `data.misc[key]` of the loaded pack.
     pub fn misc(&self, key: &str) -> f64 {
-        self.env.game.misc_for(key, self.env.rules)
+        self.env.game.misc(key)
     }
 
     /// `data.gameConstants[key]`.

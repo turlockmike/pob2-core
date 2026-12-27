@@ -40,7 +40,7 @@ fn build_xml(class: &str, class_id: u32, groups: &[String], items: &[(&str, &str
 <PathOfBuilding2>
 <Build level="80" className="{class}" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1"/>
 <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">{}</SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="{class_id}" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="{class_id}" ascendClassId="0" nodes="" masteryEffects=""/></Tree>
 <Items activeItemSet="1" useSecondWeaponSet="false">{item_xml}<ItemSet id="1" useSecondWeaponSet="false">{slots}</ItemSet></Items>
 <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock enabled="true" title="Default">{custom}</CustomModifierBlock></ConfigSet></Config>
 </PathOfBuilding2>"#,

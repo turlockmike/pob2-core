@@ -9,7 +9,7 @@
 use std::sync::OnceLock;
 
 use pob2_mods::round::{round, round0, trunc};
-use pob2_mods::{Mod, ModKind, QueryConfig, ReadTrace, StatGroup, TagKind};
+use pob2_mods::{Mod, ModKind, QueryConfig, ReadTrace, StatGroup};
 
 use crate::perform::{sourced, Env};
 use crate::stat_keys::{

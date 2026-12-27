@@ -66,7 +66,7 @@ pub mod phase4;
 pub mod phase5;
 pub mod phase6;
 
-use pob2_cli::calc::{find_rules_dir, CalcData};
+use pob2_cli::calc::CalcData;
 use pob2_cli::{Engine, EngineOptions};
 use pob2_data::{Diagnostic, Pack};
 use pob2_sdk::*;
@@ -282,10 +282,9 @@ pub fn strip_timing(v: &Value) -> Value {
     }
 }
 
-/// Engine options of every run: the pack path and the rule directory beside it, so results never
-/// depend on the working directory.
+/// Engine options of every run.
 pub fn engine_options(pack_path: &Path) -> EngineOptions {
-    EngineOptions { pack_path: Some(pack_path.display().to_string()), rules_dir: find_rules_dir(Some(pack_path)), ..EngineOptions::default() }
+    EngineOptions { pack_path: Some(pack_path.display().to_string()), ..EngineOptions::default() }
 }
 
 /// Canonical outputs of one fresh-engine run over an entry: `(query id, canonical JSON)`.
@@ -395,23 +394,13 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
     let eopts = engine_options(&o.pack);
     let calc = match o.phase {
         0 => None,
-        _ => {
-            let dir = if pack.has_embedded_rules() {
-                None
-            } else {
-                Some(eopts.rules_dir.clone().ok_or_else(|| format!("{} not embedded in {} and not found beside it (needed from Phase 1)", pob2_cli::calc::PARSER_RULES, o.pack.display()))?)
-            };
-            let src = dir.as_ref().map_or_else(|| "the pack".to_owned(), |d| d.display().to_string());
-            Some(CalcData::shared(&pack, dir.as_deref()).map_err(|e| format!("cannot load calculation data from {src}: {}", e.message))?)
-        }
+        _ => Some(Arc::new(CalcData::load(&pack).map_err(|e| e.message)?)),
     };
-    // Full DPS totals, sweeps and rankings add up everything the engine models, so those phases run
-    // without the parts PoB does not have.
-    let calc_pob = if o.phase >= 5 {
-        let dir = if pack.has_embedded_rules() { None } else { eopts.rules_dir.clone() };
-        Some(Arc::new(CalcData::load(&pack, dir.as_deref()).map_err(|e| e.message)?.into_pob_model()))
-    } else {
-        None
+    // Phases 1-3 compare what the parser reads, and Full DPS totals, sweeps and rankings add up
+    // everything the engine models, so those run without the parts PoB does not have.
+    let calc_pob = match o.phase {
+        0 => None,
+        _ => Some(Arc::new(CalcData::load(&pack).map_err(|e| e.message)?.into_pob_model())),
     };
     let det_queries: Vec<&str> = DETERMINISM_QUERIES.iter().chain(DETERMINISM_QUERIES_PHASE1.iter().filter(|_| o.phase >= 1)).copied().collect();
     let mut phase1_cases: Vec<phase1::Case> = Vec::new();
@@ -795,7 +784,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 
     // -- Phase 1: adversarial variants, every case end to end, determinism ----------------
     let mut phase1_summary = Value::Null;
-    if let Some(calc) = &calc {
+    if let Some(calc) = &calc_pob {
         let adv_path = o.adversarial.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(ADVERSARIAL_FILE)).filter(|p| p.is_file()));
         if let Some(path) = &adv_path {
             let adv = read_json(path)?;
@@ -873,14 +862,13 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
             "builds": builds.len(),
             "adversarial": adv_path.map(|p| p.display().to_string()),
             "player_keys": phase1::PLAYER_KEYS.len(),
-            "rules_dir": calc.rules_source(),
             "facts_sha256": ha,
         });
     }
 
     // -- Phase 2: adversarial builds, every (variant, group) end to end, determinism -------
     let mut phase2_summary = Value::Null;
-    if let (Some(calc), true) = (&calc, o.phase >= 2) {
+    if let (Some(calc), true) = (&calc_pob, o.phase >= 2) {
         let adv_path = o.adversarial2.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase2::ADVERSARIAL2_FILE)).filter(|p| p.is_file()));
         if let Some(path) = &adv_path {
             let adv = read_json(path)?;
@@ -957,7 +945,7 @@ pub fn run(o: &Options) -> Result<RunOutput, String> {
 
     // -- Phase 3: adversarial builds, every (variant, group) end to end, determinism -------
     let mut phase3_summary = Value::Null;
-    if let (Some(calc), true) = (&calc, o.phase >= 3) {
+    if let (Some(calc), true) = (&calc_pob, o.phase >= 3) {
         let adv_path = o.adversarial3.clone().or_else(|| Some(o.corpus.parent().unwrap_or(Path::new(".")).join(phase3::ADVERSARIAL3_FILE)).filter(|p| p.is_file()));
         if let Some(path) = &adv_path {
             let adv = read_json(path)?;

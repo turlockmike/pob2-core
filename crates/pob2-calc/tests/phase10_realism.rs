@@ -20,26 +20,13 @@ fn repo_root() -> PathBuf {
 
 fn load_engine_assets() -> (Pack, GameData, ModParser, TreeData, SkillCatalog) {
     let root = repo_root();
-    let pack = Pack::open(root.join("packs/poe2-0_5.pack")).expect("open poe2-0_5.pack");
-    let parser = if pack.has_embedded_rules() {
-        ModParser::from_rules_bytes(pack.embedded_parser_rules().unwrap().unwrap()).unwrap()
-    } else {
-        let pb = fs::read(root.join("packs/parser-rules.json")).expect("parser-rules.json");
-        ModParser::from_rules_bytes(&pb).expect("parse parser-rules.json")
-    };
-    let game = if pack.has_embedded_rules() {
-        GameData::from_pack(&pack)
-            .unwrap()
-            .with_config_rules_bytes(pack.embedded_config_rules().unwrap().unwrap())
-            .unwrap()
-    } else {
-        let cb = fs::read(root.join("packs/config-rules.json")).expect("config-rules.json");
-        GameData::from_pack(&pack)
-            .unwrap()
-            .with_config_rules_bytes(&cb)
-            .unwrap()
-    };
-    let tree = TreeData::new(&pack, "0_5", &parser).expect("TreeData 0_5");
+    let pack = Pack::open(root.join("packs/poe2-1_0.pack")).expect("open poe2-1_0.pack");
+    let parser = ModParser::from_rules_bytes(pack.embedded_parser_rules().unwrap().unwrap()).unwrap();
+    let game = GameData::from_pack(&pack)
+        .unwrap()
+        .with_config_rules_bytes(pack.embedded_config_rules().unwrap().unwrap())
+        .unwrap();
+    let tree = TreeData::new(&pack, "1_0", &parser).expect("TreeData 1_0");
     let catalog = SkillCatalog::from_pack(&pack).expect("SkillCatalog");
     (pack, game, parser, tree, catalog)
 }

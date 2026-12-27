@@ -9,10 +9,10 @@ use std::path::Path;
 #[allow(clippy::approx_constant)]
 fn domains() -> Vec<(&'static str, J, J)> {
     vec![
-        ("globals", json!({"SkillType": {"Spell": 1}, "ModFlag": {}, "KeywordFlag": {}, "treeVersionList": ["0_5"], "latestTreeVersion": "0_5"}), json!([])),
+        ("globals", json!({"SkillType": {"Spell": 1}, "ModFlag": {}, "KeywordFlag": {}, "treeVersionList": ["1_0"], "latestTreeVersion": "1_0"}), json!([])),
         (
             "trees",
-            json!({"versions": ["0_5"], "latest": "0_5", "trees": {"0_5": {
+            json!({"versions": ["1_0"], "latest": "1_0", "trees": {"1_0": {
                 "classes": [{"name": "Witch", "integerId": 1, "base_str": 7, "base_dex": 7, "base_int": 15,
                     "ascendancies": [{"id": "Lich", "name": "Lich", "internalId": "Witch3"}]}],
                 "constants": {"orbitRadii": [0, 82], "orbitAnglesByOrbit": [[0], [0, 1.5707963267949]], "skillsPerOrbit": [1, 12], "PSSCentreInnerRadius": 130},
@@ -86,7 +86,7 @@ pub fn write_synthetic_ir(dir: &Path) -> std::io::Result<()> {
         listed.push(json!({"name": name, "file": format!("{name}.json"), "bytes": text.len(), "sha256": hex(&sha256(text.as_bytes()))}));
     }
     let manifest = json!({
-        "ir_schema": 1, "exporter_version": "synthetic/1", "fork_commit": "0000000", "latest_tree_version": "0_5", "tree_versions": ["0_5"],
+        "ir_schema": 1, "exporter_version": "synthetic/1", "fork_commit": "0000000", "latest_tree_version": "1_0", "tree_versions": ["1_0"],
         "domains": listed, "warnings": [], "encoder_stats": {},
         "key_scans": [{"file": "Data/Gems.lua", "domain": "gems", "definitions": 2, "unique": 1, "duplicates": ["Metadata/Items/Gems/SkillGemTest"]}],
     });
@@ -114,14 +114,14 @@ mod tests {
         assert!(codes.contains(&"data.excluded_poe1"));
         assert!(codes.contains(&"data.hook_unimplemented"));
         assert!(!a.diagnostics.iter().any(|d| d.is_error()), "{:?}", a.diagnostics);
-        assert_eq!(a.coverage["counts"]["trees"]["0_5"]["nodes"], 3);
+        assert_eq!(a.coverage["counts"]["trees"]["1_0"]["nodes"], 3);
         assert_eq!(a.coverage["counts"]["gems"]["definitions"], 2);
         assert_eq!(a.coverage["counts"]["config"]["static_options"], 1);
 
         let pack = Pack::from_bytes(a.bytes.clone()).unwrap();
         pack.verify().unwrap();
         assert_eq!(pack.pack_hash(), a.pack_hash);
-        let tree = pack.tree("0_5").unwrap();
+        let tree = pack.tree("1_0").unwrap();
         let hale = tree.node(101).unwrap();
         assert_eq!(pack.str(hale.stats[0]), "+10 to maximum Life", "markup stripped");
         assert_eq!(hale.kind, NodeKind::Notable);
@@ -132,8 +132,8 @@ mod tests {
         assert_eq!(tree.edges[0].kind, EdgeKind::Hidden); // touches class start
         assert_eq!(tree.edges[1].kind, EdgeKind::Arc);
         assert_eq!(tree.classes[0].start_node, Some(100));
-        assert_eq!(pack.nodes_by_name("0_5", "hale")[0].hash, 101);
-        let (class, asc) = pack.ascendancy("0_5", "Witch3").unwrap();
+        assert_eq!(pack.nodes_by_name("1_0", "hale")[0].hash, 101);
+        let (class, asc) = pack.ascendancy("1_0", "Witch3").unwrap();
         assert_eq!((pack.str(class.name), pack.str(asc.name), asc.index), ("Witch", "Lich", 1));
         assert!(pack.gem_for_base_name("test bolt").is_some());
         assert_eq!(pack.gems_by_skill("TestBoltPlayer").len(), 1);

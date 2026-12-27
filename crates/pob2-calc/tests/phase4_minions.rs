@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 
 use common::*;
 use pob2_calc::equipment::EquipmentState;
-use pob2_calc::minions::{base_stats, build_minion_setup, hidden_damage_fixup, init_minion_mod_db, minion_modifier_payloads, minion_skill_level, resolve_level, template_base_stats, totem_level, LevelInputs, MinionKind, MinionSetup, MinionTemplate};
+use pob2_calc::minions::{base_stats, build_minion_setup, init_minion_mod_db, minion_modifier_payloads, minion_skill_level, resolve_level, template_base_stats, totem_level, LevelInputs, MinionKind, MinionSetup, MinionTemplate};
 use pob2_calc::phase2::minion_setups;
 use pob2_calc::{evaluate_build_phase2, evaluate_env, resolve_skills, Env, Phase2Evaluation, Phase2Options, PerformOptions, SkillCatalog, SkillContext, SkillOptions, SkillSet};
 use pob2_data::Severity;
@@ -171,7 +171,7 @@ fn moonlaif_actors_templates_weapons_and_derived_actors() {
             assert_eq!((w.physical_min, w.physical_max), (libm::floor(s.actor.base.base_damage * (1.0 - t.damage_spread)), libm::floor(s.actor.base.base_damage * (1.0 + t.damage_spread))));
             assert_eq!(w.attack_rate, 1.0 / t.attack_time);
             // Pure template helper agrees with the actor's base stats.
-            assert_eq!(template_base_stats(pack(), game(), *kind, ty, s.actor.level, env.enemy_level), Some(s.actor.base));
+            assert_eq!(template_base_stats(pack(), game(), ty, s.actor.level, env.enemy_level), Some(s.actor.base));
         }
         // Template decoding (Data/Minions.lua / Data/Spectres.lua values).
         let warriors = MinionTemplate::lookup(pack(), "RaisedSkeletonWarriors").expect("minion template");
@@ -181,9 +181,9 @@ fn moonlaif_actors_templates_weapons_and_derived_actors() {
         assert!(plague.spectre_reservation.is_some());
         // PlagueBringer at minion level 76: floor(monsterAllyLifeTable[76] 8924 × 2), armour
         // round(monsterArmourTable[76] 3829 × 1).
-        let b = template_base_stats(pack(), game(), MinionKind::Spectre, GROUPS[2].1, 76.0, 85.0).expect("base stats");
+        let b = template_base_stats(pack(), game(), GROUPS[2].1, 76.0, 85.0).expect("base stats");
         assert_eq!((b.life, b.armour, b.life_to_energy_shield), (17848.0, 3829.0, None));
-        assert!(template_base_stats(pack(), game(), MinionKind::Minion, "NoSuchMinion", 10.0, 85.0).is_none());
+        assert!(template_base_stats(pack(), game(), "NoSuchMinion", 10.0, 85.0).is_none());
     });
 }
 
@@ -233,29 +233,19 @@ fn level_rule_clamps_and_reports_an_exhausted_table() {
     });
 }
 
+/// Since 1.0.0 the monster-to-ally damage scaling only sets a Spectre's base Physical Attack Damage;
+/// it is not a global multiplier any more.
 #[test]
-fn hidden_damage_fixup_follows_the_table_formula() {
+fn spectres_and_skeletons_take_base_damage_from_the_ally_table() {
     let t = &game().minion;
-    let fixup = game().misc.get("SpectreBeastDamageFixup").copied().expect("SpectreBeastDamageFixup");
-    assert_eq!(fixup, 1.25);
-    for level in [1.0, 40.0, 65.0, 74.0, 76.0, 80.0, 90.0] {
-        let i = level as usize - 1;
-        let want = libm::floor(t.ally_damage[i] / t.monster_damage[i] * fixup * 100.0 + 0.5) / 100.0 - 1.0;
-        assert_eq!(hidden_damage_fixup(game(), level, true), want, "level {level}");
-        assert_eq!(hidden_damage_fixup(game(), level, false), 0.0, "level {level}");
+    for (id, level) in [(GROUPS[2].1, 76.0), ("RaisedSkeletonWarriors", 64.0)] {
+        let m = MinionTemplate::lookup(pack(), id).expect("minion template");
+        let b = base_stats(game(), &m, level, 85.0);
+        let speed = if m.base_damage_ignores_attack_speed { 1.0 } else { m.attack_time };
+        let ally = t.ally_damage[level as usize - 1];
+        assert!(ally < t.monster_damage[level as usize - 1]);
+        assert_eq!(b.base_damage, libm::floor(ally) * m.damage * speed, "{id}");
     }
-    // Spectre base damage uses the monster damage table and carries the fixup; a skeleton does not.
-    let plague = MinionTemplate::lookup(pack(), GROUPS[2].1).expect("spectre template");
-    let b = base_stats(game(), MinionKind::Spectre, &plague, 76.0, 85.0);
-    assert_eq!(b.hidden_damage_fixup, hidden_damage_fixup(game(), 76.0, true));
-    assert!(b.hidden_damage_fixup > 0.0);
-    let speed = if plague.base_damage_ignores_attack_speed { 1.0 } else { plague.attack_time };
-    assert_eq!(b.base_damage, libm::floor(t.monster_damage[75]) * plague.damage * speed);
-    let warriors = MinionTemplate::lookup(pack(), "RaisedSkeletonWarriors").expect("minion template");
-    let w = base_stats(game(), MinionKind::Minion, &warriors, 64.0, 85.0);
-    assert_eq!(w.hidden_damage_fixup, 0.0);
-    let speed = if warriors.base_damage_ignores_attack_speed { 1.0 } else { warriors.attack_time };
-    assert_eq!(w.base_damage, libm::floor(t.ally_damage[63]) * warriors.damage * speed);
 }
 
 #[test]

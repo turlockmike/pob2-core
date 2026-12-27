@@ -273,7 +273,11 @@ impl RuleMod {
 
     /// The mod for an applied value.
     fn build(&self, val: &ConfigValueIn) -> Mod {
-        let name: String = self.name.iter().map(|p| p.clone().unwrap_or_else(|| value_text(val))).collect();
+        let chosen = match val {
+            ConfigValue::String(s) => s.clone(),
+            v => value_text(v),
+        };
+        let name: String = self.name.iter().map(|p| p.as_deref().unwrap_or(&chosen)).collect();
         let mut m = Mod::new(&name, self.kind.clone(), self.value.apply(val));
         m.tags = self.tags.clone();
         sourced(m, &self.source)

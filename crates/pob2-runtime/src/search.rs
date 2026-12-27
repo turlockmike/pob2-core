@@ -256,9 +256,6 @@ mod tests {
     #[test]
     fn search_spectres_domain_returns_ids_names_and_spirit_costs() {
         let pack_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = pob2_data::Pack::open(&pack_path).unwrap();
         let hits = search(&pack, "Vaal Guard", &["spectres"], None, 10, None);
         assert!(!hits.is_empty(), "expected Vaal Guard spectre hit in poe2-1_0.pack");

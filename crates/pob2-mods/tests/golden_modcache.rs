@@ -15,16 +15,10 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Rules bytes from the schema-2 Data Pack (fallback: `packs/parser-rules.json`).
+/// Parser from the rules embedded in the pack.
 fn parser_for(pack: &Pack) -> ModParser {
-    if pack.has_embedded_rules() {
-        let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
-        ModParser::from_rules_bytes(pb).expect("embedded rules load")
-    } else {
-        let path = repo().join("packs/parser-rules.json");
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run gen/extract_rules.lua)", path.display()));
-        ModParser::from_rules_json(&bytes).expect("rules load")
-    }
+    let pb = pack.embedded_parser_rules().expect("embedded parser rules").expect("some");
+    ModParser::from_rules_bytes(pb).expect("embedded rules load")
 }
 
 /// Structural equality with `%.14g` number comparison.
@@ -47,7 +41,7 @@ fn same14(a: &Lit, b: &Lit) -> bool {
 
 #[test]
 fn modcache_golden_parity() {
-    let pack = Pack::open(repo().join("packs/poe2-0_5.pack")).expect("pack opens");
+    let pack = Pack::open(repo().join("packs/poe2-1_0.pack")).expect("pack opens");
     let syms = pack.symbols();
     let lines = &pack.modcache().expect("modcache section").lines;
     let t0 = Instant::now();

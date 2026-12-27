@@ -146,7 +146,6 @@ pub(crate) fn build_fulldps_group_env<'a>(
                 enemy.set_traced(true);
                 return Env {
                     game,
-                    rules: popts.rules.unwrap_or_else(|| game.default_rules()),
                     tree: tinput,
                     equipment,
                     player,

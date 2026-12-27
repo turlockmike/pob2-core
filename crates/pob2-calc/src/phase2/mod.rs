@@ -288,15 +288,10 @@ pub(crate) fn skill_options(opts: &Phase2Options, weapon_set: u8, config: &Confi
 
 /// Effective tree and CAP-04 tree input of one weapon set. With `edit`, the built tree is
 /// replaced by its what-if copy ([`TreeEdit::apply`]).
-#[allow(dead_code, clippy::too_many_arguments)]
-pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput) {
-    set_tree_for(pack, parser, tree, doc, config, weapon_set, edit, None)
-}
-
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn set_tree_for(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>, radius_scale: Option<f64>) -> (EffectiveTree, TreeInput) {
+pub(crate) fn set_tree(pack: &Pack, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput) {
     let items = TreeItems::from_doc(pack, &tree.ctx.graph, parser, doc);
-    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits"), radius_scale };
+    let tree_opts = TreeOptions { weapon_set, ignore_jewel_limits: config.flag("ignoreJewelLimits") };
     let mut effective = EffectiveTree::build(&tree.ctx, parser, pob2_tree::Allocation::from_doc(doc), &items, tree_opts);
     if let Some(e) = edit {
         effective = e.apply(parser, &effective);
@@ -307,17 +302,10 @@ pub(crate) fn set_tree_for(pack: &Pack, parser: &ModParser, tree: &TreeData, doc
 
 /// Effective tree, CAP-04 tree input and CAP-05 equipment of one weapon set.
 /// With `edit`, the built tree is replaced by its what-if copy ([`TreeEdit::apply`]).
-#[allow(dead_code, clippy::too_many_arguments)]
-pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput, EquipmentState) {
-    set_inputs_for(pack, game, parser, tree, doc, config, weapon_set, edit, None)
-}
-
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn set_inputs_for(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>, rules: Option<crate::constants::RulesVersion>) -> (EffectiveTree, TreeInput, EquipmentState) {
-    let resolved = rules.unwrap_or_else(|| game.default_rules());
-    let radius_scale = (resolved.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);
-    let (effective, tinput) = set_tree_for(pack, parser, tree, doc, config, weapon_set, edit, radius_scale);
-    let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, quality_cap: resolved.is_1_0().then_some(50.0), ..Default::default() });
+pub(crate) fn set_inputs(pack: &Pack, game: &GameData, parser: &ModParser, tree: &TreeData, doc: &BuildDoc, config: &ConfigContext, weapon_set: u8, edit: Option<&TreeEdit>) -> (EffectiveTree, TreeInput, EquipmentState) {
+    let (effective, tinput) = set_tree(pack, parser, tree, doc, config, weapon_set, edit);
+    let equipment = equipment_state(game, parser, doc, &tinput, config, &EquipmentOptions { weapon_set, ..Default::default() });
     (effective, tinput, equipment)
 }
 
@@ -358,11 +346,10 @@ pub(crate) fn run_phase2(pack: &Pack, game: &GameData, parser: &ModParser, tree:
     let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
     let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
     let weapon_set = eval_weapon_set(doc, opts);
-    let rules = opts.build.perform.rules;
-    let (effective, tinput, equipment) = set_inputs_for(pack, game, parser, tree, doc, &config, weapon_set, edit, rules);
+    let (effective, tinput, equipment) = set_inputs(pack, game, parser, tree, doc, &config, weapon_set, edit);
     let other_set: OnceCell<(EffectiveTree, TreeInput, EquipmentState)> = OnceCell::new();
     let other = || {
-        let (_, t, e) = other_set.get_or_init(|| set_inputs_for(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit, rules));
+        let (_, t, e) = other_set.get_or_init(|| set_inputs(pack, game, parser, tree, doc, &config, 3 - weapon_set, edit));
         (t, e)
     };
     let pass1 = run_pass1(pack, game, cat, doc, opts, &config, weapon_set, &tinput, &equipment, &other);

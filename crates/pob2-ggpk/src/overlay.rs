@@ -907,7 +907,7 @@ mod tests {
     fn custom_overlay_injects_unique_passive_skill_support_and_evaluates_in_calc_offline() {
         // Minimal synthetic base pack (1 class Witch, 1 start node hash=100, 1 Ring base, SkillType globals)
         let mut i = Interner::new();
-        let ver = i.intern("0_5");
+        let ver = i.intern("1_0");
         let witch = i.intern("Witch");
         let start_node = Node {
             hash: 100,
@@ -1165,8 +1165,8 @@ mod tests {
             fork_commit: "overlay-test".into(),
             exporter_version: "pob2-ggpk/test".into(),
             ir_schema: 1,
-            tree_versions: vec!["0_5".into()],
-            latest_tree_version: "0_5".into(),
+            tree_versions: vec!["1_0".into()],
+            latest_tree_version: "1_0".into(),
         };
         let (bytes, _) = contents.encode(&meta).expect("encode");
         let pack = Pack::from_bytes(bytes).expect("from_bytes");
@@ -1195,7 +1195,7 @@ mod tests {
 <PathOfBuilding2>
   <Build level="1" targetVersion="0_1" className="Witch" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="0" ascendClassId="0" nodes="100,999001"/>
+    <Spec treeVersion="1_0" classId="0" ascendClassId="0" nodes="100,999001"/>
   </Tree>
   <Items activeItemSet="1">
     <Item id="1">
@@ -1237,7 +1237,7 @@ Gold Ring
         let parser =
             ModParser::from_rules_json(&serde_json::to_vec(&rules_json).unwrap()).expect("parser");
         let game = GameData::from_pack(&pack).expect("game");
-        let tree_data = TreeData::new(&pack, "0_5", &parser).expect("tree_data");
+        let tree_data = TreeData::new(&pack, "1_0", &parser).expect("tree_data");
         let e1 = evaluate_build_phase1(&pack, &game, &parser, &tree_data, &doc, &BuildOptions::default());
         // Base Witch Int (15) + passive (+20) + unique ring (+25) = 60
         assert_eq!(e1.output("Int"), Some(60.0));

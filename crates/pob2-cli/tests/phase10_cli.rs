@@ -16,9 +16,9 @@ fn repo() -> PathBuf {
 
 /// An in-process engine with the repo pack, moonlaif loaded.
 fn engine() -> Engine {
-    let p = repo().join("packs/poe2-0_5.pack");
+    let p = repo().join("packs/poe2-1_0.pack");
     let pack = Pack::open(&p).unwrap_or_else(|e| panic!("cannot open {}: {e:?}", p.display()));
-    let opts = EngineOptions { pack_path: Some(p.display().to_string()), rules_dir: Some(repo().join("packs")), ..EngineOptions::default() };
+    let opts = EngineOptions { pack_path: Some(p.display().to_string()), ..EngineOptions::default() };
     let e = Engine::new(Arc::new(pack), opts);
     e.load(&std::fs::read_to_string(repo().join("fixtures/moonlaif.char.json")).unwrap(), None).unwrap();
     e
@@ -26,7 +26,7 @@ fn engine() -> Engine {
 
 /// Run the `pob2` binary with the repo pack: `(exit code, stdout JSON)`.
 fn pob2(args: &[&str]) -> (i32, Value) {
-    let pp = repo().join("packs/poe2-0_5.pack").display().to_string();
+    let pp = repo().join("packs/poe2-1_0.pack").display().to_string();
     let out = Command::new(env!("CARGO_BIN_EXE_pob2")).current_dir(repo()).args(args).args(["--pack", pp.as_str()]).env_remove("POB2_PACK").output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     let v = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text:?} / {}", String::from_utf8_lossy(&out.stderr)));

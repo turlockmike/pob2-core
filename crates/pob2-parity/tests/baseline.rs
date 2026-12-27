@@ -102,7 +102,7 @@ fn evaluate(calc: &CalcData, pack: &pob2_data::Pack, rel: &str) -> Value {
     if let Some((_, depth)) = SWEEPS.iter().find(|s| s.0 == rel) {
         let tree = calc.tree(pack, &doc.tree_version).unwrap();
         let cat = calc.catalog(pack).unwrap();
-        let eng = Engine { pack, game: &calc.game, parser: calc.parser_for(&doc.tree_version, None), tree: &tree, cat: &cat };
+        let eng = Engine { pack, game: &calc.game, parser: &calc.parser, tree: &tree, cat: &cat };
         let snap = BaseSnapshot::build(pack, &calc.game, eng.parser, &tree, &cat, &doc, &Phase2Options::default(), FullDpsSelection::All);
         let stats: Vec<String> = ["AllDPS", "FullDPS", "TotalEHP"].map(String::from).to_vec();
         let spec = SweepSpec { max_depth: Some(*depth), allocated: true, threads: 2, ..Default::default() };
@@ -140,7 +140,7 @@ fn diff(path: &str, want: &Value, got: &Value, out: &mut Vec<String>) {
 #[test]
 fn shipped_engine_matches_its_1_0_baseline() {
     let pack = pob2_data::Pack::open(repo().join("packs/poe2-1_0.pack")).expect("packs/poe2-1_0.pack (see CONTRIBUTING.md)");
-    let calc = CalcData::shared(&pack, None).unwrap_or_else(|e| panic!("{}", e.message));
+    let calc = CalcData::shared(&pack).unwrap_or_else(|e| panic!("{}", e.message));
     let got: Map<String, Value> = builds().into_iter().map(|b| (b.clone(), evaluate(&calc, &pack, &b))).collect();
     let path = repo().join(FILE);
     if std::env::var_os("POB2_WRITE_BASELINE").is_some() {

@@ -16,7 +16,7 @@ fn repo() -> PathBuf {
 }
 
 fn pack_path() -> String {
-    repo().join("packs/poe2-0_5.pack").display().to_string()
+    repo().join("packs/poe2-1_0.pack").display().to_string()
 }
 
 fn pob2(args: &[&str]) -> Command {
@@ -66,7 +66,7 @@ const POE1: &str = "<PathOfBuilding><Build/></PathOfBuilding>";
 const UNRESOLVED_XML: &str = r#"<PathOfBuilding2><Build level="10" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
 <Config activeConfigSet="1"><ConfigSet id="1"><Input name="notARealVar" boolean="true"/></ConfigSet></Config>
 <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Not A Gem" level="1" quality="0" enabled="true"/></Skill></SkillSet></Skills>
-<Tree activeSpec="1"><Spec treeVersion="0_5" classId="3" ascendClassId="0" nodes="1,7960"/></Tree></PathOfBuilding2>"#;
+<Tree activeSpec="1"><Spec treeVersion="1_0" classId="3" ascendClassId="0" nodes="1,7960"/></Tree></PathOfBuilding2>"#;
 
 // ---------------------------------------------------------------------------
 // One-shot commands
@@ -189,17 +189,17 @@ fn pack_which_list_and_not_found() {
     let w = json_out(&out);
     assert_eq!(w["step"], "--pack");
     assert_eq!(w["chosen"]["fork_commit"], "0a0f8e4ff27f58789e18c3bcd045407fd721a81c");
-    assert_eq!(w["chosen"]["latest_tree_version"], "0_5");
+    assert_eq!(w["chosen"]["latest_tree_version"], "1_0");
     assert_eq!(w["searched"][0]["status"], "chosen");
 
-    // Without --pack, ./packs picks the newest pack in ./packs (poe2-1_0.pack when present, else poe2-0_5.pack).
+    // Without --pack, ./packs picks the newest pack in ./packs (poe2-1_0.pack when present, else poe2-1_0.pack).
     let (code, out, _) = run_raw(&["pack", "which"], None);
     assert_eq!(code, 0);
     let w = json_out(&out);
     assert_eq!(w["step"], "./packs");
     let has_1_0 = repo().join("packs/poe2-1_0.pack").is_file();
-    let expected_pack = if has_1_0 { "poe2-1_0.pack" } else { "poe2-0_5.pack" };
-    let expected_tree = if has_1_0 { "1_0" } else { "0_5" };
+    let expected_pack = if has_1_0 { "poe2-1_0.pack" } else { "poe2-1_0.pack" };
+    let expected_tree = if has_1_0 { "1_0" } else { "1_0" };
     assert!(w["chosen"]["path"].as_str().unwrap().ends_with(expected_pack), "got {:?}", w["chosen"]["path"]);
     assert_eq!(w["chosen"]["latest_tree_version"], expected_tree);
 
@@ -536,7 +536,7 @@ fn stdio_server_phase0_session() {
     assert_eq!(result(&cg)["context_hash"], result(&s5)["config"]["context_hash"]);
     let cs = s.call(json!({ "id": 207, "method": "config_schema", "params": { "keyword": "enemyIsBoss" } }));
     assert_eq!(result(&cs)["options"][0]["var"], "enemyIsBoss");
-    let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "0_5" } }));
+    let layout = s.call(json!({ "id": 21, "method": "tree_layout", "params": { "tree_version": "1_0" } }));
     assert_eq!(result(&layout)["nodes"].as_array().map(Vec::len), Some(4914));
     assert_eq!(err_code(&s.call(json!({ "id": 211, "method": "nodepower", "params": { "build": "b99" } }))), "not_found", "nodepower is served");
     assert_eq!(err_code(&s.call(json!({ "id": 212, "method": "whatif" }))), "bad_args", "whatif is served: no edits is bad_args");

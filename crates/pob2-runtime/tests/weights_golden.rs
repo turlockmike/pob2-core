@@ -94,7 +94,7 @@ fn root() -> PathBuf {
 fn run_cases(pack: pob2_data::Pack, tree: &str) -> Vec<String> {
     let eng = Engine::new(
         std::sync::Arc::new(pack),
-        EngineOptions { rules_dir: Some(root().join("packs")), ..Default::default() },
+        EngineOptions { ..Default::default() },
     );
     let token = CancelToken::new();
     let mut loaded = "";
@@ -107,7 +107,7 @@ fn run_cases(pack: pob2_data::Pack, tree: &str) -> Vec<String> {
                 } else {
                     std::fs::read_to_string(root().join("fixtures").join(build)).unwrap()
                 };
-                eng.load(&xml.replace("treeVersion=\"0_5\"", &format!("treeVersion=\"{tree}\"")), None).unwrap();
+                eng.load(&xml.replace("treeVersion=\"1_0\"", &format!("treeVersion=\"{tree}\"")), None).unwrap();
                 loaded = build;
             }
             let parsed: WeightsParams = serde_json::from_value(params.clone()).unwrap();
@@ -145,14 +145,11 @@ fn check(pack: pob2_data::Pack, tree: &str) {
 
 #[test]
 fn weights_match_the_goldens_on_the_0_5_pack() {
-    check(pob2_data::Pack::open(root().join("packs/poe2-0_5.pack")).unwrap(), "0_5");
+    check(pob2_data::Pack::open(root().join("packs/poe2-0_5.pack")).unwrap(), "1_0");
 }
 
 #[test]
 fn weights_match_the_goldens_on_the_1_0_pack() {
     let path = root().join("packs/poe2-1_0.pack");
-    if !path.is_file() {
-        return;
-    }
     check(pob2_data::Pack::open(&path).unwrap(), "1_0");
 }

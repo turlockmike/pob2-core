@@ -536,7 +536,6 @@ pub(crate) fn run_pass2_sweep(
                 enemy.set_traced(true);
                 let mut env = Env {
                     game,
-                    rules: popts.rules.unwrap_or_else(|| game.default_rules()),
                     tree: tinput,
                     equipment,
                     player,

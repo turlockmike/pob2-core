@@ -19,10 +19,10 @@ fn tree() -> &'static EffectiveTree {
     T.get_or_init(|| EffectiveTree::from_doc(ctx(), pack(), parser(), &doc("fixtures/moonlaif.char.json")))
 }
 
-/// The 0_5 layout (built once).
+/// The 1_0 layout (built once).
 fn layout() -> &'static TreeLayoutView {
     static L: OnceLock<TreeLayoutView> = OnceLock::new();
-    L.get_or_init(|| tree_layout(pack(), "0_5").expect("layout 0_5"))
+    L.get_or_init(|| tree_layout(pack(), "1_0").expect("layout 1_0"))
 }
 
 /// Node hash of an index.
@@ -55,7 +55,7 @@ fn hashes(v: &J) -> Vec<u32> {
 fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
     let l = layout();
     let g = &ctx().graph;
-    assert_eq!(l.tree_version, "0_5");
+    assert_eq!(l.tree_version, "1_0");
     assert_eq!(l.nodes.len(), 4914);
     assert_eq!(l.nodes.len(), g.len());
     assert!(l.nodes.windows(2).all(|w| w[0].id < w[1].id), "nodes strictly ascending by id");
@@ -84,7 +84,7 @@ fn tree_layout_covers_every_pack_node_in_id_order_at_pack_positions() {
 #[test]
 fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
     let l = layout();
-    let pack_edges = &pack().tree("0_5").unwrap().edges;
+    let pack_edges = &pack().tree("1_0").unwrap().edges;
     let drawn = pack_edges.iter().filter(|e| e.kind != EdgeKind::Hidden).count();
     assert!(pack_edges.len() > drawn, "the pack has hidden links to omit");
     assert_eq!(l.edges.len(), drawn);
@@ -126,11 +126,11 @@ fn tree_layout_groups_ascendancies_classes_and_content_address() {
         assert!(n.x >= b.min_x && n.x <= b.max_x && n.y >= b.min_y && n.y <= b.max_y, "Lich node {} inside its bounds", n.id);
     }
 
-    assert_eq!(l.layout_hash, pack().layout_hash("0_5"));
+    assert_eq!(l.layout_hash, pack().layout_hash("1_0"));
     assert_eq!(l.layout_hash.len(), 64);
     assert!(l.layout_hash.bytes().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(l.layout_hash, pack().layout_hash("0_4"));
-    let again = tree_layout(pack(), "0_5").unwrap();
+    let again = tree_layout(pack(), "1_0").unwrap();
     assert_eq!(serde_json::to_string(l).unwrap(), serde_json::to_string(&again).unwrap(), "byte-identical layout JSON");
 
     let err = tree_layout(pack(), "9_9").unwrap_err();
@@ -168,7 +168,7 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
     let t = tree();
     let o = moonlaif_oracle();
     let s = tree_state(t, 0);
-    assert_eq!(s.tree_version, "0_5");
+    assert_eq!(s.tree_version, "1_0");
     assert_eq!(s.mode, 0);
     let layout_ids: Vec<u32> = layout().nodes.iter().map(|n| n.id).collect();
     let state_ids: Vec<u32> = s.nodes.iter().map(|n| n.id).collect();

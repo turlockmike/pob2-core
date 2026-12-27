@@ -13,7 +13,7 @@ fn ms(t: Instant) -> f64 {
 }
 
 fn main() {
-    let pack_path = std::env::args().nth(1).unwrap_or_else(|| "packs/poe2-0_5.pack".into());
+    let pack_path = std::env::args().nth(1).unwrap_or_else(|| "packs/poe2-1_0.pack".into());
     let json_path = std::env::args().nth(2).unwrap_or_else(|| "fixtures/moonlaif.char.json".into());
 
     let t = Instant::now();

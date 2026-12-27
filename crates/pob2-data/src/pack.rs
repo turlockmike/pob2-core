@@ -109,6 +109,15 @@ fn by_sym<'a, T>(syms: &SymbolTable, items: &'a [T], key: &str, f: impl Fn(&T) -
     items.binary_search_by(|x| syms.get(f(x)).cmp(key)).ok().map(|i| &items[i])
 }
 
+/// Oldest game version whose Data Pack the engine calculates with. Packs labelled 1.0.0 were
+/// assembled from 0.5 data.
+pub const MIN_GAME_VERSION: &str = "1.0.1";
+
+fn game_version_supported(v: &str) -> bool {
+    let parts = |s: &str| -> Vec<u32> { s.trim().split('.').map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)).collect() };
+    parts(v) >= parts(MIN_GAME_VERSION)
+}
+
 impl Pack {
     /// Read and open a pack file.
     pub fn open(path: impl AsRef<Path>) -> Result<Pack, PackError> {
@@ -212,6 +221,19 @@ impl Pack {
     pub fn header(&self) -> &PackHeader {
         &self.header
     }
+    /// Refuse a pack built for a game version before [`MIN_GAME_VERSION`]: its data and its embedded
+    /// rules do not match what the engine calculates.
+    pub fn require_supported_game(&self) -> Result<(), PackError> {
+        let v = &self.header.game_version;
+        if game_version_supported(v) {
+            return Ok(());
+        }
+        Err(PackError::new(
+            "pack.unsupported_game",
+            format!("this Data Pack is for Path of Exile 2 {v}, but pob2 needs {MIN_GAME_VERSION} or later; build a current one with `pob2-ggpk build-pack`"),
+        ))
+    }
+
     /// Hex SHA-256 content hash, embedded in every result as `pack_hash`.
     pub fn pack_hash(&self) -> &str {
         &self.hash_hex
@@ -535,5 +557,20 @@ impl Pack {
             indexes: self.indexes.clone(),
             coverage_json: self.coverage_json()?.to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod game_version_tests {
+    use super::game_version_supported;
+
+    #[test]
+    fn only_packs_from_1_0_1_on_are_supported() {
+        for v in ["1.0.1", "1.0.1b", "1.0.10", "1.1.0", "2.0.0"] {
+            assert!(game_version_supported(v), "{v}");
+        }
+        for v in ["0.5", "0.5.5h", "1.0.0", "", "unknown"] {
+            assert!(!game_version_supported(v), "{v}");
+        }
     }
 }

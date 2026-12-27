@@ -232,13 +232,11 @@ impl<'a> LocalSplit<'a> {
     }
 }
 
-/// `BuildModListForSlotNum(baseList, slotNum)`.
-#[allow(dead_code)]
-pub(super) fn build_for_slot<'a>(p: &'a ParsedItem, base_list: impl Iterator<Item = &'a Mod>, slot_num: Option<u32>) -> ResolvedItem {
-    build_for_slot_with_cap(p, base_list, slot_num, None)
-}
+/// Highest item quality the game allows, from any source (1.0.0 patch notes; not in the client data).
+pub const ITEM_QUALITY_CAP: f64 = 50.0;
 
-pub(super) fn build_for_slot_with_cap<'a>(p: &'a ParsedItem, base_list: impl Iterator<Item = &'a Mod>, slot_num: Option<u32>, quality_cap: Option<f64>) -> ResolvedItem {
+/// `BuildModListForSlotNum(baseList, slotNum)`.
+pub(super) fn build_for_slot<'a>(p: &'a ParsedItem, base_list: impl Iterator<Item = &'a Mod>, slot_num: Option<u32>) -> ResolvedItem {
     let mut slot_name = p.primary_slot();
     if slot_num == Some(2) {
         slot_name = slot_name.replacen('1', "2", 1);
@@ -264,9 +262,7 @@ pub(super) fn build_for_slot_with_cap<'a>(p: &'a ParsedItem, base_list: impl Ite
     if crafted != 0.0 {
         quality = Some(quality.unwrap_or(0.0) + crafted);
     }
-    if let Some(cap) = quality_cap {
-        quality = quality.map(|v| v.min(cap));
-    }
+    quality = quality.map(|v| v.min(ITEM_QUALITY_CAP));
     if let Some(q) = quality {
         let mut m = Mod::num(&format!("Multiplier:QualityOn{slot_name}"), ModKind::Base, q);
         m.source_label = Some("Quality".into());

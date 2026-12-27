@@ -616,7 +616,7 @@ mod tests {
         assert!((angles16[1] - PI / 6.0).abs() < 1e-9);
 
         let mut interner = Interner::new();
-        let ver = interner.intern("0_5");
+        let ver = interner.intern("1_0");
         let nname = interner.intern("All Attributes");
         let tree = Tree {
             version: ver,
@@ -678,8 +678,8 @@ mod tests {
             fork_commit: "zero-pob-test".into(),
             exporter_version: "pob2-ggpk/0.1.0".into(),
             ir_schema: 1,
-            tree_versions: vec!["0_5".into()],
-            latest_tree_version: "0_5".into(),
+            tree_versions: vec!["1_0".into()],
+            latest_tree_version: "1_0".into(),
         };
         let (bytes, _hash) = contents.encode(&meta).expect("encode");
         let pack = Pack::from_bytes(bytes).expect("from_bytes");

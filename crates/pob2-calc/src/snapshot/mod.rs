@@ -540,12 +540,9 @@ impl BaseSnapshot {
         let skip_legacy_quests = crate::phase1::doc_has_tree_quest_nodes(&tree.ctx.graph, doc);
         let config = ConfigContext::resolve_ex(&game.config, parser, doc.active_config_set(), &doc.config.quest_stats, &opts.build.overrides, doc.character.level, skip_legacy_quests);
         let parsed_items = Arc::new(parse_build_items(game, parser, doc));
-        let rules = opts.build.perform.rules.unwrap_or_else(|| game.default_rules());
-        let radius_scale = (rules.is_1_0() && !game.default_rules().is_1_0()).then_some(0.7);
-        let quality_cap = rules.is_1_0().then_some(50.0);
         let mk = |ws: u8| {
-            let (effective, tree_input) = crate::phase2::set_tree_for(pack, parser, tree, doc, &config, ws, None, radius_scale);
-            let (equipment, equipment_read) = ReadTrace::scope(|| equipment_state_parsed(game, parser, doc, &parsed_items, &tree_input, &config, &EquipmentOptions { weapon_set: ws, quality_cap, ..Default::default() }));
+            let (effective, tree_input) = crate::phase2::set_tree(pack, parser, tree, doc, &config, ws, None);
+            let (equipment, equipment_read) = ReadTrace::scope(|| equipment_state_parsed(game, parser, doc, &parsed_items, &tree_input, &config, &EquipmentOptions { weapon_set: ws, ..Default::default() }));
             let inc_small = effective.small_passive_inc();
             let base_node_idx = tree_input.nodes.iter().map(|n| effective.ctx.graph.index(n.id).unwrap_or(u32::MAX)).collect();
             let in_radius_jewel = {
@@ -556,7 +553,7 @@ impl BaseSnapshot {
                         continue;
                     }
                     if let Some(r) = j.facts.radius {
-                        for &ni in g.in_radius_scaled(j.socket, r, effective.options.radius_scale).iter() {
+                        for &ni in g.in_radius(j.socket, r).iter() {
                             if let Some(slot) = cov.get_mut(ni as usize) {
                                 *slot = true;
                             }
@@ -566,7 +563,7 @@ impl BaseSnapshot {
                 cov
             };
             let plain_jewels = compute_plain_jewels(&effective, &tree_input, &equipment, &config);
-            let init_cache = build_init_env_cache(game, doc, &tree_input, &config, &equipment, opts.build.perform.buff_mode, opts.build.perform.rules);
+            let init_cache = build_init_env_cache(game, doc, &tree_input, &config, &equipment, opts.build.perform.buff_mode);
             let jewel_equip_cache = Arc::new(std::sync::RwLock::new(BTreeMap::new()));
             SetSnapshot { weapon_set: ws, effective, tree_input, equipment: Arc::new(equipment), equipment_read, inc_small, base_node_idx, in_radius_jewel, plain_jewels, init_cache, jewel_equip_cache }
         };

@@ -52,7 +52,6 @@ pub struct SnapKey {
     pub fulldps: String,
     pub config: String,
     pub weapon_set: Option<u8>,
-    pub rules: String,
 }
 
 /// A small most-recently-used cache of immutable snapshots (never mutated once inserted).
@@ -709,13 +708,13 @@ mod tests {
     use super::*;
 
     fn rev(n: u64) -> SessionRev {
-        SessionRev::new(n, format!("s{n}"), Arc::new(BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5")), Vec::new(), Arc::new(OnceLock::new()))
+        SessionRev::new(n, format!("s{n}"), Arc::new(BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0")), Vec::new(), Arc::new(OnceLock::new()))
     }
 
     #[test]
     fn history_is_linear_with_redo_tail_discard_and_eviction() {
         let mut s = Session::open("x1".into(), "b1".into(), rev(0), 3);
-        let doc = Arc::new(BuildDoc::empty(pob2_model::SourceFormat::Xml, "0_5"));
+        let doc = Arc::new(BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0"));
         let e = |g: u32| Edit::SetMain { group: GroupRef::Index(u64::from(g)) };
         assert_eq!(s.push(Arc::clone(&doc), vec![e(1)]).0.revision, 1);
         assert_eq!(s.push(Arc::clone(&doc), vec![e(2)]).0.snapshot_id, "x1r2");
@@ -761,7 +760,7 @@ mod tests {
 
     #[test]
     fn edits_mutate_a_cloned_build_doc() {
-        let pack = Pack::open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-0_5.pack")).unwrap();
+        let pack = Pack::open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/poe2-1_0.pack")).unwrap();
         let base = pob2_model::import(crate::MICRO_XML, Some(&pack), &Default::default()).unwrap();
         let mut doc = base.clone();
         let edits = vec![
@@ -787,7 +786,7 @@ mod tests {
         assert_eq!(apply_edits(&mut d, &pack, &[Edit::AddNodes { ids: vec![], mode: None }]).unwrap_err().code, ErrorCode::BadArgs);
         assert_eq!(apply_edits(&mut d, &pack, &[Edit::ToggleFlask { slot: "Flask 1".into() }]).unwrap_err().code, ErrorCode::NotFound);
         // allocate / deallocate round trip on a real node.
-        let node = pack.tree("0_5").unwrap().nodes.iter().map(|n| n.hash).find(|h| *h != 0).unwrap();
+        let node = pack.tree("1_0").unwrap().nodes.iter().map(|n| n.hash).find(|h| *h != 0).unwrap();
         allocate(&mut d, &pack, &[NodeRef::Id(node)], Some(2)).unwrap();
         assert_eq!(d.passives.nodes[&node].weapon_set, 2);
         assert_eq!(allocate(&mut d, &pack, &[NodeRef::Id(node)], Some(3)).unwrap_err().code, ErrorCode::BadArgs);

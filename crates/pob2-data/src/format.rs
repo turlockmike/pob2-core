@@ -349,8 +349,8 @@ mod tests {
             fork_commit: "abc".into(),
             exporter_version: "x/1".into(),
             ir_schema: 1,
-            tree_versions: vec!["0_5".into()],
-            latest_tree_version: "0_5".into(),
+            tree_versions: vec!["1_0".into()],
+            latest_tree_version: "1_0".into(),
         }
     }
 

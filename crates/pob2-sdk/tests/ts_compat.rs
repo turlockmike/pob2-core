@@ -88,7 +88,7 @@ fn mock_results() -> Vec<(&'static str, Value)> {
             json!({
                 "schema": "pob2/1", "protocol": "pob2-rpc/1", "schemas": ["pob2/1"],
                 "methods": ["capabilities", "hello", "ping", "load", "info", "inspect", "groups", "builds", "drop", "selftest", "cancel"],
-                "features": [], "version": "0.0.0-mock", "pack_hash": "packmock0001", "tree_versions": ["0_4", "0_5"],
+                "features": [], "version": "0.0.0-mock", "pack_hash": "packmock0001", "tree_versions": ["0_4", "1_0"],
                 "platform": {"os": "linux", "arch": "x86_64", "target": "x86_64-unknown-linux-gnu"},
                 "transport": "loopback-http", "limits": {"max_request_bytes": 67108864, "max_batch": 64}
             }),
@@ -98,9 +98,9 @@ fn mock_results() -> Vec<(&'static str, Value)> {
             "InfoResult",
             json!({
                 "schema": "pob2/1", "build_id": "b1", "snapshot_id": "s1", "name": "build-xml", "class": "Witch", "ascendancy": "Lich",
-                "level": 97, "treeVersion": "0_5", "allocatedNodes": 128, "mainSocketGroup": 8, "source": "xml", "load_ms": 12.5,
+                "level": 97, "treeVersion": "1_0", "allocatedNodes": 128, "mainSocketGroup": 8, "source": "xml", "load_ms": 12.5,
                 "diagnostics": [
-                    {"code": "tree.unknown_node", "severity": "warning", "cap": "CAP-04", "subject": "node:99999", "message": "node 99999 is not in tree 0_5", "location": "passives.hashes[3]"},
+                    {"code": "tree.unknown_node", "severity": "warning", "cap": "CAP-04", "subject": "node:99999", "message": "node 99999 is not in tree 1_0", "location": "passives.hashes[3]"},
                     {"code": "import.unknown_base", "severity": "error", "cap": "CAP-02", "subject": "item:Weapon 1", "message": "unknown base \"Mystery Sceptre\"", "location": "items[0]"},
                     {"code": "parse.unparsed_line", "severity": "info", "cap": "CAP-03", "subject": "item:Helmet", "message": "line not parsed: \"+1 to nothing\""}
                 ]
@@ -116,7 +116,7 @@ fn mock_results() -> Vec<(&'static str, Value)> {
                 ],
                 "runes": [{"slot": "Helmet", "index": 0, "name": "Greater Iron Rune", "status": "resolved"}],
                 "gems": [{"group": 8, "id": "Metadata/Items/Gems/SkillGemInfernalLegionSupportThree", "name": "Infernal Legion", "status": "resolved"}],
-                "tree": {"version": "0_5", "allocated": 128, "ws1": 4, "ws2": 3, "unknown": [99999]},
+                "tree": {"version": "1_0", "allocated": 128, "ws1": 4, "ws2": 3, "unknown": [99999]},
                 "config": [{"var": "enemyIsBoss", "value": "Pinnacle", "status": "resolved"}],
                 "diagnostics": [{"code": "import.unknown_base", "severity": "error", "cap": "CAP-02", "subject": "item:Weapon 1", "message": "unknown base \"Mystery Sceptre\"", "location": "items[0]"}]
             }),

@@ -850,17 +850,6 @@ fn apply_squire_fallback_line(raw_line: &str, is_weapon: bool, is_gloves: bool, 
 /// math and standard item modifiers delegate to the shared player [`crate::item::parse_item`] /
 /// [`ResolvedItem`] pipeline so there is zero duplicated weapon, armour, quality, or rune arithmetic.
 pub fn parse_squire_item(game: Option<&GameData>, parser: Option<&ModParser>, slot: &str, item: &Item) -> SquireSlotStats {
-    parse_squire_item_with_cap(game, parser, slot, item, None)
-}
-
-/// [`parse_squire_item`] with an optional item quality hard cap (PoE2 `1.0` enforces `50%`).
-pub fn parse_squire_item_with_cap(
-    game: Option<&GameData>,
-    parser: Option<&ModParser>,
-    slot: &str,
-    item: &Item,
-    quality_cap: Option<f64>,
-) -> SquireSlotStats {
     let is_weapon = slot == "Weapon 1" || slot == "Weapon 2";
     let is_gloves = slot == "Gloves";
     let mut out = SquireSlotStats {
@@ -897,7 +886,7 @@ pub fn parse_squire_item_with_cap(
     let has_rune_section = item.mods.iter().any(|m| m.section == ModSection::Rune);
 
     // Primary path: delegate weapon/armour/rune local math & global mod parsing to the shared
-    // player `crate::item::parse_item` + `ParsedItem::resolve_with_cap` pipeline.
+    // player `crate::item::parse_item` + `ParsedItem::resolve` pipeline.
     if let (Some(game), Some(parser)) = (game, parser) {
         // Count socketed `Rune`-kind augments (used by `Emergent Possibility`) across both
         // standard items and `squire-gear/1` snapshots before any baked-rune stripping.
@@ -940,7 +929,7 @@ pub fn parse_squire_item_with_cap(
                 _ => None,
             };
             // Squire gear never receives player's Wisdom of the Maji `Bonded:` lines.
-            let resolved = parsed.resolve_with_cap(slot_num, false, quality_cap);
+            let resolved = parsed.resolve(slot_num, false);
 
             if is_weapon {
                 if let Some(wd) = &resolved.weapon_data {
@@ -1007,16 +996,6 @@ pub fn parse_squire_item_with_cap(
 
 /// Resolve all Squire slots from `doc.squire_item_set()`, or synthesize [`default_squire_gear`].
 pub fn extract_squire_gear(game: &GameData, parser: Option<&ModParser>, doc: Option<&BuildDoc>) -> SquireGear {
-    extract_squire_gear_with_cap(game, parser, doc, None)
-}
-
-/// [`extract_squire_gear`] with an optional item quality cap.
-pub fn extract_squire_gear_with_cap(
-    game: &GameData,
-    parser: Option<&ModParser>,
-    doc: Option<&BuildDoc>,
-    quality_cap: Option<f64>,
-) -> SquireGear {
     let Some(doc) = doc else {
         return default_squire_gear();
     };
@@ -1026,7 +1005,7 @@ pub fn extract_squire_gear_with_cap(
     let slot_stats = |slot_name: &str| -> Option<SquireSlotStats> {
         let id = set.slot(slot_name).filter(|&id| id != 0)?;
         let item = doc.items.get(&id)?;
-        Some(parse_squire_item_with_cap(Some(game), parser, slot_name, item, quality_cap))
+        Some(parse_squire_item(Some(game), parser, slot_name, item))
     };
     let weapon = slot_stats("Weapon 1").unwrap_or_else(|| default_squire_gear().weapon);
     SquireGear {
@@ -1372,7 +1351,6 @@ pub fn build_squire_setup(
         life_to_energy_shield: None,
         armour: gear.all_slots().iter().map(|s| s.armour).sum(),
         evasion: gear.all_slots().iter().map(|s| s.evasion).sum(),
-        hidden_damage_fixup: 0.0,
         base_damage: 0.5 * (gear.weapon.phys_min + gear.weapon.phys_max),
         physical_min: gear.weapon.phys_min,
         physical_max: gear.weapon.phys_max,

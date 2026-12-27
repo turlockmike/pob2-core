@@ -47,11 +47,6 @@ pub enum MinionKind {
 }
 
 impl MinionKind {
-    /// Spectres and companions use monster damage and the hidden damage fixup.
-    pub fn monster_damage(self) -> bool {
-        matches!(self, MinionKind::Spectre | MinionKind::Companion)
-    }
-
     /// The kind of a summoning effect by its name (`^Spectre` / `^Companion` with a minion list).
     pub fn of_effect(eff: &GrantedEffect) -> MinionKind {
         let listed = eff.minion_list_present || !eff.minion_list.is_empty();
@@ -237,22 +232,6 @@ fn round_to(x: f64, places: i32) -> f64 {
     libm::floor(x * p + 0.5) / p
 }
 
-/// Hidden damage fixup (CAP-07 §6.2): for monster-damage minions
-/// `round(monsterAllyDamageTable[level] / damageTable[level] × SpectreBeastDamageFixup, 2) − 1`,
-/// else 0.
-pub fn hidden_damage_fixup(game: &GameData, level: f64, monster_damage: bool) -> f64 {
-    if !monster_damage {
-        return 0.0;
-    }
-    let t = &game.minion;
-    let fixup = game.misc.get("SpectreBeastDamageFixup").copied().unwrap_or(1.25);
-    let d = CombatData::at(&t.monster_damage, level);
-    if d == 0.0 {
-        return 0.0;
-    }
-    round_to(CombatData::at(&t.ally_damage, level) / d * fixup, 2) - 1.0
-}
-
 /// Base stats of a template at a level (CAP-07 §6.2), with PoB2's rounding points.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct BaseStats {
@@ -265,7 +244,6 @@ pub struct BaseStats {
     pub armour: f64,
     /// `round(monsterEvasionTable[level] × evasion)`.
     pub evasion: f64,
-    pub hidden_damage_fixup: f64,
     /// `floor(damageTable[level]) × damage [× attackTime]`.
     pub base_damage: f64,
     /// `floor(base × (1 ∓ damageSpread))`.
@@ -277,20 +255,21 @@ pub struct BaseStats {
 
 /// Pure base stats of a pack template (CAP-07 §6.2, §10.4): `template` is a minion key or a
 /// spectre metadata id. `None` when the pack has no such template.
-pub fn template_base_stats(pack: &Pack, game: &GameData, kind: MinionKind, template: &str, level: f64, enemy_level: f64) -> Option<BaseStats> {
-    MinionTemplate::lookup(pack, template).map(|t| base_stats(game, kind, &t, level, enemy_level))
+pub fn template_base_stats(pack: &Pack, game: &GameData, template: &str, level: f64, enemy_level: f64) -> Option<BaseStats> {
+    MinionTemplate::lookup(pack, template).map(|t| base_stats(game, &t, level, enemy_level))
 }
 
 /// [`template_base_stats`] over a decoded template.
-pub fn base_stats(game: &GameData, kind: MinionKind, t: &MinionTemplate, level: f64, enemy_level: f64) -> BaseStats {
+pub fn base_stats(game: &GameData, t: &MinionTemplate, level: f64, enemy_level: f64) -> BaseStats {
     let tb = &game.minion;
-    let monster_damage = kind.monster_damage();
     let life_table = if t.hostile { &tb.monster_life } else { &tb.ally_life };
     let mut life = CombatData::at(life_table, level) * t.life;
     if t.hostile {
         life *= tb.map_level_life_mult.get(&(enemy_level as u32)).copied().unwrap_or(1.0);
     }
-    let damage_table = if monster_damage || t.hostile { &tb.monster_damage } else { &tb.ally_damage };
+    // Spectres and Tamed Beasts use the ally table like every other minion since 1.0.0; Summon
+    // Spectre carries `active_skill_hidden_minion_damage_+%_final` on the gem.
+    let damage_table = if t.hostile { &tb.monster_damage } else { &tb.ally_damage };
     let mut damage = libm::floor(CombatData::at(damage_table, level)) * t.damage;
     if !t.base_damage_ignores_attack_speed {
         damage *= t.attack_time;
@@ -301,7 +280,6 @@ pub fn base_stats(game: &GameData, kind: MinionKind, t: &MinionTemplate, level: 
         life_to_energy_shield: t.energy_shield.map(|es| es * 100.0),
         armour: round_to(CombatData::at(&game.combat.monster_armour, level) * t.armour.unwrap_or(1.0), 0),
         evasion: round_to(CombatData::at(&game.combat.monster_evasion, level) * t.evasion.unwrap_or(1.0), 0),
-        hidden_damage_fixup: hidden_damage_fixup(game, level, monster_damage),
         base_damage: damage,
         physical_min: libm::floor(damage * (1.0 - t.damage_spread)),
         physical_max: libm::floor(damage * (1.0 + t.damage_spread)),
@@ -697,25 +675,7 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
     };
     let (level, d) = resolve_level(&game.minion, &inputs, &subject);
     diagnostics.extend(d);
-    let mut base = base_stats(game, kind, &template, level, env.enemy_level);
-    if env.rules.is_1_0() && kind.monster_damage() && !template.hostile {
-        // PoE2 1.0.0 standardised Spectre / Tamed Beast damage calculations: the scaling from
-        // `monsterDamageTable` to `monsterAllyDamageTable` now sets only their base Physical
-        // Attack Damage instead of applying as a global `Damage MORE` ("Hidden Level Scaling")
-        // to spells, flat added attack damage, and secondary effects like Infernal Legion
-        // (~25% lower at gem lv10, ~55% at lv20, ~70% at lv30 on non-base-attack damage).
-        // Summon Spectre carries its separate `active_skill_hidden_minion_damage_+%_final = 25`
-        // directly on the gem.
-        let t = &game.minion;
-        let mut damage = libm::floor(CombatData::at(&t.ally_damage, level)) * template.damage;
-        if !template.base_damage_ignores_attack_speed {
-            damage *= template.attack_time;
-        }
-        base.base_damage = damage;
-        base.physical_min = libm::floor(damage * (1.0 - template.damage_spread));
-        base.physical_max = libm::floor(damage * (1.0 + template.damage_spread));
-        base.hidden_damage_fixup = 0.0;
-    }
+    let base = base_stats(game, &template, level, env.enemy_level);
     let player_w1 = env.item("Weapon 1").and_then(|x| x.item.weapon_data.as_ref());
     let use_bow = data_flag(s, "minionUseBowAndQuiver");
     let uses = s.effect.minion_uses.clone();
@@ -759,7 +719,7 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
         }
     }
     let skill_list = minion_skill_ids(cat, &template, minion_type, env, s);
-    let default_index = if env.rules.is_1_0() && skill_list.len() > 1 && skill_list[0] == "MeleeAtAnimationSpeed" {
+    let default_index = if skill_list.len() > 1 && skill_list[0] == "MeleeAtAnimationSpeed" {
         // In PoE2 1.0, mortar/ranged/caster spectres (e.g. Vaal Guard) list the generic
         // `MeleeAtAnimationSpeed` fallback first and their signature skill (e.g. Explosive
         // Grenade) second. When the user/import did not explicitly pick a minion skill, default
@@ -841,11 +801,11 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     // `calcs.initModDB(env, modDB)`: the shared base table is the bottom layer. Its mods are
     // the first rows of PoB's minion ModDB; every base value is integral or the only row of its
     // stat, so layered sums / products equal PoB's insertion-order ones.
-    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db_for((env.mode_buffs, env.mode_combat, env.mode_effective), env.rules));
+    let mut db: ModDB<'static> = ModDB::with_parent(env.game.init_db((env.mode_buffs, env.mode_combat, env.mode_effective)));
     db.set_multiplier("Level", a.level);
     let base = |name: &str, kind: ModKind, v: f64, src: &str| crate::perform::sourced(Mod::num(name, kind, v), src);
     db.add_mod(base("Life", ModKind::Base, a.base.life, "Base"));
-    if env.rules.is_1_0() && setup.spectre {
+    if setup.spectre {
         // PoE2 1.0: Bound Spectres have an innate 20% of maximum Life regenerated per second
         // (verified against live in-game tooltips on Plague Harvester and Vaal Guard).
         db.add_mod(base("LifeRegenPercent", ModKind::Base, 20.0, "Spectre"));
@@ -871,7 +831,6 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     db.add_mod(base("ProjectileCount", ModKind::Base, 1.0, "Base"));
     db.add_mod(base("PhysicalHeavyStunBuildup", ModKind::More, tb.monster_const("physical_hit_damage_stun_multiplier_+%_final_from_ot"), "Physical Damage"));
     db.add_mod(base("EnemyHeavyStunBuildup", ModKind::More, tb.monster_const("melee_hit_damage_stun_multiplier_+%_final_from_ot"), "Melee Damage").with_flags(ModFlags::MELEE));
-    db.add_mod(base("Damage", ModKind::More, a.base.hidden_damage_fixup * 100.0, "Hidden Level Scaling"));
     // Step 1: template modList, summoning skill's extraSkillModList.
     db.add_list(t.mod_list.iter().cloned());
     db.add_list(setup.extra_skill_mods.iter().cloned());
@@ -970,7 +929,6 @@ fn with_minion_env_setup<R>(env: &mut Env<'_>, setup: &MinionSetup, move_enemy: 
     let (r, db, enemy_back, output, keystones) = {
         let mut menv = Env {
             game: env.game,
-            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),
@@ -1038,7 +996,6 @@ pub fn with_minion_env<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Env<'_>) -> R) 
     let (r, db, output, keystones) = {
         let mut menv = Env {
             game: env.game,
-            rules: env.rules,
             tree: env.tree,
             equipment: env.equipment,
             player: std::mem::take(&mut st.db),
@@ -2307,8 +2264,6 @@ mod tests {
         assert_eq!(round_to(1.244, 2), 1.24);
         assert_eq!(round_to(1.245_000_1, 2), 1.25);
         assert_eq!(round_to(2.5, 0), 3.0);
-        assert!(MinionKind::Spectre.monster_damage() && MinionKind::Companion.monster_damage());
-        assert!(!MinionKind::Minion.monster_damage() && !MinionKind::Totem.monster_damage());
     }
 
     #[test]

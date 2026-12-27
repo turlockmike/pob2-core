@@ -163,8 +163,6 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
     let groups = doc.groups();
     let grp = groups.get((group as usize).wrapping_sub(1)).ok_or_else(|| Diagnostic::error("overlay.invalid_edit", CAP09, "overlay", format!("no socket group {group}")))?;
     let cat = eng.cat;
-    let rules = snap.opts.build.perform.rules.unwrap_or_else(|| eng.game.default_rules());
-    let is_v1 = rules.is_1_0();
     let present: BTreeSet<String> = grp.gems.iter().filter_map(|g| g.gem_id.as_deref().and_then(|id| cat.gems.get(id)).map(|d| d.name.clone()).or_else(|| (!g.name_spec.is_empty()).then(|| g.name_spec.clone()))).collect();
     let ws = snap.weapon_set.clamp(1, 2);
     let set = &snap.sets[usize::from(ws - 1)];
@@ -191,8 +189,8 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
                 && (eng.game.pob_model
                     || !(e.legacy
                         || g.has_tag("legacy")
-                        || (is_v1 && is_removed_1_0_support(&g.name))
-                        || (is_v1 && all_minion_actives && is_minion_ineligible_1_0_support(&g.name))));
+                        || is_removed_1_0_support(&g.name)
+                        || (all_minion_actives && is_minion_ineligible_1_0_support(&g.name))));
             keep.then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();
@@ -202,14 +200,9 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
     // Precompute resolved minion/spectre/beast sub-skill effects and unioned skill types per active
     // skill so supports valid for a Spectre's or Beast's `skill_list` sub-skills (e.g. Attack /
     // Projectile / Spell / Area / Strike) are never wrongly excluded by the generic summoning gem.
-    // 1.0 rules only: the 0.5 pool is PoB2's `canGrantedEffectSupportActiveSkill` against the
-    // summoning skill alone, so a 0.5 replay must keep that enumeration.
     let active_minion_info: Vec<(Option<BTreeSet<u32>>, Vec<&crate::gem::GrantedEffect>)> = actives
         .iter()
         .map(|a| {
-            if !is_v1 {
-                return (None, Vec::new());
-            }
             let tmpl_id = a
                 .minion
                 .as_deref()

@@ -822,7 +822,7 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     // Impale: each hit stores `IMPALE_STORED_PCT` of its pre-mitigation Physical damage (scaled by
     // Impale Magnitude), dealt as Physical damage when a later Attack hit extracts it.
     // Computed regardless of `skip_display` so `CombinedDPS` and `FullDPS` match across paths.
-    if off.env.rules.is_1_0() && !off.env.game.pob_model && hit && off.can_deal[0] && !off.flag_q(&cfg, &["CannotImpale"]) {
+    if !off.env.game.pob_model && hit && off.can_deal[0] && !off.flag_q(&cfg, &["CannotImpale"]) {
         let self_impale = off.env.enemy.sum(ModKind::Base, &eq_nil, &["SelfImpaleChance"]);
         let mut ic = cfg.clone();
         let mut chance_on_hit = 0.0;

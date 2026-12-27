@@ -93,8 +93,6 @@ pub struct WeightsParams {
     pub config: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub weapon_set: Option<u8>,
-    #[serde(default, rename = "rulesVersion")]
-    pub rules_version: Option<String>,
     #[serde(default, alias = "fulldps")]
     pub fulldps_groups: Option<Value>,
 }
@@ -651,11 +649,9 @@ impl Engine {
             preset: params.preset.clone(),
             config: params.config.clone(),
             weapon_set: params.weapon_set,
-            rules_version: params.rules_version.clone(),
             fulldps: params.fulldps_groups.clone(),
             ..Default::default()
         };
-        let rules = calc::summary_rules(&sp)?;
         let overrides = calc::summary_overrides(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
@@ -663,12 +659,11 @@ impl Engine {
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let parser = &c.parser;
         let opts = pob2_calc::Phase2Options {
             build: pob2_calc::BuildOptions {
                 weapon_set: params.weapon_set,
                 overrides,
-                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),
@@ -2595,11 +2590,9 @@ impl Engine {
             preset: params.preset.clone(),
             config: params.config.clone(),
             weapon_set: params.weapon_set,
-            rules_version: params.rules_version.clone(),
             fulldps: params.fulldps_groups.clone(),
             ..Default::default()
         };
-        let rules = calc::summary_rules(&sp)?;
         let overrides = calc::summary_overrides(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
@@ -2607,12 +2600,11 @@ impl Engine {
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let parser = &c.parser;
         let opts = pob2_calc::Phase2Options {
             build: pob2_calc::BuildOptions {
                 weapon_set: params.weapon_set,
                 overrides,
-                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),
@@ -2771,11 +2763,9 @@ impl Engine {
             preset: params.preset.clone(),
             config: params.config.clone(),
             weapon_set: params.weapon_set,
-            rules_version: params.rules_version.clone(),
             fulldps: params.fulldps_groups.clone(),
             ..Default::default()
         };
-        let rules = calc::summary_rules(&sp)?;
         let overrides = calc::summary_overrides(&sp)?;
         let main = calc::summary_main(&b.doc, &sp)?;
         let sel = calc::summary_fulldps(&b.doc, &sp)?.unwrap_or(pob2_calc::FullDpsSelection::Saved);
@@ -2783,12 +2773,11 @@ impl Engine {
         let c = self.calc()?;
         let td = c.tree(&self.pack, &b.doc.tree_version)?;
         let cat = c.catalog(&self.pack)?;
-        let parser = c.parser_for(&b.doc.tree_version, rules);
+        let parser = &c.parser;
         let opts = pob2_calc::Phase2Options {
             build: pob2_calc::BuildOptions {
                 weapon_set: params.weapon_set,
                 overrides,
-                perform: pob2_calc::PerformOptions { rules, ..Default::default() },
                 ..Default::default()
             },
             main_socket_group: Some(main),
@@ -2938,8 +2927,6 @@ pub struct TradeSlotImpactsParams {
     pub config: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub weapon_set: Option<u8>,
-    #[serde(default, alias = "rulesVersion")]
-    pub rules_version: Option<String>,
     #[serde(default, alias = "fulldps")]
     pub fulldps_groups: Option<Value>,
 }
@@ -2962,8 +2949,6 @@ pub struct TradeSlotAffixesParams {
     pub config: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub weapon_set: Option<u8>,
-    #[serde(default, alias = "rulesVersion")]
-    pub rules_version: Option<String>,
     #[serde(default, alias = "fulldps")]
     pub fulldps_groups: Option<Value>,
 }
@@ -3217,12 +3202,9 @@ mod tests {
     fn all_new_probe_mod_lines_parse_under_v1_0_parser() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = pob2_data::Pack::open(&pack_path).unwrap();
-        let calc = crate::calc::CalcData::shared(&pack, Some(&root.join("packs"))).unwrap();
-        let parser = calc.parser_for("1_0", Some(pob2_calc::RulesVersion::V1_0));
+        let calc = crate::calc::CalcData::shared(&pack).unwrap();
+        let parser = &calc.parser;
         let lines = [
             "Minions have 30% increased Critical Hit Chance",
             "Minions have 25% increased Critical Damage Bonus",
@@ -3332,12 +3314,8 @@ mod tests {
     fn weights_batch_all_and_jewels_share_snapshot() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);
@@ -3379,11 +3357,8 @@ mod tests {
     fn all_fallback_bases_exist_in_v1_0_pack() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = pob2_data::Pack::open(&pack_path).unwrap();
-        let calc = crate::calc::CalcData::shared(&pack, Some(&root.join("packs"))).unwrap();
+        let calc = crate::calc::CalcData::shared(&pack).unwrap();
         let aliases = [
             "amulet", "helmet", "gloves", "boots", "body", "belt", "ring 1", "ring 2",
             "focus", "weapon 2", "shield", "buckler", "quiver", "sceptre", "wand", "staff",
@@ -3406,12 +3381,8 @@ mod tests {
     fn weights_emit_positive_expected_roll_and_typical_score() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);
@@ -3502,12 +3473,8 @@ mod tests {
     fn weights_relative_currency_omits_price_option() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);
@@ -3571,12 +3538,8 @@ mod tests {
     fn weights_comma_separated_slot_list_returns_custom_scope() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);
@@ -3636,12 +3599,8 @@ mod tests {
     fn squire_weapon_weights_cover_full_poe2_1_0_pool_and_block_zero_crit_bases() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);
@@ -3720,12 +3679,8 @@ Implicits: 0
     fn weights_unique_mode_handles_jewels_and_ranged_uniques() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pack_path = root.join("packs/poe2-1_0.pack");
-        if !pack_path.is_file() {
-            return;
-        }
         let pack = std::sync::Arc::new(pob2_data::Pack::open(&pack_path).unwrap());
         let opts = crate::engine::EngineOptions {
-            rules_dir: Some(root.join("packs")),
             ..Default::default()
         };
         let eng = Engine::new(pack, opts);

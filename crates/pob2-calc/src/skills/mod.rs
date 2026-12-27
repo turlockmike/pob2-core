@@ -769,7 +769,7 @@ mod tests {
             config: ConfigSchema::new(Vec::new(), Vec::new()),
             combat: CombatData::default(),
             minion: MinionTables::default(),
-            init_db_cache: [const { OnceLock::new() }; 16],
+            init_db_cache: [const { OnceLock::new() }; 8],
         };
         let cx = SkillContext { catalog: &catalog, game: &game };
         let doc = pob2_model::BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0");
