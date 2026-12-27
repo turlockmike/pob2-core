@@ -201,6 +201,7 @@ pub struct TreeGraph {
     pub legion: Vec<LegionNode>,
     /// Sum of quest `questPoints` (PoB `maxWeaponSets`).
     pub quest_points: f64,
+    detached_rewards: Vec<u32>,
     /// Node index → classes whose start node it touches (`Condition:ConnectedTo<Class>Start`).
     pub start_neighbours: BTreeMap<u32, Vec<String>>,
 }
@@ -559,6 +560,10 @@ impl TreeGraph {
 
         let quest_points = pack.config().quest_rewards.as_arr().iter().filter_map(|q| q.get(syms, "questPoints").and_then(Value::as_f64)).sum();
 
+        let detached_rewards = (0..nodes.len() as u32)
+            .filter(|&i| nodes[i as usize].has(pob2_data::model::node_flags::FREE_ALLOCATE) && adj_off[i as usize] == adj_off[i as usize + 1])
+            .collect();
+
         let meta: Vec<Meta> = nodes.iter().map(|n| Meta { asc: n.asc, start: n.ntype.is_start(), locked: !n.unlock.is_empty(), ntype: n.ntype }).collect();
         let (dist_off, dist_adj) = dist_links(&meta, &adj_off, &adj).ok_or_else(|| {
             Diagnostic::error("tree.too_large", CAP, version, format!("tree {version} has {} nodes, more than the compact path tables hold", nodes.len()))
@@ -599,8 +604,14 @@ impl TreeGraph {
             sockets,
             legion,
             quest_points,
+            detached_rewards,
             start_neighbours,
         })
+    }
+
+    /// Campaign quest rewards: free nodes without links, allocated on their own (`pathDist` 1).
+    pub fn detached_rewards(&self) -> &[u32] {
+        &self.detached_rewards
     }
 
     /// Number of nodes.

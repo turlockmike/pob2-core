@@ -367,6 +367,16 @@ pub(super) fn build_monsters_section(
     MonstersSection { minions, spectres }
 }
 
+/// Constants derived from client tables outside the decoded slices.
+pub(super) struct ClientMisc {
+    /// Change to the Critical Damage Bonus per re-roll of an inevitable critical hit.
+    pub inevitable_crit_bonus_per_reroll: f64,
+    /// Life multiplier by skill totem.
+    pub totem_life_mult: std::collections::BTreeMap<String, f64>,
+    /// Wildwood Empowerment lines by lower-case charm name.
+    pub charm_empowerments: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_constants_config_world_hooks(
     s1: &Slice1Data,
@@ -376,6 +386,7 @@ pub(super) fn build_constants_config_world_hooks(
     csd_general: &CsdDatabase,
     costs_json_arr: Vec<J>,
     semantics: Option<&SemanticBundle>,
+    client: ClientMisc,
     i: &mut Interner,
 ) -> (Value, ConfigSection, WorldSection, HooksSection) {
     let dms = &s1.default_monster_stats;
@@ -409,6 +420,9 @@ pub(super) fn build_constants_config_world_hooks(
             "mapLevelBossLifeMult": s1.map_level_boss_life_mult,
             "mapLevelBossAilmentMult": s1.map_level_boss_ailment_mult,
             "resistancePenaltyPerAreaLevel": s1.resistance_penalty_per_area_level,
+            "totemLifeMult": client.totem_life_mult,
+            "inevitableCritDamageBonusPerReroll": client.inevitable_crit_bonus_per_reroll,
+            "charmEmpowerments": client.charm_empowerments,
             "effectivenessCostConstants": s1.effectiveness_cost_constants,
         }),
     );

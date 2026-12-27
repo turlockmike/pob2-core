@@ -429,6 +429,12 @@ impl EffectiveTree {
                 continue;
             }
             let n = g.node(i);
+            // `CountAllocNodes` counts the weapon-set mode of every node, quest rewards included.
+            match paths.mode[i as usize] {
+                1 => points.ws1 += 1,
+                2 => points.ws2 += 1,
+                _ => {}
+            }
             if n.has(node_flags::FREE_ALLOCATE) {
                 continue;
             }
@@ -445,11 +451,6 @@ impl EffectiveTree {
             }
             if n.ntype == NodeType::Socket {
                 points.sockets += 1;
-            }
-            match paths.mode[i as usize] {
-                1 => points.ws1 += 1,
-                2 => points.ws2 += 1,
-                _ => {}
             }
         }
         points.normal = points.allocated - points.ws1.min(points.ws2);

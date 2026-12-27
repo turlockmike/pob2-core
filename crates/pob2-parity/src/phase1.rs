@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pob2_calc::inspect::item_details;
 use pob2_calc::{evaluate_build_phase1, BuildOptions, ConfigOverrides};
 use pob2_cli::calc::CalcData;
+use pob2_data::model::node_flags;
 use pob2_data::{Diagnostic, Pack};
 use pob2_model::{BuildDoc, ConfigValue};
 use pob2_sdk::*;
@@ -147,7 +148,7 @@ pub fn facts(calc: &CalcData, pack: &Pack, doc: &BuildDoc, variant: &Value) -> R
         }
     }
     let depends: Map<String, Value> = allocated.iter().map(|&i| (g.hash(i).to_string(), json!(t.orphans_if_removed(i).iter().map(|&d| g.hash(d)).collect::<Vec<_>>()))).collect();
-    let attributes: Map<String, Value> = allocated.iter().filter(|&&i| g.node(i).is_attribute).map(|&i| (g.hash(i).to_string(), json!(t.name(i)))).collect();
+    let attributes: Map<String, Value> = allocated.iter().filter(|&&i| g.node(i).is_attribute || g.node(i).has(node_flags::FREE_ALLOCATE)).map(|&i| (g.hash(i).to_string(), json!(t.name(i)))).collect();
     let alloc_modes: Map<String, Value> = allocated.iter().map(|&i| (g.hash(i).to_string(), json!(t.mode.get(&i).copied().unwrap_or(0)))).collect();
     let p = &t.points;
     let tree_facts = json!({

@@ -458,6 +458,11 @@ fn assemble_pack_contents(
             csd_general,
             costs_json_arr,
             semantics,
+            world::ClientMisc {
+                inevitable_crit_bonus_per_reroll: inevitable_crit_bonus_per_reroll(&passive_rows, stats_tbl)?,
+                totem_life_mult: totem_life_mult(tables)?,
+                charm_empowerments: charm_empowerments(tables, csd_general)?,
+            },
             &mut i,
         );
 
@@ -539,6 +544,51 @@ fn tree_version_for_game(game_version: &str) -> Result<String, String> {
         (Some(maj), Some(min)) if !maj.is_empty() && !min.is_empty() => Ok(format!("{maj}_{min}")),
         _ => Err(format!("game version {game_version:?} is not MAJOR.MINOR.PATCH")),
     }
+}
+
+/// The change to the Critical Damage Bonus of each re-roll of an inevitable critical hit
+/// (`data.inevitableCritDamageBonusPerReroll`): the value of that stat on its passive.
+fn inevitable_crit_bonus_per_reroll(passives: &[crate::datc64::PassiveSkillRow], stats: &crate::datc64::Dat64Table) -> Result<f64, String> {
+    const STAT: &str = "oracle_hits_eventually_crit_with_critical_strike_multiplier_+%_final_per_failed_roll";
+    passives
+        .iter()
+        .find_map(|p| p.stats.iter().zip(&p.stat_values).find(|(s, _)| stats.get_str(**s, "Id") == STAT).map(|(_, v)| f64::from(*v)))
+        .ok_or_else(|| format!("no passive in the client grants {STAT}"))
+}
+
+/// `data.totemLifeMult`: life multiplier of the first monster variety of each skill totem.
+fn totem_life_mult(tables: &HashMap<String, crate::datc64::Dat64Table>) -> Result<std::collections::BTreeMap<String, f64>, String> {
+    let variations = tables.get("SkillTotemVariations").ok_or("the client schema has no SkillTotemVariations table")?;
+    let monsters = &tables["MonsterVarieties"];
+    let mut out = std::collections::BTreeMap::new();
+    for r in 0..variations.row_count {
+        let life = variations.get_key(r, "MonsterVariety").map_or(1.0, |m| f64::from(monsters.get_i32(m, "LifeMultiplier")) / 100.0);
+        out.entry(variations.get_i32(r, "SkillTotem").to_string()).or_insert(life);
+    }
+    Ok(out)
+}
+
+/// Wildwood Empowerment bonus lines by lower-case charm base or unique charm name.
+fn charm_empowerments(tables: &HashMap<String, Dat64Table>, csd: &CsdDatabase) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let table = |name: &str| affixes::table(tables, name);
+    let (rows, bases, words, templates, definitions, stats) =
+        (table("CharmEmpowerments")?, table("BaseItemTypes")?, table("Words")?, table("BuffTemplates")?, table("BuffDefinitions")?, table("Stats")?);
+    let mut out = BTreeMap::new();
+    for r in 0..rows.row_count {
+        let template = rows.get_key(r, "BuffTemplate").ok_or("a charm empowerment has no buff")?;
+        let definition = templates.get_key(template, "BuffDefinition").ok_or("a charm empowerment buff has no definition")?;
+        let granted: BTreeMap<String, (i64, i64)> = affixes::key_ids(definitions, definition, "Stats", stats)
+            .into_iter()
+            .zip(templates.get_i32_list(template, "StatValues"))
+            .map(|(id, v)| (id, (i64::from(v), i64::from(v))))
+            .collect();
+        let name = match rows.get_key(r, "Word") {
+            Some(w) => words.get_str(w, "Text"),
+            None => bases.get_str(rows.get_key(r, "BaseItemType").ok_or("a charm empowerment names no item")?, "Name"),
+        };
+        out.insert(name.to_lowercase(), csd.describe_stats(&granted));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -199,6 +199,17 @@ impl SemanticBundle {
 }
 
 /// Helper: extract string list from JSON array or object-with-true-flags.
+/// `baseFlags` of a stat set: the flags that are true, plus `noHit` for an explicit `hit = false`
+/// (a part whose skill types say it deals damage but which never hits).
+fn base_flag_list(v: Option<&J>) -> Vec<String> {
+    let mut out = json_str_list(v);
+    if v.and_then(|f| f.get("hit")).and_then(J::as_bool) == Some(false) {
+        out.push("noHit".to_string());
+        out.sort();
+    }
+    out
+}
+
 fn json_str_list(v: Option<&J>) -> Vec<String> {
     match v {
         Some(J::Array(a)) => a
@@ -293,7 +304,7 @@ pub fn export_semantics_from_pack(
         if let Some(arr) = obj.get("statSets").and_then(J::as_array) {
             for (ss_i, ss) in arr.iter().enumerate() {
                 let mut sso = StatSetOverlay {
-                    base_flags: json_str_list(ss.get("baseFlags")),
+                    base_flags: base_flag_list(ss.get("baseFlags")),
                     base_mods: match ss.get("baseMods") {
                         Some(J::Array(a)) => a.clone(),
                         Some(J::Object(o)) => {

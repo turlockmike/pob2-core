@@ -2778,6 +2778,12 @@
           "offset": 112,
           "kind": "Int",
           "list": false
+        },
+        {
+          "name": "AdditionalAttackTime",
+          "offset": 116,
+          "kind": "Int",
+          "list": false
         }
       ],
       "drift_note": "1.0.0 build 27308842: +4 B after offset 116; all 0.5.5h columns <=112 unchanged."
@@ -6388,6 +6394,64 @@
           "kind": "Key",
           "list": false,
           "ref_to": "PassiveSkills"
+        }
+      ]
+    },
+    "SkillTotemVariations": {
+      "path": "data/balance/skilltotemvariations.datc64",
+      "row_size": 24,
+      "columns": [
+        {
+          "name": "SkillTotem",
+          "offset": 0,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "Variation",
+          "offset": 4,
+          "kind": "Int",
+          "list": false
+        },
+        {
+          "name": "MonsterVariety",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "MonsterVarieties"
+        }
+      ]
+    },
+    "CharmEmpowerments": {
+      "path": "data/balance/charmempowerments.datc64",
+      "row_size": 56,
+      "columns": [
+        {
+          "name": "Id",
+          "offset": 0,
+          "kind": "String",
+          "list": false
+        },
+        {
+          "name": "BaseItemType",
+          "offset": 8,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BaseItemTypes"
+        },
+        {
+          "name": "Word",
+          "offset": 24,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "Words"
+        },
+        {
+          "name": "BuffTemplate",
+          "offset": 40,
+          "kind": "Key",
+          "list": false,
+          "ref_to": "BuffTemplates"
         }
       ]
     }

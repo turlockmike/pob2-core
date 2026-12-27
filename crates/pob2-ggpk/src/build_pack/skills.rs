@@ -419,6 +419,9 @@ pub(super) fn build_skills_and_details(
                         json!(row.attack_speed_multiplier),
                     );
                 }
+                if row.additional_attack_time != 0 {
+                    lo.insert("additionalAttackTime".into(), json!(f64::from(row.additional_attack_time) / 1000.0));
+                }
                 if row.attack_time != 0 {
                     lo.insert("attackTime".into(), json!(row.attack_time));
                 }

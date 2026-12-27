@@ -732,6 +732,12 @@ impl PathIndex {
             }
         }
 
+        for &i in g.detached_rewards() {
+            if !alloc[i as usize] {
+                dist[i as usize] = 1;
+            }
+        }
+
         PathIndex { alloc, mode, connected, leap, pruned, dist, slot, deps, mode_dist: Default::default() }
     }
 
@@ -758,6 +764,9 @@ impl PathIndex {
             return self.allocation_path(g, target, mode);
         }
         if self.leap.contains_key(&target) {
+            return Some(NodePath { nodes: vec![target], root: None, cost: 1 });
+        }
+        if g.detached_rewards().contains(&target) {
             return Some(NodePath { nodes: vec![target], root: None, cost: 1 });
         }
         let (mut nodes, mut root) = self.dist_path(g, target)?;
