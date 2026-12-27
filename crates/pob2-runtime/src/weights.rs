@@ -782,12 +782,10 @@ impl Engine {
 }
 
 fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToken) -> Result<Value, ErrorObject> {
-        let params = ctx.params;
         let mode = ctx.mode;
         let w_dps = ctx.w_dps;
         let w_ehp = ctx.w_ehp;
         let league = ctx.league;
-        let currency = ctx.currency;
         let flux_enabled = ctx.flux_enabled;
         let flux_prices = &ctx.flux_prices;
         let base_life = ctx.base_life;
@@ -824,159 +822,7 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         let minion_min = minion_level_filter(ctx, meta);
         let weights = weight_entries(ctx, meta, &defs, &SlotScores { raw: &raw_scores, scale }, minion_min.is_some());
 
-        let has_resist_probes = meta.has_resist_probes();
-        let mut hard_filters: Vec<Value> = Vec::new();
-        let mut hard_filter_desc: Vec<String> = Vec::new();
-        if let Some(mmin) = minion_min {
-            hard_filters.push(json!({
-                "id": "explicit.stat_2162097452",
-                "value": { "min": mmin }
-            }));
-            hard_filter_desc.push(format!("+{mmin} to Level of all Minion Skills"));
-        }
-
-        // Build exact PoE2 Trade2 Weighted Sum query JSON.
-        let mut filters_obj = serde_json::Map::new();
-        if meta.archetype == SlotArchetype::Jewel {
-            // Trade2 rejects combining top-level `"type": "Sapphire"|"Ruby"|"Emerald"` with
-            // `type_filters.filters.category = "jewel"` — only set `category` when `trade_type` is None.
-            let type_filter_inner = if meta.trade_type.is_some() {
-                json!({ "rarity": { "option": "nonunique" } })
-            } else {
-                json!({
-                    "category": { "option": meta.trade_category },
-                    "rarity": { "option": "nonunique" }
-                })
-            };
-            filters_obj.insert("type_filters".into(), json!({ "filters": type_filter_inner }));
-            hard_filter_desc.push(match meta.trade_type {
-                Some(jt) => format!("Non-Unique {jt} Jewel"),
-                None => "Non-Unique Jewel".into(),
-            });
-        } else if meta.is_squire {
-            filters_obj.insert(
-                "type_filters".into(),
-                json!({ "filters": { "category": { "option": meta.trade_category }, "rarity": { "option": "nonunique" } } }),
-            );
-            hard_filter_desc.push("Non-Unique".into());
-        } else {
-            filters_obj.insert(
-                "type_filters".into(),
-                json!({ "filters": { "category": { "option": meta.trade_category } } }),
-            );
-        }
-        // Exclude 0% base-crit Quarterstaff traps (e.g. Dreaming Quarterstaff) whenever crit scales DPS.
-        if meta.trade_category == "weapon.warstaff"
-            && weights
-                .iter()
-                .any(|w| w.id == "explicit.stat_2375316951" || w.id == "explicit.stat_2694482655")
-        {
-            filters_obj.insert(
-                "equipment_filters".into(),
-                json!({ "filters": { "crit": { "min": 10.0 } } }),
-            );
-            hard_filter_desc.push(">= 10% Base Crit (excludes 0% crit bases)".into());
-        }
-        let auto_min_es = params.min_es.or_else(|| {
-            if base_es > base_life * 0.8 && meta.archetype == SlotArchetype::Armour {
-                match meta.pob_slot {
-                    "Helmet" => Some(300),
-                    "Gloves" => Some(160),
-                    "Body Armour" => Some(550),
-                    "Weapon 2" if meta.trade_category == "armour.focus" => Some(380),
-                    _ => None,
-                }
-            } else {
-                None
-            }
-        });
-        if let Some(es_min) = auto_min_es {
-            if es_min > 0 && meta.archetype == SlotArchetype::Armour {
-                filters_obj.insert(
-                    "equipment_filters".into(),
-                    json!({ "filters": { "es": { "min": es_min } } }),
-                );
-                hard_filter_desc.push(format!(">= {es_min} ES (Q20 projected)"));
-            }
-        }
-        if flux_enabled && has_resist_probes {
-            filters_obj.insert(
-                "misc_filters".into(),
-                json!({ "filters": { "corrupted": { "option": "false" } } }),
-            );
-            hard_filter_desc.push("Uncorrupted (Fluxable)".into());
-        }
-        if let Some(mp) = params.max_price {
-            if mp > 0.0 {
-                let mp_val = if (mp.fract()).abs() < 1e-9 { json!(mp.round() as i64) } else { json!(mp) };
-                let price_filter = if is_relative_currency(currency) {
-                    json!({ "max": mp_val })
-                } else {
-                    json!({ "max": mp_val, "option": currency })
-                };
-                filters_obj.insert(
-                    "trade_filters".into(),
-                    json!({ "filters": { "price": price_filter } }),
-                );
-            }
-        }
-
-        // Put the `weight` group FIRST at index 0 so `sort.statgroup.0` works cleanly on GGG Trade2
-        // (GGG Trade2 rejects `Unknown sort key: statgroup.1` when `and` precedes `weight`).
-        let mut stats_groups: Vec<Value> = Vec::new();
-        let weight_filters: Vec<Value> = weights
-            .iter()
-            .map(|w| json!({ "id": w.id, "value": { "weight": w.weight } }))
-            .collect();
-        let min_weight = params.min_weight.unwrap_or(match meta.archetype {
-            SlotArchetype::Sceptre => 200.0,
-            SlotArchetype::Jewel => 25.0,
-            SlotArchetype::Quiver
-            | SlotArchetype::CasterWeapon
-            | SlotArchetype::AttackWeapon
-            | SlotArchetype::SquireWeapon => 100.0,
-            SlotArchetype::SquireGloves => 40.0,
-            SlotArchetype::SquireArmour => 120.0,
-            _ => match meta.pob_slot {
-                "Amulet" => 120.0,
-                "Helmet" => 150.0,
-                "Gloves" => 200.0,
-                _ => 140.0,
-            },
-        });
-        stats_groups.push(json!({
-            "type": "weight",
-            "value": { "min": min_weight },
-            "filters": weight_filters,
-        }));
-        if !hard_filters.is_empty() {
-            stats_groups.push(json!({
-                "type": "and",
-                "filters": hard_filters,
-            }));
-        }
-
-        let mut sort_obj = serde_json::Map::new();
-        sort_obj.insert("statgroup.0".into(), json!("desc"));
-
-        let mut query_obj = serde_json::Map::new();
-        query_obj.insert("status".into(), json!({ "option": "securable" }));
-        if let Some(jt) = meta.trade_type {
-            query_obj.insert("type".into(), json!(jt));
-        }
-        query_obj.insert("filters".into(), Value::Object(filters_obj));
-        query_obj.insert("stats".into(), json!(stats_groups));
-
-        let trade_query = json!({
-            "query": Value::Object(query_obj),
-            "sort": Value::Object(sort_obj),
-        });
-        let q_str = serde_json::to_string(&trade_query).unwrap_or_else(|_| "{}".into());
-        let trade_url = format!(
-            "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
-            url_encode(league),
-            url_encode(&q_str)
-        );
+        let trade = TradeSearch::build(ctx, meta, &weights, minion_min);
 
         // 1. `sum_to_beat`: weighted-sum score equivalent of the currently equipped item over a
         //    zero-mod blank base in this slot (0.0 for empty slots or Jewel archetype).
@@ -1193,7 +1039,7 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         out_obj.insert("league".into(), json!(league));
         out_obj.insert("mode".into(), json!(mode));
         out_obj.insert("dps_metric".into(), json!(dps_stat));
-        out_obj.insert("flux_enabled".into(), json!(flux_enabled && has_resist_probes));
+        out_obj.insert("flux_enabled".into(), json!(flux_enabled && meta.has_resist_probes()));
         out_obj.insert("flux_prices_c".into(), json!({
             "blazing": flux_prices.blazing,
             "crackling": flux_prices.crackling,
@@ -1217,8 +1063,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
             "uses_minions": uses_minions,
             "uses_squire": uses_squire,
         }));
-        out_obj.insert("hard_filters".into(), json!(hard_filter_desc));
-        out_obj.insert("min_weight".into(), json!(min_weight));
+        out_obj.insert("hard_filters".into(), json!(trade.hard_filter_desc));
+        out_obj.insert("min_weight".into(), json!(trade.min_weight));
         out_obj.insert("sum_to_beat".into(), json!(sum_to_beat));
         out_obj.insert("linearity_check".into(), linearity_check);
         if let Some(ob) = other_bases {
@@ -1226,8 +1072,8 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToke
         }
         out_obj.insert("weights".into(), json!(weights));
         out_obj.insert("probes".into(), json!(probes));
-        out_obj.insert("trade_query".into(), trade_query);
-        out_obj.insert("trade_url".into(), json!(trade_url));
+        out_obj.insert("trade_query".into(), trade.query);
+        out_obj.insert("trade_url".into(), json!(trade.url));
         Ok(Value::Object(out_obj))
 }
 
@@ -2277,6 +2123,187 @@ fn push_desecrated_variant(weights: &mut Vec<WeightEntry>, meta: &SlotMeta, d: &
             s.reason.clone(),
         ));
     }
+}
+
+/// The PoE2 Trade2 Weighted Sum search of a slot.
+struct TradeSearch {
+    query: Value,
+    url: String,
+    min_weight: f64,
+    hard_filter_desc: Vec<String>,
+}
+
+impl TradeSearch {
+    /// Build exact PoE2 Trade2 Weighted Sum query JSON.
+    fn build(ctx: &WeightsCtx<'_>, meta: &SlotMeta, weights: &[WeightEntry], minion_min: Option<u32>) -> Self {
+        let mut hard_filter_desc: Vec<String> = Vec::new();
+        if let Some(mmin) = minion_min {
+            hard_filter_desc.push(format!("+{mmin} to Level of all Minion Skills"));
+        }
+        let filters_obj = item_filters(ctx, meta, weights, &mut hard_filter_desc);
+
+        // Put the `weight` group FIRST at index 0 so `sort.statgroup.0` works cleanly on GGG Trade2
+        // (GGG Trade2 rejects `Unknown sort key: statgroup.1` when `and` precedes `weight`).
+        let mut stats_groups: Vec<Value> = Vec::new();
+        let weight_filters: Vec<Value> = weights
+            .iter()
+            .map(|w| json!({ "id": w.id, "value": { "weight": w.weight } }))
+            .collect();
+        let min_weight = min_weight_filter(ctx, meta);
+        stats_groups.push(json!({
+            "type": "weight",
+            "value": { "min": min_weight },
+            "filters": weight_filters,
+        }));
+        if let Some(mmin) = minion_min {
+            stats_groups.push(json!({
+                "type": "and",
+                "filters": [{ "id": "explicit.stat_2162097452", "value": { "min": mmin } }],
+            }));
+        }
+
+        let mut query_obj = serde_json::Map::new();
+        query_obj.insert("status".into(), json!({ "option": "securable" }));
+        if let Some(jt) = meta.trade_type {
+            query_obj.insert("type".into(), json!(jt));
+        }
+        query_obj.insert("filters".into(), Value::Object(filters_obj));
+        query_obj.insert("stats".into(), json!(stats_groups));
+        let query = json!({
+            "query": Value::Object(query_obj),
+            "sort": { "statgroup.0": "desc" },
+        });
+        let url = trade_search_url(ctx.league, &query);
+        TradeSearch { query, url, min_weight, hard_filter_desc }
+    }
+}
+
+/// `query.filters` of a slot search; the ones worth telling the user go to `hard_filter_desc`.
+fn item_filters(
+    ctx: &WeightsCtx<'_>,
+    meta: &SlotMeta,
+    weights: &[WeightEntry],
+    hard_filter_desc: &mut Vec<String>,
+) -> serde_json::Map<String, Value> {
+    let mut filters_obj = serde_json::Map::new();
+    if meta.archetype == SlotArchetype::Jewel {
+        // Trade2 rejects combining top-level `"type": "Sapphire"|"Ruby"|"Emerald"` with
+        // `type_filters.filters.category = "jewel"` — only set `category` when `trade_type` is None.
+        let type_filter_inner = if meta.trade_type.is_some() {
+            json!({ "rarity": { "option": "nonunique" } })
+        } else {
+            json!({
+                "category": { "option": meta.trade_category },
+                "rarity": { "option": "nonunique" }
+            })
+        };
+        filters_obj.insert("type_filters".into(), json!({ "filters": type_filter_inner }));
+        hard_filter_desc.push(match meta.trade_type {
+            Some(jt) => format!("Non-Unique {jt} Jewel"),
+            None => "Non-Unique Jewel".into(),
+        });
+    } else if meta.is_squire {
+        filters_obj.insert(
+            "type_filters".into(),
+            json!({ "filters": { "category": { "option": meta.trade_category }, "rarity": { "option": "nonunique" } } }),
+        );
+        hard_filter_desc.push("Non-Unique".into());
+    } else {
+        filters_obj.insert(
+            "type_filters".into(),
+            json!({ "filters": { "category": { "option": meta.trade_category } } }),
+        );
+    }
+    // Exclude 0% base-crit Quarterstaff traps (e.g. Dreaming Quarterstaff) whenever crit scales DPS.
+    if meta.trade_category == "weapon.warstaff"
+        && weights
+            .iter()
+            .any(|w| w.id == "explicit.stat_2375316951" || w.id == "explicit.stat_2694482655")
+    {
+        filters_obj.insert(
+            "equipment_filters".into(),
+            json!({ "filters": { "crit": { "min": 10.0 } } }),
+        );
+        hard_filter_desc.push(">= 10% Base Crit (excludes 0% crit bases)".into());
+    }
+    if let Some(es_min) = min_es_filter(ctx, meta) {
+        if es_min > 0 && meta.archetype == SlotArchetype::Armour {
+            filters_obj.insert(
+                "equipment_filters".into(),
+                json!({ "filters": { "es": { "min": es_min } } }),
+            );
+            hard_filter_desc.push(format!(">= {es_min} ES (Q20 projected)"));
+        }
+    }
+    if ctx.flux_enabled && meta.has_resist_probes() {
+        filters_obj.insert(
+            "misc_filters".into(),
+            json!({ "filters": { "corrupted": { "option": "false" } } }),
+        );
+        hard_filter_desc.push("Uncorrupted (Fluxable)".into());
+    }
+    if let Some(price) = price_filter(ctx) {
+        filters_obj.insert("trade_filters".into(), price);
+    }
+    filters_obj
+}
+
+/// Minimum base Energy Shield: the request's, or a per-slot default on ES builds.
+fn min_es_filter(ctx: &WeightsCtx<'_>, meta: &SlotMeta) -> Option<u32> {
+    ctx.params.min_es.or_else(|| {
+        if ctx.base_es > ctx.base_life * 0.8 && meta.archetype == SlotArchetype::Armour {
+            match meta.pob_slot {
+                "Helmet" => Some(300),
+                "Gloves" => Some(160),
+                "Body Armour" => Some(550),
+                "Weapon 2" if meta.trade_category == "armour.focus" => Some(380),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    })
+}
+
+/// Minimum weighted sum: the request's, or a per-slot default.
+fn min_weight_filter(ctx: &WeightsCtx<'_>, meta: &SlotMeta) -> f64 {
+    ctx.params.min_weight.unwrap_or(match meta.archetype {
+        SlotArchetype::Sceptre => 200.0,
+        SlotArchetype::Jewel => 25.0,
+        SlotArchetype::Quiver
+        | SlotArchetype::CasterWeapon
+        | SlotArchetype::AttackWeapon
+        | SlotArchetype::SquireWeapon => 100.0,
+        SlotArchetype::SquireGloves => 40.0,
+        SlotArchetype::SquireArmour => 120.0,
+        _ => match meta.pob_slot {
+            "Amulet" => 120.0,
+            "Helmet" => 150.0,
+            "Gloves" => 200.0,
+            _ => 140.0,
+        },
+    })
+}
+
+/// `trade_filters` for a positive `max_price`. Relative currencies leave out `option`.
+fn price_filter(ctx: &WeightsCtx<'_>) -> Option<Value> {
+    let mp = ctx.params.max_price.filter(|&v| v > 0.0)?;
+    let mp_val = if mp.fract().abs() < 1e-9 { json!(mp.round() as i64) } else { json!(mp) };
+    let price = if is_relative_currency(ctx.currency) {
+        json!({ "max": mp_val })
+    } else {
+        json!({ "max": mp_val, "option": ctx.currency })
+    };
+    Some(json!({ "filters": { "price": price } }))
+}
+
+fn trade_search_url(league: &str, query: &Value) -> String {
+    let q_str = serde_json::to_string(query).unwrap_or_else(|_| "{}".into());
+    format!(
+        "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
+        url_encode(league),
+        url_encode(&q_str)
+    )
 }
 
 /// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
