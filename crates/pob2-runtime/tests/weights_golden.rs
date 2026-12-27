@@ -25,6 +25,7 @@ fn cases() -> Vec<(&'static str, Value)> {
     let ci = "adversarial/adv03_sorceress_ci_es.xml";
     let unarmed = "adversarial/adv04_eb_mom_keystones.xml";
     let spirit = "adversarial/p3_01_spirit_reservation_stacking.xml";
+    let capped = "adversarial/p5_05_ehp_edge_cases.xml";
     let companion = "adversarial/p4_05_companion_and_totem.xml";
     vec![
         // Batch scopes: every slot of a non-minion, a minion and a Squire build.
@@ -77,6 +78,11 @@ fn cases() -> Vec<(&'static str, Value)> {
         // Rejected requests.
         (warrior, json!({ "slot": "helmet", "mode": "bogus" })),
         (warrior, json!({ "slot": "bogus" })),
+        // Resistances at the cap, the default Energy Shield filter of a focus, a Unique with Spirit.
+        (capped, json!({ "slot": "helmet" })),
+        (capped, json!({ "slot": "ring", "flux": false })),
+        (ci, json!({ "slot": "weapon 2" })),
+        (lich, json!({ "unique": "Grip of Kulemak" })),
     ]
 }
 
