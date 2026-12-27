@@ -2338,17 +2338,16 @@ fn natural_slot_for_base(game: &pob2_calc::GameData, base_name: &str) -> (&'stat
     }
 }
 
-/// `--unique <Name>` mode: perturbs only variable/rollable lines between `roll=0` and `roll=1`
-/// (and evaluates selectable variant lines for Unique Jewels such as `Pale Sovereign's Demand`,
-/// `Heart of the Well`, `Against the Darkness`, and `Megalomaniac`) to emit a build-specific
-/// Unique roll-spread weighted Trade2 URL.
-fn compute_unique_weights(
-    ctx: &WeightsCtx<'_>,
-    unique_query: &str,
-    token: &CancelToken,
-) -> Result<Value, ErrorObject> {
+/// A Unique as the pack, or [`builtin_poe2_1_0_unique`], describes it.
+struct UniqueItem {
+    name: String,
+    base: String,
+    lines: Vec<String>,
+}
+
+/// Find a Unique by exact name, else by a part of its name.
+fn find_unique(pack: &pob2_data::Pack, unique_query: &str) -> Result<UniqueItem, ErrorObject> {
     let q_low = unique_query.trim().to_ascii_lowercase();
-    let pack = ctx.pack;
     let found_pack = pack
         .items()
         .uniques
@@ -2361,72 +2360,87 @@ fn compute_unique_weights(
                 .find(|u| pack.str(u.name).to_ascii_lowercase().contains(&q_low))
         });
 
-    let (unique_name, base_name, raw_lines): (String, String, Vec<String>) = if let Some(u) = found_pack {
-        (
-            pack.str(u.name).to_owned(),
-            pack.str(u.base).to_owned(),
-            u.lines.iter().map(|&s| pack.str(s).to_owned()).collect(),
-        )
+    if let Some(u) = found_pack {
+        Ok(UniqueItem {
+            name: pack.str(u.name).to_owned(),
+            base: pack.str(u.base).to_owned(),
+            lines: u.lines.iter().map(|&s| pack.str(s).to_owned()).collect(),
+        })
     } else if let Some((name, base, lines)) = builtin_poe2_1_0_unique(&q_low) {
-        (
-            name.to_owned(),
-            base.to_owned(),
-            lines.into_iter().map(str::to_owned).collect(),
-        )
+        Ok(UniqueItem {
+            name: name.to_owned(),
+            base: base.to_owned(),
+            lines: lines.into_iter().map(str::to_owned).collect(),
+        })
     } else {
-        return Err(ErrorObject::not_found(format!(
+        Err(ErrorObject::not_found(format!(
             "no unique item matching {unique_query:?} found in pack"
-        )));
-    };
-
-    let (slot_name, is_jewel) = natural_slot_for_base(ctx.game, &base_name);
-    let dps_stat = ctx.dps_stat;
-    let w_opts = WhatifOptions {
-        stats: vec![
-            dps_stat.to_owned(),
-            "TotalEHP".to_owned(),
-            "Life".to_owned(),
-            "EnergyShield".to_owned(),
-            "Spirit".to_owned(),
-        ],
-        fulldps: ctx.use_fulldps,
-        ..Default::default()
-    };
-    let base_dps = snap_pick_dps(ctx.snap).max(0.0);
-    let base_ehp = ctx.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0);
-    let score_eval = |res: &pob2_calc::WhatifResult| -> (f64, f64, f64) {
-        let d_dps = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0);
-        let d_ehp = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0);
-        let d_sp = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0);
-        let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
-        let ehp_p = (d_ehp / base_ehp) * 100.0;
-        let sp_bonus = if ctx.traits.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
-        ((dps_p + sp_bonus) * ctx.w_dps + ehp_p * ctx.w_ehp, dps_p, ehp_p)
-    };
-
-    // Partition lines into range-variable, variant-choice, and fixed lines.
-    let mut fixed_lines: Vec<String> = Vec::new();
-    let mut range_indices: Vec<(usize, String, f64)> = Vec::new();
-    let mut variant_lines: Vec<(usize, String)> = Vec::new();
-    let mut mid_lines: Vec<String> = Vec::with_capacity(raw_lines.len());
-
-    for (idx, raw) in raw_lines.iter().enumerate() {
-        let (clean, has_variant) = strip_pob_line_prefixes(raw);
-        let (mid, has_range, span) = resolve_range_at(clean, 0.5);
-        mid_lines.push(mid);
-        if has_variant {
-            variant_lines.push((idx, clean.to_owned()));
-        } else if has_range && span > 0.0 {
-            range_indices.push((idx, clean.to_owned(), span));
-        } else if !clean.is_empty() {
-            fixed_lines.push(clean.to_owned());
-        }
+        )))
     }
+}
 
-    let build_item_text = |override_idx: usize, override_line: &str| -> String {
-        let mut s = format!("Rarity: UNIQUE\n{unique_name}\n{base_name}\nImplicits: 0\n");
-        for (i, line) in mid_lines.iter().enumerate() {
-            if variant_lines.iter().any(|(vi, _)| *vi == i) && i != override_idx {
+/// A Unique's lines partitioned into range-variable, variant-choice, and fixed lines.
+/// Indices point into `mid`, which holds every line at its middle roll.
+struct UniqueLines {
+    /// `(index, line, span)` of lines with a roll range.
+    ranges: Vec<(usize, String, f64)>,
+    /// `(index, line)` of lines that belong to one `{variant:...}`.
+    variants: Vec<(usize, String)>,
+    fixed: Vec<String>,
+    mid: Vec<String>,
+}
+
+impl UniqueLines {
+    fn partition(raw_lines: &[String]) -> Self {
+        let mut out = UniqueLines {
+            ranges: Vec::new(),
+            variants: Vec::new(),
+            fixed: Vec::new(),
+            mid: Vec::with_capacity(raw_lines.len()),
+        };
+        for (idx, raw) in raw_lines.iter().enumerate() {
+            let (clean, has_variant) = strip_pob_line_prefixes(raw);
+            let (mid, has_range, span) = resolve_range_at(clean, 0.5);
+            out.mid.push(mid);
+            if has_variant {
+                out.variants.push((idx, clean.to_owned()));
+            } else if has_range && span > 0.0 {
+                out.ranges.push((idx, clean.to_owned(), span));
+            } else if !clean.is_empty() {
+                out.fixed.push(clean.to_owned());
+            }
+        }
+        out
+    }
+}
+
+/// Evaluates single lines of one Unique against the build.
+struct UniqueProbe<'a> {
+    ctx: &'a WeightsCtx<'a>,
+    item: &'a UniqueItem,
+    lines: &'a UniqueLines,
+    slot_name: &'static str,
+    is_jewel: bool,
+    w_opts: WhatifOptions,
+    base_dps: f64,
+    base_ehp: f64,
+}
+
+/// Mode-weighted score of a Unique's line with its DPS% and EHP%. Spirit counts a flat 0.25 per
+/// point on minion builds, unlike [`SlotScore`].
+struct UniqueScore {
+    score: f64,
+    dps_pct: f64,
+    ehp_pct: f64,
+}
+
+impl UniqueProbe<'_> {
+    /// The item with every rolled line at mid roll and `override_line` at `override_idx`.
+    /// Other variants' lines are left out.
+    fn item_text(&self, override_idx: usize, override_line: &str) -> String {
+        let mut s = format!("Rarity: UNIQUE\n{}\n{}\nImplicits: 0\n", self.item.name, self.item.base);
+        for (i, line) in self.lines.mid.iter().enumerate() {
+            if self.lines.variants.iter().any(|(vi, _)| *vi == i) && i != override_idx {
                 continue;
             }
             if i == override_idx {
@@ -2437,46 +2451,42 @@ fn compute_unique_weights(
             s.push('\n');
         }
         s
-    };
+    }
 
-    let mut variable_rows: Vec<(f64, Value)> = Vec::new();
-
-    // 1. Perturb each range-variable line between roll=0 (min) and roll=1 (max).
-    for (idx, clean, span) in &range_indices {
-        token.check("weights")?;
-        let (line_min, _, _) = resolve_range_at(clean, 0.0);
-        let (line_max, _, _) = resolve_range_at(clean, 1.0);
-        let (r0, r1) = if is_jewel {
-            let e0 = overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: line_min.clone() }], &w_opts);
-            let e1 = overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: line_max.clone() }], &w_opts);
-            (e0, e1)
+    /// Score the build with `line` in place of the item's line `idx` (jewels: with `line` added
+    /// as a global mod). `None` when the overlay rejects it.
+    fn eval(&self, idx: usize, line: &str) -> Option<UniqueScore> {
+        let edit = if self.is_jewel {
+            OverlayEdit::AddCustomMod { line: line.to_owned() }
         } else {
-            let e0 = overlay::whatif(
-                &ctx.eng,
-                ctx.snap,
-                &[OverlayEdit::ReplaceItem {
-                    slot: slot_name.to_owned(),
-                    raw: build_item_text(*idx, &line_min),
-                }],
-                &w_opts,
-            );
-            let e1 = overlay::whatif(
-                &ctx.eng,
-                ctx.snap,
-                &[OverlayEdit::ReplaceItem {
-                    slot: slot_name.to_owned(),
-                    raw: build_item_text(*idx, &line_max),
-                }],
-                &w_opts,
-            );
-            (e0, e1)
+            OverlayEdit::ReplaceItem {
+                slot: self.slot_name.to_owned(),
+                raw: self.item_text(idx, line),
+            }
         };
-        if let (Ok(v0), Ok(v1)) = (r0, r1) {
-            let (s0, d0, e0) = score_eval(&v0);
-            let (s1, d1, e1) = score_eval(&v1);
-            let spread = s1 - s0;
+        let ctx = self.ctx;
+        let res = overlay::whatif(&ctx.eng, ctx.snap, &[edit], &self.w_opts).ok()?;
+        let d_dps = res.delta.get(ctx.dps_stat).copied().flatten().unwrap_or(0.0);
+        let d_ehp = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0);
+        let d_sp = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0);
+        let dps_pct = if self.base_dps > 0.0 { (d_dps / self.base_dps) * 100.0 } else { 0.0 };
+        let ehp_pct = (d_ehp / self.base_ehp) * 100.0;
+        let sp_bonus = if ctx.traits.uses_minions && d_sp > 0.0 { d_sp * 0.25 } else { 0.0 };
+        Some(UniqueScore { score: (dps_pct + sp_bonus) * ctx.w_dps + ehp_pct * ctx.w_ehp, dps_pct, ehp_pct })
+    }
+
+    /// Perturb each range-variable line between roll=0 (min) and roll=1 (max).
+    fn push_range_rows(&self, rows: &mut Vec<(f64, Value)>, token: &CancelToken) -> Result<(), ErrorObject> {
+        for (idx, clean, span) in &self.lines.ranges {
+            token.check("weights")?;
+            let (line_min, _, _) = resolve_range_at(clean, 0.0);
+            let (line_max, _, _) = resolve_range_at(clean, 1.0);
+            let (Some(at_min), Some(at_max)) = (self.eval(*idx, &line_min), self.eval(*idx, &line_max)) else {
+                continue;
+            };
+            let spread = at_max.score - at_min.score;
             let per_unit = if *span > 0.0 { spread / *span } else { spread };
-            variable_rows.push((
+            rows.push((
                 spread.abs(),
                 json!({
                     "kind": "roll_range",
@@ -2484,63 +2494,95 @@ fn compute_unique_weights(
                     "roll_0": line_min,
                     "roll_1": line_max,
                     "span": span,
-                    "dps_spread_pct": ((d1 - d0) * 100.0).round() / 100.0,
-                    "ehp_spread_pct": ((e1 - e0) * 100.0).round() / 100.0,
+                    "dps_spread_pct": ((at_max.dps_pct - at_min.dps_pct) * 100.0).round() / 100.0,
+                    "ehp_spread_pct": ((at_max.ehp_pct - at_min.ehp_pct) * 100.0).round() / 100.0,
                     "score_spread": (spread * 100.0).round() / 100.0,
                     "per_unit_weight": round_clean(per_unit.abs() * 10.0),
                 }),
             ));
         }
+        Ok(())
     }
 
-    // 2. Evaluate variant-choice lines (Unique Jewels like Heart of the Well, Against the Darkness,
-    //    Megalomaniac, Pale Sovereign's Demand). Cap to 40 variants for snappy response.
-    for (idx, clean) in variant_lines.iter().take(40) {
-        token.check("weights")?;
-        let (line_max, _, _) = resolve_range_at(clean, 1.0);
-        let res = if is_jewel {
-            // For Pale Sovereign's Demand Affinity variants, inject the jewel into a custom mod
-            // or test its resolved effect (e.g. Greater Leadership Affinity -> Gigantic).
-            let eval_line = if line_max.to_ascii_lowercase().contains("greater leadership affinity") {
-                "Your Minions are Gigantic".to_owned()
-            } else if line_max.to_ascii_lowercase().contains("moderate leadership affinity") {
-                "Minions have 10% increased Attack and Cast Speed".to_owned()
-            } else if line_max.to_ascii_lowercase().contains("lesser leadership affinity") {
-                "Minions deal 15% increased Damage".to_owned()
-            } else if line_max.to_ascii_lowercase().contains("greater horde affinity") {
-                "Minions deal 25% increased Damage".to_owned()
-            } else {
-                line_max.clone()
+    /// Evaluate variant-choice lines (Unique Jewels like Heart of the Well, Against the Darkness,
+    /// Megalomaniac, Pale Sovereign's Demand). Cap to 40 variants for snappy response.
+    fn push_variant_rows(&self, rows: &mut Vec<(f64, Value)>, token: &CancelToken) -> Result<(), ErrorObject> {
+        for (idx, clean) in self.lines.variants.iter().take(40) {
+            token.check("weights")?;
+            let (line_max, _, _) = resolve_range_at(clean, 1.0);
+            let eval_line = if self.is_jewel { affinity_effect_line(&line_max) } else { &line_max };
+            let Some(at_max) = self.eval(*idx, eval_line) else {
+                continue;
             };
-            overlay::whatif(&ctx.eng, ctx.snap, &[OverlayEdit::AddCustomMod { line: eval_line }], &w_opts)
-        } else {
-            overlay::whatif(
-                &ctx.eng,
-                ctx.snap,
-                &[OverlayEdit::ReplaceItem {
-                    slot: slot_name.to_owned(),
-                    raw: build_item_text(*idx, &line_max),
-                }],
-                &w_opts,
-            )
-        };
-        if let Ok(v) = res {
-            let (sc, dp, ep) = score_eval(&v);
-            variable_rows.push((
-                sc.abs(),
+            rows.push((
+                at_max.score.abs(),
                 json!({
                     "kind": "variant",
                     "line": clean,
                     "roll_1": line_max,
-                    "dps_spread_pct": (dp * 100.0).round() / 100.0,
-                    "ehp_spread_pct": (ep * 100.0).round() / 100.0,
-                    "score_spread": (sc * 100.0).round() / 100.0,
-                    "weight": round_clean(sc.max(0.0) * 10.0),
+                    "dps_spread_pct": (at_max.dps_pct * 100.0).round() / 100.0,
+                    "ehp_spread_pct": (at_max.ehp_pct * 100.0).round() / 100.0,
+                    "score_spread": (at_max.score * 100.0).round() / 100.0,
+                    "weight": round_clean(at_max.score.max(0.0) * 10.0),
                 }),
             ));
         }
+        Ok(())
     }
+}
 
+/// For Pale Sovereign's Demand Affinity variants, the mod line of the resolved effect
+/// (e.g. Greater Leadership Affinity -> Gigantic); any other line as it is.
+fn affinity_effect_line(line: &str) -> &str {
+    let low = line.to_ascii_lowercase();
+    if low.contains("greater leadership affinity") {
+        "Your Minions are Gigantic"
+    } else if low.contains("moderate leadership affinity") {
+        "Minions have 10% increased Attack and Cast Speed"
+    } else if low.contains("lesser leadership affinity") {
+        "Minions deal 15% increased Damage"
+    } else if low.contains("greater horde affinity") {
+        "Minions deal 25% increased Damage"
+    } else {
+        line
+    }
+}
+
+/// `--unique <Name>` mode: perturbs only variable/rollable lines between `roll=0` and `roll=1`
+/// (and evaluates selectable variant lines for Unique Jewels such as `Pale Sovereign's Demand`,
+/// `Heart of the Well`, `Against the Darkness`, and `Megalomaniac`) to emit a build-specific
+/// Unique roll-spread weighted Trade2 URL.
+fn compute_unique_weights(
+    ctx: &WeightsCtx<'_>,
+    unique_query: &str,
+    token: &CancelToken,
+) -> Result<Value, ErrorObject> {
+    let item = find_unique(ctx.pack, unique_query)?;
+    let (slot_name, is_jewel) = natural_slot_for_base(ctx.game, &item.base);
+    let lines = UniqueLines::partition(&item.lines);
+    let probe = UniqueProbe {
+        ctx,
+        item: &item,
+        lines: &lines,
+        slot_name,
+        is_jewel,
+        w_opts: WhatifOptions {
+            stats: vec![
+                ctx.dps_stat.to_owned(),
+                "TotalEHP".to_owned(),
+                "Life".to_owned(),
+                "EnergyShield".to_owned(),
+                "Spirit".to_owned(),
+            ],
+            fulldps: ctx.use_fulldps,
+            ..Default::default()
+        },
+        base_dps: ctx.snapshot_dps(),
+        base_ehp: ctx.snapshot_ehp(),
+    };
+    let mut variable_rows: Vec<(f64, Value)> = Vec::new();
+    probe.push_range_rows(&mut variable_rows, token)?;
+    probe.push_variant_rows(&mut variable_rows, token)?;
     variable_rows.sort_by(|a, b| b.0.total_cmp(&a.0));
     let variable_out: Vec<Value> = variable_rows.into_iter().map(|(_, v)| v).collect();
 
@@ -2550,42 +2592,31 @@ fn compute_unique_weights(
         "type_filters".into(),
         json!({ "filters": { "rarity": { "option": "unique" } } }),
     );
-    if let Some(mp) = ctx.params.max_price.filter(|&v| v > 0.0) {
-        let mp_val = if mp.fract().abs() < 1e-9 { json!(mp.round() as i64) } else { json!(mp) };
-        let price_filter = if is_relative_currency(ctx.currency) {
-            json!({ "max": mp_val })
-        } else {
-            json!({ "max": mp_val, "option": ctx.currency })
-        };
-        filters_obj.insert("trade_filters".into(), json!({ "filters": { "price": price_filter } }));
+    if let Some(price) = price_filter(ctx) {
+        filters_obj.insert("trade_filters".into(), price);
     }
     let trade_query = json!({
         "query": {
             "status": { "option": "securable" },
-            "name": unique_name,
+            "name": item.name,
             "filters": Value::Object(filters_obj),
         },
         "sort": { "price": "asc" },
     });
-    let q_str = serde_json::to_string(&trade_query).unwrap_or_else(|_| "{}".into());
-    let trade_url = format!(
-        "https://www.pathofexile.com/trade2/search/poe2/{}?q={}",
-        url_encode(ctx.league),
-        url_encode(&q_str)
-    );
+    let trade_url = trade_search_url(ctx.league, &trade_query);
 
     Ok(json!({
         "schema": SCHEMA,
         "pack_hash": ctx.pack_hash,
-        "unique": unique_name,
-        "base": base_name,
+        "unique": item.name,
+        "base": item.base,
         "slot": slot_name,
         "is_jewel": is_jewel,
         "league": ctx.league,
         "mode": ctx.mode,
-        "dps_metric": dps_stat,
+        "dps_metric": ctx.dps_stat,
         "variable_lines": variable_out,
-        "fixed_lines": fixed_lines,
+        "fixed_lines": lines.fixed,
         "trade_query": trade_query,
         "trade_url": trade_url,
     }))
