@@ -1250,3 +1250,58 @@ fn poe2_1_0_redesigned_supports_brutality_culling_impale_work() {
 fn config_options_without_a_rule_are_the_known_ones() {
     assert_eq!(common::game().config.options_without_rules(), ["touchedDebuffsCount", "enemySizePreset", "multiplierArmourBreak", "enemyIsBoss", "presetBossSkills"]);
 }
+
+#[test]
+fn affinity_bonuses_need_enough_items_with_the_tag() {
+    let item = |base: &str, line: &str| format!("Rarity: RARE\nTest\n{base}\nImplicits: 0\n{line}");
+    let run = |tag: &str, count: usize, custom: &str| {
+        let line = format!("{tag}10% increased Cold Damage");
+        let worn: Vec<(String, &str)> = [("Tattered Robe", "Body Armour"), ("Twig Circlet", "Helmet"), ("Torn Gloves", "Gloves"), ("Straw Sandals", "Boots")]
+            .iter()
+            .take(count)
+            .map(|(b, s)| (item(b, &line), *s))
+            .collect();
+        let items: Vec<(&str, &str)> = worn.iter().map(|(t, s)| (t.as_str(), *s)).collect();
+        eval("Sorceress", &[skill(ARC, &[], "")], &items, &format!("+200% to Cold Resistance\n{custom}"), ConfigOverrides::default())
+    };
+    // Total and capped Cold Resistance; the cap shows the maximum.
+    let cold = |e: &Phase2Evaluation| (out(e, "ColdResistTotal"), out(e, "ColdResist"));
+    let none = cold(&run("{tags:cold}", 3, ""));
+    let gained = |tag: &str, n: usize| {
+        let (total, capped) = cold(&run(tag, n, "Grants Greater Glacial Affinity"));
+        (total - none.0, capped - none.1)
+    };
+    // 1 item: +20% Cold Resistance. 3 items: also +1% to maximum Cold Resistance.
+    assert_eq!(gained("{tags:cold}", 0), (0.0, 0.0));
+    assert_eq!(gained("{tags:cold}", 1), (20.0, 0.0));
+    assert_eq!(gained("{tags:cold}", 2), (20.0, 0.0));
+    assert_eq!(gained("{tags:cold}", 3), (20.0, 1.0));
+    assert_eq!(gained("{tags:fire}", 3), (0.0, 0.0), "the item's own tags count, not its wording");
+    // Text copied from the game has no tags: they are read from the wording and reported.
+    assert_eq!(gained("", 3), (20.0, 1.0));
+    let estimated = |tag: &str| {
+        let ring = item("Sapphire Ring", &format!("{tag}10% increased Cold Damage\nGrants Greater Glacial Affinity"));
+        let e = eval("Sorceress", &[skill(ARC, &[], "")], &[(&ring, "Ring 1")], "", ConfigOverrides::default());
+        e.diagnostics.iter().any(|d| d.code == "item.modifier_tags_inferred")
+    };
+    assert!(estimated(""));
+    assert!(!estimated("{tags:cold}"));
+}
+
+#[test]
+fn grenades_of_a_volley_overlap_only_as_a_reported_estimate() {
+    const GRENADE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemExplosiveGrenade", "ExplosiveGrenadePlayer", "Explosive Grenade");
+    const MULTISHOT: (&str, &str, &str) = ("Metadata/Items/Gems/SupportGemScattershotTwo", "SupportMultishotPlayerTwo", "Multishot II");
+    const XBOW: &str = "Rarity: RARE\nTest Crossbow\nMakeshift Crossbow\nAdds 100 to 200 Physical Damage";
+    let run = |sups: &[(&str, &str, &str)]| eval("Mercenary", &[skill(GRENADE, sups, "")], &[(XBOW, "Weapon 1")], "+300 to Strength\n+300 to Dexterity", ConfigOverrides::default());
+    let estimate = |e: &Phase2Evaluation| e.diagnostics.iter().find(|d| d.code == "calc.grenade_overlap_estimate").map(|d| d.message.clone());
+    let one = run(&[]);
+    assert_eq!((out(&one, "ProjectileCount"), estimate(&one)), (1.0, None), "one grenade needs no estimate");
+    let volley = run(&[MULTISHOT]);
+    assert_eq!(out(&volley, "ProjectileCount"), 3.0);
+    let hits = |e: &Phase2Evaluation| out(e, "TotalDPS") / (out(e, "AverageDamage") * out(e, "Speed"));
+    let radius = out(&volley, "AreaOfEffectRadiusMetres");
+    let expected = 1.0 + 2.0 * pob2_calc::geometry::overlap_chance(radius, pob2_calc::geometry::TARGET_RADIUS_M, pob2_calc::geometry::EXPLOSION_SCATTER_M);
+    assert!((hits(&volley) / hits(&one) - expected).abs() < 1e-9, "{} vs {expected}", hits(&volley) / hits(&one));
+    assert!(estimate(&volley).unwrap().contains("estimate"));
+}
