@@ -36,10 +36,24 @@ pub enum TargetScenario {
     },
 }
 
+/// Radius of the target explosions are aimed at. ESTIMATE: the client gives monsters no such value
+/// in the tables this pack reads.
+pub const TARGET_RADIUS_M: f64 = 1.2;
+
+/// How far from the target a volley's explosions (grenades, Fireball, Gas Arrow, ...) scatter.
+/// ESTIMATE: grenades bounce and land by physics, which no game table describes.
+pub const EXPLOSION_SCATTER_M: f64 = 2.8;
+
+/// ESTIMATE of the chance that one more explosion of a volley also reaches the target: the share of
+/// the scatter disc from which an explosion of `aoe_radius_m` touches it.
+pub fn overlap_chance(aoe_radius_m: f64, target_radius_m: f64, scatter_m: f64) -> f64 {
+    ((aoe_radius_m + target_radius_m) / scatter_m.max(0.1)).powi(2).clamp(0.0, 1.0)
+}
+
 impl TargetScenario {
     pub fn single_boss() -> Self {
         Self::SingleBoss {
-            boss_radius_m: 1.2,
+            boss_radius_m: TARGET_RADIUS_M,
             arena_wall_factor: 0.25,
             boss_has_es: false,
             boss_es_pool: 0.0,
@@ -182,7 +196,7 @@ impl HitGeometry {
             || main_id.contains("poisonburst")
         {
             geom.shotgun_mode = ShotgunMode::SecondaryAoEOverlap {
-                base_spread_m: 2.8,
+                base_spread_m: EXPLOSION_SCATTER_M,
                 max_overlap_cap: 12,
             };
         } else if main_id.contains("barrage") || main_id.contains("spiralvolley") {
@@ -271,9 +285,7 @@ pub fn effective_hits_per_use(scenario: TargetScenario, geom: &HitGeometry) -> f
                     base_spread_m,
                     max_overlap_cap,
                 } => {
-                    let p_ov = ((geom.aoe_radius_m + boss_radius_m) / base_spread_m.max(0.1))
-                        .powi(2)
-                        .clamp(0.0, 1.0);
+                    let p_ov = overlap_chance(geom.aoe_radius_m, boss_radius_m, base_spread_m);
                     let n_eff = (proj * cascade).min(f64::from(max_overlap_cap.max(1)));
                     1.0 + (n_eff - 1.0).max(0.0) * p_ov
                 }
@@ -295,7 +307,7 @@ pub fn effective_hits_per_use(scenario: TargetScenario, geom: &HitGeometry) -> f
         } => {
             let st = effective_hits_per_use(
                 TargetScenario::SingleBoss {
-                    boss_radius_m: 1.2,
+                    boss_radius_m: TARGET_RADIUS_M,
                     arena_wall_factor,
                     boss_has_es: false,
                     boss_es_pool: 0.0,

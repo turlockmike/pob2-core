@@ -23,16 +23,11 @@ pub fn bonestorm_pre_damage(off: &mut Off<'_, '_>) {
     off.data.insert("dpsMultiplier".into(), stage);
 }
 
-/// Detonating Arrow's Fire gain per stage (`detonating_arrow_all_damage_%_to_gain_as_fire_per_stage`).
-/// Not a hook: the gem's stat map turns it into `DamageGainAsFire BASE` per
-/// `Multiplier:DetonatingArrowStage`, i.e. +480% at 4 stages (`tests/phase11_mechanics.rs` pins it).
-pub const DETONATING_ARROW_FIRE_GAIN_PER_STAGE: f64 = 120.0;
-
 /// Gem text: "Channel to charge up before firing off a burning arrow. At maximum stages, the
 /// arrow will create a Detonating explosion at the end of its flight."
 ///
 /// `DetonatingArrowPlayer.preDamageFunc`: `hitTimeMultiplier = channelTimeMultiplier =
-/// Σ BASE Multiplier:DetonatingArrowStage` (Fire gain: [`DETONATING_ARROW_FIRE_GAIN_PER_STAGE`]).
+/// Σ BASE Multiplier:DetonatingArrowStage`.
 pub fn detonating_arrow_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let stage = if off.skill.stat_set_index <= 1 {

@@ -80,6 +80,7 @@ pub use state::{Off, OffenceResult, Pass};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+use pob2_data::Diagnostic;
 use pob2_mods::{Mod, ModFlags, ModKind, ModValue, ReadTrace, StatGroup};
 
 use ailments::dot_and_combined;
@@ -93,6 +94,7 @@ use crate::config::ConfigContext;
 use crate::gem::SkillCatalog;
 use crate::perform::{Env, Output};
 use crate::skills::{ActiveSkill, SkillCfg};
+use crate::CAP08;
 
 /// Mod name for increased frequency of a skill's own repeated hits (its `hitTimeOverride`).
 pub(crate) const HIT_FREQUENCY: &str = "HitFrequency";
@@ -105,7 +107,7 @@ pub fn is_elemental(t: &str) -> bool {
     matches!(t, "Lightning" | "Cold" | "Fire")
 }
 
-/// Skill-mod flags whose CalcOffence branch is PoE1-legacy/party-only and not applicable in PoE2 0.5.5
+/// Skill-mod flags whose CalcOffence branch is PoE1-legacy/party-only and not applicable in PoE2
 /// (0 PoE2-active flags remain unmodelled; every active PoE2 flag is natively ported).
 pub const UNMODELLED_FLAGS: &[&str] = &[
     "CritChanceIncreasedBySpellSuppressChance",
@@ -371,18 +373,15 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
     projectile_count(off, &scfg);
     crate::mechanics::chains_and_area::chains(off, &scfg);
     crate::mechanics::chains_and_area::area_of_effect(off, &scfg);
-    // PoE2 1.0 AoE Grenades (Explosive Grenade, Oil Grenade, Vaal Guard Mortar, etc.): each
-    // thrown grenade detonates in its own AoE and can overlap on the same target (mirroring
-    // `HitGeometry::SecondaryAoEOverlap`), so Multishot I/II scales DPS by overlapping hits.
-    if off.has_type("Grenade") && off.flag("area") {
+    // Each thrown grenade explodes in its own area, so several can hit the same target. PoB2 counts one.
+    if !off.env.game.pob_model && off.has_type("Grenade") && off.flag("area") {
         let proj = off.o[0].get("ProjectileCount").unwrap_or(1.0);
         if proj > 1.0 {
             let aoe_radius_m = off.o[0].get("AreaOfEffectRadiusMetres").unwrap_or(2.2).max(0.5);
-            let p_ov = ((aoe_radius_m + 1.2) / 2.8).powi(2).clamp(0.0, 1.0);
-            let overlap_hits = 1.0 + (proj - 1.0) * p_ov;
-            if overlap_hits > 1.0 {
-                off.new_mod(Mod::num("DPS", ModKind::More, (overlap_hits - 1.0) * 100.0), "Grenade Projectile Overlap");
-            }
+            let extra = (proj - 1.0) * crate::geometry::overlap_chance(aoe_radius_m, crate::geometry::TARGET_RADIUS_M, crate::geometry::EXPLOSION_SCATTER_M);
+            off.new_mod(Mod::num("DPS", ModKind::More, extra * 100.0), "Grenade Projectile Overlap (estimate)");
+            let msg = format!("DPS assumes {:.2} of {proj} grenades hit the target: an estimate from the area of effect, the game data does not say", 1.0 + extra);
+            off.diags.push(Diagnostic::info("calc.grenade_overlap_estimate", CAP08, off.skill.effect.id.clone(), msg));
         }
     }
     crate::mechanics::skill_pre_damage(off, &scfg);

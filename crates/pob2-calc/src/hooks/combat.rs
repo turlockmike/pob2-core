@@ -19,19 +19,13 @@ pub fn flicker_strike_pre_damage(off: &mut Off<'_, '_>) {
     }
 }
 
-/// Shield Charge's distance bonus (`base_additional_damage_from_distance_+%_final`,
-/// "up to 100% more damage based on distance travelled"). Not a hook: PoB2 has no stat map entry
-/// for it, so [`crate::mechanics::native_stat_mods`] maps it (divergence
-/// `beyond_pob.distance_more_damage`).
-pub const SHIELD_CHARGE_DISTANCE_MORE: f64 = 100.0;
-
 /// Gem text: "Channel to charge in the target direction. You will crash into enemies on your
 /// path, stopping your charge and dealing damage to enemies in an area, and extra damage to the
 /// enemies you collided with. While charging, your Shield is raised and you will Block all
 /// incoming Blockable hits."
 ///
 /// `ShieldChargePlayer.preDamageFunc`: `hitTimeMultiplier = channelTimeMultiplier = 1`
-/// (distance bonus: [`SHIELD_CHARGE_DISTANCE_MORE`]).
+/// (the distance bonus is `beyond_pob.distance_more_damage`, see [`crate::mechanics::native_stat_mods`]).
 pub fn shield_charge_pre_damage(off: &mut Off<'_, '_>) {
     off.data.insert("hitTimeMultiplier".into(), 1.0);
     off.data.insert("channelTimeMultiplier".into(), 1.0);

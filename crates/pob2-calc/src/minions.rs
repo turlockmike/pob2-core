@@ -29,6 +29,10 @@ use crate::offence::OffenceResult;
 use crate::perform::{ActorWeapons, Env, MainSkillFacts, Output};
 use crate::skills::{build_minion_skill, ActiveSkill, MinionSkillCtx, SkillCfg, SkillContext, SkillOptions};
 
+/// Life a bound Spectre regenerates per second, % of maximum. Source: the in-game tooltips of Plague
+/// Harvester and Vaal Guard (two monsters read by hand); neither the client tables nor PoB2 have it.
+const SPECTRE_LIFE_REGEN_PCT: f64 = 20.0;
+
 /// Capability id of the diagnostics raised here.
 pub(crate) const CAP07: &str = "CAP-07";
 
@@ -806,9 +810,7 @@ pub fn init_minion_mod_db(env: &Env<'_>, setup: &MinionSetup) -> ModDB<'static> 
     let base = |name: &str, kind: ModKind, v: f64, src: &str| crate::perform::sourced(Mod::num(name, kind, v), src);
     db.add_mod(base("Life", ModKind::Base, a.base.life, "Base"));
     if setup.spectre {
-        // PoE2 1.0: Bound Spectres have an innate 20% of maximum Life regenerated per second
-        // (verified against live in-game tooltips on Plague Harvester and Vaal Guard).
-        db.add_mod(base("LifeRegenPercent", ModKind::Base, 20.0, "Spectre"));
+        db.add_mod(base("LifeRegenPercent", ModKind::Base, SPECTRE_LIFE_REGEN_PCT, "Spectre"));
     }
     if let Some(es) = a.base.life_to_energy_shield {
         db.add_mod(base("LifeConvertToEnergyShield", ModKind::Base, es, "Base"));
