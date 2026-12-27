@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Duelist" ascendClassName="Knight" mainSocketGroup="1"/>
+  <Tree activeSpec="1"><Spec treeVersion="0_5" nodes="50986,52006"/></Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Staff
+Sinister Quarterstaff
+Physical Damage: 250-400
+Critical Hit Chance: 13%
+Attacks per Second: 1.30
+Implicits: 0
++3 to Level of all Melee Skills</Item>
+    <Item id="2">Rarity: RARE
+Test Hands
+Ancient Gauntlets
+Implicits: 0
++40 to maximum Life
+14% increased Attack Speed</Item>
+    <Item id="3">Rarity: RARE
+Test Plate
+Knight Armour
+Implicits: 0
++90 to maximum Life
++35% to Fire Resistance
++25 to Strength</Item>
+    <Item id="4">Rarity: RARE
+Test Crown
+Commander Greathelm
+Implicits: 0
++60 to maximum Life
++30 to maximum Mana
++20% to Cold Resistance</Item>
+    <ItemSet id="1"><Slot name="Helmet" itemId="4"/></ItemSet>
+    <ItemSet id="2" title="Squire">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Gloves" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1">
+      <Gem nameSpec="Summon Squire" level="20" enabled="true"/>
+      <Gem nameSpec="Whirling Assault" level="20" enabled="true"/>
+    </Skill>
+    <Skill enabled="true"><Gem nameSpec="War Banner" level="15" enabled="true"/></Skill>
+    <Skill enabled="true"><Gem nameSpec="Blasphemy" level="15" enabled="true"/><Gem nameSpec="Enfeeble" level="15" enabled="true"/></Skill>
+  </SkillSet></Skills>
+</PathOfBuilding2>
