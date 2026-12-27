@@ -550,7 +550,7 @@ pub struct ConfigSet {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Config {
     pub sets: Vec<ConfigSet>,
-    /// GGG `quest_stats` lines, markup stripped (CAP-10 maps them to quest config).
+    /// GGG `quest_stats` lines, markup stripped (only the broken boss faces count affects the build).
     pub quest_stats: Vec<String>,
 }
 

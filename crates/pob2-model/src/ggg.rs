@@ -210,12 +210,12 @@ pub fn import(text: &str, pack: &Pack, opts: &ImportOptions) -> Result<BuildDoc,
         rune_slots,
         xml_extra: BTreeMap::new(),
     });
-    let quest_cfg = crate::quest::map_quest_rewards(pack, &doc.config.quest_stats);
+    let faces = crate::quest::broken_boss_faces(&doc.config.quest_stats);
     doc.config.sets.push(ConfigSet {
         id: 1,
         title: None,
-        inputs: quest_cfg.inputs,
-        placeholders: quest_cfg.placeholders,
+        inputs: BTreeMap::new(),
+        placeholders: faces.map(|n| ("configBossFaceBroken".to_string(), crate::doc::ConfigValue::Number(n))).into_iter().collect(),
         custom_mods: Vec::new(),
         unresolved_vars: Vec::new(),
         xml_extra: BTreeMap::new(),

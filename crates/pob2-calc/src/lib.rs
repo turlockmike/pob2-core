@@ -6,7 +6,7 @@
 //!   Idols / Abyssal Eyes by slot category, bonded lines, item counters, special-item hooks and
 //!   non-destructive hypothetical swaps.
 //! - [`config`] (CAP-10): `ConfigContext` from the pack's config schema, BuildDoc inputs,
-//!   placeholders, quest rewards (incl. the GGG `quest_stats` import) and custom modifier lines;
+//!   placeholders and custom modifier lines;
 //!   resistance penalty, boss presets and per-query overrides that never mutate the BuildDoc.
 //! - [`perform`] / [`defence`] (CAP-08 stages 4, 5, 15, 18): class base stats, attributes,
 //!   flasks & charms, Life / Mana / Spirit / Energy Shield pools, Armour, Evasion, block,

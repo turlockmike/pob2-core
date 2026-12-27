@@ -134,7 +134,7 @@ fn profile_build(
             &game.config,
             parser,
             doc.active_config_set(),
-            &doc.config.quest_stats,
+           
             &opts.build.overrides,
             doc.character.level,
         )

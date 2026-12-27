@@ -1,6 +1,5 @@
 //! Monsters (spectres & minions), constants (`misc_data`, `costs`), quest rewards, config, world, and hooks.
 
-use crate::csd::CsdDatabase;
 use crate::datc64::{Dat64Table, GrantedEffectRow};
 use crate::diff::strip_ggg_markup;
 use crate::semantics::{merge_spectre_skills, SemanticBundle};
@@ -26,189 +25,31 @@ use crate::templates::GggTemplate;
 use pob2_data::model::*;
 use pob2_data::{Interner, Sym, Value};
 use serde_json::{json, Map, Value as J};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
-/// Convert live `QuestStaticRewards` rows into `ConfigSection::quest_rewards` + generated
-/// `ConfigOption` entries compatible with `pob2_calc::config::ConfigSchema` & `TreeGraph`.
-fn build_quest_rewards_and_options(
-    qsr: &[QuestStaticRewardEntry],
-    csd_general: &CsdDatabase,
-    i: &mut Interner,
-) -> (Value, Vec<ConfigOption>) {
-    let mut by_flag: HashMap<&str, &crate::slice5::QuestStaticRewardEntry> = HashMap::new();
-    for row in qsr {
-        if !row.quest_flag_id.is_empty() {
-            by_flag.insert(row.quest_flag_id.as_str(), row);
-        }
-    }
-    let render_flag = |flag: &str| -> String {
-        let Some(row) = by_flag.get(flag) else {
-            return String::new();
-        };
-        let mut smap = BTreeMap::new();
-        for (sid, val) in &row.stats {
-            if sid == "number_of_broken_faces" {
-                continue;
-            }
-            smap.insert(sid.clone(), (i64::from(*val), i64::from(*val)));
-        }
-        csd_general.describe_stats(&smap).join("\n\t")
-    };
-
-    let mut entries: Vec<J> = Vec::new();
-    let push_stat = |entries: &mut Vec<J>, act: i32, desc: &str, area: &str, info: &str, flag: &str| {
-        let stat = render_flag(flag);
-        if !stat.is_empty() {
-            entries.push(json!({
-                "Act": act,
-                "Description": desc,
-                "Area": area,
-                "Info": info,
-                "Stat": stat,
-                "useConfig": true,
-            }));
-        }
-    };
-    let push_opts = |entries: &mut Vec<J>, act: i32, desc: &str, area: &str, info: &str, flags: &[&str]| {
-        let opts: Vec<String> = flags
-            .iter()
-            .map(|f| render_flag(f))
-            .filter(|s| !s.is_empty())
-            .collect();
-        if !opts.is_empty() {
-            entries.push(json!({
-                "Act": act,
-                "Description": desc,
-                "Area": area,
-                "Info": info,
-                "Options": opts,
-                "useConfig": true,
-            }));
-        }
-    };
-
-    // Campaign static & choice rewards directly rendered from `QuestStaticRewards.datc64` via `.csd`
-    push_stat(&mut entries, 1, "Act 1", "Clearfell", "Beira", "CroneDropUsed");
-    push_stat(&mut entries, 1, "Act 1", "Freythorn", "King In The Mists", "SpiritDraught1Used");
-    push_stat(&mut entries, 1, "Act 1", "Ogham Manor", "Candlemass", "ManorGargoyleUsed");
-    push_opts(
-        &mut entries,
-        2,
-        "Act 2",
-        "Valley of the Titans",
-        "Medallion",
-        &["MedallionSerpentActive", "MedallionHyenaActive"],
-    );
-    push_stat(&mut entries, 2, "Act 2", "Spires of Deshar", "Sisters of Garukhan Shrine", "KinarhaShrineActivated");
-    push_stat(&mut entries, 3, "Act 3", "Azak Bog", "Ignagduk", "SpiritDraught2Used");
-    push_opts(
-        &mut entries,
-        3,
-        "Act 3",
-        "Venom Crypts",
-        "Venom Draught",
-        &["SnakeLadyPotionUsed1", "SnakeLadyPotionUsed2", "SnakeLadyPotionUsed3"],
-    );
-    push_stat(&mut entries, 3, "Act 3", "Jiquani's Machinarium", "Blackjaw", "SoulCoreConsumableUsed");
-    push_stat(&mut entries, 4, "Act 4", "Eye of Hinekora", "Silent Hall", "NavaliCorpseActivated");
-    push_opts(
-        &mut entries,
-        4,
-        "Act 4",
-        "Eye of Hinekora",
-        "Tribal Medicine",
-        &["Act4KaomTotemUsed", "Act4RakiataTotemUsed"],
-    );
-    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Tawhoa's Test", &["Tattoo1Used", "Tattoo1_2Used"]);
-    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Tasalio's Test", &["Tattoo2Used", "Tattoo2_2Used"]);
-    push_opts(&mut entries, 4, "Act 4", "Halls Of The Dead", "Ngamahu's Test", &["Tattoo3Used", "Tattoo3_2Used"]);
-    push_opts(
-        &mut entries,
-        4,
-        "Act 4",
-        "Abandoned Prison",
-        "Goddess of Justice",
-        &["JusticeScaleActive1", "JusticeScaleActive2"],
-    );
-    push_stat(&mut entries, 5, "Interlude 2", "Khari Crossing", "Molten Shrine", "InterludeP2_1TitansHeadUsed");
-    push_opts(
-        &mut entries,
-        5,
-        "Interlude 2",
-        "Qimah",
-        "Seven Pillars",
-        &[
-            "InterludeP2Sekhemas_01",
-            "InterludeP2Sekhemas_02",
-            "InterludeP2Sekhemas_03",
-            "InterludeP2Sekhemas_04",
-            "InterludeP2Sekhemas_05",
-            "InterludeP2Sekhemas_06",
-            "InterludeP2Sekhemas_07",
-        ],
-    );
-    push_stat(&mut entries, 5, "Interlude 3", "Kriar Village", "Lythara", "GemcrustSkullUsed");
-
-    // Campaign +2 Weapon Set Skill Point books (drives `TreeGraph::quest_points` = 24)
-    let mut point_idx = 0usize;
-    for row in qsr {
-        let f = row.quest_flag_id.as_str();
-        if row.weapon_passives == 2
-            && row.weapon_set_points == 2
-            && !f.contains("Test")
-            && !f.starts_with("OLD_")
-        {
-            point_idx += 1;
-            entries.push(json!({
+/// The campaign books that give 2 Weapon Set Passive Skill Points each, from live
+/// `QuestStaticRewards` rows (drives `TreeGraph::quest_points`). Every other campaign reward is a
+/// passive tree node.
+fn build_quest_points(rows: &[QuestStaticRewardEntry], i: &mut Interner) -> Value {
+    let books = rows.iter().filter(|row| {
+        let flag = row.quest_flag_id.as_str();
+        row.weapon_passives == 2 && row.weapon_set_points == 2 && !flag.contains("Test") && !flag.starts_with("OLD_")
+    });
+    let entries = books
+        .enumerate()
+        .map(|(k, row)| {
+            json!({
                 "Act": row.act.max(1),
-                "Description": format!("QuestPoints{point_idx}"),
-                "Area": if row.quest_name.is_empty() { f } else { &row.quest_name },
-                "Info": f,
+                "Description": format!("QuestPoints{}", k + 1),
+                "Area": if row.quest_name.is_empty() { &row.quest_flag_id } else { &row.quest_name },
+                "Info": row.quest_flag_id,
                 "Stat": "+2 Weapon Set Passive Skill Points",
                 "questPoints": 2,
                 "useConfig": false,
-            }));
-        }
-    }
-
-    // Synthesize generated `ConfigOption` entries for every `useConfig: true` quest reward
-    let mut options: Vec<ConfigOption> = Vec::new();
-    let sec_sym = i.intern("Quest Rewards");
-    let check_sym = i.intern("check");
-    let list_sym = i.intern("list");
-    for (idx, e) in entries.iter().enumerate() {
-        if e.get("useConfig").and_then(J::as_bool) != Some(true) {
-            continue;
-        }
-        let desc = e.get("Description").and_then(J::as_str).unwrap_or("");
-        let area = e.get("Area").and_then(J::as_str).unwrap_or("");
-        let info = e.get("Info").and_then(J::as_str).unwrap_or("");
-        let var = format!("quest{desc}{area}{info}");
-        let label = format!("{desc}: {area} ({info})");
-        let (kind, extra) = if let Some(opts) = e.get("Options").and_then(J::as_array) {
-            let mut list_vals = vec![json!({"val": "None", "label": "None"})];
-            for o in opts {
-                if let Some(s) = o.as_str() {
-                    list_vals.push(json!({"val": s, "label": s}));
-                }
-            }
-            (list_sym, Value::from_json(&json!({ "list": list_vals, "defaultIndex": 1 }), i))
-        } else {
-            (check_sym, Value::from_json(&json!({ "defaultState": true }), i))
-        };
-        options.push(ConfigOption {
-            index: idx as u32,
-            var: Some(i.intern(&var)),
-            label: Some(i.intern(&label)),
-            kind: Some(kind),
-            section: Some(sec_sym),
-            generated: true,
-            apply_hook: None,
-            extra,
-        });
-    }
-
-    (Value::from_json(&J::Array(entries), i), options)
+            })
+        })
+        .collect();
+    Value::from_json(&J::Array(entries), i)
 }
 
 pub(super) fn build_monsters_section(
@@ -394,7 +235,6 @@ pub(super) fn build_constants_config_world_hooks(
     s5: &Slice5Report,
     char_ot: &GggTemplate,
     mon_ot: &GggTemplate,
-    csd_general: &CsdDatabase,
     costs_json_arr: Vec<J>,
     semantics: Option<&SemanticBundle>,
     client: ClientMisc,
@@ -438,9 +278,8 @@ pub(super) fn build_constants_config_world_hooks(
         }),
     );
     let constants = Value::from_json(&J::Object(constants_map), i);
-    let (quest_rewards, mut quest_options) =
-        build_quest_rewards_and_options(&s5.quest_static_rewards, csd_general, i);
-    let mut all_config_options: Vec<ConfigOption> = semantics
+    let quest_rewards = build_quest_points(&s5.quest_static_rewards, i);
+    let config_options: Vec<ConfigOption> = semantics
         .map(|sem| {
             sem.config_options
                 .iter()
@@ -457,13 +296,8 @@ pub(super) fn build_constants_config_world_hooks(
                 .collect()
         })
         .unwrap_or_default();
-    let base_idx = all_config_options.len() as u32;
-    for (k, o) in quest_options.iter_mut().enumerate() {
-        o.index = base_idx + k as u32;
-    }
-    all_config_options.extend(quest_options);
     let config_section = ConfigSection {
-        options: all_config_options,
+        options: config_options,
         quest_rewards,
     };
 
@@ -479,13 +313,12 @@ pub(super) fn build_constants_config_world_hooks(
         .map(|sem| {
             sem.hooks
                 .iter()
-                .map(|(id, imp)| Hook {
-                    id: i.intern(id),
-                    owner: empty_sym,
-                    kind: empty_sym,
-                    source_file: empty_sym,
-                    line: 0,
-                    implemented: *imp,
+                .map(|(id, imp)| {
+                    // `<domain>:<owner>.<kind>`, as the exporter writes it.
+                    let path = id.split_once(':').map_or(id.as_str(), |(_, p)| p);
+                    let named = path.trim_end_matches(|c: char| c == '.' || c.is_ascii_digit());
+                    let (owner, kind) = named.rsplit_once('.').unwrap_or(("", named));
+                    Hook { id: i.intern(id), owner: i.intern(owner), kind: i.intern(kind), source_file: empty_sym, line: 0, implemented: *imp }
                 })
                 .collect()
         })

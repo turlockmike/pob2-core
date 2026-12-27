@@ -766,7 +766,7 @@ mod tests {
             bases: BTreeMap::new(),
             runes: BTreeMap::new(),
             classes: BTreeMap::new(),
-            config: ConfigSchema::new(Vec::new(), Vec::new()),
+            config: ConfigSchema::new(Vec::new()),
             combat: CombatData::default(),
             minion: MinionTables::default(),
             init_db_cache: [const { OnceLock::new() }; 8],

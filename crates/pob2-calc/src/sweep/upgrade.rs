@@ -137,19 +137,19 @@ fn is_placeholder_support_name(name: &str) -> bool {
         || upper.contains("UNUSED")
 }
 
-/// Lineage support gems removed from the live PoE2 1.0 (`Conquerors of Wraeclast`) drop pool
-/// (still present in raw GGPK data for Standard character import, so never offer them in 1.0 sweeps).
-pub(crate) fn is_removed_1_0_support(name: &str) -> bool {
+/// Lineage support gems that no longer drop in 1.0. The client keeps them without a flag that says
+/// so, so this list is a player report (confidence: medium), not client data.
+pub(crate) fn is_undroppable_support(name: &str) -> bool {
     matches!(
         name.trim(),
         "Brutus' Brain" | "Catha's Brilliance"
     )
 }
 
-/// PoE2 1.0 supports verified in-game to be non-socketable on Minion / Spectre skills even when
-/// generic `minionSkillTypes` overlap (`Hyrri's Draw` is Bow-Attacks-only; `Sevira's Devotion`
-/// cannot socket into Minions in-game). Still allowed on non-minion player skills!
-pub(crate) fn is_minion_ineligible_1_0_support(name: &str) -> bool {
+/// Supports that do not socket into minion skills in game although their skill types overlap with
+/// the minion's. The client data does not show why, so this list is a player report (confidence:
+/// medium). They stay available for the player's own skills.
+pub(crate) fn is_minion_ineligible_support(name: &str) -> bool {
     matches!(
         name.trim(),
         "Hyrri's Draw" | "Sevira's Devotion"
@@ -189,8 +189,8 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
                 && (eng.game.pob_model
                     || !(e.legacy
                         || g.has_tag("legacy")
-                        || is_removed_1_0_support(&g.name)
-                        || (all_minion_actives && is_minion_ineligible_1_0_support(&g.name))));
+                        || is_undroppable_support(&g.name)
+                        || (all_minion_actives && is_minion_ineligible_support(&g.name))));
             keep.then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();
@@ -325,7 +325,7 @@ pub fn config_sweep(eng: &Engine<'_>, snap: &BaseSnapshot, var: Option<&str>, va
 
 #[cfg(test)]
 mod tests {
-    use super::{is_minion_ineligible_1_0_support, is_placeholder_support_name, is_removed_1_0_support};
+    use super::{is_minion_ineligible_support, is_placeholder_support_name, is_undroppable_support};
 
     #[test]
     fn placeholder_support_filter_catches_dnt_space_hyphen_bracket_and_unused() {
@@ -342,11 +342,11 @@ mod tests {
 
     #[test]
     fn poe2_1_0_support_exclusion_helpers_match_verified_live_rules() {
-        assert!(is_removed_1_0_support("Brutus' Brain"));
-        assert!(is_removed_1_0_support("Catha's Brilliance"));
-        assert!(!is_removed_1_0_support("Uul-Netol's Embrace"));
-        assert!(is_minion_ineligible_1_0_support("Hyrri's Draw"));
-        assert!(is_minion_ineligible_1_0_support("Sevira's Devotion"));
-        assert!(!is_minion_ineligible_1_0_support("Exploit Weakness"));
+        assert!(is_undroppable_support("Brutus' Brain"));
+        assert!(is_undroppable_support("Catha's Brilliance"));
+        assert!(!is_undroppable_support("Uul-Netol's Embrace"));
+        assert!(is_minion_ineligible_support("Hyrri's Draw"));
+        assert!(is_minion_ineligible_support("Sevira's Devotion"));
+        assert!(!is_minion_ineligible_support("Exploit Weakness"));
     }
 }

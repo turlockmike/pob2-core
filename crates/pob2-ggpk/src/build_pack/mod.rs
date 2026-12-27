@@ -456,7 +456,6 @@ fn assemble_pack_contents(
             &s5,
             char_ot,
             mon_ot,
-            csd_general,
             costs_json_arr,
             semantics,
             world::ClientMisc {

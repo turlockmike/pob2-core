@@ -1028,7 +1028,6 @@ impl<'d> Resolver<'d> {
                 }
             }
             ("Custom", Some(title)) => src(K::Config, Value::String("customMods".into()), title.to_string()),
-            ("Quest", Some(_)) => src(K::Config, Value::String("questRewards".into()), label.to_string()),
             ("Config" | "EnemyConfig" | "Boss", None) => src(K::Config, Value::String(label.into()), label.into()),
             ("Base", None) => src(K::Base, Value::String(self.doc.character.class.clone()), label.into()),
             ("Strength" | "Dexterity" | "Intelligence", None) => src(K::Derived, Value::String(label[..3].to_string()), label.into()),

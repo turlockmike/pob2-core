@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::clock::Timer;
 
 use pob2_calc::breakdown as bd;
-use pob2_calc::config::{import_quest_rewards, ConfigContext, ConfigOption, ConfigOverrides, OptionType};
+use pob2_calc::config::{ConfigContext, ConfigOption, ConfigOverrides, OptionType};
 use pob2_calc::inspect::{item_details, unparsed_line_count, ItemDetail};
 use pob2_calc::{FullDpsOptions, FullDpsResult, FullDpsSelection};
 use pob2_calc::{evaluate_build_phase1, evaluate_build_phase2, BuildEvaluation, BuildOptions, GameData, Phase2Evaluation, Phase2Options, SkillCatalog, TreeData};
@@ -973,7 +973,6 @@ pub fn config_schema(c: &CalcData, p: &ConfigSchemaParams, doc: Option<&BuildDoc
             placeholder: o.default_placeholder.as_ref().map(config_value_json),
             list: (o.kind == OptionType::List).then(|| o.list.iter().map(|v| ConfigListItem { val: config_value_json(v), label: None }).collect()),
             gates: o.gates.iter().map(|(k, v)| ConfigGate { kind: k.clone(), operand: v.clone() }).collect(),
-            generated: o.generated,
         })
         .collect();
     ConfigSchemaResult { schema: SCHEMA.to_owned(), pack_hash: Some(pack_hash.to_owned()), options, presets: CONTEXT_PRESETS.iter().map(|s| (*s).to_owned()).collect(), diagnostics: Vec::new() }
@@ -988,11 +987,8 @@ pub fn config_get(c: &CalcData, doc: &BuildDoc, p: &ConfigGetParams, identity: I
     let ov = summary_overrides(&sp)?;
     let schema = &c.game.config;
     let set = doc.active_config_set();
-    let cx = ConfigContext::resolve(schema, &c.parser, set, &doc.config.quest_stats, &ov, doc.character.level);
+    let cx = ConfigContext::resolve(schema, &c.parser, set, &ov, doc.character.level);
     let mut user: std::collections::BTreeSet<String> = set.map(|s| s.inputs.keys().cloned().collect()).unwrap_or_default();
-    if !doc.config.quest_stats.is_empty() {
-        user.extend(import_quest_rewards(schema, &doc.config.quest_stats).input.into_keys());
-    }
     for (k, v) in &ov.values {
         match v {
             Some(_) => user.insert(k.clone()),
@@ -1194,7 +1190,7 @@ mod tests {
         assert!(k.iter().position(|x| x == "SpiritReserved") > k.iter().position(|x| x == "IgniteDPS"));
         assert_eq!(summary_keys(&SummaryParams { fields: Some(vec!["Life".into()]), ..Default::default() }), vec!["Life".to_owned()]);
         let mut doc = BuildDoc::empty(pob2_model::SourceFormat::Xml, "1_0");
-        let opt = |gates: Vec<(String, Value)>| ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::Check, label: None, list: vec![], default: None, default_placeholder: None, apply_hook: None, generated: false, gates };
+        let opt = |gates: Vec<(String, Value)>| ConfigOption { index: 1, var: "x".into(), section: None, kind: OptionType::Check, label: None, list: vec![], default: None, default_placeholder: None, apply_hook: None, gates };
         assert_eq!(gate_status(&opt(vec![]), &doc), Some("active"));
         assert_eq!(gate_status(&opt(vec![("ifSkill".into(), json!("Demon Form"))]), &doc), Some("inactive"));
         assert_eq!(gate_status(&opt(vec![("ifCond".into(), json!("X"))]), &doc), None);

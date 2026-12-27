@@ -243,9 +243,6 @@ pub struct ConfigOptionInfo {
     pub list: Option<Vec<ConfigListItem>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gates: Vec<ConfigGate>,
-    /// Generated from the quest-reward table (CAP-10 §6.6).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub generated: bool,
 }
 
 /// `config_schema` result.
