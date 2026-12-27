@@ -1,7 +1,7 @@
 //! Umbrella PoE2-Native Realism Layer entry point (`CAP-08 §6.11`, Phase 10).
 //!
 //! Combines the 4-Profile Survival Matrix ([`crate::survival`]), Sustained Resource Economy &
-//! Verified `0.5.5` Remnants ([`crate::resources`]), and Hit Geometry & True Ailment Buildup
+//! Remnants ([`crate::resources`]), and Hit Geometry & True Ailment Buildup
 //! ([`crate::geometry`]) into a single `< 1 ms` deterministic [`RealismReport`], keeping all
 //! Static PoB2 parity outputs completely untouched.
 
@@ -65,7 +65,7 @@ pub fn evaluate_realism_from_eval(
         opts.geometry_override.clone(),
     );
 
-    // 2. Resource Economy & Verified 0.5.5 Remnants
+    // 2. Resource Economy & Remnants
     let res_inputs = ResourceInputs::from_eval(eval, doc, game);
     let res_scenario = ResourceScenario {
         kills_per_sec: opts.scenario.kills_per_sec(),

@@ -32,6 +32,8 @@ pub struct ReservationEntry {
     /// Display name (`Spectre: <name>` / `Companion: <name>` for minion skills).
     pub name: String,
     pub reservation: Reservation,
+    /// Set for a skill that creates Remnants.
+    pub remnant: Option<crate::resources::RemnantSkill>,
 }
 
 /// Per-group sum of reserved flat amounts and percents of one pool.
@@ -51,11 +53,11 @@ pub fn reserves_in_env(set: &SkillSet<'_>, s: &ActiveSkill<'_>) -> bool {
 }
 
 /// The reserving skills of a skill set, in skill-list order.
-pub fn reservation_entries(_cat: &SkillCatalog, set: &SkillSet<'_>) -> Vec<ReservationEntry> {
+pub fn reservation_entries(cat: &SkillCatalog, set: &SkillSet<'_>) -> Vec<ReservationEntry> {
     set.skills
         .iter()
         .filter(|s| s.reservation.applies && reserves_in_env(set, s))
-        .map(|s| ReservationEntry { group: s.group, skill_id: s.effect.id.clone(), name: s.display_name.clone(), reservation: s.reservation })
+        .map(|s| ReservationEntry { group: s.group, skill_id: s.effect.id.clone(), name: s.display_name.clone(), reservation: s.reservation, remnant: crate::resources::RemnantSkill::of(cat, s) })
         .collect()
 }
 
@@ -164,7 +166,7 @@ mod tests {
     /// Entry reserving `flat` / `percent` of Spirit (or Mana) in `group`.
     fn entry(group: usize, spirit: (f64, f64), mana: (f64, f64)) -> ReservationEntry {
         let p = |(flat, percent): (f64, f64)| PoolReservation { flat, percent, ..Default::default() };
-        ReservationEntry { group, skill_id: format!("S{group}"), name: format!("S{group}"), reservation: Reservation { spirit: p(spirit), mana: p(mana), applies: true, multiplier: 1.0, ..Default::default() } }
+        ReservationEntry { group, skill_id: format!("S{group}"), name: format!("S{group}"), reservation: Reservation { spirit: p(spirit), mana: p(mana), applies: true, multiplier: 1.0, ..Default::default() }, remnant: None }
     }
 
     #[test]

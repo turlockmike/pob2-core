@@ -1,12 +1,10 @@
-//! Sustained Resource Economy & Verified PoE2 `0.5.5` Remnants (`CAP-08 §6.11`, Phase 10).
+//! Sustained resource economy and Remnants (`CAP-08 §6.11`, Phase 10).
 //!
-//! Reconciles active skill `ManaPerSecondCost` / `LifePerSecondCost` against total combat recovery
-//! (regen, leech, recoup, boss vs. pack flask charges, and verified `0.5.5` Remnant skills):
-//! - **Mana Remnants** (`281` Mana + `2`/qual, `2.0 s` crit ICD / `25%` on kill, `2.0x` Overflow)
-//! - **Life Remnants** (`410` Life, `3.0 s` hit ICD / `25%` on kill, `1.5x` Overflow)
-//! - **Remnants of Kalguur** (`205` Runic Ward, stun cadence / `25%` on kill, `2.0x` Overflow)
-//! - **Meditate** (ES Overflow up to `2.0x` max ES)
-//! - *(0.5.5 accuracy: `Grim Feast` is strictly a Minion Revival skill and contributes `0` ES!)*
+//! Compares the skill's `ManaPerSecondCost` / `LifePerSecondCost` with total combat recovery:
+//! regeneration, leech, recoup, flask charges and Remnants. What a Remnant recovers, how often one
+//! spawns and what the supports add come from the skill's stats in the Data Pack
+//! ([`RemnantSkill`]); the share that is picked up and the default Overflow limits do not, and are
+//! estimates ([`pickup_estimate`], [`OVERFLOW_LIMITS`]).
 //!
 //! Emits `net_mana_rate`, `time_to_oom_no_flask_s`, `time_to_oom_with_boss_flasks_s`,
 //! `sustainable_dps`, and the `resource_deficit` Red Flag.
@@ -15,9 +13,13 @@ use pob2_data::Severity;
 use pob2_model::BuildDoc;
 use serde::{Deserialize, Serialize};
 
+use pob2_mods::ModKind;
+
 use crate::constants::GameData;
+use crate::gem::{build_instance_stats, InstanceInput, SkillCatalog};
 use crate::overlay::RedFlag;
 use crate::phase2::Phase2Evaluation;
+use crate::skills::ActiveSkill;
 
 /// Scenario kill/combat context consumed by resource economy & remnant generation.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -43,73 +45,151 @@ impl Default for ResourceScenario {
     }
 }
 
-/// Detected or configured `0.5.5` Remnant & Overflow sources on the build.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct RemnantSources {
-    pub mana_remnants: bool,
-    pub mana_remnants_quality: f64,
-    pub life_remnants: bool,
-    pub life_remnants_quality: f64,
-    pub remnants_of_kalguur: bool,
-    pub meditate_es_overflow: bool,
-    /// Bonus remnant potency fraction (e.g. `0.20`..`0.40` from Remnant Potency I/II/III).
-    pub potency_bonus: f64,
-    /// True when Harmonic Remnants / Magnetic Remnants improve pickup range & cadence.
+/// The pool a Remnant recovers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemnantPool {
+    Mana,
+    Life,
+    Ward,
+}
+
+/// A Remnant-creating skill of the build with its supports, read from the skill's stats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RemnantSkill {
+    pub pool: RemnantPool,
+    /// Pool recovered per Remnant, before `effect_mod`.
+    pub gain: f64,
+    /// Chance (0..1) that a kill spawns one.
+    pub kill_chance: f64,
+    /// Chance (0..1) that the skill's in-combat trigger (a Critical Hit, a Hit, an Immobilise)
+    /// spawns one.
+    pub trigger_chance: f64,
+    /// Shortest time between two triggered Remnants, seconds.
+    pub interval_s: f64,
+    /// `RemnantEffect` of the player, the skill and its supports.
+    pub effect_mod: f64,
+    /// Chance (0..100) to create an additional Remnant, from supports.
+    pub additional_chance: f64,
+    /// A support increases the pickup range.
     pub enhanced_pickup: bool,
-    /// "Remnants you create have N% increased effect" (fraction; Phase 11 `RemnantEffect`).
-    #[serde(default)]
-    pub effect_inc: f64,
-    /// "N% chance to create an additional Remnant" (Phase 11 `AdditionalRemnantChance`).
-    #[serde(default)]
+}
+
+/// `(pool, gain, kill chance, trigger interval, trigger chance)` stats of the Remnant skills.
+const REMNANT_STATS: [(RemnantPool, &str, &str, &str, Option<&str>); 3] = [
+    (
+        RemnantPool::Mana,
+        "mana_remnants_mana_gain_per_globe",
+        "mana_remnants_chance_to_spawn_orb_on_killing_enemy_with_elemental_ailment_%",
+        "mana_remnants_spawn_remnant_on_crit_vs_elemental_ailment_enemy_every_X_ms",
+        None,
+    ),
+    (
+        RemnantPool::Life,
+        "life_remnants_gain_per_globe",
+        "life_remnants_chance_to_spawn_orb_on_killing_enemy_%",
+        "life_remnants_spawn_remnant_on_hit_vs_enemy_every_X_ms",
+        None,
+    ),
+    (
+        RemnantPool::Ward,
+        "ward_remnants_gain_per_globe",
+        "ward_remnants_chance_to_spawn_orb_on_killing_enemy_%",
+        "ward_remnants_spawn_remnant_on_immobilise_cooldown_ms",
+        Some("ward_remnants_chance_to_spawn_remnant_on_immobilise_%"),
+    ),
+];
+
+impl RemnantSkill {
+    /// The Remnant facts of a resolved skill, `None` for a skill that creates none.
+    pub(crate) fn of(cat: &SkillCatalog, s: &ActiveSkill<'_>) -> Option<RemnantSkill> {
+        let stat = |k: &str| s.instance_stats.get(k);
+        let (pool, gain, kill, interval, chance) = REMNANT_STATS.iter().find_map(|(pool, gain, kill, interval, chance)| Some((*pool, stat(gain)?, kill, interval, chance)))?;
+        let support = |k: &str| -> f64 {
+            s.supports
+                .iter()
+                .filter_map(|x| {
+                    let effect = cat.effect(&x.effect_id)?;
+                    let input = InstanceInput { level: x.level, quality: x.quality, actor_level: None, include_alt_quality: false };
+                    build_instance_stats(cat, effect, effect.stat_sets.first()?, input).get(k)
+                })
+                .sum()
+        };
+        let effect = s.cfg.with(|q| s.skill_mod_db.sum(ModKind::Inc, q, &["RemnantEffect"]));
+        Some(RemnantSkill {
+            pool,
+            gain,
+            kill_chance: stat(kill).unwrap_or(0.0).clamp(0.0, 100.0) / 100.0,
+            trigger_chance: chance.map_or(1.0, |k| stat(k).unwrap_or(0.0).clamp(0.0, 100.0) / 100.0),
+            interval_s: stat(interval).unwrap_or(0.0) / 1000.0,
+            effect_mod: (1.0 + effect / 100.0).max(0.0),
+            additional_chance: support("chance_%_to_create_additional_remnant"),
+            enhanced_pickup: support("remnant_pickup_range_+%") > 0.0,
+        })
+    }
+
+    /// Remnants per second, with in-combat triggers and kills at the given rates.
+    fn per_second(&self, triggers_per_s: f64, kills_per_s: f64) -> f64 {
+        let rate = triggers_per_s * self.trigger_chance;
+        let capped = if self.interval_s > 0.0 { rate.min(1.0 / self.interval_s) } else { rate };
+        capped + self.kill_chance * kills_per_s
+    }
+}
+
+/// How far a pool can Overflow its maximum when a skill or item allows it without naming a limit:
+/// multiples of the maximum for Life, Mana, Energy Shield and Runic Ward. Estimate, confidence low:
+/// community testing, not in the client data or the gem descriptions.
+pub const OVERFLOW_LIMITS: [f64; 4] = [1.5, 2.0, 2.0, 2.0];
+
+/// Share of the spawned Remnants a character picks up before they expire. Estimate, confidence
+/// low: a guess for a melee and a ranged character, with and without extra pickup range.
+pub fn pickup_estimate(is_melee: bool, enhanced: bool) -> f64 {
+    let base: f64 = if is_melee { 0.75 } else { 0.45 };
+    if enhanced {
+        (base + 0.20).min(0.95)
+    } else {
+        base
+    }
+}
+
+/// Remnant and Overflow sources on the build.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemnantSources {
+    pub mana: Option<RemnantSkill>,
+    pub life: Option<RemnantSkill>,
+    pub ward: Option<RemnantSkill>,
+    pub meditate_es_overflow: bool,
+    /// "N% chance to create an additional Remnant" of the player (`AdditionalRemnantChance`).
     pub additional_chance: f64,
     /// "Can Overflow maximum <Pool> up to N%" caps (Life, Mana, EnergyShield, Ward).
-    #[serde(default)]
     pub overflow_cap_pct: [Option<f64>; 4],
 }
 
 impl RemnantSources {
-    /// Inspect enabled socket groups (and ascendancy) on a [`BuildDoc`] to detect `0.5.5` Remnants.
-    pub fn detect(doc: &BuildDoc) -> Self {
+    /// The Remnant skills among the build's reserving skills (all Remnant skills reserve, some of
+    /// them nothing), and Meditate.
+    fn of(eval: &Phase2Evaluation, doc: &BuildDoc) -> Self {
         let mut out = Self::default();
-        if doc
-            .character
-            .ascendancy
-            .as_deref()
-            .is_some_and(|a| a.eq_ignore_ascii_case("Blood Mage"))
-        {
-            out.life_remnants = true;
-        }
-        for grp in doc.groups().iter().filter(|g| g.enabled) {
-            for gem in grp.gems.iter().filter(|g| g.enabled) {
-                let name = gem.name_spec.to_ascii_lowercase();
-                let sid = gem.skill_id.as_deref().unwrap_or("").to_ascii_lowercase();
-                if name.contains("mana remnants") || sid.contains("manaremnant") {
-                    out.mana_remnants = true;
-                    out.mana_remnants_quality = out.mana_remnants_quality.max(f64::from(gem.quality));
-                }
-                if name.contains("life remnants") || sid.contains("liferemnant") {
-                    out.life_remnants = true;
-                    out.life_remnants_quality = out.life_remnants_quality.max(f64::from(gem.quality));
-                }
-                if name.contains("remnants of kalguur") || sid.contains("kalguur") {
-                    out.remnants_of_kalguur = true;
-                }
-                if name.contains("meditate") || sid.contains("meditate") {
-                    out.meditate_es_overflow = true;
-                }
-                if name.contains("remnant potency iii") {
-                    out.potency_bonus = out.potency_bonus.max(0.40);
-                } else if name.contains("remnant potency ii") {
-                    out.potency_bonus = out.potency_bonus.max(0.30);
-                } else if name.contains("remnant potency") {
-                    out.potency_bonus = out.potency_bonus.max(0.20);
-                }
-                if name.contains("harmonic remnants") || name.contains("magnetic remnants") {
-                    out.enhanced_pickup = true;
-                }
+        for r in eval.reservations.iter().filter_map(|r| r.remnant) {
+            let slot = match r.pool {
+                RemnantPool::Mana => &mut out.mana,
+                RemnantPool::Life => &mut out.life,
+                RemnantPool::Ward => &mut out.ward,
+            };
+            if slot.is_none_or(|old| old.gain < r.gain) {
+                *slot = Some(r);
             }
         }
+        out.meditate_es_overflow = doc
+            .groups()
+            .iter()
+            .filter(|g| g.enabled)
+            .flat_map(|g| g.gems.iter().filter(|g| g.enabled))
+            .any(|g| g.name_spec.eq_ignore_ascii_case("Meditate") || g.skill_id.as_deref() == Some("MeditatePlayer"));
         out
+    }
+
+    fn all(&self) -> impl Iterator<Item = &RemnantSkill> {
+        [&self.mana, &self.life, &self.ward].into_iter().flatten()
     }
 }
 
@@ -291,8 +371,7 @@ impl ResourceInputs {
             life_flask_per_use,
             life_flask_charges_used,
             remnants: {
-                let mut r = RemnantSources::detect(doc);
-                r.effect_inc = eval.output("RemnantEffectMod").map_or(0.0, |m| m - 1.0);
+                let mut r = RemnantSources::of(eval, doc);
                 r.additional_chance = g("AdditionalRemnantChance");
                 for (i, pool) in crate::mechanics::poe2_stats::OVERFLOW_POOLS.iter().enumerate() {
                     r.overflow_cap_pct[i] = eval.output(&format!("{pool}OverflowCap"));
@@ -303,9 +382,10 @@ impl ResourceInputs {
     }
 }
 
-/// Verified `0.5.5` Remnant generation & recovery breakdown.
+/// Remnant generation & recovery breakdown.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RemnantBreakdown {
+    /// Estimate ([`pickup_estimate`]) unless the scenario sets it.
     pub pickup_efficiency: f64,
     pub potency_multiplier: f64,
     pub mana_remnants_active: bool,
@@ -352,58 +432,31 @@ pub struct ResourceEconomyReport {
     pub remnants: RemnantBreakdown,
 }
 
-/// Evaluate sustained resource economy, verified `0.5.5` Remnants, Overflow buffers, `TimeToOOM`,
+/// Evaluate sustained resource economy, Remnants, Overflow buffers, `TimeToOOM`,
 /// `SustainableDPS`, and emit any `resource_deficit` Red Flags.
 pub fn evaluate_resource_economy(
     inp: &ResourceInputs,
     scenario: &ResourceScenario,
 ) -> (ResourceEconomyReport, Vec<RedFlag>) {
-    // 1. Remnant pickup efficiency & potency multiplier
-    let base_pickup: f64 = if inp.is_melee { 0.75 } else { 0.45 };
-    let pickup = scenario
-        .pickup_efficiency_override
-        .unwrap_or_else(|| {
-            if inp.remnants.enhanced_pickup {
-                (base_pickup + 0.20).min(0.95)
-            } else {
-                base_pickup
-            }
+    // 1. Remnants: spawn rate × recovery × share picked up
+    let enhanced = inp.remnants.all().any(|r| r.enhanced_pickup);
+    let pickup = scenario.pickup_efficiency_override.unwrap_or_else(|| pickup_estimate(inp.is_melee, enhanced)).clamp(0.0, 1.0);
+    let potency = |r: &RemnantSkill| crate::mechanics::poe2_stats::remnant_mult(r.effect_mod, r.additional_chance + inp.remnants.additional_chance);
+    let recovery = |r: &Option<RemnantSkill>, triggers: f64, kills: f64| {
+        r.as_ref().map_or((0.0, 0.0), |r| {
+            let n = r.per_second(triggers, kills);
+            (n, n * r.gain * potency(r) * pickup)
         })
-        .clamp(0.0, 1.0);
-    let potency_mult = (1.0 + inp.remnants.potency_bonus.max(0.0)) * crate::mechanics::poe2_stats::remnant_mult(1.0 + inp.remnants.effect_inc, inp.remnants.additional_chance);
-
-    // 2. Verified 0.5.5 Remnant generation rates & recovery/s
-    // Mana Remnants: 281 Mana (+2/qual), 2.0s crit ICD vs ele-ailment enemy, +25% on kill, 2x overflow
-    let (mana_globes, mana_rem_rec) = if inp.remnants.mana_remnants {
-        let crit_rate = inp.hit_rate * inp.crit_chance_frac * inp.ele_ailment_active_prob;
-        let g_boss = (1.0 / 2.0_f64).min(crit_rate);
-        let g_pack = g_boss + 0.25 * scenario.kills_per_sec * inp.ele_ailment_active_prob;
-        let globe_val = 281.0 + 2.0 * inp.remnants.mana_remnants_quality;
-        (g_pack, g_pack * globe_val * potency_mult * pickup)
-    } else {
-        (0.0, 0.0)
     };
+    let potency_mult = inp.remnants.all().map(potency).fold(1.0, f64::max);
+    let kills = scenario.kills_per_sec;
+    // Mana Remnants need an enemy with an Elemental Ailment, both for the critical hit and the kill.
+    let ailed = inp.ele_ailment_active_prob;
+    let (mana_globes, mana_rem_rec) = recovery(&inp.remnants.mana, inp.hit_rate * inp.crit_chance_frac * ailed, kills * ailed);
+    let (life_globes, life_rem_rec) = recovery(&inp.remnants.life, inp.hit_rate, kills);
+    let (kalguur_globes, kalguur_rec) = recovery(&inp.remnants.ward, inp.stun_rate_per_sec, kills);
 
-    // Life Remnants (Blood Mage): 410 Life, 3.0s hit ICD, +25% (+0.5%/qual) on kill, 1.5x overflow
-    let (life_globes, life_rem_rec) = if inp.remnants.life_remnants {
-        let g_boss = (1.0 / 3.0_f64).min(inp.hit_rate);
-        let p_kill = (0.25 + 0.005 * inp.remnants.life_remnants_quality).min(1.0);
-        let g_pack = g_boss + p_kill * scenario.kills_per_sec;
-        (g_pack, g_pack * 410.0 * potency_mult * pickup)
-    } else {
-        (0.0, 0.0)
-    };
-
-    // Remnants of Kalguur (0.5): 205 Runic Ward, on-stun cadence + 25% on kill, 2.0x overflow
-    let (kalguur_globes, kalguur_rec) = if inp.remnants.remnants_of_kalguur {
-        let g_boss = inp.stun_rate_per_sec.min(1.0);
-        let g_pack = g_boss + 0.25 * scenario.kills_per_sec;
-        (g_pack, g_pack * 205.0 * potency_mult * pickup)
-    } else {
-        (0.0, 0.0)
-    };
-
-    // 3. Flask sustained recovery (kills generate ~0.5 charges/kill per monster_base_flask_charges_percent_of_monster_power=50)
+    // 2. Flask sustained recovery (kills generate ~0.5 charges/kill per monster_base_flask_charges_percent_of_monster_power=50)
     let charges_per_sec = scenario.passive_flask_charges_per_sec + 0.5 * scenario.kills_per_sec;
     let mana_flask_sus = if inp.mana_flask_charges_used > 0.0 {
         (charges_per_sec / inp.mana_flask_charges_used) * inp.mana_flask_per_use
@@ -416,7 +469,7 @@ pub fn evaluate_resource_economy(
         0.0
     };
 
-    // 4. Net combat recovery vs drain
+    // 3. Net combat recovery vs drain
     let mana_rec = inp.mana_regen
         + inp.mana_leech
         + inp.mana_recoup_frac * scenario.incoming_damage_dps
@@ -434,19 +487,20 @@ pub fn evaluate_resource_economy(
     // Overflow starting caps
     use crate::mechanics::poe2_stats::overflow_cap;
     let caps = inp.remnants.overflow_cap_pct;
-    let mana_overflow_cap = overflow_cap(inp.mana_max, if inp.remnants.mana_remnants { 2.0 } else { 1.0 }, caps[1]);
-    let life_overflow_cap = overflow_cap(inp.life_max, if inp.remnants.life_remnants { 1.5 } else { 1.0 }, caps[0]);
-    let ward_overflow_cap = overflow_cap(inp.ward_max, if inp.remnants.remnants_of_kalguur { 2.0 } else { 1.0 }, caps[3]);
-    let es_overflow_cap = overflow_cap(inp.es_max, if inp.remnants.meditate_es_overflow { 2.0 } else { 1.0 }, caps[2]);
+    let limit = |can: bool, pool: usize| if can { OVERFLOW_LIMITS[pool] } else { 1.0 };
+    let mana_overflow_cap = overflow_cap(inp.mana_max, limit(inp.remnants.mana.is_some(), 1), caps[1]);
+    let life_overflow_cap = overflow_cap(inp.life_max, limit(inp.remnants.life.is_some(), 0), caps[0]);
+    let ward_overflow_cap = overflow_cap(inp.ward_max, limit(inp.remnants.ward.is_some(), 3), caps[3]);
+    let es_overflow_cap = overflow_cap(inp.es_max, limit(inp.remnants.meditate_es_overflow, 2), caps[2]);
 
     // Starting Mana pool for TimeToOOM (overflow buffer if remnant surplus in pack clear)
-    let start_mana = if inp.remnants.mana_remnants && scenario.kills_per_sec > 0.0 && net_mana > 0.0 {
+    let start_mana = if inp.remnants.mana.is_some() && scenario.kills_per_sec > 0.0 && net_mana > 0.0 {
         (inp.mana_unreserved + net_mana * 8.0).min(mana_overflow_cap)
     } else {
         inp.mana_unreserved
     };
 
-    // 5. Time-to-OOM (no-flask and with-boss-flasks); guard tiny negative subnormals
+    // 4. Time-to-OOM (no-flask and with-boss-flasks); guard tiny negative subnormals
     let (oom_no_flask, oom_with_flask) = if inp.mana_cost_per_sec <= 1e-9 || net_mana >= -1e-9 {
         (None, None)
     } else {
@@ -459,7 +513,7 @@ pub fn evaluate_resource_economy(
         )
     };
 
-    // 6. Duty cycles & SustainableDPS
+    // 5. Duty cycles & SustainableDPS
     let unusable_mana = inp.mana_cost_per_use > inp.mana_unreserved + 1e-6 && inp.mana_cost_per_use > 0.0;
     let unusable_life = inp.life_cost_per_use >= inp.life_unreserved && inp.life_cost_per_use > 0.0;
     let unusable_skill = unusable_mana || unusable_life;
@@ -481,7 +535,7 @@ pub fn evaluate_resource_economy(
     let min_duty = mana_duty.min(life_duty);
     let sustainable_dps = inp.peak_dps * min_duty;
 
-    // 7. `resource_deficit` Red Flag gate (`POE2-BEYOND-POB-AUDIT.md §3.3`)
+    // 6. `resource_deficit` Red Flag gate (`POE2-BEYOND-POB-AUDIT.md §3.3`)
     let mut flags = Vec::new();
     if unusable_skill {
         flags.push(RedFlag {
@@ -546,13 +600,13 @@ pub fn evaluate_resource_economy(
         remnants: RemnantBreakdown {
             pickup_efficiency: pickup,
             potency_multiplier: potency_mult,
-            mana_remnants_active: inp.remnants.mana_remnants,
+            mana_remnants_active: inp.remnants.mana.is_some(),
             mana_remnants_globes_per_sec: mana_globes,
             mana_remnants_recovery_per_sec: mana_rem_rec,
-            life_remnants_active: inp.remnants.life_remnants,
+            life_remnants_active: inp.remnants.life.is_some(),
             life_remnants_globes_per_sec: life_globes,
             life_remnants_recovery_per_sec: life_rem_rec,
-            kalguur_ward_remnants_active: inp.remnants.remnants_of_kalguur,
+            kalguur_ward_remnants_active: inp.remnants.ward.is_some(),
             kalguur_globes_per_sec: kalguur_globes,
             kalguur_ward_recovery_per_sec: kalguur_rec,
             meditate_es_overflow_active: inp.remnants.meditate_es_overflow,
@@ -604,6 +658,10 @@ mod tests {
         }
     }
 
+    fn remnant(pool: RemnantPool, gain: f64) -> RemnantSkill {
+        RemnantSkill { pool, gain, kill_chance: 0.25, trigger_chance: 1.0, interval_s: 2.0, effect_mod: 1.0, additional_chance: 0.0, enhanced_pickup: false }
+    }
+
     #[test]
     fn oom_caster_triggers_resource_deficit_and_mana_remnants_fix_pack_clear() {
         let mut inp = oom_caster();
@@ -618,17 +676,15 @@ mod tests {
         assert_eq!(flags_boss[0].code, "resource_deficit");
         assert_eq!(flags_boss[0].severity, Severity::Error);
 
-        // Enable 0.5.5 Mana Remnants + Remnant Potency II (+30%) + Harmonic Remnants in PackClear (4 kills/s)
-        inp.remnants.mana_remnants = true;
-        inp.remnants.potency_bonus = 0.30;
-        inp.remnants.enhanced_pickup = true;
+        // Mana Remnants with 30% increased Remnant effect and extra pickup range at 4 kills/s.
+        inp.remnants.mana = Some(RemnantSkill { effect_mod: 1.3, enhanced_pickup: true, ..remnant(RemnantPool::Mana, 281.0) });
         let pack = ResourceScenario {
             kills_per_sec: 4.0,
             ..Default::default()
         };
         let (rep_pack, flags_pack) = evaluate_resource_economy(&inp, &pack);
-        // Boss crit ICD 0.5/s + 25% * 4 kills/s = 1.5 globes/s * 281 * 1.3 * 0.65 = 356.17/s -> positive sustain!
-        assert!(rep_pack.remnants.mana_remnants_recovery_per_sec > 300.0);
+        // One per 2 s from critical hits + 25% of 4 kills/s = 1.5/s, each 281 * 1.3, 65% picked up.
+        assert!((rep_pack.remnants.mana_remnants_recovery_per_sec - 1.5 * 281.0 * 1.3 * 0.65).abs() < 1e-9);
         assert!(rep_pack.net_mana_rate > 0.0);
         assert!(rep_pack.time_to_oom_no_flask_s.is_none());
         assert!((rep_pack.sustainable_dps - 100_000.0).abs() < 1e-6);
@@ -637,20 +693,22 @@ mod tests {
     }
 
     #[test]
-    fn remnants_of_kalguur_and_meditate_compute_exact_0_5_overflow() {
+    fn ward_and_life_remnants_and_meditate_overflow() {
         let mut inp = oom_caster();
         inp.mana_cost_per_sec = 50.0;
-        inp.remnants.remnants_of_kalguur = true;
+        inp.remnants.ward = Some(RemnantSkill { trigger_chance: 0.5, interval_s: 3.0, ..remnant(RemnantPool::Ward, 205.0) });
         inp.remnants.meditate_es_overflow = true;
-        inp.remnants.life_remnants = true;
+        inp.remnants.life = Some(RemnantSkill { interval_s: 3.0, additional_chance: 25.0, ..remnant(RemnantPool::Life, 410.0) });
         let pack = ResourceScenario {
             kills_per_sec: 4.0,
             ..Default::default()
         };
         let (rep, flags) = evaluate_resource_economy(&inp, &pack);
         assert!(flags.is_empty());
-        assert!(rep.remnants.kalguur_ward_recovery_per_sec > 0.0);
-        assert!(rep.remnants.life_remnants_recovery_per_sec > 0.0);
+        // 0.5 stuns/s at a 50% chance (below the 1 per 3 s limit) + 25% of 4 kills/s, 45% picked up.
+        assert!((rep.remnants.kalguur_ward_recovery_per_sec - 1.25 * 205.0 * 0.45).abs() < 1e-9);
+        // One per 3 s from hits + 25% of 4 kills/s, 25% chance of an additional Remnant.
+        assert!((rep.remnants.life_remnants_recovery_per_sec - (1.0 / 3.0 + 1.0) * 410.0 * 1.25 * 0.45).abs() < 1e-9);
         assert_eq!(rep.remnants.ward_overflow_cap, 1000.0);
         assert_eq!(rep.remnants.es_overflow_cap, 4000.0);
         assert_eq!(rep.remnants.life_overflow_cap, 2250.0);

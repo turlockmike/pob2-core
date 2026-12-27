@@ -85,7 +85,7 @@ pub use geometry::{
     HitGeometry, LightStunReport, PoiseCycleReport, ShotgunMode, TargetScenario,
 };
 pub use resources::{
-    evaluate_resource_economy, RemnantBreakdown, RemnantSources, ResourceEconomyReport,
+    evaluate_resource_economy, RemnantBreakdown, RemnantPool, RemnantSkill, RemnantSources, ResourceEconomyReport,
     ResourceInputs, ResourceScenario,
 };
 pub use survival::{

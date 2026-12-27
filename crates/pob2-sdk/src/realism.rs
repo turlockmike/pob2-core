@@ -1,7 +1,7 @@
 //! Phase 10 PoE2-Native Realism Layer wire types (`CAP-08 §6.11`, `CAP-11 §7.2`).
 //!
 //! Opt-in `realism` RPC method returning the deterministic 4-Profile Survival Matrix,
-//! Sustained Resource Economy & `0.5.5` Remnants, Hit Geometry & Cumulative Ailments,
+//! Sustained Resource Economy & Remnants, Hit Geometry & Cumulative Ailments,
 //! and Realism Red Flags.
 
 use crate::phase6::RedFlag;
@@ -61,7 +61,7 @@ pub struct RealismResult {
     /// `weakest_guaranteed_max_hit`, `red_flash_margin`, `dt_damaging_hit_s`, `effective_pool`)
     /// serialize as JSON `null` (`Option<f64>`) rather than non-finite floats.
     pub survival: Value,
-    /// Resource Economy & verified `0.5.5` Remnants (`net_mana_rate`, `time_to_oom_*`, `sustainable_dps`, `remnants`).
+    /// Resource Economy & verified Remnants (`net_mana_rate`, `time_to_oom_*`, `sustainable_dps`, `remnants`).
     pub resources: Value,
     /// Hit Geometry & Cumulative Ailments (`flammability`, `light_stun`, poise escalation cycles, `bleed_time_to_strip_es_s`).
     pub geometry: Value,

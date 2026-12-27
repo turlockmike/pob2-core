@@ -1,6 +1,6 @@
 //! Phase 10 Track A integration tests (`CAP-08 §6.11`):
-//! 4-Profile Survival Matrix, Resource Economy & Verified 0.5.5 Remnants, and HitGeometry /
-//! Cumulative Ailments across `moonlaif` and all 8 Phase 7 PoE2 0.5 archetypes.
+//! 4-Profile Survival Matrix, Resource Economy & Remnants, and HitGeometry /
+//! Cumulative Ailments across `moonlaif` and all 8 Phase 7 archetypes.
 
 use std::fs;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use pob2_calc::{
     evaluate_realism, evaluate_realism_from_eval, evaluate_resource_economy,
     evaluate_survival_matrix, BuildOptions, GameData, HitGeometry, Phase2Options, RealismOptions,
-    RealismReport, RemnantSources, ResourceInputs, ResourceScenario, ShotgunMode, SkillCatalog,
+    RealismReport, ResourceInputs, ResourceScenario, ShotgunMode, SkillCatalog,
     SurvivalConfig, SurvivalInputs, SurvivalMatrix, TargetScenario, TreeData,
 };
 use pob2_data::{Pack, Severity};
@@ -152,9 +152,15 @@ fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes(
     let (pack, game, parser, tree, catalog) = load_engine_assets();
 
     // 1. Mana Remnants preventing OOM on a real Sorceress caster (`02_sorceress_spell_crit`)
-    let sorc = load_doc(&pack, "fixtures/archetypes/02_sorceress_spell_crit.xml");
+    let xml = fs::read_to_string(repo_root().join("fixtures/archetypes/02_sorceress_spell_crit.xml")).unwrap().replacen(
+        "</SkillSet>",
+        r#"<Skill enabled="true"><Gem nameSpec="Mana Remnants" level="20" quality="20" enabled="true"/><Gem nameSpec="Remnant Potency" level="1" enabled="true"/><Gem nameSpec="Harmonic Remnants I" level="1" enabled="true"/></Skill></SkillSet>"#,
+        1,
+    );
+    let sorc = pob2_model::import(&xml, Some(&pack), &Default::default()).unwrap();
     let (e2_s, _) = evaluate_realism(&pack, &game, &parser, &tree, &catalog, &sorc, &RealismOptions::default());
     let mut res_inp = ResourceInputs::from_eval(&e2_s, &sorc, &game);
+    let remnants = std::mem::take(&mut res_inp.remnants);
     // Push high endgame cast drain to prove OOM Red Flag -> Remnants rescue
     res_inp.mana_cost_per_sec = res_inp.mana_regen + 220.0;
     res_inp.hit_rate = 5.0;
@@ -165,13 +171,11 @@ fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes(
     assert!(oom_rep.time_to_oom_no_flask_s.is_some());
     assert!(oom_flags.iter().any(|f| f.code == "resource_deficit" && f.severity == Severity::Error));
 
-    res_inp.remnants = RemnantSources {
-        mana_remnants: true,
-        mana_remnants_quality: 20.0,
-        potency_bonus: 0.30,
-        enhanced_pickup: true,
-        ..Default::default()
-    };
+    // Level 20: 281 Mana per Remnant, +2 per 1% quality; Remnant Potency has 25% increased effect.
+    let mana = remnants.mana.expect("Mana Remnants");
+    assert_eq!((mana.gain, mana.kill_chance, mana.interval_s, mana.effect_mod, mana.enhanced_pickup), (321.0, 0.25, 2.0, 1.25, true));
+    assert!(remnants.life.is_none() && remnants.ward.is_none());
+    res_inp.remnants = remnants;
     let (saved_rep, saved_flags) = evaluate_resource_economy(
         &res_inp,
         &ResourceScenario {
