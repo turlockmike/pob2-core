@@ -23,7 +23,7 @@ fn info_equals_oracle_info() {
     }
     assert_eq!(info.main_skill.as_deref(), Some("Spectre: Gargantuan Wasp"));
     assert_eq!(info.name.as_deref(), Some("moonlaif"));
-    // Overcharge left the game in 1.0. PoB2 drops the gem silently; this engine keeps and reports it.
+    // 1.0 renamed Overcharge to Overamplification. PoB2 drops the gem silently; this engine keeps and reports it.
     let errors: Vec<&str> = info.diagnostics.iter().filter(|d| d.is_error()).map(|d| d.code.as_str()).collect();
     assert_eq!(errors, ["import.unknown_gem"]);
     // summary.build block (CAP-11 §6.4).
@@ -57,7 +57,7 @@ fn inspect_reports_every_reference_resolved() {
     assert!(ins.items.iter().all(|i| i.status == ResolutionStatus::Resolved), "{:#?}", ins.items);
     assert!(ins.runes.iter().all(|r| r.status == ResolutionStatus::Resolved));
     let (known, gone): (Vec<_>, Vec<_>) = ins.gems.iter().partition(|g| g.status == ResolutionStatus::Resolved);
-    assert_eq!(gone.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Overcharge"], "removed in 1.0");
+    assert_eq!(gone.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Overcharge"], "renamed in 1.0");
     assert!(known.iter().all(|g| g.id.starts_with("Metadata/Items/Gem")), "{known:#?}");
     assert_eq!(ins.tree.version, "1_0");
     assert_eq!(ins.tree.allocated, 148);

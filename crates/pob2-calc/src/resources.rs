@@ -385,6 +385,9 @@ impl ResourceInputs {
 /// Remnant generation & recovery breakdown.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RemnantBreakdown {
+    /// The fields below that rest on an estimate and matter to this build, such as `pickup_efficiency`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub estimates: Vec<String>,
     /// Estimate ([`pickup_estimate`]) unless the scenario sets it.
     pub pickup_efficiency: f64,
     pub potency_multiplier: f64,
@@ -493,6 +496,18 @@ pub fn evaluate_resource_economy(
     let ward_overflow_cap = overflow_cap(inp.ward_max, limit(inp.remnants.ward.is_some(), 3), caps[3]);
     let es_overflow_cap = overflow_cap(inp.es_max, limit(inp.remnants.meditate_es_overflow, 2), caps[2]);
 
+    let limited = |allowed: bool, pool: usize, max: f64| {
+        allowed && max > 0.0 && caps[pool].is_none_or(|percent| percent / 100.0 < OVERFLOW_LIMITS[pool])
+    };
+    let estimates = [
+        ("pickup_efficiency", scenario.pickup_efficiency_override.is_none() && inp.remnants.all().next().is_some()),
+        ("life_overflow_cap", limited(inp.remnants.life.is_some(), 0, inp.life_max)),
+        ("mana_overflow_cap", limited(inp.remnants.mana.is_some(), 1, inp.mana_max)),
+        ("es_overflow_cap", limited(inp.remnants.meditate_es_overflow, 2, inp.es_max)),
+        ("ward_overflow_cap", limited(inp.remnants.ward.is_some(), 3, inp.ward_max)),
+    ];
+    let estimates = estimates.iter().filter(|(_, used)| *used).map(|(field, _)| (*field).to_string()).collect();
+
     // Starting Mana pool for TimeToOOM (overflow buffer if remnant surplus in pack clear)
     let start_mana = if inp.remnants.mana.is_some() && scenario.kills_per_sec > 0.0 && net_mana > 0.0 {
         (inp.mana_unreserved + net_mana * 8.0).min(mana_overflow_cap)
@@ -598,6 +613,7 @@ pub fn evaluate_resource_economy(
         sustainable_dps,
         unusable_skill,
         remnants: RemnantBreakdown {
+            estimates,
             pickup_efficiency: pickup,
             potency_multiplier: potency_mult,
             mana_remnants_active: inp.remnants.mana.is_some(),

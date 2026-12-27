@@ -579,8 +579,6 @@ fn parse_lines(parser: &ModParser, text: &str, source: &str, subject: &str, trim
     }
 }
 
-/// `escapeGGGString(text):lower()` trimmed, reduced to a numberless key and its value
-/// (`tradeHelpers.modLineTemplate` / `modLineValue`).
 /// FNV-1a 64 over a canonical text (deterministic `context_hash`).
 fn fnv1a(text: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;

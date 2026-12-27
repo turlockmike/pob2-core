@@ -909,6 +909,8 @@ export interface RealismResult extends ResultBase, BuildIdentity {
     sustainable_dps: number;
     unusable_skill: boolean;
     remnants: {
+      /** Names of the fields below that rest on an estimate, not on game data. Absent when none do. */
+      estimates?: string[];
       pickup_efficiency: number;
       potency_multiplier: number;
       mana_remnants_active: boolean;

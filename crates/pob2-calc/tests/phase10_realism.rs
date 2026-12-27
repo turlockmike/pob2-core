@@ -184,6 +184,14 @@ fn mana_remnants_prevent_oom_and_geometry_scales_across_scenarios_on_archetypes(
         },
     );
     assert!(saved_rep.remnants.mana_remnants_recovery_per_sec > 250.0);
+    // The report names the numbers that no game data backs, and only those this build uses.
+    assert!(oom_rep.remnants.estimates.is_empty(), "{:?}", oom_rep.remnants.estimates);
+    assert_eq!(saved_rep.remnants.estimates, ["pickup_efficiency", "mana_overflow_cap"]);
+    let mut capped = res_inp.clone();
+    capped.remnants.overflow_cap_pct[1] = Some(300.0);
+    let set = ResourceScenario { pickup_efficiency_override: Some(0.5), ..Default::default() };
+    let (set_rep, _) = evaluate_resource_economy(&capped, &set);
+    assert!(set_rep.remnants.estimates.is_empty(), "{:?}", set_rep.remnants.estimates);
     assert!(saved_rep.net_mana_rate > 0.0);
     assert!(saved_rep.time_to_oom_no_flask_s.is_none());
     assert!(saved_flags.is_empty());

@@ -1,5 +1,6 @@
 //! Melee mobility `preDamageFunc` hooks (CAP-08 §6.3): Flicker Strike and Shield Charge.
 
+use pob2_data::Diagnostic;
 use pob2_mods::{Mod, ModFlags, ModKind};
 
 use crate::offence::Off;
@@ -69,7 +70,10 @@ pub const PERFORATE_DRILL_SECONDS: f64 = 0.8;
 /// `PerforatePlayer.preDamageFunc`: hits of one drill at its hit interval.
 pub fn perforate_pre_damage(off: &mut Off<'_, '_>) {
     if let (true, Some(interval)) = (off.sd_true("perforateDrill"), off.sd("hitTimeOverride").filter(|i| *i > 0.0)) {
-        off.data.insert("averageBurstHits".into(), libm::floor(PERFORATE_DRILL_SECONDS / interval) + 1.0);
+        let hits = libm::floor(PERFORATE_DRILL_SECONDS / interval) + 1.0;
+        off.data.insert("averageBurstHits".into(), hits);
+        let msg = format!("counts {hits} hits per drill, from a drill of {PERFORATE_DRILL_SECONDS} s: an estimate, the game data does not say how long it lasts");
+        off.diags.push(Diagnostic::info("calc.perforate_duration_estimate", crate::CAP08, off.skill.effect.id.clone(), msg));
     }
 }
 

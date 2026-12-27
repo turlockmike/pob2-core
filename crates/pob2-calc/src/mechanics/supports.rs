@@ -143,7 +143,7 @@ pub const NATIVE_STATS: &[NativeStat] = &[
         map: |v| vec![Mod::num("Speed", ModKind::More, v).with_flags(ModFlags::ATTACK)],
     },
     // Tectonic Slams: "create simultaneous Aftershocks behind the Slam, but lowering
-    // Aftershock damage" — folded into `poe2_stats::slam_aftershocks`.
+    // Aftershock damage" — folded into `poe2_stats::aftershock_effect`.
     NativeStat { stat: "number_of_dual_cascade_aftershocks", gems: &["Tectonic Slams"], map: |v| vec![Mod::num(AFTERSHOCK_COUNT, ModKind::Base, v)] },
     NativeStat {
         stat: "aftershock_damage_+%_final_from_support_dual_cascade_aftershocks",

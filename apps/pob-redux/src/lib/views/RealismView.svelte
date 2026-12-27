@@ -19,6 +19,9 @@
     return `${(frac * 100).toFixed(digits)}%`;
   };
 
+  /** Whether a Remnant number whose name ends in `field` is an estimate rather than game data. */
+  const estimated = (field: string): boolean => data?.resources.remnants.estimates?.some((name) => name.endsWith(field)) ?? false;
+
   async function refresh() {
     if (!build.loaded) return;
     loading = true;
@@ -241,7 +244,7 @@
           {#if rem.life_remnants_active}<span class="pill ok">Life Remnants</span>{/if}
           {#if rem.kalguur_ward_remnants_active}<span class="pill ok">Kalguur Ward</span>{/if}
           {#if rem.meditate_es_overflow_active}<span class="pill info">Meditate ES Overflow</span>{/if}
-          <span class="chip">Pickup <strong>{fmtPct(rem.pickup_efficiency, 0)}</strong></span>
+          <span class="chip">Pickup <strong>{fmtPct(rem.pickup_efficiency, 0)}</strong>{estimated("pickup_efficiency") ? " (estimate)" : ""}</span>
           <span class="chip">Potency <strong>{fmt(rem.potency_multiplier, 2)}×</strong></span>
         </div>
         <table class="kv">
@@ -250,7 +253,7 @@
             <tr><td>Mana Cost / Recovery / Net</td><td class="r mono">{fmt(res.mana_cost_per_sec, 1)} / {fmt(res.mana_recovery_per_sec, 1)} / {fmt(res.net_mana_rate, 1)}/s</td></tr>
             <tr><td>Time to OOM (no flask / boss flask)</td><td class="r mono">{res.time_to_oom_no_flask_s === null ? "∞" : `${fmt(res.time_to_oom_no_flask_s, 1)}s`} / {res.time_to_oom_with_boss_flasks_s === null ? "∞" : `${fmt(res.time_to_oom_with_boss_flasks_s, 1)}s`}</td></tr>
             <tr><td>Boss Flask Reserves (Life / Mana)</td><td class="r mono">{fmt(res.boss_life_flask_reserve, 0)} / {fmt(res.boss_mana_flask_reserve, 0)}</td></tr>
-            <tr><td>Overflow Caps (Life / ES / Mana / Ward)</td><td class="r mono">{fmt(rem.life_overflow_cap, 0)} / {fmt(rem.es_overflow_cap, 0)} / {fmt(rem.mana_overflow_cap, 0)} / {fmt(rem.ward_overflow_cap, 0)}</td></tr>
+            <tr><td>Overflow Caps (Life / ES / Mana / Ward){estimated("_overflow_cap") ? " (estimate)" : ""}</td><td class="r mono">{fmt(rem.life_overflow_cap, 0)} / {fmt(rem.es_overflow_cap, 0)} / {fmt(rem.mana_overflow_cap, 0)} / {fmt(rem.ward_overflow_cap, 0)}</td></tr>
           </tbody>
         </table>
       </section>

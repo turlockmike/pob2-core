@@ -49,7 +49,7 @@ fn moonlaif_skill_set() {
     assert!(ss.group(9)[1].support_ids().contains(&"SupportBlasphemyPlayer"));
     assert!(ss.group(9)[0].rejected.iter().any(|(s, r)| s.effect_id == "SupportBlasphemyPlayer" && *r == IneligibleReason::RequiredTypeMissing));
     // Dark Consequences' hook (Doedre's Undoing, group 2) is native: no unsupported-hook record
-    // for it. The one error is Overcharge (group 7), which 1.0 removed.
+    // for it. The one error is Overcharge (group 7), which 1.0 renamed to Overamplification.
     assert!(ss.diagnostics_with("skill.unsupported_hook").iter().all(|d| d.data.as_ref().and_then(|v| v["hook"].as_str()) != Some(pob2_calc::hooks::DARK_CONSEQUENCES_HOOK)));
     let errors: Vec<_> = ss.diagnostics.iter().filter(|d| d.is_error()).map(|d| (d.code.as_str(), d.subject.as_str())).collect();
     assert_eq!(errors, [("skill.unknown_gem", "Overcharge")]);

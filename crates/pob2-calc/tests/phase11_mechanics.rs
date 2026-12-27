@@ -1306,6 +1306,22 @@ fn grenades_of_a_volley_overlap_only_as_a_reported_estimate() {
     assert!(estimate(&volley).unwrap().contains("estimate"));
 }
 
+#[test]
+fn perforate_says_that_its_drill_time_is_an_estimate() {
+    const PERFORATE: (&str, &str, &str) = ("Metadata/Items/Gems/SkillGemPerforate", "PerforatePlayer", "Perforate");
+    const SWORD: &str = "Rarity: RARE\nTest Sword\nBroadsword\nAdds 100 to 200 Physical Damage";
+    // The second stat set is "Drill"; the first is the opening strike, which the estimate does not touch.
+    let note = |stat_set| {
+        let g = group(&[with_stat_set(&gem(PERFORATE.0, PERFORATE.1, PERFORATE.2, ""), PERFORATE.1, stat_set)]);
+        let e = eval("Warrior", &[g], &[(SWORD, "Weapon 1")], "+300 to Strength\n+300 to Dexterity", ConfigOverrides::default());
+        assert!(out(&e, "TotalDPS") > 0.0);
+        e.diagnostics.iter().find(|d| d.code == "calc.perforate_duration_estimate").map(|d| d.message.clone())
+    };
+    let msg = note(2).expect("the drill reports its estimate");
+    assert!(msg.contains("estimate") && msg.contains("0.8 s"), "{msg}");
+    assert_eq!(note(1), None);
+}
+
 /// "# of Broken Armour": the entered amount comes off the enemy's Armour; without one the Armour is
 /// fully broken, to its negative with "You can Break Enemy Armour to below 0".
 #[test]

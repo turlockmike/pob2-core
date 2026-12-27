@@ -1,5 +1,5 @@
 //! The Phase 5 gate (README §3 Phase 5) on the real corpus (moonlaif's Phase 5 snapshot) and the
-//! seven Phase 5 adversarial builds (`p5_01`..`p5_07`) is green, complete, deterministic and
+//! Phase 5 adversarial builds (`P5_BUILDS`) is green, complete, deterministic and
 //! schema-valid; a `FullDPS` nudged in moonlaif's oracle, a `TotalEHP` nudged beyond rel 1e-6 in
 //! the adversarial oracle and a breakdown bucket nudged in moonlaif's oracle each turn it red with
 //! the CAP-12 §14 `parity.value_mismatch` code (CAP-12 §16 items 2 and 5).

@@ -4,7 +4,7 @@
 //! 1. moonlaif (`fixtures/snapshots/moonlaif.phase5.oracle.json`), all four variants (saved,
 //!    mapping, pinnacle, uber): every `evaluation.defence` key — the named outputs, the whole
 //!    estimation output table, `maximum_hit` and the keys PoB left nil — at rel 1e-6.
-//! 2. Every Phase 5 adversarial build and variant (`p5_01..p5_07`) the same way. A non-finite
+//! 2. Every Phase 5 adversarial build and variant (`P5_BUILDS`) the same way. A non-finite
 //!    engine value (`math.huge`, e.g. Chaos maximum hit under Chaos Inoculation) matches an
 //!    oracle key that is absent / null; a Lua boolean compares as 1 / 0 and nil-as-false.
 //! 3. Full DPS of every oracle `fulldps` selection (moonlaif × 4 presets, every adversarial

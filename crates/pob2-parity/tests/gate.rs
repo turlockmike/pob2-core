@@ -52,7 +52,7 @@ fn phase0_gate_is_green_valid_and_reproducible() {
         "coverage.import_errors", "coverage.pack_fork_commit", "determinism.serial_run2_sha256", "determinism.threads_4_sha256"] {
         assert!(paths.contains(&p), "{p} missing");
     }
-    // Overcharge left the game in 1.0; PoB2 drops the gem silently, this engine names it.
+    // 1.0 renamed Overcharge to Overamplification; PoB2 drops the gem silently, this engine names it.
     let not_pass: Vec<(&str, MetricVerdict)> = a.report.entries.iter().flat_map(|e| &e.metrics).filter(|m| m.verdict != MetricVerdict::Pass).map(|m| (m.path.as_str(), m.verdict)).collect();
     assert_eq!(not_pass, [("coverage.import_errors", MetricVerdict::Divergence), ("groups[07].gems", MetricVerdict::Divergence)]);
     assert_eq!(a.json["header"]["schema"], "pob2-parity/1");

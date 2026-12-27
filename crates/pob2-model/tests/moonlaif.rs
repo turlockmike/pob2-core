@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 /// A support the character carries that left the game in 1.0. PoB2 drops it silently, this engine
 /// keeps and reports it (`beyond_pob.renamed_gem_is_reported`).
-const REMOVED_GEM: &str = "Overcharge";
+const RENAMED_GEM: &str = "Overcharge";
 
 fn moonlaif() -> BuildDoc {
     import(&moonlaif_json(), Some(pack()), &ImportOptions::default()).expect("moonlaif imports")
@@ -107,7 +107,7 @@ fn ten_socket_groups_match_the_oracle() {
         assert_eq!(o["index"].as_u64().unwrap() as usize, n + 1);
         let mut want: Vec<&str> = o["gems"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         if n == 6 {
-            want.insert(2, REMOVED_GEM);
+            want.insert(2, RENAMED_GEM);
         }
         assert_eq!(groups[n], want, "oracle group {}", n + 1);
         let g = &doc.groups()[n];
@@ -152,7 +152,7 @@ fn the_removed_gem_is_the_only_error() {
     let doc = moonlaif();
     let errors: Vec<_> = doc.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
     assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert!(errors[0].code == "import.unknown_gem" && errors[0].message.contains(REMOVED_GEM), "{errors:#?}");
+    assert!(errors[0].code == "import.unknown_gem" && errors[0].message.contains(RENAMED_GEM), "{errors:#?}");
     // Nothing is modelled with a gap either: the others are the spectre whose Spirit cost
     // changed since the character was saved (picked by name) and the main-group guess.
     let codes: Vec<&str> = doc.diagnostics.iter().map(|d| d.code.as_str()).collect();
@@ -188,7 +188,7 @@ fn every_reference_resolves_in_the_pack() {
         for gem in &g.gems {
             gems += 1;
             supports += usize::from(gem.support);
-            if gem.name_spec == REMOVED_GEM {
+            if gem.name_spec == RENAMED_GEM {
                 assert_eq!(gem.res, Res::Unresolved);
                 continue;
             }
@@ -218,7 +218,7 @@ fn every_reference_resolves_in_the_pack() {
             let tl = pob2_data::strip_markup(gem["typeLine"].as_str().unwrap()).into_owned();
             let support = gem["support"].as_bool().unwrap_or(false);
             raw_supports += usize::from(support);
-            if tl == REMOVED_GEM {
+            if tl == RENAMED_GEM {
                 continue;
             }
             let found = if tl.starts_with("Spectre:") {

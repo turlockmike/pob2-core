@@ -885,7 +885,7 @@ fn adversarial_p6_sweeps_match_oracle() {
                 let res = node_power_multi(&eng, &s, &op_spec(op), &stats).unwrap();
                 let splits = split_report(&set, &res, &stats);
                 let differ = splits.iter().filter(|x| x["differs"] == json!(true)).count();
-                println!("  p6_01 radius-jewel split keys: {differ} / {} differ (oracle 15 / 20)", splits.len());
+                println!("  p6_01 radius-jewel split keys: {differ} / {} differ", splits.len());
                 assert_eq!((differ, splits.len()), (6, 12));
                 assert!(differ >= o["builds"][b]["expect"]["min_split_differs"].as_u64().unwrap() as usize);
                 assert!(set.cache_keys.iter().any(|k| k.contains("|r1|r2|r3")), "radius indices in cache keys");

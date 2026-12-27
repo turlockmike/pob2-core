@@ -60,7 +60,7 @@ fn moon_blaster_imports() {
     assert_eq!((doc.passives.class_id, doc.passives.ascend_class_id), (Some(9), Some(3)));
     assert_eq!(doc.tree_version, "1_0");
 
-    // 156 passives: 108 shared, 24 weapon set 1, 24 weapon set 2; every stringId resolves.
+    // The file lists 156 passives. Five have a stringId that 1.0.1 does not know; they are kept aside.
     assert_eq!(doc.passives.nodes.len(), 151);
     let ws = |n: u8| doc.passives.nodes.values().filter(|a| a.weapon_set == n).count();
     assert_eq!((ws(0), ws(1), ws(2)), (103, 24, 24));

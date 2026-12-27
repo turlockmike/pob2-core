@@ -119,7 +119,7 @@ An unread line on an item or passive is never dropped silently: `summary` report
 
 - Trigger rates of skills that supports trigger, and Energy generation of meta gems, follow an older model than PoB2 0.28.1.
 - PoB2's 0.28.1 rework of leech and its Decay system are not ported.
-- Numbers that the client does not contain are estimates. They live in one named place each and are reported with an `..._estimate` diagnostic, for example the Spirit cost of Spectres and everything the Squire deals. The command line shows these at the default `--diagnostics` level.
+- Numbers that the client does not contain are estimates. They live in one named place each and are reported with an `..._estimate` diagnostic, for example the Spirit cost of Spectres and everything the Squire deals. The realism report instead names its estimated Remnant and Overflow fields in `resources.remnants.estimates`. The command line shows these at the default `--diagnostics` level.
 
 ---
 

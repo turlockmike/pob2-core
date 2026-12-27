@@ -14,11 +14,9 @@ pub const DARK_CONSEQUENCES_HOOK: &str = "skills:skills.ChaosFrogExplosionPlayer
 /// Dark Consequences, granted by Doedre's Undoing: "Explodes a Witchtoad to deal
 /// spell damage in an area."
 ///
-/// `ChaosFrogExplosionPlayer.preDamageFunc` (Doedre's Undoing → Dark Consequences): with
-/// `interval = Σ BASE ToadSpawnInterval` (the support's `doedre_cursed_ground_toad_spawn_interval_ms`
-/// buff), `skillData.hitTimeMultiplier = interval / 1000`; an interval of 0 (inactive support)
-/// sets `hitTimeMultiplier = math.huge` and adds the `DealNoDamage` flag (source
-/// `Doedre's Undoing`), so neither hits nor ailments deal damage.
+/// Without a spawn interval (`ToadSpawnInterval`, from the support's buff) the support is inactive and
+/// deals no damage. With one, this engine still counts one explosion per second whatever the interval
+/// is: see `known_gap.dark_consequences_rate` in `docs/divergences.json`.
 pub fn dark_consequences_pre_damage(off: &mut Off<'_, '_>) {
     let scfg = off.skill_cfg();
     let interval = off.sum(ModKind::Base, &scfg, &["ToadSpawnInterval"]);
