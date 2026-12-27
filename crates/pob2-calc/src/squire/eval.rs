@@ -6,8 +6,8 @@
 use pob2_mods::round::round0;
 use pob2_mods::{ActorCtx, KeywordFlags, ModDB, ModFlags, ModKind, QueryConfig};
 
-use super::values::{self, attack, debuff, support};
-use super::{SquireSetup, SquireSlotStats, SquireSocketedGem};
+use super::values::{self, attack, debuff};
+use super::{SquireAttack, SquireSetup, SquireSlotStats, SquireSocketedGem};
 use crate::minions::{round_to, MinionSetup};
 use crate::perform::{Env, Output};
 
@@ -90,6 +90,16 @@ fn midpoint((lo, hi): (f64, f64)) -> f64 {
     0.5 * (lo + hi)
 }
 
+/// A constant stat of a socketed gem.
+fn stat(gem: &SquireSocketedGem, id: &str) -> f64 {
+    gem.stats.get(id).copied().unwrap_or(0.0)
+}
+
+/// A gem the pack does not know hits like the weapon.
+fn attack_of(gem: &SquireSocketedGem) -> SquireAttack {
+    gem.attack.unwrap_or(SquireAttack { damage: 1.0, speed: 1.0, added_time: 0.0 })
+}
+
 impl<'a> Eval<'a> {
     fn new(env: &'a Env<'a>, db: &'a ModDB<'a>, squire: &'a SquireSetup) -> Self {
         let actors = ActorCtx { enemy: Some(&env.enemy), parent: Some(&env.player), player: Some(&env.player), ..Default::default() };
@@ -124,6 +134,16 @@ impl<'a> Eval<'a> {
 
     fn attack_gem(&self, name: &str) -> Option<&'a SquireSocketedGem> {
         self.squire.socketed_gems.iter().find(|g| !g.is_support && g.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Sum of a stat over the socketed supports.
+    fn support_sum(&self, stat: &str) -> f64 {
+        self.squire.socketed_gems.iter().filter(|g| g.is_support).filter_map(|g| g.stats.get(stat)).sum()
+    }
+
+    /// Multiplier of a `+% final` stat of the socketed supports.
+    fn support_more(&self, stat: &str) -> f64 {
+        self.squire.socketed_gems.iter().filter(|g| g.is_support).filter_map(|g| g.stats.get(stat)).fold(1.0, |more, v| more * (1.0 + v / 100.0))
     }
 
     /// The minion's `Damage` modifiers have one of these sources.
@@ -190,7 +210,7 @@ impl<'a> Eval<'a> {
         let str_life = if gear.has_no_str_life() { 0.0 } else { values::LIFE_PER_STR * str };
         let life_inc = db.sum(ModKind::Inc, &self.own, &["Life"]);
         let life_more = db.more(&self.own, &["Life"]);
-        let life = round0((values::base_life(level) + gear.sum(|s| s.life) + str_life) * (1.0 + life_inc / 100.0).max(0.0) * life_more);
+        let life = round0((values::base_life(&env.game.minion.ally_life, level) + gear.sum(|s| s.life) + str_life) * (1.0 + life_inc / 100.0).max(0.0) * life_more);
         out.set("Life", life);
         out.set("LifeInc", life_inc);
         out.set("LifeMore", life_more);
@@ -249,17 +269,14 @@ impl<'a> Eval<'a> {
         let increased = self.increased(str);
         let hit = self.with_gains(&base);
         let taken = self.enemy_taken();
-        let armament = if self.socketed("elemental armament ii") {
-            support::ELEMENTAL_ARMAMENT_2
-        } else if self.socketed("elemental armament") {
-            support::ELEMENTAL_ARMAMENT
-        } else {
-            1.0
-        };
+        // More damage of the elements. Fire Attunement takes from two of them.
+        let elemental = self.support_more("support_attack_skills_elemental_damage_+%_final");
+        let cold_lightning = elemental * self.support_more("support_cold_and_lightning_damage_+%_final");
         let to = &taken.by_type;
         // One hit of 100% weapon damage, ahead of increases, more and critical hits.
         let mitigated = (hit.phys * to.phys
-            + (hit.fire * to.fire * increased.fire + hit.cold * to.cold * increased.cold + hit.lightning * to.lightning * increased.lightning) * armament
+            + hit.fire * to.fire * increased.fire * elemental
+            + (hit.cold * to.cold * increased.cold + hit.lightning * to.lightning * increased.lightning) * cold_lightning
             + hit.chaos * to.chaos)
             * taken.parry;
 
@@ -272,10 +289,13 @@ impl<'a> Eval<'a> {
 
         let attack_dps = self.attack_dps(&speed, &scaled);
         let bell = self.attack_gem_or_id("Tempest Bell", "TempestBellPlayer").map(|gem| {
-            let avg_taken = (to.fire + to.cold + to.lightning) / 3.0;
-            let as_elemental = hit.phys * attack::BELL_PHYS_AS_ELEMENTAL * avg_taken * taken.parry;
-            let mult = attack::tempest_bell(self.gem_level(gem), gem.quality);
-            (mitigated + as_elemental) * mult * increased.factor * more * crit_factor * attack::BELL_SHOCKWAVES_PER_S
+            // An ailment on the bell adds its own element: the average of the three.
+            let gained = attack::BELL_AILMENTS * stat(gem, "tempest_bell_physical_damage_%_as_elemental_per_ailment") / 100.0;
+            let avg_taken = (to.fire * elemental + to.cold * cold_lightning + to.lightning * cold_lightning) / 3.0;
+            let as_elemental = hit.phys * gained * avg_taken * taken.parry;
+            let mult = attack_of(gem).damage * (1.0 + attack::BELL_MORE_PER_QUALITY * gem.quality as f64);
+            let per_second = 1000.0 / stat(gem, values::BELL_COOLDOWN_STAT).max(1.0);
+            (mitigated + as_elemental) * mult * increased.factor * more * crit_factor * per_second
         });
         let (one_bell, two_bells) = match bell {
             Some(dps) => {
@@ -318,9 +338,15 @@ impl<'a> Eval<'a> {
             .filter(|s| s.fire_per_str_max > 0.0 && s.fire_per_str_step > 0.0)
             .map(|s| libm::floor(str / s.fire_per_str_step) * midpoint((s.fire_per_str_min, s.fire_per_str_max)))
             .sum::<f64>();
+        // Heft raises the maximum only.
+        let heft = self.support_more("support_heft_maximum_physical_damage_+%_final") - 1.0;
+        let heft = if heft == 0.0 {
+            0.0
+        } else {
+            heft * (weapons(|s| (0.0, s.phys_max)) + others(|s| (0.0, s.flat_phys_max)) + midpoint((0.0, self.attack_base("PhysicalMax"))))
+        };
         ByType {
-            phys: (weapons(|s| (s.phys_min, s.phys_max)) + others(|s| (s.flat_phys_min, s.flat_phys_max)) + added("PhysicalMin", "PhysicalMax"))
-                * if self.socketed("heft") { support::HEFT_PHYS } else { 1.0 },
+            phys: weapons(|s| (s.phys_min, s.phys_max)) + others(|s| (s.flat_phys_min, s.flat_phys_max)) + added("PhysicalMin", "PhysicalMax") + heft,
             fire: weapons(|s| (s.fire_min, s.fire_max)) + others(|s| (s.flat_fire_min, s.flat_fire_max)) + per_str + added("FireMin", "FireMax"),
             cold: weapons(|s| (s.cold_min, s.cold_max)) + others(|s| (s.flat_cold_min, s.flat_cold_max)) + added("ColdMin", "ColdMax"),
             lightning: weapons(|s| (s.lightning_min, s.lightning_max))
@@ -356,9 +382,11 @@ impl<'a> Eval<'a> {
     /// `base` with every "gain as extra" added.
     fn with_gains(&self, base: &ByType) -> ByType {
         let gear = &self.squire.gear;
-        let gem = |name: &str, pct: f64| if self.socketed(name) { pct } else { 0.0 };
         let phys_as = |to: &str| self.attack_base(&format!("PhysicalDamageGainAs{to}")) / 100.0;
-        let as_chaos = |from: &str, name: &str| (self.attack_base(&format!("{from}DamageGainAsChaos")) + gem(name, support::GAIN_AS_CHAOS_PCT)) / 100.0;
+        let as_chaos = |from: &str| {
+            let of_supports = self.support_sum(&format!("non_skill_base_{}_damage_%_to_gain_as_chaos", from.to_ascii_lowercase()));
+            (self.attack_base(&format!("{from}DamageGainAsChaos")) + of_supports) / 100.0
+        };
         let all_as = |to: &str, of_gear: fn(&SquireSlotStats) -> f64, more: f64| (self.attack_base(&format!("DamageGainAs{to}")) + gear.sum(of_gear) + more) / 100.0;
         let per_rune = gear.sum(|s| s.gain_as_extra_rand_per_rune_pct) * gear.sum(|s| s.socketed_rune_count as f64);
 
@@ -369,15 +397,15 @@ impl<'a> Eval<'a> {
             phys: base.phys,
             fire: base.fire
                 + base.phys * phys_as("Fire")
-                + all * all_as("Fire", |s| s.gain_as_extra_fire_pct, gem("fire attunement", support::FIRE_ATTUNEMENT_PCT))
+                + all * all_as("Fire", |s| s.gain_as_extra_fire_pct, self.support_sum("non_skill_base_all_damage_%_to_gain_as_fire"))
                 + random,
             cold: base.cold + base.phys * phys_as("Cold") + all * all_as("Cold", |s| s.gain_as_extra_cold_pct, 0.0) + random,
             lightning: base.lightning + base.phys * phys_as("Lightning") + all * all_as("Lightning", |s| s.gain_as_extra_light_pct, 0.0) + random,
             chaos: base.chaos
-                + base.phys * as_chaos("Physical", "uul-netol's embrace")
-                + base.fire * as_chaos("Fire", "xoph's pyre")
-                + base.cold * as_chaos("Cold", "tul's stillness")
-                + base.lightning * as_chaos("Lightning", "esh's radiance")
+                + base.phys * as_chaos("Physical")
+                + base.fire * as_chaos("Fire")
+                + base.cold * as_chaos("Cold")
+                + base.lightning * as_chaos("Lightning")
                 + all * all_as("Chaos", |s| s.gain_as_extra_chaos_pct, 0.0),
         }
     }
@@ -439,17 +467,13 @@ impl<'a> Eval<'a> {
     }
 
     /// More damage of the minion's modifiers, the skills in use, Rage and socketed supports. A
-    /// support whose effect is among the minion's modifiers is not counted again.
+    /// support whose effect is among the minion's modifiers (Feeding Frenzy always is) is not counted
+    /// again.
     fn more_damage(&self) -> f64 {
         let mut more = self.attack_more("Damage");
-        let attacks = self.squire.socketed_gems.iter().filter(|g| !g.is_support).count();
-        if attacks >= 1 {
-            more *= 1.0 + values::MORE_PER_SKILL * (attacks.min(values::MORE_PER_SKILL_LIMIT) as f64);
-        }
-        if self.socketed("feeding frenzy") && !self.damage_has_source(&["FeedingFrenzy", "Feeding Frenzy"]) {
-            let two = self.gem_names.iter().any(|n| n == "feeding frenzy ii");
-            more *= if two { support::FEEDING_FRENZY_2 } else { support::FEEDING_FRENZY };
-        }
+        let attacks = self.squire.socketed_gems.iter().filter(|g| !g.is_support).count().min(values::MORE_PER_SKILL_LIMIT);
+        let per_attack = self.squire.stats.get("dynamic_minion_skills_used_in_8_seconds_damage_+%_final").copied().unwrap_or(0.0);
+        more *= 1.0 + per_attack / 100.0 * attacks as f64;
         let counted_rage = self.damage_has_source(&["Rage"]);
         let extra_rage = self.squire.gear.sum(|s| s.max_rage_add);
         let rage = 1.0 + (values::MAX_RAGE + extra_rage) / 100.0;
@@ -458,38 +482,34 @@ impl<'a> Eval<'a> {
         } else if counted_rage && extra_rage > 0.0 {
             more *= rage / (1.0 + values::MAX_RAGE / 100.0);
         }
-        if self.socketed("vorana's siege") && self.is_boss && !self.damage_has_source(&["Vorana"]) {
-            more *= support::VORANAS_SIEGE;
+        // A boss counts as isolated.
+        if self.is_boss && !self.damage_has_source(&["Vorana"]) {
+            more *= self.support_more("support_voranas_siege_hit_damage_+%_final_vs_isolated_enemies");
         }
-        if self.socketed("close combat") && !self.damage_has_source(&["CloseCombat", "Close Combat"]) {
-            more *= if self.socketed("close combat ii") { support::CLOSE_COMBAT_2 } else { support::CLOSE_COMBAT };
+        // The Squire fights next to its target.
+        if !self.damage_has_source(&["CloseCombat", "Close Combat"]) {
+            more *= self.support_more("support_close_combat_attack_damage_+%_final_from_distance");
         }
-        if self.socketed("concentrated area") && !self.damage_has_source(&["ConcentratedArea", "Concentrated Area"]) {
-            more *= support::CONCENTRATED_AREA;
+        if !self.damage_has_source(&["ConcentratedArea", "Concentrated Area"]) {
+            more *= self.support_more("support_area_concentrate_area_damage_+%_final");
         }
-        if self.socketed("momentum") && !self.damage_has_source(&["Momentum"]) {
-            more *= support::MOMENTUM;
+        if !self.damage_has_source(&["Momentum"]) {
+            more *= 1.0 + (self.support_more("support_momnetum_damage_+%_final_with_momentum") - 1.0) * values::MOMENTUM_UPTIME;
         }
         more
     }
 
     fn speed(&self, dex: f64) -> Speed {
         let gear = &self.squire.gear;
-        let mut more = self.attack_more("Speed");
-        if self.socketed("rapid attacks ii") {
-            more *= support::RAPID_ATTACKS_2;
-        } else if self.socketed("rapid attacks") {
-            more *= support::RAPID_ATTACKS;
-        }
         let corrupted = gear.all_slots().iter().filter(|s| s.corrupted).count() as f64;
         let of_gear: f64 = gear.non_weapon_slots().iter().map(|s| s.inc_attack_speed_pct + s.inc_speed_per_corrupted_item_pct * corrupted).sum();
         // Pillar of the Caged God.
         let of_dex = if gear.pillar_pct_per_str() > 0.0 { dex / 10.0 } else { 0.0 };
-        let inc = self.attack_inc("Speed") + of_gear + of_dex;
+        let inc = self.attack_inc("Speed") + of_gear + of_dex + self.support_sum("attack_speed_+%");
 
         let main = if gear.weapon.aps > 0.0 { gear.weapon.aps } else { 1.40 };
         let weapon_aps = gear.weapon2.as_ref().map_or(main, |w| 0.5 * (main + if w.aps > 0.0 { w.aps } else { main }));
-        let mult = (1.0 + inc / 100.0).max(0.1) * more;
+        let mult = (1.0 + inc / 100.0).max(0.1) * self.attack_more("Speed");
         Speed { weapon_aps, mult, aps: weapon_aps * mult }
     }
 
@@ -514,22 +534,18 @@ impl<'a> Eval<'a> {
 
     fn crit(&self, parried: bool) -> Crit {
         let (enemy, gear) = (&self.env.enemy, &self.squire.gear);
-        let supercritical = self.socketed("supercritical");
         let on_enemy = enemy.sum(ModKind::Base, &self.enemy_hit, &["SelfCritChance"]);
         let total_on_enemy = enemy.sum(ModKind::Base, &self.enemy_hit, &["SelfTotalCritChance"]);
         let malice = if self.squire.debuffs.malice && on_enemy <= 0.0 && total_on_enemy <= 0.0 { debuff::MALICE_CRIT } else { 0.0 };
         let base = self.weapon_crit() + self.attack_base("CritChance") + on_enemy + malice;
         let inc = self.attack_inc("CritChance") + gear.non_weapon_slots().iter().map(|s| s.inc_crit_chance_pct).sum::<f64>();
-        let mut more = self.attack_more("CritChance");
-        if supercritical {
-            more *= support::SUPERCRITICAL_CHANCE;
-        }
+        let more = self.attack_more("CritChance") * self.support_more("support_critical_damage_critical_strike_chance_+%_final");
         let once = ((base / 100.0) * (1.0 + inc / 100.0).max(0.0) * more + total_on_enemy / 100.0).clamp(0.0, 1.0);
         let lucky = (gear.has_lucky_crit_vs_parried() && parried) || self.db.flag(&self.own_attack, &["CritChanceLucky"]);
         let chance = if lucky { 1.0 - (1.0 - once) * (1.0 - once) } else { once };
 
         let base_bonus = self.attack_base("CritMultiplier").max(100.0) + gear.sum(|s| s.crit_multi_add_pct);
-        let support_inc = if supercritical { support::SUPERCRITICAL_BONUS_PCT } else { 0.0 };
+        let support_inc = self.support_sum("base_critical_strike_multiplier_+");
         let bonus_inc = (1.0 + (self.attack_inc("CritMultiplier") + gear.sum(|s| s.crit_multi_inc_pct) + support_inc) / 100.0).max(0.0);
         let bonus_more = self.attack_more("CritMultiplier").max(0.0);
         Crit { chance, multiplier: (1.0 + (base_bonus / 100.0) * bonus_inc * bonus_more).max(1.0) }
@@ -550,12 +566,6 @@ impl<'a> Eval<'a> {
         100.0 / (100.0 - always.max(on_crit).clamp(0.0, 99.0))
     }
 
-    /// Level of a socketed attack. The Squire's own weapons and gloves add to it, the player's not.
-    fn gem_level(&self, gem: &SquireSocketedGem) -> i32 {
-        let gear = &self.squire.gear;
-        gem.eff_level as i32 + gear.weapon.melee_skill_levels + gear.weapon2.as_ref().map_or(0, |w| w.melee_skill_levels) + gear.gloves.melee_skill_levels
-    }
-
     fn attack_gem_or_id(&self, name: &str, id: &str) -> Option<&'a SquireSocketedGem> {
         self.squire.socketed_gems.iter().find(|g| !g.is_support && (g.name.eq_ignore_ascii_case(name) || g.effect_id.as_deref() == Some(id)))
     }
@@ -564,30 +574,32 @@ impl<'a> Eval<'a> {
     /// plain weapon hits if no bell is socketed. `scaled` is the damage of a hit of some multiplier.
     fn attack_dps(&self, speed: &Speed, scaled: &dyn Fn(f64) -> f64) -> f64 {
         let ancestral = if self.socketed("ancestral call") && !self.damage_has_source(&["AncestralCall", "Ancestral Call"]) {
-            support::ANCESTRAL_CALL
+            values::ANCESTRAL_CALL
         } else {
             1.0
         };
+        // Some attacks deal less damage with two weapons.
+        let dual_wielding = self.squire.gear.weapon2.is_some();
+        let hit = |gem: &SquireSocketedGem| {
+            let dual = if dual_wielding { 1.0 + stat(gem, "active_skill_damage_+%_final_while_dual_wielding") / 100.0 } else { 1.0 };
+            scaled(attack_of(gem).damage * dual)
+        };
+        // Added attack time counts into the weapon's, so attack speed applies to both.
+        let uses_per_second = |gem: &SquireSocketedGem| {
+            let a = attack_of(gem);
+            speed.mult / (1.0 / (speed.weapon_aps.max(0.3) * a.speed) + a.added_time)
+        };
         if let Some(gem) = self.attack_gem_or_id("Whirling Assault", "WhirlingAssaultPlayer") {
-            // Added attack time counts into the weapon's, so attack speed applies to both.
-            let time = 1.0 / speed.weapon_aps.max(0.3) + attack::WHIRLING_ASSAULT_ADDED_TIME;
-            let hits = attack::WHIRLING_ASSAULT_HITS * speed.mult / time;
-            return scaled(attack::whirling_assault(self.gem_level(gem))) * hits * ancestral;
+            return hit(gem) * (attack::WHIRLING_ASSAULT_HITS * uses_per_second(gem)) * ancestral;
         }
         if let Some(gem) = self.attack_gem("Eviscerate") {
-            return scaled(attack::per_level(attack::EVISCERATE, self.gem_level(gem))) * (speed.aps * attack::EVISCERATE_SPEED) * ancestral;
+            return hit(gem) * uses_per_second(gem) * ancestral;
         }
         let (sunder, forge) = (self.attack_gem("Sunder"), self.attack_gem("Molten Forge"));
         if sunder.is_some() || forge.is_some() {
-            let mut total = 0.0;
-            if let Some(gem) = sunder {
-                total += scaled(attack::per_level(attack::SUNDER, self.gem_level(gem))) * (speed.aps * attack::SUNDER_SPEED) * ancestral;
-            }
-            if let Some(gem) = forge {
-                let hits = if sunder.is_some() { attack::MOLTEN_FORGE_HITS_WITH_SUNDER } else { attack::MOLTEN_FORGE_HITS };
-                total += scaled(attack::per_level(attack::MOLTEN_FORGE, self.gem_level(gem))) * hits;
-            }
-            return total;
+            let of_sunder = sunder.map_or(0.0, |gem| hit(gem) * uses_per_second(gem) * ancestral);
+            let forge_hits = if sunder.is_some() { attack::MOLTEN_FORGE_HITS_WITH_SUNDER } else { attack::MOLTEN_FORGE_HITS };
+            return of_sunder + forge.map_or(0.0, |gem| hit(gem) * forge_hits);
         }
         if self.attack_gem_or_id("Tempest Bell", "TempestBellPlayer").is_some() {
             return 0.0;

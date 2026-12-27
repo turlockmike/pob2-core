@@ -11,7 +11,7 @@
 mod common;
 
 use pob2_calc::config::ConfigOverrides;
-use pob2_calc::phase2::evaluate_build_phase2;
+use pob2_calc::phase2::{evaluate_build_phase2, Phase2Evaluation};
 use pob2_calc::{BuildOptions, Phase2Options};
 use pob2_model::ConfigValue;
 use serde_json::{json, Map, Value};
@@ -106,7 +106,7 @@ Minions have 10% reduced Life Recovery rate</Item>{items}
     )
 }
 
-fn outputs(xml: &str, (_, boss, parried, broken): (&str, bool, bool, bool)) -> Value {
+fn evaluate(xml: &str, (_, boss, parried, broken): (&str, bool, bool, bool)) -> Phase2Evaluation {
     let doc = pob2_model::import(xml, Some(common::pack()), &Default::default()).unwrap();
     let mut overrides = ConfigOverrides::default().set("enemyIsBoss", ConfigValue::String(if boss { "Pinnacle" } else { "None" }.into()));
     if parried {
@@ -117,7 +117,15 @@ fn outputs(xml: &str, (_, boss, parried, broken): (&str, bool, bool, bool)) -> V
     }
     let opts = Phase2Options { build: BuildOptions { overrides, ..Default::default() }, ..Default::default() };
     let cat = pob2_calc::SkillCatalog::from_pack(common::pack()).unwrap();
-    let ev = evaluate_build_phase2(common::pack(), common::game(), common::parser(), common::tree_data(), &cat, &doc, &opts);
+    evaluate_build_phase2(common::pack(), common::game(), common::parser(), common::tree_data(), &catalog(), &doc, &opts)
+}
+
+fn catalog() -> pob2_calc::SkillCatalog {
+    pob2_calc::SkillCatalog::from_pack(common::pack()).unwrap()
+}
+
+fn outputs(xml: &str, enemy: (&str, bool, bool, bool)) -> Value {
+    let ev = evaluate(xml, enemy);
     let minion = ev.minion.expect("the Squire is the main skill's minion");
     assert_eq!(minion.skill_id, pob2_calc::squire::SQUIRE_SKILL_ID);
     // Shortest decimal that reads back as the same binary64 value.
@@ -167,4 +175,43 @@ fn squire_outputs_match_their_baseline() {
         .map(|(k, s, v)| format!("{k}: {s} {v} -> {}", got[k].get(s).unwrap_or(&Value::Null)))
         .collect();
     assert!(moved.is_empty(), "{} values changed:\n{}", moved.len(), moved[..moved.len().min(40)].join("\n"));
+}
+
+/// The game data has `mercenary_companion_level_equals_player_level_minus_1`, whatever the level of
+/// Summon Squire (20 here).
+#[test]
+fn the_squire_is_one_level_below_the_player() {
+    for (player, squire) in [(90, 89.0), (73, 72.0), (1, 1.0)] {
+        let build = xml(&["Whirling Assault"], None, &[]).replace("<Build level=\"90\"", &format!("<Build level=\"{player}\""));
+        let ev = evaluate(&build, ENEMIES[0]);
+        assert_eq!(ev.minion.unwrap().actor.level, squire, "player level {player}");
+        assert!(ev.diagnostics.iter().any(|d| d.code == "minion.squire_estimate"), "the numbers are labelled as estimates");
+    }
+}
+
+/// Damage per hit, attack time and support values are the ones of the game data: the ratio of two
+/// builds is worked out from the catalog here.
+#[test]
+fn squire_attacks_and_supports_use_the_values_of_the_game_data() {
+    let cat = catalog();
+    // The default kit adds no gem levels and no attack speed: 1.5 attacks per second at level 20.
+    let dps = |gems: &[&str]| evaluate(&xml(gems, None, &[]), ENEMIES[1]).minion.unwrap().get("CombinedDPS").unwrap();
+    let close = |got: f64, want: f64| assert!((got / want - 1.0).abs() < 1e-9, "got {got}, want {want}");
+
+    let per_second = |id: &str| {
+        let row = cat.effect(id).unwrap().level(20).unwrap();
+        let get = |key: &str| row.get(key).unwrap_or(0.0);
+        get("baseMultiplier") / (1.0 / (1.5 * (1.0 + get("attackSpeedMultiplier") / 100.0)) + get("additionalAttackTime"))
+    };
+    close(dps(&["Eviscerate"]) / dps(&["Sunder"]), per_second("EvisceratePlayer") / per_second("SunderPlayer"));
+
+    let value = |support: &str, stat: &str| {
+        let effect = cat.effect(&cat.gem_for_display_name(support).unwrap().granted_effect_id).unwrap();
+        effect.stat_sets[0].constant_stats.iter().find(|(id, _)| id == stat).unwrap().1
+    };
+    let plain = dps(&["Sunder"]);
+    for name in ["Close Combat I", "Close Combat II"] {
+        close(dps(&["Sunder", name]) / plain, 1.0 + value(name, "support_close_combat_attack_damage_+%_final_from_distance") / 100.0);
+    }
+    close(dps(&["Sunder", "Feeding Frenzy I"]) / plain, 1.0 + value("Feeding Frenzy I", "feeding_frenzy_minion_damage_+%_final") / 100.0);
 }

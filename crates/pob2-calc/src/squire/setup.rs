@@ -8,7 +8,7 @@ use pob2_model::{BuildDoc, GemInstance};
 use pob2_mods::round::round0;
 use pob2_mods::{Mod, ModKind};
 
-use super::{extract_squire_gear, is_squire_skill_id, values, SquireDebuffs, SquireGear, SquireSetup, SquireSocketedGem};
+use super::{extract_squire_gear, is_squire_skill_id, values, SquireAttack, SquireDebuffs, SquireGear, SquireSetup, SquireSocketedGem};
 use super::{SQUIRE_MINION_ID, SQUIRE_MINION_NAME};
 use crate::constants::GameData;
 use crate::gem::{GemData, GrantedEffect, SkillCatalog};
@@ -30,7 +30,9 @@ pub fn build_squire_setup(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> MinionSetup {
     let eff_gem_level = summoner.level.max(1);
-    let level = (values::LEVEL_OFFSET + eff_gem_level as i32).clamp(1, 100) as f64;
+    // `mercenary_companion_level_equals_player_level_minus_1`.
+    let level = (env.level - 1.0).max(1.0);
+    let stats = constant_stats(summoner.effect);
     // An `EquipmentState` that was not made by `equipment_state_parsed` holds no Squire gear.
     let gear = env.equipment.squire_gear.clone().unwrap_or_else(|| extract_squire_gear(game, None, Some(doc)));
 
@@ -45,9 +47,10 @@ pub fn build_squire_setup(
         .with_data(serde_json::json!({"group": summoner.group}));
         actor_diags.push(d);
     }
+    actor_diags.push(Diagnostic::info("minion.squire_estimate", CAP07, format!("group {} {}", summoner.group, summoner.effect.id), values::ESTIMATE_NOTE));
     diagnostics.extend(actor_diags.iter().cloned());
 
-    let socketed_gems = socketed_gems(cat, doc, set, summoner);
+    let socketed_gems = socketed_gems(cat, doc, set, summoner, gear.melee_skill_levels());
     let mut attack_ids: Vec<String> = Vec::new();
     let mut socketed_skill_levels: BTreeMap<String, u32> = BTreeMap::new();
     for g in socketed_gems.iter().filter(|g| !g.is_support) {
@@ -99,11 +102,12 @@ pub fn build_squire_setup(
         actor: MinionActor {
             count: summoner.active_count.max(1.0),
             diagnostics: actor_diags,
-            ..squire_actor(level, &gear, attack_ids)
+            ..squire_actor(game, level, &stats, &gear, attack_ids)
         },
         squire: Some(SquireSetup {
             eff_gem_level,
             gem_quality: round0(summoner.quality).max(0.0) as u32,
+            stats,
             socketed_gems,
             gear,
             debuffs: debuffs(doc, env, set),
@@ -112,7 +116,7 @@ pub fn build_squire_setup(
 }
 
 /// The Squire as a minion: a template of unit scale with the gear's weapon and defences.
-fn squire_actor(level: f64, gear: &SquireGear, skill_list: Vec<String>) -> MinionActor {
+fn squire_actor(game: &GameData, level: f64, stats: &BTreeMap<String, f64>, gear: &SquireGear, skill_list: Vec<String>) -> MinionActor {
     let w = &gear.weapon;
     let attack_rate = w.aps.max(0.5);
     let crit_chance = if w.has_crit_chance { w.crit_chance.max(0.0) } else { w.crit_chance.max(5.0) };
@@ -136,7 +140,7 @@ fn squire_actor(level: f64, gear: &SquireGear, skill_list: Vec<String>) -> Minio
         weapon_type2: None,
         skill_list: skill_list.clone(),
         mod_list: vec![
-            sourced(Mod::num("DamageTaken", ModKind::More, values::DAMAGE_TAKEN_MORE), SQUIRE_MINION_NAME),
+            sourced(Mod::num("DamageTaken", ModKind::More, stat(stats, "active_skill_minion_damage_taken_+%_final")), SQUIRE_MINION_NAME),
             sourced(Mod::num("LifeRegenPercent", ModKind::Base, values::LIFE_REGEN_PCT), SQUIRE_MINION_NAME),
         ],
         monster_tags: vec!["companion".into()],
@@ -150,7 +154,7 @@ fn squire_actor(level: f64, gear: &SquireGear, skill_list: Vec<String>) -> Minio
         level,
         base: BaseStats {
             level,
-            life: values::base_life(level),
+            life: values::base_life(&game.minion.ally_life, level),
             life_to_energy_shield: None,
             armour: gear.sum(|s| s.armour),
             evasion: gear.sum(|s| s.evasion),
@@ -180,7 +184,7 @@ fn squire_actor(level: f64, gear: &SquireGear, skill_list: Vec<String>) -> Minio
 }
 
 /// Every enabled gem next to `Summon Squire` in its socket group.
-fn socketed_gems(cat: &SkillCatalog, doc: &BuildDoc, set: &SkillSet<'_>, summoner: &ActiveSkill<'_>) -> Vec<SquireSocketedGem> {
+fn socketed_gems(cat: &SkillCatalog, doc: &BuildDoc, set: &SkillSet<'_>, summoner: &ActiveSkill<'_>, gear_levels: i32) -> Vec<SquireSocketedGem> {
     let Some(group) = summoner.group.checked_sub(1).and_then(|i| doc.groups().get(i)) else {
         return Vec::new();
     };
@@ -188,11 +192,11 @@ fn socketed_gems(cat: &SkillCatalog, doc: &BuildDoc, set: &SkillSet<'_>, summone
         .gems
         .iter()
         .filter(|g| g.enabled && !g.name_spec.trim().eq_ignore_ascii_case(SQUIRE_MINION_NAME) && !g.skill_id.as_deref().is_some_and(is_squire_skill_id))
-        .map(|g| socketed_gem(cat, set, summoner, g))
+        .map(|g| socketed_gem(cat, set, summoner, g, gear_levels))
         .collect()
 }
 
-fn socketed_gem(cat: &SkillCatalog, set: &SkillSet<'_>, summoner: &ActiveSkill<'_>, g: &GemInstance) -> SquireSocketedGem {
+fn socketed_gem(cat: &SkillCatalog, set: &SkillSet<'_>, summoner: &ActiveSkill<'_>, g: &GemInstance, gear_levels: i32) -> SquireSocketedGem {
     let name_spec = g.name_spec.trim();
     let gem = g.gem_id.as_deref().and_then(|id| cat.gem(id)).or_else(|| cat.gem_for_display_name(name_spec));
     let effect_id = g.skill_id.clone().or_else(|| gem.map(|gd| gd.granted_effect_id.clone()));
@@ -211,9 +215,12 @@ fn socketed_gem(cat: &SkillCatalog, set: &SkillSet<'_>, summoner: &ActiveSkill<'
             && (effect_id.as_deref() == Some(o.effect.id.as_str()) || o.effect.name.eq_ignore_ascii_case(&name))
     });
     let (req_level, [req_str, req_dex, req_int]) = gem.map_or((0.0, [0.0; 3]), |gd| gem_requirements(gd, effect, g.level, is_support));
+    let eff_level = resolved.map_or_else(|| (g.level as i32 + g.corrupt_level.unwrap_or(0)).max(1) as u32, |a| a.level.max(1));
     SquireSocketedGem {
         is_support,
-        eff_level: resolved.map_or_else(|| (g.level as i32 + g.corrupt_level.unwrap_or(0)).max(1) as u32, |a| a.level.max(1)),
+        stats: effect.map(constant_stats).unwrap_or_default(),
+        attack: effect.filter(|_| !is_support).map(|e| attack(e, eff_level as i32 + gear_levels)),
+        eff_level,
         quality: resolved.map_or(g.quality, |a| round0(a.quality).max(0.0) as u32),
         attr_bonus: gem_attr_bonus(gem, effect.and_then(|e| e.color)),
         req_level,
@@ -223,6 +230,29 @@ fn socketed_gem(cat: &SkillCatalog, set: &SkillSet<'_>, summoner: &ActiveSkill<'
         name,
         effect_id,
     }
+}
+
+/// The constant stats of every stat set of a skill, by game stat id.
+fn constant_stats(effect: &GrantedEffect) -> BTreeMap<String, f64> {
+    effect.stat_sets.iter().flat_map(|s| &s.constant_stats).cloned().collect()
+}
+
+fn stat(stats: &BTreeMap<String, f64>, id: &str) -> f64 {
+    stats.get(id).copied().unwrap_or(0.0)
+}
+
+/// Damage and speed of an attack at `level`. Tempest Bell deals its damage with its shockwaves,
+/// every other attack with its main hit.
+fn attack(effect: &GrantedEffect, level: i32) -> SquireAttack {
+    let level = level.clamp(1, effect.level_border().max(1) as i32) as u32;
+    let row = |key: &str| effect.level(level).and_then(|r| r.get(key));
+    let shockwave = effect.stat_sets.iter().find(|s| s.constant_stats.iter().any(|(id, _)| id == values::BELL_COOLDOWN_STAT));
+    // The data leaves out a multiplier of exactly 1.
+    let damage = match shockwave {
+        Some(set) => set.levels.get(&level).and_then(|l| l.extra.get("baseMultiplier").copied()),
+        None => row("baseMultiplier"),
+    };
+    SquireAttack { damage: damage.unwrap_or(1.0), speed: 1.0 + row("attackSpeedMultiplier").unwrap_or(0.0) / 100.0, added_time: row("additionalAttackTime").unwrap_or(0.0) }
 }
 
 /// Level and `[Str, Dex, Int]` a gem asks for.

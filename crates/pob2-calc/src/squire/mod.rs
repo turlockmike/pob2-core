@@ -8,6 +8,8 @@
 //! - [`eval`]: pass 2. Attributes, Life, defences and damage ([`evaluate_squire`]).
 //! - [`values`]: every number the game data does not state, with where it comes from.
 
+use std::collections::BTreeMap;
+
 mod eval;
 mod gear;
 mod setup;
@@ -68,6 +70,10 @@ pub struct SquireSocketedGem {
     pub name: String,
     pub effect_id: Option<String>,
     pub is_support: bool,
+    /// The constant stats of the gem's skill, by game stat id.
+    pub stats: BTreeMap<String, f64>,
+    /// Damage and speed of an attack at the level the Squire uses it at.
+    pub attack: Option<SquireAttack>,
     pub eff_level: u32,
     pub quality: u32,
     /// Attributes the gem grants the Squire, `[Str, Dex, Int]`.
@@ -79,11 +85,24 @@ pub struct SquireSocketedGem {
     pub req_int: f64,
 }
 
+/// What the game data says of a socketed attack at one level.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SquireAttack {
+    /// Damage of a hit, as a multiple of weapon damage.
+    pub damage: f64,
+    /// Attack speed multiplier.
+    pub speed: f64,
+    /// Seconds added to the weapon's attack time.
+    pub added_time: f64,
+}
+
 /// Pass-1 extracted facts for a `Summon Squire` socket group.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SquireSetup {
     pub eff_gem_level: u32,
     pub gem_quality: u32,
+    /// The constant stats of Summon Squire, by game stat id.
+    pub stats: BTreeMap<String, f64>,
     pub socketed_gems: Vec<SquireSocketedGem>,
     pub gear: SquireGear,
     pub debuffs: SquireDebuffs,

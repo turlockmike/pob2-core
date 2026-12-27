@@ -135,6 +135,11 @@ impl SquireGear {
         [&self.body, &self.helmet, &self.gloves, &self.boots]
     }
 
+    /// `+Level of all Melee Skills` for the Squire's own attacks. The player's does not count.
+    pub(super) fn melee_skill_levels(&self) -> i32 {
+        self.weapon.melee_skill_levels + self.weapon2.as_ref().map_or(0, |w| w.melee_skill_levels) + self.gloves.melee_skill_levels
+    }
+
     pub(super) fn has_iron_will(&self) -> bool {
         self.all_slots().iter().any(|s| s.iron_will)
     }
