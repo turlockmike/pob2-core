@@ -1601,15 +1601,15 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
     // Leading-percentage offence, monster-category, movement penalty, spirit efficiency, and jewel effect lines
     if let Some((n, r)) = take_pct(s) {
         if r == " chance for mace slam skills you use yourself to cause an additional aftershock" {
-            let mut m = Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n);
+            let mut m = Mod::num("AftershockChance", ModKind::Base, n);
             m.flags = ModFlags::MACE;
             return Some(vec![m]);
         }
         if r == " chance for shapeshift slam skills you use yourself to cause an additional aftershock" {
-            return Some(vec![with_cond(Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n), "Shapeshifted")]);
+            return Some(vec![with_cond(Mod::num("AftershockChance", ModKind::Base, n), "Shapeshifted")]);
         }
         if r == " chance for slam skills to cause an additional aftershock" {
-            return Some(vec![Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n)]);
+            return Some(vec![Mod::num("AftershockChance", ModKind::Base, n)]);
         }
         if r == " chance to gain onslaught on killing blow with axes" {
             let mut m = Mod::num("OnslaughtOnKillChance", ModKind::Base, n);
@@ -1626,9 +1626,6 @@ fn parse_offence_slams_spells_weapons(s: &str) -> Option<Vec<Mod>> {
                 }
                 if r == " totem placement range" {
                     return Some(vec![Mod::num("TotemPlacementRange", ModKind::Inc, sign * n)]);
-                }
-                if r == " effect of bonuses gained from socketed jewel" {
-                    return Some(vec![Mod::num("SocketedJewelEffect", ModKind::Inc, sign * n)]);
                 }
                 // "<N>% reduced/increased Movement Speed Penalty from using <Elem> Skills while moving"
                 if let Some(r) = r.strip_prefix(" movement speed penalty from using ") {
@@ -2276,7 +2273,7 @@ fn parse_poe2_1_0_tree(s: &str) -> Option<Vec<Mod>> {
         if let Some(r) = rest.strip_prefix(" surpassing chance ") {
             match r {
                 "for slam skills you use yourself to cause an aftershock" => {
-                    return Some(vec![Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n)]);
+                    return Some(vec![Mod::num("AftershockChance", ModKind::Base, n)]);
                 }
                 "to extract an additional impale" => {
                     return Some(vec![Mod::num("SurpassingImpaleExtractionChance", ModKind::Base, n)]);

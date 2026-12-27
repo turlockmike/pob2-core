@@ -30,7 +30,9 @@ dofile("HeadlessWrapper.lua")
 local s_format, t_concat, t_sort, t_insert = string.format, table.concat, table.sort, table.insert
 
 -- ------------------------------------------------------------------ load ModParser tables
-local src = assert(io.open("Modules/ModParser.lua")):read("*a")
+-- The oracle's upstream corrections, so the extracted rules and the parity snapshots agree.
+local corrections = dofile((arg[0]:gsub("crates/pob2%-mods/gen/[^/]+$", "tools/oracle/lua/pob2core/corrections.lua")))
+local src = corrections.apply("Modules/ModParser.lua", assert(io.open("Modules/ModParser.lua")):read("*a"))
 local cut = assert(src:find("local cache = { }\nlocal unsupported", 1, true), "ModParser tail not found")
 src = src:sub(1, cut - 1) .. [[
 return { formList = formList, modNameList = modNameList, modFlagList = modFlagList, preFlagList = preFlagList,
@@ -43,7 +45,7 @@ return { formList = formList, modNameList = modNameList, modFlagList = modFlagLi
 ]]
 local T = assert(loadstring(src, "@Modules/ModParser.lua"))()
 local srcLines = {}
-for l in (io.open("Modules/ModParser.lua"):read("*a") .. "\n"):gmatch("(.-)\n") do srcLines[#srcLines + 1] = l end
+for l in (corrections.apply("Modules/ModParser.lua", io.open("Modules/ModParser.lua"):read("*a")) .. "\n"):gmatch("(.-)\n") do srcLines[#srcLines + 1] = l end
 
 -- ------------------------------------------------------------------ deterministic JSON
 local function json_string(s)

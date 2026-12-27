@@ -529,7 +529,7 @@ fn rules_unique(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         }
         "skills which empower an attack have {num}% chance to not count that attack" => vec![b("EmpowerNotConsumedChance", a)],
         "skills which require glory generate {num} glory every {num} seconds" => vec![b("GloryGeneration", a), b("GloryGenerationInterval", d)],
-        "slam skills you use yourself cause an additional aftershock" => vec![b("SlamAdditionalAftershockChance", 100.0)],
+        "slam skills you use yourself cause an additional aftershock" => vec![b("AftershockChance", 100.0)],
         "spear skills inflict a bloodstone lance on hit, up to a maximum of {num} on each target" => vec![b("BloodstoneLanceMax", a).with_flags(ModFlags::SPEAR)],
         "spells fire projectiles in a circle" => vec![f("SpellProjectilesInCircle")],
         "the bodach haunts your presence" => vec![f("Condition:BodachInPresence")],
@@ -764,7 +764,7 @@ fn rules_base(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         }
         "{num} maximum stacks of puppet master" => vec![b("PuppetMasterMaxStacks", a)],
         "{num} to maximum number of spectral spirits" => vec![b("ActiveSpectralSpiritLimit", a)],
-        "{num}% chance for mace slam skills you use yourself to cause an additional aftershock" => vec![b("SlamAdditionalAftershockChance", a).with_flags(ModFlags::MACE)],
+        "{num}% chance for mace slam skills you use yourself to cause an additional aftershock" => vec![b("AftershockChance", a).with_flags(ModFlags::MACE)],
         "{num}% chance for remnants you pick up to count as picking up an additional remnant" => vec![b("RemnantDoublePickupChance", a)],
         "{num}% chance for skills to retain {num}% of glory on use" => vec![b("GloryRetainChance", a), b("GloryRetainPercent", d)],
         "{num}% chance to crush on hit" => vec![b("CrushOnHitChance", a)],

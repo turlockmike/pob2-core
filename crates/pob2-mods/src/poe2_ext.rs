@@ -765,7 +765,7 @@ fn parse_unique_and_rune_combat(s: &str) -> Option<Vec<Mod>> {
             return Some(vec![m]);
         }
         if r == " chance for slam skills you use yourself to cause an additional aftershock" {
-            return Some(vec![Mod::num("SlamAdditionalAftershockChance", ModKind::Base, n)]);
+            return Some(vec![Mod::num("AftershockChance", ModKind::Base, n)]);
         }
         if r == " chance for damage of enemies hitting you to be unlucky" {
             return Some(vec![Mod::num("EnemyHitDamageUnluckyChance", ModKind::Base, n)]);

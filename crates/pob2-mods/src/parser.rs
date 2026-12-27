@@ -707,7 +707,10 @@ impl ModParser {
                 let banner = misc_get("onlyAddToBanners").is_some();
                 for m in mod_list.iter_mut() {
                     let tags = if banner {
-                        vec![LitTable::new().with("type", "SkillType").with("skillType", self.rules.skill_type_banner.map_or(Lit::Nil, Lit::Num)).into()]
+                        vec![
+                            LitTable::new().with("type", "Condition").with("var", "BannerPlanted").into(),
+                            LitTable::new().with("type", "SkillType").with("skillType", self.rules.skill_type_banner.map_or(Lit::Nil, Lit::Num)).into(),
+                        ]
                     } else {
                         Vec::new()
                     };
