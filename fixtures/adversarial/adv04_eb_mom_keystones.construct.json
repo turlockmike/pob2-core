@@ -14,21 +14,21 @@
       "op": "alloc"
     },
     {
-      "id": 58115,
+      "id": 9654,
       "mode": 0,
-      "name": "Mana on Kill",
+      "name": "Eye of Hinekora",
       "op": "alloc"
     },
     {
-      "id": 52241,
+      "id": 57906,
       "mode": 0,
-      "name": "Mana on Kill",
+      "name": "Medved's Boon",
       "op": "alloc"
     },
     {
-      "id": 94,
+      "id": 16498,
       "mode": 0,
-      "name": "Efficient Killing",
+      "name": "Indomitable Will",
       "op": "alloc"
     },
     {

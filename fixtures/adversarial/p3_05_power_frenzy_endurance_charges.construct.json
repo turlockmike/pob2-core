@@ -6,21 +6,21 @@
       "steps": 6
     },
     {
+      "id": 22820,
+      "mode": 0,
+      "name": "Kabala Clan Relic",
+      "op": "alloc"
+    },
+    {
+      "id": 61963,
+      "mode": 0,
+      "name": "Kaom's Lesson",
+      "op": "alloc"
+    },
+    {
       "id": 1865,
       "mode": 0,
-      "name": "Fire Damage when consuming an Endurance Charge",
-      "op": "alloc"
-    },
-    {
-      "id": 15494,
-      "mode": 0,
-      "name": "Fire Damage when consuming an Endurance Charge",
-      "op": "alloc"
-    },
-    {
-      "id": 43584,
-      "mode": 0,
-      "name": "Flare",
+      "name": "Fire Damage if Consumed Endurance Charge",
       "op": "alloc"
     },
     {

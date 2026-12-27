@@ -6,27 +6,27 @@
       "steps": 8
     },
     {
-      "id": 21560,
+      "id": 4776,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
-      "id": 44405,
+      "id": 14363,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
+      "op": "alloc"
+    },
+    {
+      "id": 4739,
+      "mode": 0,
+      "name": "Spell Damage",
       "op": "alloc"
     },
     {
       "id": 15618,
       "mode": 0,
       "name": "Spell Critical Damage",
-      "op": "alloc"
-    },
-    {
-      "id": 18845,
-      "mode": 0,
-      "name": "Spell Damage",
       "op": "alloc"
     },
     {

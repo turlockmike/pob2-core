@@ -6,6 +6,12 @@
       "steps": 11
     },
     {
+      "id": 61963,
+      "mode": 0,
+      "name": "Kaom's Lesson",
+      "op": "alloc"
+    },
+    {
       "id": 7721,
       "mode": 0,
       "name": "Relentless",
@@ -15,12 +21,6 @@
       "id": 27726,
       "mode": 0,
       "name": "Armour",
-      "op": "alloc"
-    },
-    {
-      "id": 32416,
-      "mode": 0,
-      "name": "Sturdy Metal",
       "op": "alloc"
     },
     {
@@ -83,8 +83,9 @@
       "op": "group"
     },
     {
-      "group": 2,
+      "group": 3,
       "labels": [
+        "",
         "",
         "Boneshatter"
       ],

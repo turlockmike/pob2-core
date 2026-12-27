@@ -9,28 +9,27 @@
 		<PlayerStat stat="Int" value="7"/>
 		<PlayerStat stat="Devotion" value="0"/>
 		<PlayerStat stat="Tribute" value="0"/>
-		<PlayerStat stat="TotalEHP" value="3388.8993046841"/>
-		<PlayerStat stat="PhysicalMaximumHitTaken" value="1153"/>
-		<PlayerStat stat="LightningMaximumHitTaken" value="8869"/>
-		<PlayerStat stat="FireMaximumHitTaken" value="8869"/>
-		<PlayerStat stat="ColdMaximumHitTaken" value="8869"/>
-		<PlayerStat stat="ChaosMaximumHitTaken" value="4612"/>
-		<PlayerStat stat="Darkness" value="0"/>
-		<PlayerStat stat="ReservedDarkness" value="0"/>
-		<PlayerStat stat="Spirit" value="100"/>
-		<PlayerStat stat="SpiritUnreserved" value="100"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="100"/>
-		<PlayerStat stat="Life" value="1153"/>
-		<PlayerStat stat="Spec:LifeInc" value="5"/>
-		<PlayerStat stat="LifeUnreserved" value="1153"/>
-		<PlayerStat stat="LifeRecoverable" value="1153"/>
+		<PlayerStat stat="TotalEHP" value="3168.4591937983"/>
+		<PlayerStat stat="PhysicalMaximumHitTaken" value="1078"/>
+		<PlayerStat stat="LightningMaximumHitTaken" value="8292"/>
+		<PlayerStat stat="FireMaximumHitTaken" value="8292"/>
+		<PlayerStat stat="ColdMaximumHitTaken" value="8292"/>
+		<PlayerStat stat="ChaosMaximumHitTaken" value="4312"/>
+		<PlayerStat stat="Nightguard" value="0"/>
+		<PlayerStat stat="ReservedNightguard" value="0"/>
+		<PlayerStat stat="Spirit" value="0"/>
+		<PlayerStat stat="SpiritUnreserved" value="0"/>
+		<PlayerStat stat="Life" value="1078"/>
+		<PlayerStat stat="Spec:LifeInc" value="0"/>
+		<PlayerStat stat="LifeUnreserved" value="1078"/>
+		<PlayerStat stat="LifeRecoverable" value="1078"/>
 		<PlayerStat stat="LifeUnreservedPercent" value="100"/>
 		<PlayerStat stat="LifeRegenRecovery" value="0"/>
-		<PlayerStat stat="Mana" value="382"/>
+		<PlayerStat stat="Mana" value="364"/>
 		<PlayerStat stat="Spec:ManaInc" value="0"/>
-		<PlayerStat stat="ManaUnreserved" value="382"/>
+		<PlayerStat stat="ManaUnreserved" value="364"/>
 		<PlayerStat stat="ManaUnreservedPercent" value="100"/>
-		<PlayerStat stat="ManaRegenRecovery" value="15.3"/>
+		<PlayerStat stat="ManaRegenRecovery" value="14.6"/>
 		<PlayerStat stat="EnergyShield" value="0"/>
 		<PlayerStat stat="EnergyShieldRecoveryCap" value="0"/>
 		<PlayerStat stat="Spec:EnergyShieldInc" value="0"/>
@@ -56,11 +55,11 @@
 		<PlayerStat stat="SpellDodgeChance" value="0"/>
 		<PlayerStat stat="EffectiveSpellSuppressionChance" value="0"/>
 		<PlayerStat stat="FireResist" value="90"/>
-		<PlayerStat stat="FireResistOverCap" value="100"/>
+		<PlayerStat stat="FireResistOverCap" value="90"/>
 		<PlayerStat stat="ColdResist" value="90"/>
-		<PlayerStat stat="ColdResistOverCap" value="10"/>
+		<PlayerStat stat="ColdResistOverCap" value="0"/>
 		<PlayerStat stat="LightningResist" value="90"/>
-		<PlayerStat stat="LightningResistOverCap" value="27"/>
+		<PlayerStat stat="LightningResistOverCap" value="17"/>
 		<PlayerStat stat="ChaosResist" value="75"/>
 		<PlayerStat stat="ChaosResistOverCap" value="15"/>
 		<PlayerStat stat="EffectiveMovementSpeedMod" value="1.091"/>
@@ -92,6 +91,7 @@
 		<Section collapsed="false" id="Poison" subsection="Poison"/>
 		<Section collapsed="false" id="Ignite" subsection="Ignite"/>
 		<Section collapsed="false" id="Decay" subsection="Decay"/>
+		<Section collapsed="false" id="DecayDebuff" subsection="DecayDebuff"/>
 		<Section collapsed="false" id="LeechGain" subsection="LeechGainonHit"/>
 		<Section collapsed="false" id="EleAilments" subsection="NonDamagingAilments"/>
 		<Section collapsed="false" id="MiscEffects" subsection="OtherEffects"/>
@@ -135,7 +135,6 @@
 			<Placeholder name="ChillStacks" number="1"/>
 			<Placeholder name="ScorchStacks" number="1"/>
 			<Placeholder name="ShockStacks" number="1"/>
-			<Placeholder name="conditionCorruptingCryStages" number="10"/>
 			<Placeholder name="demonFormStacks" number="10"/>
 			<Placeholder name="enemyArmour" number="8063"/>
 			<Placeholder name="enemyChaosDamage" number="386"/>
@@ -145,7 +144,7 @@
 			<Placeholder name="enemyColdResist" number="50"/>
 			<Placeholder name="enemyCritChance" number="5"/>
 			<Placeholder name="enemyCritDamage" number="30"/>
-			<Placeholder name="enemyCriticalWeaknessStacks" number="20"/>
+			<Placeholder name="enemyCriticalWeaknessStacks" number="10"/>
 			<Placeholder name="enemyDamageRollRange" number="70"/>
 			<Placeholder name="enemyDistance" number="20"/>
 			<Placeholder name="enemyEvasion" number="1175"/>
@@ -158,13 +157,16 @@
 			<Placeholder name="enemyLightningResist" number="50"/>
 			<Placeholder name="enemyPhysicalDamage" number="965"/>
 			<Placeholder name="enemySpeed" number="700"/>
+			<Placeholder name="monsterPower" number="20"/>
 			<Placeholder name="multiplierCurrentEnergyShield" number="100"/>
+			<Placeholder name="multiplierDarkWhisper" number="10"/>
 			<Placeholder name="multiplierDifferentAmmoFired" number="1"/>
 			<Placeholder name="multiplierDifferentGrenadeFired" number="1"/>
-			<Placeholder name="multiplierFrostBombExposurePulse" number="20"/>
+			<Placeholder name="multiplierLeviathanScale" number="10"/>
+			<Placeholder name="multiplierSacrificialFlame" number="3"/>
 			<Placeholder name="multiplierStunnedRecently" number="1"/>
 			<Placeholder name="multiplierWarcryUsedRecently" number="1"/>
-			<Placeholder name="multiplierWitheredStackCountSelf" number="15"/>
+			<Placeholder name="multiplierWitheredStackCountSelf" number="10"/>
 			<Placeholder name="sigilOfPowerStages" number="1"/>
 			<CustomModifierBlock enabled="true" title="Default">
 				+20% to all Maximum Elemental Resistances
@@ -176,7 +178,7 @@
 		</ConfigSet>
 	</Config>
 	<Import exportParty="false" useGeneratedItemText="true"/>
-	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+	<Items activeItemSet="1" showStatDifferences="true" weaponSet="1">
 		<Item id="1">
 			Rarity: RARE
 Red Furnace
@@ -214,11 +216,13 @@ Implicits: 0
 			<ModRange id="1" range="0.5"/>
 			<ModRange id="2" range="0.5"/>
 		</Item>
-		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+		<ItemSet id="1" title="Default" weaponSet="1">
 			<Slot itemId="0" itemPbURL="" name="Weapon 1"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 1 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 2"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 2 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 2 Set 3"/>
 			<Slot itemId="0" itemPbURL="" name="Helmet"/>
 			<Slot itemId="1" itemPbURL="" name="Body Armour"/>
 			<Slot itemId="0" itemPbURL="" name="Gloves"/>
@@ -231,12 +235,17 @@ Implicits: 0
 			<Slot itemId="0" itemPbURL="" name="Charm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 3"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 4"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 5"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 6"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 1"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 2"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 1"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 2"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 1"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 2"/>
 			<RuneSlot runeName="None" slotName="Helmet Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #2"/>
@@ -251,13 +260,13 @@ Implicits: 0
 	<Party ShowAdvanceTools="false" append="false" destination="All"/>
 	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
 		<SkillSet id="1">
-			<Skill enabled="true" includeInFullDPS="true" label="Crossbow Shot" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="true" label="Crossbow Shot" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow" level="20" nameSpec="Crossbow Shot" quality="0" skillId="MeleeCrossbowPlayer" variantId="PlayerDefaultCrossbow"/>
 			</Skill>
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="0" ascendancyInternalId="" classId="9" classInternalId="9" masteryEffects="" nodes="50986" secondaryAscendClassId="nil" treeVersion="0_5">
+		<Spec ascendClassId="0" ascendancyInternalId="" classId="9" classInternalId="9" masteryEffects="" nodes="50986" secondaryAscendClassId="nil" treeVersion="1_0">
 			<URL>
 				https://www.pathofexile.com/passive-skill-tree/AAAABgkAAAAA
 			</URL>

@@ -30,15 +30,15 @@
       "op": "alloc"
     },
     {
-      "id": 21560,
+      "id": 4776,
       "mode": 1,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
-      "id": 42680,
+      "id": 42127,
       "mode": 2,
-      "name": "Blackflame Covenant",
+      "name": "Fire Penetration and Fire Damage",
       "op": "alloc"
     },
     {
@@ -48,9 +48,9 @@
       "op": "alloc"
     },
     {
-      "id": 10552,
+      "id": 14666,
       "mode": 0,
-      "name": "Stun Threshold from Energy Shield",
+      "name": "Stun and Ailment Threshold from Energy Shield",
       "op": "alloc"
     },
     {

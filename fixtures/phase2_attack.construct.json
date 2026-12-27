@@ -30,27 +30,27 @@
       "op": "alloc"
     },
     {
-      "id": 39569,
+      "id": 23915,
       "mode": 0,
       "name": "Critical Damage",
       "op": "alloc"
     },
     {
-      "id": 3458,
+      "id": 41529,
       "mode": 0,
       "name": "Critical Damage",
       "op": "alloc"
     },
     {
-      "id": 9275,
+      "id": 18548,
       "mode": 0,
-      "name": "Accuracy and Attack Speed",
+      "name": "Attack Speed",
       "op": "alloc"
     },
     {
-      "id": 5704,
+      "id": 18818,
       "mode": 0,
-      "name": "Accuracy and Attack Speed",
+      "name": "Attack Damage and Speed",
       "op": "alloc"
     },
     {
@@ -98,7 +98,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Lightning Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         },
         {
@@ -134,7 +134,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Cold Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         },
         {
@@ -161,5 +161,5 @@
       "op": "main"
     }
   ],
-  "recipe_sha256": "657b43d69907f665aa857281684ba5a92f8f55cbbcbb3f466b2ca517564ddfab"
+  "recipe_sha256": "77fb44fa7735c1565b1fba54e688ae14378ac3999568cdbb292547a70607408e"
 }

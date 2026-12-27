@@ -489,19 +489,33 @@ local function item_step(step, log)
 	t_insert(log, { op = "item", slot = step.slot, base = item.baseName, id = item.id })
 end
 
--- Quest option config var whose option list contains `contains` (same key formula as ConfigOptions.lua).
+-- PoE2 1.0 quest rewards are free-to-allocate tree nodes. Allocates the first one (ascending id) whose stats,
+-- or the stats of one of its choices, contain `contains`.
 -- @spec CAP-12#6.1
-local function quest_option_var(contains)
-	for _, quest in ipairs(data.questRewards) do
-		if quest.Options and quest.useConfig ~= false then
-			for _, option in ipairs(quest.Options) do
-				if option:find(contains, 1, true) then
-					return "quest" .. quest.Description .. quest.Area .. quest.Info, option
-				end
+local function quest_option_step(spec, contains, log)
+	local function has(sd)
+		for _, l in ipairs(sd or {}) do if l:find(contains, 1, true) then return true end end
+		return false
+	end
+	local ids = {}
+	for id, n in pairs(spec.tree.nodes) do if n.isQuestReward then t_insert(ids, id) end end
+	t_sort(ids)
+	for _, id in ipairs(ids) do
+		local effect
+		for _, option in ipairs(spec.tree.nodes[id].options or {}) do
+			if has(option.sd or option.stats) then effect = option.effectId break end
+		end
+		if effect or has(spec.tree.nodes[id].sd) then
+			if effect and not spec:SwitchVariantNode(id, effect) then
+				error({ code = "bad_recipe", message = "quest node " .. id .. " rejects choice " .. tostring(effect) })
 			end
+			local n = spec.nodes[id]
+			if not n.alloc then spec:AllocNode(n) end
+			t_insert(log, { op = "quest_option", id = id, effect = effect, name = n.dn })
+			return
 		end
 	end
-	error({ code = "bad_recipe", message = "no quest option containing " .. contains })
+	error({ code = "bad_recipe", message = "no quest reward containing " .. contains })
 end
 
 -- recipe = { class, ascendancy?, level, steps = [ {op=...}, ... ] } -> { xml, log }
@@ -570,9 +584,7 @@ function P.construct(recipe)
 		elseif step.op == "config" then
 			for k, v in pairs(step.input) do input[k] = v end
 		elseif step.op == "quest_option" then
-			local var, val = quest_option_var(step.contains)
-			input[var] = val
-			t_insert(log, { op = "quest_option", var = var, value = val })
+			quest_option_step(spec, step.contains, log)
 		elseif step.op == "weapon_set" then
 			build.itemsTab.activeItemSet.useSecondWeaponSet = (step.set == 2)
 		else

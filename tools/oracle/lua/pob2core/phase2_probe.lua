@@ -504,6 +504,19 @@ function P.construct(recipe)
 			end
 		end
 		if not sg then error({ code = "bad_recipe", message = "paste did not create group " .. g.label }) end
+		-- PoB refuses to look up item-granted gems (e.g. Skeletal Warrior) by name, but an imported build carries
+		-- their gem id: resolve those the same way so the recipes keep covering them.
+		for i, gem in ipairs(sg.gemList) do
+			if not gem.gemData and not gem.grantedEffect then
+				local id = data.gemForBaseName[gem.nameSpec:lower()]
+				if not id then error({ code = "bad_recipe", message = "unknown gem " .. gem.nameSpec .. " in group " .. g.label }) end
+				gem.gemId, gem.errMsg = id, nil
+				build.skillsTab:ProcessSocketGroup(sg)
+				if not sg.gemList[i].gemData then
+					error({ code = "bad_recipe", message = "gem " .. gem.nameSpec .. " did not resolve in group " .. g.label })
+				end
+			end
+		end
 		if g.includeInFullDPS ~= nil then sg.includeInFullDPS = g.includeInFullDPS end
 		if g.enabled ~= nil then sg.enabled = g.enabled end
 		apply_gem_settings(sg, g.gems, log)

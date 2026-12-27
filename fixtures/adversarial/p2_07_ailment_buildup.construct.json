@@ -6,27 +6,27 @@
       "steps": 6
     },
     {
-      "id": 35387,
+      "id": 32427,
       "mode": 0,
-      "name": "Cold Damage",
+      "name": "Cold Penetration and Cold Damage",
       "op": "alloc"
     },
     {
-      "id": 6554,
+      "id": 62844,
       "mode": 0,
-      "name": "Cold Damage",
+      "name": "Cold Penetration and Cold Damage",
       "op": "alloc"
     },
     {
-      "id": 21560,
+      "id": 4776,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
-      "id": 23907,
+      "id": 14363,
       "mode": 0,
-      "name": "Ice Storm",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
@@ -60,7 +60,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Cold Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         }
       ],
@@ -86,7 +86,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Overcharge",
+          "nameSpec": "Overamplification",
           "quality": 0
         }
       ],
@@ -119,5 +119,5 @@
       "op": "main"
     }
   ],
-  "recipe_sha256": "37635c5d0ea1450b620e979041b7f8bd52ae0bd42ba2a2f26b7ae7b101b3ccef"
+  "recipe_sha256": "b8327d9a498f0279ea9c609ce50368612c9bb10efb25e439a8d90957cc9be787"
 }

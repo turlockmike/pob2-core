@@ -6,21 +6,21 @@
       "steps": 8
     },
     {
-      "id": 42680,
+      "id": 42127,
       "mode": 0,
-      "name": "Blackflame Covenant",
+      "name": "Fire Penetration and Fire Damage",
       "op": "alloc"
     },
     {
-      "id": 6752,
+      "id": 41573,
       "mode": 0,
-      "name": "Fire Damage",
+      "name": "Fire Penetration and Fire Damage",
       "op": "alloc"
     },
     {
-      "id": 968,
+      "id": 24655,
       "mode": 0,
-      "name": "Fire Damage and Area",
+      "name": "Breath of Fire",
       "op": "alloc"
     },
     {

@@ -22,7 +22,7 @@ ORACLE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 REPO_ROOT = os.path.dirname(os.path.dirname(ORACLE_DIR))
 ROOT = REPO_ROOT
 LUA_DIR = os.path.join(ORACLE_DIR, "lua")
-DEFAULT_POB = os.path.join(REPO_ROOT, "vendor", "PathOfBuilding-PoE2")
+DEFAULT_POB = os.environ.get("POB2_DIR") or os.path.join(REPO_ROOT, "vendor", "PathOfBuilding-PoE2")
 FIXTURES_DIR = os.path.join(REPO_ROOT, "fixtures")
 
 
@@ -49,7 +49,7 @@ def engine_env(pob_dir):
     env["LUA_PATH"] = ";".join([f"{rt}/?.lua", f"{rt}/?/init.lua", f"{LUA_DIR}/?.lua", f"{LUA_DIR}/?/init.lua",
                                 "./?.lua", "./?/init.lua", ""]) + ";"
     cpath = [os.path.expanduser("~/.local/lib/lua/5.1/?.so"), "/usr/local/lib/lua/5.1/?.so",
-             "/usr/lib/x86_64-linux-gnu/lua/5.1/?.so"]
+             "/usr/lib/x86_64-linux-gnu/lua/5.1/?.so", os.path.join(pob_dir, "runtime", "?.dll")]
     env["LUA_CPATH"] = ";".join(cpath) + ";;"
     return env
 
@@ -62,7 +62,7 @@ class Engine:
         """precision: None/14 = v0 LuaJIT tostring output (14 significant digits);
         17 = round-trip exact binary64 floats (%.17g) for oracle snapshot capture (CAP-12 §4).
         stderr: optional file object receiving the engine's boot/log chatter (overrides quiet)."""
-        self.pob_dir = pob_dir or os.environ.get("POB2_DIR", DEFAULT_POB)
+        self.pob_dir = pob_dir or DEFAULT_POB
         src = os.path.join(self.pob_dir, "src")
         if not os.path.isfile(os.path.join(src, "HeadlessWrapper.lua")):
             raise EngineError({"code": "no_pob", "message": f"no PoB2 checkout at {self.pob_dir} (git submodule update --init)"})

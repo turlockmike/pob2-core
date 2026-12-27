@@ -2,7 +2,7 @@
   "id": "adv12_jewels_from_nothing_timeless",
   "log": [
     {
-      "id": 61834,
+      "id": 31683,
       "mode": 0,
       "name": "Jewel Socket",
       "op": "alloc"
@@ -11,28 +11,28 @@
       "base": "Timeless Jewel",
       "id": 1,
       "op": "item",
-      "slot": "Jewel 61834"
+      "slot": "Jewel 31683"
     },
     {
-      "id": 25520,
+      "id": 55208,
       "mode": 0,
       "name": "Sacrifice of Loyalty",
       "op": "alloc"
     },
     {
-      "id": 4552,
+      "id": 19880,
       "mode": 0,
       "name": "Tribute",
       "op": "alloc"
     },
     {
-      "id": 5766,
+      "id": 11472,
       "mode": 0,
       "name": "Tribute",
       "op": "alloc"
     },
     {
-      "id": 21984,
+      "id": 38296,
       "mode": 0,
       "name": "Jewel Socket",
       "op": "alloc"
@@ -41,7 +41,7 @@
       "base": "Diamond",
       "id": 2,
       "op": "item",
-      "slot": "Jewel 21984"
+      "slot": "Jewel 38296"
     },
     {
       "id": 338,
@@ -50,13 +50,13 @@
       "op": "alloc"
     },
     {
-      "id": 3443,
+      "id": 1151,
       "mode": 0,
-      "name": "Minion Damage",
+      "name": "Freeze Buildup",
       "op": "alloc"
     },
     {
-      "id": 61419,
+      "id": 32671,
       "mode": 0,
       "name": "Jewel Socket",
       "op": "alloc"
@@ -65,7 +65,7 @@
       "base": "Ruby",
       "id": 3,
       "op": "item",
-      "slot": "Jewel 61419"
+      "slot": "Jewel 32671"
     }
   ],
   "recipe_sha256": "2be4e34f8c3feeff9791420402b0a7dbe164fe6dca491332a13fdb79b79036fe"

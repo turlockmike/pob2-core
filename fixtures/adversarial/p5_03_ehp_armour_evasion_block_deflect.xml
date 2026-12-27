@@ -1,31 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
-	<Build ascendClassName="Titan" characterLevelAutoMode="false" className="Warrior" level="88" mainSocketGroup="2" targetVersion="0_1" viewMode="TREE">
+	<Build ascendClassName="Titan" characterLevelAutoMode="false" className="Warrior" level="88" mainSocketGroup="3" targetVersion="0_1" viewMode="TREE">
 		<PlayerStat stat="AverageDamage" value="4.99778125"/>
 		<PlayerStat stat="AverageBurstDamage" value="4.99778125"/>
-		<PlayerStat stat="Speed" value="0.87"/>
+		<PlayerStat stat="Speed" value="0.87745839636914"/>
 		<PlayerStat stat="PreEffectiveCritChance" value="5"/>
 		<PlayerStat stat="CritChance" value="3.85"/>
 		<PlayerStat stat="CritMultiplier" value="2"/>
 		<PlayerStat stat="HitChance" value="77"/>
-		<PlayerStat stat="TotalDPS" value="4.3480696875"/>
+		<PlayerStat stat="TotalDPS" value="4.3853451210287"/>
 		<PlayerStat stat="TotalDot" value="0"/>
-		<PlayerStat stat="WithBleedDPS" value="4.3480696875"/>
-		<PlayerStat stat="WithIgniteDPS" value="4.3480696875"/>
-		<PlayerStat stat="WithPoisonDPS" value="4.3480696875"/>
+		<PlayerStat stat="WithBleedDPS" value="4.3853451210287"/>
+		<PlayerStat stat="WithIgniteDPS" value="4.3853451210287"/>
+		<PlayerStat stat="WithPoisonDPS" value="4.3853451210287"/>
 		<PlayerStat stat="TotalDotDPS" value="0"/>
 		<PlayerStat stat="CullingDPS" value="0"/>
 		<PlayerStat stat="ReservationDPS" value="0"/>
-		<PlayerStat stat="CombinedDPS" value="4.3480696875"/>
+		<PlayerStat stat="CombinedDPS" value="4.3853451210287"/>
 		<PlayerStat stat="ManaCost" value="60"/>
 		<PlayerStat stat="ManaPercentCost" value="0"/>
-		<PlayerStat stat="ManaPerSecondCost" value="52.2"/>
+		<PlayerStat stat="ManaPerSecondCost" value="52.647503782148"/>
 		<PlayerStat stat="ManaPercentPerSecondCost" value="0"/>
 		<PlayerStat stat="LifeCost" value="0"/>
 		<PlayerStat stat="LifePercentCost" value="0"/>
 		<PlayerStat stat="LifePerSecondCost" value="0"/>
 		<PlayerStat stat="LifePercentPerSecondCost" value="0"/>
 		<PlayerStat stat="ESCost" value="0"/>
+		<PlayerStat stat="ESPercentCost" value="0"/>
 		<PlayerStat stat="ESPerSecondCost" value="0"/>
 		<PlayerStat stat="ESPercentPerSecondCost" value="0"/>
 		<PlayerStat stat="WardCost" value="0"/>
@@ -40,69 +41,74 @@
 		<PlayerStat stat="Int" value="7"/>
 		<PlayerStat stat="Devotion" value="0"/>
 		<PlayerStat stat="Tribute" value="0"/>
-		<PlayerStat stat="TotalEHP" value="2244.172433201"/>
-		<PlayerStat stat="PhysicalMaximumHitTaken" value="1674"/>
-		<PlayerStat stat="LightningMaximumHitTaken" value="1357"/>
-		<PlayerStat stat="FireMaximumHitTaken" value="1357"/>
-		<PlayerStat stat="ColdMaximumHitTaken" value="1357"/>
-		<PlayerStat stat="ChaosMaximumHitTaken" value="1696"/>
+		<PlayerStat stat="TotalEHP" value="2348.7346184673"/>
+		<PlayerStat stat="PhysicalMaximumHitTaken" value="1568"/>
+		<PlayerStat stat="LightningMaximumHitTaken" value="1156"/>
+		<PlayerStat stat="FireMaximumHitTaken" value="1156"/>
+		<PlayerStat stat="ColdMaximumHitTaken" value="1156"/>
+		<PlayerStat stat="ChaosMaximumHitTaken" value="1590"/>
 		<PlayerStat stat="MainHandAccuracy" value="564"/>
-		<PlayerStat stat="Darkness" value="0"/>
-		<PlayerStat stat="ReservedDarkness" value="0"/>
-		<PlayerStat stat="Spirit" value="100"/>
-		<PlayerStat stat="SpiritUnreserved" value="100"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="100"/>
-		<PlayerStat stat="Life" value="1357"/>
-		<PlayerStat stat="Spec:LifeInc" value="5"/>
-		<PlayerStat stat="LifeUnreserved" value="1357"/>
-		<PlayerStat stat="LifeRecoverable" value="1357"/>
+		<PlayerStat stat="Nightguard" value="0"/>
+		<PlayerStat stat="ReservedNightguard" value="0"/>
+		<PlayerStat stat="Spirit" value="0"/>
+		<PlayerStat stat="SpiritUnreserved" value="0"/>
+		<PlayerStat stat="Life" value="1272"/>
+		<PlayerStat stat="Spec:LifeInc" value="0"/>
+		<PlayerStat stat="LifeUnreserved" value="1272"/>
+		<PlayerStat stat="LifeRecoverable" value="1272"/>
 		<PlayerStat stat="LifeUnreservedPercent" value="100"/>
-		<PlayerStat stat="LifeRegenRecovery" value="12.2"/>
+		<PlayerStat stat="LifeRegenRecovery" value="11.4"/>
 		<PlayerStat stat="LifeLeechGainRate" value="0"/>
-		<PlayerStat stat="Mana" value="416"/>
+		<PlayerStat stat="LifeLeechAmountTotal" value="0"/>
+		<PlayerStat stat="LifeLeechDuration" value="1"/>
+		<PlayerStat stat="Mana" value="396"/>
 		<PlayerStat stat="Spec:ManaInc" value="0"/>
-		<PlayerStat stat="ManaUnreserved" value="416"/>
+		<PlayerStat stat="ManaUnreserved" value="396"/>
 		<PlayerStat stat="ManaUnreservedPercent" value="100"/>
-		<PlayerStat stat="ManaRegenRecovery" value="16.6"/>
+		<PlayerStat stat="ManaRegenRecovery" value="15.8"/>
 		<PlayerStat stat="ManaLeechGainRate" value="0"/>
+		<PlayerStat stat="ManaLeechAmountTotal" value="0"/>
+		<PlayerStat stat="ManaLeechDuration" value="1"/>
 		<PlayerStat stat="EnergyShield" value="0"/>
 		<PlayerStat stat="EnergyShieldRecoveryCap" value="0"/>
-		<PlayerStat stat="Spec:EnergyShieldInc" value="0"/>
+		<PlayerStat stat="Spec:EnergyShieldInc" value="30"/>
 		<PlayerStat stat="EnergyShieldRegenRecovery" value="0"/>
 		<PlayerStat stat="EnergyShieldLeechGainRate" value="0"/>
+		<PlayerStat stat="EnergyShieldLeechAmountTotal" value="0"/>
+		<PlayerStat stat="EnergyShieldLeechDuration" value="1"/>
 		<PlayerStat stat="Ward" value="0"/>
 		<PlayerStat stat="WardRegenRecovery" value="0"/>
 		<PlayerStat stat="RageRegenRecovery" value="0"/>
-		<PlayerStat stat="Evasion" value="471"/>
-		<PlayerStat stat="Spec:EvasionInc" value="0"/>
-		<PlayerStat stat="EvadeChance" value="5"/>
-		<PlayerStat stat="MeleeEvadeChance" value="5"/>
-		<PlayerStat stat="ProjectileEvadeChance" value="5"/>
-		<PlayerStat stat="SpellEvadeChance" value="5"/>
-		<PlayerStat stat="SpellProjectileEvadeChance" value="5"/>
-		<PlayerStat stat="DeflectionRating" value="394.2"/>
-		<PlayerStat stat="DeflectChance" value="3"/>
-		<PlayerStat stat="Armour" value="1652"/>
-		<PlayerStat stat="Spec:ArmourInc" value="30"/>
+		<PlayerStat stat="Evasion" value="612"/>
+		<PlayerStat stat="Spec:EvasionInc" value="30"/>
+		<PlayerStat stat="EvadeChance" value="6"/>
+		<PlayerStat stat="MeleeEvadeChance" value="6"/>
+		<PlayerStat stat="ProjectileEvadeChance" value="6"/>
+		<PlayerStat stat="SpellEvadeChance" value="6"/>
+		<PlayerStat stat="SpellProjectileEvadeChance" value="6"/>
+		<PlayerStat stat="DeflectionRating" value="422.4"/>
+		<PlayerStat stat="DeflectChance" value="4"/>
+		<PlayerStat stat="Armour" value="1533"/>
+		<PlayerStat stat="Spec:ArmourInc" value="60"/>
 		<PlayerStat stat="PhysicalDamageReduction" value="24"/>
 		<PlayerStat stat="EffectiveBlockChance" value="42"/>
-		<PlayerStat stat="EffectiveSpellBlockChance" value="0"/>
+		<PlayerStat stat="EffectiveSpellBlockChance" value="42"/>
 		<PlayerStat stat="AttackDodgeChance" value="0"/>
 		<PlayerStat stat="SpellDodgeChance" value="0"/>
 		<PlayerStat stat="EffectiveSpellSuppressionChance" value="0"/>
-		<PlayerStat stat="FireResist" value="0"/>
+		<PlayerStat stat="FireResist" value="-10"/>
 		<PlayerStat stat="FireResistOverCap" value="0"/>
-		<PlayerStat stat="ColdResist" value="0"/>
+		<PlayerStat stat="ColdResist" value="-10"/>
 		<PlayerStat stat="ColdResistOverCap" value="0"/>
-		<PlayerStat stat="LightningResist" value="0"/>
+		<PlayerStat stat="LightningResist" value="-10"/>
 		<PlayerStat stat="LightningResistOverCap" value="0"/>
 		<PlayerStat stat="ChaosResist" value="20"/>
 		<PlayerStat stat="ChaosResistOverCap" value="0"/>
 		<PlayerStat stat="EffectiveMovementSpeedMod" value="1.15"/>
 		<PlayerStat stat="PresenceRadiusMetres" value="4"/>
-		<PlayerStat stat="FullDPS" value="4.3480696875"/>
+		<PlayerStat stat="FullDPS" value="4.3853451210287"/>
 		<PlayerStat stat="FullDotDPS" value="0"/>
-		<FullDPSSkill skillPart="" source="" stat="Boneshatter" value="4.3480696875"/>
+		<FullDPSSkill skillPart="" source="" stat="Boneshatter" value="4.3853451210287"/>
 		<PlayerStat stat="PowerCharges" value="0"/>
 		<PlayerStat stat="PowerChargesMax" value="3"/>
 		<PlayerStat stat="FrenzyCharges" value="0"/>
@@ -114,7 +120,7 @@
 	</Build>
 	<Calcs>
 		<Input name="misc_buffMode" string="EFFECTIVE"/>
-		<Input name="skill_number" number="2"/>
+		<Input name="skill_number" number="3"/>
 		<Section collapsed="false" id="SkillSelect" subsection="ViewSkillDetails"/>
 		<Section collapsed="false" id="HitDamage" subsection="SkillHitDamage"/>
 		<Section collapsed="false" id="Warcries" subsection="EmpoweredStats"/>
@@ -128,6 +134,7 @@
 		<Section collapsed="false" id="Poison" subsection="Poison"/>
 		<Section collapsed="false" id="Ignite" subsection="Ignite"/>
 		<Section collapsed="false" id="Decay" subsection="Decay"/>
+		<Section collapsed="false" id="DecayDebuff" subsection="DecayDebuff"/>
 		<Section collapsed="false" id="LeechGain" subsection="LeechGainonHit"/>
 		<Section collapsed="false" id="EleAilments" subsection="NonDamagingAilments"/>
 		<Section collapsed="false" id="MiscEffects" subsection="OtherEffects"/>
@@ -171,7 +178,6 @@
 			<Placeholder name="ChillStacks" number="1"/>
 			<Placeholder name="ScorchStacks" number="1"/>
 			<Placeholder name="ShockStacks" number="1"/>
-			<Placeholder name="conditionCorruptingCryStages" number="10"/>
 			<Placeholder name="demonFormStacks" number="10"/>
 			<Placeholder name="enemyArmour" number="8063"/>
 			<Placeholder name="enemyChaosDamage" number="386"/>
@@ -181,7 +187,7 @@
 			<Placeholder name="enemyColdResist" number="50"/>
 			<Placeholder name="enemyCritChance" number="5"/>
 			<Placeholder name="enemyCritDamage" number="30"/>
-			<Placeholder name="enemyCriticalWeaknessStacks" number="20"/>
+			<Placeholder name="enemyCriticalWeaknessStacks" number="10"/>
 			<Placeholder name="enemyDamageRollRange" number="70"/>
 			<Placeholder name="enemyDistance" number="20"/>
 			<Placeholder name="enemyEvasion" number="1175"/>
@@ -194,13 +200,16 @@
 			<Placeholder name="enemyLightningResist" number="50"/>
 			<Placeholder name="enemyPhysicalDamage" number="965"/>
 			<Placeholder name="enemySpeed" number="700"/>
+			<Placeholder name="monsterPower" number="20"/>
 			<Placeholder name="multiplierCurrentEnergyShield" number="100"/>
+			<Placeholder name="multiplierDarkWhisper" number="10"/>
 			<Placeholder name="multiplierDifferentAmmoFired" number="1"/>
 			<Placeholder name="multiplierDifferentGrenadeFired" number="1"/>
-			<Placeholder name="multiplierFrostBombExposurePulse" number="20"/>
+			<Placeholder name="multiplierLeviathanScale" number="10"/>
+			<Placeholder name="multiplierSacrificialFlame" number="3"/>
 			<Placeholder name="multiplierStunnedRecently" number="1"/>
 			<Placeholder name="multiplierWarcryUsedRecently" number="1"/>
-			<Placeholder name="multiplierWitheredStackCountSelf" number="15"/>
+			<Placeholder name="multiplierWitheredStackCountSelf" number="10"/>
 			<Placeholder name="sigilOfPowerStages" number="1"/>
 			<CustomModifierBlock enabled="true" title="Default">
 				10% additional Physical Damage Reduction
@@ -212,7 +221,7 @@ Gain Deflection Rating equal to 20% of Evasion Rating
 		</ConfigSet>
 	</Config>
 	<Import exportParty="false" useGeneratedItemText="true"/>
-	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+	<Items activeItemSet="1" showStatDifferences="true" weaponSet="1">
 		<Item id="1">
 			Rarity: RARE
 Red Bulwark
@@ -296,11 +305,13 @@ Implicits: 0
 			<ModRange id="2" range="0.5"/>
 			<ModRange id="3" range="0.5"/>
 		</Item>
-		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+		<ItemSet id="1" title="Default" weaponSet="1">
 			<Slot itemId="2" itemPbURL="" name="Weapon 1"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 1 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>
 			<Slot itemId="3" itemPbURL="" name="Weapon 2"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 2 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 2 Set 3"/>
 			<Slot itemId="6" itemPbURL="" name="Helmet"/>
 			<Slot itemId="1" itemPbURL="" name="Body Armour"/>
 			<Slot itemId="5" itemPbURL="" name="Gloves"/>
@@ -313,12 +324,17 @@ Implicits: 0
 			<Slot itemId="0" itemPbURL="" name="Charm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 3"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 4"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 5"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 6"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 1"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 2"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 1"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 2"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 1"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 2"/>
 			<RuneSlot runeName="None" slotName="Helmet Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #2"/>
@@ -333,21 +349,25 @@ Implicits: 0
 	<Party ShowAdvanceTools="false" append="false" destination="All"/>
 	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
 		<SkillSet id="1">
-			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" slot="Weapon 1" source="Default Attack">
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" set3="false" slot="Weapon 1" source="Default Attack">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemPlayerDefault1HMace" level="19" nameSpec="Mace Strike" quality="0" skillId="Melee1HMacePlayer" statSetIndex="nil" statSetIndexCalcs="nil" variantId="PlayerDefault1HMace"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="true" label="Boneshatter" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" set3="false" slot="Weapon 2" source="Default Attack">
+				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gem/SkillGemShieldBlock" level="19" nameSpec="Raise Shield" quality="0" skillId="ShieldBlockPlayer" statSetIndex="nil" statSetIndexCalcs="nil" variantId="ShieldBlock"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Boneshatter" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemBoneshatter" level="20" nameSpec="Boneshatter" quality="0" skillId="BoneshatterPlayer" variantId="Boneshatter"/>
 			</Skill>
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1913,4665,7721,18629,27726,32416,32534,38646,47175,61534,64327" secondaryAscendClassId="nil" treeVersion="0_5">
+		<Spec ascendClassId="1" ascendancyInternalId="Warrior1" classId="6" classInternalId="6" masteryEffects="" nodes="1913,4665,7721,18629,27726,32534,38646,47175,61534,61963,64327" secondaryAscendClassId="nil" treeVersion="1_0">
 			<URL>
-				https://www.pathofexile.com/passive-skill-tree/AAAABgYBCQd5EjkeKUjFbE5-oJb28F77RwAA
+				https://www.pathofexile.com/passive-skill-tree/AAAABgYBCQd5EjkeKUjFbE6W9vBe8gv7RwAA
 			</URL>
 			<Sockets/>
 			<Overrides>
+				<VariantOverride effectId="53541" nodeId="61963"/>
 				<AttributeOverride dexNodes="" intNodes="" strNodes=""/>
 			</Overrides>
 		</Spec>

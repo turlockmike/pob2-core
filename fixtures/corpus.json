@@ -1,10 +1,10 @@
 {
   "schema": "pob2-corpus/1",
   "fork": {
-    "repo": "turlockmike/PathOfBuilding-PoE2",
-    "branch": "il-full",
+    "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    "branch": "dev",
     "path": "vendor/PathOfBuilding-PoE2",
-    "commit": "0a0f8e4ff27f58789e18c3bcd045407fd721a81c"
+    "commit": "60e8e7c4b761f12421c6b883e17cf6fa7a94ab65"
   },
   "entries": [
     {
@@ -12,20 +12,19 @@
       "input": {
         "path": "fixtures/moonlaif.char.json",
         "format": "ggg_json",
-        "sha256": "259160d519e0593b50664942bf81f123479b623665c777471e98326bbbf8aa27"
+        "sha256": "677e6ff9cd014774c8216ec57f1318e6d88f6ab77e943681c102112bc4b9f53e"
       },
       "format": "ggg_json",
-      "game_version": "0.5.5g",
-      "tree_version": "0_5",
+      "game_version": "1.0.1",
+      "tree_version": "1_0",
       "gating_phase": 0,
       "provenance": {
-        "source": "GGG character API export (realm poe2), stored unedited",
+        "source": "GGG character API export (realm poe2) of a 0.5.5 character; passives re-allocated on the 1.0 tree (the same nodes where a path fits 122 points, plus every quest reward) with PoB2 0.28.1, everything else unedited",
         "character": "moonlaif",
         "league": "Standard",
-        "game_version": "0.5.5g",
-        "tree_version": "0_5",
-        "added": "2026-11-27",
-        "baseline": "fixtures/moonlaif.baseline.json"
+        "game_version": "1.0.1",
+        "tree_version": "1_0",
+        "added": "2026-11-27"
       },
       "archetype_tags": [
         "minion",
@@ -48,9 +47,9 @@
         "class": "Witch",
         "ascendancy": "Lich",
         "level": 97,
-        "allocated_nodes": 128,
+        "allocated_nodes": 148,
         "socket_groups": 10,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "unresolved_tree_nodes_at_boot": 14,
         "unresolved_tree_nodes_allocated": 0
       },
@@ -99,17 +98,17 @@
       "input": {
         "path": "fixtures/phase2_attack.xml",
         "format": "pob_xml",
-        "sha256": "d7c12e78eb4012394204832083d5fa525c55c963f943623f4267e5752b4b5a20"
+        "sha256": "a536217f2a93579eb8c763f50a7910c4e3f6e5e00fb2f7530e71c7a2ffd32502"
       },
       "format": "pob_xml",
       "game_version": "0.5",
-      "tree_version": "0_5",
+      "tree_version": "1_0",
       "gating_phase": 2,
       "provenance": {
         "source": "synthetic: constructed through PoB2's own build APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup) and saved with build:SaveDB; no hand edits",
         "recipes": "fixtures/phase2_corpus.recipes.json",
-        "recipe_sha256": "657b43d69907f665aa857281684ba5a92f8f55cbbcbb3f466b2ca517564ddfab",
-        "tree_version": "0_5",
+        "recipe_sha256": "77fb44fa7735c1565b1fba54e688ae14378ac3999568cdbb292547a70607408e",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -133,9 +132,9 @@
         "class": "Ranger",
         "ascendancy": "Deadeye",
         "level": 85,
-        "allocated_nodes": 18,
+        "allocated_nodes": 19,
         "socket_groups": 3,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_group": "Lightning Arrow"
       },
       "snapshots": {
@@ -147,17 +146,17 @@
       "input": {
         "path": "fixtures/phase2_dot.xml",
         "format": "pob_xml",
-        "sha256": "b08539326d225fea34f1770bafbd24df6af417744bd5475b37e4c6981f4f6ce6"
+        "sha256": "12d2dfba0b8acab5cbd57605f8c9b7301398e6a106f8e4d293b1952cc67cd457"
       },
       "format": "pob_xml",
       "game_version": "0.5",
-      "tree_version": "0_5",
+      "tree_version": "1_0",
       "gating_phase": 2,
       "provenance": {
         "source": "synthetic: constructed through PoB2's own build APIs (phase1_probe.construct + SkillsTab:PasteSocketGroup) and saved with build:SaveDB; no hand edits",
         "recipes": "fixtures/phase2_corpus.recipes.json",
         "recipe_sha256": "1e9b9663a0cda2a45c3840538ea8140bb5206da97b8c0c1f9385a1583dca4126",
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "added": "2026-11-28"
       },
       "archetype_tags": [
@@ -182,9 +181,9 @@
         "class": "Ranger",
         "ascendancy": "Pathfinder",
         "level": 85,
-        "allocated_nodes": 26,
+        "allocated_nodes": 22,
         "socket_groups": 4,
-        "tree_version": "0_5",
+        "tree_version": "1_0",
         "main_group": "Fireball"
       },
       "snapshots": {

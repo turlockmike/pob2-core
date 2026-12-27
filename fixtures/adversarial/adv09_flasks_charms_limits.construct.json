@@ -2,9 +2,10 @@
   "id": "adv09_flasks_charms_limits",
   "log": [
     {
-      "op": "quest_option",
-      "value": "30% increased Charm Charges Gained\n\t+1 Charm Slot",
-      "var": "questAct 2Valley of the TitansMedallion"
+      "effect": 59392,
+      "id": 22820,
+      "name": "Kabala Clan Relic",
+      "op": "quest_option"
     },
     {
       "base": "Utility Belt",

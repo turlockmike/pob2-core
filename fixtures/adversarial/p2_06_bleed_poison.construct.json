@@ -24,21 +24,21 @@
       "op": "alloc"
     },
     {
+      "id": 65059,
+      "mode": 0,
+      "name": "Bleeding Damage",
+      "op": "alloc"
+    },
+    {
       "id": 57517,
       "mode": 0,
       "name": "Bleeding Damage",
       "op": "alloc"
     },
     {
-      "id": 28268,
+      "id": 33342,
       "mode": 0,
-      "name": "Bleeding Damage",
-      "op": "alloc"
-    },
-    {
-      "id": 61104,
-      "mode": 0,
-      "name": "Staggering Wounds",
+      "name": "Bleeding Speed",
       "op": "alloc"
     },
     {

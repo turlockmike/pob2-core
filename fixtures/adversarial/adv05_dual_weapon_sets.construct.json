@@ -8,25 +8,25 @@
       "op": "alloc"
     },
     {
+      "id": 17386,
+      "mode": 1,
+      "name": "Candlemass' Essence",
+      "op": "alloc"
+    },
+    {
+      "id": 48343,
+      "mode": 1,
+      "name": "Mysterious Vial",
+      "op": "alloc"
+    },
+    {
+      "id": 57906,
+      "mode": 1,
+      "name": "Medved's Boon",
+      "op": "alloc"
+    },
+    {
       "id": 6686,
-      "mode": 1,
-      "name": "Minion Life",
-      "op": "alloc"
-    },
-    {
-      "id": 55807,
-      "mode": 1,
-      "name": "Minion Life",
-      "op": "alloc"
-    },
-    {
-      "id": 40894,
-      "mode": 1,
-      "name": "Minion Life",
-      "op": "alloc"
-    },
-    {
-      "id": 1218,
       "mode": 1,
       "name": "Minion Life",
       "op": "alloc"

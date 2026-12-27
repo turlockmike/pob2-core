@@ -21,57 +21,47 @@
 		<PlayerStat stat="CullingDPS" value="0"/>
 		<PlayerStat stat="ReservationDPS" value="0"/>
 		<PlayerStat stat="CombinedDPS" value="0"/>
-		<PlayerStat stat="ManaCost" value="0"/>
-		<PlayerStat stat="ManaPercentCost" value="0"/>
-		<PlayerStat stat="ManaPerSecondCost" value="0"/>
-		<PlayerStat stat="ManaPercentPerSecondCost" value="0"/>
-		<PlayerStat stat="LifeCost" value="0"/>
-		<PlayerStat stat="LifePercentCost" value="0"/>
-		<PlayerStat stat="LifePerSecondCost" value="0"/>
-		<PlayerStat stat="LifePercentPerSecondCost" value="0"/>
-		<PlayerStat stat="ESCost" value="0"/>
-		<PlayerStat stat="ESPerSecondCost" value="0"/>
-		<PlayerStat stat="ESPercentPerSecondCost" value="0"/>
-		<PlayerStat stat="WardCost" value="0"/>
-		<PlayerStat stat="WardPercentCost" value="0"/>
-		<PlayerStat stat="WardPerSecondCost" value="0"/>
-		<PlayerStat stat="RageCost" value="0"/>
-		<PlayerStat stat="SoulCost" value="0"/>
 		<PlayerStat stat="Str" value="7"/>
 		<PlayerStat stat="Dex" value="7"/>
 		<PlayerStat stat="Int" value="15"/>
 		<PlayerStat stat="ReqInt" value="157"/>
 		<PlayerStat stat="Devotion" value="0"/>
 		<PlayerStat stat="Tribute" value="0"/>
-		<PlayerStat stat="TotalEHP" value="928.7133672873"/>
-		<PlayerStat stat="PhysicalMaximumHitTaken" value="1278"/>
-		<PlayerStat stat="LightningMaximumHitTaken" value="852"/>
-		<PlayerStat stat="FireMaximumHitTaken" value="852"/>
-		<PlayerStat stat="ColdMaximumHitTaken" value="852"/>
-		<PlayerStat stat="ChaosMaximumHitTaken" value="1264"/>
-		<PlayerStat stat="Darkness" value="0"/>
-		<PlayerStat stat="ReservedDarkness" value="0"/>
-		<PlayerStat stat="Spirit" value="342"/>
-		<PlayerStat stat="SpiritUnreserved" value="22"/>
-		<PlayerStat stat="SpiritUnreservedPercent" value="6.4327485380117"/>
-		<PlayerStat stat="Life" value="1250"/>
-		<PlayerStat stat="Spec:LifeInc" value="5"/>
-		<PlayerStat stat="LifeUnreserved" value="1250"/>
-		<PlayerStat stat="LifeRecoverable" value="1250"/>
+		<PlayerStat stat="TotalEHP" value="827.84045765136"/>
+		<PlayerStat stat="PhysicalMaximumHitTaken" value="1198"/>
+		<PlayerStat stat="LightningMaximumHitTaken" value="749"/>
+		<PlayerStat stat="FireMaximumHitTaken" value="749"/>
+		<PlayerStat stat="ColdMaximumHitTaken" value="749"/>
+		<PlayerStat stat="ChaosMaximumHitTaken" value="1184"/>
+		<PlayerStat stat="Nightguard" value="0"/>
+		<PlayerStat stat="ReservedNightguard" value="0"/>
+		<PlayerStat stat="Spirit" value="242"/>
+		<PlayerStat stat="SpiritUnreserved" value="-78"/>
+		<PlayerStat stat="SpiritUnreservedPercent" value="-32.231404958678"/>
+		<PlayerStat stat="Life" value="1170"/>
+		<PlayerStat stat="Spec:LifeInc" value="0"/>
+		<PlayerStat stat="LifeUnreserved" value="1170"/>
+		<PlayerStat stat="LifeRecoverable" value="1170"/>
 		<PlayerStat stat="LifeUnreservedPercent" value="100"/>
 		<PlayerStat stat="LifeRegenRecovery" value="0"/>
 		<PlayerStat stat="LifeLeechGainRate" value="0"/>
-		<PlayerStat stat="Mana" value="441"/>
+		<PlayerStat stat="LifeLeechAmountTotal" value="0"/>
+		<PlayerStat stat="LifeLeechDuration" value="1"/>
+		<PlayerStat stat="Mana" value="420"/>
 		<PlayerStat stat="Spec:ManaInc" value="0"/>
-		<PlayerStat stat="ManaUnreserved" value="441"/>
+		<PlayerStat stat="ManaUnreserved" value="420"/>
 		<PlayerStat stat="ManaUnreservedPercent" value="100"/>
-		<PlayerStat stat="ManaRegenRecovery" value="17.6"/>
+		<PlayerStat stat="ManaRegenRecovery" value="16.8"/>
 		<PlayerStat stat="ManaLeechGainRate" value="0"/>
+		<PlayerStat stat="ManaLeechAmountTotal" value="0"/>
+		<PlayerStat stat="ManaLeechDuration" value="1"/>
 		<PlayerStat stat="EnergyShield" value="28"/>
 		<PlayerStat stat="EnergyShieldRecoveryCap" value="28"/>
 		<PlayerStat stat="Spec:EnergyShieldInc" value="0"/>
 		<PlayerStat stat="EnergyShieldRegenRecovery" value="0"/>
 		<PlayerStat stat="EnergyShieldLeechGainRate" value="0"/>
+		<PlayerStat stat="EnergyShieldLeechAmountTotal" value="0"/>
+		<PlayerStat stat="EnergyShieldLeechDuration" value="1"/>
 		<PlayerStat stat="Ward" value="0"/>
 		<PlayerStat stat="WardRegenRecovery" value="0"/>
 		<PlayerStat stat="RageRegenRecovery" value="0"/>
@@ -92,11 +82,11 @@
 		<PlayerStat stat="AttackDodgeChance" value="0"/>
 		<PlayerStat stat="SpellDodgeChance" value="0"/>
 		<PlayerStat stat="EffectiveSpellSuppressionChance" value="0"/>
-		<PlayerStat stat="FireResist" value="-50"/>
+		<PlayerStat stat="FireResist" value="-60"/>
 		<PlayerStat stat="FireResistOverCap" value="0"/>
-		<PlayerStat stat="ColdResist" value="-50"/>
+		<PlayerStat stat="ColdResist" value="-60"/>
 		<PlayerStat stat="ColdResistOverCap" value="0"/>
-		<PlayerStat stat="LightningResist" value="-50"/>
+		<PlayerStat stat="LightningResist" value="-60"/>
 		<PlayerStat stat="LightningResistOverCap" value="0"/>
 		<PlayerStat stat="ChaosResist" value="0"/>
 		<PlayerStat stat="ChaosResistOverCap" value="0"/>
@@ -149,6 +139,7 @@
 		<Section collapsed="false" id="Poison" subsection="Poison"/>
 		<Section collapsed="false" id="Ignite" subsection="Ignite"/>
 		<Section collapsed="false" id="Decay" subsection="Decay"/>
+		<Section collapsed="false" id="DecayDebuff" subsection="DecayDebuff"/>
 		<Section collapsed="false" id="LeechGain" subsection="LeechGainonHit"/>
 		<Section collapsed="false" id="EleAilments" subsection="NonDamagingAilments"/>
 		<Section collapsed="false" id="MiscEffects" subsection="OtherEffects"/>
@@ -192,7 +183,6 @@
 			<Placeholder name="ChillStacks" number="1"/>
 			<Placeholder name="ScorchStacks" number="1"/>
 			<Placeholder name="ShockStacks" number="1"/>
-			<Placeholder name="conditionCorruptingCryStages" number="10"/>
 			<Placeholder name="demonFormStacks" number="10"/>
 			<Placeholder name="enemyArmour" number="8063"/>
 			<Placeholder name="enemyChaosDamage" number="386"/>
@@ -202,7 +192,7 @@
 			<Placeholder name="enemyColdResist" number="50"/>
 			<Placeholder name="enemyCritChance" number="5"/>
 			<Placeholder name="enemyCritDamage" number="30"/>
-			<Placeholder name="enemyCriticalWeaknessStacks" number="20"/>
+			<Placeholder name="enemyCriticalWeaknessStacks" number="10"/>
 			<Placeholder name="enemyDamageRollRange" number="70"/>
 			<Placeholder name="enemyDistance" number="20"/>
 			<Placeholder name="enemyEvasion" number="1175"/>
@@ -215,13 +205,16 @@
 			<Placeholder name="enemyLightningResist" number="50"/>
 			<Placeholder name="enemyPhysicalDamage" number="965"/>
 			<Placeholder name="enemySpeed" number="700"/>
+			<Placeholder name="monsterPower" number="20"/>
 			<Placeholder name="multiplierCurrentEnergyShield" number="100"/>
+			<Placeholder name="multiplierDarkWhisper" number="10"/>
 			<Placeholder name="multiplierDifferentAmmoFired" number="1"/>
 			<Placeholder name="multiplierDifferentGrenadeFired" number="1"/>
-			<Placeholder name="multiplierFrostBombExposurePulse" number="20"/>
+			<Placeholder name="multiplierLeviathanScale" number="10"/>
+			<Placeholder name="multiplierSacrificialFlame" number="3"/>
 			<Placeholder name="multiplierStunnedRecently" number="1"/>
 			<Placeholder name="multiplierWarcryUsedRecently" number="1"/>
-			<Placeholder name="multiplierWitheredStackCountSelf" number="15"/>
+			<Placeholder name="multiplierWitheredStackCountSelf" number="10"/>
 			<Placeholder name="sigilOfPowerStages" number="1"/>
 			<CustomModifierBlock enabled="true" title="Default">
 				
@@ -229,7 +222,7 @@
 		</ConfigSet>
 	</Config>
 	<Import exportParty="false" useGeneratedItemText="true"/>
-	<Items activeItemSet="1" showStatDifferences="true" useSecondWeaponSet="false">
+	<Items activeItemSet="1" showStatDifferences="true" weaponSet="1">
 		<Item id="1">
 			Rarity: RARE
 Spirit Rattle
@@ -258,11 +251,13 @@ Implicits: 0
 			<ModRange id="1" range="0.5"/>
 			<ModRange id="2" range="0.5"/>
 		</Item>
-		<ItemSet id="1" title="Default" useSecondWeaponSet="false">
+		<ItemSet id="1" title="Default" weaponSet="1">
 			<Slot itemId="1" itemPbURL="" name="Weapon 1"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 1 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 2"/>
 			<Slot itemId="0" itemPbURL="" name="Weapon 2 Swap"/>
+			<Slot itemId="0" itemPbURL="" name="Weapon 2 Set 3"/>
 			<Slot itemId="0" itemPbURL="" name="Helmet"/>
 			<Slot itemId="2" itemPbURL="" name="Body Armour"/>
 			<Slot itemId="0" itemPbURL="" name="Gloves"/>
@@ -275,12 +270,17 @@ Implicits: 0
 			<Slot itemId="0" itemPbURL="" name="Charm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Charm 3"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 4"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 5"/>
+			<Slot itemId="0" itemPbURL="" name="Charm 6"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 1"/>
 			<Slot itemId="0" itemPbURL="" name="Flask 2"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 1"/>
 			<Slot itemId="0" itemPbURL="" name="Arm 2"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 1"/>
 			<Slot itemId="0" itemPbURL="" name="Leg 2"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 1"/>
+			<Slot itemId="0" itemPbURL="" name="Prospero&apos;s Coin 2"/>
 			<RuneSlot runeName="None" slotName="Helmet Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #1"/>
 			<RuneSlot runeName="None" slotName="Body Armour Rune #2"/>
@@ -295,29 +295,29 @@ Implicits: 0
 	<Party ShowAdvanceTools="false" append="false" destination="All"/>
 	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0" showLegacyGems="false" showSupportGemTypes="ALL" sortGemsByDPS="true" sortGemsByDPSField="CombinedDPS">
 		<SkillSet id="1">
-			<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" slot="Weapon 1" source="Item:1:Spirit Rattle, Rattling Sceptre">
+			<Skill enabled="true" groupCount="2" includeInFullDPS="false" label="" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="false" set3="false" slot="Weapon 1" source="Item:1:Spirit Rattle, Rattling Sceptre">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill" level="3" nameSpec="Skeletal Warrior" quality="0" skillId="SummonSkeletalWarriorsPlayer" skillMinion="RaisedSkeletonWarriors" skillMinionCalcs="RaisedSkeletonWarriors" skillMinionSkill="1" skillMinionSkillCalcs="1" statSetIndex="nil" statSetIndexCalcs="nil" variantId="SkeletalWarrior"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="true" label="The Punished" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="true" label="The Punished" mainActiveSkill="1" mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="20" nameSpec="Spectre: The Punished" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/CorpseWheel/PlagueCorpseWheel" skillMinionCalcs="Metadata/Monsters/CorpseWheel/PlagueCorpseWheel" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="false" label="Blackblooded Proboscite" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="false" label="Blackblooded Proboscite" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="20" nameSpec="Spectre: Blackblooded Proboscite" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/LeagueAbyss/Blackblood/CollectorSpectre" skillMinionCalcs="Metadata/Monsters/LeagueAbyss/Blackblood/CollectorSpectre" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="false" label="Lightless Moray" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="false" label="Lightless Moray" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="30" nameSpec="Spectre: Lightless Moray" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/LeagueAbyss/Lightless/MorayClanCasterSpectre" skillMinionCalcs="Metadata/Monsters/LeagueAbyss/Lightless/MorayClanCasterSpectre" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SupportGemMinionMastery" level="1" nameSpec="Minion Mastery" quality="0" skillId="SupportMinionMasteryPlayer" variantId="MinionMasterySupport"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="false" label="Pyromushroom Cultivator" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="false" label="Pyromushroom Cultivator" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="20" nameSpec="Spectre: Pyromushroom Cultivator" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/Anchorite/AnchoriteMother" skillMinionCalcs="Metadata/Monsters/Anchorite/AnchoriteMother" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
 			</Skill>
-			<Skill enabled="true" includeInFullDPS="false" label="Courtesan" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true">
+			<Skill enabled="true" includeInFullDPS="false" label="Courtesan" mainActiveSkill="1" mainActiveSkillCalcs="nil" set1="true" set2="true" set3="true">
 				<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" enableGlobal2="true" enabled="true" gemId="Metadata/Items/Gems/SkillGemSummonSpectre" level="40" nameSpec="Spectre: Courtesan" quality="0" skillId="SummonSpectrePlayer" skillMinion="Metadata/Monsters/BloodMonsters/BloodCourtesan1" skillMinionCalcs="Metadata/Monsters/BloodMonsters/BloodCourtesan1" skillMinionSkill="1" skillMinionSkillCalcs="1" variantId="SummonSpectre"/>
 			</Skill>
 		</SkillSet>
 	</Skills>
 	<Tree activeSpec="1">
-		<Spec ascendClassId="1" ascendancyInternalId="Witch1" classId="1" classInternalId="1" masteryEffects="" nodes="32699,54447" secondaryAscendClassId="nil" treeVersion="0_5">
+		<Spec ascendClassId="1" ascendancyInternalId="Witch1" classId="1" classInternalId="1" masteryEffects="" nodes="32699,54447" secondaryAscendClassId="nil" treeVersion="1_0">
 			<URL>
 				https://www.pathofexile.com/passive-skill-tree/AAAABgEBAAAA
 			</URL>

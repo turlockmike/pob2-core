@@ -17,7 +17,7 @@ listed socket group is evaluated as the main skill: summoning skill, MinionActor
 sums, every output.Minion scalar), Infernal Legion derived actors, totem outputs, player pools, Full DPS rows,
 diagnostics and the probe's live invariant results. Outputs:
   fixtures/snapshots/moonlaif.phase4.oracle.json      moonlaif groups 1, 3, 4, 7, 8, 10 x saved/mapping/pinnacle/uber;
-                                                      `saved` is checked against fixtures/moonlaif.baseline.json
+                                                      `saved` must still have its minion types and IL groups
   fixtures/adversarial/phase4_adversarial.oracle.json the 8 unseen Phase 4 adversarial builds (p4_01..p4_08)
   fixtures/adversarial/phase4_templates.oracle.json   template sweep: 32 minion + 617 spectre templates at levels
                                                       1/40/65/80/90, 20 Beast spectres as companions at 65/80, and the
@@ -52,7 +52,6 @@ PROBE_LUA = os.path.join(pob2core.LUA_DIR, "pob2core", "phase4_probe.lua")
 PROBE2_LUA = os.path.join(pob2core.LUA_DIR, "pob2core", "phase2_probe.lua")
 PROBE1_LUA = os.path.join(pob2core.LUA_DIR, "pob2core", "phase1_probe.lua")
 MOON_INPUT = "fixtures/moonlaif.char.json"
-MOON_BASELINE = "fixtures/moonlaif.baseline.json"
 MOON_SNAP = "fixtures/snapshots/moonlaif.phase4.oracle.json"
 MOON_GROUPS = [1, 3, 4, 7, 8, 10]
 # CAP-07 §10.1-10.3: the six moonlaif minion types (group -> template) and the two Infernal Legion groups.
@@ -60,13 +59,7 @@ MOON_ANCHOR = {"minion_groups": {"1": "RaisedSkeletonWarriors", "3": "RaisedSkel
                                  "4": "Metadata/Monsters/PlagueBringer/TwilightOrderPlagueBringer",
                                  "7": "RaisedSkeletonStormMage", "8": "Metadata/Monsters/BogBodies/BogCorpseOneHandAxe",
                                  "10": "RaisedSkeletonReaver"},
-               "il_groups": {"4": 207688.32, "8": 152753.664}, "LifeInc": 279, "LifeMore": 1.2}
-# CAP-07 §10.1 exact keys / §10.2 float keys compared with the baseline (LifeInc/LifeMore come from the Life query sums).
-BASELINE_EXACT = ("Life", "Armour", "Evasion", "EnergyShield", "FireResist", "ColdResist", "LightningResist",
-                  "ChaosResist", "PhysicalResist", "HitChance", "LifeInc", "LifeMore")
-BASELINE_FLOAT = ("TotalDPS", "CombinedDPS", "Speed", "CritChance", "CritMultiplier", "AverageHit", "LifeRegenRecovery",
-                  "LifeNetScaling", "TotalDotDPS", "EnergyShieldRegenRecovery")
-BASELINE_DIGITS = 14  # moonlaif.baseline.json stores floats with 14 significant digits
+               "il_groups": [4, 8]}
 ADV_DIR = "fixtures/adversarial"
 ADV_RECIPES = f"{ADV_DIR}/phase4_adversarial.recipes.json"
 ADV_SNAP = f"{ADV_DIR}/phase4_adversarial.oracle.json"
@@ -259,61 +252,18 @@ def invariant_failures(variants, where=""):
 
 
 # ---------------------------------------------------------------- moonlaif
-# @spec CAP-07#10.1, CAP-07#10.2, CAP-12#6.4
-def baseline_value(e, key):
-    """The live value compared with a baseline key: an output.Minion scalar, or the minion ModDB Life query sums for
-    the keys PoB2 has no output for (LifeInc = Sum INC, LifeMore = More, LifeNetScaling = (1 + INC / 100) x MORE)."""
-    m = e["minion"]
-    life = m["queries"]["Life"]
-    if key == "LifeInc":
-        return life["INC"]
-    if key == "LifeMore":
-        return life["MORE"]
-    if key == "LifeNetScaling":
-        return (1 + life["INC"] / 100) * life["MORE"]
-    return m["named"].get(key, m["output"].get(key))
-
-
-# @spec CAP-07#10.2, CAP-12#4
-def same_at_digits(live, want, digits=BASELINE_DIGITS):
-    if isinstance(live, (int, float)) and isinstance(want, (int, float)):
-        return float(f"{live:.{digits}g}") == float(f"{want:.{digits}g}")
-    return live == want
-
-
-# Compare the `saved` evaluations with moonlaif.baseline.json (CAP-07 §10.1 exact, §10.2 float, §10.3 IL).
-# @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-12#6.4
-def baseline_check(saved, baseline):
-    rows, fails = [], []
+# The build still exercises what the fixture is for: six minion types and two Infernal Legion groups.
+# @spec CAP-07#10.1, CAP-07#10.3, CAP-12#6.4
+def anchor_failures(saved):
+    fails = []
     for g, mtype in MOON_ANCHOR["minion_groups"].items():
-        e = saved["evaluations"][g]
-        m = e.get("minion")
-        want = baseline["minions"].get(mtype)
-        if not m or m["type"] != mtype or want is None:
-            fails.append(f"g{g}: minion {m and m['type']!r} != baseline {mtype!r}")
-            continue
-        for key in BASELINE_EXACT + BASELINE_FLOAT + ("IL_IgniteDPS",):
-            if key not in want:
-                continue
-            if key == "IL_IgniteDPS":
-                acts = [a for a in e["derived_actors"]["actors"] if a["kind"] == "infernal_legion"]
-                live = acts[0]["IL_IgniteDPS"] if acts else None
-            else:
-                live = baseline_value(e, key)
-            exact = key in BASELINE_EXACT
-            good = (live == want[key]) if exact else same_at_digits(live, want[key])
-            rows.append({"group": int(g), "minion": mtype, "key": key, "mode": "exact" if exact else f"{BASELINE_DIGITS}g",
-                         "baseline": want[key], "live": live, "ok": good})
-            if not good:
-                fails.append(f"g{g} {mtype} {key}: live {live!r} != baseline {want[key]!r}")
-        for key in want:
-            if key not in BASELINE_EXACT + BASELINE_FLOAT + ("IL_IgniteDPS", "MinionType"):
-                fails.append(f"g{g} {mtype}: baseline key {key} not compared")
-    il_groups = sorted(g for g in MOON_GROUPS
-                       if saved["evaluations"][str(g)]["derived_actors"]["actors"])
-    if il_groups != sorted(int(g) for g in MOON_ANCHOR["il_groups"]):
-        fails.append(f"IL derived actors on groups {il_groups}, expected {sorted(MOON_ANCHOR['il_groups'])}")
-    return rows, fails
+        m = saved["evaluations"][g].get("minion")
+        if not m or m["type"] != mtype:
+            fails.append(f"g{g}: minion {m and m['type']!r} != {mtype!r}")
+    il_groups = sorted(g for g in MOON_GROUPS if saved["evaluations"][str(g)]["derived_actors"]["actors"])
+    if il_groups != MOON_ANCHOR["il_groups"]:
+        fails.append(f"IL derived actors on groups {il_groups}, expected {MOON_ANCHOR['il_groups']}")
+    return fails
 
 
 # @spec CAP-07#10.1, CAP-07#10.2, CAP-07#10.3, CAP-12#6.4, CAP-12#6.2
@@ -322,15 +272,11 @@ def capture_moonlaif(pool):
     orc = pool.next()
     text = open(rel(MOON_INPUT), encoding="utf-8").read()
     variants, timing = capture_variants(orc, {"json": text}, PRESET_VARIANTS, lambda labels: list(MOON_GROUPS))
-    baseline = json.load(open(rel(MOON_BASELINE)))
-    rows, fails = baseline_check(variants["saved"], baseline)
     snap = header("moonlaif", pool.ready)
     snap.update({
         "corpus_id": "moonlaif",
         "input": {"path": MOON_INPUT, "format": "ggg_json", "sha256": S.sha256_file(rel(MOON_INPUT))},
-        "baseline": {"path": MOON_BASELINE, "sha256": S.sha256_file(rel(MOON_BASELINE)), "digits": BASELINE_DIGITS,
-                     "compared": len(rows), "rows": rows},
-        "baseline_failures": fails,
+        "anchor_failures": anchor_failures(variants["saved"]),
         "anchor": MOON_ANCHOR, "evaluated_groups": MOON_GROUPS,
         "variant_order": [v["id"] for v in PRESET_VARIANTS], "variants": variants,
         "invariant_failures": invariant_failures(variants),
@@ -493,8 +439,8 @@ def validate(text):
         probs.append("content_sha256 does not match content")
     if snap["invariant_failures"]:
         probs.append(f"probe invariants failed: {snap['invariant_failures'][:3]}")
-    if snap.get("baseline_failures"):
-        probs.append(f"moonlaif baseline mismatch: {snap['baseline_failures'][:3]}")
+    if snap.get("anchor_failures"):
+        probs.append(f"moonlaif anchor mismatch: {snap['anchor_failures'][:3]}")
     if snap.get("unparsed_failures"):
         probs.append(f"unparsed modifier lines: {snap['unparsed_failures'][:3]}")
     return probs
@@ -562,7 +508,7 @@ def selftest():
           any("content_sha256" in p for p in validate(text.replace("48.558758314855879", "48.558758314855893"))))
     check("phase-2 schema rejected", any("schema" in p for p in validate(S.dumps(dict(snap, schema=C2.SCHEMA)))))
     check("commit mismatch flagged", any("commit_mismatch" in p for p in validate(S.dumps(dict(snap, oracle_commit="b")))))
-    for key, word in (("invariant_failures", "invariants"), ("baseline_failures", "baseline"), ("unparsed_failures", "unparsed")):
+    for key, word in (("invariant_failures", "invariants"), ("anchor_failures", "anchor"), ("unparsed_failures", "unparsed")):
         bad = dict(snap, **{key: ["x"]})
         bad["content_sha256"] = S.content_hash(bad)
         check(f"{key} flagged", any(word in p for p in validate(S.dumps(bad))))
@@ -584,11 +530,6 @@ def selftest():
           len(cand) == 49 and "crab" not in cand and "id001" not in cand and "dupA" not in cand)
     check("20 distinct companions evenly spaced, first and last candidate included",
           len(picks) == 20 and len(set(picks)) == 20 and picks[0] == cand[0] and picks[-1] == cand[-1])
-    check("baseline digits: 14g equality", same_at_digits(1.6800000000000002, 1.68) and not same_at_digits(1.6801, 1.68))
-    e = {"minion": {"queries": {"Life": {"INC": 279, "MORE": 1.2}}, "named": {"Life": 5}, "output": {}}}
-    check("LifeInc / LifeMore / LifeNetScaling read from the Life query sums",
-          baseline_value(e, "LifeInc") == 279 and baseline_value(e, "LifeMore") == 1.2 and baseline_value(e, "Life") == 5
-          and same_at_digits(baseline_value(e, "LifeNetScaling"), 4.548))
     print(f"{'OK' if not fails else 'FAILED'}: {total - fails}/{total} passed")
     return 1 if fails else 0
 

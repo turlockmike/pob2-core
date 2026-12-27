@@ -6,7 +6,7 @@
       "steps": 7
     },
     {
-      "id": 61419,
+      "id": 28544,
       "mode": 0,
       "name": "Jewel Socket",
       "op": "alloc"
@@ -15,18 +15,18 @@
       "base": "Time-Lost Sapphire",
       "id": 1,
       "op": "item",
-      "slot": "Jewel 61419"
+      "slot": "Jewel 28544"
     },
     {
-      "id": 3025,
+      "id": 17711,
       "mode": 0,
-      "name": "Intelligence",
+      "name": "Spell Area of Effect",
       "op": "alloc"
     },
     {
-      "id": 3472,
+      "id": 34520,
       "mode": 0,
-      "name": "Spell Critical Chance",
+      "name": "Physical Damage",
       "op": "alloc"
     },
     {

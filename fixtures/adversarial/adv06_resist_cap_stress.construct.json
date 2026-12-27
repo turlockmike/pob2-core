@@ -2,21 +2,21 @@
   "id": "adv06_resist_cap_stress",
   "log": [
     {
-      "id": 14394,
+      "id": 7855,
       "mode": 0,
-      "name": "Armour and Evasion",
+      "name": "Strength Tattoo of Ngamahu",
       "op": "alloc"
     },
     {
-      "id": 35743,
+      "id": 30762,
       "mode": 0,
-      "name": "Saqawal's Hide",
+      "name": "Dexterity Tattoo of Tawhoa",
       "op": "alloc"
     },
     {
-      "id": 50124,
+      "id": 34570,
       "mode": 0,
-      "name": "Armour and Evasion",
+      "name": "Head of the Winter Wolf",
       "op": "alloc"
     },
     {

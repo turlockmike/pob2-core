@@ -18,13 +18,13 @@
       "op": "alloc"
     },
     {
-      "id": 45712,
+      "id": 61963,
       "mode": 0,
-      "name": "Elemental Damage and Flammability Magnitude",
+      "name": "Kaom's Lesson",
       "op": "alloc"
     },
     {
-      "id": 33729,
+      "id": 45712,
       "mode": 0,
       "name": "Elemental Damage and Flammability Magnitude",
       "op": "alloc"

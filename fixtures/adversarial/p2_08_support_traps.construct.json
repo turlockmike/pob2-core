@@ -6,15 +6,15 @@
       "steps": 3
     },
     {
-      "id": 42680,
+      "id": 42127,
       "mode": 0,
-      "name": "Blackflame Covenant",
+      "name": "Fire Penetration and Fire Damage",
       "op": "alloc"
     },
     {
-      "id": 6752,
+      "id": 41573,
       "mode": 0,
-      "name": "Fire Damage",
+      "name": "Fire Penetration and Fire Damage",
       "op": "alloc"
     },
     {
@@ -32,7 +32,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Armour Break I",
+          "nameSpec": "Armour Break",
           "quality": 0
         },
         {
@@ -52,12 +52,12 @@
         },
         {
           "level": 1,
-          "nameSpec": "Fire Penetration I",
+          "nameSpec": "Fire Penetration II",
           "quality": 0
         },
         {
           "level": 1,
-          "nameSpec": "Fire Penetration I",
+          "nameSpec": "Fire Penetration II",
           "quality": 20
         },
         {
@@ -93,7 +93,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Cold Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         }
       ],
@@ -116,7 +116,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Fire Penetration I",
+          "nameSpec": "Fire Penetration II",
           "quality": 0
         }
       ],
@@ -174,5 +174,5 @@
       "op": "main"
     }
   ],
-  "recipe_sha256": "7be69af8bfab4161709e3c5a81f042bd5713e2394e29eaee5f12a46b341fe545"
+  "recipe_sha256": "ff6531d36d4cc42e4e96884cfb97fe21393872cc682953fd43979b8a745ca32b"
 }

@@ -14,7 +14,7 @@
     {
       "id": 32404,
       "mode": 0,
-      "name": "Spell Critical Chance",
+      "name": "Spell Damage if Critically Hit recently",
       "op": "alloc"
     },
     {
@@ -24,27 +24,27 @@
       "op": "alloc"
     },
     {
-      "id": 29502,
+      "id": 26821,
       "mode": 0,
       "name": "Cast Speed",
       "op": "alloc"
     },
     {
-      "id": 36302,
+      "id": 54612,
       "mode": 0,
-      "name": "Practiced Signs",
+      "name": "Cast Speed",
       "op": "alloc"
     },
     {
-      "id": 21560,
+      "id": 4776,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
-      "id": 44405,
+      "id": 14363,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
@@ -74,7 +74,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Lightning Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         },
         {
@@ -89,7 +89,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Rapid Casting III",
+          "nameSpec": "Rapid Casting II",
           "quality": 0
         },
         {
@@ -110,7 +110,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Cold Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         },
         {
@@ -131,5 +131,5 @@
       "op": "main"
     }
   ],
-  "recipe_sha256": "ce1a95cf7057488401c6ad7b9c80523b8febc010d9a2663ca7d0bb36f2742bec"
+  "recipe_sha256": "791edf429a1b64c4bac8c183f07a38e95a9e969e60388b504213d2bc445c0301"
 }

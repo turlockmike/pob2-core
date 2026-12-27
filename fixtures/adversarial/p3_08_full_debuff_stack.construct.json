@@ -6,15 +6,15 @@
       "steps": 6
     },
     {
-      "id": 21560,
+      "id": 4776,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
-      "id": 44405,
+      "id": 14363,
       "mode": 0,
-      "name": "Lightning Damage",
+      "name": "Lightning Penetration and Lightning Damage",
       "op": "alloc"
     },
     {
@@ -55,7 +55,7 @@
         },
         {
           "level": 1,
-          "nameSpec": "Lightning Penetration",
+          "nameSpec": "Elemental Penetration",
           "quality": 0
         }
       ],
@@ -111,5 +111,5 @@
       "op": "main"
     }
   ],
-  "recipe_sha256": "83ffe62c598db47c8bb6fa5a3d6ad60551915920ae343939655f51c159f12800"
+  "recipe_sha256": "75041f552b71e3a3eff52426772cfb6df0d31d304df9479af55cd6e3e20a4fcb"
 }

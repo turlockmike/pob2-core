@@ -279,7 +279,7 @@
     },
     {
       "id": "p2_04_spell_crit_pen_exposure",
-      "intent": "Spell crit + cast speed + elemental penetration + exposure: Arc with Lightning Penetration/Lightning Exposure/Pinpoint Critical/Rapid Casting III; Frostbolt with Cold Penetration/Cold Exposure; enemy exposure config; boss presets change enemy resists, penetration placeholders and uber DamageTaken MORE -70.",
+      "intent": "Spell crit + cast speed + elemental penetration + exposure: Arc with Elemental Penetration/Lightning Exposure/Pinpoint Critical/Rapid Casting II; Frostbolt with Elemental Penetration/Cold Exposure; enemy exposure config; boss presets change enemy resists, penetration placeholders and uber DamageTaken MORE -70.",
       "traps": [
         "spell crit base from gem level row",
         "cast speed INC/MORE",
@@ -333,12 +333,12 @@
           {
             "label": "Arc",
             "includeInFullDPS": true,
-            "text": "Arc 20/20  1\nLightning Penetration 1/0  1\nLightning Exposure 1/0  1\nPinpoint Critical 1/0  1\nRapid Casting III 1/0  1\nControlled Destruction 1/0  1"
+            "text": "Arc 20/20  1\nElemental Penetration 1/0  1\nLightning Exposure 1/0  1\nPinpoint Critical 1/0  1\nRapid Casting II 1/0  1\nControlled Destruction 1/0  1"
           },
           {
             "label": "Frostbolt",
             "includeInFullDPS": false,
-            "text": "Frostbolt 20/0  1\nCold Penetration 1/0  1\nCold Exposure 1/0  1"
+            "text": "Frostbolt 20/0  1\nElemental Penetration 1/0  1\nCold Exposure 1/0  1"
           }
         ],
         "main": "Arc"
@@ -605,7 +605,7 @@
     },
     {
       "id": "p2_07_ailment_buildup",
-      "intent": "Non-damaging ailment buildup: Frostbolt + Freeze/Glacier (freeze buildup vs poise threshold), Spark + Shock/Electrocute/Overcharge (shock magnitude, electrocute buildup), Ice Nova + Frost Nexus (chill); boss presets change the ailment threshold and PoiseThreshold MORE (Boss 213 / Pinnacle 838).",
+      "intent": "Non-damaging ailment buildup: Frostbolt + Freeze/Glacier (freeze buildup vs poise threshold), Spark + Shock/Electrocute/Overamplification (shock magnitude, electrocute buildup), Ice Nova + Frost Nexus (chill); boss presets change the ailment threshold and PoiseThreshold MORE (Boss 213 / Pinnacle 838).",
       "traps": [
         "chill/shock magnitude vs monsterAilmentThresholdTable",
         "freeze/electrocute poise threshold floor",
@@ -646,12 +646,12 @@
           {
             "label": "Frostbolt",
             "includeInFullDPS": true,
-            "text": "Frostbolt 20/20  1\nFreeze 1/0  1\nGlacier 1/0  1\nCold Penetration 1/0  1"
+            "text": "Frostbolt 20/20  1\nFreeze 1/0  1\nGlacier 1/0  1\nElemental Penetration 1/0  1"
           },
           {
             "label": "Spark",
             "includeInFullDPS": false,
-            "text": "Spark 20/20  1\nShock 1/0  1\nElectrocute 1/0  1\nOvercharge 1/0  1"
+            "text": "Spark 20/20  1\nShock 1/0  1\nElectrocute 1/0  1\nOveramplification 1/0  1"
           },
           {
             "label": "Ice Nova",
@@ -690,7 +690,7 @@
     },
     {
       "id": "p2_08_support_traps",
-      "intent": "Support eligibility and precedence traps: same-family supports (Armour Break I then Breachlord's Rift, Ignite I then Ignite II -> later replaces earlier), the same support twice (Fire Penetration I q0 vs q20 -> higher quality wins), attack-only supports on a spell (rejected), a disabled support, the same lineage support in two groups (MaxLineageCount 1 warning), corrupted +1 level, quality 23, an over-max authored level (PoB clamps), stat sets 2/3.",
+      "intent": "Support eligibility and precedence traps: same-family supports (Armour Break then Breachlord's Rift, Ignite I then Ignite II -> later replaces earlier), the same support twice (Fire Penetration II q0 vs q20 -> higher quality wins), attack-only supports on a spell (rejected), a disabled support, the same lineage support in two groups (MaxLineageCount 1 warning), corrupted +1 level, quality 23, an over-max authored level (PoB clamps), stat sets 2/3.",
       "traps": [
         "gemFamily supersede (later wins)",
         "same grantedEffect: higher level then quality wins",
@@ -724,17 +724,17 @@
           {
             "label": "Family Traps",
             "includeInFullDPS": true,
-            "text": "Fireball 15/23  1 C+1\nArmour Break I 1/0  1\nBreachlord's Rift 1/0  1\nIgnite I 1/0  1\nIgnite II 1/0  1\nFire Penetration I 1/0  1\nFire Penetration I 1/20  1\nRapid Attacks I 1/0  1\nBrutality I 1/0  1\nFire Penetration II 1/0 DISABLED 1"
+            "text": "Fireball 15/23  1 C+1\nArmour Break 1/0  1\nBreachlord's Rift 1/0  1\nIgnite I 1/0  1\nIgnite II 1/0  1\nFire Penetration II 1/0  1\nFire Penetration II 1/20  1\nRapid Attacks I 1/0  1\nBrutality I 1/0  1\nFire Penetration II 1/0 DISABLED 1"
           },
           {
             "label": "Lineage Twice",
             "includeInFullDPS": false,
-            "text": "Frostbolt 20/0  1\nBreachlord's Rift 1/0  1\nCold Penetration 1/0  1"
+            "text": "Frostbolt 20/0  1\nBreachlord's Rift 1/0  1\nElemental Penetration 1/0  1"
           },
           {
             "label": "Fireball Explosion",
             "includeInFullDPS": false,
-            "text": "Fireball 20/0  1\nFire Penetration I 1/0  1",
+            "text": "Fireball 20/0  1\nFire Penetration II 1/0  1",
             "gems": [
               {
                 "gem": 1,

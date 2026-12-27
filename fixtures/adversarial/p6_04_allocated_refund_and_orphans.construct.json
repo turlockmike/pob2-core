@@ -12,27 +12,27 @@
       "op": "alloc"
     },
     {
-      "id": 57608,
+      "id": 24438,
       "mode": 0,
-      "name": "Shapeshifted Physical Damage",
+      "name": "Ngamahu's Scorching",
       "op": "alloc"
     },
     {
-      "id": 61703,
+      "id": 13171,
       "mode": 0,
-      "name": "Sharpened Claw",
+      "name": "Totem Physical Damage Reduction",
       "op": "alloc"
     },
     {
-      "id": 4665,
+      "id": 17386,
       "mode": 0,
-      "name": "Life Regeneration",
+      "name": "Candlemass' Essence",
       "op": "alloc"
     },
     {
-      "id": 61534,
+      "id": 48343,
       "mode": 0,
-      "name": "Life Regeneration",
+      "name": "Mysterious Vial",
       "op": "alloc"
     },
     {

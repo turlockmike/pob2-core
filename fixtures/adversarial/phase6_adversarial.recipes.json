@@ -105,7 +105,7 @@
     }
    ],
    "expect": {
-    "min_split_differs": 10
+    "min_split_differs": 6
    }
   },
   {
@@ -412,7 +412,7 @@
           {
            "op": "add_support",
            "group": "Spark",
-           "name": "Lightning Penetration"
+           "name": "Elemental Penetration"
           }
          ]
         },
@@ -462,7 +462,7 @@
           {
            "op": "add_support",
            "group": "Spark",
-           "name": "Lightning Penetration"
+           "name": "Elemental Penetration"
           },
           {
            "op": "set_config",

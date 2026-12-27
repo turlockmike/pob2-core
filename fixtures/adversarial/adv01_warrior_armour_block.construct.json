@@ -2,6 +2,12 @@
   "id": "adv01_warrior_armour_block",
   "log": [
     {
+      "id": 61963,
+      "mode": 0,
+      "name": "Kaom's Lesson",
+      "op": "alloc"
+    },
+    {
       "id": 7721,
       "mode": 0,
       "name": "Relentless",
@@ -17,12 +23,6 @@
       "id": 32416,
       "mode": 0,
       "name": "Sturdy Metal",
-      "op": "alloc"
-    },
-    {
-      "id": 6529,
-      "mode": 0,
-      "name": "Armour",
       "op": "alloc"
     },
     {

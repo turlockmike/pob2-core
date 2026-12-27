@@ -354,7 +354,8 @@ function P.derived_actors(g)
 		minion_life_before = lifeBefore, skillData = scalars(ilSkill.skillData),
 		critChanceInc = sdb:Sum("INC", cfg, "CritChance"), critMultiplierInc = sdb:Sum("INC", cfg, "CritMultiplier"),
 		critMultiplierBase = sdb:Sum("BASE", cfg, "CritMultiplier"),
-		infernalLegionBaseDamage = m.modDB.multipliers["InfernalLegionBaseDamage"],
+		infernalLegionBaseDamage = m.modDB:Sum("BASE", nil, "Multiplier:InfernalLegionBaseDamage"),
+		igniteFireHitDamage = sdb:Override(cfg, "IgniteFireHitDamage"),
 		enemyIgniteChance = sdb:Sum("BASE", cfg, "EnemyIgniteChance"),
 	})
 	return res
@@ -668,7 +669,7 @@ function P.test_minion_base_invariants(e)
 end
 
 -- Infernal Legion derived actor: hits are zeroed (pseudo-hit), the ignite exists, the id follows PoB's naming,
--- the ignite base reads undamaged Life, and when Full DPS's best ignite comes from IL it equals IL_IgniteDPS.
+-- the ignite base is the support's share of undamaged Life. PoB2 0.28.1 adds no Full DPS row for it.
 -- @spec CAP-07#6.5, CAP-07#6.6, CAP-07#10.3
 function P.test_infernal_legion_invariants(e)
 	local da = e.derived_actors
@@ -676,18 +677,13 @@ function P.test_infernal_legion_invariants(e)
 		if a.named.TotalDPS ~= 0 or a.named.AverageHit ~= 0 then return false, a.id .. ": IL hit outputs are not zero" end
 		if not a.IL_IgniteDPS or a.IL_IgniteDPS <= 0 then return false, a.id .. ": no IL ignite" end
 		if a.id:sub(-#" (Infernal Legion)") ~= " (Infernal Legion)" then return false, "bad IL actor id " .. a.id end
-		if a.skillData.FireBonusMin ~= a.minion_life_before * a.skillData.selfFireExplosionLifeMultiplier then
-			return false, a.id .. ": IL base != minion Life x selfFireExplosionLifeMultiplier"
+		if not a.infernalLegionBaseDamage or a.infernalLegionBaseDamage <= 0 then
+			return false, a.id .. ": IL has no share of minion Life"
+		end
+		if a.igniteFireHitDamage ~= a.infernalLegionBaseDamage then
+			return false, a.id .. ": ignite source hit != the InfernalLegionBaseDamage share of minion Life"
 		end
 		if e.minion and a.minion_life_before ~= e.minion.named.Life then return false, a.id .. ": IL read a different minion Life" end
-		local best = e.fulldps.best_ignite
-		local inFull = false
-		for _, gi in ipairs(e.fulldps_groups) do if gi == e.group then inFull = true end end
-		if inFull and e.fulldps_mode == "isolate" then
-			if not best then return false, a.id .. ": no Best Ignite row in Full DPS" end
-			if best.dps < a.IL_IgniteDPS then return false, a.id .. ": Full DPS best ignite below IL ignite" end
-			if best.source == a.id and best.dps ~= a.IL_IgniteDPS then return false, a.id .. ": Full DPS IL ignite != derived actor" end
-		end
 	end
 	if da.il_is_main_skill and #da.actors > 0 then return false, "IL as minion main skill must not create a derived actor" end
 	return true

@@ -79,12 +79,12 @@
           {
             "label": "Lightning Arrow",
             "includeInFullDPS": true,
-            "text": "Lightning Arrow 20/20  1\nLightning Penetration 1/0  1\nElemental Armament II 1/0  1\nRapid Attacks II 1/0  1\nPinpoint Critical 1/0  1\nLightning Mastery 1/0  1"
+            "text": "Lightning Arrow 20/20  1\nElemental Penetration 1/0  1\nElemental Armament II 1/0  1\nRapid Attacks II 1/0  1\nPinpoint Critical 1/0  1\nLightning Mastery 1/0  1"
           },
           {
             "label": "Ice Shot",
             "includeInFullDPS": false,
-            "text": "Ice Shot 19/16  1\nCold Penetration 1/0  1\nPierce II 1/0  1\nBrutality I 1/0  1"
+            "text": "Ice Shot 19/16  1\nElemental Penetration 1/0  1\nPierce II 1/0  1\nBrutality I 1/0  1"
           }
         ],
         "main": "Lightning Arrow"

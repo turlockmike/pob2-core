@@ -36,9 +36,9 @@
       "op": "alloc"
     },
     {
-      "id": 5800,
+      "id": 39732,
       "mode": 0,
-      "name": "Attack Damage and Accuracy",
+      "name": "Accuracy",
       "op": "alloc"
     },
     {
