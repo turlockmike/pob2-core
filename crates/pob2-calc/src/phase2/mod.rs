@@ -156,56 +156,22 @@ pub fn skill_exposure_sources(env: &Env<'_>, set: &SkillSet<'_>) -> [bool; 3] {
 }
 
 /// The skill loop's distinct granted-effect counts over the skill list (`activeSkillList`,
-/// incl. other-set skills of a paired env): `Minion` + `Persistent` skills, `CrossbowAmmoSkill`
-/// and `Grenade` skills, each counted once per granted effect id.
+/// incl. other-set skills of a paired env), each counted once per granted effect id. Undead
+/// minions are the skills whose client type list holds `CreatesUndeadMinion`.
 pub fn skill_type_counts(cat: &SkillCatalog, set: &SkillSet<'_>) -> SkillTypeCounts {
-    skill_type_counts_for(cat, set, crate::constants::RulesVersion::V0_5)
-}
-
-/// [`skill_type_counts`] under an explicit [`RulesVersion`]. Under `V1_0`, `Summon Spectre` counts
-/// toward both `PersistentMinionTypes` (Muster) and `UndeadMinion` (Undead category).
-pub fn skill_type_counts_for(cat: &SkillCatalog, set: &SkillSet<'_>, rules: crate::constants::RulesVersion) -> SkillTypeCounts {
-    let distinct = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| set.skills.iter().filter(|s| pred(s)).map(|s| s.effect.id.as_str()).collect::<BTreeSet<_>>().len() as f64;
-    let distinct_minion = |pred: &dyn Fn(&ActiveSkill<'_>) -> bool| {
-        set.skills
-            .iter()
-            .filter(|s| pred(s))
-            .map(|s| (s.effect.id.as_str(), s.minion.as_deref()))
-            .collect::<BTreeSet<_>>()
-            .len() as f64
-    };
-    let is_spectre = |s: &ActiveSkill<'_>| s.effect.id.starts_with("SummonSpectre") || s.effect.name == "Summon Spectre";
-    let is_undead = |s: &ActiveSkill<'_>| {
-        is_spectre(s)
-            || s.effect.id == "RagingSpiritsPlayer"
-            || s.has_type(cat, "CreatesUndeadMinion")
-            || s.has_type(cat, "CreatesSkeletonMinion")
-            || (s.has_type(cat, "Minion")
-                && (matches!(s.effect.name.as_str(), "Raise Zombie" | "Unearth")
-                    || s.effect.name.starts_with("Skeletal ")))
-    };
-    // 1.0 Muster ("different type of Reviving Undead Minion"): Persistent + Undead, excluding
-    // inherently temporary Duration skills like Raging Spirits (checking the base effect's types
-    // so supports like Last Gasp adding `Duration` do not disqualify reviving minions), with
-    // distinct Spectres counted separately.
-    let dur_id = cat.skill_types.id("Duration");
-    let is_reviving_undead = |s: &ActiveSkill<'_>| {
-        is_undead(s) && (s.has_type(cat, "Persistent") || is_spectre(s)) && !dur_id.is_some_and(|id| s.effect.skill_types.contains(&id))
-    };
+    let distinct = |types: &[&str]| set.skills.iter().filter(|s| types.iter().all(|t| s.has_type(cat, t))).map(|s| s.effect.id.as_str()).collect::<BTreeSet<_>>().len() as f64;
     let undead_minion_count: f64 = set
         .skills
         .iter()
-        .filter(|s| is_undead(s) && s.effect_index == 1)
+        .filter(|s| s.effect_index == 1 && s.has_type(cat, "CreatesUndeadMinion"))
         .map(|s| s.active_count.max(1.0))
         .sum();
-    let undead_minion_types = distinct_minion(&is_undead);
     SkillTypeCounts {
-        persistent_minion_types: distinct(&|s| (s.has_type(cat, "Minion") && s.has_type(cat, "Persistent")) || (rules.is_1_0() && is_spectre(s))),
-        persistent_undead_minion_types: distinct_minion(&is_reviving_undead),
-        undead_minion_types,
-        undead_minion_count: undead_minion_count.max(undead_minion_types),
-        ammo_types: distinct(&|s| s.has_type(cat, "CrossbowAmmoSkill")),
-        grenade_types: distinct(&|s| s.has_type(cat, "Grenade")),
+        persistent_minion_types: distinct(&["Minion", "Persistent"]),
+        persistent_undead_minion_types: distinct(&["Minion", "Persistent", "CreatesUndeadMinion"]),
+        undead_minion_count,
+        ammo_types: distinct(&["CrossbowAmmoSkill"]),
+        grenade_types: distinct(&["Grenade"]),
     }
 }
 

@@ -385,7 +385,6 @@ fn run(off: &mut Off<'_, '_>, class_id: Option<u32>) {
             }
         }
     }
-    crate::mechanics::poe2_stats::slam_aftershocks(off, &scfg);
     crate::mechanics::skill_pre_damage(off, &scfg);
     run_hooks(off, "preDamageFunc");
     corpse_explosion(off);

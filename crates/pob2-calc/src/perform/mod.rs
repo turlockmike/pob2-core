@@ -109,7 +109,6 @@ pub struct PerformOptions {
 pub struct SkillTypeCounts {
     pub persistent_minion_types: f64,
     pub persistent_undead_minion_types: f64,
-    pub undead_minion_types: f64,
     pub undead_minion_count: f64,
     pub ammo_types: f64,
     pub grenade_types: f64,

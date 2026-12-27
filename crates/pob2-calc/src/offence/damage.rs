@@ -112,12 +112,15 @@ pub fn conversion_table(skill: &[[f64; 5]; 5], global: &[[f64; 5]; 5]) -> Conver
                 temp.push((to, amount * (1.0 - gt / 100.0), conv));
             }
         }
-        for (ty, base, conv) in temp {
+        // Every remaining share first, then every conversion, so an addition is never overwritten.
+        for &(ty, base, _) in &temp {
             if ty == from {
                 t.mult[from] = base;
             } else {
                 t.conv[from][ty] = base;
             }
+        }
+        for (_, _, conv) in temp {
             for (k, v) in conv.iter().enumerate() {
                 t.conv[from][k] += v;
             }
@@ -413,7 +416,9 @@ pub(super) fn damage(off: &mut Off<'_, '_>) {
         let mut aftershock = 1.0;
         if off.has_type("Slam") && !off.sd_true("cannotCauseAftershock") {
             let chance = off.sum(ModKind::Base, cfg, &["AftershockChance"]);
-            aftershock += chance / 100.0;
+            let count = off.sum(ModKind::Base, cfg, &[crate::mechanics::supports::AFTERSHOCK_COUNT]);
+            let per = off.more(cfg, &[crate::mechanics::supports::AFTERSHOCK_DAMAGE]);
+            aftershock = crate::mechanics::poe2_stats::aftershock_effect(chance, count, per);
             off.o[p].set("AftershockChance", chance);
         }
         off.o[p].set("AftershockEffect", aftershock);

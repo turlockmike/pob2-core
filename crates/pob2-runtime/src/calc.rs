@@ -176,6 +176,14 @@ impl CalcData {
         Ok(data)
     }
 
+    /// This data without the rules and actors Path of Building does not have, to compare
+    /// whole-build totals with it ([`GameData::pob_model`]). For the parity gate only.
+    pub fn into_pob_model(mut self) -> CalcData {
+        self.parser_ext = self.parser_ext.with_poe2_extensions(false);
+        self.game.pob_model = true;
+        self
+    }
+
     /// Process-wide shared [`CalcData`] for `(dir, pack)`, loaded on first use (`dir` is ignored
     /// when the pack embeds its rules).
     #[cfg(not(target_arch = "wasm32"))]
@@ -237,7 +245,12 @@ impl CalcData {
     /// The pack's skill catalog (decoded once; `pack` error with `pack.skills_invalid` when the
     /// pack's skill section does not decode).
     pub fn catalog(&self, pack: &Pack) -> Result<Arc<SkillCatalog>, ErrorObject> {
-        self.catalog.get_or_init(|| SkillCatalog::from_pack(pack).map(Arc::new)).clone().map_err(|e| {
+        let load = || {
+            let mut cat = SkillCatalog::from_pack(pack)?;
+            cat.pob_model = self.game.pob_model;
+            Ok(Arc::new(cat))
+        };
+        self.catalog.get_or_init(load).clone().map_err(|e| {
             let msg = format!("skill catalog: {e}");
             ErrorObject::new(ErrorCode::Pack, msg.clone()).with_data(json!({ "diagnostic": Diagnostic::error("pack.skills_invalid", "CAP-11", "skills", msg) }))
         })

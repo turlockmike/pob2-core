@@ -189,7 +189,7 @@ const MOD_FLAG_NAMES: [(&str, u64); 33] = [
     ("Crossbow", 0x400_0000),
     ("Flail", 0x800_0000),
     ("Spear", 0x1000_0000),
-    ("Warstaff", 0x2000_0000),
+    ("Quarterstaff", 0x2000_0000),
     ("Talisman", 0x4000_0000),
     ("WeaponMelee", 0x1_0000_0000),
     ("WeaponRanged", 0x2_0000_0000),

@@ -320,6 +320,8 @@ pub struct SkillCatalog {
     pub costs: Vec<CostRow>,
     /// `data.gameConstants.SkillDamageBaseEffectiveness`.
     pub base_effectiveness: f64,
+    /// Leave out the stats Path of Building has no mapping for, as [`crate::GameData::pob_model`].
+    pub pob_model: bool,
     /// `ModFlag` name → bits (pack globals), for weapon-type flags.
     pub mod_flag_bits: BTreeMap<String, u64>,
     /// Minion / spectre id → display name and Spirit reservations.
@@ -1159,6 +1161,14 @@ impl SkillCatalog {
         self.gems.get(id)
     }
 
+    /// Support gem picked for a display name typed into an `add_support` edit. A name shared with
+    /// a skill gem (`Unleash`, `Bone Shrapnel`) means the support here; a name no support has
+    /// falls back to [`Self::gem_for_display_name`].
+    pub fn support_for_display_name(&self, name: &str) -> Option<&GemData> {
+        let ids = self.gem_by_name.get(&name.to_lowercase())?;
+        ids.iter().filter_map(|id| self.gems.get(id)).find(|g| self.effect(&g.granted_effect_id).is_some_and(|e| e.support)).or_else(|| self.gem_for_display_name(name))
+    }
+
     /// `calcLib.getGameIdFromGemName(name, true)`.
     pub fn game_id_for_base_name(&self, name: &str) -> Option<&str> {
         self.gem_by_base_name.get(&name.to_lowercase()).and_then(|k| self.gems.get(k)).map(|g| g.game_id.as_str())
@@ -1411,8 +1421,8 @@ pub fn translate_stats(cat: &SkillCatalog, set: &StatSet, stats: &StatTable, db:
     for (stat, value) in &stats.entries {
         let Some(map) = cat.stat_map(set, stat) else {
             if !opts.only_globals {
-                // Phase 11: PoE2 0.5.5 stats PoB2 leaves unmapped (mechanics::supports).
-                match crate::mechanics::native_stat_mods(stat, *value) {
+                // Stats PoB2 leaves unmapped (mechanics::supports).
+                match crate::mechanics::native_stat_mods(stat, *value).filter(|_| !cat.pob_model) {
                     Some(mods) => out.mods.extend(mods),
                     None => out.unmapped.push(stat.clone()),
                 }

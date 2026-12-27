@@ -761,7 +761,7 @@ fn pass1_consumers_split<'o>(
         let rules = popts.rules.unwrap_or_else(|| game.default_rules());
         popts.main_skill = if shared { set0.main_skill.map(|i| facts[i]) } else { set0.main().map(|s| main_skill_facts(cat, s)) };
         popts.skill_exposure = skill_exposure_sources(env0, &set0);
-        popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
+        popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
         let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
         let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
         let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);
@@ -988,7 +988,7 @@ fn pass1_consumers<'o>(
     let rules = popts.rules.unwrap_or_else(|| game.default_rules());
     popts.main_skill = set0.main().map(|s| main_skill_facts(cat, s));
     popts.skill_exposure = skill_exposure_sources(env0, &set0);
-    popts.skill_type_counts = Some(skill_type_counts_for(cat, &set0, rules));
+    popts.skill_type_counts = Some(skill_type_counts(cat, &set0));
     let (minion_setups, setup_skill) = minion_setups_indexed(pack, game, cat, Some(doc), env0, &set0, minion_diagnostics);
     let main_minion = set0.main_skill.and_then(|m| setup_skill.iter().position(|&i| i == m));
     let minion_buffs = minion_skill_buffs(cx, doc, sopts, env0, &set0, &minion_setups);

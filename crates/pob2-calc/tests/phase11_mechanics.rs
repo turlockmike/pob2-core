@@ -257,12 +257,12 @@ fn poe2_resource_stats_publish_outputs_only_when_present() {
 #[test]
 fn slam_aftershock_chance_and_tectonic_slams_raise_slam_dps() {
     let base = warrior(skill(ROLLING_SLAM, &[], ""), false, "");
-    assert!(base.output("AftershockHitMultiplier").is_none());
+    assert_eq!(out(&base, "AftershockEffect"), 1.0);
     let chance = warrior(skill(ROLLING_SLAM, &[], ""), false, "40% chance for Slam Skills you use yourself to cause an additional Aftershock");
-    assert!((out(&chance, "AftershockHitMultiplier") - 1.4).abs() < 1e-9);
+    assert!((out(&chance, "AftershockEffect") - 1.4).abs() < 1e-9);
     assert!((out(&chance, "TotalDPS") / out(&base, "TotalDPS") - 1.4).abs() < 0.01);
     let tect = warrior(skill(ROLLING_SLAM, &[TECTONIC], ""), false, "");
-    assert!((out(&tect, "AftershockHitMultiplier") - 1.55).abs() < 1e-9, "one Aftershock at 45% less damage");
+    assert!((out(&tect, "AftershockEffect") - 1.55).abs() < 1e-9, "one Aftershock at 45% less damage");
     let speed = out(&tect, "Speed") / out(&base, "Speed");
     assert!(speed < 1.0, "Tectonic Slams: less attack speed");
     let ratio = out(&tect, "TotalDPS") / out(&base, "TotalDPS");

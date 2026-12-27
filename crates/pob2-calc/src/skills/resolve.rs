@@ -677,6 +677,21 @@ fn resolve_skills_scoped_inner<'a>(cx: &SkillContext<'a>, doc: &BuildDoc, eq: &E
             skills[i].reservation = reservation_with_pools(cat, &skills[i], n, res_pools);
         }
     }
+    if res_pools != Some([false, false, false]) {
+        let bound: BTreeSet<&str> = skills
+            .iter()
+            .filter(|s| s.cfg.skill_name.starts_with("Spectre:") && s.reservation.spirit.flat > 0.0)
+            .map(|s| s.cfg.skill_name.as_str())
+            .collect();
+        if !bound.is_empty() {
+            diags.push(Diagnostic::info(
+                "skill.spectre_spirit_estimate",
+                CAP06,
+                bound.into_iter().collect::<Vec<_>>().join(", "),
+                "Spirit cost is an estimate: 1.0 made weaker Spectres up to 35% cheaper, but the client data does not say by how much each one",
+            ));
+        }
+    }
     // PoE2 1.0 `Enduring Legacy` (granted by The Fallen Formation):
     // Reserves 60 Spirit per socketed Banner skill, replacing each Banner's standalone 30-Spirit
     // reservation while honoring each Banner's ReservationEfficiency (e.g. Q20 = 10%) and any

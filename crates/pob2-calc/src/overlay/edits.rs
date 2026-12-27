@@ -384,7 +384,7 @@ pub(super) fn plan<'e>(eng: &Engine<'_>, snap: &BaseSnapshot, edits: &'e [Overla
             }
             OverlayEdit::AddSupport { group: gi, gem, .. } => {
                 group(*gi)?;
-                if eng.cat.gem_for_display_name(gem.trim()).is_none() {
+                if eng.cat.support_for_display_name(gem.trim()).is_none() {
                     return Err(invalid(format!("unknown gem {}", gem.trim())));
                 }
                 p.has_general = true;
@@ -597,7 +597,7 @@ impl Plan<'_> {
                     }
                 }
                 OverlayEdit::AddSupport { group, gem, level } => {
-                    let found = eng.cat.gem_for_display_name(gem.trim());
+                    let found = eng.cat.support_for_display_name(gem.trim());
                     let lvl = level.unwrap_or_else(|| found.map_or(20, |g| g.natural_max_level.max(1)));
                     if let Some(g) = doc.skill_sets.get_mut(skill_set).and_then(|s| s.groups.get_mut(*group as usize - 1)) {
                         let mut x = new_support(gem.trim(), lvl);

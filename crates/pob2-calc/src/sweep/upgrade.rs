@@ -187,15 +187,18 @@ pub fn support_pool(eng: &Engine<'_>, snap: &BaseSnapshot, group: u32, limit: Op
             let keep = e.support
                 && !e.from_item
                 && !e.from_tree
-                && !e.legacy
-                && !g.has_tag("legacy")
                 && !is_placeholder_support_name(&g.name)
-                && !(is_v1 && is_removed_1_0_support(&g.name))
-                && !(is_v1 && all_minion_actives && is_minion_ineligible_1_0_support(&g.name));
+                && (eng.game.pob_model
+                    || !(e.legacy
+                        || g.has_tag("legacy")
+                        || (is_v1 && is_removed_1_0_support(&g.name))
+                        || (is_v1 && all_minion_actives && is_minion_ineligible_1_0_support(&g.name))));
             keep.then_some((g.name.as_str(), g.id.as_str()))
         })
         .collect();
     list.sort();
+    // A gem is added by name, so gems that share one are a single candidate.
+    list.dedup_by_key(|x| x.0);
     // Precompute resolved minion/spectre/beast sub-skill effects and unioned skill types per active
     // skill so supports valid for a Spectre's or Beast's `skill_list` sub-skills (e.g. Attack /
     // Projectile / Spell / Area / Strike) are never wrongly excluded by the generic summoning gem.

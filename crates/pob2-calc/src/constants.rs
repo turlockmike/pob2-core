@@ -160,6 +160,11 @@ impl RulesVersion {
 /// Decoded static data for one Data Pack.
 #[derive(Debug, Clone)]
 pub struct GameData {
+    /// Leaves out what this engine models and Path of Building does not, so whole-build totals can be
+    /// compared with it: the Infernal Legion row of Full DPS, Impale damage and the retired supports
+    /// that a sweep must not suggest. Only the parity gate
+    /// ([`GameData::pob_model`]) sets it.
+    pub pob_model: bool,
     pub pack_hash: String,
     pub game_version: String,
     pub character: BTreeMap<String, f64>,
@@ -521,6 +526,7 @@ impl GameData {
             evasion_mean: combat.boss_evasion_mean,
         };
         Ok(GameData {
+            pob_model: false,
             combat,
             pack_hash: pack.pack_hash().to_string(),
             game_version: pack.header().game_version.clone(),
@@ -939,6 +945,7 @@ pub(crate) mod tests_support {
     /// A `GameData` with no pack content (unit tests of pipeline helpers).
     pub(crate) fn empty_game() -> GameData {
         GameData {
+            pob_model: false,
             pack_hash: String::new(),
             game_version: String::new(),
             character: BTreeMap::new(),

@@ -298,11 +298,10 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     }
     bind_q!(sq = scfg, Off::actors(off.env));
     let sdb = &off.skill.skill_mod_db;
-    // Only a skill with a cost of its own pays anything (a reservation paid as a cost is one).
+    // Only a skill with a cost of its own pays anything (a reservation paid as a cost is one);
+    // the others still report every cost as 0.
     let has_base_cost = reservation_cost || off.skill.level_row.as_ref().is_some_and(|r| !r.cost.is_empty());
-    if !has_base_cost || sdb.flag(&sq, &["HasNoCost"]) {
-        return;
-    }
+    let pays = has_base_cost && !sdb.flag(&sq, &["HasNoCost"]);
     let mut mult = floor_to(sdb.more(&sq, &["SupportManaMultiplier"]), 4);
     let add_life = sdb.sum(ModKind::Base, &sq, &["BaseManaCostAsLifeCost"]) / 100.0;
     let add_es = sdb.sum(ModKind::Base, &sq, &["ManaCostAsEnergyShieldCost"]) / 100.0;
@@ -315,7 +314,7 @@ pub(super) fn costs(off: &mut Off<'_, '_>, scfg: &OCfg) {
     // Mysticism: Spells cost Energy Shield instead of Mana.
     let spell_cost_es_instead = sdb.flag(&sq, &["SpellCostESInsteadOfMana"]) && off.has_type("Spell");
     let cost_rage_instead = sdb.flag(&sq, &["CostRageInsteadOfSouls"]);
-    for (ci, spec) in COST_ORDER.iter().enumerate() {
+    for (ci, spec) in COST_ORDER.iter().enumerate().filter(|_| pays) {
         let level_cost = sdb.override_val(&sq, &[spec.override_key]).and_then(|v| v.as_f64()).or_else(|| off.skill.level_row.as_ref().and_then(|r| r.cost.get(spec.res).copied()));
         let mut base = match level_cost {
             Some(c) => {

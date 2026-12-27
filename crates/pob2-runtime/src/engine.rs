@@ -246,6 +246,12 @@ impl Engine {
         })
     }
 
+    /// Calculate with `calc` instead of the pack's shared calculation data.
+    pub fn with_calc(mut self, calc: Arc<CalcData>) -> Engine {
+        self.preloaded_calc = Some(calc);
+        self
+    }
+
     /// Install a custom RPC `selftest` check provider (used by native `pob2-cli`).
     pub fn with_selftest(mut self, hook: SelftestHook) -> Self {
         self.selftest_hook = Some(hook);

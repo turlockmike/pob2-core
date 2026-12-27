@@ -202,6 +202,8 @@ pub fn search(pack: &Pack, query: &str, domains: &[&'static str], tree_version: 
                     if let Some(res) = sp.spectre_reservation {
                         other.insert("spirit_cost".to_owned(), json!(res));
                         other.insert("spectre_reservation".to_owned(), json!(res));
+                        // The 1.0 discount for weak monsters is not in the client data.
+                        other.insert("spirit_cost_estimated".to_owned(), json!(true));
                     }
                     if let Some(cres) = sp.companion_reservation {
                         other.insert("companion_reservation".to_owned(), json!(cres));

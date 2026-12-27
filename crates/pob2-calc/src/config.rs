@@ -24,7 +24,7 @@ use crate::CAP10;
 
 /// Magic + format version prefix for binary postcard-encoded [`ConfigRules`] embedded in a
 /// schema 2 single-file Data Pack (CAP-01 §6, CAP-10 §6.2).
-pub const CONFIG_RULES_POSTCARD_MAGIC: &[u8; 5] = b"P2CR\x01";
+pub const CONFIG_RULES_POSTCARD_MAGIC: &[u8; 5] = b"P2CR\x02";
 
 /// A config value as stored in a BuildDoc / override (`Input number|string|boolean`).
 pub type ConfigValueIn = ConfigValue;
@@ -107,37 +107,131 @@ impl QuestReward {
     }
 }
 
+/// `clamp(val, min, max) * mul / div + add` of an option's value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ValExpr {
+    min: Option<f64>,
+    max: Option<f64>,
+    mul: f64,
+    div: f64,
+    add: f64,
+}
+
+impl ValExpr {
+    fn from_json(v: Option<&J>) -> ValExpr {
+        let num = |key: &str| v.and_then(|v| v.get(key)).and_then(J::as_f64);
+        ValExpr { min: num("min"), max: num("max"), mul: num("mul").unwrap_or(1.0), div: num("div").unwrap_or(1.0), add: num("add").unwrap_or(0.0) }
+    }
+
+    fn apply(&self, val: f64) -> f64 {
+        let v = self.max.map_or(val, |hi| val.min(hi));
+        let v = self.min.map_or(v, |lo| v.max(lo));
+        v * self.mul / self.div + self.add
+    }
+
+    /// The option's value through the expression; text and flags pass unchanged.
+    fn apply_config(&self, val: &ConfigValueIn) -> ConfigValueIn {
+        match val {
+            ConfigValue::Number(n) => ConfigValue::Number(self.apply(*n)),
+            other => other.clone(),
+        }
+    }
+}
+
 /// Value expression of a template rule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum RuleValue {
     True,
-    Val { mul: f64, div: f64 },
     Num(f64),
+    Str(String),
+    Val(ValExpr),
     /// Flat LIST payload (`{ key = "enable", value = true }`); `val_fields` take the applied
     /// value (`{ key = "dpsMultiplier", value = val }`).
-    List { table: LitTable, val_fields: Vec<String> },
+    List { table: LitTable, val_fields: Vec<String>, val: ValExpr },
+    /// `{ mod = modLib.createMod(...) }`.
+    Mod(Box<RuleMod>),
 }
 
 impl RuleValue {
+    fn from_json(v: &J) -> RuleValue {
+        match v.get("kind").and_then(J::as_str) {
+            Some("true") => RuleValue::True,
+            Some("str") => RuleValue::Str(jstr(v.get("str")).unwrap_or_default()),
+            Some("val") => RuleValue::Val(ValExpr::from_json(Some(v))),
+            Some("list") => RuleValue::List {
+                table: match v.get("table").map(json_lit) {
+                    Some(Lit::Table(t)) => t,
+                    _ => LitTable::new(),
+                },
+                val_fields: jseq(v.get("valFields")).iter().filter_map(|f| f.as_str().map(str::to_string)).collect(),
+                val: ValExpr::from_json(v.get("val")),
+            },
+            Some("mod") => RuleValue::Mod(Box::new(RuleMod::from_json(v.get("mod").unwrap_or(&J::Null)))),
+            _ => RuleValue::Num(v.get("num").and_then(J::as_f64).unwrap_or(0.0)),
+        }
+    }
+
     /// The mod value for an applied config value.
     fn apply(&self, val: &ConfigValueIn) -> ModValue {
-        match (self, val) {
-            (RuleValue::True, _) => ModValue::Bool(true),
-            (RuleValue::Num(n), _) => ModValue::Number(*n),
-            (RuleValue::Val { mul, div }, ConfigValue::Number(n)) => ModValue::Number(n * mul / div),
-            (RuleValue::Val { .. }, ConfigValue::Bool(b)) => ModValue::Bool(*b),
-            (RuleValue::Val { .. }, ConfigValue::String(s)) => ModValue::Str(s.clone()),
-            (RuleValue::List { table, val_fields }, v) => {
+        match self {
+            RuleValue::True => ModValue::Bool(true),
+            RuleValue::Num(n) => ModValue::Number(*n),
+            RuleValue::Str(s) => ModValue::Str(s.clone()),
+            RuleValue::Val(e) => match e.apply_config(val) {
+                ConfigValue::Number(n) => ModValue::Number(n),
+                ConfigValue::Bool(b) => ModValue::Bool(b),
+                ConfigValue::String(s) => ModValue::Str(s),
+            },
+            RuleValue::List { table, val_fields, val: e } => {
                 let mut t = table.clone();
-                let lit = match v {
-                    ConfigValue::Number(n) => Lit::Num(*n),
-                    ConfigValue::Bool(b) => Lit::Bool(*b),
-                    ConfigValue::String(s) => Lit::Str(s.clone()),
+                let lit = match e.apply_config(val) {
+                    ConfigValue::Number(n) => Lit::Num(n),
+                    ConfigValue::Bool(b) => Lit::Bool(b),
+                    ConfigValue::String(s) => Lit::Str(s),
                 };
                 for f in val_fields {
                     t.map.insert(f.clone(), lit.clone());
                 }
                 ModValue::List(ListPayload::Custom(t))
+            }
+            RuleValue::Mod(inner) => ModValue::List(ListPayload::Wrapped { inner: Box::new(inner.build(val)), fields: BTreeMap::new() }),
+        }
+    }
+}
+
+/// One condition of the `if` chain around a `NewMod`; all of a rule's guards must hold.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum Guard {
+    /// `<of> <op> num`, `of` being an expression of the option's value.
+    Number { op: String, num: f64, of: ValExpr },
+    /// `val == "A" or val == "B"`, or none of them.
+    Text { values: Vec<String>, negated: bool },
+}
+
+impl Guard {
+    fn from_json(w: &J) -> Option<Guard> {
+        let op = w.get("op")?.as_str()?;
+        if let "in" | "notIn" = op {
+            let values = jseq(w.get("values")).iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            return Some(Guard::Text { values, negated: op == "notIn" });
+        }
+        Some(Guard::Number { op: op.to_string(), num: w.get("num")?.as_f64()?, of: ValExpr::from_json(w.get("of")) })
+    }
+
+    fn admits(&self, val: &ConfigValueIn) -> bool {
+        match self {
+            Guard::Text { values, negated } => matches!(val, ConfigValue::String(s) if values.contains(s)) != *negated,
+            Guard::Number { op, num, of } => {
+                let Some(v) = as_num(val).map(|v| of.apply(v)) else { return false };
+                match op.as_str() {
+                    "<" => v < *num,
+                    "<=" => v <= *num,
+                    ">" => v > *num,
+                    ">=" => v >= *num,
+                    "==" => v == *num,
+                    "~=" => v != *num,
+                    _ => false,
+                }
             }
         }
     }
@@ -147,30 +241,48 @@ impl RuleValue {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct RuleMod {
     enemy: bool,
-    name: String,
+    /// The mod name around the option's value (`"Condition:" .. val`): `None` is the value.
+    name: Vec<Option<String>>,
     kind: ModKind,
     value: RuleValue,
     tags: Vec<Tag>,
-    /// `if val <op> num then … end` guard around the `NewMod` (numeric options only).
-    when: Option<(String, f64)>,
+    source: String,
+    when: Vec<Guard>,
 }
 
 impl RuleMod {
-    /// Whether the rule's `if val <op> num` guard (if any) admits the applied value.
-    fn admits(&self, val: &ConfigValueIn) -> bool {
-        let Some((op, k)) = &self.when else { return true };
-        let Some(v) = as_num(val) else { return false };
-        match op.as_str() {
-            "<" => v < *k,
-            "<=" => v <= *k,
-            ">" => v > *k,
-            ">=" => v >= *k,
-            "==" => v == *k,
-            "~=" => v != *k,
-            _ => false,
+    fn from_json(m: &J) -> RuleMod {
+        RuleMod {
+            enemy: m.get("target").and_then(J::as_str) == Some("enemy"),
+            name: match m.get("nameParts").and_then(J::as_array) {
+                Some(parts) => parts.iter().map(|p| p.as_str().map(str::to_string)).collect(),
+                None => vec![Some(jstr(m.get("name")).unwrap_or_default())],
+            },
+            kind: ModKind::parse(m.get("type").and_then(J::as_str).unwrap_or("")),
+            value: RuleValue::from_json(m.get("value").unwrap_or(&J::Null)),
+            tags: jseq(m.get("tags")).iter().filter_map(|t| Tag::from_lit(&json_lit(t))).collect(),
+            source: jstr(m.get("source")).unwrap_or_else(|| "Config".into()),
+            when: jseq(m.get("when")).iter().filter_map(Guard::from_json).collect(),
         }
     }
+
+    /// Whether the rule's guards admit the applied value.
+    fn admits(&self, val: &ConfigValueIn) -> bool {
+        self.when.iter().all(|g| g.admits(val))
+    }
+
+    /// The mod for an applied value.
+    fn build(&self, val: &ConfigValueIn) -> Mod {
+        let name: String = self.name.iter().map(|p| p.clone().unwrap_or_else(|| value_text(val))).collect();
+        let mut m = Mod::new(&name, self.kind.clone(), self.value.apply(val));
+        m.tags = self.tags.clone();
+        sourced(m, &self.source)
+    }
 }
+
+/// Options the engine applies itself although they have a rule: their mods depend on more than the
+/// option's value.
+const ENGINE_OPTIONS: [&str; 2] = ["conditionEnemyArmourBroken", "enemyCriticalWeaknessStacks"];
 
 /// The decoded config schema.
 #[derive(Debug, Clone, Default)]
@@ -219,40 +331,7 @@ fn load_rules(bytes: &[u8]) -> Result<BTreeMap<String, Vec<RuleMod>>, String> {
     }
     let mut out = BTreeMap::new();
     for (var, r) in root.get("rules").and_then(J::as_object).into_iter().flatten() {
-        let mut mods = Vec::new();
-        for m in r.get("mods").and_then(J::as_array).into_iter().flatten() {
-            let v = m.get("value").cloned().unwrap_or(J::Null);
-            let value = match v.get("kind").and_then(J::as_str) {
-                Some("true") => RuleValue::True,
-                Some("val") => RuleValue::Val {
-                    mul: v.get("mul").and_then(J::as_f64).unwrap_or(1.0),
-                    div: v.get("div").and_then(J::as_f64).unwrap_or(1.0),
-                },
-                Some("list") => RuleValue::List {
-                    table: match v.get("table").map(json_lit) {
-                        Some(Lit::Table(t)) => t,
-                        _ => LitTable::new(),
-                    },
-                    val_fields: jseq(v.get("valFields")).iter().filter_map(|f| f.as_str().map(str::to_string)).collect(),
-                },
-                _ => RuleValue::Num(v.get("num").and_then(J::as_f64).unwrap_or(0.0)),
-            };
-            let tags = m
-                .get("tags")
-                .and_then(J::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|t| Tag::from_lit(&json_lit(t)))
-                .collect();
-            mods.push(RuleMod {
-                enemy: m.get("target").and_then(J::as_str) == Some("enemy"),
-                name: jstr(m.get("name")).unwrap_or_default(),
-                kind: ModKind::parse(m.get("type").and_then(J::as_str).unwrap_or("")),
-                value,
-                tags,
-                when: m.get("when").and_then(|w| Some((w.get("op")?.as_str()?.to_string(), w.get("num")?.as_f64()?))),
-            });
-        }
+        let mods = jseq(r.get("mods")).iter().map(RuleMod::from_json).collect();
         out.insert(var.clone(), mods);
     }
     Ok(out)
@@ -806,16 +885,9 @@ impl ConfigContext {
                 }
                 continue;
             }
-            if let Some(rules) = schema.rules.get(&o.var) {
+            if let Some(rules) = schema.rules.get(&o.var).filter(|_| !ENGINE_OPTIONS.contains(&o.var.as_str())) {
                 for r in rules.iter().filter(|r| r.admits(&val)) {
-                    let mut m = Mod::new(&r.name, r.kind.clone(), r.value.apply(&val));
-                    m.tags = r.tags.clone();
-                    let m = sourced(m, "Config");
-                    if r.enemy {
-                        enemy.push(m);
-                    } else {
-                        player.push(m);
-                    }
+                    if r.enemy { &mut enemy } else { &mut player }.push(r.build(&val));
                 }
                 if !o.gates.is_empty() && user_set.contains_key(&o.var) {
                     diags.push(Diagnostic::info("config.inactive_option", CAP10, &o.var, "option has visibility gates; it applies regardless (gates only control GUI visibility)"));
@@ -833,29 +905,6 @@ impl ConfigContext {
                         };
                     }
                 }
-                "enemyLightningResist" | "enemyColdResist" | "enemyFireResist" | "enemyChaosResist" | "enemyPhysicalReduction" => {
-                    if let ConfigValue::Number(n) = val {
-                        let stat = match o.var.as_str() {
-                            "enemyPhysicalReduction" => "PhysicalDamageReduction",
-                            v => &v["enemy".len()..],
-                        };
-                        enemy.push(sourced(Mod::num(stat, ModKind::Base, n), "EnemyConfig"));
-                    }
-                }
-                "enemyMaxResist" => enemy.push(sourced(Mod::flag("DoNotChangeMaxResFromConfig"), "EnemyConfig")),
-                // Configured ailment effects (`<Ailment>Val`, sourced by the ailment name): the
-                // generated rules only cover `Config`-sourced closures.
-                "conditionShockEffect" | "conditionEnemyChilledEffect" | "conditionSapEffect" | "conditionChilledEffect" => {
-                    if let ConfigValue::Number(n) = val {
-                        let (stat, kind, cond, source, on_enemy) = ailment_value_rule(&o.var);
-                        let m = sourced(Mod::num(stat, kind, n).tag(Tag::condition(cond)), source);
-                        if on_enemy {
-                            enemy.push(m);
-                        } else {
-                            player.push(m);
-                        }
-                    }
-                }
                 "enemyCriticalWeaknessStacks" => {
                     if let ConfigValue::Number(n) = val {
                         if n > 0.0 {
@@ -865,62 +914,6 @@ impl ConfigContext {
                 }
                 // `conditionEnemyArmourBroken` is handled natively in `mechanics::conditions::armour_break_mods`.
                 "resistancePenalty" | "enemyLevel" | "conditionEnemyArmourBroken" => {}
-                "multiplierMinionRage" => {
-                    if let ConfigValue::Number(n) = val {
-                        if n > 0.0 {
-                            let inner = Mod::num("Multiplier:RageStack", ModKind::Base, n)
-                                .tag(Tag::condition("Combat"))
-                                .tag(Tag::condition("CanGainRage"));
-                            player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
-                        }
-                    }
-                }
-                "minionBuffOnslaught" | "minionbuffUnholyMight" | "minionbuffChaoticMight" => {
-                    if matches!(val, ConfigValue::Bool(true)) {
-                        let cond = match o.var.as_str() {
-                            "minionBuffOnslaught" => "Condition:Onslaught",
-                            "minionbuffUnholyMight" => "Condition:UnholyMight",
-                            _ => "Condition:ChaoticMight",
-                        };
-                        let inner = Mod::flag(cond).tag(Tag::condition("Combat"));
-                        player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
-                    }
-                }
-                "minionsUsePowerCharges" | "minionsUseFrenzyCharges" | "minionsUseEnduranceCharges" => {
-                    if matches!(val, ConfigValue::Bool(true)) {
-                        let cond = match o.var.as_str() {
-                            "minionsUsePowerCharges" => "Condition:UsePowerCharges",
-                            "minionsUseFrenzyCharges" => "Condition:UseFrenzyCharges",
-                            _ => "Condition:UseEnduranceCharges",
-                        };
-                        player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag(cond)), "Config"));
-                    }
-                }
-                "minionsOverridePowerCharges" | "minionsOverrideFrenzyCharges" | "minionsOverrideEnduranceCharges" => {
-                    if let ConfigValue::Number(n) = val {
-                        let stat = match o.var.as_str() {
-                            "minionsOverridePowerCharges" => "PowerCharges",
-                            "minionsOverrideFrenzyCharges" => "FrenzyCharges",
-                            _ => "EnduranceCharges",
-                        };
-                        let inner = Mod::num(stat, ModKind::Override, n).tag(Tag::condition("Combat"));
-                        player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
-                    }
-                }
-                "minionsConditionFullLife" | "minionsConditionFullEnergyShield" => {
-                    if matches!(val, ConfigValue::Bool(true)) {
-                        let cond = if o.var == "minionsConditionFullLife" { "Condition:FullLife" } else { "Condition:FullEnergyShield" };
-                        player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag(cond)), "Config"));
-                    }
-                }
-                "minionsConditionLeechingEnergyShield" => {
-                    if matches!(val, ConfigValue::Bool(true)) {
-                        for cond in ["Condition:LeechingEnergyShield", "Condition:Leeching"] {
-                            let inner = Mod::flag(cond).tag(Tag::condition("Combat"));
-                            player.push(sourced(crate::mechanics::supports::minion_modifier(inner), "Config"));
-                        }
-                    }
-                }
                 _ if o.apply_hook.is_some() => {
                     let set_by_user = user_set.contains_key(&o.var);
                     let d = if set_by_user {
@@ -932,12 +925,6 @@ impl ConfigContext {
                 }
                 _ => {}
             }
-        }
-        if user_set.contains_key("multiplierRage") {
-            player.push(sourced(Mod::flag("Condition:HasConfiguredRage"), "Config"));
-        }
-        if user_set.contains_key("multiplierMinionRage") {
-            player.push(sourced(crate::mechanics::supports::minion_modifier(Mod::flag("Condition:HasConfiguredRage")), "Config"));
         }
         // Custom modifier blocks.
         let blocks: Vec<(String, bool, String)> = match &ov.custom_mods {
@@ -1065,18 +1052,6 @@ fn boss_mods(boss: &str, player: &mut Vec<Mod>, enemy: &mut Vec<Mod>) {
     player.push(sourced(Mod::num("Multiplier:EnemyPower", ModKind::Base, 20.0), "Boss"));
 }
 
-/// `(stat, type, condition, source, enemy?)` of a configured ailment-effect option
-/// (`ConfigOptions.lua`): enemy Shock / Chill / Sap values apply while the enemy is configured
-/// with that ailment; the player's own Chill effect overrides `ChillVal` while Chilled.
-fn ailment_value_rule(var: &str) -> (&'static str, ModKind, &'static str, &'static str, bool) {
-    match var {
-        "conditionShockEffect" => ("ShockVal", ModKind::Base, "ShockedConfig", "Shock", true),
-        "conditionEnemyChilledEffect" => ("ChillVal", ModKind::Base, "ChilledConfig", "Chill", true),
-        "conditionSapEffect" => ("SapVal", ModKind::Base, "SappedConfig", "Sap", true),
-        _ => ("ChillVal", ModKind::Override, "Chilled", "Chill", false),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1158,9 +1133,21 @@ mod tests {
         let s = ConfigSchema::new(vec![], vec![]).with_rules_json(rules).unwrap();
         assert_eq!(s.template_rule_count(), 2);
         assert!(s.rules["x"][0].enemy && s.rules["x"][0].tags.len() == 1);
-        assert_eq!(s.rules["x"][0].value, RuleValue::Val { mul: 2.0, div: 1.0 });
+        assert_eq!(s.rules["x"][0].value.apply(&ConfigValue::Number(3.0)), ModValue::Number(6.0));
         assert!(ConfigSchema::new(vec![], vec![]).with_rules_json(b"{}").is_err());
         assert!(ConfigSchema::new(vec![], vec![]).with_rules_json(b"not json").is_err());
+
+        let rule = RuleMod::from_json(&serde_json::json!({
+            "target": "player", "nameParts": ["Condition:", null, "Mode"], "type": "FLAG", "value": {"kind": "true"}, "source": "S",
+            "when": [{"op": "notIn", "values": ["NONE"]}],
+        }));
+        assert!(!rule.admits(&ConfigValue::String("NONE".into())) && rule.admits(&ConfigValue::String("Cold".into())));
+        let m = rule.build(&ConfigValue::String("Cold".into()));
+        assert_eq!((m.name.as_str(), m.source_label.as_deref()), ("Condition:ColdMode", Some("S")));
+        let clamp = ValExpr::from_json(Some(&serde_json::json!({"min": 0, "max": 4, "add": -1})));
+        assert_eq!([clamp.apply(-5.0), clamp.apply(2.0), clamp.apply(9.0)], [-1.0, 1.0, 3.0]);
+        let guard = Guard::from_json(&serde_json::json!({"op": ">", "num": 0, "of": {"min": 0}})).unwrap();
+        assert!(!guard.admits(&ConfigValue::Number(-3.0)) && guard.admits(&ConfigValue::Number(1.0)));
 
         // Binary postcard round-trip is lossless and byte-deterministic.
         let cr = ConfigRules::from_json(rules).unwrap();

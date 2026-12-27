@@ -753,6 +753,7 @@ mod tests {
             ..Default::default()
         };
         let game = GameData {
+            pob_model: false,
             pack_hash: String::new(),
             game_version: String::new(),
             character: BTreeMap::new(),

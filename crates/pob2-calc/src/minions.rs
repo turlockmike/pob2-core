@@ -783,7 +783,7 @@ pub fn build_minion_setup(_pack: &Pack, game: &GameData, cat: &SkillCatalog, env
     let derived = skill_list
         .iter()
         .enumerate()
-        .filter(|(i, id)| id.as_str() == "InfernalLegion" && i + 1 != main_skill_index)
+        .filter(|(i, id)| !game.pob_model && id.as_str() == "InfernalLegion" && i + 1 != main_skill_index)
         .take(1)
         .map(|_| DerivedActor { id: format!("{} (Infernal Legion)", s.display_name), owner_group: s.group, skill_id: "InfernalLegion".into(), count: 1.0, outputs: Output::default() })
         .collect();
@@ -2086,7 +2086,7 @@ pub(crate) fn create_minion_sweep_skills<'a>(cx: &SkillContext<'a>, doc: &BuildD
     let il_skill = valid_ids
         .iter()
         .enumerate()
-        .find(|(i, id)| **id == crate::infernal_legion::SKILL_ID && *i != main_index)
+        .find(|(i, id)| !env.game.pob_model && **id == crate::infernal_legion::SKILL_ID && *i != main_index)
         .and_then(|(_, id)| cx.catalog.effect(id))
         .map(|eff| build_minion_skill(cx, doc, opts, summoner, eff, &ctx, &mut diags));
     (main_skill, il_skill)
@@ -2239,7 +2239,7 @@ pub fn minion_offence(env: &mut Env<'_>, config: &ConfigContext, cat: &SkillCata
     let main_index = env.minion.as_ref().and_then(|st| env.minion_setups.get(st.setup)).map(|s| s.actor.main_skill_index)?;
     let main_index = main_index.clamp(1, skills.len().max(1)) - 1;
     let main = skills.get(main_index)?;
-    let il = skills.iter().enumerate().find(|(i, s)| s.effect.id == crate::infernal_legion::SKILL_ID && *i != main_index).map(|(_, s)| s);
+    let il = skills.iter().enumerate().find(|(i, s)| !env.game.pob_model && s.effect.id == crate::infernal_legion::SKILL_ID && *i != main_index).map(|(_, s)| s);
     with_minion_env(env, |m| {
         let menv: &Env<'_> = m;
         let run = |s: &ActiveSkill<'_>| {

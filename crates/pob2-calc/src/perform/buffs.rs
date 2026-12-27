@@ -624,12 +624,7 @@ pub(super) fn rage(env: &mut Env<'_>) {
     }
     let max_stacks = env.sum(ModKind::Base, &["MaximumRage"]) * env.calc_mod(&["MaximumRage"]);
     let min_stacks = f64::min(min_rage, max_stacks);
-    let configured_stacks = env.sum(ModKind::Base, &["Multiplier:RageStack"]);
-    let has_configured = env.flag(&["Condition:HasConfiguredRage"]) || configured_stacks > 0.0;
-    // In PoE2 1.0, an actor with `Condition:CanGainRage` (e.g. Rage I/II/III support) defaults
-    // to sustained max Rage unless the user explicitly configured a Rage stack count (including 0).
-    let config = if env.rules.is_1_0() && !has_configured { max_stacks } else { configured_stacks };
-    let stacks = f64::max(f64::min(config, max_stacks), if min_stacks > 0.0 { min_stacks } else { 0.0 });
+    let stacks = f64::max(f64::min(env.sum(ModKind::Base, &["Multiplier:RageStack"]), max_stacks), if min_stacks > 0.0 { min_stacks } else { 0.0 });
     let effect = env.override_num(&["RageEffect"]).unwrap_or_else(|| libm::floor(stacks * env.calc_mod(&["RageEffect"])));
     env.out("RageEffect", effect);
     env.new_mod(Mod::num("Multiplier:RageEffect", ModKind::Base, effect), "Base");
@@ -641,7 +636,8 @@ pub(super) fn rage(env: &mut Env<'_>) {
     if stacks == max_stacks {
         env.new_mod(Mod::flag("Condition:HaveMaximumRage"), "");
     }
-    let (base_delay, base_loss) = if env.rules.is_1_0() { (4.0, 5.0) } else { (2.0, 10.0) };
+    // Rage falls by 5 per second once you were not hit and gained none for 4 seconds.
+    let (base_delay, base_loss) = (4.0, 5.0);
     env.out("InherentRageLossDelay", base_delay + env.sum(ModKind::Base, &["InherentRageLossDelay"]));
     let loss = if env.flag(&["InherentRageLossIsPrevented"]) { 0.0 } else { base_loss * (1.0 + env.sum(ModKind::Inc, &["InherentRageLoss"]) / 100.0) };
     env.out("InherentRageLoss", loss);

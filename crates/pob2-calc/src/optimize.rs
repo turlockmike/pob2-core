@@ -216,9 +216,9 @@ pub fn optimize_links(eng: &Engine<'_>, snap: &BaseSnapshot, opts: &LinkOptions,
     let k = slots.len();
     let beam_w = opts.beam.max(1);
     let base_flags: BTreeSet<String> = red_flags(&snap.base_eval).iter().filter(|f| f.severity != Severity::Info).map(flag_key).collect();
-    let lineage_of = |name: &str| cat.gem_for_display_name(name).and_then(|g| cat.effect(&g.granted_effect_id)).is_some_and(|e| e.is_lineage);
-    let natural_level = |name: &str| cat.gem_for_display_name(name).map_or(1, |g| g.natural_max_level.max(1));
-    let family_of = |name: &str| cat.gem_for_display_name(name).and_then(|g| cat.effect(&g.granted_effect_id)).map(|e| e.gem_family.clone()).unwrap_or_default();
+    let lineage_of = |name: &str| cat.support_for_display_name(name).and_then(|g| cat.effect(&g.granted_effect_id)).is_some_and(|e| e.is_lineage);
+    let natural_level = |name: &str| cat.support_for_display_name(name).map_or(1, |g| g.natural_max_level.max(1));
+    let family_of = |name: &str| cat.support_for_display_name(name).and_then(|g| cat.effect(&g.granted_effect_id)).map(|e| e.gem_family.clone()).unwrap_or_default();
     // Lineage supports already used by another group (1 per character).
     let lineage_elsewhere: BTreeSet<String> = groups
         .iter()

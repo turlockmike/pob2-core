@@ -28,6 +28,11 @@ const DMG_TAKEN_DOT_ELE_NAMES: [&[&str]; 5] = [
     &["DamageTaken", "DamageTakenOverTime", "ChaosDamageTaken", "ChaosDamageTakenOverTime", "ElementalDamageTaken"],
 ];
 
+/// Share of the pre-mitigation Physical Hit damage an Impale stores. Client text (KeywordPopups
+/// `Impale`, 1.0.1): "stores 30% of the Pre-mitigation Physical Hit damage of the Impaling hit as its
+/// Magnitude". PathOfBuilding-PoE2 0.28.1 still uses the 10% of Path of Exile 1.
+const IMPALE_STORED_PCT: f64 = 0.30;
+
 /// Damaging ailments in PoB's evaluation order.
 pub const DAMAGING: [&str; 3] = ["Bleed", "Poison", "Ignite"];
 
@@ -814,12 +819,10 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
     let stm = if red > 75.0 { 1.0 - (75.0 + (red - 75.0) * 25.0 / (red - 50.0)) / 100.0 } else { 1.0 - red / 100.0 };
     off.o[p].set("EnemyStunThresholdMod", stm);
     crate::offence::set_enemy_stun_duration(off, &cfg, p);
-    // PoE2 1.0 Impale: each inflicted stack stores 30% of pre-mitigation Physical hit damage
-    // (scaled by `ImpaleEffect` / Impale Magnitude) and deals it as Physical damage when
-    // extracted on a subsequent Ally Attack Hit. Gated on `RulesVersion::V1_0` so 0.5.5 PoB2
-    // oracle parity (where PoB2 leaves ImpaleDPS unported on fixtures like `p5_01`) stays exact.
+    // Impale: each hit stores `IMPALE_STORED_PCT` of its pre-mitigation Physical damage (scaled by
+    // Impale Magnitude), dealt as Physical damage when a later Attack hit extracts it.
     // Computed regardless of `skip_display` so `CombinedDPS` and `FullDPS` match across paths.
-    if off.env.rules.is_1_0() && hit && off.can_deal[0] && !off.flag_q(&cfg, &["CannotImpale"]) {
+    if off.env.rules.is_1_0() && !off.env.game.pob_model && hit && off.can_deal[0] && !off.flag_q(&cfg, &["CannotImpale"]) {
         let self_impale = off.env.enemy.sum(ModKind::Base, &eq_nil, &["SelfImpaleChance"]);
         let mut ic = cfg.clone();
         let mut chance_on_hit = 0.0;
@@ -846,9 +849,8 @@ fn pass_ailments(off: &mut Off<'_, '_>, pc: &PassCtx) {
             off.o[p].set("ImpaleChance", impale_chance);
             if impale_chance > 0.0 && phys_base_pre > 0.0 && !phys_base_pre.is_nan() {
                 off.flags.insert("impale".into());
-                const POE2_IMPALE_STORED_PCT: f64 = 0.30;
                 let impale_effect = off.calc_mod(&cfg, &["ImpaleEffect"]);
-                let stored = phys_base_pre * POE2_IMPALE_STORED_PCT * impale_effect;
+                let stored = phys_base_pre * IMPALE_STORED_PCT * impale_effect;
                 let phys_eff = if off.env.mode_effective { off.o[p].get("PhysicalEffMult").unwrap_or(1.0) } else { 1.0 };
                 let impale_dmg = stored * phys_eff;
                 let hit_chance = off.o[p].num("HitChance") / 100.0;
