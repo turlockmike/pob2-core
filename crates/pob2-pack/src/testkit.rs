@@ -148,7 +148,7 @@ mod tests {
         assert!(pack.skill_detail("TestBoltPlayer").unwrap().is_some());
         assert_eq!(pack.modcache().unwrap().lines.len(), 2);
         let hits = pack.search("hale", &[Domain::Nodes], None, 5);
-        assert_eq!(hits[0].id, "0_5:101");
+        assert_eq!(hits[0].id, "1_0:101");
         let hits = pack.search("life", &[], None, 50);
         assert!(hits.iter().any(|h| h.domain == Domain::Mods));
         let _ = std::fs::remove_dir_all(&dir);

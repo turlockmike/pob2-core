@@ -34,7 +34,7 @@ use crate::uniques::{load_unique_catalog, LoadedUniqueCatalog};
 use pob2_data::model::*;
 use pob2_data::{fold_key, HeaderMeta, Interner, Pack, PackContents, Sym};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Instant;
@@ -449,7 +449,7 @@ fn assemble_pack_contents(
         &mut i,
     )?;
     let monsters_section =
-        world::build_monsters_section(game_version, tables, &ge_rows, semantics, &mut i);
+        world::build_monsters_section(tables, &ge_rows, semantics, &mut i);
     let (constants, config_section, world_section, hooks_section) =
         world::build_constants_config_world_hooks(
             &s1,
@@ -462,6 +462,7 @@ fn assemble_pack_contents(
                 inevitable_crit_bonus_per_reroll: inevitable_crit_bonus_per_reroll(&passive_rows, stats_tbl)?,
                 totem_life_mult: totem_life_mult(tables)?,
                 charm_empowerments: charm_empowerments(tables, csd_general)?,
+                timeless_passives: timeless_passives(tables, csd_passive)?,
             },
             &mut i,
         );
@@ -589,6 +590,46 @@ fn charm_empowerments(tables: &HashMap<String, Dat64Table>, csd: &CsdDatabase) -
         out.insert(name.to_lowercase(), csd.describe_stats(&granted));
     }
     Ok(out)
+}
+
+/// The passives timeless jewels put in their radius, in the shape of upstream's `LegionPassives.lua`
+/// (`nodes` replace a passive, `additions` add lines to one).
+fn timeless_passives(tables: &HashMap<String, Dat64Table>, csd: &CsdDatabase) -> Result<J, String> {
+    const NOTABLE: i32 = 3;
+    const KEYSTONE: i32 = 4;
+    let stats = affixes::table(tables, "Stats")?;
+    let lines = |t: &Dat64Table, r: usize| -> Vec<String> {
+        // One stat at a time, as upstream: no stat here shares a line with another.
+        let mut out: Vec<(f64, String)> = affixes::key_ids(t, r, "StatsKeys", stats)
+            .into_iter()
+            .enumerate()
+            .flat_map(|(n, id)| {
+                let (lo, hi) = t.get_interval(r, &format!("Stat{}", n + 1));
+                csd.describe_stats_ordered(&BTreeMap::from([(id, (i64::from(lo), i64::from(hi)))]))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.into_iter().map(|(_, l)| l).collect()
+    };
+    let skills = affixes::table(tables, "AlternatePassiveSkills")?;
+    let nodes: Vec<J> = (0..skills.row_count)
+        .map(|r| {
+            let kinds = skills.get_i32_list(r, "PassiveType");
+            json!({
+                "id": skills.get_str(r, "Id"),
+                "dn": skills.get_str(r, "Name"),
+                "ks": kinds.contains(&KEYSTONE),
+                "not": kinds.contains(&NOTABLE),
+                "sd": lines(skills, r),
+            })
+        })
+        .collect();
+    let added = affixes::table(tables, "AlternatePassiveAdditions")?;
+    let additions: Vec<J> = (0..added.row_count).map(|r| json!({ "id": added.get_str(r, "Id"), "sd": lines(added, r) })).collect();
+    if nodes.is_empty() || additions.is_empty() {
+        return Err("the client has no timeless jewel passives".into());
+    }
+    Ok(json!({ "legion_passives": { "nodes": nodes, "additions": additions } }))
 }
 
 #[cfg(test)]

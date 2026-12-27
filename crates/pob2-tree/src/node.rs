@@ -1,7 +1,7 @@
 //! Per-node modifier lists (CAP-04 §6.2, §6.3, §6.6): a port of PoB2 `PassiveTree:ProcessStats`
 //! (stat-line combining, `Tree:<id>` sources, the class-start `ConnectedTo` flag) and of the node
 //! replacement order of `PassiveSpec:BuildAllDependsAndPaths` — switchable variant, then attribute
-//! choice (`hashOverrides`), then timeless conquest (keystone replacement, abyss `+3 to Tribute` or
+//! choice (`hashOverrides`), then timeless conquest (keystone replacement, abyss tribute added or
 //! small Tribute swap; notables untouched with a registered warning).
 //!
 //! The [`NodeCatalog`] parses every tree node, option and legion node once per tree version and is
@@ -227,9 +227,9 @@ pub struct ReplaceCtx<'a> {
     pub ascendancy: Option<&'a str>,
 }
 
-/// Attribute names PoB checks before adding `+3 to Tribute` (`isValueInArray(attributes, node.dn)`).
+/// Attribute names PoB checks before adding tribute (`isValueInArray(attributes, node.dn)`).
 const ATTRIBUTE_NAMES: [&str; 4] = ["Dexterity", "Intelligence", "Strength", "Attribute"];
-/// Id of the `+3 to Tribute` legion node.
+/// The passive an abyss timeless jewel puts in place of a small one.
 const ABYSS_SMALL_TRIBUTE: &str = "abyss_small_tribute";
 
 /// Resolve one node in PoB order: switchable → attribute choice → timeless conquest. Returns
@@ -320,9 +320,10 @@ pub fn resolve_node(
                 }
                 NodeType::Normal if c.ctype == "abyss" => {
                     if ATTRIBUTE_NAMES.contains(&r.name.as_str()) {
-                        let add = process_stats(parser, &[" \n+3 to Tribute".to_string()], &format!("Tree:{}", n.hash));
+                        let added = &g.conquered_attribute_lines;
+                        let add = process_stats(parser, added, &format!("Tree:{}", n.hash));
                         let mut st = NodeStats {
-                            lines: r.stats.lines.iter().cloned().chain([" ".to_string(), "+3 to Tribute".to_string()]).collect(),
+                            lines: r.stats.lines.iter().cloned().chain(std::iter::once(" ".to_string()).filter(|_| !added.is_empty())).chain(added.iter().cloned()).collect(),
                             parse: r.stats.parse.iter().cloned().chain(add.parse.iter().cloned()).collect(),
                             mods: add.mods.iter().cloned().chain(r.stats.mods.iter().cloned()).collect(),
                             has_mod_key: r.stats.has_mod_key || add.has_mod_key,

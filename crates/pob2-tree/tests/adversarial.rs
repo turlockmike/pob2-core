@@ -1,6 +1,6 @@
 //! CAP-04 §10.3–10.5 parity on the CAP-12 adversarial builds
 //! (`fixtures/adversarial/phase1_adversarial.oracle.json`):
-//! - adv05: dual weapon sets (ws1 = 6, ws2 = 4, normal = 25 − min = 21) and per-set Condition tags;
+//! - adv05: dual weapon sets (ws1 = 5, ws2 = 4, normal = 17) and per-set Condition tags;
 //! - adv07: attribute switches, Heavy Buffer anoint (granted, not allocated, not a sweep
 //!   candidate) and a 13-deep orphan chain;
 //! - adv12: Undying Hate (Kulemak) conquest — Sacrifice of Loyalty, abyss `+3 to Tribute` and
@@ -97,10 +97,10 @@ fn adv05_dual_weapon_sets_counts_paths_and_condition_tags() {
         }
     }
     assert!(tagged[1] >= 6 && tagged[2] >= 4, "tagged mods per set {tagged:?}");
-    // Imbalance warning: 2 Weapon Set II points to spare.
+    // Imbalance warning: 1 Weapon Set II point to spare.
     let w = t.diagnostics_of("tree.weapon_set_imbalance");
     assert_eq!(w.len(), 1);
-    assert!(w[0].message.contains("2 Weapon set 2"), "{}", w[0].message);
+    assert!(w[0].message.contains("1 Weapon set 2"), "{}", w[0].message);
     // The combined list holds every active node's tagged mods.
     let all = t.mod_list(false);
     assert!(all.iter().filter(|m| m.tags.iter().any(|x| x.str("var") == Some("WeaponSet2"))).count() >= 4);
@@ -135,19 +135,28 @@ fn adv12_timeless_conquest_tribute_and_from_nothing() {
     assert_tree_parity(&t, &o, true);
     let g = &ctx().graph;
     // Kulemak keystone replaces the keystone in radius; the replacement carries the legion keystone mod.
-    let ks = g.index(25520).unwrap();
+    let ks = g.index(55208).unwrap();
     assert_eq!(t.name(ks), "Sacrifice of Loyalty");
     assert_eq!(t.keystone_mod(ks).and_then(|m| m.source_label), Some("Treeabyss_keystone_2".to_string()));
-    // Abyss conquest: attribute nodes gain "+3 to Tribute", small nodes become Tribute nodes.
+    // Abyss conquest: small nodes become Tribute nodes, attribute nodes gain "+3 to Tribute" (none
+    // is in this socket's radius, so that part swaps the timeless jewel into another one).
+    let mut moved = doc("fixtures/adversarial/adv12_jewels_from_nothing_timeless.xml");
+    let sockets = &mut moved.passives.jewel_sockets;
+    let (a, b) = (sockets[&31683], sockets[&32671]);
+    sockets.insert(31683, b);
+    sockets.insert(32671, a);
+    let items = pob2_tree::TreeItems::from_doc(pack(), g, parser(), &moved);
+    let t2 = EffectiveTree::build(ctx(), parser(), pob2_tree::Allocation::from_doc(&moved), &items, pob2_tree::TreeOptions::default());
     let attr = g.index(11604).unwrap();
-    assert!(t.raw_mods(attr).iter().any(|m| m.name.contains("Tribute") && m.number() == Some(3.0)), "{:?}", t.raw_mods(attr));
-    let small = g.index(4552).unwrap();
+    assert_eq!(t2.stats(attr).lines, ["+5 to Intelligence", " ", "+3 to Tribute"]);
+    assert!(t2.raw_mods(attr).iter().any(|m| m.name.contains("Tribute") && m.number() == Some(3.0)), "{:?}", t2.raw_mods(attr));
+    let small = g.index(11472).unwrap();
     assert_eq!(t.name(small), "Tribute");
     assert_eq!(t.raw_mods(small)[0].source_label.as_deref(), Some("Tree:abyss_small_tribute"));
     // Notables in radius are not transformed and report the registered gap.
     assert!(!t.diagnostics_of("tree.timeless_notable_unmodelled").is_empty());
     // From Nothing: Ritual Cadence radius nodes are allocated without connection and depend only on themselves.
-    for id in [338u32, 3443] {
+    for id in [338u32, 1151] {
         let i = g.index(id).unwrap();
         assert!(t.is_allocated(i) && t.paths.leap.contains_key(&i), "{id} held by From Nothing");
         assert_eq!(t.orphans_if_removed(i).iter().map(|&d| h(d)).collect::<Vec<_>>(), vec![id]);

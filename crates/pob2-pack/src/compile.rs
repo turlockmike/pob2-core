@@ -850,40 +850,7 @@ fn compile_tree(cx: &mut Ctx, version: &str, t: &J, jewel_radii: Option<&J>, emo
     nodes.sort_by_key(|n| n.hash);
     let find = |nodes: &[Node], h: u32| nodes.binary_search_by_key(&h, |n| n.hash).ok();
 
-    // edges (PassiveTree.lua: missing target, OnlyImage and self links skipped; links across
-    // ascendancies or touching a class start are graph-only, not drawn)
-    let mut edges: Vec<Edge> = Vec::new();
-    let mut seen: BTreeSet<(u32, u32)> = BTreeSet::new();
-    let mut missing_targets: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for n in &nodes {
-        for c in &n.connections {
-            let Some(oi) = find(&nodes, c.id) else {
-                missing_targets.entry(c.id).or_default().push(n.hash);
-                continue;
-            };
-            let o = &nodes[oi];
-            if n.kind == NodeKind::OnlyImage || o.kind == NodeKind::OnlyImage || n.hash == o.hash {
-                continue;
-            }
-            let key = (n.hash.min(o.hash), n.hash.max(o.hash));
-            if !seen.insert(key) {
-                continue;
-            }
-            let hidden = n.ascendancy != o.ascendancy || !n.classes_start.is_empty() || !o.classes_start.is_empty();
-            let mut kind = if hidden { EdgeKind::Hidden } else { EdgeKind::Line };
-            let mut arc = None;
-            if !hidden && c.orbit != 0 {
-                if let Some(&r) = orbit_radii.get(c.orbit.unsigned_abs() as usize) {
-                    arc = arc_for(n, o, r, c.orbit);
-                    if arc.is_some() {
-                        kind = EdgeKind::Arc;
-                    }
-                }
-            }
-            edges.push(Edge { a: n.hash, b: o.hash, orbit: c.orbit, kind, arc });
-        }
-    }
-    edges.sort_by_key(|e| (e.a.min(e.b), e.a.max(e.b)));
+    let (edges, missing_targets) = pob2_data::tree_edges(&nodes, &orbit_radii);
     for (target, from) in &missing_targets {
         for f in from {
             cx.unresolved(&format!("trees:{version}"), &f.to_string(), "connections", &target.to_string());
@@ -1007,29 +974,6 @@ fn node_option(cx: &mut Ctx, class: Option<&str>, o: &J) -> NodeOption {
         stats: cx.texts(&stats),
         extra: cx.extra(o, &["id", "name", "icon", "stats"]),
     }
-}
-
-/// Arc geometry exactly as PassiveTree.lua `BuildConnector` computes it.
-fn arc_for(n1: &Node, n2: &Node, r: f64, orbit: i32) -> Option<Arc> {
-    let (dx, dy) = (n2.x - n1.x, n2.y - n1.y);
-    let dist = libm::sqrt(dx * dx + dy * dy);
-    // `partial_cmp` keeps the NaN semantics of `!(dist < 2r)`: a NaN distance yields no arc.
-    if dist.partial_cmp(&(r * 2.0)) != Some(std::cmp::Ordering::Less) || dist == 0.0 {
-        return None;
-    }
-    let sign = if orbit > 0 { 1.0 } else { -1.0 };
-    let perp = libm::sqrt(r * r - (dist * dist) / 4.0) * sign;
-    let cx = n1.x + dx / 2.0 + perp * (dy / dist);
-    let cy = n1.y + dy / 2.0 - perp * (dx / dist);
-    let mut a1 = libm::atan2(n1.y - cy, n1.x - cx);
-    let mut a2 = libm::atan2(n2.y - cy, n2.x - cx);
-    if a1 > a2 {
-        std::mem::swap(&mut a1, &mut a2);
-    }
-    if a2 - a1 >= std::f64::consts::PI {
-        std::mem::swap(&mut a1, &mut a2);
-    }
-    Some(Arc { cx, cy, r, from_angle: a1, to_angle: a2 })
 }
 
 // ---------------------------------------------------------------------------------------------

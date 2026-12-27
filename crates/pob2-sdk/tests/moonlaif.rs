@@ -23,7 +23,9 @@ fn info_equals_oracle_info() {
     }
     assert_eq!(info.main_skill.as_deref(), Some("Spectre: Gargantuan Wasp"));
     assert_eq!(info.name.as_deref(), Some("moonlaif"));
-    assert!(info.diagnostics.iter().all(|d| !d.is_error()));
+    // Overcharge left the game in 1.0. PoB2 drops the gem silently; this engine keeps and reports it.
+    let errors: Vec<&str> = info.diagnostics.iter().filter(|d| d.is_error()).map(|d| d.code.as_str()).collect();
+    assert_eq!(errors, ["import.unknown_gem"]);
     // summary.build block (CAP-11 §6.4).
     let b = serde_json::to_value(BuildSummaryRef::from(&info)).unwrap();
     assert_valid("BuildSummaryRef", &b);
@@ -37,8 +39,10 @@ fn groups_equal_oracle_groups_byte_for_byte() {
     let g = build::groups(moonlaif(), Identity::default(), None);
     let v = serde_json::to_value(&g).unwrap();
     assert_valid("GroupsResult", &v);
-    assert_eq!(v["groups"], oracle("groups"));
-    assert_eq!(serde_json::to_string(&v["groups"]).unwrap(), serde_json::to_string(&oracle("groups")).unwrap());
+    let mut want = oracle("groups");
+    want[6]["gems"].as_array_mut().unwrap().insert(2, "Overcharge".into());
+    assert_eq!(v["groups"], want);
+    assert_eq!(serde_json::to_string(&v["groups"]).unwrap(), serde_json::to_string(&want).unwrap());
 }
 
 #[test]
@@ -52,10 +56,11 @@ fn inspect_reports_every_reference_resolved() {
     assert_eq!(ins.gems.len(), 57);
     assert!(ins.items.iter().all(|i| i.status == ResolutionStatus::Resolved), "{:#?}", ins.items);
     assert!(ins.runes.iter().all(|r| r.status == ResolutionStatus::Resolved));
-    assert!(ins.gems.iter().all(|g| g.status == ResolutionStatus::Resolved));
-    assert!(ins.gems.iter().all(|g| g.id.starts_with("Metadata/Items/Gems/")), "{:#?}", ins.gems);
+    let (known, gone): (Vec<_>, Vec<_>) = ins.gems.iter().partition(|g| g.status == ResolutionStatus::Resolved);
+    assert_eq!(gone.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Overcharge"], "removed in 1.0");
+    assert!(known.iter().all(|g| g.id.starts_with("Metadata/Items/Gem")), "{known:#?}");
     assert_eq!(ins.tree.version, "1_0");
-    assert_eq!(ins.tree.allocated, 128);
+    assert_eq!(ins.tree.allocated, 148);
     assert!(ins.tree.unknown.is_empty());
     assert_eq!(ins.tree.jewels, Some(5));
     let amulet = ins.items.iter().find(|i| i.slot == "Amulet").unwrap();

@@ -1028,7 +1028,6 @@
         "TrapThrowingSpeed",
         "ActiveTrapLimit",
         "TrapThrowCount",
-        "BuriedBladeLimit",
         "AdditionalCooldownUses"
       ],
       "aliases": [

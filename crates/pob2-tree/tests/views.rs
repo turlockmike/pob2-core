@@ -88,7 +88,7 @@ fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
     let drawn = pack_edges.iter().filter(|e| e.kind != EdgeKind::Hidden).count();
     assert!(pack_edges.len() > drawn, "the pack has hidden links to omit");
     assert_eq!(l.edges.len(), drawn);
-    assert_eq!(l.edges.len(), 5149);
+    assert_eq!(l.edges.len(), 5678);
     let ids: BTreeSet<u32> = l.nodes.iter().map(|n| n.id).collect();
     let key = |a: u32, b: u32| (a.min(b), a.max(b));
     assert!(l.edges.windows(2).all(|w| key(w[0].a, w[0].b) < key(w[1].a, w[1].b)), "edges ordered by (min, max) id, no duplicates");
@@ -105,7 +105,7 @@ fn tree_layout_edges_omit_hidden_links_and_carry_arcs() {
             k => panic!("edge kind {k}"),
         }
     }
-    assert_eq!(arcs, 1731);
+    assert_eq!(arcs, 1996);
 }
 
 #[test]
@@ -179,10 +179,10 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
     assert_eq!(by("allocated").len(), 148);
     let granted: Vec<u32> = o["granted"].as_array().unwrap().iter().map(|g| g["id"].as_u64().unwrap() as u32).collect();
     assert_eq!(by("granted"), granted);
-    assert_eq!(by("granted"), vec![1546, 14761, 31925]);
+    assert_eq!(by("granted"), vec![14761]);
     assert_eq!(by("class_start"), hashes(&o["class_starts"]));
     assert!(by("jewel").is_empty() && by("instilled").is_empty());
-    assert_eq!(s.nodes.iter().filter(|n| n.allocated).count(), 128 + 3 + 2);
+    assert_eq!(s.nodes.iter().filter(|n| n.allocated).count(), 148 + 1 + 2);
     for n in s.nodes.iter().filter(|n| n.allocated) {
         assert_eq!((n.reachable, n.dist, n.path_cost), (true, Some(0), Some(0)), "active node {}", n.id);
     }
@@ -195,14 +195,15 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
         .as_object()
         .unwrap()
         .iter()
-        .map(|(k, v)| {
+        .filter_map(|(k, v)| {
+            // The rest are the chosen options of campaign reward passives.
             let a = match v.as_str().unwrap() {
                 "Strength" => "Str",
                 "Dexterity" => "Dex",
                 "Intelligence" => "Int",
-                x => panic!("attribute {x}"),
+                _ => return None,
             };
-            (k.parse().unwrap(), a)
+            Some((k.parse().unwrap(), a))
         })
         .collect();
     assert_eq!(attr, want, "attribute choices");
@@ -220,8 +221,8 @@ fn tree_state_moonlaif_matches_oracle_allocation_granted_and_points() {
     assert_eq!(p.available, t.points.normal_available - t.points.normal);
 
     let sockets: Vec<u32> = s.jewels.iter().map(|j| j.socket).collect();
-    assert_eq!(sockets, vec![7960, 17788, 21984, 26196, 61419]);
-    assert!(s.jewels.iter().any(|j| j.item == "From Nothing" && j.active));
+    // The other four jewels sit in sockets the character no longer has allocated on this tree.
+    assert_eq!(sockets, vec![17788]);
     assert!(s.diagnostics.is_empty(), "{:?}", s.diagnostics);
 }
 
@@ -274,9 +275,9 @@ fn node_detail_allocated_node_parse_status_and_orphans() {
     assert!(d.allocated);
     assert_eq!(d.source, Some("allocated"));
     let status: Vec<&str> = d.stats.iter().map(|s| s.parse_status).collect();
-    assert_eq!(status, vec!["parsed", "partial", "parsed"]);
+    assert_eq!(status, vec!["parsed", "parsed", "parsed"]);
     assert_eq!(d.stats[1].line, "100% increased Effect of bonuses gained from Socketed Jewel");
-    assert!(d.stats[1].mods.is_empty(), "a partial line contributes no mods");
+    assert_eq!(d.stats[1].mods.len(), 1, "{:?}", d.stats[1].mods);
     assert!(!d.stats[2].mods.is_empty());
     assert_eq!(d.stats[2].mods[0]["source"], "Tree:17788");
     assert!(d.path.is_empty());
@@ -290,7 +291,7 @@ fn node_detail_allocated_node_parse_status_and_orphans() {
         assert_eq!(d.orphans_if_removed, want, "orphans of {id}");
     }
     let root = node_detail(t, 4739, 0).unwrap();
-    assert_eq!(root.orphans_if_removed.len(), 119);
+    assert_eq!(root.orphans_if_removed.len(), 120);
 }
 
 #[test]
@@ -299,8 +300,8 @@ fn node_detail_unallocated_path_attribute_and_granted_nodes() {
     let g = &ctx().graph;
     let d = node_detail(t, 52, 0).expect("Zealot's Oath");
     assert_eq!((d.name.as_str(), d.node_type, d.allocated), ("Zealot's Oath", "keystone", false));
-    assert_eq!(d.path, vec![11741, 39131, 52], "root side first, target last");
-    assert_eq!(d.path_cost, Some(3));
+    assert_eq!(d.path, vec![30494, 11741, 39131, 52], "root side first, target last");
+    assert_eq!(d.path_cost, Some(4));
     assert!(d.orphans_if_removed.is_empty());
     assert!(d.stats.iter().all(|s| s.parse_status == "parsed"));
     let first = g.index(d.path[0]).unwrap();
@@ -353,5 +354,5 @@ fn tree_state_and_node_detail_json_fields_match_sdk() {
     assert!(d["effective_stats"].as_array().unwrap().iter().all(J::is_string));
     let u = serde_json::to_value(node_detail(t, 52, 0).unwrap()).unwrap();
     assert!(u.get("source").is_none() && u.get("effective_mods").is_none());
-    assert_eq!(u["path"], serde_json::json!([11741, 39131, 52]));
+    assert_eq!(u["path"], serde_json::json!([30494, 11741, 39131, 52]));
 }

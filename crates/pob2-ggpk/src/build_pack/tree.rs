@@ -13,10 +13,8 @@ use serde_json::{json, Map, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::f64::consts::PI;
 
-pub(super) const ORBIT_RADII: [f64; 10] = [0.0, 82.0, 162.0, 335.0, 493.0, 662.0, 846.0, 251.0, 1080.0, 1322.0];
-pub(super) const SKILLS_PER_ORBIT: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 40, 72, 144];
-pub(super) const ORBIT_RADII_1_0: [f64; 10] = [0.0, 82.0, 164.0, 334.0, 488.0, 657.0, 839.0, 250.0, 1076.0, 1320.0];
-pub(super) const SKILLS_PER_ORBIT_1_0: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144];
+pub(super) const ORBIT_RADII: [f64; 10] = [0.0, 82.0, 164.0, 334.0, 488.0, 657.0, 839.0, 250.0, 1076.0, 1320.0];
+pub(super) const SKILLS_PER_ORBIT: [u32; 10] = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144];
 
 pub(super) fn calc_orbit_angles(n: u32) -> Vec<f64> {
     let degs: Vec<f64> = match n {
@@ -49,13 +47,6 @@ pub(super) fn build_trees_section(
     s5: &Slice5Report,
     i: &mut Interner,
 ) -> TreesSection {
-    let is_1_0 = tree_version.starts_with("1_");
-    let active_orbit_radii: &[f64; 10] = if is_1_0 { &ORBIT_RADII_1_0 } else { &ORBIT_RADII };
-    let active_skills_per_orbit: &[u32; 10] = if is_1_0 {
-        &SKILLS_PER_ORBIT_1_0
-    } else {
-        &SKILLS_PER_ORBIT
-    };
     let stats_tbl = &tables["Stats"];
     let chars_tbl = &tables["Characters"];
 
@@ -105,7 +96,7 @@ pub(super) fn build_trees_section(
         }
     }
 
-    let orbit_angles: Vec<Vec<f64>> = active_skills_per_orbit
+    let orbit_angles: Vec<Vec<f64>> = SKILLS_PER_ORBIT
         .iter()
         .map(|&n| calc_orbit_angles(n))
         .collect();
@@ -198,7 +189,6 @@ pub(super) fn build_trees_section(
 
     let mut nodes: Vec<Node> = Vec::new();
     let mut groups: Vec<Group> = Vec::new();
-    let mut edge_set: BTreeSet<(u32, u32, i32)> = BTreeSet::new();
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
@@ -248,7 +238,7 @@ pub(super) fn build_trees_section(
             g_orbits.insert(pn.radius);
 
             let orb = pn.radius as usize;
-            let r = active_orbit_radii.get(orb).copied().unwrap_or(0.0);
+            let r = ORBIT_RADII.get(orb).copied().unwrap_or(0.0);
             let angle = orbit_angles
                 .get(orb)
                 .and_then(|a| a.get(pn.position as usize))
@@ -403,10 +393,6 @@ pub(super) fn build_trees_section(
                 .iter()
                 .map(|c| Connection { id: c.id, orbit: c.radius })
                 .collect();
-            for c in &pn.connections {
-                let (a, b) = if pn.id <= c.id { (pn.id, c.id) } else { (c.id, pn.id) };
-                edge_set.insert((a, b, c.radius));
-            }
             let extra = if extra_map.is_empty() {
                 Value::Null
             } else {
@@ -451,19 +437,7 @@ pub(super) fn build_trees_section(
     nodes.dedup_by_key(|n| n.hash);
     groups.sort_by_key(|g| g.id);
 
-    // Decorative nodes (mastery images) are drawn but never linked, as in PoB2's PassiveTree.lua.
-    let linkable: HashSet<u32> = nodes.iter().filter(|n| n.kind != NodeKind::OnlyImage).map(|n| n.hash).collect();
-    let edges: Vec<Edge> = edge_set
-        .into_iter()
-        .filter(|(a, b, _)| a != b && linkable.contains(a) && linkable.contains(b))
-        .map(|(a, b, orbit)| Edge {
-            a,
-            b,
-            orbit,
-            kind: if orbit == 0 { EdgeKind::Line } else { EdgeKind::Arc },
-            arc: None,
-        })
-        .collect();
+    let (edges, _) = pob2_data::tree_edges(&nodes, &ORBIT_RADII);
 
     // Preserve exact `PassiveJewelSlots.datc64` row order (matches `passivetree.lua:1108-1111`
     // and GGG `PassiveJewels` x => `jewel_slots[x]` index mapping — all 31/31 slots).
@@ -563,8 +537,8 @@ pub(super) fn build_trees_section(
         classes,
         radii,
         constants: TreeConstants {
-            orbit_radii: active_orbit_radii.to_vec(),
-            skills_per_orbit: active_skills_per_orbit.to_vec(),
+            orbit_radii: ORBIT_RADII.to_vec(),
+            skills_per_orbit: SKILLS_PER_ORBIT.to_vec(),
             orbit_angles,
             pss_centre_inner_radius: 130.0,
             extra: Value::Null,

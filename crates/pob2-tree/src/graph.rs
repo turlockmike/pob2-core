@@ -141,7 +141,7 @@ pub struct Radius {
     pub outer_sq: f64,
 }
 
-/// A legion (timeless) replacement node from `tree.legion.nodes`.
+/// A passive a timeless jewel puts in place of another (`legion_passives.nodes`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegionNode {
     pub id: String,
@@ -199,6 +199,8 @@ pub struct TreeGraph {
     /// Socket nodes (PoB `tree.sockets`: jewel sockets and `containJewelSocket` ascendancy notables).
     pub sockets: Vec<u32>,
     pub legion: Vec<LegionNode>,
+    /// Lines an abyss timeless jewel adds to the attribute passives in its radius.
+    pub conquered_attribute_lines: Vec<String>,
     /// Sum of quest `questPoints` (PoB `maxWeaponSets`).
     pub quest_points: f64,
     detached_rewards: Vec<u32>,
@@ -506,55 +508,22 @@ impl TreeGraph {
         }
 
         let mut legion = Vec::new();
-        if let Ok(world) = pack.world() {
-            if let Some(ns) = world.legion.get(syms, "legion_passives").and_then(|l| l.get(syms, "nodes")) {
-                for n in ns.as_arr() {
-                    let flag = |k: &str| n.get(syms, k).and_then(Value::as_bool).unwrap_or(false);
-                    let ntype = if flag("ks") {
-                        NodeType::Keystone
-                    } else if flag("not") {
-                        NodeType::Notable
-                    } else {
-                        NodeType::Normal
-                    };
-                    legion.push(LegionNode {
-                        id: n.get(syms, "id").and_then(|v| vstr(pack, v)).unwrap_or_default(),
-                        name: n.get(syms, "dn").and_then(|v| vstr(pack, v)).unwrap_or_default(),
-                        stats: n.get(syms, "sd").map(|sd| sd.as_arr().iter().filter_map(|s| vstr(pack, s)).collect()).unwrap_or_default(),
-                        ntype,
-                    });
-                }
+        let mut conquered_attribute_lines = Vec::new();
+        if let Some(passives) = pack.world().ok().and_then(|w| w.legion.get(syms, "legion_passives")) {
+            let text = |n: &Value, k: &str| n.get(syms, k).and_then(|v| vstr(pack, v)).unwrap_or_default();
+            let lines = |n: &Value| -> Vec<String> { n.get(syms, "sd").map(|sd| sd.as_arr().iter().filter_map(|s| vstr(pack, s)).collect()).unwrap_or_default() };
+            for n in passives.get(syms, "nodes").map_or(&[][..], Value::as_arr) {
+                let flag = |k: &str| n.get(syms, k).and_then(Value::as_bool).unwrap_or(false);
+                let ntype = if flag("ks") {
+                    NodeType::Keystone
+                } else if flag("not") {
+                    NodeType::Notable
+                } else {
+                    NodeType::Normal
+                };
+                legion.push(LegionNode { id: text(n, "id"), name: text(n, "dn"), stats: lines(n), ntype });
             }
-        }
-
-        // PoE2 1.0 packs may omit `world.legion.legion_passives`; supply the canonical Kalguur
-        // (Heroic Tragedy) timeless keystones when absent so conquered keystones resolve natively.
-        const KALGUUR_KEYSTONES: [(&str, &str, &[&str]); 3] = [
-            (
-                "kalguur_keystone_1",
-                "Circular Teachings",
-                &["Gain no inherent bonus from Strength", "1% increased Energy Shield per 2 Strength"],
-            ),
-            (
-                "kalguur_keystone_2",
-                "Black Scythe Training",
-                &["Gain no inherent bonus from Dexterity", "1% increased Armour per 2 Dexterity"],
-            ),
-            (
-                "kalguur_keystone_3",
-                "Knightly Tenets",
-                &["Gain no inherent bonus from Intelligence", "1% increased Evasion Rating per 2 Intelligence"],
-            ),
-        ];
-        for (id, name, stats) in KALGUUR_KEYSTONES {
-            if !legion.iter().any(|l| l.id == id) {
-                legion.push(LegionNode {
-                    id: id.to_string(),
-                    name: name.to_string(),
-                    stats: stats.iter().map(|s| (*s).to_string()).collect(),
-                    ntype: NodeType::Keystone,
-                });
-            }
+            conquered_attribute_lines = passives.get(syms, "additions").map_or(&[][..], Value::as_arr).iter().find(|n| text(n, "id") == "abyss_attribute_tribute").map(lines).unwrap_or_default();
         }
 
         let quest_points = pack.config().quest_rewards.as_arr().iter().filter_map(|q| q.get(syms, "questPoints").and_then(Value::as_f64)).sum();
@@ -602,6 +571,7 @@ impl TreeGraph {
             keystone_by_name,
             sockets,
             legion,
+            conquered_attribute_lines,
             quest_points,
             detached_rewards,
             start_neighbours,

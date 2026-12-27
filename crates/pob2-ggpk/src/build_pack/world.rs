@@ -53,13 +53,11 @@ fn build_quest_points(rows: &[QuestStaticRewardEntry], i: &mut Interner) -> Valu
 }
 
 pub(super) fn build_monsters_section(
-    game_version: &str,
     tables: &HashMap<String, Dat64Table>,
     ge_rows: &[GrantedEffectRow],
     semantics: Option<&SemanticBundle>,
     i: &mut Interner,
 ) -> MonstersSection {
-    let is_1_0 = game_version.starts_with("1.");
     let mv_tbl = &tables["MonsterVarieties"];
     let mt_tbl = &tables["MonsterTypes"];
     let mr_tbl = &tables["MonsterResistances"];
@@ -90,11 +88,7 @@ pub(super) fn build_monsters_section(
         let (spectre_res, companion_res) = if exp_mult > 0 {
             let ef = f64::from(exp_mult) / 100.0;
             let base_spec = ef.powf(0.75) * 50.0;
-            let spec_cost = if is_1_0 {
-                (base_spec * spectre_spirit_scale(life_mult, damage_mult)).floor()
-            } else {
-                base_spec.floor()
-            };
+            let spec_cost = (base_spec * spectre_spirit_scale(life_mult, damage_mult)).floor();
             (
                 Some(spec_cost),
                 // Whole hundredths times 30: one decimal place, without the binary64 tail.
@@ -227,6 +221,8 @@ pub(super) struct ClientMisc {
     pub totem_life_mult: std::collections::BTreeMap<String, f64>,
     /// Wildwood Empowerment lines by lower-case charm name.
     pub charm_empowerments: std::collections::BTreeMap<String, Vec<String>>,
+    /// Passives of the timeless jewels (`WorldSection::legion`).
+    pub timeless_passives: J,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -301,12 +297,10 @@ pub(super) fn build_constants_config_world_hooks(
         quest_rewards,
     };
 
-    let world_section = match semantics {
-        Some(sem) if !sem.world_bosses.is_null() => WorldSection {
-            bosses: Value::from_json(&sem.world_bosses, i),
-            ..WorldSection::default()
-        },
-        _ => WorldSection::default(),
+    let world_section = WorldSection {
+        bosses: semantics.filter(|sem| !sem.world_bosses.is_null()).map_or(Value::Null, |sem| Value::from_json(&sem.world_bosses, i)),
+        legion: Value::from_json(&client.timeless_passives, i),
+        ..WorldSection::default()
     };
     let empty_sym = i.intern("");
     let mut hooks_vec: Vec<Hook> = semantics

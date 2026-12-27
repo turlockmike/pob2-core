@@ -1,6 +1,5 @@
-//! CAP-02 §11.1 acceptance: moonlaif GGG character JSON imported against the real 0.5 Data Pack
-//! equals the oracle's loaded build (fixtures/snapshots/moonlaif.phase0.oracle.json,
-//! fixtures/moonlaif.baseline.json).
+//! CAP-02 §11.1 acceptance: moonlaif GGG character JSON imported against the real Data Pack
+//! equals the oracle's loaded build (fixtures/snapshots/moonlaif.phase0.oracle.json).
 
 mod common;
 
@@ -8,6 +7,10 @@ use common::*;
 use pob2_data::{Pack, Severity};
 use pob2_model::*;
 use std::collections::BTreeSet;
+
+/// A support the character carries that left the game in 1.0. PoB2 drops it silently, this engine
+/// keeps and reports it (`beyond_pob.renamed_gem_is_reported`).
+const REMOVED_GEM: &str = "Overcharge";
 
 fn moonlaif() -> BuildDoc {
     import(&moonlaif_json(), Some(pack()), &ImportOptions::default()).expect("moonlaif imports")
@@ -42,10 +45,10 @@ fn identity_matches_oracle_info() {
     assert_eq!(u64::from(doc.selection.main_socket_group), info["mainSocketGroup"].as_u64().unwrap());
     assert!(doc.selection.main_group_guessed);
     assert_eq!(doc.character.ggg_class.as_deref(), Some("Witch3"));
-    assert_eq!(doc.game_version.as_deref(), Some("0.5.5g"));
+    assert_eq!(doc.game_version.as_deref(), Some("1.0.1"));
     assert_eq!(doc.passives.ascendancy_internal_id.as_deref(), Some("Witch3"));
-    // 33 attribute nodes carry a Str/Dex/Int choice (skill_overrides).
-    assert_eq!(doc.passives.attribute_choices.len(), 33);
+    // 36 attribute nodes carry a Str/Dex/Int choice (skill_overrides).
+    assert_eq!(doc.passives.attribute_choices.len(), 36);
 }
 
 #[test]
@@ -82,27 +85,19 @@ fn five_jewels_on_sockets() {
         assert_eq!(item.title.as_deref(), j["name"].as_str());
         assert_eq!(item.base_name, j["typeLine"].as_str().unwrap());
         assert_eq!(item.base_res, Res::Resolved);
-        assert!(doc.passives.nodes.contains_key(&node), "jewel socket {node} is allocated");
+        assert!(tree.nodes.iter().any(|n| n.hash == node), "jewel socket {node}");
     }
+    let unallocated: Vec<u32> = doc.passives.jewel_sockets.keys().copied().filter(|n| !doc.passives.nodes.contains_key(n)).collect();
+    assert_eq!(unallocated, [7960, 21984, 26196, 61419], "the character was saved on an older tree");
     // 15 equipped + 5 jewels; jewels are not item-set slots.
     assert_eq!(doc.items.len(), 20);
 }
 
 #[test]
-fn ten_socket_groups_match_baseline_and_oracle() {
+fn ten_socket_groups_match_the_oracle() {
     let doc = moonlaif();
     let groups = group_gem_names(&doc);
     assert_eq!(groups.len(), 10);
-
-    // baseline player_groups: {group (1-based), gems[]}.
-    let baseline = json("moonlaif.baseline.json");
-    let pg = baseline["player_groups"].as_array().unwrap();
-    assert!(!pg.is_empty());
-    for g in pg {
-        let idx = g["group"].as_u64().unwrap() as usize;
-        let want: Vec<&str> = g["gems"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(groups[idx - 1], want, "group {idx}");
-    }
 
     // Oracle `groups`: all ten groups, slot, main flag.
     let oracle = oracle_outputs("groups");
@@ -110,7 +105,10 @@ fn ten_socket_groups_match_baseline_and_oracle() {
     assert_eq!(og.len(), 10);
     for (n, o) in og.iter().enumerate() {
         assert_eq!(o["index"].as_u64().unwrap() as usize, n + 1);
-        let want: Vec<&str> = o["gems"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        let mut want: Vec<&str> = o["gems"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        if n == 6 {
+            want.insert(2, REMOVED_GEM);
+        }
         assert_eq!(groups[n], want, "oracle group {}", n + 1);
         let g = &doc.groups()[n];
         assert_eq!(g.slot.as_deref().unwrap_or(""), o["slot"].as_str().unwrap(), "group {} slot", n + 1);
@@ -150,14 +148,15 @@ fn quest_stats_imported_without_markup() {
 }
 
 #[test]
-fn zero_error_diagnostics() {
+fn the_removed_gem_is_the_only_error() {
     let doc = moonlaif();
     let errors: Vec<_> = doc.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
-    assert!(errors.is_empty(), "{errors:#?}");
-    assert_eq!(doc.error_count(), 0);
-    // Nothing is modelled with a gap either: the only diagnostic is the main-group guess.
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].code == "import.unknown_gem" && errors[0].message.contains(REMOVED_GEM), "{errors:#?}");
+    // Nothing is modelled with a gap either: the others are the spectre whose Spirit cost
+    // changed since the character was saved (picked by name) and the main-group guess.
     let codes: Vec<&str> = doc.diagnostics.iter().map(|d| d.code.as_str()).collect();
-    assert_eq!(codes, ["import.main_group_guessed"], "{:#?}", doc.diagnostics);
+    assert_eq!(codes, ["import.unknown_gem", "import.unknown_spectre", "import.main_group_guessed"], "{:#?}", doc.diagnostics);
 }
 
 #[test]
@@ -189,6 +188,10 @@ fn every_reference_resolves_in_the_pack() {
         for gem in &g.gems {
             gems += 1;
             supports += usize::from(gem.support);
+            if gem.name_spec == REMOVED_GEM {
+                assert_eq!(gem.res, Res::Unresolved);
+                continue;
+            }
             assert_eq!(gem.res, Res::Resolved, "gem {}", gem.name_spec);
             let found = pack.gem(gem.resolved_gem.as_deref().unwrap()).unwrap();
             assert_eq!(found.support, gem.support, "{}", gem.name_spec);
@@ -215,6 +218,9 @@ fn every_reference_resolves_in_the_pack() {
             let tl = pob2_data::strip_markup(gem["typeLine"].as_str().unwrap()).into_owned();
             let support = gem["support"].as_bool().unwrap_or(false);
             raw_supports += usize::from(support);
+            if tl == REMOVED_GEM {
+                continue;
+            }
             let found = if tl.starts_with("Spectre:") {
                 pack.gem("Metadata/Items/Gems/SkillGemSummonSpectre")
             } else {
@@ -246,7 +252,7 @@ fn import_is_deterministic() {
 fn ggg_json_needs_a_pack_and_the_poe2_realm() {
     let text = moonlaif_json();
     assert_eq!(import(&text, None, &ImportOptions::default()).unwrap_err().code, "import.pack_required");
-    let poe1 = text.replacen("\"realm\": \"poe2\"", "\"realm\": \"pc\"", 1);
+    let poe1 = text.replacen("\"realm\":\"poe2\"", "\"realm\":\"pc\"", 1);
     assert_ne!(poe1, text, "fixture realm field located");
     assert_eq!(import(&poe1, Some(pack()), &ImportOptions::default()).unwrap_err().code, "import.wrong_realm");
     // The bare character object (no `{"character": ...}` wrapper) imports identically.
