@@ -95,6 +95,9 @@ cargo build --release -p pob2-cli -p pob2-pack -p pob2-ggpk -p pob2-parity
 # Pack-free test suite (identical to GitHub Actions CI — works without packs/)
 bash tools/ci/test-no-pack.sh
 
+# Latency budgets (opt-in, on a quiet machine; the same tests only print timings without POB2_PERF=1)
+POB2_PERF=1 cargo test --release -p pob2-calc -p pob2-tree -p pob2-model -p pob2-runtime -p pob2-encyclopedia -p pob2-cli -- --test-threads=1
+
 # Full Rust tests (requires packs/poe2-0_5.pack)
 cargo test --release -p pob2-model -p pob2-mods -p pob2-calc -p pob2-sdk -p pob2-cli -p pob2-wasm -- --test-threads=1
 
@@ -157,7 +160,7 @@ Legacy PoB2 still carries stale PoE1 branches, missing `statMap` entries, and pr
    - **Zero-trust PoE2 mechanics & unmapped gem stats:** `crates/pob2-calc/src/mechanics/{chains_and_area,supports,...}.rs`.
    - **Item / unique / rune mod-parser rules:** `crates/pob2-mods/src/poe2_ext_items.rs` (tree/keystone/general rules in `poe2_ext.rs`).
 2. Quote the exact PoE2 gem/item description and any modelling assumption in a doc comment right above the function or table entry.
-3. Add co-located unit tests in the module (fast, pack-free whenever possible) **plus** an end-to-end integration test in `crates/pob2-calc/tests/` exercising the real pack. If you add a new unit test in `pob2-cli` or `pob2-wasm` that opens `packs/poe2-0_5.pack`, also add its path to `PACK_UNIT_TESTS` in `tools/ci/test-no-pack.sh`.
+3. Add co-located unit tests in the module (fast, pack-free whenever possible) **plus** an end-to-end integration test in `crates/pob2-calc/tests/` exercising the real pack. If you add a unit test under `crates/*/src` that opens `packs/poe2-0_5.pack`, also add its path to `PACK_UNIT_TESTS` in `tools/ci/test-no-pack.sh` (`python tools/ci/check_pack_tests.py` names the ones that are missing). Never assert on wall-clock time in a test that runs by default: count work instead, or put the budget behind `POB2_PERF=1`.
 
 ### Step 3: Run Every Verification Gate
 

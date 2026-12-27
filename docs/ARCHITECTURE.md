@@ -264,6 +264,7 @@ pob2-core/
 ├── packs/                             # Gitignored compiled `.pack` bundles (local build/dev)
 └── tools/
     ├── ci/test-no-pack.sh             # Cross-OS pack-free CI test runner
+    ├── ci/check_pack_tests.py         # Fails when a pack-backed test is missing from test-no-pack.sh
     ├── oracle/                        # Quarantined offline Lua oracle runner
     └── pack-exporter/                 # Offline IR exporter
 ```
