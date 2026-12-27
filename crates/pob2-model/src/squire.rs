@@ -118,6 +118,9 @@ pub struct SquireSlotGear {
 
     /// Optional extra raw explicit modifier lines appended verbatim.
     pub extra_mods: Vec<String>,
+    /// When `true`, socketed `runes` have NOT been pre-baked into the numeric fields above, so
+    /// `pob2-calc` resolves them directly from the Data Pack.
+    pub unbaked_runes: bool,
 }
 
 fn is_nonzero(v: f64) -> bool {
@@ -446,7 +449,7 @@ pub fn attach_squire_gear_json(doc: &mut BuildDoc, json_str: &str) -> Result<usi
         next_id += 1;
         let text = format_squire_item_text(gear);
         let mut item = itemtext::parse(id, &text);
-        if !item.runes.is_empty() {
+        if !item.runes.is_empty() && !gear.unbaked_runes {
             item.xml_extra.insert("squireGearBakedRunes".into(), "true".into());
         }
         doc.items.insert(id, item);

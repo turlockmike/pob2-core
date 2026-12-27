@@ -474,8 +474,9 @@ fn apply_resolved_squire_mods(
             out.has_soul_eater = true;
             continue;
         }
-        if matches!(m.name.as_str(), "RageOnHit" | "RageOnMeleeHit" | "GainRageOnMeleeHit" | "MeleeHitRage")
-            && m.number().unwrap_or(1.0) > 0.0
+        if (m.name == "Condition:CanGainRage" && m.value.truthy())
+            || (matches!(m.name.as_str(), "RageOnHit" | "RageOnMeleeHit" | "GainRageOnMeleeHit" | "MeleeHitRage")
+                && m.number().unwrap_or(1.0) > 0.0)
         {
             out.has_rage_on_hit = true;
             continue;

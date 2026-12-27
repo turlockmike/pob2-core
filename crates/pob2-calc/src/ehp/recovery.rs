@@ -48,6 +48,8 @@ pub struct GainWhenHit {
     pub mana: f64,
     pub energy_shield: f64,
     pub ward: f64,
+    /// Defiance of Destiny: percent of missing Life recovered before each hit lands (`0..=100`).
+    pub missing_life_before_hit_pct: f64,
 }
 
 /// The `DamageIn` table of `numberOfHitsToDie`.
@@ -116,6 +118,23 @@ pub fn number_of_hits_to_die(ctx: &PoolCtx, din: &mut DamageIn, misc_speed_up: f
             damage_total += d;
         }
         if let Some(g) = din.gain {
+            if g.missing_life_before_hit_pct > 0.0 && pools.life > 0.0 {
+                let p = (g.missing_life_before_hit_pct / 100.0).clamp(0.0, 1.0);
+                let gm = iteration_multiplier * din.cycles;
+                let missing = f64::max(0.0, ctx.life_recoverable - pools.life);
+                if gm <= 1.0 {
+                    // Single hit: exact pre-hit recovery of `p * missing` before damage is applied.
+                    pools.life = f64::min(pools.life + missing * p, ctx.life_recoverable);
+                } else {
+                    // Accelerated k-hit step: exact geometric recurrence for `k = gm` identical hits
+                    // of `d_one = (damage_total * iteration_multiplier * vaal_mult) / gm` with pre-hit
+                    // missing-life recovery fraction `p`, yielding `L_k` after subtracting `k * d_one`.
+                    let d_one = (damage_total * iteration_multiplier * vaal_mult) / gm;
+                    let decay = libm::pow(1.0 - p, gm);
+                    let recovered = missing * (1.0 - decay) + d_one * (gm - (1.0 - decay) / p);
+                    pools.life = f64::min(pools.life + f64::max(0.0, recovered), gm * ctx.life_recoverable);
+                }
+            }
             if iteration_multiplier > 1.0 || din.cycles > 1.0 {
                 let gm = iteration_multiplier * din.cycles;
                 pools.life = f64::min(pools.life + g.life * (gm - 1.0), gm * ctx.life_recoverable);
@@ -254,7 +273,18 @@ pub(super) fn compute_ehp_and_recoup(
             } else if cat == "Average" {
                 extra_avoid += o(env, "AvoidProjectilesChance") / 2.0;
             }
-            let gain_when_hit = if !disable_gain { gain.life != 0.0 || gain.mana != 0.0 || gain.energy_shield != 0.0 || gain.ward != 0.0 } else {
+            let missing_life_before_hit_pct = if env.flag(&["CannotRecoverLifeOutsideLeech"]) {
+                0.0
+            } else {
+                env.sum(ModKind::Base, &["MissingLifePercentRecoveredBeforeHit"]).clamp(0.0, 100.0)
+            };
+            gain.missing_life_before_hit_pct = missing_life_before_hit_pct;
+            let gain_when_hit = if !disable_gain {
+                gain.life != 0.0 || gain.mana != 0.0 || gain.energy_shield != 0.0 || gain.ward != 0.0 || gain.missing_life_before_hit_pct > 0.0
+            } else if gain.missing_life_before_hit_pct > 0.0 {
+                gain = GainWhenHit { missing_life_before_hit_pct, ..Default::default() };
+                true
+            } else {
                 gain = GainWhenHit::default();
                 false
             };
@@ -666,5 +696,45 @@ fn recoup(env: &mut Env<'_>, _res: &EhpResult) {
         let ex_avg = extra[i].map(|(v, d)| v / (survival + d)).unwrap_or(0.0);
         env.out(RECOUP_MAX[i], rec / time + pseudo / duration + ex_max);
         env.out(RECOUP_AVG[i], rec / (survival + time) + pseudo / (survival + duration) + ex_avg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defiance_of_destiny_missing_life_before_hit_matches_exact_recurrence() {
+        let ctx = PoolCtx { life: 2800.0, life_recoverable: 2800.0, ..Default::default() };
+
+        // Baseline: 900 dmg hits kill 2800 life in 2800/900 = 3.111 hits.
+        let mut base = DamageIn::new([900.0, 0.0, 0.0, 0.0, 0.0]);
+        let mut tr = HitsTracking::default();
+        let n_base = number_of_hits_to_die(&ctx, &mut base, 10.0, 1e9, 200, &mut tr);
+        assert!((n_base - (2800.0 / 900.0)).abs() < 1e-6, "got {n_base}");
+
+        // Defiance of Destiny (28% missing life before hit): survives 6 full hits and dies on hit 7 (~6.898).
+        let mut def = DamageIn::new([900.0, 0.0, 0.0, 0.0, 0.0]);
+        def.gain = Some(GainWhenHit { missing_life_before_hit_pct: 28.0, ..Default::default() });
+        def.limit_speedup = true;
+        let mut tr2 = HitsTracking::default();
+        let n_def = number_of_hits_to_die(&ctx, &mut def, 10.0, 1e9, 200, &mut tr2);
+        assert!(n_def > 6.85 && n_def < 6.95, "expected ~6.898 hits with 28% Defiance, got {n_def}");
+
+        // One-shot from full life (3000 > 2800): missing life is 0 before hit 1, so still dies in < 1 hit.
+        let mut oneshot = DamageIn::new([3000.0, 0.0, 0.0, 0.0, 0.0]);
+        oneshot.gain = Some(GainWhenHit { missing_life_before_hit_pct: 28.0, ..Default::default() });
+        oneshot.limit_speedup = true;
+        let mut tr3 = HitsTracking::default();
+        let n_one = number_of_hits_to_die(&ctx, &mut oneshot, 10.0, 1e9, 200, &mut tr3);
+        assert!(n_one < 1.0, "Defiance must not prevent a one-shot from full life, got {n_one}");
+
+        // Sub-threshold hits (700 < 0.28 * 2800 = 784): infinite survival (steady state > 0 life).
+        let mut small = DamageIn::new([700.0, 0.0, 0.0, 0.0, 0.0]);
+        small.gain = Some(GainWhenHit { missing_life_before_hit_pct: 28.0, ..Default::default() });
+        small.limit_speedup = true;
+        let mut tr4 = HitsTracking::default();
+        let n_small = number_of_hits_to_die(&ctx, &mut small, 10.0, 1e9, 200, &mut tr4);
+        assert!(n_small.is_infinite(), "expected INFINITY for 700-dmg hits vs 28% Defiance, got {n_small}");
     }
 }

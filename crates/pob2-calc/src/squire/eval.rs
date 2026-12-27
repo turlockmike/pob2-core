@@ -160,9 +160,16 @@ impl<'a> Eval<'a> {
         self.squire.socketed_gems.iter().filter(|g| g.is_support).filter_map(|g| g.stats.get(stat)).fold(1.0, |more, v| more * (1.0 + v / 100.0))
     }
 
-    /// The minion's `Damage` modifiers have one of these sources.
+    /// The minion's `Damage` modifiers have one of these sources with a non-zero numeric value
+    /// (ignoring `0.0 MORE Damage` placeholders emitted by `perform::buffs::rage` when configured
+    /// `RageStack` is 0).
     fn damage_has_source(&self, needles: &[&str]) -> bool {
-        needles.iter().any(|n| self.db.mods("Damage").iter().any(|m| m.source_label.as_deref().is_some_and(|s| s.contains(n))))
+        needles.iter().any(|n| {
+            self.db
+                .mods("Damage")
+                .iter()
+                .any(|m| m.source_label.as_deref().is_some_and(|s| s.contains(n)) && m.number().unwrap_or(0.0).abs() > 1e-9)
+        })
     }
 
     fn own_base(&self, stats: &[&str]) -> f64 {
@@ -455,20 +462,27 @@ impl<'a> Eval<'a> {
             inc * enemy.more(&self.enemy_hit, &["DamageTaken", stat]).max(0.0)
         };
         let resist = |stats: &[&str]| enemy.sum(ModKind::Base, &self.enemy_hit, stats).min(75.0);
+        // Doryani's Prototype ("Enemies in your Presence have Lightning Resistance equal to yours")
+        // overrides the enemy's resistance with the player's uncapped resistance before Sacred Flame's
+        // lowest-resistance check or Rakiata's Flow inversion.
+        let ele_resist = |stat: &str, eq_flag: &str| {
+            if env.flag(&[eq_flag]) || enemy.flag(&self.enemy, &[eq_flag]) {
+                env.output.num(stat)
+            } else {
+                resist(&[stat, "ElementalResist"])
+            }
+        };
         let invert = self.socketed("rakiata's flow");
         let use_lowest = self.db.flag(&self.own_attack, &["ElementalDamageUsesLowestResistance"])
             || env.flag(&["ElementalDamageUsesLowestResistance"])
             || enemy.flag(&self.enemy, &["ElementalDamageUsesLowestResistance"]);
-        let lowest_ele = if use_lowest {
-            resist(&["FireResist", "ElementalResist"])
-                .min(resist(&["ColdResist", "ElementalResist"]))
-                .min(resist(&["LightningResist", "ElementalResist"]))
-        } else {
-            0.0
-        };
-        let elemental = |stat: &str| {
-            let res = if use_lowest { lowest_ele } else { resist(&[stat, "ElementalResist"]) };
-            (1.0 - if invert { -res } else { res } / 100.0).max(0.0)
+        let fire_res = ele_resist("FireResist", "EnemyFireResistEqualToYours");
+        let cold_res = ele_resist("ColdResist", "EnemyColdResistEqualToYours");
+        let light_res = ele_resist("LightningResist", "EnemyLightningResistEqualToYours");
+        let lowest_ele = fire_res.min(cold_res).min(light_res);
+        let elemental = |res: f64| {
+            let eff = if use_lowest { lowest_ele } else { res };
+            (1.0 - if invert { -eff } else { eff } / 100.0).max(0.0)
         };
 
         let mut phys = taken("PhysicalDamageTaken");
@@ -503,9 +517,9 @@ impl<'a> Eval<'a> {
         EnemyTaken {
             by_type: ByType {
                 phys,
-                fire: elemental("FireResist") * taken("FireDamageTaken"),
-                cold: elemental("ColdResist") * taken("ColdDamageTaken"),
-                lightning: elemental("LightningResist") * taken("LightningDamageTaken"),
+                fire: elemental(fire_res) * taken("FireDamageTaken"),
+                cold: elemental(cold_res) * taken("ColdDamageTaken"),
+                lightning: elemental(light_res) * taken("LightningDamageTaken"),
                 chaos,
             },
             parried,

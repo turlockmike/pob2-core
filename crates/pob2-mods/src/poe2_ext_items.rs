@@ -1052,6 +1052,12 @@ fn exclusive_table(t: &str, n: &[f64]) -> Option<Vec<Mod>> {
         "elemental ailments other than freeze you inflict are reflected to you" => vec![f("ElementalAilmentsReflectedToSelf")],
         "elemental damage from your hits is resisted by the enemy's lowest elemental resistance"
         | "enemies in your presence resist elemental damage based on their lowest resistance" => vec![f("ElementalDamageUsesLowestResistance")],
+        "enemies in your presence have lightning resistance equal to yours"
+        | "nearby enemies have lightning resistance equal to yours" => vec![f("EnemyLightningResistEqualToYours")],
+        "enemies in your presence have fire resistance equal to yours"
+        | "nearby enemies have fire resistance equal to yours" => vec![f("EnemyFireResistEqualToYours")],
+        "enemies in your presence have cold resistance equal to yours"
+        | "nearby enemies have cold resistance equal to yours" => vec![f("EnemyColdResistEqualToYours")],
         "enemies killed by zombies' hits explode, dealing {num}% of their life as fire damage" => vec![b("ZombieKillExplodeLifePercent", a)],
         "enemies do not block your movement for {num} seconds on rampage" => vec![b("PhasingOnRampageDuration", a)],
         "enemies killed by your hits are destroyed" => vec![f("EnemiesDestroyedOnKill")],
@@ -1556,5 +1562,6 @@ mod tests {
         assert_eq!((aegis[0].name.as_str(), aegis[0].number()), ("ArmourAsEnergyShieldOnBlockPercent", Some(2.0)));
         assert_eq!((aegis[1].name.as_str(), aegis[1].number()), ("ArmourAsEnergyShieldOnBlockDuration", Some(4.0)));
         assert_eq!(p("Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance").unwrap()[0].name, "ElementalDamageUsesLowestResistance");
+        assert_eq!(p("Enemies in your Presence have Lightning Resistance equal to yours").unwrap()[0].name, "EnemyLightningResistEqualToYours");
     }
 }
