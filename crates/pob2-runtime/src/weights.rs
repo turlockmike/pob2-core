@@ -773,7 +773,7 @@ impl Engine {
     }
 }
 
-fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &CancelToken) -> Result<Value, ErrorObject> {
+fn compute_slot_weights(ctx: &WeightsCtx<'_>, meta: SlotMeta, token: &CancelToken) -> Result<Value, ErrorObject> {
         let params = ctx.params;
         let mode = ctx.mode;
         let w_dps = ctx.w_dps;
@@ -804,114 +804,18 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
         let uses_minions = ctx.traits.uses_minions;
         let has_banner_gem = ctx.traits.has_banner_gem;
         let has_blasphemy_gem = ctx.traits.has_blasphemy_gem;
-        let use_fulldps = ctx.use_fulldps;
         let dps_stat = ctx.dps_stat;
         let snap = ctx.snap;
         let eng = &ctx.eng;
 
-        // Resolve generic "weapon"/"weapon 1"/"weapon 2"/"squire-weapon" from the equipped item base.
-        let equipped_item = if let Some(squire_slot) = meta.pob_slot.strip_prefix("Squire:") {
-            ctx.doc
-                .squire_item_set()
-                .and_then(|s| s.slot(squire_slot))
-                .and_then(|iid| ctx.doc.items.get(&iid))
-        } else {
-            ctx.doc
-                .active_item_set()
-                .and_then(|s| s.slot(meta.pob_slot))
-                .and_then(|iid| ctx.doc.items.get(&iid))
-        };
-        if meta.is_generic_weapon {
-            if let Some(it) = equipped_item {
-                if let Some(base) = ctx.game.base(&it.base_name) {
-                    if let Some((cat_id, fb, arch)) = weapon_category_from_item_type(&base.item_type) {
-                        meta.trade_category = cat_id;
-                        meta.fallback_base = fb;
-                        if !meta.is_squire {
-                            meta.archetype = arch;
-                            meta.can_roll_minion_levels = arch == SlotArchetype::Sceptre;
-                            meta.can_roll_spell_levels = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
-                            meta.can_roll_cast_speed = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
-                        }
-                    }
-                }
-            }
-        }
+        let target = SlotTarget::resolve(ctx, meta)?;
+        let meta = &target.meta;
+        let equipped_item = target.equipped;
+        let base_item_raw = &target.base_item_raw;
+        let w_opts = &target.w_opts;
+        let ZeroProbe { base_dps, base_ehp, after_swap: zp } = target.zero;
 
-        // Build clean probe base item text for `meta.pob_slot`.
-        let base_item_raw = if let Some(it) = equipped_item {
-            let mut clean = it.clone();
-            clean.raw = None;
-            pob2_model::itemtext::build(&clean)
-        } else {
-            format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", meta.fallback_base)
-        };
-
-        let mut probe_stats = vec![
-            dps_stat.to_owned(),
-            "TotalEHP".to_owned(),
-            "Life".to_owned(),
-            "EnergyShield".to_owned(),
-            "Mana".to_owned(),
-            "Spirit".to_owned(),
-        ];
-        if meta.is_squire {
-            probe_stats.push("Minion.Life".to_owned());
-        }
-        let w_opts = WhatifOptions {
-            stats: probe_stats,
-            fulldps: use_fulldps,
-            ehp: None,
-            scorecard: false,
-            debug_verify: false,
-        };
-
-        // Zero-mod baseline probe: replaces `meta.pob_slot` with `base_item_raw` (NO added mod).
-        // Subtracting this baseline from every stat probe guarantees zero phantom ES/Armour/EHP
-        // contamination on empty slots and eliminates any itemtext round-trip drift.
-        // For Jewels (`SlotArchetype::Jewel`), probes inject global jewel mods via `AddCustomMod`
-        // directly onto the snapshot so probing works even with 0 sockets or unique jewels equipped.
-        let (base_dps, base_ehp, zp_d_dps, zp_d_ehp, zp_d_life, zp_d_es, zp_d_mana, zp_d_spirit, zp_d_minion_life) =
-            if meta.archetype == SlotArchetype::Jewel {
-                (
-                    snap_pick_dps(snap).max(0.0),
-                    snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0),
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                )
-            } else {
-                let zero_probe = overlay::whatif(
-                    eng,
-                    snap,
-                    &[OverlayEdit::ReplaceItem {
-                        slot: meta.pob_slot.to_owned(),
-                        raw: base_item_raw.clone(),
-                    }],
-                    &w_opts,
-                )
-                .map_err(|d| ErrorObject::bad_args(d.message))?;
-
-                let zp_after = |k: &str| zero_probe.after.get(k).copied().flatten().unwrap_or(0.0);
-                let zp_delta = |k: &str| zero_probe.delta.get(k).copied().flatten().unwrap_or(0.0);
-                (
-                    zp_after(dps_stat).max(0.0),
-                    zp_after("TotalEHP").max(1.0),
-                    zp_delta(dps_stat),
-                    zp_delta("TotalEHP"),
-                    zp_delta("Life"),
-                    zp_delta("EnergyShield"),
-                    zp_delta("Mana"),
-                    zp_delta("Spirit"),
-                    zp_delta("Minion.Life"),
-                )
-            };
-
-        let defs = probe_defs(&meta, &ctx.traits);
+        let defs = probe_defs(meta, &ctx.traits);
         let is_defensive_slot = matches!(meta.archetype, SlotArchetype::Armour | SlotArchetype::Jewellery);
 
         // Spirit marginal value per +1 Spirit: scales down smoothly when build already has lots
@@ -948,19 +852,19 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                     raw: modded_item,
                 }]
             };
-            let Ok(res) = overlay::whatif(eng, snap, &edits, &w_opts) else {
+            let Ok(res) = overlay::whatif(eng, snap, &edits, w_opts) else {
                 continue;
             };
-            let dps_delta = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
+            let dps_delta = res.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
             let dps_pct = if base_dps > 0.0 { (dps_delta / base_dps) * 100.0 } else { 0.0 };
-            let ehp_delta = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
+            let ehp_delta = res.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
             let ehp_pct = (ehp_delta / base_ehp) * 100.0;
-            let life_delta = res.delta.get("Life").copied().flatten().unwrap_or(0.0) - zp_d_life;
-            let es_delta = res.delta.get("EnergyShield").copied().flatten().unwrap_or(0.0) - zp_d_es;
-            let mana_delta = res.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana;
-            let spirit_delta = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit;
+            let life_delta = res.delta.get("Life").copied().flatten().unwrap_or(0.0) - zp.life;
+            let es_delta = res.delta.get("EnergyShield").copied().flatten().unwrap_or(0.0) - zp.es;
+            let mana_delta = res.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana;
+            let spirit_delta = res.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit;
             let minion_life_delta = if meta.is_squire {
-                res.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp_d_minion_life
+                res.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp.minion_life
             } else {
                 0.0
             };
@@ -1541,15 +1445,15 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                     slot: meta.pob_slot.to_owned(),
                     raw: blank_raw,
                 }],
-                &w_opts,
+                w_opts,
             )
             .ok()
             .map(|r| {
                 // Removing equipped item's mods gives negative delta; negate to get item's value.
-                let d_dps = -(r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps);
-                let d_ehp = -(r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp);
-                let d_sp = -(r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit);
-                let d_mana = -(r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana);
+                let d_dps = -(r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps);
+                let d_ehp = -(r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp);
+                let d_sp = -(r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit);
+                let d_mana = -(r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana);
                 let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
                 let ehp_p = (d_ehp / base_ehp) * 100.0;
                 let eff_dps = dps_p + d_sp.max(0.0) * spirit_dps_pct_per_pt;
@@ -1589,13 +1493,13 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                         raw: combined,
                     }]
                 };
-                if let Ok(r) = overlay::whatif(eng, snap, &edits, &w_opts) {
-                    let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
-                    let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
-                    let d_sp = r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp_d_spirit;
-                    let d_mana = r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp_d_mana;
+                if let Ok(r) = overlay::whatif(eng, snap, &edits, w_opts) {
+                    let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
+                    let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
+                    let d_sp = r.delta.get("Spirit").copied().flatten().unwrap_or(0.0) - zp.spirit;
+                    let d_mana = r.delta.get("Mana").copied().flatten().unwrap_or(0.0) - zp.mana;
                     let d_ml = if meta.is_squire {
-                        r.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp_d_minion_life
+                        r.delta.get("Minion.Life").copied().flatten().unwrap_or(0.0) - zp.minion_life
                     } else {
                         0.0
                     };
@@ -1702,10 +1606,10 @@ fn compute_slot_weights(ctx: &WeightsCtx<'_>, mut meta: SlotMeta, token: &Cancel
                             slot: meta.pob_slot.to_owned(),
                             raw: alt_raw,
                         }],
-                        &w_opts,
+                        w_opts,
                     ) {
-                        let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp_d_dps;
-                        let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp_d_ehp;
+                        let d_dps = r.delta.get(dps_stat).copied().flatten().unwrap_or(0.0) - zp.dps;
+                        let d_ehp = r.delta.get("TotalEHP").copied().flatten().unwrap_or(0.0) - zp.ehp;
                         let dps_p = if base_dps > 0.0 { (d_dps / base_dps) * 100.0 } else { 0.0 };
                         let ehp_p = (d_ehp / base_ehp) * 100.0;
                         let sc_delta = dps_p * w_dps + ehp_p * w_ehp;
@@ -2069,6 +1973,157 @@ fn attack_weapon_probes() -> Vec<ProbeDef> {
         ProbeDef { stat_key: "str", label: "Strength", mod_line: "+30 to Strength", unit: 30.0, trade_id: "pseudo.pseudo_total_strength", max_weight: 6.0 },
         ProbeDef { stat_key: "dex", label: "Dexterity", mod_line: "+30 to Dexterity", unit: 30.0, trade_id: "pseudo.pseudo_total_dexterity", max_weight: 4.0 },
     ]
+}
+
+/// The slot a request asks about, resolved against the build, with its zero-mod baseline.
+struct SlotTarget<'a> {
+    meta: SlotMeta,
+    equipped: Option<&'a pob2_model::Item>,
+    /// Item text every probe line is appended to.
+    base_item_raw: String,
+    w_opts: WhatifOptions,
+    zero: ZeroProbe,
+}
+
+/// Zero-mod baseline probe: the slot holding `base_item_raw` with NO added mod.
+/// Subtracting `after_swap` from every stat probe guarantees zero phantom ES/Armour/EHP
+/// contamination on empty slots and eliminates any itemtext round-trip drift.
+#[derive(Clone, Copy)]
+struct ZeroProbe {
+    base_dps: f64,
+    base_ehp: f64,
+    after_swap: StatDeltas,
+}
+
+/// Change of each probed stat against the snapshot.
+#[derive(Clone, Copy, Default)]
+struct StatDeltas {
+    dps: f64,
+    ehp: f64,
+    life: f64,
+    es: f64,
+    mana: f64,
+    spirit: f64,
+    minion_life: f64,
+}
+
+impl<'a> SlotTarget<'a> {
+    fn resolve(ctx: &WeightsCtx<'a>, meta: SlotMeta) -> Result<Self, ErrorObject> {
+        let equipped = equipped_item(ctx.doc, &meta);
+        let meta = match equipped {
+            Some(it) if meta.is_generic_weapon => meta_for_equipped_weapon(meta, ctx.game, it),
+            _ => meta,
+        };
+        // Build clean probe base item text for `meta.pob_slot`.
+        let base_item_raw = if let Some(it) = equipped {
+            let mut clean = it.clone();
+            clean.raw = None;
+            pob2_model::itemtext::build(&clean)
+        } else {
+            format!("Rarity: RARE\nWeight Probe\n{}\nImplicits: 0\n", meta.fallback_base)
+        };
+        let mut stats = vec![
+            ctx.dps_stat.to_owned(),
+            "TotalEHP".to_owned(),
+            "Life".to_owned(),
+            "EnergyShield".to_owned(),
+            "Mana".to_owned(),
+            "Spirit".to_owned(),
+        ];
+        if meta.is_squire {
+            stats.push("Minion.Life".to_owned());
+        }
+        let w_opts = WhatifOptions {
+            stats,
+            fulldps: ctx.use_fulldps,
+            ehp: None,
+            scorecard: false,
+            debug_verify: false,
+        };
+        let zero = ZeroProbe::measure(ctx, &meta, &base_item_raw, &w_opts)?;
+        Ok(SlotTarget { meta, equipped, base_item_raw, w_opts, zero })
+    }
+}
+
+impl ZeroProbe {
+    /// For Jewels (`SlotArchetype::Jewel`), probes inject global jewel mods via `AddCustomMod`
+    /// directly onto the snapshot so probing works even with 0 sockets or unique jewels equipped:
+    /// nothing is swapped, so the snapshot itself is the baseline.
+    fn measure(
+        ctx: &WeightsCtx<'_>,
+        meta: &SlotMeta,
+        base_item_raw: &str,
+        w_opts: &WhatifOptions,
+    ) -> Result<Self, ErrorObject> {
+        if meta.archetype == SlotArchetype::Jewel {
+            return Ok(ZeroProbe {
+                base_dps: snap_pick_dps(ctx.snap).max(0.0),
+                base_ehp: ctx.snap.base_eval.output("TotalEHP").unwrap_or(1.0).max(1.0),
+                after_swap: StatDeltas::default(),
+            });
+        }
+        let zero_probe = overlay::whatif(
+            &ctx.eng,
+            ctx.snap,
+            &[OverlayEdit::ReplaceItem {
+                slot: meta.pob_slot.to_owned(),
+                raw: base_item_raw.to_owned(),
+            }],
+            w_opts,
+        )
+        .map_err(|d| ErrorObject::bad_args(d.message))?;
+
+        let zp_after = |k: &str| zero_probe.after.get(k).copied().flatten().unwrap_or(0.0);
+        Ok(ZeroProbe {
+            base_dps: zp_after(ctx.dps_stat).max(0.0),
+            base_ehp: zp_after("TotalEHP").max(1.0),
+            after_swap: StatDeltas::read(ctx, &zero_probe),
+        })
+    }
+}
+
+impl StatDeltas {
+    fn read(ctx: &WeightsCtx<'_>, res: &pob2_calc::WhatifResult) -> Self {
+        let delta = |k: &str| res.delta.get(k).copied().flatten().unwrap_or(0.0);
+        StatDeltas {
+            dps: delta(ctx.dps_stat),
+            ehp: delta("TotalEHP"),
+            life: delta("Life"),
+            es: delta("EnergyShield"),
+            mana: delta("Mana"),
+            spirit: delta("Spirit"),
+            // Only requested for Squire slots; absent (0) everywhere else.
+            minion_life: delta("Minion.Life"),
+        }
+    }
+}
+
+/// The item in the slot: the Squire's item set for `Squire:` slots, else the active one.
+fn equipped_item<'a>(doc: &'a pob2_model::BuildDoc, meta: &SlotMeta) -> Option<&'a pob2_model::Item> {
+    let item_id = if let Some(squire_slot) = meta.pob_slot.strip_prefix("Squire:") {
+        doc.squire_item_set().and_then(|s| s.slot(squire_slot))
+    } else {
+        doc.active_item_set().and_then(|s| s.slot(meta.pob_slot))
+    };
+    item_id.and_then(|iid| doc.items.get(&iid))
+}
+
+/// Resolve generic "weapon"/"weapon 1"/"weapon 2"/"squire-weapon" from the equipped item base.
+fn meta_for_equipped_weapon(mut meta: SlotMeta, game: &pob2_calc::GameData, item: &pob2_model::Item) -> SlotMeta {
+    let Some((cat_id, fb, arch)) =
+        game.base(&item.base_name).and_then(|base| weapon_category_from_item_type(&base.item_type))
+    else {
+        return meta;
+    };
+    meta.trade_category = cat_id;
+    meta.fallback_base = fb;
+    if !meta.is_squire {
+        meta.archetype = arch;
+        meta.can_roll_minion_levels = arch == SlotArchetype::Sceptre;
+        meta.can_roll_spell_levels = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
+        meta.can_roll_cast_speed = arch == SlotArchetype::CasterWeapon || cat_id == "armour.focus";
+    }
+    meta
 }
 
 /// Strip leading PoB `{variant:...}`, `{tags:...}`, `{range:...}` tags from a Unique mod line.
